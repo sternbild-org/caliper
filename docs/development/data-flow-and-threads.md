@@ -46,14 +46,13 @@ flowchart TB
 
 Caliper separates host UI rendering, agent work, model computation, and untrusted file loaders into distinct OS processes. Process isolation keeps the app free of model weights, tokenizers, sparse dictionaries, and Python interpreter locks.
 
-<!-- BEGIN checked build process entry points -->
+<!-- by hand: CMakeLists.txt, src/runtime/instrument_process/services.cmake and src/agent/mcp/CMakeLists.txt set process names in add_executable() calls. -->
 | Process | Launcher or Owner | Transport | State Held |
 |---|---|---|---|
 | `caliper` | User or Caliper CLI starts Caliper App | Window UI, Caliper API on `127.0.0.1`, wire protocol hub | Window, renderer, DuckDB stores, session, live view caches |
 | `caliper-instrument-host` | `InstrumentLoader` on macOS (`src/runtime/instrument_process/`) | Unix socket, `IOSurface` frames, Arrow IPC service channel | One C++ library instrument, UI contexts, jobs, and Metal device |
 | `caliper-mcp` | External agent or side chat starts Caliper MCP | Model Context Protocol JSON-RPC on stdio, loopback HTTP `/v0/commands` | Tool definitions, bearer token, stateless request relay |
 | `caliper-agent` | `AcpClient` inside `caliper` starts Caliper AI or an external ACP agent | ACP v1 JSON-RPC on stdio, loopback HTTP `/v0/commands` | Conversation state, model provider client, scoped tool session |
-<!-- END checked build process entry points -->
 
 For a training run, `ModelRunner` uses a local WebSocket on `127.0.0.1` with wire protocol 3.2 and `CALIPER_RUN_*` variables. The child holds the PyTorch model, optimizer, checkpoints and `caliper_producer` GPU state. For inference, `caliper.interp._entry` uses wire protocol 3.2 over WebSocket with `interpretation` and `text_params`. The child holds the TransformerLens model, tokenizer, sparse dictionary, index and tracer.
 

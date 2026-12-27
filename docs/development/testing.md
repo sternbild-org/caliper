@@ -116,7 +116,7 @@ These rules apply to every new and changed test, together with the [Design Rules
 
 The native CTest suites use `tests/`, `src/**/tests/`, `sdk/cpp/tests/` and `sdk/instrument/tests/`. The release preset selects the build directory for the full run.
 
-<!-- BEGIN checked build suite reference -->
+<!-- by hand: tests/CMakeLists.txt constructs test names in a loop and the Playwright configurations pass testDir to a function. -->
 | Suite | Location | Command | Notes |
 |---|---|---|---|
 | Native CTest suites | `cmake-build-release/` | `ctest --preset release` | Runs doctest binaries and Caliper CLI checks across CTest labels. |
@@ -128,7 +128,6 @@ The native CTest suites use `tests/`, `src/**/tests/`, `sdk/cpp/tests/` and `sdk
 | GPU programs on Metal | `tests/commands/wgsl_host/` | `ctest --test-dir cmake-build-release -R '^caliper_wgsl_metal$'` | macOS with a Metal device. |
 | CUDA kernels on the processor | `tests/commands/wgsl_host/` | `ctest --test-dir cmake-build-release -R '^caliper_wgsl_host$'` | Linux only. Needs no GPU and no CUDA toolkit. |
 | CUDA kernels against Vulkan | `tests/commands/wgsl_host/` | `ctest --test-dir cmake-build-release -R '^caliper_wgsl_devices$'` | Linux with CUDA and Vulkan on one GPU. Needs `CALIPER_TEST_VULKAN_CUDA=ON`. |
-<!-- END checked build suite reference -->
 
 With `CALIPER_WITH_BUILDER=ON`, run `ctest --test-dir cmake-build-release -R '^builder_'` for the builder suites. Their sources are in `src/core/*/tests/`, `src/compute/programs/tests/` and `src/agent/*/tests/`.
 
@@ -304,14 +303,13 @@ CMake reads the interpreter paths and the path to the app from its cache. The ac
 
 The following values come from the CMake cache, CTest and the build workflow.
 
-<!-- BEGIN checked registry test-settings CALIPER_TEST_TIMEOUT_SCALE CALIPER_MATCH_REFERENCES HF_HUB_OFFLINE CALIPER_REQUIRE_PARITY_APP -->
+<!-- by hand: tests/CMakeLists.txt sets CALIPER_MATCH_REFERENCES in the ENVIRONMENT arguments of test rules. -->
 | Variable | Value | Effect |
 |---|---|---|
 | `CALIPER_TEST_TIMEOUT_SCALE` | `1` | Default factor for older waits that use `caliper_test::scaled_wait()`. The script `tools/sanitizers/sanitize.sh` sets it to `4`. See [Old Tests](#old-tests). |
 | `CALIPER_MATCH_REFERENCES` | `${CMAKE_SOURCE_DIR}/tests/support/match_references` | Sets the folder for saved reference images in match suites. |
 | `HF_HUB_OFFLINE` | `1` | Stops Hugging Face Hub downloads during offline interpretability tests. |
 | `CALIPER_REQUIRE_PARITY_APP` | `1` | Fails a comparison if the app output, a fixture or the WebAssembly views are absent. Without this variable, Playwright skips the comparison. |
-<!-- END checked registry test-settings CALIPER_TEST_TIMEOUT_SCALE CALIPER_MATCH_REFERENCES HF_HUB_OFFLINE CALIPER_REQUIRE_PARITY_APP -->
 
 The parity check applies to `draw_parity.spec.ts`, `session_page_parity.spec.ts`, `session_ui_parity.spec.ts` and `interp_pieces.spec.ts`.
 
@@ -554,7 +552,7 @@ The builder session in the app has its own entries. The entries that start the h
 
 An entry that needs the renderer of the hidden app checks the startup message for Metal on macOS and Vulkan on supported Linux builds (`tests/support/app_renderer.h`). It follows [GPU Tests](#gpu-tests) if the app reports no device. Other startup failures fail the test. A case that needs a tool of one platform does not start the app on the other platforms. It counts as not applicable there.
 
-<!-- BEGIN checked build builder test entries -->
+<!-- by hand: CMakeLists.txt builds _app_live_cases by platform and cmake/CaliperModuleTests.cmake constructs test names. -->
 | Entry | Coverage |
 |---|---|
 | `caliper_app_session, caliper_app_session_hidden` | The session in `src/app/builder/app_session.h`. The first uses a fake frame loop. The second runs a command script ([Workspace](../reference/cli.md#workspace)) that imports a CSV file, builds and saves a blueprint-based instrument and renders a panel, then checks the workspace and its journal. |
@@ -569,7 +567,6 @@ An entry that needs the renderer of the hidden app checks the startup message fo
 | `caliper_chat_tests, caliper_side_chat, caliper_side_chat_gpu, caliper_chat_pane, caliper_side_chat_app` | The chat suite checks the names of the chat states without a chat. The side chat suites check agent calls, approvals and access to the API. The hidden app checks the journal, undo, permission files and live sources while the frame thread draws. |
 | `caliper_builder_pane, caliper_builder_pane_gpu, caliper_builder_app` | The builder pane runs headless and offscreen with `caliper-builder-shot`. The hidden app checks project changes, browser access and API commands during draw. |
 | `caliper_approval_cards, caliper_approval_cards_app` | The approval cards (`src/app/builder/approval_cards.h`): Approve, Deny (`command.denied`), cancellation, conflict and destructive commands, then the same through the real `caliper-mcp` and `CALIPER_TEST_APPROVALS`. |
-<!-- END checked build builder test entries -->
 
 In `caliper_app_live_entropy`, a client checks the tensor shapes and reopens a saved instrument after another instrument starts. The client decodes the PNG files from `capture.frame` and `panel.render`. In `caliper_app_live_capture`, the capture for a script must show both views and leave the bars out. The case `caliper_app_live_second_stream` checks both replacement and refusal. After a refusal the catalog must still identify the first stream.
 
@@ -619,7 +616,7 @@ The entry has the labels `gpu_programs` and `acceptance`. It needs NumPy, the na
 
 Pieces have tests at several levels. Each refusal that [Pieces](../agents/pieces.md#refusals) lists has a case at the level of the runtime that gives it.
 
-<!-- BEGIN checked build graphics test entries -->
+<!-- by hand: src/core/CMakeLists.txt constructs module test names and tests/runtime.cmake registers graphics tests. -->
 | Level | Entry | Coverage |
 |---|---|---|
 | Builder | `builder_programs, builder_blueprint, builder_commands, builder_session, builder_mcp, caliper_piece_commands_tests` | The names, files, imports, hash and layouts of a piece, the manifest checks with one case for each code, the composers of both halves, the codec and validator of the blueprint, the piece commands with their pins and undo steps, the command table, and the resources of `caliper://library/` (`src/compute/programs/tests/`, `tests/commands/test_piece_commands.cpp`) |
@@ -629,7 +626,6 @@ Pieces have tests at several levels. Each refusal that [Pieces](../agents/pieces
 | Library piece | `caliper_points_match` | The piece `points@1` against saved Metal images and original pick identities, including the live points view depth cues (`tests/interface/points_match/`) |
 | Host | `caliper_blueprint_runtime, caliper_blueprint_runtime_gpu` | The `programs` cases: the item map gives the fields and the index of an item and refuses an item past the count, the text table gives a label at each valid anchor, and a piece in a scene panel is picked at its pixel, writes a select state and places its labels |
 | Python | `sdk/python/tests/test_programs_pieces.py` | The facade of the script: an instance installs, the derive half runs and publishes RESOURCE, a draw half relays to a viewer, the backlog of RESOURCE frames stays bounded, a viewer gets the first chunk of a pass with the pass or skips the pass, a version above 8 MiB goes in parts that come back whole, each part only while the viewer's queue has room, a piece that publishes 64 MiB at every pass keeps its overhead share, and a pass above 128 MiB per buffer, 256 MiB per texture or 512 MiB in total stops the program with `program.resource_too_large` |
-<!-- END checked build graphics test entries -->
 
 The wire frames have golden files and codec tests in all three languages, as [Wire Golden Frames](#wire-golden-frames) describes. The folder `tests/support/fixtures/wire_v3/v3_2` holds the frames of PROGRAM for an instance of a piece and of RESOURCE, and the invalid frames that each codec refuses.
 

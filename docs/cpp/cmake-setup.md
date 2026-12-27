@@ -24,7 +24,7 @@ cmake --install cmake-build-notorch --prefix <prefix> --component cpp
 
 Both `caliper_producer_shared` and `caliper_embed` install optionally when built, so a headless build of `caliper_cpp` alone also installs cleanly. On Apple Silicon macOS, release archives also distribute the prebuilt prefix as `Caliper-cpp-macos-arm64.tar.gz`. Extracting that archive into `<dir>` creates a top-level `caliper-cpp/` prefix folder, so pass `-DCMAKE_PREFIX_PATH=<dir>/caliper-cpp` to CMake. The `cpp` component places these files under `<prefix>`:
 
-<!-- BEGIN checked build cpp installation -->
+<!-- by hand: The install() rules in cmake/CaliperPackage.cmake select files and target outputs. -->
 | Destination | Install Rule | Output Name or Files | Contents |
 |---|---|---|---|
 | `lib/` | `LIBRARY` | `caliper_cpp` | Headless C++17 sender, `libcaliper_cpp.dylib` on macOS or `libcaliper_cpp.so` on Linux |
@@ -43,7 +43,6 @@ Both `caliper_producer_shared` and `caliper_embed` install optionally when built
 | `lib/cmake/Caliper/` | `EXPORT` | `CaliperTargets.cmake` | Sender target |
 | `lib/cmake/Caliper/` | `FILES` | `CaliperConfig.cmake, CaliperConfigVersion.cmake` | Package configuration and version |
 | `share/caliper-cpp/` | `FILES` | `LICENSE, NOTICE` | License and notices |
-<!-- END checked build cpp installation -->
 
 ## Headless Target Configuration
 

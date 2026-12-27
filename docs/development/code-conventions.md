@@ -158,7 +158,7 @@ Never edit generated artifacts by hand. Update the canonical source file, run it
 
 Run `python3 tools/registry/registry.py --write` to update registry outputs. Run `python3 tools/registry/registry.py --check` to check them. The generated [Registries](../reference/registries.md) index lists the registries and their outputs.
 
-<!-- BEGIN generated registry targets -->
+<!-- by hand: HANDLERS in tools/registry/registry.py constructs output lists with RegistryHandler calls. -->
 | Registry | Output |
 |---|---|
 | `registry/versions.toml` | `cmake/caliper_versions.gen.cmake` |
@@ -205,7 +205,6 @@ Run `python3 tools/registry/registry.py --write` to update registry outputs. Run
 | `registry/commands.toml` | `sdk/python/caliper/_probes_gen.py` |
 | `registry/commands.toml` | `sdk/python/caliper/_trace_defaults_gen.py` |
 | `registry/commands.toml` | `sdk/js/commands.gen.ts` |
-<!-- END generated registry targets -->
 
 The CTest entry `caliper_registry` also runs the registry check. The registry generates [Caliper MCP Commands](../reference/mcp-commands.md), [Event Kinds](../agents/run-control-and-events.md#events), and [Command Events](../reference/wire-protocol.md#command-events).
 

@@ -41,7 +41,7 @@ Nine properties define a clean Caliper codebase. A change that breaks one of the
 
 Product code under `src/` divides into eight layers: `protocol`, `compute`, `core`, `gpu`, `runtime`, `agent`, `cli` and `app`. The order is the dependency order, and code in a layer can use only the layers before it. Each layer is one folder, `src/<layer>/`, with one or more CMake targets. The layer folders are flat siblings, because a nested folder suggests a dependency that the order can forbid.
 
-<!-- BEGIN checked build layers -->
+<!-- by hand: CMakeLists.txt sets the layer order in the _layers list. -->
 | Layer | Holds | Can Use |
 |---|---|---|
 | `protocol` | Caliper Net wire codecs, the WebSocket hub, base utilities such as app paths and hashes, and the generated codes, versions and environment tables. It holds no GPU code. | Nothing in `src/` |
@@ -52,8 +52,6 @@ Product code under `src/` divides into eight layers: `protocol`, `compute`, `cor
 | `agent` | The ACP client, Caliper MCP and the glue of Caliper AI | `protocol`, `compute`, `core`, and the public interface of `runtime` |
 | `cli` | Caliper CLI, the command line of the `caliper` executable and its subcommands | `protocol`, `compute`, `core`, `runtime`, and the public interface of `agent` |
 | `app` | Caliper App: the entry point, the app shell, pages, the builder interface, connection indicators, the Caliper API server and the OS services of the app | Every layer before it, and `agent` only through its public interface |
-
-<!-- END checked build layers -->
 
 The `cli` layer sits before `app`, because the `caliper` executable parses its command line before it opens a window. The headless builder is split by purpose: its state and commands go to `core`, and its agent modules go to `agent`. The ImGui code that shows the builder is part of `app`.
 

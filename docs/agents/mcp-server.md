@@ -20,14 +20,13 @@ caliper-mcp [--api-file <path>] [--docs <dir>] [--sdk <dir>] [--origin mcp|agent
 caliper-mcp --version | --help
 ```
 
-<!-- BEGIN checked registry mcp-options -->
+<!-- by hand: The options are literals in usage_text() in src/agent/mcp/main.cpp. -->
 | Option | Argument | Meaning |
 |---|---|---|
 | `--api-file` | &lt;path&gt; | Connection file to read in place of `api.json` in the app-data folder |
 | `--docs` | &lt;dir&gt; | Folder of documentation pages served as `caliper://docs/...` resources, such as the repository `docs` folder |
 | `--sdk` | &lt;dir&gt; | Folder of Caliper SDK headers served as `caliper://sdk/...` resources |
 | `--origin` | mcp or agent | The client uses the origin for connection and turn requests. The default is `mcp`. The side chat passes `agent`. The app derives the origin from the token. |
-<!-- END checked registry mcp-options -->
 
 Standard output carries Model Context Protocol messages only. Diagnostics go to standard error, and each line starts with `caliper-mcp:`. A usage error, or a missing `--docs` or `--sdk` folder, exits with 2.
 

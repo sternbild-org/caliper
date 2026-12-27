@@ -1112,8 +1112,14 @@ The table lists UI guards and their limits. The frame host memory guard limits n
 | `piece_ui_source_texture_texels_max` | `kSourceTextureTexelsMax` | 16,777,216 | One RGBA8 texture with this many texels fills the 64 MiB source texture cache. |
 | `piece_ui_source_scene_points_max` | `kSourceScenePointsMax` | 4,194,304 | The vertex count per scene batch equals `Scene::kMaxItems` and the Caliper Net batch limit. |
 | `piece_ui_vector_batch_triangles_max` | `kVectorBatchTrianglesMax` | 16,384 | The triangle count per batch keeps each chunk below the 16-bit `ImDrawIdx` limit of 65,535. |
-| `—` | `synchronous_limit` | 16,000,000 | The step guard counts safe points during each module load and draw in synchronous tools and controls. |
 <!-- END checked registry ui-guards piece_manifest_max_bytes piece_ui_frame_* piece_ui_source_* piece_ui_memory_* piece_ui_gesture_* piece_ui_plot_* piece_ui_canvas_* piece_ui_commands_* piece_ui_input_* piece_ui_table_* piece_ui_choice_* piece_ui_tensor_* piece_ui_resource_* piece_ui_cmd_* piece_ui_scene_* piece_ui_anim_* piece_ui_area_* piece_ui_vector_* -->
+
+The synchronous tools and controls also use a step limit.
+
+<!-- by hand: synchronous_limit is local to guard_interrupt() in src/runtime/interface_engine/ui_vm.cpp. -->
+| Guard | Limit | Enforcement and Basis |
+|---|---|---|
+| `synchronous_limit` | 16,000,000 | The step guard counts safe points during each module load and draw in synchronous tools and controls. |
 
 On Luau `0.748`, the empty VM heap measured 257,280 B on Mac and 248,336 B in WebAssembly. The sandbox used eight safe libraries and `luaL_sandbox`.
 
@@ -1208,14 +1214,13 @@ The instrument page uses the Sternbild `ground` style through `sternbild::apply_
 
 Caliper pins one immutable Luau release through a shared `FetchContent` helper in `cmake/Dependencies.cmake`. The root native build and `web/wasm/CMakeLists.txt` (via `CALIPER_DEPENDENCIES_DECLARATIONS_ONLY=ON`) consume that same pin and tarball hash. Native and WebAssembly builds thus execute identical bytecode and type-solver semantics.
 
-<!-- BEGIN generated build luau pin -->
+<!-- by hand: cmake/Dependencies.cmake builds the Luau URL and digest for caliper_declare_archive(). -->
 | Property | Pinned Value |
 |---|---|
 | Upstream Project | `luau-lang/luau` |
 | Version and Git Tag | `0.748` |
 | Tarball SHA-256 | `810b13d1480a7a2efa66fe356d7e551d2ba3548823a69a4df5a6597f2beb35e5` |
 | Build Flags | `LUAU_BUILD_CLI=OFF, LUAU_BUILD_TESTS=OFF, LUAU_BUILD_WEB=OFF, LUAU_WERROR=OFF, LUAU_STATIC_CRT=OFF, LUAU_EXTERN_C=OFF, LUAU_BUILD_SHARED=OFF` |
-<!-- END generated build luau pin -->
 
 The Luau tag identifies commit `3d91c9d5c280c95bfc4be63aac46012cf861d394`. The `FetchContent` helper in `cmake/Dependencies.cmake` verifies the archive with `URL_HASH SHA256=...`.
 

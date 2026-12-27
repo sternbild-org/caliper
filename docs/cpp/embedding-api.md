@@ -270,7 +270,7 @@ The header defines these feature macros and client flags:
 
 `cmake --install <build> --prefix <prefix> --component embed` installs the `caliper-embed` CMake package on macOS and Windows. It installs separately from Caliper SDK (`--component sdk`) and goes into the Caliper SDK prefix or a prefix of its own.
 
-<!-- BEGIN checked build embed destinations -->
+<!-- by hand: The install() rules in cmake/CaliperEmbed.cmake set the destinations. -->
 | Destination | Contents |
 |---|---|
 | `lib/` | The embed shared library (`libcaliper_embed.dylib` on macOS) and the import library (`caliper_embed.lib` on Windows). |
@@ -279,7 +279,6 @@ The header defines these feature macros and client flags:
 | `include/caliper-embed/caliper/services/` | The headers for the service tables that `caliper_core_get_service` returns. |
 | `lib/cmake/caliper-embed/` | `caliper-embed-config.cmake`, its version file, and the exported target. |
 | `share/caliper-embed/` | `LICENSE` and `NOTICE`. |
-<!-- END checked build embed destinations -->
 
 `find_package(caliper-embed CONFIG)` gives one imported target, `caliper::embed`, which carries the library and the include root `include/caliper-embed`. On macOS the library needs macOS 14 (Sonoma) or later. The package sets `CALIPER_MACOS_MIN` to its minimum, `14.0` by default. It makes that value `CMAKE_OSX_DEPLOYMENT_TARGET` unless the project, `-DCMAKE_OSX_DEPLOYMENT_TARGET` or `MACOSX_DEPLOYMENT_TARGET` chose one. The package version is the interface version ([Versions](#versions)), `2.2.0`, with the CMake `SameMajorVersion` rule: a request for 2.0 accepts 2.x, and a request for 3 refuses it. In the core build, `caliper::embed` is an alias of the `caliper_embed` target, so one `target_link_libraries` line works in the tree and outside it.
 

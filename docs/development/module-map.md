@@ -10,7 +10,7 @@ The builder interface in `src/app/builder/` connects the window to the headless 
 
 The entry point in `src/app/main.cpp` dispatches Caliper CLI in `src/cli/` and starts Caliper App. The entry point adapts the stop signals to the `StopRequest` in `src/app/shell/stop_request.h`, and the frame loop reads that request. The header `src/app/application/application.h` declares `CaliperApp` and the window title function in the `caliper_app` namespace. The class stores the pointer state from `window_input.h` and the demo probes from `demo_feature_probe.h`. CMake compiles the source files separately. A change to one method body requires a new build of that file and a link of the app.
 
-<!-- BEGIN checked build application -->
+<!-- by hand: The add_executable() call in CMakeLists.txt lists the application files. -->
 | Source File | Responsibility |
 |---|---|
 | `api.cpp` | Caliper API server, request dispatch and browser handoff |
@@ -25,7 +25,6 @@ The entry point in `src/app/main.cpp` dispatches Caliper CLI in `src/cli/` and s
 | `ui_drivers.cpp` | Hidden input scripts, pointer events and scene probes |
 | `window_input.h` | Pointer state for `CaliperApp` |
 | `workspace.cpp` | Workspace selection, session setup, paths and recent workspaces |
-<!-- END checked build application -->
 
 <!-- by hand: The table selects related targets across platforms and layers. -->
 | Folder | CMake Targets | Role |
@@ -129,7 +128,7 @@ The library in `src/compute/programs/library/` holds shared WGSL modules in `lib
 
 The Targets column lists the libraries and executables that each module declares directly in its `CMakeLists.txt`. Test helpers can add other targets.
 
-<!-- BEGIN checked build modules -->
+<!-- by hand: Loops in src/core/CMakeLists.txt and src/agent/CMakeLists.txt select the modules. -->
 | Module | Example Header | Targets | Role |
 |---|---|---|---|
 | `src/compute/programs/` | `program.h` | `caliper_programs, caliper_builder_programs_tests` | WGSL sandbox, reflection, library modules and pieces |
@@ -143,7 +142,6 @@ The Targets column lists the libraries and executables that each module declares
 | `src/agent/acp/` | `acp_client.h` | `caliper_builder_acp, caliper-acp-harness, caliper_acp_stub_agent` | ACP v1 `AcpClient`, JSON-RPC, subprocess wrapper |
 | `src/agent/mcp/` | `server.h` | `caliper_builder_mcp, caliper-mcp` | Caliper MCP stdio bridge to `/v0/commands` |
 | `src/agent/sidecar/` | `key_store.h` | `caliper_builder_agent, caliper-agent-conformance` | OS key store, conformance runner, Caliper AI (`sdk/python/caliper/agent/`) |
-<!-- END checked build modules -->
 
 ## Caliper Py, Interpretability, and Tools
 
