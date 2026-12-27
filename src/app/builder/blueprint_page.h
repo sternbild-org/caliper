@@ -49,9 +49,7 @@
 // a stub that never opens, so the app builds and behaves as before.
 // ============================================================================
 #include "app/api/command_gateway.h"
-#if CALIPER_WITH_BUILDER
 #include <core/error.h>
-#endif
 #include <core/session/page_tab.h>
 
 #include <core/session/page_ink.h>
