@@ -669,7 +669,7 @@ def main(argv: list[str] | None = None) -> int:
         # --8<-- [start:modes]
         if args.mode == "attach":
             try:
-                # Attach mode checks for SessionTransport before it starts a session.
+                # Attach mode checks for the live transport before it starts the viewer.
                 from caliper.live import SessionTransport  # noqa: F401
             except ImportError as exc:
                 print(f"attach mode needs caliper.live.SessionTransport: {exc}", file=sys.stderr)
