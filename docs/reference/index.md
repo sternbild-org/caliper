@@ -15,7 +15,7 @@ flowchart TB
 
 The `caliper` executable starts Caliper App and runs Caliper CLI subcommands. Every subcommand except `dev` runs without a window, and thus scripts and CI jobs can invoke them safely.
 
-[Caliper CLI](cli.md) gives the usage, startup rules, and search order for instruments. It also describes `caliper setup`, `caliper demo`, and session commands. [Instrument Commands](instrument-commands.md) covers subcommands that list, check, install, create, and build instruments. It also describes the host information that `caliper info` reports. [Shot and Serve Commands](shot-and-serve-commands.md) covers `caliper shot` for PNG capture and `caliper serve` for the session hub.
+[Caliper CLI](cli.md) gives the usage, startup rules, and search order for instruments. It also describes `caliper setup`, `caliper demo`, and session commands. [Instrument Commands](instrument-commands.md) covers subcommands that list, check, install, create, and build instruments. It also describes the versions and services that `caliper info` reports. [Shot and Serve Commands](shot-and-serve-commands.md) covers `caliper shot` for PNG capture and `caliper serve` for the session hub.
 
 ## Agent Interface
 

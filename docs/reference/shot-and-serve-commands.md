@@ -27,7 +27,7 @@ wrote /home/me/my-viewer/page.png: com.example.my-viewer at 1600x1000 after 60 f
 | `--out <file.png>` | The image to write. Its folder must exist, and a file already there is replaced. Required. |
 | `--api` | Serve [Caliper API](cli.md#caliper-api) while `shot` draws the frames. |
 | `--api-port <n>` | Select the port for Caliper API. |
-| `--api-token-file <file>` | Read the session token for Caliper API from a file. |
+| `--api-token-file <file>` | Read the access token for Caliper API from a file. |
 | `--allow-control` | Enable viewer controls for [Caliper API](cli.md#caliper-api). |
 | `--workspace <dir>` | Select the [workspace](cli.md#workspace) for the builder. |
 <!-- END checked cli options shot -->
