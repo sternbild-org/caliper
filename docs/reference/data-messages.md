@@ -12,7 +12,7 @@ Each message gives the keys of its metadata. Keys marked optional may be absent.
 
 VIEWS has no section.
 
-<!-- by hand: No schema declares when VIEWS must include the session key. -->
+<!-- by hand: No schema declares when the view list must include the session key. -->
 | Key | Type | Meaning |
 |---|---|---|
 | `session` | string or null | The session id. Required on a viewer connection, where null means not attached. A producer may omit it on its connection to a hub |
@@ -20,7 +20,7 @@ VIEWS has no section.
 
 The producer sends the full list again whenever it changes. A change is a view added or removed, or a source that changes its dims. A newer list replaces an unsent older one. Each view object has these keys:
 
-<!-- by hand: No schema declares the keys and types of a VIEWS entry. -->
+<!-- by hand: No schema declares the keys and types of a view entry. -->
 | Key | Type | Meaning |
 |---|---|---|
 | `id` | integer | Never reused within the session. A view re-created with the same name gets a new id |

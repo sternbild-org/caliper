@@ -59,14 +59,14 @@ The sender closes the WebSocket right after BYE.
 
 ## `sessions`
 
-<!-- by hand: No schema declares the type and required presence of the SESSIONS list. -->
+<!-- by hand: No schema declares the type and required presence of the session list. -->
 | Key | Type | Meaning |
 |---|---|---|
 | `sessions` | array of objects | Every session the server holds |
 
 Each session object has the identity keys `id`, `script`, `pid` and `start_unix_ms`, and these keys:
 
-<!-- by hand: No common schema declares the fields of a SESSIONS entry, including its capabilities. -->
+<!-- by hand: No common schema declares the fields of a session entry or its capabilities. -->
 | Key | Type | Meaning |
 |---|---|---|
 | `state` | string | The state of the producer connection, as the table below describes |
@@ -74,13 +74,13 @@ Each session object has the identity keys `id`, `script`, `pid` and `start_unix_
 | `views` | integer | The number of views the session has |
 | `capabilities` | array of strings, optional | The capabilities of the producer |
 
-<!-- BEGIN checked messages sessions -->
+<!-- BEGIN checked messages connections -->
 | State | Meaning |
 |---|---|
 | `live` | The producer has an open connection. |
 | `ended` | The session ended. |
 | `lost` | The producer disconnected without BYE and the viewer announced `session_ends`. |
-<!-- END checked messages sessions -->
+<!-- END checked messages connections -->
 
 ## `attach`
 

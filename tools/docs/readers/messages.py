@@ -68,8 +68,8 @@ def read(name: str, root: Path) -> Table:
             defines[macro[1]] = macro[2].strip()
             comments[macro[1]] = lines[index]
 
-    if name == "sessions" or name == "states":
-        rows = states(defines, "RUN_LIVE" if name == "sessions" else "RUN_NONE")
+    if name == "connections" or name == "states":
+        rows = states(defines, "RUN_LIVE" if name == "connections" else "RUN_NONE")
         return Table(("State",), rows, [HEADER], code={"State"})
     if name == "kinds":
         return Table(("Kind", "Id"), kinds(header), [HEADER])

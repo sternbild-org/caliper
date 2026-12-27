@@ -34,7 +34,7 @@ The producer discards the pending snapshot and series values of the subscription
 
 ## `view_request`
 
-<!-- by hand: No schema declares the required fields and types of VIEW_REQUEST. -->
+<!-- by hand: No schema declares the required fields and types of a data view request. -->
 | Key | Type | Meaning |
 |---|---|---|
 | `request_id` | integer (uint32) | Chosen by the viewer, echoed by VIEW_REPLY |
@@ -46,7 +46,7 @@ A zoom, a pan at another resolution, or a choice of layer, head or slice is a vi
 
 ## `view_reply`
 
-<!-- by hand: No schema declares the VIEW_REPLY fields for success and failure. -->
+<!-- by hand: No schema declares the reply fields for a successful or failed data view request. -->
 | Key | Type | Meaning |
 |---|---|---|
 | `request_id` | integer | The `request_id` of the SUBSCRIBE or VIEW_REQUEST it answers |

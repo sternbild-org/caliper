@@ -22,7 +22,7 @@ class MessagesReader(unittest.TestCase):
 #define CALIPER_NET_RUN_NONE "idle"
 #define CALIPER_NET_RUN_WAIT "pending"
 """)
-        self.assertEqual(messages.read("sessions", self.root).rows, [("open",)])
+        self.assertEqual(messages.read("connections", self.root).rows, [("open",)])
         self.assertEqual(messages.read("states", self.root).rows, [("idle",), ("pending",)])
 
     def test_kind_ids_follow_the_enum_and_extension_declarations(self):
