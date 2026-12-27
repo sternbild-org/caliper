@@ -1220,12 +1220,18 @@ TEST_CASE("runner: a fork starts when its parent exits in the pass of its checkp
     // The order that a slow machine gives: one pass writes the checkpoint
     // request, then the runner reads nothing until the parent has replied,
     // closed its stream and ended. The runner is held before the fork, so
-    // that no pass can run between the request and the hold.
+    // that no pass can run between the request and the hold. The parent is
+    // stopped until the runner is held again, because a running parent can
+    // reply and say BYE before that one pass reads. The pass then starts the
+    // fork and closes the connection, and no socket is left for the reset.
     gate.hold_next();
     const auto pids = runner.running_pids();
     REQUIRE(pids.size() == 1);
+    REQUIRE(::kill(pids.front(), SIGSTOP) == 0);
+    REQUIRE(wait_for_child_stop(pids.front()));
     REQUIRE(!runner.fork(fr, &fork));
     gate.hold_next();
+    REQUIRE(::kill(pids.front(), SIGCONT) == 0);
     // Leave the exit status for the runner when it resumes.
     siginfo_t ended{};
     REQUIRE(::waitid(P_PID, pids.front(), &ended, WEXITED | WNOWAIT) == 0);

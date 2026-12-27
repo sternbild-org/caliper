@@ -84,7 +84,7 @@ Start a persistent `caliper serve` hub when several binaries stream at once or w
 caliper serve --port 7340
 ```
 
-Pass `--allow-control` to `caliper serve` if viewers should pause sessions, change parameters, or run actions through the hub. Then connect your C++ program to the hub URL:
+Pass `--allow-control` to `caliper serve` if viewers should pause sessions, change parameters, or run actions through the hub. Such a viewer needs the link `url` of the hub file, because the printed link gives only the [right to watch](../python/stream-links.md#rights-of-a-link). Then connect your C++ program to the hub URL, with the key `token` of the hub file as `hub_token`:
 
 ```cpp
 caliper::ConnectOptions copts;

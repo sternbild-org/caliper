@@ -31,7 +31,7 @@ The entry point in `src/app/main.cpp` dispatches Caliper CLI in `src/cli/` and s
 | `src/compute/live/` | `caliper_live_posix` | Shared memory client and session reader |
 | `src/compute/producer/` | `caliper_producer` | GPU programs in the producer process |
 | `src/compute/wgsl/` | `caliper_wgsl` (`caliper::wgsl`) | Runtime WGSL compiler for MSL, SPIR-V and CUDA C++ |
-| `src/core/jobs/`, `src/core/stores/`, `src/core/platform/` | `caliper_jobs`, `caliper_stores`, `caliper_platform`, `caliper_crash_guard` | Jobs, data stores and crash guard |
+| `src/core/jobs/`, `src/core/stores/`, `src/core/platform/` | `caliper_jobs`, `caliper_stores`, `caliper_platform`, `caliper_crash_guard`, `caliper_signal_handler` | Jobs, data stores, crash guard and signal handlers |
 | `src/core/runner/`, `src/core/workspace/` | `caliper_runner`, `caliper_workspace_files` | Managed runs and workspace files |
 | `src/gpu/colormaps/`, `src/gpu/shaders/` | `caliper_colormaps`, `caliper_draw`, `caliper_ui_vm` | Color tables and shader programs |
 | `src/runtime/instrument_host/`, `src/runtime/embed/` | `caliper_host_lib`, `libcaliper`, `caliper_embed` | Manifest, negotiation, loader, surface session contract, host services and embedded views |
@@ -90,7 +90,7 @@ A node key has the form `<kind>:<id>`, and the editor registers screen rectangle
 | Source to panel or entity | `Panel::bind`, `Entity` | `panel.patch`, `entity.set` |
 | Control or pick to state | `Control::bind`, `options.select` | `control.patch`, `panel.patch` |
 
-The patch commands accept no `x` key. Thus a node drag writes the positions into the root extension `x.node_editor` with one `blueprint.set_text` command. A compound wire runs as one plan group, and a failed step undoes the whole group.
+The patch commands cannot change the root `x` table of the blueprint. Thus a node drag writes the positions into the root extension `x.node_editor` with one `blueprint.set_text` command. A compound wire runs as one plan group, and a failed step undoes the whole group.
 
 ### Caliper C++ Tensor Views
 
@@ -111,7 +111,7 @@ The headers in `src/runtime/interface_engine/` separate frame data from the draw
 
 The file `src/core/CMakeLists.txt` adds 11 modules from `src/core/`, `src/compute/` and `src/agent/`. Each module keeps its headers and tests with the implementation.
 
-In `src/core/session/`, `history.cpp` keeps steps and evaluation records. The session and the browser mirror share cursor controls and serialization in `cursor.cpp`.
+In `src/core/session/`, `history.cpp` keeps steps and evaluation records. The header `kept_values.h` holds the values of one source by step, and `kept_steps.cpp` makes the list of the kept steps that the frames share. The file `steps_window.cpp` makes the windows over kept steps. The session and the browser mirror share cursor controls and serialization in `cursor.cpp`.
 
 The files in `src/core/session/` implement `Session` and its command handlers. `session.cpp` handles lifecycle and journal replay, `session_catalog.cpp` handles catalog and loader commands, and `session_blueprint.cpp` handles open-blueprint and `panel.data` commands. `session_preview.cpp` handles review and stacked previews, while `session_permissions.cpp` handles approvals and policy files. Dedicated handler files cover interventions (`intervene_commands.cpp`), run controls (`run_commands.cpp`), hosted runs (`runner_commands.cpp`), and browser blueprint reads (`panel_data_viewer.cpp`). Additional handler files cover pieces (`piece_commands.cpp`), GPU programs (`program_commands.cpp`), resources (`resource_commands.cpp`), annotations, cameras, cursors, entities, selection, and state.
 

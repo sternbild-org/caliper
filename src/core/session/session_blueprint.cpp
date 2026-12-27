@@ -37,7 +37,7 @@ constexpr std::size_t kViewerCursorStepsMax = 4096;
 
 json viewer_cursor_info(const ViewerInputs& in) {
     const CursorState cur = in.cursor();
-    const auto kept = in.history ? in.history->kept_steps() : std::vector<std::int64_t>{};
+    const auto kept = in.history ? in.history->kept_steps() : KeptSteps();
     json steps = json::array();
     const std::size_t start = kept.size() > kViewerCursorStepsMax ? (kept.size() - kViewerCursorStepsMax) : 0;
     for (std::size_t i = start; i < kept.size(); ++i) steps.push_back(kept[i]);

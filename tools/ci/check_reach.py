@@ -6,13 +6,13 @@ checkout. It needs neither the binaries nor access to another workflow run.
 """
 from __future__ import annotations
 
+import ast
 import json
 import os
 import re
 import shlex
 import subprocess
 import sys
-import unittest
 from collections import defaultdict
 from pathlib import Path
 
@@ -119,15 +119,25 @@ def browser_suites(steps):
 
 
 def unit_cases(suite):
-    for test in suite:
-        if isinstance(test, unittest.TestSuite):
-            yield from unit_cases(test)
-        else:
-            yield test.id()
+    """List the cases of a suite, given by the Git pathspecs of its files, from the source."""
+    # An import would need each package of the job that runs the suite. The path rule lets a change of only docs
+    # skip the native jobs, thus such a change must not add a package to them.
+    for path in tracked(*suite):
+        source = ast.parse(Path(path).read_text())
+        classes = {node.name: node for node in source.body if isinstance(node, ast.ClassDef)}
+        for name, cls in classes.items():
+            bases = [ast.unparse(base) for base in cls.bases]
+            if "unittest.TestCase" not in bases:
+                continue
+            # A class also runs the tests of its mixins.
+            for owner in [cls, *(classes[base] for base in bases if base in classes)]:
+                for item in owner.body:
+                    if isinstance(item, (ast.FunctionDef, ast.AsyncFunctionDef)) and item.name.startswith("test"):
+                        yield f"{path}::{name}.{item.name}"
 
 
 def unit_selection(line):
-    """Read the file selectors without a shell or imports of another job's linters."""
+    """Read the file selectors without a shell and the cases without an import."""
     command, _, args = line.partition(" -m unittest ")
     if command.strip() in ("python", "python3"):
         for arg in shlex.split(args):
@@ -140,19 +150,10 @@ def unit_selection(line):
     if (selector[:4] != ["git", "ls-files", "-z", "--"]
             or shlex.split(runner) != ["xargs", "-0", "-r", "python"]):
         raise SystemExit(f"Unknown unittest selector: {line}")
-    # Match the import path of python -m unittest at the repository root.
-    sys.path.insert(0, str(Path.cwd()))
-    loader = unittest.TestLoader()
-    paths = tracked(*selector[4:])
-    modules = [path.removesuffix(".py").replace("/", ".") for path in paths]
-    suite = loader.loadTestsFromNames(modules)
-    if loader.errors or not suite.countTestCases():
-        raise SystemExit(loader.errors or f"No tests for {files}")
-    for case in unit_cases(suite):
-        # A suite can import cases from a sibling under its short module name.
-        module, cls, method = case.rsplit(".", 2)
-        path = Path(sys.modules[module].__file__).resolve().relative_to(Path.cwd())
-        yield f"{path.as_posix()}::{cls}.{method}"
+    cases = list(unit_cases(selector[4:]))
+    if not cases:
+        raise SystemExit(f"No tests for {files}")
+    yield from cases
 
 
 def other_suites(sidecar):

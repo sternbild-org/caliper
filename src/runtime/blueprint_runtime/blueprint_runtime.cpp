@@ -972,12 +972,8 @@ caliper_ui::UiFrameInput build_ui_frame_input(
             input.page_cursor->step = page.step;
             input.page_cursor->live = page.live;
         }
-        if (kept.size() > caliper_ui::limits::kResourceElementsMax) {
-            const std::size_t start = kept.size() - caliper_ui::limits::kResourceElementsMax;
-            input.cursor.steps.assign(kept.begin() + static_cast<std::ptrdiff_t>(start), kept.end());
-        } else {
-            input.cursor.steps = kept;
-        }
+        constexpr std::size_t most = caliper_ui::limits::kResourceElementsMax;
+        input.cursor.steps.assign(kept.size() > most ? kept.end() - most : kept.begin(), kept.end());
         if (!kept.empty() || cur.latest > 0 || cur.step > 0)
             input.step = cur.live ? cur.latest : cur.step;
         const std::int64_t rstep = cur.live ? std::numeric_limits<std::int64_t>::max() : cur.step;

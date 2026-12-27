@@ -137,9 +137,7 @@ CAUSE_ABORTED = "output aborted"
 
 def _socket_error_text(error: OSError) -> str:
     """The text of the native sender for the same error (sock_error_text in ws.cpp)."""
-    if sys.platform == "win32":
-        return f"socket error {error.winerror or error.errno}"
-    return os.strerror(error.errno) if error.errno else str(error)
+    return _platform.socket_error_text(error)
 
 
 class _Fatal(Exception):
@@ -588,7 +586,7 @@ class Link:
     with the seconds until a rate-limited frame is due (None: nothing pending). ``wake`` is set when something new
     may be sendable. Network thread only."""
     caps: frozenset = frozenset()            # 3.1: "controls", "selection" if the peer announced them
-    may_control = False                      # 3.1: a CONTROL from it is accepted
+    may_control = False                      # 3.1: the right to control, which ControlsPort.allow can refuse
     scenes = None                            # 3.2 draft: its scene subscriptions (caliper._net_scene)
 
     def __init__(self, producer: "_Producer", peer: str = ""):
@@ -2653,7 +2651,7 @@ def hub_file() -> str:
 
 def hub_stream_url(url: str | None = None) -> str:
     """The hub's stream URL with its token: ``url`` (a ws:// stream URL, or the
-    http:// viewer link the hub prints), else $CALIPER_HUB_URL, else the hub file."""
+    http:// link of the hub file), else $CALIPER_HUB_URL, else the hub file."""
     from urllib.parse import parse_qs, urlsplit
     src = url or os.environ.get(CALIPER_HUB_URL)
     if not src:
