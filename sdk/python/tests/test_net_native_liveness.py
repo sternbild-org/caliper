@@ -404,12 +404,15 @@ def test_the_control_setting_of_serve_counts_on_the_hub_link(monkeypatch, order)
             try:
                 hello = w.decode(await ws.recv())
                 assert w.CAP_PROGRAMS in hello.capabilities
-                await ws.send(w.encode(w.Welcome("hub", [*CAPS, w.CAP_PROGRAMS], session=IDENTITY, control=True)))
-                await receive(ws, w.Controls)
+                await ws.send(w.encode(w.Welcome("hub", [*CAPS, w.CAP_PROGRAMS, w.CAP_SESSION_CONTROL], session=IDENTITY,
+                                                 control=True)))
+                first = await receive(ws, w.Controls)
+                assert first.control is (False if order == "refused" else None)
                 assert await ask(ws, 1, 0.5) == (forbidden if order == "refused" else ok)
                 assert lr.value == (0.1 if order == "refused" else 0.5)
                 if order == "refused-later":
                     await asyncio.to_thread(caliper.serve, control=False)
+                    await receive(ws, w.Controls, lambda m: m.control is False)
                     assert await ask(ws, 3, 0.7) == forbidden
                     assert lr.value == 0.5
                 done.set_result(None)
