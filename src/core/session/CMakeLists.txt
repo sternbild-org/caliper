@@ -121,6 +121,7 @@ caliper_builder_add_tests(session KEEP_MAC
         tests/test_run_commands.cpp
         tests/test_runner_commands.cpp
         tests/test_program_commands.cpp
+        tests/test_program_pick.cpp
         tests/test_resource_commands.cpp
         tests/test_intervene_commands.cpp
         tests/test_line_diff.cpp
