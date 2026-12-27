@@ -1178,7 +1178,9 @@ Caliper pins one immutable Luau release through a shared `FetchContent` helper i
 | Build Flags | `LUAU_BUILD_CLI=OFF, LUAU_BUILD_TESTS=OFF, LUAU_BUILD_WEB=OFF, LUAU_WERROR=OFF, LUAU_STATIC_CRT=OFF, LUAU_EXTERN_C=OFF, LUAU_BUILD_SHARED=OFF` |
 <!-- END generated build luau pin -->
 
-The Luau tag identifies commit `3d91c9d5c280c95bfc4be63aac46012cf861d394`. The `FetchContent` helper in `cmake/Dependencies.cmake` verifies the archive with `URL_HASH SHA256=...`. Luau uses the MIT License. Its copyright notice reads “Copyright (c) 2019-2026 Roblox Corporation; Copyright (c) 1994-2019 Lua.org, PUC-Rio”.
+The Luau tag identifies commit `3d91c9d5c280c95bfc4be63aac46012cf861d394`. The `FetchContent` helper in `cmake/Dependencies.cmake` verifies the archive with `URL_HASH SHA256=...`.
+
+MIT License (`Copyright (c) 2019-2026 Roblox Corporation; Copyright (c) 1994-2019 Lua.org, PUC-Rio`)
 
 The MIT License permits static use inside native Caliper App binaries and `caliper-views.wasm`. It is fully compatible with Caliper's Apache License 2.0.
 
