@@ -1423,6 +1423,120 @@ TEST_CASE("ui_vector: hit_enabled=false and inverted clip bounds suppress each h
     }
 }
 
+TEST_CASE("ui_vector: a padding that is negative or not finite counts as zero, and each cap and a bevel join keep their padded edge") {
+    const float nan_f = std::numeric_limits<float>::quiet_NaN();
+    const float inf_f = std::numeric_limits<float>::infinity();
+
+    // 1. Non-finite and negative hit_padding sanitize to 0.0f (including miter_limit=1.0f with +Inf).
+    for (float bad_pad : {nan_f, inf_f, -inf_f, -5.0f}) {
+        // Outside shape by 3 px: misses when bad_pad sanitizes to 0.
+        {
+            caliper_ui::VectorSurface surface;
+            caliper_ui::VectorPointerScreen ptr;
+            ptr.screen_pos = ImVec2(83.0f, 50.0f);
+            surface.begin(nullptr, ImVec2(0, 0), ImVec2(200, 200), ImVec2(0, 0), ptr);
+
+            caliper_ui::FillOptions fopts;
+            fopts.id = "box";
+            fopts.hit_padding = bad_pad;
+            CHECK_FALSE(surface.rect_filled(20.0f, 20.0f, 60.0f, 60.0f, IM_COL32(255, 255, 255, 255), fopts));
+
+            caliper_ui::StrokeOptions sopts;
+            sopts.id = "seg";
+            sopts.join = caliper_ui::LineJoin::Miter;
+            sopts.cap = caliper_ui::LineCap::Butt;
+            sopts.miter_limit = 1.0f;
+            sopts.hit_padding = bad_pad;
+            CHECK_FALSE(surface.line(20.0f, 50.0f, 80.0f, 50.0f, IM_COL32(255, 255, 255, 255), 10.0f, sopts));
+            CHECK(surface.finish().empty());
+        }
+        // Inside shape: still hits cleanly even with bad_pad.
+        {
+            caliper_ui::VectorSurface surface;
+            caliper_ui::VectorPointerScreen ptr;
+            ptr.screen_pos = ImVec2(50.0f, 50.0f);
+            surface.begin(nullptr, ImVec2(0, 0), ImVec2(200, 200), ImVec2(0, 0), ptr);
+
+            caliper_ui::FillOptions fopts;
+            fopts.id = "box";
+            fopts.hit_padding = bad_pad;
+            CHECK(surface.rect_filled(20.0f, 20.0f, 60.0f, 60.0f, IM_COL32(255, 255, 255, 255), fopts));
+
+            caliper_ui::StrokeOptions sopts;
+            sopts.id = "seg";
+            sopts.join = caliper_ui::LineJoin::Miter;
+            sopts.miter_limit = 1.0f;
+            sopts.hit_padding = bad_pad;
+            CHECK(surface.line(20.0f, 50.0f, 80.0f, 50.0f, IM_COL32(255, 255, 255, 255), 10.0f, sopts));
+            CHECK(surface.finish() == "seg");
+        }
+    }
+
+    // 2. Padded Butt, Square, and Round stroke caps + padded Bevel join (open and closed).
+    auto probe_cap = [](caliper_ui::LineCap cap, float pad, ImVec2 pos) -> bool {
+        caliper_ui::VectorSurface surface;
+        caliper_ui::VectorPointerScreen ptr;
+        ptr.screen_pos = pos;
+        surface.begin(nullptr, ImVec2(0, 0), ImVec2(200, 200), ImVec2(0, 0), ptr);
+        caliper_ui::StrokeOptions sopts;
+        sopts.cap = cap;
+        sopts.hit_padding = pad;
+        sopts.id = "cap";
+        const bool hit = surface.line(20.0f, 50.0f, 80.0f, 50.0f, IM_COL32(255, 255, 255, 255), 10.0f, sopts);
+        surface.finish();
+        return hit;
+    };
+
+    // Butt cap with pad=4 around [20,80] x [45,55]: (83,50) hits, (85,50) misses, far corner (83,58) misses.
+    CHECK(probe_cap(caliper_ui::LineCap::Butt, 4.0f, ImVec2(83.0f, 50.0f)));
+    CHECK_FALSE(probe_cap(caliper_ui::LineCap::Butt, 4.0f, ImVec2(85.0f, 50.0f)));
+    CHECK_FALSE(probe_cap(caliper_ui::LineCap::Butt, 4.0f, ImVec2(83.0f, 58.0f)));
+
+    // Square cap with pad=4 (r=9): extends to x=89, y in [41,59]: corner (88,58) hits, (90,50) misses.
+    CHECK(probe_cap(caliper_ui::LineCap::Square, 4.0f, ImVec2(88.0f, 58.0f)));
+    CHECK_FALSE(probe_cap(caliper_ui::LineCap::Square, 4.0f, ImVec2(90.0f, 50.0f)));
+
+    // Round cap with pad=4 (r=9): (88,50) (dist=8<=9) hits, corner (87,57) (dist=9.9>9) misses.
+    CHECK(probe_cap(caliper_ui::LineCap::Round, 4.0f, ImVec2(88.0f, 50.0f)));
+    CHECK_FALSE(probe_cap(caliper_ui::LineCap::Round, 4.0f, ImVec2(87.0f, 57.0f)));
+
+    // Padded Bevel join on 90-deg corner (20,50)->(100,50)->(100,130), width=10 (bevel (100,45)-(105,50)).
+    const std::vector<ImVec2> corner90 = {
+        ImVec2(20.0f, 50.0f),
+        ImVec2(100.0f, 50.0f),
+        ImVec2(100.0f, 130.0f),
+    };
+    const std::vector<ImVec2> closed_box = {
+        ImVec2(20.0f, 50.0f),
+        ImVec2(100.0f, 50.0f),
+        ImVec2(100.0f, 130.0f),
+        ImVec2(20.0f, 130.0f),
+    };
+    auto probe_bevel = [](const std::vector<ImVec2>& pts, bool closed, float pad, ImVec2 pos) -> bool {
+        caliper_ui::VectorSurface surface;
+        caliper_ui::VectorPointerScreen ptr;
+        ptr.screen_pos = pos;
+        surface.begin(nullptr, ImVec2(0, 0), ImVec2(200, 200), ImVec2(0, 0), ptr);
+        caliper_ui::StrokeOptions sopts;
+        sopts.join = caliper_ui::LineJoin::Bevel;
+        sopts.cap = caliper_ui::LineCap::Butt;
+        sopts.hit_padding = pad;
+        sopts.id = "bevel";
+        const bool hit = surface.polyline_stroked(pts, closed, IM_COL32(255, 255, 255, 255), 10.0f, sopts);
+        surface.finish();
+        return hit;
+    };
+    // (103.5, 46.5) is 1.414 px outside bevel diagonal: misses at pad=0, hits at pad=3.
+    CHECK_FALSE(probe_bevel(corner90, false, 0.0f, ImVec2(103.5f, 46.5f)));
+    CHECK(probe_bevel(corner90, false, 3.0f, ImVec2(103.5f, 46.5f)));
+    // Miter tip (105, 45) is 3.535 px outside bevel diagonal: still misses at pad=3.
+    CHECK_FALSE(probe_bevel(corner90, false, 3.0f, ImVec2(105.0f, 45.0f)));
+    // Same behavior for closed Bevel contour.
+    CHECK_FALSE(probe_bevel(closed_box, true, 0.0f, ImVec2(103.5f, 46.5f)));
+    CHECK(probe_bevel(closed_box, true, 3.0f, ImVec2(103.5f, 46.5f)));
+    CHECK_FALSE(probe_bevel(closed_box, true, 3.0f, ImVec2(105.0f, 45.0f)));
+}
+
 TEST_CASE("ui_vector: unwind after the caller popped the clip leaves the clip stack whole and clears the hit") {
     HeadlessVectorImGui env(true);
     ImDrawList* dl = env.begin_window();
