@@ -4,6 +4,7 @@ import ast
 import json
 import re
 import tomllib
+from decimal import Decimal
 from fnmatch import fnmatchcase
 from pathlib import Path
 
@@ -55,15 +56,34 @@ def codes(root, kind, family):
     return Table(("Code", "Cause"), rows, [source], {"Code"})
 
 
-def limit_value(entry):
+def select(entries, family):
+    """A single prefix selects a family. Space-separated globs span families."""
+    if " " not in family:
+        return [(key, row) for key, row in entries.items() if key.startswith(family + "_")]
+    selected = set()
+    for pattern in family.split():
+        matches = {key for key in entries if fnmatchcase(key, pattern)}
+        if not matches:
+            raise ValueError(f"no active declaration for {pattern!r}")
+        selected.update(matches)
+    return [(key, row) for key, row in entries.items() if key in selected]
+
+
+def limit_value(entry, *, budget=False):
     if "value" in entry:
         value = str(entry["value"])
+    elif budget and entry["derive"]["rule"] == "ram_share":
+        share = Decimal(str(entry["derive"]["share"])) * 100
+        value = f"{share.normalize():f} percent of physical RAM"
     else:
         rule = entry["derive"]
         parameters = ", ".join(f"{k}={v}" for k, v in rule.items() if k != "rule")
         value = f"{rule['rule']} ({parameters})"
     if "floor" in entry:
         value += f", floor {entry['floor']}"
+    if budget and "env" in entry:
+        env = entry["env"]
+        value += f" ({env if isinstance(env, str) else ', '.join(env)})"
     return value
 
 
@@ -73,16 +93,16 @@ def limits(root, kind, family):
         members = [(key, row) for key, row in entries.items()
                    if any(copy["file"] == family for copy in row.get("copies", ()))]
     else:
-        members = [(key, row) for key, row in entries.items() if key.startswith(family + "_")]
+        members = select(entries, family)
     if kind == "settings":
-        # File groups span families. Keep their complete identifiers for lookup.
-        if "/" in family:
+        # Keep complete identifiers when rows do not share one prefix.
+        if "/" in family or " " in family:
             rows = [(key, limit_value(row)) for key, row in members]
             return Table(("Setting", "Value"), rows, [source], {"Setting"})
         rows = [(key.removeprefix(family + "_").replace("_", " ").capitalize(), limit_value(row))
                 for key, row in members]
         return Table(("Setting", "Value"), rows, [source])
-    rows = [(row["summary"], limit_value(row)) for _, row in members]
+    rows = [(row["summary"], limit_value(row, budget=kind == "budgets")) for _, row in members]
     return Table(("Limit", "Value"), rows, [source])
 
 
@@ -146,17 +166,23 @@ def read(name: str, root: Path) -> Table:
         table = Table(("URI or Prefix",), [(uri,) for uri in declarations], [source], {"URI or Prefix"})
     elif name == "schema":
         table = schema(root)
+    elif name == "devices torch":
+        devices = program.load_registry(root, "devices")["devices"]
+        rows = [(device["torch"],) for device in devices.values()]
+        table = Table(("Input Device",), rows, ["registry/devices.toml"], {"Input Device"})
     elif not family:
         raise ValueError(f"unknown registry table {name!r}")
     elif kind == "inputs":
         table = inputs(root, family)
     elif kind in ("codes", "cases"):
         table = codes(root, kind, family)
-    elif kind in ("limits", "settings", "copies"):
+    elif kind in ("limits", "settings", "copies", "budgets"):
         table = limits(root, kind, family)
     elif kind == "env":
         source, entries = active(root, kind)
-        rows = [(key, row["summary"]) for key, row in entries.items() if key.startswith(family + "_")]
+        # Local anchors in the registry refer to its own reference page.
+        reference = Path(program.ENV_DOC_REL).relative_to("docs")
+        rows = [(key, row["summary"].replace("](#", f"](../{reference}#")) for key, row in select(entries, family)]
         table = Table(("Variable", "Effect"), rows, [source], {"Variable"})
     else:
         raise ValueError(f"unknown registry table {name!r}")
