@@ -1,4 +1,4 @@
-"""Only the nine required checks of one merge group can replace a push run."""
+"""Only the ten required checks of one merge group can replace a push run."""
 import subprocess
 import tempfile
 import unittest
