@@ -2845,17 +2845,17 @@ destructive = false
 frame_thread = true
 brief = "Returns the attachment status, step, parameters, and actions of a script run."
 summary = """\
-    Returns the state of the script that the app is attached to: whether one is attached, whether the app may \
-    control it and why not, the run's state and step, its parameters with their values, ranges and pending \
-    values, and its actions. It changes nothing."""
+    Returns the state of the script that the app is attached to, or of the run that run names: whether one is \
+    attached, whether the app may control it and why not, the run's state and step, its parameters with their \
+    values, ranges and pending values, and its actions. It changes nothing."""
 args = '''
 {"type": "object", "additionalProperties": false, "required": [],
   "properties": {
-    "run": {"$use": "run_id", "description": "The run to act on: a managed run's id from run.list, or user for the person's own script; the attached script when absent. The app switches to a run it does not show."}}}'''
+    "run": {"$use": "run_id", "description": "The run to read: a managed run's id from run.list, or user for the person's own script; the attached script when absent. The app keeps the run that it shows."}}}'''
 result = '''
 {"type": "object", "additionalProperties": false, "required": ["attached", "control", "state", "params", "actions"],
   "properties": {
-    "attached": {"type": "boolean", "description": "Whether a script is attached to the app."},
+    "attached": {"type": "boolean", "description": "Whether a script is connected: the script that the app shows, or the run that the argument run names. The field attached of run.list tells which run the app shows."},
     "script": {"type": "string", "description": "The attached script's name; absent when none is attached."},
     "control": {"type": "boolean", "description": "Whether the app may pause the run, set its parameters and run its actions."},
     "why_not": {"type": "string", "description": "When control is false, the reason in one sentence, such as a stream started without control."},

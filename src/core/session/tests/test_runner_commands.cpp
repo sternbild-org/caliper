@@ -388,7 +388,10 @@ TEST_CASE("runner commands: the run commands of M1 act on the run that their arg
     const json st = ok(*f.s, "run.state", {{"run", "train-1"}});
     CHECK(st["script"] == "scripts/train.py");
     CHECK(st["step"] == 7);
+    // A read changes nothing: the app keeps the run that it shows. A command that changes the run also shows it.
+    CHECK(f.runner.shown.empty());
     ok(*f.s, "run.action", {{"name", "caliper.stop"}, {"run", "train-1"}});
+    CHECK(f.runner.shown == std::vector<std::string>{"train-1"});
     CHECK(f.runner.control.sent == std::vector<std::string>{"run caliper.stop"});
     CHECK(err(*f.s, "run.pause", {{"op", "pause"}, {"run", "other"}}) == kRunNotFound);
     CHECK(f.runner.controls_asked == std::vector<std::string>{"train-1", "train-1", "other"});

@@ -6,8 +6,9 @@ endif()
 
 # The recording backend validates generated layouts without a device.
 caliper_module_tests(recording SOURCES ../../tests/interface/test_gfx_layer.cpp
-    LIBS caliper_gfx caliper_colormaps)
+    LIBS caliper_gfx)
 caliper_module_tests(colormaps SOURCES ../../tests/interface/test_colormap_keys.cpp
+        colormaps/tests/test_colormap_tables.cpp
     LIBS caliper_colormaps caliper_wire)
 if(WIN32)
     add_library(caliper_test_load STATIC ../../tests/interface/platform/load_win.cpp)
@@ -35,7 +36,7 @@ if(APPLE)
     set_tests_properties(caliper_shader_tests PROPERTIES LABELS "gfx" TIMEOUT 0 SKIP_RETURN_CODE 77 RESOURCE_LOCK gpu)
 endif()
 
-# caliper_wgsl_tests: the runtime WGSL compiler (tools/shaders/caliper-wgsl) through its C
+# caliper_wgsl_tests: the runtime WGSL compiler (src/compute/wgsl) through its C
 # interface: one valid compute program validates and translates to MSL and SPIR-V, built-in
 # programs translate byte for byte as the developer-time driver did, invalid sources fail with
 # their message and place, and a caught panic returns an error. The panic check runs only when

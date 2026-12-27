@@ -137,7 +137,7 @@ CMAKE_OSX_DEPLOYMENT_TARGET = "14.0"
 # DuckDB links its json extension. The builder's other targets are not built
 # (build.targets) or installed (install.components).
 CALIPER_WITH_BUILDER = "ON"
-# The runtime WGSL compiler (tools/shaders/caliper-wgsl), built from source with cargo and
+# The runtime WGSL compiler (src/compute/wgsl), built from source with cargo and
 # linked statically into caliper._producer, thus the build needs Rust (cmake/CaliperWgsl.cmake).
 CALIPER_WGSL_FROM_SOURCE = "ON"
 

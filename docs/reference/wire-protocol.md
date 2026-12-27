@@ -397,6 +397,7 @@ The folder `tests/support/fixtures/wire_v3` holds test data that every codec imp
 | `ping_future.bin`, `unknown_type.bin` | Frames from a later minor version, with unknown flags, keys and type, which a 3.0 decoder accepts and partly ignores |
 | `v3_1/<name>.bin`, `v3_1/<name>.json` | The frames that 3.1 adds, with minor 1: one for each new message type and op, and 3.0 messages with the keys that 3.1 adds |
 | `v3_2/<name>.bin`, `v3_2/<name>.json` | The frames that 3.2 adds, with minor 2 ([Caliper Net 3.2](wire-protocol-3-2.md#golden-frames)) |
+| `section_encoding/<name>.bin` | One SERIES frame with the optional section key `encoding` absent, `null` and 0. Each decoder gives the same section for the three |
 | `invalid/<name>.bin` | A frame every decoder rejects |
 | `invalid/expect.json` | For each invalid frame, the reason and the close code |
 

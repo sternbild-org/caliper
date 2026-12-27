@@ -33,12 +33,14 @@ chmod 600 ~/.caliper-hub-token
 caliper serve --port 7340 --token-file ~/.caliper-hub-token --assets "$ASSETS" --allow-control
 ```
 
-The hub prints its address and writes `hub.json` (mode `0600`) in the app-data folder, or at `$CALIPER_HUB_FILE` when set. With `--token-file`, the browser URL is only in that file, as `url`:
+The hub prints its address and tries to write `hub.json` (mode `0600`) in the app-data folder, or at `$CALIPER_HUB_FILE` when set. With `--token-file`, the browser URL is only in that file, as `url`:
 
 ```text
 viewers   http://127.0.0.1:7340/ (the link is url in <hub file>)
 producers ws://127.0.0.1:7340/v3/stream (address and token in <hub file>)
 ```
+
+If the write fails, the hub prints a warning and continues, and these lines do not name the hub file. [`caliper serve`](../reference/shot-and-serve-commands.md#caliper-serve) describes the effect on producers and viewers.
 
 ## Producer Connection and Session Selection
 
