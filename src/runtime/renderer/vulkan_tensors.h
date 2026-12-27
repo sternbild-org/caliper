@@ -7,7 +7,7 @@
 //
 // Each texture has one event that both sides raise. A frame waits on the GPU
 // for the last write of each image that it draws, and a kernel waits on its
-// stream for the last frame that drew its image. No update waits on the host.
+// stream for the last frame that drew its image. No update waits on the CPU.
 // A second image lets a kernel write while a frame still reads the first.
 //
 // All calls run on the thread of the renderer. A refused update leaves the

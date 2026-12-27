@@ -1,6 +1,6 @@
 // Tensors of a CUDA stream in textures of the Linux renderer (vulkan_tensors.h).
 // Each stream case holds the stream at a gate that only the test opens. A call that
-// waited for the stream on the host would never return. The copy counters of the
+// waited for the stream on the CPU would never return. The copy counters of the
 // renderer show that no value crossed host memory.
 #include "support/gfx/cuda_block.h"
 #include "support/gfx/cuda_tensor.h"
@@ -104,7 +104,7 @@ TEST_CASE("gfx/Linux tensors: the bridge pairs with CUDA and grants streams and 
     CHECK(bk.bridge->caps() == (CALIPER_BRIDGE_CAP_STREAM_ORDERED | CALIPER_BRIDGE_CAP_IMPORT_ALLOC));
 }
 
-TEST_CASE("gfx/Linux tensors: an update follows its stream, and neither the call nor the frame waits on the host") {
+TEST_CASE("gfx/Linux tensors: an update follows its stream, and neither the call nor the frame waits on the CPU") {
     if (!vk_cuda_ready()) CALIPER_SKIP_NO_GPU("no CUDA interop / not single-GPU");
     Backend bk = vk_backend();
     const int w = 67, h = 41, n = w * h;

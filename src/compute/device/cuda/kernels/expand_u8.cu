@@ -4,7 +4,7 @@
 // blue is 0 and a missing alpha is 255. The output for 1, 3 and 4 channels must
 // stay the same bytes as the CPU reference expand_u8_to_rgba8.
 //
-// The host links no toolkit: the build embeds the checked-in PTX. After an edit
+// Caliper links no toolkit: the build embeds the checked-in PTX. After an edit
 // of this file, make the PTX again with:
 //   nvcc -ptx -m64 -arch=sm_75 -o expand_u8.ptx expand_u8.cu
 
