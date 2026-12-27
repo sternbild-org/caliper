@@ -4,7 +4,7 @@
     {
       "name": "native",
       "hidden": true,
-      "description": "Schema 2 supports build and test presets at the CMake 3.20 minimum. Ninja uses one build type per directory. Enable CTest and compile the WGSL source under test.",
+      "description": "Schema 2 supports build and test presets at the CMake 3.20 minimum. This hidden preset shares the test configuration across all native builds. Ninja uses one build type per directory and exports compile_commands.json for the reach check. BUILD_TESTS registers the suites. Compile WGSL from source for its test hooks because prebuilt.cmake lists no archive hashes.",
       "generator": "Ninja",
       "cacheVariables": {
         "BUILD_TESTS": "ON",
@@ -48,7 +48,7 @@
     {
       "name": "diagnostics",
       "hidden": true,
-      "description": "Print failure details because CTest otherwise lists only the failed test names.",
+      "description": "Both test presets inherit this hidden preset to print failure details. CTest otherwise lists only the failed test names.",
       "output": { "outputOnFailure": true }
     },
     { "name": "release", "inherits": "diagnostics", "configurePreset": "release" },
