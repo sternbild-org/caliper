@@ -1,4 +1,5 @@
 #include "protocol/platform/process.h"
+#include "core/command_keys.gen.h"
 // The builder session in the app (app_session.h).
 #include "runtime/interface_engine/luau_checks.h"
 #include "app/builder/app_session.h"
@@ -48,6 +49,8 @@
 #include <utility>
 
 namespace caliper_host {
+
+namespace cmd = caliper_builder::cmd;
 
 namespace {
 
@@ -568,22 +571,23 @@ struct AppSession::Impl {
             if (!im->hooks.detach || !im->hooks.detach(attachment))
                 return failed(cb::kRunNotAttached, "The requested script is no longer attached.");
             im->run_ctl.feed(im->session->events(), true);
-            return cb::CommandOutput::ok({{"detached", true}, {"end", "normal"}});
+            return cb::CommandOutput::ok({{cmd::AppDetachResult::kDetached, true},
+                                          {cmd::AppDetachResult::kEnd, cmd::AppDetachResult::kEndNormal}});
         }
         cb::CommandOutput app_open_tab(const std::string& id) override {
             if (!im->hooks.open_tab) return SessionHost::app_open_tab(id);
             if (auto why = im->hooks.open_tab(id)) return cb::CommandOutput::fail(std::move(why));
-            return cb::CommandOutput::ok({{"id", id}});
+            return cb::CommandOutput::ok({{cmd::AppOpenTabResult::kId, id}});
         }
         cb::CommandOutput app_decide_save(const std::string& question, cb::SaveAnswer answer) override {
             if (!im->hooks.decide_save || !im->hooks.decide_save(question, answer))
                 return failed(caliper_codes::kCommandNotAvailable, "This question is no longer open.", "args.question");
-            return cb::CommandOutput::ok({{"question", question}});
+            return cb::CommandOutput::ok({{cmd::AppDecideSaveResult::kQuestion, question}});
         }
         cb::CommandOutput app_stop_instrument(const std::string& id) override {
             if (!im->hooks.stop_instrument || !im->hooks.stop_instrument(id))
                 return failed(caliper_codes::kCommandNotAvailable, "This instrument has no active process.", "args.id");
-            return cb::CommandOutput::ok({{"stopped", true}});
+            return cb::CommandOutput::ok({{cmd::AppStopInstrumentResult::kStopped, true}});
         }
         cb::CommandOutput app_instruments() override { return im->app_instruments(); }
         // The session always says who asked (app_launch(id, inv) below);
@@ -1155,7 +1159,10 @@ struct AppSession::Impl {
                 error = cb::Error(caliper_codes::kCaptureUnavailable, "The frame could not be encoded as a PNG.");
                 return nullptr;
             }
-            return {{"png_base64", base64(png)}, {"width", width}, {"height", height}, {"unsettled", unsettled}};
+            return {{cmd::CaptureFrameResult::kPngBase64, base64(png)},
+                    {cmd::CaptureFrameResult::kWidth, width},
+                    {cmd::CaptureFrameResult::kHeight, height},
+                    {cmd::CaptureFrameResult::kUnsettled, unsettled}};
         }
     };
 

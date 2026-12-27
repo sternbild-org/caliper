@@ -29,6 +29,7 @@ ARGUMENTS = (
     "catalog.list", "catalog.sample",
 )
 RESULTS = (
+    "app.detach", "app.open_tab", "app.decide_save", "app.stop_instrument", "capture.frame",
     "chat.get",
     "app.launch",
     "instrument.list",
@@ -52,6 +53,7 @@ def _record(schema: dict[str, Any]) -> dict[str, Any]:
 
 # Only these fields supply constants in addition to their JSON names.
 VALUES = {
+    "AppDetachResult": ("end",),
     "BlueprintCheckArgs": ("sizes",),
     "BlueprintCheckGesture": ("op", "button", "dt"),
     "InstrumentListResult": ("origin",),

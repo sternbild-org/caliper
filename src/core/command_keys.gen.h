@@ -353,6 +353,31 @@ struct PanelPlacement {
     static constexpr char kRatio[] = "ratio";
 };
 
+struct AppDetachResult {
+    static constexpr char kDetached[] = "detached";
+    static constexpr char kEnd[] = "end";
+    static constexpr char kEndNormal[] = "normal";
+};
+
+struct AppOpenTabResult {
+    static constexpr char kId[] = "id";
+};
+
+struct AppDecideSaveResult {
+    static constexpr char kQuestion[] = "question";
+};
+
+struct AppStopInstrumentResult {
+    static constexpr char kStopped[] = "stopped";
+};
+
+struct CaptureFrameResult {
+    static constexpr char kPngBase64[] = "png_base64";
+    static constexpr char kWidth[] = "width";
+    static constexpr char kHeight[] = "height";
+    static constexpr char kUnsettled[] = "unsettled";
+};
+
 struct ChatGetResult {
     static constexpr char kHeader[] = "header";
     static constexpr char kStamp[] = "stamp";
