@@ -25,6 +25,31 @@ typedef enum { CALIPER_NET_MSG_BASE = 3 } Message;
         table = wire_protocol.read("messages", self.root)
         self.assertEqual(table.rows, [("0x00ab", "new_kind")])
 
+    def test_base_messages_use_the_direction_of_each_enum_member(self):
+        self.header.write_text("""
+/* Direction: V viewer, P producer, H hub. */
+typedef enum CaliperNetMessageType {
+    CALIPER_NET_MSG_UPDATE = 0x00AB, /* P -> V/H, H -> V   data */
+    CALIPER_NET_MSG_STOP   = 0x0012  /* either   reason */
+} CaliperNetMessageType;
+#define CALIPER_NET_MSG_OTHER 0x00CDu
+""")
+        table = wire_protocol.read("base-messages", self.root)
+        self.assertEqual(table.rows, [
+            ("0x00ab", "update", "producer to viewer or hub, hub to viewer"),
+            ("0x0012", "stop", "either"),
+        ])
+
+    def test_live_colormap_ids_must_match_the_catalog(self):
+        root = Path(__file__).resolve().parents[3]
+        catalog = Path("tools/colors/shared_colors.json")
+        (self.root / catalog).parent.mkdir(parents=True)
+        (self.root / catalog).write_bytes((root / catalog).read_bytes())
+        table = wire_protocol.read("live-wire-colormaps", root)
+        self.header.write_text("".join(f"#define {key} {int(value) + 1}\n" for value, _, key in table.rows))
+        with self.assertRaisesRegex(ValueError, "colormap"):
+            wire_protocol.read("live-wire-colormaps", self.root)
+
     def test_limits_follow_the_current_header(self):
         for value in (1200, 1600):
             self.header.write_text(f"#define CALIPER_NET_AUDIO_MAX_FRAMES {value}u\n")

@@ -20,14 +20,15 @@ A direct server can use the Python sender when the native sender is unavailable 
 
 ## Components
 
-| Component | Role |
+<!-- BEGIN checked wire_protocol roles -->
+| Role | Description |
 |---|---|
-| Producer | The Python process that calls live views, such as a training script or notebook kernel. `caliper.serve()` starts its loopback server. |
-| Viewer | Any client that reads the stream and draws views, such as Caliper JS, a notebook widget, Caliper Viewer (`caliper-viewer`), or Caliper App. |
-| Hub | The `caliper serve` process that relays multiple producers to multiple viewers. |
-| Training Thread | The thread in the producer that executes model steps and calls `caliper` view functions. |
-| Pump | The `caliper.net` Python thread that polls GPU copy events and hands completed bytes to the sender. |
-| Native Sender | The `caliper._netio` C++ module that serves browser assets and sends wire frames without the GIL. |
+| `viewer` | Any client that reads the stream and draws views, such as Caliper JS, a notebook widget, Caliper Viewer (`caliper-viewer`), or Caliper App. |
+| `producer` | The Python process that calls live views, such as a training script or notebook kernel. `caliper.serve()` starts its loopback server. |
+| `hub` | The `caliper serve` process that relays multiple producers to multiple viewers. |
+<!-- END checked wire_protocol roles -->
+
+In the producer, the training thread executes model steps and calls `caliper` view functions. The pump runs on the `caliper.net` Python thread. It polls GPU copy events and passes the completed bytes to the sender. The native sender is the `caliper._netio` C++ module. It serves browser assets and sends wire frames without the GIL.
 
 Multiple producers can stream to one hub, and multiple viewers can watch that hub simultaneously. The hub outlives individual scripts and keeps each ended session inspectable. Any viewer built for `caliper.serve()` connects to a hub unchanged ([Roles and Terms](../reference/wire-protocol.md#roles-and-terms)). [Caliper Net](../reference/wire-protocol.md) defines every version 3 message on the wire.
 
