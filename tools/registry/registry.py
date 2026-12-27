@@ -66,6 +66,7 @@ if __package__:
         env_cpp_const_name,
         render_env_cmake,
         render_env_tools,
+        render_env_shell,
         render_env_header,
         render_env_python,
         render_env_ts,
@@ -78,6 +79,7 @@ else:
         env_cpp_const_name,
         render_env_cmake,
         render_env_tools,
+        render_env_shell,
         render_env_header,
         render_env_python,
         render_env_ts,
@@ -903,7 +905,7 @@ def validate_env(data: dict[str, Any]) -> None:
             raise ValueError(f"{ctx}.area must be one of {allowed_areas}, got {area!r}")
 
         bindings = entry.get("bindings", [])
-        if not isinstance(bindings, list) or any(item not in ("cmake", "python") for item in bindings):
+        if not isinstance(bindings, list) or any(item not in ("cmake", "python", "shell") for item in bindings):
             raise ValueError(f"{ctx}.bindings must be a list of supported tool bindings")
 
         if "config" in entry:
@@ -3111,6 +3113,7 @@ HANDLERS: dict[str, RegistryHandler] = {
             FullTarget(rel=ENV_HEADER_REL, render=render_env_header),
             FullTarget(rel=ENV_PYTHON_REL, render=render_env_python),
             FullTarget(rel=ENV_TS_REL, render=render_env_ts),
+            FullTarget(rel="tools/sanitizers/env.gen.zsh", render=render_env_shell),
             FullTarget(rel="tools/registry/env_gen.py", render=render_env_tools),
             FullTarget(rel="cmake/caliper_env.gen.cmake", render=render_env_cmake),
         ),

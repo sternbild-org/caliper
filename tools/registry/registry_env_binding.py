@@ -148,3 +148,10 @@ def render_env_tools(data: Mapping[str, Any]) -> str:
     for name in _tool_names(data, "python"):
         lines.append(f"{name} = {_py_ts_string_literal(name)}")
     return "\n".join([*lines, ""])
+
+
+def render_env_shell(data: Mapping[str, Any]) -> str:
+    lines = [f"# {_gen_banner('env')}"]
+    for name in _tool_names(data, "shell"):
+        lines.append(f'CALIPER_ENV_{name.removeprefix("CALIPER_")}={name}')
+    return "\n".join([*lines, ""])
