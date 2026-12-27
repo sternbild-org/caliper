@@ -57,7 +57,7 @@ def budgets(defines: dict[str, str]) -> list[tuple[str, str]]:
 
 def read(name: str, root: Path) -> Table:
     source = (root / HEADER).read_text(encoding="utf-8")
-    # Keep line positions for the units in the comments beside the detail limits.
+    # The comments beside declarations supply point dimensions and detail units.
     header = re.sub(r"/\*.*?\*/|//[^\n]*", lambda m: "\n" * m[0].count("\n"), source, flags=re.S)
     lines = source.splitlines()
     defines = {}
@@ -67,12 +67,27 @@ def read(name: str, root: Path) -> Table:
         if macro:
             defines[macro[1]] = macro[2].strip()
             comments[macro[1]] = lines[index]
+        elif re.match(r"\s*CALIPER_NET_KIND_POINTS\s*=", line):
+            comments["KIND_POINTS"] = lines[index]
 
     if name == "connections" or name == "states":
         rows = states(defines, "RUN_LIVE" if name == "connections" else "RUN_NONE")
         return Table(("State",), rows, [HEADER], code={"State"})
     if name == "kinds":
         return Table(("Kind", "Id"), kinds(header), [HEADER])
+    if name == "views":
+        rows = []
+        for kind, _ in kinds(header):
+            if kind != "Points":
+                rows.append((kind,))
+                continue
+            # Each point dimension has its own display and input instructions.
+            declaration = comments.get("KIND_POINTS", "")
+            dims = re.search(r"\bpoints_dims\s+(\d+(?:\s*\|\s*\d+)*)\s*(?:;|\*/|$)", declaration)
+            if not dims:
+                raise ValueError(f"{HEADER}: missing or invalid points_dims")
+            rows.extend((f"{kind}, {dim.strip()}-D",) for dim in dims[1].split("|"))
+        return Table(("View",), rows, [HEADER])
     if name == "extensions":
         rows = [(key.removeprefix("KIND_").capitalize(), str(number(key, value)))
                 for key, value in defines.items() if key.startswith("KIND_")]
