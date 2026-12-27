@@ -32,7 +32,6 @@ New capabilities arrive as new service IDs and never change the base contract. T
 
 A library instrument is compatible with a host only when both use the same toolchain family for the platform.
 
-<!-- by hand: The author explains why the host and instrument must use the same runtime. -->
 | Platform | Compiler and Runtime | Notes |
 |---|---|---|
 | macOS arm64 | AppleClang with libc++ | macOS 14 (Sonoma) or later. The default deployment target is 14.0. A build can set a later target. |

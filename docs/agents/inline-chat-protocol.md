@@ -22,7 +22,6 @@ Before opening the session, the app begins a stacked preview of the open bluepri
    "scope": ["blueprint.get", "panel.patch"]}}}}
 ```
 
-<!-- by hand: The app selects the fields for each target kind, and the agent checks them. -->
 | Target | Fields |
 |---|---|
 | A panel | `{"kind": "panel", "panel": <panel id>}` |
@@ -41,13 +40,12 @@ The answer session id starts with `widget-`. Its `_meta.caliper.widget` repeats 
 
 Before your request, the app sends what the model needs about the target. `build_context_bundle()` builds the bundle from the workspace. It returns the prompt content blocks, the tool scope from [Tool Scope](inline-chat.md#tool-scope), and the `_meta` object for `session/new`.
 
-<!-- by hand: No declaration maps context bundle parts to their content and bounds. -->
 | Part | Content | Bound |
 |---|---|---|
 | Blueprint fragment | The target panel and the sources it binds, through their `from` chains, as canonical TOML. The layout with the panel marked, plus ids, primitives, and titles of other panels | 16 KiB, at most 64 other panels |
 | Source | For each catalog source at the root of those chains, its catalog entry and a sample: 20 table rows or at most 1,024 tensor values | 8 KiB each, at most 4 |
-| Render | The panel as a PNG, 640 by 400, when the model supports vision and the app can draw it | Image byte limit below |
-| Selection | The panel, points or range, selected rows with columns, and range bounds | Selection row and byte limits below |
+| Render | The panel as a PNG, 640 by 400, when the model supports vision and the app can draw it | 1 MiB |
+| Selection | The panel, points or range, selected rows with columns, and range bounds | 1,000 rows, 32 KiB |
 | Loader | For a dropped file, the import loader replaces the blueprint fragment. Separate source blocks can include entries, samples or errors. | 8 KiB |
 | Property | For a property: its path, current value, and its slice of the edit command argument schema beside the fragment | 8 KiB |
 
