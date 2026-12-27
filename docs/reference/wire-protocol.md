@@ -341,7 +341,7 @@ Version 3.2 extends controls with three capabilities over `CONTROLS`, `CONTROL`,
 
 ## Wire Colormaps
 
-Snapshots and scene updates select colormaps by integer ID (`0` to `15`). All 16 live wire colormaps come from `tools/colors/shared_colors.json` and match the `CALIPER_NET_COLORMAP_*` constants in `sdk/c/include/caliper/live_net.h`:
+Snapshots and scene updates select colormaps by integer ID. The live entries in `tools/colors/shared_colors.json` match the `CALIPER_NET_COLORMAP_*` constants in `sdk/c/include/caliper/live_net.h`.
 
 <!-- BEGIN generated wire_protocol live-wire-colormaps -->
 | Id | Name | Constant |
