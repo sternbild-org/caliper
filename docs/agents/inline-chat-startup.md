@@ -14,6 +14,7 @@ The app starts `caliper-agent` as a child process and speaks ACP version 1 on it
 <python> -P -m caliper.agent [--api-file <path>] [--command-table <path>] [--widget-scopes <path>] [options]
 ```
 
+<!-- by hand: The startup parser has no declaration for option groups, arguments or effects. -->
 | Option | Meaning |
 |---|---|
 | `--api-file <path>` | Connection file for Caliper API, which gives the loopback address and a token. The app gives its sidecar a dedicated file with origin `agent`. A session whose `session/new` passes Caliper MCP uses that server's file instead ([Side Chat Use](inline-chat.md#side-chat-use)) |
@@ -23,7 +24,17 @@ The app starts `caliper-agent` as a child process and speaks ACP version 1 on it
 | `--provider claude\|openai-compatible`, `--base-url <url>`, `--model <id>`, `--effort <level>` | Model endpoint, plus the model and effort for new sessions |
 | `--cache-dir <path>` | Folder for the capability cache that `caliper-agent probe` writes. The agent reads the cached answer for the model at startup |
 | `--model-tools yes\|no`, `--model-vision yes\|no`, `--context-length <tokens>` | Explicit model capabilities when the app knows them. Each option overrides the cache |
-| `--widget-requests <n>` | Maximum model requests per widget prompt, from 1 to 20. The default is 6 (see Limits in [Answers](inline-chat-protocol.md#answers)) |
+| `--widget-requests <n>` | Maximum model requests per widget prompt, from 1 to 20. The table below gives the default. See [Answers](inline-chat-protocol.md#answers). |
+
+The following limits apply to each widget prompt by default.
+
+<!-- BEGIN generated registry limits agent_widget_turn -->
+| Limit | Value |
+|---|---|
+| Default maximum model requests per inline widget prompt in Caliper AI. | 6 |
+| Default maximum tool calls per inline widget prompt in Caliper AI. | 8 |
+| Default maximum output tokens per inline widget prompt in Caliper AI. | 8000 |
+<!-- END generated registry limits agent_widget_turn -->
 
 The Claude key reaches the agent in `ANTHROPIC_API_KEY`. The key for an OpenAI-compatible server reaches it in `CALIPER_MODEL_API_KEY`. A key never appears in command-line arguments. The `-P` flag keeps the workspace folder off the Python import path.
 
@@ -90,14 +101,25 @@ For a server on this machine, the probe also queries Ollama `POST /api/show` for
 
 For the Ollama preset, both test requests go to the Ollama chat endpoint with the preset context length, as agent requests do (see [Ollama Chat Endpoint](#ollama-chat-endpoint)). That context length becomes the answer with source `preset`. For Claude, the probe reads the Anthropic models endpoint and spends no tokens. The key comes from the environment, as for the agent.
 
+<!-- by hand: The probe parser has no declaration for option groups, arguments or effects. -->
 | Option | Meaning |
 |---|---|
 | `--preset <id>`, `--provider`, `--base-url` | The provider configuration, as for the agent |
-| `--cache-dir <path>` | Cache answers in `model-capabilities.json` in this folder, and reuse fresh answers (30 days) |
+| `--cache-dir <path>` | Cache answers in `model-capabilities.json` in this folder, and reuse fresh answers within the limits below |
 | `--refresh` | Probe again even when a fresh cache entry exists |
 | `--list-models` | List server models only, with no test requests |
 | `--no-vision-probe` | Skip the image request |
 | `--set tools=yes\|no\|auto`, `--set vision=yes\|no\|auto`, `--set context_length=<tokens>\|auto` | User override stored in the cache until set to `auto`. Sends no network request |
+
+The capability cache has these limits.
+
+<!-- BEGIN generated registry limits agent_capability_cache -->
+| Limit | Value |
+|---|---|
+| Expiry age for cached model capability probe results in Caliper AI. | 30 days |
+| Maximum model entries stored in the capability cache file of Caliper AI. | 256 |
+| Maximum byte size of `model-capabilities.json` loaded by Caliper AI. | 1 MiB |
+<!-- END generated registry limits agent_capability_cache -->
 
 <!-- by hand: The probe response lacks a schema for its fields, nested values, and presence rules. -->
 | Field | Meaning |
