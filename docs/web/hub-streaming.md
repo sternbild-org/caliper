@@ -45,17 +45,7 @@ producers ws://127.0.0.1:7340/v3/stream (address and token in <hub file>)
 From any Python training script on the same machine, call `caliper.connect()` with no arguments. It reads `CALIPER_HUB_URL` first and then `hub.json`, then connects on a background thread through `caliper._netio`:
 
 ```python
-import time
-import numpy as np
-import caliper
-
-hub = caliper.connect()
-for step in range(100):
-    caliper.step(step)
-    caliper.series(1.0 / (step + 1), "loss")
-    caliper.show(np.eye(16, dtype=np.float32) * (step + 1), "diag")
-    time.sleep(0.05)
-caliper.close()
+--8<-- "examples/python/hub_streaming.py:script"
 ```
 
 Open the viewer link (`http://127.0.0.1:7340/?token=<token>`) in a browser. It is `url` in the hub file, and the hub prints it when it started without `--token-file`. When the hub holds one live session, the viewer page attaches to it automatically. When multiple scripts connect at once, append `&session=<session-id>` to the page URL or to `src` to pick one session.
