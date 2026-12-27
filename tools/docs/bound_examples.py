@@ -20,7 +20,7 @@ if not __package__:
 
 from tools.boundaries import git_base
 from tools.docs.check_doc_references import FENCE_RE
-from tools.docs.example_checks import Fence, validators
+from tools.docs.example_checks import Fence, shell, validators
 from tools.docs.markers import blocks, single
 
 KINDS = {"recipe", "fragment", "output"}
@@ -182,6 +182,9 @@ def scan(root, pages, checks, *, base=False):
                     fence = replace(fence, state="included")
                     if not base and not owned(root, source, tests):
                         raise ValueError(f"{source} is missing or has no test owner")
+                elif fence.state == "recipe" and fence.language not in shell.LANGUAGES:
+                    # A data validator can parse the body but cannot check commands.
+                    raise ValueError("this language has no recipe validator")
                 elif fence.language in checks and fence.state in {"no marker", "recipe"}:
                     try:
                         checked = checks[fence.language](fence, root)
