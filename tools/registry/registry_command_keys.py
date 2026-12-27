@@ -28,6 +28,7 @@ ARGUMENTS = (
     "catalog.list", "catalog.sample",
 )
 RESULTS = (
+    "chat.get",
     "app.launch",
     "instrument.list",
     "blueprint.check", "blueprint.validate", "catalog.list", "data.import", "events.wait",
@@ -119,6 +120,10 @@ def render(data: dict[str, Any]) -> str:
         for child in CHILDREN.get(name, ()):
             keys.update(_record(fields[child]))
         lines.extend(_keys(cpp_const_name(name)[1:] + "Result", keys))
+
+    chat = _record(commands["chat.get"].value_schema)
+    item = _record(chat["items"])
+    lines.extend(_keys("ChatPlanEntry", _record(item["plan"])))
 
     # Page snapshots also contain records for other clients. Bind only
     # the run, the stroke receipt and the piece for the native readers.

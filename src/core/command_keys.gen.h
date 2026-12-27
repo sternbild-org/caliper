@@ -334,6 +334,15 @@ struct PanelPlacement {
     static constexpr char kRatio[] = "ratio";
 };
 
+struct ChatGetResult {
+    static constexpr char kHeader[] = "header";
+    static constexpr char kStamp[] = "stamp";
+    static constexpr char kTrimStamp[] = "trim_stamp";
+    static constexpr char kItems[] = "items";
+    static constexpr char kMore[] = "more";
+    static constexpr char kReset[] = "reset";
+};
+
 struct AppLaunchResult {
     static constexpr char kAlreadyOpen[] = "already_open";
     static constexpr char kId[] = "id";
@@ -563,6 +572,12 @@ struct HistoryUndoResult {
     static constexpr char kSteps[] = "steps";
     static constexpr char kCanUndo[] = "can_undo";
     static constexpr char kCanRedo[] = "can_redo";
+};
+
+struct ChatPlanEntry {
+    static constexpr char kContent[] = "content";
+    static constexpr char kPriority[] = "priority";
+    static constexpr char kStatus[] = "status";
 };
 
 struct PageSave {
