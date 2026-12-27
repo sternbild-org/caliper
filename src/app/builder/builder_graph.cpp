@@ -139,7 +139,7 @@ bool BuilderPane::graph_commit_positions(const std::map<std::string, std::pair<d
     NodeEditPlan plan = plan_commit_node_positions(open_->blueprint, positions);
     if (plan.refusal) {
         if (plan.refusal.code == caliper_codes::kBuilderNothing) {
-            error_ = {};
+            inputs_.set_error({});
             return true;
         }
         return refuse(plan.refusal);

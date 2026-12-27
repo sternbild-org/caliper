@@ -70,15 +70,15 @@ void BuilderPane::update() {
     if (!port_->ready()) return;
     finish_inputs();
     if (const auto result = save_.finish()) {
-        if (!result->ok) error_ = result->error;
-        else { error_ = {}; reread(); }
+        if (!result->ok) inputs_.set_error(result->error);
+        else { inputs_.set_error({}); reread(); }
     }
     // The import's answer: the sources it made are selected.
     if (import_ && import_->wait_for(std::chrono::seconds(0)) == std::future_status::ready) {
         const CommandResult r = import_->get();
         import_.reset();
         if (!r.ok) {
-            error_ = r.error;
+            inputs_.set_error(r.error);
         } else {
             fresh_.clear();
             fresh_loaders_.clear();
@@ -91,8 +91,8 @@ void BuilderPane::update() {
             refused_.clear();
             for (const auto& f : r.result().value("refused", json::array()))
                 refused_.push_back({f.value("path", ""), f.value("code", caliper_codes::kLoaderRefused), f.value("message", "")});
-            if (!refused_.empty()) error_ = Error(refused_[0].code, refused_[0].message, refused_[0].path);
-            else error_ = {};
+            if (!refused_.empty()) inputs_.set_error(Error(refused_[0].code, refused_[0].message, refused_[0].path));
+            else inputs_.set_error({});
             if (!fresh_.empty()) select(fresh_.front());
         }
     }
@@ -147,7 +147,7 @@ void BuilderPane::update_piece_list() {
     auto reply = piece_list_->get();
     piece_list_.reset();
     if (!reply.ok) {
-        error_ = std::move(reply.error);
+        inputs_.set_error(std::move(reply.error));
         return;
     }
     if (pieces_ == reply.result()) return;
@@ -226,7 +226,7 @@ const blueprint::Source* BuilderPane::blueprint_source() const {
 // ---- sending ----------------------------------------------------------------------------
 
 bool BuilderPane::refuse(Error e) {
-    error_ = std::move(e);
+    inputs_.set_error(std::move(e));
     return false;
 }
 
@@ -250,11 +250,6 @@ bool BuilderPane::blocked() {
     return false;
 }
 
-void BuilderPane::record_sent(const CommandInvocation& inv) {
-    sent_.push_back(inv);
-    if (sent_.size() > 256) sent_.erase(sent_.begin());
-}
-
 PanePlan BuilderPane::simulate(std::vector<CommandInvocation> commands) const {
     return builder_plan::simulate(std::move(commands), open_ ? &open_->blueprint : nullptr, *port_);
 }
@@ -264,22 +259,22 @@ bool BuilderPane::run_plan(PanePlan plan, const std::string& merge) {
     if (plan.refusal) return refuse(plan.refusal);
     if (plan.commands.empty()) return refuse(Error(caliper_codes::kBuilderNothing, "The gesture changes nothing.", ""));
     if (plan.after && open_ && *plan.after == open_->blueprint && !in_gesture()) {
-        error_ = {};
+        inputs_.set_error({});
         return true;   // nothing to change
     }
     const std::string group = gesture_.group();
     const std::string key = gesture_.merge_key(merge);
-    if (std::any_of(inputs_.begin(), inputs_.end(), [](const auto& input) { return input.changes_document; }))
+    if (inputs_.document_pending())
         return refuse(Error(caliper_codes::kCommandBusy, "The previous edit still awaits a reply."));
     for (auto& edit : plan.commands) {
-        edit.origin = origin_;
+        edit.origin = inputs_.origin();
         edit.group = group;
         if (plan.commands.size() == 1) edit.merge_key = key;
-        record_sent(edit);
+        inputs_.record_sent(edit);
     }
     plan.after.reset();
     auto reply = port_->submit_edits(plan.commands);
-    inputs_.push_back({std::move(reply), true, std::move(plan)});
+    inputs_.track(std::move(reply), true, std::move(plan));
     return finish_inputs();
 }
 
@@ -328,7 +323,7 @@ bool BuilderPane::drop(const DragPayload& payload, const DropHit& hit) {
     if (blocked()) return false;
     PanePlan plan = plan_drop(payload, hit);
     if (payload.kind == DragPayload::Kind::panel && plan.after && open_ && *plan.after == open_->blueprint) {
-        error_ = {};
+        inputs_.set_error({});
         return true;   // dropped where it was
     }
     return run_plan(std::move(plan));
@@ -372,10 +367,10 @@ bool BuilderPane::set_layout_locked(bool locked) {
     if (blocked()) return false;
     if (locked == layout_locked()) return true;
     if (!build_) end_gesture();
-    const cb::CommandOrigin before = origin_;
-    origin_ = build_ ? CommandOrigin::builder : CommandOrigin::ui;
+    const cb::CommandOrigin before = inputs_.origin();
+    inputs_.set_origin(build_ ? CommandOrigin::builder : CommandOrigin::ui);
     const bool ok = run_plan(properties().lock(locked));
-    origin_ = before;
+    inputs_.set_origin(before);
     return ok;
 }
 
@@ -455,7 +450,7 @@ bool BuilderPane::set_source_id(const std::string& id) {
         return refuse(Error(caliper_codes::kSourceExists, "The blueprint already has a source " + id + "; choose another id.", ""));
     selection_.propose(r->key, id);
     drop_.clear_primitives();
-    error_ = {};
+    inputs_.set_error({});
     return true;
 }
 
@@ -577,10 +572,10 @@ bool BuilderPane::remove_panel(const std::string& id) {
     if (!open_->blueprint.find_panel(id))
         return refuse(Error(caliper_codes::kBlueprintUnknownPanel, "The open blueprint has no panel " + id + ".", "id"));
     if (!build_) end_gesture();
-    const cb::CommandOrigin before = origin_;
-    origin_ = build_ ? CommandOrigin::builder : CommandOrigin::ui;
+    const cb::CommandOrigin before = inputs_.origin();
+    inputs_.set_origin(build_ ? CommandOrigin::builder : CommandOrigin::ui);
     const bool ok = run_plan(properties().remove_panel(id));
-    origin_ = before;
+    inputs_.set_origin(before);
     if (ok && selection_.panel() == id) selection_.focus_panel({});
     return ok;
 }
@@ -629,11 +624,11 @@ bool BuilderPane::set_draft(std::string text) {
     }
     const auto check = draft_.validate(port_->resolver());
     if (check.error) {
-        error_ = check.error;
+        inputs_.set_error(check.error);
         return false;
     }
     if (open_ && check.blueprint == open_->blueprint) {
-        error_ = {};
+        inputs_.set_error({});
         return true;   // the same blueprint, written another way
     }
     const bool own = in_gesture();
@@ -661,35 +656,32 @@ bool BuilderPane::move_history(const char* name) {
     end_gesture();
     if (draft_pending()) set_editing(false);
     auto inv = invocation(name, json::object());
-    inv.origin = origin_;
+    inv.origin = inputs_.origin();
     return submit_input(std::move(inv), true);
 }
 
 bool BuilderPane::submit_input(CommandInvocation inv, bool changes_document) {
     // A reply can arrive during draw. Keep each click and key press behind that reply.
-    record_sent(inv);
-    inputs_.push_back({port_->submit(std::move(inv)), changes_document, std::nullopt});
+    inputs_.record_sent(inv);
+    inputs_.track(port_->submit(std::move(inv)), changes_document);
     return finish_inputs();
 }
 
 bool BuilderPane::finish_inputs() {
     bool ok = true;
-    // The frame must return to the drain before it can observe a pending result.
-    while (!inputs_.empty() && inputs_.front().result.wait_for(std::chrono::seconds(0)) == std::future_status::ready) {
-        const auto result = inputs_.front().result.get();
-        const bool changed = inputs_.front().changes_document;
-        auto plan = std::move(inputs_.front().plan);
-        inputs_.pop_front();
+    while (auto reply = inputs_.take()) {
+        const auto& result = reply->result;
+        const bool changed = reply->changes_document;
         if (!result.ok) {
             if (changed) reread();
             ok = refuse(result.error);
             continue;
         }
-        error_ = {};
+        inputs_.set_error({});
         // Live values come from the run. Only a document edit replaces the editor text.
         if (!changed) continue;
         reread();
-        if (plan) finish_plan(*plan);
+        if (reply->plan) finish_plan(*reply->plan);
         if (editing() && !draft_pending()) draft_.set_text(open_ ? open_->text : std::string());
     }
     return ok;
@@ -718,9 +710,9 @@ bool BuilderPane::save_current() {
     if (open_->path) args["overwrite"] = true;
     args["document_id"] = open_->document_id;
     auto inv = invocation("instrument.save", args);
-    record_sent(inv);
+    inputs_.record_sent(inv);
     save_.start(port_->submit(std::move(inv)));
-    error_ = {};
+    inputs_.set_error({});
     return true;
 }
 
@@ -733,9 +725,9 @@ bool BuilderPane::drop_files(const std::vector<std::string>& paths) {
     inv.origin = CommandOrigin::ui;  // The person chose the files in the window.
     inv.group = next_group();
     refused_.clear();
-    record_sent(inv);
+    inputs_.record_sent(inv);
     import_ = port_->submit(std::move(inv));
-    error_ = {};
+    inputs_.set_error({});
     return true;
 }
 

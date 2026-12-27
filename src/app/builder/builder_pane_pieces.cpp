@@ -40,10 +40,10 @@ bool BuilderPane::run_piece_command(const char* name, json args) {
     caliper_builder::CommandInvocation command;
     command.name = name;
     command.args = std::move(args);
-    command.origin = origin_;
+    command.origin = inputs_.origin();
     if (command.name == "piece.remove") command.group = next_group();
-    record_sent(command);
-    error_ = {};
+    inputs_.record_sent(command);
+    inputs_.set_error({});
     piece_commands_.submit(*port_, std::move(command));
     if (!finish_piece_command()) return piece_commands_.pending();
     update();
@@ -97,7 +97,7 @@ void BuilderPane::draw_piece_actions() {
         piece_dialog_.prepare_manifest();
         chosen = true;
     }
-    if (chosen) error_ = {};
+    if (chosen) inputs_.set_error({});
     const auto confirm = [this] {
         const auto& pin = piece_dialog_.pin();
         switch (piece_dialog_.action()) {
@@ -108,7 +108,7 @@ void BuilderPane::draw_piece_actions() {
         }
     };
     if (piece_dialog_draw::draw(piece_dialog_, chosen, piece_commands_.pending(), item, confirm))
-        piece_dialog_draw::finish(piece_dialog_.action(), error_, piece_commands_.changed(), item);
+        piece_dialog_draw::finish(piece_dialog_.action(), error(), piece_commands_.changed(), item);
 }
 
 }  // namespace caliper_host

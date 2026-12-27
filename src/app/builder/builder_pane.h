@@ -71,6 +71,7 @@
 #include "app/builder/builder_sources.h"
 #include "app/builder/builder_plan.h"
 #include "app/builder/builder_gesture.h"
+#include "app/builder/builder_inputs.h"
 #include "app/builder/builder_selection.h"
 #include "app/builder/builder_pane_pieces.h"
 #include "app/builder/builder_piece_dialog.h"
@@ -100,7 +101,6 @@
 
 #include <chrono>
 #include <cstdint>
-#include <deque>
 #include <functional>
 #include <future>
 #include <map>
@@ -350,9 +350,9 @@ public:
 
     // The last gesture's error: refused before anything was sent, or the
     // command's own; empty after one that succeeded.
-    const caliper_builder::Error& error() const { return error_; }
+    const caliper_builder::Error& error() const { return inputs_.error(); }
     // The commands the pane has sent, newest last (at most 256), for tests.
-    const std::vector<caliper_builder::CommandInvocation>& sent() const { return sent_; }
+    const std::vector<caliper_builder::CommandInvocation>& sent() const { return inputs_.sent(); }
 
     // ---- the ImGui side (frame thread; builder_pane_draw.cpp)
     // The page bar puts secondary builder actions under More when space is short.
@@ -408,7 +408,6 @@ private:
     bool run_plan(PanePlan plan, const std::string& merge = {});
     PanePlan simulate(std::vector<caliper_builder::CommandInvocation> commands) const;
     void finish_plan(const PanePlan& plan);
-    void record_sent(const caliper_builder::CommandInvocation& inv);
     bool refuse(caliper_builder::Error e);
     bool blocked();
     void reread();
@@ -455,17 +454,8 @@ private:
 
     std::optional<std::future<caliper_builder::CommandResult>> import_;
     BuilderSave save_;
-    struct PendingInput {
-        std::future<caliper_builder::CommandResult> result;
-        bool changes_document;
-        std::optional<PanePlan> plan;
-    };
-    std::deque<PendingInput> inputs_;
+    BuilderInputs inputs_;
     std::vector<Refused> refused_;
-
-    caliper_builder::Error error_;
-    std::vector<caliper_builder::CommandInvocation> sent_;
-    caliper_builder::CommandOrigin origin_ = caliper_builder::CommandOrigin::builder;
 
     // Caches, dropped whenever the open blueprint, the catalog or the selection change.
     BuilderDrop drop_;

@@ -443,7 +443,7 @@ Demo Checkout and Demo Environment each supply one operation for both installati
 | Text Fields | `builder_fields` (done) | Text buffer for each field with focus | Frame | Move |
 | Gesture | `builder_gesture` (done) | Group prefix, count, current group and merge name | Frame | Move |
 | Item Rectangles | `builder_items` (done) | Rectangles of the bar, pane and graph for one frame | Frame | Owner First |
-| Edit Replies | `builder_inputs` | Pending edits, commands sent, their origin and last error | Frame | Owner First |
+| Edit Replies | `builder_inputs` (done) | Pending edits, commands sent, their origin and last error | Frame | Owner First |
 | Pane Selection | `builder_selection` (done) | Row, column, panel and source focus, last page focus and proposed source names | Frame | Owner First |
 | Piece List | `builder_piece_list` | Scan request, last result and revisions of the files and result | Frame | Owner First |
 | Piece Commands | `builder_pane_pieces` (done) | Request and result until the dialog takes the result | Frame | Owner First |

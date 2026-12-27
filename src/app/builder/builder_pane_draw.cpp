@@ -204,8 +204,8 @@ void BuilderPane::page_bar(float max_width, bool in_popup) {
 }
 
 std::optional<caliper_ui::StatusItem> BuilderPane::error_status_item() const {
-    if (!build_ || !error_ || error_.code == caliper_codes::kBuilderNothing) return std::nullopt;
-    return caliper_ui::StatusItem{caliper_ui::StatusFact::refusal, error_.code, error_.message, "status:builder-error"};
+    if (!build_ || !error() || error().code == caliper_codes::kBuilderNothing) return std::nullopt;
+    return caliper_ui::StatusItem{caliper_ui::StatusFact::refusal, error().code, error().message, "status:builder-error"};
 }
 
 bool BuilderPane::keys(bool escape) {

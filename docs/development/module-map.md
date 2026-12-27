@@ -94,6 +94,8 @@ In `src/app/builder/`, `builder_port.h` defines how the pane reads the document 
 
 `builder_items.cpp` records the item rectangles for the page bar, pane and graph. Each draw pass clears its own items.
 
+`builder_inputs.cpp` keeps the command origin, history and last error. It returns each reply with its edit plan in submission order.
+
 `builder_selection.cpp` tracks the selected row, column and focus. It maps proposed names to blueprint sources after an edit.
 
 `builder_pane_pieces.cpp` submits piece commands and reports a source or a workspace change to the dialog.
