@@ -27,6 +27,8 @@ import time
 
 import numpy as np
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "support"))
+
 from agent_instrument import Fail, Mcp, ROOT, Session
 from platforms.desktop import AppLog, NoGpu, check_gpu
 from class_separation_instrument import DEFAULT_DATA_DIR, EXAMPLE_DIR, find_built

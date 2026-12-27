@@ -23,7 +23,11 @@ from hashlib import sha256
 
 import numpy as np
 
-from agent_instrument import Fail, Mcp, ROOT, Session, build_parser
+ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / "tests" / "support"))
+sys.path.insert(0, str(ROOT / "sdk" / "python"))
+
+from agent_instrument import Fail, Mcp, Session, build_parser
 from platforms.desktop import NoGpu, check_gpu, check_renderer, stock_runtime
 from caliper._net import redact
 from class_separation_instrument import Fail as ClassHistoryFail, check_probe_history

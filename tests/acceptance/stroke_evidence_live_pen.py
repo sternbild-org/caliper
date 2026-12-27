@@ -25,6 +25,7 @@ from stroke_evidence_proof import (
 
 
 ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / "tests" / "support"))
 SUITE = "caliper_stroke_evidence_live_pen_acceptance"
 STOCK_STEPS = 400
 STOCK_ARGS = ["--mode", "app", "--lr", "0.1", "--probe-every", "2", "--steps", "400", "--seed", "1"]
