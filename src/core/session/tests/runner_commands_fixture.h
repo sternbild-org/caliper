@@ -56,6 +56,7 @@ struct FakeRunner final : ModelRunner {
     std::vector<std::pair<std::string, double>> stops;
     std::vector<std::pair<std::string, int>> log_calls;
     std::vector<std::string> controls_asked;
+    std::vector<std::string> shown;   // the runs that show_run() named
     FakeControl control;   // the control of the run "train-1"
     std::vector<InterventionPoint> points;   // what intervention_points() lists for every run
     std::vector<std::string> points_asked;
@@ -111,6 +112,10 @@ struct FakeRunner final : ModelRunner {
         if (run == "train-1") return &control;
         *error = Error(kRunNotFound, "There is no run " + run + ".");
         return nullptr;
+    }
+    Error show_run(const std::string& run) override {
+        shown.push_back(run);
+        return {};
     }
 };
 

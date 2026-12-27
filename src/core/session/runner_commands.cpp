@@ -742,6 +742,9 @@ CommandOutput run_command(const CommandContext& context, RunControl* control, Mo
         if (!error) error = fail(kRunNotFound, "There is no run " + run + "; run.list lists the runs.", "args.run");
         return CommandOutput::fail(std::move(error));
     }
+    // The person sees the run that a command changes. A read changes nothing, also not what the app shows.
+    if (is_run_control(context.invocation.name))
+        if (Error e = runner->show_run(run)) return CommandOutput::fail(std::move(e));
     return run_command(context, target);
 }
 
