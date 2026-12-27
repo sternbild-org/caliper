@@ -1208,15 +1208,18 @@ The instrument page uses the Sternbild `ground` style through `sternbild::apply_
 
 Caliper pins one immutable Luau release through a shared `FetchContent` helper in `cmake/Dependencies.cmake`. The root native build and `web/wasm/CMakeLists.txt` (via `CALIPER_DEPENDENCIES_DECLARATIONS_ONLY=ON`) consume that same pin and tarball hash. Native and WebAssembly builds thus execute identical bytecode and type-solver semantics.
 
+<!-- BEGIN generated build luau pin -->
 | Property | Pinned Value |
 |---|---|
-| Upstream Project | Luau (`luau-lang/luau`) |
+| Upstream Project | `luau-lang/luau` |
 | Version and Git Tag | `0.748` |
-| Commit SHA | `3d91c9d5c280c95bfc4be63aac46012cf861d394` |
 | Tarball SHA-256 | `810b13d1480a7a2efa66fe356d7e551d2ba3548823a69a4df5a6597f2beb35e5` |
-| CMake Integration | `cmake/Dependencies.cmake` (`FetchContent` with `URL_HASH SHA256=...`) |
-| Build Flags | `LUAU_BUILD_CLI=OFF`, `LUAU_BUILD_TESTS=OFF`, `LUAU_BUILD_WEB=OFF`, `LUAU_WERROR=OFF`, `LUAU_EXTERN_C=OFF` |
-| License | MIT License (`Copyright (c) 2019-2026 Roblox Corporation; Copyright (c) 1994-2019 Lua.org, PUC-Rio`) |
+| Build Flags | `LUAU_BUILD_CLI=OFF, LUAU_BUILD_TESTS=OFF, LUAU_BUILD_WEB=OFF, LUAU_WERROR=OFF, LUAU_STATIC_CRT=OFF, LUAU_EXTERN_C=OFF, LUAU_BUILD_SHARED=OFF` |
+<!-- END generated build luau pin -->
+
+The Luau tag identifies commit `3d91c9d5c280c95bfc4be63aac46012cf861d394`. The `FetchContent` helper in `cmake/Dependencies.cmake` verifies the archive with `URL_HASH SHA256=...`.
+
+MIT License (`Copyright (c) 2019-2026 Roblox Corporation; Copyright (c) 1994-2019 Lua.org, PUC-Rio`)
 
 The MIT License permits static use inside native Caliper App binaries and `caliper-views.wasm`. It is fully compatible with Caliper's Apache License 2.0.
 

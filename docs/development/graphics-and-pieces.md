@@ -77,13 +77,15 @@ Three verification levels prove exactness against `tests/support/shaders/colorma
 
 The graphics layer keeps core WGSL compute shaders in `src/gpu/shaders/` and translates them at developer time into committed headers under `src/gpu/shaders/generated/`. Normal C++ builds include those headers directly without a Rust toolchain. Piece shaders live in `src/compute/programs/library/pieces/` instead and compile at runtime through the piece pipeline.
 
+<!-- BEGIN checked build shader paths -->
 | Path | Role |
 |---|---|
 | `src/gpu/shaders/common/` | Shared integer-key colormap module (`colormap.wgsl`) |
-| `src/gpu/shaders/compute/` | Compute kernels (`colormap_texture.wgsl`, `fill_texture.wgsl`) |
 | `src/gpu/shaders/tests/` | Test-only shader programs (`colormap_probe.wgsl`) |
+| `src/gpu/shaders/compute/` | Compute kernels (`colormap_texture.wgsl`, `fill_texture.wgsl`) |
 | `src/gpu/shaders/manifest.json` | Ordered program list, source lists, target outputs, `hand_written` overrides, and `fast_math` flags |
 | `src/gpu/shaders/generated/` | Committed WGSL, MSL, SPIR-V, uniform, and program table headers in `caliper_gfx::shaders` |
+<!-- END checked build shader paths -->
 
 `tools/shaders/generate.py` concatenates each program's sources in manifest order and runs the Rust crate `tools/shaders/naga-driver/`. Both `tools/shaders/naga-driver/Cargo.toml` and `tools/shaders/caliper-wgsl/Cargo.toml` pin Naga `=31.0.1` with aligned lockfiles so build-time shaders and runtime programs share one translator. For each program, the script writes `<program>_wgsl.h`, `<program>_msl.h`, and `<program>_spv.h`. Across all programs, it writes `uniforms.h` (with `static_assert` layout checks), `programs.h` (`ProgramId`, `EntryDesc`, `BindingDesc`), per-backend tables (`programs_metal.h`, `programs_vulkan.h`, `programs_webgpu.h`), and `programs.json`.
 

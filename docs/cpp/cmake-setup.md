@@ -24,15 +24,26 @@ cmake --install cmake-build-notorch --prefix <prefix> --component cpp
 
 Both `caliper_producer_shared` and `caliper_embed` install optionally when built, so a headless build of `caliper_cpp` alone also installs cleanly. On Apple Silicon macOS, release archives also distribute the prebuilt prefix as `Caliper-cpp-macos-arm64.tar.gz`. Extracting that archive into `<dir>` creates a top-level `caliper-cpp/` prefix folder, so pass `-DCMAKE_PREFIX_PATH=<dir>/caliper-cpp` to CMake. The `cpp` component places these files under `<prefix>`:
 
-| Installed Path | Contents |
-|---|---|
-| `<prefix>/lib/libcaliper_cpp.dylib` (macOS) | Headless C++17 sender library (`libcaliper_cpp.so` on Linux) |
-| `<prefix>/bin/caliper_cpp.dll`, `<prefix>/lib/caliper_cpp.lib` | Headless sender DLL and import library on Windows |
-| `<prefix>/lib/libcaliper_producer.dylib` (macOS) | Optional Metal producer runtime loaded via `dlopen` on demand |
-| `<prefix>/lib/libcaliper_embed.dylib` (macOS) | Optional view runtime (`caliper_embed.dll` and `.lib` on Windows) |
-| `<prefix>/include/caliper-cpp/caliper/` | Public C++17 headers (`caliper.hpp`, `torch.hpp`, `embed.hpp`) and C headers |
-| `<prefix>/lib/cmake/Caliper/` | `CaliperConfig.cmake`, `CaliperConfigVersion.cmake`, and `CaliperTargets.cmake` |
-| `<prefix>/share/caliper-cpp/` | `LICENSE` and `NOTICE` |
+<!-- BEGIN checked build cpp installation -->
+| Destination | Install Rule | Output Name or Files | Contents |
+|---|---|---|---|
+| `lib/` | `LIBRARY` | `caliper_cpp` | Headless C++17 sender, `libcaliper_cpp.dylib` on macOS or `libcaliper_cpp.so` on Linux |
+| `lib/` | `ARCHIVE` | `caliper_cpp` | Windows import library `caliper_cpp.lib` |
+| `bin/` | `RUNTIME` | `caliper_cpp` | Windows sender `caliper_cpp.dll` |
+| `lib/` | `LIBRARY OPTIONAL` | `caliper_producer` | On macOS, the sender loads `libcaliper_producer.dylib` with `dlopen` when it needs the Metal producer. |
+| `include/caliper-cpp/caliper/` | `FILES` | `caliper.hpp, torch.hpp, live_net.h` | Public C++17 headers and the C header for Caliper Net |
+| `include/caliper-cpp/caliper/detail/` | `FILES` | `torch_device.hpp, run_link.hpp` | Device and run interfaces |
+| `include/caliper-cpp/caliper/detail/` | `FILES` | `torch_tensor.hpp` | Tensor adapter |
+| `include/caliper-cpp/caliper/detail/` | `FILES` | `local_stream.hpp, torch_stream.hpp` | Linux stream headers |
+| `lib/` | `LIBRARY OPTIONAL` | `caliper_embed` | macOS view runtime `libcaliper_embed.dylib` |
+| `lib/` | `ARCHIVE OPTIONAL` | `caliper_embed` | Windows import library `caliper_embed.lib` |
+| `bin/` | `RUNTIME OPTIONAL` | `caliper_embed` | Windows view runtime `caliper_embed.dll` |
+| `include/caliper-cpp/caliper/` | `FILES` | `embed.hpp, embed.h, live.h, live_views.h, tensor.h, arrow_c.h` | C++17 wrapper and C headers when the build defines the embed target on macOS or Windows |
+| `include/caliper-cpp/caliper/services/` | `DIRECTORY` | `sdk/instrument/include/caliper/services/` | Service headers for the same target |
+| `lib/cmake/Caliper/` | `EXPORT` | `CaliperTargets.cmake` | Sender target |
+| `lib/cmake/Caliper/` | `FILES` | `CaliperConfig.cmake, CaliperConfigVersion.cmake` | Package configuration and version |
+| `share/caliper-cpp/` | `FILES` | `LICENSE, NOTICE` | License and notices |
+<!-- END checked build cpp installation -->
 
 ## Headless Target Configuration
 

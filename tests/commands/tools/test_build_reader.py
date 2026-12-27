@@ -53,3 +53,22 @@ add_executable(caliper
         source.write_text('cmake_parse_arguments(PARSE_ARGV 1 arg "FLAG" "ONE;TWO" "MANY")')
         self.assertEqual(build.read("instrument arguments", self.root).rows,
                          [("FLAG",), ("ONE",), ("TWO",), ("MANY",)])
+
+    def test_installation_follows_each_artifact_and_its_component(self):
+        source = self.root / "cmake/CaliperEmbed.cmake"
+        source.parent.mkdir()
+        source.write_text("""
+set_target_properties(view PROPERTIES OUTPUT_NAME canvas EXPORT_NAME View)
+install(TARGETS view EXPORT ViewTargets
+    LIBRARY DESTINATION libs COMPONENT embed OPTIONAL
+    ARCHIVE DESTINATION dev COMPONENT headers
+    RUNTIME DESTINATION bin COMPONENT embed)
+install(EXPORT ViewTargets NAMESPACE V:: DESTINATION configs COMPONENT embed)
+install(FILES src/view.h src/core.h DESTINATION include COMPONENT embed)
+""")
+        self.assertEqual(build.read("embed installation", self.root).rows, [
+            ("libs/", "LIBRARY OPTIONAL", "canvas"),
+            ("bin/", "RUNTIME", "canvas"),
+            ("configs/", "EXPORT", "ViewTargets.cmake"),
+            ("include/", "FILES", "view.h, core.h"),
+        ])
