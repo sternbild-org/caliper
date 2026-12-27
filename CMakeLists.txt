@@ -1183,6 +1183,10 @@ if(BUILD_TESTS)
             "${CMAKE_SOURCE_DIR}/tools/registry/registry.py" --check --root "${CMAKE_SOURCE_DIR}")
         add_test(NAME caliper_registry_script COMMAND "${Python3_EXECUTABLE}"
             "${CMAKE_SOURCE_DIR}/tests/commands/tools/test_registry.py")
+        add_test(NAME caliper_intervention_limit COMMAND "${Python3_EXECUTABLE}"
+            -m unittest tests.commands.tools.test_intervention_limit
+            WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}")
+        set_tests_properties(caliper_intervention_limit PROPERTIES LABELS "boundary" TIMEOUT 0)
         set_tests_properties(caliper_registry caliper_registry_script PROPERTIES LABELS "boundary" TIMEOUT 0)
         # The native jobs can test the host services without Torch or a Python extension.
         add_test(NAME caliper_python_host_services COMMAND "${Python3_EXECUTABLE}"

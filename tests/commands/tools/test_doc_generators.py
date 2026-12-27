@@ -105,7 +105,7 @@ class McpGeneratorTest(unittest.TestCase):
         self.root = Path(tmp.name)
         folder = self.root / "registry"
         folder.mkdir()
-        for name in ("commands", "versions", "codes", "events"):
+        for name in ("commands", "versions", "codes", "events", "limits"):
             source = HERE.parent / "registry" / f"{name}.toml"
             (folder / source.name).write_bytes(source.read_bytes())
         registry.write_registries(self.root, ["commands"])

@@ -1,7 +1,7 @@
 name = "digit_draw_pad"
-version = 9
+version = 10
 description = "MNIST drawing canvas for the app window and the browser page, with class probabilities and one full occlusion request"
-hash = "sha256:2b938ed1ffc59578bc168938fd25f19d5b26d01e3d07404b5e2dffffdd88927e"
+hash = "sha256:c1b93f65dc8c964542a238fd03781b4afb67e425213ef69ba95c7dba9b2d5f50"
 
 [ui]
 frame_ms = 8
