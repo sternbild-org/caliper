@@ -152,10 +152,14 @@ def _parse_json(text: Any, where: str) -> Any:
 
 
 def _references(text: str, data: dict[str, Any], where: str) -> str:
-    """Resolve references to versions and fixed limits."""
+    """Resolve references to command defaults, versions and fixed limits."""
 
     def value(match: re.Match[str]) -> str:
         registry, entry = match.group(1), match.group(2)
+        if registry == "defaults":
+            if entry not in data["defaults"]:
+                _fail(where, f"refers to the unknown command default {entry}")
+            return json.dumps(data["defaults"][entry])
         if registry == "limits":
             limit = data["_limits"]["limit"].get(entry)
             if not limit or limit["status"] != "active" or "value" not in limit:
@@ -163,7 +167,7 @@ def _references(text: str, data: dict[str, Any], where: str) -> str:
             number = limit["value"]
             return str(int(number)) if isinstance(number, float) and number.is_integer() else str(number)
         if registry != "versions":
-            _fail(where, f"refers to the registry {registry}, and only versions and limits can supply a value")
+            _fail(where, f"refers to the registry {registry}, and only defaults, versions and limits can supply a value")
         entries = data["_versions"]["entries"]
         if entry not in entries:
             _fail(where, f"refers to the unknown entry versions.{entry}")

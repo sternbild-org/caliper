@@ -36,6 +36,12 @@
 # an insertion changes the tools of each agent that runs.
 schema_version = 1
 
+# The read command names the page sizes in its help. Keep them out of the
+# public schema defaults because the backend selects the page when a key is absent.
+[defaults]
+trace_node_limit = 128
+trace_edge_limit = 256
+
 # Text that a rule of the table adds to a row.
 [texts]
 # A job returns its ID before the worker has a value.
@@ -3451,9 +3457,9 @@ destructive = false
 frame_thread = true
 brief = "Reads a page of nodes and edges from the completed circuit attribution graph."
 summary = "Reads a bounded page from the completed graph."
-args = '''{"type": "object", "additionalProperties": false, "required": [], "properties": {"node_offset": {"type": "integer", "minimum": 0, "maximum": 8192, "description": "The first node."}, "node_limit": {"type": "integer", "minimum": 0, "maximum": 256, "description": "The node page size. The default is 128."}, "edge_offset": {"type": "integer", "minimum": 0, "maximum": 262144, "description": "The first edge."}, "edge_limit": {"type": "integer", "minimum": 0, "maximum": 256, "description": "The edge page size. The default is 256."}, "request_id": {"type": "integer", "minimum": 1, "maximum": 4294967295, "description": "Poll a prior request of this command without another model operation."}}}'''
+args = '''{"type": "object", "additionalProperties": false, "required": [], "properties": {"node_offset": {"type": "integer", "minimum": 0, "maximum": 8192, "description": "The first node."}, "node_limit": {"type": "integer", "minimum": 0, "maximum": 256, "description": "The node page size. The default is ${defaults.trace_node_limit}."}, "edge_offset": {"type": "integer", "minimum": 0, "maximum": 262144, "description": "The first edge."}, "edge_limit": {"type": "integer", "minimum": 0, "maximum": 256, "description": "The edge page size. The default is ${defaults.trace_edge_limit}."}, "request_id": {"type": "integer", "minimum": 1, "maximum": 4294967295, "description": "Poll a prior request of this command without another model operation."}}}'''
 result = '''{"type": "object", "additionalProperties": false, "required": ["request_id", "pending", "result"], "properties": {"request_id": {"type": "integer", "minimum": 1, "maximum": 4294967295, "description": "The transport request ID."}, "pending": {"type": "boolean", "description": "True until the deferred reply arrives."}, "result": {"anyOf": [{"type": "object", "additionalProperties": true}, {"type": "null"}], "description": "The bounded structured result, or null while pending."}}}'''
-examples = ['''{"node_limit": 128}''']
+examples = ['''{"node_limit": ${defaults.trace_node_limit}}''']
 
 [[commands]]
 name = "patch.sweep"
