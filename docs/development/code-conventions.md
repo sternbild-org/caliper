@@ -172,6 +172,7 @@ Run `python3 tools/registry/registry.py --write` to update registry outputs. Run
 | `registry/env.toml` | `sdk/python/caliper/_env_gen.py` |
 | `registry/env.toml` | `sdk/js/env.gen.ts` |
 | `registry/env.toml` | `cmake/caliper_env.gen.cmake` |
+| `registry/env.toml` | `tools/registry/env_gen.py` |
 | `registry/env.toml` | `docs/reference/folders-and-environment.md` |
 | `registry/names.toml` | `src/core/names_gen.h` |
 | `registry/names.toml` | `sdk/python/caliper/_names_gen.py` |
