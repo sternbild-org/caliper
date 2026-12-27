@@ -150,6 +150,10 @@ function(caliper_fetch_doctest)
             URL_HASH SHA256=${CALIPER_DOCTEST_SHA256}
             DOWNLOAD_EXTRACT_TIMESTAMP TRUE)
         FetchContent_MakeAvailable(doctest)
+        # doctest takes the standard stream headers by itself only with libc++.
+        # The switch gives each platform the same form, so a test that prints
+        # an operand with a stream operator compiles on each of them.
+        target_compile_definitions(doctest INTERFACE DOCTEST_CONFIG_USE_STD_HEADERS)
     endif()
     FetchContent_GetProperties(doctest SOURCE_DIR _doctest_src BINARY_DIR _doctest_bin)
     if(_doctest_src)
