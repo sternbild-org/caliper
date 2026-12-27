@@ -12,18 +12,23 @@ An embedding program accesses the same host-neutral services that instruments re
 
 The `caliper-embed` package installs all service headers under `include/caliper-embed/caliper/services/`, beside `caliper/tensor.h` and `caliper/arrow_c.h`. Include the header for each service you use and cast the returned pointer to its struct type.
 
-| Service ID | Header and Struct | Thread Rule | Purpose |
-|---|---|---|---|
-| `caliper.metrics.v1` | `services/metrics_v1.h` (`CaliperMetricsV1`) | Any thread | Write runs, scalars, histograms, images, and hyperparameters to `metrics.duckdb`. |
-| `caliper.metrics.v1_1` | `services/metrics_v1_1.h` (`CaliperMetricsV1_1`) | Non-frame threads | Extends `metrics.v1` with read-only SQL `query()` returning `ArrowArrayStream`. |
-| `caliper.jobs.v1` | `services/jobs_v1.h` (`CaliperJobsV1`) | Any thread | Submit background worker jobs with progress reporting and cooperative cancel. |
-| `caliper.artifacts.v1` | `services/artifacts_v1.h` (`CaliperArtifactsV1`) | Any thread | Store content-addressed blobs by SHA-256 and resolve paths (`path_of` uses a thread-local buffer). |
-| `caliper.data.v1` | `services/data_v1.h` (`CaliperDataV1`) | Any thread | Run SQL over `data.duckdb`, register CSV or Parquet datasets, and stream Arrow results. |
-| `caliper.device.v1` | `services/device_v1.h` (`CaliperDeviceV1`) | Any thread | Query the negotiated compute device kind, ordinal, name, and free-memory hint. |
-| `caliper.log.v1` | `services/log_v1.h` (`CaliperLogV1`) | Any thread | Emit reentrant log lines (routed to `CaliperCoreDesc.log_fn` with `[instrument] ` prefix). |
-| `caliper.feed.v1` | `services/feed_v1.h` (`CaliperFeedV1`) | Any thread | Read platform hardware telemetry channels sampled at 10 Hz on macOS and Windows. |
-| `caliper.tensor_bridge.v1`, `v1_1`, `v1_2` | `services/tensor_bridge_v1*.h` | Frame thread only | Upload tensors to GPU textures or import `MTLBuffer` and CUDA allocations. |
-| `caliper.ui.v1`, `v1_1` | `services/ui_v1*.h` | Frame thread only | Expose ImGui and ImPlot contexts for instruments. |
+<!-- BEGIN checked interfaces services -->
+| Service ID | Header | Struct | Thread Rule | Purpose |
+|---|---|---|---|---|
+| `caliper.artifacts.v1` | `services/artifacts_v1.h` | `CaliperArtifactsV1` | Any thread | Store content-addressed blobs by SHA-256 and resolve paths (`path_of` uses a thread-local buffer). |
+| `caliper.data.v1` | `services/data_v1.h` | `CaliperDataV1` | Any thread | Run SQL over `data.duckdb`, register CSV or Parquet datasets, and stream Arrow results. |
+| `caliper.device.v1` | `services/device_v1.h` | `CaliperDeviceV1` | Any thread | Query the negotiated compute device kind, ordinal, name, and free-memory hint. |
+| `caliper.feed.v1` | `services/feed_v1.h` | `CaliperFeedV1` | Any thread | Read platform hardware telemetry channels sampled at 10 Hz on macOS and Windows. |
+| `caliper.jobs.v1` | `services/jobs_v1.h` | `CaliperJobsV1` | Any thread | Submit background worker jobs with progress reporting and cooperative cancel. |
+| `caliper.log.v1` | `services/log_v1.h` | `CaliperLogV1` | Any thread | Emit reentrant log lines (routed to `CaliperCoreDesc.log_fn` with `[instrument] ` prefix). |
+| `caliper.metrics.v1` | `services/metrics_v1.h` | `CaliperMetricsV1` | Any thread | Write runs, scalars, histograms, images, and hyperparameters to `metrics.duckdb`. |
+| `caliper.metrics.v1_1` | `services/metrics_v1_1.h` | `CaliperMetricsV1_1` | Non-frame threads | Adds `query()` for read-only SQL with an `ArrowArrayStream` result and `last_error()` for the cause of a refusal. |
+| `caliper.tensor_bridge.v1` | `services/tensor_bridge_v1.h` | `CaliperTensorBridgeV1` | Frame thread only | Upload tensors to GPU textures. |
+| `caliper.tensor_bridge.v1_1` | `services/tensor_bridge_v1_1.h` | `CaliperTensorBridgeV1_1` | Frame thread only | Adds `caps()` and stream-ordered handoff. |
+| `caliper.tensor_bridge.v1_2` | `services/tensor_bridge_v1_2.h` | `CaliperTensorBridgeV1_2` | Frame thread only | Adds imports of `MTLBuffer` and CUDA device allocations. |
+| `caliper.ui.v1` | `services/ui_v1.h` | `CaliperUiV1` | Frame thread only | Expose the ImGui, ImPlot and ImPlot3D contexts and the host allocator pair. |
+| `caliper.ui.v1_1` | `services/ui_v1_1.h` | `CaliperUiV1_1` | Frame thread only | Adds `dock_hint` for window roles in the docked layout. |
+<!-- END checked interfaces services -->
 
 Do not call SQL or DuckDB store methods on the frame thread, because store I/O can stall UI frames. Call `metrics`, `data`, and `artifacts` services from worker or background UI threads. See the [Service Catalog](../instruments/services/service-catalog.md) for every function signature.
 
