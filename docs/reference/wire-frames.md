@@ -58,7 +58,7 @@ A raw section holds the product of `shape` times the item size bytes, little-end
 The item size is in bytes. The NumPy column gives the view that Caliper Py uses. NumPy has no native `bf16` type, thus Caliper Py reads the raw bits as unsigned 16-bit integers.
 
 <!-- BEGIN checked wire_frames dtypes -->
-| Id | Name | Item Size | NumPy | Browser View |
+| Id | Name | Item Size | NumPy | TypedArray |
 |---|---|---|---|---|
 | 0 | `f32` | 4 | `<f4` | `Float32Array` |
 | 1 | `f16` | 2 | `<f2` | `Float16Array` where available |
