@@ -246,6 +246,7 @@ caliper_headless_test(caliper_scene_tests)
 add_executable(caliper_ui_tests
     support/test_main.cpp
     ../src/runtime/interface_engine/tests/test_interface_engine.cpp
+    ../src/runtime/interface_engine/tests/test_ui_examples.cpp
     ../src/runtime/interface_engine/tests/test_ui_audio.cpp
     ../src/runtime/interface_engine/tests/test_ui_limits_recovery.cpp
     ../src/runtime/interface_engine/tests/test_ui_display_frame_budget.cpp

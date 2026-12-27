@@ -154,8 +154,14 @@ def validate(fence, root):
     if fence.language == "toml":
         value = tomllib.loads(fence.body)
         if "program" in value and "caliper_blueprint" not in value:
-            # The enclosing blueprint supplies the piece pin and its bindings.
-            return fence.state == "fragment"
+            if fence.state != "fragment":
+                return False
+            # A cut can show where to insert the piece digest. Check every
+            # supplied field against the schema, including any actual digest.
+            for program in value["program"]:
+                pin = program.get("piece", {})
+                if pin.get("hash") == "sha256:...":
+                    del pin["hash"]
         if "draw" in value and "name" not in value:
             return fence.state == "fragment"  # Draw excerpts need the manifest's resources.
         check_blueprint(value, root)
