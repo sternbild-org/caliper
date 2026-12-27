@@ -3033,7 +3033,7 @@ copies = [
 ]
 
 [entries."mcp.no_api_file"]
-summary = "Caliper MCP finds no `api.json` file because Caliper App does not run with `--api`."
+summary = "Caliper MCP finds no `api.json` file because Caliper App does not run with `--api` or cannot write the file."
 source = "src/agent/mcp/api_file.cpp"
 status = "active"
 copies = [

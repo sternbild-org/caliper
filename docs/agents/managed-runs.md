@@ -50,7 +50,7 @@ The app sees each exit of a managed run, also a crash. After the process ends, t
 
 ## Two Runs in One Panel
 
-The app attaches to one run at a time. It attaches to a new run when that run becomes ready. The commands `run.state`, `run.set_param`, `run.action` and `run.pause` can name the run that they act on. When a command names a run that the app does not show, the app switches its attachment to that run at the next frame.
+The app attaches to one run at a time. It attaches to a new run when that run becomes ready. The commands `run.state`, `run.set_param`, `run.action` and `run.pause` can name the run that they act on. `run.state` only reads the run, thus the app keeps the run that it shows. When one of the other three commands names a run that the app does not show, the app switches its attachment to that run at the next frame.
 
 A panel can draw data from a run that the app does not show. The catalog source `run:<id>/<view>` names a series, heatmap, or image view of the managed run `<id>`, such as `run:train-1/loss` or `run:train-1/sample`. The runner reads each view through its own connection and keeps data until the app closes. Each series keeps at most 262,144 values, and each heatmap or image view keeps its latest snapshot. A panel draws these sources as it draws `live:<view>`.
 
