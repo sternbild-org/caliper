@@ -10,7 +10,7 @@ view = { anyOf = [{ type = "string" }, { type = "null" }], description = "Stream
 origin = { type = "string", enum = ["ui", "builder", "agent", "mcp", "api", "viewer", "script"], description = "Source of the event. The app reports host state as ui." }
 
 [kinds]
-pick = ["entity", "primitive", "index", "row_id", "position", "pixel", "fields", "program", "item", "annotation", "instrument"]
+pick = ["entity", "primitive", "index", "row_id", "position", "pixel", "fields", "program", "item", "step", "annotation", "instrument"]
 select = ["entities", "truncated", "instrument"]
 control = ["control", "bind", "value", "key", "instrument"]
 run = ["change", "state", "step", "name", "value", "status", "text", "attached", "script", "run", "parent", "exit_code", "end", "error", "point", "op"]

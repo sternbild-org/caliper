@@ -1031,6 +1031,11 @@ set_tests_properties(caliper_gfx_views_tests PROPERTIES LABELS "gfx" TIMEOUT 0 S
 endif()
 endif()  # APPLE (live tests)
 
+# The hosted core needs a renderer object even for CPU data with no draw.
+if(TARGET caliper_catalog_providers_tests AND (TARGET caliper_metal_backend OR TARGET caliper_vulkan_backend))
+    target_sources(caliper_catalog_providers_tests PRIVATE interface/test_live_view_audio_grid.cpp)
+endif()
+
 # The instrument acceptance test (design/instruments.md, Acceptance Test): a script whose only
 # Caliper line is caliper.watch(model, optimizer), the hidden app attached to it, and caliper-mcp
 # as a child. tests/acceptance/instruments/driver.py runs tests/acceptance/instruments/transcript.jsonl through the MCP tools.
@@ -1055,6 +1060,15 @@ if(NOT WIN32 AND CALIPER_WITH_BUILDER)
         set_tests_properties(caliper_instrument_acceptance PROPERTIES LABELS "instruments;acceptance" TIMEOUT 0
             SKIP_RETURN_CODE 77 RESOURCE_LOCK "gpu;mnist")
     endif()
+endif()
+
+# The release job runs CTest before it builds the Python extensions. This
+# preflight needs neither the extensions nor the device fixtures in conftest.
+if(APPLE AND _acceptance_python)
+    add_test(NAME caliper_headless_native_py COMMAND "${_acceptance_python}" -m pytest --noconftest -q -p no:cacheprovider
+        "${CMAKE_SOURCE_DIR}/sdk/python/tests/test_headless_native.py")
+    set_tests_properties(caliper_headless_native_py PROPERTIES LABELS "embed" TIMEOUT 0
+        ENVIRONMENT "PYTHONPATH=${CMAKE_SOURCE_DIR}/sdk/python")
 endif()
 
 # The tests of Caliper Py with the hidden app of this build: a script serves a scene, and the app draws it and
@@ -1168,6 +1182,12 @@ if(NOT WIN32 AND CALIPER_WITH_BUILDER AND _acceptance_python)
         --app "$<TARGET_FILE:caliper>" --mcp "$<TARGET_FILE:caliper-mcp>" --python "${_acceptance_python}"
         --work "${CMAKE_CURRENT_BINARY_DIR}/chart-history-work" --ctest)
     set_tests_properties(caliper_chart_history_acceptance PROPERTIES LABELS "mnist;ui;acceptance" TIMEOUT 0
+        SKIP_RETURN_CODE 77 RESOURCE_LOCK "gpu;mnist")
+
+    add_test(NAME caliper_automatic_launch_acceptance COMMAND "${_acceptance_python}"
+        "${CMAKE_SOURCE_DIR}/tests/interface/automatic_launch.py"
+        "$<TARGET_FILE:caliper>" "$<TARGET_FILE:caliper-mcp>")
+    set_tests_properties(caliper_automatic_launch_acceptance PROPERTIES LABELS "mnist;ui;acceptance" TIMEOUT 0
         SKIP_RETURN_CODE 77 RESOURCE_LOCK "gpu;mnist")
 
     add_test(NAME caliper_demo_run_again_acceptance COMMAND "${_acceptance_python}"
