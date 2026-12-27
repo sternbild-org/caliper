@@ -197,6 +197,8 @@ The headers in `src/runtime/interface_engine/` separate frame data from the draw
 
 `ui_draw_surface` keeps the input and the last hit for the vector surface of a canvas, plot or scene.
 
+`ui_imgui_plot` sets the plot style and restores the input map after a gesture.
+
 `ui_pick_value` compares pick keys and converts pick records to and from JSON.
 
 `ui_number_format` checks the conversion type and syntax of numeric formats.

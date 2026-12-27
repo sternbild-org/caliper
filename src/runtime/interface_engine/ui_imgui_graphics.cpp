@@ -29,60 +29,12 @@
 namespace caliper_ui {
 namespace {
 
-constexpr int kPlotStyleColorCount = 11;
-
-void pop_plot_style(bool& plot_pushed_font, bool& plot_pushed_colormap, int& pushed_colors, int& pushed_vars) {
-    if (plot_pushed_font) {
-        ImGui::PopFont();
-        plot_pushed_font = false;
-    }
-    if (plot_pushed_colormap) {
-        ImPlot::PopColormap();
-        plot_pushed_colormap = false;
-    }
-    if (pushed_vars > 0) {
-        ImPlot::PopStyleVar(pushed_vars);
-        pushed_vars = 0;
-    }
-    if (pushed_colors > 0) {
-        ImPlot::PopStyleColor(pushed_colors);
-        pushed_colors = 0;
-    }
-}
-
-void setup_plot_log_ticks(ImAxis axis, double lo, double hi) {
-    if (!(lo > 0.0) || !(hi > lo))
-        return;
-    const int d0 = static_cast<int>(std::floor(std::log10(lo)));
-    const int d1 = static_cast<int>(std::ceil(std::log10(hi)));
-    const bool decades_only = (d1 - d0) > 4;
-    std::vector<double> vals;
-    std::vector<std::string> texts;
-    for (int d = d0; d <= d1 && vals.size() < 160; ++d) {
-        for (int m = 1; m <= 9; ++m) {
-            const double t = m * std::pow(10.0, d);
-            if (t < lo || t > hi)
-                continue;
-            const bool label = decades_only ? (m == 1) : (m == 1 || m == 2 || m == 5);
-            if (decades_only && d1 - d0 > 12 && m != 1)
-                continue;
-            vals.push_back(t);
-            if (label) {
-                char buf[32];
-                std::snprintf(buf, sizeof buf, "%.4g", t == 0.0 ? 0.0 : t);
-                texts.emplace_back(buf);
-            } else {
-                texts.emplace_back();
-            }
-        }
-    }
-    if (vals.empty())
-        return;
-    std::vector<const char*> ptrs;
-    ptrs.reserve(texts.size());
-    for (const std::string& t : texts)
-        ptrs.push_back(t.c_str());
-    ImPlot::SetupAxisTicks(axis, vals.data(), static_cast<int>(vals.size()), ptrs.data());
+UiPickKey plot_key(const UiPlotSpec& style, std::size_t idx) {
+    if (idx < style.keys.size())
+        return style.keys[idx];
+    if (style.key.has_value())
+        return *style.key;
+    return UiPickKey::from_int(static_cast<std::int64_t>(idx));
 }
 
 ImPlotMarker marker_from_name(std::string_view name) {
@@ -160,260 +112,52 @@ ImPlotSpec make_implot_style(const UiPlotSpec& s) {
 
 // ---- ImPlot series & queries -----------------------------------------------
 
+void ImGuiUiBackend::report_plot_pick(
+    const UiPlotSpec& style, const std::string& label_str, std::size_t bi,
+    double x, double y, std::optional<std::size_t>& just_hovered_idx,
+    std::optional<std::size_t>& just_clicked_idx) {
+    const ImGuiIO& io = ImGui::GetIO();
+    UiPickData pk;
+    pk.key = plot_key(style, bi);
+    pk.space = style.key_space;
+    pk.panel = panel_id_;
+    pk.entity = label_str;
+    pk.index = static_cast<std::int64_t>(bi);
+    pk.row = static_cast<std::int64_t>(bi);
+    pk.x = x;
+    pk.y = y;
+    last_mark_pick_.hover_pick = pk;
+    just_hovered_idx = bi;
+
+    const bool clicked = style.selectable &&
+        ImGui::IsMouseReleased(ImGuiMouseButton_Left) &&
+        !ImGui::IsMouseDragging(ImGuiMouseButton_Left) &&
+        !imgui_mouse_dragged_before_release(io, ImGuiMouseButton_Left);
+    if (clicked) {
+        last_mark_pick_.click_pick = std::move(pk);
+        just_clicked_idx = bi;
+    }
+}
+
 bool ImGuiUiBackend::plot_begin(std::string_view title, const UiPlotOptions& opts) {
     before_item();
 
-    const std::string title_str(title);
-    const ImU32 ground = look_.ground ? look_.ground : sternbild::col::ground;
-    const ImU32 deep = look_.deep ? look_.deep : sternbild::col::deep;
-    const ImU32 plate = look_.plate ? look_.plate : sternbild::col::plate;
-    const ImU32 rule = look_.rule ? look_.rule : sternbild::col::rule;
-    const ImU32 rule_faint = look_.rule_faint ? look_.rule_faint : sternbild::col::rule_faint;
-    const ImU32 text = look_.text ? look_.text : sternbild::col::parchment;
-    const ImU32 secondary = look_.secondary ? look_.secondary : sternbild::col::secondary;
-    const ImU32 faint = look_.faint ? look_.faint : sternbild::col::faint;
-    const ImU32 line = look_.line ? look_.line : sternbild::col::parchment;
-    const float s = (look_.text_scale > 0.0f && std::isfinite(look_.text_scale)) ? look_.text_scale : 1.0f;
-
-    plot_pushed_colors_ = 0;
-    plot_pushed_vars_ = 0;
-    plot_pushed_colormap_ = false;
-    plot_pushed_font_ = false;
-
-    if (opts.panel_style) {
-        ImPlot::PushStyleColor(ImPlotCol_FrameBg, IM_COL32_BLACK_TRANS);
-        ImPlot::PushStyleColor(ImPlotCol_PlotBg, deep);
-        ImPlot::PushStyleColor(ImPlotCol_PlotBorder, rule);
-        ImPlot::PushStyleColor(ImPlotCol_LegendBg, sternbild::with_alpha(ground, 230));
-        ImPlot::PushStyleColor(ImPlotCol_LegendBorder, rule);
-        ImPlot::PushStyleColor(ImPlotCol_LegendText, secondary);
-        ImPlot::PushStyleColor(ImPlotCol_InlayText, secondary);
-        ImPlot::PushStyleColor(ImPlotCol_AxisText, faint);
-        ImPlot::PushStyleColor(ImPlotCol_AxisGrid, rule_faint);
-        ImPlot::PushStyleColor(ImPlotCol_AxisTick, rule);
-        plot_pushed_colors_ = 10;
-
-        ImPlot::PushStyleVar(ImPlotStyleVar_PlotPadding, ImVec2(4.0f * s, 6.0f * s));
-        ImPlot::PushStyleVar(ImPlotStyleVar_LabelPadding, ImVec2(5.0f * s, 4.0f * s));
-        ImPlot::PushStyleVar(ImPlotStyleVar_MajorTickLen, ImVec2(4.0f * s, 4.0f * s));
-        ImPlot::PushStyleVar(ImPlotStyleVar_MinorTickLen, ImVec2(2.0f * s, 2.0f * s));
-        ImPlot::PushStyleVar(ImPlotStyleVar_FitPadding, ImVec2(0.0f, 0.0f));
-        ImPlot::PushStyleVar(ImPlotStyleVar_LegendPadding, ImVec2(8.0f * s, 8.0f * s));
-        ImPlot::PushStyleVar(ImPlotStyleVar_LegendInnerPadding, ImVec2(6.0f * s, 4.0f * s));
-        plot_pushed_vars_ = 7;
-
-        plot_pushed_font_ = (look_.mono_font != nullptr);
-        if (plot_pushed_font_) {
-            const float mono_sz = (look_.mono_size > 1.0f ? look_.mono_size : ImGui::GetFontSize()) - 1.0f;
-            ImGui::PushFont(look_.mono_font, std::max(8.0f, mono_sz));
-        }
-    } else {
-        ImPlot::PushStyleColor(ImPlotCol_PlotBg, ground);
-        ImPlot::PushStyleColor(ImPlotCol_FrameBg, ground);
-        ImPlot::PushStyleColor(ImPlotCol_PlotBorder, rule_faint);
-        ImPlot::PushStyleColor(ImPlotCol_AxisGrid, rule_faint);
-        ImPlot::PushStyleColor(ImPlotCol_AxisTick, rule);
-        ImPlot::PushStyleColor(ImPlotCol_AxisText, secondary);
-        ImPlot::PushStyleColor(ImPlotCol_LegendBg, sternbild::with_alpha(plate, 235));
-        ImPlot::PushStyleColor(ImPlotCol_LegendBorder, rule_faint);
-        ImPlot::PushStyleColor(ImPlotCol_LegendText, text);
-        ImPlot::PushStyleColor(ImPlotCol_TitleText, text);
-        ImPlot::PushStyleColor(ImPlotCol_InlayText, secondary);
-        plot_pushed_colors_ = kPlotStyleColorCount;
-
-        ImPlot::PushStyleVar(ImPlotStyleVar_PlotPadding, ImVec2(4.0f, 6.0f));
-        ImPlot::PushStyleVar(ImPlotStyleVar_LabelPadding, ImVec2(5.0f, 4.0f));
-        ImPlot::PushStyleVar(ImPlotStyleVar_MajorTickLen, ImVec2(4.0f, 4.0f));
-        ImPlot::PushStyleVar(ImPlotStyleVar_MinorTickLen, ImVec2(2.0f, 2.0f));
-        ImPlot::PushStyleVar(ImPlotStyleVar_FitPadding, ImVec2(0.0f, 0.05f));
-        plot_pushed_vars_ = 5;
-
-        constexpr const char* kSeriesCmapName = "__caliper_sternbild_series";
-        std::array<ImU32, 13> series_cols{};
-        series_cols[0] = line;
-        for (std::size_t i = 0; i < 12; ++i)
-            series_cols[i + 1] = static_cast<ImU32>(theme_series_color(i + 1));
-
-        ImPlotColormap series_cmap = ImPlot::GetColormapIndex(kSeriesCmapName);
-        if (series_cmap == -1) {
-            series_cmap = ImPlot::AddColormap(
-                kSeriesCmapName,
-                series_cols.data(),
-                static_cast<int>(series_cols.size()),
-                /*qual=*/true);
-        } else if (ImPlotContext* pctx = ImPlot::GetCurrentContext()) {
-            auto& cdata = pctx->ColormapData;
-            if (series_cmap >= 0 && series_cmap < cdata.Count &&
-                cdata.GetKeyCount(series_cmap) == static_cast<int>(series_cols.size())) {
-                bool dirty = false;
-                const int key_off = cdata.KeyOffsets[series_cmap];
-                for (int i = 0; i < static_cast<int>(series_cols.size()); ++i) {
-                    const ImU32 want = series_cols[static_cast<std::size_t>(i)];
-                    if (cdata.Keys[key_off + i] != want) {
-                        cdata.Keys[key_off + i] = want;
-                        dirty = true;
-                    }
-                }
-                if (dirty)
-                    cdata.RebuildTables();
-            }
-        }
-        plot_pushed_colormap_ = (series_cmap != -1);
-        if (plot_pushed_colormap_)
-            ImPlot::PushColormap(series_cmap);
-
-        plot_pushed_font_ = (look_.ui_font != nullptr);
-        if (plot_pushed_font_) {
-            const float ui_sz = look_.ui_size > 0.0f ? look_.ui_size : ImGui::GetFontSize();
-            ImGui::PushFont(look_.ui_font, ui_sz);
-        }
-    }
-
-    const float w = (opts.width == 0.0f) ? -1.0f : opts.width;
-    const float h = (opts.height <= 0.0f) ? 180.0f : opts.height;
-    ImPlotFlags flags = ImPlotFlags_NoMenus | ImPlotFlags_NoBoxSelect;
-    if (opts.panel_style)
-        flags |= ImPlotFlags_NoTitle | ImPlotFlags_NoMouseText;
-    if (opts.legend.has_value() && !*opts.legend)
-        flags |= ImPlotFlags_NoLegend;
-    if (opts.no_inputs)
-        flags |= ImPlotFlags_NoInputs;
-
-    const bool opened = ImPlot::BeginPlot(title_str.c_str(), ImVec2(w, h), flags);
-    if (!opened) {
-        pop_plot_style(plot_pushed_font_, plot_pushed_colormap_, plot_pushed_colors_, plot_pushed_vars_);
+    if (!plot_.begin(title, opts, look_, ImRect(panel_min_, panel_max_),
+                     plot_appearance_history_, plot_body_id_, text_regions_))
         return false;
-    }
-
-    auto& plot = *ImPlot::GetCurrentPlot();
-    if (plot_appearance_history_ && plot.Items.GetItemCount() == 0) {
-        const auto saved = plot_appearance_history_->find({plot_body_id_, plot.ID});
-        if (saved != plot_appearance_history_->end()) {
-            // BeginItem assigns an automatic color only to a new item.
-            // Restore the identities before the first item registers.
-            plot.Items.ColormapIdx = saved->second.colormap_index;
-            plot.Items.MarkerIdx = saved->second.marker_index;
-            for (const auto& value : saved->second.items) {
-                ImPlotItem& item = *plot.Items.GetOrAddItem(value.id);
-                item.ID = value.id;
-                item.Color = value.color;
-                item.Marker = value.marker;
-                item.Show = value.show;
-            }
-        }
-    }
-
-    const char* x_lbl = opts.x_label.empty() ? nullptr : opts.x_label.c_str();
-    const char* y_lbl = opts.y_label.empty() ? nullptr : opts.y_label.c_str();
-    const ImPlotAxisFlags x_flags =
-        (!opts.x_min.has_value() && opts.auto_fit_x) ? ImPlotAxisFlags_AutoFit : ImPlotAxisFlags_None;
-    const ImPlotAxisFlags y_flags =
-        (!opts.y_min.has_value() && opts.auto_fit_y) ? ImPlotAxisFlags_AutoFit : ImPlotAxisFlags_None;
-    ImPlot::SetupAxes(x_lbl, y_lbl, x_flags, y_flags);
-
-    if (opts.x_log)
-        ImPlot::SetupAxisScale(ImAxis_X1, ImPlotScale_Log10);
-    if (opts.y_log)
-        ImPlot::SetupAxisScale(ImAxis_Y1, ImPlotScale_Log10);
-    if (opts.panel_style && opts.legend.value_or(true))
-        ImPlot::SetupLegend(ImPlotLocation_NorthEast);
-    if (opts.log_ticks_x) {
-        const double lo = opts.log_x_min.value_or(opts.x_min.value_or(0.0));
-        const double hi = opts.log_x_max.value_or(opts.x_max.value_or(0.0));
-        setup_plot_log_ticks(ImAxis_X1, lo, hi);
-    }
-    if (opts.log_ticks_y) {
-        const double lo = opts.log_y_min.value_or(opts.y_min.value_or(0.0));
-        const double hi = opts.log_y_max.value_or(opts.y_max.value_or(0.0));
-        setup_plot_log_ticks(ImAxis_Y1, lo, hi);
-    }
-    if (opts.x_min.has_value() && opts.x_max.has_value())
-        ImPlot::SetupAxisLimits(ImAxis_X1, *opts.x_min, *opts.x_max, ImPlotCond_Always);
-    if (opts.y_min.has_value() && opts.y_max.has_value())
-        ImPlot::SetupAxisLimits(ImAxis_Y1, *opts.y_min, *opts.y_max, ImPlotCond_Always);
-
-    active_plot_title_ = title_str;
-    plot_style_active_ = true;
-    plot_no_inputs_ = opts.no_inputs;
-    plot_tool_active_ = false;
-    plot_explicit_x_span_ = (opts.x_min.has_value() && opts.x_max.has_value())
-        ? std::optional<double>(std::fabs(*opts.x_max - *opts.x_min))
-        : std::nullopt;
-    plot_explicit_y_span_ = (opts.y_min.has_value() && opts.y_max.has_value())
-        ? std::optional<double>(std::fabs(*opts.y_max - *opts.y_min))
-        : std::nullopt;
-    plot_pan_suppressed_ = next_plot_suppress_pan_;
-    next_plot_suppress_pan_ = false;
-    plot_capture_active_ = next_plot_capture_active_;
-    next_plot_capture_active_ = false;
-    plot_input_map_saved_ = false;
-    plot_has_pre_pan_limits_ = false;
-    text_regions_.begin_plot();
-
-    // Snapshot pre-input axis ranges and optionally suppress ImPlot navigation
-    // before GetPlotPos() locks setup and runs ImPlot::UpdateInput().
-    ImPlotContext* gp = ImPlot::GetCurrentContext();
-    if (gp && gp->CurrentPlot && gp->CurrentPlot->Initialized) {
-        plot_pre_pan_x_min_ = gp->CurrentPlot->Axes[ImAxis_X1].Range.Min;
-        plot_pre_pan_x_max_ = gp->CurrentPlot->Axes[ImAxis_X1].Range.Max;
-        plot_pre_pan_y_min_ = gp->CurrentPlot->Axes[ImAxis_Y1].Range.Min;
-        plot_pre_pan_y_max_ = gp->CurrentPlot->Axes[ImAxis_Y1].Range.Max;
-        plot_has_pre_pan_limits_ = true;
-    }
-    if ((plot_pan_suppressed_ || plot_capture_active_) && gp) {
-        saved_plot_input_map_ = gp->InputMap;
-        plot_input_map_saved_ = true;
-        constexpr int kAllMods = ImGuiMod_Ctrl | ImGuiMod_Shift | ImGuiMod_Alt | ImGuiMod_Super;
-        if (plot_pan_suppressed_) {
-            gp->InputMap.PanMod = kAllMods;
-            gp->InputMap.SelectMod = kAllMods;
-        }
-        if (plot_capture_active_) {
-            gp->InputMap.ZoomMod = kAllMods;
-            gp->InputMap.ZoomRate = 0.0f;
-        }
-    }
-
-    // Mask ImPlot double-click fit safely while a gesture capture is active
-    // without indexing MouseDoubleClicked with a negative button index.
-    bool saved_double_click_fit = false;
-    int saved_double_click_btn = -1;
-    if (plot_capture_active_ && gp && ImGui::GetCurrentContext()) {
-        ImGuiIO& io = ImGui::GetIO();
-        const int fit_btn = gp->InputMap.Fit;
-        if (fit_btn >= 0 && fit_btn < IM_ARRAYSIZE(io.MouseDoubleClicked)) {
-            saved_double_click_fit = io.MouseDoubleClicked[fit_btn];
-            saved_double_click_btn = fit_btn;
-            io.MouseDoubleClicked[fit_btn] = false;
-        }
-    }
-
-    // Finalize ImPlot layout/axes and bind VectorSurface to the inner plot rectangle.
-    const ImVec2 plot_pos = ImPlot::GetPlotPos();
-    const ImVec2 plot_size = ImPlot::GetPlotSize();
-
-    if (saved_double_click_btn >= 0 && ImGui::GetCurrentContext())
-        ImGui::GetIO().MouseDoubleClicked[saved_double_click_btn] = saved_double_click_fit;
-
-    const ImVec2 rmin = plot_pos;
-    const ImVec2 rmax(
-        plot_pos.x + std::max(0.0f, plot_size.x),
-        plot_pos.y + std::max(0.0f, plot_size.y));
-
-    plot_rect_min_ = rmin;
-    plot_rect_max_ = rmax;
-    plot_clip_min_ = ImVec2(std::max(rmin.x, panel_min_.x), std::max(rmin.y, panel_min_.y));
-    plot_clip_max_ = ImVec2(std::min(rmax.x, panel_max_.x), std::min(rmax.y, panel_max_.y));
-
+    const ImRect bounds = plot_.bounds();
+    const ImVec2 rmin = bounds.Min;
+    const ImVec2 rmax = bounds.Max;
+    const ImRect clip = plot_.clip();
     vector_surface_.prepare(capture_plot_canvas_input(rmin, rmax), false);
 
     ImDrawList* raw_dl = ImPlot::GetPlotDrawList();
     ImDrawList* vec_dl =
-        (raw_dl && plot_clip_max_.x > plot_clip_min_.x && plot_clip_max_.y > plot_clip_min_.y)
+        (raw_dl && clip.Max.x > clip.Min.x && clip.Max.y > clip.Min.y)
             ? raw_dl
             : nullptr;
     const VectorPointerScreen ptr = vector_surface_.pointer(rmin);
-    vector_surface_.open(ActiveSurfaceKind::Plot, vec_dl, plot_clip_min_, plot_clip_max_, rmin, ptr);
+    vector_surface_.open(ActiveSurfaceKind::Plot, vec_dl, clip.Min, clip.Max, rmin, ptr);
     return true;
 }
 
@@ -422,7 +166,7 @@ void ImGuiUiBackend::plot_line(
     const double* xs,
     const double* ys,
     std::size_t count) {
-    if (!plot_style_active_ || count == 0 || !xs || !ys)
+    if (!plot_.active() || count == 0 || !xs || !ys)
         return;
     if (vector_surface_.active())
         vector_surface_.flush();
@@ -447,7 +191,7 @@ void ImGuiUiBackend::plot_line_ex(
     const double* ys,
     std::size_t count,
     const UiPlotSpec& style) {
-    if (!plot_style_active_ || count == 0 || !xs || !ys)
+    if (!plot_.active() || count == 0 || !xs || !ys)
         return;
     if (vector_surface_.active())
         vector_surface_.flush();
@@ -457,7 +201,7 @@ void ImGuiUiBackend::plot_line_ex(
 }
 
 bool ImGuiUiBackend::plot_is_hovered_zero_lag() const {
-    if (!plot_style_active_)
+    if (!plot_.active())
         return false;
     const ImPlotContext* gp = ImPlot::GetCurrentContext();
     const ImPlotPlot* cur_plot = gp ? gp->CurrentPlot : nullptr;
@@ -468,8 +212,8 @@ bool ImGuiUiBackend::plot_is_hovered_zero_lag() const {
         return false;
     const ImGuiIO& io = ImGui::GetIO();
     return ImGui::IsMousePosValid(&io.MousePos) &&
-           io.MousePos.x >= plot_clip_min_.x && io.MousePos.x <= plot_clip_max_.x &&
-           io.MousePos.y >= plot_clip_min_.y && io.MousePos.y <= plot_clip_max_.y;
+           io.MousePos.x >= plot_.clip().Min.x && io.MousePos.x <= plot_.clip().Max.x &&
+           io.MousePos.y >= plot_.clip().Min.y && io.MousePos.y <= plot_.clip().Max.y;
 }
 
 void ImGuiUiBackend::plot_scatter(
@@ -478,7 +222,7 @@ void ImGuiUiBackend::plot_scatter(
     const double* ys,
     std::size_t count,
     const UiPlotSpec& style) {
-    if (!plot_style_active_ || count == 0 || !xs || !ys)
+    if (!plot_.active() || count == 0 || !xs || !ys)
         return;
     if (vector_surface_.active())
         vector_surface_.flush();
@@ -495,21 +239,13 @@ void ImGuiUiBackend::plot_scatter(
     if (style.key_space.empty())
         return;
 
-    auto key_for = [&](std::size_t idx) -> UiPickKey {
-        if (idx < style.keys.size())
-            return style.keys[idx];
-        if (style.key.has_value())
-            return *style.key;
-        return UiPickKey::from_int(static_cast<std::int64_t>(idx));
-    };
-
     const float marker_r = style.marker_size.value_or(4.0f);
     const float hit_r = std::max(8.0f, marker_r + 5.0f);
     const float hit_r2 = hit_r * hit_r;
 
     std::optional<std::size_t> just_hovered_idx;
     std::optional<std::size_t> just_clicked_idx;
-    if (plot_is_hovered_zero_lag() && !plot_tool_active_) {
+    if (plot_is_hovered_zero_lag() && !plot_.tool_active()) {
         const ImGuiIO& io = ImGui::GetIO();
         float best_d2 = hit_r2;
         std::optional<std::size_t> best_i;
@@ -529,26 +265,7 @@ void ImGuiUiBackend::plot_scatter(
         }
         if (best_i.has_value()) {
             const std::size_t bi = *best_i;
-            UiPickData pk;
-            pk.key = key_for(bi);
-            pk.space = style.key_space;
-            pk.panel = panel_id_;
-            pk.entity = label_str;
-            pk.index = static_cast<std::int64_t>(bi);
-            pk.row = static_cast<std::int64_t>(bi);
-            pk.x = xs[bi];
-            pk.y = ys[bi];
-            last_mark_pick_.hover_pick = pk;
-            just_hovered_idx = bi;
-
-            const bool clicked = style.selectable &&
-                ImGui::IsMouseReleased(ImGuiMouseButton_Left) &&
-                !ImGui::IsMouseDragging(ImGuiMouseButton_Left) &&
-                !imgui_mouse_dragged_before_release(io, ImGuiMouseButton_Left);
-            if (clicked) {
-                last_mark_pick_.click_pick = std::move(pk);
-                just_clicked_idx = bi;
-            }
+            report_plot_pick(style, label_str, bi, xs[bi], ys[bi], just_hovered_idx, just_clicked_idx);
         }
     }
 
@@ -566,7 +283,7 @@ void ImGuiUiBackend::plot_scatter(
         const ImVec2 px = ImPlot::PlotToPixels(xs[idx], ys[idx]);
         if (!std::isfinite(px.x) || !std::isfinite(px.y))
             continue;
-        draw_key_highlight(pdl, style.key_space, key_for(idx),
+        draw_key_highlight(pdl, style.key_space, plot_key(style, idx),
             just_hovered_idx.has_value() && *just_hovered_idx == idx,
             just_clicked_idx.has_value() && *just_clicked_idx == idx,
             [&](bool is_hov, bool is_sel) {
@@ -587,7 +304,7 @@ void ImGuiUiBackend::plot_scatter(
 }
 
 void ImGuiUiBackend::plot_scatter_source(std::string_view label, const UiPlotSourcePoints& pts) {
-    if (!plot_style_active_) return;
+    if (!plot_.active()) return;
     const float base = pts.size.value_or(5.0f);
     const ImU32 color = pts.color.value_or(look_.flat_point ? look_.flat_point : sternbild::col::flat_point);
     ImPlot::PushPlotClipRect();
@@ -621,7 +338,7 @@ void ImGuiUiBackend::plot_bars(
     const double* ys,
     std::size_t count,
     const UiPlotSpec& style) {
-    if (!plot_style_active_ || count == 0 || !xs || !ys)
+    if (!plot_.active() || count == 0 || !xs || !ys)
         return;
     if (vector_surface_.active())
         vector_surface_.flush();
@@ -635,14 +352,6 @@ void ImGuiUiBackend::plot_bars(
 
     if (style.key_space.empty())
         return;
-
-    auto key_for = [&](std::size_t idx) -> UiPickKey {
-        if (idx < style.keys.size())
-            return style.keys[idx];
-        if (style.key.has_value())
-            return *style.key;
-        return UiPickKey::from_int(static_cast<std::int64_t>(idx));
-    };
 
     const double half_w = 0.5 * style.bar_size;
     auto bar_screen_rect = [&](std::size_t i, ImVec2* rmin, ImVec2* rmax) -> bool {
@@ -674,7 +383,7 @@ void ImGuiUiBackend::plot_bars(
 
     std::optional<std::size_t> just_hovered_idx;
     std::optional<std::size_t> just_clicked_idx;
-    if (plot_is_hovered_zero_lag() && !plot_tool_active_) {
+    if (plot_is_hovered_zero_lag() && !plot_.tool_active()) {
         const ImGuiIO& io = ImGui::GetIO();
         std::optional<std::size_t> hit_i;
         for (std::size_t i = 0; i < count; ++i) {
@@ -689,26 +398,7 @@ void ImGuiUiBackend::plot_bars(
         }
         if (hit_i.has_value()) {
             const std::size_t bi = *hit_i;
-            UiPickData pk;
-            pk.key = key_for(bi);
-            pk.space = style.key_space;
-            pk.panel = panel_id_;
-            pk.entity = label_str;
-            pk.index = static_cast<std::int64_t>(bi);
-            pk.row = static_cast<std::int64_t>(bi);
-            pk.x = xs[bi];
-            pk.y = ys[bi];
-            last_mark_pick_.hover_pick = pk;
-            just_hovered_idx = bi;
-
-            const bool clicked = style.selectable &&
-                ImGui::IsMouseReleased(ImGuiMouseButton_Left) &&
-                !ImGui::IsMouseDragging(ImGuiMouseButton_Left) &&
-                !imgui_mouse_dragged_before_release(io, ImGuiMouseButton_Left);
-            if (clicked) {
-                last_mark_pick_.click_pick = std::move(pk);
-                just_clicked_idx = bi;
-            }
+            report_plot_pick(style, label_str, bi, xs[bi], ys[bi], just_hovered_idx, just_clicked_idx);
         }
     }
 
@@ -725,7 +415,7 @@ void ImGuiUiBackend::plot_bars(
         ImVec2 rmax;
         if (!bar_screen_rect(idx, &rmin, &rmax))
             continue;
-        draw_key_highlight(pdl, style.key_space, key_for(idx),
+        draw_key_highlight(pdl, style.key_space, plot_key(style, idx),
             just_hovered_idx.has_value() && *just_hovered_idx == idx,
             just_clicked_idx.has_value() && *just_clicked_idx == idx,
             [&](bool is_hov, bool is_sel) {
@@ -763,7 +453,7 @@ void ImGuiUiBackend::plot_shaded(
     double yref,
     std::size_t count,
     const UiPlotSpec& style) {
-    if (!plot_style_active_ || count == 0 || !xs || !ys1)
+    if (!plot_.active() || count == 0 || !xs || !ys1)
         return;
     if (vector_surface_.active())
         vector_surface_.flush();
@@ -786,7 +476,7 @@ void ImGuiUiBackend::plot_inf_lines(
     std::size_t count,
     bool horizontal,
     const UiPlotSpec& style) {
-    if (!plot_style_active_ || count == 0 || !coords)
+    if (!plot_.active() || count == 0 || !coords)
         return;
     if (vector_surface_.active())
         vector_surface_.flush();
@@ -825,7 +515,7 @@ void ImGuiUiBackend::plot_heatmap(
     int rows,
     int cols,
     const UiHeatmapOptions& opts) {
-    if (!plot_style_active_ || !values || rows <= 0 || cols <= 0)
+    if (!plot_.active() || !values || rows <= 0 || cols <= 0)
         return;
     if (vector_surface_.active())
         vector_surface_.flush();
@@ -884,11 +574,11 @@ UiSourceMarkPick ImGuiUiBackend::plot_heatmap_source(
     const UiSourceImageRequest& req,
     const UiHeatmapOptions& opts) {
     UiSourceMarkPick pick;
-    if (!plot_style_active_)
+    if (!plot_.active())
         return pick;
 
     const std::string label_str(label);
-    const std::string widget_key = "hm:" + active_plot_title_ + ":" + label_str;
+    const std::string widget_key = "hm:" + plot_.title() + ":" + label_str;
 
     ImTextureRef tex_ref;
     int img_w = 0;
@@ -909,10 +599,10 @@ UiSourceMarkPick ImGuiUiBackend::plot_heatmap_source(
     const double lim_y = std::fabs(lim.Y.Max - lim.Y.Min);
     const double vis_x = (std::isfinite(lim_x) && lim_x > 1e-9)
         ? lim_x
-        : std::max(1e-9, plot_explicit_x_span_.value_or(full_x));
+        : std::max(1e-9, plot_.x_span().value_or(full_x));
     const double vis_y = (std::isfinite(lim_y) && lim_y > 1e-9)
         ? lim_y
-        : std::max(1e-9, plot_explicit_y_span_.value_or(full_y));
+        : std::max(1e-9, plot_.y_span().value_or(full_y));
     const double vis_tex_x = static_cast<double>(img_w) * (vis_x / full_x);
     const double vis_tex_y = static_cast<double>(img_h) * (vis_y / full_y);
     const float fb_scale =
@@ -952,7 +642,7 @@ UiSourceMarkPick ImGuiUiBackend::plot_heatmap_source(
                 pick.hover_pick = pk;
 
                 const ImGuiIO& io = ImGui::GetIO();
-                const bool clicked = req.selectable && !plot_tool_active_ &&
+                const bool clicked = req.selectable && !plot_.tool_active() &&
                     ImGui::IsMouseReleased(ImGuiMouseButton_Left) &&
                     !ImGui::IsMouseDragging(ImGuiMouseButton_Left) &&
                     !imgui_mouse_dragged_before_release(io, ImGuiMouseButton_Left);
@@ -969,7 +659,7 @@ UiSourceMarkPick ImGuiUiBackend::plot_heatmap_source(
         const ImVec2 rmin(std::min(p0.x, p1.x), std::min(p0.y, p1.y));
         const ImVec2 rmax(std::max(p0.x, p1.x), std::max(p0.y, p1.y));
         draw_image_rect_highlights(
-            pdl, plot_clip_min_, plot_clip_max_, rmin, rmax,
+            pdl, plot_.clip().Min, plot_.clip().Max, rmin, rmax,
             resolved_space, req.key, img_w, img_h, true,
             pick.hover_pick, pick.click_pick);
     }
@@ -977,22 +667,22 @@ UiSourceMarkPick ImGuiUiBackend::plot_heatmap_source(
 }
 
 bool ImGuiUiBackend::plot_hovered() {
-    if (!plot_style_active_) return false;
-    if (!plot_no_inputs_) return ImPlot::IsPlotHovered();
+    if (!plot_.active()) return false;
+    if (!plot_.no_inputs()) return ImPlot::IsPlotHovered();
     // ImPlot skips its hover update when its normal input is disabled for a custom gesture.
     const ImVec2 pos = ImPlot::GetPlotPos(), size = ImPlot::GetPlotSize();
     return ImGui::IsWindowHovered() && ImGui::IsMouseHoveringRect(pos, ImVec2(pos.x + size.x, pos.y + size.y));
 }
 
 std::pair<double, double> ImGuiUiBackend::plot_mouse_pos() {
-    if (!plot_style_active_)
+    if (!plot_.active())
         return {0.0, 0.0};
     const ImPlotPoint p = ImPlot::GetPlotMousePos();
     return {p.x, p.y};
 }
 
 std::tuple<bool, double, double> ImGuiUiBackend::plot_clicked(int mouse_button) {
-    if (!plot_style_active_ || !ImPlot::IsPlotHovered() || plot_tool_active_)
+    if (!plot_.active() || !ImPlot::IsPlotHovered() || plot_.tool_active())
         return {false, 0.0, 0.0};
     const ImGuiIO& io = ImGui::GetIO();
     if (!ImGui::IsMouseReleased(mouse_button) ||
@@ -1005,7 +695,7 @@ std::tuple<bool, double, double> ImGuiUiBackend::plot_clicked(int mouse_button) 
 }
 
 std::tuple<bool, double, double> ImGuiUiBackend::plot_double_clicked(int mouse_button) {
-    if (!plot_style_active_ || !ImPlot::IsPlotHovered() || plot_tool_active_)
+    if (!plot_.active() || !ImPlot::IsPlotHovered() || plot_.tool_active())
         return {false, 0.0, 0.0};
     if (!ImGui::IsMouseDoubleClicked(mouse_button))
         return {false, 0.0, 0.0};
@@ -1017,7 +707,7 @@ std::pair<double, bool> ImGuiUiBackend::plot_drag_line_x(
     int id,
     double x,
     const UiPlotDragOptions& opts) {
-    if (!plot_style_active_)
+    if (!plot_.active())
         return {x, false};
     if (vector_surface_.active())
         vector_surface_.flush();
@@ -1035,7 +725,7 @@ std::pair<double, bool> ImGuiUiBackend::plot_drag_line_x(
         &hovered,
         &held);
     if (changed || clicked || hovered || held)
-        plot_tool_active_ = true;
+        plot_.activate_tool();
     return {val, changed};
 }
 
@@ -1043,7 +733,7 @@ std::pair<double, bool> ImGuiUiBackend::plot_drag_line_y(
     int id,
     double y,
     const UiPlotDragOptions& opts) {
-    if (!plot_style_active_)
+    if (!plot_.active())
         return {y, false};
     if (vector_surface_.active())
         vector_surface_.flush();
@@ -1061,7 +751,7 @@ std::pair<double, bool> ImGuiUiBackend::plot_drag_line_y(
         &hovered,
         &held);
     if (changed || clicked || hovered || held)
-        plot_tool_active_ = true;
+        plot_.activate_tool();
     return {val, changed};
 }
 
@@ -1070,7 +760,7 @@ std::tuple<double, double, bool> ImGuiUiBackend::plot_drag_point(
     double x,
     double y,
     const UiPlotDragOptions& opts) {
-    if (!plot_style_active_)
+    if (!plot_.active())
         return {x, y, false};
     if (vector_surface_.active())
         vector_surface_.flush();
@@ -1090,7 +780,7 @@ std::tuple<double, double, bool> ImGuiUiBackend::plot_drag_point(
         &hovered,
         &held);
     if (changed || clicked || hovered || held)
-        plot_tool_active_ = true;
+        plot_.activate_tool();
     return {vx, vy, changed};
 }
 
@@ -1101,7 +791,7 @@ std::tuple<double, double, double, double, bool> ImGuiUiBackend::plot_drag_rect(
     double x2,
     double y2,
     const UiPlotDragOptions& opts) {
-    if (!plot_style_active_)
+    if (!plot_.active())
         return {x1, y1, x2, y2, false};
     if (vector_surface_.active())
         vector_surface_.flush();
@@ -1124,56 +814,48 @@ std::tuple<double, double, double, double, bool> ImGuiUiBackend::plot_drag_rect(
         &hovered,
         &held);
     if (changed || clicked || hovered || held)
-        plot_tool_active_ = true;
+        plot_.activate_tool();
     return {rx1, ry1, rx2, ry2, changed};
 }
 
 std::pair<float, float> ImGuiUiBackend::plot_to_pixels(double x, double y) {
-    if (!plot_style_active_)
+    if (!plot_.active())
         return {0.0f, 0.0f};
     const ImVec2 px = ImPlot::PlotToPixels(x, y);
     return {px.x, px.y};
 }
 
 std::pair<float, float> ImGuiUiBackend::plot_to_local_pixels(double x, double y) {
-    if (!plot_style_active_)
+    if (!plot_.active())
         return {0.0f, 0.0f};
     const ImVec2 px = ImPlot::PlotToPixels(x, y);
-    return {px.x - plot_rect_min_.x, px.y - plot_rect_min_.y};
+    return {px.x - plot_.bounds().Min.x, px.y - plot_.bounds().Min.y};
 }
 
 std::pair<double, double> ImGuiUiBackend::pixels_to_plot(float px, float py) {
-    if (!plot_style_active_)
+    if (!plot_.active())
         return {0.0, 0.0};
     const ImPlotPoint pt = ImPlot::PixelsToPlot(px, py);
     return {pt.x, pt.y};
 }
 
 std::pair<double, double> ImGuiUiBackend::local_pixels_to_plot(float lx, float ly) {
-    if (!plot_style_active_)
+    if (!plot_.active())
         return {0.0, 0.0};
-    const ImPlotPoint pt = ImPlot::PixelsToPlot(plot_rect_min_.x + lx, plot_rect_min_.y + ly);
+    const ImPlotPoint pt = ImPlot::PixelsToPlot(plot_.bounds().Min.x + lx, plot_.bounds().Min.y + ly);
     return {pt.x, pt.y};
 }
 
 void ImGuiUiBackend::set_next_plot_suppress_pan(bool suppress) {
-    next_plot_suppress_pan_ = suppress;
+    plot_.suppress_next_pan(suppress);
 }
 
 void ImGuiUiBackend::set_next_plot_capture_active(bool active) {
-    next_plot_capture_active_ = active;
-}
-
-void ImGuiUiBackend::restore_plot_input_map() {
-    if (!plot_input_map_saved_)
-        return;
-    if (ImPlotContext* gp = ImPlot::GetCurrentContext())
-        gp->InputMap = saved_plot_input_map_;
-    plot_input_map_saved_ = false;
+    plot_.capture_next_input(active);
 }
 
 UiPlotLimits ImGuiUiBackend::plot_limits() {
-    if (!plot_style_active_)
+    if (!plot_.active())
         return UiPlotLimits{};
     const ImPlotRect r = ImPlot::GetPlotLimits();
     return UiPlotLimits{r.X.Min, r.X.Max, r.Y.Min, r.Y.Max};
@@ -1186,7 +868,7 @@ void ImGuiUiBackend::plot_draw_line(
     float y2,
     std::uint32_t color,
     float thickness) {
-    if (!plot_style_active_ || thickness <= 0.0f)
+    if (!plot_.active() || thickness <= 0.0f)
         return;
     ImDrawList* dl = ImPlot::GetPlotDrawList();
     if (!dl)
@@ -1205,7 +887,7 @@ void ImGuiUiBackend::plot_draw_rect(
     float h,
     std::uint32_t color,
     float thickness) {
-    if (!plot_style_active_ || thickness <= 0.0f)
+    if (!plot_.active() || thickness <= 0.0f)
         return;
     const ImVec2 p_min(std::min(x, x + w), std::min(y, y + h));
     const ImVec2 p_max(std::max(x, x + w), std::max(y, y + h));
@@ -1227,7 +909,7 @@ void ImGuiUiBackend::plot_draw_rect_filled(
     float w,
     float h,
     std::uint32_t color) {
-    if (!plot_style_active_)
+    if (!plot_.active())
         return;
     const ImVec2 p_min(std::min(x, x + w), std::min(y, y + h));
     const ImVec2 p_max(std::max(x, x + w), std::max(y, y + h));
@@ -1249,7 +931,7 @@ void ImGuiUiBackend::plot_draw_circle(
     float r,
     std::uint32_t color,
     float thickness) {
-    if (!plot_style_active_ || r <= 0.0f || thickness <= 0.0f)
+    if (!plot_.active() || r <= 0.0f || thickness <= 0.0f)
         return;
     ImDrawList* dl = ImPlot::GetPlotDrawList();
     if (!dl)
@@ -1266,7 +948,7 @@ void ImGuiUiBackend::plot_draw_circle_filled(
     float cy,
     float r,
     std::uint32_t color) {
-    if (!plot_style_active_ || r <= 0.0f)
+    if (!plot_.active() || r <= 0.0f)
         return;
     ImDrawList* dl = ImPlot::GetPlotDrawList();
     if (!dl)
@@ -1284,7 +966,7 @@ void ImGuiUiBackend::plot_draw_text(
     std::string_view text,
     std::uint32_t color,
     bool mono) {
-    if (!plot_style_active_ || text.empty())
+    if (!plot_.active() || text.empty())
         return;
     ImDrawList* dl = ImPlot::GetPlotDrawList();
     if (!dl)
@@ -1314,7 +996,7 @@ void ImGuiUiBackend::plot_draw_text(
 }
 
 void ImGuiUiBackend::plot_finish() {
-    if (!plot_style_active_)
+    if (!plot_.active())
         return;
     vector_surface_.finish_overlay(ActiveSurfaceKind::Plot);
     if (ImPlotContext* gp = ImPlot::GetCurrentContext(); gp && gp->CurrentPlot) {
@@ -1322,41 +1004,22 @@ void ImGuiUiBackend::plot_finish() {
             (*plot_overlay_hook_)();
         const ImVec2 plot_pos = ImPlot::GetPlotPos();
         const ImVec2 plot_size = ImPlot::GetPlotSize();
-        ImPlotPlot& plot = *gp->CurrentPlot;
-        ImPlot::EndPlot();
-
-        if (plot_appearance_history_ && plot.Items.GetItemCount() > 0) {
-            auto& saved = (*plot_appearance_history_)[{plot_body_id_, plot.ID}];
-            saved.colormap_index = plot.Items.ColormapIdx;
-            saved.marker_index = plot.Items.MarkerIdx;
-            saved.items.resize(plot.Items.GetItemCount());
-            for (int i = 0; i < plot.Items.GetItemCount(); ++i) {
-                const ImPlotItem& item = *plot.Items.GetItemByIndex(i);
-                saved.items[i] = {item.ID, item.Color, item.Marker, item.Show};
-            }
-        }
+        plot_.end_plot(*gp, plot_appearance_history_, plot_body_id_);
 
         const ImVec2 rmin = ImGui::GetItemRectMin();
         const ImVec2 rmax = ImGui::GetItemRectMax();
         if (rmax.x > rmin.x && rmax.y > rmin.y) {
-            record_rect_item("plot", active_plot_title_, rmin, rmax);
+            record_rect_item("plot", plot_.title(), rmin, rmax);
         } else {
             record_rect_item(
                 "plot",
-                active_plot_title_,
+                plot_.title(),
                 plot_pos,
                 ImVec2(plot_pos.x + plot_size.x, plot_pos.y + plot_size.y));
         }
     }
 
-    pop_plot_style(plot_pushed_font_, plot_pushed_colormap_, plot_pushed_colors_, plot_pushed_vars_);
-    restore_plot_input_map();
-    plot_style_active_ = false;
-    plot_tool_active_ = false;
-    plot_pan_suppressed_ = false;
-    plot_capture_active_ = false;
-    plot_has_pre_pan_limits_ = false;
-    active_plot_title_.clear();
+    plot_.close();
 }
 
 // ---- Clipped 2-D canvas & 2-D vector surface -------------------------------
@@ -1422,8 +1085,8 @@ ImDrawList* ImGuiUiBackend::active_surface_draw_list() const {
         case ActiveSurfaceKind::Canvas:
             return canvas_.draw_list();
         case ActiveSurfaceKind::Plot:
-            if (!plot_style_active_ || plot_clip_max_.x <= plot_clip_min_.x ||
-                plot_clip_max_.y <= plot_clip_min_.y) {
+            if (!plot_.active() || plot_.clip().Max.x <= plot_.clip().Min.x ||
+                plot_.clip().Max.y <= plot_.clip().Min.y) {
                 return nullptr;
             }
             return ImPlot::GetPlotDrawList();
@@ -1441,7 +1104,7 @@ ImDrawList* ImGuiUiBackend::active_surface_draw_list() const {
 
 ImVec2 ImGuiUiBackend::active_surface_clip_min() const {
     switch (vector_surface_.kind()) {
-        case ActiveSurfaceKind::Plot: return plot_clip_min_;
+        case ActiveSurfaceKind::Plot: return plot_.clip().Min;
         case ActiveSurfaceKind::Scene: return scene_clip_min_;
         case ActiveSurfaceKind::Canvas:
         case ActiveSurfaceKind::None:
@@ -1452,7 +1115,7 @@ ImVec2 ImGuiUiBackend::active_surface_clip_min() const {
 
 ImVec2 ImGuiUiBackend::active_surface_clip_max() const {
     switch (vector_surface_.kind()) {
-        case ActiveSurfaceKind::Plot: return plot_clip_max_;
+        case ActiveSurfaceKind::Plot: return plot_.clip().Max;
         case ActiveSurfaceKind::Scene: return scene_clip_max_;
         case ActiveSurfaceKind::Canvas:
         case ActiveSurfaceKind::None:
@@ -1679,7 +1342,7 @@ std::pair<float, float> ImGuiUiBackend::canvas_to_surface_pixels(float lx, float
         sp = vector_surface_.to_screen(lx, ly);
     ImVec2 origin(0.0f, 0.0f);
     if (vector_surface_.kind() == ActiveSurfaceKind::Plot)
-        origin = plot_rect_min_;
+        origin = plot_.bounds().Min;
     else if (vector_surface_.kind() == ActiveSurfaceKind::Scene)
         origin = scene_rect_min_;
     else if (!vector_surface_.legacy())
@@ -1706,9 +1369,9 @@ UiGesturePointer ImGuiUiBackend::gesture_pointer() const {
     ImVec2 rmin(0.0f, 0.0f);
     ImVec2 rmax(0.0f, 0.0f);
     if (vector_surface_.kind() == ActiveSurfaceKind::Plot) {
-        origin = plot_rect_min_;
-        rmin = plot_rect_min_;
-        rmax = plot_rect_max_;
+        origin = plot_.bounds().Min;
+        rmin = plot_.bounds().Min;
+        rmax = plot_.bounds().Max;
     } else if (vector_surface_.kind() == ActiveSurfaceKind::Scene) {
         origin = scene_rect_min_;
         rmin = scene_rect_min_;
@@ -1741,41 +1404,8 @@ UiGesturePointer ImGuiUiBackend::gesture_pointer() const {
 }
 
 void ImGuiUiBackend::suppress_surface_navigation() {
-    if (vector_surface_.kind() == ActiveSurfaceKind::Plot && plot_style_active_) {
-        plot_tool_active_ = true;
-        if (ImPlotContext* gp = ImPlot::GetCurrentContext(); gp && gp->CurrentPlot) {
-            ImPlotPlot& plot = *gp->CurrentPlot;
-            if ((!plot_pan_suppressed_ || !plot_capture_active_) && plot_has_pre_pan_limits_) {
-                plot.Axes[ImAxis_X1].SetRange(plot_pre_pan_x_min_, plot_pre_pan_x_max_);
-                plot.Axes[ImAxis_Y1].SetRange(plot_pre_pan_y_min_, plot_pre_pan_y_max_);
-                plot.Axes[ImAxis_X1].UpdateTransformCache();
-                plot.Axes[ImAxis_Y1].UpdateTransformCache();
-            }
-            if (plot.Initialized) {
-                bool any_autofit = false;
-                for (int i = 0; i < ImAxis_COUNT; ++i) {
-                    if (!plot.Axes[i].IsAutoFitting())
-                        plot.Axes[i].FitThisFrame = false;
-                    else if (plot.Axes[i].FitThisFrame)
-                        any_autofit = true;
-                }
-                if (!any_autofit)
-                    plot.FitThisFrame = false;
-            }
-            if (!plot_input_map_saved_) {
-                saved_plot_input_map_ = gp->InputMap;
-                plot_input_map_saved_ = true;
-            }
-            constexpr int kAllMods = ImGuiMod_Ctrl | ImGuiMod_Shift | ImGuiMod_Alt | ImGuiMod_Super;
-            gp->InputMap.PanMod = kAllMods;
-            gp->InputMap.SelectMod = kAllMods;
-            gp->InputMap.ZoomMod = kAllMods;
-            gp->InputMap.ZoomRate = 0.0f;
-            plot.Held = false;
-            plot.Selecting = false;
-            plot_pan_suppressed_ = true;
-            plot_capture_active_ = true;
-        }
+    if (vector_surface_.kind() == ActiveSurfaceKind::Plot && plot_.active()) {
+        plot_.suppress_navigation();
     } else if (vector_surface_.kind() == ActiveSurfaceKind::Scene && scene_open_ && scene_provider_) {
         scene_provider_->suppress_left_drag_camera();
     }

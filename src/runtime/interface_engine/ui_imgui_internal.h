@@ -3,6 +3,7 @@
 #include "runtime/interface_engine/ui_draw_surface.h"
 #include "runtime/interface_engine/ui_imgui.h"
 #include "runtime/interface_engine/ui_imgui_canvas.h"
+#include "runtime/interface_engine/ui_imgui_plot.h"
 #include "runtime/interface_engine/ui_imgui_plot3d.h"
 #include "runtime/interface_engine/ui_text_regions.h"
 #include "runtime/interface_engine/ui_vector.h"
@@ -122,21 +123,6 @@ struct UiSliderEdits {
         }
     }
 };
-
-struct UiPlotItemAppearance {
-    ImGuiID id;
-    ImU32 color;
-    ImPlotMarker marker;
-    bool show;
-};
-
-struct UiPlotAppearance {
-    int colormap_index = 0;
-    int marker_index = 0;
-    std::vector<UiPlotItemAppearance> items;
-};
-
-using UiPlotAppearanceHistory = std::map<std::pair<ImGuiID, ImGuiID>, UiPlotAppearance>;
 
 // Record the vertices submitted between child decorations. Draw channels can
 // reorder indices and merge commands, but they do not move these vertices.
@@ -743,7 +729,9 @@ public:
 
     // Shared helpers implemented in ui_imgui.cpp and ui_imgui_graphics.cpp
     void finish_open_canvas_for_imgui();
-    void restore_plot_input_map();
+    void report_plot_pick(const UiPlotSpec& style, const std::string& label, std::size_t index,
+                          double x, double y, std::optional<std::size_t>& hovered,
+                          std::optional<std::size_t>& clicked);
     TextOptions resolve_vector_text_options(const UiCanvasTextOptions& opts) const;
 
     void before_item();
@@ -980,34 +968,10 @@ public:
 
     using ActiveSurfaceKind = UiDrawSurface::Kind;
 
-    std::string active_plot_title_;
-    bool plot_style_active_ = false;
     UiPlotAppearanceHistory* plot_appearance_history_ = nullptr;
     ImGuiID plot_body_id_ = 0;
-    bool plot_no_inputs_ = false;
-    bool plot_pushed_font_ = false;
-    bool plot_pushed_colormap_ = false;
-    int plot_pushed_colors_ = 0;
-    int plot_pushed_vars_ = 0;
-    bool plot_tool_active_ = false;
     const std::function<void()>* plot_overlay_hook_ = nullptr;
-    std::optional<double> plot_explicit_x_span_;
-    std::optional<double> plot_explicit_y_span_;
-    bool next_plot_suppress_pan_ = false;
-    bool plot_pan_suppressed_ = false;
-    bool next_plot_capture_active_ = false;
-    bool plot_capture_active_ = false;
-    bool plot_input_map_saved_ = false;
-    ImPlotInputMap saved_plot_input_map_{};
-    bool plot_has_pre_pan_limits_ = false;
-    double plot_pre_pan_x_min_ = 0.0;
-    double plot_pre_pan_x_max_ = 1.0;
-    double plot_pre_pan_y_min_ = 0.0;
-    double plot_pre_pan_y_max_ = 1.0;
-    ImVec2 plot_rect_min_{0.0f, 0.0f};
-    ImVec2 plot_rect_max_{0.0f, 0.0f};
-    ImVec2 plot_clip_min_{0.0f, 0.0f};
-    ImVec2 plot_clip_max_{0.0f, 0.0f};
+    ImGuiPlot plot_;
 
     ImGuiCanvas canvas_;
     UiDrawSurface vector_surface_;

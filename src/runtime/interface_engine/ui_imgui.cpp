@@ -702,9 +702,9 @@ ImGuiUiBackend::~ImGuiUiBackend() {
     if (key_mask_frame_active_) finish_key_mask_frame(false);
     scene_abort();
     canvas_unwind();
-    if (plot_style_active_ && ImGui::GetCurrentContext() && ImGui::GetCurrentContext()->WithinFrameScope)
+    if (plot_.active() && ImGui::GetCurrentContext() && ImGui::GetCurrentContext()->WithinFrameScope)
         plot_finish();
-    restore_plot_input_map();
+    plot_.restore_input_map();
 }
 
 void ImGuiUiBackend::before_item() {
