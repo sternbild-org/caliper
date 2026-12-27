@@ -135,6 +135,37 @@ bool all_emitted_vertices_finite(const ImDrawList* dl, int vtx_start) {
     return true;
 }
 
+bool any_emitted_triangle_contains(
+    const ImDrawList* dl,
+    int vtx_start,
+    int idx_start,
+    ImVec2 probe) {
+    const int idx_end = dl->IdxBuffer.Size;
+    const unsigned int vtx_off = dl->CmdBuffer.Size > 0 ? dl->CmdBuffer.back().VtxOffset : 0u;
+    auto cross = [](ImVec2 a, ImVec2 b, ImVec2 c) -> double {
+        return (static_cast<double>(b.x) - a.x) * (static_cast<double>(c.y) - a.y) -
+               (static_cast<double>(b.y) - a.y) * (static_cast<double>(c.x) - a.x);
+    };
+    for (int i = idx_start; i + 2 < idx_end; i += 3) {
+        const int i0 = static_cast<int>(vtx_off + dl->IdxBuffer[i]);
+        const int i1 = static_cast<int>(vtx_off + dl->IdxBuffer[i + 1]);
+        const int i2 = static_cast<int>(vtx_off + dl->IdxBuffer[i + 2]);
+        if (i0 < vtx_start || i1 < vtx_start || i2 < vtx_start)
+            continue;
+        const ImVec2 a = dl->VtxBuffer[i0].pos;
+        const ImVec2 b = dl->VtxBuffer[i1].pos;
+        const ImVec2 c = dl->VtxBuffer[i2].pos;
+        const double c1 = cross(a, b, probe);
+        const double c2 = cross(b, c, probe);
+        const double c3 = cross(c, a, probe);
+        const bool all_pos = (c1 >= -1e-6 && c2 >= -1e-6 && c3 >= -1e-6);
+        const bool all_neg = (c1 <= 1e-6 && c2 <= 1e-6 && c3 <= 1e-6);
+        if (all_pos || all_neg)
+            return true;
+    }
+    return false;
+}
+
 }  // namespace
 
 TEST_CASE("ui_vector: Affine2D stack, singular safety, depth overflow, and local_pointer mapping") {
@@ -781,6 +812,200 @@ TEST_CASE("ui_vector: a polygon with too few or non-finite points uses no quota,
         nz_opts.id = "pentagram_nz";
         CHECK(surface.polygon_filled(pentagram, IM_COL32(255, 200, 80, 255), nz_opts));
         CHECK(surface.finish() == "pentagram_nz");
+        env.end_window();
+    }
+}
+
+TEST_CASE("ui_vector: a very large square gives finite vertices, and a very thin rectangle keeps its area") {
+    HeadlessVectorImGui env(true);
+    ImDrawList* dl = env.begin_window();
+    caliper_ui::VectorSurface surface;
+    caliper_ui::VectorPointerScreen ptr;
+    surface.begin(dl, ImVec2(0, 0), ImVec2(400, 400), ImVec2(0, 0), ptr);
+
+    // Huge finite coordinates must never yield NaN/Inf vertices or NaN area bypass.
+    const int v_huge = dl->VtxBuffer.Size;
+    const std::vector<ImVec2> huge_square = {
+        ImVec2(-2e38f, -2e38f),
+        ImVec2(2e38f, -2e38f),
+        ImVec2(2e38f, 2e38f),
+        ImVec2(-2e38f, 2e38f),
+    };
+    caliper_ui::FillOptions aa_opts;
+    aa_opts.anti_aliased = true;
+    surface.polygon_filled(huge_square, IM_COL32(255, 255, 255, 255), aa_opts);
+    CHECK(all_emitted_vertices_finite(dl, v_huge));
+
+    caliper_ui::FillOptions no_aa;
+    no_aa.anti_aliased = false;
+
+    // Thin valid rectangle 1e-4 x 10000 must stay 4 vertices and fill cleanly with area 1.0.
+    const int v_thin = dl->VtxBuffer.Size;
+    const int i_thin = dl->IdxBuffer.Size;
+    const std::size_t tris_before_thin = surface.triangles_emitted();
+    surface.rect_filled(0.0f, 0.0f, 1e-4f, 10000.0f, IM_COL32(255, 255, 255, 255), no_aa);
+    CHECK(surface.triangles_emitted() - tris_before_thin == 2);
+    CHECK(emitted_triangle_area(dl, v_thin, i_thin) == doctest::Approx(1.0).epsilon(1e-3));
+    CHECK(all_emitted_vertices_finite(dl, v_thin));
+
+    const int v_thin_aa = dl->VtxBuffer.Size;
+    const int i_thin_aa = dl->IdxBuffer.Size;
+    surface.rect_filled(0.0f, 0.0f, 1e-4f, 10000.0f, IM_COL32(255, 255, 255, 255), aa_opts);
+    CHECK(emitted_triangle_area(dl, v_thin_aa, i_thin_aa, true) == doctest::Approx(1.0).epsilon(1e-3));
+    CHECK(all_emitted_vertices_finite(dl, v_thin_aa));
+
+    surface.finish();
+    env.end_window();
+}
+
+TEST_CASE("ui_vector: a hole that touches its outer contour stays open in the draw list") {
+    HeadlessVectorImGui env(true);
+
+    {
+        // Hole touches outer vertex (0, 0) at hole.pts[0]; hole area = 2000 -> fill area = 8000.
+        ImDrawList* dl = env.begin_window();
+        caliper_ui::VectorSurface surface;
+        caliper_ui::VectorPointerScreen ptr;
+        ptr.screen_pos = ImVec2(35.0f, 35.0f);  // Inside hole -> miss.
+        surface.begin(dl, ImVec2(0, 0), ImVec2(300, 300), ImVec2(0, 0), ptr);
+
+        surface.begin_path();
+        surface.move_to(0.0f, 0.0f);
+        surface.line_to(100.0f, 0.0f);
+        surface.line_to(100.0f, 100.0f);
+        surface.line_to(0.0f, 100.0f);
+        surface.close_path();
+        surface.move_to(0.0f, 0.0f);
+        surface.line_to(30.0f, 70.0f);
+        surface.line_to(70.0f, 30.0f);
+        surface.close_path();
+
+        const int v0 = dl->VtxBuffer.Size;
+        const int i0 = dl->IdxBuffer.Size;
+        caliper_ui::FillOptions opts;
+        opts.rule = caliper_ui::FillRule::EvenOdd;
+        opts.anti_aliased = false;
+        opts.id = "touch_origin";
+        CHECK_FALSE(surface.fill(IM_COL32(255, 255, 255, 255), opts));
+        CHECK(emitted_triangle_area(dl, v0, i0) == doctest::Approx(8000.0).epsilon(1e-2));
+        CHECK_FALSE(any_emitted_triangle_contains(dl, v0, i0, ImVec2(35.0f, 35.0f)));
+        surface.finish();
+        env.end_window();
+    }
+    {
+        // Hole touches (0, 0) with deep diagonal (60,80)-(80,60): area = 1400 -> fill area = 8600.
+        // Guards same_a / same_c bridge-duplicate ear rejection so no diagonal cuts across the hole.
+        ImDrawList* dl = env.begin_window();
+        caliper_ui::VectorSurface surface;
+        caliper_ui::VectorPointerScreen ptr;
+        surface.begin(dl, ImVec2(0, 0), ImVec2(300, 300), ImVec2(0, 0), ptr);
+
+        surface.begin_path();
+        surface.move_to(0.0f, 0.0f);
+        surface.line_to(100.0f, 0.0f);
+        surface.line_to(100.0f, 100.0f);
+        surface.line_to(0.0f, 100.0f);
+        surface.close_path();
+        surface.move_to(0.0f, 0.0f);
+        surface.line_to(60.0f, 80.0f);
+        surface.line_to(80.0f, 60.0f);
+        surface.close_path();
+
+        const int v0 = dl->VtxBuffer.Size;
+        const int i0 = dl->IdxBuffer.Size;
+        caliper_ui::FillOptions opts;
+        opts.rule = caliper_ui::FillRule::EvenOdd;
+        opts.anti_aliased = false;
+        surface.fill(IM_COL32(255, 255, 255, 255), opts);
+        CHECK(emitted_triangle_area(dl, v0, i0) == doctest::Approx(8600.0).epsilon(1e-2));
+        CHECK_FALSE(any_emitted_triangle_contains(dl, v0, i0, ImVec2(45.0f, 45.0f)));
+        surface.finish();
+        env.end_window();
+    }
+    {
+        // Hole touches rightmost outer vertex (100, 0) (area 1300 -> 8700) and rightmost edge (100, 50) (area 2400 -> 7600).
+        ImDrawList* dl = env.begin_window();
+        caliper_ui::VectorSurface surface;
+        caliper_ui::VectorPointerScreen ptr;
+        surface.begin(dl, ImVec2(0, 0), ImVec2(300, 300), ImVec2(0, 0), ptr);
+
+        surface.begin_path();
+        surface.move_to(0.0f, 0.0f);
+        surface.line_to(100.0f, 0.0f);
+        surface.line_to(100.0f, 100.0f);
+        surface.line_to(0.0f, 100.0f);
+        surface.close_path();
+        surface.move_to(100.0f, 0.0f);
+        surface.line_to(50.0f, 20.0f);
+        surface.line_to(80.0f, 60.0f);
+        surface.close_path();
+
+        const int v0 = dl->VtxBuffer.Size;
+        const int i0 = dl->IdxBuffer.Size;
+        caliper_ui::FillOptions opts;
+        opts.rule = caliper_ui::FillRule::EvenOdd;
+        opts.anti_aliased = false;
+        surface.fill(IM_COL32(255, 255, 255, 255), opts);
+        CHECK(emitted_triangle_area(dl, v0, i0) == doctest::Approx(8700.0).epsilon(1e-2));
+        CHECK_FALSE(any_emitted_triangle_contains(dl, v0, i0, ImVec2(80.0f, 25.0f)));
+
+        surface.begin_path();
+        surface.move_to(0.0f, 0.0f);
+        surface.line_to(100.0f, 0.0f);
+        surface.line_to(100.0f, 100.0f);
+        surface.line_to(0.0f, 100.0f);
+        surface.close_path();
+        surface.move_to(100.0f, 50.0f);
+        surface.line_to(50.0f, 20.0f);
+        surface.line_to(20.0f, 50.0f);
+        surface.line_to(50.0f, 80.0f);
+        surface.close_path();
+
+        const int v1 = dl->VtxBuffer.Size;
+        const int i1 = dl->IdxBuffer.Size;
+        surface.fill(IM_COL32(255, 255, 255, 255), opts);
+        CHECK(emitted_triangle_area(dl, v1, i1) == doctest::Approx(7600.0).epsilon(1e-2));
+        CHECK_FALSE(any_emitted_triangle_contains(dl, v1, i1, ImVec2(50.0f, 50.0f)));
+        surface.finish();
+        env.end_window();
+    }
+
+    // Concave outer with a reflex vertex at (20, 50) strictly left of hole's rightmost vertex (60, 50)
+    // on the same horizontal line y = 50: hole bridging must ignore the left reflex vertex.
+    {
+        ImDrawList* dl = env.begin_window();
+        caliper_ui::VectorSurface surface;
+        caliper_ui::VectorPointerScreen ptr;
+        ptr.screen_pos = ImVec2(50.0f, 50.0f);  // Inside hole -> miss.
+        surface.begin(dl, ImVec2(0, 0), ImVec2(200, 200), ImVec2(0, 0), ptr);
+
+        surface.begin_path();
+        // Outer C-like contour: [0,100]^2 with left indentation (0,30)->(20,50)->(0,70), area = 10000 - 400 = 9600.
+        surface.move_to(0.0f, 0.0f);
+        surface.line_to(100.0f, 0.0f);
+        surface.line_to(100.0f, 100.0f);
+        surface.line_to(0.0f, 100.0f);
+        surface.line_to(0.0f, 70.0f);
+        surface.line_to(20.0f, 50.0f);  // Reflex vertex strictly left of M = (60, 50) on y = 50.
+        surface.line_to(0.0f, 30.0f);
+        surface.close_path();
+        // Hole diamond centered at (50, 50) with rightmost vertex M = (60, 50), area = 200.
+        surface.move_to(60.0f, 50.0f);
+        surface.line_to(50.0f, 40.0f);
+        surface.line_to(40.0f, 50.0f);
+        surface.line_to(50.0f, 60.0f);
+        surface.close_path();
+
+        const int v0 = dl->VtxBuffer.Size;
+        const int i0 = dl->IdxBuffer.Size;
+        caliper_ui::FillOptions fopts;
+        fopts.rule = caliper_ui::FillRule::EvenOdd;
+        fopts.anti_aliased = false;
+        fopts.id = "concave_hole";
+        CHECK_FALSE(surface.fill(IM_COL32(255, 255, 255, 255), fopts));
+        CHECK_NEAR(emitted_triangle_area(dl, v0, i0), 9400.0, 1.0);
+        CHECK_FALSE(any_emitted_triangle_contains(dl, v0, i0, ImVec2(50.0f, 50.0f)));
+        surface.finish();
         env.end_window();
     }
 }
