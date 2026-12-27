@@ -1079,6 +1079,61 @@ TEST_CASE("ui_vector: a rejected fill or stroke uses no quota, and an arc under 
     }
 }
 
+TEST_CASE("ui_vector: a line that turns back draws at each join, and doubled end points keep the bounds of a segment") {
+    HeadlessVectorImGui env(true);
+
+    // 180-degree hairpins across Miter, Bevel, and Round joins (AA off and on).
+    const std::vector<ImVec2> hairpin = {
+        ImVec2(20.0f, 50.0f),
+        ImVec2(100.0f, 50.0f),
+        ImVec2(20.0f, 50.0f),
+    };
+    for (caliper_ui::LineJoin join : {
+             caliper_ui::LineJoin::Miter,
+             caliper_ui::LineJoin::Bevel,
+             caliper_ui::LineJoin::Round}) {
+        for (bool aa : {false, true}) {
+            ImDrawList* dl = env.begin_window();
+            caliper_ui::VectorSurface surface;
+            caliper_ui::VectorPointerScreen ptr;
+            surface.begin(dl, ImVec2(0, 0), ImVec2(300, 200), ImVec2(0, 0), ptr);
+            const int v0 = dl->VtxBuffer.Size;
+            caliper_ui::StrokeOptions sopts;
+            sopts.join = join;
+            sopts.cap = caliper_ui::LineCap::Butt;
+            sopts.anti_aliased = aa;
+            surface.polyline_stroked(hairpin, false, IM_COL32(255, 255, 255, 255), 10.0f, sopts);
+            const Bounds2D b = emitted_vertex_bounds(dl, v0);
+            CHECK(b.count > 0);
+            surface.finish();
+            env.end_window();
+        }
+    }
+
+    // Coincident points collapse to one segment without NaN.
+    ImDrawList* dl = env.begin_window();
+    caliper_ui::VectorSurface surface;
+    caliper_ui::VectorPointerScreen ptr;
+    surface.begin(dl, ImVec2(0, 0), ImVec2(200, 200), ImVec2(0, 0), ptr);
+    const std::vector<ImVec2> dup_seg = {
+        ImVec2(20.0f, 50.0f), ImVec2(20.0f, 50.0f),
+        ImVec2(80.0f, 50.0f), ImVec2(80.0f, 50.0f),
+    };
+    const int v0 = dl->VtxBuffer.Size;
+    caliper_ui::StrokeOptions sopts;
+    sopts.cap = caliper_ui::LineCap::Butt;
+    sopts.anti_aliased = false;
+    surface.polyline_stroked(dup_seg, false, IM_COL32(255, 255, 255, 255), 10.0f, sopts);
+    CHECK(all_emitted_vertices_finite(dl, v0));
+    const Bounds2D b = emitted_vertex_bounds(dl, v0);
+    CHECK_NEAR(b.min_x, 20.0f, 0.1f);
+    CHECK_NEAR(b.max_x, 80.0f, 0.1f);
+    CHECK_NEAR(b.min_y, 45.0f, 0.1f);
+    CHECK_NEAR(b.max_y, 55.0f, 0.1f);
+    surface.finish();
+    env.end_window();
+}
+
 TEST_CASE("ui_vector: a stroke fills one batch of 49152 vertices exactly, and a longer one crosses into the next batch") {
     static_assert(sizeof(ImDrawIdx) == 2, "ImDrawIdx must remain 16-bit");
 
