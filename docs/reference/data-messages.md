@@ -12,6 +12,7 @@ Each message gives the keys of its metadata. Keys marked optional may be absent.
 
 VIEWS has no section.
 
+<!-- by hand: No schema declares when VIEWS must include the session key. -->
 | Key | Type | Meaning |
 |---|---|---|
 | `session` | string or null | The session id. Required on a viewer connection, where null means not attached. A producer may omit it on its connection to a hub |
@@ -19,21 +20,37 @@ VIEWS has no section.
 
 The producer sends the full list again whenever it changes. A change is a view added or removed, or a source that changes its dims. A newer list replaces an unsent older one. Each view object has these keys:
 
+<!-- by hand: No schema declares the keys and types of a VIEWS entry. -->
 | Key | Type | Meaning |
 |---|---|---|
 | `id` | integer | Never reused within the session. A view re-created with the same name gets a new id |
 | `name` | string | 1 to 63 bytes, unique in the session |
-| `kind` | integer | The live view: 1 heatmap, 2 image, 3 points, 4 series, 5 histogram (the values of `CaliperLiveKind`) |
+| `kind` | integer | The [view kind](#view-kinds) on the wire |
 | `sources` | array of objects | What the data views of the view can draw from, as [View Sources](data-view-messages.md#view-sources) describes. Empty for a series |
 | `default` | object, optional | The default data view of the view. Absent means `{}` |
 | `items` | string, optional | 3.1, series only: the [item space](linked-selection-messages.md#item-spaces) that the absolute index numbers of the series |
 
 When a view disappears from the list or its id changes, the producer ends the subscriptions that named it. A viewer subscribes again if it still wants the view.
 
+### View Kinds
+
+`CaliperNetKind` in `sdk/c/include/caliper/live_net.h` defines the identifiers for the base kinds. The [event table](#events) lists these identifiers with the details for each kind.
+The [Caliper Net 3.2 draft](wire-protocol-3-2.md) adds these kinds.
+
+<!-- BEGIN generated messages extensions -->
+| Kind | Id |
+|---|---|
+| Scene | 6 |
+| Text | 7 |
+| Bars | 8 |
+| Audio | 9 |
+<!-- END generated messages extensions -->
+
 ## `snapshot`
 
-SNAPSHOT has one section, `data`, which holds the payload by kind as the second table below shows. With a second section, `aux`, it has two sections. Only points use `aux`, as `f32` `(N,)`, one label or value per point.
+For the base kinds, SNAPSHOT has a `data` section with the payload for the kind. Only points use a second section, `aux`, as `f32` `(N,)`, one label or value per point. The [Caliper Net 3.2 draft](wire-protocol-3-2.md) also defines snapshots for bar charts with a `colors` section.
 
+<!-- by hand: No schema declares the SNAPSHOT keys and when each is required. -->
 | Key | Type | Meaning |
 |---|---|---|
 | `sub` | integer | The subscription |
@@ -45,12 +62,13 @@ SNAPSHOT has one section, `data`, which holds the payload by kind as the second 
 | `axes` | array of objects | How the payload maps onto the source, as [Payload Axes](data-view-messages.md#payload-axes) describes. Empty for a histogram |
 | `tile` | object, optional | For a tiled heatmap, `{"dim", "rows", "cols"}` |
 | `colormap` | integer, optional | Integer ID from 0 to 15 in [Wire Colormaps](wire-protocol.md#wire-colormaps) (the values of `CALIPER_NET_COLORMAP_*`, where 0 is viridis). Heatmaps, and points with continuous values. Default 0 |
-| `flags` | integer, optional | 1: the low end of the range is `stats[0]`. 2: the high end is `stats[1]`. 4: draw a heatmap or image one texel per pixel at the origin (tests). The values of `CALIPER_LIVE_SNAP_*`. Default 0 |
+| `flags` | integer, optional | The sum of the [snapshot flags](#snapshot-flags). The default is 0. |
 | `vmin`, `vmax` | numbers, optional | The fixed ends of the range, for an end whose flag is not set. Default 0 and 1 |
 | `stats` | array, optional | At most 64 numbers from the producer, which can compute them on the CPU or on its device, by kind below. A non-finite value is `null` |
 | `points_dims` | integer | Points only: 2 or 3, equal to the second dimension of `data` |
 | `label_count` | integer | Points only: more than 0 when `aux` holds categorical labels 0 to `label_count` − 1, and 0 when `aux` holds values to colormap |
 
+<!-- by hand: No common declaration specifies the payload shapes and statistics for this subset of snapshot kinds. -->
 | Kind | `data` | `stats` |
 |---|---|---|
 | Heatmap | `f32` `(H, W)` | `[min, max]` of the payload |
@@ -58,12 +76,24 @@ SNAPSHOT has one section, `data`, which holds the payload by kind as the second 
 | Points | `f32` `(N, D)`, D = `points_dims` | `[aux min, aux max, x min, x max, y min, y max, z min, z max]` over the points sent. z is 0 for 2-D points |
 | Histogram | `f32` `(B,)`, bin counts | `[lo, hi]`, the range the bins cover |
 
+### Snapshot Flags
+
+<!-- BEGIN checked messages flags -->
+| Flag | Value | Effect |
+|---|---|---|
+| `CALIPER_NET_SNAP_AUTO_VMIN` | 1 | The low end of the range is `stats[0]`. |
+| `CALIPER_NET_SNAP_AUTO_VMAX` | 2 | The high end of the range is `stats[1]`. |
+| `CALIPER_NET_SNAP_RAW` | 4 | Tests draw a heatmap or image at the origin with one texel per pixel. |
+<!-- END checked messages flags -->
+
 A viewer draws a range end from `stats` when its flag is set. As in protocol v2, a non-finite range from `stats` keeps the last finite one, a flat range widens by 0.5 on each side, and a NaN value draws as colormap index 0. Categorical labels draw with the fixed 16-color palette, with label L in color L mod 16. Unlike protocol v2, 2-D points travel as `(N, 2)` and not as `(N, 3)` with padding.
 
 ## `series`
 
-SERIES has one section, `values`, as `f32` `(M,)` with 1 ≤ M ≤ 262,144.
+In Caliper Net 3.1, SERIES has one section, `values`, as `f32` `(M,)` with 1 ≤ M ≤ 262,144.
+The [Caliper Net 3.2 draft](wire-protocol-3-2.md) also has examples with a single `stamp`, per-value `stamps` or absolute `indices` for a decimated series.
 
+<!-- by hand: No schema declares the SERIES metadata and its index rules. -->
 | Key | Type | Meaning |
 |---|---|---|
 | `sub` | integer | The subscription |
@@ -78,6 +108,7 @@ A series travels only as SERIES messages, never as snapshots. On subscribe, the 
 
 EVENT has no section.
 
+<!-- by hand: No common schema declares when EVENT detail must include both space and items. -->
 | Key | Type | Meaning |
 |---|---|---|
 | `view` | string | The name of the view |
@@ -93,13 +124,15 @@ An EVENT reports what a person did in a viewer: a selection, a pick or a hover. 
 
 Coordinates in `detail` are source indices, computed from the [payload axes](data-view-messages.md#payload-axes) of the snapshot. Ranges are half-open, `[start, stop]`.
 
-| Kind | `pick` and `hover` detail | `select` detail |
-|---|---|---|
-| Heatmap | `row`, `col`: source indices of the first position of the cell. `tile`: the source index of the tile dim, for a tiled heatmap. `value`, optional: the payload value | `rows`, `cols`: `[start, stop]` ranges of source indices. `tile` as for pick |
-| Image | `row`, `col` as for a heatmap | `rows`, `cols` as for a heatmap |
-| Points | `index`: the index of the point in the sent sample. `row_id`: its source index along the point dim | `indices`: indices in the sent sample. `row_ids`: their source indices, in the same order. At most 32,768 each. A viewer that cuts a larger selection sets `truncated` true |
-| Series | `step`: the absolute index. `value`, optional | `steps`: a `[start, stop]` range of absolute indices |
-| Histogram | `bin`: the bin index. `lo`, `hi`: the value range of the bin. `count`, optional | `range`: a `[lo, hi]` value range |
+<!-- BEGIN checked messages kinds -->
+| Kind | Id | `pick` and `hover` Detail | `select` Detail |
+|---|---|---|---|
+| Heatmap | 1 | `row`, `col`: source indices of the first position of the cell. `tile`: the source index of the tile dim, for a tiled heatmap. `value`, optional: the payload value | `rows`, `cols`: `[start, stop]` ranges of source indices. `tile` as for pick |
+| Image | 2 | `row`, `col` as for a heatmap | `rows`, `cols` as for a heatmap |
+| Points | 3 | `index`: the index of the point in the sent sample. `row_id`: its source index along the point dim | `indices`: indices in the sent sample. `row_ids`: their source indices, in the same order. At most 32,768 each. A viewer that cuts a larger selection sets `truncated` true |
+| Series | 4 | `step`: the absolute index. `value`, optional | `steps`: a `[start, stop]` range of absolute indices |
+| Histogram | 5 | `bin`: the bin index. `lo`, `hi`: the value range of the bin. `count`, optional | `range`: a `[lo, hi]` value range |
+<!-- END checked messages kinds -->
 
 A `select` whose `detail` is `{}` clears the selection. A viewer sends at most 30 hover events per second per view, and it drops a hover and does not queue it. The producer keeps at most 256 unread events per open connection. When a connection closes, its unread events move into one shared queue of 256 events. A full queue drops its oldest event by arrival order.
 
