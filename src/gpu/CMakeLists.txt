@@ -35,7 +35,7 @@ if(APPLE)
     set_tests_properties(caliper_shader_tests PROPERTIES LABELS "gfx" TIMEOUT 0 SKIP_RETURN_CODE 77 RESOURCE_LOCK gpu)
 endif()
 
-# caliper_wgsl_tests: the runtime WGSL compiler (tools/shaders/caliper-wgsl) through its C
+# caliper_wgsl_tests: the runtime WGSL compiler (src/compute/wgsl) through its C
 # interface: one valid compute program validates and translates to MSL and SPIR-V, built-in
 # programs translate byte for byte as the developer-time driver did, invalid sources fail with
 # their message and place, and a caught panic returns an error. The panic check runs only when
@@ -58,6 +58,21 @@ endif()
 set_tests_properties(caliper_wgsl_tests PROPERTIES LABELS "wgsl" TIMEOUT 0)
 if(TARGET caliper_wgsl_tests)
     caliper_headless_test(caliper_wgsl_tests)
+endif()
+
+if(APPLE AND TARGET caliper::wgsl)
+    find_package(Python3 COMPONENTS Interpreter REQUIRED)
+    set(_wgsl_cases "${CMAKE_SOURCE_DIR}/tests/commands/wgsl_host")
+    add_executable(caliper_wgsl_metal_tests "${_wgsl_cases}/metal.mm")
+    target_include_directories(caliper_wgsl_metal_tests PRIVATE "${CMAKE_SOURCE_DIR}/tests")
+    target_link_libraries(caliper_wgsl_metal_tests PRIVATE caliper_test_support caliper_gfx caliper::wgsl
+        nlohmann_json::nlohmann_json)
+    target_compile_options(caliper_wgsl_metal_tests PRIVATE -fobjc-arc)
+    set_target_properties(caliper_wgsl_metal_tests PROPERTIES OBJCXX_STANDARD 17 OBJCXX_STANDARD_REQUIRED ON)
+    add_test(NAME caliper_wgsl_metal
+        COMMAND ${Python3_EXECUTABLE} -Es "${_wgsl_cases}/metal.py" $<TARGET_FILE:caliper_wgsl_metal_tests>)
+    # The test opens the default device. Follow the GPU skip convention of gpu_skip.h.
+    set_tests_properties(caliper_wgsl_metal PROPERTIES LABELS "gfx" SKIP_RETURN_CODE 77 RESOURCE_LOCK gpu)
 endif()
 
 # caliper_wgsl_host: the CUDA kernels of the same library, compiled for the processor with the

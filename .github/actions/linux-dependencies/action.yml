@@ -16,4 +16,4 @@ runs:
     # Cargo.lock fixes the WGSL inputs. Offline builds must use exactly this fetch.
     - name: Fetch the crates of the WGSL compiler
       shell: bash
-      run: cargo fetch --locked --manifest-path tools/shaders/caliper-wgsl/Cargo.toml
+      run: cargo fetch --locked --manifest-path src/compute/wgsl/Cargo.toml

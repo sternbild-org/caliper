@@ -3,7 +3,7 @@
 #include "compute/gfx/vulkan_device.h"
 #include "compute/device/cuda/cuda_storage.h"
 
-#include <caliper/wgsl.h>
+#include "compute/wgsl/include/caliper/wgsl.h"
 
 #include <algorithm>
 #include <atomic>
@@ -386,7 +386,7 @@ void compute(cuda::CudaStorage& storage, gfx::VulkanDevice& device, gfx::Backend
 
 void run(int ordinal) {
     require(caliper_wgsl_abi_version() == CALIPER_WGSL_ABI_VERSION &&
-                std::strcmp(caliper_wgsl_naga_version(), "30.0.2") == 0,
+                std::strcmp(caliper_wgsl_naga_version(), "31.0.1") == 0,
             "WGSL compiler ABI or locked Naga version differs");
     std::string error;
     auto storage = cuda::CudaStorage::create(ordinal, &error);

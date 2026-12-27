@@ -3,7 +3,7 @@
 //
 // The MSL of the program key_mask, assembled from
 //   src/gpu/shaders/compute/key_mask.wgsl
-// Translated with Naga 30.0.2.
+// Translated with Naga 31.0.1.
 
 #pragma once
 

@@ -42,12 +42,12 @@ runs:
     - if: ${{ inputs.mode == 'restore' }}
       shell: bash
       run: ls -1 "$CALIPER_SOURCE_CACHE_DIR" | sort > "$RUNNER_TEMP/caliper-sources.before"
-    # Only pushes to the default branch can supply shared archives.
+    # Only a merge group or a fallback push needs an archive for main, as in save-cache.
     # The default success condition excludes failed downloads. Each file here is a complete archive, because
     # caliper_declare_archive gives a download its final name only after the check of its hash.
     - if: >-
-        ${{ inputs.mode == 'save' && github.ref == 'refs/heads/main' &&
-            github.event_name == 'push' }}
+        ${{ inputs.mode == 'save' && (github.event_name == 'merge_group' ||
+            (github.ref == 'refs/heads/main' && github.event_name == 'push')) }}
       id: check
       shell: bash
       run: |
@@ -58,7 +58,7 @@ runs:
           echo "changed=false" >> "$GITHUB_OUTPUT"
         fi
     - if: steps.check.outputs.changed == 'true'
-      uses: actions/cache/save@v6
+      uses: ./.github/actions/save-cache
       with:
         path: ${{ runner.temp }}/caliper-sources
         key: ${{ env.CALIPER_SOURCE_CACHE_KEY }}
