@@ -55,6 +55,25 @@ class SchemaTables(unittest.TestCase):
             ("pair", "{x?, y}", "No"),
         ])
 
+    def test_one_pass_keeps_the_source_byte_limit_distinct_from_string_length(self):
+        self.declare(schemas.SCHEMA_REL, {"$defs": {
+            "program_one_pass": {"required": ["id", "wgsl"], "properties": {
+                "id": {"type": "string"},
+                "title": {"type": "string"},
+                "wgsl": {"type": "string", "minLength": 1, "maxLength": 100},
+                "entry": {"type": "string"},
+            }},
+            "program_instance": {"properties": {"id": {}, "title": {}}},
+        }})
+        limits = self.root / "registry/limits.toml"
+        limits.parent.mkdir()
+        limits.write_text("[limit.program_source_max]\nvalue = 150\n", encoding="utf-8")
+        self.assertEqual(schemas.read("one-pass", self.root).rows, [
+            ("id", "String", "Yes"),
+            ("wgsl", "String (1 to 100 characters), up to 150 bytes", "Yes"),
+            ("entry", "String", "No"),
+        ])
+
     def test_control_options_follow_exclusions_for_each_kind(self):
         self.declare(schemas.SCHEMA_REL, {"$defs": {"control": {
             "properties": {"kind": {"enum": ["dial"]},
