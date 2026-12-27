@@ -57,7 +57,7 @@ Layout fields accept only seven aligned WGSL types: `f32`, `i32`, `u32`, `vec2<f
 
 ## Piece Verification Suites
 
-Run `builder_programs` for manifest checks and `caliper_gfx_draw_tests` for draw checks. The cases in `src/runtime/draw/tests/test_draw_runtime.cpp` use a recording backend. For GPU execution, run the Metal cases in `tests/interface/gfx/gfx_pieces.cpp` through `caliper_gfx_tests`. For a derive section, also run `caliper_producer_gpu_tests` from `src/compute/producer/CMakeLists.txt`.
+Run `builder_programs` for manifest checks and `caliper_gfx_draw_tests` for draw checks. The cases in `src/runtime/draw/tests/test_draw_runtime.cpp` use a recording backend. On a Mac, run `caliper_gfx_tests` for the [Metal cases](testing.md#programmable-graphics-tests). The root `CMakeLists.txt` adds these cases to the target. For a derive section, run `caliper_producer_tests` and, on a Mac, `caliper_producer_gpu_tests` from `src/compute/producer/CMakeLists.txt`.
 
 For draw parity, extend `tests/support/draw_parity/parity_fixture.h` or `tests/interface/draw_parity/scene_parity.h` to exercise the piece. Use a Mac with a Metal device that MPS supports. Set `CALIPER_DRAW_PARITY_DIR` to the fixture folder. Pass that folder to both `caliper_draw_parity_app` and `caliper_scene_parity_app`. Set `CALIPER_WASM_DIR` to the folder with the WebAssembly views. Then run `web/test/draw_parity.spec.ts` to compare the WebGPU images with the native images.
 
