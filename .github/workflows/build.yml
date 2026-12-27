@@ -284,7 +284,6 @@ jobs:
           PYTHONPATH: sdk/python
           CALIPER_TEST_RUN: '1'
           CALIPER_DATA_DIR: ${{ runner.temp }}/hub-data
-          CALIPER_SESSION: '0'
         run: |
           . "$RUNNER_TEMP/acceptance-py/bin/activate"
           python tests/commands/hub/e2e.py --build cmake-build-release
