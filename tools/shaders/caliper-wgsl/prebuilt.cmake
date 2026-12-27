@@ -9,7 +9,7 @@
 # build from source or CALIPER_WGSL_LIBRARY still works.
 
 set(CALIPER_WGSL_PREBUILT_VERSION "0.1.0")
-set(CALIPER_WGSL_NAGA_VERSION "30.0.2")
+set(CALIPER_WGSL_NAGA_VERSION "31.0.1")
 
 set(CALIPER_WGSL_SHA256_macos-arm64 "")
 set(CALIPER_WGSL_SHA256_windows-x64 "")

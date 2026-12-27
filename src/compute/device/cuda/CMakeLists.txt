@@ -24,3 +24,21 @@ if(WIN32)
 else()
     target_sources(${device_target} PRIVATE platform/interop_linux.cpp platform/host_pages_linux.cpp platform/driver_linux.cpp)
 endif()
+
+if(BUILD_TESTS)
+    caliper_module_tests(device_cuda SOURCES tests/test_cuda_storage.cpp LIBS caliper_device)
+    set_tests_properties(caliper_device_cuda_tests PROPERTIES SKIP_RETURN_CODE 77)
+    if(WIN32)
+        # The handle cases use the owner of a Win32 handle from the graphics layer.
+        target_sources(caliper_device_cuda_tests PRIVATE tests/platform/test_cuda_storage_win.cpp)
+        target_link_libraries(caliper_device_cuda_tests PRIVATE caliper_gfx)
+    else()   # the Windows package has no producer, thus nothing there loads NVRTC
+        target_sources(caliper_device_cuda_tests PRIVATE tests/test_cuda_kernels.cpp)
+    endif()
+    # The device cases stop a kernel with a fault, thus no other entry runs beside them.
+    if(CALIPER_TEST_VULKAN_CUDA AND NOT WIN32)
+        target_compile_definitions(caliper_device_cuda_tests PRIVATE CALIPER_TEST_CUDA_DEVICE)
+        set_tests_properties(caliper_device_cuda_tests PROPERTIES RUN_SERIAL TRUE RESOURCE_LOCK gpu)
+        set_property(TEST caliper_device_cuda_tests APPEND PROPERTY LABELS spark)
+    endif()
+endif()
