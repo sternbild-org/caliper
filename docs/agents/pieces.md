@@ -489,6 +489,7 @@ The item is the index of an element of the resource that the item map names. The
 |---|---|
 | `program` | The id of the program |
 | `item` | The element index |
+| `step` | The step of the resource version that the frame showed |
 | `fields` | The fields of the item map for this element, by name, as numbers |
 | `index` | The first four integer fields as tensor indices, and -1 where there are fewer |
 

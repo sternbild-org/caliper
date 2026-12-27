@@ -1258,17 +1258,12 @@ if(TARGET caliper_builder_session)
                     ENVIRONMENT "CALIPER_TEST_CALIPER_EXE=$<TARGET_FILE:caliper>;CALIPER_AGENT_OFFLINE=1")
             endif()
         endif()
-        # The acceptance case "plot attention entropy per layer while it
-        # trains" (tests/interface/test_app_live.cpp): the hidden app attached to the
-        # stream of caliper-attention-producer, a test tool with a hub of its
-        # own that streams a model's sharpening attention, and a blueprint over the
-        # live sources built and opened through Caliper API. macOS only, as
-        # the app's network source is.
-        if(APPLE AND TARGET caliper_net)
+        # The POSIX fixture needs the network source and a desktop renderer.
+        if(TARGET caliper_net AND (APPLE OR (CMAKE_SYSTEM_NAME STREQUAL "Linux" AND TARGET caliper_vulkan_backend)))
             add_executable(caliper-attention-producer tests/support/live_attention_producer.cpp
                 src/runtime/live/stream_url.cpp)
             target_link_libraries(caliper-attention-producer PRIVATE caliper_net)
-            target_include_directories(caliper-attention-producer PRIVATE ${CMAKE_SOURCE_DIR}/src)
+            target_include_directories(caliper-attention-producer PRIVATE ${CMAKE_SOURCE_DIR}/src ${CMAKE_SOURCE_DIR}/tests)
             set_target_properties(caliper-attention-producer PROPERTIES CXX_STANDARD 17 CXX_STANDARD_REQUIRED ON)
             add_executable(caliper_app_live_tests tests/interface/test_app_live.cpp)
             target_link_libraries(caliper_app_live_tests PRIVATE caliper_builder_test_main caliper_test_support
@@ -1281,20 +1276,33 @@ if(TARGET caliper_builder_session)
                 add_dependencies(caliper_app_live_tests hello_world)
             endif()
             # Each entry selects a group of hidden app cases that share a fixture.
-            foreach(_case IN ITEMS
-                    "live_entropy|app live: attention entropy per layer*"
-                    "live_capture|app live: a capture for a script*"
+            set(_app_live_cases
+                "live_entropy|app live: attention entropy per layer*"
+                "live_capture|app live: a capture for a script*"
+                "live_home_keeps|app live: the stream stays attached*"
+                "live_second_stream|app live: a second *"
+                "live_drop|app live: files dropped on the live page*"
+                "save_open|app save: opening another instrument*"
+                "restore|app restore: opening the project*"
+                "save_close|app save: closing the window*"
+                "launch_agent|app launch: an in-app agent's launch*"
+                "launch_reply|app launch: the answer to an outside agent's launch*")
+            # The cases of the keys F3, F4 and F5 need the File menu, which only the macOS app has.
+            if(APPLE)
+                set(_live_renderer metal)
+                target_sources(caliper-attention-producer PRIVATE tests/support/platform/stream_file_mac.cpp)
+                list(APPEND _app_live_cases
                     "live_f4_stream|app live: F4 lists a caliper.serve() stream*"
-                    "live_home_keeps|app live: the stream stays attached*"
-                    "live_second_stream|app live: a second *"
-                    "live_drop|app live: files dropped on the live page*"
                     "save_new|app save: F3 New Instrument over unsaved changes*"
-                    "save_dialog|app save: the Save dialog of a first save*"
-                    "save_open|app save: opening another instrument*"
-                    "restore|app restore: opening the project*"
-                    "save_close|app save: closing the window*"
-                    "launch_agent|app launch: an in-app agent's launch*"
-                    "launch_reply|app launch: the answer to an outside agent's launch*")
+                    "save_dialog|app save: the Save dialog of a first save*")
+            else()
+                set(_live_renderer vulkan)
+                target_sources(caliper-attention-producer PRIVATE tests/support/platform/stream_file_linux.cpp)
+                list(APPEND _app_live_cases
+                    "save_dialog|app save: the Save dialog of a first save keeps*,app save: the Save dialog of a first save cannot*,app save: the Save dialog of a first save closes*")
+            endif()
+            target_compile_definitions(caliper_app_live_tests PRIVATE CALIPER_TEST_RENDERER="${_live_renderer}")
+            foreach(_case IN LISTS _app_live_cases)
                 string(REPLACE "|" ";" _parts "${_case}")
                 list(GET _parts 0 _name)
                 list(GET _parts 1 _filter)
