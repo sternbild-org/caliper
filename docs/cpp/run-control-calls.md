@@ -60,8 +60,10 @@ Registers up to 64 parameters per session (`1` to `63` byte names). A new call w
 ## `action` and `ActionHandle`
 
 ```cpp
-template <typename Fn>
-ActionHandle action(const std::string& name, Fn&& fn, const ActionOptions& opts = {});
+template <typename Fn,
+          typename R = std::invoke_result_t<Fn&>,
+          typename = std::enable_if_t<std::is_void_v<R> || std::is_convertible_v<R, std::string>>>
+inline ActionHandle action(const std::string& name, Fn&& fn, const ActionOptions& opts = {});
 ActionHandle Session::register_action_impl(const std::string& name,
                                            std::function<std::string()> fn,
                                            const ActionOptions& opts = {});

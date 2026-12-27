@@ -25,6 +25,7 @@ Both direct servers and hubs speak Caliper Net wire protocol 3.2 on `/v3/stream`
 
 Start an embedded server inside your program with `caliper::serve()` or `Session::serve()`:
 
+<!-- fragment: Place the server and output statements in a host function. Keep the session alive while the host publishes views. -->
 ```cpp
 #include <caliper/caliper.hpp>
 #include <iostream>
@@ -86,6 +87,7 @@ caliper serve --port 7340
 
 Pass `--allow-control` to `caliper serve` if viewers should pause sessions, change parameters, or run actions through the hub. Then connect your C++ program to the hub URL:
 
+<!-- fragment: Include `<caliper/caliper.hpp>` and `<iostream>` in the host program. In a host function, supply a running hub URL and its `hub_token`. -->
 ```cpp
 caliper::ConnectOptions copts;
 copts.token = hub_token;
@@ -106,6 +108,7 @@ if (!session.wait_connected(5000)) {
 
 On macOS and Linux, a program can open a local POSIX shared-memory session alongside or instead of a WebSocket server:
 
+<!-- fragment: Include the Caliper C++ header and supply `session` in the host function that opens the local transport. -->
 ```cpp
 caliper::LocalOptions lopts;
 lopts.script = "trainer";
