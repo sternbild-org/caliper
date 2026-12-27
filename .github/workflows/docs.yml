@@ -40,6 +40,7 @@ jobs:
       # or Python symbols across docs, AGENTS.md, CONTRIBUTING.md and README.md.
       - run: python tools/docs/check_doc_references.py
       - run: python tools/docs/check_api_reference.py
+      - run: python tools/docs/check_interface_tables.py --check
       # Boundaries installs the linters that test_boundaries.py and test_check_test_design.py import, and runs both files on each pull request.
       # Python unittest can exit successfully when it finds no cases.
       - run: |
