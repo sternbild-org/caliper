@@ -1701,6 +1701,41 @@ TEST_CASE("ui_vector: transform overflow, extreme arcs/beziers, and begin saniti
     }
 }
 
+TEST_CASE("ui_vector: a miter stroke of very large width gives finite vertices and hits its corner") {
+    HeadlessVectorImGui env(true);
+
+    // Large-width miter stroke (width = 2e38f) and huge hit_padding.
+    ImDrawList* dl = env.begin_window();
+    caliper_ui::VectorSurface surface;
+    caliper_ui::VectorPointerScreen ptr;
+    ptr.screen_pos = ImVec2(100.0f, 50.0f);
+    surface.begin(dl, ImVec2(0, 0), ImVec2(400, 400), ImVec2(0, 0), ptr);
+
+    const int v0 = dl->VtxBuffer.Size;
+    const std::vector<ImVec2> bend = {
+        ImVec2(20.0f, 50.0f),
+        ImVec2(100.0f, 50.0f),
+        ImVec2(100.0f, 130.0f),
+    };
+    caliper_ui::StrokeOptions sopts;
+    sopts.join = caliper_ui::LineJoin::Miter;
+    sopts.miter_limit = 4.0f;
+    sopts.id = "huge_miter";
+    for (bool aa : {false, true}) {
+        sopts.anti_aliased = aa;
+        surface.polyline_stroked(bend, false, IM_COL32(255, 255, 255, 255), 2e38f, sopts);
+    }
+    CHECK(all_emitted_vertices_finite(dl, v0));
+
+    // Large width + large hit_padding with miter_limit == 1.0f must stay finite in hit_test_stroke.
+    sopts.miter_limit = 1.0f;
+    sopts.hit_padding = 2e38f;
+    CHECK(surface.polyline_stroked(bend, false, IM_COL32(255, 255, 255, 255), 3e38f, sopts));
+    CHECK(all_emitted_vertices_finite(dl, v0));
+    surface.finish();
+    env.end_window();
+}
+
 TEST_CASE("ui_vector: custom font texture, long-text batching, huge font_size, path curve edge cases, 16384-vertex fill budget, and quota guards") {
     const float nan_f = std::numeric_limits<float>::quiet_NaN();
     const float inf_f = std::numeric_limits<float>::infinity();
