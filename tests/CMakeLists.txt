@@ -52,7 +52,7 @@ if(WIN32)
     target_sources(caliper_crash_guard_tests PRIVATE commands/platform/test_guard_win.cpp)
 else()
     target_sources(caliper_crash_guard_tests PRIVATE commands/platform/test_guard_posix.cpp)
-    # The host process that a case ends with a fault.
+    # The host process that ends with a fault, for two cases.
     add_executable(caliper_guard_child commands/platform/guard_child_posix.cpp)
     target_link_libraries(caliper_guard_child PRIVATE caliper_jobs caliper_crash_guard)
     add_dependencies(caliper_crash_guard_tests caliper_guard_child)
