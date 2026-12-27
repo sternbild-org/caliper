@@ -84,8 +84,8 @@ bool DataStore::RemoteSession::connect() {
 }
 
 bool DataStore::RemoteSession::query(const std::string& sql, const RemoteArrowConsumer& consume) {
-    auto lock = cancellation_.lock_store(store_.impl_->mu);
-    if (!lock) { set_error(kRemoteQueryCancelled); return false; }
+    StoreLock::Turn turn(store_.impl_->lock);
+    if (!cancellation_.wait_for(turn)) { set_error(kRemoteQueryCancelled); return false; }
     if (!connect()) return false;
 
     auto& con = impl_->con;
@@ -156,8 +156,8 @@ bool DataStore::RemoteSession::query(const std::string& sql, const RemoteArrowCo
 }
 
 bool DataStore::RemoteSession::register_dataset(const std::string& name, const std::string& uri) {
-    auto lock = cancellation_.lock_store(store_.impl_->mu);
-    if (!lock) { set_error(kRemoteQueryCancelled); return false; }
+    StoreLock::Turn turn(store_.impl_->lock);
+    if (!cancellation_.wait_for(turn)) { set_error(kRemoteQueryCancelled); return false; }
     if (!connect()) return false;
     auto& con = impl_->con;
     return run_remote_query(con, cancellation_, nullptr, t_last_error,
