@@ -204,13 +204,12 @@ class Server:
 
 
 def clangd_environment(folder):
-    # clangd reads its user configuration from a different location on each OS.
-    # Give this process its own directory to leave editor settings intact.
+    # Use both clangd configuration paths in a private folder to leave editor settings intact.
     home = Path(folder)
-    config = home / "Library/Preferences" if sys.platform == "darwin" else home
-    (config / "clangd").mkdir(parents=True)
-    (config / "clangd/config.yaml").write_text(
-        "Diagnostics:\n  UnusedIncludes: Strict\n  MissingIncludes: Strict\n", encoding="utf-8")
+    for config in (home / "Library/Preferences/clangd", home / "clangd"):
+        config.mkdir(parents=True)
+        (config / "config.yaml").write_text(
+            "Diagnostics:\n  UnusedIncludes: Strict\n  MissingIncludes: Strict\n", encoding="utf-8")
     return dict(os.environ, HOME=folder, XDG_CONFIG_HOME=folder, LOCALAPPDATA=folder)
 
 
