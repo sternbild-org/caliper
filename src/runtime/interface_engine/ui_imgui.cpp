@@ -665,7 +665,7 @@ std::size_t ImGuiUiBackend::text_bytes(std::string_view content, bool mono) {
     // visible line to the end of the text (third_party/imgui/imgui_widgets.cpp, imgui_draw.cpp).
     // When the top line is visible, that is every byte. A wrap position that a container pushed
     // wraps the text too.
-    const bool wrap = !mono && !manual_same_line_pending_ && (flow_stack_.empty() || !flow_stack_.back().is_row);
+    const bool wrap = flow_.wraps_text(mono);
     ImGuiWindow* window = ImGui::GetCurrentWindowRead();
     if (wrap || content.size() <= 2000 || window == nullptr || window->DC.TextWrapPos >= 0.0f)
         return quads(content.size());
@@ -710,17 +710,7 @@ ImGuiUiBackend::~ImGuiUiBackend() {
 void ImGuiUiBackend::before_item() {
     clear_last_field_item();
     finish_open_canvas_for_imgui();
-    if (manual_same_line_pending_) {
-        manual_same_line_pending_ = false;
-        if (!flow_stack_.empty())
-            ++flow_stack_.back().item_count;
-        return;
-    }
-    if (!flow_stack_.empty() && flow_stack_.back().is_row) {
-        if (flow_stack_.back().item_count > 0)
-            ImGui::SameLine();
-        ++flow_stack_.back().item_count;
-    }
+    flow_.before_item();
 }
 
 void ImGuiUiBackend::record_last_item(const char* kind, const std::string& label) {

@@ -3,6 +3,7 @@
 #include "runtime/interface_engine/ui_draw_surface.h"
 #include "runtime/interface_engine/ui_imgui.h"
 #include "runtime/interface_engine/ui_imgui_canvas.h"
+#include "runtime/interface_engine/ui_imgui_flow.h"
 #include "runtime/interface_engine/ui_imgui_plot.h"
 #include "runtime/interface_engine/ui_imgui_plot3d.h"
 #include "runtime/interface_engine/ui_imgui_scene.h"
@@ -142,6 +143,7 @@ private:
     std::map<const ImDrawList*, std::vector<Span>> spans_;
     std::size_t bytes_ = 0;
 };
+
 
 class ImGuiUiBackend final : public UiBackend {
 public:
@@ -863,11 +865,6 @@ public:
         int img_h,
         bool border) const;
 
-    struct FlowScope {
-        bool is_row = false;
-        int item_count = 0;
-    };
-
     struct AreaChildEntry {
         ImGuiWindow* window = nullptr;
         double order = 0.0;
@@ -887,8 +884,7 @@ public:
         bool saved_is_set_pos = false;
         ImVec2 saved_panel_min{};
         ImVec2 saved_panel_max{};
-        std::vector<FlowScope> saved_flow_stack;
-        bool saved_manual_same_line_pending = false;
+        ImGuiFlow::State saved_flow;
         ImVec2 area_min{};
         ImVec2 area_max{};
         double order = 0.0;
@@ -959,10 +955,9 @@ public:
         int ncols = 0;
     };
 
-    std::vector<FlowScope> flow_stack_;
+    ImGuiFlow flow_;
     std::vector<FieldRowState> field_row_stack_;
     LastFieldItemState last_field_item_{};
-    bool manual_same_line_pending_ = false;
     std::vector<TableScope> table_stack_;
     int open_table_depth_ = 0;
 

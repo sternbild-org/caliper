@@ -173,7 +173,7 @@ The member functions of `ImGuiUiBackend` stand in `ui_imgui.cpp`, `ui_imgui_grap
 
 | Component | Files | State It Owns | Thread | Step |
 |---|---|---|---|---|
-| Flow Layout | `ui_imgui_flow` | Open rows and columns, and the mark for the same line. The row ends the copies of the column and group functions. The row follows Platform Conditions. | Piece | Owner First |
+| Flow Layout | `ui_imgui_flow` (done) | Open rows and columns, and the mark for the same line. The row ends the copies of the column and group functions. The row follows Platform Conditions. | Piece | Owner First |
 | Text Regions | `ui_text_regions` (done) | Region serial, open regions and scroll depths | Piece | Owner First |
 | Field Row | `ui_imgui_field_row` | Open field rows and the last field item. The row ends two copies of the column text. The row follows Platform Conditions. | Piece | Owner First |
 | Sliders and Range | `ui_imgui_sliders` | None. It writes the last field item today. The row ends two copies of the slider body. The row follows Platform Conditions. | Piece | Owner First |

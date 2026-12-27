@@ -98,46 +98,33 @@ bool slider_will_open_temp_input(ImGuiID track_id, ImVec2 track_min, ImVec2 trac
 
 void ImGuiUiBackend::row_begin() {
     before_item();
-    ImGui::BeginGroup();
-    flow_stack_.push_back(FlowScope{true, 0});
+    flow_.begin_group(true);
 }
 
 void ImGuiUiBackend::row_end() {
-    clear_last_field_item();
-    if (!flow_stack_.empty())
-        flow_stack_.pop_back();
-    ImGui::EndGroup();
+    group_end();
 }
 
 void ImGuiUiBackend::same_line(float offset, float spacing) {
-    ImGui::SameLine(offset, spacing);
-    manual_same_line_pending_ = true;
+    flow_.same_line(offset, spacing);
 }
 
 void ImGuiUiBackend::column_begin() {
-    before_item();
-    ImGui::BeginGroup();
-    flow_stack_.push_back(FlowScope{false, 0});
+    group_begin();
 }
 
 void ImGuiUiBackend::column_end() {
-    clear_last_field_item();
-    if (!flow_stack_.empty())
-        flow_stack_.pop_back();
-    ImGui::EndGroup();
+    group_end();
 }
 
 void ImGuiUiBackend::group_begin() {
     before_item();
-    ImGui::BeginGroup();
-    flow_stack_.push_back(FlowScope{false, 0});
+    flow_.begin_group(false);
 }
 
 void ImGuiUiBackend::group_end() {
     clear_last_field_item();
-    if (!flow_stack_.empty())
-        flow_stack_.pop_back();
-    ImGui::EndGroup();
+    flow_.end_group();
 }
 
 ImGuiUiBackend::FieldRowMetrics ImGuiUiBackend::compute_field_row_metrics(
@@ -320,7 +307,7 @@ void ImGuiUiBackend::field_row_begin(std::string_view label, std::optional<std::
     st.row_h = row_h;
     st.metrics = m;
     field_row_stack_.push_back(std::move(st));
-    flow_stack_.push_back(FlowScope{false, 0});
+    flow_.enter_column();
 }
 
 void ImGuiUiBackend::field_row_end() {
@@ -331,8 +318,7 @@ void ImGuiUiBackend::field_row_end() {
 
     const FieldRowState st = std::move(field_row_stack_.back());
     field_row_stack_.pop_back();
-    if (!flow_stack_.empty())
-        flow_stack_.pop_back();
+    flow_.leave_scope();
 
     ImGui::PopItemWidth();
     if (ImGuiWindow* win = ImGui::GetCurrentWindow(); win && win->DC.IsSetPos) {
@@ -478,7 +464,7 @@ bool ImGuiUiBackend::scroll_begin(std::string_view id, float w, float h) {
         ImGuiChildFlags_Borders,
         ImGuiWindowFlags_NoBackground);
     body_capture.resume();
-    flow_stack_.push_back(FlowScope{false, 0});
+    flow_.enter_column();
     text_regions_.enter_window(true);
     return vis;
 }
@@ -486,8 +472,7 @@ bool ImGuiUiBackend::scroll_begin(std::string_view id, float w, float h) {
 void ImGuiUiBackend::scroll_end() {
     clear_last_field_item();
     finish_open_canvas_for_imgui();
-    if (!flow_stack_.empty())
-        flow_stack_.pop_back();
+    flow_.leave_scope();
     text_regions_.leave_window(true);
     body_capture.pause();
     ImGui::EndChild();
@@ -584,10 +569,7 @@ bool ImGuiUiBackend::area_begin(
     }
     scope.saved_panel_min = panel_min_;
     scope.saved_panel_max = panel_max_;
-    scope.saved_flow_stack = std::move(flow_stack_);
-    flow_stack_.clear();
-    scope.saved_manual_same_line_pending = manual_same_line_pending_;
-    manual_same_line_pending_ = false;
+    scope.saved_flow = flow_.enter_area();
     scope.area_min = area_min;
     scope.area_max = area_max;
     scope.order = opts.order;
@@ -686,8 +668,7 @@ void ImGuiUiBackend::area_end() {
 
     panel_min_ = scope.saved_panel_min;
     panel_max_ = scope.saved_panel_max;
-    flow_stack_ = std::move(scope.saved_flow_stack);
-    manual_same_line_pending_ = scope.saved_manual_same_line_pending;
+    flow_.leave_area(std::move(scope.saved_flow));
     text_regions_.leave_window(scope.scroll);
 
     if (scope.parent_window && scope.child_window) {
@@ -770,7 +751,7 @@ bool ImGuiUiBackend::begin_table(std::string_view id, int cols, const UiTableOpt
     if (table_scroll_y)
         text_regions_.enter_scroll_table();
     ++open_table_depth_;
-    flow_stack_.push_back(FlowScope{false, 0});
+    flow_.enter_column();
     return true;
 }
 
@@ -931,8 +912,7 @@ void ImGuiUiBackend::end_table() {
     if (scope.scroll_y) body_capture.resume();
     if (scope.scroll_y)
         text_regions_.leave_scroll_table();
-    if (!flow_stack_.empty())
-        flow_stack_.pop_back();
+    flow_.leave_scope();
     --open_table_depth_;
 }
 
@@ -942,7 +922,7 @@ std::pair<int, bool> ImGuiUiBackend::tabs(
     std::optional<int> current) {
     before_item();
     const std::string id_str = id.empty() ? std::string("##tabs") : std::string(id);
-    const bool in_row = !flow_stack_.empty() && flow_stack_.back().is_row;
+    const bool in_row = flow_.in_row();
     const auto result = controls::tabs(look_, id_str, items, current, in_row);
     if (result.bounds)
         record_rect_item("tabs", id_str, result.bounds->Min, result.bounds->Max);
@@ -954,7 +934,7 @@ bool ImGuiUiBackend::begin_tab_bar(std::string_view id) {
     const std::string id_str = id.empty() ? std::string("##tab_bar") : std::string(id);
     const bool open = ImGui::BeginTabBar(id_str.c_str());
     if (open)
-        flow_stack_.push_back(FlowScope{false, 0});
+        flow_.enter_column();
     return open;
 }
 
@@ -974,8 +954,7 @@ void ImGuiUiBackend::end_tab_item() {
 void ImGuiUiBackend::end_tab_bar() {
     clear_last_field_item();
     finish_open_canvas_for_imgui();
-    if (!flow_stack_.empty())
-        flow_stack_.pop_back();
+    flow_.leave_scope();
     ImGui::EndTabBar();
 }
 
@@ -1015,8 +994,7 @@ ImVec2 text_block_size(std::string_view content, float y, float top, float botto
 }
 
 void ImGuiUiBackend::draw_text_item(std::string_view content, bool muted, bool mono, std::optional<float> width) {
-    const bool wrap = !width && !mono && !manual_same_line_pending_ &&
-        (flow_stack_.empty() || !flow_stack_.back().is_row);
+    const bool wrap = !width && flow_.wraps_text(mono);
     before_item();
     ImFont* font = mono ? look_.mono_font : look_.ui_font;
     const float size = mono
