@@ -22,7 +22,7 @@ import tomllib
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from platforms.desktop import NoGpu, check_gpu, check_renderer
+from platforms.desktop import NoGpu, check_gpu, check_renderer, x11_session
 sys.path.append(str(Path(__file__).resolve().parents[2] / "support"))
 from api_start import api_args
 
@@ -290,7 +290,7 @@ def main():
     parser.add_argument("--mnist-data", type=Path, default=Path(os.getenv(
         "CALIPER_MNIST_DATA_DIR", str(Path.home() / ".cache/caliper/mnist"))), help="Existing MNIST cache")
     args = parser.parse_args()
-    if sys.platform != "linux" or not os.environ.get("DISPLAY"):
+    if not x11_session():
         raise Failure("Run this driver in the Linux desktop session with DISPLAY set")
     app = args.app.resolve(strict=True)
     resources = app.parent.parent / "share/caliper"
