@@ -416,15 +416,15 @@ The connection controls setup and shutdown for both endpoints. It gives both pat
 |---|---|---|---|---|
 | Demo Catalog | `demo_catalog` (done) | None | Caller | Move |
 | Demo Requirements | `demo_requirements` (done) | None | Caller | Move |
-| Demo Folder | `demo_folder` | Install paths, permission to remove the tree and rollback of a new installation | Caller | Owner First |
+| Demo Folder | `demo_folder` (done) | Install paths, permission to remove the tree and rollback of a new installation | Caller | Owner First |
 | Demo Receipt | `demo_receipt` (done) | Installed revision, accepted terms, download record and paths in both receipt files | Caller | Owner First |
 | Demo Checkout | `demo_checkout` (done) | Repository and verified revision | Caller | Owner First |
 | Demo Environment | `demo_environment` (done) | Interpreter and packages of one demo | Caller | Owner First |
 | Demo Downloads | `demo_downloads`, `demo_download.py` (done) | Model files and result of each transfer | Caller and child process | Owner First |
 | Demo Status | `demo_status` (done) | None | Caller | Move |
 | Demo Report | `demo_report` (done) | None | Caller | Move |
-| Demo Installation | `demo_install` | Sequence of operations and result for each demo | Caller | Owner First |
-| Demo Command | `cli_demo` | Options for one call | Caliper CLI | Center |
+| Demo Installation | `demo_install` (done) | Sequence of operations and result for each demo | Caller | Owner First |
+| Demo Command | `cli_demo` (done) | Options for one call | Caliper CLI | Center |
 
 Caliper CLI and Caliper App use one decoder for the receipt. Caliper App checks the launch requirements separately. Demo Folder distinguishes a new installation from an update in place.
 
