@@ -3,7 +3,7 @@
 
     build_library.py --out DIR [--target-dir DIR] [--jobs N] [--cargo PATH] [--linker PATH] [--offline] [--archive] [--test-hooks]
 
-It runs cargo on tools/shaders/caliper-wgsl with the locked, pinned Naga and copies the
+It runs cargo on src/compute/wgsl with the locked, pinned Naga and copies the
 library to DIR/lib/. With --archive it also writes DIR/caliper_wgsl-<version>-<platform>.tar.gz,
 the file that a release publishes, and DIR/<archive>.sha256. It prints the platform, the size
 and the SHA-256 of the library and of the archive. CI and the CMake option
@@ -36,9 +36,9 @@ import sys
 import tarfile
 
 CRATE = pathlib.Path(__file__).resolve().parent
-sys.path.insert(0, str(CRATE.parent))
-from shader_platform import host  # noqa: E402
 REPO = CRATE.parents[2]
+sys.path.insert(0, str(REPO / "tools" / "shaders"))
+from shader_platform import host  # noqa: E402
 
 
 def crate_version():

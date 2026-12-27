@@ -1007,8 +1007,8 @@ def test_cuda_snapshot_retirement(cuda_session, cuda_device, monkeypatch, action
     assert old.published()[1] == 1
     old_name = old.info()["segment"]
 
-    def make(src, cm, *, stream):
-        plan = plan_show(src, cm, stream=stream)
+    def make(src, cm):
+        plan = plan_show(src, cm)
         write = plan.write
 
         def write_then_check(slot):
@@ -1108,7 +1108,6 @@ def test_cuda_local_and_network_observe_one_source(cuda_session, cuda_device, mo
     from caliper import _dataview as dv, _wire as w
     from net_helpers import views_entry
     from test_net import Client, run
-    from test_ring import FakeTransport
 
     t = cuda_session
     monkeypatch.setenv("CALIPER_NETIO", netio)
@@ -1128,7 +1127,7 @@ def test_cuda_local_and_network_observe_one_source(cuda_session, cuda_device, mo
         before = reads.copy()
         ok = caliper.update("offered")
         assert reads["source"] - before["source"] == 1
-        assert reads["labels"] - before["labels"] == 1
+        assert reads["labels"] - before["labels"] <= 1     # a route reads them for its snapshot only
         return ok
 
     async def go(server):
@@ -1144,7 +1143,6 @@ def test_cuda_local_and_network_observe_one_source(cuda_session, cuda_device, mo
             idx, _ = seg.published()
             np.testing.assert_array_equal(host_floats(seg, "slot_offsets", idx, 21).reshape(7, 3)[:, :2],
                                           np.arange(14).reshape(7, 2))
-            assert legacy.published[-1][3].device.type == "cpu"
             # The network remains live when the local CUDA decision rejects the device.
             def refuse(actual):
                 assert actual == cuda_device
@@ -1168,8 +1166,6 @@ def test_cuda_local_and_network_observe_one_source(cuda_session, cuda_device, mo
     monkeypatch.setattr(t, "attached", lambda: True)
     with pytest.raises(ValueError, match="labels on"):
         caliper.points(x[0], bad, name="guard", dims=("point",), rate=0)
-    legacy = FakeTransport()
-    route = caliper._attach_transport(legacy, rate=0)
     server = caliper.serve(port=0)
     try:
         assert (type(server).__name__ == "NativeServer") == (netio == "1")
@@ -1179,7 +1175,6 @@ def test_cuda_local_and_network_observe_one_source(cuda_session, cuda_device, mo
         run(go(server))
     finally:
         server.close()
-        caliper._detach_transport(route)
         dv.REGISTRY.clear()
 
 

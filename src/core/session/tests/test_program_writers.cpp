@@ -3,7 +3,7 @@
 #include "core/session/tests/helpers.h"
 #include "compute/programs/sandbox.h"
 
-#include <caliper/wgsl.h>
+#include "compute/wgsl/include/caliper/wgsl.h"
 #include <optional>
 
 namespace {
@@ -143,7 +143,7 @@ TEST_CASE("program.create reports the CUDA function limit at an array value") {
 }
 
 TEST_CASE("Metal and CUDA both accept the last word at each variable limit") {
-    // caliper/wgsl.h specifies the byte limits of caliper_wgsl_translate_cuda.
+    // compute/wgsl/include/caliper/wgsl.h specifies the byte limits of caliper_wgsl_translate_cuda.
     // See WGSL, Limits, and WebGPU, Limits (maxComputeWorkgroupStorageSize).
     // A u32 uses four bytes. The refusal cases use one more word in each address space.
     const auto entry = "@compute @workgroup_size(1) fn paint() { ";
