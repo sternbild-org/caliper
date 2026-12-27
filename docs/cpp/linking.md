@@ -18,13 +18,18 @@ cmake --install cmake-build-release --prefix <prefix> --component embed
 
 Install `embed` into its own prefix when you want strict header isolation from [Caliper SDK](../instruments/sdk-package.md) (`--component sdk`). Even inside a shared prefix, embed headers install under `include/caliper-embed/caliper/` rather than `include/caliper/`. Thus an instrument that links `caliper::sdk` never sees `<caliper/embed.h>` on its include path.
 
-| Installed Path | Contents |
-|---|---|
-| `lib/libcaliper_embed.dylib` (macOS) | Shared library with install name `@rpath/libcaliper_embed.dylib`. |
-| `bin/caliper_embed.dll`, `lib/caliper_embed.lib` (Windows) | Shared library and MSVC import library. |
-| `include/caliper-embed/caliper/` | `embed.h`, `live.h`, `live_views.h`, `live_net.h`, `tensor.h`, `arrow_c.h`, and `services/`. |
-| `lib/cmake/caliper-embed/` | `caliper-embed-config.cmake`, version file, and exported `caliper::embed` target. |
-| `share/caliper-embed/` | `LICENSE` and `NOTICE`. |
+<!-- by hand: The install() rules in cmake/CaliperEmbed.cmake select files and target outputs. -->
+| Destination | Install Rule | Output Name or Files | Contents |
+|---|---|---|---|
+| `lib/` | `LIBRARY` | `caliper_embed` | macOS shared library `libcaliper_embed.dylib` with install name `@rpath/libcaliper_embed.dylib` |
+| `lib/` | `ARCHIVE` | `caliper_embed` | MSVC import library `caliper_embed.lib` |
+| `bin/` | `RUNTIME` | `caliper_embed` | Windows shared library `caliper_embed.dll` |
+| `include/caliper-embed/caliper/` | `DIRECTORY` | `sdk/c/include/caliper/` | C headers for views and streams, including `embed.h`, `live.h`, `live_views.h` and `live_net.h` |
+| `include/caliper-embed/caliper/` | `FILES` | `tensor.h, arrow_c.h` | Tensor and Arrow headers |
+| `include/caliper-embed/caliper/services/` | `DIRECTORY` | `sdk/instrument/include/caliper/services/` | Service tables |
+| `lib/cmake/caliper-embed/` | `EXPORT` | `CaliperEmbedTargets.cmake` | Exported `caliper::embed` target |
+| `lib/cmake/caliper-embed/` | `FILES` | `caliper-embed-config.cmake, caliper-embed-config-version.cmake` | Package configuration and version |
+| `share/caliper-embed/` | `FILES` | `LICENSE, NOTICE` | License and notices |
 
 The shared library links `libcaliper` and every internal dependency privately (Metal or Vulkan, DuckDB, ImGui, ImPlot, ImPlot3D, ImGuiFileDialog, and GLFW). It exports only the C functions declared in `embed.h`, `live.h`, and `live_views.h`. On Windows the export list omits the `caliper_live_*` client functions. The POSIX client builds on macOS and Linux.
 

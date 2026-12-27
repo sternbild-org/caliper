@@ -798,7 +798,7 @@ int run_build(const CommandLine& cl, const CliContext& ctx, std::ostream& out, s
 int run_setup(const CommandLine& cl, const CliContext& ctx, std::ostream& out, std::ostream& err);
 
 // ---- caliper demo --------------------------------------------------------------
-// Built-in and external demo catalog and environments (cli_demo.h, cli_demo.cpp).
+// Built-in and external demos (demo_catalog.h and cli_demo.h).
 int run_demo(const CommandLine& cl, const CliContext& ctx, std::ostream& out, std::ostream& err);
 
 // Runs a subcommand that needs no window. Not for Run, Dev or Help, which

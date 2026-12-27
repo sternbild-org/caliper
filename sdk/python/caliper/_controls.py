@@ -483,8 +483,7 @@ class Controls(_SelectionMixin, _InterventionsMixin):
             # With ``ran``, a program that already ran at the held step keeps its output: a pause in
             # the hold of a paced run comes after the step's programs ran.
             programs = _programs.PausedPrograms(self.n, preserve_published=ran)
-            if finished_run is not None:
-                self._finish_data(programs)
+            self._held_data()
             # Rule G2 at a held state: the programs of the held step run before the state is
             # announced, so that a reader that sees the paused state reads the held step's output.
             self._held_programs(programs, held_state, finished_run)
@@ -531,18 +530,20 @@ class Controls(_SelectionMixin, _InterventionsMixin):
             self._release()
             raise
 
-    def _finish_data(self, programs) -> None:
-        """Rule G2, at the end of a run that finishes: the offered sources and watch's weights that a
-        viewer does not hold at their step are read once and sent (``caliper._send_final_reads``)
-        before the programs of the held step take their pass and the finished state is announced.
-        Until then the run state reads running, so that the finished state follows the data of the
-        last step on every connection (the wait hooks and ``after_data`` hold it until that data
-        has gone out)."""
+    def _held_data(self) -> None:
+        """Rule G2, when a run holds: the offered sources and watch's weights that a viewer does not
+        hold at their step are read once and sent (``caliper._send_final_reads``) before the programs
+        of the held step take their pass and the held state is announced. Until then the run state
+        reads as before, so that the held state follows the data of its step on every connection
+        (the wait hooks and ``after_data`` hold it until that data has gone out). A callable source can
+        run the model, and that pass is no step of the run."""
         from . import _send_final_reads
+        from ._intervention_protocol import internal_forward
         try:
-            _send_final_reads()
+            with internal_forward():
+                _send_final_reads()
         except Exception:
-            _log.debug("the reads at the finish failed", exc_info=True)
+            _log.debug("the reads at the hold failed", exc_info=True)
 
     def _held_programs(self, programs, held_state, finished_run=None) -> None:
         """Serve the requests, then run the programs of the held step, until every program due there

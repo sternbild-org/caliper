@@ -294,9 +294,8 @@ TEST_CASE("data stamp: raise succeeds while the stamp is held open for reading")
 
 TEST_CASE("data stamp: concurrent readers do not fail raises") {
     // Forces contention between read_data_schema_stamp() and
-    // raise_data_schema_stamp() on one folder. Readers and writers must
-    // serialize under the stamp lock so a reader never blocks a replacement or
-    // observes a missing or regressed stamp.
+    // raise_data_schema_stamp() on one folder. A reader must never block a
+    // replacement or observe a missing or regressed stamp.
     TempDir t("stamp-rw-race");
     const std::string d = (t.path / "data").string();
     REQUIRE(raise_data_schema_stamp(d, 1));

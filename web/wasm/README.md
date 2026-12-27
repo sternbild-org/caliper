@@ -32,8 +32,9 @@ The module compiles the native app's view code unchanged, so the views in the br
 
 | Native files | In the module |
 |---|---|
-| `src/runtime/live/live_views.cpp`, `live_views_draw.cpp` | Compiled unchanged. The host adapter supplies CPU views |
+| `src/runtime/live/live_views.cpp`, `live_views_draw.cpp`, `live_point_pick.cpp`, `live_points_box.cpp`, `live_panel_gesture.cpp` | Compiled unchanged. The host adapter supplies CPU views |
 | `src/runtime/live/live_scene.cpp`, `live_views_scene.cpp`, `src/runtime/scene/*.cpp` | Compiled unchanged: the scene view and the scene core it draws through |
+| `src/runtime/live/ui_scene_host.cpp` and the other files in `CALIPER_UI_SCENE_SOURCES` | The browser and the native app use the same scene host and viewport components. |
 | `src/runtime/draw/scene_pieces.cpp` | Compiled unchanged: the converter of each scene batch into a program of a library piece, with which the scene view draws its shapes, as in the app |
 | `src/core/blueprint/toml_form.cpp` and the blueprint sources it needs | Compiled unchanged, with toml++: the reader of the library pieces' manifests, which the converter calls |
 | `src/runtime/live/live_unsupported.cpp` | Compiled: the stand-in for the shared-memory attach of `live_core.cpp` and `live_attach.cpp` |
@@ -46,9 +47,9 @@ The module compiles the native app's view code unchanged, so the views in the br
 | `src/compute/gfx/core.cpp`, `src/compute/gfx/webgpu_backend.cpp` | Compiled: the graphics layer's core (validation, the uniform arena, frames, serials and readback) and its WebGPU backend on the standard `webgpu.h` |
 | `metal_renderer_mac.mm`, `vulkan_renderer_win.cpp` | Not compiled. `src/runtime/renderer/webgpu_renderer.cpp` draws instead |
 | Dear ImGui, ImPlot, `imgui_impl_wgpu` | Compiled unchanged with ImPlot3D. The text editor is not compiled |
-| `src/runtime/blueprint_runtime/*.cpp` but `blueprint_session_source.cpp` and `blueprint_offscreen.cpp` | Compiled unchanged into `caliper_page_runtime`: the app's blueprint runtime, which draws the instrument page of `src/page_runtime.cpp` (feed `session`), with its layout, controls, transport, annotations and the mirror of the session (`blueprint_mirror.cpp`) |
+| `CALIPER_PAGE_SOURCES` in `src/runtime/view_sources.cmake` | Compiled unchanged into `caliper_page_runtime`: the app's blueprint runtime, which draws the instrument page of `src/page_runtime.cpp` (feed `session`), with its layout, controls, transport, annotations and the mirror of the session (`blueprint_mirror.cpp`) |
 | The builder sources that the runtime calls (`values.cpp`, `history.cpp`, `resolve_served.cpp`, `panel_snapshot.cpp`, `page_snapshot.cpp`, `piece_library.cpp` and others) | Compiled unchanged into the same static library, so that the linker takes only what the runtime reaches |
-| `blueprint_session_source.cpp`, `blueprint_offscreen.cpp` | Not compiled: the runtime's only uses of the builder session and of the workspace folder, and the Metal canvas. `src/page_runtime.cpp` gives the module's own workspace pieces, which the page's snapshots carry |
+| Native sources in `src/runtime/blueprint_runtime/CMakeLists.txt` outside `CALIPER_PAGE_SOURCES` | The module excludes the session source, native captures and offscreen checks. `src/page_runtime.cpp` gives the module's own workspace pieces, which the page's snapshots carry |
 
 The module has no GLFW: the renderer draws on the canvas's WebGPU surface, and `src/web_input.cpp` feeds ImGui from the canvas's own listeners.
 
@@ -180,7 +181,15 @@ The heap starts at 16 MiB and can grow to 2 GiB. Growth allocates memory only wh
 
 Measured headless (SwiftShader) over 7 minutes of streaming at 60 snapshots per second, with all four views on one page and a 512 × 512 heatmap and image (46.6 GB received): the heap never grew from its 16 MB, and the bytes in use rose from 11.8 MB to 12.3 MB in the first two and a half minutes, while the series filled its plot buffers, and then stayed at exactly 12,287,952 bytes for the last four minutes. A page with only the heatmap view stayed at 5,320,656 bytes from the first sample to the last. The frame rate stayed at 60 per second throughout.
 
-A data view change that changes the payload's shape makes the heatmap a new texture, and a resize makes the points a new render target. The graphics layer destroys a released texture once the last submit that used it completed, and releases its view at the end of the frame: the ImGui backend makes one bind group per texture view while it records a frame and releases them all when the frame is recorded, so nothing released outlives the frame. The module reports what the renderer holds as `textures`, `allocations` (the points' buffers and the layer's spare buffers) and `retiredViews`, and the layer's own buffers as `gfxBuffers` and `gfxSpare`. Measured headless on the Mac's GPU over 300 data view changes and 300 resizes after a warm-up (`test/wasm.spec.ts`), which made 300 new textures and 300 new render targets: the renderer held 2 textures and 7 buffers before and after (the points' buffers and the layer's spare buffers), no released view was left waiting, and the bytes in use of the two modules went from 2,667,152 to 2,666,952. The page's JavaScript heap, after a garbage collection, stayed between 3.0 and 3.35 MB over 900 changes, moving by no more than it moves in 18 seconds of streaming without changes.
+When the shape of a heatmap changes, the renderer creates a new texture. A resize gives the points view a new render target. The module reports live textures as `textures`. The graphics layer destroys a released texture after the GPU completes the last submission that uses it. The `retiredViews` count includes texture views that await the end of the frame because ImGui still uses them.
+
+The graphics layer reports two buffer counts. `gfxBuffers` counts buffers in use. A released buffer stays in this count until the GPU completes the last submission that uses it. `gfxSpare` counts released buffers that the layer keeps for reuse. When the layer reuses a buffer, it moves from `gfxSpare` to `gfxBuffers`.
+
+In a headless run on a Mac GPU, [the memory test](../test/wasm.spec.ts) made 300 data view changes and 300 resizes after warm-up. The heatmap created 300 textures, and the points view created 300 render targets. Before and after these changes, the two modules held two textures and seven buffers. That measurement counted the points buffers and the spare buffers. No released view remained at the end of the frame. Memory use in the two modules went from 2,667,152 to 2,666,952 bytes.
+
+The test now records `gfxBuffers` and `gfxSpare` separately for each view. It checks that the count of buffers in use returns to the previous value or less. The pool size can vary with the time that the GPU takes to complete a submission.
+
+Over 900 changes, the JavaScript heap stayed between 3.0 and 3.35 MB after garbage collection.
 
 ## Size
 

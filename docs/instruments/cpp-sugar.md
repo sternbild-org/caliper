@@ -67,14 +67,17 @@ The macro calls `connect` inside `initialize`, so most instruments never call it
 
 `caliper::Host` wraps the raw `CaliperHost`. `service(id)` calls `get_service`, `data_dir()` returns the data folder of the instrument, and `log_info` and `log_error` write through `caliper.log.v1`. The header provides typed wrappers for several services. Most wrappers take a `Host` and evaluate to `false` if the service is absent. The device and UI helpers use separate calls. A missing service can give an empty result. For example, `Device::query` returns a CPU record if the device service is absent. No wrapper exists for `caliper.feed.v1`, so call that table through `Host::service`.
 
-| Wrapper | Service | What it gives you |
+<!-- BEGIN checked interfaces wrappers -->
+| Wrapper | Service | Operations |
 |---|---|---|
-| `Jobs` | [`caliper.jobs.v1`](services/caliper-jobs-v1.md) | `submit`, `request_cancel`, `is_running` and `progress_of` for background jobs. |
-| `Metrics` | [`caliper.metrics.v1`](services/caliper-metrics-v1.md) | `begin_run`, `end_run`, `scalar`, `histogram`, `image` and `hparams_json`. It does not wrap the `v1_1` query call. |
-| `Artifacts` | [`caliper.artifacts.v1`](services/caliper-artifacts-v1.md) | `put` returns the digest as a `std::string` (empty on failure), plus `path_of` and `exists`. |
-| `Data` | [`caliper.data.v1`](services/caliper-data-v1.md) | `query`, `register_dataset`, `open_dataset` and `last_error`, plus the static helper `drain_numeric`, which reads an all-numeric Arrow stream into column-major doubles. |
-| `Bridge` | [`caliper.tensor_bridge.v1`](services/caliper-tensor-bridge-v1.md) | Texture creation and update, `alloc_shared` and `free_shared`, `caps()` from `v1_1`, and the imported-allocation calls from `v1_2`. `imtex` casts a texture id to an `ImTextureID`. Frame thread only. |
-| `Device` | [`caliper.device.v1`](services/caliper-device-v1.md) | A plain struct that `Device::query(host)` fills with `kind`, `index`, `name` and `free_memory_hint`. It reports the CPU when the service is absent. |
+| `Jobs` | `caliper.jobs.v1` | [`submit`](services/caliper-jobs-v1.md), `request_cancel`, `is_running` and `progress_of` for background jobs. |
+| `Metrics` | `caliper.metrics.v1` | [`begin_run`](services/caliper-metrics-v1.md), `end_run`, `scalar`, `histogram`, `image` and `hparams_json`. It does not wrap the `v1_1` query call. |
+| `Artifacts` | `caliper.artifacts.v1` | [`put`](services/caliper-artifacts-v1.md) returns the digest as a `std::string` (empty on failure), plus `path_of` and `exists`. |
+| `Data` | `caliper.data.v1` | [`query`](services/caliper-data-v1.md), `register_dataset`, `open_dataset` and `last_error`, plus the static helper `drain_numeric`, which reads an all-numeric Arrow stream into column-major doubles. |
+| `Bridge` | `caliper.tensor_bridge.v1` | [Texture creation and update](services/caliper-tensor-bridge-v1.md), `alloc_shared` and `free_shared`, `caps()` from `v1_1`, and the imported-allocation calls from `v1_2`. `imtex` casts a texture id to an `ImTextureID`. Frame thread only. |
+<!-- END checked interfaces wrappers -->
+
+`Device::query(host)` reads [`caliper.device.v1`](services/caliper-device-v1.md) and returns a plain `Device` struct with `kind`, `index`, `name` and `free_memory_hint`. It reports the CPU when the service is absent.
 
 [Hello World](hello-world.md) uses `Host` logging, and [MNIST Example](mnist-example.md) uses `Jobs`, `Device`, `Metrics`, and `Bridge`.
 

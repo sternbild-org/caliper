@@ -88,13 +88,15 @@ Retained steps reuse resident GPU data within the history and memory guards. A U
 
 The [MNIST workspace](../examples/mnist.md) supplies these reference instruments. Open the nearest geometry, then replace its question-specific logic and data bindings. Preserve the cited method and verify each changed interaction.
 
+<!-- BEGIN checked native_tables mnist exemplars -->
 | Exemplar | Question | Geometry and Control |
 |---|---|---|
 | Class Separation | When do the ten classes separate? | Handles on a class projection |
-| Stroke Evidence | Which features respond to a stroke? | Input image as a freehand control |
 | Decision Boundary | Where between two digits does the class flip? | Blend control with an interpolated crossing mark |
-| Digit Occlusion | Which region changes the predicted class? | Movable occlusion square with linked scores |
-| Spatial Robustness | Which rotations and shifts keep the prediction? | Image translation handle with a consistency map and a loss landscape |
+| Digit Occlusion | Which region changes the predicted class? | Movable occlusion rectangle with linked scores |
+| Spatial Robustness | Which rotations and shifts keep the prediction? | Image translation handle with a map of loss, true-class probability or top class |
+| Stroke Evidence | Which features respond to a stroke? | Input image as a freehand control |
+<!-- END checked native_tables mnist exemplars -->
 
 The source blueprints live under `examples/mnist/instruments/`. Their UI pieces live under `examples/mnist/pieces/`. Class Separation uses the method from Li, Zhao, and Scheidegger, *Visualizing Neural Networks with the Grand Tour*, Distill, 2020. Use that method's basis and orthogonalization procedure when you adapt the projection.
 
@@ -157,14 +159,32 @@ Each `lint` item in `blueprint.check` carries a `severity` field with the value 
 
 Token checks resolve immutable aliases and numeric colors in any notation. They leave reassigned aliases and computed colors unclassified. Manual capture requires a press, coordinate movement under capture, and release. The rule uses behavior, not variable names. Pixel writes, retained stroke samples, and direct path strokes remain legal. Helper calls and ambiguous control flow can escape static checks, thus review those cases with gesture replay.
 
+The registry gives the thresholds for UI lint.
+
+<!-- BEGIN generated registry limits piece_ui_lint -->
+| Limit | Value |
+|---|---|
+| Minimum logical pixel font size allowed in explicit ui.luau text calls before UI lint reports an unreadable-text error. | 9.0 |
+| Maximum simultaneous stock ImPlot charts in a ui.luau piece without custom geometry before UI lint warns. | 2 |
+| Maximum discrete run-mutating cmd.run calls in a ui.luau piece before UI lint flags a button panel. | 2 |
+| Maximum slider or range controls in a ui.luau piece without any geometric view before UI lint flags a fader bank. | 2 |
+| Maximum numeric constant literals in a ui.luau table literal before UI lint flags baked static data. | 128 |
+| Logical pixel tolerance allowed past an active clip rectangle before rendered UI text is flagged as clipped. | 2.0 |
+| Minimum intersection-over-smaller-box area ratio after glyph inset before rendered UI text pairs are flagged as overlapping. | 0.25 |
+| Frames between post-GC heap samples in the offscreen check. | 20 |
+| Number of post-GC heap samples in the offscreen check. | 4 |
+| Post-GC heap drift allowance in bytes. | 2048 |
+<!-- END generated registry limits piece_ui_lint -->
+
+<!-- by hand: Each lint check assigns severity in code. No declaration maps each code to its severity. -->
 | Code | Severity | Condition |
 |---|---|---|
 | `piece.ui_lint_empty_panel` | `error` | No visible output |
-| `piece.ui_lint_unreadable_text` | `error` | Explicit text size below 9 pixels |
-| `piece.ui_lint_stock_chart_stack` | `warning` | More than two stock plots without custom geometry |
+| `piece.ui_lint_unreadable_text` | `error` | Explicit text size below the minimum |
+| `piece.ui_lint_stock_chart_stack` | `warning` | Too many stock plots without custom geometry |
 | `piece.ui_lint_button_panel` | `warning` | Button deck or sliders without a geometric view |
 | `piece.ui_lint_discrete_filter_table` | `warning` | Discrete table selection without a continuous visual control |
-| `piece.ui_lint_baked_data` | `error` | More than 128 numeric constants in one table |
+| `piece.ui_lint_baked_data` | `error` | Too many numeric constants in one table |
 | `piece.ui_lint_raw_color` | `warning` | Constant color in a draw or style position |
 | `piece.ui_lint_raw_spacing` | `warning` | Pixel constant where a spacing token fits |
 | `piece.ui_lint_manual_drag` | `warning` | Manual handle or region capture state |

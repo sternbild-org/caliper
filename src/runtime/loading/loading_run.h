@@ -23,13 +23,19 @@ using caliper_builder::RunSample;
 // All loading cards drawn for this page share the attached run's state.
 // Read it at most once per frame when the page shares the desktop run.
 // The current page can supply a replacement surface for its loading cards.
+// `page_state` is the state that ProjectLoading::run_status() gets for the line above the panels. A run of the app
+// keeps it when no script is attached.
 class LoadingRun {
 public:
-    explicit LoadingRun(caliper_builder::RunControl* run, std::optional<LoadSurface> instead = {})
-        : run_(run), instead_(std::move(instead)), previous_(current_) { current_ = this; }
+    explicit LoadingRun(caliper_builder::RunControl* run, std::string page_state = {},
+                        std::optional<LoadSurface> instead = {})
+        : run_(run), page_state_(std::move(page_state)), instead_(std::move(instead)), previous_(current_) {
+        current_ = this;
+    }
     // The browser page: the run and its readout, both from the frame snapshot.
-    LoadingRun(caliper_builder::RunControl* run, std::optional<LoadSurface> instead,
-               const std::optional<RunReadout>& readout) : LoadingRun(run, std::move(instead)) {
+    LoadingRun(caliper_builder::RunControl* run, std::string page_state, std::optional<LoadSurface> instead,
+               const std::optional<RunReadout>& readout)
+        : LoadingRun(run, std::move(page_state), std::move(instead)) {
         frame_ = true;
         readout_ = readout;
         if (readout) {
@@ -39,7 +45,8 @@ public:
     }
     // A published page borrows the state for this draw. The enclosing desktop
     // scope still owns the demo readout and the project guide.
-    explicit LoadingRun(const std::optional<caliper_builder::RunState>& state) : LoadingRun(nullptr) {
+    LoadingRun(const std::optional<caliper_builder::RunState>& state, std::string page_state)
+        : LoadingRun(nullptr, std::move(page_state)) {
         if (state) published_ = &*state;
     }
     // The app window. `rate` keeps the arrivals of the step from frame to frame.
@@ -50,19 +57,21 @@ public:
     LoadingRun(const LoadingRun&) = delete;
     LoadingRun& operator=(const LoadingRun&) = delete;
 
-    static const char* state() {
-        const auto* live = snapshot();
-        return live ? live->state.c_str() : "";
+    // The state of the page's run, with or without an attached script. A script that ended without a last message keeps
+    // its old state. The frame's readout and the page know of that end.
+    static std::string_view state() {
+        if (const auto* frame = readout()) return frame->state;
+        if (current_ && !current_->page_state_.empty()) return current_->page_state_;
+        const auto* run = snapshot();
+        return run ? std::string_view(run->state) : std::string_view();
+    }
+    static bool attached() {
+        const auto* run = snapshot();
+        return run && run->attached;
     }
 
     // What the page's run means for a source without data.
-    static caliper::RunPhase phase() {
-        const auto* frame = readout();
-        if (frame && frame->state == caliper::kRunNotStarted) return caliper::RunPhase::not_started;
-        const auto* run = snapshot();
-        // A script that ended without a last message keeps its old state. Only the frame's readout knows of that end.
-        return run ? caliper::run_phase(run->attached, frame ? frame->state : run->state) : caliper::RunPhase::none;
-    }
+    static caliper::RunPhase phase() { return caliper::run_phase(attached(), state()); }
 
     // The published frame can hold a newer step than the readout that this scope gave to it, because data can arrive
     // between the two. The app window then shows the step of the frame, as the browser page does.
@@ -122,6 +131,7 @@ private:
 
     caliper_builder::RunControl* run_;
     const caliper_builder::RunState* published_ = nullptr;
+    std::string page_state_;
     std::optional<LoadSurface> instead_;
     LoadingRun* previous_;
     std::optional<caliper_builder::RunState> state_;

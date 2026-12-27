@@ -1,6 +1,7 @@
 // The host uses these renderer and attachment stubs on platforms that lack
 // live rendering. The POSIX client and reader have a separate headless target.
 #include "runtime/live/live_attach.h"
+#include "runtime/live/live_net_source.h"
 
 #include "caliper/live.h"
 #include "runtime/embed/embed_core.h"
@@ -63,6 +64,20 @@ bool SessionList::refresh(bool) { return false; }
 int SessionList::find(const std::string&) const { return -1; }
 int SessionList::find_pid(int32_t) const { return -1; }
 std::string SessionList::root() const { return root_; }
+
+Attachment::Attachment() = default;
+Attachment::~Attachment() = default;
+void Attachment::begin_stream(caliper_host::HostRenderer*, const std::string&, bool, std::function<bool()>,
+                              StreamReady ready) {
+    ready({}, kUnsupported);
+}
+void Attachment::poll_stream() {}
+void Attachment::cancel_stream() {}
+bool Attachment::adopt_stream(caliper_host::HostRenderer*, const std::string&, std::unique_ptr<NetSource>,
+                              std::string* err) {
+    if (err) *err = kUnsupported;
+    return false;
+}
 
 bool Attachment::attach(caliper_host::HostRenderer*, const std::string&, std::string* err) {
     if (err) *err = kUnsupported;

@@ -8,7 +8,7 @@
 // Each step prints one line when it starts, thus the last line names the step that a waiting run has reached.
 // The result is the last line, as JSON.
 //
-//   node piece_interface_viewer.mjs --web <repo>/web --url <viewer link> --project swiftshader|webgpu --shot <png>
+//   node piece_interface_viewer.mjs --web <repo>/web --project swiftshader|webgpu --shot <png> < <file with the viewer link>
 import fs from 'node:fs';
 import path from 'node:path';
 import { createRequire } from 'node:module';
@@ -20,7 +20,7 @@ const arg = (k, d = '') => {
 };
 
 const web = arg('web');
-const url = arg('url');
+const url = fs.readFileSync(0, 'utf8').trim();   // standard input: other users can read the arguments of a process
 const project = arg('project', 'swiftshader');
 const shot = arg('shot', '');
 

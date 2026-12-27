@@ -610,7 +610,7 @@ TEST_CASE("mirror: a same-run tab keeps the hold and a different workspace clear
     auto cold_tab = tab;
     cold_tab.frame_version = "cold";
     cold_tab.frame->cursor.first = cold_tab.frame->cursor.latest;
-    cold_tab.frame->kept_steps.clear();
+    cold_tab.frame->kept_steps = {};
     cold_tab.frame->page_step = 20;
     REQUIRE(m.apply(cold_tab).frame);
     CHECK(m.page_step() == 20);

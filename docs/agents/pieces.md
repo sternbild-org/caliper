@@ -12,41 +12,51 @@ A piece is a folder with the manifest `piece.toml`, up to three WGSL files, and 
 
 A workspace piece lives in `<workspace>/pieces/<name>/<version>/`. A name matches `[a-z][a-z0-9_]{0,31}`, and a version is a whole number from 1 to 1,000,000. Thus no path that Caliper App builds can leave the folder `pieces/`. The app refuses a link anywhere in a piece folder, and it opens a file only when its real path lies inside `pieces/`. Each WGSL file holds at most 64 KiB. The samples of one piece hold at most 1 MiB together. A breach gives `piece.bad_path`.
 
-An inline piece lives in one blueprint, in the top-level array `piece`. It has the keys of `piece.toml`, and its table `files` holds the WGSL under the keys `common`, `derive` and `draw`. A blueprint holds an inline piece for a quick experiment, and `piece.save` moves it into the workspace.
+An inline piece lives in one blueprint, in the top-level array `piece`. It has the keys of `piece.toml` plus the `files` table for its WGSL and optional Luau source. A blueprint holds an inline piece for a quick experiment, and `piece.save` moves it into the workspace.
 
 ## Piece Manifest
 
 The manifest names the piece, its inputs, its parameters, its resources, its imports and the passes of each half. The files of a piece declare no `@group` and no `@binding`. Caliper writes every binding from the manifest, as the section Generated Header shows.
 
-| Key | Value |
-|---|---|
-| `name` | The name of the piece, at most 32 characters |
-| `version` | The version, 1 when absent. A saved version never changes. |
-| `description` | One line that says what the piece draws or publishes, at most 256 characters |
-| `inputs` | At most 8 typed inputs that a program binds |
-| `params` | At most 16 typed parameters with defaults and ranges |
-| `resources` | At most 8 resources that the derive half writes |
-| `imports` | At most 8 shader modules by name and version, such as `colormap@1` |
-| `depends` | At most 8 pieces, by `name` and `version`, whose outputs feed the buffer inputs of this piece |
-| `derive` | The passes and limits of the derive half. It is absent for a piece that only draws. |
-| `draw` | The camera, buffers, targets, passes, item map, text table and limits of the draw half. It is absent for a piece that only publishes. |
-| `ui` | The frame limit and metadata of `ui.luau`. It is absent for a piece without a UI script. |
-| `sample` | A small input for each named input, as `input` and `shape` |
-| `hash` | `sha256:` and 64 lowercase hex digits. Caliper computes it, and a given value must match. |
+The Type and Required columns describe the JSON Schema. String lengths count characters. The Required column lists only unconditional requirements. In a nested table, a question mark identifies an optional key. A piece needs at least one of `derive`, `draw` or `ui`.
+
+<!-- BEGIN checked schemas fields piece -->
+| Key | Type | Required | Meaning |
+|---|---|---|---|
+| `name` | `String` | Yes | The name of the piece. See [Piece Folder](#piece-folder) for its format. |
+| `version` | `Integer (1 to 1,000,000)` | No | The default version is 1. A saved version never changes. |
+| `description` | `String (up to 256)` | No | One line that says what the piece draws or publishes. |
+| `inputs` | `Array (up to 8) of piece_input` | No | The typed inputs that a program binds. |
+| `params` | `Array (up to 16) of piece_param` | No | The typed parameters with their defaults and ranges. |
+| `resources` | `Array (up to 8) of piece_resource` | No | The resources that the derive half writes. |
+| `imports` | `Array (up to 8) of String` | No | Shader modules by name and version, such as `colormap@1`. |
+| `depends` | `Array (up to 8) of {name, version}` | No | The pieces whose outputs feed the buffer inputs of this piece. |
+| `derive` | `piece_derive` | No | The passes and limits of the derive half. A piece that only draws omits this table. |
+| `draw` | `piece_draw` | No | The settings and passes of the draw half. A piece that only publishes omits this table. |
+| `ui` | `piece_ui` | No | The frame limit of `ui.luau`. A piece without a UI script omits this table. |
+| `sample` | `Array (up to 8) of {input, shape}` | No | The inputs that have sample data and the shape of each sample. |
+| `hash` | `String` | No | The prefix `sha256:` and 64 lowercase hex digits. The value must match the hash that Caliper computes. |
+| `files` | `{common?, derive?, draw?, ui?}` | No | Source text for inline pieces only. The keys `common`, `derive` and `draw` hold WGSL, and `ui` holds Luau. |
+<!-- END checked schemas fields piece -->
 
 ### Inputs and Parameters
 
 An input of kind `tensor` binds a tensor of the training script. The derive half reads it read-only and in place. An input of kind `buffer` binds a published buffer resource of another program, and the draw half reads it.
 
-| Input Key | Value |
-|---|---|
-| `name` | The WGSL name of the generated array |
-| `kind` | `tensor` or `buffer` |
-| `dtype` | For a tensor, `f32` (default), `i32`, `u32`, `u8` or `u16`, or two to five of them joined by `\|`, such as `f32\|u8`. The bound tensor must have one of these types. |
-| `rank_min`, `rank_max` | For a tensor, the fewest and the most axes, 1 and 8 when absent |
-| `element`, or `struct` with `fields` | For a buffer, the layout that the bound resource must have |
-| `title` | The label of the input in the builder |
-| `optional` | `true` when a program may leave the input unbound. `false` when absent. |
+<!-- BEGIN checked schemas fields piece_input -->
+| Key | Type | Required | Meaning |
+|---|---|---|---|
+| `name` | `String` | Yes | The WGSL name of the generated array. |
+| `kind` | `tensor, buffer` | Yes | Selects a live tensor for the derive half or a published buffer for the draw half. |
+| `dtype` | `1 to 5 of f32, i32, u32, u8, u16` | No | The bound tensor must match one of the listed types. The default is `f32`. Separate alternatives with `|` as in `f32|u8`. |
+| `rank_min` | `Integer (0 to 8)` | No | The fewest axes of a tensor input. The default is 1. |
+| `rank_max` | `Integer (0 to 8)` | No | The most axes of a tensor input. The default is 8. |
+| `element` | `f32, i32, u32, vec2<f32>, vec4<f32>, vec2<u32>, vec4<u32>, u8, u16` | No | The element type that the bound buffer must have when it uses a plain type. |
+| `struct` | `String` | No | The struct name when the bound buffer uses a struct layout. |
+| `fields` | `Array (1 to 16) of String` | No | The fields that the bound buffer must have, in struct order. |
+| `title` | `String (1 to 256)` | No | The label of the input in the Builder pane. |
+| `optional` | `Boolean` | No | Set to `true` to let a program leave the input unbound. The default is `false`. |
+<!-- END checked schemas fields piece_input -->
 
 A tensor input of one 32-bit type binds an array of that type. A tensor input whose dtype names `u8` or `u16`, or several types, is typed by its binding. The header binds the bytes of its tensor in place as `array<u32>` under the name of the input, and it declares two names more. The constant `<name>_type` holds the bound type as `CALIPER_F32`, `CALIPER_I32`, `CALIPER_U32`, `CALIPER_U8` or `CALIPER_U16`. The accessor `<name>_at(i: u32)` returns element `i` of the tensor. It returns `f32` when the dtype names `f32`, else `i32` when it names `i32`, else `u32`. The accessor returns zero at or past the element count of the tensor, which the field `<name>__len` of `shapes` holds. The script composes the header for the bound type, thus the same piece reads a u8 image or an f32 image without a copy. A rebind to a tensor of another type is refused, because the program must compile again. The raw words stay readable within the binding, which holds the bytes of the tensor rounded up to a whole word.
 
@@ -54,13 +64,16 @@ A program may leave an optional input unbound, and the piece then sees a declare
 
 A parameter is a field of the generated struct `Params`, and both halves read it as `params.<name>`. A parameter without a value in the program gets a range control from `min` to `max`. Without a range it keeps its default.
 
-| Parameter Key | Value |
-|---|---|
-| `name` | The name of the field |
-| `type` | `f32` (default), `i32` or `u32` |
-| `default` | The value when the program gives none, 0 when absent |
-| `min`, `max` | The range of the control |
-| `title` | The label of the control |
+<!-- BEGIN checked schemas fields piece_param -->
+| Key | Type | Required | Meaning |
+|---|---|---|---|
+| `name` | `String` | Yes | The name of the field in `Params`. |
+| `type` | `f32, i32, u32` | No | The type of the parameter. The default is `f32`. |
+| `default` | `Number` | No | The value when the program gives none. The default is 0. |
+| `min` | `Number` | No | The lower end of the control range. |
+| `max` | `Number` | No | The upper end of the control range. |
+| `title` | `String (1 to 256)` | No | The label of the control. |
+<!-- END checked schemas fields piece_param -->
 
 ### Resources
 
@@ -70,19 +83,24 @@ A `texture` has a format and a size for each version. The native derive half wri
 
 An `r32uint` texture is a `texture_2d<u32>` that the draw half reads with `textureLoad`. Its optional `fields` declares one pick field, such as `depth: f32` or `class_id: u32`. The field type is `f32`, `i32`, or `u32`. It controls pick decoding and leaves the raw texture bits unchanged. Without a field declaration, the pick field is `value: u32`.
 
-| Resource Key | Value |
-|---|---|
-| `id` | A WGSL name, unique among the inputs, resources and draw buffers of the piece |
-| `kind` | `buffer` or `texture` |
-| `element`, or `struct` with `fields` | For a buffer, one plain type or the narrow `u8` or `u16`, or a struct whose fields are written `name: type` in order |
-| `count` | For a buffer, the elements, at most 33,554,432 words |
-| `counted` | For a buffer, the derive half also gets the counter `<id>_count`. The valid elements are the first min(counter, count). |
-| `format` | For a texture, `rgba8unorm` (default, one word a texel), `r8unorm` (four texels a word) or `r32uint` (one word a texel) |
-| `width`, `height` | For a texture, the largest sides of a version in pixels, at most 8,192 each |
-| `texels` | For a texture, the most texels of a version, `width` times `height` when absent |
-| `publish` | `false` for a private resource that never leaves the script. `true` when absent. |
-| `clear` | `true` zeroes the resource before each run. `false` when absent, and the contents stay from the run before. |
-| `keep` | The versions that the step history keeps, from 1 to 4,096. 256 when absent. |
+<!-- BEGIN checked schemas fields piece_resource -->
+| Key | Type | Required | Meaning |
+|---|---|---|---|
+| `id` | `String` | Yes | A WGSL name, unique among the inputs, resources and draw buffers of the piece. |
+| `kind` | `buffer, texture` | Yes | Selects a buffer of elements or a texture of texels. |
+| `element` | `f32, i32, u32, vec2<f32>, vec4<f32>, vec2<u32>, vec4<u32>, u8, u16` | No | The element type of a buffer with a plain or narrow type. |
+| `struct` | `String` | No | The struct name for a buffer with a struct layout. |
+| `fields` | `Array (1 to 16) of String` | No | List the struct fields in order as `name: type`. An `r32uint` texture can use one field for pick decoding. |
+| `count` | `Integer (1 to 134,217,728)` | No | The number of elements in a buffer. A buffer can occupy at most 33,554,432 words. |
+| `counted` | `Boolean` | No | Gives the derive half the counter `<id>_count`. The number of valid elements is the smaller of the counter and `count`. |
+| `width` | `Integer (1 to 8,192)` | No | The largest width of a texture version in pixels. |
+| `height` | `Integer (1 to 8,192)` | No | The largest height of a texture version in pixels. |
+| `format` | `rgba8unorm, r8unorm, r32uint` | No | The default is `rgba8unorm`. It uses one word per texel, as does `r32uint`. The format `r8unorm` packs four texels per word. |
+| `texels` | `Integer (1 to 67,108,864)` | No | The most texels in a texture version. The default is `width` times `height`. |
+| `publish` | `Boolean` | No | Set to `false` to keep a resource private to the script. The default is `true`. |
+| `clear` | `Boolean` | No | Set to `true` to set the resource to zero before each run. The default is `false`, and the resource keeps its contents between runs. |
+| `keep` | `Integer (1 to 4,096)` | No | The number of versions that step history keeps. The default is 256. |
+<!-- END checked schemas fields piece_resource -->
 
 A field type is `f32`, `i32`, `u32`, `vec2<f32>`, `vec4<f32>`, `vec2<u32>` or `vec4<u32>`. The composer follows the WGSL storage rules. An element holds at most 256 bytes, and a struct has at most 16 fields.
 
@@ -112,36 +130,42 @@ A compute pass of each half can use `var<workgroup>` for the partial results of 
 
 ### Draw Half
 
-The draw half runs in the viewer every frame, after the draws of the scene. The table `draw` holds the camera, `buffers`, `targets`, `passes`, `pick`, `text`, `frame_ms` and `memory_mb`.
+The draw half runs in the viewer every frame after the scene draws. The `draw` table configures that work.
 
-| Draw Key | Value |
-|---|---|
-| `camera` | `orbit` (default), `pan_zoom` or `none` |
-| `buffers` | At most 4 buffers that the draw half keeps between frames, each with `id`, a layout, `count` and `reset` |
-| `targets` | At most 4 offscreen targets, each with `id`, `scale` (1, 0.5 or 0.25) and `clear` |
-| `passes` | 1 to 16 passes of one frame, in order |
-| `pick` | The item map, with `resource` and `fields` |
-| `text` | The text table, with `anchors`, `position`, `string`, `priority`, `strings` or `strings_from`, and `align` |
-| `frame_ms` | The most GPU time of one frame in milliseconds, at most 16. Without it, the draw half warns when the median GPU time of its last three frames is longer than the measured interval between the frames of its panel |
-| `memory_mb` | The budget of the resources, buffer inputs, draw buffers and targets in the viewer, 64 when absent and at most 512 |
+<!-- BEGIN checked schemas fields piece_draw -->
+| Key | Type | Required | Meaning |
+|---|---|---|---|
+| `camera` | `orbit, pan_zoom, none` | No | The camera mode of the panel. The default is `orbit`. |
+| `buffers` | `Array (up to 4) of {id, element?, struct?, fields?, count, reset?}` | No | The draw buffers keep their contents between frames. Each buffer uses an element type or a struct layout. |
+| `targets` | `Array (up to 4) of {id, scale?, clear?}` | No | Offscreen targets with a clear color. The scale of a target is 1, 0.5 or 0.25 of the panel size. |
+| `passes` | `Array (1 to 16) of piece_draw_pass` | Yes | Passes of one frame in execution order. |
+| `pick` | `{resource, position?, fields}` | No | Maps a picked item to fields of its resource element. The optional `position` names a function with signature `fn(item: u32) -> vec4<f32>`. It returns the three coordinates and a validity flag. |
+| `text` | `{anchors, position?, string?, priority?, strings?, strings_from?, align?, hover?, selected?}` | No | Text labels use published anchors and strings from a literal list or a buffer. The optional `hover` table uses a pointer hit, and `selected` uses a draw parameter. |
+| `frame_ms` | `Number (0.1 to 16)` | No | The GPU time limit for one frame in milliseconds. See [Draw Budget and Removal](#draw-budget-and-removal) for warnings when this key is absent. |
+| `memory_mb` | `Integer (1 to 512)` | No | The viewer budget covers resources, buffer inputs, draw buffers and targets. The default is 64. |
+<!-- END checked schemas fields piece_draw -->
 
-A pass has these keys. A compute pass uses `entry`, `workgroups` and `writes`. A render pass uses the other keys.
+A compute pass uses `entry`, `workgroups` and `writes`. A render pass uses `fragment` and can specify `vertex`. The `reads` key names offscreen targets that a pass samples.
 
-| Pass Key | Value |
-|---|---|
-| `kind` | `compute` or `render` |
-| `entry`, `workgroups`, `writes` | The compute entry point, its workgroup counts and the draw buffers that it changes |
-| `vertex` | The vertex entry point. Without it, the pass draws the full-screen triangle `caliper_fullscreen` with 3 vertices. |
-| `fragment` | The fragment entry point |
-| `target` | `host` (default), the color, ID and depth of the panel, or the id of an offscreen target |
-| `reads` | The offscreen targets that the pass samples |
-| `instances` | A count, a published resource, or a buffer input. Resources use their valid element count, or their texel count for textures. 1 when absent. |
-| `vertices` | The vertices of one instance, at most 65,536. It is necessary with `vertex` and without `indices`. |
-| `indices` | A published buffer resource or buffer input of `u32` elements. The pass draws its valid elements as an index buffer, and each instance draws all of them. |
-| `topology` | `triangle_list` (default), `triangle_strip`, `line_list`, `line_strip` or `point_list` |
-| `blend` | `opaque`, `alpha` or `additive`. The default is opaque into `host` and additive into a target. |
-| `depth` | `none`, `test` or `write`. The default is `write` with a vertex entry and `none` for a full-screen triangle. |
-| `pick` | The fragment returns `CaliperPicked` and writes the item ID at location 1. Only a pass into `host` may do this. |
+<!-- BEGIN checked schemas fields piece_draw_pass -->
+| Key | Type | Required | Meaning |
+|---|---|---|---|
+| `kind` | `compute, render` | Yes | The kind of pass. |
+| `entry` | `String` | No | The compute entry point. |
+| `workgroups` | `Array (3) of Integer (1 to 65,535)` | No | The workgroup count along each axis of the dispatch. |
+| `writes` | `Array (up to 4) of String` | No | The draw buffers that the pass changes. |
+| `vertex` | `String` | No | The vertex entry point. If absent, the pass draws the full-screen triangle `caliper_fullscreen` with three vertices. |
+| `fragment` | `String` | No | The fragment entry point. |
+| `target` | `String` | No | The default is `host`, which gives the color, ID and depth of the panel. Use an offscreen target ID to draw to that target. |
+| `reads` | `Array (up to 4) of String` | No | The offscreen targets that the pass samples. |
+| `instances` | `integer or string` | No | Give a count or name a published resource or buffer input. Resources use their valid element count or their texel count for textures. The default is 1. |
+| `vertices` | `Integer (1 to 65,536)` | No | The vertex count of one instance. This key is necessary when the pass gives `vertex` and omits `indices`. |
+| `indices` | `String` | No | A published buffer resource or buffer input of `u32` elements. The pass uses its valid elements as indices, and each instance uses all of them. |
+| `topology` | `triangle_list, triangle_strip, line_list, line_strip, point_list` | No | The primitive topology. The default is `triangle_list`. |
+| `blend` | `opaque, alpha, additive` | No | The blend mode. The default is `opaque` for `host` and `additive` for an offscreen target. |
+| `depth` | `none, test, write` | No | The depth mode. The default is `write` with a vertex entry point and `none` for a full-screen triangle. |
+| `pick` | `Boolean` | No | When this key is `true`, the fragment returns `CaliperPicked` and writes the item ID at location 1. Only a pass into `host` can do this. |
+<!-- END checked schemas fields piece_draw_pass -->
 
 The passes of one frame run in their declared order. A pass whose `instances` names a resource with no version yet, or with a valid count of zero, is skipped. An offscreen target is `rgba8unorm` at `scale` of the panel size, and it clears to `clear` at the start of each frame. A pass samples a target that an earlier pass of the frame wrote, and never its own target. No pass reads the `host` target. The ID never blends.
 
@@ -155,13 +179,16 @@ The render graph has no custom blend factors, no culling, no storage texture, no
 
 The draw runtime puts one fixed WGSL text, the draw prelude, before every pass of a draw half. It is the same in Caliper App and in Caliper Web. It declares these names, which all start with `caliper_` or `Caliper`.
 
-| Name | Meaning |
-|---|---|
-| `caliper_view` | The uniform `CaliperView` of the frame: the matrices `clip_from_world`, `world_from_clip` and `view_from_world`, the eye, the viewport, the pointer, the time, the step cursor and the frame counters |
-| `caliper_selection` | A read-only array of at most 256 entries of the linked selection. Each entry holds the pick ID of a program, the item and the first four integer fields of its item map as tensor indices. |
-| `caliper_linear`, `caliper_nearest` | Two samplers |
-| `caliper_colormaps` | The Caliper colormaps as one texture |
-| `CaliperFullscreen`, `CaliperPicked` | The input of a full-screen fragment and the output of a pass with `pick` |
+<!-- by hand: The draw bindings appear only in the WGSL source file src/compute/programs/draw_prelude.wgsl. -->
+| Group | Binding | Name | Type | Meaning |
+|---|---|---|---|---|
+| 0 | 0 | `caliper_view` | `CaliperView` | Frame uniform with the matrices `clip_from_world`, `world_from_clip` and `view_from_world`, eye, viewport, pointer, time, step cursor and frame counters. |
+| 0 | 1 | `caliper_selection` | `array<CaliperSelected>` | Up to 256 read-only entries with program pick ID, item, flags and the first four integer fields as tensor indices. |
+| 0 | 2 | `caliper_linear` | `sampler` | Linear sampler. |
+| 0 | 3 | `caliper_nearest` | `sampler` | Nearest sampler. |
+| 0 | 4 | `caliper_colormaps` | `texture_2d<f32>` | The Caliper colormaps in one texture. |
+
+`CaliperFullscreen` supplies the input to a full-screen fragment. `CaliperPicked` holds the output of a pass with `pick`.
 
 Inside `caliper_view`, `step` holds the step of the cursor, the newest step, the step of the resources that the frame shows and 1 when the cursor is live. `time` holds the seconds since the install, the seconds since the previous frame and the pixel ratio. `pointer` holds the pointer position in pixels, its buttons and 1 when the pointer is over the panel. A piece reads no state variable by name, thus a piece stays independent of the blueprint that uses it. A parameter carries any value that comes from a state.
 
@@ -169,14 +196,16 @@ Inside `caliper_view`, `step` holds the step of the cursor, the newest step, the
 
 The composer writes the header of each module from the manifest in a fixed order. Thus the app, the script, and Caliper Web bind the same names at the same places. A file that declares `@group` or `@binding` gives `program.binding_not_allowed`.
 
+<!-- by hand: The conditional binding layout for each module half has no shared declaration. -->
 | Half | Group | Bindings |
 |---|---|---|
 | Derive | 0 | 0 `caliper: CaliperFrame`, 1 `params: Params`, 2 `shapes: CaliperShapes` |
 | Derive | 1 | One `var<storage, read>` array for each tensor input, at the index of the input |
 | Derive | 2 | Each resource at 2 times its index, `read_write`, and its counter `<id>_count: atomic<u32>` or a texture's size `<id>_size: vec2<u32>` at 2 times its index plus 1 |
-| Draw | 0 | The five bindings of the prelude, then 5 `params: Params` |
+| Draw | 0 | The five prelude bindings, 5 `params: Params` for a piece with parameters, and 6 for the shared key mask with `pick@2` |
 | Draw | 1 | 0 `counts: CaliperCounts`, then each published resource and each buffer input, read-only, from 1 in the order of the manifest |
-| Draw | 2 | Each draw buffer at its index, and each offscreen target that the pass reads at 4 plus its index |
+| Draw | 2 | Each draw buffer at its index, and each declared offscreen target at 4 plus its index |
+| Draw | 3 | For `pick@2`, 0 `caliper_pick`, 1 `caliper_pick_polygon` and 2 `caliper_pick_keys` |
 
 `CaliperShapes` holds one `vec4<u32>` for each tensor input, named as the input. It holds the last four axes of the shape, padded with 1 at the front. After them, it holds the element count `<name>__len: u32` of each typed input. `CaliperCounts` holds one `u32` for each published resource and buffer input, which is its valid count in the version of the frame: the elements of a buffer, also of a narrow one, and the texels of a texture. `Params` holds the parameters in the order of the manifest. The composer also writes the struct of each layout in both halves.
 
@@ -186,18 +215,23 @@ A piece may not name a resource, input or draw buffer `params`, `counts`, `shape
 
 A shader module is a WGSL file of helpers that pieces import by name and version. The built-in modules live in `src/compute/programs/library/lib/<name>/<version>.wgsl`. A released version never changes, and a change makes the next version. A module may use the bindings of the prelude, and it declares no binding of its own.
 
+<!-- by hand: The shader modules in src/compute/programs/library/lib/ publish their items only in WGSL source files. -->
 | Module | Items |
 |---|---|
-| `colormap@1` | `sample(map, t)`, `viridis(t)`, `magma(t)` and the rows `VIRIDIS`, `MAGMA`, `RDBU` and `GREYS` of the Caliper colormaps |
-| `pick@1` | `id(item)`, the ID of a pick pass, and `selected(item)` and `selected_index(index)` for the linked selection |
-| `camera@1` | `clip(world)`, `pixel_direction(a, b)` and `offset_pixels(clip, pixels)` |
-| `easing@1` | `smooth(t)` and `out_cubic(t)` |
+| `camera@1` | `clip(world), pixel_direction(a, b), offset_pixels(clip, pixels)` |
+| `colormap@1` | `VIRIDIS, MAGMA, RDBU, GREYS, sample(map, t), viridis(t), magma(t)` |
+| `easing@1` | `smooth(t), out_cubic(t)` |
+| `pick@1` | `id(item), selection_count(), selected(item), selected_index(index)` |
+| `pick@2` | `id(item), word(i), key(item), secondary_key(item), hovered(key), selected(key), selected_count(), color(color, key)` |
+
+The constants in `colormap@1` select rows of the Caliper colormaps.
+In `pick@1`, `id(item)` gives the ID for a pick pass. The other functions read the linked selection.
 
 A piece lists a module in `imports` and calls its items as `<module>::<item>`, for example `colormap::magma(t)`. Caliper resolves the imports before the compiler runs. It checks that each `<module>::<item>` names an imported module and one of its items, and else it gives `piece.unknown_import`. It then rewrites each `::` to `__` and puts the text of the modules, in the order of `imports`, before `common.wgsl`.
 
 The rewrite keeps the length of every line. Thus every line and column of the author files stay where they were. The composed module records its segments, which are the prelude, the generated header, each module, `common.wgsl` and the file of the half. A message of the compiler on a line of the composed text maps back to its file and its line, with the same column. The messages of `piece.check` and the status name that file.
 
-The derive half has no prelude. A module that reads the prelude, which are `colormap@1`, `pick@1` and `camera@1`, stays out of the derive half. A call of one of them from `common.wgsl` or `derive.wgsl` gives `piece.unknown_import`.
+The derive half has no prelude. Modules that read draw bindings, including `colormap@1`, `pick@1`, `pick@2` and `camera@1`, stay out of the derive half. A call of one of them from `common.wgsl` or `derive.wgsl` gives `piece.unknown_import`.
 
 ## Hashes and Pins
 
@@ -256,14 +290,30 @@ It draws four edges from the camera center to the image corners and draws the im
 The params set one color and a width in pixels.
 Each edge returns the camera's pick, element 0.
 
-Four library pieces draw interpretability views over named tensors published by `caliper.interp`:
+The library includes four interpretability views over named tensors from `caliper.interp`.
+They use `attribution_graph`, `token_strip`, `logit_bars` and `heat_grid`.
+The table lists all library pieces with a draw half.
 
+<!-- BEGIN generated schemas draw-library -->
 | Piece | Purpose |
 |---|---|
-| `attribution_graph@1` | Draws a graph of signed direct effects with deterministic feature positions and node picks. |
-| `token_strip@1` | Draws eight rows of 25 tokens with activation colors, example picks, and two pages. |
-| `logit_bars@1` | Draws ten output probabilities with baseline ghost bars and token picks. |
-| `heat_grid@1` | Draws a grid of normalized recovery values with layer and token position picks. |
+| `arrows@1` | Arrows from origins along vectors, a shaft of a width in pixels and a flat head, colored by one color, by a value through a colormap, or by a packed RGBA |
+| `attribution_graph@1` | A graph of signed direct effects with deterministic feature positions and node picks |
+| `boxes@1` | Boxes from centers, half sizes and rotations, as wire edges of a width in pixels with optional translucent faces, colored by one color, by RGBA or by class id |
+| `depth@1` | A depth map through a colormap, nearest, flat at a pose or on a camera's image plane, with its back-projected cloud |
+| `frustum@1` | The frustum of a pinhole camera at its pose: four edges from its centre to the corners of its image plane and the outline of the plane, of a width in pixels and one color |
+| `heat_grid@1` | A grid of normalized recovery with layer and token position picks |
+| `image@1` | A color or grey image, sampled bilinearly, flat at a pose or on the image plane of a camera, with an opacity |
+| `image_grid@1` | A paginated grid of 2-D images with optional error filtering, predicted labels, and tile picks |
+| `lines@1` | Line segments, strips or index-pair edges of a width in pixels, colored by one color, by a value through a colormap, or by a packed RGBA, at each vertex, strip or edge |
+| `logit_bars@1` | Ten output probabilities with baseline ghost bars and token picks |
+| `mesh@1` | A triangle mesh from positions and indices, lit by the headlight from its normals or with flat faces, colored by one color, by a value through a colormap or by RGBA, and textured from uvs |
+| `path@1` | A path through the rows of a tensor, every s-th row at most max_points of them, as a line strip of a width in pixels colored by the row through a colormap or by one color |
+| `points@1` | A cloud of round or square points of a size in pixels or of radii in scene units, colored by one color, by a value through a colormap, or by a packed RGBA |
+| `segmentation@1` | A mask of class ids in the colors of its classes, nearest, flat at a pose or on a camera's image plane, at an opacity |
+| `surface@1` | A height field of R by C cells as a lit surface in a data box, colored by height or by a value through a colormap, with each cell that has a NaN corner as a hole |
+| `token_strip@1` | Eight rows of 25 tokens with activation colors, example picks, and two pages |
+<!-- END generated schemas draw-library -->
 
 The scene view draws scene parts and blueprint entities with library pieces.
 Current senders supply resources in the [Piece Form](../reference/wire-protocol-3-2.md#piece-form).
@@ -290,14 +340,17 @@ A workspace piece with the name of a library piece replaces it only in a program
 
 A program of a blueprint is an instance of a piece. It holds no WGSL, and none of the one-pass keys `wgsl`, `entry`, `inputs`, `output`, `limits` and `workgroups`. A mix of the two forms gives `program.form_mixed`.
 
-| Key | Value |
-|---|---|
-| `id` | The id of the program |
-| `title` | An optional label |
-| `piece` | The pin, with `name`, `version`, `hash` and `from` |
-| `bind` | One entry for each required input. Use `live:<tensor>` for a tensor input, and `program:<id>/<resource>` for a buffer input |
-| `params` | A number, or a binding reference to a control, a selection or a state, for each parameter |
-| `panel` | The `scene` or `ui` panel that the piece targets. Necessary when the piece declares `[draw]` or `[ui]`. |
+<!-- BEGIN checked schemas fields program_instance -->
+| Key | Type | Required | Meaning |
+|---|---|---|---|
+| `id` | `String (up to 55)` | Yes | The program ID. |
+| `title` | `String (1 to 256)` | No | The label of the program. |
+| `piece` | `{name, version?, hash?, from?}` | Yes | The pin identifies the name, version, hash and source of the piece. |
+| `bind` | `Object` | No | Give one entry for each required input. Use `live:<tensor>` for a tensor input and `program:<id>/<resource>` for a buffer input. |
+| `panel` | `String` | No | The `scene` or `ui` panel that the piece targets. This key is necessary when the piece declares `[draw]` or `[ui]`. |
+| `params` | `params` | No | A parameter can take a number or a reference to a control, a selection or a state. |
+| `x` | `extension` | No | Extensions. |
+<!-- END checked schemas fields program_instance -->
 
 The editor checks each binding against the catalog. It checks the dtype and rank of a tensor, and the layout of the published resource of another program. An input that is unbound and not optional, or an input bound to another dtype, rank or layout, gives `piece.bad_binding`. Buffer inputs that form a cycle give `piece.cycle`. A binding that names a resource that the other piece does not publish also gives `piece.bad_binding`.
 
@@ -466,14 +519,23 @@ The script sends the frames of a pass to a viewer in chunks of at most 8 MiB and
 
 The app keeps the versions of each published resource in the step history under `<program>/<resource>`, beside the kept steps of the sources. A resource keeps at most `keep` versions. When its ring is full, the history drops every second kept version. From then on it keeps a version only when its step lies far enough after the newest one. Thus the kept versions span the whole run evenly, and the step cursor scrubs the whole training. The viewer gives the draw half the newest kept version at or before the cursor. A version that replaces another at the same step, as after a fork from that step, takes its place in the history, in the draw and in picks and labels.
 
-The app keeps only a version that the pinned piece declares. The program must be in the open blueprint, the piece must publish a resource of that name, and the version must have the declared stride, at most the declared count and count times stride bytes. A texture version must have the declared width and height. The app refuses every other version and keeps nothing of it. These limits hold for the resources in the step history:
+The app keeps only a version that the pinned piece declares. The program must be in the open blueprint, the piece must publish a resource of that name, and the version must have the declared stride, at most the declared count and count times stride bytes. A texture version must have the declared width and height. The app refuses every other version and keeps nothing of it.
 
+<!-- BEGIN generated schemas history -->
 | Limit | Value |
 |---|---|
-| Resources of one program | 8, as many as a piece declares |
-| Resources of all programs | 128, 8 for each of the 16 programs of a script |
-| Bytes of one resource version | 128 MiB for buffers, 256 MiB for textures |
-| Bytes of all resources | 512 MiB within the step-history budget (2 percent of physical RAM, 768 MiB floor, or `CALIPER_HISTORY_BUDGET`) |
+| Source history | 0 to 65,536 steps |
+| Default live depth | 64 steps |
+| All runs | 2 percent of physical RAM, at least 768 MiB |
+| Budget override | CALIPER_HISTORY_BUDGET |
+| One source | 128 MiB |
+| All published resources | 512 MiB |
+| Programs per blueprint | 16 |
+| Resources per program | 8 |
+| Resources per run | 128 |
+| One buffer version | 128 MiB |
+| One texture version | 256 MiB |
+<!-- END generated schemas history -->
 
 Over the bytes of all resources, the largest rings drop every second version first. Then the largest rings drop their oldest versions, down to one version each. A version that does not fit beside one version of each other resource is not kept. The history can keep two versions of a texture of 256 MiB alone. Other resources share the same budget. Of a piece that publishes 512 MiB at each pass, it keeps one version of each resource, the newest, and the cursor finds no older pass of that piece.
 
@@ -485,10 +547,12 @@ A pass with `pick = true` writes `pick::id(item)` at location 1 of the `host` ta
 
 The item is the index of an element of the resource that the item map names. The item map lists 1 to 8 fields of that element, and each field is an `f32`, `i32` or `u32` field. The item map of a texture names its one field: `rgba` for an `rgba8unorm` texel or the declared scalar field for an `r32uint` texel, or `value` when absent. Its item is a texel of the version in row order. An `r8unorm` texture and a narrow buffer have no item map. The viewer reads the element from the CPU copy of the version that the frame showed. It then makes a `pick` event with these keys beside the common ones.
 
+<!-- by hand: The program pick payload and its item map conversion have no shared declaration. -->
 | Key | Value |
 |---|---|
 | `program` | The id of the program |
 | `item` | The element index |
+| `step` | The step of the resource version that the frame showed |
 | `fields` | The fields of the item map for this element, by name, as numbers |
 | `index` | The first four integer fields as tensor indices, and -1 where there are fewer |
 
@@ -565,8 +629,10 @@ The 30 s is a hang guard and not a frame budget. It comes from the GPU watchdog 
 
 The draw runtime cannot stop a pass that runs on the GPU. A draw that goes over its frame budget records a warning in status and events while it keeps drawing. The warning clears when the frame time returns within the limit. A draw that the driver ended, a hung draw of a workspace or inline piece and a draw that passes its memory budget stop and release their objects. Other programs of the panel keep drawing, and the derive half keeps its own limits.
 
+<!-- by hand: See Draw::frame_ms in src/compute/programs/piece.h and the warning check in src/runtime/draw/draw_runtime.cpp. -->
 | Condition | Result |
 |---|---|
+| A program omits `frame_ms` and the median GPU time of its last three frames exceeds the measured interval between panel frames | `program.draw_over_time` warning |
 | A program is over `frame_ms` on 30 frames in a row | `program.draw_over_time` warning, naming the costliest pass |
 | A frame is not done 1 s after its submit | The frame is late. The view keeps its last picture, and the program submits no new frame until the late frame is done |
 | Heavy frames in a row of a workspace or inline piece took more than 1 s of GPU time together | `program.draw_over_time` warning |
@@ -582,38 +648,52 @@ The `draw` object of the status stays `running` with `warning` set for a frame-b
 
 ## Refusals
 
-The editor, the script and the viewer refuse a piece with a stable code before anything runs. The table gives the main codes of pieces and instances, and [Refusal Codes](../reference/refusal-codes.md) lists every code. The code `program.compile_failed` and the other codes of GPU programs keep their meaning for both halves.
+A refusal gives a stable code. The table gives examples for pieces and their instances. [Refusal Codes](../reference/refusal-codes.md) lists all codes. The code `program.compile_failed` and the other codes of GPU programs keep their meaning for both halves.
 
-| Code | Cause |
+<!-- BEGIN checked registry cases src/compute/programs/pieces.h -->
+| Code | Example |
 |---|---|
-| `piece.bad_name` | A name or a version outside its form |
-| `piece.bad_manifest` | A key, a count or a value of the manifest |
-| `piece.bad_path` | A file outside its folder, a link, or a file name that a piece cannot have |
-| `piece.unknown_import` | No such shader module, or `<module>::<item>` names nothing |
-| `piece.not_found` | A command names a piece that its source lacks |
-| `piece.missing` | A program pins a piece that its source lacks |
-| `piece.hash_mismatch` | A pinned or given hash differs from the hash of the piece |
-| `piece.exists` | That name and version exist in the workspace |
-| `piece.read_only` | A command would change a library piece |
-| `piece.in_use` | The open blueprint, a saved instrument, or undo history needs that workspace version |
 | `piece.bad_binding` | An input that is unbound and not optional, or bound to another dtype, rank or layout |
+| `piece.bad_manifest` | A key, a count or a value of the manifest |
+| `piece.bad_name` | A name or a version outside its form |
+| `piece.bad_path` | A file outside its folder, a link, or a file name that a piece cannot have |
 | `piece.cycle` | A piece depends on itself, or a program binds a resource of its own |
-| `program.form_mixed` | A program has keys of the one-pass form and a pin |
-| `program.bad_resource` | A kind, count or size of a resource, a published buffer above 128 MiB, a texture above 256 MiB, published resources above 512 MiB together, or a duplicate id |
-| `program.bad_layout` | A field name or type, or a stride over 256 bytes |
-| `program.unknown_resource` | A pass, an item map or a text table names no resource |
+| `piece.exists` | That name and version exist in the workspace |
+| `piece.hash_mismatch` | A pinned or given hash differs from the hash of the piece |
+| `piece.in_use` | The open blueprint, a saved instrument, or undo history needs that workspace version |
+| `piece.missing` | A program pins a piece that its source lacks |
+| `piece.not_found` | A command names a piece that its source lacks |
+| `piece.read_only` | `piece.remove` names a piece outside the workspace |
+| `piece.unknown_import` | No such shader module, or `<module>::<item>` names nothing |
+| `program.bad_layout` | A field name or type, or a stride above the limit |
 | `program.bad_pass` | The kind, entry, target or values of a pass |
-| `program.target_cycle` | A pass reads its own target, or a target before a pass writes it |
 | `program.bad_pick` | The item map names no field, or the piece has no pass with `pick` |
-| `program.bad_text` | The anchors lack their fields, the strings break their limits, a nonempty `strings` table accompanies `strings_from`, or the buffer layout is invalid. A published resource for `strings_from` exceeds 8,224 elements |
-| `program.camera_conflict` | Two programs of a panel select two cameras. The editor, `blueprint.validate` and the viewer give it. |
+| `program.bad_resource` | A resource has an invalid kind or count, or a duplicate ID. A buffer, a texture or the total size of published resources exceeds its limit. |
+| `program.bad_text` | The anchors lack fields, the strings exceed a limit, or the buffer layout is invalid. A nonempty `strings` table accompanies `strings_from`, or its published resource exceeds the element limit. |
 | `program.binding_not_allowed` | A file declares a binding, or a pass writes a tensor input |
-| `program.reserved_name` | A file declares a reserved Caliper name or a name with a double underscore |
-| `program.entry_stage` | An entry point of the wrong stage, none, or the name `main` |
-| `program.interface_mismatch` | A fragment entry reads a location that the vertex entry does not write, or with another type or interpolation, a vertex entry reads a vertex attribute, or a fragment entry does not write the output that its target needs |
-| `program.over_web_limits` | A pass goes over a default limit of WebGPU, such as a derive pass that binds more than 8 storage buffers or a compute pass that uses more than 16,384 bytes of `var<workgroup>` |
-| `program.resources_unavailable` | The attached script takes no pieces |
 | `program.browser_refused` | WebGPU refused a module or pipeline in Caliper Web |
+| `program.camera_conflict` | Two programs of a panel select two cameras. The editor, `blueprint.validate` and the viewer give it. |
+| `program.draw_over_memory` | The buffers of a draw exceed its `draw.memory_mb` budget. |
+| `program.draw_over_time` | The draw repeatedly takes more time than `draw.frame_ms` allows. |
+| `program.draw_timeout` | The GPU driver stops a draw that takes too long. |
+| `program.entry_stage` | The shader lacks the entry point or declares it for a different stage. |
+| `program.form_mixed` | A program has keys of the one-pass form and a pin |
+| `program.interface_mismatch` | A fragment entry reads a location that the vertex entry does not write, or with another type or interpolation, a vertex entry reads a vertex attribute, or a fragment entry does not write the output that its target needs |
+| `program.not_built` | The build lacks shader reflection. |
+| `program.over_web_limits` | A pass exceeds a WebGPU limit. Examples include too many storage buffers, sampled textures or inter-stage variables, and too much workgroup memory. |
+| `program.reserved_name` | A file declares a reserved Caliper name or a name with a double underscore |
+| `program.resource_too_large` | A texture exceeds the dimensions that the piece declares. |
+| `program.resources_unavailable` | The attached script takes no pieces |
+| `program.target_cycle` | A pass reads its own target, or a target before a pass writes it |
+| `program.unknown_resource` | A pass, an item map or a text table names no resource |
+<!-- END checked registry cases src/compute/programs/pieces.h -->
+
+The [piece limits](../reference/piece-format.md#quantitative-limits) give the stride, size and count limits.
+
+<!-- by hand: See program.entry_stage in registry/codes.toml and entry() in src/compute/programs/piece_checks.cpp. -->
+| Code in the Registry | Example | Manifest Result |
+|---|---|---|
+| `program.entry_stage` | An entry point of the wrong stage, none, or the name `main` | The manifest check returns `program.bad_pass` for `main`. |
 
 The manifest check applies default WebGPU limits. Browser support also depends on the available device and the draw implementation. One stage binds at most 8 storage buffers. Published buffers, buffer inputs and draw buffers share seven slots beside the selection. The check counts published textures separately. The `var<workgroup>` variables of one compute pass use at most 16,384 bytes. The derive half counts the storage buffers of each pass after compilation, because a pass binds only what its entry point uses.
 

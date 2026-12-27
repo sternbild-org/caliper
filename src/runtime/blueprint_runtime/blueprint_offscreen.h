@@ -19,6 +19,7 @@
 // OffscreenPanelRenderer draws one panel of a blueprint from resolved data and
 // encodes it as PNG: the function behind panel.render, which the app plugs
 // into its SessionHost with panel_render_output().
+#include "runtime/blueprint_runtime/blueprint_check_result.h"
 #include "runtime/blueprint_runtime/blueprint_runtime.h"
 
 #include <core/commands/registry.h>
@@ -101,92 +102,6 @@ struct PanelPng {
     bool ok() const { return error.empty(); }
 };
 
-// A lint finding reported during offscreen checking.
-struct BlueprintCheckLint {
-    std::string code;
-    std::string message;
-    std::string where;
-    int line = 0;
-    int column = 0;
-    std::string severity = "error";
-};
-
-// Offscreen check telemetry and PNG output for a single panel.
-struct PanelCheckResult {
-    caliper::SourceGate source_gate;
-    bool loading = false;
-    bool empty_state = false;
-    bool partial_frame = false;
-    std::optional<std::int64_t> shown_step;
-    std::string id;
-    std::string primitive;
-    int width = 0;
-    int height = 0;
-    std::string png;  // encoded PNG bytes
-    double frame_ms = 0.0;
-    double frame_ms_cap = 16.0;
-    std::uint64_t peak_heap_bytes = 0;
-    std::int64_t heap_growth_bytes = 0;
-    std::map<std::string, caliper_ui::UiGuardEntry> guard_usage;
-    std::string runtime_error;
-    std::vector<std::string> missing_sources;
-    std::vector<std::string> empty_sources;
-    std::vector<std::string> nan_sources;
-    std::vector<std::string> clipped_text;
-    std::vector<std::string> overlapping_text;
-    bool blank_render = false;
-    std::vector<BlueprintCheckLint> lint;
-};
-
-// Offscreen check telemetry for a single blueprint control.
-struct ControlCheckResult {
-    std::string id;
-    std::string kind;
-    int width = 0;
-    int height = 0;
-    double frame_ms = 0.0;
-    double frame_ms_cap = 4.0;
-    std::string runtime_error;
-    std::vector<std::string> clipped_text;
-    std::vector<std::string> overlapping_text;
-    std::vector<BlueprintCheckLint> lint;
-};
-
-// Telemetry and full-frame PNG output for a single replayed gesture step.
-struct GestureReplayStepResult {
-    int step = 0;
-    std::string op;
-    std::string png;  // encoded PNG bytes
-    std::vector<std::string> changed_panels;
-    bool mutated_links = false;
-    bool linked_changed = true;
-    bool anim_settled = true;
-};
-
-// Offscreen check result across every panel and control of a blueprint.
-struct BlueprintCheckResult {
-    std::string fixture = "live";
-    int width = 0;
-    int height = 0;
-    std::vector<BlueprintCheckResult> checks;
-    std::string error;  // non-empty when the offscreen renderer itself failed to start or draw
-    double total_frame_ms = 0.0;
-    std::uint64_t peak_heap_bytes = 0;
-    std::int64_t heap_growth_bytes = 0;
-    std::map<std::string, caliper_ui::UiGuardEntry> guard_usage;
-    std::vector<PanelCheckResult> panels;
-    std::vector<ControlCheckResult> controls;
-    std::vector<GestureReplayStepResult> replay;
-    std::vector<std::string> runtime_errors;
-    std::vector<std::string> missing_sources;
-    std::vector<std::string> empty_sources;
-    std::vector<std::string> nan_values;
-    std::vector<std::string> clipped_text;
-    std::vector<std::string> overlapping_text;
-    std::vector<BlueprintCheckLint> lint;
-    bool ok() const { return error.empty(); }
-};
-
 // What the app's SessionHost::render_panel() calls.
 class PanelRenderer {
 public:
@@ -243,9 +158,6 @@ private:
 // The result of panel.render from a PanelPng: {"png_base64", "width",
 // "height"}, or panel.render_failed with the reason.
 caliper_builder::CommandOutput panel_render_output(const PanelPng& png);
-
-// The host result payload for SessionHost::check_blueprint from a BlueprintCheckResult.
-caliper_builder::CommandOutput blueprint_check_output(const BlueprintCheckResult& result);
 
 // Standard base64 with padding.
 std::string blueprint_base64(const std::string& bytes);

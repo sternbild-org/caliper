@@ -4,7 +4,7 @@ import { expect, test, type Page } from '@playwright/test';
 import fs from 'node:fs';
 import path from 'node:path';
 import {
-  blueprintPanel, canvasPixels, f32, mockApp, openBlueprint, panelData, snapshot, type Json, type MockApp,
+  blueprintPanel, canvasPixels, f32, mockApp, openBlueprint, pageState, panelData, snapshot, type Json, type MockApp,
 } from './blueprint-mock.js';
 import { REPO, shotPath } from '../../tests/support/browser/util.js';
 
@@ -33,11 +33,15 @@ function penApp() {
   let inkVersion = 1;
   let completed = 0;
   let refuse = false;
+  let cards = 0, card = false;
   const sent: Json[] = [];
   const mock: MockApp = { session: true, requests: [], snapshots: { '': (args) => {
     const known = args.known_ink === `i${inkVersion}`;
     const answer = snapshot(instrument, blueprint, {
       blueprint: { text: JSON.stringify(blueprint), pieces: [pad] },
+      tabs_version: `t${cards}`, workspace: 'digits', tabs: [{ id: instrument, name: 'Stroke Evidence' }], decided: [],
+      approvals: card ? [{ id: 'ap-1', command: 'run.start', who: 'Caliper Web', what: 'run.start · mnist.py',
+        detail: 'Python: /opt/python3', body_lines: ['Python: /opt/python3', 'Start mnist.py --steps 400.'] }] : [],
       ink_version: `i${inkVersion}`,
       ...(!known && { ink: { panel: 'draw_pad', pixels: f32(ink.cells, [28, 28]), writable: ink.writable, updating: false,
         missing: false, connected: true, taken: ink.taken } }),
@@ -54,6 +58,7 @@ function penApp() {
     return { body, headers: { 'X-Caliper-Completed': String(++completed) } };
   } };
   return { mock, sent, version: () => `i${inkVersion}`, refuse: (on: boolean) => { refuse = on; },
+    review: (on: boolean) => { card = on; ++cards; },
     show: (change: Partial<Ink>) => { Object.assign(ink, change); ++inkVersion; } };
 }
 
@@ -151,5 +156,39 @@ test.describe('Page Pen', () => {
     await page.mouse.up();
     await three();
     expect(app.sent.length).toBe(before);
+  });
+
+  test('a review card opens and closes during a stroke, and the stroke has only the points of the pointer', async ({ page }) => {
+    const app = penApp();
+    await mockApp(page, app.mock);
+    await page.setViewportSize({ width: 900, height: 700 });
+    const { middle } = await openPad(page);
+    const height = async () => (await pageState(page)).page.panels.draw_pad.contentRect.h as number;
+    const full = await height();
+    const drawn = () => points(app.sent, 1);
+    // Each move goes 40 pixels to the right on one line of the screen. The pad gets the pointer in whole
+    // units of the page, thus a point can be a small part of a cell beside the even steps.
+    const move = async (steps: number) => {
+      await page.mouse.move(middle.x - 60 + 40 * steps, middle.y);
+      if (steps < 2) return;
+      await expect.poll(() => drawn().length).toBeGreaterThan(steps);
+      expect(drawn().at(-1)![0]).toBeCloseTo(drawn()[0][0] + steps * step(), 0);
+    };
+    const step = () => drawn()[1][0] - drawn()[0][0];
+    await move(0);
+    await page.mouse.down();
+    await expect.poll(() => drawn().length).toBe(1);
+    await move(1);
+    await expect.poll(() => drawn().length).toBe(2);
+    app.review(true);
+    await expect.poll(height).toBeLessThan(full);
+    await move(2);
+    app.review(false);
+    await expect.poll(height).toBe(full);
+    await move(3);
+    await page.mouse.up();
+    await expect.poll(() => app.sent.at(-1)?.action).toBe('release');
+    expect(drawn().length).toBe(4);
+    expect(new Set(drawn().map(([, y]) => y)).size).toBe(1);
   });
 });

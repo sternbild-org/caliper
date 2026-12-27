@@ -43,15 +43,19 @@ The kernels use a CUDA stream of the producer. The producer changes no stream, l
 
 A program has one compute pass with one dispatch. Its declaration holds the WGSL source, its inputs, one output and its limits.
 
-| Key | Meaning |
-|---|---|
-| `id` | The id of the program, at most 55 characters |
-| `wgsl` | The WGSL source, at most 64 KiB |
-| `entry` | The compute entry point. It is the one compute entry point when absent, and it is never named `main`. |
-| `inputs` | At most 8 pairs of `var` and `source`, where `source` is a live tensor `live:<name>` |
-| `output` | One output of kind `geometry`, `pixels` or `tensor` |
-| `workgroups` | Dispatch counts `[x, y, z]` for the compute pass |
-| `limits` | `time_ms`, `memory_mb` and `every`, each optional |
+The table lists the required keys and the optional keys specific to a compute pass. Inside a record, `?` after a key means that the key is optional.
+
+<!-- BEGIN checked schemas one-pass -->
+| Key | Type | Required | Meaning |
+|---|---|---|---|
+| `id` | `String (up to 55)` | Yes | The program ID. The limit counts characters. |
+| `wgsl` | `String (1 to 65,536 characters), up to 65,536 bytes` | Yes | The WGSL source. The schema limits the character count and the wire format limits the byte count. |
+| `entry` | `String` | No | The compute entry point. If you omit this key, the source must have only one compute entry point. Its name must differ from `main`. |
+| `inputs` | `Array (up to 8) of {var, source}, source = live:<name>` | Yes | Each pair binds a variable to a live tensor. |
+| `output` | `Object, kind = geometry, pixels, tensor` | Yes | The program writes one output of the selected kind. |
+| `limits` | `{time_ms?, memory_mb?, every?}` | No | The limits on GPU time, memory and cadence. |
+| `workgroups` | `Array (3) of Integer (1 to 65,535)` | No | The dispatch counts `[x, y, z]` for the compute pass. |
+<!-- END checked schemas one-pass -->
 
 An input names a tensor of the script. The name is a parameter name of `model.named_parameters()`, such as `0.weight`, or a buffer name of `model.named_buffers()`. A parameter name with `.grad` added is its gradient, and a module name with `.act` added is the last output of the module. Script tensors published with `caliper._publish` also bind through `live:<name>`. Script-only tensors stay inside the script process and do not appear in `catalog_list` or `catalog_describe` until a `tensor` or `pixels` program publishes `live:program.<id>`. The program declares each input at `@group(0)` in order as `var<storage, read>`. An input that has no tensor yet keeps the state `waiting`, and a name that the script does not have gets `program.unknown_input`.
 
@@ -63,11 +67,17 @@ A tensor output has `kind = "tensor"` and `shape` (1 to 4 dimensions). After its
 
 A program can also declare one uniform buffer with the name `caliper`. The runtime fills it before each pass with the step, the count of earlier passes, the sizes of the output, the seconds since the install, and the cadence of the pass.
 
-| Limit | Default | Maximum |
+The `time_ms` limit requests GPU time for one pass. Without it, the program requests no specific time. The `memory_mb` limit covers the output buffers and the bound tensors in MiB. The `every` limit sets the fewest steps between passes. If you omit it, the runtime uses one step.
+
+A dash indicates that the registry specifies no default.
+
+<!-- BEGIN generated registry program-limits -->
+| Limit | Registry Default | Maximum |
 |---|---|---|
-| `time_ms`, the wish for the GPU time of one pass | None | 50 |
-| `memory_mb`, the output buffers and the bound tensors | 64 | 512 |
-| `every`, the fewest steps between two passes | 1 | 10000 |
+| `time_ms` | — | 50 |
+| `memory_mb` | 64 | 512 |
+| `every` | — | 10000 |
+<!-- END generated registry program-limits -->
 
 ## Sandbox Rules
 
@@ -104,6 +114,10 @@ Each error has a code and one plain sentence. A message that comes from the comp
 
 [GPU Programs](../reference/refusal-codes.md#gpu-programs) in Refusal Codes lists the codes.
 
+If Caliper Py cannot load a native module that a program needs, the program reports `program.unavailable`.
+The message names the module and gives the import error.
+If the device lacks storage that the producer can import, the program reports `program.import_refused`.
+
 Without the compiler library, `program.create` applies the edit with the warning `program.not_checked`, and no program runs. A host reports its codes in the status item and in a `program` event. The common codes are `program.unknown_input`, `program.import_refused`, `program.over_memory`, `program.layer_refused`, `program.over_budget`, `program.slow_pass`, `program.pass_failed`, `program.device_lost` and `program.unavailable`.
 
 ## Program Status
@@ -123,6 +137,23 @@ A program can run at every step during capture or when the library sets the pace
 Capture and interpretability runs skip step marks. In other runs on Metal, the script records `torch.mps.Event` marks at each step in dense mode. Sparse mode marks pass steps and selected measurement steps. The record gives the queued work of torch to the GPU without a wait. The script reads with `query()` which marks completed, and it takes the completion times from these reads. A step without a pass never waits.
 
 From the completion times, it measures two times for each cycle between two passes. The base step time `b` is the median of the last 9 cycles. The overhead `D` is the mean of the last 8 cycles without the largest and the smallest. It is the time that a pass adds to the wall clock. Control pauses, actions, and interpretation requests inside `caliper.step()` reset the open cycle and do not count as program overhead.
+
+`D` is never less than the time that the script measures for the work of the pass itself. This is the time of the training thread in the view calls of the pass and the CPU time of the sender thread for what the pass gave to it. The sender time counts only for its origin, as in [QVM (Arnold, Vechev and Yahav, OOPSLA 2008, section 4)](https://doi.org/10.1145/1449764.1449776). Snapshots, series chunks and the outputs of the programs count. The work that the sender does without a pass does not count: numbers that the script adds to a series at each step, scene calls of the script, audio, the messages of a viewer, and a snapshot that the library publishes at once outside the passes.
+
+In each cycle, `D` is the time of the first half less the time of as many steps of the second half. A loop can also do more work in some steps, for example at each second step. The two halves then hold different numbers of slow steps, and that difference is not a cost of the pass. N keeps the passes at the same place of such a pattern, thus the error has the same sign in each cycle, and a mean does not remove it.
+
+The script therefore looks for the period of the pattern and removes the mean curve of the period from `b` and `D`. It uses phase dispersion minimization, the method of [R. F. Stellingwerf, *The Astrophysical Journal* 224, 953 (1978)](https://doi.org/10.1086/156444). The search uses the last 500 steps of the second halves. It tries each period from 2 to 100 steps, because many training loops report the loss at each 100th step. The method loses accuracy with fewer than 5 steps for each phase, thus a period of 100 steps needs 500 steps. The significance test of the paper decides, with a probability of 1 %. In a simulated loop of 20,000 steps, the search adds 1.1 to 2.2 microseconds of processor time to each step, measured on a Mac and on a DGX Spark. A short run searches more often: in a run of the MNIST demo with 400 steps on a Mac, it took 4.1 to 5.8 microseconds for each step.
+
+Two more rules are not from the paper. They are necessary because the passes depend on the result of the search:
+
+- **Repeat between two passes:** A new period must also be significant in the steps between two passes alone. Without this rule, a simulated loop of equal steps that the GPU limits got periods of 17 to 58 steps, because the script sees the marks after a pass late.
+- **Missing places of the pattern:** When N is near the period, the second halves can miss some steps of the pattern for a long time. The script then keeps the pattern that it knows. Without this rule, N rose to 170 for a time in a simulated loop with a slow step at each 32nd step, where the right N is 24.
+
+The method has three limits. In each case, N can stay above the right value, thus the passes cost less than their share and the views update less often. The numbers are medians of simulated loops:
+
+- **Slow steps at random places:** They have no period, thus their time stays in `D` when they fall in the first half of a cycle. When 2 % of the steps took 8 times as long, N was 2 times the right value.
+- **A long period with short cycles:** The script finds a period only when half a cycle is longer than the period. When each 100th step took 10 times as long and the right N was 16, N was 6 times the right value. When the right N was 64 or more, N was at most 1.2 times the right value.
+- **A period of more than 100 steps:** The script does not look for it. When each 120th step took 10 times as long and the right N was 64, N was 2.9 times the right value.
 
 Then N follows from this rule:
 
