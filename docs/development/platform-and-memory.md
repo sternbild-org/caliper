@@ -209,6 +209,7 @@ flowchart TB
 
 The client keeps the files of its session in `<data_root>/live/`. The root resolves from client `data_dir` first, then `CALIPER_DATA_DIR`, and finally the Caliper App data directory (`~/Library/Application Support/Caliper` on macOS, or the Caliper C++ view part `data_dir`). Each name contains the token, with a `+` and the lowercase letter for each capital letter. Thus two tokens have different files on a disk that ignores case.
 
+<!-- by hand: the code builds the file names, and no declaration states the content of each file -->
 | File | Content |
 |---|---|
 | `session-<token>.lock` | Nothing. The lock on this file is the ownership of the token |
