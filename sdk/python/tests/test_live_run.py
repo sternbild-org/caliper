@@ -350,6 +350,24 @@ def test_a_viewer_gets_a_later_view_and_sees_a_close_as_a_close(root):
         assert session_files(root) == []
 
 
+def test_the_end_of_a_script_leaves_its_views_in_the_table(root, tr, monkeypatch):
+    """A viewer drops a view that leaves the table, thus the close removes no view."""
+    import caliper
+
+    monkeypatch.setattr(tr, "attached", lambda: True)
+    caliper._attach_transport(tr)
+    try:
+        with SocketViewer(root, tr.session) as viewer:
+            assert caliper.show(torch.zeros(4, 4), name="kept-view", rate=0)
+            assert b"kept-view\0" in viewer.control[:]
+            caliper.close()
+            assert viewer.receive() is None
+            assert viewer.closed()
+            assert b"kept-view\0" in viewer.control[:]
+    finally:
+        caliper.close()
+
+
 @pytest.mark.skipif(not hasattr(os, "fork"), reason="needs fork")
 def test_a_worker_of_a_killed_script_does_not_keep_the_session(root):
     code = STREAMING.split("for line")[0] + textwrap.dedent("""

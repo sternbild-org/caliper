@@ -490,7 +490,7 @@ void CaliperApp::draw_live_page(caliper_host::PageCapture* capture) {
     };
     if (!st.alive)
         status.push_back({StatusFact::measurement, st.lost ? "The script stopped unexpectedly. Its last frames stay."
-                                                           : "the script has exited; its last frames stay"});
+                                                           : "The script has exited. Its last frames stay."});
     fact(StatusFact::workspace, "pid %d", live_pid_);
     fact(StatusFact::sources, st.views == 1 ? "%d view" : "%d views", st.views);
     if (st.fps > 0.0) fact(StatusFact::measurement, "%.0f fps", st.fps);

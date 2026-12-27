@@ -171,6 +171,14 @@ TEST_CASE("alive heartbeat: no pulse when attaching to paused or finished run, p
     CHECK(snap.run_state == "finished");
     CHECK(snap.pulse == doctest::Approx(0.0f));
 
+    // A script that goes without a close is not a finished run.
+    HeartbeatInput lost_in = finished_in;
+    lost_in.run_state = "lost";
+    lost_in.producer_alive = false;
+    snap = tracker.update(lost_in);
+    CHECK(snap.run_state == "lost");
+    CHECK(snap.summary_text.find("lost") == 0);
+
     // Reset and run with exact synthetic arrivals: 8 intervals over 200 ms.
     // Under Pure Data [bng] (250 ms hold, 50 ms break):
     //   0 ms: 1.0, 25 ms: 0.9, 50 ms: break (0.0), 75 ms: dark (0.0),

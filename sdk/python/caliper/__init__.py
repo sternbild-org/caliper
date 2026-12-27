@@ -150,10 +150,13 @@ class _Route:
                 self.ring.flush(timeout=1.0)
             except Exception:
                 pass
-            self.ring.close()
+        # The transport marks its end first. A viewer keeps the views of an ended session, and drops
+        # a view that an open session removes.
         close_fn = getattr(self.transport, "close", None)
         if close_fn is not None:
             close_fn()
+        with LOCK:
+            self.ring.close()
 
 
 _publisher = Publisher(LOCK)
