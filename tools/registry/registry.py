@@ -2848,9 +2848,11 @@ def render_limits_python(data: dict[str, Any]) -> str:
     """Render the fixed limits that declare a copy in the Caliper Py binding."""
     lines = [f"# {gen_banner('limits')}", ""]
     for limit_id, entry in data["limit"].items():
+        # A retired or derived limit cannot supply a current constant at generation time.
         if entry["status"] != "active" or "value" not in entry:
             continue
         if any(copy["file"] == LIMITS_PYTHON_REL for copy in entry["copies"]):
+            # The binding imports uppercase names. Python literals preserve the declared types.
             lines.append(f"{limit_id.upper()} = {entry['value']!r}")
     return "\n".join(lines) + "\n"
 
@@ -3138,6 +3140,7 @@ HANDLERS: dict[str, RegistryHandler] = {
         validate=validate_limits,
         full_targets=(
             FullTarget(rel=LIMITS_DOC_REL, render=render_limits_page),
+            # Check the complete module so that a removed copy cannot leave a stale constant.
             FullTarget(rel=LIMITS_PYTHON_REL, render=render_limits_python),
         ),
         check_copies=check_limits_copies,
