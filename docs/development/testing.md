@@ -342,7 +342,9 @@ The build makes the `hello_world` instrument and `throwing_instrument` first, be
 The suite runs on the backend that the platform offers:
 
 - Metal runs on macOS when a Metal device is present. It also covers the device paths, built from raw `MTLBuffer` allocations: the compute path for `f32` with a lookup table, the blit path for `u8`, stream-ordered updates, and imported allocations.
-- Vulkan runs on Windows with the CPU-staged path. Cases that need CUDA hardware run only when a CUDA device is present.
+- Vulkan runs on Windows and Linux with the CPU-staged path. Cases that need CUDA hardware run only when a CUDA device is present. They cover direct updates, `alloc_shared` and imported allocations on both platforms. The Windows cases add the buffer path. The Linux cases hold a CUDA stream until the test opens it, thus they prove that no call waits for the stream, and they check the copy counters.
+
+A change of the Vulkan code on Linux also needs one manual run with the Khronos validation layer. No CTest entry starts it. Set `VK_INSTANCE_LAYERS=VK_LAYER_KHRONOS_validation`, `VK_LAYER_VALIDATE_SYNC=1` and `VK_LAYER_ENABLE_MESSAGE_LIMIT=false`, because the layer otherwise hides each message after its tenth report. Then run `caliper_gfx_tests -tc="gfx/Vulkan*,gfx/Linux*"`. Compare each message with the [known false messages](platform-and-memory.md#messages-of-the-validation-layer). Each other message is a fault.
 
 ### Renderer Core Rows
 

@@ -1,6 +1,6 @@
 # Zero-Copy Tensors
 
-A tensor moves from a training step to pixels on screen without a CPU round trip. The renderer seam is in [Rendering](../instruments/rendering.md), and Windows interop internals are in [Platform and Memory](../development/platform-and-memory.md#windows-vulkan-and-cuda-interoperability).
+A tensor moves from a training step to pixels on screen without a CPU round trip. The renderer seam is in [Rendering](../instruments/rendering.md), and the interop internals for [Windows](../development/platform-and-memory.md#windows-vulkan-and-cuda-interoperability) and [Linux](../development/platform-and-memory.md#linux-vulkan-and-cuda-interoperability) are in Platform and Memory.
 
 ```mermaid
 flowchart LR
@@ -24,7 +24,7 @@ Caliper App reports zero-copy only when a zero-copy path drew that frame ([Desig
 - **Zero-copy:** The tensor bytes do not copy into host memory and do not copy to a second GPU buffer. A GPU conversion pass, such as a colormap dispatch or buffer-to-texture write, transforms data into pixels and does not count as a copy.
 - **GPU-resident, no CPU staging:** The bytes never reach host memory, but the GPU copies them at least once inside VRAM.
 
-Host logs can also identify the render path, for example `compute-imported` or `blit-imported` on Metal. An Instrument displays "zero-copy" only when the zero-copy route executed on the current frame.
+Host logs can also identify the render path, for example `compute-imported` or `blit-imported`. An Instrument displays "zero-copy" only when the zero-copy route executed on the current frame.
 
 ## Tensor Texture Paths
 
@@ -57,9 +57,13 @@ PyTorch's default caching allocator does not create exportable allocations, so V
 
 Caliper App needs no CUDA toolkit install. It loads the CUDA driver interface dynamically from `nvcuda.dll`, and the GPU driver supplies the Vulkan loader.
 
+### Linux NVIDIA Path
+
+The Linux path has the same two parts as the Windows path. A CUDA kernel reads an ordinary PyTorch tensor and writes a Vulkan image that Caliper allocates. Vulkan reads a tensor of an exportable pool from the imported allocation. A file descriptor carries each shared allocation and each timeline semaphore between the two drivers. Caliper loads the CUDA driver interface from `libcuda.so.1` and needs no CUDA toolkit for this path.
+
 ### CPU Tensors
 
-For any CPU tensor, the bridge stages pixels through host memory. The native bridge applies a colormap to mapped values on the CPU and uploads RGBA pixels once. WebGPU can upload the floats and apply the colormap on the GPU. Instrument ABI, texture behavior, and visual output match GPU paths with one added staging upload. Windows uses this path when Vulkan initializes without CUDA interop pairing. When neither Metal nor Vulkan can initialize, Caliper refuses to start and prints the cause rather than falling back to software rendering ([No Fallback Renderer](../instruments/rendering.md#no-fallback-renderer)).
+For any CPU tensor, the bridge stages pixels through host memory. The native bridge applies a colormap to mapped values on the CPU and uploads RGBA pixels once. WebGPU can upload the floats and apply the colormap on the GPU. Instrument ABI, texture behavior, and visual output match GPU paths with one added staging upload. Windows and Linux use this path when Vulkan initializes without CUDA interop pairing. When neither Metal nor Vulkan can initialize, Caliper refuses to start and prints the cause rather than falling back to software rendering ([No Fallback Renderer](../instruments/rendering.md#no-fallback-renderer)).
 
 ## Linux CUDA Session
 
@@ -78,8 +82,8 @@ A local CUDA series uses the CPU path. Caliper detaches the CUDA value, copies i
 | Metal, supported MPS tensor | 0 | 0 | Compute pass (`f32` colormap) or blit (`u8`) reads buffer in place |
 | Metal, imported allocation | 0 | 0 | Pass reads imported `MTLBuffer` at a byte offset |
 | Vulkan with CUDA, direct path | 0 | 0 | CUDA kernel reads tensor in place and writes Vulkan image |
-| Vulkan with CUDA, buffer path | 0 | 1 | Copy into shared buffer, then Vulkan pass (fallback and offscreen canvas) |
-| Vulkan with CUDA, `alloc_shared` | 0 | 0 | Instrument kernels write texture buffer directly, then Vulkan converts |
+| Vulkan with CUDA, buffer path (Windows) | 0 | 1 | Copy into shared buffer, then Vulkan pass (fallback and offscreen canvas) |
+| Vulkan with CUDA, `alloc_shared` | 0 | 0 | Instrument kernels write the shared buffer directly, then the direct path or a Vulkan pass converts |
 | Vulkan with CUDA, exportable pool | 0 | 0 | Bridge imports pool block once and reads at a byte offset |
 | Any CPU tensor | 1 (staging) | 0 | One upload. WebGPU can apply the colormap on the GPU |
 
@@ -113,7 +117,7 @@ Two practices keep frame times smooth. Keep I/O off the frame thread, because Ca
 
 An imported allocation lets an Instrument export a device memory block once and lets Caliper App import it once. Subsequent texture updates address sub-tensors by allocation ID plus byte offset through [`caliper.tensor_bridge.v1_2`](../instruments/services/caliper-tensor-bridge-v1.md). This mechanism is opt-in per allocation.
 
-On Windows, an Instrument allocates CUDA tensors from `caliper::adapters::ExportablePool`, a PyTorch `MemPool` backed by `cuMemCreate` shareable handles. Caliper App imports each block into Vulkan on first use, and `update_texture_from_alloc` runs the colormap or blit pass directly at the tensor byte offset. Tensors from PyTorch's default allocator remain unshareable and take the standard update path.
+On Windows and Linux, an Instrument allocates CUDA tensors from `caliper::adapters::ExportablePool`, a PyTorch `MemPool` backed by `cuMemCreate` shareable handles. Caliper App imports each block into Vulkan on first use, and `update_texture_from_alloc` runs the colormap or blit pass directly at the tensor byte offset. Tensors from PyTorch's default allocator remain unshareable and take the standard update path.
 
 On Metal, handle kind `CALIPER_ALLOC_HANDLE_MTLBUFFER` passes an in-process `id<MTLBuffer>` directly with no OS handle export. The renderer retains a strong reference, verifies device ownership, and rejects undersized buffers. On MPS, `ExportablePool` requires contiguous tensor storage and a valid buffer that the bridge can import. Keep the source tensor alive until the import releases. Without a live tensor, the MPS allocator can reuse that buffer while Caliper App draws it.
 

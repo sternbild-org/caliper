@@ -525,10 +525,11 @@ bool validate(CaliperCore* core, const CaliperLiveSnapshot& s, std::string* why)
     if (d.ndim < 1 || d.ndim > 8) return no("data ndim must be 1..8; got " + std::to_string(d.ndim));
     const bool imported = d.device != CALIPER_DEV_CPU;
     auto* adapter = caliper::device::find(d.device);
-    if (!adapter || (imported && (!caliper::device::description(d.device)->supports(caliper::device::Export::NativeBuffer) ||
-                                  core->renderer->interop_device() != d.device)))
-    {
-        auto* active = caliper::device::find(core->renderer->interop_device());
+    const auto paired = core->renderer->interop_device();
+    const auto* row = caliper::device::description(paired);
+    const bool native = row && row->supports(caliper::device::Export::NativeBuffer);
+    if (!adapter || (imported && (!native || paired != d.device))) {
+        auto* active = native ? caliper::device::find(paired) : nullptr;
         return no(active ? std::string("device must be CPU or ") + active->capabilities(0).device_name
                          : "device must be CPU");
     }

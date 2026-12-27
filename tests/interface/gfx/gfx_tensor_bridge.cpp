@@ -6,7 +6,7 @@
 // CALIPER_REQUIRE_GPU=1 those skips are failures.
 //
 // This runs the SAME §16 matrix on the platform's backend: Metal on Apple
-// (when a Metal device is available) and Vulkan on Windows. Each compares the
+// (when a Metal device is available) and Vulkan on Windows and Linux. Each compares the
 // GPU readback byte-for-byte against the shared CPU reference (map_f32_to_rgba8
 // / expand_u8_to_rgba8) — the single source of truth the staging path also uses.
 //
@@ -27,6 +27,7 @@
 #include "runtime/renderer/host_renderer.h"
 
 #include <algorithm>
+#include <cmath>
 #include <cstdio>
 #include <limits>
 #include <set>
@@ -44,6 +45,7 @@
 
 #ifdef CALIPER_HAVE_VULKAN
 #include "compute/device/cuda/cuda_driver.h"
+#include "support/gfx/cuda_tensor.h"
 #include <utility>
 #endif
 #include "support/gfx/backend.h"
@@ -707,11 +709,14 @@ TEST_CASE("gfx/Metal: import gates fail closed") {
 #endif  // CALIPER_HAVE_METAL
 
 // ===========================================================================
-// Vulkan run (Windows) — the same §16 matrix on the CPU-staged Vulkan path
+// Vulkan run (Windows and Linux) — the same §16 matrix on the CPU-staged Vulkan path
 // (portable, no CUDA), plus hardware-gated CUDA device-path + alloc_shared
 // byte-exact tests when a UUID-matched CUDA device is paired.
 // ===========================================================================
 #ifdef CALIPER_HAVE_VULKAN
+using caliper_test::CudaTensor;
+using caliper_test::on_direct_path;
+using caliper_test::vk_draw_frame;
 namespace {
 
 struct VkEnv {
@@ -785,12 +790,6 @@ bool vk_cuda_ready() {
 
 }  // namespace
 
-// Keeps a test's device updates on the buffer path, the rung below direct.
-struct ForceBufferPath {
-    ForceBufferPath() { vk_env().renderer->debug_force_buffer_path(true); }
-    ~ForceBufferPath() { vk_env().renderer->debug_force_buffer_path(false); }
-};
-
 // ---- CPU-staged matrix (portable: runs on any Vulkan ICD, no CUDA) ----------
 TEST_CASE("gfx/Vulkan: 4x4 f32 ramp mapped through viridis is pixel-exact (staged)") {
     if (!vk_env().ok) CALIPER_SKIP_NO_GPU("no Vulkan ICD");
@@ -814,11 +813,21 @@ TEST_CASE("gfx/Vulkan: invalid tensors return id 0") {
 }
 
 // ---- CUDA device paths (hardware-gated: needs a UUID-paired CUDA device) -----
-TEST_CASE("gfx/Vulkan+CUDA: device f32+LUT takes the compute path, pixel-exact") {
-    if (!vk_env().ok) CALIPER_SKIP_NO_GPU("no Vulkan ICD");
-    if (!vk_cuda_ready()) CALIPER_SKIP_NO_GPU("no CUDA interop / not single-GPU");
+// Each case of a device path is a function, because the Windows renderer has a second
+// path below the direct one (platform/test_buffer_path_win.cpp).
+namespace {
+struct DevicePath {
+    const char* name;
+    explicit DevicePath(bool buffer) : name(buffer ? "compute" : "direct-cmap") {
+        vk_env().renderer->debug_force_buffer_path(buffer);
+    }
+    ~DevicePath() { vk_env().renderer->debug_force_buffer_path(false); }
+};
+}  // namespace
+
+void caliper_test::mapped_sizes(bool buffer) {
     Backend bk = vk_backend();
-    ForceBufferPath buffer_path;
+    DevicePath path(buffer);
     const cudadrv::Api* cu = cudadrv::api();
 
     for (auto wh : {std::pair<int,int>{4, 4}, {5, 3}, {17, 9}}) {   // non-16-multiple edges
@@ -839,7 +848,7 @@ TEST_CASE("gfx/Vulkan+CUDA: device f32+LUT takes the compute path, pixel-exact")
         CaliperTextureId id = bk.bridge->texture_from_tensor_mapped(
             &t, CALIPER_CMAP_VIRIDIS, vmin, vmax, 0);
         REQUIRE(id != 0);
-        CHECK(std::string(bk.renderer->last_device_path()) == "compute");
+        CHECK(std::string(bk.renderer->last_device_path()) == path.name);
 
         std::vector<uint8_t> ref((size_t)n * 4);
         map_f32_to_rgba8(data.data(), w, h, colormap_lut(CALIPER_CMAP_VIRIDIS),
@@ -850,16 +859,20 @@ TEST_CASE("gfx/Vulkan+CUDA: device f32+LUT takes the compute path, pixel-exact")
     }
 }
 
+TEST_CASE("gfx/Vulkan+CUDA: device f32+LUT is pixel-exact at each edge size") {
+    if (!vk_env().ok) CALIPER_SKIP_NO_GPU("no Vulkan ICD");
+    if (!vk_cuda_ready()) CALIPER_SKIP_NO_GPU("no CUDA interop / not single-GPU");
+    caliper_test::mapped_sizes(false);
+}
+
 // V4 pipelining stress: several device updates enqueued back-to-back with NO
 // readback between them, so successive chains (CUDA copy -> Vulkan pass) are
 // actually in flight together and ordered only by the texture's timeline
 // semaphore (retire + signal/wait). The final readback must equal the LAST
 // write byte-for-byte — a torn or reordered chain would surface a stale mix.
-TEST_CASE("gfx/Vulkan+CUDA: burst updates pipeline in order, final frame pixel-exact") {
-    if (!vk_env().ok) CALIPER_SKIP_NO_GPU("no Vulkan ICD");
-    if (!vk_cuda_ready()) CALIPER_SKIP_NO_GPU("no CUDA interop / not single-GPU");
+void caliper_test::burst_updates(bool buffer) {
     Backend bk = vk_backend();
-    ForceBufferPath buffer_path;
+    DevicePath path(buffer);
     const cudadrv::Api* cu = cudadrv::api();
 
     const int w = 17, h = 9, n = w * h;   // non-16-multiple edge sizes
@@ -885,7 +898,7 @@ TEST_CASE("gfx/Vulkan+CUDA: burst updates pipeline in order, final frame pixel-e
         fill(gen);
         REQUIRE(bk.bridge->update_texture(id, &t));
     }
-    CHECK(std::string(bk.renderer->last_device_path()) == "compute");
+    CHECK(std::string(bk.renderer->last_device_path()) == path.name);
 
     // fill(8) is the last write; the readback retires the whole chain.
     std::vector<uint8_t> ref((size_t)n * 4);
@@ -896,48 +909,11 @@ TEST_CASE("gfx/Vulkan+CUDA: burst updates pipeline in order, final frame pixel-e
     cu->cuMemFree(buf);
 }
 
-namespace {
-// A torch-shaped CUDA tensor over freshly uploaded host bytes.
-struct CudaTensor {
-    cudadrv::CUdeviceptr buf = 0;
-    CaliperTensor t{};
-    size_t bytes = 0;
-    CudaTensor(const void* src, size_t n) : bytes(n) {
-        const cudadrv::Api* cu = cudadrv::api();
-        REQUIRE(cu->cuMemAlloc(&buf, n) == cudadrv::CUDA_SUCCESS);
-        cu->cuMemcpyHtoD(buf, src, n);
-        t.struct_size = sizeof(t);
-        t.data = (void*)(uintptr_t)buf;
-        t.device = CALIPER_DEV_CUDA;
-    }
-    ~CudaTensor() {
-        vk_env().renderer->device_update_wait();
-        cudadrv::api()->cuCtxSynchronize();
-        cudadrv::api()->cuMemFree(buf);
-    }
-    void f32(int w, int h) {
-        t.dtype = CALIPER_DT_F32; t.ndim = 2;
-        t.shape[0] = h; t.shape[1] = w; t.strides[0] = w; t.strides[1] = 1;
-    }
-    void rgba8(int w, int h) {
-        t.dtype = CALIPER_DT_U8; t.ndim = 3;
-        t.shape[0] = h; t.shape[1] = w; t.shape[2] = 4;
-        t.strides[0] = (int64_t)w * 4; t.strides[1] = 4; t.strides[2] = 1;
-    }
-    void write(const void* src) { cudadrv::api()->cuMemcpyHtoD(buf, src, bytes); }
-};
-
-bool on_direct_path(HostRenderer* r) {
-    return std::string(r->last_device_path()).rfind("direct-", 0) == 0;
+TEST_CASE("gfx/Vulkan+CUDA: burst updates pipeline in order, final frame pixel-exact") {
+    if (!vk_env().ok) CALIPER_SKIP_NO_GPU("no Vulkan ICD");
+    if (!vk_cuda_ready()) CALIPER_SKIP_NO_GPU("no CUDA interop / not single-GPU");
+    caliper_test::burst_updates(false);
 }
-
-// Draw `id` through the real frame loop, so a frame is genuinely in flight.
-void vk_draw_frame(HostRenderer* r, CaliperTextureId id) {
-    r->new_frame();
-    ImGui::GetBackgroundDrawList()->AddImage((ImTextureID)id, ImVec2(0, 0), ImVec2(64, 64));
-    r->render(64, 64);
-}
-}  // namespace
 
 // Direct path: the kernel's output against the CPU reference, on the inputs where a
 // float pipeline can differ: rounding boundaries, NaN, infinities, denormals,
@@ -988,7 +964,7 @@ TEST_CASE("gfx/Vulkan+CUDA: direct f32 is byte-exact on edge values and ranges")
     }
 }
 
-TEST_CASE("gfx/Vulkan+CUDA: direct u8 RGBA is byte-exact; other channel counts still work") {
+TEST_CASE("gfx/Vulkan+CUDA: direct u8 RGBA is byte-exact") {
     if (!vk_env().ok) CALIPER_SKIP_NO_GPU("no Vulkan ICD");
     if (!vk_cuda_ready()) CALIPER_SKIP_NO_GPU("no CUDA interop / not single-GPU");
     Backend bk = vk_backend();
@@ -997,7 +973,7 @@ TEST_CASE("gfx/Vulkan+CUDA: direct u8 RGBA is byte-exact; other channel counts s
     std::vector<uint8_t> rgba((size_t)w * h * 4);
     for (size_t i = 0; i < rgba.size(); ++i) rgba[i] = (uint8_t)(i * 31 + 7);
     CudaTensor src(rgba.data(), rgba.size());
-    src.rgba8(w, h);
+    src.u8(w, h, 4);
     CaliperTextureId id = bk.bridge->texture_from_tensor(&src.t, 0);
     REQUIRE(id != 0);
     CHECK(std::string(bk.renderer->last_device_path()) == "direct-blit");
@@ -1092,9 +1068,7 @@ TEST_CASE("gfx/Vulkan+CUDA: frames draw the newest image, under a stable id") {
 
 // One texture, every writer in turn: each must order after the last and leave
 // the image readable, whichever layout and timeline value it finds.
-TEST_CASE("gfx/Vulkan+CUDA: direct, buffer and CPU-staged updates mix on one texture") {
-    if (!vk_env().ok) CALIPER_SKIP_NO_GPU("no Vulkan ICD");
-    if (!vk_cuda_ready()) CALIPER_SKIP_NO_GPU("no CUDA interop / not single-GPU");
+void caliper_test::mixed_updates(bool buffer) {
     Backend bk = vk_backend();
 
     const int w = 64, h = 48, n = w * h;
@@ -1118,18 +1092,18 @@ TEST_CASE("gfx/Vulkan+CUDA: direct, buffer and CPU-staged updates mix on one tex
 
     int gen = 0;
     for (int round = 0; round < 6; ++round) {
-        // Direct, then buffer with no readback between them: only ordering saves it.
+        // Direct, then the other path with no readback between them: only ordering saves it.
         fill(++gen); src.write(data.data());
         REQUIRE(bk.bridge->update_texture(id, &src.t));
         CHECK(on_direct_path(bk.renderer));
         {
-            ForceBufferPath buffer_path;
+            DevicePath path(buffer);
             fill(++gen); src.write(data.data());
             bk.renderer->device_update_wait();
             REQUIRE(bk.bridge->update_texture(id, &src.t));
-            CHECK(std::string(bk.renderer->last_device_path()) == "compute");
+            CHECK(std::string(bk.renderer->last_device_path()) == path.name);
         }
-        // Buffer, then direct: the kernel waits for the Vulkan pass.
+        // Then direct: the kernel waits for what came before.
         REQUIRE(bk.bridge->update_texture(id, &src.t));
         CHECK(on_direct_path(bk.renderer));
         vk_draw_frame(bk.renderer, id);
@@ -1148,6 +1122,12 @@ TEST_CASE("gfx/Vulkan+CUDA: direct, buffer and CPU-staged updates mix on one tex
         expect_current();
     }
     bk.bridge->release_texture(id);
+}
+
+TEST_CASE("gfx/Vulkan+CUDA: direct and CPU-staged updates mix on one texture") {
+    if (!vk_env().ok) CALIPER_SKIP_NO_GPU("no Vulkan ICD");
+    if (!vk_cuda_ready()) CALIPER_SKIP_NO_GPU("no CUDA interop / not single-GPU");
+    caliper_test::mixed_updates(false);
 }
 
 // The kernel runs in torch's context, where a bad read poisons training, so a
@@ -1171,8 +1151,8 @@ TEST_CASE("gfx/Vulkan+CUDA: direct refuses tensors it cannot read safely") {
     CHECK(on_direct_path(r));
 
     const auto refused = [&](const CaliperTensor& t) {
-        r->tex_update_from_device(tex, t, lut, 0.f, 1.f);
-        CHECK_FALSE(on_direct_path(r));
+        const bool taken = r->tex_update_from_device(tex, t, lut, 0.f, 1.f);
+        CHECK_FALSE((taken && on_direct_path(r)));   // a path below the direct one can take it
         r->device_update_wait();
         // The context must still be healthy, or torch would be dead too.
         CHECK(cu->cuCtxSynchronize() == cudadrv::CUDA_SUCCESS);
@@ -1231,11 +1211,9 @@ TEST_CASE("gfx/Vulkan+CUDA: direct-image driver table resolves") {
     CHECK(sizeof(cudadrv::ExternalSemaphoreWaitParams) == 144);
 }
 
-TEST_CASE("gfx/Vulkan+CUDA: alloc_shared is device-backed and zero-copy, pixel-exact") {
-    if (!vk_env().ok) CALIPER_SKIP_NO_GPU("no Vulkan ICD");
-    if (!vk_cuda_ready()) CALIPER_SKIP_NO_GPU("no CUDA interop / not single-GPU");
+void caliper_test::shared_memory(bool buffer) {
     Backend bk = vk_backend();
-    ForceBufferPath buffer_path;
+    DevicePath path(buffer);
     const cudadrv::Api* cu = cudadrv::api();
 
     const int W = 8, H = 8, n = W * H;
@@ -1255,12 +1233,18 @@ TEST_CASE("gfx/Vulkan+CUDA: alloc_shared is device-backed and zero-copy, pixel-e
                      data.data(), (size_t)n * sizeof(float));
 
     REQUIRE(bk.bridge->update_texture(tex, &out));
-    CHECK(std::string(bk.renderer->last_device_path()) == "compute");   // no D2D, then colormap
+    CHECK(std::string(bk.renderer->last_device_path()) == path.name);   // no copy on either path
 
     std::vector<uint8_t> ref((size_t)n * 4);
     map_f32_to_rgba8(data.data(), W, H, colormap_lut(CALIPER_CMAP_VIRIDIS), 0.0f, 1.0f, ref.data());
     CHECK(bk.readback(tex, W, H) == ref);
     bk.bridge->free_shared(tex);
+}
+
+TEST_CASE("gfx/Vulkan+CUDA: alloc_shared is device-backed and zero-copy, pixel-exact") {
+    if (!vk_env().ok) CALIPER_SKIP_NO_GPU("no Vulkan ICD");
+    if (!vk_cuda_ready()) CALIPER_SKIP_NO_GPU("no CUDA interop / not single-GPU");
+    caliper_test::shared_memory(false);
 }
 
 #endif  // CALIPER_HAVE_VULKAN

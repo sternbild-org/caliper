@@ -18,4 +18,10 @@ CaliperTensor f32_2d(const float* values, int64_t height, int64_t width);
 Backend vk_backend();
 bool vk_cuda_ready();
 bool vulkan_available();
+
+// Cases of the CUDA paths. `buffer` forces the path below the direct one, where a renderer has one.
+void mapped_sizes(bool buffer);
+void burst_updates(bool buffer);
+void mixed_updates(bool buffer);
+void shared_memory(bool buffer);
 }

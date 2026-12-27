@@ -731,12 +731,22 @@ if(APPLE)
         COMPILE_OPTIONS "-x;objective-c++;-fobjc-arc")
 endif()
 
-# On Windows the §16 matrix runs on the Vulkan backend (CPU-staged path),
-# plus hardware-gated CUDA device-path + alloc_shared byte-exact tests. Link the
+# With a Vulkan renderer the §16 matrix runs on it (CPU-staged path), plus
+# hardware-gated CUDA device-path + alloc_shared byte-exact tests. Link the
 # Vulkan backend and the adapter that supplies its device allocations.
-if(WIN32)
+if(TARGET caliper_vulkan_backend)
     target_link_libraries(caliper_gfx_tests PRIVATE caliper_vulkan_backend caliper_device)
-    target_sources(caliper_gfx_tests PRIVATE interface/gfx/platform/test_import_win.cpp)
+    target_sources(caliper_gfx_tests PRIVATE interface/gfx/gfx_import.cpp)
+    if(WIN32)
+        target_sources(caliper_gfx_tests PRIVATE support/gfx/platform/cuda_block_win.cpp
+            interface/gfx/platform/test_buffer_path_win.cpp)
+    else()
+        target_sources(caliper_gfx_tests PRIVATE support/gfx/platform/cuda_block_linux.cpp)
+        if(CALIPER_TEST_VULKAN_CUDA AND TARGET CUDA::cudart)
+            target_sources(caliper_gfx_tests PRIVATE interface/gfx/platform/test_vulkan_tensors_linux.cpp)
+            target_link_libraries(caliper_gfx_tests PRIVATE CUDA::cudart)
+        endif()
+    endif()
 endif()
 
 add_test(NAME caliper_gfx_tests COMMAND caliper_gfx_tests --test-suite-exclude=long)

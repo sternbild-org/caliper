@@ -1,116 +1,65 @@
-#ifndef NOMINMAX
-#define NOMINMAX
-#endif
+// Bridge v1.2 imported-allocation rows. Hardware-gated like the CUDA rows of
+// gfx_tensor_bridge.cpp PLUS cudadrv::vmm_api() presence (VMM shareable handles need a
+// CUDA 10.2+ driver; a missing table skips, never fails). The block's handle has the
+// type of the OS (support/gfx/cuda_block.h).
 #include "support/gfx/backend.h"
+#include "support/gfx/cuda_block.h"
 #include "support/gpu_skip.h"
 #include "compute/device/cuda/cuda_driver.h"
-#include <windows.h>
 #include "runtime/renderer/host_renderer.h"
 
-#include <algorithm>
-#include <chrono>
-#include <cstdio>
-#include <limits>
-#include <set>
+#include <doctest/doctest.h>
+
 #include <cstdint>
-#include <cstring>
-#include <functional>
-#include <memory>
 #include <string>
 #include <vector>
 
 using namespace caliper_host;
 using caliper_test::Backend;
+using caliper_test::blocks_ready;
+using caliper_test::CudaBlock;
+using caliper_test::kBlockExport;
 using caliper_test::vk_backend;
-using caliper_test::vk_cuda_ready;
-// ===========================================================================
-// Bridge v1.2 imported-allocation rows (Task 6). Hardware-gated like the CUDA
-// rows above PLUS cudadrv::vmm_api() presence (VMM shareable handles need a
-// CUDA 10.2+ driver; a missing table skips, never fails). Windows-only: the
-// import path is OPAQUE_WIN32 (the locked T5 design).
-// ===========================================================================
-namespace {
 
-// A cuMemCreate'd, granularity-padded, WIN32-shareable, mapped+RW device
-// allocation — the exact shape ExportablePool::alloc_block produces instrument-side,
-// built here through the OPTIONAL VmmApi table so the test controls every byte.
-struct VmmBlock {
-    const cudadrv::VmmApi* vmm = nullptr;
-    cudadrv::CUdeviceptr va = 0;
-    cudadrv::CUmemGenericAllocationHandle mem = 0;
-    size_t size = 0;
-    void* os_handle = nullptr;
-    bool ok = false;
+caliper_test::CudaBlock::CudaBlock(size_t min_bytes) : vmm(cudadrv::vmm_api()) {
+    if (!vmm) return;
+    cudadrv::MemAllocationProp prop{};
+    prop.type                 = cudadrv::kMemAllocationTypePinned;
+    prop.requestedHandleTypes = kBlockExport.driver_type;
+    prop.location.type        = cudadrv::kMemLocationTypeDevice;
+    prop.location.id          = 0;
+    prop.win32HandleMetaData  = kBlockExport.attributes;
+    size_t gran = 0;
+    if (vmm->cuMemGetAllocationGranularity(&gran, &prop, cudadrv::kMemAllocGranularityMinimum) !=
+            cudadrv::CUDA_SUCCESS || gran == 0) return;
+    size = ((min_bytes + gran - 1) / gran) * gran;
+    if (vmm->cuMemCreate(&mem, size, &prop, 0) != cudadrv::CUDA_SUCCESS) { mem = 0; return; }
+    if (vmm->cuMemAddressReserve(&va, size, 0, 0, 0) != cudadrv::CUDA_SUCCESS) { va = 0; return; }
+    mapped = vmm->cuMemMap(va, size, 0, mem, 0) == cudadrv::CUDA_SUCCESS;
+    cudadrv::MemAccessDesc acc{};
+    acc.location.type = cudadrv::kMemLocationTypeDevice;
+    acc.location.id   = 0;
+    acc.flags         = cudadrv::kMemAccessFlagsProtReadWrite;
+    if (!mapped || vmm->cuMemSetAccess(va, size, &acc, 1) != cudadrv::CUDA_SUCCESS) return;
+    os_handle = export_block(*vmm, mem);
+    ok = os_handle != nullptr;
+}
 
-    explicit VmmBlock(size_t min_bytes) {
-        vmm = cudadrv::vmm_api();
-        if (!vmm) return;
-        cudadrv::MemAllocationProp prop{};
-        prop.type                 = cudadrv::kMemAllocationTypePinned;
-        prop.requestedHandleTypes = cudadrv::kMemHandleTypeWin32;
-        prop.location.type        = cudadrv::kMemLocationTypeDevice;
-        prop.location.id          = 0;
-        // Hardware finding (driver 596.47): a WIN32-shareable cuMemCreate with
-        // null win32HandleMetaData is CUDA_ERROR_INVALID_VALUE — an exportable
-        // NT handle needs SECURITY_ATTRIBUTES (same fix as ExportablePool).
-        static SECURITY_ATTRIBUTES sa{sizeof(SECURITY_ATTRIBUTES), nullptr, FALSE};
-        prop.win32HandleMetaData  = &sa;
-        size_t gran = 0;
-        if (vmm->cuMemGetAllocationGranularity(&gran, &prop,
-                cudadrv::kMemAllocGranularityMinimum) != cudadrv::CUDA_SUCCESS ||
-            gran == 0)
-            return;
-        size = ((min_bytes + gran - 1) / gran) * gran;
-        if (vmm->cuMemCreate(&mem, size, &prop, 0) != cudadrv::CUDA_SUCCESS) {
-            mem = 0; return;
-        }
-        if (vmm->cuMemAddressReserve(&va, size, 0, 0, 0) != cudadrv::CUDA_SUCCESS) {
-            va = 0; unwind(); return;
-        }
-        if (vmm->cuMemMap(va, size, 0, mem, 0) != cudadrv::CUDA_SUCCESS) {
-            vmm->cuMemAddressFree(va, size); va = 0; unwind(); return;
-        }
-        cudadrv::MemAccessDesc acc{};
-        acc.location.type = cudadrv::kMemLocationTypeDevice;
-        acc.location.id   = 0;
-        acc.flags         = cudadrv::kMemAccessFlagsProtReadWrite;
-        if (vmm->cuMemSetAccess(va, size, &acc, 1) != cudadrv::CUDA_SUCCESS) {
-            mapped_unwind(); return;
-        }
-        if (vmm->cuMemExportToShareableHandle(&os_handle, mem,
-                cudadrv::kMemHandleTypeWin32, 0) != cudadrv::CUDA_SUCCESS) {
-            os_handle = nullptr; mapped_unwind(); return;
-        }
-        ok = true;
-    }
-    void mapped_unwind() {
-        vmm->cuMemUnmap(va, size);
-        vmm->cuMemAddressFree(va, size);
-        va = 0;
-        unwind();
-    }
-    void unwind() {
-        if (mem) { vmm->cuMemRelease(mem); mem = 0; }
-    }
-    ~VmmBlock() {
-        if (os_handle) CloseHandle((HANDLE)os_handle);
-        if (ok) mapped_unwind(); else unwind();
-    }
-};
+caliper_test::CudaBlock::~CudaBlock() {
+    if (os_handle) close_block(os_handle);
+    if (mapped) vmm->cuMemUnmap(va, size);
+    if (va) vmm->cuMemAddressFree(va, size);
+    if (mem) vmm->cuMemRelease(mem);
+}
 
-// Guard set shared by every v1.2 row: Vulkan ICD + UUID-paired single CUDA GPU
-// + the optional VMM driver table.
-bool vmm_rows_ready() {
-    if (!caliper_test::vulkan_available()) { CALIPER_NOTE_NO_GPU("no Vulkan ICD"); return false; }
-    if (!vk_cuda_ready()) {
-        CALIPER_NOTE_NO_GPU("no CUDA interop / not single-GPU"); return false;
-    }
-    if (!cudadrv::vmm_api()) {
-        CALIPER_NOTE_NO_GPU("no CUDA VMM driver API"); return false;
-    }
+bool caliper_test::blocks_ready() {
+    if (!vulkan_available()) { CALIPER_NOTE_NO_GPU("no Vulkan ICD"); return false; }
+    if (!vk_cuda_ready()) { CALIPER_NOTE_NO_GPU("no CUDA interop / not single-GPU"); return false; }
+    if (!cudadrv::vmm_api()) { CALIPER_NOTE_NO_GPU("no CUDA VMM driver API"); return false; }
     return true;
 }
 
+namespace {
 // The same tensor re-phrased as an imported-allocation update desc: data is
 // IGNORED by contract (alloc + offset are the address), device is the active
 // CUDA backend.
@@ -127,7 +76,7 @@ CaliperTensor import_desc(const CaliperTensor& t) {
 // sub-allocation alignment), both through "compute-imported": no D2D copy, the
 // pass reads the imported buffer in place.
 TEST_CASE("gfx/Vulkan+CUDA: imported allocation f32 byte-exact at offsets 0 and 512") {
-    if (!vmm_rows_ready()) return;
+    if (!blocks_ready()) return;
     Backend bk = vk_backend();
     const cudadrv::Api* cu = cudadrv::api();
 
@@ -135,7 +84,7 @@ TEST_CASE("gfx/Vulkan+CUDA: imported allocation f32 byte-exact at offsets 0 and 
     const int wB = 5,  hB = 3, nB = wB * hB;   // grid B at offset 512
     const uint64_t offB = 512;
 
-    VmmBlock blk(offB + (size_t)nB * sizeof(float));
+    CudaBlock blk(offB + (size_t)nB * sizeof(float));
     REQUIRE_MESSAGE(blk.ok, "VMM alloc/map/export failed on a CUDA machine "
                             "— shareable handles unsupported by this driver?");
 
@@ -144,7 +93,7 @@ TEST_CASE("gfx/Vulkan+CUDA: imported allocation f32 byte-exact at offsets 0 and 
     for (int i = 0; i < nB; ++i) dataB[i] = (float)(nB - 1 - i);
 
     const CaliperAllocId alloc = bk.bridge->import_allocation(
-        blk.os_handle, blk.size, CALIPER_ALLOC_HANDLE_OPAQUE_WIN32);
+        blk.os_handle, blk.size, kBlockExport.bridge_type);
     REQUIRE(alloc != 0);
 
     // Grid A (612 bytes at offset 0) and grid B (offset 512) overlap by
@@ -185,14 +134,13 @@ TEST_CASE("gfx/Vulkan+CUDA: imported allocation f32 byte-exact at offsets 0 and 
     bk.bridge->release_allocation(alloc);
 }
 
-// Row 2 — misaligned f32 offset (4 violates minStorageBufferOffsetAlignment):
+// Row 2 — an f32 offset that is no multiple of 4, which no renderer can read:
 // update returns false, the texture keeps its prior pixels, and the device-path
-// telemetry is untouched. Fallback, never a wrong image. (Assumes the limit is
-// > 4 — 16+ on NVIDIA, and these rows are UUID-gated to NVIDIA hardware; if
-// the gate ever widens to an ICD with limit <= 4, this row would need a
-// different misaligned offset.)
+// telemetry is untouched. Fallback, never a wrong image. (The Windows renderer
+// refuses each offset below minStorageBufferOffsetAlignment. The Linux renderer
+// takes each multiple of 4, see platform/test_vulkan_tensors_linux.cpp.)
 TEST_CASE("gfx/Vulkan+CUDA: imported f32 misaligned offset falls back, pixels unchanged") {
-    if (!vmm_rows_ready()) return;
+    if (!blocks_ready()) return;
     Backend bk = vk_backend();
 
     const int w = 4, h = 4, n = w * h;
@@ -207,15 +155,15 @@ TEST_CASE("gfx/Vulkan+CUDA: imported f32 misaligned offset falls back, pixels un
                      0.0f, (float)(n - 1), ref.data());
     REQUIRE(bk.readback(id, w, h) == ref);
 
-    VmmBlock blk(4096);
+    CudaBlock blk(4096);
     REQUIRE_MESSAGE(blk.ok, "VMM alloc/map/export failed on a CUDA machine");
     const CaliperAllocId alloc = bk.bridge->import_allocation(
-        blk.os_handle, blk.size, CALIPER_ALLOC_HANDLE_OPAQUE_WIN32);
+        blk.os_handle, blk.size, kBlockExport.bridge_type);
     REQUIRE(alloc != 0);
 
     CaliperTensor d = import_desc(t);
     const std::string before = bk.renderer->last_device_path();
-    CHECK_FALSE(bk.bridge->update_texture_from_alloc(id, alloc, 4, &d));
+    CHECK_FALSE(bk.bridge->update_texture_from_alloc(id, alloc, 2, &d));
     CHECK(std::string(bk.renderer->last_device_path()) == before);
     CHECK(bk.readback(id, w, h) == ref);   // pixels unchanged
 
@@ -229,13 +177,13 @@ TEST_CASE("gfx/Vulkan+CUDA: imported f32 misaligned offset falls back, pixels un
 // the CPU staging path's job), so the positive row uses C=4 and the 3-channel
 // desc is asserted as the fallback contract instead. Recorded in progress.md.
 TEST_CASE("gfx/Vulkan+CUDA: imported u8 RGBA at offset 512 blit-imported; 3-channel falls back") {
-    if (!vmm_rows_ready()) return;
+    if (!blocks_ready()) return;
     Backend bk = vk_backend();
     const cudadrv::Api* cu = cudadrv::api();
 
     const int w = 6, h = 4, n = w * h;
     const uint64_t off = 512;
-    VmmBlock blk(off + (size_t)n * 4);
+    CudaBlock blk(off + (size_t)n * 4);
     REQUIRE_MESSAGE(blk.ok, "VMM alloc/map/export failed on a CUDA machine");
 
     std::vector<uint8_t> px((size_t)n * 4);
@@ -243,7 +191,7 @@ TEST_CASE("gfx/Vulkan+CUDA: imported u8 RGBA at offset 512 blit-imported; 3-chan
     REQUIRE(cu->cuMemcpyHtoD(blk.va + off, px.data(), px.size()) == cudadrv::CUDA_SUCCESS);
 
     const CaliperAllocId alloc = bk.bridge->import_allocation(
-        blk.os_handle, blk.size, CALIPER_ALLOC_HANDLE_OPAQUE_WIN32);
+        blk.os_handle, blk.size, kBlockExport.bridge_type);
     REQUIRE(alloc != 0);
 
     // 4-channel texture (CPU seed), then the imported RGBA update.
@@ -292,12 +240,12 @@ TEST_CASE("gfx/Vulkan+CUDA: imported u8 RGBA at offset 512 blit-imported; 3-chan
 // contract — the instrument CPU-stages, never crashes), and a 50x import/release
 // loop yields strictly increasing ids (never reused while live).
 TEST_CASE("gfx/Vulkan+CUDA: imported alloc release contract + 50x import/release ids increase") {
-    if (!vmm_rows_ready()) return;
+    if (!blocks_ready()) return;
     Backend bk = vk_backend();
     const cudadrv::Api* cu = cudadrv::api();
 
     const int w = 4, h = 4, n = w * h;
-    VmmBlock blk((size_t)n * sizeof(float));
+    CudaBlock blk((size_t)n * sizeof(float));
     REQUIRE_MESSAGE(blk.ok, "VMM alloc/map/export failed on a CUDA machine");
 
     std::vector<float> data((size_t)n);
@@ -312,7 +260,7 @@ TEST_CASE("gfx/Vulkan+CUDA: imported alloc release contract + 50x import/release
     REQUIRE(id != 0);
 
     CaliperAllocId alloc = bk.bridge->import_allocation(
-        blk.os_handle, blk.size, CALIPER_ALLOC_HANDLE_OPAQUE_WIN32);
+        blk.os_handle, blk.size, kBlockExport.bridge_type);
     REQUIRE(alloc != 0);
 
     CaliperTensor d = import_desc(t);
@@ -329,7 +277,7 @@ TEST_CASE("gfx/Vulkan+CUDA: imported alloc release contract + 50x import/release
     CaliperAllocId prev = alloc;
     for (int i = 0; i < 50; ++i) {
         const CaliperAllocId a = bk.bridge->import_allocation(
-            blk.os_handle, blk.size, CALIPER_ALLOC_HANDLE_OPAQUE_WIN32);
+            blk.os_handle, blk.size, kBlockExport.bridge_type);
         REQUIRE(a != 0);
         CHECK(a > prev);                       // strictly increasing, never reused
         prev = a;
@@ -342,7 +290,7 @@ TEST_CASE("gfx/Vulkan+CUDA: imported alloc release contract + 50x import/release
 // the host-side gate (the renderer re-checks against the real allocation too),
 // with pixels and telemetry untouched.
 TEST_CASE("gfx/Vulkan+CUDA: imported window exceeding the allocation is rejected") {
-    if (!vmm_rows_ready()) return;
+    if (!blocks_ready()) return;
     Backend bk = vk_backend();
 
     const int w = 4, h = 4, n = w * h;                 // 64-byte f32 window
@@ -357,10 +305,10 @@ TEST_CASE("gfx/Vulkan+CUDA: imported window exceeding the allocation is rejected
                      0.0f, (float)(n - 1), ref.data());
     REQUIRE(bk.readback(id, w, h) == ref);
 
-    VmmBlock blk(4096);
+    CudaBlock blk(4096);
     REQUIRE_MESSAGE(blk.ok, "VMM alloc/map/export failed on a CUDA machine");
     const CaliperAllocId alloc = bk.bridge->import_allocation(
-        blk.os_handle, blk.size, CALIPER_ALLOC_HANDLE_OPAQUE_WIN32);
+        blk.os_handle, blk.size, kBlockExport.bridge_type);
     REQUIRE(alloc != 0);
 
     CaliperTensor d = import_desc(t);
