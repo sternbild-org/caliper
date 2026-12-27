@@ -40,7 +40,7 @@ Caliper AI and the key store share one preset table:
 | `openrouter` | OpenRouter | `https://openrouter.ai/api/v1` | Required | `CALIPER_MODEL_API_KEY` |
 | `ollama` | Ollama | `http://localhost:11434/v1` | None | `None` |
 | `lmstudio` | LM Studio | `http://localhost:1234/v1` | None | `None` |
-| `custom` | Custom | `Custom` | Optional | `CALIPER_MODEL_API_KEY` |
+| `custom` | Custom | `None` | Optional | `CALIPER_MODEL_API_KEY` |
 <!-- END generated schemas presets -->
 
 Custom requires `--base-url`. Use `--base-url` to change the default address for Ollama or LM Studio.

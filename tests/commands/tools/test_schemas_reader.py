@@ -28,16 +28,16 @@ class SchemaTables(unittest.TestCase):
         preset["base_url"] = None
         self.declare(schemas.PRESETS, {"presets": [preset]})
         self.assertEqual(schemas.read("providers", self.root).rows,
-                         [("Test", "Custom", "None")])
+                         [("Test", "None", "None")])
         self.assertEqual(schemas.read("presets", self.root).rows,
-                         [("test", "Test", "Custom", "None", "None")])
+                         [("test", "Test", "None", "None", "None")])
 
     def test_scope_keeps_the_commands_of_each_target_in_order(self):
         self.declare(schemas.SCOPES, {"targets": {
-            "widget": {"reads": ["z.get", "a.get"], "edits": ["a.edit"]},
+            "panel": {"reads": ["z.get", "a.get"], "edits": ["a.edit"]},
         }})
         self.assertEqual(schemas.read("scopes", self.root).rows,
-                         [("widget", "z.get, a.get", "a.edit")])
+                         [("panel", "z.get, a.get", "a.edit")])
 
     def test_fields_follow_the_required_list_and_nested_declarations(self):
         self.declare(schemas.SCHEMA_REL, {"$defs": {
@@ -67,17 +67,17 @@ class SchemaTables(unittest.TestCase):
         }}})
         self.assertEqual(schemas.read("controls", self.root).rows, [("dial", "value", "step")])
 
-    def test_patch_cannot_omit_a_blueprint_primitive(self):
+    def test_patch_cannot_omit_a_panel_kind(self):
         self.declare(schemas.SCHEMA_REL, {"$defs": {
             "panel": {"oneOf": [{"$ref": "#/$defs/card"}]},
-            "card": {"properties": {"primitive": {"const": "card"}}},
+            "card": {"required": ["view"], "properties": {"view": {"const": "card"}}},
             "control": {"properties": {"kind": {"enum": ["switch"]}}},
         }})
         commands = self.root / schemas.COMMANDS
         commands.parent.mkdir()
         commands.write_text("""[[commands]]
 name = "panel.patch"
-args = '{"properties":{"patch":{"properties":{"primitive":{"enum":["other"]}}}}}'
+args = '{"properties":{"patch":{"properties":{"view":{"enum":["other"]}}}}}'
 """, encoding="utf-8")
         with self.assertRaisesRegex(ValueError, "panel.patch"):
             schemas.read("taxonomies", self.root)

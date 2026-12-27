@@ -57,7 +57,7 @@ Choose a preset under **Provider**. You can change the address for Ollama and LM
 | OpenRouter | `https://openrouter.ai/api/v1` | Required |
 | Ollama | `http://localhost:11434/v1` | None |
 | LM Studio | `http://localhost:1234/v1` | None |
-| Custom | `Custom` | Optional |
+| Custom | `None` | Optional |
 <!-- END generated schemas providers -->
 
 Claude always runs on the Anthropic endpoint, thus its native features, such as prompt cache support, stay available. The hosted presets lock their addresses, thus a key goes only to its own service. For any other server, use Custom.

@@ -7,7 +7,7 @@ A control is a widget in the blueprint that acts on one target. [Blueprint Forma
 In a target, `…` stands for a name or an ID. The option `x` holds extensions.
 
 <!-- BEGIN checked schemas stock-controls -->
-| Kind | Targets | Options | Value | Stock Piece |
+| Kind | Targets | Options | Value | Piece |
 |---|---|---|---|---|
 | `slider` | `param:…, value, state:…` | `min, max, step, log, value, x` | Number. A state target must have type `integer` or `number`. | `control_slider@2` |
 | `button` | `action:…, run:pause` | `x` | None | `control_button@1` |

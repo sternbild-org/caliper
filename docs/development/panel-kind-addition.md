@@ -23,7 +23,7 @@ Keep the live payloads and the renderer separate from these fields. `CaliperLive
 The browser compiles the same blueprint runtime and stock pieces to WebAssembly.
 
 <!-- BEGIN generated schemas frozen -->
-| Frozen Primitive | Stock Piece |
+| Frozen Panel Kind | Piece |
 |---|---|
 | `series` | `panel_series@1` |
 | `heatmap` | `panel_heatmap@1` |

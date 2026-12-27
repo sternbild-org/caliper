@@ -79,7 +79,7 @@ You can change the base URL for a local preset or Custom. The other presets use 
 | OpenRouter | No | `https://openrouter.ai/api/v1` |
 | Ollama | Yes | `http://localhost:11434/v1` |
 | LM Studio | Yes | `http://localhost:1234/v1` |
-| Custom | No | `Custom` |
+| Custom | No | `None` |
 <!-- END generated schemas addresses -->
 
 The settings never display a key or read one back. They save and remove keys through the key store, and they clear the field text when you save or cancel. A hidden app uses an in-memory key store, thus it never touches the Keychain.

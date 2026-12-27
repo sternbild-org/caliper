@@ -21,17 +21,17 @@ LIBRARY = "src/compute/programs/library/pieces"
 
 def preset_table(name, presets):
     if name == "addresses":
-        rows = [(p["name"], "Yes" if p["local"] else "No", p["base_url"] or "Custom")
+        rows = [(p["name"], "Yes" if p["local"] else "No", str(p["base_url"]))
                 for p in presets]
         return Table(("Preset", "Local", "Base URL"), rows, [PRESETS], {"Base URL"})
 
     if name in ("providers", "presets"):
         columns = ("Preset", "Base URL", "Key")
-        rows = [(p["name"], p["base_url"] or "Custom", p["key"].capitalize()) for p in presets]
+        rows = [(p["name"], str(p["base_url"]), p["key"].capitalize()) for p in presets]
         code = {"Base URL"}
         if name == "presets":
             columns = ("Id", *columns, "Environment Variable")
-            rows = [(p["id"], *row, p["key_env"] or "None") for p, row in zip(presets, rows)]
+            rows = [(p["id"], *row, str(p["key_env"])) for p, row in zip(presets, rows)]
             code.update(("Id", "Environment Variable"))
         return Table(columns, rows, [PRESETS], code)
 
@@ -116,7 +116,7 @@ def stock_piece(root, name, sources):
         if "ui" in manifest and path.with_name("ui.luau").is_file():
             versions.append(manifest["version"])
     if not versions:
-        raise ValueError(f"{LIBRARY}: missing UI piece {name}")
+        raise ValueError(f"{LIBRARY}: missing interface manifest or script for {name}")
     return f"{name}@{max(versions)}"
 
 
@@ -157,37 +157,52 @@ def controls(root, record, stock):
         rows.append(row)
     columns = ("Kind", "Targets", "Options")
     if stock:
-        columns += ("Stock Piece",)
+        columns += ("Piece",)
     return Table(columns, rows, sources, columns)
 
 
 def panel_records(definitions):
+    """Read the required discriminator common to the panel variants."""
+    records = {}
+    field = None
     for ref in definitions["panel"]["oneOf"]:
-        properties = definitions[ref["$ref"].removeprefix("#/$defs/")]["properties"]
-        yield properties["primitive"]["const"], properties
+        record = definitions[ref["$ref"].removeprefix("#/$defs/")]
+        properties = record["properties"]
+        tags = [key for key in record["required"] if "const" in properties[key]]
+        if len(tags) != 1 or (field is not None and field != tags[0]):
+            raise ValueError(f"{SCHEMA_REL}: inconsistent panel discriminator in {ref}")
+        field = tags[0]
+        kind = properties[field]["const"]
+        if kind in records:
+            raise ValueError(f"{SCHEMA_REL}: duplicate panel kind {kind}")
+        records[kind] = properties
+    if not records:
+        raise ValueError(f"{SCHEMA_REL}: missing panel variants")
+    return field, records
 
 
 def panel_arrays(definitions):
+    _, panels = panel_records(definitions)
     groups = {}
-    for primitive, properties in panel_records(definitions):
+    for kind, properties in panels.items():
         for key, prop in properties.items():
             if prop.get("type") == "array":
-                groups.setdefault((key, prop["maxItems"]), []).append(primitive)
+                groups.setdefault((key, prop["maxItems"]), []).append(kind)
     rows = [(key, str(limit), ", ".join(names)) for (key, limit), names in groups.items()]
-    return Table(("Panel Key", "Maximum", "Primitives"), rows, [SCHEMA_REL], {"Panel Key", "Primitives"})
+    return Table(("Panel Key", "Maximum", "Panel Kinds"), rows, [SCHEMA_REL], {"Panel Key", "Panel Kinds"})
 
 
 def taxonomies(root, definitions):
     commands = tomllib.loads((root / COMMANDS).read_text(encoding="utf-8"))["commands"]
     patches = {c["name"]: json.loads(c["args"])["properties"]["patch"]["properties"]
                for c in commands if c["name"] in ("panel.patch", "control.patch")}
-    panels = [primitive for primitive, _ in panel_records(definitions)]
+    panel_key, panels = panel_records(definitions)
     kinds = definitions["control"]["properties"]["kind"]["enum"]
-    for command, field, values in (("panel.patch", "primitive", panels), ("control.patch", "kind", kinds)):
+    for command, field, values in (("panel.patch", panel_key, panels), ("control.patch", "kind", kinds)):
         if set(patches[command][field]["enum"]) != set(values):
             raise ValueError(f"{COMMANDS}: {command} {field} differs from {SCHEMA_REL}")
     draws = definitions["entity"]["properties"]["draw"]["enum"]
-    rows = [("primitive", ", ".join(panels)), ("draw", ", ".join(draws)), ("kind", ", ".join(kinds))]
+    rows = [(panel_key, ", ".join(panels)), ("draw", ", ".join(draws)), ("kind", ", ".join(kinds))]
     return Table(("Field", "Values"), rows, [SCHEMA_REL, COMMANDS], {"Field", "Values"})
 
 
@@ -204,15 +219,16 @@ def frozen_panels(root):
         if not item:
             raise ValueError(f"{source}: invalid panel primitive {entry}")
         rows.append((item[1], stock_piece(root, f"panel_{item[1]}", sources)))
-    columns = ("Frozen Primitive", "Stock Piece")
+    columns = ("Frozen Panel Kind", "Piece")
     return Table(columns, rows, sources, columns)
 
 
 def cursor(root):
     registry = tomllib.loads((root / COMMANDS).read_text(encoding="utf-8"))
     state = json.loads(registry["fragments"]["cursor_state"])
-    rows = [(key, prop["type"], prop["description"]) for key, prop in state["properties"].items()]
-    return Table(("Field", "Type", "Meaning"), rows, [COMMANDS], {"Field", "Type"})
+    rows = [(key, prop["type"], "Yes" if key in state["required"] else "No", prop["description"])
+            for key, prop in state["properties"].items()]
+    return Table(("Field", "Type", "Required", "Command Description"), rows, [COMMANDS], {"Field", "Type"})
 
 
 def nodes(root, definitions):
@@ -236,7 +252,7 @@ def nodes(root, definitions):
         "control": definitions["control"]["properties"]["kind"]["enum"],
         "program": definitions["program_output"]["properties"]["kind"]["enum"],
         "piece": definitions["program_instance"]["properties"]["piece"]["properties"]["from"]["enum"],
-        "panel": [primitive for primitive, _ in panel_records(definitions)],
+        "panel": panel_records(definitions)[1],
         "entity": definitions["entity"]["properties"]["draw"]["enum"],
     }
     if set(categories) != choices.keys():

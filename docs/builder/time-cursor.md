@@ -112,16 +112,27 @@ The step `window` stacks the kept steps of another source. It is the first step 
 
 The cursor is the built-in state `cursor`. A reference reads its fields. Only the transport, the cursor commands and new steps change them.
 
+The command schema `cursor_state` defines the response fields.
+
 <!-- BEGIN generated schemas cursor -->
-| Field | Type | Meaning |
-|---|---|---|
-| `step` | `integer` | The step that the panels show. |
-| `first` | `integer` | The first step that a source keeps. |
-| `latest` | `integer` | The newest step that a source keeps. |
-| `live` | `boolean` | Whether the cursor follows the newest step. |
-| `playing` | `boolean` | Whether the cursor plays forward. |
-| `speed` | `number` | The play speed in steps per second. |
+| Field | Type | Required | Command Description |
+|---|---|---|---|
+| `step` | `integer` | Yes | The step that the panels show. |
+| `first` | `integer` | Yes | The first step that a source keeps. |
+| `latest` | `integer` | Yes | The newest step that a source keeps. |
+| `live` | `boolean` | Yes | Whether the cursor follows the newest step. |
+| `playing` | `boolean` | Yes | Whether the cursor plays forward. |
+| `speed` | `number` | Yes | The play speed in steps per second. |
 <!-- END generated schemas cursor -->
+
+The app describes the cursor bounds in terms of the steps it can show and the steps it receives.
+The command description of `latest` refers to a kept step. The two descriptions differ when the app receives a step that no source keeps.
+
+<!-- by hand: The cursor record and the command schema disagree about whether latest refers to a received or a kept step. -->
+| Field | Meaning in the App |
+|---|---|
+| `first` | The first step that the cursor can hold |
+| `latest` | The newest step that the app received |
 
 The command `cursor.set` accepts a speed from 0.1 to 1,000 steps per second.
 
