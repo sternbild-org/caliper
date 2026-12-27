@@ -91,7 +91,7 @@ The protocol specifies this order for the checks. The receivers differ for a sec
 
 ## Worked Example
 
-This is the golden frame `tests/support/fixtures/wire_v3/series.bin`. It holds three values of the series `loss` for subscription 3: 2.5, 1.25 and 0.75. They are the first three values ever appended. The frame comes from a 3.0 sender, so its minor version is 0. A 3.1 sender writes 1 there, and 3.2 golden frames in `tests/support/fixtures/wire_v3/v3_2` write 2 ([Caliper Net 3.2](wire-protocol-3-2.md#golden-frames)).
+The golden frame `tests/support/fixtures/wire_v3/series.bin` holds the first three values of the series `loss` for subscription 3. The values are 2.5, 1.25 and 0.75. The frame comes from a 3.0 sender, thus its minor version is 0. A 3.1 sender writes 1 there, and 3.2 golden frames in `tests/support/fixtures/wire_v3/v3_2` write 2 ([Caliper Net 3.2](wire-protocol-3-2.md#golden-frames)).
 
 ```text
 0000  43 41 4c 57 03 00 00 00 31 00 00 00 a4 00 00 00
@@ -107,23 +107,27 @@ This is the golden frame `tests/support/fixtures/wire_v3/series.bin`. It holds t
 00a0  00 00 40 3f
 ```
 
+The table pairs the frame bytes with the values in `tests/support/fixtures/wire_v3/series.json`. The padding moves the start of the section to the next multiple of 8.
+
+<!-- BEGIN generated wire_frames series -->
 | Offset | Bytes | Field | Value |
 |---|---|---|---|
-| 0 | `43 41 4c 57` | `magic` | `CALW` |
+| 0 | `43 41 4c 57` | `magic` | CALW |
 | 4 | `03 00` | `major` | 3 |
 | 6 | `00 00` | `minor` | 0 |
-| 8 | `31 00` | `type` | `0x0031`, series |
+| 8 | `31 00` | `type` | 0x0031, series |
 | 10 | `00 00` | `flags` | 0 |
 | 12 | `a4 00 00 00` | `frame_len` | 164 |
 | 16 | `7a 00 00 00` | `meta_len` | 122 |
 | 20 | `01 00` | `section_count` | 1 |
 | 22 | `00 00` | `reserved` | 0 |
 | 24 | `0c 00 00 00` | `section_len[0]` | 12 |
-| 28 | `7b 22` to `22 7d` | metadata | 122 bytes, ending at offset 150 |
-| 150 | `00 00` | padding | up to 152, the next multiple of 8 |
+| 28 | `7b 22 … 22 7d` | `metadata` | 122 bytes, next offset 150 |
+| 150 | `00 00` | `padding` | up to offset 152 |
 | 152 | `00 00 20 40` | `values[0]` | 2.5 |
 | 156 | `00 00 a0 3f` | `values[1]` | 1.25 |
 | 160 | `00 00 40 3f` | `values[2]` | 0.75 |
+<!-- END generated wire_frames series -->
 
 The metadata, in canonical form:
 
