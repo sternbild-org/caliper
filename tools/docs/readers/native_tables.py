@@ -7,6 +7,7 @@ with ValueError. No native code runs and calls share no mutable state.
 import json
 import re
 import shlex
+from decimal import Decimal
 from pathlib import Path
 
 from tools.boundaries.native_source import STRING_LITERAL, strip_comments
@@ -67,7 +68,128 @@ def modes(root: Path, *, file_values: bool) -> Table:
     return Table(("Mode",), [(label,) for label in labels], [header, settings])
 
 
+def byte_size(expression: str) -> str:
+    """Format integer byte counts, including products and binary shifts."""
+    expression = re.sub(r"std::uint64_t\((\d+)\)", r"\1", expression)
+    match = re.fullmatch(r"(\d+)u?(?:\s*(\*|<<)\s*(\d+))?", expression.strip())
+    if not match:
+        raise ValueError(f"unsupported byte count {expression!r}")
+    value = int(match[1])
+    if match[2] == "*":
+        value *= int(match[3])
+    elif match[2] == "<<":
+        value <<= int(match[3])
+    # Preserve the exact count when a size is not a whole binary unit.
+    if value and value % (1 << 20) == 0:
+        return f"{value >> 20:,} MiB"
+    if value and value % (1 << 10) == 0:
+        return f"{value >> 10:,} KiB"
+    return f"{value:,} bytes"
+
+
+def bundle_bounds(root: Path) -> Table:
+    implementation = "src/core/session/context_bundle.cpp"
+    header = "src/core/session/context_bundle.h"
+    limits = dict(re.findall(r"constexpr\s+std::(?:size_t|int64_t)\s+k(\w+)\s*=\s*([^;]+);",
+                             source(root, implementation)))
+    options = body(source(root, header), r"struct\s+ContextBundleOptions")
+    defaults = dict(re.findall(r"(?:int|std::size_t)\s+(\w+)\s*=\s*([^;]+);", options))
+    rows = []
+    for key, value in limits.items():
+        if key == "FragmentBytes":
+            bound = f"{byte_size(value)}, at most {int(limits['MaxOtherPanels']):,} other panels"
+        elif key == "SourceBytes":
+            bound = (f"{byte_size(value)} each, at most {int(limits['MaxRoots']):,} sources, "
+                     f"{int(limits['TableRows']):,} table rows or {int(limits['TensorValues']):,} tensor values per sample")
+        elif key == "SelectionBytes":
+            bound = f"{byte_size(value)}, {int(limits['SelectionRows']):,} rows"
+        else:
+            continue
+        rows.append((key.removesuffix("Bytes"), bound))
+    dimensions = f"{int(defaults['render_width'])} by {int(defaults['render_height'])}"
+    rows.append(("Render", f"{byte_size(defaults['max_image_bytes'])}, {dimensions}"))
+    return Table(("Part", "Bound"), rows, [implementation, header])
+
+
+def regions(root: Path) -> Table:
+    layout = "src/app/builder/builder_pane_layout.h"
+    chat = "src/app/builder/chat_display.h"
+    palette = "src/app/builder/builder_pane_edits.cpp"
+    header = source(root, layout)
+    rectangles = body(header, r"struct\s+BuilderPaneLayout")
+    metrics = body(header, r"struct\s+BuilderPaneMetrics")
+    column = body(source(root, chat), r"struct\s+ChatColumnInput")
+    primitives = body(source(root, palette), r"std::vector<Primitive>\s+all\s*=")
+    choices = identifiers(primitives.replace("Primitive::", ""))
+
+    def defaults(text):
+        floats = re.findall(r"float\s+(\w+)\s*=\s*(\d+(?:\.\d+)?)f?;", text)
+        return {key: Decimal(value) for key, value in floats}
+
+    def percent(share):
+        return f"{(share * 100).normalize():f} %"
+
+    sizes = defaults(metrics)
+    rows = []
+    for declaration in re.findall(r"\bBlueprintRect\s+([^;]+);", rectangles):
+        for member in identifiers(declaration):
+            # The column rectangles contain the individual regions.
+            if member.endswith("_column"):
+                continue
+            region, size = member.capitalize(), "—"
+            if member == "primitives":
+                scene = "with" if "scene" in choices else "without"
+                size = f"{len(choices)} rows {scene} scene"
+            elif member == "strip_rect":
+                lines = sizes["strip_min_h"] / sizes["line"]
+                region = "Blueprint text"
+                size = f"{percent(sizes['strip_share'])} of the center height, at least {lines:g} lines"
+            elif member == "properties":
+                size = f"{percent(defaults(column)['upper_share'])} of the right column with Chat open"
+            elif member == "chat_rect":
+                region = "Side chat"
+                size = f"{percent(sizes['chat_share'])} of the right column"
+            rows.append((region, size))
+    return Table(("Region", "Default Size"), rows, [layout, chat, palette])
+
+
+def providers(root: Path) -> Table:
+    header = "src/runtime/catalog_providers/catalog_providers.h"
+    text = source(root, header)
+    fields = body(text, r"struct\s+CatalogProviders")
+    sources = [header]
+    headers = {}
+    for include in re.findall(r'^#include\s+"([^"]+_catalog\.h)"', text, re.MULTILINE):
+        path = f"src/{include}"
+        sources.append(path)
+        declaration = source(root, path)
+        for name in re.findall(r"\bclass\s+(\w+)\s*:\s*public\s+caliper_builder::CatalogProvider\b", declaration):
+            headers[name] = path, declaration
+
+    rows = []
+    for name in re.findall(r"std::shared_ptr<(\w+)>\s+\w+\s*;", fields):
+        if name not in headers:
+            raise ValueError(f"{header}: missing provider declaration for {name}")
+        path, declaration = headers[name]
+        implementation = Path(path).with_suffix(".cpp")
+        if not (root / implementation).is_file():
+            raise ValueError(f"{name}: missing {implementation}")
+        limit = "—"
+        if match := re.search(r"std::uint64_t\s+max_view_bytes\s*=\s*([^;]+);", declaration):
+            limit = f"{byte_size(match[1])} per view"
+        elif match := re.search(r"int\s+refresh_ms\s*=\s*(\d+);", declaration):
+            limit = f"{match[1]} ms between updates"
+        rows.append((implementation.as_posix(), name, limit))
+    return Table(("Provider File", "Class", "Default Limit"), rows, sources, code={"Provider File", "Class"})
+
+
 def read(name: str, root: Path) -> Table:
+    if name == "bundle bounds":
+        return bundle_bounds(root)
+    if name == "regions":
+        return regions(root)
+    if name == "runtime providers":
+        return providers(root)
     if name == "mode labels" or name == "modes":
         return modes(root, file_values=name == "mode labels")
     if name == "builtin presets":
