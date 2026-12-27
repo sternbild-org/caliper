@@ -5663,7 +5663,7 @@ Schedules an intervention on a model probe point or returns an approval ID at on
 
 **Summary**
 
-If review is necessary, command.needs_approval returns the approval ID at once. Read the decision with events.wait and the output with approval.result. Sets one intervention on a point of the attached model, applied at the script's next step through the module hooks. Kinds are ablate, add, scale, clamp, and patch. Steer stays reserved. It lasts until intervene.clear, or from from_step until until_step. The result says it is pending; a run event of change intervene reports the step the script applied it at. intervene.points lists the points.
+If review is necessary, command.needs_approval returns the approval ID at once. Read the decision with events.wait and the output with approval.result. Sets one intervention on a point of the attached model. Kinds are ablate, add, scale, clamp, and patch. Steer stays reserved. The script applies the intervention through module hooks at its next step or at from_step if that step comes later. The intervention ends on intervene.clear or before the script executes until_step. The script ends all pending and active interventions after 5 seconds without a connection that can control the run. For a run that Caliper App starts, the model runner stays connected as a controller. The result reports a pending intervention. A run event of change intervene reports the step when the script applies it. intervene.points lists the points.
 
 **Parameters**
 
