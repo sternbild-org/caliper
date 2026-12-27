@@ -247,7 +247,8 @@ transform = '''
     "max_cells": {"type": "integer", "minimum": 1, "maximum": 262144, "description": "surface: the most cells of the height field, from 1 to 262144; 32768 when absent."},
     "pool": {"type": "string", "enum": ["mean", "max", "min"], "description": "surface: how the cells merge when the tensor has more than max_cells; mean when absent."},
     "columns": {"type": "array", "minItems": 2, "maxItems": 3, "items": {"type": "integer", "minimum": 0}, "description": "path: the two or three column indices that give the coordinates; the first three columns when absent."},
-    "max_points": {"type": "integer", "minimum": 2, "maximum": 1048576, "description": "path: the most points of the polyline, from 2 to 1048576; 65536 when absent."}}}'''
+    "max_points": {"type": "integer", "minimum": 2, "maximum": 1048576, "description": "path: the most points of the polyline, from 2 to 1048576; 65536 when absent."},
+    "x": {"type": "object", "additionalProperties": true, "description": "The extension table of this transform."}}}'''
 source = '''
 {
   "type": "object", "additionalProperties": false, "required": ["id"],
@@ -1835,7 +1836,7 @@ result = '''
         "unavailable": {"type": "boolean", "description": "At least one bound source has a confirmed absence."},
         "step": {"anyOf": [{"type": "integer"}, {"type": "null"}], "description": "The selected snapshot step, or null for static sources."},
         "title": {"type": "string", "description": "The shared title for the loading or empty state."},
-        "detail": {"type": "string", "description": "The shared readiness count or absent source instruction."}},
+        "detail": {"type": "string", "description": "The shared text below the title: the readiness count, the absent source, or the next step for the run."}},
       "required": ["ready", "total", "complete", "unavailable", "step", "title", "detail"]},
     "data": {"anyOf": [{"type": "object", "additionalProperties": true}, {"type": "null"}],
       "description": "The primitive's data, null with an error, a state or unchanged. Arrays of numbers are objects of dtype (f32 or f64), shape and base64, the little-endian bytes; tables, cells and counts are JSON. series: x_index, steps and lines of binding, row, count, last, x and y. heatmap: source_rows, source_cols, stride_rows, stride_cols and values. image: source_rows, source_cols, stride, channels, float and values. points: three_d, total, stride, x, y, z, color, color_integer and size. histogram: lo, hi, total, outside and counts. table: columns, rows, total_rows and truncated. text: value. ui: series, states, step and ui_piece."}}}'''

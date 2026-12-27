@@ -4424,6 +4424,11 @@
                     }
                   ],
                   "description": "slice: the index to stop before, Python style; window: the last step number, included. A number or a reference."
+                },
+                "x": {
+                  "additionalProperties": true,
+                  "description": "The extension table of this transform.",
+                  "type": "object"
                 }
               },
               "required": [
@@ -4884,6 +4889,11 @@
                             }
                           ],
                           "description": "slice: the index to stop before, Python style; window: the last step number, included. A number or a reference."
+                        },
+                        "x": {
+                          "additionalProperties": true,
+                          "description": "The extension table of this transform.",
+                          "type": "object"
                         }
                       },
                       "required": [
@@ -5270,6 +5280,11 @@
                         }
                       ],
                       "description": "slice: the index to stop before, Python style; window: the last step number, included. A number or a reference."
+                    },
+                    "x": {
+                      "additionalProperties": true,
+                      "description": "The extension table of this transform.",
+                      "type": "object"
                     }
                   },
                   "required": [
@@ -9730,7 +9745,7 @@
                 "type": "boolean"
               },
               "detail": {
-                "description": "The shared readiness count or absent source instruction.",
+                "description": "The shared text below the title: the readiness count, the absent source, or the next step for the run.",
                 "type": "string"
               },
               "ready": {

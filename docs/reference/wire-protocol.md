@@ -285,7 +285,7 @@ A slow viewer cannot block a producer, and a connection never blocks training. T
 | `CALIPER_NET_MAX_EVENT_INDICES` | 32,768 | Entries of an event's index list |
 | `CALIPER_NET_DEFAULT_RATE_HZ` | 60 | Default `max_rate` |
 | `CALIPER_NET_LIMIT_RATE_HZ` | 240 | Largest `max_rate` |
-| `CALIPER_NET_MAX_QUEUED_EVENTS` | 256 | Unread events a producer keeps per connection |
+| `CALIPER_NET_MAX_QUEUED_EVENTS` | 256 | Unread events a producer keeps per open connection and in one shared queue for closed connections |
 | `CALIPER_NET_HANDSHAKE_TIMEOUT_MS` | 10,000 | Wait for HELLO or WELCOME |
 | `CALIPER_NET_PING_INTERVAL_MS` | 20,000 | Interval between PING messages |
 | `CALIPER_NET_PONG_TIMEOUT_MS` | 20,000 | Wait for the matching PONG |
@@ -308,6 +308,8 @@ A slow viewer cannot block a producer, and a connection never blocks training. T
 | `CALIPER_NET_ORDER_WAIT_MS` | 2,000 | Legacy constant. Earlier data precedes pause without an elapsed limit. |
 
 With the defaults, a heatmap snapshot is at most 1 MiB, an image snapshot is at most 1 MiB, and a 2-D points snapshot with values is at most 1.2 MB.
+
+When a viewer connection closes, the producer moves its unread events into one shared queue for closed connections with their arrival order. That queue holds at most `CALIPER_NET_MAX_QUEUED_EVENTS` (256) events and drops the oldest event by arrival order when full. A script reads unread events from open connections and from the closed queue in arrival order.
 
 ## Versioning
 
@@ -376,9 +378,9 @@ Every 3.0 message keeps its meaning and its encoding. As a result, a 3.0 peer an
 
 ## Security
 
-Network streaming stays on the local machine, on the loopback interface and with the session token. A server listens on 127.0.0.1 only. Before every upgrade, it checks the `Host` header, the `Origin` header, and the session token. The token appears in a URL, so it can reach the history of a browser. It protects against other pages and other users on the machine, but not against someone who can read the files of the user. The server of a run makes its watch token and its control token independently, thus nobody can compute one from the other. A connection with the watch token changes nothing in the run. A connection with the control token may control it, unless the script turns controls off.
+Network streaming stays on the local machine, on the loopback interface and with the session token. A server listens on 127.0.0.1 only. Before every upgrade, it checks the `Host` header, the `Origin` header, and the session token. The token appears in a URL, so it can reach the history of a browser. It protects against other pages and other users on the machine, but not against someone who can read the files of the user. The server of a run makes its watch token and its control token independently, thus nobody can compute one from the other. `caliper serve` makes its control token and the watch token of its printed link in the same way. A connection with the watch token changes nothing in the run. A connection with the control token may control it, unless the script turns controls off.
 
-The stream carries data, viewer events and, from 3.1, control requests. It never carries host commands or the command layer, and no message carries code. A CONTROL can only name a parameter or an action that the script registered, matched exactly. The producer checks and clamps every value, and an action takes no argument from the viewer. The only code that a message makes a producer run is such a registered action, at a checkpoint on the training thread. One exception exists in the 3.2 draft: PROGRAM, under the capability `programs`, carries the WGSL source of a GPU program. A producer that announces `programs` runs the program only on the GPU after sandbox checks, never on the CPU. It binds every tensor read-only ([Caliper Net 3.2](wire-protocol-3-2.md#gpu-programs-and-interventions)). A hub forwards controls only when it starts with `--allow-control`, and only to the producer of the session of the viewer.
+The stream carries data, viewer events and, from 3.1, control requests. It never carries host commands or the command layer, and no message carries code. A CONTROL can only name a parameter or an action that the script registered, matched exactly. The producer checks and clamps every value, and an action takes no argument from the viewer. The only code that a message makes a producer run is such a registered action, at a checkpoint on the training thread. One exception exists in the 3.2 draft: PROGRAM, under the capability `programs`, carries the WGSL source of a GPU program. A producer that announces `programs` runs the program only on the GPU after sandbox checks, never on the CPU. It binds every tensor read-only ([Caliper Net 3.2](wire-protocol-3-2.md#gpu-programs-and-interventions)). A hub forwards controls only when it starts with `--allow-control`, only from a connection with its control token, and only to the producer of the session of the viewer.
 
 ## Golden Frames
 

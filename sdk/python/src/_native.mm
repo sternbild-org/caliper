@@ -133,6 +133,16 @@ void require_main_thread(const char* what) {
                                  " must be called from the main thread (AppKit/GLFW)");
 }
 
+// Without a desktop session, GLFW can wait for an AppKit launch notification
+// that macOS cannot deliver. The session query does not start AppKit.
+void require_desktop_session() {
+    CFDictionaryRef session = CGSessionCopyCurrentDictionary();
+    if (!session)
+        throw std::runtime_error("A native window requires a macOS desktop session. "
+                                 "Use caliper.offscreen() to draw without a window.");
+    CFRelease(session);
+}
+
 // The core owns the UI contexts. Each frame thread needs its own bindings.
 struct UiContexts {
     ImGuiContext* imgui = nullptr;
@@ -527,6 +537,8 @@ public:
         check_live();
         if (attached_) throw std::runtime_error("a canvas is already attached (one per core)");
         if (width <= 0 || height <= 0) throw std::invalid_argument("window size must be positive");
+        // Direct Core callers can bypass the Python canvas setup.
+        require_desktop_session();
         @autoreleasepool {
             ScopedUiContexts contexts(ui_contexts_);
             glfwInitHint(GLFW_COCOA_CHDIR_RESOURCES, GLFW_FALSE);
@@ -1882,6 +1894,7 @@ NB_MODULE(_native, m) {
 
     m.def("monotonic_ns", []() { return mono_ns(); },
           "clock_gettime_nsec_np(CLOCK_UPTIME_RAW): the clock of the render thread's stamps.");
+    m.def("require_desktop_session", &require_desktop_session);
 
     nb::class_<SharedBuffer>(m, "SharedBuffer",
                              "A caliper-made shared-storage MTLBuffer (zero-filled).")

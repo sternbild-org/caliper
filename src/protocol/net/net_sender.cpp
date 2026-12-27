@@ -551,7 +551,7 @@ int NetSender::controllers_count() {
     std::lock_guard<std::mutex> g(mu_);
     int n = 0;
     for (const auto& [id, l] : links_) {
-        if (!l.closing && l.attached && l.may_control) ++n;
+        if (!l.closing && l.attached && may_control(l)) ++n;
     }
     return n;
 }
@@ -559,7 +559,7 @@ int NetSender::controllers_count() {
 bool NetSender::peer_may_control(ConnId c) {
     std::lock_guard<std::mutex> g(mu_);
     auto it = links_.find(c);
-    return it != links_.end() && !it->second.closing && it->second.may_control;
+    return it != links_.end() && !it->second.closing && may_control(it->second);
 }
 
 void NetSender::enable_interpretation(bool enabled) {
@@ -1159,7 +1159,7 @@ std::vector<uint8_t> NetSender::link_info(const Link& l) {
     o.set(CALIPER_NET_CAP_EVAL_FULL_OCCLUDE, l.cap_eval_full_occlude);
     o.set("text_params", l.cap_text_params);
     o.set("audio", l.cap_audio);
-    o.set("control", l.may_control);
+    o.set("control", l.control_right);
     o.set("upstream", l.upstream);
     const std::string t = o.dump();
     return std::vector<uint8_t>(t.begin(), t.end());
@@ -1371,13 +1371,13 @@ void NetSender::on_message(Link& l, Event& e) {
         l.cap_interventions =
             controls_ && interventions_enabled() && announces(h->capabilities, CALIPER_NET_CAP_INTERVENTIONS);
         l.cap_audio = audio_ && announces(h->capabilities, CALIPER_NET_CAP_AUDIO);
-        l.may_control = l.cap_controls && allow_control_ && l.control_token;
+        l.control_right = l.cap_controls && l.control_token;
         wire::Welcome w;
         w.role = CALIPER_NET_ROLE_PRODUCER;
         w.capabilities = capabilities(l.cap_eval_full_occlude);
         w.software = software_;
         w.session = identity_;
-        if (l.cap_controls) w.control = l.may_control;
+        if (l.cap_controls) w.control = may_control(l);
         queue(l, w);
         wire::Sessions s;
         Json entry = identity_;
@@ -1840,7 +1840,7 @@ void NetSender::up_loop() {
                     l.cap_interventions = controls_ && interventions_enabled() &&
                                           announces(w->capabilities, CALIPER_NET_CAP_INTERVENTIONS);
                     l.cap_audio = audio_ && announces(w->capabilities, CALIPER_NET_CAP_AUDIO);
-                    l.may_control = l.cap_controls && w->control.value_or(false);
+                    l.control_right = l.cap_controls && w->control.value_or(false);
                     std::vector<uint8_t> info = link_info(l);
                     links_[cid] = std::move(l);
                     push_ctl("opened", cid, std::move(info));

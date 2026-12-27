@@ -372,7 +372,7 @@ fn main() -> ExitCode {
             if let Some(rb) = var.binding {
                 binding_map.insert(
                     rb,
-                    spv::BindingInfo { descriptor_set: rb.group, binding: rb.binding, binding_array_size: None },
+                    spv::BindingInfo { descriptor_set: rb.group, binding: rb.binding, ..Default::default() },
                 );
             }
         }
@@ -464,5 +464,5 @@ fn main() -> ExitCode {
 
 // The pinned version, as Cargo.toml requires it exactly.
 fn naga_version() -> &'static str {
-    "30.0.2"
+    "31.0.1"
 }

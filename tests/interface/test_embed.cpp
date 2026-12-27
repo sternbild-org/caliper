@@ -772,13 +772,7 @@ TEST_CASE("embed/log: a live instrument's log.v1 line routes to the embedder sin
 // both run headless on any machine, with or without a GPU.
 // ===========================================================================
 namespace {
-// The core uses Metal on macOS and Vulkan on Windows and supported Linux builds.
-#ifdef CALIPER_HAVE_METAL
-const char* const kPlatformRenderer = "Metal";
-#else
-const char* const kPlatformRenderer = "Vulkan";
-#endif
-
+using caliper_test::kPlatformRenderer;
 using caliper_test::kNoFallbackNotice;
 using caliper_test::kGlAdvice;
 using caliper_test::ScopedEnv;
