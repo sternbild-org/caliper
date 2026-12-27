@@ -51,16 +51,33 @@ The connection file belongs to the session and is never `api.json`. Its token be
 
 Outside build mode, the pane fills the right column, and Selection sits to its left on the live page. In build mode on the blueprint page, it sits under Properties ([Builder Pane](../builder/builder-pane.md)). The header shows CHAT, the app mode for the chat agent (see [Modes](#modes)), the agent name, and Shared GPU when it applies (see [Local Models](#local-models)). It also shows the agent version, the agent mode, and a state tag. A FAULTS chip marks dropped agent messages, and Restart appears when the agent must start again.
 
+<!-- by hand: No declaration maps side chat tags to their state conditions and available actions. -->
 | Tag | State | Action |
 |---|---|---|
 | STARTING | The agent starts and opens its session | |
 | RUNNING | A turn runs | Cancel in the input row |
-| STALLED | The agent sent no output for 30 seconds in a turn (`CALIPER_ACP_SILENCE_MS` overrides the limit) | Cancel, Restart |
+| STALLED | The agent sent no output before the silence limit expired | Cancel, Restart |
 | STOPPING | A cancel waits for the agent to end the turn | Restart |
 | LOGIN | The agent needs a login | Restart |
 | EXITED | The agent process ended. The tag shows the exit status and the last line of standard error | Restart |
 | FAILED | The agent failed to start, for example because it speaks another protocol version | Restart |
 | NO AGENT | No agent was found and no custom command is set | Use Ollama (when local Ollama answers), Custom command |
+
+The default silence limit applies to an active turn. Output from the agent resets the timer.
+
+<!-- BEGIN generated registry limits acp_silence -->
+| Limit | Value |
+|---|---|
+| Silence watchdog for ACP initialization, session setup, and active agent turns. | silence_watchdog (default_ms=30000, heartbeats=3, heartbeat_ms=10000) |
+<!-- END generated registry limits acp_silence -->
+
+Use this variable to change the limit.
+
+<!-- BEGIN generated registry env CALIPER_ACP_SILENCE -->
+| Variable | Effect |
+|---|---|
+| `CALIPER_ACP_SILENCE_MS` | Sets the silence limit in milliseconds or duration syntax for ACP setup requests and before the side chat marks a turn `STALLED`. |
+<!-- END generated registry env CALIPER_ACP_SILENCE -->
 
 The conversation holds your messages, the agent text, its thoughts as one line, and its plan. Each tool call appears as a row with its command name or title and its status (`pending`, `running`, `done`, `failed`, or `stopped`). The usual turn labels are DONE, STOPPED, DECLINED, LIMIT and FAILED. The app displays an unrecognized stop reason from a successful response if it has 1 to 64 bytes.
 

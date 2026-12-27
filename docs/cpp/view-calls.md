@@ -15,16 +15,19 @@ bool show(const TensorView& tensor, const std::string& name, const ShowOptions& 
 
 Publishes a 2-D or higher tensor as a heatmap or RGBA image. A 0-D tensor expands to `{1, 1}`, and a 1-D tensor expands to `{1, N}`. A 3-D `U8` tensor with 3 or 4 color channels renders as an image automatically. Returns `false` if the rate limit skips the call.
 
-| Field in `ShowOptions` | Type | Default | Purpose |
+<!-- BEGIN checked registry options ShowOptions -->
+| Field | Type | Default | Purpose |
 |---|---|---|---|
 | `cmap` | `std::string` | `"viridis"` | Palette name passed to `colormap_index()` |
-| `vmin`, `vmax` | `std::optional<double>` | unset | Fixed colormap bounds (auto-range when unset) |
+| `vmin` | `std::optional<double>` | `unset` | Fixed lower colormap bound (auto-range when unset) |
+| `vmax` | `std::optional<double>` | `unset` | Fixed upper colormap bound (auto-range when unset) |
 | `raw` | `bool` | `false` | Set `CALIPER_NET_SNAP_RAW` / `CALIPER_LIVE_SNAP_RAW` to draw the heatmap or image 1:1 at canvas origin `(0, 0)` with no window chrome (for byte-exact tests) |
-| `rate_hz` | `std::optional<double>` | unset | Per-view rate limit in Hz (`0.0` snapshots every call, default `60.0`) |
-| `dims` | `std::vector<std::string>` | empty | Dimension names that match tensor rank (or rank minus 1 for images) |
-| `data_view_json` | `std::string` | empty | JSON default data view (`index`, `reduce`, `tile`, `budget`) |
-| `items` | `std::string` | empty | Item space name linked to axis 0 |
-| `dim_items` | `std::map<std::string, std::string>` | empty | Map from dimension name to item space name |
+| `rate_hz` | `std::optional<double>` | `unset` | Per-view rate limit in Hz (`0.0` snapshots every call, default in [Package Constants](caliper-cpp-api.md#package-constants)) |
+| `dims` | `std::vector<std::string>` | `empty` | Dimension names that match tensor rank (or rank minus 1 for images) |
+| `data_view_json` | `std::string` | `empty` | JSON default data view (`index`, `reduce`, `tile`, `budget`) |
+| `items` | `std::string` | `empty` | Item space name linked to axis 0 |
+| `dim_items` | `std::map<std::string, std::string>` | `empty` | Map from dimension name to item space name |
+<!-- END checked registry options ShowOptions -->
 
 ## `points`
 
