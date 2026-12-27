@@ -119,7 +119,7 @@ The `caliper` executable reads these. The first six are development hooks.
 | `CALIPER_RUN_PARENT` | `string` | Unset | Carries the parent run id from the model runner in Caliper App to a forked run. |
 | `CALIPER_LOAD_LOG` | `path` | Unset | Appends load stage times from the viewer and the local run to the specified file. |
 | `CALIPER_FRAME_LOG` | `path` | Unset | Writes one frame-time and input diagnostic line per frame to the given log file. |
-| `CALIPER_MOUSE_LOG` | `path` | Unset | Appends macOS mouse, scroll, and pressure latency samples to the given tab-separated file. |
+| `CALIPER_MOUSE_LOG` | `path` | Unset | Records mouse events and camera response times on macOS and Linux in a tab-separated file. Only macOS supplies pressure and native event times. |
 | `CALIPER_DUCKDB_THREADS` | `int` | Unset | Sets the DuckDB thread count from `1` to `1024` for all three stores instead of the machine-scaled default. |
 | `CALIPER_DUCKDB_MEMORY_LIMIT` | `string` | Unset | Sets the DuckDB memory limit such as `4GB` for all three stores instead of the machine-scaled default. |
 | `CALIPER_DUCKDB_METRICS_THREADS` | `int` | Unset | Sets the DuckDB thread count from `1` to `1024` for `metrics.duckdb` and overrides `CALIPER_DUCKDB_THREADS`. |

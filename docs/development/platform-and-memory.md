@@ -16,6 +16,10 @@ gpu ms update p50 0.014 p99 0.114 max 0.270 (480), view draw p50 0.119 p99 0.390
 frame p50 0.116 p99 0.472 max 0.924 (364); copies 224 (344024 bytes)
 ```
 
+## Mouse Diagnostics
+
+Set `CALIPER_MOUSE_LOG` to a file path to record the times of GLFW callbacks, ImGui input and camera changes. The recorder uses the event ID to match the records. On Linux, GLFW supplies no native event time. The recorder uses `-1` for that time. Only a cursor callback supplies coordinates. Other callbacks use `nan` because a later position can refer to a different event.
+
 [](){#vulkan-and-cuda}
 ## Windows Vulkan and CUDA Interoperability
 
