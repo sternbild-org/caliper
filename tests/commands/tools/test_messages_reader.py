@@ -36,6 +36,18 @@ typedef enum CaliperNetKind {
         self.assertEqual(messages.read("kinds", self.root).rows, [("Image", "11"), ("Series", "7")])
         self.assertEqual(messages.read("extensions", self.root).rows, [("Audio", "23")])
 
+    def test_views_follow_the_order_of_kinds_and_point_dimensions(self):
+        self.header.write_text("""
+typedef enum CaliperNetKind {
+    CALIPER_NET_KIND_SERIES = 7,
+    CALIPER_NET_KIND_POINTS = 5, /* data (N,D) f32, D = points_dims 3|2; aux (N,) f32 */
+    CALIPER_NET_KIND_IMAGE = 1
+} CaliperNetKind;
+#define CALIPER_NET_KIND_AUDIO 23u
+""")
+        self.assertEqual(messages.read("views", self.root).rows,
+                         [("Series",), ("Points, 3-D",), ("Points, 2-D",), ("Image",)])
+
     def test_flag_values_must_be_literals_on_each_read(self):
         self.header.write_text("#define CALIPER_NET_SNAP_RAW 0x10u\n")
         self.assertEqual(messages.read("flags", self.root).rows, [("CALIPER_NET_SNAP_RAW", "16")])
