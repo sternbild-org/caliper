@@ -52,6 +52,10 @@ Run the same install command to upgrade in place. An upgrade keeps workspace fil
 | **Caliper CLI** | `~/.local/bin/caliper` | `<prefix>/bin/caliper` | Symlink to `Caliper.app/Contents/MacOS/caliper`, plus an idempotent `PATH` block in `~/.zprofile` when needed. |
 | **Private Python Environment** | `~/Library/Application Support/Caliper/venv/` | `<prefix>/share/caliper/venv/` | Managed virtual environment for Python 3.12 built with `uv` (`~/Library/Application Support/Caliper/bin/uv`). Holds Caliper Py (with native extensions and WebAssembly views) and pinned dependencies for Caliper AI. |
 
+## Linux Desktop Archive
+
+The Linux aarch64 archive includes the Caliper documentation in `share/caliper/docs`. Start with `index.md` in that folder. The archive keeps the same relative paths as the source tree because the pages use relative links. The file `INSTALL.md` at the root of the archive gives the installation steps.
+
 ## Linux CUDA Producer
 
 On an NVIDIA DGX Spark, use DGX OS with its CUDA toolkit and driver. Install `uv`, Rust, and the build packages in [Linux Training Build](../development/setup-and-build.md#linux-training-build). Use a Caliper source checkout that contains this installer. On a fresh checkout, run `./init-submodules.sh` to prepare the submodules. The installer needs access to the build sources, Python package indexes, and the `uv` Python downloads.
