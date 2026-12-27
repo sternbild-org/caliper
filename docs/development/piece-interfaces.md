@@ -925,10 +925,14 @@ A panel that needs only the class scores of a batch sends `reply = "scores"`. Th
 
 `expand` builds the batch from one input of shape `[1, C, H, W]` on the model device. Row 0 is always the input. A scores reply holds at most `4,096` rows (`eval_reply_rows_max`), the largest heatmap extent of the wire, so that `eval.reply` keeps every row, and the run refuses a longer request. The batch also holds at most `4,194,304` values (`eval_input_elements_max`). `fill` is in model input space. Thus `0` is the dataset mean of a normalized model, a gray square as in the occlusion of Zeiler and Fergus, and an empty pixel of the normalized MNIST model is `(0 - 0.1307) / 0.3081`.
 
-| Expansion | Keys | Rows After Row 0 |
+<!-- BEGIN generated interpretation scores reply -->
+| Expansion | Keys | Batch Rows |
 |---|---|---|
-| `occlude` | `size`, `stride`, `fill` | One row for each square origin, `oy` outer and `ox` inner, from `0` to `H - size` and `W - size` in steps of `stride`, with the square set to `fill` on every channel |
-| `affine` | `dx`, `dy`, `angles`, `fill` | One row for each grid point, `dx` outer, `dy` middle, and `angles` inner |
+| `occlude` | `size, stride, fill` | Row 0 is the input, then one row for each square origin, oy outer and ox inner, from 0 to H - size and W - size in steps of stride, on every channel. |
+| `affine` | `dx, dy, angles, fill` | Row 0 is the natural input, then one row for each grid point, dx outer, dy middle and angles inner: the image padded by half its size, a bilinear rotation about the center, a separate bilinear translation and a crop to the center, as in the reference code of Engstrom and others. |
+<!-- END generated interpretation scores reply -->
+
+For `occlude`, each pixel in the square takes the value of `fill` on every channel.
 
 Row 0 of an `affine` batch is the natural input, and it is not a grid point. Each next row rotates the input about its center by the angle in degrees, then translates it by `dx` and `dy` pixels, with two bilinear resamples. Engstrom and others, "Exploring the Landscape of Spatial Robustness" (ICML 2019), Section 5, give the MNIST grid: translations of at most 3 pixels and rotations of at most 30 degrees, with 5, 5 and 31 equally spaced values (775 grid points), and zero fill. The paper does not give the resampling. Thus the resampling follows the authors' reference code, `MadryLab/adversarial_spatial` at commit `a1c9e36` (`resnet.py`, lines 40 to 49). The image is padded by half its size on each side (14 pixels for MNIST, as the code pads 16 for 32), rotated about its center, translated with a separate bilinear resample, and cropped back to its center. Thus content that the rotation moves out of the frame can come back with the translation. A positive angle turns the image counterclockwise as displayed, and a positive `dx` or `dy` moves it right or down, as in that code. Samples outside the padded image take `fill` in both resamples.
 
