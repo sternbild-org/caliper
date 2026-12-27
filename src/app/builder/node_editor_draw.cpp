@@ -1359,9 +1359,9 @@ void draw_node_editor_graph(NodeEditorState& state, const caliper_builder::bluep
                             std::string btn_label = bp_control->bind;
                             bool active_btn = false;
                             if (bp_control->bind == "run:pause" && live->run.attached) {
-                                const bool pausing = live->run.state == "pausing";
-                                active_btn = pausing || live->run.state == "paused";
-                                btn_label = pausing ? "Stop" : active_btn ? "Resume" : "Pause";
+                                const auto button = caliper_builder::run_pause_button(live->run);
+                                active_btn = button.resumes;
+                                btn_label = button.label;
                             }
                             const bool enabled = tgt && blueprint_button_disabled_reason(*tgt, live->run).empty();
                             const auto btn = draw_node_live_button("graph:live:" + node.key + ":trigger",

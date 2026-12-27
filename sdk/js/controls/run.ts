@@ -33,16 +33,20 @@ export function sendControl(client: StreamClient | null, req: ControlRequest,
   });
 }
 
+function resumesRun(run: RunInfo): boolean {
+  return run.state === 'paused' || run.state === 'pausing';
+}
+
 export class RunBar {
   readonly el = document.createElement('span');
   private readonly badge = document.createElement('span');
   private readonly toggleBtn = document.createElement('button');
   private readonly stepBtn = document.createElement('button');
-  private stopStatus = '';
-  private stopRequest: symbol | null = null;
-  private stopClient: StreamClient | null = null;
-  private stopRun: RunInfo | null = null;
-  private stopSession = '';
+  private resumeStatus = '';
+  private resumeRequest: symbol | null = null;
+  private resumeClient: StreamClient | null = null;
+  private resumeRun: RunInfo | null = null;
+  private resumeSession = '';
 
   /**
    * client gives the current client; buttons: show Pause or Resume and Step
@@ -59,7 +63,7 @@ export class RunBar {
     this.stepBtn.textContent = 'Step';
     this.toggleBtn.addEventListener('click', () => {
       const run = this.client()?.controls?.run;
-      void (run && (run.state === 'paused' || run.state === 'pausing') ? this.resume() : this.pause());
+      void (run && resumesRun(run) ? this.resume() : this.pause());
     });
     this.stepBtn.addEventListener('click', () => void this.step(1));
     this.el.append(this.badge, this.toggleBtn, this.stepBtn);
@@ -72,20 +76,20 @@ export class RunBar {
   }
 
   pause(): Promise<ControlReplyMsg | null> {
-    if (this.stopRequest) return Promise.resolve(null);
-    this.stopStatus = '';
+    if (this.resumeRequest) return Promise.resolve(null);
+    this.resumeStatus = '';
     return sendControl(this.client(), { op: 'pause' }, this.onReply);
   }
 
   async resume(): Promise<ControlReplyMsg | null> {
-    if (this.stopRequest) return null;
+    if (this.resumeRequest) return null;
     const client = this.client();
     const request = client?.controls?.run.state === 'pausing' ? Symbol() : null;
     if (request) {
-      this.stopRequest = request;
-      this.stopClient = client;
-      this.stopSession = `${client?.session?.id ?? ''}/${client?.session?.start_unix_ms ?? 0}`;
-      this.stopStatus = 'Stop requested.';
+      this.resumeRequest = request;
+      this.resumeClient = client;
+      this.resumeSession = `${client?.session?.id ?? ''}/${client?.session?.start_unix_ms ?? 0}`;
+      this.resumeStatus = 'Resume requested.';
       this.update();
     }
     let reply: ControlReplyMsg | null = null;
@@ -93,18 +97,18 @@ export class RunBar {
       return reply = await sendControl(client, { op: 'resume' }, this.onReply);
     } finally {
       this.update();
-      if (request && request === this.stopRequest) {
-        this.stopRequest = null;
-        this.stopRun = client?.controls?.run ?? null;
-        this.stopStatus = reply?.status === 'ok' ? 'Stopped.' : reply?.error?.message ?? 'Stop is unavailable.';
+      if (request && request === this.resumeRequest) {
+        this.resumeRequest = null;
+        this.resumeRun = client?.controls?.run ?? null;
+        this.resumeStatus = reply?.status === 'ok' ? 'Resumed.' : reply?.error?.message ?? 'Resume is unavailable.';
         this.update();
       }
     }
   }
 
   step(n = 1): Promise<ControlReplyMsg | null> {
-    if (this.stopRequest) return Promise.resolve(null);
-    this.stopStatus = '';
+    if (this.resumeRequest) return Promise.resolve(null);
+    this.resumeStatus = '';
     return sendControl(this.client(), { op: 'step', count: Math.max(1, Math.floor(n)) }, this.onReply);
   }
 
@@ -114,12 +118,12 @@ export class RunBar {
     const access = c?.controlAccess?.();
     const run = access?.shown ? c?.controls?.run : null;
     const session = `${c?.session?.id ?? ''}/${c?.session?.start_unix_ms ?? 0}`;
-    if (c !== this.stopClient || session !== this.stopSession || !run || c?.state !== 'open'
-        || (!this.stopRequest && run !== this.stopRun)) {
-      this.stopRequest = null;
-      this.stopStatus = '';
+    if (c !== this.resumeClient || session !== this.resumeSession || !run || c?.state !== 'open'
+        || (!this.resumeRequest && run !== this.resumeRun)) {
+      this.resumeRequest = null;
+      this.resumeStatus = '';
     }
-    const text = this.stopStatus || runText(run);
+    const text = this.resumeStatus || runText(run);
     this.badge.textContent = text;
     this.badge.hidden = !text;
     this.badge.dataset.state = run?.state ?? 'none';
@@ -130,13 +134,13 @@ export class RunBar {
       return;
     }
     this.el.hidden = false;
-    const paused = run.state === 'paused' || run.state === 'pausing';
-    this.toggleBtn.textContent = run.state === 'pausing' ? 'Stop' : paused ? 'Resume' : 'Pause';
+    const resume = resumesRun(run);
+    this.toggleBtn.textContent = resume ? 'Resume' : 'Pause';
     const why = !access.allowed ? access.reason : run.state === 'none' ? 'The script has no checkpoint' :
       run.state === 'finished' ? 'Start a new run.' : '';
     for (const b of [this.toggleBtn, this.stepBtn]) {
-      b.disabled = !!why || this.stopRequest !== null;
-      b.title = why || (b === this.stepBtn ? 'Run one step, then pause' : run.state === 'pausing' ? 'Cancel the pause' : paused ? 'Resume the run' : 'Pause the run at its next checkpoint');
+      b.disabled = !!why || this.resumeRequest !== null;
+      b.title = why || (b === this.stepBtn ? 'Run one step, then pause' : run.state === 'pausing' ? 'Cancel the pause' : resume ? 'Resume the run' : 'Pause the run at its next checkpoint');
     }
   }
 }

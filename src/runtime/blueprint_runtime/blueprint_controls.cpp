@@ -338,10 +338,6 @@ bool draw_slider_component(const blueprint::Control& c, const blueprint::Control
     return false;
 }
 
-bool resumes_run(const cb::RunState& run) {
-    return run.state == "paused" || run.state == "pausing";
-}
-
 bool draw_button_component(const blueprint::Control& c, const blueprint::ControlTarget& t, const ImRect& rect,
                            const BlueprintLook& look, BlueprintLiveHost& host) {
     const LibraryUiComponent* comp = find_library_ui_component(control_component_name(blueprint::ControlKind::button));
@@ -357,7 +353,7 @@ bool draw_button_component(const blueprint::Control& c, const blueprint::Control
         bind_name = t.name;
     } else if (t.kind == blueprint::ControlTarget::Kind::run_pause) {
         bind_kind = "run_pause";
-        bind_name = resumes_run(st) ? "resume" : "pause";
+        bind_name = cb::run_pause_button(st).op;
     } else {
         why = "A button binds an action or run:pause.";
     }
@@ -425,7 +421,7 @@ std::string blueprint_button_disabled_reason(const blueprint::ControlTarget& t, 
 
 std::string blueprint_button_label(const caliper_builder::blueprint::Control& control, const caliper_builder::RunState& state) {
     const blueprint::ControlTarget t = target_of(control.bind);
-    if (t.kind == blueprint::ControlTarget::Kind::run_pause) return resumes_run(state) ? "Resume" : "Pause";
+    if (t.kind == blueprint::ControlTarget::Kind::run_pause) return cb::run_pause_button(state).label;
     std::string label = control.title.value_or(control.id);
     if (t.kind != blueprint::ControlTarget::Kind::action) return label;
     const cb::RunAction* a = state.attached ? find_action(state, t.name) : nullptr;

@@ -78,6 +78,18 @@ struct RunState {
     bool stop_pending = false; // Only an unanswered cancellation blocks the next run transition.
 };
 
+// A press cancels a pending pause or releases a checkpoint. Both send resume.
+struct RunPauseButton {
+    const char* label;
+    const char* op;
+    bool resumes;
+};
+
+inline RunPauseButton run_pause_button(const RunState& run) {
+    if (run.state == "paused" || run.state == "pausing") return {"Resume", "resume", true};
+    return {"Pause", "pause", false};
+}
+
 // A reading of the run, and the step that it was measured at.
 struct RunSample {
     double value;

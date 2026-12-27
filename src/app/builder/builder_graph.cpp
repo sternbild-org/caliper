@@ -183,9 +183,8 @@ bool BuilderPane::graph_trigger_live_control(const std::string& control_id) {
     inv.source_panel = control_id;
     inv.control_attachment = live.attachment;
     if (ctl->bind == "run:pause") {
-        const auto& state = live.run.state;
         inv.name = "run.pause";
-        inv.args = {{"op", state == "paused" || state == "pausing" ? "resume" : "pause"}};
+        inv.args = {{"op", cb::run_pause_button(live.run).op}};
     } else if (ctl->bind.rfind("action:", 0) == 0) {
         inv.name = "run.action";
         inv.args = {{"name", ctl->bind.substr(7)}};
