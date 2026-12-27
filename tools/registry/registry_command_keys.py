@@ -15,6 +15,7 @@ else:
 # Each binding selects a complete schema or a record inside it. The schema
 # supplies the keys, including those of the items of a list or map.
 FRAGMENTS = (
+    "png", "guard_entry",
     "guard_usage",
     "cursor_source", "diagnostic", "intervention", "intervention_point",
     "step_summary",
@@ -55,7 +56,7 @@ def _record(schema: dict[str, Any]) -> dict[str, Any]:
 VALUES = {
     "AppDetachResult": ("end",),
     "BlueprintCheckArgs": ("sizes",),
-    "BlueprintCheckGesture": ("op", "button", "dt"),
+    "BlueprintCheckGesture": ("op", "button", "dt", "fx", "fy", "fx2", "fy2"),
     "InstrumentListResult": ("origin",),
     "LayoutPlaceArgs": ("where",),
     "PageSave": ("state",),
@@ -74,7 +75,7 @@ VALUES = {
 
 # A handler can read the same key from more than one child record.
 CHILDREN = {
-    "blueprint.check": ("lint",),
+    "blueprint.check": ("lint", "panels", "replay", "checks"),
     "data.import": ("loaders", "refused"),
     "instrument.list": ("instruments",),
     "panel.data": ("state", "source_gate"),
@@ -98,7 +99,10 @@ def _keys(name: str, fields: dict[str, Any]) -> list[str]:
             if attr in prop:
                 suffix = attr[0].upper() + attr[1:]
                 value = float(prop[attr]) if prop["type"] == "number" else prop[attr]
-                if isinstance(value, str):
+                if name == "BlueprintCheckGesture" and field in ("fx", "fy", "fx2", "fy2"):
+                    # The renderer clamps the fractional coordinates as floats.
+                    lines.append(f"    static constexpr float {key}{suffix} = {value}f;")
+                elif isinstance(value, str):
                     lines.append(f"    static constexpr char {key}{suffix}[] = {json.dumps(value)};")
                 else:
                     lines.append(f"    static constexpr auto {key}{suffix} = {value};")

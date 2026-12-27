@@ -22,6 +22,7 @@
 // that the text panel and the readout can share them once blueprint_annotations.h
 // declares them.
 #include "runtime/blueprint_runtime/blueprint_annotations.h"
+#include "core/command_keys.gen.h"
 #include "core/events_gen.h"
 #include "runtime/ui/sternbild_theme.h"
 
@@ -43,6 +44,8 @@
 #include <vector>
 
 namespace caliper_host {
+
+namespace cmd = caliper_builder::cmd;
 
 namespace event_field = caliper_builder::event_field;
 
@@ -232,7 +235,10 @@ void AnnotationInput::pick(const std::string& panel, const std::string& id, doub
         click.name = "annotation.pick";
         click.origin = caliper_builder::CommandOrigin::ui;
         click.source_panel = panel;
-        click.args = json{{"panel", panel}, {"id", id}, {"x", x}, {"y", y}};
+        click.args = json{{cmd::AnnotationPickArgs::kPanel, panel},
+                          {cmd::AnnotationPickArgs::kId, id},
+                          {cmd::AnnotationPickArgs::kX, x},
+                          {cmd::AnnotationPickArgs::kY, y}};
         published_->commands.push_back(std::move(click));
         return;
     }

@@ -3,6 +3,18 @@
 
 namespace caliper_builder::cmd {
 
+struct Png {
+    static constexpr char kPngBase64[] = "png_base64";
+    static constexpr char kWidth[] = "width";
+    static constexpr char kHeight[] = "height";
+};
+
+struct GuardEntry {
+    static constexpr char kUsed[] = "used";
+    static constexpr char kLimit[] = "limit";
+    static constexpr char kRatio[] = "ratio";
+};
+
 struct GuardUsage {
     static constexpr char kMemoryBytes[] = "memory_bytes";
     static constexpr char kFrameHostBytes[] = "frame_host_bytes";
@@ -330,9 +342,17 @@ struct BlueprintCheckGesture {
     static constexpr char kY2[] = "y2";
     static constexpr char kPanel[] = "panel";
     static constexpr char kFx[] = "fx";
+    static constexpr float kFxMinimum = 0.0f;
+    static constexpr float kFxMaximum = 1.0f;
     static constexpr char kFy[] = "fy";
+    static constexpr float kFyMinimum = 0.0f;
+    static constexpr float kFyMaximum = 1.0f;
     static constexpr char kFx2[] = "fx2";
+    static constexpr float kFx2Minimum = 0.0f;
+    static constexpr float kFx2Maximum = 1.0f;
     static constexpr char kFy2[] = "fy2";
+    static constexpr float kFy2Minimum = 0.0f;
+    static constexpr float kFy2Maximum = 1.0f;
     static constexpr char kButton[] = "button";
     static constexpr auto kButtonMinimum = 0;
     static constexpr auto kButtonMaximum = 2;
@@ -433,6 +453,27 @@ struct BlueprintCheckResult {
     static constexpr char kWhere[] = "where";
     static constexpr char kLine[] = "line";
     static constexpr char kColumn[] = "column";
+    static constexpr char kId[] = "id";
+    static constexpr char kPrimitive[] = "primitive";
+    static constexpr char kWidth[] = "width";
+    static constexpr char kHeight[] = "height";
+    static constexpr char kPngBase64[] = "png_base64";
+    static constexpr char kFrameMs[] = "frame_ms";
+    static constexpr char kRuntimeError[] = "runtime_error";
+    static constexpr char kSourcesReady[] = "sources_ready";
+    static constexpr char kSourcesBound[] = "sources_bound";
+    static constexpr char kLoading[] = "loading";
+    static constexpr char kEmptyState[] = "empty_state";
+    static constexpr char kPartialFrame[] = "partial_frame";
+    static constexpr char kShownStep[] = "shown_step";
+    static constexpr char kNanSources[] = "nan_sources";
+    static constexpr char kStep[] = "step";
+    static constexpr char kOp[] = "op";
+    static constexpr char kChangedPanels[] = "changed_panels";
+    static constexpr char kMutatedLinks[] = "mutated_links";
+    static constexpr char kLinkedChanged[] = "linked_changed";
+    static constexpr char kAnimSettled[] = "anim_settled";
+    static constexpr char kFixture[] = "fixture";
 };
 
 struct BlueprintValidateResult {
