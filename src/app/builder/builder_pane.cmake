@@ -143,7 +143,9 @@ if(BUILD_TESTS AND TARGET doctest::doctest)
             ${CMAKE_SOURCE_DIR}/src/runtime/loading/workspace_loading.cpp
             ${CMAKE_SOURCE_DIR}/src/app/pages/workspace_tabs.cpp
             ${_pane_dir}/instrument_actions.cpp
+            ${_pane_dir}/save_prompt.cpp
             ${_pane_dir}/save_prompt_view.cpp
+            ${_pane_dir}/tests/test_save_prompt.cpp
             ${_pane_dir}/tests/test_save_prompt_view.cpp
             ${CMAKE_SOURCE_DIR}/src/app/pages/instrument_page.cpp)
         target_link_libraries(caliper_builder_pane_tests PRIVATE caliper_blueprint_page_layout caliper_api_session)
