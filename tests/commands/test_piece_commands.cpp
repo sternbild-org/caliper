@@ -87,8 +87,8 @@ TEST_CASE("pieces: piece.check binds each derive pass alone, at most 8 storage b
         "fn copy(@builtin(local_invocation_index) i: u32) {\n    part[i] = w[i];\n    workgroupBarrier();\n"
         "    row[i] = part[63u - i];\n}\n";
     r = ok(*s, "piece.check", {{"piece", shared}});
-    CHECK(r["ok"] == false);
-    CHECK(has_code(r["messages"], "program.workgroup_memory"));
+    INFO(r.dump());
+    CHECK(r["ok"] == true);
     json drawn = {{"name", "sums"},
                   {"draw",
                    {{"camera", "none"},
@@ -98,24 +98,22 @@ TEST_CASE("pieces: piece.check binds each derive pass alone, at most 8 storage b
                       {{"kind", "render"}, {"fragment", "fs"}}}}}},
                   {"files",
                    {{"draw",
-                     "var<workgroup> part: array<f32, 64>;\n@compute @workgroup_size(64)\n"
+                     "var<workgroup> part: array<f32, 4096>;\n@compute @workgroup_size(64)\n"
                      "fn sum(@builtin(local_invocation_index) i: u32) {\n    part[i] = f32(i);\n"
                      "    workgroupBarrier();\n    acc[i] = part[63u - i];\n}\n"
                      "@fragment\nfn fs(in: CaliperFullscreen) -> @location(0) vec4<f32> {\n"
                      "    return vec4<f32>(acc[0], in.uv, 1.0);\n}\n"}}}};
     r = ok(*s, "piece.check", {{"piece", drawn}});
-    CHECK(r["ok"] == false);
-    REQUIRE(has_code(r["messages"], "program.workgroup_memory"));
-    for (const json& m : r["messages"])
-        if (m["code"] == "program.workgroup_memory") CHECK(m["where"] == "draw.passes[0]");
-    // The same pass without workgroup memory checks.
-    drawn["files"]["draw"] =
-        "@compute @workgroup_size(64)\nfn sum(@builtin(local_invocation_index) i: u32) {\n    acc[i] = f32(i);\n}\n"
-        "@fragment\nfn fs(in: CaliperFullscreen) -> @location(0) vec4<f32> {\n"
-        "    return vec4<f32>(acc[0], in.uv, 1.0);\n}\n";
-    r = ok(*s, "piece.check", {{"piece", drawn}});
     INFO(r.dump());
     CHECK(r["ok"] == true);
+    // One value more is over WebGPU's maxComputeWorkgroupStorageSize of 16,384 bytes.
+    std::string& over = drawn["files"]["draw"].get_ref<std::string&>();
+    over.replace(over.find("4096"), 4, "4097");
+    r = ok(*s, "piece.check", {{"piece", drawn}});
+    CHECK(r["ok"] == false);
+    REQUIRE(has_code(r["messages"], "program.over_web_limits"));
+    for (const json& m : r["messages"])
+        if (m["code"] == "program.over_web_limits") CHECK(m["where"] == "draw.passes[0]");
 }
 
 TEST_CASE("pieces: piece.update writes the next version, and saved versions never change") {

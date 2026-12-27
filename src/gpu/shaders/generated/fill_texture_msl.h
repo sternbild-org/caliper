@@ -3,7 +3,7 @@
 //
 // The MSL of the program fill_texture, assembled from
 //   src/gpu/shaders/compute/fill_texture.wgsl
-// Translated with Naga 30.0.2.
+// Translated with Naga 31.0.1.
 
 #pragma once
 

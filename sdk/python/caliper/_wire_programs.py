@@ -399,9 +399,9 @@ def _interventions(v) -> bool:
             and _list_of(_active_entry, MAX_INTERVENTIONS)(v.get("active")))
 
 
-def _piece_pin(v) -> bool:
-    """The pin of a piece: ``name`` ([a-z][a-z0-9_]*, at most 32 bytes), ``version`` (1 to
-    1,000,000), ``hash`` ("sha256:" and 64 lowercase hex digits) and optional ``from``
+def _library_pin(v) -> bool:
+    """A SCENE_UPDATE library pin has a name and version. Its optional keys are
+    ``hash`` ("sha256:" and 64 lowercase hex digits) and ``from``
     (``library``, ``workspace`` or ``inline``)."""
     if not _obj(v):
         return False
@@ -409,17 +409,13 @@ def _piece_pin(v) -> bool:
     return (isinstance(name, str) and 0 < len(name) <= PIECE_NAME_MAX and name.isascii()
             and name[0] in _PIECE_HEAD and all(c in _PIECE_TAIL for c in name)
             and _int_in(1, PIECE_VERSION_MAX)(v.get("version"))
-            and isinstance(h, str) and h.startswith("sha256:") and _sha256_hex(h[len("sha256:"):])
+            and (h is None or isinstance(h, str) and h.startswith("sha256:") and _sha256_hex(h[len("sha256:"):]))
             and (fr is None or fr in ("library", "workspace", "inline")))
 
 
-def _library_pin(v) -> bool:
-    """The pin of a library piece in the piece form of SCENE_UPDATE: ``name`` and ``version``
-    as in :func:`_piece_pin`, and ``hash`` optional. The viewer draws its own library piece of
-    that name and version, whose version names the layout of its resources."""
-    if not _obj(v):
-        return False
-    return _piece_pin(dict(v, hash=v.get("hash", "sha256:" + "0" * 64)))
+def _piece_pin(v) -> bool:
+    """A PROGRAM instance requires the hash that SCENE_UPDATE can omit."""
+    return _library_pin(v) and v.get("hash") is not None
 
 
 def _binding(v) -> bool:

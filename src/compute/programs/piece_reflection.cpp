@@ -27,6 +27,7 @@ namespace {
 
 constexpr std::uint32_t kInvocationsMax = 256;             // WebGPU's maxComputeInvocationsPerWorkgroup
 constexpr std::uint32_t kWorkgroupAxisMax[3] = {256, 256, 64};
+constexpr std::uint32_t kWorkgroupBytesMax = 16384;        // WebGPU's maxComputeWorkgroupStorageSize
 constexpr std::uint32_t kInterStageMax = 16;               // WebGPU's maxInterStageShaderVariables
 constexpr std::uint32_t kStageStorageMax = 8;              // WebGPU's maxStorageBuffersPerShaderStage
 
@@ -68,13 +69,10 @@ Verdict check_entry(const Reflection& r, const std::string& name, EntryStage sta
                           "A workgroup of " + name + " has " + std::to_string(invocations) +
                               " invocations, above WebGPU's 256.",
                           where);
-        // The Metal hosts give a compute pass no threadgroup memory, thus a var<workgroup> would
-        // read zero there and its values in a browser: the piece is refused in every host.
-        if (e.workgroup_memory > 0)
-            return refuse(kProgramWorkgroupMemory,
+        if (e.workgroup_memory > kWorkgroupBytesMax)
+            return refuse(kProgramOverWebLimits,
                           "The entry point " + name + " uses " + std::to_string(e.workgroup_memory) +
-                              " bytes of var<workgroup>, which a pass of a piece cannot have; keep partial results "
-                              "in a private resource or a draw buffer.",
+                              " bytes of var<workgroup>, above WebGPU's 16384.",
                           where);
         return {};
     }

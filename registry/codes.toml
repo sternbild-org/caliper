@@ -1409,7 +1409,7 @@ copies = [
 ]
 
 [entries."caliper.no_api_file"]
-summary = "The Caliper AI client finds no `api.json` file on disk."
+summary = "The Caliper AI client finds no file at the path of `api.json`, or it cannot read the file. In the first case, Caliper API does not run, or it runs and could not write the file."
 source = "sdk/python/caliper/agent/caliper_api.py"
 status = "active"
 copies = [
@@ -3023,7 +3023,7 @@ copies = [
 ]
 
 [entries."mcp.no_api_file"]
-summary = "Caliper MCP finds no `api.json` file because Caliper App does not run with `--api`."
+summary = "Caliper MCP finds no file at the path of `api.json`. Caliper API does not run, or it runs and could not write the file."
 source = "src/agent/mcp/api_file.cpp"
 status = "active"
 copies = [
@@ -4076,13 +4076,11 @@ copies = [
 ]
 
 [entries."program.workgroup_memory"]
-summary = "A compute entry point declares `var<workgroup>` shared memory, which the piece sandbox forbids."
+summary = "Former refusal of each `var<workgroup>` variable in a pass of a piece. A pass can now use 16,384 bytes of workgroup memory."
 source = "src/compute/programs/pieces.h"
-status = "active"
-copies = [
-    { file = "src/compute/programs/pieces.h", pattern = '\bcaliper_codes::kProgramWorkgroupMemory\b' },
-    { file = "src/compute/producer/producer_runtime.inc", pattern = '\bcaliper_codes::kProgramWorkgroupMemory\b' },
-]
+status = "retired"
+replaced_by = "program.over_web_limits"
+copies = []
 
 [entries."program.writes_input"]
 summary = "A program declares a training input tensor with write access instead of `var<storage, read>`."

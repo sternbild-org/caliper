@@ -3295,6 +3295,17 @@ copies = [
     { file = "src/compute/programs/piece_reflection.cpp", pattern = 'kInterStageMax = (?P<value>\d+);' },
 ]
 
+[limit.wgsl_workgroup_bytes_max]
+summary = "Maximum bytes of `var<workgroup>` variables that one compute pass of a piece uses."
+source = "Matches WebGPU standard default maxComputeWorkgroupStorageSize of 16384."
+status = "active"
+class = "input_safety"
+value = 16384
+copies = [
+    { file = "src/compute/programs/piece_reflection.cpp", pattern = 'kWorkgroupBytesMax = (?P<value>\d+);' },
+    { file = "src/compute/producer/producer_runtime.inc", pattern = 'kPassWorkgroupBytesMax = (?P<value>\d+);' },
+]
+
 [limit.wgsl_stage_storage_buffers_max]
 summary = "Maximum storage buffers bound in a single WGSL shader stage."
 source = "Matches WebGPU standard default maxStorageBuffersPerShaderStage of 8."
@@ -6520,6 +6531,26 @@ copies = [
     { file = "sdk/python/caliper/_programs.py", pattern = '^COST_SAMPLES = (?P<value>\d+)\b' },
     { file = "sdk/python/caliper/_programs.py", pattern = '^RATE_PASSES = (?P<value>\d+)\b' },
     { file = "sdk/python/caliper/_programs.py", pattern = '^VIEW_SAMPLES = (?P<value>\d+)\b' },
+]
+
+[limit.py_cadence_pattern_steps]
+summary = "Most recent steps without a pass in which the cadence looks for a repeated pattern of the step times."
+source = "Five steps for each phase of the longest period, because phase dispersion minimization loses accuracy with more bins (Stellingwerf 1978, section II f)."
+status = "active"
+class = "tuning"
+value = 500
+copies = [
+    { file = "sdk/python/caliper/_programs.py", pattern = '^PATTERN_STEPS = (?P<value>\d+)\b' },
+]
+
+[limit.py_cadence_pattern_period_max]
+summary = "Longest period in steps that the cadence looks for in the step times."
+source = "Many training loops report the loss at each 100th step, as the quickstart tutorial of PyTorch does."
+status = "active"
+class = "tuning"
+value = 100
+copies = [
+    { file = "sdk/python/caliper/_step_pattern.py", pattern = '^PATTERN_PERIOD_MAX = (?P<value>\d+)\b' },
 ]
 
 [limit.py_cadence_change_band]
