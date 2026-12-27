@@ -2350,6 +2350,7 @@ struct DrawnPad : Pen {
     UiPanelDrawOutput out;
     std::string press;      // the control to press by its name
     bool pressed = false;   // the app acknowledged the press in this frame
+    bool can_evaluate = true;
 
     DrawnPad() : Pen(true) {
         ImGui::GetIO().DisplaySize = {520, 700};
@@ -2367,7 +2368,7 @@ struct DrawnPad : Pen {
         place.current = control->current;
         auto now = input(group.pad);
         now.frame = ImGui::GetFrameCount();
-        now.can_evaluate = true;
+        now.can_evaluate = can_evaluate;
         place.intake = [&](const auto& frame, auto& result) { return control->intake(frame, result, -1); };
         out = UiLivePanel::draw_linked(pad, {12, 12}, {492, 632}, now, {}, place);
         control->accept_input(false);
@@ -2414,6 +2415,37 @@ TEST_CASE("Digit Canvas acknowledges a named press in the frame that takes its e
         CHECK(p.control->revision() == edits);
     }
     CHECK(p.control->pixels() == std::vector<float>(784));
+}
+
+// The worker of the pad tells the press which controls its frames have.
+TEST_CASE("A press on a control that the Digit Canvas does not offer ends") {
+    DrawnPad p;
+    ControlPress request;
+    std::string control = "ui:" + p.group.pad + ":", why;
+    SUBCASE("The pad has no such control") {
+        control += "Undo";
+        why = "the blueprint page has no such control, and the app has no open work. It has ";
+        for (const auto* name : {"0", "1", "2", "3", "4", "5", "6", "7", "8", "9", "Center", "Clear"})
+            why += (*name == '0' ? "ui:" : ", ui:") + p.group.pad + ":" + name;
+    }
+    SUBCASE("The pad cannot use the model") {
+        p.can_evaluate = false;
+        control += "Clear";
+        why = "the control is disabled, and the app has no open work";
+    }
+    const auto draw = [&](const std::vector<OpenWork>& work) {
+        request.offer(control);
+        p.draw();
+        return request.answer("blueprint", work);
+    };
+    for (int frames = 0; frames < 3; ++frames)
+        p.surface.until([&] {
+            CHECK(draw({{"a command job"}}).error.empty());
+            return p.out.published;
+        });
+    ControlPress::Answer last;
+    p.surface.until([&] { last = draw({}); return !last.error.empty(); });
+    CHECK(last.error == "press " + control + ": " + why);
 }
 
 TEST_CASE_TEMPLATE("Live Stroke Evidence follows the steps of the model with the same ink", Input, ReplayInput, FrameInput) {

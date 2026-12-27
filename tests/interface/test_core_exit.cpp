@@ -9,6 +9,8 @@
 
 #include <filesystem>
 #include <fstream>
+#include <iterator>
+#include <string>
 
 TEST_CASE("embed/exit: a program that ends with a live core keeps its exit code and its stored rows") {
     const std::filesystem::path dir = caliper_test::unique_temp_path("core_exit");
@@ -26,8 +28,14 @@ TEST_CASE("embed/exit: a program that ends with a live core keeps its exit code 
     REQUIRE_MESSAGE(child, error);
     std::int64_t code = 0;
     REQUIRE(child->wait(&code));
-    std::ifstream output(host.output);
-    INFO(std::string(std::istreambuf_iterator<char>(output), {}));
+    // INFO reads its value only at a failure, thus the text is read here. The stream closes before the
+    // folder goes away, because Windows does not remove a file that is open.
+    std::string output;
+    {
+        std::ifstream file(host.output);
+        output.assign(std::istreambuf_iterator<char>(file), {});
+    }
+    INFO(output);
     CHECK(code == 7);
 
     caliper_host::MetricsStore metrics;

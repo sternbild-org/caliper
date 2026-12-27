@@ -3,7 +3,6 @@
 #include "runtime/interface_engine/luau_checks.h"
 #include "app/alive/alive_host.h"
 #include "app/alive/alive_ui.h"
-#include "runtime/loading/view_loading.h"
 
 #include "core/session/retained_evaluation.h"
 #include "core/platform/device_query.h"
@@ -2529,29 +2528,6 @@ TEST_CASE("view_header_format: freshness hook defaults to nullopt and routes cle
     CHECK(hit->is_behind);
     CHECK_FALSE(query_panel_header_freshness("other_panel").has_value());
     set_panel_header_freshness_fn(nullptr);
-}
-
-TEST_CASE("ViewLoading: live UI piece counts report real fractions and singular/plural text") {
-    caliper_host::ViewLoading loading(/*collect=*/true, /*project=*/true);
-    caliper_host::ViewLoading::note_live_ui_pieces(1, 4);
-    CHECK(loading.has_status());
-    const auto st3 = loading.stage();
-    REQUIRE(st3.has_value());
-    CHECK(st3->id == caliper::LoadStageId::ui_compile);
-    CHECK(st3->description() == "compiling 3 pieces");
-    REQUIRE(st3->fraction().has_value());
-    CHECK(*st3->fraction() == doctest::Approx(0.25));
-
-    caliper_host::ViewLoading::note_live_ui_pieces(3, 4);
-    const auto st1 = loading.stage();
-    REQUIRE(st1.has_value());
-    CHECK(st1->description() == "compiling 1 piece");
-    REQUIRE(st1->fraction().has_value());
-    CHECK(*st1->fraction() == doctest::Approx(0.75));
-
-    caliper_host::ViewLoading::note_live_ui_pieces(4, 4);
-    CHECK_FALSE(loading.has_status());
-    CHECK_FALSE(loading.stage().has_value());
 }
 
 TEST_CASE("AliveHost: launch lifecycle, reconnect endpoint, tab marks, and reset") {

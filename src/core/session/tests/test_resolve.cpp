@@ -8,6 +8,7 @@
 #include <core/session/resolve.h>
 #include <core/session/session.h>
 #include <core/session/values.h>
+#include <core/session/window_rows.h>
 
 #include <doctest/doctest.h>
 
@@ -16,6 +17,7 @@
 #include <cstring>
 #include <limits>
 #include <map>
+#include <random>
 
 using namespace caliper_builder;
 using namespace session_test;
@@ -1217,4 +1219,81 @@ TEST_CASE("guard: a keyed evaluation reply is on demand and in range at a held c
     // A keyed reply view gets the panel states of eval.reply.
     CHECK(states.at("live:eval.reply.scan") == states.at("live:eval.reply"));
     CHECK(states.at("live:eval.reply.a.b-c_1") == states.at("live:eval.reply"));
+}
+
+TEST_CASE("the rows that a page keeps give the window that a read without rows gives, and an old window stays as it was") {
+    const auto source = [](const std::string& id, const std::string& transform) {
+        return "[[source]]\nid = \"" + id + "\"\nfrom = \"act\"\ntransform = [" + transform + "]\n" +
+               panel_text(id, "histogram", "values = \"" + id + "\"");
+    };
+    const std::string window = "{ op = \"window\" }";
+    const std::string row = "{ op = \"slice\", axis = 1, index = 1 }", mean = "{ op = \"reduce\", axis = -1, fn = \"mean\" }";
+    const blueprint::ParseResult parsed = blueprint::parse_toml(
+        "caliper_blueprint = 4\n[[source]]\nid = \"act\"\ncatalog = \"live:act\"\nhistory = 40\n" +
+        source("all", window) + source("newest", "{ op = \"window\", steps = 8 }") +
+        source("range", "{ op = \"window\", start = 20, stop = 90 }") +
+        // These steps read each row alone.
+        source("row", window + ", " + row) + source("mean", window + ", " + row + ", " + mean) +
+        source("scaled", window + ", { op = \"normalise\", mode = \"softmax\", axis = 2 }") +
+        // These read other rows, or come after such a step.
+        source("total", window + ", " + row + ", { op = \"reduce\", axis = 0, fn = \"sum\" }") +
+        source("last", window + ", { op = \"slice\", axis = -3, index = 0 }, " + mean) +
+        source("scale_all", window + ", { op = \"normalise\", mode = \"minmax\" }"));
+    INFO((parsed.diagnostics.empty() ? std::string() : parsed.diagnostics.front().message));
+    REQUIRE(parsed.ok());
+    const blueprint::Blueprint& s = parsed.blueprint;
+    StoreOpen opened = LoaderStore::open(fresh_dir("resolve-window-rows"));
+    REQUIRE(opened.error.ok());
+    auto live = std::make_shared<LiveFake>();
+    DataSources sources;
+    sources.set(CatalogKind::live, live);
+    StepHistory history;
+    history.configure(s);
+    std::mt19937 choice(7);   // a fixed seed, thus each run makes the same changes
+    std::int64_t step = 0;
+    float fill = 0;
+    std::int64_t columns = 3;
+    const auto put = [&](std::int64_t at) {
+        TensorResult value = TensorData::allocate(DType::f32, {2, columns});
+        REQUIRE(value.error.ok());
+        for (std::int64_t i = 0; i < 2 * columns; ++i) reinterpret_cast<float*>(value.tensor.mutable_data())[i] = ++fill;
+        history.append("live:act", at, value.tensor);
+        if (at < step) return;
+        live->stamp = at;
+        live->put(value.tensor);
+    };
+    std::map<std::string, WindowRows> rows;
+    std::vector<std::pair<TensorData, std::vector<double>>> old;
+    for (int change = 0; change < 400; ++change) {
+        switch (choice() % 8) {
+            case 0: put(step); break;   // the newest step again
+            case 1: put(std::max<std::int64_t>(0, step - static_cast<std::int64_t>(choice() % 12))); break;
+            case 2:
+                if (choice() % 6 == 0) columns = 7 - columns;   // 3 or 4, thus a new stack starts
+                break;
+            case 3: history.select_run(choice() % 6 ? history.run() : history.run() == "a" ? "b" : "a"); break;
+            default: put(step += 1 + static_cast<std::int64_t>(choice() % 2));
+        }
+        const bool held = choice() % 3 == 0;
+        const std::int64_t at = held ? step - static_cast<std::int64_t>(choice() % 20) : step;
+        const ChainContext without{nullptr, &history, at, !held}, with{nullptr, &history, at, !held, &rows};
+        for (const blueprint::Panel& panel : s.panels) {
+            CAPTURE(change);
+            CAPTURE(panel.id);
+            const PanelData a = resolve_panel(s, panel.id, *opened.store, {}, &sources, &with);
+            const PanelData b = resolve_panel(s, panel.id, *opened.store, {}, &sources, &without);
+            REQUIRE(a.error.code == b.error.code);
+            REQUIRE(a.error.message == b.error.message);
+            if (b.error) continue;
+            const SlotData &x = a.slots.at(0), &y = b.slots.at(0);
+            REQUIRE(x.tensor.shape() == y.tensor.shape());
+            REQUIRE(x.tensor.dtype() == y.tensor.dtype());
+            REQUIRE(values_of(x.tensor) == values_of(y.tensor));
+            REQUIRE(values_of(x.steps) == values_of(y.steps));
+            REQUIRE(x.snapshot_step == y.snapshot_step);
+            old.emplace_back(x.tensor, values_of(x.tensor));
+        }
+    }
+    CHECK(old.size() > 1000);
+    for (const auto& [tensor, values] : old) CHECK(values_of(tensor) == values);
 }

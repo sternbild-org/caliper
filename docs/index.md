@@ -4,7 +4,7 @@ Caliper produces live visualizations of machine learning models and draws tensor
 
 Caliper works through several interfaces: the desktop app and the browser, libraries for Python, C++ and JavaScript, and interfaces for agents and tools. The [Interfaces](https://sternbild-org.github.io/caliper/interfaces/) page lists every one with its documentation.
 
-A script can pass tensors to `caliper.show()`, `caliper.points()`, `caliper.series()`, and `caliper.histogram()`. It passes a model to `caliper.watch()`. View calls can skip snapshots when a route is busy. A copy from CUDA to host memory can delay the call.
+A script can pass tensors to `caliper.show()`, `caliper.points()`, `caliper.series()`, and `caliper.histogram()`. It passes a model to `caliper.watch()`. View calls can skip snapshots when a route is busy. A call does not wait for the device, apart from the cases in [Non-Blocking Training](python/network-streaming.md#non-blocking-training).
 
 This repository builds Caliper `0.1.0`. The build also has these technical versions:
 
@@ -32,7 +32,7 @@ Both forms open in the same workspace and attach to a live model run or inspect 
 
 ## Backends
 
-Caliper draws GPU tensors on native desktop backends and streams live views from headless Linux hosts. On macOS, Metal reads PyTorch MPS buffers directly in place without a CPU round trip. On Windows, Vulkan receives CUDA tensor updates straight into device images. On Linux `aarch64`, Caliper Py can send CUDA snapshots to Caliper App or Caliper Web through `caliper._netio`. In a web browser, Caliper JS draws snapshots with WebGPU when available and Canvas 2D otherwise.
+Caliper draws GPU tensors on native desktop backends and streams live views from headless Linux hosts. On macOS, Metal reads PyTorch MPS buffers directly in place without a CPU round trip. On Windows and on Linux with Vulkan, CUDA tensor updates go straight into Vulkan images. On Linux `aarch64`, Caliper Py can send CUDA snapshots to Caliper App or Caliper Web through `caliper._netio`. In a web browser, Caliper JS draws snapshots with WebGPU when available and Canvas 2D otherwise.
 
 Caliper App provides no native fallback renderer. When neither Metal nor Vulkan starts, the app refuses with the backend name and cause ([No Fallback Renderer](instruments/rendering.md#no-fallback-renderer)). The app reports the active transfer path on every image and claims zero-copy only when that path ran ([Rendering](instruments/rendering.md)).
 

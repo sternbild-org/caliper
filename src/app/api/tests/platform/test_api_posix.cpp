@@ -1864,6 +1864,15 @@ static void check_launch_without_commands(const Response& r) {
 }
 #endif
 
+// Reads to the start line of the server. False after a skip message when the machine has no GPU for the shot.
+static bool shot_can_draw(Proc& p) {
+    if (p.read_until("[api] Caliper API on ") || p.text.find("shot cannot draw offscreen") == std::string::npos) return true;
+    const char* require = std::getenv("CALIPER_REQUIRE_GPU");
+    REQUIRE_MESSAGE(!(require && std::string(require) == "1"), p.text);
+    MESSAGE("caliper shot --api: run skipped: no GPU");
+    return false;
+}
+
 TEST_CASE("api: caliper shot --api serves every endpoint as a process and stops on SIGTERM") {
     const char* exe = std::getenv("CALIPER_TEST_CALIPER_EXE");
     const char* instruments = std::getenv("CALIPER_TEST_INSTRUMENTS");
@@ -1882,17 +1891,7 @@ TEST_CASE("api: caliper shot --api serves every endpoint as a process and stops 
                     caliper_test::with_api(t.path, {"shot", "--instruments", instruments, "--launch", "ai.caliperapp.hello-world",
                                                     "--size", "640x400", "--frames", "36000", "--out", out_png}),
                     {"CALIPER_DATA_DIR=" + data}));
-    while (p.text.find("[api] Caliper API on ") == std::string::npos &&
-           p.text.find("shot cannot draw offscreen") == std::string::npos && !p.eof && !p.exited()) {
-        p.read_some(20);
-    }
-    p.read_some(0);
-    if (p.text.find("shot cannot draw offscreen") != std::string::npos) {
-        const char* require = std::getenv("CALIPER_REQUIRE_GPU");
-        REQUIRE_MESSAGE(!(require && std::string(require) == "1"), p.text);
-        MESSAGE("caliper shot --api: run skipped: no GPU");
-        return;
-    }
+    if (!shot_can_draw(p)) return;
     REQUIRE_MESSAGE(p.text.find("[api] Caliper API on ") != std::string::npos, p.text);
 
     const std::string token_file = caliper_test::api_token_file(t.path).string();
@@ -2139,6 +2138,54 @@ TEST_CASE("api: caliper shot --api serves every endpoint as a process and stops 
     CHECK(held.text.find(person) == std::string::npos);
     CHECK(fs::exists(held_png));
     CHECK_FALSE(fs::exists(api_file));
+}
+
+TEST_CASE("api: caliper shot --api serves without the API file that it cannot write, and ends when it cannot listen") {
+    const char* exe = std::getenv("CALIPER_TEST_CALIPER_EXE");
+    const char* instruments = std::getenv("CALIPER_TEST_INSTRUMENTS");
+    if (!exe || !*exe || !instruments || !*instruments) {
+        MESSAGE("CALIPER_TEST_CALIPER_EXE or CALIPER_TEST_INSTRUMENTS is not set: run the ctest entry caliper_cli_api");
+        return;
+    }
+    TempDir t("unwritten-file");
+    // A folder with content in the place of the API file refuses the write, and the data folder stays usable.
+    const auto blocked = [&](const std::string& data) {
+        const std::string file = (fs::path(t.str(data)) / "api.json").string();
+        fs::create_directories(file + "/content");
+        return file;
+    };
+    const auto warning = [](const std::string& file) {
+        return "[api] cannot write " + file + "; outside agents cannot find the API\n";
+    };
+    std::vector<std::string> args =
+        caliper_test::with_api(t.path, {"shot", "--instruments", instruments, "--launch", "ai.caliperapp.hello-world",
+                                        "--size", "640x400", "--frames", "36000", "--out", t.str("shot.png")});
+    const std::string file = blocked("data");
+    const std::string start = "[api] Caliper API on http://127.0.0.1:";
+    Proc p;
+    REQUIRE(p.start(exe, args, {"CALIPER_DATA_DIR=" + t.str("data")}));
+    if (!shot_can_draw(p)) return;
+    const size_t at = p.text.find(start);
+    REQUIRE_MESSAGE(at != std::string::npos, p.text);
+    while (p.text.find('\n', at) == std::string::npos && !p.eof) p.read_some(-1);
+    CHECK_MESSAGE(p.text.find(warning(file)) < at, p.text);
+    const std::string port = std::to_string(std::atoi(p.text.c_str() + at + start.size()));
+    CHECK_MESSAGE(p.text.find("agents read") == std::string::npos, p.text);
+    CHECK(http((uint16_t)std::stoi(port), "GET", "/v0/info", bearer(caliper_test::api_token(t.path))).status == 200);
+
+    // The same start on the port of the first process.
+    *(std::find(args.begin(), args.end(), "--api-port") + 1) = port;
+    const std::string busy_file = blocked("busy-data");
+    Proc busy;
+    REQUIRE(busy.start(exe, args, {"CALIPER_DATA_DIR=" + t.str("busy-data")}));
+    CHECK_MESSAGE(busy.wait() == 1, busy.text);
+    CHECK_MESSAGE(busy.text.find("caliper: cannot start Caliper API: ") != std::string::npos, busy.text);
+    CHECK_MESSAGE(busy.text.find(warning(busy_file)) == std::string::npos, busy.text);
+
+    REQUIRE(p.stop());
+    CHECK_MESSAGE(p.wait() == 0, p.text);
+    // The link of the browser viewer has no place without the file.
+    CHECK_MESSAGE(p.text.find("[api] Instruments in a browser") == std::string::npos, p.text);
 }
 
 // ---- the app itself, hidden (--hidden), as a process -------------------------------------

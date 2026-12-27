@@ -20,6 +20,11 @@ MODEL_MODULES = ("torchvision", "caliper._netio")
 PROGRAM_MODULES = (*MODEL_MODULES, "caliper._producer", "numpy")
 
 
+def x11_session():
+    """The driver of the installed Linux package needs a desktop session of X11."""
+    return sys.platform == "linux" and bool(os.environ.get("DISPLAY"))
+
+
 class NoGpu(Exception):
     """The model interpreter has no supported GPU."""
 
@@ -96,6 +101,11 @@ class ProcessLog:
             with self._news:
                 self._ended = True
                 self._news.notify_all()
+
+    def wake(self):
+        """Let a wait read its fact again, after an event that this log does not show."""
+        with self._news:
+            self._news.notify_all()
 
     def wait_for(self, what, found, fail):
         """Wait until `found` gives a value. The stop of the UI script or the end of the output ends the wait."""

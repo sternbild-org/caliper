@@ -3538,7 +3538,7 @@ struct HostFrame {
         }
         a.draw(0.0f, 44.0f, 1000.0f, 436.0f, 1.0f);
         renderer->canvas_render();
-        if (driver) driver->finish_draw(a.core(), a.controls());
+        if (driver) driver->finish_draw(a.core(), a.controls(), "live", {});
     }
 };
 }  // namespace
@@ -4149,23 +4149,40 @@ TEST_CASE("live/app: against a server that refuses controls the bar's clicks sen
     caliper_live::Attachment a;
     std::string err;
     REQUIRE_MESSAGE(a.attach_url(host.renderer.get(), p.url(), &err), err);
-    caliper_live::UiDriver driver("state running; click pause; wait 10; click step; wait 10; "
-                                  "click action:save; wait 10; select heat; wait 10");
     bool sent_heat = false;
-    for (int i = 0; i < 3000 && !driver.done(); ++i) {
-        if (!sent_heat && p.call([](FakeProducer& f) { return f.sub_of.count("heat"); })) {
-            p.call([](FakeProducer& f) {
-                f.heatmap(ramp(8, 4, 1.0f), 4, 8, 0, 0.0, 1.0, 0);   // with chrome: RAW views take no gestures
-                return 0;
-            });
-            sent_heat = true;
+    const auto play = [&](const std::string& script) {
+        caliper_live::UiDriver driver(script);
+        for (int i = 0; i < 3000 && !driver.done(); ++i) {
+            if (!sent_heat && p.call([](FakeProducer& f) { return f.sub_of.count("heat"); })) {
+                p.call([](FakeProducer& f) {
+                    f.heatmap(ramp(8, 4, 1.0f), 4, 8, 0, 0.0, 1.0, 0);   // with chrome: RAW views take no gestures
+                    return 0;
+                });
+                sent_heat = true;
+            }
+            host.frame(a, &driver);
+            std::this_thread::sleep_for(std::chrono::milliseconds(2));
         }
-        host.frame(a, &driver);
-        std::this_thread::sleep_for(std::chrono::milliseconds(2));
+        INFO("driver: " << driver.error());
+        REQUIRE(driver.done());
+        REQUIRE(driver.error().empty());
+        return driver.take_log();
+    };
+    const std::string refusal = " is disabled: the server does not let this viewer control (a hub needs --allow-control)";
+    CHECK(play("state running; disabled pause; disabled step; disabled action:save") ==
+          std::vector<std::string>{"run state running", "'pause'" + refusal, "'step'" + refusal, "'action:save'" + refusal});
+    // A script does not act on a disabled control, but a person can still click it.
+    for (const char* name : {"pause", "step", "action:save"}) {
+        const auto box = caliper_live::bar_widgets().at(name);
+        ImGuiIO& io = ImGui::GetIO();
+        io.AddMousePosEvent(0.5f * (box.x0 + box.x1), 0.5f * (box.y0 + box.y1));
+        host.frame(a, nullptr);
+        io.AddMouseButtonEvent(0, true);
+        host.frame(a, nullptr);
+        io.AddMouseButtonEvent(0, false);
+        host.frame(a, nullptr);
     }
-    INFO("driver: " << driver.error());
-    REQUIRE(driver.done());
-    REQUIRE(driver.error().empty());
+    play("select heat");
     caliper_live::RunControls* rc = a.controls();
     // The selection's details come back after the select event, so a control
     // sent before it would have reached the script by then.
@@ -4383,17 +4400,93 @@ TEST_CASE("live/controls: the two actions of Caliper Py have names for a person"
     CHECK(sent == std::vector<std::string>{CALIPER_NET_OP_RUN, "caliper.stop"});
 }
 
+TEST_CASE("live/controls: a script step acts only on an enabled control") {
+    ControlsUi ui;
+    const std::string refusal = "the server does not let this viewer control (a hub needs --allow-control)";
+    ui.source.controls_now(CALIPER_NET_RUN_RUNNING, 0.001);
+    auto& flag = ui.source.ctl.params.emplace_back();
+    flag.name = "train";
+    flag.type = CALIPER_NET_PARAM_BOOLEAN;
+    flag.value = Json(false);
+    const auto frame = [&](caliper_live::UiDriver& driver) {
+        driver.feed();
+        ui.frame();
+        driver.finish_draw(nullptr, &ui.controls, "live", {});
+    };
+    const auto play = [&](const std::string& script) {
+        caliper_live::UiDriver driver(script);
+        while (!driver.done()) frame(driver);
+        return std::pair(driver.error(), driver.take_log());
+    };
+    const std::vector<std::pair<std::string, std::string>> actions = {
+        {"click pause", "pause"}, {"toggle train", "param:train"}, {"set lr 0.02", "param:lr"}};
+
+    SUBCASE("A refused step stops the script with the reason") {
+        ui.source.access = {false, refusal};
+        for (const auto& [step, control] : actions) {
+            CAPTURE(step);
+            CHECK(play(step).first == "'" + control + "' is disabled: " + refusal);
+        }
+        CHECK(ui.source.sent.empty());
+    }
+    SUBCASE("A control that the last input finds disabled fails the step") {
+        for (const auto& [step, control] : actions) {
+            CAPTURE(step);
+            ui.source.access = {true, ""};
+            ui.frame();
+            caliper_live::UiDriver driver(step);
+            // The first frame draws, and the second one aims the pointer.
+            frame(driver);
+            frame(driver);
+            REQUIRE_FALSE(driver.done());
+            ui.source.access = {false, refusal};
+            while (!driver.done()) frame(driver);
+            CHECK(driver.error() == "'" + control + "' is disabled: " + refusal);
+        }
+        CHECK(ui.source.sent.empty());
+    }
+    SUBCASE("A step waits until its control is enabled") {
+        ui.source.controls_now(CALIPER_NET_RUN_NONE, 0.001);
+        caliper_live::UiDriver driver("disabled pause; click pause");
+        std::vector<std::string> log;
+        while (log.empty()) {
+            frame(driver);
+            log = driver.take_log();
+        }
+        CHECK(log == std::vector<std::string>{"'pause' is disabled: the script has called no checkpoint yet"});
+        frame(driver);
+        CHECK(ui.source.sent.empty());
+        ui.source.controls_now(CALIPER_NET_RUN_RUNNING, 0.001);
+        while (!driver.done()) frame(driver);
+        CHECK_MESSAGE(driver.error().empty(), driver.error());
+        REQUIRE(ui.source.sent.size() == 1);
+        CHECK(ui.source.sent[0].op == CALIPER_NET_OP_PAUSE);
+    }
+    SUBCASE("A script checks an expected refusal and goes on") {
+        ui.source.access = {false, refusal};
+        const auto [error, log] = play("disabled pause; disabled param:train; disabled param:lr; state running");
+        CHECK_MESSAGE(error.empty(), error);
+        CHECK(log == std::vector<std::string>{"'pause' is disabled: " + refusal, "'param:train' is disabled: " + refusal,
+                                              "'param:lr' is disabled: " + refusal, "run state running"});
+        CHECK(ui.source.sent.empty());
+    }
+    SUBCASE("An enabled control fails the check of a refusal") {
+        CHECK(play("disabled pause").first == "'pause' is enabled");
+        CHECK(play("disabled action:none").first == "'action:none' is not drawn");
+    }
+}
+
 TEST_CASE("live/controls: the driver sees a pause only after the run bar draws it") {
     ControlsUi ui;
     caliper_live::UiDriver driver("state paused");
-    driver.finish_draw(nullptr, &ui.controls);
+    driver.finish_draw(nullptr, &ui.controls, "live", {});
     ui.source.controls_now(CALIPER_NET_RUN_PAUSED, 0);
     ui.controls.update(&ui.source, ui.source.clock_ns);
     REQUIRE(ui.controls.state().run_state == CALIPER_NET_RUN_PAUSED);
     driver.feed();
     CHECK_FALSE(driver.done());
     ui.frame();
-    driver.finish_draw(nullptr, &ui.controls);
+    driver.finish_draw(nullptr, &ui.controls, "live", {});
     driver.feed();
     CHECK(driver.done());
     CHECK(driver.error().empty());

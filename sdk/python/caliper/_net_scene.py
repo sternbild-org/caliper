@@ -143,7 +143,7 @@ class SubQueue:
     route goes as the RESOURCE versions of its scene program followed by the SCENE_UPDATE in the
     piece form, one frame after the other (caliper._scene_pieces)."""
     __slots__ = ("sub", "view", "view_id", "interval", "state", "pending", "last", "transforms",
-                 "classes", "pieces", "piece_form")
+                 "classes", "pieces", "piece_form", "by_pass")
 
     def __init__(self, sub: int, view: str, interval: float, piece_form: bool = False,
                  view_id: int | None = None):
@@ -158,6 +158,7 @@ class SubQueue:
         self.transforms: dict = {}        # path -> Transform, the newest wins
         self.classes: Classes | None = None
         self.pieces: collections.deque = collections.deque()  # the rest of a resource bundle
+        self.by_pass = False              # the last message is of a batch that a pass gave
 
     def offer(self, item) -> bool:
         """Queue an item; True when it replaced a pending one."""
@@ -186,6 +187,7 @@ class SubQueue:
         """(message, None) for the next frame, else (None, seconds until one is due)."""
         if self.pieces:
             return self.pieces.popleft(), None
+        self.by_pass = False
         while self.state:
             item = self.state.popleft()
             # Initial batches use the same bundle continuation as live batches. A link must finish
@@ -233,6 +235,7 @@ class SubQueue:
 
     def emit(self, b: Batch, state: bool):
         """The first resource of a batch, with the rest held in order."""
+        self.by_pass = b.by_pass
         out = self.frames(b, state)
         if not out:
             return None
@@ -250,11 +253,12 @@ class SubQueue:
 
 class LinkScenes:
     """The scene subscriptions of one link (network thread)."""
-    __slots__ = ("subs", "turn")
+    __slots__ = ("subs", "turn", "by_pass")
 
     def __init__(self):
         self.subs: dict[int, SubQueue] = {}
         self.turn = 0
+        self.by_pass = False              # the last frame is of a batch that a pass gave
 
     def next_frame(self, now: float):
         """(frame, None), or (None, seconds until a frame is due, or None)."""
@@ -263,12 +267,14 @@ class LinkScenes:
         qs = list(self.subs.values())
         for q in qs:            # a resource bundle goes before another update
             if q.pieces:
+                self.by_pass = q.by_pass
                 return _wire.encode_parts(q.pieces.popleft()), None
         self.turn = (self.turn + 1) % len(qs)
         wait = None
         for q in qs[self.turn:] + qs[:self.turn]:      # subscriptions take turns
             msg, w = q.next_item(now)
             if msg is not None:
+                self.by_pass = q.by_pass
                 return _wire.encode_parts(msg), None
             if w is not None:
                 wait = w if wait is None else min(wait, w)
@@ -370,39 +376,47 @@ class SceneRoute:
                     done.append(entry)
             self.pending = left
         for item, view_id in done:
-            if not finish(item):
-                self.counters["refused"] += 1
-                continue
-            st = SCENES.get(item.scene)
-            if st is None:
-                continue                              # removed meanwhile
-            live, active_id = self._active_view_id(item.scene, locked=True)
-            if not live or active_id != view_id:
-                continue                              # removed or replaced meanwhile
-            skey = (item.scene, view_id)
-            if isinstance(item, Clear):
-                h = self.held.get(skey, {})
-                for key in [k for k in h if item.removes(k[0], False)]:
-                    del h[key]
-            elif isinstance(item, Batch):
-                key = (item.path, item.part)
-                if item.part == _wire.PART_CAMERA:
-                    if st.cameras.get(item.path) is not item:
-                        continue                      # a newer camera replaced it, or a clear
-                elif not item.static:
-                    h = self.held.setdefault(skey, {})
-                    old = h.get(key)
-                    if old is None or old.seq < item.seq:
-                        h[key] = item
-                elif st.static.get(key) is not item:
-                    continue                          # a newer static batch replaced it, or a clear
-            for (link, _sub), q in list(self.subs.get(item.scene, {}).items()):
-                if q.view_id != view_id:
+            with self.ring.sending(getattr(item, "by_pass", False)):
+                if not finish(item):
+                    self.counters["refused"] += 1
                     continue
-                if q.offer(item):
-                    link.stats["scene_superseded"] += 1
-                link.wake.set()
-            self.counters["published"] += 1
+                st = SCENES.get(item.scene)
+                if st is None:
+                    continue                              # removed meanwhile
+                live, active_id = self._active_view_id(item.scene, locked=True)
+                if not live or active_id != view_id:
+                    continue                              # removed or replaced meanwhile
+                skey = (item.scene, view_id)
+                if isinstance(item, Clear):
+                    h = self.held.get(skey, {})
+                    for key in [k for k in h if item.removes(k[0], False)]:
+                        del h[key]
+                elif isinstance(item, Transform):
+                    with st.lock:
+                        if st.transforms.get(item.path) is not item:
+                            continue                      # a newer transform replaced it, or a clear
+                elif isinstance(item, Batch):
+                    key = (item.path, item.part)
+                    if item.part == _wire.PART_CAMERA:
+                        with st.lock:
+                            if st.cameras.get(item.path) is not item:
+                                continue                  # a newer camera replaced it, or a clear
+                    elif not item.static:
+                        h = self.held.setdefault(skey, {})
+                        old = h.get(key)
+                        if old is None or old.seq < item.seq:
+                            h[key] = item
+                    else:
+                        with st.lock:
+                            if st.static.get(key) is not item:
+                                continue                  # a newer static batch replaced it, or a clear
+                for (link, _sub), q in list(self.subs.get(item.scene, {}).items()):
+                    if q.view_id != view_id:
+                        continue
+                    if q.offer(item):
+                        link.stats["scene_superseded"] += 1
+                    link.wake.set()
+                self.counters["published"] += 1
         self._drop_gone()
         return bool(left)
 
@@ -441,12 +455,25 @@ class SceneRoute:
         q = SubQueue(s.sub, s.view, s.interval,
                      _wire.CAP_SCENE_PIECES in getattr(link, "caps", ()),
                      view_id=view_id)
-        q.state.append(_wire.SceneClear(s.sub, s.view, st.seq, time.monotonic_ns(), "",
+        scenes = link.scenes
+        if scenes is None:
+            scenes = link.scenes = LinkScenes()
+        watch_key = (s.view, view_id)
+        with st.lock:
+            seq = st.seq
+            classes = st.classes
+            transforms = list(st.transforms.values())
+            items = dict(st.static)
+            cameras = list(st.cameras.items())
+            scenes.subs[s.sub] = q
+            self.subs.setdefault(s.view, {})[(link, s.sub)] = q
+            with self.lock:
+                self.watch[watch_key] = self.watch.get(watch_key, 0) + 1
+        q.state.append(_wire.SceneClear(s.sub, s.view, seq, time.monotonic_ns(), "",
                                         reset=True, state=True))
         late = []
-        if st.classes is not None:
-            q.state.append(q.table(st.classes, True))
-        transforms = list(st.transforms.values())
+        if classes is not None:
+            q.state.append(q.table(classes, True))
         ready = [t for t in transforms if t.ready()]
         late += [t for t in transforms if not t.ready()]
         for t in ready:
@@ -455,11 +482,10 @@ class SceneRoute:
             group = [t for t in ready if t.static == static]
             if group:
                 q.state.extend(_transforms(s.sub, s.view, group, static, True))
-        items = dict(st.static)
         for key, b in self.held.get((s.view, view_id), {}).items():
             if key not in items or items[key].seq < b.seq:
                 items[key] = b
-        for path, b in list(st.cameras.items()):
+        for path, b in cameras:
             items[(path, _wire.PART_CAMERA)] = b
         for key in sorted(items, key=lambda k: _key(*k)):
             b = items[key]
@@ -473,14 +499,6 @@ class SceneRoute:
             with self.lock:
                 known = {id(it) for it, _ in self.pending}
                 self.pending.extend((b, view_id) for b in late if id(b) not in known)
-        scenes = link.scenes
-        if scenes is None:
-            scenes = link.scenes = LinkScenes()
-        scenes.subs[s.sub] = q
-        self.subs.setdefault(s.view, {})[(link, s.sub)] = q
-        key = (s.view, view_id)
-        with self.lock:
-            self.watch[key] = self.watch.get(key, 0) + 1
         self.counters["joined"] += 1
         link.wake.set()
         self.ring._wake()
@@ -513,6 +531,7 @@ class SceneRoute:
                 continue
             room = NATIVE_BACKLOG - link.p.nio.queued(link.conn)
             while room > 0:
+                t0 = time.thread_time()
                 frame, w = sc.next_frame(now)
                 if frame is None:
                     if w is not None:
@@ -520,7 +539,10 @@ class SceneRoute:
                     break
                 parts, _ = frame
                 # A scene program's RESOURCE counts toward the scene backlog, as the update it precedes.
-                if not link.p.nio.send(link.conn, b"".join(bytes(p) for p in parts), True):
+                sent = link.p.nio.send(link.conn, b"".join(bytes(p) for p in parts), True)
+                if sc.by_pass:
+                    self.ring.publish_s += time.thread_time() - t0
+                if not sent:
                     link.stats["scenes_refused"] += 1  # the connection is closing: nothing more
                     break
                 link.stats["scenes_sent"] += 1

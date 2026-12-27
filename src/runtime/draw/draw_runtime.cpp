@@ -20,7 +20,7 @@
 #include <set>
 
 #if defined(CALIPER_HAS_WGSL)
-#include <caliper/wgsl.h>
+#include "compute/wgsl/include/caliper/wgsl.h"
 #endif
 
 namespace caliper_draw {

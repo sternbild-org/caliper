@@ -176,6 +176,11 @@ std::optional<std::string> text_section(const Frame& f, const char* name, uint64
     return std::string(reinterpret_cast<const char*>(s->data), (size_t)s->shape[0]);
 }
 
+// A PROGRAM instance requires the hash that SCENE_UPDATE can omit.
+bool piece_pin_ok(const Json& v) {
+    return library_pin_ok(v) && present(v.find("hash"));
+}
+
 // The set of an instance of a piece, in _wire.py's order: no key or section of the one-pass form, piece,
 // manifest, bind, params, panel, segments, then the sections common, derive and draw.
 void program_instance(const Frame& f, Program* p) {
@@ -262,9 +267,8 @@ bool param_name_ok(const std::string& s) {
     return true;
 }
 
-// The pin of a piece: name [a-z][a-z0-9_]* of 1 to 32 bytes, version 1 to 1,000,000, hash "sha256:" with
-// 64 lowercase hex digits, and optional from ("library", "workspace" or "inline").
-bool piece_pin_ok(const Json& v) {
+// A library pin has a name and version. The optional hash has the same format as a PROGRAM hash.
+bool library_pin_ok(const Json& v) {
     if (!v.is_object()) return false;
     const Json* name = v.find("name");
     if (!name || !name->is_string()) return false;
@@ -274,10 +278,11 @@ bool piece_pin_ok(const Json& v) {
         if (!(lower(c) || digit(c) || c == '_')) return false;
     const Json* version = v.find("version");
     if (!version || !int_in(*version, 1, CALIPER_NET_PIECE_VERSION_MAX)) return false;
-    const Json* hash = v.find("hash");
-    if (!hash || !hash->is_string() || hash->as_string().compare(0, 7, "sha256:") != 0) return false;
-    const Json hex(hash->as_string().substr(7));
-    if (!sha256_hex_ok(&hex)) return false;
+    if (const Json* hash = v.find("hash"); present(hash)) {
+        if (!hash->is_string() || hash->as_string().compare(0, 7, "sha256:") != 0) return false;
+        const Json hex(hash->as_string().substr(7));
+        if (!sha256_hex_ok(&hex)) return false;
+    }
     const Json* from = v.find("from");
     return !present(from) || one_of(*from, {"library", "workspace", "inline"});
 }

@@ -260,10 +260,13 @@ public:
     // run.not_found or run.not_managed.
     virtual Error logs(const std::string& run, int lines, std::vector<std::string>* out) = 0;
     // The run control that acts on `run` for the run commands of
-    // run_control.h, and the app's switch to that run at its next frame when it does not show it.
+    // run_control.h. The lookup changes nothing: the app keeps the run that it shows.
     // Null with *error (run.not_found, run.not_ready) when there is none. The
     // pointer stays valid until the next call of the frame thread.
     virtual RunControl* control_of(const std::string& run, Error* error) = 0;
+    // Makes the app attach to `run` at its next frame, when it does not show it. Only a request that changes the
+    // run, or a click of the person, calls it. Fails with run.not_found or run.not_ready.
+    virtual Error show_run(const std::string& run) = 0;
     // The intervention points that the managed run `run` lists, without
     // switching the app to it, for the check of a fork's interventions;
     // empty when the run lists none or is not there.
