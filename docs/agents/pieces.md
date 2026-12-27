@@ -649,38 +649,45 @@ The `draw` object of the status stays `running` with `warning` set for a frame-b
 
 ## Refusals
 
-The editor, the script and the viewer refuse a piece with a stable code before anything runs. The table gives the main codes of pieces and instances, and [Refusal Codes](../reference/refusal-codes.md) lists every code. The code `program.compile_failed` and the other codes of GPU programs keep their meaning for both halves.
+A refusal gives a stable code. The table gives examples for pieces and their instances. [Refusal Codes](../reference/refusal-codes.md) lists all codes. The code `program.compile_failed` and the other codes of GPU programs keep their meaning for both halves.
 
-| Code | Cause |
+<!-- BEGIN checked registry cases src/compute/programs/pieces.h -->
+| Code | Example |
 |---|---|
-| `piece.bad_name` | A name or a version outside its form |
-| `piece.bad_manifest` | A key, a count or a value of the manifest |
-| `piece.bad_path` | A file outside its folder, a link, or a file name that a piece cannot have |
-| `piece.unknown_import` | No such shader module, or `<module>::<item>` names nothing |
-| `piece.not_found` | A command names a piece that its source lacks |
-| `piece.missing` | A program pins a piece that its source lacks |
-| `piece.hash_mismatch` | A pinned or given hash differs from the hash of the piece |
-| `piece.exists` | That name and version exist in the workspace |
-| `piece.read_only` | A command would change a library piece |
-| `piece.in_use` | The open blueprint, a saved instrument, or undo history needs that workspace version |
 | `piece.bad_binding` | An input that is unbound and not optional, or bound to another dtype, rank or layout |
+| `piece.bad_manifest` | A key, a count or a value of the manifest |
+| `piece.bad_name` | A name or a version outside its form |
+| `piece.bad_path` | A file outside its folder, a link, or a file name that a piece cannot have |
 | `piece.cycle` | A piece depends on itself, or a program binds a resource of its own |
-| `program.form_mixed` | A program has keys of the one-pass form and a pin |
-| `program.bad_resource` | A kind, count or size of a resource, a published buffer above 128 MiB, a texture above 256 MiB, published resources above 512 MiB together, or a duplicate id |
+| `piece.exists` | That name and version exist in the workspace |
+| `piece.hash_mismatch` | A pinned or given hash differs from the hash of the piece |
+| `piece.in_use` | The open blueprint, a saved instrument, or undo history needs that workspace version |
+| `piece.missing` | A program pins a piece that its source lacks |
+| `piece.not_found` | A command names a piece that its source lacks |
+| `piece.read_only` | A command would change a library piece |
+| `piece.unknown_import` | No such shader module, or `<module>::<item>` names nothing |
 | `program.bad_layout` | A field name or type, or a stride over 256 bytes |
-| `program.unknown_resource` | A pass, an item map or a text table names no resource |
 | `program.bad_pass` | The kind, entry, target or values of a pass |
-| `program.target_cycle` | A pass reads its own target, or a target before a pass writes it |
 | `program.bad_pick` | The item map names no field, or the piece has no pass with `pick` |
+| `program.bad_resource` | A kind, count or size of a resource, a published buffer above 128 MiB, a texture above 256 MiB, published resources above 512 MiB together, or a duplicate id |
 | `program.bad_text` | The anchors lack their fields, the strings break their limits, a nonempty `strings` table accompanies `strings_from`, or the buffer layout is invalid. A published resource for `strings_from` exceeds 8,224 elements |
-| `program.camera_conflict` | Two programs of a panel select two cameras. The editor, `blueprint.validate` and the viewer give it. |
 | `program.binding_not_allowed` | A file declares a binding, or a pass writes a tensor input |
-| `program.reserved_name` | A file declares a reserved Caliper name or a name with a double underscore |
-| `program.entry_stage` | An entry point of the wrong stage, none, or the name `main` |
-| `program.interface_mismatch` | A fragment entry reads a location that the vertex entry does not write, or with another type or interpolation, a vertex entry reads a vertex attribute, or a fragment entry does not write the output that its target needs |
-| `program.over_web_limits` | A pass goes over a default limit of WebGPU, such as a derive pass that binds more than 8 storage buffers or a compute pass that uses more than 16,384 bytes of `var<workgroup>` |
-| `program.resources_unavailable` | The attached script takes no pieces |
 | `program.browser_refused` | WebGPU refused a module or pipeline in Caliper Web |
+| `program.camera_conflict` | Two programs of a panel select two cameras. The editor, `blueprint.validate` and the viewer give it. |
+| `program.draw_over_memory` | The buffers of a draw exceed its `draw.memory_mb` budget. |
+| `program.draw_over_time` | The draw repeatedly takes more time than `draw.frame_ms` allows. |
+| `program.draw_timeout` | The GPU driver stops a draw that takes too long. |
+| `program.entry_stage` | An entry point of the wrong stage, none, or the name `main` |
+| `program.form_mixed` | A program has keys of the one-pass form and a pin |
+| `program.interface_mismatch` | A fragment entry reads a location that the vertex entry does not write, or with another type or interpolation, a vertex entry reads a vertex attribute, or a fragment entry does not write the output that its target needs |
+| `program.not_built` | The build lacks shader reflection. |
+| `program.over_web_limits` | A pass goes over a default limit of WebGPU, such as a derive pass that binds more than 8 storage buffers or a compute pass that uses more than 16,384 bytes of `var<workgroup>` |
+| `program.reserved_name` | A file declares a reserved Caliper name or a name with a double underscore |
+| `program.resource_too_large` | A texture exceeds the dimensions that the piece declares. |
+| `program.resources_unavailable` | The attached script takes no pieces |
+| `program.target_cycle` | A pass reads its own target, or a target before a pass writes it |
+| `program.unknown_resource` | A pass, an item map or a text table names no resource |
+<!-- END checked registry cases src/compute/programs/pieces.h -->
 
 The manifest check applies default WebGPU limits. Browser support also depends on the available device and the draw implementation. One stage binds at most 8 storage buffers. Published buffers, buffer inputs and draw buffers share seven slots beside the selection. The check counts published textures separately. The `var<workgroup>` variables of one compute pass use at most 16,384 bytes. The derive half counts the storage buffers of each pass after compilation, because a pass binds only what its entry point uses.
 
