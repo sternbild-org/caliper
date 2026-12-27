@@ -81,6 +81,7 @@ Creates an instrument project from the `examples/hello_world/` template embedded
 
 From the short name, `new` derives the stem (hyphens become underscores: `my_viewer`), the display name (`My Viewer`) and the class name (`MyViewerInstrument`). `new` writes the project into `<dir>`, or into a default folder named after the stem (`my_viewer`) in the current folder. `new` writes nothing and exits with 1 when the folder already exists. It exits with 2 for a name that breaks the rules above.
 
+<!-- by hand: The template has no declaration for the output paths that caliper new constructs. -->
 | File | Contents |
 |---|---|
 | `CMakeLists.txt` | Finds `caliper-sdk` with this host's Caliper SDK version as the minimum, builds the instrument with `caliper_add_instrument()`, and builds and registers the test |

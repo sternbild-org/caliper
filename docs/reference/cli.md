@@ -2,30 +2,31 @@
 
 The `caliper` executable starts Caliper App and also takes subcommands, which make up Caliper CLI. There is no separate program, so there is one thing to install. The executable reads its command line before it opens a window. Every subcommand except `dev` runs without a window, and thus is safe in scripts and CI. Only `caliper` with no subcommand and `caliper dev` start the app. `serve` runs until you stop it, and the other subcommands exit when they finish.
 
-```text
-usage: caliper [--instruments <dir>]... [--url <link|->] [--api [--api-port <n>] [--api-token-file <file>] [--allow-control]] [--hidden]
-               [--workspace <dir>]
-       caliper dev <folder> [--instruments <dir>]... [--url <link|->] [--api [--api-port <n>] [--api-token-file <file>] [--allow-control]]
-                   [--hidden] [--workspace <dir>]
-       caliper list [--instruments <dir>]... [--workspace <dir>]
-       caliper check <folder>
-       caliper install <folder>
-       caliper new <name> [<dir>]
-       caliper build <folder>
-       caliper info
-       caliper shot [--instruments <dir>]... --launch <id> [--size <W>x<H>]
-                    [--frames <N>] --out <file.png> [--api [--api-port <n>] [--api-token-file <file>] [--allow-control]]
-                    [--workspace <dir>]
-       caliper serve [--port <n>] [--token-file <file>] [--assets <dir>] [--allow-control]
-       caliper setup [<feature>...] [--list] [--python] [--json]
-       caliper setup --remove <feature>...
-       caliper demo [list] [--json]
-       caliper demo install <id> [--accept-license] [--no-models] [--json]
-       caliper demo remove <id> [--json]
-       caliper demo update [<id>] [--accept-license] [--no-models] [--json]
-       caliper <group> <verb> [--help] [--input-json <object>] [--async] [--api-token-file <file>]
-       caliper --help
-```
+## Usage
+
+The table shows the commands in `caliper --help` for a build with the builder. The [demo commands](#caliper-demo) below give the options for each action.
+
+<!-- BEGIN generated cli usage -->
+| Usage |
+|---|
+| `caliper [--instruments <dir>]... [--url <link\|->] [--api [--api-port <n>] [--api-token-file <file>] [--allow-control]] [--hidden] [--workspace <dir>]` |
+| `caliper dev <folder> [--instruments <dir>]... [--url <link\|->] [--api [--api-port <n>] [--api-token-file <file>] [--allow-control]] [--hidden] [--workspace <dir>]` |
+| `caliper list [--instruments <dir>]... [--workspace <dir>]` |
+| `caliper check <folder>` |
+| `caliper install <folder>` |
+| `caliper new <name> [<dir>]` |
+| `caliper build <folder>` |
+| `caliper info` |
+| `caliper shot [--instruments <dir>]... --launch <id> [--size <W>x<H>] [--frames <N>] --out <file.png> [--api [--api-port <n>] [--api-token-file <file>] [--allow-control]] [--workspace <dir>]` |
+| `caliper serve [--port <n>] [--token-file <file>] [--assets <dir>] [--allow-control]` |
+| `caliper setup [<feature>...] [--list] [--python] [--json]` |
+| `caliper setup --remove <feature>...` |
+| `caliper demo [list \| install <id> \| update [<id>] \| remove <id>] [--accept-license] [--no-models] [--json]` |
+| `caliper <group> <verb> [--help] [--input-json <object>] [--async] [--api-token-file <file>]` |
+| `caliper --help` |
+<!-- END generated cli usage -->
+
+With `--url -`, Caliper reads one stream link from non-interactive standard input.
 
 Results go to standard output. Errors go to standard error and start with `caliper:`. Only [`caliper shot`](shot-and-serve-commands.md#caliper-shot) opens the metrics, data or artifacts store. It uses a temporary folder unless you set `CALIPER_DATA_DIR`. The commands `info`, `new` and `--help` create nothing in the app-data folder.
 
@@ -35,7 +36,11 @@ The command `install` copies files to the user instruments folder. Its source ch
 
 ## App Startup
 
-`caliper` with no subcommand starts the app. It draws with Metal on macOS and Vulkan on Windows and has no fallback renderer. Where that renderer cannot start, the app prints `caliper: the Metal renderer could not start (<reason>)` (Vulkan on Windows) with a no-fallback notice and exits with 1. With `CALIPER_RENDERER=gl` it prints `caliper: CALIPER_RENDERER=gl asks for the OpenGL renderer, which was removed; unset it, and Caliper draws with Metal on macOS and Vulkan on Windows` and exits with 1 ([Renderer Refusals](refusal-messages.md#renderer-refusals)). `--instruments <dir>`, or `--instruments=<dir>`, adds a development folder to the search. You may give it more than once, and the app searches the folders in the order given. It is accepted when starting the app and with `dev`, `list` and `shot`. With any other subcommand it is a usage error, and so is `--instruments` followed by an argument that starts with `--`, such as `--instruments --help`. The app ignores an argument that starts with `-psn_`, which Finder passes on older versions of macOS.
+`caliper` with no subcommand starts the app. It draws with Metal on macOS and Vulkan on Linux and Windows. The app has no fallback renderer. If the renderer cannot start, the app reports the reason and exits with 1. Only macOS and Windows include a notice about the lack of a fallback renderer.
+
+The app also exits with 1 if you set `CALIPER_RENDERER=gl`. On Linux, the message tells you to unset the variable to use Vulkan. [Renderer Refusals](refusal-messages.md#renderer-refusals) gives the messages for each platform.
+
+`--instruments <dir>`, or `--instruments=<dir>`, adds a development folder to the search. You may give it more than once, and the app searches the folders in the order given. It is accepted when starting the app and with `dev`, `list` and `shot`. With any other subcommand it is a usage error, and so is `--instruments` followed by an argument that starts with `--`, such as `--instruments --help`. The app ignores an argument that starts with `-psn_`, which Finder passes on older versions of macOS.
 
 On macOS the app needs a desktop session, also with `--hidden`. When nobody is logged in at the screen, for example over SSH, the app prints `caliper: this process has no macOS desktop session ...` on standard error and exits with 1.
 
@@ -93,14 +98,16 @@ Leave Caliper App and the SSH tunnel open. In the Mac browser, paste the same HT
 
 `--api` serves [Caliper API](../agents/http-api.md), the HTTP interface to the app, on 127.0.0.1 while the app runs. The option works when you start the app and with `dev` and `shot`. With any other subcommand it is a usage error. `CALIPER_API=1` turns the HTTP interface on as `--api` does.
 
+<!-- BEGIN checked cli options --api -->
 | Option | Meaning |
 |---|---|
 | `--api` | Serve Caliper API. The process prints the address, your session token (or the name of your token file), and the Caliper Web link for blueprint-based instruments. Until exit, it also writes the address, a token for outside agents, and the link in `api.json` in the app-data folder with owner-only permissions. Caliper App reviews commands from outside agents. The app writes your session token to no file ([Command Origin](../agents/http-api.md#command-origin)). |
 | `--api-port <n>` | The port, from 0 to 65535. The default is 7341, and 0 takes any free port. It needs `--api`, and you may give it once. |
-| `--api-token-file <file>` | Read your session token from the first line of `<file>`, with the rules of `caliper serve --token-file`. A relative `<file>` starts from the working folder of the command. The process then prints the absolute path of the file, the name of the connection file for the Caliper Web link, and no token ([Token File](../agents/http-api.md#token-file)). It needs `--api`, and you may give it once. |
+| `--api-token-file <file>` | Read your session token from the first line of `<file>`, with the rules of `caliper serve --token-file`. A relative `<file>` starts from the working folder of the command. The process then prints the absolute path of the file, the name of the connection file for the Caliper Web link, and no token ([Token File](../agents/http-api.md#token-file)). For the app, `dev`, and `shot`, it needs `--api`, and you may give it once. [Session commands](#session-commands) take this option without `--api`. |
 | `--allow-control` | The hub of the HTTP interface forwards viewer controls to the scripts, as `caliper serve --allow-control` does. It needs `--api`. It is off by default. `CALIPER_API=1` alone never turns it on. |
+<!-- END checked cli options --api -->
 
-`--api-port` also takes the form `--api-port=<n>`, and `--api-token-file` the form `--api-token-file=<file>`. `--api` takes no value. When the port is in use or the token file is not usable, the app starts without the HTTP interface and writes the reason to standard error and the Activity pane. In the same case `shot` exits with 1. With `--api`, SIGINT and SIGTERM end the frames of `shot` early, and it then writes its image as usual.
+For the app, `dev`, and `shot`, you can also use `--api-port=<n>` and `--api-token-file=<file>`. `--api` takes no value. When the port is in use or the token file is not usable, the app starts without the HTTP interface and writes the reason to standard error and the Activity pane. In the same case `shot` exits with 1. With `--api`, SIGINT and SIGTERM end the frames of `shot` early, and it then writes its image as usual.
 
 ### Workspace
 
@@ -122,10 +129,12 @@ In this mode the app starts as the test binaries that open hidden windows do ([T
 - The app reads and writes no `imgui.ini`, so every run shows the layout of a first run and the saved layout stays as it is.
 - The app needs `CALIPER_DATA_DIR` because a hidden app never uses your own app-data folder. Without the variable it stops before it creates anything, prints `caliper: the hidden app (--hidden) has no data folder of its own ...` on standard error and exits with 1 ([App-Data Folder](folders-and-environment.md#app-data-folder)).
 - SIGINT and SIGTERM close the window as a click on its close button does, so full teardown runs and the app removes `api.json`. `CALIPER_EXIT_AFTER` works as usual.
-- `CALIPER_TEST_UI` plays scripted clicks, typing and drags into the live page ([Host Variables](folders-and-environment.md#host-variables)). With `--url`, a test attaches the hidden app to a stream and drives its run bar and its views as a person does.
+- `CALIPER_TEST_UI` sends mouse and key input to the live page or the blueprint page. With `--url`, a test attaches the hidden app to a stream and drives its run bar and its views as a person does.
 - `CALIPER_TEST_APPROVALS` names a file of decisions on the approval cards, such as `approve panel.create mcp` ([Host Variables](folders-and-environment.md#host-variables)). A test thus approves or denies an agent's held request as the person does.
 
-Both test variables work only in this mode. At start-up the app prints one line to standard error. It says that the window is not shown, and gives its visibility, its focus, whether the background policy holds and the framebuffer's size:
+The hidden app also accepts `CALIPER_TEST_BLUEPRINT_UI`, `CALIPER_TEST_OPEN_URL`, and `CALIPER_AGENT_TEST_SCRIPT`. Both the hidden app and `caliper shot` accept `CALIPER_COMMAND_SCRIPT`. See [Folders and Environment](folders-and-environment.md) for the purpose of each variable.
+
+At start-up the app prints one line to standard error. It says that the window is not shown, and gives its visibility, its focus, whether the background policy holds and the framebuffer's size:
 
 ```text
 [hidden] the window is not shown (visible 0, focused 0, background policy 1, framebuffer 2560x1600)
@@ -159,12 +168,14 @@ Two other pages describe the subcommands:
 
 Manages optional Python features in the private Python environment of a packaged install ([Installation](../introduction/installation.md#feature-setup)). Without operands or with `--list`, `setup` probes the runtime folder, Python interpreter, `caliper`, `caliper.agent`, `uv`, and all four features, then prints their status.
 
+<!-- BEGIN checked cli options setup -->
 | Option | Meaning |
 |---|---|
 | `--list` | Prints the status of the managed Python environment and optional features. Takes no operands and no value. |
 | `--python` | Prints the path of the managed Python executable and exits with 0, or exits with 1 when no private environment exists. Cannot combine with `--list`, `--json`, `--remove`, or feature names. |
 | `--json` | Prints the status report from `setup` or `setup --list` as a single JSON object. Takes no operands and no value. |
 | `--remove` | Uninstalls the selected feature packages from the private environment and keeps packages that other installed features still need. Needs at least one feature name and takes no value. Cannot combine with `--list`, `--python`, or `--json`. |
+<!-- END checked cli options setup -->
 
 Pass feature names (`torch`, `examples`, `interp`, or `notebook`) to install optional stacks into the private environment with `uv`. Pass `caliper setup --remove <feature>...` to uninstall optional stacks from the private environment. Removal uninstalls the packages of each named feature, and it keeps packages that other installed features still need. If you remove `torch`, Caliper also removes `examples` and `interp` because both depend on PyTorch. Output from `uv` streams directly to standard output and standard error. `setup --list` and `setup --python` create nothing in the app-data folder.
 
@@ -174,6 +185,7 @@ Pass feature names (`torch`, `examples`, `interp`, or `notebook`) to install opt
 
 Lists, installs, updates, and removes Caliper demos from the command line ([Installation](../introduction/installation.md#demo-setup)). Without an action or with `list`, `demo` prints every built-in and external demo with its status.
 
+<!-- by hand: The help groups the actions and the parser has no declaration for the options of each action. -->
 | Command | Meaning |
 |---|---|
 | `caliper demo [list] [--json]` | Lists every built-in and external demo with its status and location. Creates nothing in the app-data folder. |
@@ -183,17 +195,19 @@ Lists, installs, updates, and removes Caliper demos from the command line ([Inst
 
 `caliper demo` accepts three options:
 
+<!-- BEGIN checked cli options demo -->
 | Option | Meaning |
 |---|---|
 | `--accept-license` | Accepts the license terms of the demo and its models without an interactive prompt. Applies to `install` and `update` and takes no value. |
 | `--no-models` | Stops after repository checkout and environment setup, before model downloads start. Applies to `install` and `update` and takes no value. |
 | `--json` | Prints the command result as a single JSON object on standard output. Takes no value. |
+<!-- END checked cli options demo -->
 
 Caliper App includes built-in demos such as `mnist`. The `examples` feature supplies their Python dependencies (`caliper setup examples`). To find external demos such as `circuit-trace` and `stable-diffusion`, go to **Demos** on **Home**.
 
 Caliper installs external demos in `<runtime>/demos/<id>/`. The managed runtime (`<runtime>`) can be part of the installation, for example `<prefix>/share/caliper/`, or the [app-data folder](folders-and-environment.md#app-data-folder). Caliper App keeps the workspace in `<app_data>/demos/<id>/workspace/`. The variable `CALIPER_DATA_DIR` moves the app-data folder.
 
-Each external demo folder holds three isolated subdirectories. `repo/` holds the demo repository at the commit that Caliper pins. `venv/` holds a virtual environment that `uv` builds with Caliper Py and the demo dependencies. `models/` stores model weights and caches because Caliper points `HF_HOME` and `TORCH_HOME` to it.
+Each external demo folder holds three isolated subdirectories. `repo/` holds the demo repository at the commit that Caliper pins. `venv/` holds a virtual environment that `uv` builds with Caliper Py and the demo dependencies. `models/` stores model weights and caches. The paths for `HF_HOME` and `TORCH_HOME` are `models/hf` and `models/torch`, respectively.
 
 `caliper demo remove <id>` deletes the repository, virtual environment and cached models. If the managed runtime is separate from app data, the workspace and its files stay in app data. If the managed runtime is the app-data folder, the command deletes the workspace too.
 
@@ -228,6 +242,7 @@ On failure, it writes the code and message to standard error and exits with 1.
 
 ## Exit Codes
 
+<!-- by hand: The commands have no shared declaration that maps each exit code to its causes. -->
 | Code | Meaning |
 |---|---|
 | 0 | Success. |
@@ -240,6 +255,7 @@ The Windows build refuses `caliper serve`, `caliper build`, `caliper setup`, `ca
 
 ## Environment Variables
 
+<!-- by hand: The page selects variables by their use in commands and explains their effects for each command. -->
 | Variable | Effect |
 |---|---|
 | `CALIPER_INSTRUMENT_PATH` | Adds development folders after the `--instruments` folders. A build folder in it stands for its `instruments/` subfolder, as [Build Folders](#build-folders) describes. Read when starting the app, and by `dev`, `list` and `shot`. |
@@ -248,9 +264,10 @@ The Windows build refuses `caliper serve`, `caliper build`, `caliper setup`, `ca
 | `CALIPER_DEMO_CATALOG` | Replaces the bundled demo catalog with the JSON file at the given path, for `demo` and Settings. |
 | `CALIPER_CHROMELESS` | `1` draws the instrument page without the page bar, the status bar and the jobs tray, in the app and in `shot`. |
 | `CALIPER_HUB_FILE` | Replaces the path of the hub file that `serve` writes, `hub.json` in the app-data folder, when it is set and not empty. |
+| `CALIPER_API_TOKEN` | Supplies the access token for [session commands](#session-commands) when you omit `--api-token-file`. |
 | `CALIPER_API` | `1` serves [Caliper API](../agents/http-api.md) as `--api` does when you start the app and with `dev` and `shot`. Windows ignores this variable ([Windows Limits](#windows-limits)). |
 | `CALIPER_HIDDEN` | `1` runs the app with its window never shown, as `--hidden` does: a testing aid (see [Hidden Window](#hidden-window)). |
-| `CALIPER_WORKSPACE` | The builder's workspace folder, when it is set and not empty and `--workspace` is not given, for the app, `dev` and `shot` (see [Workspace](#workspace)). |
+| `CALIPER_WORKSPACE` | Sets the [workspace](#workspace) for the app, `dev`, `list`, and `shot` when the variable is nonempty and you omit `--workspace`. |
 | `CALIPER_COMMAND_SCRIPT`, `CALIPER_COMMAND_RESULTS` | A file of commands that the hidden app (`--hidden`, with the app or `dev`) or `shot` runs through the builder session once its workspace is open, and the file that receives their results: a testing and demo aid (see [Command Script](../builder/workspace.md#command-script)). A visible app ignores them. |
 | `CALIPER_SDK_DIR` | The prefix of the installed Caliper SDK that `build` uses when this variable is set and not empty. |
 | `CALIPER_CMAKE` | The cmake that `build` runs, when it is set and not empty. |
