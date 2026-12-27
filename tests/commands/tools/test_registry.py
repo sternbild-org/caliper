@@ -1,6 +1,5 @@
 """Unit tests for tools/registry/registry.py."""
 
-import ast
 import contextlib
 import io
 import os
@@ -327,7 +326,7 @@ class DocsWorkflowTest(unittest.TestCase):
     def test_a_change_of_each_registry_output_starts_the_drift_check(self):
         workflow = (HERE.parent / ".github/workflows/docs.yml").read_text(encoding="utf-8")
         self.assertIn("- run: python tools/registry/registry.py --check\n", workflow)
-        paths = ast.literal_eval(re.search(r"^    paths: (\[.*?\])$", workflow, re.DOTALL | re.MULTILINE)[1])
+        paths = re.search(r"^      filter: >-\n((?: {8}\S.*\n)+)", workflow, re.MULTILINE)[1].split()
         # In a path filter of GitHub Actions, * stops at a slash and ** does not.
         filters = [re.compile(re.escape(p).replace(r"\*\*", ".*").replace(r"\*", "[^/]*")) for p in paths]
         outputs = {target.rel for handler in registry.HANDLERS.values()

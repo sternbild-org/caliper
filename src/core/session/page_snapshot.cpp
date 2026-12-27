@@ -45,7 +45,7 @@ json resource_json(const SnapshotResource& r) {
 }
 
 // The kept steps as runs of [first, stride, count]: steps kept at an even stride take one run.
-json step_runs(const std::vector<std::int64_t>& steps) {
+json step_runs(const KeptSteps& steps) {
     json runs = json::array();
     std::size_t i = 0;
     while (i < steps.size()) {
@@ -219,16 +219,18 @@ bool frame_from(Reader& r, const json& o, const std::string& path, PageFrame* f)
     constexpr std::uint64_t kMaxKeptSteps =
         std::uint64_t(blueprint::limits::kSources) * std::uint64_t(blueprint::limits::kHistorySteps) +
         std::uint64_t(kResourceRingsMax) * kResourceKeepMax;
+    std::vector<std::int64_t> kept_steps;
     for (const json& run : *steps) {
         if (!run.is_array() || run.size() != 3 || !run[0].is_number_integer() || !run[1].is_number_integer() ||
             !run[2].is_number_unsigned())
             return r.fail(path + ".kept_steps", "a run is not [first, stride, count]");
         const std::int64_t first = run[0].get<std::int64_t>(), stride = run[1].get<std::int64_t>();
         const std::uint64_t count = run[2].get<std::uint64_t>();
-        if (count == 0 || count > kMaxKeptSteps - f->kept_steps.size())
+        if (count == 0 || count > kMaxKeptSteps - kept_steps.size())
             return r.fail(path + ".kept_steps", "more steps than the history keeps");
-        for (std::uint64_t k = 0; k < count; ++k) f->kept_steps.push_back(first + static_cast<std::int64_t>(k) * stride);
+        for (std::uint64_t k = 0; k < count; ++k) kept_steps.push_back(first + static_cast<std::int64_t>(k) * stride);
     }
+    f->kept_steps = std::move(kept_steps);
     const json* resources = r.array(o, "resources", path);
     if (!resources) return false;
     for (std::size_t i = 0; i < resources->size(); ++i) {

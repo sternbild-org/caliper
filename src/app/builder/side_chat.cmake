@@ -14,6 +14,8 @@
 #   caliper_chat_stub_agent  a test program: an ACP agent with scripted turns
 #                            that drive Caliper through the caliper-mcp it is
 #                            handed, and exits on cue
+#   caliper_chat_tests       ctest caliper_chat_tests: the conversation as data,
+#                            without the side chat
 #   caliper_side_chat_tests  ctest caliper_side_chat (headless: the state
 #                            machine against the stub agents, the launch, the
 #                            handoff and the layout) and caliper_side_chat_gpu
@@ -59,6 +61,10 @@ if(NOT WIN32)
 endif()
 
 if(BUILD_TESTS AND TARGET doctest::doctest AND NOT WIN32)
+    # The conversation as data needs the values of ACP, and no chat, session or agent process.
+    caliper_module_tests(chat SOURCES ${CMAKE_SOURCE_DIR}/src/app/chat/tests/test_chat_conversation.cpp
+        ${CMAKE_SOURCE_DIR}/src/app/chat/chat_conversation.cpp LIBS caliper_builder_acp)
+
     add_executable(caliper_chat_stub_agent ${_chat_dir}/tests/chat_stub_agent.cpp)
     target_link_libraries(caliper_chat_stub_agent PRIVATE caliper_builder_acp nlohmann_json::nlohmann_json)
     set_target_properties(caliper_chat_stub_agent PROPERTIES CXX_STANDARD 17 CXX_STANDARD_REQUIRED ON)

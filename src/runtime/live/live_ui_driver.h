@@ -9,7 +9,9 @@
 // a window for it.
 //
 // The script is a list of steps separated by ';':
-//   press <control>       activate the named control when drawn and enabled, without a deadline
+//   press <control>       activate the named control when drawn and enabled. The step waits while the
+//                         app has open work, and stops the script when the app is at rest without
+//                         that control (ControlPress::answer())
 //   click <widget>        a click on "pause", "resume", "step", "action:<name>", "more"
 //   set <param> <text>    ctrl+click the parameter's slider or field, type <text>, Enter
 //   toggle <param>        a click on a boolean parameter's box
@@ -101,6 +103,8 @@ public:
         std::function<void(int button, bool down, float x, float y)> platform_button;
     };
     void set_blueprint_hooks(BlueprintHooks hooks) { blueprint_ = std::move(hooks); }
+    // A press reads the controls of each page. The other steps need the live page or the blueprint page.
+    bool press_step() const { return !done() && steps_[at_].verb == "press"; }
     // Whether the current step may run on the blueprint page.
     bool blueprint_step() const {
         if (done()) return false;
@@ -131,14 +135,16 @@ public:
     }
 
     // The next poll can replace both the controls and the views. Keep
-    // only the answer and geometry that the current step needs.
-    void finish_draw(CaliperCore* core, const RunControls* rc) {
+    // only the answer and geometry that the current step needs. `page` names
+    // the page of this draw, and `work` is the open work of the app after it.
+    void finish_draw(CaliperCore* core, const RunControls* rc, const std::string& page,
+                     const std::vector<caliper_ui::OpenWork>& work) {
         if (done()) return;
         const Step& s = steps_[at_];
         draw_ = {};
         draw_.complete = true;
         if (s.verb == "press") {
-            draw_.ready = press_.finish();
+            draw_.press = press_.answer(page, work);
             return;
         }
         if (s.verb == "state") {
@@ -175,7 +181,11 @@ public:
         const Step& s = steps_[at_];
         if (s.verb == "press") {
             if (s.a.empty()) return fail("press needs a control name");
-            if (std::exchange(draw_.complete, false) && draw_.ready) return next("pressed " + s.name());
+            if (std::exchange(draw_.complete, false)) {
+                if (draw_.press.pressed) return next("pressed " + s.name());
+                if (!draw_.press.log.empty()) log_.push_back(draw_.press.log);
+                if (!draw_.press.error.empty()) return fail(draw_.press.error);
+            }
             press_.offer(s.name());
             return;
         }
@@ -504,6 +514,7 @@ private:
 
     struct Draw {
         bool complete = false, ready = false;
+        caliper_ui::ControlPress::Answer press;
         float area[4]{}, scale = 0;
         double window[4]{};
         int width = 0, height = 0;
