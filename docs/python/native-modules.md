@@ -59,7 +59,7 @@ When it creates a sender without `caliper._netio`, `caliper.serve()` uses the Py
 `sdk/python/caliper/_programs.py` loads `caliper._producer` on demand. Both platforms use `sdk/python/src/_producer_binding.inc` to call the runtime in `src/compute/producer/`. The platform bindings retain DLPack capsules. The adapter checks each tensor and its byte range. Scripts that only stream ordinary views do not need this module.
 
 For a tensor on an accelerator, Caliper Py reads the device registry through `caliper._netio` or `caliper._live`.
-If neither module loads, the program reports both import errors.
+If neither module loads, the program reports `program.unavailable` with both import errors.
 If `caliper._producer` also fails to load, its import error takes precedence.
 The producer can identify unsupported CPU storage without the registry.
 

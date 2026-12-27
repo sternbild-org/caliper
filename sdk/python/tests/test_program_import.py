@@ -51,3 +51,43 @@ def test_host_tensor_keeps_the_storage_refusal(monkeypatch, without_producer):
     error = _install(monkeypatch, torch.zeros(1, device="cpu"))
     assert error["code"] == PROGRAM_IMPORT_REFUSED
     assert error["message"] == "The tensor images is on cpu. The producer needs importable device storage."
+
+
+def _fail_imports(monkeypatch, errors):
+    # Exercise the import statements even when the native extensions are installed.
+    for name in errors:
+        monkeypatch.delattr(caliper, name.split(".")[1], raising=False)
+        monkeypatch.delitem(sys.modules, name, raising=False)
+
+    def find_spec(fullname, path, target=None):
+        if fullname in errors:
+            raise errors[fullname]
+        return None
+
+    monkeypatch.setattr(sys, "meta_path", [SimpleNamespace(find_spec=find_spec), *sys.meta_path])
+
+
+def test_loaded_producer_reports_both_registry_errors(monkeypatch, without_producer):
+    producer = SimpleNamespace(ABI_VERSION=_programs.PRODUCER_ABI, SHARES_CONTEXT=False,
+                               prepare=lambda source, entry: None)
+    monkeypatch.setattr(caliper, "_producer", producer, raising=False)
+    errors = {"caliper._netio": ImportError("sender module missing"),
+              "caliper._live": OSError("live library missing")}
+    _fail_imports(monkeypatch, errors)
+
+    error = _install(monkeypatch, SimpleNamespace(device="cuda:0"))
+    assert error["code"] == PROGRAM_UNAVAILABLE
+    for module, cause in errors.items():
+        assert module in error["message"]
+        assert str(cause) in error["message"]
+
+
+def test_producer_load_oserror_refuses_the_program(monkeypatch, without_producer):
+    _fail_imports(monkeypatch, {"caliper._producer": OSError("producer library missing")})
+    monkeypatch.setitem(_programs._STATE, "rt", None)
+    # No input needs the registry. The runtime must load the producer itself.
+    item = _programs.install("probe", {"output": {"kind": "tensor", "shape": [1]}}, "")
+    assert item["state"] == "refused"
+    assert item["error"]["code"] == PROGRAM_UNAVAILABLE
+    assert "caliper._producer" in item["error"]["message"]
+    assert "producer library missing" in item["error"]["message"]
