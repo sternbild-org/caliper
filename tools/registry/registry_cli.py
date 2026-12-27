@@ -2,10 +2,12 @@
 
 from __future__ import annotations
 
+import json
 import re
 from typing import Any
 
 CLI_TOML_REL = "registry/cli.toml"
+CLI_HEADER_REL = "src/cli/usage_gen.h"
 
 
 def _text(value: Any) -> bool:
@@ -97,3 +99,62 @@ def validate_cli(data: dict[str, Any]) -> None:
                 raise ValueError(f"{name}: action options differ from the grouped options")
     if unused := options.keys() - used:
         raise ValueError(f"Unused options: {sorted(unused)}")
+
+
+def option_text(options: dict, name: str) -> str:
+    """Spell an option with its value, without the optional brackets."""
+    value = options[name].get("value")
+    return f"{name} {value}" if value else name
+
+
+def _part(options: dict, part: str, required: list[str]) -> str:
+    if part not in options:
+        return part
+    option = options[part]
+    text = option_text(options, part)
+    for child in option.get("children", []):
+        text += f" [{option_text(options, child)}]"
+    if part not in required:
+        text = f"[{text}]"
+    return text + ("..." if option.get("repeat") else "")
+
+
+def invocation(options: dict, entry: dict, *, wrap: bool = False) -> str:
+    """Render one invocation for the reference or the terminal."""
+    prefix = "caliper" + (" " + entry["verb"] if entry["verb"] else "")
+    text = prefix
+    if "actions" in entry:
+        choices = []
+        for name, action in entry["actions"].items():
+            arguments = [part for part in action["parts"] if part not in options]
+            choices.append(" ".join([name, *arguments]))
+        text += " [" + " | ".join(choices) + "]"
+    for part in entry["parts"]:
+        if wrap and part in entry.get("wrap_before", []):
+            # Continuations start in the column of the first argument.
+            text += "\n" + " " * (len("usage: ") + len(prefix))
+        text += " " + _part(options, part, entry.get("required", []))
+    return text
+
+
+def render_cli_header(data: dict[str, Any]) -> str:
+    lines = [
+        "#pragma once",
+        f"// Generated from {CLI_TOML_REL}. Do not edit by hand.",
+        "",
+        "namespace caliper_host {",
+        "",
+        "inline constexpr char kUsageText[] =",
+    ]
+    prefix = "usage: "
+    for entry in data["entries"].values():
+        if entry.get("builder"):
+            lines.append("#ifdef CALIPER_WITH_BUILDER")
+        for line in invocation(data["options"], entry, wrap=True).splitlines():
+            lines.append("    " + json.dumps(prefix + line + "\n"))
+            prefix = ""
+        prefix = " " * len("usage: ")
+        if entry.get("builder"):
+            lines.append("#endif")
+    lines.append("    " + json.dumps(prefix + data["note"] + "\n") + ";")
+    return "\n".join([*lines, "", "} // namespace caliper_host", ""])

@@ -19,6 +19,10 @@ class CliRegistryTests(unittest.TestCase):
     def test_invocations(self):
         registry_cli.validate_cli(self.data)
 
+    def test_usage_header(self):
+        expected = (ROOT / registry_cli.CLI_HEADER_REL).read_text(encoding="utf-8")
+        self.assertEqual(registry_cli.render_cli_header(self.data), expected)
+
     def test_invalid_declarations(self):
         for location, field, value, message in (
             ((), "schema_version", True, "schema_version"),
