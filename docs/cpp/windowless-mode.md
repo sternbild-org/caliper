@@ -110,11 +110,15 @@ CALIPER_EMBED_EXIT_AFTER=1 \
 
 The binary prints the embed library version and routes core and instrument logs to `stderr`. It pumps frames at about 60 Hz for `CALIPER_EMBED_EXIT_AFTER` seconds (default `1`). It then reads back the final 1280 by 800 frame and counts pixels above channel value `80`. It exits with code `0` when the instrument drew pixels, and `1` on any refusal or blank frame.
 
-| Variable | Effect in `embed_host` |
+<!-- BEGIN generated registry env CALIPER_EMBED -->
+| Variable | Effect |
 |---|---|
-| `CALIPER_EMBED_OFFSCREEN` | Any nonempty value other than `0` runs offscreen with no OS window. |
-| `CALIPER_EMBED_INSTRUMENTS` | Passed to `CaliperCoreDesc.instruments_dir` as the first search folder. |
-| `CALIPER_EMBED_EXIT_AFTER` | Duration in seconds to pump frames before readback and exit (default `1`). |
+| `CALIPER_EMBED_INSTRUMENTS` | Sets the instruments folder that the `embed_host` example passes in `CaliperCoreDesc.instruments_dir`. |
+| `CALIPER_EMBED_EXIT_AFTER` | Closes the `embed_host` example after the given number of seconds. Offscreen mode defaults to `1` second. |
+| `CALIPER_EMBED_OFFSCREEN` | Set to any non-zero value to run `embed_host` with an offscreen canvas and no window. |
+<!-- END generated registry env CALIPER_EMBED -->
+
+When `CALIPER_EMBED_OFFSCREEN` has a nonempty value other than `0`, `embed_host` runs offscreen with no OS window. `CALIPER_EMBED_INSTRUMENTS` sets `CaliperCoreDesc.instruments_dir`, the first search folder.
 
 ## Renderer Refusals and CI Verification
 
