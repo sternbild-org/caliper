@@ -15,14 +15,14 @@ caliper_min = "d1665162"
 requirements = [
     "Mac with Apple silicon and Metal",
     "About 35 GB of free memory",
-    "Python 3.12 and Rust toolchain",
+    "Python ${demo.python_version} and Rust toolchain",
     "Caliper source build at commit d1665162 or later (caliper, caliper-mcp, and caliper[interp])",
     "Local snapshots of Gemma 2 2B (google/gemma-2-2b, Gemma Terms of Use) and Gemma Scope transcoders (google/gemma-scope-2b-pt-transcoders)",
     "Example code under Apache-2.0 license",
 ]
 run_steps = [
     { summary = "Clone the repository and check out the pinned commit.", command = "git clone https://github.com/sternbild-org/caliper-circuit-trace.git\ncd caliper-circuit-trace\ngit checkout 58fd56a64525b9ad1090a434e7dd3aea162b885a" },
-    { summary = "Create a virtual environment for Python 3.12 and install caliper[interp] from the Caliper checkout alongside this package.", command = "uv venv --python 3.12 .venv\nuv pip install --python .venv/bin/python -e \"$CALIPER_SRC[interp]\" -e ." },
+    { summary = "Create a virtual environment for Python ${demo.python_version} and install caliper[interp] from the Caliper checkout alongside this package.", command = "uv venv --python ${demo.python_version} .venv\nuv pip install --python .venv/bin/python -e \"$CALIPER_SRC[interp]\" -e ." },
     { summary = "Set CALIPER_BUILD_DIR to the release build and open the interactive Dallas trace in Caliper App.", command = "CALIPER_BUILD_DIR=$CALIPER_SRC/cmake-build-release \\\n  .venv/bin/caliper-circuit-trace \\\n  --model $GEMMA_2_2B_DIR \\\n  --dictionary $GEMMA_SCOPE_DIR \\\n  --preset dallas \\\n  --output out/dallas-show \\\n  --show" },
     { summary = "Run the headless acceptance check for Dallas against reference/REFERENCE-RESULTS-12.json.", command = "CALIPER_BUILD_DIR=$CALIPER_SRC/cmake-build-release \\\n  CALIPER_TEST_NO_WINDOW=1 \\\n  .venv/bin/caliper-circuit-trace \\\n  --model $GEMMA_2_2B_DIR \\\n  --dictionary $GEMMA_SCOPE_DIR \\\n  --output out/dallas \\\n  --acceptance \\\n  --reference reference/REFERENCE-RESULTS-12.json" },
 ]
@@ -40,7 +40,7 @@ caliper_min = "b8f42403b"
 requirements = [
     "For all three views, run Caliper App and the producer on an Apple Silicon Mac with Metal (MPS).",
     "For remote capture and LoRA training, use an NVIDIA GB10 with Linux aarch64 and CUDA. Connect Caliper Web on a Mac through an SSH tunnel.",
-    "Python 3.12 and Caliper Py (caliper[torch]) on the producer, with ffmpeg for video export",
+    "Python ${demo.python_version} and Caliper Py (caliper[torch]) on the producer, with ffmpeg for video export",
     "Caliper App and Caliper Py from commit b8f42403b or later for the Mac demo",
     "About 4.5 GB of free disk space on the Mac for the environment, outputs, and the 2.7 GB fp16 stable-diffusion-v1-5/stable-diffusion-v1-5 snapshot (CreativeML OpenRAIL-M)",
     "Example code under Apache-2.0 license",

@@ -117,9 +117,9 @@ if str(pathlib.Path(__file__).resolve().parents[2]) not in sys.path:
 from tools.boundaries import git_base  # noqa: E402
 
 if __package__:
-    from .registry_examples import validate_examples, validate_examples_paths
+    from .registry_examples import attach_demo_versions, validate_examples, validate_examples_paths
 else:
-    from registry_examples import validate_examples, validate_examples_paths
+    from registry_examples import attach_demo_versions, validate_examples, validate_examples_paths
 
 if __package__:
     from .registry_demos import (
@@ -3159,6 +3159,7 @@ HANDLERS: dict[str, RegistryHandler] = {
         name="examples",
         validate=validate_examples,
         validate_paths=validate_examples_paths,
+        attach=attach_demo_versions,
     ),
     "codes": RegistryHandler(
         name="codes",
