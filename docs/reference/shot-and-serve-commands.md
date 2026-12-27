@@ -8,7 +8,11 @@ This page describes two Caliper CLI subcommands. `caliper shot` writes a PNG of 
 
 ## `caliper shot`
 
-Draws the Caliper App instrument page for one instrument without a window, and writes the last frame as a PNG. It draws the same page that the app draws for the instrument. The page has the page bar and the status bar. While a job runs or a failure is kept, it also has the jobs tray's strip above the status bar. All three are absent when `CALIPER_CHROMELESS=1`. The dock space fills the area they leave, with docking by role and the instrument's own frame. The tray's strip appears once a job has run for half a second. Thus a shot of an instrument that starts a job when it launches needs more than 30 frames to show it.
+`shot` draws the Caliper App page for one instrument without a window and writes the last frame as a PNG. The page has a page bar and a status bar. A strip above the status bar shows the jobs tray while a job runs or a failure stays on record.
+
+For a library instrument, `CALIPER_CHROMELESS=1` hides both bars and the strip. The dock space fills the area they leave, and each window docks by role. This setting has no effect on a blueprint page.
+
+The strip appears after half a second of job activity. At 60 frames per second, allow more than 30 frames for a job that starts at launch.
 
 `shot` finds the instrument in [the search order](cli.md#search-order), with the `--instruments` folders first. It launches a library instrument in process, draws the frames at about 60 a second, and writes the last one:
 
@@ -47,7 +51,11 @@ On Linux, the startup message ends after the reason. On macOS and Windows, it in
 - When `CALIPER_DATA_DIR` is set and not empty, the stores and the instrument's data folder `data/<id>/` are in that folder, as they are for the app. An image can thus show data that the instrument saved there.
 - When it is not set, `shot` creates a temporary folder under the system's temporary folder (`TMPDIR` on macOS and Linux, `TMP` or `TEMP` on Windows) and uses it as the app-data folder. It removes the folder before it exits. The instrument starts with an empty data folder, and `shot` writes nothing in the real app-data folder.
 
-In both cases `shot` searches the user instruments folder, as the app does, and only reads it. `--workspace` and `CALIPER_WORKSPACE` name the builder's workspace as they do for the app ([Workspace](cli.md#workspace)). Without them the workspace is `workspace/` in the app-data folder, which is the temporary one when `CALIPER_DATA_DIR` is not set. It opens only when a command script, a blueprint-based instrument, or a Caliper API command needs it. The session's `capture.frame` reads the canvas back at the end of the next frame. `shot` loads the display face only when `CALIPER_DISPLAY_FONT` names it, because only the landing screen's wordmark uses it.
+In both cases `shot` searches the user instruments folder, as the app does, and only reads it. Use `--workspace` or `CALIPER_WORKSPACE` to select the [workspace](cli.md#workspace). The default is `workspace/` in the app-data folder.
+
+A blueprint instrument, a command script or a Caliper API command can open the workspace. On the second frame, the session also tries to open the workspace if you selected it explicitly. The same rule applies if `<workspace>/session/state.json` is a regular file.
+
+The session's `capture.frame` reads the canvas back at the end of the next frame. `shot` loads the display face only when `CALIPER_DISPLAY_FONT` names it, because only the landing screen's wordmark uses it.
 
 For an instrument written as a blueprint, `shot` draws the blueprint page. The instrument is one of these:
 
@@ -70,9 +78,15 @@ For a library instrument, the `shot` process calls `initialize` and `frame` and 
 - Its `on_init` fails or it faults while launching: `caliper: <id> failed to launch: <reason>`.
 - It faults in a frame and is quarantined: `caliper: <id> was quarantined: <reason>`.
 - The renderer cannot draw offscreen, as described above.
+- Caliper API fails to start (`caliper: cannot start Caliper API: <reason>`).
+- The workspace fails to open for a blueprint instrument (`caliper: cannot open the workspace for <id>: <reason>`).
+- The command cannot create the temporary data folder (`caliper: cannot create a temporary data folder for the shot`).
+- The renderer cannot read back the last frame (`caliper: could not read the frame back from the <renderer> renderer`).
 - The image's folder does not exist, or the image cannot be written: `caliper: cannot write <file>: <reason>`.
 
-`shot` checks the id and the image's folder before it draws or creates anything.
+`shot` checks the output path and its parent folder first. If `CALIPER_DATA_DIR` is empty or unset, `shot` creates its temporary data folder before it searches for the instrument. It tries to remove that folder even on an early exit.
+
+If the search finds no match for a workspace ID, `shot` checks the workspace after the renderer starts and any command script ends.
 
 ## `caliper serve`
 
@@ -101,11 +115,15 @@ session clp-41222-9f03ab started (train.py, pid 41222)
 
 If the name of a script holds the token of the hub, the line reads `session change (private)`.
 
+With `--assets <dir>`, the startup output includes `serving the viewer page from <dir>`. When a known peer disconnects, the hub prints `connection <id> closed: role=<role> code=<code> local=<true|false>`. For a local handshake or pong timeout, the hub adds the reason to that line.
+
 With `--token-file`, no token goes to standard output. The `viewers` line then gives the address and names the hub file, which holds the viewer link:
 
 ```text
 viewers   http://127.0.0.1:7340/ (the link is url in <hub file>)
 ```
+
+If the hub cannot write the hub file, the `viewers` line ends with `(the token is in <token file>)`.
 
 The **hub file** tells producers on the same machine where the hub is. It is `hub.json` in the app-data folder, or the path in `CALIPER_HUB_FILE` when that is set and not empty. The hub tries to write the file at startup. On macOS and Linux, it requests mode `0600` to restrict access to the owner. On Windows, it uses the default file permissions. If the write fails, the hub prints a warning and continues. At shutdown, it tries to remove the file only if the contents still match. It holds one JSON object:
 
