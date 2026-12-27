@@ -441,7 +441,7 @@ def render_markdown(parsed: dict) -> str:
             or code_str.startswith("program.resource_")
             or code_str.startswith("program.draw_")
             or code_str.startswith("program.ui_")
-            or code_str == "program.browser_refused"
+            or cname == "kProgramBrowserRefused"
         ):
             stage = "Host runtime"
         else:
