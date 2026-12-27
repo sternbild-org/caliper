@@ -11,18 +11,19 @@ Caliper App and Caliper Viewer (`caliper-viewer`) attach to a live session or a 
 
 `caliper-viewer` takes these options. An attach that fails ends with exit status 2.
 
+<!-- by hand: The viewer options are literals in usage() in src/runtime/live/viewer_main.mm. -->
 | Option | Effect |
 |---|---|
 | `--session <token>` | Attach to this session at once |
-| `--url -` | Attach to a network stream by its link, which is the first line of standard input ([Network Streams](stream-links.md#stream-attachment)) |
-| `--url <link>` | The same with the link as an argument, which each user of the computer can read |
+| `--url <link|->` | Attach to a [network stream](stream-links.md#stream-attachment). With `--url -`, the viewer reads the link from the first line of standard input. With `--url <link>`, each user of the computer can read the link in the command arguments. |
 | `--data-dir <root>` | Session-file root, `$CALIPER_DATA_DIR` by default, then the app-data folder |
-| `--exit-after <s>` | Close the window after `s` seconds |
-| `--size <w>x<h>` | Window size in points, 1280x800 by default |
+| `--exit-after <seconds>` | Close the window after the specified number of seconds |
 | `--stats` | Print a stats line to stderr each 2 s. The line includes fps, updates, dropped counts, renderer statistics, memory use, and the timing data below. See [Copy Counters and Frame Statistics](../instruments/rendering.md#copy-counters-and-frame-statistics). |
+| `--size <w>x<h>` | Window size in points, 1280x800 by default |
 | `--latency-log <file>` | Write each shared-memory latency sample as `t_ns lat_ms` on one line. This option also sets `--stats`. |
 | `--headless` | Use an offscreen canvas and no window, for CI and tests. It needs `--session` or `--url`, and prints one `received` line for each view when it exits |
 | `--dump-dir <dir>` | With `--headless`, write the pixels or values of each view to `<dir>` when its sequence number changes ([View Dump](#view-dump)) |
+| `--probe-file <file>` | On `SIGUSR1`, the viewer reads one mouse action per line from the file (`move x y` or `click x y`). Coordinates are in points from the top left of the window content. |
 
 ### View Dump
 
@@ -34,15 +35,17 @@ The name of a view is free text, thus the file name is the percent-encoding of t
 
 The Sessions section of Caliper App and the "Live sessions" window of Caliper Viewer list the sessions and relist them each second. The app lists the newest first, with the script, the PID, the start time (clock time and how long ago), the state and the view names of each. The viewer window shows the script, the PID, the start time, the number of views, the state and an **Attach** button. The app also lists the streams of this computer with the state `stream`, as [Network Streams](stream-links.md#stream-listing) shows. A row that cannot attach is faint in the app, and **Attach** is off with the reason beside it.
 
-| State | Meaning | Attach |
-|---|---|---|
-| running | The script runs and no viewer is attached | On |
-| starting | The session file exists but the shared memory is not ready | On, and the viewer waits |
-| viewed by `<pid>` | One more viewer holds the session | Off |
-| closing | The script closes the session | Off |
-| protocol v`N` | A Caliper version that is not compatible wrote it | Off |
-| attached | The app is attached, and Enter opens its live page | Not applicable |
-| stream | A script that streams listens on this computer | On |
+<!-- BEGIN checked native_tables session states -->
+| Session State | Meaning and Attachment |
+|---|---|
+| `Running` | The list shows `running` when the script runs without a viewer. You can attach. |
+| `Starting` | The list shows `starting` when the session file exists but the shared memory is not ready. You can attach, and the viewer waits. |
+| `Closing` | The list shows `closing` when the script closes the session. You cannot attach. |
+| `Viewed` | Another viewer holds the session. The label `viewed by <pid>` identifies its process. You cannot attach. |
+| `Incompatible` | The label protocol v`N` gives the protocol version of the incompatible session. You cannot attach. |
+<!-- END checked native_tables session states -->
+
+The app shows `attached` for a session that it already uses. Press Enter to open its live page without a new attachment. The label `stream` means that a script on this computer listens for a connection. You can attach to that stream.
 
 ## Display
 
@@ -94,12 +97,13 @@ The header of a window shows the name of the view on the left and a short summar
 
 With `CALIPER_VIEWS_DEBUG=1`, a line under each header also shows the diagnostics of the view. The line shows the size, renderer path, sequence number, update count and the drop count for that view in the viewer. For shared memory, it also shows the step-to-screen latency.
 
+<!-- by hand: The comment on CALIPER_NET_KIND_POINTS in sdk/c/include/caliper/live_net.h lists the point dimensions. -->
 | View | Display | Input | Hover |
 |---|---|---|---|
 | Heatmap | Fills its plot area, with a colorbar beside it | Drag pans, wheel zooms, double click fits | Row, column and value |
 | Image | Keeps equal aspect | Same as a heatmap | Row, column and RGBA value |
-| Points, 3-D | Points in a box with tick labels on three edges and a faint floor grid. Nearer points are larger. Points behind the target of the camera are dimmer. | Left drag orbits. Right or middle drag pans. Wheel zooms. Double click or the F key fits the default three-quarter view. `rotate` turns the view until a drag. | Index and position of the frontmost point under the cursor or the closest point within range. A label or value appears if available. Large sets can use a sample. |
 | Points, 2-D | Points on a plane | Drag pans. Wheel zooms about the cursor. | Same as 3-D |
+| Points, 3-D | Points in a box with tick labels on three edges and a faint floor grid. Nearer points are larger. Points behind the target of the camera are dimmer. | Left drag orbits. Right or middle drag pans. Wheel zooms. Double click or the F key fits the default three-quarter view. `rotate` turns the view until a drag. | Index and position of the frontmost point under the cursor or the closest point within range. A label or value appears if available. Large sets can use a sample. |
 | Series | A line over the append index, with the latest value printed | None | Step and value |
 | Histogram | Bars at the bin centers | None | Bin range and count |
 
@@ -184,6 +188,7 @@ The run bar shows the run state, the parameters and the actions to all viewers. 
 
 - The server lets this viewer control. The `caliper.serve()` of a script does, unless it refuses controls. A hub does only when it starts with `--allow-control`, either as `caliper serve --allow-control` or as the `--api` stream of the app with `--allow-control`. The viewer also needs a link with the [right to control](stream-links.md#rights-of-a-link).
 - The script takes controls, because it announced them.
+- The script does not refuse controls. `caliper.serve(control=False)` refuses them, also through a hub that allows control. The other scripts of that hub keep their own setting.
 - The session is live. The controls of an ended session stay visible and are off.
 
 Before the first checkpoint of the script, Pause, Step and the actions are off with `the script has called no checkpoint yet`. A parameter can already change, and the script reads it at once. The stream also carries view data, events and program requests.

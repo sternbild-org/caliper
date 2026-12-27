@@ -45,22 +45,81 @@ class Devices:
         return cuda, [Path(f"{file}.vulkan").read_bytes() for file in files] if compared else None
 
 
-def depth_inputs(bindings, data):
-    """The inputs of the depth piece without a value below the normal range of f32. WGSL permits zero
-    for such a value, and the piece tests its values against zero. Thus both branches are correct."""
-    for binding, value in zip(bindings, data, strict=True):
-        if binding[0] != "u":
-            small = [abs(x) < 2**-126 for (x,) in struct.iter_unpack("<f", value)]
-            value = b"".join(bytes(4) if zero else value[4 * i : 4 * i + 4] for i, zero in enumerate(small))
-        elif binding == "u56":       # the uniform `params`, whose second member is the scale of each depth
-            value = value[:4] + struct.pack("<f", 0.5) + value[8:]
-        yield value
+# The buffers of a program that hold the bits of an f32 in words of the type u32.
+F32_BITS = {
+    "defined.functions": [0],
+    "defined.vectors": [0],
+    "depth-derive.copy_depth": [2, 3],
+    "depth-derive-depth-u16.copy_depth": [3],
+}
 
 
-def close(a, b):
+def float_words(spirv):
+    """The places of the f32 words in an item of each buffer, in (group, binding) order, from the types
+    of a SPIR-V module. The numbers are the opcodes and the decorations of the SPIR-V specification."""
+    code = struct.unpack(f"<{len(spirv) // 4}I", spirv)
+    types, constants, variables, decorations = {}, {}, {}, {}
+    at = 5  # after the header, one instruction at a time
+    while at < len(code):
+        opcode, end = code[at] & 0xFFFF, at + (code[at] >> 16)
+        match opcode, code[at + 1 : end]:
+            case 71, (target, decoration, value):
+                decorations[target, decoration] = value
+            case 72, (target, member, decoration, value):
+                decorations[target, member, decoration] = value
+            case 43, (_, constant, value):
+                constants[constant] = value
+            case 59, (pointer, variable, *_):
+                variables[variable] = pointer
+            case (21 | 22 | 23 | 24 | 28 | 29 | 30 | 32), (kind, *parts):
+                types[kind] = opcode, parts
+        at = end
+
+    def places(kind):
+        opcode, parts = types[kind]
+        if opcode == 21:    # OpTypeInt
+            return []
+        if opcode == 22:    # OpTypeFloat
+            return [0]
+        if opcode == 30:    # OpTypeStruct, with the decoration Offset
+            children = [(part, decorations[kind, i, 35] // 4) for i, part in enumerate(parts)]
+        elif opcode == 29:  # OpTypeRuntimeArray, of which an item holds one element
+            children = [(parts[0], 0)]
+        elif opcode == 28:  # OpTypeArray, with the decoration ArrayStride
+            children = [(parts[0], i * decorations[kind, 6] // 4) for i in range(constants[parts[1]])]
+        else:               # OpTypeVector, or OpTypeMatrix, whose column of two words has no gap behind it
+            stride = 1 if opcode == 23 else 2 if types[parts[0]][1][1] == 2 else 4
+            children = [(parts[0], i * stride) for i in range(parts[1])]
+        return [start + place for child, start in children for place in places(child)]
+
+    buffers = [variable for variable in variables if (variable, 33) in decorations]  # Binding, and DescriptorSet is 34
+    buffers.sort(key=lambda variable: (decorations[variable, 34], decorations[variable, 33]))
+    return [places(types[variables[variable]][1][1]) for variable in buffers]
+
+
+def layouts(name, bindings):
+    """For each buffer, whether each word of an item is an f32. A program without SPIR-V has only atomic
+    words, which are integers."""
+    spirv = Path(name + ".spv")
+    floats = float_words(spirv.read_bytes()) if spirv.exists() else [[]] * len(bindings)
+    for i, (binding, places) in enumerate(zip(bindings, floats, strict=True)):
+        yield [word in places or i in F32_BITS.get(name, []) for word in range(int(binding[1:]) // 4)]
+
+
+def normal_inputs(layout, value):
+    """The input without an f32 below the normal range: such a word holds its bits as a number. WGSL permits
+    zero for such a value, thus a program that tests it has two correct results."""
+    for i, (word,) in enumerate(struct.iter_unpack("<I", value)):
+        small = layout[i % len(layout)] and 0 < word < 1 << 23
+        yield struct.pack("<f" if small else "<I", word)
+
+
+def close(a, b, is_float):
     """Whether two words are one result of WGSL: equal, or two f32 inside the permitted error."""
     if a == b:
         return True
+    if not is_float:
+        return False
     x, y = (struct.unpack("<f", word)[0] for word in (a, b))
     if x != x or y != y:
         return x != x and y != y       # the sign and the payload of a NaN are free
@@ -77,24 +136,25 @@ def items(data, size):
     return [[item[i : i + 4] for i in range(0, size, 4)] for (item,) in struct.iter_unpack(f"{size}s", data)]
 
 
-def difference(a, b, size, any_order):
+def difference(a, b, layout, any_order):
     """The first pair of items that differ, or None. In any order, the items of both sides are a
     set, because atomicAdd gives their places in any order."""
-    left, right = items(a, size), items(b, size)
-    pairs = [(x, y) for x, y in zip(left, right, strict=True) if not all(map(close, x, y))]
+    left, right = items(a, 4 * len(layout)), items(b, 4 * len(layout))
+    pairs = [(x, y) for x, y in zip(left, right, strict=True) if not all(map(close, x, y, layout))]
     if not pairs or not any_order:
         return pairs[0] if pairs else None
     rest = [y for _, y in pairs]
     for x, y in pairs:
-        match = next((other for other in rest if all(map(close, x, other))), None)
+        match = next((other for other in rest if all(map(close, x, other, layout))), None)
         if match is None:
             return x, y
         rest.remove(match)
     return None
 
 
-def show(item):
-    return " ".join(f"{word[::-1].hex()} ({struct.unpack('<f', word)[0]:g})" for word in item)
+def show(item, layout):
+    return " ".join(word[::-1].hex() + (f" ({struct.unpack('<f', word)[0]:g})" if is_float else "")
+                    for word, is_float in zip(item, layout, strict=True))
 
 
 def generated_programs():
@@ -147,8 +207,10 @@ def main():
     devices = Devices(program, sources)
     for index, entry in enumerate(written, start=len(alone)):
         compare_generated(devices, entry, index)
-    expected = json.loads((host.TESTS / "expected.json").read_text())
-    host.run_cases(lambda *run: devices.run(*run)[0], expected["cases"])
+    cases = json.loads((host.TESTS / "expected.json").read_text())["cases"]
+    host.run_cases("CUDA", lambda *run: devices.run(*run)[0], cases)
+    cases = {name: case for name, case in cases.items() if not name.startswith(NO_VULKAN)}
+    host.run_cases("Vulkan", lambda *run: devices.run(*run)[1], cases)
     failures = []
     compared = equal = 0
     for entry in entries:
@@ -156,10 +218,9 @@ def main():
         if name.rpartition(".")[0] in generated:
             continue
         grid = [2, 2, 1] if flat else [3, 1, 1]
+        words = list(layouts(name, bindings))
         for variant in host.SETS:
-            data = list(host.inputs(name, bindings, variant))
-            if name.startswith("depth-derive"):
-                data = list(depth_inputs(bindings, data))
+            data = [b"".join(normal_inputs(*pair)) for pair in zip(words, host.inputs(name, bindings, variant), strict=True)]
             cuda, vulkan = devices.run(name, data, grid)
             for i, (binding, before, after) in enumerate(zip(bindings, data, cuda, strict=True)):
                 if binding[0] != "w" and before != after:
@@ -170,11 +231,11 @@ def main():
             compared += vulkan is not None
             equal += cuda == vulkan
             atomic = "atomicAdd" in devices.sources[name.rpartition(".")[0]]
-            for i, (binding, x, y) in enumerate(zip(bindings, cuda, reference, strict=True)):
-                size = int(binding[1:])
-                pair = difference(x, y, 4 if len(x) % size else size, atomic)
+            for i, (layout, x, y) in enumerate(zip(words, cuda, reference, strict=True)):
+                pair = difference(x, y, layout, atomic)
                 if pair:
-                    failures.append(f"{name} ({variant}): buffer {i} has {show(pair[0])} on CUDA and {show(pair[1])} on {place}")
+                    failures.append(f"{name} ({variant}): buffer {i} has {show(pair[0], layout)} on CUDA "
+                                    f"and {show(pair[1], layout)} on {place}")
     print(f"{len(entries) - len(written)} fixed programs, {compared} runs on both backends, {equal} with equal bytes, "
           f"{len(alone)} fixed and {len(written)} generated programs compared with their host form")
     devices.process.stdin.close()

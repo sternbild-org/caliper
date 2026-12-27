@@ -124,7 +124,7 @@ TEST_CASE("embed/offscreen: load hello_world, pump, read non-blank pixels, clean
     if (caliper_test::force_no_gpu() ||
         !caliper_core_attach_canvas(core, nullptr, &c)) {
         CALIPER_NOTE_NO_GPU("no embeddable GPU (offscreen attach failed): "
-                << caliper_core_last_error(core));
+                << std::string(caliper_core_last_error(core)));
         caliper_core_shutdown(core);
         return;
     }
@@ -155,6 +155,22 @@ TEST_CASE("embed/offscreen: load hello_world, pump, read non-blank pixels, clean
 
     caliper_core_unload_instrument(core);
     caliper_core_shutdown(core);
+}
+
+TEST_CASE("embed/offscreen: each of 32 canvases in one process starts its renderer") {
+    CaliperCoreDesc d = base_desc();
+    CaliperCanvasDesc c = offscreen_desc(16, 16);
+    for (int canvas = 1; canvas <= 32; ++canvas) {
+        CAPTURE(canvas);
+        const std::unique_ptr<CaliperCore, decltype(&caliper_core_shutdown)> core(caliper_core_create(&d),
+                                                                                  caliper_core_shutdown);
+        REQUIRE(core);
+        const bool attached = !caliper_test::force_no_gpu() && caliper_core_attach_canvas(core.get(), nullptr, &c);
+        const std::string error = caliper_core_last_error(core.get());
+        if (!attached && canvas == 1) CALIPER_SKIP_NO_GPU("no embeddable GPU (offscreen attach failed): " << error);
+        INFO(error);
+        REQUIRE(attached);
+    }
 }
 
 TEST_CASE("embed/gate: load before a canvas refuses (W1); read_pixels needs a canvas") {
@@ -200,7 +216,7 @@ TEST_CASE("embed/reload: same-id load is a clean restart (on_cleanup then on_ini
     if (caliper_test::force_no_gpu() ||
         !caliper_core_attach_canvas(core, nullptr, &c)) {
         CALIPER_NOTE_NO_GPU("no embeddable GPU (same-id restart case): "
-                << caliper_core_last_error(core));
+                << std::string(caliper_core_last_error(core)));
         caliper_core_shutdown(core);
         return;
     }
@@ -238,7 +254,7 @@ TEST_CASE("embed/reload: load a different id after active swaps instruments") {
     if (caliper_test::force_no_gpu() ||
         !caliper_core_attach_canvas(core, nullptr, &c)) {
         CALIPER_NOTE_NO_GPU("no embeddable GPU (swap case): "
-                << caliper_core_last_error(core));
+                << std::string(caliper_core_last_error(core)));
         caliper_core_shutdown(core);
         return;
     }
@@ -285,7 +301,7 @@ TEST_CASE("embed/reload: a failed load after an active instrument leaves NO inst
     if (caliper_test::force_no_gpu() ||
         !caliper_core_attach_canvas(core, nullptr, &c)) {
         CALIPER_NOTE_NO_GPU("no embeddable GPU (failed-load case): "
-                << caliper_core_last_error(core));
+                << std::string(caliper_core_last_error(core)));
         caliper_core_shutdown(core);
         return;
     }
@@ -359,7 +375,7 @@ TEST_CASE("embed/§7 host-axis: bridge upload under the embed core is byte-exact
     if (caliper_test::force_no_gpu() ||
         !caliper_core_attach_canvas(core, nullptr, &c)) {
         CALIPER_NOTE_NO_GPU("no embeddable GPU (offscreen attach failed, §7 case): "
-                << caliper_core_last_error(core));
+                << std::string(caliper_core_last_error(core)));
         caliper_core_shutdown(core);
         return;
     }
@@ -740,7 +756,7 @@ TEST_CASE("embed/log: a live instrument's log.v1 line routes to the embedder sin
     if (caliper_test::force_no_gpu() ||
         !caliper_core_attach_canvas(core, nullptr, &c)) {
         CALIPER_NOTE_NO_GPU("no embeddable GPU (instrument-log routing case): "
-                << caliper_core_last_error(core));
+                << std::string(caliper_core_last_error(core)));
         caliper_core_shutdown(core);
         return;
     }
@@ -847,7 +863,7 @@ TEST_CASE("embed/views: RAW f32 ramp (CPU) — texture and canvas byte-exact vs 
     if (caliper_test::force_no_gpu() ||
         !caliper_core_attach_canvas(core, nullptr, &c)) {
         CALIPER_NOTE_NO_GPU("no embeddable GPU (RAW ramp case): "
-                << caliper_core_last_error(core));
+                << std::string(caliper_core_last_error(core)));
         caliper_core_shutdown(core);
         return;
     }
@@ -856,7 +872,7 @@ TEST_CASE("embed/views: RAW f32 ramp (CPU) — texture and canvas byte-exact vs 
     CaliperTensor t = make_tensor(ramp.data(), CALIPER_DT_F32, {H, W}, CALIPER_DEV_CPU);
     PanelDesc vd = make_view("ramp", &t, CALIPER_VIEW_FLAG_RAW, 0, 0.0f, 1.0f);
     REQUIRE_MESSAGE(caliper_core_view_tensor(core, &vd) == 1,
-                    caliper_core_last_error(core));
+                    std::string(caliper_core_last_error(core)));
     CHECK(caliper_core_view_count(core) == 1);
 
     int ok = 0;
@@ -896,7 +912,7 @@ TEST_CASE("embed/views: windowed view draws (chrome + image) next to nothing els
     if (caliper_test::force_no_gpu() ||
         !caliper_core_attach_canvas(core, nullptr, &c)) {
         CALIPER_NOTE_NO_GPU("no embeddable GPU (windowed view case): "
-                << caliper_core_last_error(core));
+                << std::string(caliper_core_last_error(core)));
         caliper_core_shutdown(core);
         return;
     }
@@ -955,7 +971,7 @@ TEST_CASE("embed/views: gates refuse honestly; shutdown with live views is clean
     if (caliper_test::force_no_gpu() ||
         !caliper_core_attach_canvas(core, nullptr, &c)) {
         CALIPER_NOTE_NO_GPU("no embeddable GPU (the gates case's canvas half): "
-                << caliper_core_last_error(core));
+                << std::string(caliper_core_last_error(core)));
         caliper_core_shutdown(core);
         return;
     }

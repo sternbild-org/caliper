@@ -2,7 +2,9 @@
 
 #include <cstdio>
 #include <cstring>
+#include <map>
 #include <mutex>
+#include <string>
 #include <utility>
 #include <vector>
 
@@ -27,12 +29,29 @@ VKAPI_ATTR VkBool32 VKAPI_CALL report(VkDebugUtilsMessageSeverityFlagBitsEXT, Vk
     return VK_FALSE;
 }
 
+// A driver that does not load is absent from the list of devices. The loader gives the reason only while it makes
+// the instance.
+VKAPI_ATTR VkBool32 VKAPI_CALL keep_first(VkDebugUtilsMessageSeverityFlagBitsEXT, VkDebugUtilsMessageTypeFlagsEXT,
+                                          const VkDebugUtilsMessengerCallbackDataEXT* data, void* context) {
+    auto& text = *static_cast<std::string*>(context);
+    if (text.empty()) text = data->pMessage;
+    return VK_FALSE;
+}
+
+// An instance that has not given a device yet. Vulkan calls the messengers of its creation again at its end, thus
+// their data has the same owner.
+struct PendingInstance {
+    VkInstance handle = VK_NULL_HANDLE;
+    std::string driver_error;
+    std::shared_ptr<std::atomic<unsigned>> validation_messages;
+    ~PendingInstance() { if (handle) vkDestroyInstance(handle, nullptr); }
+};
+
 }  // namespace
 
 VulkanDevice::~VulkanDevice() {
     if (device) vk.vkDestroyDevice(device, nullptr);
     if (messenger_) destroy_messenger_(instance, messenger_, nullptr);
-    if (instance) destroy_instance_(instance, nullptr);
 }
 
 std::shared_ptr<VulkanDevice> make_vulkan_device(const std::array<uint8_t, VK_UUID_SIZE>& uuid,
@@ -54,7 +73,12 @@ std::shared_ptr<VulkanDevice> make_vulkan_device(const std::array<uint8_t, VK_UU
     if (loaded != VK_SUCCESS || volkGetInstanceVersion() < VK_API_VERSION_1_1)
         return reject("Caliper needs a Vulkan 1.1 loader.", loaded);
 
+    // The loader unloads a driver with its last instance, and the NVIDIA driver cannot load again without limit.
+    // Thus the process keeps each instance that gave a device, one for each set of extensions and layers.
+    static auto& kept = *new std::map<std::vector<std::string>, VkInstance>;
+    PendingInstance pending;   // ends after the device and its messenger
     auto d = std::make_shared<VulkanDevice>();
+    pending.validation_messages = d->validation_messages;
     VkApplicationInfo app{};
     app.sType = VK_STRUCTURE_TYPE_APPLICATION_INFO;
     app.pApplicationName = "Caliper";
@@ -69,6 +93,15 @@ std::shared_ptr<VulkanDevice> make_vulkan_device(const std::array<uint8_t, VK_UU
             return reject("Vulkan needs the window surface extensions and creation callback.");
         names.assign(display->extensions, display->extensions + display->count);
     }
+    names.push_back(VK_EXT_DEBUG_UTILS_EXTENSION_NAME);
+    std::vector<std::string> set(names.begin(), names.end());
+    VkDebugUtilsMessengerCreateInfoEXT loading{};
+    loading.sType = VK_STRUCTURE_TYPE_DEBUG_UTILS_MESSENGER_CREATE_INFO_EXT;
+    loading.messageSeverity = VK_DEBUG_UTILS_MESSAGE_SEVERITY_ERROR_BIT_EXT;
+    loading.messageType = VK_DEBUG_UTILS_MESSAGE_TYPE_GENERAL_BIT_EXT;
+    loading.pfnUserCallback = keep_first;
+    loading.pUserData = &pending.driver_error;
+    instance.pNext = &loading;
     VkDebugUtilsMessengerCreateInfoEXT callback{};
     if (validation) {
         callback.sType = VK_STRUCTURE_TYPE_DEBUG_UTILS_MESSENGER_CREATE_INFO_EXT;
@@ -79,17 +112,28 @@ std::shared_ptr<VulkanDevice> make_vulkan_device(const std::array<uint8_t, VK_UU
                                VK_DEBUG_UTILS_MESSAGE_TYPE_PERFORMANCE_BIT_EXT;
         callback.pfnUserCallback = report;
         callback.pUserData = d->validation_messages.get();
-        instance.pNext = &callback;
+        loading.pNext = &callback;
         instance.enabledLayerCount = 1;
         instance.ppEnabledLayerNames = &layer;
-        names.push_back(VK_EXT_DEBUG_UTILS_EXTENSION_NAME);
+        set.emplace_back(layer);
     }
     instance.enabledExtensionCount = static_cast<uint32_t>(names.size());
     instance.ppEnabledExtensionNames = names.data();
-    VkResult r = vkCreateInstance(&instance, nullptr, &d->instance);
-    if (r != VK_SUCCESS) return reject("Vulkan could not create the instance.", r);
+    auto no_device = [&](const char* why, VkResult result = VK_SUCCESS) {
+        if (pending.driver_error.empty()) return reject(why, result);
+        const std::string text = "No loaded Vulkan driver gives the CUDA device. The Vulkan loader reports: ";
+        return reject((text + pending.driver_error).c_str());
+    };
+    VkResult r = VK_SUCCESS;
+    if (const auto found = kept.find(set); found != kept.end()) {
+        d->instance = found->second;
+    } else {
+        r = vkCreateInstance(&instance, nullptr, &pending.handle);
+        if (r == VK_ERROR_INCOMPATIBLE_DRIVER) return no_device("Vulkan found no driver.", r);
+        if (r != VK_SUCCESS) return reject("Vulkan could not create the instance.", r);
+        d->instance = pending.handle;
+    }
     volkLoadInstanceOnly(d->instance);
-    d->destroy_instance_ = vkDestroyInstance;
     d->external_properties_ = vkGetPhysicalDeviceExternalBufferProperties;
     if (validation) {
         d->destroy_messenger_ = vkDestroyDebugUtilsMessengerEXT;
@@ -112,7 +156,7 @@ std::shared_ptr<VulkanDevice> make_vulkan_device(const std::array<uint8_t, VK_UU
 
     uint32_t n = 0;
     r = vkEnumeratePhysicalDevices(d->instance, &n, nullptr);
-    if (r != VK_SUCCESS || !n) return reject("Vulkan found no physical device.", r);
+    if (r != VK_SUCCESS || !n) return no_device("Vulkan found no physical device.", r);
     std::vector<VkPhysicalDevice> devices(n);
     r = vkEnumeratePhysicalDevices(d->instance, &n, devices.data());
     if (r != VK_SUCCESS) return reject("Vulkan could not enumerate physical devices.", r);
@@ -129,7 +173,8 @@ std::shared_ptr<VulkanDevice> make_vulkan_device(const std::array<uint8_t, VK_UU
         d->properties = props.properties;
         break;
     }
-    if (!d->physical) return reject("No Vulkan device matches the CUDA device UUID.");
+    if (!d->physical) return no_device("No Vulkan device matches the CUDA device UUID.");
+    if (pending.handle) kept.emplace(std::move(set), std::exchange(pending.handle, VK_NULL_HANDLE));
     if (d->properties.apiVersion < VK_API_VERSION_1_1)
         return reject("The matched CUDA device needs Vulkan 1.1.");
     const char* host = VK_EXT_EXTERNAL_MEMORY_HOST_EXTENSION_NAME;

@@ -6,6 +6,7 @@
 #include "support/blueprint_app.h"
 #include "support/gpu_skip.h"
 
+#include "agent/mcp/app_client.h"
 #include "app/builder/demo_files.h"
 #include "core/workspace/workspace_files.h"
 #include "browser_fixture.h"
@@ -193,6 +194,37 @@ TEST_CASE("builder app: only the API makes a link for the browser, and only for 
         CHECK_FALSE_MESSAGE(api.browser_link(bad, &why).has_value(), bad);
         CHECK_MESSAGE(why == "the instrument's id cannot be a link", bad);
     }
+}
+
+// A failed write of the API file does not stop the API, thus an absent file is no proof that no API runs.
+TEST_CASE("builder app: Caliper MCP names both causes of an absent API file while the API runs without its file") {
+    namespace fs = std::filesystem;
+    const fs::path root = fresh_dir("builder-app-no-api-file");
+    // No file can have a name in a link without a target. This also holds for the root user.
+    fs::create_directory_symlink(root / "absent", root / "data");
+    const std::string file = (root / "data" / "api.json").string();
+    caliper_host::AppApi api;
+    const std::string warning = "[api] cannot write " + file + "; outside agents cannot find the API\n";
+    CHECK(start_api_in(api, (root / "data").string()).rfind(warning, 0) == 0);
+    CHECK(api.running());
+    const auto refusal = [](const std::string& api_file) {
+        caliper_builder::mcp::AppClientOptions options;
+        options.api_file = api_file;
+        return caliper_builder::mcp::AppClient(options, {}).post("app.info", json::object()).error;
+    };
+    const auto absent = refusal(file);
+    CHECK(absent.code == "mcp.no_api_file");
+    CHECK(absent.where == file);
+    CHECK(absent.message ==
+          "No file exists at the path of the API file, " + file + ". Caliper API does not run, or it runs and could not "
+          "write the file. If it does not run, start the app with --api. If it runs, make the app-data folder writable or "
+          "select another folder with CALIPER_DATA_DIR, then start the app again. The program that reads the "
+          "file needs the same CALIPER_DATA_DIR.");
+
+    // A path that cannot be read is not an absent file.
+    const std::string loop = (root / "loop.json").string();
+    fs::create_symlink(loop, loop);
+    CHECK(refusal(loop).code == "mcp.bad_api_file");
 }
 
 // The browser's opener is started with the standard descriptors only: a

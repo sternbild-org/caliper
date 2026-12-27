@@ -403,7 +403,8 @@ struct StepHistory::Impl {
         std::vector<TensorTransform> steps;   // the prefix, parsed
         std::int64_t depth = 0;               // after the budget
         KeptValues<TensorData> values;
-        std::optional<AcceptedEvaluations> accepted;  // only on the owned scores ring
+        // Only on the owned scores ring. The frames share the list, thus a change makes another list.
+        std::shared_ptr<const AcceptedEvaluations> accepted;
         std::uint64_t displaced = 0;          // packed bytes no longer shared with values
         std::uint64_t step_bytes = 0;         // largest value in the mixed-shape ring
         std::string note;                     // why the budget shortened it
@@ -470,7 +471,15 @@ struct StepHistory::Impl {
         mutable KeptStepList steps;     // what its readers get of the kept steps
     };
 
+    // What the last frame got of the evaluations of a catalog. Only the frames hold the part, thus the tensors
+    // that the history drops go with the last frame that has them.
+    struct FrameEvaluations {
+        std::weak_ptr<const EvaluationHistory> part;
+        RingMark values;   // of the ring, when the part was made
+    };
+
     mutable std::mutex mutex;
+    mutable std::map<std::string, FrameEvaluations> evaluations;   // by catalog ID
     std::uint64_t budget_bytes = kHistoryBudgetFloorBytes;
     std::uint64_t pending_bytes = 0;   // incomplete frames of the active attachment
     std::map<RingKey, Ring> rings;
@@ -641,10 +650,9 @@ struct StepHistory::Impl {
         return std::prev(ring.values.end(), depth);
     }
 
-    const AcceptedEvaluations* accepted_for(const std::string& catalog) const {
+    std::shared_ptr<const AcceptedEvaluations> accepted_for(const std::string& catalog) const {
         for (const auto& [key, ring] : rings)
-            if (ring.accepted && (key.id == catalog || ring.accepted->full.catalog == catalog))
-                return &*ring.accepted;
+            if (ring.accepted && (key.id == catalog || ring.accepted->full.catalog == catalog)) return ring.accepted;
         return nullptr;
     }
 
@@ -653,6 +661,15 @@ struct StepHistory::Impl {
         const auto depth = combined ? lane.combined_depth() : lane.depth;
         return depth && it != rings.end() && it->second.values.contains(step) &&
                step >= first_of(it->second, depth)->first;
+    }
+
+    template <class Leaves>
+    static void drop_pairs(Ring& scores, Leaves leaves) {
+        const auto& records = scores.accepted->records;
+        if (std::none_of(records.begin(), records.end(), leaves)) return;
+        auto list = std::make_shared<AcceptedEvaluations>(*scores.accepted);
+        list->records.erase(std::remove_if(list->records.begin(), list->records.end(), leaves), list->records.end());
+        scores.accepted = std::move(list);
     }
 
     // Same-step replacement keeps a pair eligible. Losing either step or
@@ -667,39 +684,41 @@ struct StepHistory::Impl {
         for (auto& entry : rings) {
             auto& scores = entry.second;
             if (!scores.accepted) continue;
-            auto& list = *scores.accepted;
-            auto parent = rings.find(list.full.catalog);
+            auto parent = rings.find(scores.accepted->full.catalog);
             if (parent == rings.end()) {
-                list.records.clear();
+                drop_pairs(scores, [](const auto&) { return true; });
                 continue;
             }
             auto& full = parent->second;
             const auto full_bytes = full.step_bytes, scores_bytes = scores.step_bytes;
-            const auto first_full = first_of(full, list.full.depth);
-            const auto first_combined = first_of(full, list.full.combined_depth());
-            const auto first_scores = first_of(scores, list.scores.depth);
+            const auto first_full = first_of(full, scores.accepted->full.depth);
+            const auto first_combined = first_of(full, scores.accepted->full.combined_depth());
+            const auto first_scores = first_of(scores, scores.accepted->scores.depth);
+            drop_pairs(scores, [&](const AcceptedEvaluations::Record& pair) {
+                const auto a = full.values.find(pair.full_step);
+                const auto first = pair.combined() ? first_combined : first_full;
+                if (a == full.values.end() || a->first < first->first) return true;
+                if (pair.combined()) return false;
+                const auto b = scores.values.find(pair.scores_step);
+                return b == scores.values.end() || b->first < first_scores->first;
+            });
             // Several scores can share one displaced parent. Charge each
             // allocation once to its own step in the mixed-shape budget.
             std::set<const std::uint8_t*> counted;
             std::map<std::int64_t, std::uint64_t> parents;
-            auto expired = [&](const AcceptedEvaluations::Record& pair) {
+            for (const AcceptedEvaluations::Record& pair : scores.accepted->records) {
                 const auto a = full.values.find(pair.full_step);
-                const auto b = scores.values.find(pair.scores_step);
-                const auto first = pair.combined() ? first_combined : first_full;
-                if (a == full.values.end() || a->first < first->first) return true;
-                if (!pair.combined() && (b == scores.values.end() || b->first < first_scores->first)) return true;
                 if (a->second.data() != pair.full.data() && counted.insert(pair.full.data()).second) {
                     full.displaced += pair.full.nbytes();
                     parents[a->first] += pair.full.nbytes();
                     full.step_bytes = std::max(full.step_bytes, a->second.nbytes() + parents[a->first]);
                 }
-                if (!pair.combined() && b->second.data() != pair.scores.data()) {
+                if (pair.combined()) continue;
+                if (const auto b = scores.values.find(pair.scores_step); b->second.data() != pair.scores.data()) {
                     scores.displaced += pair.scores.nbytes();
                     scores.step_bytes = std::max(scores.step_bytes, b->second.nbytes() + pair.scores.nbytes());
                 }
-                return false;
-            };
-            list.records.erase(std::remove_if(list.records.begin(), list.records.end(), expired), list.records.end());
+            }
             after += full.displaced + scores.displaced;
             resized |= full.step_bytes != full_bytes || scores.step_bytes != scores_bytes;
         }
@@ -1124,7 +1143,8 @@ struct StepHistory::Impl {
         for (auto& [key, ring] : rings) {
             if (ring.raw_view) ring.plan.requested = raw_request(ring.plan.catalog);
             if (!ring.accepted) continue;
-            for (auto* lane : {&ring.accepted->full, &ring.accepted->scores}) {
+            auto full = ring.accepted->full, scores = ring.accepted->scores;
+            for (auto* lane : {&full, &scores}) {
                 // An instrument and its staged edit read one record. The larger depth serves both.
                 std::size_t depth = 0, occlusion = 0;
                 for (const Part& p : parts) {
@@ -1140,6 +1160,11 @@ struct StepHistory::Impl {
                 if (depth) lane->depth = depth;
                 if (occlusion) lane->occlusion_depth = occlusion;
             }
+            if (full == ring.accepted->full && scores == ring.accepted->scores) continue;
+            auto list = std::make_shared<AcceptedEvaluations>(*ring.accepted);
+            list->full = std::move(full);
+            list->scores = std::move(scores);
+            ring.accepted = std::move(list);
         }
         // The shown instruments' instances of pieces, and the resource rings that still belong to them: a
         // removed program or another pinned piece drops a ring. The blueprint that a window shows decides before
@@ -1225,14 +1250,13 @@ bool AcceptedEvaluations::claim(StepHistorySource& history, const std::string& r
     if (h.run != run) return false;
     auto* ring = h.raw_ring(scores.catalog);
     if (!ring || !ring->raw_view) return false;
-    if (ring->accepted) {
-        if (ring->accepted->full.catalog != full.catalog) return false;
-        ring->accepted->show(current);
-        return true;
-    }
-    ring->accepted = AcceptedEvaluations{full, scores, std::move(records)};
-    ring->accepted->show(current);
-    h.update_pairs();
+    const bool first = !ring->accepted;
+    if (!first && ring->accepted->full.catalog != full.catalog) return false;
+    auto list = std::make_shared<AcceptedEvaluations>(first ? AcceptedEvaluations{full, scores, std::move(records)}
+                                                            : *ring->accepted);
+    list->show(current);
+    ring->accepted = std::move(list);
+    if (first) h.update_pairs();
     return true;
 }
 
@@ -1244,8 +1268,10 @@ void AcceptedEvaluations::accept(StepHistorySource& history, const std::string& 
     std::lock_guard<std::mutex> lock(h.mutex);
     const auto ring = h.rings.find(scores.catalog);
     if (h.run != run || ring == h.rings.end()) return;
-    auto& list = ring->second.accepted;
-    if (!list || list->full.catalog != full.catalog) return;
+    auto& accepted = ring->second.accepted;
+    if (!accepted || accepted->full.catalog != full.catalog) return;
+    const auto list = std::make_shared<AcceptedEvaluations>(*accepted);
+    accepted = list;
     list->show(current);
     if (!stamped || record.full_step < 0) return;
     if (record.combined()) {
@@ -1273,22 +1299,36 @@ void AcceptedEvaluations::accept(StepHistorySource& history, const std::string& 
     h.update_pairs();
 }
 
-EvaluationHistory AcceptedEvaluations::snapshot(const StepHistory& history, const std::string& catalog) {
+std::shared_ptr<const EvaluationHistory> AcceptedEvaluations::snapshot(const StepHistory& history,
+                                                                       const std::string& catalog) {
     const auto& h = *history.impl_;
     std::lock_guard<std::mutex> lock(h.mutex);
-    EvaluationHistory out;
-    const auto ring = h.rings.find(catalog);
-    out.can_claim = ring == h.rings.end() ? h.raw_slot_available() : ring->second.raw_view;
-    if (ring != h.rings.end()) out.raw = ring->second.values;
-    if (const auto* list = h.accepted_for(catalog)) {
-        if (const auto current = list->live.lock(); current && current->pair) {
-            if (catalog == current->full) out.selected = current->pair->full;
-            else if (!current->pair->combined()) out.selected = current->pair->scores;
-        }
-        out.accepted = *list;
-        out.accepted->live.reset();
+    const auto found = h.rings.find(catalog);
+    const auto* ring = found == h.rings.end() ? nullptr : &found->second;
+    const bool can_claim = ring ? ring->raw_view : h.raw_slot_available();
+    const auto accepted = h.accepted_for(catalog);
+    // The live selection ends with its controller, and no call tells the history. Thus each read looks at it.
+    TensorData selected;
+    if (const auto current = accepted ? accepted->live.lock() : nullptr; current && current->pair) {
+        if (catalog == current->full) selected = current->pair->full;
+        else if (!current->pair->combined()) selected = current->pair->scores;
     }
-    return out;
+    if (const auto last = h.evaluations.find(catalog); last != h.evaluations.end()) {
+        const auto part = last->second.part.lock();
+        // The mark does not tell that the oldest values left, but their number does.
+        const auto same_values = [&] {
+            if (!ring) return part->raw.empty();
+            return !ring->values.changed_from(last->second.values) && ring->values.size() == part->raw.size();
+        };
+        if (part && part->can_claim == can_claim && part->accepted == accepted &&
+            part->selected.data() == selected.data() && same_values()) return part;
+    }
+    auto part = std::make_shared<const EvaluationHistory>(
+        EvaluationHistory{can_claim, ring ? ring->values : KeptValues<TensorData>(), accepted, std::move(selected)});
+    for (auto it = h.evaluations.begin(); it != h.evaluations.end();)
+        it = it->second.part.expired() ? h.evaluations.erase(it) : std::next(it);
+    h.evaluations[catalog] = {part, ring ? ring->values.mark() : RingMark{}};
+    return part;
 }
 
 std::optional<AcceptedEvaluations::Selection> AcceptedEvaluations::select(
@@ -1297,7 +1337,7 @@ std::optional<AcceptedEvaluations::Selection> AcceptedEvaluations::select(
     if (!source) return {};
     const auto& h = *source->impl_;
     std::lock_guard<std::mutex> lock(h.mutex);
-    const auto* list = h.accepted_for(catalog);
+    const auto list = h.accepted_for(catalog);
     if (!list) return {};
     if (!cursor) {
         if (auto current = list->live.lock()) return *current;

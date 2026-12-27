@@ -1,6 +1,6 @@
 """Build the command table from registry/commands.toml.
 
-The registry driver owns file access. `attach` reads the two other registries
+The registry driver owns file access. `attach` reads the other registries
 that the table refers to, and each other function reads only the tables that it
 receives. The functions have no shared mutable state.
 
@@ -133,9 +133,9 @@ def _fail(where: str, message: str) -> None:
 
 
 def attach(root: pathlib.Path, data: dict[str, Any]) -> dict[str, Any]:
-    """Add the registries that the table refers to: event schemas, versions and refusal codes."""
+    """Add the event schemas, versions, refusal codes and limits that the table uses."""
     out = dict(data)
-    for name in ("events", "versions", "codes"):
+    for name in ("events", "versions", "codes", "limits"):
         path = root / "registry" / f"{name}.toml"
         out[f"_{name}"] = tomllib.loads(path.read_text(encoding="utf-8"))
     return out
@@ -152,12 +152,18 @@ def _parse_json(text: Any, where: str) -> Any:
 
 
 def _references(text: str, data: dict[str, Any], where: str) -> str:
-    """Replace each `${versions.<entry>}` with the value of that registry entry."""
+    """Resolve references to versions and fixed limits."""
 
     def value(match: re.Match[str]) -> str:
         registry, entry = match.group(1), match.group(2)
+        if registry == "limits":
+            limit = data["_limits"]["limit"].get(entry)
+            if not limit or limit["status"] != "active" or "value" not in limit:
+                _fail(where, f"requires an active fixed limit for limits.{entry}")
+            number = limit["value"]
+            return str(int(number)) if isinstance(number, float) and number.is_integer() else str(number)
         if registry != "versions":
-            _fail(where, f"refers to the registry {registry}, and only versions can supply a value")
+            _fail(where, f"refers to the registry {registry}, and only versions and limits can supply a value")
         entries = data["_versions"]["entries"]
         if entry not in entries:
             _fail(where, f"refers to the unknown entry versions.{entry}")

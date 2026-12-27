@@ -267,6 +267,7 @@ private:
         bool scoped_delivery = false;
         bool cap_controls = false;
         bool cap_finished_runs = false;
+        bool cap_session_control = false;
         bool cap_selection = false;
         bool cap_scenes = false;
         bool cap_timelines = false;
@@ -315,6 +316,8 @@ private:
     // The setting of the script counts at each request, also for a link that is open.
     bool may_control(const Link& l) const { return allow_control_ && l.control_right; }
     static bool link_has_cap(const Link& l, const std::string& cap);
+    // CONTROLS as `l` can read it. The setting of the script is that of the moment of the call.
+    wire::Controls controls_for(const Link& l, wire::Controls m) const;
 
     bool programs_enabled() const;
     bool interventions_enabled() const;

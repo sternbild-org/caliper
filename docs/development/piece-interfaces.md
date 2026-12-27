@@ -139,49 +139,62 @@ A line of text that does not wrap ends at the visible edge of its panel or its t
 
 A piece that divides a row gives a text its part as the argument `width` of `ui.text`, `ui.text_muted` or `ui.text_mono`, in points. The text then does not wrap. It ends at this width, or at the visible edge when that is nearer, with the same rule and the same tooltip. The item is not wider than the width. `clipped_text` does not report a cut at the width, because the piece chose it. With a width of 0 or less, the text does not show.
 
-| Module | Function Signature | Behavior |
-|---|---|---|
-| `ui` (Layout) | `ui.row(fn)` | Places child calls inside a horizontal flow group |
-| `ui` (Layout) | `ui.same_line(offset?, spacing?)` | Places the next item on the current line with optional offset and gap |
-| `ui` (Layout) | `ui.column(fn)` | Groups child calls inside a vertical block |
-| `ui` (Layout) | `ui.group(fn)` | Wraps child calls in an `ImGui::BeginGroup` / `EndGroup` block |
-| `ui` (Layout) | `ui.field_row(label, value_text?, fn)` | Aligns a custom control inside one left label column, control track, and optional right monospace value column |
-| `ui` (Layout) | `ui.separator()` | Draws a 1 px horizontal Sternbild rule across the content width |
-| `ui` (Layout) | `ui.spacing()` | Adds vertical item spacing |
-| `ui` (Layout) | `ui.dummy(w, h)` | Reserves an empty layout box of width `w` and height `h` |
-| `ui` (Layout) | `ui.indent(w, fn)` | Indents child calls by `w` logical pixels and restores indent on return |
-| `ui` (Layout) | `ui.scroll(id, w, h, fn)` | Opens a clipped scrollable child region with scoped ID `id` |
-| `ui` (Layout) | `ui.area(id, x, y, w, h, opts?, fn)` | Places a clipped child region by panel fractions with optional z-order and style |
-| `ui` (Layout) | `ui.begin_table(id, cols, flags?) -> boolean` | Starts a Sternbild booktabs table with `cols` columns |
-| `ui` (Layout) | `ui.table_setup_column(label, width?)` | Configures a column header and optional width inside an open table |
-| `ui` (Layout) | `ui.table_headers_row()` | Draws the header row for configured table columns |
-| `ui` (Layout) | `ui.table_next_row()` | Advances to the next row inside an open table |
-| `ui` (Layout) | `ui.table_next_column() -> boolean` | Advances to the next column inside an open table |
-| `ui` (Layout) | `ui.end_table()` | Closes an open table |
-| `ui` (Layout) | `ui.tabs(id, items, current?) -> (number, boolean)` | Draws a tab strip from `items` and returns `(1_based_index, changed)` |
-| `ui` (Layout) | `ui.begin_tab_bar(id) -> boolean` | Opens a tab bar container with scoped ID `id` |
-| `ui` (Layout) | `ui.begin_tab_item(label) -> boolean` | Opens a tab item and returns `true` when selected |
-| `ui` (Layout) | `ui.end_tab_item()` | Closes an active tab item |
-| `ui` (Layout) | `ui.end_tab_bar()` | Closes an open tab bar |
-| `ui` (Layout) | `ui.collapsing_header(label, default_open?) -> boolean` | Draws a collapsible section header and returns its open state |
-| `ui` (Layout) | `ui.avail_size() -> (number, number)` | Returns available content width and height in logical pixels |
-| `ui` (Widgets) | `ui.text(text, width?)` | Draws primary parchment text in the UI font, on one line that ends at `width` when it is given |
-| `ui` (Widgets) | `ui.text_muted(text, width?)` | Draws secondary muted text for metadata and labels |
-| `ui` (Widgets) | `ui.text_mono(text, width?)` | Draws tabular monospace text in the mono font |
-| `ui` (Widgets) | `ui.button(label, w?, h?) -> boolean` | Draws a square button and returns `true` on click |
-| `ui` (Widgets) | `ui.small_button(label) -> boolean` | Draws a compact inline button and returns `true` on click |
-| `ui` (Widgets) | `ui.checkbox(label, value) -> (boolean, boolean)` | Draws a checkbox and returns `(next_value, changed)` |
-| `ui` (Widgets) | `ui.toggle(label, value) -> (boolean, boolean)` | Draws a two-state toggle switch and returns `(next_value, changed)` |
-| `ui` (Widgets) | `ui.slider(label, value, min, max, opts?) -> (number, boolean)` | Draws an aligned float slider field row (or bare track for `##` labels) and returns `(next_value, changed)` |
-| `ui` (Widgets) | `ui.slider_int(label, value, min, max) -> (number, boolean)` | Draws an aligned integer slider field row (or bare track for `##` labels) and returns `(next_value, changed)` |
-| `ui` (Widgets) | `ui.range(label, lo, hi, min, max, opts?) -> (number, number, boolean)` | Draws an aligned dual-handle range field row (or bare track for `##` labels) and returns `(lo, hi, changed)` |
-| `ui` (Widgets) | `ui.input_text(label, value, opts?) -> (string, boolean)` | Draws a bounded text input and returns `(next_text, changed)` |
-| `ui` (Widgets) | `ui.combo(label, current, items) -> (number, boolean)` | Draws a dropdown selector and returns `(1_based_index, changed)` |
-| `ui` (Widgets) | `ui.segmented(label, current, items) -> (number, boolean)` | Draws a segmented button strip and returns `(1_based_index, changed)` |
-| `ui` (Widgets) | `ui.selectable(label, selected) -> boolean` | Draws a selectable row item and returns `true` on click |
-| `ui` (Widgets) | `ui.progress_bar(fraction, label?)` | Draws a progress bar from `0.0` to `1.0` with optional overlay text |
-| `ui` (Widgets) | `ui.tooltip(text)` | Shows a hover tooltip attached to the previous item |
-| `ui` (Widgets) | `ui.image(id, data, opts?) -> ImageInput` | Draws a colormapped 2-D tensor or array image and returns read-only pointer and texel input |
+<!-- BEGIN checked ui_luau calls ui -->
+| Module | Group | Function Signature | Behavior |
+|---|---|---|---|
+| `ui` | Layout | `ui.row(fn)` | Places child calls inside a horizontal flow group |
+| `ui` | Layout | `ui.same_line(offset?, spacing?)` | Places the next item on the current line with optional offset and gap |
+| `ui` | Layout | `ui.column(fn)` | Groups child calls inside a vertical block |
+| `ui` | Layout | `ui.group(fn)` | Wraps child calls in an `ImGui::BeginGroup` / `EndGroup` block |
+| `ui` | Layout | `ui.field_row(label, fn) or ui.field_row(label, value_text?, fn)` | Aligns a custom control inside one left label column, control track, and optional right monospace value column |
+| `ui` | Layout | `ui.separator()` | Draws a 1 px horizontal Sternbild rule across the content width |
+| `ui` | Layout | `ui.spacing()` | Adds vertical item spacing |
+| `ui` | Layout | `ui.dummy(w, h)` | Reserves an empty layout box of width `w` and height `h` |
+| `ui` | Layout | `ui.indent(w, fn)` | Indents child calls by `w` logical pixels and restores indent on return |
+| `ui` | Layout | `ui.disabled(disabled, fn)` | Disables the controls in `fn` when `disabled` is true |
+| `ui` | Layout | `ui.set_cursor_pos(x, y)` | Sets the cursor position in logical pixels from the top left of the panel or active area |
+| `ui` | Layout | `ui.cursor_pos() -> (number, number)` | Returns the cursor position relative to the panel or active area |
+| `ui` | Layout | `ui.set_next_width(w)` | Sets the width of the next item that accepts a width |
+| `ui` | Layout | `ui.text_width(text, mono?) -> number` | Measures text in the UI or monospace font |
+| `ui` | Layout | `ui.frame_height() -> number` | Returns the frame height for a control |
+| `ui` | Layout | `ui.text_line_height() -> number` | Returns the height of one line of text |
+| `ui` | Layout | `ui.item_hovered(allow_disabled?) -> boolean` | Reports whether the pointer is over the last item, with an option to include disabled items |
+| `ui` | Layout | `ui.item_deactivated_after_edit() -> boolean` | Reports whether the last item became inactive after an edit |
+| `ui` | Layout | `ui.scroll(id, w, h, fn)` | Opens a clipped scrollable child region with scoped ID `id` |
+| `ui` | Layout | `ui.area(id, x, y, w, h, fn) or ui.area(id, x, y, w, h, opts?, fn)` | Places a clipped child region by panel fractions with optional z-order and style |
+| `ui` | Layout | `ui.begin_table(id, cols, flags?) -> boolean` | Starts a Sternbild booktabs table with `cols` columns |
+| `ui` | Layout | `ui.table_setup_column(label, width?)` | Configures a column header and optional width inside an open table |
+| `ui` | Layout | `ui.table_headers_row(swatches?)` | Draws the header row for configured table columns with optional color swatches |
+| `ui` | Layout | `ui.table_source_rows(source, opts?)` | Draws the visible rows from a bound source in the open table |
+| `ui` | Layout | `ui.table_next_row()` | Advances to the next row inside an open table |
+| `ui` | Layout | `ui.table_next_column() -> boolean` | Advances to the next column inside an open table |
+| `ui` | Layout | `ui.end_table()` | Closes an open table |
+| `ui` | Layout | `ui.tabs(id, items, current?) -> (number, boolean)` | Draws a tab strip from `items` and returns `(1_based_index, changed)` |
+| `ui` | Layout | `ui.begin_tab_bar(id) -> boolean` | Opens a tab bar container with scoped ID `id` |
+| `ui` | Layout | `ui.begin_tab_item(label) -> boolean` | Opens a tab item and returns `true` when selected |
+| `ui` | Layout | `ui.end_tab_item()` | Closes an active tab item |
+| `ui` | Layout | `ui.end_tab_bar()` | Closes an open tab bar |
+| `ui` | Layout | `ui.collapsing_header(label, default_open?) -> boolean` | Draws a collapsible section header and returns its open state |
+| `ui` | Layout | `ui.avail_size() -> (number, number)` | Returns available content width and height in logical pixels |
+| `ui` | Widgets | `ui.text(text, width?)` | Draws primary parchment text in the UI font, on one line that ends at `width` when it is given |
+| `ui` | Widgets | `ui.text_muted(text, width?)` | Draws secondary muted text for metadata and labels |
+| `ui` | Widgets | `ui.text_mono(text, width?)` | Draws tabular monospace text in the mono font |
+| `ui` | Widgets | `ui.button(label, width?, height?) -> boolean` | Draws a square button and returns `true` on click |
+| `ui` | Widgets | `ui.small_button(label) -> boolean` | Draws a compact inline button and returns `true` on click |
+| `ui` | Widgets | `ui.checkbox(label, value) -> (boolean, boolean)` | Draws a checkbox and returns `(next_value, changed)` |
+| `ui` | Widgets | `ui.toggle(label, value) -> (boolean, boolean)` | Draws a two-state toggle switch and returns `(next_value, changed)` |
+| `ui` | Widgets | `ui.slider(label, value, min, max, opts?) -> (number, boolean)` | Draws an aligned float slider field row (or bare track for `##` labels) and returns `(next_value, changed)` |
+| `ui` | Widgets | `ui.slider_int(label, value, min, max, opts?) -> (number, boolean)` | Draws an aligned integer slider field row (or bare track for `##` labels) and returns `(next_value, changed)` |
+| `ui` | Widgets | `ui.range(label, lo, hi, min, max, opts?) -> (number, number, boolean)` | Draws an aligned dual-handle range field row (or bare track for `##` labels) and returns `(lo, hi, changed)` |
+| `ui` | Widgets | `ui.input_text(label, value, opts?) -> (string, boolean)` | Draws a bounded text input and returns `(next_text, changed)` |
+| `ui` | Widgets | `ui.combo(label, current, items) -> (number, boolean)` | Draws a dropdown selector and returns `(1_based_index, changed)` |
+| `ui` | Widgets | `ui.segmented(label, current, items) -> (number, boolean)` | Draws a segmented button strip and returns `(1_based_index, changed)` |
+| `ui` | Widgets | `ui.selectable(label, selected) -> boolean` | Draws a selectable row item and returns `true` on click |
+| `ui` | Widgets | `ui.progress_bar(fraction, label?)` | Draws a progress bar from `0.0` to `1.0` with optional overlay text |
+| `ui` | Widgets | `ui.scan_progress() or ui.scan_progress(completed, total)` | Reports scan progress with or without a known total |
+| `ui` | Widgets | `ui.tooltip(text)` | Shows a hover tooltip attached to the previous item |
+| `ui` | Widgets | `ui.image(id, source, opts?) -> ImageInput or ui.image(id, values, width, height, opts?) -> ImageInput` | Draws a colormapped 2-D tensor or array image and returns read-only pointer and texel input |
+<!-- END checked ui_luau calls ui -->
 
 ### ImPlot Charts and 2-D Vector Surface
 
@@ -203,16 +216,18 @@ The `CoordSpace` type selects how `canvas.*` coordinates map into surface-local 
 
 Scripts can also override the active space per call through `space` and optional `z` (default `0.0`) on `FillOpts`, `StrokeOpts`, `CanvasTextOpts`, and `ImageOpts`. In `"plot"` space, valid only inside `plot.begin`, coordinates map through `ImPlot::PlotToPixels` into plot-local pixels. In `"world"` space, valid only inside `scene.begin`, coordinates map through `scene.world_to_pixels` into viewport-local pixels. Path builders (`move_to`, `line_to`, `quad_to`, `cubic_to`, and `arc`) accept optional `z` arguments, and `polygon` and `polyline` accept `{ x, y, z }` vertices. For `circle`, `circle_filled`, `ellipse`, and `ellipse_filled` in `"plot"` or `"world"` space, radii scale in data or world units when `screen_space` is not `true`. A call with `"plot"` outside `plot.begin` or `"world"` outside `scene.begin` raises `program.ui_error`.
 
+<!-- BEGIN checked ui_luau calls plot..canvas -->
 | Module | Function Signature | Behavior |
 |---|---|---|
 | `plot` | `plot.begin(title, opts?) -> boolean` | Opens an ImPlot frame with optional size, axis labels, and flags |
-| `plot` | `plot.line(label, xs_or_ys, ys?, style?)` | Plots a 1-D or 2-D line series with Sternbild `ImPlotSpec` defaults |
-| `plot` | `plot.scatter(label, xs_or_source, ys_or_style?, style?)` | Plots scatter markers from paired arrays or a bound source slot with optional mark keys |
-| `plot` | `plot.bars(label, xs_or_values_or_source, ys_or_style?, style?)` | Plots vertical or horizontal bars from arrays or a bound source slot with optional mark keys |
-| `plot` | `plot.shaded(label, xs, y1, y2?, style?)` | Fills the shaded band between `y1` and `y2` (or a reference line) |
+| `plot` | `plot.line(label, ys, style?) or plot.line(label, xs, ys, style?)` | Plots a 1-D or 2-D line from arrays or a bound series source with Sternbild `ImPlotSpec` defaults |
+| `plot` | `plot.scatter(label, xs, ys, style?) or plot.scatter(label, source, opts?) or plot.scatter(label, opts)` | Plots scatter markers from paired arrays or a bound source slot with optional mark keys |
+| `plot` | `plot.scatter3d(label, source, opts?)` | Draws an ImPlot3D scatter plot from a bound source slot |
+| `plot` | `plot.bars(label, values, style?) or plot.bars(label, xs, ys, style?) or plot.bars(label, source, style?) or plot.bars(label, opts)` | Plots vertical or horizontal bars from arrays or a bound source slot with optional mark keys |
+| `plot` | `plot.shaded(label, xs, y1, style?) or plot.shaded(label, xs, y1, y2, style?)` | Fills the shaded band between `y1` and `y2` (or a reference line) |
 | `plot` | `plot.vline(label, xs, style?)` | Draws vertical reference lines at `xs` |
 | `plot` | `plot.hline(label, ys, style?)` | Draws horizontal reference lines at `ys` |
-| `plot` | `plot.heatmap(label, data, opts?)` | Draws a colormapped 2-D matrix from a tensor or array with row `0` at `y_max` |
+| `plot` | `plot.heatmap(label, source, opts?) or plot.heatmap(label, values, rows, cols, opts?)` | Draws a colormapped 2-D matrix from a tensor or array with row `0` at `y_max` |
 | `plot` | `plot.hovered() -> boolean` | Returns `true` when the pointer hovers over the active plot area |
 | `plot` | `plot.mouse_pos() -> (number, number)` | Returns pointer coordinates in active plot axis units |
 | `plot` | `plot.clicked(button?) -> (boolean, number, number)` | Returns click state and plot coordinates for the given mouse button |
@@ -237,6 +252,10 @@ Scripts can also override the active space per call through `space` and optional
 | `canvas` | `canvas.reserve(id, w, h) -> (CanvasRect, CanvasInput)` | Reserves a legacy screen-origin clipped 2-D box and returns its bounds and read-only pointer input |
 | `canvas` | `canvas.input() -> CanvasInput` | Returns the read-only `CanvasInput` snapshot of the active `canvas`, `plot`, or `scene` surface |
 | `canvas` | `canvas.local_pointer() -> CanvasLocalPointer` | Returns pointer press, drag, and release coordinates in the current transform space |
+| `canvas` | `canvas.drag(id, x, y, opts?) -> (number, number, DragState)` | Runs a host-owned drag on handle `id` with optional axis, path, snap, clamp, and `Escape` cancel |
+| `canvas` | `canvas.brush(id, opts?) -> ({ MarkKey }, RegionGestureState)` | Runs a host-owned rectangular brush over registered marks and returns enclosed keys on the same frame |
+| `canvas` | `canvas.lasso(id, opts?) -> ({ MarkKey }, RegionGestureState)` | Runs a host-owned freehand polygon lasso over registered marks and returns enclosed keys on the same frame |
+| `canvas` | `canvas.mark(key, x, y, opts?) or canvas.mark(x, y, w, h, opts) -> boolean` | The point form registers a mark center `(x, y)` under `key` for brush and lasso tests in the same frame. The rectangle form registers an invisible keyed hit rectangle with automatic Sternbild highlight and returns the hit status. |
 | `canvas` | `canvas.set_space(space)` | Sets the active `CoordSpace` (`"pixels"`, `"plot"`, or `"world"`) for subsequent draw calls |
 | `canvas` | `canvas.get_space() -> CoordSpace` | Returns the active `CoordSpace` of the current surface |
 | `canvas` | `canvas.with_space(space, fn)` | Runs `fn` under `space` and restores the previous `CoordSpace` on exit or error |
@@ -272,13 +291,8 @@ Scripts can also override the active space per call through `space` and optional
 | `canvas` | `canvas.ellipse_filled(cx, cy, rx, ry, color, opts?)` | Draws a filled ellipse with semi-axes `rx` and `ry` |
 | `canvas` | `canvas.text(x, y, text, color, mono_or_opts?)` | Draws transformed, aligned text in the Sternbild UI or monospace font |
 | `canvas` | `canvas.text_size(text, mono_or_opts?) -> (number, number)` | Measures local text width and height for the selected font and size |
-| `canvas` | `canvas.image(x, y, w, h, data, opts?)` | Draws a colormapped 2-D tensor or array image inside the clipped box under the active transform |
-| `canvas` | `canvas.drag(id, x, y, opts?) -> (number, number, DragState)` | Runs a host-owned drag on handle `id` with optional axis, path, snap, clamp, and `Escape` cancel |
-| `canvas` | `canvas.brush(id, opts?) -> ({ MarkKey }, RegionGestureState)` | Runs a host-owned rectangular brush over registered marks and returns enclosed keys on the same frame |
-| `canvas` | `canvas.lasso(id, opts?) -> ({ MarkKey }, RegionGestureState)` | Runs a host-owned freehand polygon lasso over registered marks and returns enclosed keys on the same frame |
-| `canvas` | `canvas.mark(key, x, y, opts?)` | Registers a mark center `(x, y)` under `key` in the active surface for same-frame brush and lasso tests |
-
-| `canvas` | `canvas.mark(x, y, w, h, opts) -> boolean` | Registers an invisible keyed hit rectangle with automatic Sternbild highlight and returns current hit status |
+| `canvas` | `canvas.image(x, y, w, h, source, opts?) or canvas.image(x, y, w, h, values, img_w, img_h, opts?)` | Draws a colormapped 2-D tensor or array image inside the clipped box under the active transform |
+<!-- END checked ui_luau calls plot..canvas -->
 
 #### Vector Canvas Pattern
 
@@ -348,6 +362,7 @@ By default, a viewport uses a 2-D `pan_zoom` camera with Cartesian `y_down = fal
 
 Both `scene.input()` and `scene.finish()` return a frozen `SceneInput` table with pointer state, mouse buttons, modifiers, `pick`, and `hover_pick`. When a click resolves on the GPU, `inp.pick` holds a `PickData` table for one frame (`if inp.pick then`), then returns to `nil`. A `scene.points` or `scene.lines` hit sets `entity` to `id`, zero-based `index` and `row_id`, and hit coordinates `x`, `y`, and `z`. A hit on a `[draw]` program sets `program`, zero-based `item` and `index`, `step`, and decoded `fields`. While the pointer stays over the viewport, 30 Hz GPU queries update `inp.hover_pick` and clear it to `nil` on miss or exit. Nested `scene.begin` calls, `ui.begin_table` inside `scene.begin`, calls inside `plot.begin`, or stray `scene.*` calls raise `program.ui_error`, and `UiCheckpoint` unwinds open viewports.
 
+<!-- BEGIN checked ui_luau calls scene -->
 | Module | Function Signature | Behavior |
 |---|---|---|
 | `scene` | `scene.begin(id, w, h, opts?) -> boolean` | Opens a GPU scene viewport with optional camera, source, and interaction options |
@@ -364,6 +379,7 @@ Both `scene.input()` and `scene.finish()` return a frozen `SceneInput` table wit
 | `scene` | `scene.draw_circle_filled(cx, cy, r, color)` | Alias that draws a clipped filled circle above the GPU texture in viewport-local pixels |
 | `scene` | `scene.draw_text(x, y, text, color, mono?)` | Alias that draws clipped UI or monospace text above the GPU texture in viewport-local pixels |
 | `scene` | `scene.finish() -> SceneInput` | Flushes the overlay vector surface, renders the GPU texture beneath overlays, and returns frozen `SceneInput` |
+<!-- END checked ui_luau calls scene -->
 
 ```luau
 --!strict
@@ -404,6 +420,7 @@ Inside `fn`, `ui.avail_size()` reports the inner area dimensions after padding, 
 
 An area can hold widgets, a `canvas`, a `plot`, or a GPU `scene`, thus a `scene` or `plot` can sit over a `canvas`. Because every child window draws above the base panel, two stacked surfaces both sit inside `ui.area` blocks with explicit `order` values. The runtime rejects `ui.area` inside an open `canvas.begin`, `plot.begin`, or `scene.begin` scope with `program.ui_error`. The runtime also rejects unclosed `canvas`, `plot`, `scene`, table, or tab scopes on exit and caps area depth at `32` levels (`piece_ui_area_depth_max`). Each area pushes its own text region, thus layout checks verify text overlap inside each region without false alerts across layers.
 
+<!-- BEGIN checked ui_luau area -->
 | Option | Type | Default | Behavior |
 |---|---|---|---|
 | `order` | `number?` | `0` | Sets sibling draw order and pointer hit priority (higher values sit in front) |
@@ -412,6 +429,7 @@ An area can hold widgets, a `canvas`, a `plot`, or a GPU `scene`, thus a `scene`
 | `padding` | `number?` | `0` | Applies uniform inner padding to the child window in logical pixels |
 | `scroll` | `boolean?` | `false` | Enables scrollbars and wheel scroll inside the area when `true` |
 | `interactive` | `boolean?` | `true` | Passes pointer and keyboard input through to lower areas when `false` |
+<!-- END checked ui_luau area -->
 
 ```luau
 --!strict
@@ -454,13 +472,17 @@ For `ui.image`, `canvas.image`, and `plot.heatmap`, pass a source slot string as
 
 Every source-bound image mark derives its pick key from the zero-based texel index (`tex_y * width + tex_x`). `ImageInput` returns `tex_x`, `tex_y`, `index`, `space`, `hover_pick`, and `pick` on hover or click. Source-bound `canvas.image` and `plot.heatmap` marks also emit frame hover picks and, unless `selectable` is `false`, click picks. `analyze_ui_piece` records the slot names that it can resolve in `UiPieceAnalysis::sources_read`. When `blueprint.check` replays gestures, it uses these names to track panel dependencies across links.
 
+The [option records](#option-and-record-types) list the fields for each scene batch. For points, you can set `size` or select a column with `size_col`. For lines, you can set `width` and `strip`.
+
+<!-- BEGIN checked ui_luau views -->
 | Function | Source-Bound Signature | GPU Path and Pick Key |
 |---|---|---|
 | `ui.image` | `ui.image(id, source, opts?) -> ImageInput` | Cached `cs_colormap_texture` or RGB/RGBA texture, with `index = tex_y * width + tex_x` and `space = source_id` |
-| `canvas.image` | `canvas.image(x, y, w, h, source, opts?)` | Cached GPU texture inside vector canvas with nearest sampler and texel hover and click picks |
 | `plot.heatmap` | `plot.heatmap(label, source, opts?)` | Cached GPU texture through `ImPlot::PlotImage` with live-zoom nearest sampler and texel hover and click picks |
-| `scene.points` | `scene.points(id, { source, x?, y?, z?, color_col?, size_col?, colormap?, vmin?, vmax?, size? })` | O(1) cached `points@1` batch up to `4,194,304` points, with `index = row` and `space = source_id` |
-| `scene.lines` | `scene.lines(id, { source, x?, y?, z?, color_col?, colormap?, vmin?, vmax?, width?, strip? })` | O(1) cached `lines@1` batch up to `4,194,304` vertices, with `index = row` and `space = source_id` |
+| `canvas.image` | `canvas.image(x, y, w, h, source, opts?)` | Cached GPU texture inside vector canvas with nearest sampler and texel hover and click picks |
+| `scene.points` | `scene.points(id, opts: ScenePointsOpts)` | O(1) cached `points@1` batch up to `4,194,304` points, with `index = row` and `space = source_id` |
+| `scene.lines` | `scene.lines(id, opts: SceneLinesOpts)` | O(1) cached `lines@1` batch up to `4,194,304` vertices, with `index = row` and `space = source_id` |
+<!-- END checked ui_luau views -->
 
 ```luau
 --!strict
@@ -576,13 +598,15 @@ The center form, `canvas.mark(key, x, y, opts?)`, registers a point for brush an
 
 Every view in the same key space highlights active keys automatically with Sternbild tokens (`theme.focus` for hover and `theme.accent` for selection). Set `auto_highlight = false` on a mark option table to suppress automatic highlight while hover and click events stay active. Set `selectable = false` to emit hover events without selection writes on click. Declarative `scene` panels with entities also read active integer keys from shared source spaces.
 
+<!-- BEGIN checked ui_luau functions picks.selection..version -->
 | Function | Signature | Behavior |
 |---|---|---|
-| `picks.hovered` | `picks.hovered(space_or_panel?) -> PickData?` | Returns active hover for a space or panel, or latest hover when omitted, with `version`, `space`, and `key` |
 | `picks.selection` | `picks.selection(space_or_panel?) -> PickData?` | Returns active selection for a space or panel, or latest selection when omitted, with `version`, `space`, `key`, and `keys` |
-| `picks.hover` | `picks.hover(target?)` | Sets or clears hover in a key space from a `PickKey`, `PickTarget` table, or `nil` |
+| `picks.hovered` | `picks.hovered(space_or_panel?) -> PickData?` | Returns active hover for a space or panel, or latest hover when omitted, with `version`, `space`, and `key` |
 | `picks.select` | `picks.select(target?)` | Sets or clears single-key or multi-key selection from a `PickKey`, `PickTarget` table, or `nil` |
+| `picks.hover` | `picks.hover(target?)` | Sets or clears hover in a key space from a `PickKey`, `PickTarget` table, or `nil` |
 | `picks.version` | `picks.version(space?) -> number` | Returns the monotonic integer version for one space or the global version when omitted |
+<!-- END checked ui_luau functions picks.selection..version -->
 
 ```luau
 --!strict
@@ -733,19 +757,19 @@ In Caliper App and in the browser page of the person, `state.set` sends a `state
 
 `state.get(id)` returns the value that the window asked for until a frame includes its command. Thus a slider does not move back while the command waits.
 
+<!-- BEGIN checked ui_luau members theme..cmd -->
 | Module | Members and Signatures | Scope and Access |
 |---|---|---|
-| `theme` (Colors) | `ground`, `deep`, `plate`, `plate_hover`, `rule`, `rule_faint`, `text`, `secondary`, `faint`, `accent`, `line`, `flat_point`, `warning`, `status_error`, `error_text`, `status_run`, `status_wait` | Read-only packed Sternbild color tokens |
-| `theme` (Metrics) | `ui_size`, `small_size`, `mono_size`, `text_scale`, `row_height`, `pad`, `gap` | Read-only scaled font metrics and layout spacing |
-| `theme` (Helpers) | `theme.colormap(name, t)`, `theme.rgba(r, g, b, a?)`, `theme.with_alpha(color, alpha)` | Evaluates 16 built-in colormaps, packs RGBA channels, and updates alpha |
-| `state` | `state.get(id)`, `state.set(id, value)` | Session `ValueStore` in Caliper App and in the browser page of the person, page-local values in a viewer page |
-| `params` | `params.get(name)` | Read-only resolved program parameters and blueprint references |
-| `sources` | `sources.series(slot)`, `sources.tensor(slot)`, `sources.table(slot)`, `sources.resource(name)` | Read-only data snapshots and published piece resources at `ctx.step` |
-| `ctx` | `ctx.width`, `ctx.height`, `ctx.dt`, `ctx.frame`, `ctx.step`, `ctx.viewer_only`, `ctx.can_evaluate`, `ctx.app_evaluates`, `ctx.run`, `ctx.run_state` | Read-only per-frame panel dimensions, timing, cursor step, viewer flag, evaluation flag, whether the app window evaluates for this page, name of the shown run, and run state (`none` means attached before the first step, nil means no run is attached) |
-| `cursor` | `cursor.get()`, `cursor.set(target)`, `cursor.step(delta)`, `cursor.follow()` | Read-only `CursorInfo` snapshot and continuous step scrub in Caliper App and Caliper Web |
-| `picks` | `picks.selection(space_or_panel?)`, `picks.hovered(space_or_panel?)`, `picks.select(target?)`, `picks.hover(target?)`, `picks.version(space?)`, `picks.count(space?)`, `picks.mask(space?)`, `picks.is_selected(key, space?)` | Versioned linked hover and selection state across key spaces |
-| `anim` | `anim.value(id, target, opts?)`, `anim.vec2(id, tx, ty, opts?)`, `anim.settled(id?)` | Deterministic host-owned eased channels per VM |
-| `cmd` | `cmd.run(name, args?, parent_evaluation?)` | Queues typed command-table calls into `CommandQueue` after draw completes |
+| `ctx` | `ctx.width, ctx.height, ctx.dt, ctx.frame, ctx.step, ctx.viewer_only, ctx.can_evaluate, ctx.app_evaluates, ctx.run_state, ctx.run, ctx.props` | Read-only per-frame panel dimensions, timing, cursor step, viewer flag, evaluation flag, whether the app window evaluates for this page, name of the shown run, properties, and run state (`none` means attached before the first step, nil means no run is attached) |
+| `theme` | `ground, deep, plate, plate_hover, rule, rule_faint, text, secondary, faint, accent, focus, line, flat_point, warning, status_error, error_text, status_run, status_wait, ui_size, small_size, mono_size, text_scale, row_height, pad, gap, space_1, space_2, space_3, rule_width, theme.series_color(index) -> number, theme.colormap(name, t) -> number, theme.rgba(r, g, b, a?) -> number, theme.with_alpha(color, alpha) -> number` | Read-only packed Sternbild color tokens, scaled font metrics, and layout spacing. Helpers supply series colors, evaluate 16 built-in colormaps, pack RGBA channels, and update alpha. |
+| `state` | `state.get(id) -> any, state.set(id, value)` | Session `ValueStore` in Caliper App and in the browser page of the person, page-local values in a viewer page |
+| `params` | `params.get(name) -> number?` | Read-only resolved program parameters and blueprint references |
+| `sources` | `sources.series(slot) -> SeriesData?, sources.series_bounds(slot, x_log?, y_log?) -> { count: number, x_min: number?, x_max: number?, y_min: number?, y_max: number? }?, sources.series_nearest(slot, x) -> (number?, number?), sources.tensor(slot) -> TensorData?, sources.tensor_step(slot) -> number?, sources.tensor_generation?(slot) -> number?, sources.evaluation_id(slot) -> (string?, string?), sources.table(slot) -> TableData?, sources.resource(name) -> ResourceData?` | Read-only data snapshots and published piece resources at `ctx.step`. A `?` after a function name marks an optional function. |
+| `picks` | `picks.count(space?) -> (number, number), picks.mask(space?) -> (buffer?, number), picks.is_selected(key, space?) -> boolean, picks.selection(space_or_panel?) -> PickData?, picks.hovered(space_or_panel?) -> PickData?, picks.select(target?), picks.hover(target?), picks.version(space?) -> number` | Versioned linked hover and selection state across key spaces |
+| `cursor` | `cursor.get() -> CursorInfo, cursor.set(target), cursor.step(delta), cursor.follow()` | Read-only `CursorInfo` snapshot and continuous step scrub in Caliper App and Caliper Web |
+| `anim` | `anim.value(id, target, opts?) -> number, anim.vec2(id, tx, ty, opts?) -> (number, number), anim.settled(id?) -> boolean` | Deterministic host-owned eased channels per VM |
+| `cmd` | `cmd.run(name, args?, parent_evaluation?) -> string?` | Queues typed command-table calls into `CommandQueue` after draw completes |
+<!-- END checked ui_luau members theme..cmd -->
 
 ### Motion and Easing
 
@@ -763,11 +787,13 @@ Three curves in `AnimCurve` match `easing@1` (`src/compute/programs/library/lib/
 
 In `blueprint.check`, `"op": "settle"` advances at least one frame at fixed `dt` (default `1/60` s) until every UI panel reports `anim_settled == true`. The step runs up to `frames` iterations (default `60`, maximum `240`, `blueprint_check_gesture_settle_frames_max` in `registry/limits.toml`). Each channel advances only from fixed `dt`, thus two runs with identical scripts render identical frames. Each `replay` entry also records `anim_settled`.
 
+<!-- BEGIN checked ui_luau functions anim -->
 | Function | Signature | Behavior |
 |---|---|---|
 | `anim.value` | `anim.value(id, target, opts?) -> number` | Eases one channel toward `target` with `AnimOpts` |
 | `anim.vec2` | `anim.vec2(id, tx, ty, opts?) -> (number, number)` | Eases synchronized `id .. ":x"` and `id .. ":y"` channels |
 | `anim.settled` | `anim.settled(id?) -> boolean` | Reports `true` when `id` or all recent active channels reach their targets |
+<!-- END checked ui_luau functions anim -->
 
 ### Host-Loaded Furniture Modules
 
@@ -775,14 +801,16 @@ Six read-only Luau furniture modules (`axis`, `colorbar`, `legend`, `class_bars`
 
 Every furniture module uses only Sternbild `theme` tokens and checks all numeric inputs for finiteness before draw calls run. Each visual module renders a defined, overlap-free state for empty, NaN, constant (`min == max`), and oversized or truncated data. In `src/runtime/interface_engine/ui_defs.d.luau`, `read`-qualified option and item record types let strict scripts pass table literals and arrays without mutable casts. Both native builds and `caliper-views.wasm` compile the same `ui_host_modules.cpp` translation unit and embed the same Luau files.
 
+<!-- BEGIN checked ui_luau furniture -->
 | Module | Function Signatures | Defined Bad-Data States |
 |---|---|---|
-| `axis` | `axis.ticks(lo, hi, max_ticks?) -> { number }`, `axis.format_tick(v) -> string`, `axis.draw_x(x, y, w, lo, hi, opts?)`, `axis.draw_y(x, y, h, lo, hi, opts?)` | Empty `"No range"`, NaN amber badge, constant midpoint tick, `"Trunc"` badge and compact scientific ticks |
+| `axis` | `axis.ticks(lo, hi, max_ticks?) -> { number }, axis.format_tick(v) -> string, axis.draw_x(x, y, w, lo, hi, opts?), axis.draw_y(x, y, h, lo, hi, opts?)` | Empty `"No range"`, NaN amber badge, constant midpoint tick, `"Trunc"` badge and compact scientific ticks |
 | `colorbar` | `colorbar.draw(x, y, w, h, cmap, lo, hi, opts?)` | Empty hatched strip with `"No data"`, NaN hatched strip and `"NaN"` badge, constant midpoint fill and tick, `"Truncated"` badge |
 | `legend` | `legend.draw(x, y, w, items?, opts?) -> string?` | Empty `"No series"` pill, NaN color fallback to `theme.series_color(i)`, single-item swatch, oversized `"+N more"` pill |
 | `class_bars` | `class_bars.draw(x, y, w, h, probs_or_logits?, opts?) -> number?` | Empty `"Waiting for scores"`, NaN badge with amber-bordered slots, constant `"Uniform"` badge, oversized `"Top K of N"` badge |
 | `tensor_view` | `tensor_view.draw(id, x, y, w, h, tensor_or_values?, opts?) -> TensorViewState` | Empty hatched `"Empty tensor"` frame, diagonal-slashed NaN cell masks and `"NaN"` badge, constant `"Constant <v>"` caption, downsampled `"Truncated"` badge |
-| `state_typed` | `state_typed.number(id, fallback, min?, max?) -> number`, `state_typed.int(id, fallback, min?, max?) -> number`, `state_typed.bool(id, fallback) -> boolean`, `state_typed.str(id, fallback, max_len?) -> string`, `state_typed.numbers(id, fallback, max_len?) -> { number }` | Rejects absent, wrong-type, or non-finite values, clamps numeric bounds, rounds integers, truncates strings, and filters non-finite array entries |
+| `state_typed` | `state_typed.number(id, fallback, min?, max?) -> number, state_typed.int(id, fallback, min?, max?) -> number, state_typed.bool(id, fallback) -> boolean, state_typed.str(id, fallback, max_len?) -> string, state_typed.numbers(id, fallback, max_len?) -> { number }` | Rejects absent, wrong-type, or non-finite values, clamps numeric bounds, rounds integers, truncates strings, and filters non-finite array entries |
+<!-- END checked ui_luau furniture -->
 
 `class_bars.draw` uses horizontal rows by default. Set `orientation = "vertical"` for a compact chart with class labels below the bars. Hover a bar for its probability.
 
@@ -802,61 +830,68 @@ The embedded `.d.luau` declarations define exact field names and types for every
 
 `CanvasInput` also provides `pressed`, `dragging`, `buttons_pressed`, `origin_x`, `origin_y`, and `hit`, and `ImageInput` omits those six fields. On the left mouse button, `pressed` is `true` on the button-down frame, while `clicked` is `true` only on release without drag. `origin_x` and `origin_y` record the press position inside the canvas box, and `dragging` is `true` during an active left-button drag. `hit` holds the topmost hit ID from the previous frame of that canvas, or `nil` when no shape matched.
 
+<!-- BEGIN generated ui_luau types -->
 | Type Name | Fields |
 |---|---|
-| `UiContext` | `width: number`, `height: number`, `dt: number`, `frame: number`, `step: number?`, `viewer_only: boolean`, `can_evaluate: boolean`, `app_evaluates: boolean`, `run_state: string?`, `run: string?`, `props: { [string]: any }?` |
-| `SliderOpts` | `logarithmic: boolean?`, `format: string?` |
-| `InputTextOpts` | `hint: string?`, `max_length: number?`, `enter_only: boolean?` |
-| `TableOpts` | `borders: boolean?`, `row_bg: boolean?`, `resizable: boolean?`, `scroll_y: boolean?`, `width: number?`, `height: number?`, `fixed_fit: boolean?`, `booktabs: boolean?`, `row_height: number?` |
-| `AreaOpts` | `order: number?`, `bg: number?`, `border: boolean?`, `padding: number?`, `scroll: boolean?`, `interactive: boolean?` |
-| `PlotOpts` | `width: number?`, `height: number?`, `x_label: string?`, `y_label: string?`, `x_min: number?`, `x_max: number?`, `y_min: number?`, `y_max: number?`, `x_log: boolean?`, `y_log: boolean?`, `legend: boolean?`, `panel_style: boolean?`, `no_inputs: boolean?`, `auto_fit_x: boolean?`, `auto_fit_y: boolean?`, `log_ticks_x: boolean?`, `log_ticks_y: boolean?`, `log_x_min: number?`, `log_x_max: number?`, `log_y_min: number?`, `log_y_max: number?` |
-| `PlotSpec` | `color: number?`, `line_weight: number?`, `fill_color: number?`, `fill_alpha: number?`, `marker: string?`, `marker_size: number?`, `bar_size: number?`, `horizontal: boolean?`, `key: PickKey?`, `keys: PickKeyList?`, `key_space: string?`, `source: string?`, `x: ColumnRef?`, `y: ColumnRef?`, `auto_highlight: boolean?`, `selectable: boolean?` |
-| `HeatmapOpts` | `colormap: string?`, `scale_min: number?`, `scale_max: number?`, `min: number?`, `max: number?`, `label_format: string?`, `x_min: number?`, `x_max: number?`, `y_min: number?`, `y_max: number?`, `col_major: boolean?`, `selectable: boolean?`, `key_space: string?`, `auto_highlight: boolean?` |
-| `PlotDragOpts` | `color: number?`, `thickness: number?`, `size: number?`, `no_fit: boolean?`, `no_inputs: boolean?`, `delayed: boolean?` |
-| `PlotLimits` | `x_min: number`, `x_max: number`, `y_min: number`, `y_max: number` |
-| `CoordSpace` | `"pixels" | "plot" | "world"` |
-| `MarkKey` | `number | string` |
-| `CanvasMarkOpts` | `key: PickKey?`, `key_space: string?`, `id: string?`, `hit_padding: number?`, `space: CoordSpace?`, `z: number?`, `auto_highlight: boolean?`, `selectable: boolean?` |
-| `DragOpts` | `button: ("left" | "right")?`, `space: CoordSpace?`, `z: number?`, `axis: ("x" | "y")?`, `path: { { number } }?`, `min_x: number?`, `max_x: number?`, `min_y: number?`, `max_y: number?`, `snap_x: number?`, `snap_y: number?`, `snap_values: { number }?`, `radius: number?` |
-| `DragState` | `active: boolean`, `started: boolean`, `changed: boolean`, `released: boolean`, `cancelled: boolean`, `hovered: boolean`, `dx: number`, `dy: number`, `t: number?` |
-| `GestureMark` | `key: MarkKey`, `x: number`, `y: number`, `z: number?`, `key_space: string?` |
-| `BrushOpts` | `space: CoordSpace?`, `z: number?`, `key_space: string?`, `draw: boolean?`, `clear_on_click: boolean?`, `marks: { GestureMark }?` |
-| `LassoOpts` | `space: CoordSpace?`, `z: number?`, `key_space: string?`, `draw: boolean?`, `clear_on_click: boolean?`, `marks: { GestureMark }?` |
-| `RegionBounds` | `x0: number`, `y0: number`, `x1: number`, `y1: number` |
-| `RegionGestureState` | `active: boolean`, `started: boolean`, `changed: boolean`, `released: boolean`, `cancelled: boolean`, `cleared: boolean`, `has_selection: boolean`, `x0: number`, `y0: number`, `x1: number`, `y1: number`, `plot_bounds: RegionBounds?`, `points: { { number } }?` |
-| `ImageOpts` | `width: number?`, `height: number?`, `colormap: string?`, `min: number?`, `max: number?`, `border: boolean?`, `selectable: boolean?`, `space: CoordSpace?`, `z: number?`, `key: PickKey?`, `key_space: string?`, `auto_highlight: boolean?` |
-| `FillOpts` | `rule: string?`, `id: string?`, `hit_padding: number?`, `screen_space: boolean?`, `space: CoordSpace?`, `z: number?`, `key: PickKey?`, `key_space: string?`, `auto_highlight: boolean?`, `selectable: boolean?` |
-| `StrokeOpts` | `join: string?`, `cap: string?`, `miter_limit: number?`, `screen_space: boolean?`, `id: string?`, `hit_padding: number?`, `space: CoordSpace?`, `z: number?`, `key: PickKey?`, `key_space: string?`, `auto_highlight: boolean?`, `selectable: boolean?` |
-| `CanvasTextOpts` | `mono: boolean?`, `size: number?`, `align_x: number?`, `align_y: number?`, `id: string?`, `space: CoordSpace?`, `z: number?`, `key: PickKey?`, `key_space: string?`, `auto_highlight: boolean?`, `selectable: boolean?` |
-| `CanvasLocalPointer` | `hovered: boolean`, `active: boolean`, `x: number`, `y: number`, `dx: number`, `dy: number`, `origin_x: number`, `origin_y: number`, `drag_x: number`, `drag_y: number`, `down: boolean`, `pressed: boolean`, `dragging: boolean`, `released: boolean`, `clicked: boolean`, `double_clicked: boolean` |
-| `SceneOpts` | `camera: string?`, `interactive: boolean?`, `y_down: boolean?`, `center_x: number?`, `center_y: number?`, `half_height: number?`, `lock_view: boolean?`, `target: { number }?`, `distance: number?`, `azimuth: number?`, `elevation: number?`, `up: string?`, `axes: boolean?`, `labels: boolean?`, `scale_bar: boolean?`, `program: string?`, `panel: string?`, `live_scene: string?`, `key_space: string?`, `delegate: boolean?` |
-| `ScenePointsOpts` | `xs: { number }?`, `ys: { number }?`, `zs: { number }?`, `colors: { number }?`, `color: number?`, `radii: { number }?`, `size: number?`, `source: string?`, `x: ColumnRef?`, `y: ColumnRef?`, `z: ColumnRef?`, `color_col: ColumnRef?`, `size_col: ColumnRef?`, `colormap: string?`, `vmin: number?`, `vmax: number?`, `key: PickKey?`, `keys: PickKeyList?`, `key_space: string?`, `auto_highlight: boolean?`, `selectable: boolean?` |
-| `SceneLinesOpts` | `xs: { number }?`, `ys: { number }?`, `zs: { number }?`, `colors: { number }?`, `color: number?`, `width: number?`, `strip: boolean?`, `source: string?`, `x: ColumnRef?`, `y: ColumnRef?`, `z: ColumnRef?`, `color_col: ColumnRef?`, `colormap: string?`, `vmin: number?`, `vmax: number?`, `key: PickKey?`, `keys: PickKeyList?`, `key_space: string?`, `auto_highlight: boolean?`, `selectable: boolean?` |
-| `SeriesData` | `x: { number }`, `y: { number }` |
-| `TensorData` | `shape: { number }`, `dtype: string`, `values: { number }`, `truncated: boolean?`, `generation: number?`, `steps: { number }?` |
-| `TableData` | `columns: { string }`, `rows: { { any } }`, `total_rows: number`, `truncated: boolean?` |
-| `ResourceData` | `step: number`, `count: number`, `stride: number`, `width: number`, `height: number`, `fields: { string }`, `values: { any }`, `truncated: boolean?` |
+| `UiContext` | `{ width: number, height: number, dt: number, frame: number, step: number?, viewer_only: boolean, can_evaluate: boolean, app_evaluates: boolean, run_state: string?, run: string?, props: { [string]: any }? }` |
+| `SeriesData` | `{ x: { number }, y: { number } }` |
+| `TensorData` | `{ shape: { number }, dtype: string, values: { number }, truncated: boolean?, generation: number?, steps: { number }? }` |
+| `TableData` | `{ columns: { string }, rows: { { any } }, total_rows: number, truncated: boolean? }` |
+| `ResourceData` | `{ step: number, count: number, stride: number, width: number, height: number, fields: { string }, values: { any }, truncated: boolean? }` |
 | `PickKey` | `number | string` |
 | `PickKeyList` | `{ number } | { string } | { PickKey }` |
-| `PickData` | `key: PickKey?`, `keys: { PickKey }?`, `panel: string?`, `version: number`, `entity: string?`, `space: string?`, `index: number?`, `row_id: number?`, `row: number?`, `column: number?`, `x: number?`, `y: number?`, `z: number?`, `value: number?`, `step: number?`, `annotation: string?`, `program: string?`, `item: number?`, `fields: { [string]: number }?` |
-| `PickTarget` | `PickKey` or `{ clear: boolean?, key: PickKey?, keys: PickKeyList?, entity: string?, space: string?, index: number?, row_id: number?, row: number?, column: number?, x: number?, y: number?, z: number?, value: number?, step: number?, annotation: string?, fields: { [string]: number }? }` |
-| `CursorInfo` | `step: number`, `first: number`, `latest: number`, `live: boolean`, `playing: boolean`, `speed: number`, `has_history: boolean`, `steps: { number }` |
-| `CursorSetOpts` | `step: number?`, `live: boolean?`, `playing: boolean?`, `speed: number?` |
+| `ColumnRef` | `string | number` |
+| `PickData` | `{ key: PickKey?, keys: { PickKey }?, panel: string?, version: number, entity: string?, space: string?, index: number?, row_id: number?, row: number?, column: number?, x: number?, y: number?, z: number?, value: number?, step: number?, annotation: string?, program: string?, item: number?, fields: { [string]: number }? }` |
+| `PickTarget` | `number | string | { read clear: boolean?, read key: PickKey?, read keys: PickKeyList?, read entity: string?, read space: string?, read index: number?, read row_id: number?, read row: number?, read column: number?, read x: number?, read y: number?, read z: number?, read value: number?, read step: number?, read annotation: string?, read fields: { [string]: number }? }` |
+| `SliderOpts` | `{ logarithmic: boolean?, format: string? }` |
+| `InputTextOpts` | `{ hint: string?, max_length: number?, enter_only: boolean? }` |
+| `TableOpts` | `{ borders: boolean?, row_bg: boolean?, resizable: boolean?, scroll_y: boolean?, fixed_fit: boolean?, booktabs: boolean?, width: number?, height: number?, row_height: number? }` |
+| `TableHeaderSwatch` | `{ col: number, color: number, right: boolean? }` |
+| `TableSourceRowsOpts` | `{ numeric: { boolean }?, row_height: number? }` |
+| `AreaOpts` | `{ order: number?, bg: number?, border: boolean?, padding: number?, scroll: boolean?, interactive: boolean? }` |
+| `PlotOpts` | `{ width: number?, height: number?, x_label: string?, y_label: string?, x_min: number?, x_max: number?, y_min: number?, y_max: number?, x_log: boolean?, y_log: boolean?, legend: boolean?, panel_style: boolean?, no_inputs: boolean?, auto_fit_x: boolean?, auto_fit_y: boolean?, log_ticks_x: boolean?, log_ticks_y: boolean?, log_x_min: number?, log_x_max: number?, log_y_min: number?, log_y_max: number? }` |
+| `PlotScatterSourceOpts` | `{ x: ColumnRef?, y: ColumnRef?, color_col: ColumnRef?, size_col: ColumnRef?, color: number?, size: number? }` |
+| `MarkKey` | `number | string` |
+| `PlotScatter3DOpts` | `PlotScatterSourceOpts & { z: ColumnRef?, width: number?, height: number?, x_label: string?, y_label: string?, z_label: string?, fit: boolean? }` |
+| `PlotSpec` | `{ read color: number?, read line_weight: number?, read fill_color: number?, read fill_alpha: number?, read marker: string?, read marker_size: number?, read bar_size: number?, read horizontal: boolean?, read key: PickKey?, read keys: PickKeyList?, read key_space: string?, read source: string?, read x: ColumnRef?, read y: ColumnRef?, read auto_highlight: boolean?, read selectable: boolean? }` |
+| `CanvasRect` | `{ x: number, y: number, w: number, h: number }` |
+| `MouseButtons` | `{ left: boolean, right: boolean, middle: boolean }` |
+| `ModKeys` | `{ ctrl: boolean, shift: boolean, alt: boolean, super: boolean }` |
+| `CoordSpace` | `"pixels" | "plot" | "world"` |
+| `FillOpts` | `{ read rule: string?, read id: string?, read hit_padding: number?, read space: CoordSpace?, read z: number?, read screen_space: boolean?, read key: PickKey?, read key_space: string?, read auto_highlight: boolean?, read selectable: boolean? }` |
+| `StrokeOpts` | `{ read join: string?, read cap: string?, read miter_limit: number?, read screen_space: boolean?, read id: string?, read hit_padding: number?, read space: CoordSpace?, read z: number?, read key: PickKey?, read key_space: string?, read auto_highlight: boolean?, read selectable: boolean? }` |
+| `CanvasTextOpts` | `{ read mono: boolean?, read size: number?, read align_x: number?, read align_y: number?, read id: string?, read space: CoordSpace?, read z: number?, read key: PickKey?, read key_space: string?, read auto_highlight: boolean?, read selectable: boolean? }` |
+| `CanvasMarkOpts` | `{ read key: PickKey?, read key_space: string?, read id: string?, read hit_padding: number?, read space: CoordSpace?, read z: number?, read auto_highlight: boolean?, read selectable: boolean? }` |
+| `DragOpts` | `{ button: ("left" | "right")?, space: CoordSpace?, z: number?, axis: ("x" | "y")?, path: { { number } }?, min_x: number?, max_x: number?, min_y: number?, max_y: number?, snap_x: number?, snap_y: number?, snap_values: { number }?, radius: number? }` |
+| `DragState` | `{ active: boolean, started: boolean, changed: boolean, released: boolean, cancelled: boolean, hovered: boolean, dx: number, dy: number, t: number? }` |
+| `GestureMark` | `{ key: MarkKey, x: number, y: number, z: number?, key_space: string? }` |
+| `BrushOpts` | `{ space: CoordSpace?, z: number?, key_space: string?, draw: boolean?, clear_on_click: boolean?, marks: { GestureMark }? }` |
+| `LassoOpts` | `{ space: CoordSpace?, z: number?, key_space: string?, draw: boolean?, clear_on_click: boolean?, marks: { GestureMark }? }` |
+| `RegionBounds` | `{ x0: number, y0: number, x1: number, y1: number }` |
+| `RegionGestureState` | `{ active: boolean, started: boolean, changed: boolean, released: boolean, cancelled: boolean, cleared: boolean, has_selection: boolean, x0: number, y0: number, x1: number, y1: number, plot_bounds: RegionBounds?, points: { { number } }? }` |
+| `CanvasLocalPointer` | `{ hovered: boolean, active: boolean, x: number, y: number, dx: number, dy: number, origin_x: number, origin_y: number, drag_x: number, drag_y: number, down: boolean, pressed: boolean, dragging: boolean, released: boolean, clicked: boolean, double_clicked: boolean }` |
+| `CanvasInput` | `{ hovered: boolean, active: boolean, x: number, y: number, dx: number, dy: number, origin_x: number, origin_y: number, drag_x: number, drag_y: number, wheel: number, wheel_x: number, down: boolean, pressed: boolean, dragging: boolean, clicked: boolean, double_clicked: boolean, released: boolean, buttons_down: MouseButtons, buttons_pressed: MouseButtons, buttons_clicked: MouseButtons, buttons_double_clicked: MouseButtons, buttons_released: MouseButtons, mods: ModKeys, hit: string? }` |
+| `ImageInput` | `{ hovered: boolean, active: boolean, x: number, y: number, dx: number, dy: number, drag_x: number, drag_y: number, wheel: number, wheel_x: number, down: boolean, clicked: boolean, double_clicked: boolean, released: boolean, buttons_down: MouseButtons, buttons_clicked: MouseButtons, buttons_double_clicked: MouseButtons, buttons_released: MouseButtons, mods: ModKeys, tex_x: number?, tex_y: number?, index: number?, space: string?, pick: PickData?, hover_pick: PickData? }` |
+| `ImageOpts` | `{ read width: number?, read height: number?, read colormap: string?, read min: number?, read max: number?, read border: boolean?, read selectable: boolean?, read space: CoordSpace?, read z: number?, read key: PickKey?, read key_space: string?, read auto_highlight: boolean? }` |
+| `HeatmapOpts` | `{ read colormap: string?, read scale_min: number?, read scale_max: number?, read min: number?, read max: number?, read label_format: string?, read x_min: number?, read x_max: number?, read y_min: number?, read y_max: number?, read col_major: boolean?, read selectable: boolean?, read key_space: string?, read auto_highlight: boolean? }` |
+| `PlotDragOpts` | `{ color: number?, thickness: number?, size: number?, no_fit: boolean?, no_inputs: boolean?, delayed: boolean? }` |
+| `PlotLimits` | `{ x_min: number, x_max: number, y_min: number, y_max: number }` |
+| `CursorInfo` | `{ step: number, first: number, latest: number, live: boolean, playing: boolean, speed: number, has_history: boolean, steps: { number } }` |
+| `CursorSetOpts` | `{ step: number?, live: boolean?, playing: boolean?, speed: number? }` |
 | `AnimCurve` | `"smooth" | "out_cubic" | "linear"` |
-| `AnimOpts` | `duration: number?`, `curve: AnimCurve?`, `from: number?`, `epsilon: number?` |
-| `CanvasRect` | `x: number`, `y: number`, `w: number`, `h: number` |
-| `MouseButtons` | `left: boolean`, `right: boolean`, `middle: boolean` |
-| `ModKeys` | `ctrl: boolean`, `shift: boolean`, `alt: boolean`, `super: boolean` |
-| `CanvasInput` | `hovered: boolean`, `active: boolean`, `x: number`, `y: number`, `dx: number`, `dy: number`, `origin_x: number`, `origin_y: number`, `drag_x: number`, `drag_y: number`, `wheel: number`, `wheel_x: number`, `down: boolean`, `pressed: boolean`, `dragging: boolean`, `clicked: boolean`, `double_clicked: boolean`, `released: boolean`, `buttons_down: MouseButtons`, `buttons_pressed: MouseButtons`, `buttons_clicked: MouseButtons`, `buttons_double_clicked: MouseButtons`, `buttons_released: MouseButtons`, `mods: ModKeys`, `hit: string?` |
-| `ImageInput` | `hovered: boolean`, `active: boolean`, `x: number`, `y: number`, `dx: number`, `dy: number`, `drag_x: number`, `drag_y: number`, `wheel: number`, `wheel_x: number`, `down: boolean`, `clicked: boolean`, `double_clicked: boolean`, `released: boolean`, `buttons_down: MouseButtons`, `buttons_clicked: MouseButtons`, `buttons_double_clicked: MouseButtons`, `buttons_released: MouseButtons`, `mods: ModKeys`, `tex_x: number?`, `tex_y: number?`, `index: number?`, `space: string?`, `pick: PickData?`, `hover_pick: PickData?` |
-| `SceneInput` | `hovered: boolean`, `active: boolean`, `x: number`, `y: number`, `dx: number`, `dy: number`, `drag_x: number`, `drag_y: number`, `wheel: number`, `wheel_x: number`, `down: boolean`, `clicked: boolean`, `double_clicked: boolean`, `released: boolean`, `buttons_down: MouseButtons`, `buttons_clicked: MouseButtons`, `buttons_double_clicked: MouseButtons`, `buttons_released: MouseButtons`, `mods: ModKeys`, `pick: PickData?`, `hover_pick: PickData?` |
-| `AxisOpts` | `max_ticks: number?`, `label: string?`, `tick_len: number?`, `color: number?`, `text_color: number?`, `show_line: boolean?`, `empty: boolean?`, `truncated: boolean?`, `side: string?`, `max_label_width: number?` |
-| `ColorbarOpts` | `orientation: string?`, `steps: number?`, `max_ticks: number?`, `label: string?`, `empty: boolean?`, `has_nan: boolean?`, `truncated: boolean?`, `show_labels: boolean?` |
-| `LegendItem` | `key: string?`, `label: string`, `color: number?`, `value: string?`, `active: boolean?`, `muted: boolean?` |
-| `LegendOpts` | `orientation: string?`, `max_items: number?`, `max_height: number?`, `active_key: string?`, `empty_text: string?`, `swatch_size: number?`, `on_click_only: boolean?` |
-| `ClassBarsOpts` | `labels: { read [number]: string }?`, `true_class: number?`, `pred_class: number?`, `index_base: number?`, `retained: boolean?`, `max_bars: number?`, `is_logits: boolean?`, `title: string?`, `empty_text: string?`, `truncated: boolean?`, `show_values: boolean?`, `orientation: ("horizontal" | "vertical")?`, `min_bar_width: number?` |
-| `TensorViewOpts` | `width: number?`, `height: number?`, `colormap: string?`, `min: number?`, `max: number?`, `colorbar: boolean?`, `show_caption: boolean?`, `title: string?`, `border: boolean?`, `truncated: boolean?`, `max_cells: number?` |
-| `TensorViewState` | `hovered: boolean`, `clicked: boolean`, `row: number?`, `col: number?`, `value: number?`, `is_nan_cell: boolean`, `min: number?`, `max: number?`, `width: number`, `height: number`, `nan_count: number`, `empty: boolean`, `constant: boolean`, `truncated: boolean` |
+| `AnimOpts` | `{ duration: number?, curve: AnimCurve?, from: number?, epsilon: number? }` |
+| `SceneOpts` | `{ key_space: string?, camera: string?, interactive: boolean?, y_down: boolean?, center_x: number?, center_y: number?, half_height: number?, lock_view: boolean?, target: { number }?, distance: number?, azimuth: number?, elevation: number?, up: string?, axes: boolean?, labels: boolean?, scale_bar: boolean?, program: string?, panel: string?, live_scene: string?, delegate: boolean? }` |
+| `ScenePointsOpts` | `{ read xs: { number }?, read ys: { number }?, read zs: { number }?, read colors: { number }?, read color: number?, read radii: { number }?, read size: number?, read source: string?, read x: ColumnRef?, read y: ColumnRef?, read z: ColumnRef?, read color_col: ColumnRef?, read size_col: ColumnRef?, read colormap: string?, read vmin: number?, read vmax: number?, read key: PickKey?, read keys: PickKeyList?, read key_space: string?, read auto_highlight: boolean?, read selectable: boolean? }` |
+| `SceneLinesOpts` | `{ read xs: { number }?, read ys: { number }?, read zs: { number }?, read colors: { number }?, read color: number?, read width: number?, read strip: boolean?, read source: string?, read x: ColumnRef?, read y: ColumnRef?, read z: ColumnRef?, read color_col: ColumnRef?, read colormap: string?, read vmin: number?, read vmax: number?, read key: PickKey?, read keys: PickKeyList?, read key_space: string?, read auto_highlight: boolean?, read selectable: boolean? }` |
+| `SceneInput` | `{ hovered: boolean, active: boolean, x: number, y: number, dx: number, dy: number, drag_x: number, drag_y: number, wheel: number, wheel_x: number, down: boolean, clicked: boolean, double_clicked: boolean, released: boolean, buttons_down: MouseButtons, buttons_clicked: MouseButtons, buttons_double_clicked: MouseButtons, buttons_released: MouseButtons, mods: ModKeys, pick: PickData?, hover_pick: PickData? }` |
+| `AxisOpts` | `{ read max_ticks: number?, read label: string?, read tick_len: number?, read color: number?, read text_color: number?, read show_line: boolean?, read empty: boolean?, read truncated: boolean?, read side: string?, read max_label_width: number? }` |
+| `ColorbarOpts` | `{ read orientation: string?, read steps: number?, read max_ticks: number?, read label: string?, read empty: boolean?, read has_nan: boolean?, read truncated: boolean?, read show_labels: boolean? }` |
+| `LegendItem` | `{ read key: string?, read label: string, read color: number?, read value: string?, read active: boolean?, read muted: boolean? }` |
+| `LegendOpts` | `{ read orientation: string?, read max_items: number?, read max_height: number?, read active_key: string?, read empty_text: string?, read swatch_size: number?, read on_click_only: boolean? }` |
+| `ClassBarsOpts` | `{ read orientation: ("horizontal" | "vertical")?, read labels: { read [number]: string }?, read true_class: number?, read pred_class: number?, read index_base: number?, read retained: boolean?, read max_bars: number?, read min_bar_width: number?, read is_logits: boolean?, read title: string?, read empty_text: string?, read truncated: boolean?, read show_values: boolean? }` |
+| `TensorViewOpts` | `{ read width: number?, read height: number?, read colormap: string?, read min: number?, read max: number?, read colorbar: boolean?, read show_caption: boolean?, read title: string?, read border: boolean?, read truncated: boolean?, read max_cells: number? }` |
+| `TensorViewState` | `{ read hovered: boolean, read clicked: boolean, read row: number?, read col: number?, read value: number?, read is_nan_cell: boolean, read min: number?, read max: number?, read width: number, read height: number, read nan_count: number, read empty: boolean, read constant: boolean, read truncated: boolean }` |
+<!-- END generated ui_luau types -->
 
 In `FillOpts`, `rule` accepts `"nonzero"` (default) or `"evenodd"`. `id` sets an optional hit ID, and `hit_padding` adds a non-negative screen-pixel expansion for hit tests (default `0.0`). `screen_space` keeps circle and ellipse radii in surface pixels when `true` in `"plot"` or `"world"` space. `space` overrides the active `CoordSpace`, and `z` sets the default `"world"` depth (default `0.0`).
 
@@ -871,6 +906,10 @@ A UI piece evaluates interactive inputs on the watched model through `cmd.run("r
 Luau `buffer` values pass as binary sidecar payloads, not JSON number arrays, thus a `3x512x512` (`3 MiB`) input transfers cleanly. Payloads up to `16,384` elements use `data_b64` base64 chunks, and larger payloads use a Caliper Net v3.2 binary `Section` named `"input"`. The journal of the app has no entry for `run.eval`, because the command only reads.
 
 `RunControls` keeps at most one `run.eval` request in flight on the wire for each requester. A request without a key is one requester, and each `key` of a scores request is another requester ([Requests by Key](#requests-by-key)). While the request of a requester waits for a reply, newer calls of that requester overwrite its single pending slot. When the reply arrives, the transport dispatches the newest pending input of that requester immediately. Rapid pointer drags thus stay responsive and never trigger `interpret.busy`.
+
+If the connection closes during a scan, Caliper App keeps the last complete result and each unanswered evaluation. When the same session announces `interpretation` on the new connection, the app sends each unanswered request again. The input and tag stay the same. A different session receives none of these requests.
+
+A `run.eval` request that a piece or an agent sends while the connection is closed waits for the same announcement. The app then sends the newest waiting input of each requester. If the session ends before the connection returns, the request ends with an error. A full reply with `expand.occlude` belongs to one connection and ends with it.
 
 A tensor snapshot exposes `generation`, the version of its served source. Zero means that the source has no version. A native instrument binds its own evaluation results through the usual `live:eval.*` names. The app keeps those results with the instrument that sends the request.
 
@@ -925,10 +964,14 @@ A panel that needs only the class scores of a batch sends `reply = "scores"`. Th
 
 `expand` builds the batch from one input of shape `[1, C, H, W]` on the model device. Row 0 is always the input. A scores reply holds at most `4,096` rows (`eval_reply_rows_max`), the largest heatmap extent of the wire, so that `eval.reply` keeps every row, and the run refuses a longer request. The batch also holds at most `4,194,304` values (`eval_input_elements_max`). `fill` is in model input space. Thus `0` is the dataset mean of a normalized model, a gray square as in the occlusion of Zeiler and Fergus, and an empty pixel of the normalized MNIST model is `(0 - 0.1307) / 0.3081`.
 
-| Expansion | Keys | Rows After Row 0 |
+<!-- BEGIN generated interpretation scores reply -->
+| Expansion | Keys | Batch Rows |
 |---|---|---|
-| `occlude` | `size`, `stride`, `fill` | One row for each square origin, `oy` outer and `ox` inner, from `0` to `H - size` and `W - size` in steps of `stride`, with the square set to `fill` on every channel |
-| `affine` | `dx`, `dy`, `angles`, `fill` | One row for each grid point, `dx` outer, `dy` middle, and `angles` inner |
+| `occlude` | `size, stride, fill` | Row 0 is the input, then one row for each square origin, oy outer and ox inner, from 0 to H - size and W - size in steps of stride, on every channel. |
+| `affine` | `dx, dy, angles, fill` | Row 0 is the natural input, then one row for each grid point, dx outer, dy middle and angles inner: the image padded by half its size, a bilinear rotation about the center, a separate bilinear translation and a crop to the center, as in the reference code of Engstrom and others. |
+<!-- END generated interpretation scores reply -->
+
+For `occlude`, each pixel in the square takes the value of `fill` on every channel.
 
 Row 0 of an `affine` batch is the natural input, and it is not a grid point. Each next row rotates the input about its center by the angle in degrees, then translates it by `dx` and `dy` pixels, with two bilinear resamples. Engstrom and others, "Exploring the Landscape of Spatial Robustness" (ICML 2019), Section 5, give the MNIST grid: translations of at most 3 pixels and rotations of at most 30 degrees, with 5, 5 and 31 equally spaced values (775 grid points), and zero fill. The paper does not give the resampling. Thus the resampling follows the authors' reference code, `MadryLab/adversarial_spatial` at commit `a1c9e36` (`resnet.py`, lines 40 to 49). The image is padded by half its size on each side (14 pixels for MNIST, as the code pads 16 for 32), rotated about its center, translated with a separate bilinear resample, and cropped back to its center. Thus content that the rotation moves out of the frame can come back with the translation. A positive angle turns the image counterclockwise as displayed, and a positive `dx` or `dy` moves it right or down, as in that code. Samples outside the padded image take `fill` in both resamples.
 
@@ -976,7 +1019,7 @@ cmd.run("run.eval", {
 The built-in MNIST workspace (`examples/mnist/`) ships five blueprint instruments in `examples/mnist/instruments/` backed by versioned pieces in `examples/mnist/pieces/`:
 
 1. **Class Separation** uses `mnist_class_axes@9` for the GPU scene, class handles, and cursor controls. The scene uses `points@1` and `lines@1`. The `mnist_digit_inspector@5` piece shows each digit, its class scores, the confusion matrix, and the metric curves. [MNIST](../examples/mnist.md#class-separation)
-2. **Stroke Evidence** uses `digit_draw_pad@9` for the digit and prediction. It uses `conv_layer_maps@5`, `pool_and_channel_detail@6`, and `dense_layer_response@6` for the activations. The evidence map uses `stroke_evidence@6`. The five pieces share one complete `run.eval` result. A saved workspace keeps its pins and its own copies of the pieces. Thus the instrument also accepts an earlier version of a piece that has the same bindings. `Bindings::from` in `src/runtime/blueprint_runtime/stroke_evidence.cpp` names these versions. The blueprint uses `history = 400` for each evaluation source, including the legacy scores source. [MNIST](../examples/mnist.md#stroke-evidence)
+2. **Stroke Evidence** uses `digit_draw_pad@10` for the digit and prediction. It uses `conv_layer_maps@5`, `pool_and_channel_detail@6`, and `dense_layer_response@6` for the activations. The evidence map uses `stroke_evidence@6`. The five pieces share one complete `run.eval` result. A saved workspace keeps its pins and its own copies of the pieces. Thus the instrument also accepts an earlier version of a piece that has the same bindings. `Bindings::from` in `src/runtime/blueprint_runtime/stroke_evidence.cpp` names these versions. The blueprint uses `history = 400` for each evaluation source, including the legacy scores source. [MNIST](../examples/mnist.md#stroke-evidence)
 3. **Decision Boundary** (`examples/mnist/instruments/decision_boundary/decision_boundary.blueprint.toml`, [MNIST](../examples/mnist.md#decision-boundary)): Combines two WGSL programs (`probe_digit_bank` and `probe_digit_meta`) with `morph_digit_selector@4` and `morph_boundary_stage@7` to trace class flips across probe digits.
 4. **Digit Occlusion** ([MNIST](../examples/mnist.md#digit-occlusion)): Moves an occlusion square over a probe digit and shows the linked class scores through `run.eval`.
 5. **Spatial Robustness** ([MNIST](../examples/mnist.md#spatial-robustness)): Moves a translation handle over a probe digit and shows the prediction across nine shifts. It also shows the loss landscape over rotation and shift through `run.eval`.
@@ -1045,42 +1088,48 @@ No agent, MCP tool, or API caller can approve a foreign piece because `provenanc
 
 The table lists UI guards and their limits. The frame host memory guard limits native allocations for one frame. Live panels use elapsed time for **Held** status and frame quality. In Caliper Web, browser frame timing sets when a slice is due. Elapsed time cannot cancel a live piece. Synchronous execution has a Luau step guard. Values marked "to be derived" come from an earlier calibration.
 
+<!-- BEGIN checked registry ui-guards piece_manifest_max_bytes piece_ui_frame_* piece_ui_source_* piece_ui_memory_* piece_ui_gesture_* piece_ui_plot_* piece_ui_canvas_* piece_ui_commands_* piece_ui_input_* piece_ui_table_* piece_ui_choice_* piece_ui_tensor_* piece_ui_resource_* piece_ui_cmd_* piece_ui_scene_* piece_ui_anim_* piece_ui_area_* piece_ui_vector_* -->
+| Setting | Guard | Limit | Enforcement and Basis |
+|---|---|---|---|
+| `piece_ui_frame_ms_default` | `kFrameMsDefault` | 4 ms | Default budget for one panel when its declaration omits `frame_ms`. |
+| `piece_ui_frame_ms_max` | `kFrameMsMax, kQualityFrameMs` | 16 ms | The `blueprint.check` lint `piece.ui_lint_slow_frame` and the runtime use this limit to mark slow frames. Live panels share this budget. It never stops a frame. |
+| `piece_manifest_max_bytes` | `kManifestBytes` | 262,144 B (256 KiB) | The loader and `piece.check` refuse a larger `piece.toml` manifest. |
+| `piece_ui_source_max` | `kSourceBytesMax, kUiFileBytes` | 262,144 B (256 KiB) | The loader and `piece.check` refuse a larger `ui.luau` source file. The limit bounds the read of an untrusted file. To be derived. |
+| `piece_ui_memory_bytes_max` | `kMemoryBytesMax` | 67,108,864 B (64 MiB) | The VM uses a custom `lua_Alloc`. Luau reports `LUA_ERRMEM` at the heap limit. A runaway allocation fails inside the piece and spares the app process and the 2,048 MiB WebAssembly heap. |
+| `piece_ui_frame_host_bytes_max` | `kFrameHostBytesMax` | 134,217,728 B (128 MiB) | One frame can allocate this much native memory for draw lists, textures, staged scene data, widget records, state values, paths and transforms. The cap equals that for one resource version. To be derived. |
+| `piece_ui_gesture_lasso_vertices_max` | `kGestureLassoVerticesMax` | 32,768 | One lasso keeps this many vertices and drops further points. To be derived. |
+| `piece_ui_plot_points_max` | `kPlotPointsMax` | 1,048,576 | Each plot call copies at most this many source rows into native vectors. The same limit applies to the length of a `state.set` array. To be derived. |
+| `piece_ui_canvas_primitives_max` | `kCanvasPrimitivesMax` | 200,000 | One gesture scope retains this many marks per frame. The same limit applies to entries in a region `opts.marks` array. To be derived. |
+| `piece_ui_commands_per_frame_max` | `kCommandsPerFrameMax` | 256 | The command count per frame equals one quarter of the `CommandQueue` capacity of 1,024. |
+| `piece_ui_input_text_bytes_max` | `kInputTextBytesMax` | 4,096 B (4 KiB) | The byte limit applies to `ui.input_text` and to strings in `state.set`. |
+| `piece_ui_table_columns_max` | `kTableColumnsMax` | 256 | The column limit applies to `ui.begin_table`. |
+| `piece_ui_choice_items_max` | `kChoiceItemsMax` | 1,024 | The item limit applies to `ui.combo`, `ui.segmented` and `ui.tabs`. |
+| `piece_ui_tensor_values_max` | `kTensorValuesMax` | 1,048,576 | The value count limits the native copy of a tensor source outside the Luau heap. To be derived. |
+| `piece_ui_table_rows_max` | `kTableRowsMax` | 262,144 | The row count limits native copies of table rows outside the Luau heap. To be derived. |
+| `piece_ui_resource_elements_max` | `kResourceElementsMax` | 131,072 | The element count limits native copies of resource elements and cursor steps. To be derived. |
+| `piece_ui_cmd_array_values_max` | `kCmdArrayValuesMax` | 262,144 | The count of numbers in flat arrays limits the native JSON expansion of `cmd.run` arguments. To be derived. |
+| `piece_ui_cmd_buffer_bytes_max` | `kCmdBufferBytesMax` | 16,777,216 B (16 MiB) | The binary buffer holds the bytes for `eval_input_elements_max` float32 values. Its limit matches the binary `Section` cap. |
+| `piece_ui_scene_views_max` | `kSceneViewsMax` | 32 | The viewport count equals `UiSceneHost::kMaxCachedViewports`. |
+| `piece_ui_anim_channels_max` | `kAnimChannelsMax` | 262,144 | The animation table keeps channels in native memory across frames. It evicts the least recently used channel first. To be derived. |
+| `piece_ui_area_depth_max` | `kAreaDepthMax` | 32 | The area depth equals `kMaxLayoutDepth`. Each level adds a nested `lua_call` below `LUAI_MAXCCALLS`. |
+| `piece_ui_source_texture_side_max` | `kSourceTextureSideMax` | 8,192 | On WebGPU, `Backend::create_texture` refuses a source texture with more texels on either side. |
+| `piece_ui_source_texture_texels_max` | `kSourceTextureTexelsMax` | 16,777,216 | One RGBA8 texture with this many texels fills the 64 MiB source texture cache. |
+| `piece_ui_source_scene_points_max` | `kSourceScenePointsMax` | 4,194,304 | The vertex count per scene batch equals `Scene::kMaxItems` and the Caliper Net batch limit. |
+| `piece_ui_vector_batch_triangles_max` | `kVectorBatchTrianglesMax` | 16,384 | The triangle count per batch keeps each chunk below the 16-bit `ImDrawIdx` limit of 65,535. |
+<!-- END checked registry ui-guards piece_manifest_max_bytes piece_ui_frame_* piece_ui_source_* piece_ui_memory_* piece_ui_gesture_* piece_ui_plot_* piece_ui_canvas_* piece_ui_commands_* piece_ui_input_* piece_ui_table_* piece_ui_choice_* piece_ui_tensor_* piece_ui_resource_* piece_ui_cmd_* piece_ui_scene_* piece_ui_anim_* piece_ui_area_* piece_ui_vector_* -->
+
+The synchronous tools and controls also use a step limit.
+
+<!-- by hand: synchronous_limit is local to guard_interrupt() in src/runtime/interface_engine/ui_vm.cpp. -->
 | Guard | Limit | Enforcement and Basis |
-|---|---:|---|
-| `ui.luau` source size (`kSourceBytesMax`) | `262,144 B` (`256 KiB`) | Refused at load and `piece.check`. Bounds the read of an untrusted file. To be derived (`piece_ui_source_max`) |
-| `piece.toml` manifest size (`kManifestBytes`) | `262,144 B` (`256 KiB`) | Refused at load and `piece.check` (`piece_manifest_max_bytes`) |
-| Quality frame budget (`kQualityFrameMs`) | `16.0 ms` (`4.0 ms` default declaration) | `blueprint.check` lint `piece.ui_lint_slow_frame` and the runtime slow-frame mark. The display shares this wait budget across live panels in each frame. Never stops a frame |
-| Synchronous Luau step guard | `16,000,000` safe points | Bounds each module load and draw in synchronous tools and controls |
-| Baseline empty sandboxed VM heap | `257,280 B` Mac / `248,336 B` WASM | Measured on Luau `0.748` with 8 safe libraries and `luaL_sandbox` |
-| Per-VM heap guard (`kMemoryBytesMax`) | `67,108,864 B` (`64 MiB`) | Custom `lua_Alloc` (`LUA_ERRMEM`). A runaway allocation fails inside the piece, not in the app process or the `2,048 MiB` WASM heap (`piece_ui_memory_bytes_max`) |
-| Frame host memory guard (`kFrameHostBytesMax`) | `134,217,728 B` (`128 MiB`) | Native memory that one frame allocates: draw lists, textures, staged scene data, widget records, state values, paths and transforms. Equals the cap on one resource version. To be derived (`piece_ui_frame_host_bytes_max`) |
-| Scene viewport guard (`kSceneViewsMax`) | `32` viewports | Equals `UiSceneHost::kMaxCachedViewports` (`piece_ui_scene_views_max`) |
-| Tensor value guard (`kTensorValuesMax`) | `1,048,576` values | Bounds the native copy of a tensor source outside the Luau heap. To be derived (`piece_ui_tensor_values_max`) |
-| Table row guard (`kTableRowsMax`) | `262,144` rows | Bounds the native copy of table rows outside the Luau heap. To be derived (`piece_ui_table_rows_max`) |
-| Resource element guard (`kResourceElementsMax`) | `131,072` elements | Bounds native copies of resource elements and cursor steps. To be derived (`piece_ui_resource_elements_max`) |
-| Plot source rows and state arrays (`kPlotPointsMax`) | `1,048,576` rows | Rows that one plot call copies from a bound source into native vectors, and the length of a `state.set` array. To be derived (`piece_ui_plot_points_max`) |
-| Retained marks (`kCanvasPrimitivesMax`) | `200,000` marks | Marks that one gesture scope keeps in a frame, and entries of a region `opts.marks` array. To be derived (`piece_ui_canvas_primitives_max`) |
-| Lasso vertices (`kGestureLassoVerticesMax`) | `32,768` vertices | Vertices that one lasso keeps; further points are dropped. To be derived (`piece_ui_gesture_lasso_vertices_max`) |
-| Commands per frame (`kCommandsPerFrameMax`) | `256` commands | One quarter of the `CommandQueue` capacity of `1,024` (`piece_ui_commands_per_frame_max`) |
-| Command flat array guard (`kCmdArrayValuesMax`) | `262,144` numbers | Bounds the native JSON expansion of `cmd.run` arguments. To be derived (`piece_ui_cmd_array_values_max`) |
-| Command binary buffer guard (`kCmdBufferBytesMax`) | `16,777,216 B` (`16 MiB`) | Matches `eval_input_elements_max` and the binary `Section` cap (`piece_ui_cmd_buffer_bytes_max`) |
-| Input text byte cap (`kInputTextBytesMax`) | `4,096 B` (`4 KiB`) | Checked in `ui.input_text` and string `state.set` (`piece_ui_input_text_bytes_max`) |
-| Table column cap (`kTableColumnsMax`) | `256` columns | Checked in `ui.begin_table` (`piece_ui_table_columns_max`) |
-| Choice item cap (`kChoiceItemsMax`) | `1,024` items | Checked in `ui.combo`, `ui.segmented`, and `ui.tabs` (`piece_ui_choice_items_max`) |
-| Batch triangle chunk (`kVectorBatchTrianglesMax`) | `16,384` triangles | Bounds chunks below the 16-bit `ImDrawIdx` limit `65,535` (`piece_ui_vector_batch_triangles_max`) |
-| Luau C stack limit | `8,000` slots | Luau `0.748` (`LUAI_MAXCSTACK`) |
-| Luau call depth limit | `20,000` frames | Luau `0.748` (`LUAI_MAXCALLS`) |
-| C call and pattern depth | `200` frames | Luau `0.748` (`LUAI_MAXCCALLS`) |
-| String pattern capture count | `32` captures | Luau `0.748` (`LUA_MAXCAPTURES`) |
-| Bytecode registers, upvalues, locals | `255` / `200` / `200` | Luau `0.748` (`BytecodeBuilder.h`) |
-| Parser recursion limit | `1,000` levels | Luau `0.748` (`FInt::LuauRecursionLimit`) |
-| Type-solver constraint and recursion limits | `1,000` / `500` | Luau `0.748` (`ConstraintSolver.cpp`) |
-| Type normalizer fuel | `3,000` units | Luau `0.748` (`Normalize.cpp`) |
-| Host animation channel cap (`kAnimChannelsMax`) | `262,144` channels | LRU eviction. The table persists across frames in native memory. To be derived (`piece_ui_anim_channels_max`) |
-| Area depth cap (`kAreaDepthMax`) | `32` levels | Equals `kMaxLayoutDepth`. Each level is a nested `lua_call` below `LUAI_MAXCCALLS` (`piece_ui_area_depth_max`) |
-| Source texture side cap (`kSourceTextureSideMax`) | `8,192` texels | `Backend::create_texture` refuses a larger side on WebGPU (`piece_ui_source_texture_side_max`) |
-| Source texture texel cap (`kSourceTextureTexelsMax`) | `16,777,216` texels | One RGBA8 texture of this size fills the `64 MiB` source texture cache (`piece_ui_source_texture_texels_max`) |
-| Source scene batch vertex cap (`kSourceScenePointsMax`) | `4,194,304` vertices | Equals `Scene::kMaxItems` and the Caliper Net batch ceiling (`piece_ui_source_scene_points_max`) |
+|---|---|---|
+| `synchronous_limit` | 16,000,000 | The step guard counts safe points during each module load and draw in synchronous tools and controls. |
+
+On Luau `0.748`, the empty VM heap measured 257,280 B on Mac and 248,336 B in WebAssembly. The sandbox used eight safe libraries and `luaL_sandbox`.
+
+Luau `0.748` sets the C stack limit to 8,000 slots (`LUAI_MAXCSTACK`) and the call depth to 20,000 frames (`LUAI_MAXCALLS`). C calls and patterns have a depth limit of 200 frames (`LUAI_MAXCCALLS`). A string pattern can have up to 32 captures (`LUA_MAXCAPTURES`).
+
+The bytecode limits in `BytecodeBuilder.h` are 255 registers, 200 upvalues and 200 locals. The parser permits 1,000 levels of recursion (`FInt::LuauRecursionLimit`). The type solver permits 1,000 constraints and 500 levels of recursion (`ConstraintSolver.cpp`). The type normalizer has 3,000 units of fuel (`Normalize.cpp`).
 
 Inside the `64 MiB` guard, `UiVm` paces incremental Luau GC and reclaims unreachable tables before large `sources.*` allocations and across frame boundaries. On a guard breach, `UiPanelHost` runs a full GC pass before retry.
 
@@ -1169,15 +1218,17 @@ The instrument page uses the Sternbild `ground` style through `sternbild::apply_
 
 Caliper pins one immutable Luau release through a shared `FetchContent` helper in `cmake/Dependencies.cmake`. The root native build and `web/wasm/CMakeLists.txt` (via `CALIPER_DEPENDENCIES_DECLARATIONS_ONLY=ON`) consume that same pin and tarball hash. Native and WebAssembly builds thus execute identical bytecode and type-solver semantics.
 
+<!-- by hand: cmake/Dependencies.cmake builds the Luau URL and digest for caliper_declare_archive(). -->
 | Property | Pinned Value |
 |---|---|
-| Upstream Project | Luau (`luau-lang/luau`) |
+| Upstream Project | `luau-lang/luau` |
 | Version and Git Tag | `0.748` |
-| Commit SHA | `3d91c9d5c280c95bfc4be63aac46012cf861d394` |
 | Tarball SHA-256 | `810b13d1480a7a2efa66fe356d7e551d2ba3548823a69a4df5a6597f2beb35e5` |
-| CMake Integration | `cmake/Dependencies.cmake` (`FetchContent` with `URL_HASH SHA256=...`) |
-| Build Flags | `LUAU_BUILD_CLI=OFF`, `LUAU_BUILD_TESTS=OFF`, `LUAU_BUILD_WEB=OFF`, `LUAU_WERROR=OFF`, `LUAU_EXTERN_C=OFF` |
-| License | MIT License (`Copyright (c) 2019-2026 Roblox Corporation; Copyright (c) 1994-2019 Lua.org, PUC-Rio`) |
+| Build Flags | `LUAU_BUILD_CLI=OFF, LUAU_BUILD_TESTS=OFF, LUAU_BUILD_WEB=OFF, LUAU_WERROR=OFF, LUAU_STATIC_CRT=OFF, LUAU_EXTERN_C=OFF, LUAU_BUILD_SHARED=OFF` |
+
+The Luau tag identifies commit `3d91c9d5c280c95bfc4be63aac46012cf861d394`. The `FetchContent` helper in `cmake/Dependencies.cmake` verifies the archive with `URL_HASH SHA256=...`.
+
+MIT License (`Copyright (c) 2019-2026 Roblox Corporation; Copyright (c) 1994-2019 Lua.org, PUC-Rio`)
 
 The MIT License permits static use inside native Caliper App binaries and `caliper-views.wasm`. It is fully compatible with Caliper's Apache License 2.0.
 
@@ -1187,24 +1238,32 @@ Saved blueprints keep their eight frozen declarative `[[panel]]` primitives ([Pa
 
 ### Panel Primitives
 
-| `blueprint::Primitive` | Built-In Stock Piece | Primary v1 Interface Surface |
+Each frozen `blueprint::Primitive` uses a stock piece. Each piece in both tables has a `piece.toml` manifest and a `ui.luau` script.
+
+<!-- BEGIN checked schemas frozen -->
+| Frozen Panel Kind | Piece | Primary v1 Interface Surface |
 |---|---|---|
-| `series` | `panel_series@1` (`piece.toml`, `ui.luau`) | `plot.begin`, `plot.line`, `plot.plot_to_pixels`, `plot.draw_*`, `cmd.run` |
-| `heatmap` | `panel_heatmap@1` (`piece.toml`, `ui.luau`) | `canvas.begin`, `canvas.image`, `canvas.rect`, `canvas.text`, `ui.tooltip`, `theme.colormap` |
-| `points` | `panel_points@1` (`piece.toml`, `ui.luau`) | `plot.begin`, `plot.scatter`, `plot.scatter3d`, `canvas.begin`, `cmd.run` |
-| `histogram` | `panel_histogram@1` (`piece.toml`, `ui.luau`) | `plot.begin`, `plot.bars`, `ui.tooltip` |
-| `table` | `panel_table@1` (`piece.toml`, `ui.luau`) | `ui.begin_table`, `ui.table_setup_column`, `ui.table_headers_row`, `ui.table_source_rows` |
-| `image` | `panel_image@1` (`piece.toml`, `ui.luau`) | `canvas.begin`, `canvas.image`, `canvas.rect`, `canvas.text`, `ui.tooltip` |
-| `text` | `panel_text@2` (`piece.toml`, `ui.luau`) | `canvas.begin`, `canvas.text`, `canvas.text_size` |
-| `scene` | `panel_scene@2` (`piece.toml`, `ui.luau`) | `scene.begin` (`delegate = true`), `scene.finish`, `canvas.begin`, `canvas.text` |
+| `series` | `panel_series@1` | `plot.begin`, `plot.line`, `plot.plot_to_pixels`, `plot.draw_*`, `cmd.run` |
+| `heatmap` | `panel_heatmap@1` | `canvas.begin`, `canvas.image`, `canvas.rect`, `canvas.text`, `ui.tooltip`, `theme.colormap` |
+| `points` | `panel_points@1` | `plot.begin`, `plot.scatter`, `plot.scatter3d`, `canvas.begin`, `cmd.run` |
+| `histogram` | `panel_histogram@1` | `plot.begin`, `plot.bars`, `ui.tooltip` |
+| `table` | `panel_table@1` | `ui.begin_table`, `ui.table_setup_column`, `ui.table_headers_row`, `ui.table_source_rows` |
+| `image` | `panel_image@1` | `canvas.begin`, `canvas.image`, `canvas.rect`, `canvas.text`, `ui.tooltip` |
+| `text` | `panel_text@2` | `canvas.begin`, `canvas.text`, `canvas.text_size` |
+| `scene` | `panel_scene@2` | `scene.begin` (`delegate = true`), `scene.finish`, `canvas.begin`, `canvas.text` |
+<!-- END checked schemas frozen -->
 
 ### Control Kinds
 
-| `blueprint::ControlKind` | Built-In Stock Piece | State and Command Binding |
-|---|---|---|
-| `slider` | `control_slider@2` (`piece.toml`, `ui.luau`) | Draws `ui.slider`. A parameter uses `run.set_param`. A state change uses `state.set`. A commit sends the internal name `control.commit`, and the app submits `control.set` or `run.set_param` for it. An unbound slider keeps a local value |
-| `button` | `control_button@1` (`piece.toml`, `ui.luau`) | Renders `ui.button` and triggers `action:<name>` or `run:pause` |
-| `transport` | `control_transport@2` (`piece.toml`, `ui.luau`) | Uses `ui.button`, `ui.combo`, a canvas for the cursor and `cmd.run` for transport commands |
+Each `blueprint::ControlKind` has a stock piece and a set of targets. In a target, `…` stands for a name or an ID.
+
+<!-- BEGIN checked schemas control-bindings -->
+| Kind | Piece | Targets | State and Command Binding |
+|---|---|---|---|
+| `slider` | `control_slider@2` | `param:…, value, state:…` | The piece draws `ui.slider`. A parameter uses `run.set_param`. A state change uses `state.set`. A commit sends the internal name `control.commit`, and the app submits `control.set` or `run.set_param` for it. An unbound slider keeps a local value. |
+| `button` | `control_button@1` | `action:…, run:pause` | The piece draws `ui.button`. A press triggers the selected target. |
+| `transport` | `control_transport@2` | `cursor` | The piece uses `ui.button`, `ui.combo`, a canvas for the cursor and `cmd.run` for transport commands. |
+<!-- END checked schemas control-bindings -->
 
 The six retired blueprint control kinds (`range`, `toggle`, `picker`, `text`, `segmented`, and `readout`) stay available inside `primitive = "ui"` panels through `ui.range`, `ui.toggle`, `ui.checkbox`, `ui.combo`, `ui.input_text`, `ui.segmented`, and `ui.text_mono` ([Controls](../builder/controls.md#custom-widgets-in-ui-pieces)).
 
@@ -1263,4 +1322,4 @@ NanoVG (`ce3bf745eb2d`) uses the zlib license and adds `+18,363 B` raw (`+8,002 
 
 Rive C++ Runtime (`9002816d0f81`) targets retained `.riv` artboards instead of immediate-mode draw calls. Its build relies on Premake5, offline shader compilation, and separate HarfBuzz and SheenBidi text libraries. On Vulkan, Rive requires pixel-local storage (PLS) and interlock extensions absent in `src/runtime/renderer/platform/vulkan_renderer_win.cpp`. Its published WebAssembly package (`@rive-app/webgl2@2.55.1`) ships a `2,542,044 B` raw (`1,054,648 B` gzip-9) module.
 
-Caliper selects `caliper_ui::VectorSurface` (`src/runtime/interface_engine/ui_vector.h`), a C++17 vector surface over Dear ImGui `ImDrawList`. Each flush submits at most `16,384` triangles (`49,152` vertices) through `ImDrawList::PrimReserve` while `ImGuiBackendFlags_RendererHasVtxOffset` splits larger meshes cleanly. This chunk limit preserves the 16-bit `ImDrawIdx` ABI across Caliper App, Caliper JS, and Caliper SDK without a second GPU device. As a result, UI pieces share Sternbild fonts, one native GPU pipeline, fast analytical hit tests, and a `+13,351 B` gzip-9 WebAssembly delta.
+Caliper selects `caliper_ui::VectorSurface` (`src/runtime/interface_engine/ui_vector.h`), a C++17 vector surface over Dear ImGui `ImDrawList`. The hit tests, the tessellation and the triangle batch of the surface have their own files in the same folder. Each flush of the batch (`ui_vector_batch.h`) submits at most `16,384` triangles (`49,152` vertices) through `ImDrawList::PrimReserve` while `ImGuiBackendFlags_RendererHasVtxOffset` splits larger meshes cleanly. This chunk limit preserves the 16-bit `ImDrawIdx` ABI across Caliper App, Caliper JS, and Caliper SDK without a second GPU device. As a result, UI pieces share Sternbild fonts, one native GPU pipeline, fast analytical hit tests, and a `+13,351 B` gzip-9 WebAssembly delta.

@@ -5666,7 +5666,7 @@ Schedules an intervention on a model probe point or returns an approval ID at on
 
 **Summary**
 
-If review is necessary, command.needs_approval returns the approval ID at once. Read the decision with events.wait and the output with approval.result. Sets one intervention on a point of the attached model, applied at the script's next step through the module hooks. Kinds are ablate, add, scale, clamp, and patch. Steer stays reserved. It lasts until intervene.clear, or from from_step until until_step. The result says it is pending; a run event of change intervene reports the step the script applied it at. intervene.points lists the points.
+If review is necessary, command.needs_approval returns the approval ID at once. Read the decision with events.wait and the output with approval.result. Sets one intervention on a point of the attached model. Kinds are ablate, add, scale, clamp, and patch. Steer stays reserved. The result reports a pending intervention. The script installs the hook at the next step that meets the lower bound from_step, if any. The script removes the intervention when it processes intervene.clear. If set, until_step excludes that step and all later steps. Caliper Py checks for connections that can control the run. If it detects none for 5 seconds, it ends all pending and active interventions. For a managed run, the model runner has a separate connection. Detach in Caliper App leaves interventions in place while that connection can control the run. When the attached app detects a new active intervention, a run event of change intervene reports its step. intervene.points lists the points.
 
 **Parameters**
 
@@ -5699,7 +5699,7 @@ The command can require approval. Use `approval.result` after the decision.
 |---|---|---|---|
 | `$.point` | Required | string | The point. |
 | `$.op` | Required | string | The op sent. |
-| `$.pending` | Required | boolean | True: the intervention waits for the script's next step. |
+| `$.pending` | Required | boolean | True when the request awaits the script. |
 
 ### `intervene.clear`
 
@@ -5745,7 +5745,7 @@ Lists queued, active, and finished interventions on the attached model. The MCP 
 
 **Summary**
 
-Lists the interventions on the attached model with their points, ops, step ranges and states: pending until the script's next step, active, or ended after their last step. It changes nothing.
+Lists the points, operations, step ranges and states of interventions on the attached model. Each intervention is pending, active or ended. The command changes nothing.
 
 **Parameters**
 
@@ -5775,7 +5775,7 @@ The reply supplies the result directly.
 | `$.interventions[*].source_position` | Optional | integer, minimum `0`, maximum `31` | The one source position, or matching positions when absent. |
 | `$.interventions[*].dictionary` | Optional | string, minLength `1`, maxLength `255` | The configured dictionary identifier for scale or clamp. |
 | `$.interventions[*].since_step` | Required | integer or null | The first step whose data has the intervention, or null while it is pending. |
-| `$.interventions[*].state` | Required | one of `"pending"`, `"active"`, `"ended"` | pending until the script's next step, active, or ended after until_step. |
+| `$.interventions[*].state` | Required | one of `"pending"`, `"active"`, `"ended"` | Pending before activation, active while the hook applies, or ended after expiry, controller loss or a hook error. |
 | `$.interventions[*].error` | Optional | string, maxLength `1024` | The execution refusal, when present. |
 | `$.interventions[*].error_code` | Optional | string, maxLength `63` | The structured refusal code, when present. |
 
