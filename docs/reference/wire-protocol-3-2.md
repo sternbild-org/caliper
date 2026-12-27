@@ -97,7 +97,7 @@ The hub forwards `VIEWS.timelines` and retains SERIES stamps for viewers that an
 
 One part of one entity. `section_count` is 0 to 8.
 
-<!-- BEGIN checked wire_protocol scene-update -->
+<!-- by hand: The type of part refers to the ScenePart alias in sdk/js/protocol/messages.ts. -->
 | Key | Type | Meaning |
 |---|---|---|
 | `path` | string | The entity path |
@@ -105,7 +105,6 @@ One part of one entity. `section_count` is 0 to 8.
 | `axes` | array of objects, optional | For a batch the budget sampled, the payload axis of its item dim, as in SNAPSHOT |
 | `items` | string, optional | The item space of 3.1 whose items the batch's rows are; only to a peer with `selection` |
 | `split` | object, optional | A piece of a split update ([Split updates](#split-updates)) |
-<!-- END checked wire_protocol scene-update -->
 
 The sections and keys of each part, with N items and D = 3 in a 3-D scene or 2 in a 2-D scene and under a camera, in the order a sender writes them:
 

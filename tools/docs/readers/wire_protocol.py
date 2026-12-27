@@ -228,9 +228,6 @@ def _metadata(name: str, root: Path) -> Table:
     common = _group(update, "sub", "stamp_ns") | _group(update, "static", "cursor")
     if name == "scene-common":
         return typed(common)
-    if name == "scene-update":
-        return typed(_group(update, "path", "part") | _group(update, "axes", "items")
-                     | {k: v for k, v in update.items() if v.startswith("SplitKey")})
     if name == "scene-classes":
         fields = _fields(text, "SceneClassesMsg")
         return typed({k: v for k, v in fields.items() if k not in common and v.endswith("[]")})
