@@ -53,6 +53,7 @@ add_library(caliper_builder_pane STATIC
     ${_pane_dir}/builder_graph_live.cpp
     ${_pane_dir}/builder_canvas_input.cpp
     ${_pane_dir}/builder_graph_view.cpp
+    ${_pane_dir}/builder_page_bar.cpp
     ${_pane_dir}/builder_palette.cpp
     ${_pane_dir}/builder_inspector.cpp
     ${_pane_dir}/builder_text_strip.cpp
@@ -126,6 +127,7 @@ if(BUILD_TESTS AND TARGET doctest::doctest)
         ${_pane_dir}/tests/test_builder_graph_live.cpp
         ${_pane_dir}/tests/test_builder_canvas_input.cpp
         ${_pane_dir}/tests/test_builder_graph_view.cpp
+        ${_pane_dir}/tests/test_builder_page_bar.cpp
         ${_pane_dir}/tests/test_builder_palette.cpp
         ${_pane_dir}/tests/test_builder_inspector.cpp
         ${_pane_dir}/tests/test_builder_text_strip.cpp

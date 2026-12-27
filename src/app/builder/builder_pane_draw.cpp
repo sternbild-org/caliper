@@ -1,11 +1,11 @@
 // The frame thread draws the canvas, columns, strip and overlays in that order.
 #include "app/builder/builder_pane_draw.h"
 
-#include "app/platform/shortcuts.h"
 #include "app/pages/page_capture.h"
 #include "app/builder/builder_controls.h"
 #include "app/builder/builder_fields.h"
 #include "app/builder/builder_items.h"
+#include "app/builder/builder_page_bar.h"
 #include "app/builder/builder_palette.h"
 #include "app/builder/builder_pane.h"
 #include "app/builder/builder_text_strip.h"
@@ -135,16 +135,8 @@ void BuilderPane::set_chat(bool open, std::function<void(const BlueprintRect&)> 
 
 // ---- the page bar and the keys ------------------------------------------------------------
 
-namespace {
-
-using caliper_host::shortcuts::chord;
-
-constexpr float kBarGap = 6.0f;
-
-}  // namespace
-
 float BuilderPane::compact_bar_width() {
-    return sternbild::key_button_width("Build") + kBarGap + sternbild::key_button_width("More");
+    return builder_page_bar::compact_width();
 }
 
 void BuilderPane::clear_page_bar_items() {
@@ -155,57 +147,20 @@ void BuilderPane::page_bar(float max_width, bool in_popup) {
     if (!draw_) draw_ = std::make_unique<Draw>();
     update();
     clear_page_bar_items();
-    using caliper_ui::BarAction;
-    std::vector<BarAction> items = {{"bar:build", "Build"}, caliper_ui::lock_layout_action(layout_locked(), open_.has_value())};
-    items.front().on = build_;
-    if (build_) {
-        items.push_back({"bar:text", "Text"});
-        items.back().on = text_open_;
-        items.push_back({"bar:undo", "Undo", chord("Z"), "", can_undo()});
-        items.push_back({"bar:redo", "Redo", chord("Z", true), "", can_redo()});
-        items.push_back({"bar:save", "Save", chord("S"), "", open_.has_value()});
-    }
-    float width = kBarGap * static_cast<float>(items.size() - 1);
-    for (const auto& item : items) width += caliper_ui::bar_action_width(item);
-    const bool compact = width > max_width;
-    const auto draw_item = [&](const BarAction& it, bool in_popup) {
-        const std::string& name = it.name;
-        ImRect place;
-        const bool clicked = caliper_ui::draw_bar_action(it, place);
-        draw_->item(name, place);
-        if (!clicked) return;
-        if (in_popup) ImGui::CloseCurrentPopup();
+    const builder_page_bar::Input input{build_, layout_locked(), open_.has_value(), text_open_,
+                                        build_ && can_undo(), build_ && can_redo()};
+    builder_page_bar::draw(input, max_width, in_popup, draw_->items, [this](const std::string& name) {
         if (name == "bar:build") set_build_mode(!build_);
         else if (name == "bar:lock") set_layout_locked(!layout_locked());
-        else if (name == "bar:text") text_open_ = !text_open_;
+        else if (name == "bar:text") set_text_open(!text_open_);
         else if (name == "bar:undo") undo();
         else if (name == "bar:redo") redo();
         else if (name == "bar:save") save();
-    };
-    if (in_popup) {
-        for (const auto& item : items) draw_item(item, true);
-        return;
-    }
-    draw_item(items.front(), false);
-    if (compact) {
-        ImGui::SameLine(0.0f, kBarGap);
-        if (caliper_ui::pressed("bar:more", sternbild::key_button("", "More"))) ImGui::OpenPopup("Builder actions");
-        draw_->item("bar:more", ImRect(ImGui::GetItemRectMin(), ImGui::GetItemRectMax()));
-        if (ImGui::BeginPopup("Builder actions")) {
-            for (size_t i = 1; i < items.size(); ++i) draw_item(items[i], true);
-            ImGui::EndPopup();
-        }
-    } else {
-        for (size_t i = 1; i < items.size(); ++i) {
-            ImGui::SameLine(0.0f, kBarGap);
-            draw_item(items[i], false);
-        }
-    }
+    });
 }
 
 std::optional<caliper_ui::StatusItem> BuilderPane::error_status_item() const {
-    if (!build_ || !error() || error().code == caliper_codes::kBuilderNothing) return std::nullopt;
-    return caliper_ui::StatusItem{caliper_ui::StatusFact::refusal, error().code, error().message, "status:builder-error"};
+    return builder_page_bar::status(build_, error());
 }
 
 bool BuilderPane::keys(bool escape) {

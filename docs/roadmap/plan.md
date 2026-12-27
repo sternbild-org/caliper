@@ -461,7 +461,7 @@ Demo Checkout and Demo Environment each supply one operation for both installati
 | Live Graph Commands | `builder_graph_live` (done) | One live command from a control or state and a frame snapshot | Frame | Owner First |
 | Canvas Input | `builder_canvas_input` (done) | Claims, press, drag, drop hit and divider gesture | Frame | Owner First |
 | Graph View | `builder_graph_view` (done) | Node editor instance and live snapshot for one frame | Frame | Owner First |
-| Page Bar | `builder_page_bar` | None. The bar returns actions to the pane. | Frame | Owner First |
+| Page Bar | `builder_page_bar` (done) | None. The bar returns actions to the pane. | Frame | Owner First |
 | Palette | `builder_palette` (done) | None. The palette returns the choice and pointer input. | Frame | Owner First |
 | Property Inspector | `builder_inspector` (done) | Prompt hooks | Frame | Owner First |
 | Text Strip | `builder_text_strip` (done) | None. The strip reports edits and scroll requests. | Frame | Owner First |

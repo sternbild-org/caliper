@@ -128,6 +128,8 @@ In `src/app/builder/`, `builder_port.h` defines how the pane reads the document 
 
 `builder_graph_view.cpp` owns the node editor and shares one live snapshot between the mode bar and graph.
 
+`builder_page_bar.cpp` draws the full or compact page bar. It reports each action to the pane and supplies the refusal item for the status bar.
+
 `builder_palette.cpp` draws the source and primitive lists and reports choices, presses and prompt requests to the pane.
 
 `builder_inspector.cpp` draws panel, source and blueprint properties. It owns the hooks for inline prompts and sends property edits through the pane.
