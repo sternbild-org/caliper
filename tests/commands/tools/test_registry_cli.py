@@ -26,6 +26,8 @@ class CliRegistryTests(unittest.TestCase):
     def test_invalid_declarations(self):
         for location, field, value, message in (
             ((), "schema_version", True, "schema_version"),
+            (("reference", "demo_actions"), "other", "Extra action.", "descriptions differ"),
+            (("reference", "setup"), "--launch", "Extra option.", "descriptions differ"),
             (("options", "--url"), "values", "<link>", "unknown keys"),
             (("options", "--api"), "children", ["--api"], "leaf option"),
             (("entries", "list"), "parts", ["--unknown"], "unknown option"),

@@ -41,8 +41,9 @@ def _parts(name: str, row: dict, options: dict) -> set[str]:
 
 def validate_cli(data: dict[str, Any]) -> None:
     """Check the declaration before a renderer uses any of its references."""
-    if not isinstance(data, dict) or set(data) != {"schema_version", "note", "options", "entries"}:
-        raise ValueError(f"{CLI_TOML_REL} needs schema_version, note, options and entries")
+    keys = {"schema_version", "note", "options", "entries", "reference"}
+    if not isinstance(data, dict) or set(data) != keys:
+        raise ValueError(f"{CLI_TOML_REL} needs schema_version, note, options, entries and reference")
     if type(data["schema_version"]) is not int or data["schema_version"] != 1:
         raise ValueError(f"{CLI_TOML_REL}: schema_version must be integer 1")
     if not _text(data["note"]):
@@ -99,6 +100,27 @@ def validate_cli(data: dict[str, Any]) -> None:
                 raise ValueError(f"{name}: action options differ from the grouped options")
     if unused := options.keys() - used:
         raise ValueError(f"Unused options: {sorted(unused)}")
+
+    reference = data["reference"]
+    tables = {"api", "setup", "demo_actions", "demo_options", "exit_codes", "environment"}
+    if not isinstance(reference, dict) or reference.keys() != tables:
+        raise ValueError(f"{CLI_TOML_REL}: expected reference tables {sorted(tables)}")
+    for table, rows in reference.items():
+        if not isinstance(rows, dict) or not rows or not all(_text(k) and _text(v) for k, v in rows.items()):
+            raise ValueError(f"reference.{table} needs names and single-line descriptions")
+    entries = data["entries"]
+    demo = entries.get("demo", {})
+    setup = {flag for row in entries.values() if row["verb"] == "setup"
+             for flag in row["parts"] if flag in options}
+    groups = {
+        "api": {"--api", *options.get("--api", {}).get("children", [])},
+        "setup": setup,
+        "demo_actions": set(demo.get("actions", {})),
+        "demo_options": set(demo.get("parts", [])),
+    }
+    for table, names in groups.items():
+        if difference := reference[table].keys() ^ names:
+            raise ValueError(f"reference.{table}: descriptions differ from the invocation: {sorted(difference)}")
 
 
 def option_text(options: dict, name: str) -> str:
