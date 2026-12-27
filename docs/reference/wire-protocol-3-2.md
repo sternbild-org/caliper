@@ -484,7 +484,7 @@ PROGRAM_STATE carries no section. The script sends one after each PROGRAM, with 
 | `step_ms` | number, optional | The base step time in milliseconds |
 <!-- END checked wire_protocol program-state -->
 
-A status item has the fields of `program.status` except `host`. It requires `id`, `kind` and `state`. The kinds are `geometry`, `pixels`, `tensor`, `operator` and `piece`. The states are `waiting`, `review`, `compiled`, `running`, `refused` and `stopped`.
+A wire status item requires `id`, `kind` and `state`. The kinds are `geometry`, `pixels`, `tensor`, `operator` and `piece`. The states are `waiting`, `review`, `compiled`, `running`, `refused` and `stopped`. The `program.status` command also reports `host` and can include the viewer's `draw` status.
 
 Optional fields can be null when unknown. The range of `every` and `every_min` is 1 to 10,000. The values of `last_pass_ms`, `median_pass_ms`, `last_cost_ms`, `step_ms`, `overhead_share` and `passes_per_s` are nonnegative numbers. The counters `last_step`, `runs`, `failed_passes`, `memory_bytes` and `memory_limit_bytes` are integers from 0 to 2^53 − 1. The string `sha256` is empty or has 64 hex digits.
 
@@ -692,9 +692,9 @@ A producer announces `audio` in `HELLO` or `WELCOME` only when audio activation 
 
 ### Audio Views Metadata
 
-Each `VIEWS` entry of kind `9` carries the clip sample rate, one float32 sample source, and an empty default data view. The source uses frames-first layout with two named dimensions, `frame` and `channel`. Valid sample rates lie between `8,000` Hz and `192,000` Hz as a JSON integer, never a boolean. Valid channel counts are `1` for mono and `2` for stereo. The frame count `F` is at least `1`. The byte count `F * C * 4` stays within `CALIPER_NET_RESOURCE_MAX_BYTES`.
+Each `VIEWS` entry of kind `9` carries the clip sample rate and one float32 sample source. The source uses frames-first layout with two named dimensions, `frame` and `channel`. Valid sample rates lie between `8,000` Hz and `192,000` Hz as a JSON integer, never a boolean. Valid channel counts are `1` for mono and `2` for stereo. The frame count `F` is at least `1`. The byte count `F * C * 4` stays within `CALIPER_NET_RESOURCE_MAX_BYTES`.
 
-Audio views send full PCM data without reduction. Thus, `default` is the empty object `{}` or absent, and `SUBSCRIBE` or `VIEW_REQUEST` accepts only absent or empty `data_view`. Any non-empty `data_view` fails with `bad_data_view`. All subscribed audio viewers share one upstream subscription on a hub and receive bit-exact PCM data.
+Audio views send full PCM data without reduction. A sender can omit `default` or set it to `null` or `{}`. In `SUBSCRIBE` and `VIEW_REQUEST`, omit `data_view` or send an empty object. A nonempty `data_view` fails with `bad_data_view`. All subscribed audio viewers share one upstream subscription on a hub and receive bit-exact PCM data.
 
 <!-- by hand: No declaration specifies the required fields of an audio view. -->
 | Key | Type | Rule |
@@ -702,13 +702,13 @@ Audio views send full PCM data without reduction. Thus, `default` is the empty o
 | `kind` | integer | `9` (`CALIPER_NET_KIND_AUDIO`) |
 | `sample_rate` | integer | Required integer in `8,000` to `192,000` Hz |
 | `sources` | array | One object: `{"name": "samples", "dtype": "f32", "dims": [{"name": "frame", "size": F}, {"name": "channel", "size": C}]}` |
-| `default` | object | Empty object `{}` (non-empty `data_view` returns `bad_data_view`) |
+| `default` | object or null, optional | The only permitted object is `{}`. |
 
 ### Audio Snapshot Payload
 
-Each audio `SNAPSHOT` frame uses kind `9`, an empty `data_view`, a required integer `sample_rate`, and a raw `f32` section `data`. Section `data` stores little-endian interleaved frames-first samples with shape `[F, C]` and exact byte length `F * C * 4`. A decoder checks `sample_rate`, `Encoding.RAW`, dtype `f32`, rank `2`, frame and channel bounds, and the byte budget. It answers any violation with `bad_request`.
+Each audio `SNAPSHOT` frame uses kind `9`, an empty `data_view` and a required integer `sample_rate`. If `empty` is true, the frame carries no sections. Otherwise, the raw `f32` section `data` holds interleaved little-endian samples with shape `[F, C]` and byte length `F * C * 4`. A decoder checks `sample_rate` and the payload format, rank, frame and channel bounds, and byte budget. It answers any violation with `bad_request`.
 
-A sender may include optional `stats` with three finite floats `[min, max, rms]` for peak and root-mean-square level display. If `stats` is present and non-empty, a decoder requires exactly three finite numbers and refuses null or non-finite entries. When both peers negotiate `timelines`, the snapshot also carries section `stamp` with `RAW` dtype `i64` and shape `[2]` for `[step, wall_ns]`.
+A sender may include optional `stats` with three finite floats `[min, max, rms]` for peak and root-mean-square level display. If `stats` is present and non-empty, a decoder requires exactly three finite numbers and refuses null or non-finite entries. When both peers negotiate `timelines`, a nonempty snapshot also carries a raw `i64` section `stamp` of shape `[2]` for `[step, wall_ns]`.
 
 <!-- by hand: No declaration specifies which fields and sections an audio snapshot requires. -->
 | Field or Section | Type | Rule |
@@ -716,8 +716,8 @@ A sender may include optional `stats` with three finite floats `[min, max, rms]`
 | `sample_rate` | integer | Required integer in `8,000` to `192,000` Hz |
 | `data_view` | object | Empty object `{}` |
 | `stats` | array, optional | An empty array or three finite floats `[min, max, rms]` |
-| Section `data` | RAW `f32`, `[F, C]` | Little-endian interleaved PCM, `F >= 1`, `C` in `{1, 2}`, byte length `F * C * 4 <= 67,043,328` |
-| Section `stamp` | RAW `i64`, `[2]`, optional | `[step, wall_ns]` when peers negotiate `timelines` |
+| Section `data` | RAW `f32`, `[F, C]` | Only nonempty snapshots carry PCM. Frames precede channels in the shape. `F >= 1`, `C` in `{1, 2}`, byte length `F * C * 4 <= 67,043,328` |
+| Section `stamp` | RAW `i64`, `[2]`, optional | `[step, wall_ns]` for a nonempty snapshot when peers negotiate `timelines` |
 
 ### Audio Limits
 
