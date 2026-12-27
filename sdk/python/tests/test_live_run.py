@@ -26,7 +26,7 @@ from urllib.parse import quote
 
 import numpy as np
 import pytest
-from _platform import has_viewer, has_cuda_slots, records
+from _platform import has_viewer, has_cuda_slots, has_producer_lock, records
 import torch
 
 from caliper import _ring, live
@@ -276,7 +276,7 @@ def test_a_script_that_a_signal_ends_leaves_no_shared_memory_name(root, sig, rec
     assert not list((root / "live").glob("*.json"))
 
 
-@pytest.mark.skipif(sys.platform != "linux", reason="only Linux has a producer lock")
+@pytest.mark.skipif(not has_producer_lock, reason="only Linux has a producer lock")
 def test_the_names_go_when_the_last_holder_of_the_producer_lock_ends(root):
     code = DOOMED + textwrap.dedent("""
         # _Fork runs no fork handler, thus the child keeps the producer lock.
