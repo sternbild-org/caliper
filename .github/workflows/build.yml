@@ -2,6 +2,7 @@
 name: Build
 on:
   push:
+    # Verify the queue result on the destination branch. A direct push must build and populate its caches.
     branches: [main]
     # The native targets do not consume site or documentation inputs.
     paths-ignore: ['site/**', 'docs/**', 'mkdocs.yml', '**.md',
@@ -49,11 +50,11 @@ jobs:
       contents: read
       actions: read  # Download the PR views from the Browser views run.
     needs: scope
-    # Only a draft or a positive docs-only result can skip a required build. Never report a cancelled run.
+    # Only a draft or an explicit exclusion can omit a build. Each consumer of this condition
+    # checks the scope result first because a failed scope can leave its output empty.
     if: &native-check ${{ !cancelled() && github.event.pull_request.draft != true && needs.scope.outputs.native != 'false' }}
     runs-on: macos-15  # Run 50759850279 drew Metal fixtures on this Apple Silicon image.
     steps:
-      # The job accepts a missing native result to report a scope failure.
       - if: needs.scope.result != 'success'
         run: exit 1
       - uses: actions/checkout@v7
@@ -500,7 +501,7 @@ jobs:
           CALIPER_REQUIRE_PARITY_APP: '1'
         run: npx playwright test --project=swiftshader --grep-invert @long --reporter=list,./check-results.mjs test/interp_pieces.spec.ts
       # Every ctest step above wrote a JUnit file. A test that skipped did not run, and it is listed here as not run,
-      # never as passed. The job's result does not change.
+      # never as passed. The summary rejects missing results.
       - &mac-ctest-summary
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         name: CTest summary
@@ -560,7 +561,7 @@ jobs:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7
         with:
-          python-version: '3.12'  # The generators of the build run with the version of macos-release.
+          python-version: '3.12'  # Exercise the generators at the project minimum in pyproject.toml.
       - uses: ./.github/actions/native-sources
         with:
           mode: restore
@@ -827,7 +828,7 @@ jobs:
   macos-package:
     needs: scope
     if: *native-check
-    runs-on: macos-15
+    runs-on: macos-15  # The package and its installation check need Apple Silicon and Metal.
     steps:
       - if: needs.scope.result != 'success'
         run: exit 1
@@ -934,6 +935,7 @@ jobs:
         if: ${{ !cancelled() && steps.starter.outcome == 'success' }}
         with:
           key: ${{ steps.sccache.outputs.save-key }}
+      # Report the JUnit results even after a test failure. Only a successful build can supply them.
       - if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         name: CTest summary
         run: python tools/ci/ctest_summary.py "$(cygpath -m "$RUNNER_TEMP")/ctest-junit"
@@ -1007,6 +1009,7 @@ jobs:
           . .venv/bin/activate
           cmake --preset release-notorch -DCALIPER_TOP_LAYER=compute -DCALIPER_BUILD_PYTHON=ON
           cmake --build --preset release-notorch
+          # A layer selection that registers no tests cannot prove the sender works.
           ctest --preset release-notorch --no-tests=error
           # Import the extension files directly to detect unresolved symbols
           # without the optional training packages.
