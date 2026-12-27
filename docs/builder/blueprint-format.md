@@ -6,28 +6,37 @@ Whether a blueprint reads static workspace tables or connects to live tensors, s
 
 ## Blueprint Keys
 
-A blueprint declares optional `[instrument]` metadata (`title`, `description`, `layout_locked`, `x`), `source` entries, `panel` entries and a `layout`. A blueprint can also declare live and interactive keys that connect panels to runs, kept steps, state variables, controls and GPU programs. This table lists the interactive and live keys and the page that describes each one.
+The root keys describe the instrument and its parts. The Type column gives the type or record name from the JSON Schema. Only the version is mandatory.
 
-| Key | Place | Content | Page |
+<!-- BEGIN checked schemas root -->
+| Key | Type | Required | Content |
 |---|---|---|---|
-| `state` | Top level | An array of state variables, at most 64 | [State and References](state-and-references.md) |
-| `history` | Source | The number of recent steps that Caliper keeps | [Time Cursor](time-cursor.md) |
-| `window` | Transform `op` | A step over the kept steps | [Time Cursor](time-cursor.md#window-step) |
-| `surface`, `path` | Transform `op` | The two operators | [Operators](operators.md) |
-| `entity` | Scene panel | An array of entities, at most 64 | [Scene Entities](scene-entities.md) |
-| `annotation` | Panel | An array of labels, thresholds, bands and markers, at most 64 | [Annotations](annotations.md) |
-| `select`, `box`, `views` | Scene panel options | A pick that writes state, the data box and the saved views | [Scene Entities](scene-entities.md) |
-| `legend` | Series panel option | The legend of a series panel | [Annotations](annotations.md#legends-and-scale-bars) |
-| `format`, `fields` | Text panel options | A bound text and its values | [Bound Text](bound-text.md) |
-| `slider`, `button`, `transport` | Control `kind` | The three active control kinds | [Controls](controls.md) |
-| `state:<id>`, `cursor` | Control `bind` | The state and the cursor as targets | [Controls](controls.md) |
-| `shares`, `min` | Layout | The shares of a split and the minimum of a leaf | [Layout Shares](#layout-shares) |
-| `closable` | Panel and control | Whether a user or a command can close the component | [Non-Closable Components](#non-closable-components) |
-| `layout_locked` | `[instrument]` | Whether the instrument fixes its layout and blocks close actions | [Layout Lock](#layout-lock) |
-| `params` | Program | Named numbers that the program reads | [Operators](operators.md#program-parameters) |
-| `tensor` | Program output `kind` | An output that the script publishes as a live tensor | [Operators](operators.md#tensor-output) |
-| `piece` | Top level | An array of inline pieces | [Pieces](#pieces) |
-| `piece`, `bind`, `panel` | Program | The instance of a piece: its pin, its bindings and its scene panel | [Pieces](#pieces) |
+| `caliper_blueprint` | `4` | Yes | The [format version](#version-rules). |
+| `instrument` | `instrument` | No | The title, description, [layout lock](#layout-lock) and extensions. |
+| `source` | `Array (up to 64) of source` | No | Data sources, their [history](time-cursor.md) and transforms such as [window](time-cursor.md#window-step), [surface and path](operators.md). |
+| `panel` | `Array (up to 64) of panel` | No | The views of the data. A panel can have [annotations](annotations.md) and a scene can have [entities](scene-entities.md). |
+| `layout` | `layout_node` | No | The [shares of a split and the minimum size of a leaf](#layout-shares). |
+| `control` | `Array (up to 64) of control` | No | [Controls](controls.md) and their targets, such as `state:<id>` and `cursor`. |
+| `state` | `Array (up to 64) of state_var` | No | [State variables](state-and-references.md). |
+| `program` | `Array (up to 16) of program` | No | GPU programs with [parameters](operators.md#program-parameters) and [tensor outputs](operators.md#tensor-output), or piece instances with pins, bindings and scene panels. |
+| `piece` | `Array (up to 64) of piece` | No | [Inline pieces](#pieces). |
+| `provenance` | `provenance` | No | The origin of the blueprint. |
+| `x` | `extension` | No | Extensions. |
+<!-- END checked schemas root -->
+
+The following limits apply to arrays in each panel record.
+
+<!-- BEGIN generated schemas panel-arrays -->
+| Panel Key | Maximum | Primitives |
+|---|---|---|
+| `annotation` | 64 | `series, heatmap, points, histogram, table, image, text, scene, ui` |
+| `entity` | 64 | `scene` |
+<!-- END generated schemas panel-arrays -->
+
+Scene options include `select` for a pick that writes state, `box` for the data box and `views` for saved views.
+A series panel can show a [legend](annotations.md#legends-and-scale-bars).
+A text panel uses `format` and `fields` for [bound text](bound-text.md).
+The `closable` key on panels and controls sets [whether a user or command can close the component](#non-closable-components).
 
 A binding reference can stand at some of these keys. [State and References](state-and-references.md#reference-places) lists the places.
 

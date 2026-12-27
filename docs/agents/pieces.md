@@ -179,13 +179,17 @@ The render graph has no custom blend factors, no culling, no storage texture, no
 
 The draw runtime puts one fixed WGSL text, the draw prelude, before every pass of a draw half. It is the same in Caliper App and in Caliper Web. It declares these names, which all start with `caliper_` or `Caliper`.
 
-| Name | Meaning |
-|---|---|
-| `caliper_view` | The uniform `CaliperView` of the frame: the matrices `clip_from_world`, `world_from_clip` and `view_from_world`, the eye, the viewport, the pointer, the time, the step cursor and the frame counters |
-| `caliper_selection` | A read-only array of at most 256 entries of the linked selection. Each entry holds the pick ID of a program, the item and the first four integer fields of its item map as tensor indices. |
-| `caliper_linear`, `caliper_nearest` | Two samplers |
-| `caliper_colormaps` | The Caliper colormaps as one texture |
-| `CaliperFullscreen`, `CaliperPicked` | The input of a full-screen fragment and the output of a pass with `pick` |
+<!-- BEGIN checked schemas prelude -->
+| Group | Binding | Name | Type | Meaning |
+|---|---|---|---|---|
+| 0 | 0 | `caliper_view` | `CaliperView` | Frame uniform with the matrices `clip_from_world`, `world_from_clip` and `view_from_world`, eye, viewport, pointer, time, step cursor and frame counters. |
+| 0 | 1 | `caliper_selection` | `array<CaliperSelected>` | Up to 256 read-only entries with program pick ID, item, flags and the first four integer fields as tensor indices. |
+| 0 | 2 | `caliper_linear` | `sampler` | Linear sampler. |
+| 0 | 3 | `caliper_nearest` | `sampler` | Nearest sampler. |
+| 0 | 4 | `caliper_colormaps` | `texture_2d<f32>` | The Caliper colormaps in one texture. |
+<!-- END checked schemas prelude -->
+
+`CaliperFullscreen` supplies the input to a full-screen fragment. `CaliperPicked` holds the output of a pass with `pick`.
 
 Inside `caliper_view`, `step` holds the step of the cursor, the newest step, the step of the resources that the frame shows and 1 when the cursor is live. `time` holds the seconds since the install, the seconds since the previous frame and the pixel ratio. `pointer` holds the pointer position in pixels, its buttons and 1 when the pointer is over the panel. A piece reads no state variable by name, thus a piece stays independent of the blueprint that uses it. A parameter carries any value that comes from a state.
 
@@ -210,18 +214,24 @@ A piece may not name a resource, input or draw buffer `params`, `counts`, `shape
 
 A shader module is a WGSL file of helpers that pieces import by name and version. The built-in modules live in `src/compute/programs/library/lib/<name>/<version>.wgsl`. A released version never changes, and a change makes the next version. A module may use the bindings of the prelude, and it declares no binding of its own.
 
+<!-- BEGIN generated schemas imports -->
 | Module | Items |
 |---|---|
-| `colormap@1` | `sample(map, t)`, `viridis(t)`, `magma(t)` and the rows `VIRIDIS`, `MAGMA`, `RDBU` and `GREYS` of the Caliper colormaps |
-| `pick@1` | `id(item)`, the ID of a pick pass, and `selected(item)` and `selected_index(index)` for the linked selection |
-| `camera@1` | `clip(world)`, `pixel_direction(a, b)` and `offset_pixels(clip, pixels)` |
-| `easing@1` | `smooth(t)` and `out_cubic(t)` |
+| `camera@1` | `clip(world), pixel_direction(a, b), offset_pixels(clip, pixels)` |
+| `colormap@1` | `VIRIDIS, MAGMA, RDBU, GREYS, sample(map, t), viridis(t), magma(t)` |
+| `easing@1` | `smooth(t), out_cubic(t)` |
+| `pick@1` | `id(item), selection_count(), selected(item), selected_index(index)` |
+| `pick@2` | `id(item), word(i), key(item), secondary_key(item), hovered(key), selected(key), selected_count(), color(color, key)` |
+<!-- END generated schemas imports -->
+
+The constants in `colormap@1` select rows of the Caliper colormaps.
+In `pick@1`, `id(item)` gives the ID for a pick pass. The other functions read the linked selection.
 
 A piece lists a module in `imports` and calls its items as `<module>::<item>`, for example `colormap::magma(t)`. Caliper resolves the imports before the compiler runs. It checks that each `<module>::<item>` names an imported module and one of its items, and else it gives `piece.unknown_import`. It then rewrites each `::` to `__` and puts the text of the modules, in the order of `imports`, before `common.wgsl`.
 
 The rewrite keeps the length of every line. Thus every line and column of the author files stay where they were. The composed module records its segments, which are the prelude, the generated header, each module, `common.wgsl` and the file of the half. A message of the compiler on a line of the composed text maps back to its file and its line, with the same column. The messages of `piece.check` and the status name that file.
 
-The derive half has no prelude. A module that reads the prelude, which are `colormap@1`, `pick@1` and `camera@1`, stays out of the derive half. A call of one of them from `common.wgsl` or `derive.wgsl` gives `piece.unknown_import`.
+The derive half has no prelude. Modules that read draw bindings, including `colormap@1`, `pick@1`, `pick@2` and `camera@1`, stay out of the derive half. A call of one of them from `common.wgsl` or `derive.wgsl` gives `piece.unknown_import`.
 
 ## Hashes and Pins
 
@@ -280,14 +290,30 @@ It draws four edges from the camera center to the image corners and draws the im
 The params set one color and a width in pixels.
 Each edge returns the camera's pick, element 0.
 
-Four library pieces draw interpretability views over named tensors published by `caliper.interp`:
+The library includes four interpretability views over named tensors from `caliper.interp`.
+They use `attribution_graph`, `token_strip`, `logit_bars` and `heat_grid`.
+The table lists all library pieces with a draw half.
 
+<!-- BEGIN generated schemas draw-library -->
 | Piece | Purpose |
 |---|---|
-| `attribution_graph@1` | Draws a graph of signed direct effects with deterministic feature positions and node picks. |
-| `token_strip@1` | Draws eight rows of 25 tokens with activation colors, example picks, and two pages. |
-| `logit_bars@1` | Draws ten output probabilities with baseline ghost bars and token picks. |
-| `heat_grid@1` | Draws a grid of normalized recovery values with layer and token position picks. |
+| `arrows@1` | Arrows from origins along vectors, a shaft of a width in pixels and a flat head, colored by one color, by a value through a colormap, or by a packed RGBA |
+| `attribution_graph@1` | A graph of signed direct effects with deterministic feature positions and node picks |
+| `boxes@1` | Boxes from centers, half sizes and rotations, as wire edges of a width in pixels with optional translucent faces, colored by one color, by RGBA or by class id |
+| `depth@1` | A depth map through a colormap, nearest, flat at a pose or on a camera's image plane, with its back-projected cloud |
+| `frustum@1` | The frustum of a pinhole camera at its pose: four edges from its centre to the corners of its image plane and the outline of the plane, of a width in pixels and one color |
+| `heat_grid@1` | A grid of normalized recovery with layer and token position picks |
+| `image@1` | A color or grey image, sampled bilinearly, flat at a pose or on the image plane of a camera, with an opacity |
+| `image_grid@1` | A paginated grid of 2-D images with optional error filtering, predicted labels, and tile picks |
+| `lines@1` | Line segments, strips or index-pair edges of a width in pixels, colored by one color, by a value through a colormap, or by a packed RGBA, at each vertex, strip or edge |
+| `logit_bars@1` | Ten output probabilities with baseline ghost bars and token picks |
+| `mesh@1` | A triangle mesh from positions and indices, lit by the headlight from its normals or with flat faces, colored by one color, by a value through a colormap or by RGBA, and textured from uvs |
+| `path@1` | A path through the rows of a tensor, every s-th row at most max_points of them, as a line strip of a width in pixels colored by the row through a colormap or by one color |
+| `points@1` | A cloud of round or square points of a size in pixels or of radii in scene units, colored by one color, by a value through a colormap, or by a packed RGBA |
+| `segmentation@1` | A mask of class ids in the colors of its classes, nearest, flat at a pose or on a camera's image plane, at an opacity |
+| `surface@1` | A height field of R by C cells as a lit surface in a data box, colored by height or by a value through a colormap, with each cell that has a NaN corner as a hole |
+| `token_strip@1` | Eight rows of 25 tokens with activation colors, example picks, and two pages |
+<!-- END generated schemas draw-library -->
 
 The scene view draws scene parts and blueprint entities with library pieces.
 Current senders supply resources in the [Piece Form](../reference/wire-protocol-3-2.md#piece-form).
@@ -493,14 +519,23 @@ The script sends the frames of a pass to a viewer in chunks of at most 8 MiB and
 
 The app keeps the versions of each published resource in the step history under `<program>/<resource>`, beside the kept steps of the sources. A resource keeps at most `keep` versions. When its ring is full, the history drops every second kept version. From then on it keeps a version only when its step lies far enough after the newest one. Thus the kept versions span the whole run evenly, and the step cursor scrubs the whole training. The viewer gives the draw half the newest kept version at or before the cursor. A version that replaces another at the same step, as after a fork from that step, takes its place in the history, in the draw and in picks and labels.
 
-The app keeps only a version that the pinned piece declares. The program must be in the open blueprint, the piece must publish a resource of that name, and the version must have the declared stride, at most the declared count and count times stride bytes. A texture version must have the declared width and height. The app refuses every other version and keeps nothing of it. These limits hold for the resources in the step history:
+The app keeps only a version that the pinned piece declares. The program must be in the open blueprint, the piece must publish a resource of that name, and the version must have the declared stride, at most the declared count and count times stride bytes. A texture version must have the declared width and height. The app refuses every other version and keeps nothing of it.
 
+<!-- BEGIN generated schemas history -->
 | Limit | Value |
 |---|---|
-| Resources of one program | 8, as many as a piece declares |
-| Resources of all programs | 128, 8 for each of the 16 programs of a script |
-| Bytes of one resource version | 128 MiB for buffers, 256 MiB for textures |
-| Bytes of all resources | 512 MiB within the step-history budget (2 percent of physical RAM, 768 MiB floor, or `CALIPER_HISTORY_BUDGET`) |
+| Source history | 0 to 65,536 steps |
+| Default live depth | 64 steps |
+| All runs | 2 percent of physical RAM, at least 768 MiB |
+| Budget override | CALIPER_HISTORY_BUDGET |
+| One source | 128 MiB |
+| All published resources | 512 MiB |
+| Programs per blueprint | 16 |
+| Resources per program | 8 |
+| Resources per run | 128 |
+| One buffer version | 128 MiB |
+| One texture version | 256 MiB |
+<!-- END generated schemas history -->
 
 Over the bytes of all resources, the largest rings drop every second version first. Then the largest rings drop their oldest versions, down to one version each. A version that does not fit beside one version of each other resource is not kept. The history can keep two versions of a texture of 256 MiB alone. Other resources share the same budget. Of a piece that publishes 512 MiB at each pass, it keeps one version of each resource, the newest, and the cursor finds no older pass of that piece.
 

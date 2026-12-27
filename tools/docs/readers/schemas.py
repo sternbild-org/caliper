@@ -4,6 +4,7 @@ Each call reads its own source files and returns plain cells in declaration
 order. Missing or unsupported declarations fail the documentation check.
 """
 
+import ast
 import json
 import re
 import tomllib
@@ -62,7 +63,7 @@ def field_type(prop, definitions):
     if "$ref" in prop:
         name = prop["$ref"].removeprefix("#/$defs/")
         definition = definitions[name]
-        if definition.get("type") == "object":
+        if definition.get("type") == "object" or "oneOf" in definition:
             return name
         prop = {**definition, **prop}
     if "anyOf" in prop:
@@ -89,7 +90,8 @@ def field_type(prop, definitions):
             return f"1 to {1 + int(choices[2])} of " + choices[1].replace("|", ", ")
         return "String" + bounds(prop, "minLength", "maxLength")
     if "exclusiveMinimum" in prop:
-        return f"{kind.capitalize()} (above {prop['exclusiveMinimum']}, up to {prop['maximum']})"
+        upper = f", up to {prop['maximum']}" if "maximum" in prop else ""
+        return f"{kind.capitalize()} (above {prop['exclusiveMinimum']}{upper})"
     return kind.capitalize() + bounds(prop, "minimum", "maximum")
 
 
@@ -131,7 +133,11 @@ def variants(record, field, options):
         raise ValueError(f"{SCHEMA_REL}: {field} rules differ from {choices}")
     for key in choices:
         forbidden = rules[key]["options"]["properties"]
-        allowed = [option for option in options if forbidden.get(option) is not False]
+        allowed = []
+        for option, prop in options.items():
+            if forbidden.get(option) is not False:
+                values = f" ({', '.join(prop['enum'])})" if "enum" in prop else ""
+                allowed.append(option + values)
         yield key, rules[key], ", ".join(allowed)
 
 
@@ -155,12 +161,27 @@ def controls(root, record, stock):
     return Table(columns, rows, sources, columns)
 
 
+def panel_records(definitions):
+    for ref in definitions["panel"]["oneOf"]:
+        properties = definitions[ref["$ref"].removeprefix("#/$defs/")]["properties"]
+        yield properties["primitive"]["const"], properties
+
+
+def panel_arrays(definitions):
+    groups = {}
+    for primitive, properties in panel_records(definitions):
+        for key, prop in properties.items():
+            if prop.get("type") == "array":
+                groups.setdefault((key, prop["maxItems"]), []).append(primitive)
+    rows = [(key, str(limit), ", ".join(names)) for (key, limit), names in groups.items()]
+    return Table(("Panel Key", "Maximum", "Primitives"), rows, [SCHEMA_REL], {"Panel Key", "Primitives"})
+
+
 def taxonomies(root, definitions):
     commands = tomllib.loads((root / COMMANDS).read_text(encoding="utf-8"))["commands"]
     patches = {c["name"]: json.loads(c["args"])["properties"]["patch"]["properties"]
                for c in commands if c["name"] in ("panel.patch", "control.patch")}
-    panels = [definitions[ref["$ref"].removeprefix("#/$defs/")]["properties"]["primitive"]["const"]
-              for ref in definitions["panel"]["oneOf"]]
+    panels = [primitive for primitive, _ in panel_records(definitions)]
     kinds = definitions["control"]["properties"]["kind"]["enum"]
     for command, field, values in (("panel.patch", "primitive", panels), ("control.patch", "kind", kinds)):
         if set(patches[command][field]["enum"]) != set(values):
@@ -194,7 +215,169 @@ def cursor(root):
     return Table(("Field", "Type", "Meaning"), rows, [COMMANDS], {"Field", "Type"})
 
 
+def nodes(root, definitions):
+    header = "src/app/builder/node_editor_model.h"
+    text = (root / header).read_text(encoding="utf-8")
+    enum = re.search(r"\benum class NodeCategory\s*\{([^}]+)\}", text)
+    if not enum:
+        raise ValueError(f"{header}: missing NodeCategory")
+    categories = [item.strip() for item in enum[1].strip().removesuffix(",").split(",")]
+    catalog = re.fullmatch(r"\^\(([\w|]+)\):\.\+\$", definitions["catalog_id"]["pattern"])
+    if not catalog:
+        raise ValueError(f"{SCHEMA_REL}: unsupported catalog prefix pattern")
+    source = definitions["source"]
+    roots = [key for branch in source["oneOf"] for key in branch["required"]]
+    if not set(roots) <= source["properties"].keys():
+        raise ValueError(f"{SCHEMA_REL}: unknown source keys {roots}")
+    choices = {
+        "catalog": [key + ":" for key in catalog[1].split("|")],
+        "source": [" or ".join(roots), *(k for k in source["properties"] if k not in roots)],
+        "state": definitions["state_var"]["properties"]["type"]["enum"],
+        "control": definitions["control"]["properties"]["kind"]["enum"],
+        "program": definitions["program_output"]["properties"]["kind"]["enum"],
+        "piece": definitions["program_instance"]["properties"]["piece"]["properties"]["from"]["enum"],
+        "panel": [primitive for primitive, _ in panel_records(definitions)],
+        "entity": definitions["entity"]["properties"]["draw"]["enum"],
+    }
+    if set(categories) != choices.keys():
+        raise ValueError(f"{header}: expected schema choices for {categories}")
+    rows = [(category, ", ".join(choices[category])) for category in categories]
+    columns = ("Category", "Schema Values")
+    return Table(columns, rows, [header, SCHEMA_REL], columns)
+
+
+def reference_paths(prop, definitions, path):
+    """Visit inline keys. Named records get their own rows, even when reused."""
+    if not isinstance(prop, dict):
+        return
+    if "$ref" in prop:
+        target = prop["$ref"].removeprefix("#/$defs/")
+        if target == "reference" or {"$ref": "#/$defs/reference"} in definitions[target].get("anyOf", []):
+            yield path
+        return
+    if prop.get("oneOf") == definitions["reference"]["oneOf"]:
+        yield path
+        return
+    for option in prop.get("anyOf", []):
+        yield from reference_paths(option, definitions, path)
+    for key, child in prop.get("properties", {}).items():
+        yield from reference_paths(child, definitions, f"{path}.{key}" if path else key)
+    if "items" in prop:
+        yield from reference_paths(prop["items"], definitions, path + "[]")
+    if prop.get("additionalProperties"):
+        yield from reference_paths(prop["additionalProperties"], definitions, path + ".*" if path else "*")
+
+
+def places(definitions):
+    rows = []
+    for name, record in definitions.items():
+        if record.get("type") == "object" and name != "reference":
+            keys = list(reference_paths(record, definitions, ""))
+            if keys:
+                rows.append((name, ", ".join(keys)))
+    columns = ("Schema Record", "Reference Paths")
+    return Table(columns, rows, [SCHEMA_REL], columns)
+
+
+def history(root, schema):
+    source = "registry/limits.toml"
+    limits = tomllib.loads((root / source).read_text(encoding="utf-8"))["limit"]
+    definitions = schema["$defs"]
+    depth = definitions["source"]["properties"]["history"]
+    programs = schema["properties"]["program"]["maxItems"]
+    resources = definitions["piece"]["properties"]["resources"]["maxItems"]
+    total = limits["history_budget"]
+    if total["derive"]["rule"] != "ram_share":
+        raise ValueError(f"{source}: expected a RAM share for history_budget")
+    rows = [
+        ("Source history", f"{depth['minimum']:,} to {depth['maximum']:,} steps"),
+        ("Default live depth", f"{limits['history_default_live_depth']['value']:,} steps"),
+        ("All runs", f"{total['derive']['share'] * 100:g} percent of physical RAM, at least {total['floor']}"),
+        ("Budget override", total["env"]),
+        ("One source", limits["history_source_budget"]["floor"]),
+        ("All published resources", limits["history_resource_budget"]["floor"]),
+        ("Programs per blueprint", str(programs)),
+        ("Resources per program", str(resources)),
+        ("Resources per run", str(programs * resources)),
+    ]
+    for kind, key in (("buffer", "wire_resource_version_max_bytes"),
+                      ("texture", "wire_resource_texture_version_max_bytes")):
+        size = limits[key]["value"]
+        mib, remainder = divmod(size, 1024 ** 2)
+        rows.append((f"One {kind} version", f"{size:,} bytes" if remainder else f"{mib:,} MiB"))
+    return Table(("Limit", "Value"), rows, [SCHEMA_REL, source])
+
+
+def draw_library(root):
+    sources = []
+    rows = []
+    for path in sorted((root / LIBRARY).glob("*/*/piece.toml")):
+        sources.append(path.relative_to(root))
+        piece = tomllib.loads(path.read_text(encoding="utf-8"))
+        if "draw" in piece:
+            rows.append((f"{piece['name']}@{piece['version']}", piece["description"]))
+    if not rows:
+        raise ValueError(f"{LIBRARY}: no draw manifests")
+    return Table(("Piece", "Purpose"), rows, sources, {"Piece"})
+
+
+def shader_imports(root):
+    library = "src/compute/programs/library/lib"
+    rows = []
+    sources = []
+    for path in sorted((root / library).glob("*/*.wgsl")):
+        sources.append(path.relative_to(root))
+        module = path.parent.name
+        items = []
+        for line in path.read_text(encoding="utf-8").splitlines():
+            if not line.startswith(("fn ", "const ")):
+                continue
+            declaration = re.match(rf"(fn|const)\s+{re.escape(module)}__(\w+)\s*(?:\(([^)]*)\))?", line)
+            if not declaration or (declaration[1] == "fn" and declaration[3] is None):
+                raise ValueError(f"{sources[-1]}: unsupported declaration {line}")
+            name = declaration[2]
+            if declaration[1] == "fn":
+                params = re.findall(r"(\w+)\s*:", declaration[3])
+                name += "(" + ", ".join(params) + ")"
+            items.append(name)
+        if not items:
+            raise ValueError(f"{sources[-1]}: no module declarations")
+        rows.append((f"{module}@{path.stem}", ", ".join(items)))
+    if not rows:
+        raise ValueError(f"{library}: no shader modules")
+    columns = ("Module", "Items")
+    return Table(columns, rows, sources, columns)
+
+
+def prelude(root):
+    source = "src/compute/programs/draw_prelude.wgsl"
+    text = (root / source).read_text(encoding="utf-8")
+    rows = re.findall(r"^@group\((\d+)\)\s+@binding\((\d+)\)\s+var(?:<[^>]+>)?\s+(\w+):\s*([^;]+);",
+                      text, re.MULTILINE)
+    if not rows:
+        raise ValueError(f"{source}: missing draw bindings")
+    return Table(("Group", "Binding", "Name", "Type"), rows, [source], {"Name", "Type"})
+
+
+def capabilities(root):
+    source = "sdk/python/caliper/agent/capabilities.py"
+    for node in ast.parse((root / source).read_text(encoding="utf-8")).body:
+        if isinstance(node, ast.Assign) and any(isinstance(t, ast.Name) and t.id == "CAPABILITY_NAMES"
+                                                for t in node.targets):
+            rows = [(name,) for name in ast.literal_eval(node.value)]
+            return Table(("Field",), rows, [source], {"Field"})
+    raise ValueError(f"{source}: missing CAPABILITY_NAMES")
+
+
 def read(name: str, root: Path) -> Table:
+    if name == "capabilities":
+        return capabilities(root)
+    if name == "draw-library":
+        return draw_library(root)
+    if name == "imports":
+        return shader_imports(root)
+    if name == "prelude":
+        return prelude(root)
     if name == "scopes":
         targets = json.loads((root / SCOPES).read_text(encoding="utf-8"))["targets"]
         rows = [(key, ", ".join(value["reads"]), ", ".join(value["edits"]))
@@ -210,6 +393,16 @@ def read(name: str, root: Path) -> Table:
 
     schema = json.loads((root / SCHEMA_REL).read_text(encoding="utf-8"))
     definitions = schema["$defs"]
+    if name == "root":
+        return fields(schema, definitions)
+    if name == "panel-arrays":
+        return panel_arrays(definitions)
+    if name == "nodes":
+        return nodes(root, definitions)
+    if name == "places":
+        return places(definitions)
+    if name == "history":
+        return history(root, schema)
     if name.startswith("fields "):
         definition = name.removeprefix("fields ")
         if definition not in definitions:

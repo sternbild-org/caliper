@@ -81,3 +81,27 @@ args = '{"properties":{"patch":{"properties":{"primitive":{"enum":["other"]}}}}}
 """, encoding="utf-8")
         with self.assertRaisesRegex(ValueError, "panel.patch"):
             schemas.read("taxonomies", self.root)
+
+    def test_reference_paths_include_map_entries_and_array_elements(self):
+        reference = {"$ref": "#/$defs/reference"}
+        self.declare(schemas.SCHEMA_REL, {"$defs": {
+            "reference": {"type": "object", "oneOf": [{"required": ["state"]}]},
+            "value": {"anyOf": [{"type": "number"}, reference]},
+            "nested": {"anyOf": [{"type": "array", "items": {"$ref": "#/$defs/nested"}}]},
+            "series": {"type": "object", "properties": {
+                "extension": {"$ref": "#/$defs/nested"},
+                "points": {"items": {"$ref": "#/$defs/value"}},
+                "fields": {"additionalProperties": reference},
+                "id": {"type": "string"},
+            }},
+        }})
+        self.assertEqual(schemas.read("places", self.root).rows, [("series", "points[], fields.*")])
+
+    def test_shader_items_come_from_declarations(self):
+        folder = self.root / "src/compute/programs/library/lib/scale"
+        folder.mkdir(parents=True)
+        (folder / "3.wgsl").write_text("""const scale__ZERO = 0;
+fn scale__apply(x: f32, y: f32) -> f32 { return scale__helper(x) * y; }
+""", encoding="utf-8")
+        self.assertEqual(schemas.read("imports", self.root).rows,
+                         [("scale@3", "ZERO, apply(x, y)")])

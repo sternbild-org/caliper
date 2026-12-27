@@ -117,11 +117,13 @@ Caliper AI has no review setting, because every change in its widget role appear
 
 Beside the model, **Capabilities** shows three entries, each with its source:
 
-| Capability | Meaning |
-|---|---|
-| `Tool calling` | Whether the model supports tool calls. A model without tool support cannot drive Caliper App |
-| Vision | Whether the model reads images. Without vision, Caliper AI works without a panel image |
-| Context length | How many tokens the model accepts. The app budgets its context bundle to a quarter of this limit |
+<!-- BEGIN checked schemas capabilities -->
+| Field | Capability | Meaning |
+|---|---|---|
+| `tools` | `Tool calling` | Whether the model supports tool calls. A model without tool support cannot drive Caliper App |
+| `vision` | Vision | Whether the model reads images. Without vision, Caliper AI works without a panel image |
+| `context_length` | Context length | How many tokens the model accepts. The app budgets its context bundle to a quarter of this limit |
+<!-- END checked schemas capabilities -->
 
 **Probe** tests the model with two short requests. One asks the model to call a tool, and one asks it to name the color of a small image. For Claude, Probe queries the Anthropic models endpoint and spends no tokens. Context length comes from the server when it reports one. The default is 8,192 tokens for compatible providers without a preset value. For the native Anthropic API, the length can stay unknown. For Ollama, the preset sets 32,768 tokens (see [Local Models](#local-models)). The app caches probe results for 30 days.
 

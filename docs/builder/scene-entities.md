@@ -49,11 +49,9 @@ The entities stand under the root `blueprint/` of the scene of the panel, thus t
 | Draw | Slots | Options |
 |---|---|---|
 | `points` | `positions` (N, 3), or `x`, `y` and `z` (N) each. Also `values` (N), `colors` and `radii` (N). | `colormap, vmin, vmax, size_px, shape, x, y, z, own, depth_offset, highlight, visible` |
-| `lines` | The slots of `points` without `radii` | `colormap, vmin, vmax, width_px, mode, x, y, z, own, depth_offset, highlight, visible` |
+| `lines` | The slots of `points` without `radii` | `colormap, vmin, vmax, width_px, mode (strip, segments), x, y, z, own, depth_offset, highlight, visible` |
 | `surface` | `height` (R, C), which is required. Also `values` (R, C), `x` (R) and `y` (C). | `colormap, vmin, vmax, depth_offset, highlight, visible` |
 <!-- END checked schemas draws -->
-
-For `lines`, the option `mode` takes `strip` or `segments`.
 
 Positions need either `positions` or at least two of `x`, `y` and `z`. An axis without a slot takes the option of the same name. The option holds a number in data units, or `min` or `max` of the data box. Thus `y = "max"` puts the loss line on the back wall of the box. The option `own` lists the axes that map the data range of the entity onto the box.
 

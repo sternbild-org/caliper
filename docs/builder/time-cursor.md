@@ -38,11 +38,31 @@ Thus arrivals between frames remain available within the history limits.
 
 While the script calls `caliper.step()` in Caliper Py, a live source updates only on the pass steps of the shared cadence, a few times a second on a fast run. The gaps between kept steps are thus as wide as the steps between two passes. A watched series still delivers every value. See [Views in the Cadence](../agents/gpu-programs.md#views-in-the-cadence).
 
-| Rule | Value |
+<!-- BEGIN generated schemas history -->
+| Limit | Value |
 |---|---|
-| Depth | `history` is from 0 to 65,536 steps. A source whose root is a live tensor and that has no `from` keeps 64 steps by default. Other sources keep none by default. |
-| Budget | All retained runs share 2 percent of physical RAM with a 768 MiB floor (`CALIPER_HISTORY_BUDGET` overrides it). Published resource versions use at most 512 MiB of that budget with at most 128 resources per run. Sources share at least the other 256 MiB, and one source keeps at most 128 MiB. [Resources and Step History](../agents/pieces.md#resources-and-step-history) gives resource limits. |
-| Reset | A managed run has separate history. A new blueprint or changed chain reads retained live snapshots to fill its source history. |
+| Source history | 0 to 65,536 steps |
+| Default live depth | 64 steps |
+| All runs | 2 percent of physical RAM, at least 768 MiB |
+| Budget override | CALIPER_HISTORY_BUDGET |
+| One source | 128 MiB |
+| All published resources | 512 MiB |
+| Programs per blueprint | 16 |
+| Resources per program | 8 |
+| Resources per run | 128 |
+| One buffer version | 128 MiB |
+| One texture version | 256 MiB |
+<!-- END generated schemas history -->
+
+The default live depth applies to a live tensor source without `from` that uses the standard history path.
+An on-demand evaluation or a source that starts with a script operator has no history by default.
+A chain with a `window` reads kept steps and keeps none of its own.
+Other sources have no default history.
+
+At the minimum total budget, the resource limit leaves at least 256 MiB for sources.
+See [Resources and Step History](../agents/pieces.md#resources-and-step-history) for the rules for published versions.
+Each managed run has separate history.
+A new blueprint or changed chain reads retained live snapshots to fill its source history.
 
 When a finished demo instrument reopens, Caliper restores its run history and published resources.
 Inactive instrument rings share the same source budget. When the data exceeds it, these rings leave before an inactive run does, the oldest rings first.

@@ -93,18 +93,39 @@ A reference without a value, such as a selection before the first pick, gives it
 
 A reference stands only where its value changes data and never changes the shape of the blueprint. Thus the validator checks the blueprint once, and a new value never makes a blueprint invalid.
 
-| Place | Keys | Type |
-|---|---|---|
-| `slice` step | `index`, `start`, `stop`, `step` | Integer |
-| `window` step | `start`, `stop`, `steps` | Integer |
-| Panel options | `range`, `x_range`, `y_range` | A pair, or a range reference |
-| Panel and entity options | `colormap` | Text, from a state whose choices are colormap names |
-| Entity options | `vmin`, `vmax`, `highlight`, `visible` | Number, item or boolean |
-| Slot binding | Any slot | Text, from a state whose choices are source ids |
-| Annotation | `value`, `range`, `at` | Number, pair or position |
-| Bound text | Each entry of `fields` | Any |
-| Control options | `min`, `max` of a slider | Number |
-| Program | Each entry of `params` | Number |
+Each path starts at the named JSON Schema record. An asterisk means any entry of a map. The suffix `[]` means an array element.
+
+<!-- BEGIN generated schemas places -->
+| Schema Record | Reference Paths |
+|---|---|
+| `bound_fields` | `*` |
+| `transform_slice` | `index, start, stop, step` |
+| `transform_window` | `start, stop, steps` |
+| `panel_series` | `bind.x, bind.y, options.x_range, options.y_range` |
+| `panel_heatmap` | `bind.values, options.colormap, options.range` |
+| `panel_points` | `bind.x, bind.y, bind.z, bind.positions, bind.color, bind.size, options.colormap` |
+| `panel_histogram` | `bind.values, options.range` |
+| `panel_table` | `bind.rows` |
+| `panel_image` | `bind.values, options.colormap, options.range` |
+| `panel_text` | `bind.value` |
+| `panel_scene` | `bind.scene` |
+| `panel_ui` | `bind.*` |
+| `control` | `options.min, options.max` |
+| `annotation` | `value, range[], range, at[], at.index, at` |
+| `entity` | `bind.*` |
+| `entity_options` | `colormap, vmin, vmax, highlight, visible` |
+| `params` | `*` |
+<!-- END generated schemas places -->
+
+The `slice` and `window` steps take integers. A panel range takes a pair or a reference to a range.
+A colormap reference reads a state whose choices are colormap names.
+A slot reference reads a state whose choices are source IDs.
+The slot names depend on the panel primitive. A UI panel or an entity can use a map of slots.
+
+Entity options take numbers for `vmin` and `vmax`, an item for `highlight` and a Boolean for `visible`.
+An annotation can refer to a number, a range or a position. It can also refer to one endpoint, coordinate or entity index.
+Each entry of `fields` in bound text or an annotation can refer to a value of any type.
+The slider options `min` and `max` and each entry of program `params` take numbers.
 
 Every other key takes a literal: ids, kinds, `from`, `catalog`, the axes of a step, the parameters of an operator, `history`, poses and the layout. A reference there is `blueprint.reference_not_allowed`.
 
