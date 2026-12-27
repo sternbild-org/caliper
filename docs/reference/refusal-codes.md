@@ -22,7 +22,7 @@ Each active prefix below groups related codes by subsystem and names its primary
 | `camera.*` | Scene Camera Commands | `src/core/session/camera_commands.cpp` | Caliper App emits these codes when camera commands target non-scene panels or absent presets. |
 | `capture.*` | Frame Capture | `src/app/builder/app_session.cpp` | Caliper App, Caliper MCP, and Caliper AI emit these codes when frame capture fails or times out. |
 | `catalog.*` | Data Catalog Providers | `src/core/catalog/catalog.cpp` | The data catalog emits these codes for provider registration, identifier syntax, lookup, and sample errors. |
-| `chat.*` | Side Chat Startup | `src/app/builder/side_chat_agents.cpp` | Caliper App emits these codes when side chat lacks a workspace, agent, MCP binary, or HTTP API. |
+| `chat.*` | Chat Startup | `src/app/builder/side_chat_agents.cpp` | Caliper App emits these codes when the side chat or an inline chat lacks a part that its agent needs. |
 | `command.*` | Command Layer Dispatch | `src/core/commands/registry.cpp` | The command registry emits these codes for envelope, schema, permission, approval, queue, and handler failures. |
 | `conformance.*` | Agent Conformance Harness | `tests/commands/conformance_main.cpp` | The conformance harness emits these codes when a tested agent exits early or misses a deadline. |
 | `control.*` | Interactive Controls | `src/core/session/control_edit.cpp` | The session layer and Caliper Web emit these codes for control edits, removal, lookup, and value refusals. |
@@ -282,16 +282,19 @@ Codes under `catalog.*` originate from `src/core/catalog/catalog.cpp`.
 | `catalog.not_found` | `src/core/catalog/catalog.cpp` | No registered catalog provider owns the requested source ID. |
 | `catalog.provider_failed` | `src/core/catalog/catalog.cpp` | A catalog provider throws an exception or returns a malformed result. |
 
-### Side Chat Startup
+### Chat Startup
 
 Codes under `chat.*` originate from `src/app/builder/side_chat_agents.cpp`.
 
 | Code | Source | Summary |
 |---|---|---|
 | `chat.no_agent` | `src/app/builder/side_chat_agents.cpp` | Caliper App finds no configured or `PATH` ACP agent executable for side chat. |
-| `chat.no_api` | `src/app/builder/side_chat_agents.cpp` | Side chat cannot start because Caliper API does not run or fails to start. |
+| `chat.no_api` | `src/app/builder/side_chat_agents.cpp` | The side chat or an inline chat cannot start because Caliper API does not run or fails to start. |
+| `chat.no_api_file` | `src/app/application/workspace.cpp` | An inline chat cannot start because Caliper App cannot make the API file of its agent. |
 | `chat.no_mcp` | `src/app/builder/side_chat_agents.cpp` | This build of Caliper App lacks the `caliper-mcp` executable needed for side chat. |
+| `chat.no_provider` | `src/app/builder/inline_chat_app.cpp` | An inline chat cannot start because the settings hold no usable model provider. |
 | `chat.no_workspace` | `src/app/builder/side_chat_agents.cpp` | Side chat requires an open workspace with an absolute directory path. |
+| `chat.not_set_up` | `src/app/builder/inline_chat_app.cpp` | An inline chat cannot start because Caliper App finds no Python environment or no package for Caliper AI. |
 
 ### Command Layer Dispatch
 
