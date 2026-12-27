@@ -3,7 +3,7 @@
 # Usage:
 #   curl -fsSL https://github.com/sternbild-org/caliper/releases/latest/download/install.sh | sh
 #   sh install.sh [options]
-#   sh install.sh --prefix <dir> [--demos mnist]  (extracted Linux package)
+#   sh install.sh --prefix <dir> [--demos mnist]  (Linux desktop)
 #   sh tools/package/install.sh --linux-producer --prefix <dir> [--demos mnist]
 set -eu
 
@@ -34,6 +34,7 @@ UNINSTALL=0
 PURGE=0
 SHOW_HELP=0
 SCRIPT_ORIGIN="$0"
+SCRIPT_DIR=""
 SELF_APP_BUNDLE=""
 ERROR_PREFIX="error: "
 
@@ -44,15 +45,18 @@ UV_CACHE_TO_CLEAN=""
 usage() {
   cat <<'EOF'
 Install or uninstall Caliper on Apple Silicon macOS, or install the
-Caliper Py CUDA producer on Linux aarch64 from a prepared source checkout.
+desktop package or the Caliper Py CUDA producer on Linux aarch64.
 
 Usage:
-  install.sh [options]
+  install.sh [options]  (macOS)
+  sh install.sh --prefix <dir> [--from <path>] [--demos mnist]  (Linux desktop)
   sh tools/package/install.sh --linux-producer --prefix <dir> [--demos mnist]
 
-On Linux, add --demos mnist to start CUDA MNIST after installation.
+The Linux desktop installer uses the release archive and SHA256SUMS.
+For a local archive, keep SHA256SUMS in the same directory.
+The source producer starts CUDA MNIST if you add --demos mnist.
 
-Options:
+macOS options:
   --from <path>        Install from a local release directory, .tar.gz archive,
                        or Caliper.app bundle directory.
   --prefix <dir>       Install into an isolated prefix (<dir>/Applications,
@@ -896,7 +900,15 @@ do_runtime_only() {
 }
 
 linux_package_usage() {
+  if [ -z "$SCRIPT_DIR" ]; then
+    die 'usage: sh install.sh --prefix <dir> [--from <path>] [--demos mnist]'
+  fi
   die 'usage: sh install.sh --prefix <dir> [--demos mnist]'
+}
+
+check_linux_desktop() {
+  [ -x "$SCRIPT_DIR/bin/caliper" ] && [ -x "$SCRIPT_DIR/bin/caliper-mcp" ] ||
+    die "$1"
 }
 
 # The extracted package has a positional interface. Check it before the
@@ -910,8 +922,7 @@ check_linux_package_args() {
       ;;
     --prefix)
       [ "$#" -ge 2 ] && [ -n "$2" ] || linux_package_usage
-      [ -x "$SCRIPT_DIR/bin/caliper" ] && [ -x "$SCRIPT_DIR/bin/caliper-mcp" ] ||
-        die 'run install.sh from the extracted release'
+      check_linux_desktop 'run install.sh from the extracted release'
       shift 2
       ;;
     *) linux_package_usage ;;
@@ -920,7 +931,67 @@ check_linux_package_args() {
     linux_package_usage
 }
 
+# The common parser checks option syntax. A standalone script needs a
+# destination and can only install the desktop and its bundled MNIST demo.
+check_linux_archive_args() {
+  [ -n "$PREFIX" ] && { [ -z "$DEMOS" ] || [ "$DEMOS" = mnist ]; } || linux_package_usage
+  while [ "$#" -gt 0 ]; do
+    case "$1" in
+      --from|--prefix|--demos) [ -n "$2" ] || linux_package_usage; shift 2 ;;
+      --from=*|--prefix=*|--demos=*) shift ;;
+      *) linux_package_usage ;;
+    esac
+  done
+}
+
+acquire_linux_package() {
+  TMP_DIR="$(mktemp -d "${TMPDIR:-/tmp}/caliper-install.XXXXXX")"
+  if [ -z "$FROM_PATH" ]; then
+    _dist="$TMP_DIR"
+    /usr/bin/curl -fsSL -o "$_dist/$CHECKSUMS_NAME" "$RELEASE_BASE_URL/$CHECKSUMS_NAME"
+  elif [ -d "$FROM_PATH" ]; then
+    _dist="$FROM_PATH"
+  elif [ -f "$FROM_PATH" ]; then
+    _dist="$(dirname -- "$FROM_PATH")"
+  else
+    die "install source not found: $FROM_PATH"
+  fi
+
+  # package_linux.py names both the archive and its root after the product
+  # version. The manifest pairs that name with a 64-digit SHA-256 digest.
+  _sums="$_dist/$CHECKSUMS_NAME"
+  [ -f "$_sums" ] || die "missing $CHECKSUMS_NAME in $_dist"
+  _entry="$(awk '
+    {
+      name = $2
+      sub(/^\*?(\.\/)?/, "", name)
+      if (name ~ /^Caliper-[0-9]+\.[0-9]+\.[0-9]+-linux-aarch64\.tar\.gz$/) {
+        matches++
+        if (NF == 2 && length($1) == 64 && $1 ~ /^[[:xdigit:]]+$/)
+          entry = tolower($1) " " name
+      }
+    }
+    END { if (matches == 1) print entry }
+  ' "$_sums")"
+  [ -n "$_entry" ] || die "expected one SHA-256 entry for Caliper-<version>-linux-aarch64.tar.gz in $CHECKSUMS_NAME"
+  _name="${_entry#* }"
+  _archive="$_dist/$_name"
+  if [ -z "$FROM_PATH" ]; then
+    log "downloading $_name"
+    /usr/bin/curl -fsSL -o "$_archive" "$RELEASE_BASE_URL/$_name"
+  elif [ -f "$FROM_PATH" ] && [ "${FROM_PATH##*/}" != "$_name" ]; then
+    die "expected $_name from $CHECKSUMS_NAME"
+  fi
+  verify_sha256_value "$_archive" "${_entry%% *}"
+  /usr/bin/tar -xzf "$_archive" -C "$TMP_DIR"
+  SCRIPT_DIR="$TMP_DIR/${_name%.tar.gz}"
+  check_linux_desktop "$_name lacks the desktop executables in ${_name%.tar.gz}/bin"
+}
+
 resolve_linux_layout() {
+  if [ -z "$SCRIPT_DIR" ]; then
+    acquire_linux_package
+  fi
   if [ "$RUNTIME_ONLY" -eq 1 ]; then
     # The app calls the installed copy in share/caliper.
     SOURCE_RUNTIME="$SCRIPT_DIR"
@@ -1211,6 +1282,25 @@ main() {
   if is_linux_package; then
     ERROR_PREFIX=""
     check_linux_package_args "$@"
+  else
+    trap cleanup EXIT INT TERM
+    if [ "${1:-}" = "--linux-producer" ]; then
+      shift
+      install_linux_producer "$@"
+      return
+    fi
+  fi
+
+  parse_args "$@"
+  if [ "$SHOW_HELP" -eq 1 ]; then
+    usage
+    exit 0
+  fi
+
+  if [ -n "$SCRIPT_DIR" ] || { [ "$(uname -s)" = Linux ] && [ "$(uname -m)" = aarch64 ]; }; then
+    if [ -z "$SCRIPT_DIR" ]; then
+      check_linux_archive_args "$@"
+    fi
     RESOLVE_LAYOUT=resolve_linux_layout
     STAGE_RELEASE=stage_linux_package
     SETUP_RUNTIME=setup_runtime
@@ -1219,12 +1309,6 @@ main() {
     COMMAND_ONLY=linux_package_usage
     REMOVE_PACKAGE=linux_package_usage
   else
-    trap cleanup EXIT INT TERM
-    if [ "${1:-}" = "--linux-producer" ]; then
-      shift
-      install_linux_producer "$@"
-      return
-    fi
     RESOLVE_LAYOUT=resolve_mac_layout
     STAGE_RELEASE=install_app_bundle
     SETUP_RUNTIME=setup_private_runtime
@@ -1234,11 +1318,6 @@ main() {
     REMOVE_PACKAGE=do_uninstall
   fi
 
-  parse_args "$@"
-  if [ "$SHOW_HELP" -eq 1 ]; then
-    usage
-    exit 0
-  fi
   "$RESOLVE_LAYOUT"
 
   if [ "$UNINSTALL" -eq 1 ]; then
