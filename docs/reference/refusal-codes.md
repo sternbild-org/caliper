@@ -576,7 +576,7 @@ Codes under `mcp.*` originate from `src/agent/mcp/app_client.cpp`.
 | `mcp.forbidden` | `src/agent/mcp/app_client.cpp` | Caliper API refuses the Caliper MCP request with HTTP 403. |
 | `mcp.http_error` | `src/agent/mcp/app_client.cpp` | Caliper API returns an unhandled non-200 HTTP status to Caliper MCP. |
 | `mcp.invalid_result` | `src/agent/mcp/tools.cpp` | Caliper App returns a command result that is neither a JSON object nor an image payload. |
-| `mcp.no_api_file` | `src/agent/mcp/api_file.cpp` | Caliper MCP finds no `api.json` file because Caliper App does not run with `--api`. |
+| `mcp.no_api_file` | `src/agent/mcp/api_file.cpp` | Caliper MCP finds no `api.json` file because Caliper App does not run with `--api` or cannot write the file. |
 | `mcp.no_command_layer` | `src/agent/mcp/app_client.cpp` | The active Caliper App lacks builder support and returns HTTP 404 on command routes. |
 | `mcp.resource_not_found` | `src/agent/mcp/resources.cpp` | The requested MCP resource URI does not exist and maps to JSON-RPC `-32002`. |
 | `mcp.resource_unreadable` | `src/agent/mcp/resources.cpp` | The requested MCP resource file exists on disk, but Caliper MCP cannot read it. |
