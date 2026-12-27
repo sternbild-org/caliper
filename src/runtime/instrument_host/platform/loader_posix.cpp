@@ -22,15 +22,17 @@ std::string lib_error() {
 
 struct StampLock::State {
     State(const fs::path& lock_path, Mode mode) {
+        if (mode == Mode::Exclusive) process_ = std::unique_lock<std::mutex>(stamp_mutex());
         const std::string path = lock_path.string();
         fd_ = ::open(path.c_str(), O_RDWR | O_CREAT | O_CLOEXEC, 0644);
         if (fd_ < 0 && mode == Mode::Shared && (errno == EACCES || errno == EROFS)) {
             fd_ = ::open(path.c_str(), O_RDONLY | O_CLOEXEC);
         }
-        if (fd_ >= 0) {
-            const int op = mode == Mode::Exclusive ? LOCK_EX : LOCK_SH;
+        if (mode == Mode::Shared) {
+            locked_ = fd_ >= 0;
+        } else if (fd_ >= 0) {
             int rc;
-            do rc = ::flock(fd_, op); while (rc != 0 && errno == EINTR);
+            do rc = ::flock(fd_, LOCK_EX); while (rc != 0 && errno == EINTR);
             locked_ = rc == 0;
         }
     }
@@ -40,6 +42,7 @@ struct StampLock::State {
             ::close(fd_);
         }
     }
+    std::unique_lock<std::mutex> process_;
     int fd_ = -1;
     bool locked_ = false;
 };

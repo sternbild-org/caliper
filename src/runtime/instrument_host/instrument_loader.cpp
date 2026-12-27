@@ -78,22 +78,16 @@ std::string find_binary(const fs::path& dir, const std::string& stem) {
     return {};
 }
 
-// Serializes every stamp reader and writer in this process before taking the
-// cross-process lock file.
-std::mutex& stamp_mutex() {
-    static std::mutex m;
-    return m;
-}
-
 uint32_t parse_stamp_table(const toml::table& t) {
     const auto* n = t["schema"].as_integer();
     if (!n || n->get() < 1 || n->get() > INT32_MAX) return 0;
     return (uint32_t)n->get();
 }
 
-// Reads and parses the stamp file. Callers must hold stamp_mutex() and
-// StampLock.
-uint32_t read_data_schema_stamp_locked(const fs::path& stamp) {
+// The schema in the stamp file, 0 when the file is missing or damaged. The
+// caller holds a StampLock of the folder: a shared one to read, or the
+// exclusive one to raise.
+uint32_t read_stamp_schema(const fs::path& stamp) {
     std::error_code ec;
     if (!fs::is_regular_file(stamp, ec)) return 0;
     try {
@@ -112,10 +106,14 @@ bool accepts_schema(InstrumentEntry& entry, uint32_t stored) {
 
 } // namespace
 
+std::mutex& stamp_mutex() {
+    static std::mutex m;
+    return m;
+}
+
 uint32_t read_data_schema_stamp(const std::string& data_dir, std::string* error) {
     if (error) error->clear();
     const fs::path dir(data_dir);
-    std::lock_guard<std::mutex> guard(stamp_mutex());
     std::error_code ec;
     if (!fs::exists(dir, ec) && !ec) return 0;
     StampLock lock(dir, StampLock::Mode::Shared);
@@ -123,22 +121,26 @@ uint32_t read_data_schema_stamp(const std::string& data_dir, std::string* error)
         if (error) *error = "could not lock the data schema in " + data_dir;
         return 0;
     }
-    return read_data_schema_stamp_locked(dir / kDataStampName);
+    return read_stamp_schema(dir / kDataStampName);
 }
 
 bool raise_data_schema_stamp(const std::string& data_dir, uint32_t schema, uint32_t* recorded) {
     if (schema == 0) return true;
+    // The stamp never goes down, thus a recorded schema needs no exclusive lock.
+    if (const uint32_t stored = read_data_schema_stamp(data_dir); stored >= schema) {
+        if (recorded) *recorded = stored;
+        return true;
+    }
     const fs::path dir(data_dir);
     const fs::path stamp = dir / kDataStampName;
     // Hold the same lock from comparison through replacement. Otherwise
     // a second process can replace a higher stamp with a lower one.
-    std::lock_guard<std::mutex> guard(stamp_mutex());
     std::error_code ec;
     fs::create_directories(dir, ec);
     if (ec) return false;
     StampLock lock(dir, StampLock::Mode::Exclusive);
     if (!lock.locked()) return false;
-    const auto stored = read_data_schema_stamp_locked(stamp);
+    const auto stored = read_stamp_schema(stamp);
     if (stored >= schema) {
         if (recorded) *recorded = stored;
         return true;
@@ -467,7 +469,6 @@ InstrumentLoader::InstrumentLoader(HostCaps caps, std::string data_root, JobSyst
 
 void InstrumentLoader::set_workspace(const std::string& workspace_dir) {
     workspace_dir_ = workspace_dir;
-    workspace_prepared_ = workspace_dir.empty() || !caliper_workspace::clean_instrument_staging(workspace_dir);
     workspace_key_ = workspace_dir.empty()
                          ? std::string()
                          : folder_key(absolute_folder(workspace_instruments_dir(workspace_dir))).string();
@@ -525,10 +526,7 @@ int InstrumentLoader::scan(const std::vector<std::string>& dirs) {
 
 int InstrumentLoader::scan(const std::string& dir) {
     const int rank = next_rank_++;
-    if (is_workspace_folder(dir)) {
-        workspace_rank_ = rank;
-        if (!workspace_prepared_) return 0;
-    }
+    if (is_workspace_folder(dir)) workspace_rank_ = rank;
     return scan_at(dir, rank);
 }
 
@@ -540,10 +538,6 @@ bool InstrumentLoader::scan_selected(const fs::path& manifest) {
 
 int InstrumentLoader::rescan_workspace(int* library_index) {
     if (workspace_key_.empty()) return 0;
-    if (!workspace_prepared_) {
-        workspace_prepared_ = !caliper_workspace::clean_instrument_staging(workspace_dir_);
-        if (!workspace_prepared_) return -1;
-    }
     const InstrumentEntry* library = nullptr;
     if (library_index && *library_index >= 0 && *library_index < count() && !in_workspace(*library_index))
         library = &at(*library_index);

@@ -111,7 +111,8 @@ Compiled compile_and_reflect_entry(std::string_view wgsl, std::string_view entry
 // (storage, read_write), `pixels` for a pixels output, or the uniform
 // `caliper` of kFrameUniformBytes; any other binding is
 // program.binding_undeclared, and a missing or mismatched output is
-// program.output_mismatch.
+// program.output_mismatch. For a module from compile_and_reflect, the
+// editor then checks that each writer can translate the selected entry.
 Verdict check_program(const blueprint::Program& program, const Reflection& reflection);
 
 // ---- helpers the hosts share

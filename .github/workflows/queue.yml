@@ -6,6 +6,10 @@ on:
       paths:
         description: Workflow whose push paths also select its merge group tests.
         type: string
+      filter:
+        description: Path filter of a workflow that reports on each pull request and merge group.
+        type: string
+        default: ''  # Each caller without a filter keeps the push paths or no path check.
       native:
         description: Apply the native scope of Build, Sanitizers and Browser views.
         type: boolean
@@ -54,21 +58,29 @@ jobs:
       - id: decide
         if: inputs.native && steps.group.outputs.passed != 'true'
         uses: ./.github/actions/native-scope
-      # GitHub merge_group lacks path filters. The three callers use only exact paths and directory globs.
+      # GitHub merge_group lacks path filters. On a pull request, a path filter of the event would leave a
+      # required check with no result. Thus the workflow of such a check passes its filter to this job.
       - id: paths
-        if: github.event_name == 'merge_group' && inputs.paths != ''
+        if: >-
+          (inputs.paths != '' || inputs.filter != '') &&
+          (github.event_name == 'pull_request' || github.event_name == 'merge_group')
         env:
           WORKFLOW: ${{ inputs.paths }}
-          BASE: ${{ github.event.merge_group.base_sha }}
+          FILTER: ${{ inputs.filter }}
+          BASE: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}
         shell: bash
         run: |
           # Ruby on the GitHub Ubuntu image reads YAML anchors. Git checks both sides of renames.
           ruby -ryaml -e '
-            # YAML 1.1 reads the trigger key on as true, as in test_wasm_scripts.py.
-            workflow = YAML.safe_load(File.read(ENV.fetch("WORKFLOW")), aliases: true)
-            paths = (workflow["on"] || workflow.fetch(true)).fetch("push").fetch("paths")
-            changed = IO.popen(["git", "diff", "--name-only", "-z", "--no-renames", ENV.fetch("BASE"), "HEAD", "--", *paths], &:read)
-            abort "Cannot read the merge group diff" unless $?.success?
+            paths = ENV.fetch("FILTER").split
+            if paths.empty?
+              # YAML 1.1 reads the trigger key on as true, as in test_wasm_scripts.py.
+              workflow = YAML.safe_load(File.read(ENV.fetch("WORKFLOW")), aliases: true)
+              paths = (workflow["on"] || workflow.fetch(true)).fetch("push").fetch("paths")
+            end
+            # In a path filter of GitHub Actions, * stops at a slash and ** does not. The glob pathspecs of Git agree.
+            changed = IO.popen(["git", "--glob-pathspecs", "diff", "--name-only", "-z", "--no-renames", ENV.fetch("BASE"), "HEAD", "--", *paths], &:read)
+            abort "Cannot read the diff against the event base" unless $?.success?
             puts "match=#{!changed.empty?}"
           ' >> "$GITHUB_OUTPUT"
 

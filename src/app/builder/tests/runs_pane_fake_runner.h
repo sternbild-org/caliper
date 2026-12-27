@@ -71,6 +71,9 @@ struct FakeRunner : cb::ModelRunner {
         *error = cb::Error(cb::kRunNotReady, "The run " + run + " has no connection.");
         return nullptr;
     }
+    cb::Error show_run(const std::string& run) override {
+        return cb::Error(cb::kRunNotReady, "The run " + run + " has no connection.");
+    }
 };
 
 // The runs of the shot and of the layout tests: a run, its fork with a lower

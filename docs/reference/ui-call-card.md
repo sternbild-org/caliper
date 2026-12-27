@@ -62,29 +62,29 @@ Use [Instrument Design](../agents/instrument-design.md) for the five-step method
 | `ui.progress_bar()` | `(fraction: number, label: string?) -> ()` |
 | `ui.scan_progress()` | `(() -> ()) & ((completed: number, total: number) -> ())` |
 | `ui.tooltip()` | `(text: string) -> ()` |
-| `ui.image()` | `((id: string, source: string \| TensorData, opts: ImageOpts?) -> ImageInput) & ((id: string, values: { number }, width: number, height: number, opts: ImageOpts?) -> ImageInput)` |
+| `ui.image()` | `((id: string, source: string | TensorData, opts: ImageOpts?) -> ImageInput) & ((id: string, values: { number }, width: number, height: number, opts: ImageOpts?) -> ImageInput)` |
 
 ## Plots
 
 | Call or Token | Declaration |
 |---|---|
 | `plot.begin()` | `(title: string, opts: PlotOpts?) -> boolean` |
-| `plot.line()` | `((label: string, ys: string \| { number }, style: PlotSpec?) -> ()) & ((label: string, xs: { number }, ys: { number }, style: PlotSpec?) -> ())` |
-| `plot.scatter()` | `((label: string, xs: { number }, ys: { number }, style: PlotSpec?) -> ()) & ((label: string, source: string, opts: (PlotScatterSourceOpts \| PlotSpec)?) -> ()) & ((label: string, opts: PlotSpec) -> ())` |
+| `plot.line()` | `((label: string, ys: string | { number }, style: PlotSpec?) -> ()) & ((label: string, xs: { number }, ys: { number }, style: PlotSpec?) -> ())` |
+| `plot.scatter()` | `((label: string, xs: { number }, ys: { number }, style: PlotSpec?) -> ()) & ((label: string, source: string, opts: (PlotScatterSourceOpts | PlotSpec)?) -> ()) & ((label: string, opts: PlotSpec) -> ())` |
 | `plot.scatter3d()` | `(label: string, source: string, opts: PlotScatter3DOpts?) -> ()` |
 | `plot.bars()` | `((label: string, values: { number }, style: PlotSpec?) -> ()) & ((label: string, xs: { number }, ys: { number }, style: PlotSpec?) -> ()) & ((label: string, source: string, style: PlotSpec?) -> ()) & ((label: string, opts: PlotSpec) -> ())` |
-| `plot.shaded()` | `((label: string, xs: { number }, y1: { number }, style: PlotSpec?) -> ()) & ((label: string, xs: { number }, y1: { number }, y2: { number } \| number, style: PlotSpec?) -> ())` |
-| `plot.vline()` | `(label: string, xs: { number } \| number, style: PlotSpec?) -> ()` |
-| `plot.hline()` | `(label: string, ys: { number } \| number, style: PlotSpec?) -> ()` |
-| `plot.heatmap()` | `((label: string, source: string \| TensorData, opts: HeatmapOpts?) -> ()) & ((label: string, values: { number }, rows: number, cols: number, opts: HeatmapOpts?) -> ())` |
+| `plot.shaded()` | `((label: string, xs: { number }, y1: { number }, style: PlotSpec?) -> ()) & ((label: string, xs: { number }, y1: { number }, y2: { number } | number, style: PlotSpec?) -> ())` |
+| `plot.vline()` | `(label: string, xs: { number } | number, style: PlotSpec?) -> ()` |
+| `plot.hline()` | `(label: string, ys: { number } | number, style: PlotSpec?) -> ()` |
+| `plot.heatmap()` | `((label: string, source: string | TensorData, opts: HeatmapOpts?) -> ()) & ((label: string, values: { number }, rows: number, cols: number, opts: HeatmapOpts?) -> ())` |
 | `plot.hovered()` | `() -> boolean` |
 | `plot.mouse_pos()` | `() -> (number, number)` |
-| `plot.clicked()` | `(button: (string \| number)?) -> (boolean, number, number)` |
-| `plot.double_clicked()` | `(button: (string \| number)?) -> (boolean, number, number)` |
-| `plot.drag_line_x()` | `(id: number \| string, x: number, opts: PlotDragOpts?) -> (number, boolean)` |
-| `plot.drag_line_y()` | `(id: number \| string, y: number, opts: PlotDragOpts?) -> (number, boolean)` |
-| `plot.drag_point()` | `(id: number \| string, x: number, y: number, opts: PlotDragOpts?) -> (number, number, boolean)` |
-| `plot.drag_rect()` | `(id: number \| string, x1: number, y1: number, x2: number, y2: number, opts: PlotDragOpts?) -> (number, number, number, number, boolean)` |
+| `plot.clicked()` | `(button: (string | number)?) -> (boolean, number, number)` |
+| `plot.double_clicked()` | `(button: (string | number)?) -> (boolean, number, number)` |
+| `plot.drag_line_x()` | `(id: number | string, x: number, opts: PlotDragOpts?) -> (number, boolean)` |
+| `plot.drag_line_y()` | `(id: number | string, y: number, opts: PlotDragOpts?) -> (number, boolean)` |
+| `plot.drag_point()` | `(id: number | string, x: number, y: number, opts: PlotDragOpts?) -> (number, number, boolean)` |
+| `plot.drag_rect()` | `(id: number | string, x1: number, y1: number, x2: number, y2: number, opts: PlotDragOpts?) -> (number, number, number, number, boolean)` |
 | `plot.plot_to_pixels()` | `(x: number, y: number) -> (number, number)` |
 | `plot.pixels_to_plot()` | `(px: number, py: number) -> (number, number)` |
 | `plot.limits()` | `() -> PlotLimits` |
@@ -130,8 +130,8 @@ Use [Instrument Design](../agents/instrument-design.md) for the five-step method
 | `canvas.close_path()` | `() -> ()` |
 | `canvas.fill()` | `(color: number, opts: FillOpts?) -> ()` |
 | `canvas.stroke()` | `(color: number, thickness: number?, opts: StrokeOpts?) -> ()` |
-| `canvas.polygon()` | `(points: { { number } } \| { number }, color: number, opts: FillOpts?) -> ()` |
-| `canvas.polyline()` | `(points: { { number } } \| { number }, color: number, closed: boolean?, thickness: number?, opts: StrokeOpts?) -> ()` |
+| `canvas.polygon()` | `(points: { { number } } | { number }, color: number, opts: FillOpts?) -> ()` |
+| `canvas.polyline()` | `(points: { { number } } | { number }, color: number, closed: boolean?, thickness: number?, opts: StrokeOpts?) -> ()` |
 | `canvas.line()` | `(x1: number, y1: number, x2: number, y2: number, color: number, thickness: number?, opts: StrokeOpts?) -> ()` |
 | `canvas.bezier_cubic()` | `(x0: number, y0: number, c1x: number, c1y: number, c2x: number, c2y: number, x3: number, y3: number, color: number, thickness: number?, opts: StrokeOpts?) -> ()` |
 | `canvas.bezier_quad()` | `(x0: number, y0: number, cx: number, cy: number, x2: number, y2: number, color: number, thickness: number?, opts: StrokeOpts?) -> ()` |
@@ -143,9 +143,9 @@ Use [Instrument Design](../agents/instrument-design.md) for the five-step method
 | `canvas.circle_filled()` | `(cx: number, cy: number, r: number, color: number, opts: FillOpts?) -> ()` |
 | `canvas.ellipse()` | `(cx: number, cy: number, rx: number, ry: number, color: number, thickness: number?, opts: StrokeOpts?) -> ()` |
 | `canvas.ellipse_filled()` | `(cx: number, cy: number, rx: number, ry: number, color: number, opts: FillOpts?) -> ()` |
-| `canvas.text()` | `(x: number, y: number, text: string, color: number, mono_or_opts: (boolean \| CanvasTextOpts)?) -> ()` |
-| `canvas.text_size()` | `(text: string, mono_or_opts: (boolean \| CanvasTextOpts)?) -> (number, number)` |
-| `canvas.image()` | `((x: number, y: number, w: number, h: number, source: string \| TensorData, opts: ImageOpts?) -> ()) & ((x: number, y: number, w: number, h: number, values: { number }, img_w: number, img_h: number, opts: ImageOpts?) -> ())` |
+| `canvas.text()` | `(x: number, y: number, text: string, color: number, mono_or_opts: (boolean | CanvasTextOpts)?) -> ()` |
+| `canvas.text_size()` | `(text: string, mono_or_opts: (boolean | CanvasTextOpts)?) -> (number, number)` |
+| `canvas.image()` | `((x: number, y: number, w: number, h: number, source: string | TensorData, opts: ImageOpts?) -> ()) & ((x: number, y: number, w: number, h: number, values: { number }, img_w: number, img_h: number, opts: ImageOpts?) -> ())` |
 
 ## Scenes
 
@@ -209,7 +209,7 @@ Use [Instrument Design](../agents/instrument-design.md) for the five-step method
 | Call or Token | Declaration |
 |---|---|
 | `state.get()` | `(id: string) -> any` |
-| `state.set()` | `( id: string, value: number \| boolean \| string \| { number } \| { string } \| { boolean } \| { number \| string } \| { number \| string \| boolean } ) -> ()` |
+| `state.set()` | `( id: string, value: number | boolean | string | { number } | { string } | { boolean } | { number | string } | { number | string | boolean } ) -> ()` |
 
 ## Parameters
 
@@ -249,7 +249,7 @@ Use [Instrument Design](../agents/instrument-design.md) for the five-step method
 | Call or Token | Declaration |
 |---|---|
 | `cursor.get()` | `() -> CursorInfo` |
-| `cursor.set()` | `(target: number \| CursorSetOpts) -> ()` |
+| `cursor.set()` | `(target: number | CursorSetOpts) -> ()` |
 | `cursor.step()` | `(delta: number) -> ()` |
 | `cursor.follow()` | `() -> ()` |
 
@@ -296,14 +296,14 @@ Use [Instrument Design](../agents/instrument-design.md) for the five-step method
 | Call or Token | Declaration |
 |---|---|
 | `class_bars.DEFAULTS` | `ClassBarsDefaults` |
-| `class_bars.draw()` | `(x: number, y: number, w: number, h: number, probs_or_logits: (TensorData \| { read [number]: number })?, opts: ClassBarsOpts?) -> number?` |
+| `class_bars.draw()` | `(x: number, y: number, w: number, h: number, probs_or_logits: (TensorData | { read [number]: number })?, opts: ClassBarsOpts?) -> number?` |
 
 ## Tensor View
 
 | Call or Token | Declaration |
 |---|---|
 | `tensor_view.DEFAULTS` | `TensorViewDefaults` |
-| `tensor_view.draw()` | `(id: string, x: number, y: number, w: number, h: number, tensor_or_values: (TensorData \| { read [number]: number })?, opts: TensorViewOpts?) -> TensorViewState` |
+| `tensor_view.draw()` | `(id: string, x: number, y: number, w: number, h: number, tensor_or_values: (TensorData | { read [number]: number })?, opts: TensorViewOpts?) -> TensorViewState` |
 
 ## Typed State
 

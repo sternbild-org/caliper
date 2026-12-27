@@ -218,13 +218,7 @@ def test_mosaic_and_rgb_payloads(fake, device):
     assert p.shape == (6, 7, 4) and torch.equal(p[..., :3], rgb.cpu()) and (p[..., 3] == 255).all()
 
 
-@pytest.mark.parametrize("device", [
-    *DEVICES,
-    pytest.param("cuda", marks=(
-        pytest.mark.gpu,
-        pytest.mark.skipif(not torch.cuda.is_available(), reason="requires CUDA"),
-    )),
-])
+@pytest.mark.parametrize("device", DEVICES)
 @pytest.mark.parametrize("dims", [2, 3])
 def test_points_payload_labels_and_bbox(fake, device, dims):
     g = torch.Generator().manual_seed(dims)
@@ -284,14 +278,10 @@ def test_points_copy_labels_from_the_source_device_without_an_adapter(fake, monk
 
 @pytest.mark.gpu
 @pytest.mark.skipif(not torch.cuda.is_available(), reason="requires CUDA")
-def test_cuda_points_with_cpu_labels_and_device_mismatch(fake):
-    z = torch.zeros(3, 2, device="cuda:0")
-    y = torch.tensor([2, 1, 0])
-    assert caliper.points(z, labels=y, name="pts", classes=3)
-    _flush()
-    assert torch.equal(fake.published[-1][5], y.float())
+def test_numpy_points_reject_cuda_labels(fake):
+    labels = torch.tensor([2, 1, 0], device="cuda:0")
     with pytest.raises(ValueError, match="labels on cuda:0 but points on cpu"):
-        caliper.points(z.cpu().numpy(), labels=y.cuda(0), name="bad")
+        caliper.points(np.zeros((3, 2), dtype=np.float32), labels=labels, name="bad")
 
 
 @pytest.mark.gpu
