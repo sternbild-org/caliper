@@ -332,6 +332,108 @@ TEST_CASE("ui_vector: a concave star and a ring fill their area and hit, and a s
     }
 }
 
+TEST_CASE("ui_vector: an L-shape fills its area and misses in its cutout, and holes and an island decide the hit") {
+    HeadlessVectorImGui env(true);
+
+    // L-shape concave polygon: 100x100 minus 60x60 top-right cutout = area 6400.
+    const std::vector<ImVec2> l_shape = {
+        ImVec2(0.0f, 0.0f),
+        ImVec2(40.0f, 0.0f),
+        ImVec2(40.0f, 60.0f),
+        ImVec2(100.0f, 60.0f),
+        ImVec2(100.0f, 100.0f),
+        ImVec2(0.0f, 100.0f),
+    };
+    {
+        ImDrawList* dl = env.begin_window();
+        caliper_ui::VectorSurface surface;
+        caliper_ui::VectorPointerScreen ptr;
+        ptr.screen_pos = ImVec2(70.0f, 30.0f);  // Inside cutout (outside L-shape).
+        surface.begin(dl, ImVec2(0, 0), ImVec2(400, 400), ImVec2(0, 0), ptr);
+
+        const int v0 = dl->VtxBuffer.Size;
+        const int i0 = dl->IdxBuffer.Size;
+        caliper_ui::FillOptions opts;
+        opts.id = "l_shape";
+        opts.anti_aliased = false;
+        CHECK_FALSE(surface.polygon_filled(l_shape, IM_COL32(100, 200, 255, 255), opts));
+        CHECK(emitted_triangle_area(dl, v0, i0) == doctest::Approx(6400.0).epsilon(1e-2));
+        surface.finish();
+        env.end_window();
+    }
+
+    // Two side-by-side holes inside one outer square.
+    {
+        ImDrawList* dl = env.begin_window();
+        caliper_ui::VectorSurface surface;
+        caliper_ui::VectorPointerScreen ptr;
+        ptr.screen_pos = ImVec2(25.0f, 50.0f);  // Inside left hole -> miss!
+        surface.begin(dl, ImVec2(0, 0), ImVec2(400, 400), ImVec2(0, 0), ptr);
+
+        surface.begin_path();
+        // Outer [0, 100]^2 (area 10000)
+        surface.move_to(0.0f, 0.0f);
+        surface.line_to(100.0f, 0.0f);
+        surface.line_to(100.0f, 100.0f);
+        surface.line_to(0.0f, 100.0f);
+        surface.close_path();
+        // Left hole [10, 40] x [20, 80] (area 1800)
+        surface.move_to(10.0f, 20.0f);
+        surface.line_to(40.0f, 20.0f);
+        surface.line_to(40.0f, 80.0f);
+        surface.line_to(10.0f, 80.0f);
+        surface.close_path();
+        // Right hole [60, 90] x [20, 80] (area 1800)
+        surface.move_to(60.0f, 20.0f);
+        surface.line_to(90.0f, 20.0f);
+        surface.line_to(90.0f, 80.0f);
+        surface.line_to(60.0f, 80.0f);
+        surface.close_path();
+
+        caliper_ui::FillOptions opts;
+        opts.rule = caliper_ui::FillRule::EvenOdd;
+        opts.id = "two_holes";
+        opts.anti_aliased = false;
+        CHECK_FALSE(surface.fill(IM_COL32(255, 255, 255, 255), opts));
+        surface.finish();
+        env.end_window();
+    }
+
+    // Bullseye: outer [0, 100]^2, hole [20, 80]^2, inner island [35, 65]^2.
+    {
+        ImDrawList* dl = env.begin_window();
+        caliper_ui::VectorSurface surface;
+        caliper_ui::VectorPointerScreen ptr;
+        ptr.screen_pos = ImVec2(50.0f, 50.0f);  // Inside inner island -> hit!
+        surface.begin(dl, ImVec2(0, 0), ImVec2(400, 400), ImVec2(0, 0), ptr);
+
+        surface.begin_path();
+        surface.move_to(0.0f, 0.0f);
+        surface.line_to(100.0f, 0.0f);
+        surface.line_to(100.0f, 100.0f);
+        surface.line_to(0.0f, 100.0f);
+        surface.close_path();
+        surface.move_to(20.0f, 20.0f);
+        surface.line_to(20.0f, 80.0f);
+        surface.line_to(80.0f, 80.0f);
+        surface.line_to(80.0f, 20.0f);
+        surface.close_path();
+        surface.move_to(35.0f, 35.0f);
+        surface.line_to(65.0f, 35.0f);
+        surface.line_to(65.0f, 65.0f);
+        surface.line_to(35.0f, 65.0f);
+        surface.close_path();
+
+        caliper_ui::FillOptions opts;
+        opts.rule = caliper_ui::FillRule::NonZero;
+        opts.id = "bullseye";
+        opts.anti_aliased = false;
+        CHECK(surface.fill(IM_COL32(255, 255, 255, 255), opts));
+        surface.finish();
+        env.end_window();
+    }
+}
+
 TEST_CASE("ui_vector: quadratic and cubic Bezier flatness, curved hit-testing, and non-uniform scaled arcs") {
     HeadlessVectorImGui env(true);
 
