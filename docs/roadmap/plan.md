@@ -323,18 +323,18 @@ This input is the native module of Caliper Py. The tests of its components are P
 
 **`sdk/python/caliper/_scene.py`**
 
-This input is a module of Caliper Py. A Python component has one module and one test file. The network thread reads the state of a scene while the caller changes it, and only the list of all scenes has a lock. Thus the change of the row Scene State also states the thread form of each field.
+The mapping lock guards changes to `SCENES`. Each scene has a `SceneState.lock` for its retained fields. The network reader in `SceneRoute.join` holds the scene lock while it copies references to retained records and registers the subscriber.
 
 | Component | Files | State It Owns | Thread | Step |
 |---|---|---|---|---|
-| Scene Records | `_scene_records.py`, `test_scene_records.py` | Arrays and values of one record | Caller, then network | Move |
-| Scene State | `_scene_state.py`, `test_scene_state.py` | All scenes, and the retained parts and counts of each scene | Caller, with reads on the network thread | Owner First |
-| Argument Checks | `_scene_checks.py`, `test_scene_checks.py` | None | Caller | Move |
-| Transform Composition | `_scene_compose.py`, `test_scene_compose.py` | None | Caller | Move |
-| Resource Limits | `_scene_limits.py`, `test_scene_limits.py` | None | Caller | Move |
-| Scene Routes | `_scene_routes.py`, `test_scene_routes.py` | Route cache and warning flag, as one type in place of two module variables | Caller | Move |
-| Batch Snapshot | `_scene_snapshot.py`, `test_scene_snapshot.py` | None. It writes the scene sequence today. | Caller | Owner First |
-| Scene Calls | `_scene.py`, `test_scene.py` | None | Caller | Center |
+| Scene Records | `_scene_records.py`, `test_net_scene_parts.py` (done) | Arrays and values of one record | Caller, then network | Move |
+| Scene State | `_scene_state.py`, `test_net_scene.py` (done) | The scene mapping and the retained records, admission sets, sequence and counters of each scene | Caller and network thread | Owner First |
+| Argument Checks | `_scene_checks.py`, `test_net_scene.py` (done) | None | Caller | Move |
+| Transform Composition | `_scene_compose.py`, `test_net_scene_parts.py` (done) | None | Caller | Move |
+| Resource Limits | `_scene_limits.py`, `test_net_scene.py` and `test_net_scene_pieces.py` (done) | None | Caller | Move |
+| Scene Routes | `_scene_routes.py`, `test_net_scene.py` (done) | One callable type owns the route cache and the warning flag. | Caller | Move |
+| Batch Snapshot | `_scene_snapshot.py`, `test_net_scene.py` (done) | None. The caller assigns the batch sequence number at publication under `SceneState.lock`. | Caller | Owner First |
+| Scene Calls | `_scene.py`, `test_net_scene_parts.py` (done) | None | Caller | Center |
 
 **`sdk/python/caliper/__init__.py`**
 

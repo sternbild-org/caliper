@@ -6476,7 +6476,7 @@ class = "tuning"
 value = 60.0
 copies = [
     { file = "sdk/python/caliper/_ring.py", pattern = '^DEFAULT_RATE_HZ = (?P<value>[0-9.]+)$' },
-    { file = "sdk/python/caliper/_scene.py", pattern = '^DEFAULT_RATE_HZ = (?P<value>[0-9.]+)$' },
+    { file = "sdk/python/caliper/_scene_state.py", pattern = '^DEFAULT_RATE_HZ = (?P<value>[0-9.]+)$' },
     { file = "sdk/python/caliper/_inproc.py", pattern = '^_FRAME_INTERVAL = 1\.0 / 60\.0$' },
     { file = "sdk/cpp/include/caliper/caliper.hpp", pattern = '^constexpr double kDefaultRateHz = (?P<value>[0-9.]+);$' },
 ]
