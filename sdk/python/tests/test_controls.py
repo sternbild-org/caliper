@@ -1424,6 +1424,7 @@ EXIT_DURING_DETAILS = r"""
 import atexit, contextlib, io, os, signal, sys, threading
 
 inside, closing, in_op = threading.Event(), threading.Event(), threading.Event()
+waiting, signalled = threading.Event(), threading.Event()
 started, complete = [], []
 
 @atexit.register                                    # before the import, thus after the hooks of caliper
@@ -1432,6 +1433,7 @@ def threads():
     os.write(1, b"threads left: %d\n" % len(left))
     if left:
         closing.set()
+        waiting.set()
         in_op.wait()
 
 import torch, caliper
@@ -1451,6 +1453,10 @@ def stop(name):
 def details(ids):
     started.append(list(ids))
     inside.set()
+    if stop_wait:
+        waiting.wait()
+        stop(stop_close)
+        signalled.set()
     closing.wait()
     in_op.set()
     out = torch.matmul(a, b)                        # releases and reacquires the GIL in C++
@@ -1460,19 +1466,16 @@ def details(ids):
 worker = caliper._CTL._details_worker
 orig_close = getattr(worker, "close", None)
 if orig_close is not None:
-    waits = []
     def hooked_close(*, wait=True, orig=orig_close):
-        if wait:
-            waits.append(1)
-            if len(waits) == 1:
-                if not stop_wait:
-                    closing.set()
-                    in_op.wait()
-                stop(stop_close)
-            elif len(waits) == 2 and stop_wait:
-                closing.set()
-                in_op.wait()
-                stop(stop_wait)
+        if wait and not closing.is_set():
+            if stop_wait:
+                # A worker can receive the signal while the main thread stays asleep.
+                # Wake the main thread after the signal even if close runs only once.
+                waiting.set()
+                signalled.wait()
+            closing.set()
+            in_op.wait()
+            stop(stop_wait or stop_close)
         return orig(wait=wait)
     worker.close = hooked_close
 
