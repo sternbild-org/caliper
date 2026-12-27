@@ -365,7 +365,7 @@ A pick check reads the piece's ID target at the saved pixel and checks the expec
 `tests/support/match_references/README.md` describes the reference source and update procedure.
 The current renderer cannot write replacement references through these tests.
 
-The [reference profiles](../../tests/support/match_references/README.md#environment-profiles) select the expected image before the comparison. A case outside the selected profile uses the base image. A missing image in a selected case fails the test. A profile checks for changes on that device. It cannot prove agreement between two devices.
+The environment profiles in that file select the expected image before the comparison. A case outside the selected profile uses the base image. A missing image in a selected case fails the test. A profile checks for changes on that device. It cannot prove agreement between two devices.
 
 A scene pixel is interior when one nonzero ID covers its 3 by 3 neighborhood. Interior colors must match the saved image at the same position. The `images` fixture permits one level per channel because texture interpolation can round the result. At an edge, the test accepts a reference pixel in the 3 by 3 neighborhood within one level per channel. This accounts for the position of the silhouette and rounding to RGBA8. See `tests/interface/gfx/platform/gfx_scene_view_mac.cpp`.
 
