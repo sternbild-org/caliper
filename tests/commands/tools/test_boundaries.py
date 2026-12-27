@@ -71,6 +71,28 @@ class PlatformConditions(SourceCases, unittest.TestCase):
         self.assertEqual(self.findings().total(), 1)
 
 
+    def test_python_os_name_in_shared_code_counts(self):
+        self.write("sdk/python/caliper/probe.py", 'import sys\nfrom os import name\nif sys.platform == "darwin":\n    pass\n')
+        self.assertEqual(self.findings(), Counter([
+            ("sdk/python/caliper/probe.py", "sys.platform"), ("sdk/python/caliper/probe.py", "os.name")]))
+
+    def test_python_platform_packages_are_exempt(self):
+        for path in ("sdk/python/caliper/_platform/system_mac.py", "src/agent/sidecar/platform/keys_win.py",
+                     "tests/acceptance/platforms/desktop.py", "tools/shaders/shader_platform/__init__.py"):
+            self.write(path, 'import os\nPOSIX = os.name == "posix"\n')
+        self.assertFalse(self.findings())
+
+    def test_python_tests_and_tools_count(self):
+        for path in ("sdk/python/tests/test_probe.py", "tools/package/package_mac.py"):
+            self.write(path, 'import platform\nMAC = platform.system() == "Darwin"\n')
+        self.assertEqual(self.findings(), Counter([
+            ("sdk/python/tests/test_probe.py", "platform.system"), ("tools/package/package_mac.py", "platform.system")]))
+
+    def test_python_text_outside_code_is_ignored(self):
+        self.write("sdk/python/caliper/probe.py", '"""Read sys.platform in the platform package."""\n# os.name\nTEXT = "platform.system"\n')
+        self.assertFalse(self.findings())
+
+
 class BaseComparison(unittest.TestCase):
     """Compare a working tree with the commit that a branch started from.
 

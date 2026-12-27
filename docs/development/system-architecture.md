@@ -69,7 +69,7 @@ The public C and C++ headers of Caliper SDK and Caliper C++ stand below every la
 
 Standard tools check the boundaries. Chromium `checkdeps` reads the `DEPS` files of each layer and its modules and checks each C and C++ include. The `PUBLIC_HEADER` property of each CMake target defines the public interface of its module. The include check reads this property. CMake target scope checks the links, because a layer target links only the targets that the table allows. Import Linter checks the layers of Caliper Py. The ESLint rule `import/no-restricted-paths` checks the boundary between `sdk/js/` and `web/`.
 
-The standard tools do not check platform conditions. The platform check in `tools/boundaries/platform/check.py` reads the preprocessor conditions of the native sources and rejects each condition on an OS or a GPU in shared code. [Code Conventions](code-conventions.md#file-placement-and-includes) gives the placement, include and import rules that follow from the layers.
+The standard tools do not check platform conditions. The platform check in `tools/boundaries/platform/check.py` reads the preprocessor conditions of the native sources and rejects each condition on an OS or a GPU in shared code. It also rejects each read of the OS name in Python outside a platform package. [Code Conventions](code-conventions.md#file-placement-and-includes) gives the placement, include and import rules that follow from the layers.
 
 ### Module Dependencies
 
