@@ -1041,10 +1041,10 @@ if(BUILD_TESTS)
     include(src/core/cmake/CaliperOfflineTests.cmake)
     caliper_offline_tests()
     add_subdirectory(tests)
-    if(TARGET caliper_demo_workspace_tests)
-        target_sources(caliper_demo_workspace_tests PRIVATE src/app/pages/tests/test_stream_status.cpp)
+    if(TARGET caliper_pages_tests)
+        target_sources(caliper_pages_tests PRIVATE src/app/pages/tests/test_stream_status.cpp)
         if(APPLE)
-            target_sources(caliper_demo_workspace_tests PRIVATE
+            target_sources(caliper_pages_tests PRIVATE
                 src/app/pages/tests/platform/test_session_rows_mac.cpp)
         endif()
     endif()
