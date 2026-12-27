@@ -5,6 +5,7 @@
 // ============================================================================
 #include "cli/demo_catalog.h"
 #include "cli/demo_folder.h"
+#include "cli/demo_install.h"
 #include "cli/demo_report.h"
 #include "cli/demo_status.h"
 
@@ -40,19 +41,6 @@ struct DemoInstallOptions {
 inline void emit_progress(const DemoInstallOptions& opts, const std::string& msg) {
     if (opts.on_progress && !msg.empty()) opts.on_progress(msg);
 }
-
-// Installs an external demo into <runtime_dir>/demos/<id>/. Returns 0 on success.
-int install_demo(const std::string& id_or_example_id,
-                 const DemoInstallOptions& opts,
-                 std::ostream& out,
-                 std::ostream& err);
-
-// Updates one external demo when `optional_id_or_example_id` is non-empty, or all
-// installed demos with an available update when empty. Returns 0 on success.
-int update_demos(const std::string& optional_id_or_example_id,
-                 const DemoInstallOptions& opts,
-                 std::ostream& out,
-                 std::ostream& err);
 
 // Entry point for `caliper demo`.
 int run_demo(const CommandLine& cl, const CliContext& ctx, std::ostream& out, std::ostream& err);

@@ -21,6 +21,7 @@ add_library(caliper_cli_setup STATIC
     "${_download_cpp}"
     src/cli/demo_status.cpp
     src/cli/demo_report.cpp
+    src/cli/demo_install.cpp
     src/cli/platform/tools.cpp
     src/cli/cli_setup.cpp
     src/cli/cli_demo.cpp)
@@ -97,6 +98,8 @@ if(BUILD_TESTS)
     endif()
     if(UNIX)
         target_sources(caliper_cli_tests PRIVATE
+            # Demo operations require the POSIX tool runner.
+            src/cli/tests/test_demo_install.cpp
             src/cli/tests/platform/test_cli_posix.cpp
             src/cli/tests/platform/test_demo_posix.cpp
             src/cli/tests/platform/test_setup_posix.cpp
