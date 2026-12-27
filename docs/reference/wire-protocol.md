@@ -209,6 +209,7 @@ When a peer sends [BYE](connection-messages.md#bye), it closes the WebSocket nex
 
 Every message is one frame, and [Wire Frames](wire-frames.md) defines the frame.
 
+<!-- BEGIN checked wire_protocol base-messages -->
 | Id | Name | Direction | Sections | Answer |
 |---|---|---|---|---|
 | `0x0001` | `hello` | client to server | none | `welcome` |
@@ -231,6 +232,7 @@ Every message is one frame, and [Wire Frames](wire-frames.md) defines the frame.
 | `0x0051` | `control` | viewer to producer or hub, hub to producer | none | `control_reply` |
 | `0x0052` | `control_reply` | producer to viewer or hub, hub to viewer | none | |
 | `0x0060` | `selection` | producer to viewer or hub, hub to viewer | none | |
+<!-- END checked wire_protocol base-messages -->
 
 The types from `0x0050` are additions of 3.1. A sender sends CONTROLS, CONTROL and CONTROL_REPLY only to a peer that announced the capability `controls`. It sends SELECTION only to a peer that announced `selection` ([Versioning](#versioning)). Type 0 is never sent. A known message sent in the wrong direction, or before HELLO and WELCOME, is a protocol error (4000). A receiver ignores a message of an unknown type.
 
@@ -336,16 +338,26 @@ Version 3.2 extends controls with three capabilities over `CONTROLS`, `CONTROL`,
 
 Snapshots and scene updates select colormaps by integer ID (`0` to `15`). All 16 live wire colormaps come from `tools/colors/shared_colors.json` and match the `CALIPER_NET_COLORMAP_*` constants in `sdk/c/include/caliper/live_net.h`:
 
-| Id | Name | Constant | Id | Name | Constant |
-|---:|---|---|---:|---|---|
-| 0 | `viridis` | `CALIPER_NET_COLORMAP_VIRIDIS` | 8 | `twilight` | `CALIPER_NET_COLORMAP_TWILIGHT` |
-| 1 | `magma` | `CALIPER_NET_COLORMAP_MAGMA` | 9 | `coolwarm` | `CALIPER_NET_COLORMAP_COOLWARM` |
-| 2 | `rdbu` | `CALIPER_NET_COLORMAP_RDBU` | 10 | `batlow` | `CALIPER_NET_COLORMAP_BATLOW` |
-| 3 | `greys` | `CALIPER_NET_COLORMAP_GREYS` | 11 | `vik` | `CALIPER_NET_COLORMAP_VIK` |
-| 4 | `cividis` | `CALIPER_NET_COLORMAP_CIVIDIS` | 12 | `roma` | `CALIPER_NET_COLORMAP_ROMA` |
-| 5 | `inferno` | `CALIPER_NET_COLORMAP_INFERNO` | 13 | `oslo` | `CALIPER_NET_COLORMAP_OSLO` |
-| 6 | `plasma` | `CALIPER_NET_COLORMAP_PLASMA` | 14 | `lajolla` | `CALIPER_NET_COLORMAP_LAJOLLA` |
-| 7 | `turbo` | `CALIPER_NET_COLORMAP_TURBO` | 15 | `berlin` | `CALIPER_NET_COLORMAP_BERLIN` |
+<!-- BEGIN generated wire_protocol live-wire-colormaps -->
+| Id | Name | Constant |
+|---|---|---|
+| 0 | `viridis` | `CALIPER_NET_COLORMAP_VIRIDIS` |
+| 1 | `magma` | `CALIPER_NET_COLORMAP_MAGMA` |
+| 2 | `rdbu` | `CALIPER_NET_COLORMAP_RDBU` |
+| 3 | `greys` | `CALIPER_NET_COLORMAP_GREYS` |
+| 4 | `cividis` | `CALIPER_NET_COLORMAP_CIVIDIS` |
+| 5 | `inferno` | `CALIPER_NET_COLORMAP_INFERNO` |
+| 6 | `plasma` | `CALIPER_NET_COLORMAP_PLASMA` |
+| 7 | `turbo` | `CALIPER_NET_COLORMAP_TURBO` |
+| 8 | `twilight` | `CALIPER_NET_COLORMAP_TWILIGHT` |
+| 9 | `coolwarm` | `CALIPER_NET_COLORMAP_COOLWARM` |
+| 10 | `batlow` | `CALIPER_NET_COLORMAP_BATLOW` |
+| 11 | `vik` | `CALIPER_NET_COLORMAP_VIK` |
+| 12 | `roma` | `CALIPER_NET_COLORMAP_ROMA` |
+| 13 | `oslo` | `CALIPER_NET_COLORMAP_OSLO` |
+| 14 | `lajolla` | `CALIPER_NET_COLORMAP_LAJOLLA` |
+| 15 | `berlin` | `CALIPER_NET_COLORMAP_BERLIN` |
+<!-- END generated wire_protocol live-wire-colormaps -->
 
 It also adds the error codes `forbidden`, `unknown_control`, `bad_value`, `timeout` and `action_failed`, which only CONTROL_REPLY carries. A peer uses each addition, including the new keys of 3.0 messages, only with a peer that announced its capability. A peer decides by capabilities and never by the minor version alone. Thus an implementation may report minor 1 before it implements both capabilities.
 
