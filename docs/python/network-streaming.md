@@ -107,13 +107,12 @@ The server runs on macOS and the Linux aarch64 training build. It binds to `127.
 
 Browsers draw snapshots and run no model code or library instruments. Browsers copy snapshots from WebAssembly memory to the browser GPU process. Tests run headless Chromium on SwiftShader and Apple GPUs at device pixel ratios of 1 and 2. Without WebGPU, the browser uses Canvas 2D.
 
-<!-- BEGIN checked registry viewer-settings -sMAXIMUM_MEMORY data_view selection -->
+<!-- by hand: web/wasm/CMakeLists.txt passes -sMAXIMUM_MEMORY as a link option. -->
 | Setting | Declaration | Effect |
 |---|---|---|
 | `-sMAXIMUM_MEMORY` | `2048MB` | Limits the WebAssembly heap to 2,048 MiB. |
 | `data_view` | `traitlets.Dict().tag(sync=True)` | The notebook and the browser exchange data views through Jupyter messages between cells. Widget pickers use the live stream. |
 | `selection` | `traitlets.Dict().tag(sync=True)` | The browser sends the latest selection through Jupyter messages. The kernel reads it between cells. |
-<!-- END checked registry viewer-settings -sMAXIMUM_MEMORY data_view selection -->
 
 A canvas with focus accepts pointer, wheel, keyboard and text input. It has no support for the clipboard, multi-touch or screen readers.
 

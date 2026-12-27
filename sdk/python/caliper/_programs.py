@@ -392,7 +392,7 @@ def _producer_module():
     if _STATE["mod"] is None:
         try:
             from . import _producer
-        except ImportError as e:
+        except (ImportError, OSError) as e:
             raise _Refused(PROGRAM_UNAVAILABLE,
                            f"The producer runtime caliper._producer cannot load here: {e}") from e
         have = getattr(_producer, "ABI_VERSION", None)
@@ -453,7 +453,11 @@ def _refusal(e) -> _Refused:
 
 def _import(name: str, t) -> _Import:
     """The import of tensor ``t`` under ``name``, made again when its storage changed."""
-    caps = _device.tensor(t).capabilities
+    caps = _device.tensor(t).import_capabilities
+    if isinstance(caps, _device.RegistryUnavailable):
+        # Report the required producer first when both native dependencies fail.
+        _producer_module()
+        raise _Refused(PROGRAM_UNAVAILABLE, caps.message)
     if not (caps.object_buffer or caps.registered_storage):
         raise _Refused(PROGRAM_IMPORT_REFUSED,
                        f"The tensor {name} is on {t.device}. The producer needs importable device storage.")

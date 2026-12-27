@@ -33,12 +33,11 @@ examples/hello_world/
 
 Install platform toolchains and build Caliper App first, as [Installation](../introduction/installation.md) describes. The `caliper_add_instrument` function links the following targets from the installed `caliper-sdk` package. Paths start at the installation prefix.
 
-<!-- BEGIN checked build instrument library inputs -->
+<!-- by hand: caliper_add_instrument() in sdk/instrument/cmake/CaliperAddInstrument.cmake selects the link targets. -->
 | Installed Source | Link Target | Contents |
 |---|---|---|
 | `include/` | `caliper::sdk` | This header-only interface supplies Instrument ABI, services, sugar, and adapters from `sdk/instrument/include/`. |
 | `share/caliper-sdk/ui_stack/` | `caliper::ui_stack` | The instrument build compiles the pinned ImGui, ImPlot, ImPlot3D and ImGuiFileDialog sources without a graphics backend. Do not supply another copy because the pin is part of Instrument ABI ([Compatibility and Epochs](../development/compatibility-and-epochs.md)). |
-<!-- END checked build instrument library inputs -->
 
 For LibTorch, pass `TORCH` to `caliper_add_instrument`. This option links the prebuilt LibTorch version that Caliper SDK specifies and records it in the manifest. Neither `caliper` nor `libcaliper` links LibTorch ([Architecture](../introduction/architecture.md#design-decisions)).
 

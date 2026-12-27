@@ -20,14 +20,13 @@ The commands `run.set_param`, `run.action` and `run.pause` have the effect class
 
 The app accepts a viewer control only through a stream that permits control. The hub checks access and reserves the request for the selected producer. The session records the command with origin `viewer`. If the viewer or its script disconnects before the command runs, the command fails with `run.not_attached`. The viewer receives the reason of a refusal as the message of the `forbidden` error. The blueprint viewer token still permits reads only.
 
-<!-- BEGIN checked native_tables modes -->
+<!-- by hand: AgentSettings::draw() in src/app/builder/agent_settings.cpp holds the local names and words arrays. -->
 | Mode | A `run` command |
 |---|---|
 | Ask | Asks for a card |
 | Accept edits | Asks for a card |
 | Read only | Refused with `command.denied` |
 | Allow all | Runs |
-<!-- END checked native_tables modes -->
 
 The card states the change and the script, such as "Set parameter lr to 0.005 in train.py. The change applies at the next step." Its buttons are `Allow once`, `Allow <words> for this session` (or `Allow always for this session` without a target), `Always allow <words>` (or `Always allow <command>` without a target), and `Deny`. For `run.set_param` and `run.action`, both rule buttons name the target, such as "Allow changes of lr for this session" and "Always allow changes of lr".
 
@@ -59,7 +58,15 @@ An intervention changes a point of the model at a step boundary during a trainin
 
 Each module of `model.named_modules()` is a point, with its dotted name, such as `blocks.0.attn`. A module gives heads when it has an integer attribute `num_heads`, `n_heads` or `n_head`, and one child `nn.Linear` named `out_proj`, `o_proj`, `c_proj` or `proj` whose `in_features` divides by the head count. Each head is then a point `<module>#<h>`, such as `blocks.0.attn#3`. A module of the class `nn.MultiheadAttention` gives no heads, because it never calls its `out_proj`. Multiple `scale` and `clamp` interventions can share a layer on distinct features.
 
-`intervene.set` answers at once, and the script applies the intervention at its next step. A `run` event of change `intervene` then reports each applied change, with the `point`, the `op` and the `step`. The `op` is null when the interventions of the point were cleared. Only `intervene.set` and `intervene.clear` change the run and follow the [approval rules](#approval-rules). A rule allows one point, with the key `intervene.set:<point>` or `intervene.clear:<point>`, and no rule covers a request to clear all points.
+A successful `intervene.set` returns `pending: true`. The script checks the intervention at each checkpoint. It applies the intervention at the next eligible step. If you specify `from_step`, the step number must be at least that value. It removes the intervention when it processes `intervene.clear`. If you specify `until_step`, the intervention applies only to steps below that value.
+
+A controller is a connection that can control the run. When Caliper Py first detects no controllers, it starts a [5-second interval](../reference/limits.md#progress-watchdogs-and-waits). If a check detects a controller, Caliper Py resets the interval. Otherwise, the first check at or after the end of the interval ends all pending and active interventions.
+
+If you start the script and disconnect its only controller, this rule applies. For a [managed run](managed-runs.md), the model runner opens a separate connection. If that connection can still control the run, Detach in Caliper App leaves the interventions in place.
+
+When the attached app detects a change in active interventions, it sends a `run` event with `change: "intervene"`. The event gives the `point`, the `op` and the `step`. An `op` of `null` means that an intervention left the active set.
+
+Only `intervene.set` and `intervene.clear` change the run and follow the [approval rules](#approval-rules). A rule allows one point, with the key `intervene.set:<point>` or `intervene.clear:<point>`, and no rule covers a request to clear all points.
 
 [Model Interventions](../reference/refusal-codes.md#model-interventions) lists the codes of these commands. The codes of the run commands also apply.
 

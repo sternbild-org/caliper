@@ -58,7 +58,7 @@ Translate your window toolkit's events into `CaliperInputEvent` structs with `st
 
 The comments for `CaliperEventType` name the fields of `CaliperInputEvent` for each event.
 
-<!-- BEGIN checked interfaces events -->
+<!-- by hand: Comments on CaliperEventType in sdk/c/include/caliper/embed.h identify the fields for each event. -->
 | Event | Fields Read | Notes |
 |---|---|---|
 | `CALIPER_EVENT_MOUSE_MOVE` | `x, y` | Physical pixels, top-left origin. Core divides by `content_scale`. |
@@ -69,7 +69,6 @@ The comments for `CaliperEventType` name the fields of `CaliperInputEvent` for e
 | `CALIPER_EVENT_RESIZE` | `width, height` | New canvas size in physical pixels (must be positive). |
 | `CALIPER_EVENT_CONTENT_SCALE` | `scale` | New display scale factor (must be positive). |
 | `CALIPER_EVENT_FOCUS` | `focused` | `1` on focus gain, `0` on focus loss. |
-<!-- END checked interfaces events -->
 
 ## Callbacks, Data Root, and Discovery
 

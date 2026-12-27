@@ -17,7 +17,7 @@ The package records the version and the absolute path of the libtorch of the bui
 
 ## Installed Files
 
-<!-- BEGIN checked build sdk destinations -->
+<!-- by hand: The install() rules in CMakeLists.txt and cmake/CaliperUiStack.cmake set the destinations. -->
 | Destination | Contents |
 |---|---|
 | `include/` | Instrument ABI headers, interchange types, service headers, C++ sugar, and adapters in `caliper/` |
@@ -29,7 +29,6 @@ The package records the version and the absolute path of the libtorch of the bui
 | `share/caliper-sdk/examples/hello_world/tests/` | The test source (`test_hello_world.cpp`) |
 | `share/caliper-sdk/examples/mnist/` | The build files, manifest, source, and platform headers of the `examples/mnist/` instrument |
 | `share/caliper-sdk/ui_stack/` | The pinned sources of ImGui, ImPlot, ImPlot3D and ImGuiFileDialog with their licenses, and `ui_stack.txt`, the inputs of the [UI-stack hash](#ui-stack-hash) |
-<!-- END checked build sdk destinations -->
 
 The SDK install places the `hello_world` and `mnist` example instrument sources under `share/caliper-sdk/examples/`. The examples use the target name as the manifest stem. `OUTPUT_NAME` can change the stem. The package does not require a matching C++ class name. The `caliper new <name>` command generates its starter project from the `examples/hello_world/` template embedded at build time.
 
@@ -53,13 +52,12 @@ cmake --build build
 
 ### Targets
 
-<!-- BEGIN checked build sdk targets -->
+<!-- by hand: CMakeLists.txt exports the targets and sdk/instrument/cmake/caliper-ui-stack.cmake adds an alias. -->
 | Target | What it gives |
 |---|---|
 | `caliper::sdk` | The headers under `<prefix>/include/caliper/`. It compiles nothing. |
 | `caliper::sdk_testing` | The fixture host and doctest, for the tests of an instrument without a window. See [C++ Sugar](cpp-sugar.md). |
 | `caliper::ui_stack` | A static library compiled inside the build of the instrument from the pinned sources, with position-independent code and the UI-stack definitions of Caliper App. It holds no GLFW or ImGui backend. An instrument draws into the ImGui context of the app and never talks to a window or a graphics backend. |
-<!-- END checked build sdk targets -->
 
 The UI stack ships as sources because a prebuilt static library would tie every instrument to the Caliper SDK toolchain. For example, on Windows a Release `/MD` library cannot link into a Debug instrument that uses ImGuiFileDialog's STL types. The instrument compiles the sources with its own toolchain. The UI-stack hash identifies the source pins, configuration headers, generated draw source, and compile definitions.
 
@@ -67,7 +65,7 @@ The UI stack ships as sources because a prebuilt static library would tie every 
 
 The `@` signs mark configure inputs. The macOS value in the table is the default. The package records the deployment target of the build that installs it.
 
-<!-- BEGIN checked build sdk variables -->
+<!-- by hand: sdk/instrument/cmake/caliper-sdk-info.cmake.in uses set() with values from the build. -->
 | Variable | Version or Input | Meaning |
 |---|---|---|
 | `CALIPER_SDK_VERSION` | `0.3.0` | The Caliper SDK version |
@@ -77,7 +75,6 @@ The `@` signs mark configure inputs. The macOS value in the table is the default
 | `CALIPER_TORCH_VERSION` | `@CALIPER_TORCH_VERSION@` | The libtorch version of Caliper App, or empty when the package builds without libtorch |
 | `CALIPER_TORCH_DIR` | `@CALIPER_TORCH_DIR@` | The package records the absolute path to the libtorch of the build that installs it. This is the default for the cache variable. Use `-DCALIPER_TORCH_DIR=<libtorch root>` to point to another copy of the same version. |
 | `CALIPER_MACOS_MIN` | `14.0` | The minimum macOS of Caliper App. On macOS the package uses this value for `CMAKE_OSX_DEPLOYMENT_TARGET` if the project, `-DCMAKE_OSX_DEPLOYMENT_TARGET`, and the `MACOSX_DEPLOYMENT_TARGET` environment variable supply no value. |
-<!-- END checked build sdk variables -->
 
 ## `caliper_add_instrument()`
 
@@ -91,7 +88,7 @@ caliper_add_instrument(<target>
     [TORCH])
 ```
 
-<!-- BEGIN checked build instrument arguments -->
+<!-- by hand: caliper_add_instrument() in sdk/instrument/cmake/CaliperAddInstrument.cmake passes the keywords to cmake_parse_arguments(). -->
 | Argument | Meaning |
 |---|---|
 | `TORCH` | Link the libtorch that the package names. See [LibTorch Linking](#libtorch-linking). |
@@ -99,7 +96,6 @@ caliper_add_instrument(<target>
 | `OUTPUT_NAME` | The stem of the library and the manifest. The default is `<target>`. |
 | `OUTPUT_DIRECTORY` | Where the library and the stamped manifest go. The default is `instruments/` in the top build folder. A relative path starts at the current build folder. |
 | `SOURCES` | The source files of the instrument. Required. |
-<!-- END checked build instrument arguments -->
 
 The function builds a C++20 shared library. Its file name is `lib<stem>.dylib` on macOS, `<stem>.dll` on Windows, or `lib<stem>.so` on Linux. It links the library privately to `caliper::sdk` and `caliper::ui_stack`, and it defines `CALIPER_INSTRUMENT_EXPORT`. The library and the stamped manifest always share one folder, also under multi-configuration generators.
 

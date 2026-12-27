@@ -52,6 +52,8 @@ Outputs, counters, uniform buffers and piece resources are in host memory that t
 
 The renderer of Caliper App uses the Vulkan backend on Linux. The backend selects the Vulkan device with the same UUID as the CUDA device. It needs Vulkan 1.1 and `VK_EXT_external_memory_host`, and it loads the driver at run time. The process of a script does not load Vulkan.
 
+The process keeps the Vulkan instance until it ends, and each canvas makes its device from this instance. The Vulkan loader unloads a driver with its last instance, and the NVIDIA driver cannot load again without limit. There is one instance for each set of extensions and layers. An instance that does not give the CUDA device ends immediately, and the next canvas asks the loader again. If the loader cannot load a driver library, the error of the renderer contains the report of the loader.
+
 The backend can import registered host pages of CUDA. Vulkan checks the address, size, storage usage and memory type before it imports those pages. The allocation must cover the full buffer, including alignment. A descriptor exposes only the requested range.
 
 The backend also takes a Vulkan buffer of its own device as a native buffer. The caller gives an owner, and the backend keeps it until the last submission that reads the buffer ends. On a device with timeline semaphores, a frame can wait for a value of an external semaphore. The renderer uses both for the tensors of instruments ([Platform and Memory](platform-and-memory.md#linux-vulkan-and-cuda-interoperability)).
@@ -90,6 +92,8 @@ The graphics layer keeps core WGSL compute shaders in `src/gpu/shaders/` and tra
 <!-- END checked build shader paths -->
 
 `tools/shaders/generate.py` concatenates each program's sources in manifest order and runs the Rust crate `tools/shaders/naga-driver/`. Both `tools/shaders/naga-driver/Cargo.toml` and `src/compute/wgsl/Cargo.toml` pin Naga `=31.0.1` with aligned lockfiles so build-time shaders and runtime programs share one translator. For each program, the script writes `<program>_wgsl.h`, `<program>_msl.h`, and `<program>_spv.h`. Across all programs, it writes `uniforms.h` (with `static_assert` layout checks), `programs.h` (`ProgramId`, `EntryDesc`, `BindingDesc`), per-backend tables (`programs_metal.h`, `programs_vulkan.h`, `programs_webgpu.h`), and `programs.json`.
+
+Naga writes the packing functions `pack4x8snorm`, `pack4x8unorm`, `pack2x16snorm` and `pack2x16unorm` as functions of the device. Those can round an exact half down, and WGSL rounds it up. Thus both crates replace the functions with the formula of WGSL before they write MSL or SPIR-V (`src/compute/wgsl/src/pack.rs`). The comment of that file gives the condition for its removal.
 
 The custom Naga driver enforces strict backend binding rules. On Metal (MSL 2.4), it numbers buffer, texture, and sampler indices separately from 0 in `(group, binding)` order. Buffer indices stay below `kMetalSizesIndex` (15), index 15 holds the runtime storage-size array, and vertex buffer slot `i` maps to `16 + i` (`kMetalVertexBufferBase`). On Vulkan (SPIR-V 1.3), it keeps WGSL groups and bindings as descriptor sets and keeps WebGPU `+y` clip space. The Vulkan backend then flips clip space with a negative viewport height. Every uniform binding uses dynamic offsets, override constants fail translation, and unused declarations compact out.
 

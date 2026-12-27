@@ -4,6 +4,7 @@
 #include "runtime/loading/loading_run.h"
 #include "runtime/loading/view_loading.h"
 #include "runtime/interface_engine/ui_imgui_internal.h"
+#include "runtime/interface_engine/ui_affine.h"
 #include "runtime/interface_engine/ui_context.h"
 #include "runtime/interface_engine/ui_live.h"
 #include "runtime/interface_engine/ui_input.h"
@@ -644,8 +645,10 @@ std::size_t ImGuiUiBackend::frame_host_bytes(bool exact) const {
         it->second = now;
     }
     std::size_t bytes = draw_bytes_ + widget_bytes_ + scene_staged_bytes_ + body_capture.bytes();
-    bytes += vector_surface_.path_point_count() * sizeof(ImVec2);
-    bytes += vector_surface_.transform_depth() * sizeof(Affine2D);
+    if (active_surface_kind_ != ActiveSurfaceKind::None) {
+        bytes += vector_surface_.path_point_count() * sizeof(ImVec2);
+        bytes += vector_surface_.transform_depth() * sizeof(Affine2D);
+    }
     if (image_pool_)
         bytes += image_pool_->frame_bytes();
     return bytes;

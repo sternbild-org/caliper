@@ -69,9 +69,9 @@ A failed write of `api.json` is not a startup failure. The process prints a warn
 [api] cannot write <API file>; outside agents cannot find the API
 ```
 
-Your own token works at the printed address. But no file holds the token for outside agents, thus Caliper MCP cannot connect to this process. If an older `api.json` stays in the folder, its address and token do not belong to this process. With a token file, the link for the blueprint page is in no file either, and the process prints no second line. Without a token file, the second line still gives the link.
+Your own token works at the printed address. But no file holds the token for outside agents, thus Caliper MCP cannot connect to this process. When no file exists at the path, its refusal `mcp.no_api_file` names both causes: Caliper API does not run, or it runs and could not write the file. If an older `api.json` stays in the folder, its address and token do not belong to this process. With a token file, the link for the blueprint page is in no file either, and the process prints no second line. Without a token file, the second line still gives the link.
 
-To correct the failure, make the app-data folder writable or select another folder with `CALIPER_DATA_DIR`. Then start the process again.
+To correct the failure, make the app-data folder writable or select another folder with `CALIPER_DATA_DIR`. Then start the process again. The program that reads the file needs the same `CALIPER_DATA_DIR`.
 
 ### Token File
 

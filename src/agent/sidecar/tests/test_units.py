@@ -15,7 +15,7 @@ from conftest import COMMAND_TABLE, FAKE_KEY, FakeCaliper, general_tool_count, t
 
 from caliper.agent import keyguard
 from caliper.agent.caliper_api import (ApiFileError, CaliperApi, MAX_IMAGE_BYTES, default_api_file, follow_job, output_from_envelope,
-                                       parse_api_file, png_size)
+                                       parse_api_file, png_size, read_api_file)
 from pydantic_ai.exceptions import ModelHTTPError, ModelRateLimitError, ToolFailed
 from pydantic_ai.models._anthropic_schema_limits import exceeded_limit
 from anthropic.lib._parse._transform import transform_schema
@@ -383,6 +383,19 @@ def test_the_api_file_location(monkeypatch, tmp_path):
     assert default_api_file({"CALIPER_DATA_DIR": str(tmp_path)}) == tmp_path / "api.json"
     path = default_api_file({})
     assert path.name == "api.json" and path.parent.name.lower() == "caliper"
+
+
+def test_an_absent_api_file_names_both_causes(tmp_path):
+    path = tmp_path / "api.json"
+    with pytest.raises(ApiFileError) as err:
+        read_api_file(path)
+    assert err.value.code == "caliper.no_api_file"
+    # The text of Caliper MCP (test_builder_app.cpp).
+    assert str(err.value) == (
+        f"No file exists at the path of the API file, {path}. Caliper API does not run, or it runs and could not write "
+        "the file. If it does not run, start the app with --api. If it runs, make the app-data folder writable or select "
+        "another folder with CALIPER_DATA_DIR, then start the app again. The program that reads the file needs the "
+        "same CALIPER_DATA_DIR.")
 
 
 def test_envelopes_and_images():

@@ -26,7 +26,7 @@ caliper shot --instruments build --launch com.example.my-viewer --out page.png
 wrote /home/me/my-viewer/page.png: com.example.my-viewer at 1600x1000 after 60 frames
 ```
 
-<!-- BEGIN checked cli options shot -->
+<!-- by hand: The options are literals in usage_text() in src/cli/cli.h. -->
 | Option | Meaning |
 |---|---|
 | `--instruments <dir>` | Add a development folder to the [search order](cli.md#search-order). You can give this option more than once. |
@@ -39,7 +39,6 @@ wrote /home/me/my-viewer/page.png: com.example.my-viewer at 1600x1000 after 60 f
 | `--api-token-file <file>` | Read the access token for Caliper API from a file. |
 | `--allow-control` | Enable viewer controls for [Caliper API](cli.md#caliper-api). |
 | `--workspace <dir>` | Select the [workspace](cli.md#workspace) for the builder. |
-<!-- END checked cli options shot -->
 
 Only `shot` takes `--launch`, `--size`, `--frames`, and `--out`. You can give each of these options once. Supply the value as the next argument or after `=`, as in `--size=800x500`. The options `--api-port`, `--api-token-file`, and `--allow-control` require `--api` with `shot`.
 
@@ -102,14 +101,13 @@ If the search finds no match for a workspace ID, `shot` checks the workspace aft
 
 Runs the [Caliper Net](wire-protocol.md) hub. Producers, such as training scripts, connect to the hub and each becomes a session. Viewers (Caliper JS, the notebook widget, and Caliper App) connect to it, list the sessions, and attach to one. The hub needs no window, renderer, or GPU, and listens on 127.0.0.1 only. [Hub Setup](../python/stream-links.md#hub-setup) explains how to use it, what it keeps, and its limits.
 
-<!-- BEGIN checked cli options serve -->
+<!-- by hand: The options are literals in usage_text() in src/cli/cli.h. -->
 | Option | Meaning |
 |---|---|
 | `--port <n>` | The port to listen on, 0 to 65535. The default is 7340. 0 takes any free port. |
 | `--token-file <file>` | Read the control token from the first line of `<file>` instead of making a random one. The token must be 22 to 128 characters of `A-Z`, `a-z`, `0-9`, `_` and `-`. On macOS and Linux, the file must not be readable or writable by other users (`chmod 600`). |
 | `--assets <dir>` | Serve the browser page and its files from `<dir>`, such as `caliper/_web/` in Caliper Py. Without it, `/` answers with a short note on the page location. |
 | `--allow-control` | Forward viewer controls from [the wire protocol](run-control-messages.md#hub-forwarding) version 3.1 to the session script: pause, resume, step, parameter updates, and registered actions. The viewer needs the control token, because the printed link only watches. This option is off by default. Without it, the hub still allows `feature.*`, `trace.read`, `trace.status` and `run.eval` interpretation requests. It refuses other controls with `forbidden`. |
-<!-- END checked cli options serve -->
 
 The options with a value also take the form `--port=<n>`. They apply only to `serve`, except `--allow-control`, which takes no value and also applies with `--api` (see [Caliper API](cli.md#caliper-api)). The token is never given on the command line, where other users could read it from the process list. Without `--token-file`, the hub makes a random token of 32 characters (24 random bytes) for this run.
 
@@ -163,7 +161,7 @@ The **hub file** tells producers on the same machine where the hub is. It is `hu
 | `stream_url` | `ws://127.0.0.1:<port>/v3/stream`, without the token |
 | `url` | The viewer link with the control token |
 
-If the write of the hub file fails, the hub prints a warning on standard error and continues. Without the file, `caliper.connect()` does not find the hub. The effect depends on the token:
+If the write of the hub file fails, the hub prints a warning on standard error and continues. When no file exists at the path, the error of `caliper.connect()` names both causes: no hub runs, or the hub runs and could not write the file. The effect of the failure depends on the token:
 
 - **With `--token-file`:** give each producer the address and the token of your file. The warning is `caliper: cannot write <hub file>; producers must be given the hub's address`.
 - **Without `--token-file`:** no producer can connect and no viewer can control a script, because no file has the control token. The warning is `caliper: cannot write <hub file>. No producer can connect without the hub file. Start the hub with --token-file <file>.`

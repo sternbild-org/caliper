@@ -11,7 +11,7 @@ Caliper App and Caliper Viewer (`caliper-viewer`) attach to a live session or a 
 
 `caliper-viewer` takes these options. An attach that fails ends with exit status 2.
 
-<!-- BEGIN checked cli options viewer -->
+<!-- by hand: The viewer options are literals in usage() in src/runtime/live/viewer_main.mm. -->
 | Option | Effect |
 |---|---|
 | `--session <token>` | Attach to this session at once |
@@ -24,7 +24,6 @@ Caliper App and Caliper Viewer (`caliper-viewer`) attach to a live session or a 
 | `--headless` | Use an offscreen canvas and no window, for CI and tests. It needs `--session` or `--url`, and prints one `received` line for each view when it exits |
 | `--dump-dir <dir>` | With `--headless`, write the pixels or values of each view to `<dir>` when its sequence number changes ([View Dump](#view-dump)) |
 | `--probe-file <file>` | On `SIGUSR1`, the viewer reads one mouse action per line from the file (`move x y` or `click x y`). Coordinates are in points from the top left of the window content. |
-<!-- END checked cli options viewer -->
 
 ### View Dump
 
@@ -98,7 +97,7 @@ The header of a window shows the name of the view on the left and a short summar
 
 With `CALIPER_VIEWS_DEBUG=1`, a line under each header also shows the diagnostics of the view. The line shows the size, renderer path, sequence number, update count and the drop count for that view in the viewer. For shared memory, it also shows the step-to-screen latency.
 
-<!-- BEGIN checked messages views -->
+<!-- by hand: The comment on CALIPER_NET_KIND_POINTS in sdk/c/include/caliper/live_net.h lists the point dimensions. -->
 | View | Display | Input | Hover |
 |---|---|---|---|
 | Heatmap | Fills its plot area, with a colorbar beside it | Drag pans, wheel zooms, double click fits | Row, column and value |
@@ -107,7 +106,6 @@ With `CALIPER_VIEWS_DEBUG=1`, a line under each header also shows the diagnostic
 | Points, 3-D | Points in a box with tick labels on three edges and a faint floor grid. Nearer points are larger. Points behind the target of the camera are dimmer. | Left drag orbits. Right or middle drag pans. Wheel zooms. Double click or the F key fits the default three-quarter view. `rotate` turns the view until a drag. | Index and position of the frontmost point under the cursor or the closest point within range. A label or value appears if available. Large sets can use a sample. |
 | Series | A line over the append index, with the latest value printed | None | Step and value |
 | Histogram | Bars at the bin centers | None | Bin range and count |
-<!-- END checked messages views -->
 
 A heatmap and an image have axes of the source row and column indices. The axes carry the names of the dims as titles, and they follow a pan or a zoom. A heatmap cell uses nearest sampling when it covers a pixel, and thus each cell stays a cell.
 

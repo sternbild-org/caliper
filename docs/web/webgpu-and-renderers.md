@@ -56,7 +56,7 @@ The graphics layer reuses released power-of-two GPU buffers across snapshots and
 
 Caliper JS supplies browser files in `sdk/python/caliper/_web/` and a replay bundle in `web/docs-embed/` for the documentation.
 
-<!-- BEGIN checked build web bundles -->
+<!-- by hand: The esbuild.build() call in sdk/js/build.mjs contains the entryPoints map. -->
 | File | Source | Purpose |
 |---|---|---|
 | `caliper-view.js` | `sdk/js/index.ts` | Registers `<caliper-view>` and `<caliper-controls>`, and exports `connect`, `parseRecording`, and `ReplaySource`. |
@@ -64,7 +64,6 @@ Caliper JS supplies browser files in `sdk/python/caliper/_web/` and a replay bun
 | `caliper-controls-widget.js` | `sdk/js/controls-widget.ts` | `anywidget` module for `caliper.controls()`. |
 | `web/docs-embed/caliper-replay.js` | `sdk/js/docs-embed.ts` | Registers `<caliper-replay>` and `<caliper-view>` for static `.calrec` pages. |
 | `caliper-views-loader.js, caliper-views.js, caliper-views.wasm` | `web/wasm/` | WebAssembly views on WebGPU, built with Emscripten (`web/wasm/emscripten-version.txt`). The instrument page requires these files. |
-<!-- END checked build web bundles -->
 
 The build script `web/build.mjs` also assembles two HTML pages. The viewer `index.html` uses `web/src/page/`, inline fonts and a script that imports `caliper-view.js`. Caliper App serves `blueprint.html` from `web/src/blueprint/` at `/v0/blueprint`. This instrument page requires the WebAssembly module and WebGPU.
 

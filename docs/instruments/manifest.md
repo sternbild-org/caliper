@@ -44,11 +44,17 @@ A library manifest requires `id`, `name` and `version` in `[instrument]` and `ab
 | `[compat]` | `min_host` | string | Minimum host version in strict semver format `x.y.z`. Omit this key for no minimum. |
 | `[services]` | `required` | array of strings | IDs of services that the instrument needs, for example `["caliper.ui.v1"]`. |
 | `[services]` | `optional` | array of strings | IDs of services that the instrument uses if present, for example `["caliper.log.v1"]`. |
+<!-- END checked manifests library -->
+
+The next keys describe the build, LibTorch compatibility and stored data.
+
+<!-- by hand: Comments on InstrumentManifest in src/runtime/instrument_host/instrument_manifest.h name these additional keys. -->
+| Section | Key | Type | Meaning |
+|---|---|---|---|
 | `[compat]` | `torch` | string | Exact libtorch version for instruments that link libtorch, for example `"2.5.1"`. |
 | `[build]` | `sdk` | string | Version of Caliper SDK that built the instrument. |
 | `[build]` | `ui_stack` | string | [UI-stack hash](sdk-package.md#ui-stack-hash) for this build. |
 | `[data]` | `schema` | integer | Version of the stored data. The minimum value is 1. |
-<!-- END checked manifests library -->
 
 The string `[instrument].kind` defaults to `"library"`. The only other valid value is `"blueprint"` for an [instrument written as a blueprint](#blueprint-based-instruments).
 

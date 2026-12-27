@@ -907,6 +907,10 @@ Luau `buffer` values pass as binary sidecar payloads, not JSON number arrays, th
 
 `RunControls` keeps at most one `run.eval` request in flight on the wire for each requester. A request without a key is one requester, and each `key` of a scores request is another requester ([Requests by Key](#requests-by-key)). While the request of a requester waits for a reply, newer calls of that requester overwrite its single pending slot. When the reply arrives, the transport dispatches the newest pending input of that requester immediately. Rapid pointer drags thus stay responsive and never trigger `interpret.busy`.
 
+If the connection closes during a scan, Caliper App keeps the last complete result and each unanswered evaluation. When the same session announces `interpretation` on the new connection, the app sends each unanswered request again. The input and tag stay the same. A different session receives none of these requests.
+
+A `run.eval` request that a piece or an agent sends while the connection is closed waits for the same announcement. The app then sends the newest waiting input of each requester. If the session ends before the connection returns, the request ends with an error. A full reply with `expand.occlude` belongs to one connection and ends with it.
+
 A tensor snapshot exposes `generation`, the version of its served source. Zero means that the source has no version. A native instrument binds its own evaluation results through the usual `live:eval.*` names. The app keeps those results with the instrument that sends the request.
 
 A native `cmd.run("run.eval", args)` call returns the ID of the new request. Call `sources.evaluation_id(slot)` to read the ID of a ready tensor. Compare the IDs before you display a result for new input. All tensors in one full reply carry the same ID. A held cursor reads that complete record at its retained step.
@@ -1015,7 +1019,7 @@ cmd.run("run.eval", {
 The built-in MNIST workspace (`examples/mnist/`) ships five blueprint instruments in `examples/mnist/instruments/` backed by versioned pieces in `examples/mnist/pieces/`:
 
 1. **Class Separation** uses `mnist_class_axes@9` for the GPU scene, class handles, and cursor controls. The scene uses `points@1` and `lines@1`. The `mnist_digit_inspector@5` piece shows each digit, its class scores, the confusion matrix, and the metric curves. [MNIST](../examples/mnist.md#class-separation)
-2. **Stroke Evidence** uses `digit_draw_pad@9` for the digit and prediction. It uses `conv_layer_maps@5`, `pool_and_channel_detail@6`, and `dense_layer_response@6` for the activations. The evidence map uses `stroke_evidence@6`. The five pieces share one complete `run.eval` result. A saved workspace keeps its pins and its own copies of the pieces. Thus the instrument also accepts an earlier version of a piece that has the same bindings. `Bindings::from` in `src/runtime/blueprint_runtime/stroke_evidence.cpp` names these versions. The blueprint uses `history = 400` for each evaluation source, including the legacy scores source. [MNIST](../examples/mnist.md#stroke-evidence)
+2. **Stroke Evidence** uses `digit_draw_pad@10` for the digit and prediction. It uses `conv_layer_maps@5`, `pool_and_channel_detail@6`, and `dense_layer_response@6` for the activations. The evidence map uses `stroke_evidence@6`. The five pieces share one complete `run.eval` result. A saved workspace keeps its pins and its own copies of the pieces. Thus the instrument also accepts an earlier version of a piece that has the same bindings. `Bindings::from` in `src/runtime/blueprint_runtime/stroke_evidence.cpp` names these versions. The blueprint uses `history = 400` for each evaluation source, including the legacy scores source. [MNIST](../examples/mnist.md#stroke-evidence)
 3. **Decision Boundary** (`examples/mnist/instruments/decision_boundary/decision_boundary.blueprint.toml`, [MNIST](../examples/mnist.md#decision-boundary)): Combines two WGSL programs (`probe_digit_bank` and `probe_digit_meta`) with `morph_digit_selector@4` and `morph_boundary_stage@7` to trace class flips across probe digits.
 4. **Digit Occlusion** ([MNIST](../examples/mnist.md#digit-occlusion)): Moves an occlusion square over a probe digit and shows the linked class scores through `run.eval`.
 5. **Spatial Robustness** ([MNIST](../examples/mnist.md#spatial-robustness)): Moves a translation handle over a probe digit and shows the prediction across nine shifts. It also shows the loss landscape over rotation and shift through `run.eval`.
@@ -1112,8 +1116,14 @@ The table lists UI guards and their limits. The frame host memory guard limits n
 | `piece_ui_source_texture_texels_max` | `kSourceTextureTexelsMax` | 16,777,216 | One RGBA8 texture with this many texels fills the 64 MiB source texture cache. |
 | `piece_ui_source_scene_points_max` | `kSourceScenePointsMax` | 4,194,304 | The vertex count per scene batch equals `Scene::kMaxItems` and the Caliper Net batch limit. |
 | `piece_ui_vector_batch_triangles_max` | `kVectorBatchTrianglesMax` | 16,384 | The triangle count per batch keeps each chunk below the 16-bit `ImDrawIdx` limit of 65,535. |
-| `—` | `synchronous_limit` | 16,000,000 | The step guard counts safe points during each module load and draw in synchronous tools and controls. |
 <!-- END checked registry ui-guards piece_manifest_max_bytes piece_ui_frame_* piece_ui_source_* piece_ui_memory_* piece_ui_gesture_* piece_ui_plot_* piece_ui_canvas_* piece_ui_commands_* piece_ui_input_* piece_ui_table_* piece_ui_choice_* piece_ui_tensor_* piece_ui_resource_* piece_ui_cmd_* piece_ui_scene_* piece_ui_anim_* piece_ui_area_* piece_ui_vector_* -->
+
+The synchronous tools and controls also use a step limit.
+
+<!-- by hand: synchronous_limit is local to guard_interrupt() in src/runtime/interface_engine/ui_vm.cpp. -->
+| Guard | Limit | Enforcement and Basis |
+|---|---|---|
+| `synchronous_limit` | 16,000,000 | The step guard counts safe points during each module load and draw in synchronous tools and controls. |
 
 On Luau `0.748`, the empty VM heap measured 257,280 B on Mac and 248,336 B in WebAssembly. The sandbox used eight safe libraries and `luaL_sandbox`.
 
@@ -1208,14 +1218,13 @@ The instrument page uses the Sternbild `ground` style through `sternbild::apply_
 
 Caliper pins one immutable Luau release through a shared `FetchContent` helper in `cmake/Dependencies.cmake`. The root native build and `web/wasm/CMakeLists.txt` (via `CALIPER_DEPENDENCIES_DECLARATIONS_ONLY=ON`) consume that same pin and tarball hash. Native and WebAssembly builds thus execute identical bytecode and type-solver semantics.
 
-<!-- BEGIN generated build luau pin -->
+<!-- by hand: cmake/Dependencies.cmake builds the Luau URL and digest for caliper_declare_archive(). -->
 | Property | Pinned Value |
 |---|---|
 | Upstream Project | `luau-lang/luau` |
 | Version and Git Tag | `0.748` |
 | Tarball SHA-256 | `810b13d1480a7a2efa66fe356d7e551d2ba3548823a69a4df5a6597f2beb35e5` |
 | Build Flags | `LUAU_BUILD_CLI=OFF, LUAU_BUILD_TESTS=OFF, LUAU_BUILD_WEB=OFF, LUAU_WERROR=OFF, LUAU_STATIC_CRT=OFF, LUAU_EXTERN_C=OFF, LUAU_BUILD_SHARED=OFF` |
-<!-- END generated build luau pin -->
 
 The Luau tag identifies commit `3d91c9d5c280c95bfc4be63aac46012cf861d394`. The `FetchContent` helper in `cmake/Dependencies.cmake` verifies the archive with `URL_HASH SHA256=...`.
 
@@ -1313,4 +1322,4 @@ NanoVG (`ce3bf745eb2d`) uses the zlib license and adds `+18,363 B` raw (`+8,002 
 
 Rive C++ Runtime (`9002816d0f81`) targets retained `.riv` artboards instead of immediate-mode draw calls. Its build relies on Premake5, offline shader compilation, and separate HarfBuzz and SheenBidi text libraries. On Vulkan, Rive requires pixel-local storage (PLS) and interlock extensions absent in `src/runtime/renderer/platform/vulkan_renderer_win.cpp`. Its published WebAssembly package (`@rive-app/webgl2@2.55.1`) ships a `2,542,044 B` raw (`1,054,648 B` gzip-9) module.
 
-Caliper selects `caliper_ui::VectorSurface` (`src/runtime/interface_engine/ui_vector.h`), a C++17 vector surface over Dear ImGui `ImDrawList`. Each flush submits at most `16,384` triangles (`49,152` vertices) through `ImDrawList::PrimReserve` while `ImGuiBackendFlags_RendererHasVtxOffset` splits larger meshes cleanly. This chunk limit preserves the 16-bit `ImDrawIdx` ABI across Caliper App, Caliper JS, and Caliper SDK without a second GPU device. As a result, UI pieces share Sternbild fonts, one native GPU pipeline, fast analytical hit tests, and a `+13,351 B` gzip-9 WebAssembly delta.
+Caliper selects `caliper_ui::VectorSurface` (`src/runtime/interface_engine/ui_vector.h`), a C++17 vector surface over Dear ImGui `ImDrawList`. The hit tests, the tessellation and the triangle batch of the surface have their own files in the same folder. Each flush of the batch (`ui_vector_batch.h`) submits at most `16,384` triangles (`49,152` vertices) through `ImDrawList::PrimReserve` while `ImGuiBackendFlags_RendererHasVtxOffset` splits larger meshes cleanly. This chunk limit preserves the 16-bit `ImDrawIdx` ABI across Caliper App, Caliper JS, and Caliper SDK without a second GPU device. As a result, UI pieces share Sternbild fonts, one native GPU pipeline, fast analytical hit tests, and a `+13,351 B` gzip-9 WebAssembly delta.

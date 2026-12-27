@@ -268,7 +268,7 @@ The header defines these feature macros and client flags:
 
 `cmake --install <build> --prefix <prefix> --component embed` installs the `caliper-embed` CMake package on macOS and Windows. It installs separately from Caliper SDK (`--component sdk`) and goes into the Caliper SDK prefix or a prefix of its own.
 
-<!-- BEGIN checked build embed destinations -->
+<!-- by hand: The install() rules in cmake/CaliperEmbed.cmake set the destinations. -->
 | Destination | Contents |
 |---|---|
 | `lib/` | The embed shared library (`libcaliper_embed.dylib` on macOS) and the import library (`caliper_embed.lib` on Windows). |
@@ -277,7 +277,6 @@ The header defines these feature macros and client flags:
 | `include/caliper-embed/caliper/services/` | The headers for the service tables that `caliper_core_get_service` returns. |
 | `lib/cmake/caliper-embed/` | `caliper-embed-config.cmake`, its version file, and the exported target. |
 | `share/caliper-embed/` | `LICENSE` and `NOTICE`. |
-<!-- END checked build embed destinations -->
 
 `find_package(caliper-embed CONFIG)` gives one imported target, `caliper::embed`, which carries the library and the include root `include/caliper-embed`. On macOS the library needs macOS 14 (Sonoma) or later. The package sets `CALIPER_MACOS_MIN` to its minimum, `14.0` by default. It makes that value `CMAKE_OSX_DEPLOYMENT_TARGET` unless the project, `-DCMAKE_OSX_DEPLOYMENT_TARGET` or `MACOSX_DEPLOYMENT_TARGET` chose one. The package version is the interface version ([Versions](#versions)), `2.2.0`, with the CMake `SameMajorVersion` rule: a request for 2.0 accepts 2.x, and a request for 3 refuses it. In the core build, `caliper::embed` is an alias of the `caliper_embed` target, so one `target_link_libraries` line works in the tree and outside it.
 
@@ -336,8 +335,14 @@ The declared default precedes preset overrides and dependency checks.
 | `CALIPER_BUILD_VIEWER` | `ON` | Builds Caliper Viewer on macOS. The wheel ships it as `caliper/bin/caliper-viewer`. |
 | `CALIPER_BUILD_EXAMPLES` | `ON` | Builds the example host in `examples/embed_host`. |
 | `CALIPER_BUILD_PYTHON` | `OFF` | Adds the Caliper Py extensions. The wheel targets include `_live`, `_netio`, `_producer` and, on macOS, `_native`. |
-| `CALIPER_WITH_BUILDER` | `${_caliper_builder_default}` | The default is `ON` except on Windows. The builder links `caliper_draw_host`, `caliper_builder_blueprint` and `caliper_ui_vm` into `libcaliper` and `caliper_embed`. It adds the DuckDB JSON extension to the core, the embed library and the `caliper` executable. |
 <!-- END checked build embed options -->
+
+The builder has a platform-specific default.
+
+<!-- by hand: CMakeLists.txt sets _caliper_builder_default inside a platform condition. -->
+| Option | Declared Default | Effect |
+|---|---|---|
+| `CALIPER_WITH_BUILDER` | `${_caliper_builder_default}` | The default is `ON` except on Windows. The builder links `caliper_draw_host`, `caliper_builder_blueprint` and `caliper_ui_vm` into `libcaliper` and `caliper_embed`. It adds the DuckDB JSON extension to the core, the embed library and the `caliper` executable. |
 
 Three `FetchContent` downloads run in `cmake/Dependencies.cmake`: `sternbild_tokens` (`sternbild::tokens`), `tomlplusplus` (`caliper_host_lib`), and `doctest` (`caliper::sdk_testing` and tests). With `CALIPER_WITH_BUILDER` on, `cmake/Dependencies.cmake` also downloads `nlohmann/json`. When `CALIPER_BUILD_runtime` is on, `CMakeLists.txt` and `src/runtime/interface_engine/CMakeLists.txt` download `luau` (`0.748`, for `caliper_ui_vm` and pieces) and `nlohmann/json`.
 

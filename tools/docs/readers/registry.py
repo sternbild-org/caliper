@@ -1,6 +1,5 @@
 """Read the registry declarations and the public guides' copies of their limits."""
 
-import ast
 import json
 import re
 import tomllib
@@ -8,10 +7,6 @@ from decimal import Decimal
 from fnmatch import fnmatchcase
 from pathlib import Path
 
-import yaml
-
-from tools.boundaries.native_source import STRING_LITERAL, strip_comments
-from tools.docs.generate_packages_reference import CMAKE_SET_RE, _strip_cmake_comments
 from tools.docs.generate_piece_reference import SCHEMA_REL
 from tools.docs.readers import Table
 from tools.registry import registry as program
@@ -22,17 +17,6 @@ def active(root, kind):
     data = tomllib.loads((root / source).read_text(encoding="utf-8"))
     entries = data["limit" if kind == "limits" else "entries"]
     return source, {key: entry for key, entry in entries.items() if entry["status"] == "active"}
-
-
-def targets(root):
-    rows = []
-    for name in program.resolve_registries(root):
-        handler = program.HANDLERS[name]
-        outputs = (*handler.full_targets, *handler.block_targets)
-        # Several blocks of a registry can share the same output file.
-        for path in dict.fromkeys(target.rel for target in outputs):
-            rows.append((f"registry/{name}.toml", path))
-    return Table(("Registry", "Output"), rows, ["tools/registry/registry.py"], {"Registry", "Output"})
 
 
 def schema(root):
@@ -143,61 +127,7 @@ def ui_guards(root, family):
             limit += " ms"
         rows.append((key, ", ".join(names), limit))
 
-    source = "src/runtime/interface_engine/ui_vm.cpp"
-    text = strip_comments((root / source).read_text(encoding="utf-8"))
-    # The VM declares its synchronous step count separately from the panel limits.
-    steps = re.findall(r"^\s*constexpr std::uint64_t (synchronous_limit) = (\d+);", text, re.M)
-    if len(steps) != 1:
-        raise ValueError(f"{source}: expected one synchronous step limit")
-    rows.append(("—", steps[0][0], f"{int(steps[0][1]):,}"))
-    return Table(("Setting", "Guard", "Limit"), rows, [registry, source], {"Setting", "Guard"})
-
-
-def test_settings(root, family):
-    cache = "CMakeLists.txt"
-    tests = "tests/CMakeLists.txt"
-    build = ".github/workflows/build.yml"
-    entries = {}
-
-    def declare(key, value):
-        entries.setdefault(key, set()).add(str(value))
-
-    for line in _strip_cmake_comments((root / cache).read_text(encoding="utf-8")).splitlines():
-        match = CMAKE_SET_RE.fullmatch(line)
-        if match and " CACHE " in line:
-            declare(match[1], match[2] if match[2] is not None else match[3])
-    text = _strip_cmake_comments((root / tests).read_text(encoding="utf-8"))
-    for environment in re.findall(r'\bENVIRONMENT\s+"([^"]+)"', text):
-        for item in environment.split(";"):
-            key, sep, value = item.partition("=")
-            if sep:
-                declare(key, value)
-    workflow = yaml.safe_load((root / build).read_text(encoding="utf-8"))
-    for job in workflow["jobs"].values():
-        for step in job.get("steps", ()):
-            for key, value in step.get("env", {}).items():
-                declare(key, value)
-    rows = []
-    for key, values in select(entries, family):
-        if len(values) != 1:
-            raise ValueError(f"conflicting test settings for {key}: {sorted(values)}")
-        rows.append((key, next(iter(values))))
-    return Table(("Variable", "Value"), rows, [cache, tests, build], {"Variable", "Value"})
-
-
-def viewer_settings(root, family):
-    build = "web/wasm/CMakeLists.txt"
-    widget = "sdk/python/caliper/_widget.py"
-    options = _strip_cmake_comments((root / build).read_text(encoding="utf-8"))
-    entries = dict(re.findall(r"^\s*(-s[A-Z_]+)=(\S+)\s*$", options, re.M))
-    module = ast.parse((root / widget).read_text(encoding="utf-8"))
-    for node in module.body:
-        if isinstance(node, ast.ClassDef) and node.name == "CaliperWidget":
-            for field in node.body:
-                if isinstance(field, ast.Assign) and isinstance(field.targets[0], ast.Name):
-                    entries[field.targets[0].id] = ast.unparse(field.value)
-    columns = ("Setting", "Declaration")
-    return Table(columns, select(entries, family), [build, widget], columns)
+    return Table(("Setting", "Guard", "Limit"), rows, [registry], {"Setting", "Guard"})
 
 
 def inputs(root, pin):
@@ -216,43 +146,9 @@ def inputs(root, pin):
     return Table(("Input", "Type", "Rank", "Title and Dimensions"), rows, [source], {"Input", "Type"})
 
 
-def agents(root):
-    source = "src/agent/acp/agents.cpp"
-    text = strip_comments((root / source).read_text(encoding="utf-8"))
-    presets = re.search(r"static const std::vector<AgentPreset>\s+\w+\s*=\s*({.*?})\s*;", text, re.S)
-    if not presets:
-        raise ValueError(f"{source}: missing agent presets")
-    # Only braces outside the string literals delimit lists.
-    brackets = {"{": "[", "}": "]"}
-    literal = re.sub(STRING_LITERAL.pattern + r"|[{}]", lambda m: brackets.get(m[0], m[0]), presets[1])
-    try:
-        rows = [(label, " ".join(argv)) for _, label, argv, _ in ast.literal_eval(literal)]
-    except (SyntaxError, ValueError, TypeError) as error:
-        raise ValueError(f"{source}: expected literal agent presets") from error
-    return Table(("Agent", "Launch Command"), rows, [source], {"Launch Command"})
-
-
-def mcp_options(root):
-    source = "src/agent/mcp/main.cpp"
-    text = strip_comments((root / source).read_text(encoding="utf-8"))
-    # The first literal declares the server options. Later lines describe the service.
-    synopsis = re.search(r'static const std::string\s+\w+\s*=\s*"usage: caliper-mcp ([^"\n]+)\\n"', text)
-    option = r"\[(--[\w-]+) ([^\[\]]+)\]"
-    if not synopsis or not re.fullmatch(rf"(?:{option}\s*)+", synopsis[1]):
-        raise ValueError(f"{source}: expected the MCP option synopsis")
-    rows = [(flag, value.replace("|", " or ")) for flag, value in re.findall(option, synopsis[1])]
-    return Table(("Option", "Argument"), rows, [source], {"Option"})
-
-
 def read(name: str, root: Path) -> Table:
     kind, _, family = name.partition(" ")
-    if name == "targets":
-        table = targets(root)
-    elif name == "agents":
-        table = agents(root)
-    elif name == "mcp-options":
-        table = mcp_options(root)
-    elif name == "resources":
+    if name == "resources":
         source = "src/agent/mcp/resources.h"
         header = (root / source).read_text(encoding="utf-8")
         declarations = re.findall(
@@ -272,10 +168,6 @@ def read(name: str, root: Path) -> Table:
         table = inputs(root, family)
     elif kind == "ui-guards":
         table = ui_guards(root, family)
-    elif kind == "test-settings":
-        table = test_settings(root, family)
-    elif kind == "viewer-settings":
-        table = viewer_settings(root, family)
     elif kind in ("codes", "cases"):
         table = codes(root, kind, family)
     elif kind in ("limits", "settings", "copies", "budgets"):

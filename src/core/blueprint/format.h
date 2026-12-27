@@ -86,6 +86,7 @@ Decoded<StateVar> state_from_json(const nlohmann::json& item, const std::string&
 Decoded<Entity> entity_from_json(const nlohmann::json& item, const std::string& path = "entity");
 Decoded<Annotation> annotation_from_json(const nlohmann::json& item, const std::string& path = "annotation");
 
+nlohmann::json to_json(const Transform& transform);
 nlohmann::json to_json(const Source& source);
 nlohmann::json to_json(const Panel& panel);
 nlohmann::json to_json(const LayoutNode& node);

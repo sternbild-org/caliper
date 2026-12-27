@@ -117,22 +117,3 @@ constexpr const char* kDocumentUri = "example://schema/file";
 """, encoding="utf-8")
         self.assertEqual(registry.read("resources", self.root).rows,
                          [("example://folder/",), ("example://schema/file",)])
-
-    def test_agent_commands_keep_the_arguments_and_ignore_help_text(self):
-        source = self.root / "src/agent/acp/agents.cpp"
-        source.parent.mkdir(parents=True)
-        source.write_text("""
-static const std::vector<AgentPreset> presets = {
-    {"sample", "Example", {"client", "{arg}"}, "Run the command."},
-};
-""", encoding="utf-8")
-        self.assertEqual(registry.read("agents", self.root).rows, [("Example", "client {arg}")])
-
-    def test_mcp_options_come_from_the_declared_synopsis(self):
-        source = self.root / "src/agent/mcp/main.cpp"
-        source.parent.mkdir(parents=True)
-        source.write_text(r'''
-static const std::string text = "usage: caliper-mcp [--dir <path>] [--mode a|b]\n"
-    "More help with --dir.\n";
-''', encoding="utf-8")
-        self.assertEqual(registry.read("mcp-options", self.root).rows, [("--dir", "<path>"), ("--mode", "a or b")])

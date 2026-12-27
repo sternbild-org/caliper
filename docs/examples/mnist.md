@@ -206,7 +206,7 @@ python -m caliper.examples.mnist --mode app
 caliper --workspace examples/mnist
 ```
 
-Open **Stroke Evidence** (`examples/mnist/instruments/stroke_evidence/stroke_evidence.blueprint.toml`) to draw or erase a digit in **Digit Canvas** (`digit_draw_pad@9`). The 28 by 28 pixel pad centers each stamp. The pad sends a centered copy of the ink to the model and keeps the original ink under the pointer. Select **Center** to move the ink to the center of the pad.
+Open **Stroke Evidence** (`examples/mnist/instruments/stroke_evidence/stroke_evidence.blueprint.toml`) to draw or erase a digit in **Digit Canvas** (`digit_draw_pad@10`). The 28 by 28 pixel pad centers each stamp. The pad sends a centered copy of the ink to the model and keeps the original ink under the pointer. Select **Center** to move the ink to the center of the pad. The pad keeps its size and its place while a stroke is open. When a review card makes the panel smaller, the pad takes its new size after the release.
 
 Three panels show the model activations with `conv_layer_maps@5`, `pool_and_channel_detail@6`, and `dense_layer_response@6`. The dense panel shows one card for each layer, and a narrow panel shows the layers as a list. The evidence map (`stroke_evidence@6`) shows the probability of the selected class at each position of a gray square. Its thumbnail shows the input that the model received. The filter inset shows its own model step when the filter is available.
 
@@ -363,7 +363,7 @@ Stroke Evidence and Decision Boundary use `run.eval` to request predictions from
 <!-- BEGIN checked blueprint_instances mnist programs stroke_evidence decision_boundary -->
 | Instrument | Programs and Pieces | What to Inspect |
 |---|---|---|
-| Stroke Evidence | `digit_draw_pad@9, conv_layer_maps@5, pool_and_channel_detail@6, dense_layer_response@6, stroke_evidence@6` | Digit pad, activations, class probabilities, and occlusion evidence from one result. Scrub to a retained result. |
+| Stroke Evidence | `digit_draw_pad@10, conv_layer_maps@5, pool_and_channel_detail@6, dense_layer_response@6, stroke_evidence@6` | Digit pad, activations, class probabilities, and occlusion evidence from one result. Scrub to a retained result. |
 | Decision Boundary | `probe_digit_bank, probe_digit_meta, morph_digit_selector@4, morph_boundary_stage@7` | Blend of two probe digits in linear, aligned, or sharp mode. Marks each interpolated class crossing. |
 <!-- END checked blueprint_instances mnist programs stroke_evidence decision_boundary -->
 

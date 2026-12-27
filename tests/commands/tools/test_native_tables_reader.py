@@ -18,32 +18,6 @@ class NativeTablesReader(unittest.TestCase):
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(text, encoding="utf-8")
 
-    def test_file_values_and_labels_share_the_order_of_the_modes(self):
-        self.source("core/commands/permissions.h", "enum class AgentMode { view, edit };")
-        self.source("app/builder/agent_settings.cpp", """
-            const char* names[] = {"view", "edit"};
-            const char* words[] = {"View", "Edit here"};
-        """)
-        self.assertEqual(native_tables.read("mode labels", self.root).rows,
-                         [("view", "View"), ("edit", "Edit here")])
-        self.assertEqual(native_tables.read("modes", self.root).rows, [("View",), ("Edit here",)])
-        self.source("app/builder/agent_settings.cpp", """
-            const char* names[] = {"view", "edit"};
-            const char* words[] = {"View"};
-        """)
-        with self.assertRaises(ValueError):
-            native_tables.read("modes", self.root)
-
-    def test_preset_arguments_keep_word_boundaries_and_ignore_comments(self):
-        self.source("agent/acp/agents.cpp", """
-            static const std::vector<AgentPreset> presets = {
-                // {"old", "Earlier", {"absent"}, ""},
-                {"demo", "Demo", {"tool", "two words"}, "Use {login}; then run."},
-            };
-        """)
-        self.assertEqual(native_tables.read("builtin presets", self.root).rows,
-                         [("Demo", "tool 'two words'")])
-
     def test_only_a_resource_prefix_gets_a_path(self):
         self.source("agent/mcp/resources.h", """
             constexpr const char* kFirstUri = "local://first";

@@ -86,7 +86,7 @@ The class has the same public surface on every platform, and three implementatio
 
 The members an instrument uses:
 
-<!-- BEGIN checked cpp_headers members pool ExportablePool -->
+<!-- by hand: Only comments name some parameters of ExportablePool in sdk/instrument/platform/pool_cpu.hpp and pool_mac.hpp. -->
 | Member | Meaning |
 |---|---|
 | `ExportablePool(device_index)` | Creates the pool. |
@@ -94,7 +94,6 @@ The members an instrument uses:
 | `registry()` | The pool's `AllocRegistry`. |
 | `use()` | Returns a `Scope`. On CUDA, the pool receives allocations while the scope is active. You cannot copy or move the CUDA scope. The MPS and CPU implementations return an empty scope. |
 | `to_bridge(bridge, t)` | Finds the block of tensor `t` and imports it into the bridge once. The pool caches each result by base address, including refusals. The call returns a `BridgeRef` of `{alloc, offset}`. It returns nothing when the tensor is outside the pool or the app declines the import. |
-<!-- END checked cpp_headers members pool ExportablePool -->
 
 The returned `BridgeRef` goes to the `*_from_alloc` calls of [`caliper.tensor_bridge.v1_2`](services/caliper-tensor-bridge-v1.md). Release and import calls belong to the frame thread, and the destructor of the pool releases the imports it made. Torch may free a block from any thread. Thus the pool queues the release of the import of that block and drains the queue on the frame thread, in `to_bridge` and in the destructor.
 
