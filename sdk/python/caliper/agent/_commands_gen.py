@@ -546,6 +546,7 @@ class Transform(TypedDict):
     pool: NotRequired[Literal['mean', 'max', 'min']]
     columns: NotRequired[list[int]]
     max_points: NotRequired[int]
+    x: NotRequired[dict[str, Any]]
 
 
 SourceAddArgs = TypedDict("SourceAddArgs", {

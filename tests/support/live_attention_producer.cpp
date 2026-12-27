@@ -40,6 +40,7 @@
 #include "protocol/net/wire.h"
 #include "protocol/net/ws.h"
 #include "runtime/live/stream_url.h"
+#include "support/stream_file.h"
 
 #include <algorithm>
 #include <array>
@@ -422,8 +423,7 @@ std::string write_stream_file(const std::string& dir, uint16_t port, const std::
     const uint64_t now = (uint64_t)std::chrono::duration_cast<std::chrono::milliseconds>(
                              std::chrono::system_clock::now().time_since_epoch())
                              .count();
-    Json f = obj({{"version", Json(1)},
-                  {"pid", Json((int64_t)getpid())},
+    Json f = obj({{"pid", Json((int64_t)getpid())},
                   {"host", Json(std::string(host))},
                   {"session", Json(Producer::session())},
                   {"script", Json("attention_train.py")},
@@ -433,14 +433,15 @@ std::string write_stream_file(const std::string& dir, uint16_t port, const std::
                   {"control", Json(false)},
                   {"views", views}});
     const std::string path = folder + "/" + std::to_string((long)getpid()) + ".json";
-    const std::string text = f.dump() + "\n";
     // The file gets its name after its last byte, so a reader never sees a part of it.
     const std::string part = path + ".part";
     const int fd = ::open(part.c_str(), O_WRONLY | O_CREAT | O_TRUNC, 0600);
     if (fd < 0) return {};
-    const bool ok = ::write(fd, text.data(), text.size()) == (ssize_t)text.size();
-    ::close(fd);
+    const bool owned = caliper_test::own_stream_file(fd, f);
+    const std::string text = f.dump() + "\n";
+    const bool ok = owned && ::write(fd, text.data(), text.size()) == (ssize_t)text.size();
     if (!ok || std::rename(part.c_str(), path.c_str()) != 0) {
+        ::close(fd);
         ::unlink(part.c_str());
         return {};
     }

@@ -112,8 +112,9 @@ class _EvaluationCommand:
 
 class ControlsPort:
     """The transport of caliper._controls for one server (see the module
-    docstring). ``allow``: whether viewers may control. ``native``: the
-    server is caliper._net_native.NativeServer."""
+    docstring). ``allow``: whether viewers may control, at this server and
+    through a hub. ``native``: the server is
+    caliper._net_native.NativeServer."""
 
     def __init__(self, server, allow: bool, native: bool):
         self.server = server
@@ -203,11 +204,10 @@ class ControlsPort:
     def may_control(self, conn) -> bool:
         if isinstance(conn, _EvaluationCommand):
             conn = conn.link
-        return bool(getattr(conn, "may_control", False)) and not getattr(conn, "closed", True)
+        return self.allow and bool(getattr(conn, "may_control", False)) and not getattr(conn, "closed", True)
 
     def controllers(self) -> int:
-        return sum(1 for ln in list(self.server.producer.links)
-                   if getattr(ln, "may_control", False) and not ln.closed)
+        return sum(1 for ln in list(self.server.producer.links) if self.may_control(ln))
 
     def _route_available(self) -> bool:
         if self.server.closed:

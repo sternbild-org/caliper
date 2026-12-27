@@ -58,8 +58,10 @@ __all__ = ["Window", "WindowTransport"]
 _FRAME_INTERVAL = 1.0 / 60.0
 
 
-def _native():
+def _native(*, require_desktop: bool = False):
     from . import _native as n
+    if require_desktop:
+        n.require_desktop_session()
     return n
 
 
@@ -169,7 +171,8 @@ class Window:
         ring (SnapshotRing): The snapshot ring that feeds the core.
 
     Raises:
-        RuntimeError: When created off the main thread.
+        RuntimeError: When created off the main thread or when a native window
+            has no macOS desktop session. Use `caliper.offscreen()` without a desktop.
         ValueError: When `sync` is `True` without `offscreen`.
     """
 
@@ -182,7 +185,8 @@ class Window:
                                "(macOS AppKit/GLFW windows are main-thread only)")
         if sync and not offscreen:
             raise ValueError("sync=True needs offscreen=True")
-        n = _native()
+        # Refuse before we reserve the only core or create its data folder.
+        n = _native(require_desktop=not offscreen)
         self._owned_dir = None
         if data_dir is None:
             data_dir = os.environ.get(CALIPER_DATA_DIR)

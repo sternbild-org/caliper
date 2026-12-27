@@ -720,30 +720,31 @@ set_target_properties(caliper_gfx_tests PROPERTIES
 target_link_libraries(caliper_gfx_tests PRIVATE caliper_background)
 if(APPLE)
     target_link_libraries(caliper_gfx_tests PRIVATE caliper_background caliper_metal_backend)
-    set_source_files_properties(interface/gfx/gfx_tensor_bridge.cpp PROPERTIES
+    target_sources(caliper_gfx_tests PRIVATE interface/gfx/platform/gfx_tensor_bridge_mac.cpp)
+    set_source_files_properties(interface/gfx/platform/gfx_tensor_bridge_mac.cpp PROPERTIES
         COMPILE_OPTIONS "-x;objective-c++;-fobjc-arc")
     # The graphics layer's rows on Metal (src/compute/gfx), on the same renderer's device.
-    target_sources(caliper_gfx_tests PRIVATE interface/gfx/gfx_layer.cpp)
+    target_sources(caliper_gfx_tests PRIVATE interface/gfx/platform/gfx_layer_mac.cpp)
     target_link_libraries(caliper_gfx_tests PRIVATE caliper_gfx)
     target_include_directories(caliper_gfx_tests PRIVATE ${CMAKE_SOURCE_DIR}/third_party/stb)
-    set_source_files_properties(interface/gfx/gfx_layer.cpp PROPERTIES
+    set_source_files_properties(interface/gfx/platform/gfx_layer_mac.cpp PROPERTIES
         COMPILE_OPTIONS "-x;objective-c++;-fobjc-arc")
     # The scene view's rows: scenes from wire protocol 3.2 messages, applied to the live views'
     # scene view (src/runtime/live/live_scene.cpp, compiled in here as libcaliper compiles it).
     # A scene view draws its shapes with the library pieces, which only a build with the builder part has.
     if(CALIPER_WITH_BUILDER)
-        target_sources(caliper_gfx_tests PRIVATE interface/gfx/gfx_scene_view.cpp interface/gfx/gfx_scene_piece_form.cpp
+        target_sources(caliper_gfx_tests PRIVATE interface/gfx/platform/gfx_scene_view_mac.cpp interface/gfx/platform/gfx_scene_piece_form_mac.cpp
             ${CALIPER_SCENE_VIEW_SOURCES})
         target_link_libraries(caliper_gfx_tests PRIVATE caliper_scene caliper_net)
         target_compile_definitions(caliper_gfx_tests PRIVATE CALIPER_TEST_SOURCE_ROOT="${CMAKE_SOURCE_DIR}")
-        set_source_files_properties(interface/gfx/gfx_scene_view.cpp interface/gfx/gfx_scene_piece_form.cpp PROPERTIES
+        set_source_files_properties(interface/gfx/platform/gfx_scene_view_mac.cpp interface/gfx/platform/gfx_scene_piece_form_mac.cpp PROPERTIES
             COMPILE_OPTIONS "-x;objective-c++;-fobjc-arc")
-        set_source_files_properties(interface/gfx/gfx_scene_view.cpp PROPERTIES COMPILE_DEFINITIONS "CALIPER_MATCH_SUITE=\"scene_view\"")
+        set_source_files_properties(interface/gfx/platform/gfx_scene_view_mac.cpp PROPERTIES COMPILE_DEFINITIONS "CALIPER_MATCH_SUITE=\"scene_view\"")
     endif()
     # The colormap by keys through the layer: the texture path's compute form and the points'
     # vertex stage, from layer and imported buffers, against map_f32_to_rgba8.
-    target_sources(caliper_gfx_tests PRIVATE interface/gfx/gfx_colormap.cpp)
-    set_source_files_properties(interface/gfx/gfx_colormap.cpp PROPERTIES
+    target_sources(caliper_gfx_tests PRIVATE interface/gfx/platform/gfx_colormap_mac.cpp)
+    set_source_files_properties(interface/gfx/platform/gfx_colormap_mac.cpp PROPERTIES
         COMPILE_OPTIONS "-x;objective-c++;-fobjc-arc")
 endif()
 
@@ -752,7 +753,12 @@ endif()
 # Vulkan backend and the adapter that supplies its device allocations.
 if(WIN32)
     target_link_libraries(caliper_gfx_tests PRIVATE caliper_vulkan_backend caliper_device)
-    target_sources(caliper_gfx_tests PRIVATE interface/gfx/platform/test_import_win.cpp)
+    target_sources(caliper_gfx_tests PRIVATE interface/gfx/platform/test_import_win.cpp
+        interface/gfx/platform/gfx_tensor_bridge_win.cpp)
+endif()
+if(NOT APPLE)
+    # The Dock case stays registered even where the graphics matrix has no backend.
+    target_sources(caliper_gfx_tests PRIVATE interface/gfx/platform/dock_linux_win.cpp)
 endif()
 
 add_test(NAME caliper_gfx_tests COMMAND caliper_gfx_tests --test-suite-exclude=long)
@@ -799,7 +805,9 @@ set_target_properties(caliper_export_tests PROPERTIES
 target_link_libraries(caliper_export_tests PRIVATE caliper_background)
 if(APPLE)
     # ObjC++ + ARC for the Metal device query of the live cases.
-    set_source_files_properties(interface/test_export.cpp PROPERTIES
+    target_sources(caliper_export_tests PRIVATE interface/platform/test_export_mac.cpp)
+    target_include_directories(caliper_export_tests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
+    set_source_files_properties(interface/platform/test_export_mac.cpp PROPERTIES
         COMPILE_OPTIONS "-x;objective-c++;-fobjc-arc")
     if(CALIPER_WITH_TORCH)
         set_target_properties(caliper_export_tests PROPERTIES
@@ -870,7 +878,7 @@ add_executable(caliper_embed_tests interface/test_embed.cpp install/embed_c_chec
 if(APPLE)
     target_sources(caliper_embed_tests PRIVATE interface/platform/test_embed_mac.cpp)
 else()
-    target_sources(caliper_embed_tests PRIVATE interface/platform/test_embed_other.cpp)
+    target_sources(caliper_embed_tests PRIVATE interface/platform/test_embed_linux_win.cpp)
 endif()
 if(WIN32)
     target_sources(caliper_embed_tests PRIVATE interface/platform/stderr_win.cpp)
@@ -891,7 +899,7 @@ target_link_libraries(caliper_embed_tests PRIVATE
 # bridge + renderer (white-box) to byte-compare the tensor->texture upload the
 # embed core wired against the shared CPU reference (host_services.h,
 # tensor_bridge.h, renderer/host_renderer.h).
-target_include_directories(caliper_embed_tests PRIVATE ${CMAKE_SOURCE_DIR}/src)
+target_include_directories(caliper_embed_tests PRIVATE ${CMAKE_SOURCE_DIR}/src ${CMAKE_CURRENT_SOURCE_DIR})
 # The proxy fixture exercises the child protocol with a real Arrow stream.
 if(TARGET caliper_process_services)
     target_sources(caliper_embed_tests PRIVATE commands/test_service_proxies.cpp)
@@ -922,6 +930,16 @@ add_test(NAME caliper_embed_tests COMMAND caliper_embed_tests)
 set_tests_properties(caliper_embed_tests PROPERTIES ENVIRONMENT
     "CALIPER_DATA_DIR=${CMAKE_CURRENT_BINARY_DIR}/app-data/caliper_embed_tests")
 set_tests_properties(caliper_embed_tests PROPERTIES TIMEOUT 0 SKIP_RETURN_CODE 77 RESOURCE_LOCK gpu)
+
+# A host program can end with a live core. The test starts one and reads its exit code.
+add_executable(caliper_core_exit_host interface/core_exit_host.cpp)
+target_link_libraries(caliper_core_exit_host PRIVATE libcaliper caliper::sdk caliper_test_run_marker)
+set_target_properties(caliper_core_exit_host PROPERTIES CXX_STANDARD 17 CXX_STANDARD_REQUIRED ON)
+caliper_module_tests(core_exit KEEP_MAC SOURCES interface/test_core_exit.cpp
+    LIBS caliper_child_process caliper_stores caliper_test_run_marker)
+target_compile_definitions(caliper_core_exit_tests PRIVATE
+    CALIPER_CORE_EXIT_HOST="$<TARGET_FILE:caliper_core_exit_host>")
+add_dependencies(caliper_core_exit_tests caliper_core_exit_host)
 
 # ---------------------------------------------------------------------------
 # caliper_live_tests — the live-streaming attach (src/runtime/live, sdk/c/include/caliper/
@@ -1003,6 +1021,11 @@ set_tests_properties(caliper_gfx_views_tests PROPERTIES LABELS "gfx" TIMEOUT 0 S
 endif()
 endif()  # APPLE (live tests)
 
+# The hosted core needs a renderer object even for CPU data with no draw.
+if(TARGET caliper_catalog_providers_tests AND (TARGET caliper_metal_backend OR TARGET caliper_vulkan_backend))
+    target_sources(caliper_catalog_providers_tests PRIVATE interface/test_live_view_audio_grid.cpp)
+endif()
+
 # The instrument acceptance test (design/instruments.md, Acceptance Test): a script whose only
 # Caliper line is caliper.watch(model, optimizer), the hidden app attached to it, and caliper-mcp
 # as a child. tests/acceptance/instruments/driver.py runs tests/acceptance/instruments/transcript.jsonl through the MCP tools.
@@ -1027,6 +1050,15 @@ if(NOT WIN32 AND CALIPER_WITH_BUILDER)
         set_tests_properties(caliper_instrument_acceptance PROPERTIES LABELS "instruments;acceptance" TIMEOUT 0
             SKIP_RETURN_CODE 77 RESOURCE_LOCK "gpu;mnist")
     endif()
+endif()
+
+# The release job runs CTest before it builds the Python extensions. This
+# preflight needs neither the extensions nor the device fixtures in conftest.
+if(APPLE AND _acceptance_python)
+    add_test(NAME caliper_headless_native_py COMMAND "${_acceptance_python}" -m pytest --noconftest -q -p no:cacheprovider
+        "${CMAKE_SOURCE_DIR}/sdk/python/tests/test_headless_native.py")
+    set_tests_properties(caliper_headless_native_py PROPERTIES LABELS "embed" TIMEOUT 0
+        ENVIRONMENT "PYTHONPATH=${CMAKE_SOURCE_DIR}/sdk/python")
 endif()
 
 # The tests of Caliper Py with the hidden app of this build: a script serves a scene, and the app draws it and
@@ -1140,6 +1172,12 @@ if(NOT WIN32 AND CALIPER_WITH_BUILDER AND _acceptance_python)
         --app "$<TARGET_FILE:caliper>" --mcp "$<TARGET_FILE:caliper-mcp>" --python "${_acceptance_python}"
         --work "${CMAKE_CURRENT_BINARY_DIR}/chart-history-work" --ctest)
     set_tests_properties(caliper_chart_history_acceptance PROPERTIES LABELS "mnist;ui;acceptance" TIMEOUT 0
+        SKIP_RETURN_CODE 77 RESOURCE_LOCK "gpu;mnist")
+
+    add_test(NAME caliper_automatic_launch_acceptance COMMAND "${_acceptance_python}"
+        "${CMAKE_SOURCE_DIR}/tests/interface/automatic_launch.py"
+        "$<TARGET_FILE:caliper>" "$<TARGET_FILE:caliper-mcp>")
+    set_tests_properties(caliper_automatic_launch_acceptance PROPERTIES LABELS "mnist;ui;acceptance" TIMEOUT 0
         SKIP_RETURN_CODE 77 RESOURCE_LOCK "gpu;mnist")
 
     add_test(NAME caliper_demo_run_again_acceptance COMMAND "${_acceptance_python}"
