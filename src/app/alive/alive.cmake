@@ -72,17 +72,17 @@ if(BUILD_TESTS AND TARGET doctest::doctest)
             add_test(NAME caliper_alive_${_name} COMMAND caliper_alive_tests "--test-case=${_alive_${_name}_case}")
             set_tests_properties(caliper_alive_${_name} PROPERTIES LABELS "builder;live_session"
                 TIMEOUT 0 RESOURCE_LOCK gpu SKIP_RETURN_CODE 77
-                ENVIRONMENT "CALIPER_AGENT_OFFLINE=1;CALIPER_DATA_DIR=${CMAKE_CURRENT_BINARY_DIR}/app-data/caliper_alive_${_name}")
+                ENVIRONMENT "${CALIPER_ENV_AGENT_OFFLINE}=1;CALIPER_DATA_DIR=${CMAKE_CURRENT_BINARY_DIR}/app-data/caliper_alive_${_name}")
         endforeach()
     endif()
     add_test(NAME caliper_alive COMMAND caliper_alive_tests ${_alive_test_args})
     set_tests_properties(caliper_alive PROPERTIES LABELS "builder" TIMEOUT 0
-        ENVIRONMENT "CALIPER_AGENT_OFFLINE=1;CALIPER_DATA_DIR=${CMAKE_CURRENT_BINARY_DIR}/app-data/caliper_alive")
+        ENVIRONMENT "${CALIPER_ENV_AGENT_OFFLINE}=1;CALIPER_DATA_DIR=${CMAKE_CURRENT_BINARY_DIR}/app-data/caliper_alive")
     if(TARGET caliper-alive-shot)
         add_test(NAME caliper_alive_shot COMMAND caliper-alive-shot --scenario overview
             --out ${CMAKE_CURRENT_BINARY_DIR}/alive-overview-shot.png)
         set_tests_properties(caliper_alive_shot PROPERTIES LABELS "builder" TIMEOUT 0 RESOURCE_LOCK gpu
-            ENVIRONMENT "CALIPER_AGENT_OFFLINE=1" SKIP_REGULAR_EXPRESSION "caliper_alive_shot skipped")
+            ENVIRONMENT "${CALIPER_ENV_AGENT_OFFLINE}=1" SKIP_REGULAR_EXPRESSION "caliper_alive_shot skipped")
     endif()
     if(_alive_python AND EXISTS "${_alive_python}")
         add_test(NAME caliper_launch_stages_py
@@ -90,7 +90,7 @@ if(BUILD_TESTS AND TARGET doctest::doctest)
                 -o "cache_dir=${CMAKE_CURRENT_BINARY_DIR}/pytest-cache-launch-stages")
         # The conftest.py of these tests asks Torch for Metal, which opens the device.
         set_tests_properties(caliper_launch_stages_py PROPERTIES LABELS "builder" TIMEOUT 0 RESOURCE_LOCK gpu
-            ENVIRONMENT "PYTHONPATH=${CMAKE_SOURCE_DIR}/sdk/python;CALIPER_AGENT_OFFLINE=1")
+            ENVIRONMENT "PYTHONPATH=${CMAKE_SOURCE_DIR}/sdk/python;${CALIPER_ENV_AGENT_OFFLINE}=1")
     endif()
 endif()
 
