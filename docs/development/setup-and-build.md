@@ -136,7 +136,7 @@ The tables show the declared defaults and initial cache values. Preset settings,
 | `CALIPER_TORCH_DIR` | `$ENV{CALIPER_TORCH_DIR}` | Uses a local LibTorch root or CMake prefix and skips the shared-cache download |
 | `CALIPER_LIBTORCH_CACHE_DIR` | `$ENV{CALIPER_LIBTORCH_CACHE_DIR}` | Sets the shared LibTorch cache folder across checkouts and worktrees. The fallback is `~/.cache/caliper/libtorch`. |
 | `CALIPER_BUILDER_TEST_PYTHON` | `""` | Python interpreter for loader, session, and Caliper AI (`caliper-agent`) tests. CMake detects the interpreter when the value is empty. |
-| `CALIPER_ACCEPTANCE_PYTHON` | `""` | Python interpreter with `torch` and Caliper Py for acceptance and runner tests. An empty value uses the test interpreter. |
+| `CALIPER_ACCEPTANCE_PYTHON` | `""` | Python interpreter with `torch` and Caliper Py for acceptance and runner tests. If empty, CMake uses the builder test interpreter or the Python interpreter that it finds. |
 | `CALIPER_PACKAGED_STAGED` | `""` | A staged `Caliper.app` that holds its caliper wheel, for the packaged-app acceptance |
 | `CALIPER_PACKAGED_WHEEL` | `""` | A prebuilt caliper wheel for the packaged-app acceptance |
 | `CALIPER_CPP_PROBE_DIR` | `${CMAKE_BINARY_DIR}/cpp-probe` | Work folder of the `caliper_cpp_install` test |
@@ -374,6 +374,7 @@ A single list omits files that only another platform uses.
 
 The table lists the full pages from registry handlers and the inputs for [Piece Format](../reference/piece-format.md) and [UI Call Card](../reference/ui-call-card.md).
 The registry generator also writes command files from `registry/commands.toml`.
+The piece generator uses `src/protocol/caliper_codes.gen.h` when the file exists.
 [Generated Files and Manual Mirrors](code-conventions.md#generated-files-and-manual-mirrors) lists the other generated files.
 
 <!-- BEGIN generated build generators -->

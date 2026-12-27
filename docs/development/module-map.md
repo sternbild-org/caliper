@@ -126,6 +126,8 @@ The command table in `registry/commands.toml` defines the typed commands. `tools
 
 The library in `src/compute/programs/library/` holds shared WGSL modules in `lib/` and built-in pieces in `pieces/`. The modules are `camera`, `colormap`, `easing` and `pick`. Each piece version has a `piece.toml` manifest. The native and WebAssembly builds use `src/compute/programs/programs_text.cmake` for the library.
 
+The Targets column lists the libraries and executables that each module declares directly in its `CMakeLists.txt`. Test helpers can add other targets.
+
 <!-- BEGIN checked build modules -->
 | Module | Example Header | Targets | Role |
 |---|---|---|---|

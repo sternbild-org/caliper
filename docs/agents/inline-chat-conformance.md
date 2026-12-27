@@ -72,7 +72,7 @@ CALIPER_CONFORMANCE_REAL=1 caliper-agent-conformance --python <python> --preset 
 |---|---|
 | `--python` | Required. `PATH` to a Python interpreter with the sidecar dependencies. |
 | `--scripted` | Use `pass` or `fail` to test the suite with scripted task answers in place of model calls. |
-| `--preset` | Provider preset `ID`, as for the agent. Use `--model` to override the default model of the preset. |
+| `--preset` | Provider preset `ID`, as for the agent. For the Claude preset, use `--model` to override the default. |
 | `--provider` | Use `claude` or `openai-compatible` as the provider, as for the agent. For a model server, pass its URL with `--base-url`. |
 | `--base-url` | `URL` of the model server. Pass it as a separate option. |
 | `--model` | Model `ID` as the server reports it. |
@@ -82,7 +82,7 @@ CALIPER_CONFORMANCE_REAL=1 caliper-agent-conformance --python <python> --preset 
 | `--out` | `DIR` for the result files. The default is the current directory (`.`). |
 | `--work` | `DIR` for the fixture workspace. The default is `conformance-work` in the output folder. |
 | `--timeout` | Stall timeout in seconds (300 by default). The suite also checks elapsed time when the event wait returns without an event. |
-| `--assume-vision` | Use `yes` or `no` to set whether the suite assumes vision support. The default is `yes`. |
+| `--assume-vision` | Use `yes` or `no` to set the vision capability for scripted runs. The default is `yes`. |
 | `--server` | Server name and version as `TEXT` for the result file. |
 | `--quantization` | Model quantization as `TEXT` for the result file. |
 <!-- END checked build conformance options -->
