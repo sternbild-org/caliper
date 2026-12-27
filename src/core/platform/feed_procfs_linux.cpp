@@ -1,5 +1,5 @@
 // The host starts and stops one Linux sampler. It borrows the store until
-// stop joins the thread. Each unavailable counter leaves a gap in its series.
+// stop joins the thread. An unavailable counter reports zero without a sample.
 #include "core/platform/feed_provider.h"
 #include "core/platform/system_feed.h"
 #include "protocol/base/machine_budget.h"
@@ -15,6 +15,7 @@
 #include <sstream>
 #include <string>
 #include <thread>
+#include <utility>
 
 namespace caliper_host {
 namespace {
@@ -84,11 +85,14 @@ std::optional<float> read_memory() {
 struct Provider {
     std::promise<void> stop;
     std::thread sampler;
+    FeedReadResult on_read;
 
     void shutdown() {
-        if (!sampler.joinable()) return;
-        stop.set_value();
-        sampler.join();
+        if (sampler.joinable()) {
+            stop.set_value();
+            sampler.join();
+        }
+        on_read = {};
     }
 
     ~Provider() { shutdown(); }
@@ -100,29 +104,32 @@ Provider& provider() {
     return instance;
 }
 
-void sample(FeedStore& store, std::optional<CpuTicks> cpu, bool memory, std::future<void> stop) try {
+void sample(FeedStore& store, std::optional<CpuTicks> cpu, bool memory,
+            std::future<void> stop, const FeedReadResult& on_read) try {
     using namespace std::chrono;
     // The first CPU percentage needs a full interval after the baseline.
     while (stop.wait_for(milliseconds(kPeriodMs)) == std::future_status::timeout) {
         const auto time = duration_cast<nanoseconds>(steady_clock::now().time_since_epoch()).count();
+        auto report = [&](const char* id, std::optional<float> value) {
+            const uint64_t seq = value ? store.push(id, time, *value) : 0;
+            if (on_read) on_read(id, seq);
+        };
         if (cpu) {
+            std::optional<float> value;
             if (auto ticks = read_cpu()) {
-                if (auto value = utilization(*cpu, *ticks))
-                    store.push(system_feed::cpu.id, time, *value);
+                value = utilization(*cpu, *ticks);
                 cpu = ticks;
             }
+            report(system_feed::cpu.id, value);
         }
-        if (memory) {
-            if (auto value = read_memory())
-                store.push(system_feed::memory.id, time, *value);
-        }
+        if (memory) report(system_feed::memory.id, read_memory());
     }
 } catch (const std::exception& error) {
     std::fprintf(stderr, "[feed] Linux sampler stopped: %s\n", error.what());
 }
 } // namespace
 
-void feed_provider_start(FeedStore& store) try {
+void feed_provider_start(FeedStore& store, FeedReadResult on_read) try {
     auto& current = provider();
     if (current.sampler.joinable()) return;
 
@@ -134,7 +141,9 @@ void feed_provider_start(FeedStore& store) try {
         {system_feed::memory, memory},
     });
     current.stop = std::promise<void>{};
-    current.sampler = std::thread(sample, std::ref(store), cpu, memory, current.stop.get_future());
+    current.on_read = std::move(on_read);
+    current.sampler = std::thread(sample, std::ref(store), cpu, memory,
+                                  current.stop.get_future(), std::cref(current.on_read));
 } catch (const std::exception& error) {
     std::fprintf(stderr, "[feed] Linux sampler could not start: %s\n", error.what());
 }

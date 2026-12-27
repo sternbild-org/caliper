@@ -298,7 +298,7 @@ It counts each directive once, even when a condition spans lines or names more t
 An OS suffix on a file name gives no exemption because shared folders must stay independent of the OS.
 
 Every include and import must pass, and those checks have no exceptions.
-The platform check rejects a condition that the base does not have, because [Enforced Boundaries](../roadmap/plan.md#enforced-boundaries) still removes the present ones.
+The platform check rejects a condition that the base does not have. No condition remains, and the last item of [Enforced Boundaries](../roadmap/plan.md#enforced-boundaries) removes the comparison with the base.
 It counts the uses of the text of each condition at the base commit and in the tree, and it fails when a count rises.
 The path is not part of the count, thus a move, a split or a removal passes with no other edit.
 The message names each new condition and the files that gained a use.

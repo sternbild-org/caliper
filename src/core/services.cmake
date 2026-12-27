@@ -112,7 +112,9 @@ if(BUILD_TESTS)
     else()
         target_sources(caliper_platform_tests PRIVATE src/core/platform/tests/test_feed_linux.cpp)
         if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
-            target_sources(caliper_platform_tests PRIVATE src/core/platform/tests/test_procfs_feed_linux.cpp)
+            target_sources(caliper_platform_tests PRIVATE
+                src/core/platform/tests/test_procfs_feed_linux.cpp
+                src/core/platform/tests/test_feed_read_linux.cpp)
         endif()
     endif()
 
