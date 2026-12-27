@@ -2,12 +2,14 @@
 // The command owns its resources. The signal handler can stop the active hub.
 #include "cli/cli.h"
 #include "cli/new_template.h"
+#include "core/platform/signal_handler.h"
 #include "protocol/caliper_versions.gen.h"
 #include "protocol/net/hub.h"
 #include "protocol/net/json.h"
 #include <atomic>
 #include <iterator>
 #include <cctype>
+#include <cerrno>
 #include <chrono>
 #include <csignal>
 #include <cstdint>
@@ -609,8 +611,12 @@ std::atomic<caliper_net::Hub*>& serving_hub() {
     static std::atomic<caliper_net::Hub*> hub{nullptr};
     return hub;
 }
+static_assert(std::atomic<caliper_net::Hub*>::is_always_lock_free, "a signal handler reads the hub");
 extern "C" void caliper_serve_on_signal(int) {
+    // Hub::stop() sends a byte, and a refused send changes the errno of the interrupted code.
+    const int error = errno;
     if (caliper_net::Hub* h = serving_hub().load()) h->stop();
+    errno = error;
 }
 
 } // namespace cli_detail
@@ -647,8 +653,8 @@ int run_serve(const CommandLine& cl, const CliContext& ctx, std::ostream& out,
     // The signals stop the hub from before its file exists until the file is gone. A reader can answer
     // the last line below at once, and a stop before run() ends run() at its start.
     cli_detail::serving_hub().store(&hub);
-    auto old_int = std::signal(SIGINT, cli_detail::caliper_serve_on_signal);
-    auto old_term = std::signal(SIGTERM, cli_detail::caliper_serve_on_signal);
+    const auto old_int = caliper::platform::set_signal_handler(SIGINT, cli_detail::caliper_serve_on_signal);
+    const auto old_term = caliper::platform::set_signal_handler(SIGTERM, cli_detail::caliper_serve_on_signal);
     std::string hub_text;
     if (!ctx.hub_file.empty()) {
         const long pid = caliper::platform::process_id();
@@ -673,8 +679,8 @@ int run_serve(const CommandLine& cl, const CliContext& ctx, std::ostream& out,
 
     hub.run();
     if (!hub_text.empty()) caliper_net::remove_hub_file(ctx.hub_file, hub_text);
-    std::signal(SIGINT, old_int);
-    std::signal(SIGTERM, old_term);
+    caliper::platform::restore_signal_action(old_int);
+    caliper::platform::restore_signal_action(old_term);
     cli_detail::serving_hub().store(nullptr);
     out << "hub stopped" << std::endl;
     return 0;

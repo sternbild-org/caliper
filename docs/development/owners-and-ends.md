@@ -201,6 +201,14 @@ A process that gets SIGKILL as the first step runs no release of its own. The ta
 | Settings, login shell and CLI probes, feature and demo installers | The worker sends SIGTERM to the process group and collects the exit status. | The owner uses the subprocess grace period before it forces a stop. |
 | Processes in acceptance tests | The driver sends SIGTERM to a child and waits for its exit. For a surviving descendant, it registers a kernel exit watch first. | The quarantine test sends SIGKILL to cause the crash that it checks. A hidden app still has a window and a layer. |
 
+### Signal Handlers
+
+`set_signal_handler` in `src/core/platform/signal_handler.h` installs each stop handler of the product: `caliper serve`, the frame loops of Caliper App and `caliper shot --api`, the headless mode of `caliper-viewer`, and `caliper-acp-harness`. New code installs a handler function through it and not with `std::signal`. The signal then has the same action as after `std::signal` on macOS and on Linux with glibc. The function returns the complete earlier action, and `restore_signal_action` puts that action back. Code that needs other flags calls `sigaction` itself, as the crash guard does (`src/core/platform/crash_guard_posix.cpp`).
+
+The reason is ThreadSanitizer on macOS. Its runtime holds a signal back while the thread is inside the runtime, but only for a handler that `sigaction` installs. A handler that `std::signal` installs runs at once, also when its thread holds a lock of the runtime. An atomic operation in the handler then waits for that lock on the same thread, and the process does not end. A build without ThreadSanitizer does not have this lock.
+
+A handler function does only work that is safe in a signal handler. Each atomic object that it uses has a `static_assert` that the object is always lock-free. A handler that calls a function which can change `errno` puts the earlier value back.
+
 ### Autorelease Pools
 
 The Metal renderer opens a pool in `new_frame_with_input`, in `render` and in the canvas calls. The scene backend opens one in each submit. The frame loop of `src/app/application/frame_loop.cpp` opens no pool around the frame body. The update calls of a live stream (`colormap_compute_from`, `blit_u8_from`, `order_after_producer`), the texture and buffer calls of the scene backend, and the texture of an instrument surface make autoreleased Metal objects outside these pools. The read did not determine if an outer pool exists above the frame loop.

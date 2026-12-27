@@ -273,6 +273,7 @@ private:
     struct Impl;
     std::unique_ptr<Impl> impl_;
     std::atomic<bool> stop_{false};
+    static_assert(std::atomic<bool>::is_always_lock_free, "a signal handler can call stop()");
 };
 
 // ---- the session token and the hub file (caliper serve) ----------------------------

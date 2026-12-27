@@ -43,7 +43,12 @@ endfunction()
 
 # The app and the shot command share the signal handler and its frame request.
 caliper_module_tests(shell SOURCES ../src/app/shell/tests/test_stop_request.cpp
-    ../src/app/shell/stop_request.cpp LIBS caliper_app_paths)
+    ../src/app/shell/stop_request.cpp LIBS caliper_app_paths caliper_signal_handler)
+if(WIN32)
+    target_sources(caliper_shell_tests PRIVATE ../src/app/shell/tests/platform/installed_handler_win.cpp)
+else()
+    target_sources(caliper_shell_tests PRIVATE ../src/app/shell/tests/platform/installed_handler_posix.cpp)
+endif()
 
 # The instrument startup test restores a UI checkpoint after a fault.
 caliper_module_tests(crash_guard KEEP_MAC SOURCES commands/test_crash_guard.cpp

@@ -62,6 +62,7 @@
 #include <caliper/live.h>
 #include <caliper/live_views.h>
 
+#include "core/platform/signal_handler.h"
 #include "runtime/embed/embed_core.h"      // the attached stream and its round-trip time
 #include "runtime/embed/render_stats.h"   // copy counters and frame statistics (host-internal)
 #include "protocol/base/process_alive_posix.h"
@@ -709,8 +710,8 @@ static void on_stop(int) { g_stop.store(true, std::memory_order_relaxed); }
 static bool stop_requested() { return g_stop.load(std::memory_order_relaxed); }
 
 static int run_headless() {
-    signal(SIGTERM, on_stop);
-    signal(SIGINT, on_stop);
+    caliper::platform::set_signal_handler(SIGTERM, on_stop);
+    caliper::platform::set_signal_handler(SIGINT, on_stop);
     const std::string dir = make_private_root();
     g_core = make_core(dir);
     if (!g_core) { std::fprintf(stderr, "[caliper-viewer] core create failed\n"); return 3; }
