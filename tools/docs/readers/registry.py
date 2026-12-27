@@ -1,11 +1,13 @@
 """Read the registry declarations and the public guides' copies of their limits."""
 
+import ast
 import json
 import re
 import tomllib
 from fnmatch import fnmatchcase
 from pathlib import Path
 
+from tools.boundaries.native_source import STRING_LITERAL, strip_comments
 from tools.docs.generate_piece_reference import SCHEMA_REL
 from tools.docs.readers import Table
 from tools.registry import registry as program
@@ -100,10 +102,42 @@ def inputs(root, pin):
     return Table(("Input", "Type", "Rank", "Title and Dimensions"), rows, [source], {"Input", "Type"})
 
 
+def agents(root):
+    source = "src/agent/acp/agents.cpp"
+    text = strip_comments((root / source).read_text(encoding="utf-8"))
+    presets = re.search(r"static const std::vector<AgentPreset>\s+\w+\s*=\s*({.*?})\s*;", text, re.S)
+    if not presets:
+        raise ValueError(f"{source}: missing agent presets")
+    # Only braces outside the string literals delimit lists.
+    brackets = {"{": "[", "}": "]"}
+    literal = re.sub(STRING_LITERAL.pattern + r"|[{}]", lambda m: brackets.get(m[0], m[0]), presets[1])
+    try:
+        rows = [(label, " ".join(argv)) for _, label, argv, _ in ast.literal_eval(literal)]
+    except (SyntaxError, ValueError, TypeError) as error:
+        raise ValueError(f"{source}: expected literal agent presets") from error
+    return Table(("Agent", "Launch Command"), rows, [source], {"Launch Command"})
+
+
+def mcp_options(root):
+    source = "src/agent/mcp/main.cpp"
+    text = strip_comments((root / source).read_text(encoding="utf-8"))
+    # The first literal declares the server options. Later lines describe the service.
+    synopsis = re.search(r'static const std::string\s+\w+\s*=\s*"usage: caliper-mcp ([^"\n]+)\\n"', text)
+    option = r"\[(--[\w-]+) ([^\[\]]+)\]"
+    if not synopsis or not re.fullmatch(rf"(?:{option}\s*)+", synopsis[1]):
+        raise ValueError(f"{source}: expected the MCP option synopsis")
+    rows = [(flag, value.replace("|", " or ")) for flag, value in re.findall(option, synopsis[1])]
+    return Table(("Option", "Argument"), rows, [source], {"Option"})
+
+
 def read(name: str, root: Path) -> Table:
     kind, _, family = name.partition(" ")
     if name == "targets":
         table = targets(root)
+    elif name == "agents":
+        table = agents(root)
+    elif name == "mcp-options":
+        table = mcp_options(root)
     elif name == "resources":
         source = "src/agent/mcp/resources.h"
         header = (root / source).read_text(encoding="utf-8")

@@ -244,6 +244,7 @@ If a library launch returns HTTP `409` with the error `The previous instrument p
 
 Both `GET /v0/capture.png` and `capture.frame` return an opaque PNG. Caliper App and a browser with the browser access token receive the whole window. Each other client receives only the content of the page, and this includes a script with the API token. The image excludes the page bar, the status bar, the jobs tray, Activity, chat and approval cards. The rest of the image has the background color.
 
+<!-- by hand: Each page decides which content to draw for a capture. -->
 | Page | Content in the Image |
 |---|---|
 | Landing screen | None |

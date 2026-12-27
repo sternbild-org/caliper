@@ -22,6 +22,7 @@ Before opening the session, the app begins a stacked preview of the open bluepri
    "scope": ["blueprint.get", "panel.patch"]}}}}
 ```
 
+<!-- by hand: The app selects the fields for each target kind, and the agent checks them. -->
 | Target | Fields |
 |---|---|
 | A panel | `{"kind": "panel", "panel": <panel id>}` |
@@ -97,12 +98,13 @@ The answer to `session/prompt` carries the stop reason. Under `_meta.caliper`, i
                        "widget": {"preview": "widget-curves", "edits": 1, "handoff": null, "limit": false}}}}
 ```
 
+<!-- by hand: The agent uses the result of each turn to set the edit count and limit flag. -->
 | Field | Meaning |
 |---|---|
 | `preview` | The session preview id |
 | `edits` | Number of edits in this prompt that changed the preview |
 | `handoff` | `null`, or `{"kind", "reason"}` when the request belongs in the side chat |
-| `limit` | Whether the prompt stopped at its limit |
+| `limit` | The turn reached the request or tool limit, or the context was full. A provider output limit alone does not set this flag. |
 
 **Handoff.** When a request does not fit the target or tools, the model calls the session tool `handoff` with a `kind` (`build_from_scratch`, `loader`, `project_code`, `explanation`, `another_target`, or `outside_scope`) and one sentence. The prompt ends at once with `end_turn`, and the `handoff` field populates. A thought with `_meta.caliper.status` `handoff` carries the same kind and sentence.
 
