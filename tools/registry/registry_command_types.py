@@ -26,6 +26,11 @@ import re
 from dataclasses import dataclass
 from typing import Any
 
+if __package__:
+    from .registry_markdown import md_code
+else:
+    from registry_markdown import md_code
+
 SCALARS = ("string", "integer", "number", "boolean")
 # A keyword constrains the values of these JSON types only.
 BRANCH_KEYWORDS = {
@@ -143,7 +148,7 @@ def label(t: Type) -> str:
     if t.kind == "any":
         return "any value"
     if t.enum is not None:
-        return "one of " + ", ".join(f"`{json.dumps(value)}`" for value in t.enum)
+        return "one of " + ", ".join(md_code(json.dumps(value)) for value in t.enum)
     return t.kind
 
 

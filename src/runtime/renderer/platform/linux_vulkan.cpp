@@ -8,7 +8,10 @@
 #include "compute/device/device_adapter.h"
 #include "runtime/renderer/linux_vulkan_targets.h"
 #include "runtime/renderer/vulkan_display.h"
+#include "runtime/renderer/vulkan_tensors.h"
 #include "runtime/ui/frame_textures.h"
+
+#include <caliper/services/tensor_bridge_v1_2.h>
 
 #define GLFW_INCLUDE_NONE
 #include <GLFW/glfw3.h>
@@ -24,6 +27,7 @@
 #include <mutex>
 #include <unordered_map>
 #include <utility>
+#include <vector>
 
 namespace caliper_host {
 namespace {
@@ -106,12 +110,6 @@ struct Sample {
     uint64_t last_use = 0;
 };
 
-struct Texture {
-    int width, height;
-    gpu::Texture handle;
-    uint64_t id;
-};
-
 struct Readback {
     gpu::VulkanBuffer bytes;
     VkExtent2D size{};
@@ -140,10 +138,11 @@ struct Rendering {
     uint64_t submitted = 0;
     uint64_t completed = 0;
     std::shared_ptr<gpu::Backend> graphics;
+    std::unique_ptr<VulkanTensors> tensors;  // null: tensors copy through host memory
     std::unique_ptr<VulkanSlotRenderer> slots;
     std::unordered_map<VkImageView, uint64_t> descriptors;
     std::unordered_map<uint64_t, Sample> samples;
-    std::unordered_map<uint64_t, Texture> textures;
+    std::unordered_map<uint64_t, VulkanTexture> textures;
     Readback readback;
 
     Rendering(std::shared_ptr<Display> owner, GLFWwindow* w, VkSurfaceKHR surface)
@@ -157,6 +156,7 @@ struct Rendering {
             ImGui_ImplVulkan_RemoveTexture(reinterpret_cast<VkDescriptorSet>(entry.first));
         samples.clear();
         slots.reset();
+        tensors.reset();
         for (auto& entry : textures) graphics->release(entry.second.handle);
         graphics.reset();
         if (backend) {
@@ -178,6 +178,9 @@ struct Rendering {
         std::string error;
         graphics = gpu::make_vulkan_graphics(display->device, sink, &error);
         if (!graphics) throw std::runtime_error(error);
+        std::string reason;
+        tensors = VulkanTensors::create(display->device, *graphics, sink, reason);
+        if (!tensors) std::fprintf(stderr, "[vulkan] Tensors copy through host memory. %s\n", reason.c_str());
         targets.init();
         if (window) glfwGetFramebufferSize(window, &w, &h);
         if (w > 0 && h > 0)
@@ -249,6 +252,7 @@ struct Rendering {
     void collect() {
         graphics->poll();
         if (gpu::vulkan_device_lost(*graphics)) check(VK_ERROR_DEVICE_LOST, "Vulkan graphics");
+        if (tensors) tensors->collect(completed);
         Dispatch dispatch(display.get());
         // A scene or held replay may keep an ID long after its first sample.
         // Keep one owner here until both the client and the final UI read end.
@@ -301,6 +305,11 @@ struct Rendering {
             for (auto* tex : atlas->TexList)
                 if (tex->Status != ImTextureStatus_OK) ImGui_ImplVulkan_UpdateTexture(tex);
         }
+        if (tensors)
+            for (auto* list : data->CmdLists)
+                for (auto& command : list->CmdBuffer)
+                    if (!command.UserCallback && !command.TexRef._TexData)
+                        command.TexRef._TexID = tensors->draw(command.TexRef._TexID, submitted + 1);
         draw_with_texture_timings(data, ImGui_ImplVulkan_UpdateTexture, [&] {
             ImGui_ImplVulkan_RenderDrawData(data, cmd);
         });
@@ -350,12 +359,36 @@ struct Rendering {
         work.pCommandBuffers = &cmd;
         const VkPipelineStageFlags wait = via_color ? VK_PIPELINE_STAGE_TRANSFER_BIT
                                                      : VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT;
+        std::vector<VkSemaphore> waits, signals;
+        std::vector<VkPipelineStageFlags> stages;
+        std::vector<uint64_t> wait_values, signal_values;  // Vulkan ignores the values of the window's semaphores
         if (acquired) {
-            work.waitSemaphoreCount = work.signalSemaphoreCount = 1;
-            work.pWaitSemaphores = &frame.acquired;
-            work.pWaitDstStageMask = &wait;
-            work.pSignalSemaphores = &acquired->present;
+            waits.push_back(frame.acquired);
+            stages.push_back(wait);
+            wait_values.push_back(0);
+            signals.push_back(acquired->present);
+            signal_values.push_back(0);
         }
+        VkTimelineSemaphoreSubmitInfo timeline{VK_STRUCTURE_TYPE_TIMELINE_SEMAPHORE_SUBMIT_INFO};
+        if (tensors) {
+            for (const auto& update : tensors->take_waits()) {
+                waits.push_back(update.first);
+                stages.push_back(VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT);
+                wait_values.push_back(update.second);
+            }
+            signals.push_back(tensors->frames());
+            signal_values.push_back(submitted + 1);
+            timeline.waitSemaphoreValueCount = uint32_t(wait_values.size());
+            timeline.pWaitSemaphoreValues = wait_values.data();
+            timeline.signalSemaphoreValueCount = uint32_t(signal_values.size());
+            timeline.pSignalSemaphoreValues = signal_values.data();
+            work.pNext = &timeline;
+        }
+        work.waitSemaphoreCount = uint32_t(waits.size());
+        work.pWaitSemaphores = waits.data();
+        work.pWaitDstStageMask = stages.data();
+        work.signalSemaphoreCount = uint32_t(signals.size());
+        work.pSignalSemaphores = signals.data();
         check(vk.vkResetFences(d.device, 1, &frame.fence), "vkResetFences");
         check(vk.vkQueueSubmit(d.queue, 1, &work, frame.fence), "vkQueueSubmit");
         frame.serial = ++submitted;
@@ -479,7 +512,7 @@ public:
         if (!r_ || !failure_.empty() || w <= 0 || h <= 0) return 0;
         auto& g = *r_->graphics;
         const auto texture = g.create_texture({uint32_t(w), uint32_t(h), gpu::Format::RGBA8Unorm,
-            gpu::kSampled | gpu::kCopyDstTex | gpu::kCopySrcTex, "caliper.texture"});
+            gpu::kSampled | gpu::kStorageTex | gpu::kCopyDstTex | gpu::kCopySrcTex, "caliper.texture"});
         if (!texture) return 0;
         // The graphics backend clears an unwritten kCopyDstTex on first sample.
         const uint64_t id = g.imgui_texture_id(texture);
@@ -487,7 +520,7 @@ public:
             g.release(texture);
             return 0;
         }
-        r_->textures.emplace(texture.id, Texture{w, h, texture, id});
+        r_->textures.emplace(texture.id, VulkanTexture{w, h, texture, id});
         return texture.id;
     }
 
@@ -504,26 +537,67 @@ public:
         const auto& t = it->second;
         // The gfx write hook records a refused upload on the image. Check
         // that the backend can sample this write before reporting success.
-        return w == t.width && h == t.height && r_->graphics->write_texture(t.handle, data, uint32_t(w) * 4) &&
-               r_->graphics->imgui_texture_id(t.handle) == t.id;
+        if (w != t.width || h != t.height || !r_->graphics->write_texture(t.handle, data, uint32_t(w) * 4) ||
+            r_->graphics->imgui_texture_id(t.handle) != t.id) return false;
+        if (r_->tensors) r_->tensors->show_layer(t);
+        return true;
     }
 
     void retire_texture(uint64_t tex) override {
         if (!r_) return;
         const auto it = r_->textures.find(tex);
         if (it == r_->textures.end()) return;
+        if (r_->tensors) r_->tensors->retire(it->second);
         r_->graphics->release(it->second.handle);
         r_->textures.erase(it);
     }
 
-    // The ordinary tensor bridge uses its CPU conversion. Local CUDA slots
-    // go through VulkanSlotRenderer and never grant public import capabilities.
-    bool tex_update_from_device(uint64_t, const CaliperTensor&, const uint32_t*, float, float) override {
-        return false;
+    // Without a paired device the tensor bridge converts on the CPU.
+    unsigned tensor_imports() const override { return paired() ? caliper::device::Export::SharedHandle : 0; }
+    CaliperDeviceKind interop_device() const override { return paired() ? r_->tensors->device() : CALIPER_DEV_CPU; }
+    bool honors_stream_ordered_handoff() const override { return paired(); }
+    bool supports_external_import() const override { return paired(); }
+    const char* last_device_path() const override {
+        return paired() ? r_->tensors->last_path() : HostRenderer::last_device_path();
+    }
+
+    bool tex_update_from_device(uint64_t tex, const CaliperTensor& tensor, const uint32_t* lut, float vmin,
+                                float vmax) override {
+        const auto* t = tensor_target(tex);
+        return t && r_->tensors->update(*t, tensor, lut, vmin, vmax);
+    }
+
+    bool alloc_device_shared(uint64_t tex, uint64_t bytes, void** out) override {
+        const auto* t = tensor_target(tex);
+        if (t && out) *out = r_->tensors->allocate(*t, bytes);
+        return t && out && *out;
+    }
+
+    uint64_t import_external_allocation(void* handle, uint64_t bytes, uint32_t type) override {
+        if (!paired() || !failure_.empty() || type != CALIPER_ALLOC_HANDLE_OPAQUE_FD) return 0;
+        return r_->tensors->import_allocation(handle, bytes);
+    }
+
+    void retire_allocation(uint64_t id) override {
+        if (paired()) r_->tensors->release_allocation(id);
+    }
+
+    bool tex_update_from_imported(uint64_t tex, uint64_t allocation, uint64_t offset, const CaliperTensor& tensor,
+                                  int32_t colormap, float vmin, float vmax) override {
+        const auto* t = tensor_target(tex);
+        return t && r_->tensors->update_from(*t, allocation, offset, tensor, colormap, vmin, vmax);
+    }
+
+    void device_update_wait() override {
+        if (paired()) r_->tensors->wait_last_update();
     }
 
     std::vector<uint8_t> debug_readback_rgba8(uint64_t id, int w, int h) override {
         if (!r_ || !failure_.empty()) return {};
+        if (r_->tensors) {
+            auto pixels = r_->tensors->read(id);
+            if (pixels.size() == size_t(w) * h * 4) return pixels;
+        }
         auto& g = *r_->graphics;
         for (const auto& entry : r_->textures) {
             const auto& t = entry.second;
@@ -712,6 +786,14 @@ private:
     PageDraw page_draw_;
     WindowCapture capture_ = WindowCapture::None;
     std::string failure_, capture_failure_;
+
+    bool paired() const { return r_ && r_->tensors; }
+
+    const VulkanTexture* tensor_target(uint64_t tex) const {
+        if (!paired() || !failure_.empty()) return nullptr;
+        const auto it = r_->textures.find(tex);
+        return it == r_->textures.end() ? nullptr : &it->second;
+    }
 
     bool start(GLFWwindow* window, int w, int h) {
         if (r_) return start_failed("This Vulkan renderer already started.");

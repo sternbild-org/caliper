@@ -6535,6 +6535,26 @@ copies = [
     { file = "sdk/python/caliper/_programs.py", pattern = '^VIEW_SAMPLES = (?P<value>\d+)\b' },
 ]
 
+[limit.py_cadence_pattern_steps]
+summary = "Most recent steps without a pass in which the cadence looks for a repeated pattern of the step times."
+source = "Five steps for each phase of the longest period, because phase dispersion minimization loses accuracy with more bins (Stellingwerf 1978, section II f)."
+status = "active"
+class = "tuning"
+value = 500
+copies = [
+    { file = "sdk/python/caliper/_programs.py", pattern = '^PATTERN_STEPS = (?P<value>\d+)\b' },
+]
+
+[limit.py_cadence_pattern_period_max]
+summary = "Longest period in steps that the cadence looks for in the step times."
+source = "Many training loops report the loss at each 100th step, as the quickstart tutorial of PyTorch does."
+status = "active"
+class = "tuning"
+value = 100
+copies = [
+    { file = "sdk/python/caliper/_step_pattern.py", pattern = '^PATTERN_PERIOD_MAX = (?P<value>\d+)\b' },
+]
+
 [limit.py_cadence_change_band]
 summary = "Hysteresis band before the cadence controller decreases steps between passes."
 source = "Documented 25 percent deadband in `docs/agents/gpu-programs.md` to prevent cadence oscillation."

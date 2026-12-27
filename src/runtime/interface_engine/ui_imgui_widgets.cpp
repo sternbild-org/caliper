@@ -29,7 +29,7 @@ namespace {
 
 // The panel publishes the Lua label and its space-free alias.
 std::string widget_name(const std::string& panel, const std::string& label) {
-    const auto requested = ControlPress::panel_request(panel);
+    const auto requested = ControlPress::panel_press(panel);
     if (requested.empty()) return {};
     const auto name = "ui:" + panel + ":" + label;
     if (requested == name) return name;

@@ -200,20 +200,9 @@ bool slot_takes_list(Primitive p, const std::string& slot) {
     return false;
 }
 
-json transform_json(const blueprint::Transform& t) {
-    json j = {{"op", blueprint::to_string(t.op)}};
-    if (!t.axis.empty()) {
-        if (t.axis_list || t.axis.size() > 1) j["axis"] = t.axis;
-        else j["axis"] = t.axis.front();
-    }
-    if (t.index) j["index"] = *t.index;
-    if (t.start) j["start"] = *t.start;
-    if (t.stop) j["stop"] = *t.stop;
-    if (t.step) j["step"] = *t.step;
-    if (t.fn) j["fn"] = *t.fn;
-    if (t.keepdims) j["keepdims"] = *t.keepdims;
-    if (t.mode) j["mode"] = *t.mode;
-    return j;
+json source_transforms(const blueprint::Source& source) {
+    // A patch replaces the whole list, even the fields that Properties cannot edit.
+    return blueprint::to_json(source).value("transform", json::array());
 }
 
 }  // namespace
@@ -1194,8 +1183,7 @@ bool BuilderPane::add_transform(blueprint::TransformOp op) {
                                 ""));
     }
     if (const blueprint::Source* s = blueprint_source()) {
-        json all = json::array();
-        for (const auto& x : s->transforms) all.push_back(transform_json(x));
+        json all = source_transforms(*s);
         all.push_back(t);
         PanePlan plan = simulate({invocation("source.patch", {{"id", s->id}, {"patch", {{"transform", all}}}})});
         plan.focus_source = "blueprint:" + s->id;
@@ -1220,8 +1208,8 @@ bool BuilderPane::set_transform(size_t index, const json& transform) {
     if (blocked()) return false;
     const blueprint::Source* s = blueprint_source();
     if (!s || index >= s->transforms.size()) return refuse(Error(caliper_codes::kSourceNotFound, "No transform there.", ""));
-    json all = json::array();
-    for (size_t i = 0; i < s->transforms.size(); ++i) all.push_back(i == index ? transform : transform_json(s->transforms[i]));
+    json all = source_transforms(*s);
+    all[index] = transform;
     PanePlan plan = simulate({invocation("source.patch", {{"id", s->id}, {"patch", {{"transform", all}}}})});
     plan.focus_source = "blueprint:" + s->id;
     transform_note_.clear();
@@ -1279,7 +1267,7 @@ bool BuilderPane::set_slice_index(size_t index, int64_t value) {
     const int64_t size = axis_size(transform_shapes(), index, axis);
     bool clamped = false;
     const int64_t kept = pane_clamp_index(value, size, &clamped);
-    json t = transform_json(s->transforms[index]);
+    json t = source_transforms(*s).at(index);
     t["index"] = kept;
     t.erase("start");
     t.erase("stop");
@@ -1297,7 +1285,7 @@ bool BuilderPane::set_transform_axis(size_t index, int64_t axis) {
     const blueprint::Source* s = blueprint_source();
     if (!s || index >= s->transforms.size()) return refuse(Error(caliper_codes::kSourceNotFound, "No transform there.", ""));
     const blueprint::Transform& was = s->transforms[index];
-    json t = transform_json(was);
+    json t = source_transforms(*s).at(index);
     if (was.op == blueprint::TransformOp::reduce) {
         // A reduce's axes are a list: the click adds the axis or takes it
         // out, and the last one stays, since a reduce over none is not one.
@@ -1336,9 +1324,8 @@ bool BuilderPane::remove_transform(size_t index) {
     if (blocked()) return false;
     const blueprint::Source* s = blueprint_source();
     if (!s || index >= s->transforms.size()) return refuse(Error(caliper_codes::kSourceNotFound, "No transform there.", ""));
-    json all = json::array();
-    for (size_t i = 0; i < s->transforms.size(); ++i)
-        if (i != index) all.push_back(transform_json(s->transforms[i]));
+    json all = source_transforms(*s);
+    all.erase(index);
     PanePlan plan = simulate({invocation("source.patch", {{"id", s->id}, {"patch", {{"transform", all.empty() ? json(nullptr) : all}}}})});
     plan.focus_source = "blueprint:" + s->id;
     return run_plan(std::move(plan));

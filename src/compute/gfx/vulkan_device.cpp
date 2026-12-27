@@ -151,6 +151,16 @@ std::shared_ptr<VulkanDevice> make_vulkan_device(const std::array<uint8_t, VK_UU
         enabled.push_back(VK_KHR_EXTERNAL_MEMORY_FD_EXTENSION_NAME);
         enabled.push_back(VK_KHR_EXTERNAL_SEMAPHORE_FD_EXTENSION_NAME);
     }
+    VkPhysicalDeviceTimelineSemaphoreFeatures timeline{};
+    timeline.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_TIMELINE_SEMAPHORE_FEATURES;
+    if (supports(VK_KHR_TIMELINE_SEMAPHORE_EXTENSION_NAME)) {
+        VkPhysicalDeviceFeatures2 query{};
+        query.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2;
+        query.pNext = &timeline;
+        vkGetPhysicalDeviceFeatures2(d->physical, &query);
+        d->timeline = timeline.timelineSemaphore;
+    }
+    if (d->timeline) enabled.push_back(VK_KHR_TIMELINE_SEMAPHORE_EXTENSION_NAME);
     if (surface.handle) {
         if (!supports(VK_KHR_SWAPCHAIN_EXTENSION_NAME))
             return reject("The matched device lacks VK_KHR_swapchain.");
@@ -189,6 +199,7 @@ std::shared_ptr<VulkanDevice> make_vulkan_device(const std::array<uint8_t, VK_UU
     queue.pQueuePriorities = &priority;
     VkDeviceCreateInfo create{};
     create.sType = VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO;
+    create.pNext = d->timeline ? &timeline : nullptr;
     create.queueCreateInfoCount = 1;
     create.pQueueCreateInfos = &queue;
     create.enabledExtensionCount = static_cast<uint32_t>(enabled.size());
@@ -245,6 +256,12 @@ bool VulkanDevice::import_host(VulkanBuffer& out, const ExternalMemory& ext, std
         return fail(error, "The CPU address and allocation size must meet the Vulkan import alignment.");
     if (ext.usage != kStorage) return fail(error, "The Vulkan device imports only storage buffers.");
     return make_buffer(out, ext.size, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, &ext, error);
+}
+
+uint32_t VulkanDevice::memory_type(uint32_t types, VkMemoryPropertyFlags wanted) const {
+    for (uint32_t i = 0; i < memory_.memoryTypeCount; ++i)
+        if ((types & (1u << i)) && (memory_.memoryTypes[i].propertyFlags & wanted) == wanted) return i;
+    return VK_MAX_MEMORY_TYPES;
 }
 
 bool VulkanDevice::make_buffer(VulkanBuffer& out, VkDeviceSize bytes, VkBufferUsageFlags usage,
@@ -310,12 +327,9 @@ bool VulkanDevice::make_buffer(VulkanBuffer& out, VkDeviceSize bytes, VkBufferUs
         single.buffer = b.buffer;
         alloc.pNext = &single;
     }
-    uint32_t type = 0;
-    while (type < memory_.memoryTypeCount &&
-           (!(types & (1u << type)) || (memory_.memoryTypes[type].propertyFlags & kCoherent) != kCoherent))
-        ++type;
-    if (type == memory_.memoryTypeCount) return fail(error, "No coherent host-visible memory type fits the buffer.");
-    alloc.memoryTypeIndex = type;
+    alloc.memoryTypeIndex = memory_type(types, kCoherent);
+    if (alloc.memoryTypeIndex == VK_MAX_MEMORY_TYPES)
+        return fail(error, "No coherent host-visible memory type fits the buffer.");
     r = vk.vkAllocateMemory(device, &alloc, nullptr, &b.memory);
     if (r != VK_SUCCESS) return fail(error, "Vulkan could not allocate buffer memory.", r);
     r = vk.vkBindBufferMemory(device, b.buffer, b.memory, 0);

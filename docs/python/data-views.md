@@ -56,7 +56,7 @@ A data view decides which tensor elements travel, while the live view kind decid
 
 A producer exposes interactive controls when it names tensor dimensions with `dims=`, such as `("layer", "sequence", "head", "query", "key")`, or offers multiple named sources through `caliper.offer()` and `caliper.watch()`. The stream advertises every source, dimension name, and dimension size in `VIEWS`. Each viewer builds interactive source and dimension pickers from that metadata.
 
-A viewer request can select one source, slice or stride any dimension, reduce dimensions away, tile one extra dimension as a mosaic, and adjust the extent or point budget. The producer uses this order. The network route first copies CUDA data to the CPU.
+A viewer request can select one source, slice or stride any dimension, reduce dimensions away, tile one extra dimension as a mosaic, and adjust the extent or point budget. The producer uses this order.
 
 1. Select the source tensor.
 2. Apply integer and range indexing in source dimension order.

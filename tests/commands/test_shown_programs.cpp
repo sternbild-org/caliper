@@ -117,7 +117,7 @@ struct Windows {
         }
         return value;
     }
-    std::vector<std::int64_t> steps(const std::string& instrument) { return page_frame(instrument)->kept_steps; }
+    auto steps(const std::string& instrument) { return page_frame(instrument)->kept_steps; }
     std::shared_ptr<const PageFrame> page_frame(const std::string& instrument) {
         return s->publish_frame()->page_of(instrument).frame;
     }
