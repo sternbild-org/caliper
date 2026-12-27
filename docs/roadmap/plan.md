@@ -552,7 +552,7 @@ These inputs are one component each, and no row divides them:
 
 Each fact has one place. A reference value lives in its declaration, an example lives in a file that a test runs, and the state of work lives on the project board. Each other copy is generated from that place, or a check holds it against that place. Thus a docs page cannot fall behind the code, and a docs correction rides in the pull request that causes it. No pull request exists only to bring pages up to date. The same holds inside the code: where two source files state one fact, one of them is its declaration.
 
-The strict docs build checks links, repository paths, command names and public Python and C symbols. On 27 December 2026, the [table tool](../development/code-conventions.md#bound-tables) counted 404 generated tables, 125 checked tables and 180 tables by hand. Of the 72 tables without a marker, 50 need a declaration and 22 describe the state of work.
+The strict docs build checks links, repository paths, command names and public Python and C symbols. On 27 December 2026, the [table tool](../development/code-conventions.md#bound-tables) counted 404 generated tables, 114 checked tables and 191 tables by hand. Of the 72 tables without a marker, 50 need a declaration and 22 describe the state of work.
 
 The initial survey on 27 December 2026 found 432 code blocks with a language mark. Only 18 lines included code from a file. Of the last 60 changes to `main` at that time, 46 changed a source file that a page names. Of these, 13 changed none of the pages that name the file.
 
@@ -572,7 +572,7 @@ The initial survey on 27 December 2026 found 432 code blocks with a language mar
     7. **One Catch-Up.** The corrections for the tables of item 2 are complete for each bound source. Item 3 corrects the examples that fail its checks. Each later change to a source includes the corrections that its checks require.
     8. **One Declaration in Code.** Where two source files state the same fact, one of them is its declaration. The other is generated from the declaration, or a check holds it against the declaration, and its text names the declaration. An inventory of these pairs comes first. For each pair it names the two places, the place that the product reads or ships, and what holds the two together today. A pair that an item of [One Command Path](#one-command-path) removes (Generated Command Surfaces, Errors to the Caller, Checked Input) stays with that item, and the inventory only counts it. Example: the data types of a frame section and their sizes stand in `sdk/c/include/caliper/live_net.h` and again in `sdk/python/caliper/_wire_frame.py`.
 
-        The inventory also covers 64 tables by hand that need a common declaration. Each reason above a table names the source of the fact. Declare build and test inputs in presets or manifests. Give command options, agent presets and limits a registry entry or a constant at file scope. Declare interface fields, message types and fixture groups in schemas or declaration files. Then bind each table to the declaration that the product uses.
+        The inventory also covers 75 tables by hand that need a common declaration. Each reason above a table names the source of the fact. Declare build and test inputs in presets or manifests. Give command options, agent presets and limits a registry entry or a constant at file scope. Declare interface fields, message types and fixture groups in schemas or declaration files. Then bind each table to the declaration that the product uses.
 
 ### One Command Path
 
