@@ -436,11 +436,13 @@ def _resign_and_verify(
     )
 
 
-def _record_image_failure(create: subprocess.CompletedProcess[bytes], dmg_out: Path) -> None:
+def _record_image_failure(
+    failed: subprocess.CompletedProcess[bytes], dmg_out: Path, hdiutil: str
+) -> None:
     """Keep the failed attempt and the files still open before stage cleanup."""
     lines = [
-        f"+ {shlex.join(create.args)} (exit {create.returncode})",
-        create.stdout.decode(errors="replace"),
+        f"+ {shlex.join(failed.args)} (exit {failed.returncode})",
+        failed.stdout.decode(errors="replace"),
     ]
 
     def probe(*cmd: str) -> bytes:
@@ -455,7 +457,7 @@ def _record_image_failure(create: subprocess.CompletedProcess[bytes], dmg_out: P
         return result.stdout
 
     # The attached image can have a temporary path and a numbered mount point.
-    info = probe(create.args[0], "info", "-plist")
+    info = probe(hdiutil, "info", "-plist")
     paths = set()
     volume = f"/Volumes/{DMG_VOLUME_NAME}"
     mount_name = re.compile(rf"{re.escape(volume)}( [0-9]+)?")
@@ -500,37 +502,33 @@ def _create_and_sign_dmg(staged_app: Path, work_dir: Path, out_dir: Path) -> Pat
     if dmg_out.exists():
         dmg_out.unlink()
 
-    # Capture the original operation because a second create would lose its evidence.
     hdiutil = _find_tool("hdiutil", fallback="/usr/bin/hdiutil")
-    cmd = [
+
+    def run_image_command(*args: str) -> None:
+        # A second attempt cannot show which operation failed on the first one.
+        cmd = [*args, str(dmg_out)]
+        print("+", shlex.join(cmd), flush=True)
+        try:
+            result = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+        except OSError as exc:
+            raise PackageError(f"failed to execute {cmd[0]}: {exc}") from exc
+        if result.returncode:
+            _record_image_failure(result, dmg_out, hdiutil)
+            raise PackageError(
+                f"command failed with exit code {result.returncode}: {shlex.join(cmd)}",
+                exit_code=result.returncode,
+            )
+
+    run_image_command(
         hdiutil, "create", "-verbose", "-volname", DMG_VOLUME_NAME,
-        "-srcfolder", str(dmg_stage), "-ov", "-format", "UDZO", str(dmg_out),
-    ]
-    print("+", shlex.join(cmd), flush=True)
-    try:
-        create = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
-    except OSError as exc:
-        raise PackageError(f"failed to execute {hdiutil}: {exc}") from exc
-    if create.returncode:
-        _record_image_failure(create, dmg_out)
-        raise PackageError(
-            f"command failed with exit code {create.returncode}: {shlex.join(cmd)}",
-            exit_code=create.returncode,
-        )
-    _run(["/usr/bin/xattr", "-cr", str(dmg_out)])
-    _run(
-        [
-            "/usr/bin/codesign",
-            "--force",
-            "--sign",
-            "-",
-            "--identifier",
-            BUNDLE_IDENTIFIER,
-            str(dmg_out),
-        ]
+        "-srcfolder", str(dmg_stage), "-ov", "-format", "UDZO",
     )
-    _run(["/usr/bin/codesign", "--verify", "--verbose=2", str(dmg_out)])
-    _run([hdiutil, "verify", str(dmg_out)])
+    run_image_command("/usr/bin/xattr", "-cr")
+    run_image_command(
+        "/usr/bin/codesign", "--force", "--sign", "-", "--identifier", BUNDLE_IDENTIFIER
+    )
+    run_image_command("/usr/bin/codesign", "--verify", "--verbose=2")
+    run_image_command(hdiutil, "verify", "-verbose")
     return dmg_out
 
 
