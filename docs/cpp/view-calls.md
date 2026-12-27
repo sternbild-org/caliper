@@ -15,16 +15,21 @@ bool show(const TensorView& tensor, const std::string& name, const ShowOptions& 
 
 Publishes a 2-D or higher tensor as a heatmap or RGBA image. A 0-D tensor expands to `{1, 1}`, and a 1-D tensor expands to `{1, N}`. A 3-D `U8` tensor with 3 or 4 color channels renders as an image automatically. Returns `false` if the rate limit skips the call.
 
-| Field in `ShowOptions` | Type | Default | Purpose |
+The fields of `ShowOptions` control the heatmap or image.
+
+<!-- BEGIN checked interfaces fields ShowOptions -->
+| Field | Type | Default | Purpose |
 |---|---|---|---|
 | `cmap` | `std::string` | `"viridis"` | Palette name passed to `colormap_index()` |
-| `vmin`, `vmax` | `std::optional<double>` | unset | Fixed colormap bounds (auto-range when unset) |
+| `vmin` | `std::optional<double>` | `unset` | Fixed lower colormap bound (auto-range when unset) |
+| `vmax` | `std::optional<double>` | `unset` | Fixed upper colormap bound (auto-range when unset) |
 | `raw` | `bool` | `false` | Set `CALIPER_NET_SNAP_RAW` / `CALIPER_LIVE_SNAP_RAW` to draw the heatmap or image 1:1 at canvas origin `(0, 0)` with no window chrome (for byte-exact tests) |
-| `rate_hz` | `std::optional<double>` | unset | Per-view rate limit in Hz (`0.0` snapshots every call, default `60.0`) |
-| `dims` | `std::vector<std::string>` | empty | Dimension names that match tensor rank (or rank minus 1 for images) |
-| `data_view_json` | `std::string` | empty | JSON default data view (`index`, `reduce`, `tile`, `budget`) |
-| `items` | `std::string` | empty | Item space name linked to axis 0 |
-| `dim_items` | `std::map<std::string, std::string>` | empty | Map from dimension name to item space name |
+| `rate_hz` | `std::optional<double>` | `unset` | Per-view rate limit in Hz (`0.0` snapshots every call, default `60.0`) |
+| `dims` | `std::vector<std::string>` | `empty` | Dimension names that match tensor rank (or rank minus 1 for images) |
+| `data_view_json` | `std::string` | `empty` | JSON default data view (`index`, `reduce`, `tile`, `budget`) |
+| `items` | `std::string` | `empty` | Item space name linked to axis 0 |
+| `dim_items` | `std::map<std::string, std::string>` | `empty` | Map from dimension name to item space name |
+<!-- END checked interfaces fields ShowOptions -->
 
 ## `points`
 
@@ -36,13 +41,18 @@ bool points(const TensorView& xyz, const TensorView& aux_or_labels, const std::s
 
 Publishes an `(N, 2)` or `(N, 3)` point cloud. Local shared-memory sessions pad `(N, 2)` points with `z = 0`. Throws `std::invalid_argument` if `xyz` does not have shape `(N, 2)` or `(N, 3)`.
 
-| Field in `PointsOptions` | Type | Default | Purpose |
+The fields of `PointsOptions` control the point cloud.
+
+<!-- BEGIN checked interfaces fields PointsOptions -->
+| Field | Type | Default | Purpose |
 |---|---|---|---|
-| `classes` | `std::optional<int>` | unset | Integer class count when `aux_or_labels` holds class IDs |
+| `classes` | `std::optional<int>` | `unset` | Integer class count when `aux_or_labels` holds class IDs |
 | `cmap` | `std::string` | `"viridis"` | Palette name for scalar auxiliary values |
-| `vmin`, `vmax` | `std::optional<double>` | unset | Fixed colormap bounds for scalar auxiliary values |
-| `rate_hz` | `std::optional<double>` | unset | Per-view snapshot rate limit in Hz |
-| `items` | `std::string` | empty | Item space name linked to point indices |
+| `vmin` | `std::optional<double>` | `unset` | Fixed lower colormap bound for scalar auxiliary values |
+| `vmax` | `std::optional<double>` | `unset` | Fixed upper colormap bound for scalar auxiliary values |
+| `rate_hz` | `std::optional<double>` | `unset` | Per-view snapshot rate limit in Hz |
+| `items` | `std::string` | `empty` | Item space name linked to point indices |
+<!-- END checked interfaces fields PointsOptions -->
 
 ## `series`
 
@@ -91,10 +101,22 @@ void remove(const std::string& name);
 
 `offer()` registers a multi-source view. Viewers then switch sources on demand. `update_source()` and `trigger_source()` exist on `Session` and skip copy work when no network subscription selects `source_name` and no open local session selects it. `set_data_view()` updates the default JSON data view and validates it before broadcast. `data_view()` returns the active default JSON string or an empty string when absent. `remove()` deletes any view, series, offer, or scene from local and network transports.
 
-| Struct | Fields |
-|---|---|
-| `OfferSource` | `name` (`std::string`), `dims` (`std::vector<std::string>`), `sizes` (`std::vector<int64_t>`), `dtype` (`std::optional<DType>`), `getter` (`std::function<TensorView()>`) |
-| `OfferOptions` | `kind` (`ViewKind`, default `Heatmap`), `cmap` (`"viridis"`), `vmin`, `vmax`, `rate_hz`, `default_data_view_json`, `dim_items` |
+<!-- BEGIN generated interfaces group OfferSource OfferOptions -->
+| Struct | Field | Type | Default |
+|---|---|---|---|
+| `OfferSource` | `name` | `std::string` | `empty` |
+| `OfferSource` | `dims` | `std::vector<std::string>` | `empty` |
+| `OfferSource` | `sizes` | `std::vector<int64_t>` | `empty` |
+| `OfferSource` | `dtype` | `std::optional<DType>` | `unset` |
+| `OfferSource` | `getter` | `std::function<TensorView()>` | `empty` |
+| `OfferOptions` | `kind` | `ViewKind` | `ViewKind::Heatmap` |
+| `OfferOptions` | `cmap` | `std::string` | `"viridis"` |
+| `OfferOptions` | `vmin` | `std::optional<double>` | `unset` |
+| `OfferOptions` | `vmax` | `std::optional<double>` | `unset` |
+| `OfferOptions` | `rate_hz` | `std::optional<double>` | `unset` |
+| `OfferOptions` | `default_data_view_json` | `std::string` | `empty` |
+| `OfferOptions` | `dim_items` | `std::map<std::string, std::string>` | `empty` |
+<!-- END generated interfaces group OfferSource OfferOptions -->
 
 ## Tensor Publication and GPU Programs
 
