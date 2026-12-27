@@ -23,13 +23,13 @@ if(APPLE)
     set_target_properties(caliper_gfx PROPERTIES OBJCXX_STANDARD 17 OBJCXX_STANDARD_REQUIRED ON)
     target_link_libraries(caliper_gfx PUBLIC "-framework Metal" "-framework Foundation")
 elseif(WIN32)
-    # Isolated Win32 NT handle RAII and Vulkan Win32 helpers (<windows.h> confined here).
+    # The Vulkan Win32 implementation keeps <windows.h> out of the graphics header.
     target_sources(caliper_gfx PRIVATE src/compute/gfx/platform/vulkan_win32.cpp)
     # Volk supplies the entry points. The platform header needs native handle types.
     set_source_files_properties(src/compute/gfx/platform/vulkan_win32.cpp PROPERTIES
         COMPILE_DEFINITIONS "VK_USE_PLATFORM_WIN32_KHR;WIN32_LEAN_AND_MEAN;NOMINMAX")
     target_compile_definitions(caliper_gfx PUBLIC VK_NO_PROTOTYPES)
-    target_link_libraries(caliper_gfx PUBLIC Vulkan::Headers PRIVATE volk::volk)
+    target_link_libraries(caliper_gfx PUBLIC Vulkan::Headers PRIVATE volk::volk caliper_device)
 elseif(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     # The compute backend of the producer. It reaches CUDA through the device adapter only.
     target_sources(caliper_gfx PRIVATE src/compute/gfx/cuda_backend.cpp)
