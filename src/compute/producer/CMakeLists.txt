@@ -83,6 +83,8 @@ endif()
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND CALIPER_WITH_VULKAN)
     target_sources(caliper_gfx PRIVATE
         ${CMAKE_CURRENT_SOURCE_DIR}/../gfx/vulkan_device.cpp
+        ${CMAKE_CURRENT_SOURCE_DIR}/../gfx/vulkan_share.cpp
+        ${CMAKE_CURRENT_SOURCE_DIR}/../gfx/platform/vulkan_handle_linux.cpp
         ${CMAKE_CURRENT_SOURCE_DIR}/../gfx/vulkan_backend.cpp)
     target_link_libraries(caliper_gfx PRIVATE volk::volk)
 
