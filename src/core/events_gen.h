@@ -12,6 +12,16 @@ inline constexpr const char* kEventKinds[] = {"pick", "select", "control", "run"
 enum class EndReason { normal, cancelled, shutdown, replaced, error, lost };
 inline constexpr const char* kEndReasons[] = {"normal", "cancelled", "shutdown", "replaced", "error", "lost"};
 
+namespace event_origin {
+inline constexpr char kUi[] = "ui";
+inline constexpr char kBuilder[] = "builder";
+inline constexpr char kAgent[] = "agent";
+inline constexpr char kMcp[] = "mcp";
+inline constexpr char kApi[] = "api";
+inline constexpr char kViewer[] = "viewer";
+inline constexpr char kScript[] = "script";
+}  // namespace event_origin
+
 enum class ApprovalState { Requested, Allowed, Denied, Cancelled };
 struct ApprovalEvent {
     std::string approval;

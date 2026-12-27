@@ -1,4 +1,5 @@
 #include <core/commands/command.h>
+#include "core/events_gen.h"
 #include <core/commands/registry.h>   // CommandOutput
 #include <core/commands/schema.h>
 
@@ -37,14 +38,14 @@ json safe_string(const std::string& s) {
 
 const char* command_origin_name(CommandOrigin origin) {
     switch (origin) {
-        case CommandOrigin::ui: return "ui";
-        case CommandOrigin::builder: return "builder";
-        case CommandOrigin::agent: return "agent";
-        case CommandOrigin::mcp: return "mcp";
-        case CommandOrigin::api: return "api";
-        case CommandOrigin::viewer: return "viewer";
+        case CommandOrigin::ui: return event_origin::kUi;
+        case CommandOrigin::builder: return event_origin::kBuilder;
+        case CommandOrigin::agent: return event_origin::kAgent;
+        case CommandOrigin::mcp: return event_origin::kMcp;
+        case CommandOrigin::api: return event_origin::kApi;
+        case CommandOrigin::viewer: return event_origin::kViewer;
     }
-    return "ui";
+    return event_origin::kUi;
 }
 
 std::optional<CommandOrigin> command_origin_from_name(std::string_view name) {
