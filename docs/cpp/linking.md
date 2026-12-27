@@ -36,16 +36,10 @@ The shared library links `libcaliper` and every internal dependency privately (M
 
 ## CMake Configuration
 
-Find the installed package with `find_package(caliper-embed 2.0 CONFIG REQUIRED)` and link `caliper::embed`. The package checks `SameMajorVersion` against interface version `2.2.0`. Thus a request for `2.0` accepts any `2.x` library and refuses `3.0`.
+Copy `examples/offscreen_canvas/` and run CMake in the copy. The project links `main.c` and `version.c` to `caliper::embed`. The package checks `SameMajorVersion` against interface version `2.2.0`. Thus a request for `2.0` accepts any `2.x` library and refuses `3.0`.
 
 ```cmake
-cmake_minimum_required(VERSION 3.18)
-project(my_embedder LANGUAGES C CXX)
-
-find_package(caliper-embed 2.0 CONFIG REQUIRED)
-
-add_executable(my_embedder main.c)
-target_link_libraries(my_embedder PRIVATE caliper::embed)
+--8<-- "examples/offscreen_canvas/CMakeLists.txt"
 ```
 
 If your executable opens a macOS window in Objective-C++, add `OBJCXX` to `project(...)`. Then link the frameworks your own window code uses (`-framework Cocoa`, `-framework QuartzCore`, `-framework Metal`). You do not link any frameworks on behalf of the core, because `libcaliper_embed.dylib` carries its own load commands.
@@ -70,26 +64,10 @@ macOS and Windows handle shared library lookup and minimum OS versions different
 Check the loaded library version before you create a core. `CALIPER_EMBED_VERSION` encodes the header version at compile time as `(major << 16) | (minor << 8) | patch`. `caliper_embed_api_version()` returns the version that the loaded library implements. That call needs no live core and runs on any thread.
 
 ```c
-#include <caliper/embed.h>
-#include <stdio.h>
-
-int check_embed_version(void) {
-    uint32_t lib = caliper_embed_api_version();
-    uint32_t major = lib >> 16;
-    uint32_t minor = (lib >> 8) & 0xffu;
-    uint32_t patch = lib & 0xffu;
-
-    if (major != CALIPER_EMBED_VERSION_MAJOR || minor < CALIPER_EMBED_VERSION_MINOR) {
-        fprintf(stderr, "embed library %u.%u.%u does not match required %d.%d+\n",
-                major, minor, patch,
-                CALIPER_EMBED_VERSION_MAJOR, CALIPER_EMBED_VERSION_MINOR);
-        return 0;
-    }
-    return 1;
-}
+--8<-- "examples/offscreen_canvas/version.c"
 ```
 
-Refuse any library with a different major version or a lower minor version. Every struct passed across `embed.h` starts with `struct_size`. The core rejects any smaller `struct_size` and never reads past the caller's struct.
+Call `check_embed_version(caliper_embed_api_version())` before you create the core. Refuse any library with a different major version or a lower minor version. Every struct passed across `embed.h` starts with `struct_size`. The core rejects any smaller `struct_size` and never reads past the caller's struct.
 
 ## Torch-Free Build
 

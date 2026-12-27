@@ -8,6 +8,7 @@
 #   cmake -S . -B build -DCMAKE_PREFIX_PATH=<embed prefix>
 #   cmake --build build
 # Inside the core build it links the in-tree caliper::embed.
+# --8<-- [start:host]
 if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
     cmake_minimum_required(VERSION 3.18)
     project(embed_host LANGUAGES CXX)
@@ -20,14 +21,19 @@ if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
     endif()
     find_package(caliper-embed 2.0 CONFIG REQUIRED)
 endif()
+# --8<-- [end:host]
 
 if(APPLE)
+    # --8<-- [start:window]
     add_executable(embed_host main.mm)
     # ARC: the ObjC++ host owns NSWindow/NSView/NSTimer lifetimes.
     set_source_files_properties(main.mm PROPERTIES COMPILE_OPTIONS "-fobjc-arc")
+    # --8<-- [end:window]
+    # --8<-- [start:frameworks]
     target_link_libraries(embed_host PRIVATE
         caliper::embed
         "-framework Cocoa" "-framework QuartzCore" "-framework Metal")
+    # --8<-- [end:frameworks]
 elseif(WIN32)
     add_executable(embed_host main_win32.cpp)
     target_link_libraries(embed_host PRIVATE caliper::embed)

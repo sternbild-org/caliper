@@ -106,6 +106,15 @@ def included_source(body, snippets):
     return next(iter(paths), None)
 
 
+def copied_projects(text):
+    """A package test can configure a private copy of an example directory."""
+    for folder, destination in re.findall(
+        r'file\(COPY "\$\{CALIPER_SOURCE_DIR\}/(examples/[^/"]+)/" DESTINATION "([^"]+)"\)', text
+    ):
+        if f'-S "{destination}"' in text:
+            yield Path(folder)
+
+
 def collect_test_sources(root):
     """Read test inputs, public header includes and package examples from their owners."""
     def is_test_input(name):
@@ -138,6 +147,7 @@ def collect_test_sources(root):
             for fixture in re.findall(r'"(instruments/[^"\n]+)"', text):
                 tests.add(Path("examples", folder, fixture))
         if path.suffix == ".cmake":
+            tests.update(project / "CMakeLists.txt" for project in copied_projects(text))
             for project in re.findall(r'/share/caliper-sdk/(examples/[^/"]+)"', text):
                 tests.add(Path(project))
     return tests

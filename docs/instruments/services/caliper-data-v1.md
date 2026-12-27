@@ -83,6 +83,7 @@ CALIPER_DUCKDB_MEMORY_LIMIT=1GB CALIPER_DUCKDB_DATA_MEMORY_LIMIT=8GB ./build/cal
 
 The [`caliper::Data`](../cpp-sugar.md) wrapper is falsy-inert when Caliper App does not vend the service. It exposes the raw stream interface and one helper, `drain_numeric`. This helper drains an all-numeric result into column-major `double` values **and releases the stream**, so simple consumers never touch Arrow buffers:
 
+<!-- fragment: Use an instrument callback with its host and the Caliper SDK and Arrow declarations. Insert rows into `embed_points` in the same store before the second query. -->
 ```cpp
 caliper::Data data(host);                       // falsy if the app does not vend it
 // DDL and INSERT still hand back an empty stream, so release it:

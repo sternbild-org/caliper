@@ -952,6 +952,8 @@ set_tests_properties(caliper_embed_tests PROPERTIES ENVIRONMENT
     "CALIPER_DATA_DIR=${CMAKE_CURRENT_BINARY_DIR}/app-data/caliper_embed_tests")
 set_tests_properties(caliper_embed_tests PROPERTIES TIMEOUT 0 SKIP_RETURN_CODE 77 RESOURCE_LOCK gpu)
 
+include(commands/native_examples.cmake)
+
 # The proxies of an instrument process exchange the child protocol and a real Arrow stream with the
 # services of an embed core. The core selects a renderer, thus the entry holds the GPU lock.
 if(TARGET caliper_process_services)

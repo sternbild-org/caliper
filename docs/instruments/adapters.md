@@ -48,6 +48,7 @@ The adapter includes `caliper/adapters/detail/queue.hpp` for producer-stream loo
 
 ### `stream_to_tensor` Handoff
 
+<!-- fragment: Include `<caliper/adapters/torch.hpp>`. Supply the tensor bridge `bridge` and LibTorch tensor `t` in the instrument callback. -->
 ```cpp
 const uint32_t caps = bridge.caps();          // tensor_bridge.v1_1, additive
 auto ct = caliper::adapters::stream_to_tensor(t, caps);

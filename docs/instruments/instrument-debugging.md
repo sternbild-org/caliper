@@ -56,6 +56,7 @@ On macOS, use **Run ▸ Attach to Process…**, filter for `caliper-instrument-h
 
 Do **not** use `printf` or `std::cout` for diagnostics. Log through the `caliper.log.v1` service, which the sugar layer exposes on your `Host`:
 
+<!-- fragment: Use this override in the instrument class. Replace the ellipsis with the initialization code and return its result to the host. -->
 ```cpp
 bool on_init(caliper::Host& host) override {
     host.log_info("hello_world.on_init");           // caliper.log.v1
