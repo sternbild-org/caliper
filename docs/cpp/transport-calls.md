@@ -32,7 +32,8 @@ Call `close()` to send queued data, BYE and the close frame in order. Call `abor
 
 After a connection ends, `last_close()` returns a `ConnectionEnd`. Before the first end it returns no value.
 
-| Field in `ConnectionEnd` | Type | Content |
+<!-- BEGIN checked interfaces members ConnectionEnd -->
+| Field | Type | Content |
 |---|---|---|
 | `connection` | `uint64_t` | The connection number |
 | `requested` | `std::optional<CloseRequest>` | The `code` and `reason` of the first close that this session requested |
@@ -41,6 +42,7 @@ After a connection ends, `last_close()` returns a `ConnectionEnd`. Before the fi
 | `initiated_here` | `bool` | This session started the close |
 | `sent` | `bool` | The socket took all output through the close frame. A peer sends no receipt |
 | `unsent_bytes` | `size_t` | The bytes that did not leave the queue |
+<!-- END checked interfaces members ConnectionEnd -->
 
 ## Local Shared Memory Calls
 
