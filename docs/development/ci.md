@@ -51,7 +51,7 @@ Windows profile names can contain spaces, and Windows accepts both slashes and b
 
 A home path error gives the file name and path relative to the checkout or the specified output folder. For a commit message, the error gives the full commit ID. Line numbers start at one and include blank lines. The job omits the matched text and masks private path components. It escapes special characters in file names because the runner can read them as commands.
 
-Branch protection on `main` requires the nine checks `macos`, `asan`, `tsan`, `windows`, `linux`, `identity`, `boundaries`, `layout` and `views`. The check `views` is required since December 26, 2026. Before that date, a failed `views` job of a merge group did not stop the merge, because the merge queue reads only the required checks. GitHub counts a job that skips a documentation change as successful. It also counts a job that a draft skips as successful. Thus the required checks `macos`, `asan` and `tsan` get no result on a draft, and a pull request cannot merge before the checks of the ready revision end. The native checks fail if the scope check fails. A cancelled run has no result to combine. A pull request merges through the merge queue only after every other check that ran on it passes. The bypass list of the ruleset is empty, thus branch protection also applies to administrators. [Commits and Pull Requests](code-conventions.md#commits-and-pull-requests) gives the merge rule.
+Branch protection on `main` requires the ten checks `macos`, `asan`, `tsan`, `windows`, `linux`, `identity`, `boundaries`, `layout`, `views` and `docs`. The check `views` is required since December 26, 2026. Before that date, a failed `views` job of a merge group did not stop the merge, because the merge queue reads only the required checks. GitHub counts a job that skips a documentation change as successful. It also counts a job that a draft skips as successful. Thus the required checks `macos`, `asan` and `tsan` get no result on a draft, and a pull request cannot merge before the checks of the ready revision end. The native checks fail if the scope check fails. A cancelled run has no result to combine. A pull request merges through the merge queue only after every other check that ran on it passes. The bypass list of the ruleset is empty, thus branch protection also applies to administrators. [Commits and Pull Requests](code-conventions.md#commits-and-pull-requests) gives the merge rule.
 
 ## Layout Checks
 
@@ -319,7 +319,7 @@ Docs and Deploy Pages run `python tools/site/check_site.py` after both builds. T
 - `check` runs the checks below if the change touches an input.
 - `docs` reports the result under one name. It passes if `check` passes, or if `scope` finds no docs input in the change. Each other combination fails.
 
-A branch rule can require the check `docs`, because it reports on each pull request and each merge group. An event with a path filter gives no result for other changes, and a required check without a result blocks the merge. On a draft, `docs` reports the true result of the revision. Thus the change to ready starts no second run.
+Branch protection requires the check `docs`. Thus it reports on each pull request and each merge group. An event with a path filter gives no result for other changes, and a required check without a result blocks the merge. On a draft, `docs` reports the true result of the revision. Thus the change to ready starts no second run.
 
 The `check` job uses the dependencies pinned in `[project.optional-dependencies].docs` in `pyproject.toml`:
 
@@ -349,7 +349,7 @@ The second step runs the `canvas2d` project with WebGPU off and two workers. It 
 
 ## Cache Transfer
 
-On a push to `main`, the reusable workflow `.github/workflows/queue.yml` runs `tools/ci/queue_run.py`. The tool reads the GitHub Actions runs with the event `merge_group` and the full commit ID of the push. Then it reads the jobs of these runs. One group must have a successful result for each of the nine [required checks](#workflow-selection-and-merging).
+On a push to `main`, the reusable workflow `.github/workflows/queue.yml` runs `tools/ci/queue_run.py`. The tool reads the GitHub Actions runs with the event `merge_group` and the full commit ID of the push. Then it reads the jobs of these runs. One group must have a successful result for each of the ten [required checks](#workflow-selection-and-merging).
 
 A change of only docs and the site skips `windows`, `linux` and `views`. The tool accepts these skipped checks only if the `macos-release` job of the same group skipped too. The `macos` check accepts that skip only after an explicit result of the scope job. An optional job does not change the decision. For example, `reach` starts after the required checks of Build and can end after the merge. The `wheel` job and Unused Code can also fail or end later.
 
