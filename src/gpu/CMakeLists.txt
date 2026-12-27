@@ -6,8 +6,9 @@ endif()
 
 # The recording backend validates generated layouts without a device.
 caliper_module_tests(recording SOURCES ../../tests/interface/test_gfx_layer.cpp
-    LIBS caliper_gfx caliper_colormaps)
+    LIBS caliper_gfx)
 caliper_module_tests(colormaps SOURCES ../../tests/interface/test_colormap_keys.cpp
+        colormaps/tests/test_colormap_tables.cpp
     LIBS caliper_colormaps caliper_wire)
 if(WIN32)
     add_library(caliper_test_load STATIC ../../tests/interface/platform/load_win.cpp)
