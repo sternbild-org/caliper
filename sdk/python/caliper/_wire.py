@@ -34,8 +34,8 @@ if __package__:
 else:
     # Browser fixtures and codec clients load this file without the package.
     import importlib.util as _import_util
-    from pathlib import Path as _Path
     import sys as _sys
+    from pathlib import Path as _Path
 
     def _load_sibling(name):
         mod_name = f"{__name__}.{name}"

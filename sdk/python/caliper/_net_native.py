@@ -35,8 +35,18 @@ import weakref
 from typing import TYPE_CHECKING
 
 from . import _wire
-from ._net import (MAX_CONNECTIONS, SERIES_RETAIN, Link, NetServer, NetTransport, Sub, _Producer,
-                   _DeliveryRing, _audio_enabled, _script_name)
+from ._net import (
+    MAX_CONNECTIONS,
+    SERIES_RETAIN,
+    Link,
+    NetServer,
+    NetTransport,
+    Sub,
+    _audio_enabled,
+    _DeliveryRing,
+    _Producer,
+    _script_name,
+)
 from ._net_ring import Group, Pending
 from ._ring import KIND_SERIES
 
@@ -348,8 +358,9 @@ class NativeServer(NetServer):
         """``port=None`` starts a producer without a listener (caliper.connect()
         before caliper.serve()); :meth:`listen` adds one later. ``control``:
         whether viewers may control the script."""
-        from . import _netio
         import secrets
+
+        from . import _netio
         if port is not None:
             port = int(port)
             if not 0 <= port <= 65535:

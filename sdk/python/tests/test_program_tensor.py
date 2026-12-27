@@ -6,11 +6,11 @@ from __future__ import annotations
 
 import pytest
 import torch
+from test_controls import Fake, control, ctl, timers  # noqa: F401
+from test_programs import MPS, _train, run  # noqa: F401
 
 import caliper
 from caliper import _programs as P
-from test_controls import Fake, control, ctl, timers  # noqa: F401
-from test_programs import MPS, _train, run  # noqa: F401
 
 try:
     from caliper import _producer
@@ -115,6 +115,7 @@ def test_finish_runs_the_held_steps_programs_before_the_finished_state(run, monk
     run announces its finished state, so that the finished state follows the program's output."""
     import threading
     import types
+
     from caliper import _controls
 
     net, opt, _, shown = run
@@ -261,6 +262,7 @@ def test_an_interrupt_before_the_paused_state_releases_the_run(run, monkeypatch)
     """An interrupt while the held step's programs run, before the paused state is announced,
     releases the run, so it does not read pausing while the training goes on."""
     import pytest as _pytest
+
     from caliper import _controls, _programs_step
 
     net, opt, _, _shown = run
@@ -320,6 +322,7 @@ def _finish_announcements(run, monkeypatch, before=None):
     the program's new runs and the tries of the held step's programs before the announcement."""
     import threading
     import types
+
     from caliper import _controls, _programs_step
 
     net, opt, _, shown = run

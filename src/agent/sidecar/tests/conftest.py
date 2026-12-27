@@ -27,7 +27,6 @@ from typing import Any, Callable
 import pytest
 
 
-
 class _LoopbackHTTPServer(ThreadingHTTPServer):
     def server_bind(self) -> None:
         socketserver.TCPServer.server_bind(self)

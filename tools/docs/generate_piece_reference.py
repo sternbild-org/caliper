@@ -27,7 +27,8 @@ import sys
 
 if str(pathlib.Path(__file__).resolve().parents[2]) not in sys.path:
     sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[2]))
-from tools.registry.registry_markdown import md_cell as text_cell, md_code  # noqa: E402
+from tools.registry.registry_markdown import md_cell as text_cell  # noqa: E402
+from tools.registry.registry_markdown import md_code
 
 PIECE_H_REL = "src/compute/programs/piece.h"
 PIECES_H_REL = "src/compute/programs/pieces.h"

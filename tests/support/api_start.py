@@ -5,8 +5,8 @@ for it. Thus a test gives the person's session token in a file and reads it ther
 computer can read the arguments of a process, thus a link goes through the standard input.
 """
 import os
-from pathlib import Path
 import secrets
+from pathlib import Path
 
 
 def new_token_file(path) -> str:

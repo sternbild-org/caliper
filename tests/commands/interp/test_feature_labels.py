@@ -1,20 +1,21 @@
 """Bounded CPU checks for graph feature labels from immutable feature indexes."""
+import json
 from collections import Counter
 from copy import deepcopy
 from itertools import repeat
-import json
 from types import SimpleNamespace
 
 import numpy as np
 import pytest
 import torch
 
+from caliper._machine_budget import CleanStop
 from caliper.interp._backend import make_tiny_backend
 from caliper.interp._feature_labels import label_graph_nodes
-from caliper.interp._graph import Graph, TOKEN_CAP
-from caliper.interp._index import FeatureIndex, LABEL_FEATURES, build_index
-from caliper._machine_budget import CleanStop
+from caliper.interp._graph import TOKEN_CAP, Graph
+from caliper.interp._index import LABEL_FEATURES, FeatureIndex, build_index
 from caliper.interp._memory import MemoryGuard
+
 from .test_token_labels import unpack_label
 
 

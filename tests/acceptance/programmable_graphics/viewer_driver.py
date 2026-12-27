@@ -18,13 +18,13 @@ Set CALIPER_REQUIRE_GPU=1 to fail when a prerequisite is missing.
 usage: viewer_driver.py --app <caliper> --mcp <caliper-mcp> --python <python> --work <dir> [--projects webgpu,swiftshader] [--session]
 """
 import argparse
-from contextlib import contextmanager, suppress
 import importlib.util
 import json
 import os
 import shutil
 import subprocess
 import sys
+from contextlib import contextmanager, suppress
 from pathlib import Path
 from queue import Empty, Queue
 from threading import Event, Thread
@@ -34,8 +34,10 @@ HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[2]
 sys.path.insert(0, str(HERE.parent))
 from platforms.desktop import BrowserLog, NoGpu, check_gpu, check_renderer
+
 sys.path.append(str(ROOT / "tests" / "support"))
 from api_start import api_args
+
 SKIP = 77
 _spec = importlib.util.spec_from_file_location("programmable_graphics_driver", HERE / "driver.py")
 d = importlib.util.module_from_spec(_spec)

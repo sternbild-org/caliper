@@ -29,8 +29,8 @@ from caliper import _net, _net_native
 from caliper import _wire as w
 
 pytest.importorskip("websockets")
-from websockets.asyncio.client import connect  # noqa: E402
 from net_helpers import close_viewer  # noqa: E402
+from websockets.asyncio.client import connect  # noqa: E402
 
 try:
     from caliper import _netio  # noqa: F401

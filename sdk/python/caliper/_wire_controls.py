@@ -1,12 +1,14 @@
 """Wire protocol 3.1 controls, linked selection, and interpretation control messages."""
 from __future__ import annotations
 
-from dataclasses import dataclass, field
 import sys as _sys
+from dataclasses import dataclass, field
 from typing import Any, ClassVar
 
 if __package__:
-    from . import _interpret_protocol, _wire_frame as _f, _wire_programs as _p
+    from . import _interpret_protocol
+    from . import _wire_frame as _f
+    from . import _wire_programs as _p
 else:
     _prefix = __name__.rpartition(".")[0]
     _interpret_protocol = _sys.modules[f"{_prefix}._interpret_protocol"]

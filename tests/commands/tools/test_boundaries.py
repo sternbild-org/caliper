@@ -1,13 +1,13 @@
 """Run each published checker on independent, temporary source trees."""
 
+import subprocess
+import sys
+import unittest
 from collections import Counter, defaultdict
 from importlib.util import spec_from_file_location
 from pathlib import Path
-import subprocess
-import sys
 from tempfile import TemporaryDirectory
 from types import ModuleType
-import unittest
 from unittest.mock import patch
 
 from tools.boundaries import git_base

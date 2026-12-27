@@ -2,15 +2,15 @@
 import gc
 import struct
 import sys
-from pathlib import Path
 import weakref
+from pathlib import Path
 
 import pytest
 import torch
 
 import caliper
-from caliper import interp
 from caliper import _programs as P
+from caliper import interp
 from caliper._adapter import TORCH
 from caliper._autorelease_mac import autorelease_scope
 from caliper._watch import WatchHandle

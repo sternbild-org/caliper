@@ -18,10 +18,10 @@ The names and field meanings below mirror caliper/live_views.h
 """
 from __future__ import annotations
 
-from . import _device
-
 from dataclasses import dataclass, field
 from typing import Any, Protocol
+
+from . import _device
 
 # Kinds (values shared with caliper/live.h CaliperLiveKind).
 KIND_HEATMAP = 1
@@ -530,6 +530,7 @@ class SnapshotRing:
 
     def _create_series(self, name: str, device) -> _View:
         import torch
+
         from ._convert import SERIES_CAPACITY
         shape = (SERIES_CAPACITY,)
         return self._create(name, KIND_SERIES, (KIND_SERIES, shape, device), shape,

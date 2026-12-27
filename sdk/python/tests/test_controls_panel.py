@@ -9,10 +9,11 @@ import json
 import os
 import pathlib
 
-import caliper
 import pytest
-from caliper import _wire as w
 from test_net_controls import MODES, Viewer
+
+import caliper
+from caliper import _wire as w
 
 
 class Kernel:

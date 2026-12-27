@@ -1,7 +1,7 @@
 """Use Import Linter contracts without importing the native Caliper Py extensions."""
 
-from pathlib import Path
 import sys
+from pathlib import Path
 
 from importlinter import configuration
 from importlinter.contracts.forbidden import ForbiddenContract

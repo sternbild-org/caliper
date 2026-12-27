@@ -1,8 +1,8 @@
 """Bounded intervention metadata shared by request and lifecycle validation."""
-from contextlib import contextmanager
-from contextvars import ContextVar
 import json
 import math
+from contextlib import contextmanager
+from contextvars import ContextVar
 
 if __package__:
     from ._codes_gen import INTERVENE_BAD_REQUEST

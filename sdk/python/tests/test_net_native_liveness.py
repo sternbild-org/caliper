@@ -12,14 +12,14 @@ import threading
 import pytest
 from _platform import posix_processes
 
-from caliper import _controls, _wire as w
+from caliper import _controls
+from caliper import _wire as w
 
 nio_module = pytest.importorskip("caliper._netio")
 pytest.importorskip("websockets")
-from websockets.asyncio.server import serve
 from websockets.asyncio.client import connect
+from websockets.asyncio.server import serve
 from websockets.exceptions import ConnectionClosed
-
 
 IDENTITY = {"id": "heartbeat-test", "script": "test", "pid": 1, "start_unix_ms": 1}
 CAPS = [w.CAP_CONTROLS, w.CAP_INTERPRETATION]

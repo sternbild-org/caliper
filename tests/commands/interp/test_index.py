@@ -1,16 +1,22 @@
 """CPU tests for FeatureIndex, LiveFeatureIndex, _TopTable, and build_index."""
-from collections import Counter
 import json
 import shutil
+from collections import Counter
 from unittest.mock import call, patch
 
 import numpy as np
 import pytest
 import torch
 
-from caliper.interp._backend import make_tiny_backend
-from caliper.interp._index import FeatureIndex, LiveFeatureIndex, _TopTable, build_index, resolve_index_dir
 from caliper._machine_budget import CleanStop
+from caliper.interp._backend import make_tiny_backend
+from caliper.interp._index import (
+    FeatureIndex,
+    LiveFeatureIndex,
+    _TopTable,
+    build_index,
+    resolve_index_dir,
+)
 from tools.interp import build_index as cli_build_index
 
 

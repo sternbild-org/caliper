@@ -5,11 +5,12 @@ Set CALIPER_TEST_NO_WINDOW=1 to skip (no window server)."""
 import os
 import threading
 
-import caliper
 import pytest
 import torch
-from caliper._env_gen import CALIPER_TEST_NO_WINDOW
 from window_wait import wait_drawn
+
+import caliper
+from caliper._env_gen import CALIPER_TEST_NO_WINDOW
 
 pytestmark = pytest.mark.skipif(os.environ.get(CALIPER_TEST_NO_WINDOW) == "1",
                                 reason=f"{CALIPER_TEST_NO_WINDOW}=1")

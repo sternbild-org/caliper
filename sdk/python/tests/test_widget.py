@@ -241,6 +241,7 @@ def notebook(*cells: str) -> dict:
 
 def changed(png1: bytes, png2: bytes) -> bool:
     import io
+
     from PIL import Image, ImageChops
     a = Image.open(io.BytesIO(png1)).convert("RGB")
     b = Image.open(io.BytesIO(png2)).convert("RGB")

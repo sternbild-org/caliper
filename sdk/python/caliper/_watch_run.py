@@ -51,13 +51,11 @@ host to the device after the first time: on a shared queue such a copy waits for
 """
 from __future__ import annotations
 
-from . import _device
-
 import math
 import time
 import warnings
 
-from . import _net_programs, _programs
+from . import _device, _net_programs, _programs
 from ._adapter import TORCH
 
 __all__ = ["RunHooks"]

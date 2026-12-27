@@ -4,16 +4,16 @@ See design/instrument-interface.md, section Step History, and test_step_stamps.p
 """
 from __future__ import annotations
 
-
 import pytest
 
 torch = pytest.importorskip("torch")
 pytest.importorskip("websockets")
 
-import caliper  # noqa: E402
-from caliper import _wire as w  # noqa: E402
 # The fixtures of the two senders and the controls, and the viewer and loop of the controls tests.
 from test_net_controls import CAPS, Loop, Viewer, ctl, make_server, mode, run, server  # noqa: E402,F401
+
+import caliper  # noqa: E402
+from caliper import _wire as w  # noqa: E402
 
 
 def test_a_kept_value_has_the_step_it_was_taken_at(server, ctl):

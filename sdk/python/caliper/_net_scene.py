@@ -38,8 +38,16 @@ import warnings
 
 from . import _scene_pieces, _wire
 from ._net_ring import ViewState
-from ._scene import (KIND_SCENE, PART_ORDER, SCENES, Batch, Classes, Clear, SceneState,
-                     Transform)
+from ._scene import (
+    KIND_SCENE,
+    PART_ORDER,
+    SCENES,
+    Batch,
+    Classes,
+    Clear,
+    SceneState,
+    Transform,
+)
 
 __all__ = ["route_of", "SceneRoute", "LinkScenes", "SubQueue"]
 

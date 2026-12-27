@@ -1,15 +1,16 @@
 """Wire protocol 3.0 session, view, subscription, snapshot, series, and event messages."""
 from __future__ import annotations
 
-from dataclasses import dataclass, field
 import math
 import sys as _sys
+from dataclasses import dataclass, field
 from typing import Any, ClassVar
 
 import numpy as np
 
 if __package__:
-    from . import _wire_frame as _f, _wire_recordings as _r
+    from . import _wire_frame as _f
+    from . import _wire_recordings as _r
 else:
     _prefix = __name__.rpartition(".")[0]
     _f = _sys.modules[f"{_prefix}._wire_frame"]

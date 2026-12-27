@@ -40,7 +40,15 @@ import nbformat
 from playwright.sync_api import Page
 
 from ..process_end import end_processes
-from .browser import DEFAULT_MODE, MODES, launch, new_page, playwright_ms, probe_page, work_dir
+from .browser import (
+    DEFAULT_MODE,
+    MODES,
+    launch,
+    new_page,
+    playwright_ms,
+    probe_page,
+    work_dir,
+)
 from .screenshot import PixelStats, WaitFor, check, element_png, nonblank_now, png_stats
 
 _ANSI = re.compile(r"\x1b\[[0-9;]*[A-Za-z]")

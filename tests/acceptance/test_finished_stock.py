@@ -6,8 +6,13 @@ from unittest.mock import Mock, call
 
 import numpy as np
 import pytest
-
-from finished_stock import Fail, before_app_exit, check_digit_trace, stock_app_log, wait_stock_run
+from finished_stock import (
+    Fail,
+    before_app_exit,
+    check_digit_trace,
+    stock_app_log,
+    wait_stock_run,
+)
 
 
 def test_stock_run_waits_for_attachment_after_the_runner_connects(tmp_path):

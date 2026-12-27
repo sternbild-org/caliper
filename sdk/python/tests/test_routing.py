@@ -7,6 +7,7 @@ import pytest
 
 import caliper
 
+
 def _session_available() -> bool:
     try:
         from caliper.live import SessionTransport  # noqa: F401

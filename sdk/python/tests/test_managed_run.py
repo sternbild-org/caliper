@@ -23,8 +23,8 @@ import types
 import urllib.parse
 
 import pytest
-from _platform import permissions
 import torch
+from _platform import permissions
 
 import caliper
 from caliper import _controls as C
@@ -32,10 +32,10 @@ from caliper import _managed as M
 from caliper import _wire as w
 
 pytest.importorskip("websockets")
-from websockets.exceptions import ConnectionClosedOK  # noqa: E402
 from net_helpers import views_entry  # noqa: E402
 from process_end import end_processes  # noqa: E402
 from test_net_controls import CAPS, MODES, Viewer, run  # noqa: E402
+from websockets.exceptions import ConnectionClosedOK  # noqa: E402
 
 PYTHONPATH = str(pathlib.Path(caliper.__file__).parent.parent)
 

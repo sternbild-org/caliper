@@ -3,8 +3,8 @@ restored, so that a restored run continues exactly as the original, the loss tap
 the export, sync point and hooks of the producer runtime, and the probe that is not available yet."""
 from __future__ import annotations
 
-from collections import Counter
 import io
+from collections import Counter
 
 import pytest
 import torch

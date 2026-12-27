@@ -40,8 +40,6 @@ before ``.py``, so a ``_live.py`` next to it would be shadowed by the .so.
 """
 from __future__ import annotations
 
-from . import _device
-
 import atexit
 import os
 import subprocess
@@ -52,8 +50,7 @@ import weakref
 from dataclasses import dataclass
 from pathlib import Path
 
-from . import _env_gen
-from . import _ring
+from . import _device, _env_gen, _ring
 from ._names_gen import PRODUCT_TITLES, PROGRAM_VIEWER
 
 __all__ = ["SessionTransport", "list_sessions", "data_root", "viewer_executable"]

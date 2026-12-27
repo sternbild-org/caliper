@@ -15,10 +15,11 @@ import pytest
 torch = pytest.importorskip("torch")
 pytest.importorskip("websockets")
 
-import caliper  # noqa: E402
-from caliper import _wire as w  # noqa: E402
 # The fixtures of the two senders and the controls, and the viewer of the controls tests.
 from test_net_controls import CAPS, Viewer, ctl, make_server, mode, run, server  # noqa: E402,F401
+
+import caliper  # noqa: E402
+from caliper import _wire as w  # noqa: E402
 
 STEPS = 8
 PAUSE = 3                      # the step whose data the script has sent when it pauses itself

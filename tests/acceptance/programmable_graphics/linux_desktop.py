@@ -23,9 +23,9 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from platforms.desktop import NoGpu, check_gpu, check_renderer, x11_session
+
 sys.path.append(str(Path(__file__).resolve().parents[2] / "support"))
 from api_start import api_args
-
 
 # Saved tab ids and instrument manifest ids from examples/mnist/instruments.
 TABS = {

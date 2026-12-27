@@ -35,6 +35,7 @@ import subprocess
 import sys
 import tempfile
 from pathlib import Path
+
 from shader_platform import host
 
 REPO = Path(__file__).resolve().parents[2]

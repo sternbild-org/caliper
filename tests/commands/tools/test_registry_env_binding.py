@@ -14,8 +14,9 @@ HERE = Path(__file__).resolve().parents[3] / "tools"
 if str(HERE / "registry") not in sys.path:
     sys.path.insert(0, str(HERE / "registry"))
 
-import registry  # noqa: E402
 import registry_env_binding  # noqa: E402
+
+import registry  # noqa: E402
 
 SAMPLE_ENV_BINDING_TOML = """\
 schema_version = 1

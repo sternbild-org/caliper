@@ -1,14 +1,13 @@
 """Resource loading and fixture setup for hosted inference."""
 from __future__ import annotations
 
-from .. import _device
-
-from inspect import Parameter, signature
 import os
+from inspect import Parameter, signature
 from pathlib import Path
 
 import torch
 
+from .. import _device
 from .._autorelease_mac import autorelease_scope
 from .._env_gen import CALIPER_AGENT_OFFLINE, CALIPER_FEATURE_INDEX
 from ._backend import load_backend

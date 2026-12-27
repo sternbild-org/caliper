@@ -14,10 +14,21 @@ should not be far above it, or a request that fits would be refused: within 30 p
 from __future__ import annotations
 
 from pydantic_ai import BinaryContent
-from pydantic_ai.messages import ModelRequest, ModelResponse, TextPart, ToolCallPart, ToolReturnPart, UserPromptPart
+from pydantic_ai.messages import (
+    ModelRequest,
+    ModelResponse,
+    TextPart,
+    ToolCallPart,
+    ToolReturnPart,
+    UserPromptPart,
+)
 from pydantic_ai.tools import ToolDefinition
 
-from caliper.agent._context_estimate import RequestSize, estimate_prompt_tokens, request_size
+from caliper.agent._context_estimate import (
+    RequestSize,
+    estimate_prompt_tokens,
+    request_size,
+)
 
 MARGIN = 1.30
 PNG = b"\x89PNG\r\n\x1a\n" + bytes(64)

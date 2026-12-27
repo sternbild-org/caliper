@@ -1,16 +1,18 @@
 """Interpretation inputs before publication and complete standalone trace bindings."""
+import tomllib
 from pathlib import Path
 from types import SimpleNamespace
-import tomllib
 
 import pytest
 import torch
 
-from caliper import _controls, _programs as P
+from caliper import _controls
+from caliper import _programs as P
 from caliper.interp import Tracer, _publish, publish
 from caliper.interp._backend import make_tiny_backend
 from caliper.interp._index import FeatureIndex, build_index
 from caliper.interp._service import register_service, unregister_service
+
 from .test_token_labels import execute
 
 ROOT = Path(__file__).resolve().parents[3]

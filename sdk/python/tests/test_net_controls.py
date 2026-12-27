@@ -17,11 +17,11 @@ from concurrent.futures import ThreadPoolExecutor
 
 import pytest
 import torch
+from net_helpers import close_viewer, confirm_attachment, views_entry
 
 import caliper
 from caliper import _controls as C
 from caliper import _wire as w
-from net_helpers import close_viewer, confirm_attachment, views_entry
 
 websockets = pytest.importorskip("websockets")
 from websockets.asyncio.client import connect  # noqa: E402
@@ -955,6 +955,7 @@ def test_a_shown_value_keeps_the_step_of_its_newest_frame(server, ctl, monkeypat
     one that no pass took: the view's newest frame keeps its own step, and the finished state does
     not relabel it."""
     import types
+
     from caliper import _programs
 
     passing = threading.Event()
@@ -1005,6 +1006,7 @@ def _hold_after_untaken_calls(server, ctl, monkeypatch, names, call, after, view
     Returns the step of the last calls, the last snapshot of each view before the CONTROLS that
     announces the hold or before the end of the connection, and the ring's records then."""
     import types
+
     from caliper import _managed, _programs
 
     calling = threading.Event()
@@ -1460,6 +1462,7 @@ def test_a_pause_after_the_views_of_a_step_shows_the_mnist_model_of_that_step(se
 
 def test_finished_state_is_paused_for_a_peer_without_finished_runs():
     import types
+
     from caliper import _net_controls
 
     meta = {"run": {"state": C.RUN_FINISHED, "step": 7}, "params": [], "actions": []}
@@ -1571,6 +1574,7 @@ def test_interventions_points_dedup_step1_shapes_and_late_joiner(server, ctl):
 
 def test_controls_port_held_frame_does_not_mark_points_sent():
     import types
+
     from caliper import _net_controls
 
     class _DummyProducer:
@@ -1668,6 +1672,7 @@ def test_controls_port_held_frame_does_not_mark_points_sent():
 
 def test_controls_port_coalesced_points_preserved_before_drain():
     import types
+
     from caliper import _net_controls
 
     class _DummyProducer:
@@ -1771,6 +1776,7 @@ def test_controls_port_coalesced_points_preserved_before_drain():
 
 def test_pause_device_copy_wait_completes_or_cancels(ctl):
     from types import SimpleNamespace
+
     from caliper import _net_controls
 
     for release in ("complete", "resume", "detach"):
@@ -1827,6 +1833,7 @@ def test_pause_device_copy_wait_completes_or_cancels(ctl):
 
 def test_step_during_device_copy_wait_retains_its_checkpoint_count(ctl):
     from types import SimpleNamespace
+
     from caliper import _net_controls
 
     queried = threading.Event()

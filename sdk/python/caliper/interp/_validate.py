@@ -1,11 +1,11 @@
 """Validate traced direct feature effects against real feature ablations."""
 from __future__ import annotations
 
-from .. import _device
-
 import math
 
 import torch
+
+from .. import _device
 
 
 def _ranks(values: list[float]) -> list[float]:

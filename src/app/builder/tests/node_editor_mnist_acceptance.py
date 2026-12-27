@@ -46,8 +46,10 @@ from platforms.desktop import AppLog, NoGpu, check_gpu
 
 sys.path.append(str(ROOT / "tests" / "support"))
 from api_start import api_args
-from app_wait import AppWaits
 from process_end import end_processes
+
+from app_wait import AppWaits
+
 if str(ROOT / "sdk" / "python") not in sys.path:
     sys.path.insert(0, str(ROOT / "sdk" / "python"))
 

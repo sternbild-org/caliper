@@ -60,7 +60,7 @@ from pathlib import Path
 from caliper._env_gen import CALIPER_BENCH_KEEP_RAW, CALIPER_DATA_DIR
 
 sys.path.append(str(Path(__file__).resolve().parents[2] / "tests" / "support"))
-from process_end import end_processes   # noqa: E402
+from process_end import end_processes  # noqa: E402
 
 HERE = Path(__file__).resolve().parent
 RESULTS = HERE / "results"
@@ -210,6 +210,7 @@ def run_row(mode: str, size: int, device: str, seconds: float, warmup: float, ta
     import torch
     import torch.nn.functional as F
     import workload as ts
+
     import caliper
     dev = torch.device(device)
     torch.manual_seed(0)
@@ -488,6 +489,7 @@ def run_diag(size: int, repeat: int, seconds: float, warmup: float, modes=DIAG_M
 
 def run_mem(size: int, n: int):
     import torch
+
     import caliper
     RESULTS.mkdir(exist_ok=True)
     vlog = RESULTS / f"S-raw-mem{size}-viewer.txt"
@@ -546,6 +548,7 @@ def run_noviewer(size: int, n: int = 100_000):
     cost of attached() and of caliper.show() (MPS and CPU tensors), timed
     singly (median, p99) and in a loop (mean); plus what it did NOT do."""
     import torch
+
     import caliper
     tr = open_session(launch=False)
     clock = time.perf_counter_ns
@@ -641,8 +644,9 @@ def _trainer_sleep(size: int, before: float, sleep_s: float, after: float):
     """Child process for `liveness`: train + show, then time.sleep, then resume."""
     import torch
     import torch.nn.functional as F
-    import caliper
     import workload as ts
+
+    import caliper
     dev = torch.device("mps")
     model = ts.TinyCNN().to(dev)
     opt = torch.optim.Adam(model.parameters(), lr=1e-3)

@@ -7,7 +7,7 @@ import torch
 from caliper import _interpret_protocol as protocol
 from caliper.interp import Tracer
 from caliper.interp._backend import make_tiny_backend
-from caliper.interp._graph import Graph, TOKEN_CAP
+from caliper.interp._graph import TOKEN_CAP, Graph
 from caliper.interp._index import FeatureIndex, _tokenizer_hash, build_index
 from caliper.interp._labels import display_text, pack_labels, token_label
 from caliper.interp._service import InterpretationService

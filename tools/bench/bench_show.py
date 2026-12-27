@@ -53,7 +53,7 @@ from workload import Workload
 
 sys.path.append(str(Path(__file__).resolve().parents[2] / "tests" / "support"))
 
-from bench_live import parse_stats_lines, window_stats   # the viewer's --stats windows
+from bench_live import parse_stats_lines, window_stats  # the viewer's --stats windows
 from process_end import end_processes
 
 HERE = os.path.dirname(os.path.abspath(__file__))

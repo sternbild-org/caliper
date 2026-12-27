@@ -1,36 +1,36 @@
 """Library adapter over TransformerLens, circuit-tracer, and SAELens."""
 from __future__ import annotations
 
-from .. import _device
-
-from collections.abc import Sequence
-from contextlib import contextmanager
 import gc
 import heapq
 import json
 import logging
 import math
 import os
-from pathlib import Path
 import re
 import sys
+from collections.abc import Sequence
+from contextlib import contextmanager
+from pathlib import Path
 
 import numpy as np
 import torch
 
+from .. import _device
 from .._ablate import suspend
+from .._autorelease_mac import autorelease_scope
 from .._codes_gen import INTERVENE_UNKNOWN_DICTIONARY
 from .._env_gen import CALIPER_AGENT_OFFLINE
-from .._interpret_protocol import MAX_STRING, text as _valid_text
+from .._interpret_protocol import MAX_STRING
+from .._interpret_protocol import text as _valid_text
 from .._intervention_protocol import InterventionError, internal_forward
 from ._features import DictionaryView, _FeatureHook, _FeatureLayerGroup
 from ._graph import (
-    Graph,
     LARGE_EDGE_CAP,
     LARGE_NODE_CAP,
+    Graph,
     resolve_pruning_thresholds,
 )
-from .._autorelease_mac import autorelease_scope
 from ._labels import token_label
 from ._memory import buffer_batch_pool_scope
 
@@ -709,7 +709,9 @@ class Backend:
         np_id = self.dictionary.metadata.get("neuronpedia_id")
         if allow_online and np_id and os.environ.get(CALIPER_AGENT_OFFLINE) != "1":
             try:
-                from sae_lens.analysis.neuronpedia_integration import get_neuronpedia_feature
+                from sae_lens.analysis.neuronpedia_integration import (
+                    get_neuronpedia_feature,
+                )
                 np_model, np_layer_ds = str(np_id).split("/", 1)
                 np_layer_s, np_ds = np_layer_ds.split("-", 1)
                 payload = get_neuronpedia_feature(
@@ -875,7 +877,11 @@ class Backend:
         if not self.is_replacement_model:
             raise ValueError("circuit attribution requires a ReplacementModel with transcoders")
         from circuit_tracer import attribute
-        from circuit_tracer.graph import compute_graph_scores, compute_node_influence, prune_graph
+        from circuit_tracer.graph import (
+            compute_graph_scores,
+            compute_node_influence,
+            prune_graph,
+        )
 
         cb = progress if progress is not None else self.progress_callback
         eff_node_threshold, eff_edge_threshold = resolve_pruning_thresholds(
@@ -1082,7 +1088,10 @@ def make_tiny_backend(
     """Create a deterministic offline 2-layer ``ReplacementModel`` + ``TranscoderSet`` fixture."""
     from circuit_tracer import ReplacementModel
     from circuit_tracer.transcoder.activation_functions import JumpReLU
-    from circuit_tracer.transcoder.single_layer_transcoder import SingleLayerTranscoder, TranscoderSet
+    from circuit_tracer.transcoder.single_layer_transcoder import (
+        SingleLayerTranscoder,
+        TranscoderSet,
+    )
     from transformer_lens import HookedTransformerConfig
 
     dev = torch.device(device)

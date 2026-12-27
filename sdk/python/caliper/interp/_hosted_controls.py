@@ -1,8 +1,8 @@
 """Feature selection, intervention reconciliation, and slider clamp helpers for HostedInference."""
 from __future__ import annotations
 
-from copy import deepcopy
 import math
+from copy import deepcopy
 
 from .._controls_types import intervention_key
 from .._intervention_protocol import internal_forward

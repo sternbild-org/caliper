@@ -1,22 +1,23 @@
 """Publish real GPU slots for the offscreen Vulkan reader acceptance test."""
 
 import argparse
-from contextlib import suppress
 import hashlib
 import os
-from pathlib import Path
 import select
 import subprocess
 import sys
 import tempfile
 import time
+from contextlib import suppress
+from pathlib import Path
 
 sys.path.append(str(Path(__file__).resolve().parents[2] / "support"))
-from app_wait import wait
 from process_end import NOTICE_S, end_processes
+
+from app_wait import wait
+
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from platforms.desktop import NoGpu, slot_device
-
 
 # Poll interval from sdk/python/tests/test_live_run.py.
 POLL_INTERVAL_S = 0.01
@@ -100,6 +101,7 @@ def publish_frame(caliper, session, reader, name, tensor, options):
 
 def trained_output(device):
     import torch
+
     from caliper.examples import mnist
 
     defaults = mnist.build_parser().parse_args([])
@@ -147,8 +149,9 @@ def exercise_reader(executable, caliper, session, device, frames, mnist_digest):
 
 
 def run(executable):
-    import caliper
     import torch
+
+    import caliper
 
     device = slot_device()
     output = trained_output(device)

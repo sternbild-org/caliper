@@ -39,7 +39,6 @@ import sys
 import time
 from typing import NamedTuple
 
-
 SUBSCRIPTION_REPLY = "view_reply"
 
 

@@ -26,12 +26,13 @@ N-pairs-<sender>-mps-1024<tag>.json, where <sender> is native or python.
 from __future__ import annotations
 
 import argparse
-from bench_platform import foreground
 import json
 import os
 import sys
 import tempfile
 import time
+
+from bench_platform import foreground
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
@@ -55,9 +56,10 @@ def main() -> int:
     ap.add_argument("--tmp", default=None, help="folder for the viewers' records (default: a new temporary one)")
     a = ap.parse_args()
     foreground()
+    import bench_net as B
     import numpy as np
     import torch
-    import bench_net as B
+
     import caliper
 
     arms = [(k, int(n)) for k, n in (w.split(":") for w in a.arms.split(","))]

@@ -2,12 +2,12 @@
 
 import argparse
 import ast
-from collections import Counter, defaultdict
 import json
-from pathlib import Path, PurePosixPath
 import re
 import subprocess
 import sys
+from collections import Counter, defaultdict
+from pathlib import Path, PurePosixPath
 from tempfile import TemporaryDirectory
 
 if __package__:

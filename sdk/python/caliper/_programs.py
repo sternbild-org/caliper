@@ -72,16 +72,14 @@ otherwise it compiles the program again.
 """
 from __future__ import annotations
 
-from . import _device
-
-from collections import deque
 import math
 import sys
 import threading
 import time
 import warnings
+from collections import deque
 
-from . import _controls, _load_log
+from . import _controls, _device, _load_log
 from ._codes_gen import (
     PROGRAM_BAD_TARGET,
     PROGRAM_DEVICE_LOST,
@@ -142,6 +140,7 @@ from ._programs_pieces import (
     install_piece,
 )
 from ._programs_step import (
+    PausedPrograms,
     _at_step,
     _inference_work,
     _is_builtin_library_piece,
@@ -151,9 +150,12 @@ from ._programs_step import (
     at_step,
     inference_blocked,
     inference_pending,
-    PausedPrograms,
 )
 from ._programs_types import (
+    _ARRAYS,
+    _DTYPES,
+    _STOP_TEXT,
+    _TENSOR_DTYPES,
     PIECE_COUNT_MAX,
     PIECE_FIELDS_MAX,
     PIECE_PASSES_MAX,
@@ -162,18 +164,14 @@ from ._programs_types import (
     RESOURCE_TYPE,
     TEXTURE_FORMATS,
     WORKGROUPS_MAX,
-    _ARRAYS,
-    _DTYPES,
-    _STOP_TEXT,
-    _TENSOR_DTYPES,
     _Detach,
     _Import,
     _LinkSet,
     _OutputRemoval,
     _Program,
     _Refused,
-    _Waiting,
     _tensor_dtype_ok,
+    _Waiting,
 )
 
 __all__ = ["install", "install_piece", "remove", "set_params", "status", "at_step", "loaded"]
@@ -323,7 +321,8 @@ def _resolve(name: str):
 
     Gradients, module outputs, and fixed interpretation names can await their first value.
     """
-    from ._publish import INTERPRETATION_TENSORS, _resolve as published
+    from ._publish import INTERPRETATION_TENSORS
+    from ._publish import _resolve as published
     tensor = published(name)
     if tensor is not None:
         return tensor

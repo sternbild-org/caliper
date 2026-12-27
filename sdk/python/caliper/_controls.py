@@ -22,7 +22,6 @@ action can be called from Python.
 from __future__ import annotations
 
 import collections
-from contextlib import contextmanager
 import heapq
 import itertools
 import numbers
@@ -30,9 +29,9 @@ import sys
 import threading
 import time
 import warnings
+from contextlib import contextmanager
 
 from . import _interpret_protocol as protocol
-from ._machine_budget import CleanStop
 from ._codes_gen import INTERPRET_STOPPED, INTERPRET_UNSUPPORTED
 from ._controls_interventions import (
     Interventions,
@@ -42,23 +41,29 @@ from ._controls_interventions import (
 )
 from ._controls_selection import (
     ItemSpace,
-    _DetailsWorker,
-    _SelectionMixin,
     _axis_rows,
     _cell,
     _column,
     _details_from,
+    _DetailsWorker,
     _event_items,
     _fields,
     _ids_list,
     _normalise,
     _range_ids,
+    _SelectionMixin,
     _view_dims,
 )
 from ._controls_types import (
-    CAPABILITIES,
+    _FIRST,
+    _INT_EXACT,
+    _ITEM_KINDS,
+    _LAST,
+    _LIFECYCLE_HEADROOM,
+    _NO,
     CAP_CONTROLS,
     CAP_SELECTION,
+    CAPABILITIES,
     DETAIL_TEXT_MAX,
     ERR_BAD_RANGE,
     ERR_NOT_SUPPORTED,
@@ -92,12 +97,6 @@ from ._controls_types import (
     Action,
     Param,
     Route,
-    _FIRST,
-    _INT_EXACT,
-    _ITEM_KINDS,
-    _LAST,
-    _LIFECYCLE_HEADROOM,
-    _NO,
     _check_controls_budget,
     _check_help,
     _check_name,
@@ -111,6 +110,7 @@ from ._controls_types import (
     _w,
     intervention_key,
 )
+from ._machine_budget import CleanStop
 
 __all__ = [
     "CONTROLS",

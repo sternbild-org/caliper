@@ -29,11 +29,12 @@ import warnings
 import numpy as np
 import pytest
 import torch
+from net_helpers import RawViewer, close_viewer, confirm_attachment, views_entry
 
 import caliper
+from caliper import _controls, _net_scene, _scene
+from caliper import _wire as w
 from conftest import ACCELERATORS, requires_cuda
-from caliper import _controls, _net_scene, _scene, _wire as w
-from net_helpers import RawViewer, close_viewer, confirm_attachment, views_entry
 
 websockets = pytest.importorskip("websockets")
 from websockets.asyncio.client import connect  # noqa: E402
@@ -523,6 +524,7 @@ def test_a_scene_batch_says_whether_a_program_logged_it(monkeypatch):
     """The sender's time for the output of a program is a cost of the pass that made it, and its time
     for a scene call of the script is not (NetRing.sending)."""
     import types
+
     from caliper import _programs
     queued = []
     monkeypatch.setattr(_scene, "_watching", lambda st, *, auto=True: [types.SimpleNamespace(queue=queued.append)])
@@ -543,6 +545,7 @@ def test_remove_ends_watch_before_pump_drains(monkeypatch):
     starts unwatched until a viewer subscribes to the new view identity, and a late leave of the
     removed scene's subscription does not disturb the new subscription."""
     import types
+
     from caliper._net import Link, NetTransport, _Producer
     from caliper._net_ring import NetRing
 
@@ -1111,6 +1114,7 @@ def test_native_pump_waits_until_a_rate_limited_scene_frame_is_due():
     rate-limited scene frame is due, at most IDLE_MS: a batch that waits 1,000 s for its
     max_rate does not wake the pump, and take the GIL, every 4 ms."""
     import types
+
     from caliper import _net_native as nn
     sc = types.SimpleNamespace(pending=[], native_wait=None)
     p = nn._NativeProducer.__new__(nn._NativeProducer)

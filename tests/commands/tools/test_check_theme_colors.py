@@ -175,6 +175,7 @@ class MainTest(unittest.TestCase):
 
     def test_repo_default_scan_fails_on_shared_color_drift(self):
         import shutil
+
         import shared_colors  # noqa: E402
 
         repo = HERE.parent

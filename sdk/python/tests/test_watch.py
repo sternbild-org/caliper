@@ -5,6 +5,7 @@ loss and lr, the scene model), the optimizer step as the checkpoint (a new lr at
 pause before the weights change), lr under a learning rate scheduler, and the cost of the hooks.
 The tests of the optimizer need no native core; the bounded timing runs only with
 CALIPER_WATCH_TIMING=1 (it is a benchmark: run it in a slot on a quiet machine)."""
+import overhead_targets
 import pytest
 import torch
 import torch.nn as nn
@@ -17,9 +18,7 @@ from caliper._env_gen import (
     CALIPER_WATCH_STEPS,
     CALIPER_WATCH_TIMING,
 )
-import overhead_targets
 from conftest import DEVICES, live_views_or_skip
-
 
 
 @pytest.fixture(scope="module")
@@ -146,15 +145,15 @@ def test_watch_draws_the_gradient_from_a_worker(device):
 # ---------------------------------------------------------------------------
 # caliper.watch(model, optimizer)
 # ---------------------------------------------------------------------------
-import os                                                      # noqa: E402
-import pathlib                                                 # noqa: E402
-import statistics                                              # noqa: E402
-import threading                                               # noqa: E402
-import time                                                    # noqa: E402
+import os  # noqa: E402
+import pathlib  # noqa: E402
+import statistics  # noqa: E402
+import threading  # noqa: E402
+import time  # noqa: E402
 
-from caliper import _controls as C                             # noqa: E402
-from caliper import _scene                                     # noqa: E402
-from caliper import _watch_run as R                            # noqa: E402
+from caliper import _controls as C  # noqa: E402
+from caliper import _scene  # noqa: E402
+from caliper import _watch_run as R  # noqa: E402
 
 try:
     from caliper import _netio  # noqa: F401

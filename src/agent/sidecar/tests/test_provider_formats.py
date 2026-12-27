@@ -15,22 +15,36 @@ from typing import Any
 
 import httpx2
 import pytest
+from fake_openai import HYBRID_27B_INFO, FakeOpenAI
 from openai import AsyncOpenAI
 from pydantic_ai import Agent
 from pydantic_ai.models.openai import OpenAIChatModel
 from pydantic_ai.profiles.openai import OpenAIModelProfile
 from pydantic_ai.providers.openai_compatible import OpenAICompatibleProvider
-
-from conftest import COMMAND_TABLE, FAKE_KEY, AgentProcess, message, message_text, read_requests, text, tool_use
-from fake_openai import HYBRID_27B_INFO, FakeOpenAI
 from test_probe import CLAUDE_MODELS, _claude_caps, run_probe_cli
 
 from caliper.agent.keyguard import Secret
 from caliper.agent.presets import PRESETS, choose
-from caliper.agent.probe import ProbeResult, _list_openai_models, _probe_tools, _probe_vision, probe_claude
+from caliper.agent.probe import (
+    ProbeResult,
+    _list_openai_models,
+    _probe_tools,
+    _probe_vision,
+    probe_claude,
+)
 from caliper.agent.stub_transport import StubTransport
 from caliper.agent.tools import derive_tools, load_command_table
 from caliper.agent.toolset import CaliperToolset
+from conftest import (
+    COMMAND_TABLE,
+    FAKE_KEY,
+    AgentProcess,
+    message,
+    message_text,
+    read_requests,
+    text,
+    tool_use,
+)
 
 FAKE_OPENAI_KEY = "sk-proj-TESTONLY-openai-0123456789abcdef"
 FAKE_GEMINI_KEY = "AIzaSyTESTONLY0123456789abcdefghijklmnop"

@@ -19,7 +19,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 import pytest
-from _platform import posix_processes, permissions
+from _platform import permissions, posix_processes
 
 REPO = Path(__file__).resolve().parents[3]
 SCRIPTS = REPO / "tools" / "package"

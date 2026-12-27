@@ -2,18 +2,22 @@
 from __future__ import annotations
 
 import argparse
-from contextlib import contextmanager
-from copy import deepcopy
 import hashlib
 import json
-from pathlib import Path
 import threading
 import time
+from contextlib import contextmanager
+from copy import deepcopy
+from pathlib import Path
 
+from .. import _device
 from .._codes_gen import INTERPRET_MISSING_TRACE
 from .._controls_types import RUN_PAUSING, RUN_STEPPING, intervention_key
-from .. import _device
-from .._inference_checkpoint import CHECKPOINT_FORMAT, CHECKPOINT_VERSION, checkpoint_metadata
+from .._inference_checkpoint import (
+    CHECKPOINT_FORMAT,
+    CHECKPOINT_VERSION,
+    checkpoint_metadata,
+)
 from .._interpret_protocol import Refused
 from .._intervention_protocol import internal_forward, specification
 from .._machine_budget import CleanStop
@@ -25,8 +29,8 @@ from ._hosted_resources import (
     ALL_PANELS,
     DEFAULT_PROMPT,
     READ_ONLY_PARAMS,
-    _FixtureDisplay,
     _accepts_kwarg,
+    _FixtureDisplay,
     fixture_resources,
     load_resources,
 )
@@ -224,6 +228,7 @@ class HostedInference(_HostedProgressMixin, _HostedControlsMixin, _HostedPresets
 
     def start(self):
         import caliper
+
         from .. import _managed
 
         self.controls = caliper._CTL

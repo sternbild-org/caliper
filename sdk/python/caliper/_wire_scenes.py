@@ -1,16 +1,17 @@
 """Wire protocol 3.2 scene messages, part decoders, scene view info, and split update assembly."""
 from __future__ import annotations
 
-from dataclasses import dataclass, field
 import json
 import math
 import sys as _sys
+from dataclasses import dataclass, field
 from typing import Any, ClassVar
 
 import numpy as np
 
 if __package__:
-    from . import _wire_frame as _f, _wire_programs as _p
+    from . import _wire_frame as _f
+    from . import _wire_programs as _p
 else:
     _prefix = __name__.rpartition(".")[0]
     _f = _sys.modules[f"{_prefix}._wire_frame"]

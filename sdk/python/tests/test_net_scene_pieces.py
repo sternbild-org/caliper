@@ -14,11 +14,13 @@ from __future__ import annotations
 import numpy as np
 import pytest
 import torch
+from net_helpers import close_viewer
+from test_net_scene import DEVICES, recv_message, run
+from test_net_scene import Viewer as ArrayViewer
 
 import caliper
-from caliper import _scene, _scene_pieces, _wire as w
-from net_helpers import close_viewer
-from test_net_scene import DEVICES, Viewer as ArrayViewer, recv_message, run
+from caliper import _scene, _scene_pieces
+from caliper import _wire as w
 
 websockets = pytest.importorskip("websockets")
 from websockets.asyncio.client import connect  # noqa: E402
@@ -329,6 +331,7 @@ def test_color_and_grey_images_in_the_piece_form(server):
 
 def test_every_library_layout_preserves_the_source_arrays():
     from pathlib import Path
+
     from scene_piece_reader import arrays
     folder = Path(__file__).resolve().parents[3] / "tests/support/fixtures/wire_v3/v3_2"
     checked = set()
@@ -352,6 +355,7 @@ def test_every_library_layout_preserves_the_source_arrays():
 
 def test_lines_preserve_unused_vertices_and_singleton_strips():
     from types import SimpleNamespace
+
     from scene_piece_reader import arrays
     positions = np.arange(15, dtype="<f4").reshape(5, 3)
     for extra, params in (({"indices": np.array([[0, 1]], "<i4")}, {"mode": "edges"}),
@@ -372,6 +376,7 @@ def test_lines_preserve_unused_vertices_and_singleton_strips():
 def test_encoded_images_become_bounded_texture_resources(format):
     import io
     from types import SimpleNamespace
+
     from PIL import Image
     image = Image.new("RGB", (7, 5), (240, 40, 80))
     stream = io.BytesIO()
@@ -389,6 +394,7 @@ def test_encoded_images_become_bounded_texture_resources(format):
 def test_encoded_images_refuse_malformed_and_oversize_headers(format):
     import io
     from types import SimpleNamespace
+
     from PIL import Image
     stream = io.BytesIO()
     Image.new("RGB", (8193, 1)).save(stream, format=format)
@@ -419,6 +425,7 @@ def test_point_colors_preserve_class_ids_for_labels(server, device):
 @pytest.mark.parametrize("dtype,scale", [("<u2", .001), ("<f4", 2.5)])
 def test_depth_uses_one_scaled_texture(dtype, scale):
     from types import SimpleNamespace
+
     from scene_piece_reader import arrays
     pixels = np.array([[0, 1], [100, 65535]], dtype=dtype)
     batch = SimpleNamespace(part="image", arrays={"pixels": pixels}, params={"form": "depth", "scale": scale},
@@ -440,8 +447,10 @@ def test_initial_bundles_stay_atomic_across_subscriptions(monkeypatch, delivery,
     import collections
     import threading
     from types import SimpleNamespace
-    from caliper import _net_scene, _programs
+
     from scene_piece_reader import Inbox
+
+    from caliper import _net_scene, _programs
 
     monkeypatch.setattr(_programs, "PART_BYTES", 64 if split else 8 << 20)
     state = _scene.SceneState("shared", "3d", "+z", "", None)

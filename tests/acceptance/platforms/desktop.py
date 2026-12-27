@@ -6,10 +6,10 @@ host fallback of the MNIST device resolver can skip a desktop GPU test.
 import importlib
 import json
 import os
-from pathlib import Path
 import re
 import subprocess
 import sys
+from pathlib import Path
 from threading import Condition, Thread
 
 # Caliper App builds one native graphics backend per desktop platform.
@@ -41,6 +41,7 @@ def model_device():
 def slot_device():
     """The offscreen reader needs the selected adapter's explicit device index."""
     import torch
+
     from caliper.live import SessionTransport
 
     device = model_device()

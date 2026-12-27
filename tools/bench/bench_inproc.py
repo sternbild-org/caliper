@@ -109,6 +109,7 @@ def cmd_liveness(args):
         # The spike's caliper.show model, inactive window: drain, synchronous
         # update, and poll + frame (60 Hz) inside show(); nothing between calls.
         import tempfile
+
         from caliper import _native
         core = _native.Core(tempfile.mkdtemp(prefix="caliper-py-"))
         core.open_window(800, 500, "caliper", False)
@@ -236,6 +237,7 @@ def cmd_tearing(args):
     --control makes the ring always rewrite slot 0, claimed or not (the unsafe
     case), to show what the detector sees when the slot rule is broken."""
     import numpy as np
+
     import caliper
     S = args.size
     viewer = caliper.window(512, 512, offscreen=True, rate=0)

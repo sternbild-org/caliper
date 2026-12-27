@@ -1,19 +1,17 @@
 """Read-only model evaluation service (``run.eval``) for ``caliper.watch``."""
 from __future__ import annotations
 
-from . import _device
-
-from contextlib import ExitStack, contextmanager
-from copy import deepcopy
 import itertools
 import struct
 import sys
 import threading
+from contextlib import ExitStack, contextmanager
+from copy import deepcopy
 from time import monotonic_ns
 from typing import Any
 
+from . import _device, _load_log
 from . import _interpret_protocol as protocol
-from . import _load_log
 from ._codes_gen import (
     INTERPRET_BAD_REQUEST,
     INTERPRET_BUSY,
@@ -170,6 +168,7 @@ def _isolated(model, device):
     """Run a read-only forward pass of ``model``: evaluation mode, no gradients, interventions and
     ablation shapes suspended, and every training flag and device RNG state put back afterwards."""
     import torch
+
     from . import _ablate
     from ._adapter import TORCH
     from ._intervention_protocol import internal_forward

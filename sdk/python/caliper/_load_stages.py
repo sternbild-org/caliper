@@ -11,10 +11,10 @@ import builtins
 import contextlib
 import importlib.util
 import os
-from pathlib import Path
 import sys
 import threading
 import time
+from pathlib import Path
 
 # The startup hook runs before the package loads. Keep its default label in
 # the generated table because a relative import would start the package.

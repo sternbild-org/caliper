@@ -10,7 +10,6 @@ turns attached() False without blocking the script.
 """
 from __future__ import annotations
 
-from contextlib import closing, contextmanager
 import json
 import math
 import os
@@ -21,18 +20,18 @@ import sys
 import textwrap
 import threading
 import time
+from contextlib import closing, contextmanager
 from pathlib import Path
 from urllib.parse import quote
 
 import numpy as np
 import pytest
-from _platform import has_viewer, has_cuda_slots, has_producer_lock, records
 import torch
+from _platform import has_cuda_slots, has_producer_lock, has_viewer, records
+from process_end import end_processes
 
 from caliper import _ring, live
 from conftest import DEVICES, reference_heatmap
-from process_end import end_processes
-
 
 
 @pytest.fixture
@@ -1115,10 +1114,12 @@ def test_cuda_allocation_rollback(cuda_session, cuda_device, monkeypatch):
 @pytest.mark.gpu
 @pytest.mark.parametrize("netio", ["0", "1"])
 def test_cuda_local_and_network_observe_one_source(cuda_session, cuda_device, monkeypatch, demand, netio):
-    import caliper
-    from caliper import _dataview as dv, _wire as w
     from net_helpers import views_entry
     from test_net import Client, run
+
+    import caliper
+    from caliper import _dataview as dv
+    from caliper import _wire as w
 
     t = cuda_session
     monkeypatch.setenv("CALIPER_NETIO", netio)

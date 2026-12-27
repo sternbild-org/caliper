@@ -22,12 +22,12 @@ documentation through pymdownx.snippets.
 from __future__ import annotations
 
 import argparse
-from contextlib import nullcontext
 import os
-from pathlib import Path
 import struct
 import sys
 import time
+from contextlib import nullcontext
+from pathlib import Path
 
 if os.environ.get("CALIPER_RUN_DIR") or os.environ.get("CALIPER_LOAD_LOG"):
     try:
@@ -56,8 +56,8 @@ from torch.optim.lr_scheduler import StepLR
 from torch.utils.data import DataLoader, Dataset
 
 import caliper
-# --8<-- [end:imports]
 
+# --8<-- [end:imports]
 from caliper import _device, _env_gen, _load_stages, _managed
 from caliper._dataview import LIMIT_MAX_EXTENT
 from caliper._intervention_protocol import internal_forward

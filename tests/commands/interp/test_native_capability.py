@@ -8,6 +8,7 @@ from caliper.interp._service import register_service, unregister_service
 def test_native_handshake_tracks_service_registration_and_removal(monkeypatch):
     pytest.importorskip('caliper._netio')
     from websockets.sync.client import connect
+
     from caliper._net_native import NativeServer
     owner = _controls.Controls()
     monkeypatch.setattr(_controls, 'CONTROLS', owner)

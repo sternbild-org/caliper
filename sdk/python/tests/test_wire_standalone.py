@@ -7,7 +7,6 @@ from pathlib import Path
 
 import pytest
 
-
 ROOT = Path(__file__).resolve().parents[3]
 WIRE = ROOT / "sdk" / "python" / "caliper" / "_wire.py"
 

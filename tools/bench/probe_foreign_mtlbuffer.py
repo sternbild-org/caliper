@@ -5,7 +5,12 @@ Builds an MTLBuffer with newBufferWithBytesNoCopy over a page-aligned mmap
 with torch.from_dlpack and runs copy_ / aminmax(out=) into it on torch's stream.
 Then checks torch.mps.Event record/query semantics (does record() commit?).
 """
-import ctypes, ctypes.util, mmap, time, sys
+import ctypes
+import ctypes.util
+import mmap
+import sys
+import time
+
 import torch
 
 objc = ctypes.CDLL(ctypes.util.find_library("objc"))
@@ -114,6 +119,7 @@ print(aminmax_out)
 
 # Read the bytes back from the CPU side of the mmap (what a viewer process would see)
 import numpy as np
+
 cpu_view = np.frombuffer(mm, dtype=np.float32, count=H * W).reshape(H, W)
 ref = src.cpu().numpy()
 print("bytes in mmap == src:", np.array_equal(cpu_view, ref), "| stats page:",

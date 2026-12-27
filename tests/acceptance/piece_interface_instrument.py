@@ -45,17 +45,19 @@ import sys
 import time
 import zlib
 from pathlib import Path
-from platforms.desktop import AppLog, BrowserLog, NoGpu, check_gpu
 
 from approval import command_answer
 from mnist_history import HISTORY_STEPS, check_kept_steps, check_ui_data, history_ready
+from platforms.desktop import AppLog, BrowserLog, NoGpu, check_gpu
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
 sys.path.append(str(ROOT / "tests" / "support"))
 from api_start import api_args
-from app_wait import AppWaits
 from process_end import end_processes
+
+from app_wait import AppWaits
+
 if str(ROOT / "sdk" / "python") not in sys.path:
     sys.path.insert(0, str(ROOT / "sdk" / "python"))
 

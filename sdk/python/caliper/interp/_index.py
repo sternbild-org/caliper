@@ -1,29 +1,34 @@
 """Bounded feature examples and promoted-token labels over Backend and disk indexes."""
 from __future__ import annotations
 
-from .. import _device
-
-from collections import Counter, OrderedDict
-from copy import deepcopy
 import hashlib
 import json
 import os
+from collections import Counter, OrderedDict
+from copy import deepcopy
 from pathlib import Path
 
 import numpy as np
 import torch
 
+from .. import _device
 from .._autorelease_mac import autorelease_scope as _device_scope
 from .._machine_budget import CleanStop
+from ._index_build import (
+    _DOCUMENT,
+    INDEX_VERSION,
+    TOP_EXAMPLES,
+    _encode_batch_layers,
+    _output_embedding_weight,
+    _positive_integer,
+    _stable_topk,
+)
+from ._index_build import MAX_TOKENS as MAX_TOKENS
+from ._index_build import _tokenizer_hash as _tokenizer_hash
+from ._index_build import _TopTable as _TopTable
+from ._index_build import build_index as build_index
 from ._labels import token_label
 from ._memory import MemoryGuard
-
-from ._index_build import (
-    INDEX_VERSION, TOP_EXAMPLES, _DOCUMENT, _encode_batch_layers, _output_embedding_weight,
-    _positive_integer, _stable_topk,
-    MAX_TOKENS as MAX_TOKENS, _TopTable as _TopTable, _tokenizer_hash as _tokenizer_hash,
-    build_index as build_index,
-)
 
 WINDOW_TOKENS = 33
 CACHE_FEATURES = 256

@@ -1,10 +1,10 @@
 """Adaptive cadence feedback, step marking, and over-budget tracking for GPU programs."""
 from __future__ import annotations
 
-from collections import deque
 import math
-from typing import NamedTuple, TYPE_CHECKING
 import weakref
+from collections import deque
+from typing import TYPE_CHECKING, NamedTuple
 
 from . import _controls
 from ._codes_gen import PROGRAM_OVER_BUDGET, PROGRAM_SLOW_PASS
@@ -423,7 +423,9 @@ class _Cadence:
     def _find_pattern(self, mid: int, last: int) -> None:
         """Keep the times of the steps after ``mid`` to ``last``, and look for a pattern again when a
         fifth of the kept steps are new."""
-        from . import _step_pattern             # its NumPy loads with the first cycle, not with caliper
+        from . import (
+            _step_pattern,  # its NumPy loads with the first cycle, not with caliper
+        )
 
         done = self.done
         for s in range(max(mid, last - self.free.maxlen) + 1, last + 1):

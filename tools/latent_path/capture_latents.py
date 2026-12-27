@@ -1,7 +1,14 @@
-import os, json, sys, numpy as np, torch
+import json
+import os
+import sys
+
+import numpy as np
+import torch
+
 # Usage: capture_latents.py cpu|mps RUN_FOLDER (set HF_HOME to choose where the model files go)
 from diffusers import StableDiffusionPipeline
 from PIL import Image
+
 gen_dev = sys.argv[1]  # cpu or mps
 out = sys.argv[2] + ("" if gen_dev == "cpu" else "-" + gen_dev)
 os.makedirs(out, exist_ok=True)

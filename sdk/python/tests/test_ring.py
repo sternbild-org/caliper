@@ -15,7 +15,6 @@ from caliper._convert import SERIES_CAPACITY, plan_points, plan_show
 from conftest import DEVICES, mps_available
 
 
-
 class FakeEvent:
     def __init__(self):
         self.done = False

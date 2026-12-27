@@ -18,22 +18,22 @@ from __future__ import annotations
 import argparse
 import json
 import os
-from pathlib import Path
 import shutil
 import subprocess
 import sys
 import tempfile
 import time
+from pathlib import Path
 
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "support"))
 
-from agent_instrument import Fail, Mcp, ROOT, Session
-from platforms.desktop import AppLog, NoGpu, check_gpu
-from class_separation_instrument import DEFAULT_DATA_DIR, EXAMPLE_DIR, find_built
+from agent_instrument import ROOT, Fail, Mcp, Session
 from api_start import api_args
+from class_separation_instrument import DEFAULT_DATA_DIR, EXAMPLE_DIR, find_built
 from panel_values import decode_values
+from platforms.desktop import AppLog, NoGpu, check_gpu
 from process_end import end_processes
 
 if str(ROOT / "sdk" / "python") not in sys.path:

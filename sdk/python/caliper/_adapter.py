@@ -22,8 +22,6 @@ it patches torch. The shipped torch reductions of the data views and the forward
 """
 from __future__ import annotations
 
-from . import _device
-
 import atexit
 import functools
 import io
@@ -31,6 +29,8 @@ import threading
 import time
 import weakref
 from collections import deque
+
+from . import _device
 
 __all__ = ["TorchAdapter", "TORCH", "StepMarks"]
 

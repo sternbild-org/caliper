@@ -25,16 +25,19 @@ from __future__ import annotations
 
 import hashlib
 import struct
+
+# Per-shape encoders exist only in the test tree.
+import sys
 from dataclasses import replace
+from pathlib import Path
 
 import numpy as np
 
 from caliper import _wire as w
-# Per-shape encoders exist only in the test tree.
-import sys
-from pathlib import Path
+
 sys.path.insert(0, str(Path(__file__).resolve().parents[4] / "sdk/python/tests"))
 import legacy_scene_encoder
+
 legacy_scene_encoder.install()
 
 SESSION = {"id": "clp-4242-a1b2c3", "script": "train.py", "pid": 4242,
@@ -1124,6 +1127,7 @@ def _resource_split_invalid(resource, bad) -> dict:
 def _scene_bundles(messages):
     """Each scene part in the same layout that the Python network sender writes."""
     from types import SimpleNamespace
+
     from caliper import _scene_pieces
     out = {}
     for index, (name, message) in enumerate(list(messages.items()), 100):

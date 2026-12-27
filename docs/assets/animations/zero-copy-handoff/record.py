@@ -44,6 +44,7 @@ import torch
 import torch.nn.functional as F
 
 import caliper
+
 try:
     from caliper.examples import mnist
 except ModuleNotFoundError:

@@ -47,16 +47,23 @@ fits again, and nothing raises on the training thread.
 """
 from __future__ import annotations
 
+import json
+from collections import OrderedDict
 from dataclasses import dataclass, field
 from typing import Any, Protocol
 
-import json
-from collections import OrderedDict
-
 from . import _dataview as dv
 from . import _device, _wire
-from ._ring import (FLAG_AUTO_VMAX, FLAG_AUTO_VMIN, KIND_HEATMAP, KIND_HISTOGRAM, KIND_IMAGE,
-                    KIND_POINTS, STATS_FLOATS, RingSlot)
+from ._ring import (
+    FLAG_AUTO_VMAX,
+    FLAG_AUTO_VMIN,
+    KIND_HEATMAP,
+    KIND_HISTOGRAM,
+    KIND_IMAGE,
+    KIND_POINTS,
+    STATS_FLOATS,
+    RingSlot,
+)
 
 __all__ = ["Call", "Reduced", "Engine", "DataViewEngine", "make_engine"]
 

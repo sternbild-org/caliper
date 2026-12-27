@@ -42,15 +42,16 @@ import tempfile
 import tomllib
 import urllib.request
 from pathlib import Path
-from platforms.desktop import AppLog, NoGpu, check_gpu
 
 from approval import command_answer, job_answer, wait_for_approval
 from mnist_history import HISTORY_STEPS, check_ui_data, kept_source
+from platforms.desktop import AppLog, NoGpu, check_gpu
 
 sys.path.append(str(Path(__file__).resolve().parents[1] / "support"))
 from api_start import api_args
-from app_wait import AppWaits
 from process_end import end_processes
+
+from app_wait import AppWaits
 
 # Named bounds and parameters from production limits, demo manifests, and existing tests.
 SKIP = 77                                 # tests/CMakeLists.txt SKIP_RETURN_CODE 77

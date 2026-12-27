@@ -1,9 +1,9 @@
 """Mac memory, application support and process services."""
 import ctypes
-from contextlib import contextmanager
-from functools import lru_cache
 import os
 import sys
+from contextlib import contextmanager
+from functools import lru_cache
 
 from .system_other import probe_device
 from .system_posix import parent_pid, private_folder

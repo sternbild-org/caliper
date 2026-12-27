@@ -1,7 +1,8 @@
 """Array reconstruction for sender tests from the public library resource layouts."""
 import numpy as np
-from caliper import _wire as w
+
 from caliper import _scene_pieces
+from caliper import _wire as w
 
 
 def arrays(update, resources, dims=3):

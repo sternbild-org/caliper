@@ -8,6 +8,7 @@ Needs numpy and pytest only: _wire imports no torch and no native extension, so
 from __future__ import annotations
 
 import legacy_scene_encoder
+
 legacy_scene_encoder.install()
 
 

@@ -14,8 +14,6 @@ from __future__ import annotations
 import json
 
 import pytest
-
-from conftest import AgentProcess, message_text, statuses, widget_meta
 from fake_openai import HYBRID_27B_INFO, FakeOpenAI
 from test_probe import run_probe_cli
 
@@ -23,6 +21,7 @@ from caliper.agent._request_context import CONTEXT_RESERVE_MAX
 from caliper.agent.ollama_native import native_chat_url, native_context, native_request
 from caliper.agent.openai_compat import MAX_TOKENS
 from caliper.agent.presets import PRESETS
+from conftest import AgentProcess, message_text, statuses, widget_meta
 
 OLLAMA_CONTEXT = PRESETS["ollama"].context_length["widget"]
 GENERAL_CONTEXT = PRESETS["ollama"].context_length["general"]

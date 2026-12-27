@@ -1,9 +1,9 @@
 """Wire protocol 3.2 timelines, text logs, bar-chart additions, and recording messages."""
 from __future__ import annotations
 
-from dataclasses import dataclass
 import re
 import sys as _sys
+from dataclasses import dataclass
 from typing import Any, ClassVar
 
 import numpy as np

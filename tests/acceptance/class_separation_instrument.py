@@ -35,23 +35,24 @@ import sys
 import time
 import zlib
 from pathlib import Path
-from platforms.desktop import NoGpu, check_gpu, check_renderer
 from queue import Queue
 from selectors import EVENT_READ, DefaultSelector
 from threading import Thread
 
 import numpy as np
-
 from approval import command_answer
 from mnist_history import HISTORY_STEPS, check_kept_steps, check_ui_data
+from platforms.desktop import NoGpu, check_gpu, check_renderer
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
 sys.path.append(str(ROOT / "tests" / "support"))
 from api_start import api_args
-from app_wait import AppWaits
 from panel_values import decode_values
 from process_end import end_processes
+
+from app_wait import AppWaits
+
 if str(ROOT / "sdk" / "python") not in sys.path:
     sys.path.insert(0, str(ROOT / "sdk" / "python"))
 
@@ -243,6 +244,7 @@ def inspect_png_rgba(png_bytes: bytes) -> tuple[int, int, int, int]:
     pixels: bytes
     try:
         import io
+
         from PIL import Image  # type: ignore[import-not-found]
         with Image.open(io.BytesIO(png_bytes)) as im:
             pixels = im.convert("RGB").tobytes()

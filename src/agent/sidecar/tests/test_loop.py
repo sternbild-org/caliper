@@ -23,8 +23,21 @@ from pydantic_ai.models._anthropic_schema_limits import exceeded_limit
 
 from caliper.agent.loop import REFUSAL_TEXT
 from caliper.agent.prompt import SYSTEM_PROMPT
-from conftest import (general_tool_count, FAKE_KEY, allow, deny, message, message_text, prompts, read_requests, statuses, text,
-                      thinking, tool_results, tool_use)
+from conftest import (
+    FAKE_KEY,
+    allow,
+    deny,
+    general_tool_count,
+    message,
+    message_text,
+    prompts,
+    read_requests,
+    statuses,
+    text,
+    thinking,
+    tool_results,
+    tool_use,
+)
 
 CACHE_1 = {"input_tokens": 40, "output_tokens": 12, "cache_creation_input_tokens": 9000, "cache_read_input_tokens": 0}
 CACHE_2 = {"input_tokens": 25, "output_tokens": 8, "cache_creation_input_tokens": 60, "cache_read_input_tokens": 9000}

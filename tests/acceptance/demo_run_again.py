@@ -55,27 +55,27 @@ import time
 from collections.abc import Callable
 from contextlib import ExitStack
 from pathlib import Path
-from platforms.desktop import AppLog, NoGpu, check_gpu, check_renderer
 from queue import Empty, Queue
 from threading import Event, Thread
 
 import numpy as np
+from platforms.desktop import AppLog, NoGpu, check_gpu, check_renderer
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "support"))
 
+from api_start import api_args
 from class_separation_instrument import (
-    AgentSession,
     DEFAULT_DATA_DIR,
     EXAMPLE_DIR,
+    ROOT,
+    AgentSession,
     Fail,
     McpClient,
-    ROOT,
     alive,
     find_built,
     inspect_png_rgba,
     pids_of,
 )
-from api_start import api_args
 from finished_stock import stroke_evidence_result
 from process_end import end_processes
 from stroke_evidence_proof import MNIST_MEAN, MNIST_STD
@@ -101,7 +101,6 @@ from caliper._env_gen import (  # noqa: E402
     CALIPER_USER_INSTRUMENTS_DIR,
     CALIPER_WINDOW_SIZE,
 )
-
 
 # Named bounds from existing acceptance suites and demo manifests (examples/mnist/demo.toml --steps 400).
 SKIP_CODE = 77                  # tests/CMakeLists.txt SKIP_RETURN_CODE 77

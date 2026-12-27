@@ -16,12 +16,13 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 sys.path.insert(0, str(HERE / "registry"))
 
 import registry_binding
-
-import registry
 from test_registry_codes import CodesRegistryTest  # noqa: F401
 from test_registry_env_binding import EnvBindingTest  # noqa: F401
 from test_registry_examples import ExamplesRegistryTest  # noqa: F401
 from test_registry_offerings import NamesInterfacesRegistryTest, OfferingsRegistryTest  # noqa: F401
+
+import registry
+
 
 class DeviceRegistryTest(unittest.TestCase):
     def test_device_mappings_are_unambiguous(self):

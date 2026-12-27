@@ -8,19 +8,17 @@ host copies, zero ``torch`` imports, and zero route creation.
 """
 from __future__ import annotations
 
-from . import _device
-
 import array
-from dataclasses import dataclass, field
 import math
 import os
 import sys
 import time
+from dataclasses import dataclass, field
 from typing import Any
 
 import numpy as np
 
-from . import _env_gen, _wire
+from . import _device, _env_gen, _wire
 from ._net_ring import NetRing, ViewState, _run_step
 from ._ring import LOCK, rate_interval
 

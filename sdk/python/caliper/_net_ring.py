@@ -65,18 +65,16 @@ no viewer connected never gets here: the route's ``attached()`` is False and
 """
 from __future__ import annotations
 
-from . import _device
-
 import collections
-from contextlib import contextmanager
 import json
 import math
 import threading
 import time
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from typing import Any
 
-from . import _dataview, _wire
+from . import _dataview, _device, _wire
 from ._net_dataview import Call, Reduced, make_engine
 from ._programs import FLOOR_S
 from ._ring import DEFAULT_RATE_HZ, KIND_SERIES, rate_interval

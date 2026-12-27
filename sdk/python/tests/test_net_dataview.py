@@ -15,13 +15,13 @@ import pytest
 import torch
 import torch.nn as nn
 import torch.nn.functional as F
-
-import caliper
-from conftest import ACCELERATORS, DEVICES, requires_cuda
-from caliper import _dataview as dv
-from caliper import _wire as w
 from net_helpers import views_entry
 from test_net import Client, run  # noqa: F401  (the viewer client of test_net.py)
+
+import caliper
+from caliper import _dataview as dv
+from caliper import _wire as w
+from conftest import ACCELERATORS, DEVICES, requires_cuda
 
 MPS = torch.backends.mps.is_available()
 ATTN_DIMS = ("layer", "sequence", "head", "query", "key")

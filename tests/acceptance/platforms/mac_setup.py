@@ -1,11 +1,11 @@
 """Stage the First Launch package for the macOS stock tests."""
 import os
-from pathlib import Path
 import shutil
 import subprocess
 import sys
+from pathlib import Path
 
-from agent_instrument import Fail, ROOT
+from agent_instrument import ROOT, Fail
 
 
 def packaged_app(args, work: Path) -> tuple[Path, Path]:

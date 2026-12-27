@@ -7,17 +7,16 @@ Only token IDs and cursor metadata enter a checkpoint.
 from __future__ import annotations
 
 import copy
-from dataclasses import dataclass
 import hashlib
 import io
 import json
-from pathlib import Path
 import re
+from dataclasses import dataclass
+from pathlib import Path
 
 import torch
 
 from caliper._machine_budget import CleanStop
-
 
 # The checkpoint identifies the exact corpus revision and split below.
 # A different revision can change the document at a saved row.

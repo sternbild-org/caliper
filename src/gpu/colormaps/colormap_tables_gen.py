@@ -13,11 +13,11 @@ Needs matplotlib 3.10 or newer and cmcrameri.
 import os
 import sys
 
-import numpy as np
-import matplotlib
 import cmcrameri
-from matplotlib import colormaps as mpl_maps
+import matplotlib
+import numpy as np
 from cmcrameri import cm as crameri
+from matplotlib import colormaps as mpl_maps
 
 MATPLOTLIB = ["cividis", "inferno", "plasma", "turbo", "twilight", "coolwarm"]
 CRAMERI = ["batlow", "vik", "roma", "oslo", "lajolla", "berlin"]

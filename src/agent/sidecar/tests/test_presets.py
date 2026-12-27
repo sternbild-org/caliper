@@ -8,13 +8,19 @@ import subprocess
 import sys
 
 import pytest
-
-from conftest import COMMAND_TABLE, PYTHON_DIR, AgentProcess
 from fake_openai import FakeOpenAI
 
 from caliper.agent.keyguard import REDACTED, Scrubber
-from caliper.agent.presets import PRESETS, PRESETS_FILE, BaseUrlError, PresetError, check_base_url, choose, \
-    custom_key_account
+from caliper.agent.presets import (
+    PRESETS,
+    PRESETS_FILE,
+    BaseUrlError,
+    PresetError,
+    check_base_url,
+    choose,
+    custom_key_account,
+)
+from conftest import COMMAND_TABLE, PYTHON_DIR, AgentProcess
 
 
 def test_preset_keys_and_version():

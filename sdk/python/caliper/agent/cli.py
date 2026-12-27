@@ -50,7 +50,14 @@ from pathlib import Path
 from caliper._names_gen import PRODUCT_TITLES, PROGRAM_AGENT
 
 from . import __version__
-from .keyguard import KEY_ENV, MODEL_KEY_ENV, SCRUBBER, KeyStatus, install_guards, take_key_from_environment
+from .keyguard import (
+    KEY_ENV,
+    MODEL_KEY_ENV,
+    SCRUBBER,
+    KeyStatus,
+    install_guards,
+    take_key_from_environment,
+)
 
 EFFORTS = ("low", "medium", "high", "xhigh", "max")
 
@@ -161,20 +168,32 @@ def main(argv: list[str] | None = None) -> int:
     SCRUBBER.register(model_key)
 
     # Imported after the environment is cleaned: the SDKs read some variables on import.
+    from ._agent_graph import build_agent
     from .acp import Connection
     from .agent import Agent
     from .caliper_api import CaliperApi
     from .capabilities import ProbeCache, claude_facts, resolve
-    from .claude import API_BASE_URL, DEFAULT_EFFORT, DEFAULT_MODEL, MODELS, ClaudeProvider
-    from ._agent_graph import build_agent
+    from .claude import (
+        API_BASE_URL,
+        DEFAULT_EFFORT,
+        DEFAULT_MODEL,
+        MODELS,
+        ClaudeProvider,
+    )
+    from .inline_chat import ScopeRule, WidgetError, default_scope_file
     from .ollama_native import native_context
     from .openai_compat import BaseUrlError, OpenAICompatProvider
     from .presets import PresetError, choose
     from .prompt import SYSTEM_PROMPT
     from .scripted import SCRIPT_ENV, ScriptedProvider, load_script
     from .stub_transport import StubTransport
-    from .tools import TableError, derive_tools, load_command_table, name_filter, not_for_agents
-    from .inline_chat import ScopeRule, WidgetError, default_scope_file
+    from .tools import (
+        TableError,
+        derive_tools,
+        load_command_table,
+        name_filter,
+        not_for_agents,
+    )
 
     table = Path(args.command_table) if args.command_table else _default_command_table()
     if table is None:
@@ -343,10 +362,16 @@ def probe_main(argv: list[str]) -> int:
     SCRUBBER.register(claude_key)
     SCRUBBER.register(model_key)
 
-    from .capabilities import DEFAULT_CONTEXT_LENGTH, CacheError, Entry, ProbeCache, resolve
+    from .capabilities import (
+        DEFAULT_CONTEXT_LENGTH,
+        CacheError,
+        Entry,
+        ProbeCache,
+        resolve,
+    )
     from .claude import API_BASE_URL
-    from .presets import BaseUrlError, PresetError, choose
     from .ollama_native import native_context
+    from .presets import BaseUrlError, PresetError, choose
     from .probe import now_iso, probe_claude, probe_openai_compatible
     from .scripted import SCRIPT_ENV, load_script
     from .stub_transport import StubTransport

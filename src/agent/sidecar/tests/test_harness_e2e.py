@@ -18,12 +18,23 @@ from pathlib import Path
 
 import pytest
 
-from conftest import (COMMAND_TABLE, FAKE_KEY, FAKE_TOKEN, PYTHON_DIR, FakeCaliper, message, read_requests, text,
-                      thinking, tool_use, write_script)
 from caliper._env_gen import (
     CALIPER_ACP_HARNESS,
     CALIPER_AGENT_OFFLINE,
     CALIPER_AGENT_TEST_SCRIPT,
+)
+from conftest import (
+    COMMAND_TABLE,
+    FAKE_KEY,
+    FAKE_TOKEN,
+    PYTHON_DIR,
+    FakeCaliper,
+    message,
+    read_requests,
+    text,
+    thinking,
+    tool_use,
+    write_script,
 )
 
 HARNESS = os.environ.get(CALIPER_ACP_HARNESS, "")

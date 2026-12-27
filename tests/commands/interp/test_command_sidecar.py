@@ -1,16 +1,18 @@
 """Actual offline MCP commands through the native run connection and fixture service."""
-from contextlib import ExitStack
 import json
 import os
-from pathlib import Path
 import subprocess
 import threading
+from contextlib import ExitStack
+from pathlib import Path
 
 import pytest
+from process_end import end_processes
+
 import caliper
 from caliper import _controls
 from caliper.interp._service import register_service, unregister_service
-from process_end import end_processes
+
 from .test_service import actual
 
 

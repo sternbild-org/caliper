@@ -51,12 +51,31 @@ if os.environ.get(_env_gen.CALIPER_RUN_APP_PID):
     from . import _managed
     _managed.watch_parent()
 
-from ._convert import (CMAPS, SERIES_CAPACITY, _given_on, check_range, cmap_index, plan_histogram,
-                       plan_points, plan_series, plan_show)
 from . import _dataview
+from ._convert import (
+    CMAPS,
+    SERIES_CAPACITY,
+    _given_on,
+    check_range,
+    cmap_index,
+    plan_histogram,
+    plan_points,
+    plan_series,
+    plan_show,
+)
 from ._dataview import DataViewError
-from ._ring import (DEFAULT_RATE_HZ, KIND_HEATMAP, KIND_HISTOGRAM, KIND_IMAGE, KIND_POINTS,
-                    KIND_SERIES, LOCK, Publisher, SnapshotRing, rate_interval)
+from ._ring import (
+    DEFAULT_RATE_HZ,
+    KIND_HEATMAP,
+    KIND_HISTOGRAM,
+    KIND_IMAGE,
+    KIND_POINTS,
+    KIND_SERIES,
+    LOCK,
+    Publisher,
+    SnapshotRing,
+    rate_interval,
+)
 from ._versions_gen import PYTHON_PACKAGE
 
 if TYPE_CHECKING:
@@ -763,8 +782,8 @@ def watch(model, optimizer=None, *, activations: bool = True, gradients: bool = 
         ValueError: When `every` is below 1, or `pace` is negative, not finite, or set without an
             optimizer.
     """
-    from ._watch import watch as _w
     from . import _net_programs
+    from ._watch import watch as _w
 
     class InferenceCapabilities:
         active = True
@@ -1802,10 +1821,13 @@ def connect(url: str | None = None):
 # ---------------------------------------------------------------------------
 __all__ += ["step", "finish", "pause", "param", "action", "items", "controls", "Param", "Action",
             "ItemSpace"]
-from . import _controls                                        # noqa: E402
-from . import _programs                                        # noqa: E402
-from ._controls_selection import ItemSpace                    # noqa: E402
-from ._controls_types import Action, Param                       # noqa: E402
+from . import (
+    _controls,  # noqa: E402
+    _programs,  # noqa: E402
+)
+from ._controls_selection import ItemSpace  # noqa: E402
+from ._controls_types import Action, Param  # noqa: E402
+
 _CTL = _controls.CONTROLS
 
 

@@ -1,8 +1,8 @@
 """Use Chromium's line interface so late includes and inline files count too."""
 
-from pathlib import Path
 import re
 import sys
+from pathlib import Path
 
 from tools.boundaries.check import sources
 from tools.boundaries.includes.deps import generate

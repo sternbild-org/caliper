@@ -25,6 +25,7 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "tests" / "acceptance"))
 sys.path.insert(0, str(ROOT / "tests" / "support"))
 
+from api_start import api_args  # noqa: E402
 from class_separation_instrument import (  # noqa: E402
     DEFAULT_DATA_DIR,
     EXAMPLE_DIR,
@@ -33,7 +34,6 @@ from class_separation_instrument import (  # noqa: E402
     McpClient,
     find_built,
 )
-from api_start import api_args  # noqa: E402
 from process_end import end_processes  # noqa: E402
 
 TABS = ("digit_occlusion", "stroke_evidence", "decision_boundary", "spatial_robustness", "class_separation")

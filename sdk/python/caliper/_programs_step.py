@@ -1,14 +1,16 @@
 """Per-step execution, inference readiness, and storage rebinding for GPU programs."""
 from __future__ import annotations
 
-from . import _device
-
 from contextlib import ExitStack
 from time import perf_counter
 
-from . import _controls
-from ._codes_gen import (PROGRAM_DEVICE_LOST, PROGRAM_IMPORT_REFUSED, PROGRAM_PASS_FAILED,
-                         PROGRAM_UNAVAILABLE)
+from . import _controls, _device
+from ._codes_gen import (
+    PROGRAM_DEVICE_LOST,
+    PROGRAM_IMPORT_REFUSED,
+    PROGRAM_PASS_FAILED,
+    PROGRAM_UNAVAILABLE,
+)
 from ._programs_types import _STOP_TEXT, _Import, _Program, _Refused, _Waiting
 
 
@@ -420,7 +422,8 @@ class PausedPrograms:
                                   if p.state in ("waiting", "compiled", "running") and self._due(p))
 
     def _service(self, controls):
-        from . import _programs as _mod, _routes
+        from . import _programs as _mod
+        from . import _routes
 
         _mod._pump()
         rings = [r.ring for r in _routes if hasattr(r.ring, "immediate_publish")]

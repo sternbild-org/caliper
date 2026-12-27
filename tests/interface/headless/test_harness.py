@@ -15,7 +15,12 @@ import nbformat
 import pytest
 from nbformat.v4 import new_code_cell, new_notebook
 
-from tests.support.headless.browser import HeadedBrowserRefused, launch, probe_webgpu, work_dir
+from tests.support.headless.browser import (
+    HeadedBrowserRefused,
+    launch,
+    probe_webgpu,
+    work_dir,
+)
 from tests.support.headless.notebook import (
     NotebookCellError,
     _alive,

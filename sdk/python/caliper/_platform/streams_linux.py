@@ -3,6 +3,7 @@ import logging
 import os
 import secrets
 import threading
+
 from .system_posix import private_folder
 
 VERSION = 2

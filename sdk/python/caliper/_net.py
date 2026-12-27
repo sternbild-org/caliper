@@ -30,9 +30,6 @@ The pieces, from the training loop outwards:
 * :class:`NetServer`: what ``caliper.serve()`` returns.
 """
 from __future__ import annotations
-from . import _platform
-
-from . import _device
 
 import asyncio
 import collections
@@ -56,7 +53,7 @@ from http import HTTPStatus
 from typing import TYPE_CHECKING, Any, Callable
 from urllib.parse import parse_qs
 
-from . import _interpret_protocol, _load_log, _wire
+from . import _device, _interpret_protocol, _load_log, _platform, _wire
 from ._env_gen import (
     CALIPER_DATA_DIR,
     CALIPER_HIDDEN,
@@ -67,8 +64,16 @@ from ._env_gen import (
 )
 from ._machine_budget import control_queue_bytes
 from ._names_gen import PRODUCT_TITLES
-from ._net_ring import Group, NetRing, Pending, Retained, STAGE_SETS, ViewState, canonical
-from ._ring import KIND_HEATMAP, KIND_POINTS, KIND_SERIES, SnapshotMeta, Slot
+from ._net_ring import (
+    STAGE_SETS,
+    Group,
+    NetRing,
+    Pending,
+    Retained,
+    ViewState,
+    canonical,
+)
+from ._ring import KIND_HEATMAP, KIND_POINTS, KIND_SERIES, Slot, SnapshotMeta
 
 if TYPE_CHECKING:
     from ._audio import _AudioPending
@@ -2460,6 +2465,7 @@ _producer = None                     # the route's server: serve()'s, or connect
 def serve(port: int = 0, control: bool = True) -> NetServer:
     """Start (or return) the stream server of this process. See caliper.serve."""
     import caliper
+
     from . import _managed
     managed = _managed.current() is not None      # before the server starts: a wrong variable raises
     with caliper.LOCK:

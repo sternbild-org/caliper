@@ -32,8 +32,10 @@ from platforms.desktop import AppLog, NoGpu, check_gpu
 
 sys.path.append(str(ROOT / "tests" / "support"))
 from api_start import api_args
-from app_wait import AppWaits
 from process_end import end_processes
+
+from app_wait import AppWaits
+
 SKIP = 77
 # Shared overhead target helpers. Each call prints the measured share with its target, prints a
 # warning on a miss, and fails only when the share is missing or invalid.

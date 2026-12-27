@@ -1,13 +1,13 @@
 """Wire protocol v3 framing, core constants, enums, errors, and shared field validators."""
 from __future__ import annotations
 
-from dataclasses import dataclass, field
 import enum
 import json
 import math
 import re
 import struct
 import sys as _sys
+from dataclasses import dataclass, field
 from typing import Any, ClassVar
 
 import numpy as np

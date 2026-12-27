@@ -22,7 +22,6 @@ from caliper._dataview import DataViewError, Offer, SourceSpec
 from conftest import DEVICES, requires_mps
 
 
-
 @pytest.fixture(autouse=True)
 def _clean_registry():
     yield

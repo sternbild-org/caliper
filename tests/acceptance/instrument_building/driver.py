@@ -38,8 +38,10 @@ from platforms.desktop import AppLog, NoGpu, check_gpu
 
 sys.path.append(str(ROOT / "tests" / "support"))
 from api_start import api_args
-from app_wait import AppWaits
 from process_end import end_processes
+
+from app_wait import AppWaits
+
 SKIP = 77
 META = {"io.modelcontextprotocol/protocolVersion": "2026-07-28",
         "io.modelcontextprotocol/clientCapabilities": {},

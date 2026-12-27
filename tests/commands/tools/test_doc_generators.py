@@ -19,7 +19,6 @@ sys.path.insert(0, str(HERE / "registry"))
 import generate_examples_docs as gen_examples
 import generate_packages_reference as gen_pkgs
 import generate_piece_reference as gen_piece
-import registry
 import registry_binding
 import registry_command_bindings
 import registry_command_docs
@@ -27,6 +26,8 @@ import registry_command_types
 import registry_commands
 import registry_events
 import registry_examples
+
+import registry
 
 
 class TableCellTest(unittest.TestCase):

@@ -4,11 +4,10 @@ import hashlib
 import importlib.util
 import json
 import os
-from pathlib import Path
 import subprocess
+from pathlib import Path
 
 import pytest
-
 from inference_probe import prepare
 
 

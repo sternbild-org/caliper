@@ -647,8 +647,8 @@ async def probe_openai_compatible(base_url: str, model: str, key: Secret | None,
 async def probe_claude(model: str, key: Secret | None, *, transport: Any = None,
                        list_only: bool = False) -> ProbeResult:
     """Reads the Claude API's Models API: no test call, no tokens."""
-    from anthropic import AsyncAnthropic, DefaultAsyncHttpxClient
     import anthropic
+    from anthropic import AsyncAnthropic, DefaultAsyncHttpxClient
 
     from .claude import API_BASE_URL
 

@@ -28,12 +28,11 @@ import zlib
 import numpy as np
 import pytest
 import torch
+from test_net_scene import DEVICES, MODES, Viewer, _forget_scenes, run, server  # noqa: F401  (MODES for the server fixture)  # noqa: F401  (fixtures)
 
 import caliper
-from caliper import _net_scene, _scene, _wire as w
-
-from test_net_scene import DEVICES, MODES, Viewer, run  # noqa: F401  (MODES for the server fixture)
-from test_net_scene import _forget_scenes, server  # noqa: F401  (fixtures)
+from caliper import _net_scene, _scene
+from caliper import _wire as w
 
 
 @pytest.fixture(autouse=True)

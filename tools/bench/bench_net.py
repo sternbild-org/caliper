@@ -58,7 +58,6 @@ from __future__ import annotations
 import argparse
 import asyncio
 import collections
-from concurrent.futures import Future
 import contextlib
 import json
 import math
@@ -72,6 +71,7 @@ import tempfile
 import threading
 import time
 import urllib.parse
+from concurrent.futures import Future
 from http import HTTPStatus
 from typing import NamedTuple
 
@@ -84,9 +84,9 @@ RESULTS = os.path.join(HERE, "results")
 NET_CLIENT = os.path.join(HERE, "net_client.py")
 sys.path.insert(0, HERE)
 sys.path.append(os.path.join(HERE, "..", "..", "tests", "support"))
-from net_client import SUBSCRIPTION_REPLY, standin_encode, standin_decode   # noqa: E402  (the stand-in codec)
+from net_client import SUBSCRIPTION_REPLY, standin_decode, standin_encode  # noqa: E402  (the stand-in codec)
+from process_end import end_processes  # noqa: E402
 from workload import Workload as TrainingWorkload
-from process_end import end_processes   # noqa: E402
 
 
 class Calls(NamedTuple):

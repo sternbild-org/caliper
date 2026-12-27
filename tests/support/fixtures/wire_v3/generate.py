@@ -37,11 +37,10 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parents[3] / "sdk" / "python"))
 sys.path.insert(0, str(HERE))
 
+import gen_v3_2  # noqa: E402
 import numpy as np  # noqa: E402
 
 from caliper import _wire as w  # noqa: E402
-
-import gen_v3_2  # noqa: E402
 
 SESSION = {"id": "clp-4242-a1b2c3", "script": "train.py", "pid": 4242,
            "start_unix_ms": 1763200000000}

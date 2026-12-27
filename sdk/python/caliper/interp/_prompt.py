@@ -1,11 +1,11 @@
 """Bounded prompt tokenization across Backend, HookedTransformer, and Hugging Face models."""
 from __future__ import annotations
 
-from .. import _device
-
 import torch
 
-from .._interpret_protocol import MAX_STRING, text as _valid_text
+from .. import _device
+from .._interpret_protocol import MAX_STRING
+from .._interpret_protocol import text as _valid_text
 from ._graph import TOKEN_CAP, bounded_integer
 
 

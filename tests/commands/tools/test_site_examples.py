@@ -2,12 +2,12 @@
 
 from __future__ import annotations
 
-from contextlib import chdir
 import importlib.util
 import subprocess
 import sys
 import tempfile
 import unittest
+from contextlib import chdir
 from html.parser import HTMLParser
 from pathlib import Path
 from unittest.mock import patch
@@ -21,7 +21,13 @@ if str(HERE / "ci") not in sys.path:
 
 import registry_demos
 import registry_examples
-from check_public_output import check_inputs, check_output, file_name, has_home_path, site_text_error
+from check_public_output import (
+    check_inputs,
+    check_output,
+    file_name,
+    has_home_path,
+    site_text_error,
+)
 
 COMMIT_A = "1111111111111111111111111111111111111111"
 COMMIT_B = "2222222222222222222222222222222222222222"

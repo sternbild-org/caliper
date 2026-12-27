@@ -408,6 +408,7 @@ def test_adapter_only_restore_matches_weights_and_adamw_moments_and_rejects_mism
     frozen base weights untouched, omits adapter_only from extra, and raises RuntimeError when
     trainable parameter names do not match."""
     import torch
+
     from caliper._adapter import TORCH
 
     x = torch.randn(4, 1024)

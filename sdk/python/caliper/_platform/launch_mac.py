@@ -4,9 +4,10 @@ from __future__ import annotations
 import importlib.util
 import json
 import os
-from pathlib import Path
 import sys
 import threading
+from pathlib import Path
+
 CALIPER_DATA_DIR = "CALIPER_DATA_DIR"
 
 _STAMP_VERSION = 1

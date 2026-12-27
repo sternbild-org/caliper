@@ -10,27 +10,52 @@ import sys
 import threading
 
 import pytest
-
-from conftest import COMMAND_TABLE, FAKE_KEY, FakeCaliper, general_tool_count, tiny_png
-
-from caliper.agent import keyguard
-from caliper.agent.caliper_api import (ApiFileError, CaliperApi, MAX_IMAGE_BYTES, default_api_file, follow_job, output_from_envelope,
-                                       parse_api_file, png_size, read_api_file)
+from anthropic.lib._parse._transform import transform_schema
 from pydantic_ai.exceptions import ModelHTTPError, ModelRateLimitError, ToolFailed
 from pydantic_ai.models._anthropic_schema_limits import exceeded_limit
-from anthropic.lib._parse._transform import transform_schema
 
-from caliper.agent.claude import (NO_SERVER_FALLBACK, SERVER_SIDE_FALLBACKS, claude_settings, model_ids)
+from caliper.agent import keyguard
 from caliper.agent._provider_errors import classify
+from caliper.agent.caliper_api import (
+    MAX_IMAGE_BYTES,
+    ApiFileError,
+    CaliperApi,
+    default_api_file,
+    follow_job,
+    output_from_envelope,
+    parse_api_file,
+    png_size,
+    read_api_file,
+)
+from caliper.agent.claude import (
+    NO_SERVER_FALLBACK,
+    SERVER_SIDE_FALLBACKS,
+    claude_settings,
+    model_ids,
+)
 from caliper.agent.openai_compat import BaseUrlError, check_base_url, refusal_kind
 from caliper.agent.provider import AgentError
 from caliper.agent.schema import MAX_DEPTH, validate
+from caliper.agent.tools import (
+    NOT_FOR_THE_MODEL,
+    STRICT_UNSUPPORTED,
+    TableError,
+    acp_tool_kind,
+    choose_strict,
+    command_name,
+    derive_tools,
+    is_strict_compatible,
+    load_command_table,
+    name_filter,
+    not_for_agents,
+    offered_to_the_model,
+    parse_command_table,
+    strip_for_strict,
+    tool_name,
+)
 from caliper.agent.toolset import JsonObjectArgs
 from caliper.agent.udiff import apply_unified_diff
-from caliper.agent.tools import (NOT_FOR_THE_MODEL, STRICT_UNSUPPORTED, TableError, acp_tool_kind, choose_strict,
-                                 command_name, derive_tools, is_strict_compatible, load_command_table, name_filter, not_for_agents, offered_to_the_model,
-                                 parse_command_table, strip_for_strict, tool_name)
-
+from conftest import COMMAND_TABLE, FAKE_KEY, FakeCaliper, general_tool_count, tiny_png
 
 # ---- tools ---------------------------------------------------------------------------------
 

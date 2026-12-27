@@ -1,12 +1,11 @@
 """Programmable graphics pieces: manifest checks, derive compilation, resource chunking, and relay."""
 from __future__ import annotations
 
-from . import _load_log
-
-from collections import deque
 import itertools
 import math
+from collections import deque
 
+from . import _load_log
 from ._codes_gen import (
     PIECE_BAD_BINDING,
     PIECE_BAD_MANIFEST,
@@ -19,6 +18,7 @@ from ._codes_gen import (
     PROGRAM_UNKNOWN_RESOURCE,
 )
 from ._programs_types import (
+    _DTYPES,
     PIECE_COUNT_MAX,
     PIECE_FIELDS_MAX,
     PIECE_PASSES_MAX,
@@ -26,12 +26,11 @@ from ._programs_types import (
     PIECE_SIDE_MAX,
     TEXTURE_FORMATS,
     WORKGROUPS_MAX,
-    _DTYPES,
     _LinkSet,
     _Program,
     _Refused,
-    _Waiting,
     _tensor_dtype_ok,
+    _Waiting,
 )
 
 _VERSIONS = itertools.count()   # the counter of versions in parts ("split" "version"), for every link
@@ -309,7 +308,8 @@ def _resource_frames(rt, p: _Program) -> list:
     Raises _Refused with ``program.resource_too_large`` when a version holds more than
     the texture or buffer byte limit, or the versions of the run more than PUBLISHED_BYTES_MAX together:
     the app's check refuses such a manifest, thus only a manifest that skipped it gets here."""
-    from . import _programs as _mod, _wire
+    from . import _programs as _mod
+    from . import _wire
 
     first = not p.sent_static
     if not first and _mod._all_busy(p):
@@ -459,8 +459,9 @@ def _relay_frame(p: _Program, op: str = "set") -> bytes:
     """PROGRAM of a piece's instance with the sections ``common``, ``derive`` and ``draw``.
 
     The pin's hash covers ``derive.wgsl``, so a viewer can check the hash only with that text."""
-    from . import _wire
     import numpy as np
+
+    from . import _wire
     meta = {"request_id": 0, "op": op, "id": p.id}
     sections = []
     if op == "set":
@@ -517,7 +518,8 @@ def _relay(p: _Program) -> None:
 
 
 def _relay_removal(p: _Program) -> None:
-    from . import _programs as _mod, _wire
+    from . import _programs as _mod
+    from . import _wire
 
     try:
         for ctl in _mod._controls_ports():

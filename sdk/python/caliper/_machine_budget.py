@@ -8,21 +8,16 @@ Importing this module does not import ``torch``, GLFW, AppKit, or graphics drive
 """
 from __future__ import annotations
 
-from . import _device
-from ._device import MachineInfo, stream_memory as _stream_memory
-
-from dataclasses import dataclass
-from decimal import Decimal, InvalidOperation
 import os
 import re
 import sys
+from dataclasses import dataclass
+from decimal import Decimal, InvalidOperation
 from typing import Any
 
-from ._platform import host
-from ._platform.system_linux import (
-    _linux_available_memory_bytes, _linux_cgroup_memory_max, parse_cgroup_memory_max,
-)
-
+from . import _device
+from ._device import MachineInfo
+from ._device import stream_memory as _stream_memory
 from ._env_gen import (
     CALIPER_CONTROL_QUEUE_BYTES,
     CALIPER_GPU_MEMORY_BYTES,
@@ -34,6 +29,12 @@ from ._env_gen import (
     CALIPER_MACHINE_RAM_BYTES,
     CALIPER_PROGRAM_OUTPUT_BYTES,
     CALIPER_WS_QUEUE_BYTES,
+)
+from ._platform import host
+from ._platform.system_linux import (
+    _linux_available_memory_bytes,
+    _linux_cgroup_memory_max,
+    parse_cgroup_memory_max,
 )
 
 __all__ = [

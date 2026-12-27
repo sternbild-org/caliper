@@ -639,9 +639,10 @@ def test_an_interpretability_run_under_a_pace_places_no_pass(monkeypatch):
 def test_an_update_gives_the_cadence_the_schedule_of_its_source(monkeypatch):
     # caliper.update records the step of the pass that takes its snapshots (the next checkpoint's)
     # and the interval from the update before; a view of watch() is the library's own and has none.
+    import torch
+
     import caliper
     from caliper import _dataview
-    import torch
 
     monkeypatch.setattr(caliper, "_routes", ())
     monkeypatch.setattr(caliper, "_auto_routes", lambda: [])
@@ -753,8 +754,9 @@ class _Link:
 
 def _subscribed_ring():
     import torch
-    from caliper._net_dataview import Call
+
     from caliper._convert import plan_show
+    from caliper._net_dataview import Call
     r = _net_ring.NetRing()
     plan = plan_show(torch.ones(4, 4), 0, None, None, False)
     call = Call(plan.kind, "v", plan, (torch.ones(4, 4), 0, None, None, False))
@@ -795,6 +797,7 @@ def test_a_whole_pass_takes_each_view_once_whatever_its_rate(monkeypatch):
     import time
 
     import torch
+
     from caliper import _controls as C
     monkeypatch.setattr(P, "views", lambda ring: None)
     r, plan = _subscribed_ring()
@@ -862,6 +865,7 @@ def test_a_snapshot_carries_the_cadence_of_its_pass(monkeypatch):
     import time
 
     import numpy as np
+
     from caliper import _wire as w
     monkeypatch.setattr(P, "views", lambda ring: None)
     r, plan = _subscribed_ring()
@@ -889,6 +893,7 @@ def test_the_scene_colors_copy_nothing_from_the_host_after_the_first_time(monkey
     import types
 
     import torch
+
     from caliper._watch_run import RunHooks
     hooks = types.SimpleNamespace(_torch=torch, _lut={},
                                   means=[torch.tensor(0.5), None, torch.tensor(2.0)])
@@ -939,6 +944,7 @@ def _ring_on_clock(monkeypatch, s, names):
     are free again at once. Returns the ring and a function that makes the calls of one step
     and returns the snapshots they took as (name, gate open) pairs."""
     import torch
+
     from caliper._convert import plan_show
     from caliper._net_dataview import Call
     monkeypatch.setattr(_net_ring, "time", _RingClock(s))

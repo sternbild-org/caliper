@@ -12,7 +12,7 @@ import pytest
 import torch
 
 import caliper
-from caliper import _scene, _net_scene, _wire
+from caliper import _net_scene, _scene, _wire
 
 pytest.importorskip("websockets")
 from test_scene_app import App, Subscriber, Where, keep, needs_app, read_png  # noqa: E402

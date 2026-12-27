@@ -17,15 +17,14 @@ import tomllib
 from pathlib import Path
 
 import numpy as np
+import overhead_targets
 import pytest
-from _platform import has_cuda_slots
 import torch
+from _platform import has_cuda_slots
 
 import caliper
 from caliper import _programs as P
 from caliper import _wire as w
-
-import overhead_targets
 
 MPS = torch.backends.mps.is_available()
 try:
@@ -780,6 +779,7 @@ fn fill(@builtin(global_invocation_id) id: vec3<u32>) {
 @needs_device
 def test_paused_piece_delivers_when_the_viewer_has_room(attached, monkeypatch):
     from types import SimpleNamespace
+
     from caliper import _controls
 
     model, opt, ctl = attached
@@ -868,6 +868,7 @@ fn fill(@builtin(global_invocation_id) id: vec3<u32>) {
 # ---- both senders -------------------------------------------------------------------------------
 websockets = pytest.importorskip("websockets")
 from test_net_controls import ctl, make_server, mode, server  # noqa: E402,F401
+
 from caliper import _net_programs as NP  # noqa: E402
 
 

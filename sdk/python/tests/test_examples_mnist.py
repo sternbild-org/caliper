@@ -7,7 +7,6 @@ from types import SimpleNamespace
 import pytest
 from _platform import has_cuda_slots
 
-
 _BLOCK_TRANSFORMER_LENS = """
 import sys
 
@@ -44,6 +43,7 @@ assert "caliper.interp" not in sys.modules
 
 def test_robustness_is_repeatable_for_a_seed_and_a_step_and_names_its_draws():
     import torch
+
     from caliper.examples import mnist
 
     torch.manual_seed(0)
@@ -72,6 +72,7 @@ def test_robustness_is_repeatable_for_a_seed_and_a_step_and_names_its_draws():
 
 def test_worst_of_ten_accuracy_equals_the_share_of_digits_whose_ten_draws_are_all_right():
     import torch
+
     from caliper.examples import mnist
 
     torch.manual_seed(2)
@@ -87,6 +88,7 @@ def test_worst_of_ten_accuracy_equals_the_share_of_digits_whose_ten_draws_are_al
 
 def test_the_kept_transform_follows_the_update_rule_of_the_reference_attack():
     import torch
+
     from caliper.examples import mnist
 
     loss = torch.tensor([
@@ -268,9 +270,10 @@ def managed_cuda_mnist(tmp_path, request):
     if not has_cuda_slots or not torch.cuda.is_available():
         pytest.skip("requires Linux CUDA")
 
-    from caliper.examples import mnist
     from test_managed_run import Run
     from test_mnist_idx_loader import _has_real_mnist
+
+    from caliper.examples import mnist
 
     assert _has_real_mnist(mnist.DEFAULT_DATA_DIR), "Set CALIPER_MNIST_DATA_DIR to the local MNIST IDX cache"
     # Run sets PYTHONPATH to the producer package. The test runner can supply pytest separately.
@@ -318,11 +321,12 @@ fn read_probe() {
 @pytest.mark.parametrize("managed_cuda_mnist", ["train"], indirect=True)
 def test_managed_cuda_mnist_refreshes_importable_probes(managed_cuda_mnist):
     import torch
-    from caliper import _wire as w
-    from caliper.examples import mnist
     from net_helpers import views_entry
     from test_managed_run import _close, _stream
     from test_net_controls import Viewer, run
+
+    from caliper import _wire as w
+    from caliper.examples import mnist
 
     child = managed_cuda_mnist
     raw = mnist.DEFAULT_DATA_DIR / "MNIST" / "raw"

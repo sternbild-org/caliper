@@ -4,11 +4,11 @@ Such a check counts its cases at the base commit and in the working tree. It
 stores no list, thus a branch that moves or splits a file edits nothing for it.
 """
 
+import os
+import subprocess
 from collections import Counter
 from collections.abc import Callable, Iterator
-import os
 from pathlib import Path
-import subprocess
 
 
 def git(root: Path, *args: str, stdin: bytes | None = None) -> bytes:

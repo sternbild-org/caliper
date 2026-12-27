@@ -57,8 +57,8 @@ import time
 
 from . import _device, _programs, _wire
 from ._colors_gen import CATEGORICAL_PALETTE
+from ._scene_checks import _CMAPS as _CMAPS
 from ._scene_checks import (
-    _CMAPS as _CMAPS,
     _array,
     _check_color_image,
     _check_colors,
@@ -87,11 +87,12 @@ from ._scene_checks import (
 from ._scene_compose import _compose
 from ._scene_limits import _check_resource_limits, _frame_bytes
 from ._scene_records import Batch, Classes, Clear, Transform, _Spec
-from ._scene_routes import _ensure_routes, _scene_routes, _watching, attach_ring as attach_ring
+from ._scene_routes import _ensure_routes, _scene_routes, _watching
+from ._scene_routes import attach_ring as attach_ring
 from ._scene_snapshot import _snapshot
+from ._scene_state import DEFAULT_RATE_HZ as DEFAULT_RATE_HZ
 from ._scene_state import (
     SCENES,
-    DEFAULT_RATE_HZ as DEFAULT_RATE_HZ,
     SceneState,
     _interval,
     _live,

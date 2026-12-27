@@ -20,15 +20,23 @@ Layouts (the payload a slot holds):
 """
 from __future__ import annotations
 
-from . import _device
-
 import math
 from dataclasses import dataclass
 from typing import Any, Callable
 
+from . import _device
 from ._colors_gen import LIVE_COLORMAPS
-from ._ring import (FLAG_AUTO_VMAX, FLAG_AUTO_VMIN, FLAG_RAW, KIND_HEATMAP, KIND_HISTOGRAM,
-                    KIND_IMAGE, KIND_POINTS, KIND_SERIES, STATS_FLOATS)
+from ._ring import (
+    FLAG_AUTO_VMAX,
+    FLAG_AUTO_VMIN,
+    FLAG_RAW,
+    KIND_HEATMAP,
+    KIND_HISTOGRAM,
+    KIND_IMAGE,
+    KIND_POINTS,
+    KIND_SERIES,
+    STATS_FLOATS,
+)
 
 CMAPS = dict(LIVE_COLORMAPS)
 """The colormaps of the view calls, as a dict from name to index."""

@@ -1,10 +1,10 @@
 """Named device tensors for the existing producer runtime."""
 from __future__ import annotations
 
+import re
 from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass
-import re
 
 from ._codes_gen import INTERPRET_WATCH_CHANGED
 
@@ -80,6 +80,7 @@ def _publish_many(values, *, versions=None):
     """Admit and replace a complete tensor group under the program lock."""
     global _VERSION
     import torch
+
     from . import _programs
 
     detached = {}

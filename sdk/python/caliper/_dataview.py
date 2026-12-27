@@ -61,18 +61,45 @@ from collections import OrderedDict
 
 from . import _device
 from ._convert import (
-    Plan, _as_tensor, _given_on, _image_plan, _range_flags, check_labels_device, plan_histogram, plan_points, plan_show,
+    Plan,
+    _as_tensor,
+    _given_on,
+    _image_plan,
+    _range_flags,
+    check_labels_device,
+    plan_histogram,
+    plan_points,
+    plan_show,
 )
+from ._dataview_request import DEFAULT_MAX_EXTENT as DEFAULT_MAX_EXTENT
+from ._dataview_request import DEFAULT_MAX_POINTS as DEFAULT_MAX_POINTS
+from ._dataview_request import DTYPES as DTYPES
+from ._dataview_request import KIND_NAMES as KIND_NAMES
 from ._dataview_request import (
-    KINDS, MAX_DIMS, MAX_SOURCES, NAME_MAX, POOL_OPS, REDUCE_OPS,
-    DataViewError, Offer, SourceSpec,
-    DEFAULT_MAX_EXTENT as DEFAULT_MAX_EXTENT, DEFAULT_MAX_POINTS as DEFAULT_MAX_POINTS,
-    DTYPES as DTYPES, KIND_NAMES as KIND_NAMES, LIMIT_MAX_EXTENT as LIMIT_MAX_EXTENT,
-    LIMIT_MAX_POINTS as LIMIT_MAX_POINTS, REQUEST_BYTES_LIMIT as REQUEST_BYTES_LIMIT,
-    SERIES_RETAIN_MIN as SERIES_RETAIN_MIN,
-    _check_name, _is_int, _kind, _layout, _resolve, _say, dtype_name, layout,
-    parse_request, resolve,
+    KINDS,
+    MAX_DIMS,
+    MAX_SOURCES,
+    NAME_MAX,
+    POOL_OPS,
+    REDUCE_OPS,
+    DataViewError,
+    Offer,
+    SourceSpec,
+    _check_name,
+    _is_int,
+    _kind,
+    _layout,
+    _resolve,
+    _say,
+    dtype_name,
+    layout,
+    parse_request,
+    resolve,
 )
+from ._dataview_request import LIMIT_MAX_EXTENT as LIMIT_MAX_EXTENT
+from ._dataview_request import LIMIT_MAX_POINTS as LIMIT_MAX_POINTS
+from ._dataview_request import REQUEST_BYTES_LIMIT as REQUEST_BYTES_LIMIT
+from ._dataview_request import SERIES_RETAIN_MIN as SERIES_RETAIN_MIN
 
 __all__ = [
     "DataViewError", "SourceSpec", "Offer", "Program", "Source", "Registry", "REGISTRY",
@@ -463,6 +490,7 @@ def finish(slot, p: Program, pre, plan) -> None:
     heatmap reports the range of the data before pooling, padding excluded
     (the rule of protocol v2), not that of its payload."""
     import torch
+
     from ._ring import FLAG_AUTO_VMAX, FLAG_AUTO_VMIN
     plan.write(slot)
     if p.kind == "heatmap" and plan.flags & (FLAG_AUTO_VMIN | FLAG_AUTO_VMAX) and (
@@ -477,8 +505,17 @@ def lazy_plan(call: DataCall, p: Program):
     payload will have, with a write that computes it. Building it queues
     nothing on the device."""
     import torch
-    from ._ring import (FLAG_AUTO_VMAX, FLAG_AUTO_VMIN, FLAG_RAW, KIND_HEATMAP, KIND_HISTOGRAM,
-                        KIND_IMAGE, KIND_POINTS, STATS_FLOATS)
+
+    from ._ring import (
+        FLAG_AUTO_VMAX,
+        FLAG_AUTO_VMIN,
+        FLAG_RAW,
+        KIND_HEATMAP,
+        KIND_HISTOGRAM,
+        KIND_IMAGE,
+        KIND_POINTS,
+        STATS_FLOATS,
+    )
     x, o = call.tensor(), call.opts
     dev = x.device
     write = DVWrite(call, p)

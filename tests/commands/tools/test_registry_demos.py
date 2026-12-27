@@ -20,8 +20,9 @@ if str(HERE / "registry") not in sys.path:
     sys.path.insert(0, str(HERE / "registry"))
 
 import package_macos
-import registry
 import registry_demos
+
+import registry
 
 SAMPLE_COMMIT = "58fd56a64525b9ad1090a434e7dd3aea162b885a"
 SECOND_COMMIT = "0123456789abcdef0123456789abcdef01234567"

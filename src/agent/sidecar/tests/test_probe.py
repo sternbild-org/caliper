@@ -18,14 +18,27 @@ from pathlib import Path
 
 import httpx2
 import pytest
-
-from conftest import FAKE_KEY, PYTHON_DIR, AgentProcess, message, text, widget_meta
 from fake_openai import FakeOpenAI
 
-from caliper.agent.capabilities import (CACHE_FILE, MAX_ENTRIES, TTL_S, CacheError, Entry, ProbeCache, resolve)
+from caliper.agent.capabilities import (
+    CACHE_FILE,
+    MAX_ENTRIES,
+    TTL_S,
+    CacheError,
+    Entry,
+    ProbeCache,
+    resolve,
+)
 from caliper.agent.keyguard import SCRUBBER, Secret
-from caliper.agent.probe import Capability, ProbeResult, probe_claude, probe_openai_compatible, solid_png
+from caliper.agent.probe import (
+    Capability,
+    ProbeResult,
+    probe_claude,
+    probe_openai_compatible,
+    solid_png,
+)
 from caliper.agent.stub_transport import StubTransport
+from conftest import FAKE_KEY, PYTHON_DIR, AgentProcess, message, text, widget_meta
 
 MODEL_KEY = "sk-model-TESTONLY-0123456789abcdefghijklmn"
 

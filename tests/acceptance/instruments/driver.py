@@ -22,12 +22,14 @@ HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[2]
 sys.path.insert(0, str(HERE.parent))
 from approval import command_answer
-from platforms.desktop import AppLog, MODEL_MODULES, NoGpu, ProcessLog, check_gpu
+from platforms.desktop import MODEL_MODULES, AppLog, NoGpu, ProcessLog, check_gpu
 
 sys.path.append(str(ROOT / "tests" / "support"))
 from api_start import api_args, give_link
-from app_wait import AppWaits
 from process_end import end_processes
+
+from app_wait import AppWaits
+
 SKIP = 77
 META = {"io.modelcontextprotocol/protocolVersion": "2026-07-28",
         "io.modelcontextprotocol/clientCapabilities": {},

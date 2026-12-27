@@ -24,14 +24,15 @@ from pathlib import Path
 
 import numpy as np
 import pytest
-from _platform import posix_processes, records
 import torch
 import torch.nn.functional as F
+from _platform import posix_processes, records
+from net_helpers import RawViewer, close_viewer, confirm_attachment
 
 import caliper
+from caliper import _net
+from caliper import _wire as w
 from conftest import DEVICES
-from caliper import _net, _wire as w
-from net_helpers import RawViewer, close_viewer, confirm_attachment
 
 PKG = Path(caliper.__file__).resolve().parent
 websockets = pytest.importorskip("websockets")
@@ -2687,8 +2688,9 @@ async def subscribe_and_join(server, client, monkeypatch, sub_id, name, pump=Non
 @pytest.fixture
 def cadence(server, monkeypatch):
     """Set the time of each call. The pump still publishes real CPU and MPS data."""
-    from caliper import _net_native, _net_ring
     from test_ring import _Clock
+
+    from caliper import _net_native, _net_ring
 
     ring = server.ring
     published = threading.Condition(ring.lock)
@@ -3749,6 +3751,7 @@ def test_the_token_is_not_in_a_repr_or_an_error(server):
     assert tok not in str(e.value)
 
     import logging
+
     import caliper._net_native as NN
 
     class Stub:                                       # a hub connection whose native error quotes the link

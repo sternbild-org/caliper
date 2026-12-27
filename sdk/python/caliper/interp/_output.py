@@ -1,15 +1,14 @@
 """Paired next-token probabilities and bounded greedy continuations over Backend."""
 from __future__ import annotations
 
-from .. import _device
-
 from inspect import Parameter, signature
 
 import torch
 
+from .. import _device
+from .._autorelease_mac import autorelease_scope
 from .._intervention_protocol import internal_forward, is_internal_forward
 from ._labels import display_text, token_label
-from .._autorelease_mac import autorelease_scope
 from ._prompt import prompt_inputs
 
 

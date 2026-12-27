@@ -1,9 +1,9 @@
 """Device identity and native capabilities. A query never consumes a DLPack capsule."""
 from __future__ import annotations
 
+import sys
 from dataclasses import dataclass
 from functools import cache
-import sys
 from typing import NamedTuple
 
 from ._devices_gen import DLPACK_DEVICE_KINDS, TORCH_NAMES, DeviceKind
@@ -300,6 +300,7 @@ def enable_transformer_backend():
 
 def fixture_display():
     import os
+
     from ._env_gen import CALIPER_FIXTURE_DISPLAY_MPS
     # The fixture stays on the host unless a display test requests the extra allocation.
     return os.environ.get(CALIPER_FIXTURE_DISPLAY_MPS, "0") == "1"

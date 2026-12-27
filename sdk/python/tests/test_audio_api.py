@@ -23,7 +23,6 @@ PKG_PARENT = ROOT / "sdk" / "python"
 websockets = pytest.importorskip("websockets")
 from websockets.asyncio.client import connect  # noqa: E402
 
-
 # ---------------------------------------------------------------------------
 # Condition 3: Torch Tensor subclass trap proving zero device work when off
 # ---------------------------------------------------------------------------

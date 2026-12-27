@@ -17,14 +17,39 @@ import json
 import pytest
 from pydantic_ai.models._anthropic_schema_limits import exceeded_limit
 
-from conftest import (COMMAND_TABLE, message, message_text, prompts, read_requests, statuses, text, tiny_png,
-                      tool_results, tool_use, widget_meta)
-
-from caliper.agent.tools import NOT_FOR_THE_MODEL, load_command_table, parse_command_table, tool_name
-from caliper.agent.inline_chat import (HANDOFF_TOOL, MAX_META_BYTES, MAX_PROMPT_IMAGE_BYTES,
-                                  WIDGET_MAX_REQUESTS, WIDGET_MAX_TOKENS,
-                                  WIDGET_MAX_TOOL_CALLS, ScopeRule, WidgetError, default_scope_file,
-                                  parse_widget_meta, prompt_content, widget_tools)
+from caliper.agent.inline_chat import (
+    HANDOFF_TOOL,
+    MAX_META_BYTES,
+    MAX_PROMPT_IMAGE_BYTES,
+    WIDGET_MAX_REQUESTS,
+    WIDGET_MAX_TOKENS,
+    WIDGET_MAX_TOOL_CALLS,
+    ScopeRule,
+    WidgetError,
+    default_scope_file,
+    parse_widget_meta,
+    prompt_content,
+    widget_tools,
+)
+from caliper.agent.tools import (
+    NOT_FOR_THE_MODEL,
+    load_command_table,
+    parse_command_table,
+    tool_name,
+)
+from conftest import (
+    COMMAND_TABLE,
+    message,
+    message_text,
+    prompts,
+    read_requests,
+    statuses,
+    text,
+    tiny_png,
+    tool_results,
+    tool_use,
+    widget_meta,
+)
 
 SCOPE_FILE = COMMAND_TABLE.parent / "inline_chat_scopes.json"
 PATCH_DIFF = "--- a/blueprint\n+++ b/blueprint\n@@ -1 +1 @@\n-old\n+new\n"
@@ -566,16 +591,17 @@ def _collect(agent, ids: set, earlier: list | None = None) -> dict:
 
 
 def test_an_out_of_scope_command_is_refused_on_the_call_path_itself(caliper):
-    from caliper.agent.caliper_api import CaliperApi
-    from caliper.agent._session_state import SessionState
+    from pydantic_ai.exceptions import ToolFailed
+    from pydantic_ai.models.test import TestModel
+    from test_inprocess import FakeConn, OneModel
+
     from caliper.agent._agent_graph import build_agent
+    from caliper.agent._session_state import SessionState
+    from caliper.agent.caliper_api import CaliperApi
     from caliper.agent.loop import TurnRunner
     from caliper.agent.prompt import WIDGET_SYSTEM_PROMPT
     from caliper.agent.provider import Settings
     from caliper.agent.tools import derive_tools
-    from pydantic_ai.exceptions import ToolFailed
-    from test_inprocess import FakeConn, OneModel
-    from pydantic_ai.models.test import TestModel
 
     commands, rule = _table(), _rule()
     widget = parse_widget_meta(widget_meta(scope=["blueprint.get"]), commands, rule)

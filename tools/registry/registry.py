@@ -30,7 +30,6 @@ from dataclasses import dataclass
 from typing import Any
 
 if __package__:
-    from .registry_markdown import md_cell, md_code, md_markup
     from .registry_binding import (
         REGISTRIES_INDEX_REL,
         VERSIONS_CMAKE_REL,
@@ -43,8 +42,8 @@ if __package__:
         render_versions_python,
         render_versions_ts,
     )
+    from .registry_markdown import md_cell, md_code, md_markup
 else:
-    from registry_markdown import md_cell, md_code, md_markup
     from registry_binding import (
         REGISTRIES_INDEX_REL,
         VERSIONS_CMAKE_REL,
@@ -57,6 +56,7 @@ else:
         render_versions_python,
         render_versions_ts,
     )
+    from registry_markdown import md_cell, md_code, md_markup
 
 if __package__:
     from .registry_env_binding import (
@@ -158,7 +158,13 @@ else:
     )
 
 if __package__:
-    from . import registry_command_bindings, registry_command_docs, registry_commands, registry_devices, registry_events
+    from . import (
+        registry_command_bindings,
+        registry_command_docs,
+        registry_commands,
+        registry_devices,
+        registry_events,
+    )
 else:
     import registry_command_bindings
     import registry_command_docs

@@ -24,14 +24,14 @@ import subprocess
 
 import numpy as np
 import pytest
-import torch
-
-from api_start import new_token_file
-import caliper
-from caliper import _net_scene, _scene_pieces, _wire as w
-
 import test_net_scene
+import torch
+from api_start import new_token_file
 from test_net_scene import NATIVE, Viewer, run
+
+import caliper
+from caliper import _net_scene, _scene_pieces
+from caliper import _wire as w
 
 _forget_scenes = test_net_scene._forget_scenes
 

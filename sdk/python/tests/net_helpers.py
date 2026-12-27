@@ -158,7 +158,9 @@ async def close_viewer(ws, failed=False):
     the Close frame of the server or the end of the connection. Thus the helper reads and drops
     the remaining frames while the close runs. After a failed check the peer need not read or
     answer a Close frame, and the helper aborts the connection."""
-    from websockets.exceptions import ConnectionClosed   # the tests that close a client have websockets
+    from websockets.exceptions import (
+        ConnectionClosed,  # the tests that close a client have websockets
+    )
 
     if failed:
         ws.transport.abort()

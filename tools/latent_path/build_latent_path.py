@@ -1,5 +1,9 @@
-import json, sys, numpy as np
+import json
+import sys
 from pathlib import Path
+
+import numpy as np
+
 # Usage: build_latent_path.py OUT_JSON RUN_FOLDER (the folder that capture_latents.py wrote)
 out = sys.argv[1]
 run = sys.argv[2]

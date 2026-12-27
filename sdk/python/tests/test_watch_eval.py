@@ -20,23 +20,26 @@ import pytest
 import torch
 import torch.nn as nn
 import torch.nn.functional as F
+from process_end import end_processes
+from test_dataview import FakeTransport
+from test_net_controls import CAPS, Viewer, run, until
 
 import caliper
-from caliper import _ablate
+from caliper import _ablate, _programs, _publish, _scene
 from caliper import _controls as C
 from caliper import _interpret_protocol as protocol
-from caliper import _programs
-from caliper import _publish
-from caliper import _scene
 from caliper import _watch_eval as WE
 from caliper import _watch_run as R
 from caliper import _wire as w
 from caliper._adapter import TORCH
-from caliper._env_gen import CALIPER_DATA_DIR, CALIPER_MNIST_DATA_DIR, CALIPER_NETIO, CALIPER_SESSION
-from caliper.examples.mnist import MNIST_MEAN, MNIST_STD, Net as MnistNet
-from process_end import end_processes
-from test_dataview import FakeTransport
-from test_net_controls import CAPS, Viewer, run, until
+from caliper._env_gen import (
+    CALIPER_DATA_DIR,
+    CALIPER_MNIST_DATA_DIR,
+    CALIPER_NETIO,
+    CALIPER_SESSION,
+)
+from caliper.examples.mnist import MNIST_MEAN, MNIST_STD
+from caliper.examples.mnist import Net as MnistNet
 
 try:
     from caliper import _netio  # noqa: F401
@@ -776,6 +779,7 @@ def test_readonly_viewer_can_run_eval_and_rgb_input_tiles(eval_env):
 @pytest.mark.skipif(not NATIVE, reason="caliper._netio is not built")
 def test_native_handshake_tracks_watch_eval_capability(monkeypatch):
     from websockets.sync.client import connect
+
     from caliper._net_native import NativeServer
 
     caliper.close()

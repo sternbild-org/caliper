@@ -278,7 +278,7 @@ Run the commands from the repository root in a Python environment.
 | Check | Setup | Command |
 |---|---|---|
 | C and C++ includes | `sh tools/boundaries/includes/install.sh` | `python -m tools.boundaries.check includes` |
-| Caliper Py imports | `python -m pip install -r tools/boundaries/python/requirements.txt` | `python -m tools.boundaries.check python` |
+| Caliper Py imports | `python -m pip install -r tools/boundaries/python/requirements.txt` | `python -m tools.boundaries.check python` and `ruff check --select I .` |
 | Caliper JS imports | `npm ci --prefix tools/boundaries/web --ignore-scripts` | `python -m tools.boundaries.check web` |
 | Platform conditions | Python standard library | `python -m tools.boundaries.check platform` |
 | Test design | `npm ci --prefix tools/boundaries/web --ignore-scripts` and Ruff from `pyproject.toml` | `python -m tools.boundaries.check_test_design` |
@@ -296,7 +296,7 @@ Use `python -m tools.boundaries.includes.deps` to generate these files after a c
 
 Import Linter checks [Caliper Py imports](code-conventions.md#file-placement-and-includes).
 Each violation fails the check because the base package must work without the optional dependencies.
-Ruff checks the import order of new Python files with rule group `I`.
+Ruff checks import order in all Python files and notebooks with rule group `I`.
 
 The ESLint rule `import/no-restricted-paths` checks [TypeScript imports](code-conventions.md#file-placement-and-includes) across the entire Caliper JS package.
 The linter has a separate lock file because the parser needs TypeScript 5 and the web build uses TypeScript 7.

@@ -9,9 +9,9 @@ from typing import TYPE_CHECKING
 
 import torch
 
+from .._autorelease_mac import autorelease_scope
 from .._codes_gen import INTERVENE_BAD_REQUEST
 from .._intervention_protocol import InterventionError
-from .._autorelease_mac import autorelease_scope
 from .._machine_budget import CleanStop
 
 if TYPE_CHECKING:

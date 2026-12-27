@@ -38,8 +38,6 @@ and draw any frame due. Thus view readbacks are deterministic.
 """
 from __future__ import annotations
 
-from . import _device
-
 import ctypes
 import math
 import os
@@ -49,9 +47,18 @@ import threading
 import time
 from typing import Callable
 
+from . import _device
 from ._env_gen import CALIPER_DATA_DIR
-from ._ring import (LOCK, ROLE_AUX, ROLE_PAYLOAD, ROLE_STATS, SnapshotRing, Slot, SnapshotMeta,
-                    ViewSpec)
+from ._ring import (
+    LOCK,
+    ROLE_AUX,
+    ROLE_PAYLOAD,
+    ROLE_STATS,
+    Slot,
+    SnapshotMeta,
+    SnapshotRing,
+    ViewSpec,
+)
 
 __all__ = ["Window", "WindowTransport"]
 

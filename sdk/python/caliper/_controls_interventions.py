@@ -1,10 +1,10 @@
 """Intervention records, lifecycle service, and boundary application for controls."""
 from __future__ import annotations
 
-from contextlib import contextmanager
-from copy import copy, deepcopy
 import numbers
 import warnings
+from contextlib import contextmanager
+from copy import copy, deepcopy
 
 from ._codes_gen import (
     INTERPRET_STOPPED,
@@ -13,6 +13,7 @@ from ._codes_gen import (
     INTERVENE_NO_CONTROLLER,
 )
 from ._controls_types import (
+    _INT_EXACT,
     ERR_BAD_RANGE,
     ERR_NOT_SUPPORTED,
     ERR_UNKNOWN_POINT,
@@ -22,7 +23,6 @@ from ._controls_types import (
     MAX_INTERVENTIONS,
     MAX_POINTS_LISTED,
     RUN_NONE,
-    _INT_EXACT,
     _log,
     _w,
     intervention_key,

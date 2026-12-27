@@ -9,10 +9,16 @@ import pytest
 import torch
 
 import caliper
-from caliper import _controls, _programs as P
+from caliper import _controls
+from caliper import _programs as P
 from caliper._watch import WatchHandle
 from caliper.interp import publish
-from caliper.interp._service import InterpretationService, register_service, unregister_service
+from caliper.interp._service import (
+    InterpretationService,
+    register_service,
+    unregister_service,
+)
+
 from .test_publication import install_piece, registry
 
 

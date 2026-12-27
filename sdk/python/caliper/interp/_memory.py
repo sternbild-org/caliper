@@ -1,26 +1,25 @@
 """Machine-derived process and accelerator memory guards."""
 from __future__ import annotations
 
-from .. import _device
-
-from contextlib import contextmanager
 import json
 import math
 import os
 import signal
 import sys
 import time
+from contextlib import contextmanager
 
 import torch
 
-from .._platform import host, peak_resident_reader
+from .. import _device
 from .._machine_budget import (
     CleanStop,
-    _stream_memory,
     _linux_available_memory_bytes,
+    _stream_memory,
     interp_host_budget_bytes,
     interp_memory_budget_bytes,
 )
+from .._platform import host, peak_resident_reader
 
 peak_resident_bytes = peak_resident_reader()
 

@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import os
+
 from mkdocs.structure.files import File
 
 STATIC_ASSETS = (

@@ -4,7 +4,8 @@ import json
 import pytest
 
 import caliper
-from caliper import _controls, _managed, _programs as P, _wire
+from caliper import _controls, _managed, _wire
+from caliper import _programs as P
 from caliper._inference_checkpoint import CHECKPOINT_FORMAT, CHECKPOINT_VERSION
 from caliper._machine_budget import CleanStop
 from caliper.interp import _hosted_resources, _publish
@@ -14,6 +15,7 @@ from caliper.interp._hosted import (
     HostedInference,
     fixture_resources,
 )
+
 from .test_token_labels import execute
 
 
@@ -158,6 +160,7 @@ def _isolated_hosted(tmp_path, monkeypatch, prompt="carrot"):
 def test_prompt_change_retraces_regenerates_text_refreshes_examples_and_progress(tmp_path, monkeypatch):
     import json
     from pathlib import Path
+
     from caliper._net import current_server
 
     table_path = Path(__file__).resolve().parents[3] / "src/core/commands/command_table.json"
@@ -358,6 +361,7 @@ def test_output_rows_are_readonly(tmp_path, monkeypatch):
 
 def test_staged_progress_covers_load_trace_generation_examples_and_errors(tmp_path, monkeypatch):
     import json
+
     from caliper._net import current_server
 
     monkeypatch.setenv("CALIPER_SESSION", "0")

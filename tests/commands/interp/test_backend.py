@@ -169,6 +169,7 @@ def test_load_backend_tiny_lm_and_default_device():
 def test_selected_feature_subset_activations_and_str_window_token_ids(monkeypatch):
     from collections import UserDict
     from types import SimpleNamespace
+
     from caliper import _ablate
     from caliper.interp import Graph
 
@@ -250,6 +251,8 @@ def _command_table_trace_defaults() -> tuple[float, float, dict]:
 
 
 def test_pruning_thresholds_follow_command_table_defaults():
+    from circuit_tracer import attribute
+
     from caliper.interp import _graph
     from caliper.interp._graph import (
         LARGE_EDGE_CAP,
@@ -258,7 +261,6 @@ def test_pruning_thresholds_follow_command_table_defaults():
         Tracer,
         resolve_pruning_thresholds,
     )
-    from circuit_tracer import attribute
 
     expected_node, expected_edge, props = _command_table_trace_defaults()
     assert (expected_node, expected_edge) == (0.8, 0.98)

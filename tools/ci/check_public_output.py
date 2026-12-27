@@ -7,11 +7,11 @@ without the input line or the generator output.
 import html
 import json
 import os
-from pathlib import Path
 import re
 import stat
 import subprocess
 import sys
+from pathlib import Path
 
 # A root starts a path, not a component of another path or a variable expansion.
 # Windows also accepts forward slashes. Source and JSON strings double backslashes.

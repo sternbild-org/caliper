@@ -3,26 +3,36 @@
 from __future__ import annotations
 
 import argparse
-from contextlib import closing
 import csv
 import hashlib
 import json
 import math
 import os
-from pathlib import Path
 import select
 import struct
 import subprocess
 import sys
 import tempfile
+from contextlib import closing
+from pathlib import Path
 
 from platforms.desktop import NoGpu, check_gpu, check_renderer
 from stroke_evidence_proof import (
-    DRAG_POINTS, DRAG_STEPS, RELEASE_POINT, ProofError, check_display,
-    check_input, check_lane, check_live_result, check_release_ink, has_tail_ink,
-    motion_pair, pad_replay, shown_result, stroke_events,
+    DRAG_POINTS,
+    DRAG_STEPS,
+    RELEASE_POINT,
+    ProofError,
+    check_display,
+    check_input,
+    check_lane,
+    check_live_result,
+    check_release_ink,
+    has_tail_ink,
+    motion_pair,
+    pad_replay,
+    shown_result,
+    stroke_events,
 )
-
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "tests" / "support"))
@@ -484,9 +494,9 @@ def verify(captures, trace, bounds, scrub):
 
 
 def drive(args, device):
-    from PIL import Image  # noqa: F401  The verifier requires Pillow before the app starts.
     from agent_instrument import Fail, Mcp, Session
     from api_start import api_args
+    from PIL import Image  # noqa: F401  The verifier requires Pillow before the app starts.
     from process_end import end_processes
 
     app_path, mcp_path, wheel, tabs = staged_paths(args.staged, args.comparison)

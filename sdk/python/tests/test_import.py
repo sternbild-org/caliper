@@ -4,7 +4,6 @@ import sys
 import pytest
 from _platform import has_embed_module
 
-
 requires_embed = pytest.mark.skipif(not has_embed_module, reason="the embed module requires macOS")
 
 
@@ -21,6 +20,7 @@ def test_import_and_views():
 def test_torch_coexists():
     # The point of the torch-free libcaliper: Python's torch and the module share a process.
     import torch
+
     import caliper
     assert caliper._load_native() is not None
     assert torch.__version__

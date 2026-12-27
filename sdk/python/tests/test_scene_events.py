@@ -26,11 +26,11 @@ import tempfile
 import threading
 
 import numpy as np
+from process_end import end_processes
+from test_scene_app import AppLog, needs_app
 
 import caliper
 from caliper import _scene
-from process_end import end_processes
-from test_scene_app import AppLog, needs_app
 
 pytestmark = needs_app
 RADIUS = 0.12

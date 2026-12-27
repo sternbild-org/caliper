@@ -1,9 +1,9 @@
 """Focused delivery outcomes for the negotiated, single-image evaluation view."""
 
-from dataclasses import replace
 import threading
-from types import SimpleNamespace
 import weakref
+from dataclasses import replace
+from types import SimpleNamespace
 
 import pytest
 import torch
@@ -11,11 +11,17 @@ import torch
 from caliper import _wire as w
 from caliper._convert import plan_show
 from caliper._eval_frame import pack_evaluation
-from caliper._net import CLOSE_OVERFLOW, Link, NetTransport, _DeliveryRing, _Fatal, _Producer
+from caliper._net import (
+    CLOSE_OVERFLOW,
+    Link,
+    NetTransport,
+    _DeliveryRing,
+    _Fatal,
+    _Producer,
+)
 from caliper._net_controls import ControlsPort, _EvaluationCommand
 from caliper._net_native import _NativeLink, _NativeProducer
 from caliper._net_ring import STAGE_SETS
-
 
 VIEW = "eval.own1.stroke"
 EVAL_ID = "0123456789abcdef0123456789abcdef"

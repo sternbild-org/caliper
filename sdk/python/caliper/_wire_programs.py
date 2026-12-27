@@ -1,14 +1,15 @@
 """Wire protocol 3.2 GPU programs, interventions, and published resources."""
 from __future__ import annotations
 
-from dataclasses import dataclass, field
 import sys as _sys
+from dataclasses import dataclass, field
 from typing import Any, ClassVar
 
 import numpy as np
 
 if __package__:
-    from . import _interpret_protocol, _intervention_protocol, _wire_frame as _f
+    from . import _interpret_protocol, _intervention_protocol
+    from . import _wire_frame as _f
 else:
     _prefix = __name__.rpartition(".")[0]
     _interpret_protocol = _sys.modules[f"{_prefix}._interpret_protocol"]

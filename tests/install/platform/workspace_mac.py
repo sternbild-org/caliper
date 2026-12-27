@@ -1,10 +1,10 @@
 """Run the shared project checks and the Mac directory lock cases."""
 import json
 import os
-from pathlib import Path
 import subprocess
 import sys
 import tempfile
+from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from test_no_builder_workspace import app_env, main

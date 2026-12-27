@@ -9,7 +9,6 @@ from __future__ import annotations
 
 import json
 import os
-from pathlib import Path
 import re
 import shutil
 import subprocess
@@ -20,6 +19,7 @@ from concurrent.futures import FIRST_COMPLETED, Future, ThreadPoolExecutor, wait
 from contextlib import contextmanager
 from dataclasses import dataclass
 from hashlib import sha256
+from pathlib import Path
 
 import numpy as np
 
@@ -28,12 +28,14 @@ sys.path.insert(0, str(ROOT / "tests" / "support"))
 sys.path.insert(0, str(ROOT / "sdk" / "python"))
 
 from agent_instrument import Fail, Mcp, Session, build_parser
-from platforms.desktop import NoGpu, check_gpu, check_renderer, stock_runtime
-from caliper._net import redact
-from class_separation_instrument import Fail as ClassHistoryFail, check_probe_history
 from api_start import api_args
+from class_separation_instrument import Fail as ClassHistoryFail
+from class_separation_instrument import check_probe_history
 from panel_values import decode_values
+from platforms.desktop import NoGpu, check_gpu, check_renderer, stock_runtime
 from process_end import end_processes
+
+from caliper._net import redact
 
 SPATIAL_DIGITS = 512
 SPATIAL_SHIFTS = 13

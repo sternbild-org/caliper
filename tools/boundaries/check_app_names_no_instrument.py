@@ -18,10 +18,10 @@ Exit status: 0 when the host names no instrument, 1 when it does, 2 on bad input
 """
 
 import argparse
-from collections import Counter
 import pathlib
 import re
 import sys
+from collections import Counter
 
 if __package__:
     from .native_source import SOURCE_SUFFIXES, STRING_LITERAL, strip_comments

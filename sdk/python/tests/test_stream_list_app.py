@@ -4,8 +4,9 @@ from __future__ import annotations
 import os
 
 import pytest
-
 from api_start import api_args
+from test_scene_app import EXE, AppLog
+
 import caliper
 from caliper._env_gen import (
     CALIPER_AUTOATTACH,
@@ -13,7 +14,6 @@ from caliper._env_gen import (
     CALIPER_TEST_CALIPER_EXE,
     CALIPER_USER_INSTRUMENTS_DIR,
 )
-from test_scene_app import EXE, AppLog
 
 pytestmark = pytest.mark.skipif(not EXE or not os.path.exists(EXE),
                                 reason=f"needs the Caliper app ({CALIPER_TEST_CALIPER_EXE})")

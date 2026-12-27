@@ -3,8 +3,11 @@ import ctypes
 import os
 
 from .system_other import (
-    autorelease_functions, batch_pool_scope, probe_device,
-    physical_footprint, rss_unit,
+    autorelease_functions,
+    batch_pool_scope,
+    physical_footprint,
+    probe_device,
+    rss_unit,
 )
 
 

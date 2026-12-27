@@ -459,6 +459,7 @@ def main() -> int:
     lat_log.unlink(missing_ok=True)
 
     import torch
+
     import caliper
     import caliper._ring as ring_mod
     import caliper.live as live_mod

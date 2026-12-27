@@ -2,17 +2,34 @@
 from __future__ import annotations
 
 import copy
-from itertools import chain
 import math
-from pathlib import Path
 import unittest
+from itertools import chain
+from pathlib import Path
 from unittest.mock import Mock, call
 
 from stroke_evidence_live_pen import STOCK_ARGS, WINDOW_SIZE, ui_script, wait_stock_run
 from stroke_evidence_proof import (
-    DRAG_POINTS, DRAG_STEPS, LUT, RELEASE_POINT, SERIES, SLOTS, THEME, Marks, ProofError, centered_ink,
-    bar_pixels, check_display, check_lane, check_live_result, check_release_ink, expected_pointer, map_pixels,
-    motion_pair, pad_replay, stroke_events,
+    DRAG_POINTS,
+    DRAG_STEPS,
+    LUT,
+    RELEASE_POINT,
+    SERIES,
+    SLOTS,
+    THEME,
+    Marks,
+    ProofError,
+    bar_pixels,
+    centered_ink,
+    check_display,
+    check_lane,
+    check_live_result,
+    check_release_ink,
+    expected_pointer,
+    map_pixels,
+    motion_pair,
+    pad_replay,
+    stroke_events,
 )
 
 

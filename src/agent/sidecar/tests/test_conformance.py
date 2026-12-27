@@ -20,14 +20,14 @@ import sys
 from pathlib import Path
 
 import pytest
+from fake_openai import FakeOpenAI, png_colour
 
-from conftest import AGENT_DIR, FAKE_KEY
 from caliper._env_gen import (
     CALIPER_AGENT_CONFORMANCE,
     CALIPER_AGENT_OFFLINE,
     CALIPER_CONFORMANCE_REAL,
 )
-from fake_openai import FakeOpenAI, png_colour
+from conftest import AGENT_DIR, FAKE_KEY
 
 RUNNER = os.environ.get(CALIPER_AGENT_CONFORMANCE, "")
 TASKS = json.loads((AGENT_DIR / "conformance" / "tasks.json").read_text())["tasks"]

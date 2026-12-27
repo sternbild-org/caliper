@@ -7,18 +7,16 @@ and :func:`ablate`. ``caliper._controls`` validates and installs structured inte
 """
 from __future__ import annotations
 
-from . import _device
-
+import math
+import weakref
 from collections import OrderedDict
 from contextlib import contextmanager
 from contextvars import ContextVar
 from copy import deepcopy
-import math
-import weakref
 
+from . import _device
 from . import _intervention_protocol as metadata
 from ._autorelease_mac import autorelease_scope
-from ._machine_budget import CleanStop
 from ._codes_gen import (
     INTERVENE_BAD_RANGE,
     INTERVENE_BAD_REQUEST,
@@ -30,13 +28,14 @@ from ._codes_gen import (
     INTERVENE_UNKNOWN_POINT,
 )
 from ._intervention_protocol import (
-     FIELDS,
+    FIELDS,
     KINDS,
     MAX_POSITIONS,
     MAX_VECTOR,
     InterventionError,
     internal_forward,
 )
+from ._machine_budget import CleanStop
 from ._probes_gen import ATTN_OUT, ATTN_PATTERN, MLP_IN, MLP_OUT, PROBES, RESID_PRE
 
 __all__ = [
@@ -528,6 +527,7 @@ def record_shapes(model):
 
 def _tokenize_prompt(model, tokenizer, prompt: str):
     from collections.abc import Mapping
+
     import torch
     if hasattr(model, "to_tokens") and tokenizer is getattr(model, "tokenizer", None):
         prepend = getattr(getattr(model, "cfg", None), "default_prepend_bos", True)

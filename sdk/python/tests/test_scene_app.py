@@ -33,12 +33,14 @@ import zlib
 
 import numpy as np
 import pytest
-from _platform import has_viewer
 import torch
-
+from _platform import has_viewer
 from api_start import api_args, give_link
+from process_end import end_processes
+
 import caliper
-from caliper import _scene, _wire as w
+from caliper import _scene
+from caliper import _wire as w
 from caliper._env_gen import (
     CALIPER_DATA_DIR,
     CALIPER_NETIO,
@@ -51,7 +53,6 @@ from caliper._env_gen import (
     CALIPER_USER_INSTRUMENTS_DIR,
     CALIPER_WINDOW_SIZE,
 )
-from process_end import end_processes
 
 EXE = os.environ.get(CALIPER_TEST_CALIPER_EXE, "")
 needs_app = pytest.mark.skipif(not has_viewer or not EXE,

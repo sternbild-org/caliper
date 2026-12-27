@@ -1,19 +1,18 @@
 """Published Dallas circuit intervention presets for HostedInference."""
 from __future__ import annotations
 
-from .. import _device
-
-from copy import deepcopy
 import json
 import os
-from pathlib import Path
 import time
+from copy import deepcopy
+from pathlib import Path
 
 import torch
 
+from .. import _device
+from .._autorelease_mac import autorelease_scope
 from .._env_gen import CALIPER_PRESET_MANIFEST
 from .._intervention_protocol import internal_forward
-from .._autorelease_mac import autorelease_scope
 from .._machine_budget import CleanStop
 
 

@@ -1,17 +1,15 @@
 """Bounded attribution graph records and fixed device tensor publication."""
 from __future__ import annotations
 
-from .. import _device
-from .._trace_defaults_gen import TRACE_EDGE_THRESHOLD, TRACE_NODE_THRESHOLD
-
-from dataclasses import dataclass, field
 import json
 import math
+from dataclasses import dataclass, field
 
 import torch
 
+from .. import _device
+from .._trace_defaults_gen import TRACE_EDGE_THRESHOLD, TRACE_NODE_THRESHOLD
 from ._labels import display_text, pack_labels, token_label
-
 
 NODE_CAP = 512
 EDGE_CAP = 8192
@@ -140,7 +138,11 @@ class Graph:
             edge_threshold=edge_threshold,
         )
         if pruned is None:
-            from circuit_tracer.graph import compute_graph_scores, compute_node_influence, prune_graph
+            from circuit_tracer.graph import (
+                compute_graph_scores,
+                compute_node_influence,
+                prune_graph,
+            )
 
             pruned = prune_graph(
                 ct_graph,
@@ -441,6 +443,7 @@ class Tracer:
 
     def __init__(self, model, tokenizer, dictionary=None, *, backend=None, controls=None, index=None, guard=None):
         from collections import OrderedDict
+
         from .. import _controls
         from ._backend import Backend, DictionaryView
 

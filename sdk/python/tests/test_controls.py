@@ -34,11 +34,12 @@ from _platform import posix_processes
 
 ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(ROOT / "sdk" / "python"))
+from net_helpers import wait_for_controls_idle, wait_for_pending_value  # noqa: E402
+
 import caliper  # noqa: E402
 from caliper import _controls as C  # noqa: E402
-from caliper._machine_budget import CleanStop  # noqa: E402
 from caliper import _wire as w  # noqa: E402
-from net_helpers import wait_for_controls_idle, wait_for_pending_value  # noqa: E402
+from caliper._machine_budget import CleanStop  # noqa: E402
 
 needs_anywidget = pytest.mark.skipif(importlib.util.find_spec("anywidget") is None,
                                      reason="anywidget is not installed (caliper[notebook])")
@@ -227,8 +228,8 @@ def test_intervention_strings_and_limits_mirror_the_codec():
     if not hasattr(w, "OP_INTERVENE"):
         pytest.skip("this codec has no CONTROL op intervene (protocol 3.2 draft)")
     assert C.OP_INTERVENE == w.OP_INTERVENE
-    from caliper._intervention_protocol import KINDS, specification
     from caliper._ablate import KINDS as EXECUTOR_KINDS
+    from caliper._intervention_protocol import KINDS, specification
     assert C.INTERVENE_OPS == w.INTERVENE_OPS == KINDS == EXECUTOR_KINDS
     for fields in ({"op": "ablate"}, {"kind": "add", "vector": [1., -1.], "coefficient": .5},
                    {"kind": "scale", "feature": 1, "multiplier": 2.},
@@ -1551,6 +1552,7 @@ def server(monkeypatch):
 @needs_anywidget
 def test_controls_panel_without_its_module(server, monkeypatch, tmp_path):
     import anywidget
+
     import caliper._widget  # noqa: F401  (its view widget reads the real assets)
     monkeypatch.setenv("CALIPER_WEB_DIR", str(tmp_path))
     with pytest.warns(RuntimeWarning, match="caliper-controls-widget.js"):

@@ -13,9 +13,9 @@ from __future__ import annotations
 import json
 
 import pytest
-
-from conftest import AgentProcess, message_text, statuses, general_tool_count
 from fake_openai import FakeOpenAI
+
+from conftest import AgentProcess, general_tool_count, message_text, statuses
 
 
 @pytest.fixture

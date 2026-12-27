@@ -19,8 +19,8 @@ import warnings
 from types import SimpleNamespace
 
 import pytest
-from _platform import has_cuda_slots
 import torch
+from _platform import has_cuda_slots
 
 import caliper
 from caliper import _programs as P
@@ -1540,6 +1540,7 @@ def test_a_long_pass_holds_its_step_until_the_gpu_ends_it_and_the_program_keeps_
     the GPU ends it, the program keeps running, and the next steps keep the rate of the steps
     before it."""
     import time
+
     from caliper import _producer
     net, opt, calls, _ = run
 

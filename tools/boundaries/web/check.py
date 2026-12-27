@@ -1,8 +1,8 @@
 """Collect only the restricted-path diagnostics from ESLint's JSON report."""
 
 import json
-from pathlib import Path
 import subprocess
+from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 

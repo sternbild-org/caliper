@@ -1,8 +1,10 @@
 """Exact UTF-8 byte bounds for the free-text parameter transport."""
 import pytest
 
-from caliper import _controls, _wire as wire
+from caliper import _controls
 from caliper import _interpret_protocol as protocol
+from caliper import _wire as wire
+
 from .test_service import Transport
 
 

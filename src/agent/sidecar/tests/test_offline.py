@@ -20,9 +20,9 @@ import sys
 import threading
 
 import pytest
+from fake_openai import FakeOpenAI
 
 from conftest import FAKE_KEY, PYTHON_DIR, AgentProcess, message_text
-from fake_openai import FakeOpenAI
 
 
 class ProxyTrap:
@@ -132,7 +132,12 @@ def test_the_providers_refuse_to_be_built_offline():
 
     from caliper.agent.claude import ClaudeProvider
     from caliper.agent.keyguard import Secret
-    from caliper.agent.offline import OfflineError, check_provider, is_stub_transport, offline
+    from caliper.agent.offline import (
+        OfflineError,
+        check_provider,
+        is_stub_transport,
+        offline,
+    )
     from caliper.agent.openai_compat import OpenAICompatProvider
     from caliper.agent.stub_transport import StubTransport
 

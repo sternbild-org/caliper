@@ -19,9 +19,8 @@ import pytest
 import torch
 
 import caliper
-from caliper import _adapter, _net_ring
+from caliper import _adapter, _net_ring, _programs_step
 from caliper import _programs as P
-from caliper import _programs_step
 from caliper._programs_cadence import _every_ok
 from caliper._programs_types import _Program
 

@@ -1,10 +1,10 @@
 """Exercise project opening and reopen in a hidden app without the builder."""
 import json
 import os
-from pathlib import Path
 import subprocess
 import sys
 import tempfile
+from pathlib import Path
 
 
 def app_env(root, steps):

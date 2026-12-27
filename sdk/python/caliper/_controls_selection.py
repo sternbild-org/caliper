@@ -7,16 +7,16 @@ import numbers
 import threading
 
 from ._controls_types import (
+    _FIRST,
+    _INT_EXACT,
+    _ITEM_KINDS,
+    _LAST,
     DETAIL_TEXT_MAX,
     MAX_DETAIL_FIELDS,
     MAX_DETAIL_ITEMS,
     MAX_ITEM_SPACES,
     MAX_SELECTION,
     TEXT_MAX,
-    _FIRST,
-    _INT_EXACT,
-    _ITEM_KINDS,
-    _LAST,
     _check_name,
     _cut,
     _log,

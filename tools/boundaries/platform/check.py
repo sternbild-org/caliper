@@ -1,8 +1,8 @@
 """Check OS and GPU branches in shared C, C++, Objective-C and CUDA sources, and OS branches in shared Python."""
 
 import ast
-from pathlib import PurePosixPath
 import re
+from pathlib import PurePosixPath
 
 from tools.boundaries import git_base
 from tools.boundaries.native_source import SOURCE_SUFFIXES

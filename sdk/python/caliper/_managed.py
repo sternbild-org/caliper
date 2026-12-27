@@ -72,7 +72,6 @@ import json
 import os
 import secrets
 import sys
-from ._platform import host
 import threading
 import time
 import warnings
@@ -97,6 +96,7 @@ from ._inference_checkpoint import (
     checkpoint_metadata,
 )
 from ._machine_budget import keep_bytes
+from ._platform import host
 
 __all__ = ["ManagedRun", "current", "value", "NONE"]
 

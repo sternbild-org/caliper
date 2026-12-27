@@ -3,8 +3,10 @@ import os
 from pathlib import Path
 
 from .system_other import (
-    autorelease_functions, batch_pool_scope,
-    physical_footprint, rss_unit,
+    autorelease_functions,
+    batch_pool_scope,
+    physical_footprint,
+    rss_unit,
 )
 from .system_posix import app_folder, parent_pid, private_folder
 
@@ -31,6 +33,7 @@ def probe_device(device, active):
     # Only a shared pool keeps the ordinal of its memory decision.
     if active and device.index is None:
         import torch
+
         from .. import _device
 
         ordinal = _device.of(device).index

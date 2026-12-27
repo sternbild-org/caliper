@@ -45,11 +45,23 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from pydantic_ai.exceptions import (ModelConnectionError, ModelHTTPError, ModelOverloadedError,
-                                    ModelRateLimitError, ModelRequestRejectedError, ModelServerError,
-                                    ModelUnavailableError)
+from pydantic_ai.exceptions import (
+    ModelConnectionError,
+    ModelHTTPError,
+    ModelOverloadedError,
+    ModelRateLimitError,
+    ModelRequestRejectedError,
+    ModelServerError,
+    ModelUnavailableError,
+)
 from pydantic_ai.messages import ModelMessagesTypeAdapter
-from pydantic_ai.models.function import AgentInfo, DeltaThinkingPart, DeltaToolCall, FunctionModel, FunctionStreamedResponse
+from pydantic_ai.models.function import (
+    AgentInfo,
+    DeltaThinkingPart,
+    DeltaToolCall,
+    FunctionModel,
+    FunctionStreamedResponse,
+)
 from pydantic_ai.usage import RequestUsage
 
 from .._env_gen import CALIPER_AGENT_TEST_SCRIPT

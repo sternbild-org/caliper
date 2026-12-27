@@ -18,12 +18,11 @@ from __future__ import annotations
 
 import json
 import os
-from pathlib import Path
 import shutil
 import sys
+from pathlib import Path
 
 import numpy as np
-
 from agent_instrument import ROOT, Fail, Session, build_parser
 from finished_stock import stock_session
 from platforms.desktop import NoGpu, check_gpu

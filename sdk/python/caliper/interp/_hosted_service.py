@@ -1,8 +1,8 @@
 """Hosted interpretation service bridging step-boundary controls and trace requests."""
 from __future__ import annotations
 
-from copy import deepcopy
 import threading
+from copy import deepcopy
 from typing import TYPE_CHECKING
 
 from .._codes_gen import INTERPRET_BUSY

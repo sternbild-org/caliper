@@ -70,8 +70,8 @@ from .._codes_gen import (
     PREFIX_CALIPER,
 )
 from .._env_gen import CALIPER_DATA_DIR
-from .._platform import host
 from .._names_gen import PRODUCT_TITLES
+from .._platform import host
 from .._versions_gen import HTTP_API_PREFIX
 from . import _commands_gen as commands
 from .keyguard import SCRUBBER, describe_exception

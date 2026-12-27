@@ -61,6 +61,7 @@ def route(b) -> str | None:
 def decode_image(b):
     """Decode a bounded PNG or JPEG on the network thread before texture packing."""
     import io
+
     import numpy as np
     from PIL import Image
     try:

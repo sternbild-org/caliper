@@ -59,17 +59,34 @@ from caliper._codes_gen import (
 from caliper._names_gen import PRODUCT_TITLES
 
 from . import __version__
-from .acp import AUTH_REQUIRED, INTERNAL_ERROR, INVALID_PARAMS, METHOD_NOT_FOUND, Connection, RpcError
-from .caliper_api import CaliperApi, session_api_file
-from .keyguard import KeyStatus
-from ._session_state import REVIEW_BLUEPRINT_CHANGES, REVIEW_DESTRUCTIVE_ONLY, SessionState
 from ._agent_graph import build_agent
+from ._session_state import (
+    REVIEW_BLUEPRINT_CHANGES,
+    REVIEW_DESTRUCTIVE_ONLY,
+    SessionState,
+)
+from .acp import (
+    AUTH_REQUIRED,
+    INTERNAL_ERROR,
+    INVALID_PARAMS,
+    METHOD_NOT_FOUND,
+    Connection,
+    RpcError,
+)
+from .caliper_api import CaliperApi, session_api_file
+from .inline_chat import (
+    ScopeRule,
+    WidgetError,
+    parse_widget_meta,
+    prompt_content,
+    widget_tools,
+)
+from .keyguard import KeyStatus
 from .loop import TurnRunner
 from .prompt import WIDGET_SYSTEM_PROMPT
 from .provider import AgentError, Provider, Settings
 from .tools import Command, ToolSpec
 from .toolset import HandoffToolset
-from .inline_chat import ScopeRule, WidgetError, parse_widget_meta, prompt_content, widget_tools
 
 log = logging.getLogger("caliper.agent.agent")
 

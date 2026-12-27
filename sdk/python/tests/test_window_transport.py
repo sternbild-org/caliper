@@ -4,13 +4,13 @@ snapshots never touch the host, the slot rule never shows a torn frame."""
 import math
 import time
 
-import caliper
 import numpy as np
 import pytest
 import torch
-from caliper import _ring
 from window_wait import wait_drawn
 
+import caliper
+from caliper import _ring
 from conftest import live_views_or_skip, reference_heatmap, requires_mps
 
 

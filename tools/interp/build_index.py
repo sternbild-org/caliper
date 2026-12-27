@@ -2,20 +2,20 @@
 from __future__ import annotations
 
 import argparse
-from contextlib import ExitStack
 import json
 import math
+from contextlib import ExitStack
 from pathlib import Path
 
 import torch
 
 from caliper._machine_budget import CleanStop
 from caliper.interp._backend import load_backend
-from caliper.interp._index import FeatureIndex, MAX_TOKENS, TOP_EXAMPLES, build_index
+from caliper.interp._index import MAX_TOKENS, TOP_EXAMPLES, FeatureIndex, build_index
 from caliper.interp._memory import MemoryGuard, StopControl
+
 from .stop_records import clean_stop_record
 from .text_stream import TextStream, fineweb_documents
-
 
 # build_index accepts at most 256 tokens per context. Read one model
 # context at a time to check memory use between batches.

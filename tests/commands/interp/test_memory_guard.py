@@ -6,8 +6,8 @@ import pytest
 import torch
 
 from caliper import _machine_budget
-from caliper.interp import _memory
 from caliper._machine_budget import CleanStop
+from caliper.interp import _memory
 from caliper.interp._memory import BudgetMemory, MemoryGuard
 
 

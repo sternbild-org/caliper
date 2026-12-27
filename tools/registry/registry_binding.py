@@ -10,9 +10,11 @@ from typing import Any
 from urllib.parse import quote
 
 if __package__:
-    from .registry_markdown import md_cell as _md_cell, md_code
+    from .registry_markdown import md_cell as _md_cell
+    from .registry_markdown import md_code
 else:
-    from registry_markdown import md_cell as _md_cell, md_code
+    from registry_markdown import md_cell as _md_cell
+    from registry_markdown import md_code
 
 REGISTRY_DIR_REL = "registry"
 REPO_BLOB_URL = "https://github.com/sternbild-org/caliper/blob/main"

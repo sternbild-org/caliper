@@ -1,14 +1,15 @@
 """Bounded CPU events for producer readiness and input delivery."""
-from collections import OrderedDict
 import itertools
 import struct
+from collections import OrderedDict
 from types import SimpleNamespace
 
 import pytest
 import torch
 
 import caliper
-from caliper import _programs as P, _wire
+from caliper import _programs as P
+from caliper import _wire
 from caliper._watch import WatchHandle
 from caliper.interp import _publish, publish
 
@@ -338,7 +339,11 @@ def test_activation_evidence_ends_with_its_program_or_watch(producer, monkeypatc
 
 def test_hosted_readiness_follows_service_registration(producer, monkeypatch):
     from caliper import _controls
-    from caliper.interp._service import InterpretationService, register_service, unregister_service
+    from caliper.interp._service import (
+        InterpretationService,
+        register_service,
+        unregister_service,
+    )
 
     controls = _controls.Controls()
     monkeypatch.setattr(_controls, "CONTROLS", controls)
@@ -367,7 +372,11 @@ def test_hosted_readiness_follows_service_registration(producer, monkeypatch):
 
 def test_new_watch_starts_without_closed_hosted_budget_history(producer, monkeypatch):
     from caliper import _controls
-    from caliper.interp._service import InterpretationService, register_service, unregister_service
+    from caliper.interp._service import (
+        InterpretationService,
+        register_service,
+        unregister_service,
+    )
 
     controls = _controls.Controls()
     monkeypatch.setattr(_controls, "CONTROLS", controls)
