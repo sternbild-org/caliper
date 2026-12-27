@@ -54,6 +54,8 @@ The renderer of Caliper App uses the Vulkan backend on Linux. The backend select
 
 The backend can import registered host pages of CUDA. Vulkan checks the address, size, storage usage and memory type before it imports those pages. The allocation must cover the full buffer, including alignment. A descriptor exposes only the requested range.
 
+The backend also takes a Vulkan buffer of its own device as a native buffer. The caller gives an owner, and the backend keeps it until the last submission that reads the buffer ends. On a device with timeline semaphores, a frame can wait for a value of an external semaphore. The renderer uses both for the tensors of instruments ([Platform and Memory](platform-and-memory.md#linux-vulkan-and-cuda-interoperability)).
+
 The caller must complete all CUDA writes before submission. The backend orders compute passes with barriers and retains each allocation until the queue fence signals completion. Check `submit_failure()` after `wait()` before use of a result. A rejected submission has no serial.
 
 The Linux build enables `CALIPER_WITH_VULKAN` by default. For device tests, configure the `release-notorch` preset with `-DCALIPER_TEST_VULKAN_CUDA=ON`. Build and run `caliper_device_cuda_tests`, `caliper_producer_tests`, `caliper_wgsl_devices` and `caliper_gfx_vulkan_tests`. The last one needs the Khronos validation layer. The device tests need the WGSL compiler, the program sandbox, and CUDA support for coherent host pages.
