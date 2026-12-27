@@ -20,8 +20,10 @@ import yaml
 
 ROOT = Path(__file__).resolve().parents[2]
 SITE = ROOT / "site"
-# Vendored libraries are checked by their authors; templates are inputs to site/build_examples.py.
-SKIP = {"vendor", "templates", "__pycache__"}
+# Deploy Pages removes the generator inputs before it uploads the site.
+EXCLUDED = {"build_examples.py", "build_lists.py", "templates", "__pycache__"}
+# Vendored libraries ship with the site but their authors check the scripts.
+SKIP = EXCLUDED | {"vendor"}
 IMPORT = re.compile(r"""(?:\bfrom\s+|\bimport\s*\(\s*)['"](\.{1,2}/[^'"]+)['"]""")
 CSS_URL = re.compile(r"""url\(\s*['"]?([^'")\s]+)""", re.I)
 
@@ -33,17 +35,38 @@ class References(HTMLParser):
         super().__init__()
         self.values: list[str] = []
         self.anchors: set[str] = set()
+        self.in_style = False
 
     def handle_starttag(self, tag, attrs):
+        self.in_style = tag == "style"
+        attributes = dict(attrs)
         for name, value in attrs:
             if not value:
                 continue
-            if name in ("src", "href", "poster"):
+            if name in ("src", "href", "poster", "action", "formaction"):
                 self.values.append(value)
+            elif tag == "meta" and name == "content" and (
+                attributes.get("property") in ("og:image", "og:url") or attributes.get("name") == "twitter:image"
+            ):
+                self.values.append(value)
+            elif tag == "sternbild-product-header" and name in ("home", "icon"):
+                self.values.append(value)
+            elif tag == "sternbild-footer" and name in ("data-home", "data-license-href"):
+                self.values.append(value)
+            elif name == "style":
+                self.values.extend(CSS_URL.findall(value))
             elif name == "id" or (tag == "a" and name == "name"):
                 self.anchors.add(value)
             elif name == "srcset" and "data:" not in value:
                 self.values.extend(item.split()[0] for item in value.split(",") if item.strip())
+
+    def handle_data(self, data):
+        if self.in_style:
+            self.values.extend(CSS_URL.findall(data))
+
+    def handle_endtag(self, tag):
+        if tag == "style":
+            self.in_style = False
 
 
 def check_links(site: Path, docs: Path, home: str) -> list[str]:
@@ -54,20 +77,19 @@ def check_links(site: Path, docs: Path, home: str) -> list[str]:
     for prefix, root in (("", site), ("docs/", docs)):
         if not (root / "index.html").is_file():
             errors.append(f"Missing {prefix}index.html")
-        for page in root.rglob("*.html"):
+        for page in root.rglob("*"):
             rel = page.relative_to(root)
-            if "templates" in rel.parts:
+            if page.suffix not in (".html", ".css") or (root == site and rel.parts[0] in EXCLUDED):
                 continue
             refs = References()
-            refs.feed(page.read_text(encoding="utf-8"))
+            text = page.read_text(encoding="utf-8")
+            if page.suffix == ".css":
+                refs.values.extend(CSS_URL.findall(text))
+            else:
+                refs.feed(text)
             pages[prefix + rel.as_posix()] = refs
 
-    for prefix, root in (("", site), ("docs/", docs)):
-        for sheet in root.rglob("*.css"):
-            refs = References()
-            refs.values.extend(CSS_URL.findall(sheet.read_text(encoding="utf-8")))
-            pages[prefix + sheet.relative_to(root).as_posix()] = refs
-
+    checked = 0
     for name, refs in pages.items():
         for value in refs.values:
             target = urlsplit(urljoin(urljoin(home, name), value))
@@ -77,11 +99,16 @@ def check_links(site: Path, docs: Path, home: str) -> list[str]:
             # Other projects on the Pages host have separate deployment trees.
             if not path.startswith(base.path) and urlsplit(value).netloc:
                 continue
+            checked += 1
             if not path.startswith(base.path) or ".." in Path(path).parts or "//" in path:
                 errors.append(f"{name}: outside site: {value}")
                 continue
             rel = path.removeprefix(base.path)
-            file = docs / rel.removeprefix("docs/") if rel.startswith("docs/") else site / rel
+            top, _, rest = rel.partition("/")
+            if top in EXCLUDED:
+                errors.append(f"{name}: no file for {value}")
+                continue
+            file = docs / rest if top == "docs" else site / rel
             if file.is_dir():
                 rel = rel.rstrip("/") + "/index.html" if rel else "index.html"
                 file /= "index.html"
@@ -89,7 +116,7 @@ def check_links(site: Path, docs: Path, home: str) -> list[str]:
                 errors.append(f"{name}: no file for {value}")
             elif target.fragment and rel.endswith(".html") and rel in pages and unquote(target.fragment) not in pages[rel].anchors:
                 errors.append(f"{name}: no anchor for {value}")
-    print(f"Checked {sum(len(page.values) for page in pages.values())} links in {len(pages)} pages")
+    print(f"Checked {checked} local links in {len(pages)} pages and stylesheets")
     return errors
 
 
