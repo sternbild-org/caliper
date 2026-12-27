@@ -1,6 +1,7 @@
 #include "runtime/interface_engine/ui_imgui_internal.h"
 
 #include "runtime/interface_engine/ui_imgui_controls.h"
+#include "runtime/interface_engine/ui_imgui_images.h"
 #include "runtime/interface_engine/ui_imgui_sliders.h"
 #include "runtime/scene/label_layout.h"
 #include "runtime/ui/sternbild_fonts.h"
@@ -580,67 +581,7 @@ UiCanvasInput ImGuiUiBackend::image_ex(
     float disp_h,
     const UiImageOptions& opts) {
     before_item();
-
-    const float eff_w = std::max(1.0f, disp_w);
-    const float eff_h = std::max(1.0f, disp_h);
-    const std::string id_str = id.empty() ? std::string("##image") : std::string(id);
-
-    ImGui::InvisibleButton(
-        id_str.c_str(),
-        ImVec2(eff_w, eff_h),
-        ImGuiButtonFlags_MouseButtonLeft |
-            ImGuiButtonFlags_MouseButtonRight |
-            ImGuiButtonFlags_MouseButtonMiddle);
-    const ImVec2 rmin = ImGui::GetItemRectMin();
-    const ImVec2 rmax = ImGui::GetItemRectMax();
-
-    record_rect_item("image", id_str, rmin, rmax);
-
-    UiCanvasInput inp = capture_last_item_canvas_input(rmin, rmax);
-    if (inp.hovered && img_w > 0 && img_h > 0) {
-        const float actual_w = std::max(1.0f, rmax.x - rmin.x);
-        const float actual_h = std::max(1.0f, rmax.y - rmin.y);
-        const int tx = static_cast<int>(std::floor((inp.x / actual_w) * static_cast<float>(img_w)));
-        const int ty = static_cast<int>(std::floor((inp.y / actual_h) * static_cast<float>(img_h)));
-        inp.tex_x = std::clamp(tx, 0, img_w - 1);
-        inp.tex_y = std::clamp(ty, 0, img_h - 1);
-    }
-
-    const std::string space = opts.key.has_value()
-        ? (opts.key_space.empty() ? std::string("default") : opts.key_space)
-        : std::string();
-    if (opts.key.has_value()) {
-        inp.space = space;
-        if (inp.hovered || inp.clicked.left) {
-            UiPickData pk;
-            pk.key = *opts.key;
-            pk.space = space;
-            pk.panel = panel_id_;
-            pk.entity = id_str;
-            if (auto iv = opts.key->as_int()) {
-                pk.index = *iv;
-                pk.row = *iv;
-            }
-            pk.x = static_cast<double>(inp.x);
-            pk.y = static_cast<double>(inp.y);
-            if (inp.hovered)
-                inp.hover_pick = pk;
-            if (inp.clicked.left && opts.selectable)
-                inp.pick = std::move(pk);
-        }
-    }
-
-    if (ImDrawList* dl = ImGui::GetWindowDrawList()) {
-        draw_rgba_image(dl, panel_min_, panel_max_, rmin, rmax, img_w, img_h, rgba_pixels, opts.border);
-        if (opts.key.has_value()) {
-            draw_image_rect_highlights(
-                dl, panel_min_, panel_max_, rmin, rmax,
-                space, opts.key, img_w, img_h, opts.auto_highlight,
-                inp.hover_pick, inp.pick);
-        }
-    }
-
-    return inp;
+    return images::rgba(*this, panel_min_, panel_max_, panel_id_, id, img_w, img_h, rgba_pixels, disp_w, disp_h, opts);
 }
 
 UiCanvasInput ImGuiUiBackend::image_source(
@@ -649,72 +590,7 @@ UiCanvasInput ImGuiUiBackend::image_source(
     float disp_w,
     float disp_h) {
     before_item();
-
-    const std::string id_str = id.empty() ? std::string("##image") : std::string(id);
-    const std::string widget_key = "img:" + id_str;
-
-    ImTextureRef tex_ref;
-    int img_w = 0;
-    int img_h = 0;
-    int channels = 0;
-    bool chw = false;
-    const bool dims_ok = parse_ui_source_image_dims(req.source, /*scalar_only=*/false, &img_w, &img_h, &channels, &chw);
-    const bool has_tex = dims_ok && resolve_source_texture_ref(widget_key, req, &tex_ref, &img_w, &img_h);
-
-    const float eff_w = std::max(1.0f, disp_w > 0.0f ? disp_w : static_cast<float>(std::max(1, img_w)));
-    const float eff_h = std::max(1.0f, disp_h > 0.0f ? disp_h : static_cast<float>(std::max(1, img_h)));
-
-    ImGui::InvisibleButton(
-        id_str.c_str(),
-        ImVec2(eff_w, eff_h),
-        ImGuiButtonFlags_MouseButtonLeft |
-            ImGuiButtonFlags_MouseButtonRight |
-            ImGuiButtonFlags_MouseButtonMiddle);
-    const ImVec2 rmin = ImGui::GetItemRectMin();
-    const ImVec2 rmax = ImGui::GetItemRectMax();
-
-    record_rect_item("image", id_str, rmin, rmax);
-
-    const std::string resolved_space = !req.key_space.empty() ? req.key_space : req.source.source_id;
-    UiCanvasInput inp = capture_last_item_canvas_input(rmin, rmax);
-    if (!resolved_space.empty())
-        inp.space = resolved_space;
-
-    if (img_w > 0 && img_h > 0 && (inp.hovered || inp.clicked.left)) {
-        const float actual_w = std::max(1.0f, rmax.x - rmin.x);
-        const float actual_h = std::max(1.0f, rmax.y - rmin.y);
-        const int tx = std::clamp(
-            static_cast<int>(std::floor((inp.x / actual_w) * static_cast<float>(img_w))),
-            0,
-            img_w - 1);
-        const int ty = std::clamp(
-            static_cast<int>(std::floor((inp.y / actual_h) * static_cast<float>(img_h))),
-            0,
-            img_h - 1);
-        const std::int64_t texel_index =
-            static_cast<std::int64_t>(ty) * static_cast<std::int64_t>(img_w) + static_cast<std::int64_t>(tx);
-        inp.tex_x = tx;
-        inp.tex_y = ty;
-        inp.texel_index = texel_index;
-
-        UiPickData pk = build_source_texel_pick(req, id_str, img_w, img_h, channels, tx, ty);
-        if (inp.hovered)
-            inp.hover_pick = pk;
-        if (inp.clicked.left && req.selectable)
-            inp.pick = std::move(pk);
-    }
-
-    if (has_tex) {
-        if (ImDrawList* dl = ImGui::GetWindowDrawList()) {
-            draw_source_texture_rect(dl, panel_min_, panel_max_, rmin, rmax, tex_ref, img_w, img_h, req.border);
-            draw_image_rect_highlights(
-                dl, panel_min_, panel_max_, rmin, rmax,
-                resolved_space, req.key, img_w, img_h, req.auto_highlight,
-                inp.hover_pick, inp.pick);
-        }
-    }
-
-    return inp;
+    return images::source(*this, panel_min_, panel_max_, id, req, disp_w, disp_h);
 }
 
 }  // namespace caliper_ui

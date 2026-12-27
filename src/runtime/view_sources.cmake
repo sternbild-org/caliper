@@ -116,6 +116,7 @@ set(CALIPER_PANEL_SOURCES
     ${_engine}/ui_imgui_widgets.cpp
     ${_engine}/ui_imgui_graphics.cpp
     ${_engine}/ui_imgui_controls.cpp
+    ${_engine}/ui_imgui_images.cpp
     ${_engine}/ui_imgui_table.cpp
     ${_engine}/ui_imgui_area.cpp
     ${_engine}/ui_imgui_sliders.cpp
