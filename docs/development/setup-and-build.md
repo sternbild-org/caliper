@@ -319,6 +319,7 @@ Each language has one condition:
 
 The table gives the cost for C++ on a Mac with an M5 Max processor, measured on 23 December 2026. LibTorch was already in the shared cache. The first download of LibTorch adds 273 MB there.
 
+<!-- by hand: The values are measurements of one machine on one date. No source declares them. -->
 | Step | Time | Space |
 |---|---|---|
 | First configure step | 46 s | 160 MB in the build folder |
