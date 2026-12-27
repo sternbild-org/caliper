@@ -1,7 +1,0 @@
-[instrument]
-id = "local.attention-entropy"
-name = "Attention entropy"
-version = "0.1.0"
-summary = "Entropy of each attention head while the model trains."
-kind = "blueprint"
-blueprint = "attention-entropy.blueprint.toml"

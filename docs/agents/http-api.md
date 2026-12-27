@@ -430,7 +430,7 @@ A scene panel also includes `programs`, one entry per piece instance targeting t
 
 Numeric arrays travel as `{"dtype": "f32" | "f64", "shape", "base64"}` using little-endian bytes in base64, while tables, cells, and counts travel as JSON. Passing a previous `version` as `known` returns `unchanged` with no payload until the sources, the blueprint, the catalog, or the state of the run change. The app resolves panel data again when its inputs change.
 
-<!-- output: panel.data command -->
+<!-- output: POST /v0/commands/panel.data -->
 ```json
 {"id":"api-12","ok":true,"result":{"bounds":[],"data":{"bound_sources":[],"lines":[{"binding":"metrics.loss","count":200,"name":"loss","last":0.12,"row":null,"x":{"base64":"...","dtype":"f64","shape":[200]},"y":{"base64":"...","dtype":"f64","shape":[200]}}],"steps":200,"x_index":false,"x_name":"step"},"error":null,"panel":"curves","primitive":"series","state":null,"unchanged":false,"version":"3f2a9c0b5d17e640"}}
 ```
