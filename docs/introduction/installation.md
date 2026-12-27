@@ -7,7 +7,7 @@ kind: procedure
 Build Caliper from a local source checkout. This page gives the steps for Caliper App, Caliper Py and the Linux CUDA producer. Caliper includes two main parts.
 
 1. **Caliper App** provides the native desktop application and **Caliper CLI**. On macOS and Linux, use `caliper serve --assets <dir>` with the **Caliper Web** files.
-2. User scripts import **Caliper Py** (`caliper`) to publish live tensors. When Caliper Py prepares a CUDA snapshot, the training thread can wait for copies to the CPU.
+2. User scripts import **Caliper Py** (`caliper`) to publish live tensors. Caliper Py queues each snapshot on the device of its tensor.
 
 Every `caliper` subcommand runs through the app executable. The Caliper Py wheel installs the `caliper` Python package and **Caliper AI** (`caliper-agent`). The macOS wheel also includes **Caliper Viewer** (`caliper-viewer`). The Linux aarch64 training wheel includes the native network module `caliper._netio`.
 
@@ -46,6 +46,7 @@ sh /Applications/Caliper.app/Contents/Resources/install.sh --runtime-only
 
 Run the same install command to upgrade in place. An upgrade keeps workspace files, databases and settings in the [app-data folder](../reference/folders-and-environment.md#app-data-folder). Pass `--features <list>` to add Python features during setup. Pass `--no-modify-path` to keep `~/.zprofile` as it is.
 
+<!-- by hand: No declaration maps each component to the paths that the installer selects. -->
 | Component | Default Location | Prefix Location (`--prefix <dir>`) | Contents |
 |---|---|---|---|
 | **Caliper App** | `/Applications/Caliper.app` if `/Applications` is writable, else `~/Applications/Caliper.app` | `<prefix>/Applications/Caliper.app` | Bundle identifier `ai.caliperapp.caliper`. Holds `caliper`, `caliper-mcp`, house fonts, `Contents/PlugIns/`, and `Contents/Resources/install.sh`. |
@@ -191,17 +192,18 @@ Use these steps to build the native executable and wheel separately.
 
 ### Requirements
 
-Caliper builds on macOS and Windows with standard native toolchains. Every platform requires Git, CMake 3.20 or later, Ninja, Python 3.12 or later, and Rust (`cargo` and `rustc`). Rust compiles the runtime WGSL compiler inside Caliper App and Caliper Py, because GPU programs compile while the app and script run.
+Caliper builds on macOS and Windows with standard native toolchains. Every platform requires Git, CMake 3.20 or later, Ninja, and Python 3.12 or later. The native presets and the wheel build require Rust because they build the runtime WGSL compiler from source.
 
 macOS requires macOS 14 (Sonoma) or later on Apple Silicon, Xcode Command Line Tools, and the Metal compiler (`xcrun --find metal`). Windows requires Visual Studio 2022 (MSVC v143) in an x64 developer prompt and a Vulkan driver. An optional CUDA Toolkit enables CUDA tensor paths on Windows, while CMake fetches Vulkan headers, `volk`, and `glslang` automatically.
 
+<!-- by hand: This table compares the tools and dependencies required by each platform. -->
 | Platform or Tool | Requirement | Purpose |
 |---|---|---|
 | macOS | macOS 14 (Sonoma) or later on Apple Silicon, Xcode Command Line Tools, Metal compiler | Native Metal backend and PyTorch MPS |
 | Windows | Visual Studio 2022 (MSVC v143), Vulkan driver, optional CUDA Toolkit | Native Vulkan backend and optional CUDA interop |
 | Build tools | Git, CMake 3.20 or later, Ninja | Submodules, CMake presets, and native builds |
 | Python | Python 3.12 or later, `pip` or `uv` | Caliper Py and example scripts |
-| Rust | `cargo` and `rustc` | Runtime WGSL compiler in Caliper App and Caliper Py |
+| Rust | `cargo` and `rustc` when `CALIPER_WGSL_FROM_SOURCE=ON` | Build the runtime WGSL compiler from source |
 
 ### Caliper App
 
@@ -254,17 +256,20 @@ Select optional extras with bracket syntax, such as `pip install "caliper[exampl
 
 ### Optional Extras
 
-The root `pyproject.toml` file splits optional Python dependencies by workflow, and base installs stay small. User extras cover PyTorch, shipped examples, Jupyter notebooks, interpretability tools, and Caliper AI. The `[test]` and `[docs]` extras serve **Contributors only** and never ship as user runtime dependencies.
+The root `pyproject.toml` file splits optional Python dependencies by workflow, and base installs stay small. User extras cover PyTorch, shipped examples, Jupyter notebooks, interpretability tools, and Caliper AI. The `[test]`, `[docs]`, and `[site]` extras serve **Contributors only** and never ship as user runtime dependencies.
 
+<!-- BEGIN checked build extras -->
 | Extra | Audience | What It Adds | When to Install |
 |---|---|---|---|
 | `[torch]` | Users | PyTorch (`torch`) for tensor views and model hooks | Install when a script streams PyTorch tensors and PyTorch is absent |
 | `[examples]` | Users | PyTorch (`torch`) and `torchvision` | Install to run `python -m caliper.examples.mnist` and other shipped examples |
+| `[agent]` | Users | `pydantic-ai-slim[anthropic]`, `anthropic`, and `openai` for `caliper-agent` | Install to run Caliper AI from the command line |
+| `[site]` | **Contributors only** | Playwright for the site checks | Install to test the landing page in Chromium. |
+| `[docs]` | **Contributors only** | Pinned MkDocs, Material theme, `mkdocstrings`, `ruff`, and `sternbild-docs` | Install in a separate contributor environment to build and check docs |
+| `[test]` | **Contributors only** | `pytest`, schema validators, `pyarrow`, agent test packages, and interpretability packages | Install in a contributor environment to run repository test suites |
 | `[notebook]` | Users | `anywidget` interactive notebook widgets | Install to display Caliper JS views inside JupyterLab or notebook cells |
 | `[interp]` | Users | PyTorch, Hugging Face libraries, `transformer-lens`, `sae-lens`, `nnsight`, and attribution packages | Install for mechanistic interpretability captures, dictionary queries, and attribution graphs |
-| `[agent]` | Users | `pydantic-ai-slim[anthropic]`, `anthropic`, and `openai` for `caliper-agent` | Install to run Caliper AI from the command line |
-| `[test]` | **Contributors only** | `pytest`, schema validators, `pyarrow`, agent test packages, and interpretability packages | Install in a contributor environment to run repository test suites |
-| `[docs]` | **Contributors only** | Pinned MkDocs, Material theme, `mkdocstrings`, `ruff`, and `sternbild-docs` | Install in a separate contributor environment to build and check docs |
+<!-- END checked build extras -->
 
 ## Installation Check
 

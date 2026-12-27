@@ -4,7 +4,7 @@
 // The MSL of the program colormap_probe, assembled from
 //   src/gpu/shaders/common/colormap.wgsl
 //   src/gpu/shaders/tests/colormap_probe.wgsl
-// Translated with Naga 30.0.2.
+// Translated with Naga 31.0.1.
 
 #pragma once
 
@@ -34,13 +34,24 @@ struct Cmap {
 };
 typedef uint type_6[1];
 
+metal::uint4 naga_f2u32(metal::float4 value) {
+    return static_cast<metal::uint4>(metal::clamp(value, 0.0, 4294967000.0));
+}
+
+uint packed_4x8unorm(
+    metal::float4 e
+) {
+    metal::uint4 n = naga_f2u32(metal::floor(metal::float4(0.5) + (255.0 * metal::clamp(e, metal::float4(0.0), metal::float4(1.0)))));
+    return ((n.x | (n.y << 8u)) | (n.z << 16u)) | (n.w << 24u);
+}
+
 bool in_level(
     uint key,
-    metal::uint4 e
+    metal::uint4 e_1
 ) {
     bool local = {};
-    if (key >= e.x) {
-        local = key < e.y;
+    if (key >= e_1.x) {
+        local = key < e_1.y;
     } else {
         local = false;
     }
@@ -73,10 +84,10 @@ metal::uint4 colormap_entry(
     float _e28 = m.vmax;
     float _e31 = m.vmin;
     uint g = metal::min(naga_f2u32((metal::clamp((v - _e24) / (_e28 - _e31), 0.0, 1.0) * 255.0) + 0.5), 255u);
-    metal::uint4 e_1 = m.levels.inner[g];
-    bool _e48 = in_level(key_1, e_1);
+    metal::uint4 e_2 = m.levels.inner[g];
+    bool _e48 = in_level(key_1, e_2);
     if (_e48) {
-        return e_1;
+        return e_2;
     }
     if (g > 0u) {
         metal::uint4 d = m.levels.inner[g - 1u];
@@ -142,7 +153,8 @@ struct cs_colormap_probeInput {
 ) {
     uint _e7 = probe_in[id.x];
     metal::float4 _e8 = cmap_color(_e7, m);
-    probe_out[id.x] = metal::pack_float_to_unorm4x8(_e8);
+    uint _e9 = packed_4x8unorm(_e8);
+    probe_out[id.x] = _e9;
     return;
 }
 )msl";

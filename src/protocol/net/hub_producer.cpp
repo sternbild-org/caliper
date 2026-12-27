@@ -1115,6 +1115,13 @@ void Hub::Impl::on_producer_message(Peer& p, wire::DecodeResult& r, wire::Messag
                 s.routes.erase(it);
                 answer_route(route, er->code.c_str(), er->message);
             }
+        } else if (er->in_reply_to == CALIPER_NET_MSG_PROGRAM && er->request_id) {
+            const auto it = s.program_routes.find(*er->request_id);
+            if (it != s.program_routes.end()) {
+                const ProgramRoute route = it->second;
+                s.program_routes.erase(it);
+                answer_program_route(route, er->code.c_str(), er->message);
+            }
         }
     } else if (std::holds_alternative<wire::Unknown>(m)) {
     } else {

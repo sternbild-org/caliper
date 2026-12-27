@@ -9,7 +9,7 @@ import os
 import subprocess
 from collections import defaultdict
 
-# The nine checks that the merge queue requires, by workflow (CI, Workflow Selection and Merging).
+# The ten checks that the merge queue requires, by workflow (CI, Workflow Selection and Merging).
 REQUIRED = {
     ".github/workflows/build.yml": ("macos", "windows", "linux"),
     ".github/workflows/sanitizers.yml": ("asan", "tsan"),
@@ -17,6 +17,7 @@ REQUIRED = {
     ".github/workflows/boundaries.yml": ("boundaries",),
     ".github/workflows/layout.yml": ("layout",),
     ".github/workflows/web.yml": ("views",),
+    ".github/workflows/docs.yml": ("docs",),
 }
 # A change of only docs and the site skips these three jobs and the Mac builds.
 SCOPED = ("windows", "linux", "views")

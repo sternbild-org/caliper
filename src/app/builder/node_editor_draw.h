@@ -7,6 +7,7 @@
 #include "app/builder/node_editor_layout.h"
 #include "app/builder/node_editor_live.h"
 #include "app/builder/node_editor_model.h"
+#include "app/builder/node_editor_selection.h"
 
 #include <core/blueprint/blueprint.h>
 
@@ -24,10 +25,11 @@ struct ImNodesEditorContext;
 
 namespace caliper_host {
 
+class BuilderItems;
 struct BlueprintLook;
 
-// Owned by BuilderPane::Draw: lazily creates imnodes contexts on first graph
-// draw and destroys them cleanly in ~NodeEditorState().
+// BuilderGraphView owns the editor. The first graph draw creates the imnodes
+// contexts. The destructor releases them.
 struct NodeEditorState {
     ImNodesContext* ctx = nullptr;
     ImNodesEditorContext* editor = nullptr;
@@ -42,16 +44,11 @@ struct NodeEditorState {
 
     bool layout_applied = false;
     bool needs_fit = true;
-    bool pending_selection_clear = false;
+    NodeEditorSelection selection;
     bool user_modified_view = false;
     bool has_fitted_pan = false;
     float fitted_pan_x = 0.0f;
     float fitted_pan_y = 0.0f;
-    int last_selected_node_id = 0;
-    std::string selected_node_key;
-    std::vector<std::string> selected_node_keys;
-    std::vector<std::string> selected_link_keys;
-    std::string synced_pane_focus;
 
     // Drag tracking: records grid-space coordinates applied to imnodes so pure
     // click selection emits zero commands while mouse release after a >0.5 px
@@ -65,7 +62,6 @@ struct NodeEditorState {
     float add_popup_y = 0.0f;
     std::string context_node_key;
     int context_link_id = 0;
-    std::string pending_select_node;
     std::size_t live_active_wire_count = 0;
 
     NodeEditorState() = default;
@@ -92,7 +88,7 @@ struct NodeEditorBarResult {
 // CALIPER_NODE_EDITOR is enabled, returning the remaining canvas body rectangle.
 NodeEditorBarResult draw_node_editor_mode_bar(const BlueprintRect& canvas_rect, const BlueprintLook& look,
                                               bool graph_mode, size_t node_count, size_t edge_count,
-                                              std::map<std::string, BlueprintRect>& items,
+                                              BuilderItems& items,
                                               bool has_saved_layout = false,
                                               const NodeEditorLiveSnapshot* live = nullptr);
 
@@ -122,7 +118,7 @@ void draw_node_editor_graph(NodeEditorState& state, const caliper_builder::bluep
                             const std::string& canonical_text, const nlohmann::json* piece_list_result,
                             std::uint64_t pieces_revision, const BlueprintRect& body_rect, const BlueprintLook& look,
                             const std::string& current_focus_panel, const std::string& current_focus_source,
-                            const NodeEditorCallbacks& callbacks, std::map<std::string, BlueprintRect>& items,
+                            const NodeEditorCallbacks& callbacks, BuilderItems& items,
                             std::uint64_t document_id = 0, const std::string& open_id = {},
                             const NodeEditorLiveSnapshot* live = nullptr);
 

@@ -26,8 +26,8 @@ set(CALIPER_NLOHMANN_JSON_VERSION 3.11.3)
 set(CALIPER_NLOHMANN_JSON_SHA256 d6c65aca6b1ed68e7a182f4757257b107ae403032760ed6ef121c9d55e81757d)
 set(CALIPER_LUAU_VERSION 0.748)
 set(CALIPER_LUAU_SHA256 810b13d1480a7a2efa66fe356d7e551d2ba3548823a69a4df5a6597f2beb35e5)
-set(CALIPER_DOCTEST_TAG v2.4.11)
-set(CALIPER_DOCTEST_SHA256 632ed2c05a7f53fa961381497bf8069093f0d6628c5f26286161fbd32a560186)
+set(CALIPER_DOCTEST_TAG v2.5.3)
+set(CALIPER_DOCTEST_SHA256 174ebc4e769928959614789c5b4e9c3d0a0f81a62bb608756b127bfebfb21331)
 set(STERNBILD_TOKENS_REPOSITORY https://github.com/sternbild-org/organization)
 set(STERNBILD_TOKENS_TAG design-v2.1.0)
 set(STERNBILD_TOKENS_COMMIT 2ee7639ff8fb3cd0e0d7a846826f92e58e90fb99)
@@ -143,13 +143,17 @@ endfunction()
 function(caliper_fetch_doctest)
     include(FetchContent)
     if(NOT TARGET doctest::doctest)
-        # doctest v2.4.11 declares cmake_minimum_required 2.8, which CMake >= 4.0 rejects.
-        set(CMAKE_POLICY_VERSION_MINIMUM 3.5)
+        # Each test program has its own main. Without this option, the build also makes the one of doctest.
+        set(DOCTEST_WITH_MAIN_IN_STATIC_LIB OFF CACHE INTERNAL "")
         caliper_declare_archive(doctest
             URL https://github.com/doctest/doctest/archive/refs/tags/${CALIPER_DOCTEST_TAG}.tar.gz
             URL_HASH SHA256=${CALIPER_DOCTEST_SHA256}
             DOWNLOAD_EXTRACT_TIMESTAMP TRUE)
         FetchContent_MakeAvailable(doctest)
+        # doctest takes the standard stream headers by itself only with libc++.
+        # The switch gives each platform the same form, so a test that prints
+        # an operand with a stream operator compiles on each of them.
+        target_compile_definitions(doctest INTERFACE DOCTEST_CONFIG_USE_STD_HEADERS)
     endif()
     FetchContent_GetProperties(doctest SOURCE_DIR _doctest_src BINARY_DIR _doctest_bin)
     if(_doctest_src)
