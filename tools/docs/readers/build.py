@@ -106,16 +106,32 @@ def toolchains(root: Path) -> Table:
                  code={"Minimum or Pin"})
 
 
+def target_properties(root: Path, sources, key: str):
+    for source in sources:
+        for args in calls(root / source, "set_target_properties"):
+            start = args.index("PROPERTIES")
+            properties = dict(zip(args[start + 1::2], args[start + 2::2], strict=True))
+            if key in properties:
+                for target in args[:start]:
+                    yield target, properties[key]
+
+
+def exports(root: Path, cmake: str, component: str, properties: str):
+    installs = [args for args in calls(root / cmake, "install")
+                if ("COMPONENT", component) in zip(args, args[1:])]
+    names = dict(target_properties(root, [properties], "EXPORT_NAME"))
+    for kind, *args in installs:
+        if kind == "TARGETS" and "EXPORT" in args:
+            index = args.index("EXPORT")
+            namespace, = (rule[3] for rule in installs if rule[:3] == ["EXPORT", args[index + 1], "NAMESPACE"])
+            for target in args[:index]:
+                yield target, namespace + names.get(target, target)
+
+
 def sdk_targets(root: Path) -> Table:
     cmake = "CMakeLists.txt"
     stack = "sdk/instrument/cmake/caliper-ui-stack.cmake"
-    installs = [args for args in calls(root / cmake, "install") if args[-2:] == ["COMPONENT", "sdk"]]
-    targets, = (args for kind, *args in installs if kind == "TARGETS")
-    export = targets.index("EXPORT")
-    namespace, = (args[3] for args in installs if args[:3] == ["EXPORT", targets[export + 1], "NAMESPACE"])
-    names = {args[0]: args[3] for args in calls(root / cmake, "set_target_properties")
-             if args[1:3] == ["PROPERTIES", "EXPORT_NAME"]}
-    rows = [(namespace + names[target],) for target in targets[:export]]
+    rows = [(name,) for _, name in exports(root, cmake, "sdk", cmake)]
     # The installed package builds the UI stack from source and adds its alias.
     rows.extend((name,) for name, kind, *_ in calls(root / stack, "add_library") if kind == "ALIAS")
     return Table(("Target",), rows, [cmake, stack], code={"Target"})
@@ -145,21 +161,83 @@ def sdk_variables(root: Path) -> Table:
                  code={"Variable", "Version or Input"})
 
 
+def install_rules(source: Path, component: str):
+    """Each artifact group of install(TARGETS) has its own component and options."""
+    for kind, *args in calls(source, "install"):
+        destinations = [i for i, arg in enumerate(args) if arg == "DESTINATION"]
+        for index, end in zip(destinations, destinations[1:] + [len(args)]):
+            options = args[index + 2:end]
+            if "COMPONENT" not in options or options[options.index("COMPONENT") + 1] != component:
+                continue
+            rule = args[index - 1] if kind == "TARGETS" else kind
+            if "OPTIONAL" in options:
+                rule += " OPTIONAL"
+            yield args[index + 1] + "/", rule, args[:index]
+
+
 def destinations(root: Path, component: str) -> Table:
     cmake = "CMakeLists.txt" if component == "sdk" else "cmake/CaliperEmbed.cmake"
     sources = [cmake]
-    paths = {}
-    for args in calls(root / cmake, "install"):
-        if "COMPONENT" in args and args[args.index("COMPONENT") + 1] == component:
-            for keyword, value in zip(args, args[1:]):
-                if keyword == "DESTINATION":
-                    paths[value] = None
+    paths = dict.fromkeys(path for path, _, _ in install_rules(root / cmake, component))
     if component == "sdk":
         stack = "cmake/CaliperUiStack.cmake"
         sources.append(stack)
         base, = (value for name, value, *_ in calls(root / stack, "set") if name == "_ui_dest")
-        paths[base] = None
-    return Table(("Destination",), [(path + "/",) for path in paths], sources, code={"Destination"})
+        paths[base + "/"] = None
+    return Table(("Destination",), [(path,) for path in paths], sources, code={"Destination"})
+
+
+def installation(root: Path, component: str) -> Table:
+    cmake = "cmake/CaliperEmbed.cmake"
+    sources = [cmake]
+    if component == "cpp":
+        cmake = "cmake/CaliperPackage.cmake"
+        sources.extend(["sdk/cpp/CMakeLists.txt", "sdk/cpp/producer_and_tests.cmake", cmake])
+    outputs = dict(target_properties(root, sources, "OUTPUT_NAME"))
+    rows = []
+    for destination, rule, inputs in install_rules(root / cmake, component):
+        if rule == "FILES":
+            name = ", ".join(Path(item).name for item in inputs)
+        elif rule == "DIRECTORY":
+            name, = inputs
+            name = name.removeprefix("${CMAKE_SOURCE_DIR}/")
+        elif rule == "EXPORT":
+            name = inputs[inputs.index("FILE") + 1] if "FILE" in inputs else inputs[0] + ".cmake"
+        else:
+            name = outputs[inputs[0]]
+        rows.append((destination, rule, name))
+    columns = ("Destination", "Install Rule", "Output Name or Files")
+    return Table(columns, rows, sources, code=columns)
+
+
+def package_targets(root: Path) -> Table:
+    package = "cmake/CaliperPackage.cmake"
+    cpp = "sdk/cpp/CMakeLists.txt"
+    config = "cmake/CaliperConfig.cmake.in"
+    embed = "cmake/CaliperEmbed.cmake"
+    sdk = "CMakeLists.txt"
+    sources = [package, cpp, config, embed, sdk]
+    (_, sender), = exports(root, package, "cpp", cpp)
+    (_, view), = exports(root, embed, "embed", embed)
+    instrument = dict(exports(root, sdk, "sdk", sdk))["caliper_sdk"]
+    wrapper, = (name for name, *args in calls(root / config, "add_library")
+                if args == ["INTERFACE", "IMPORTED"])
+    header, = (Path(value).name for key, value, *_ in calls(root / config, "set")
+               if key == "_caliper_embed_header")
+    # The public C++ headers sit directly under caliper/. The detail headers
+    # implement those interfaces and are not entry points for consumers.
+    public = [Path(item).name for path, kind, files in install_rules(root / package, "cpp")
+              if kind == "FILES" and path.endswith("/caliper/") for item in files if item.endswith(".hpp")]
+    public.remove(header)
+    api, = (items for key, *items in calls(root / embed, "foreach") if key == "_header")
+    include, = (folder for kind, folder, *args in calls(root / sdk, "install")
+                if kind == "DIRECTORY" and args == ["DESTINATION", "include", "COMPONENT", "sdk"])
+    headers = sorted((root / include / "caliper").glob("*.h"))
+    sources.extend(path.relative_to(root) for path in headers)
+    rows = [(sender, ", ".join(public)), (wrapper, header), (view, ", ".join(api)),
+            (instrument, ", ".join(path.name for path in headers))]
+    columns = ("CMake Target", "Public Headers")
+    return Table(columns, rows, sources, code=columns)
 
 
 def options(root: Path, *, embed: bool) -> Table:
@@ -281,10 +359,14 @@ def read(name: str, root: Path) -> Table:
         return Table(("Service",), rows, [path.relative_to(root) for path in headers], code={"Service"})
     if name == "sdk targets":
         return sdk_targets(root)
+    if name == "cpp package targets":
+        return package_targets(root)
     if name == "sdk variables":
         return sdk_variables(root)
     if name in ("sdk destinations", "embed destinations"):
         return destinations(root, name.split()[0])
+    if name in ("cpp installation", "embed installation"):
+        return installation(root, name.split()[0])
     if name == "instrument arguments":
         source = "sdk/instrument/cmake/CaliperAddInstrument.cmake"
         groups, = (args[3:] for args in calls(root / source, "cmake_parse_arguments")
