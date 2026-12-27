@@ -70,6 +70,44 @@ TEST_CASE("cli: a signal that answers the ready line of serve stops it and remov
     }
 }
 
+TEST_CASE("cli: with --allow-control, serve names the file of the link that can control, or says that there is none") {
+    TempDir t("serve-control-line");
+    const std::string token_file = t.str("token");
+    std::ofstream(token_file) << "cli_serve_token-0123456789abcdef\n";
+    fs::permissions(token_file, fs::perms::owner_read | fs::perms::owner_write);
+    const std::string written = t.str("hub.json");
+    const std::string unwritten = token_file + "/hub.json";   // no folder has this name
+    struct Case {
+        std::string hub_file;
+        bool own_token;
+        std::string controls;
+        std::string warning;   // the end of the error line, after the reason of the failed write
+    };
+    const Case cases[] = {
+        {written, false, "controls from the link in " + written + " are forwarded to the scripts (--allow-control)\n", ""},
+        {written, true, "controls from the link in " + written + " are forwarded to the scripts (--allow-control)\n", ""},
+        {unwritten, true, "controls from a link with the token in " + token_file + " are forwarded to the scripts (--allow-control)\n",
+         "; producers must be given the hub's address\n"},
+        {unwritten, false, "controls are not forwarded, because no hub file holds the link that can control\n",
+         ". No producer can connect without the hub file. Start the hub with --token-file <file>.\n"},
+    };
+    for (const Case& c : cases) {
+        CAPTURE(c.controls);
+        std::vector<const char*> args = {"serve", "--port", "0", "--allow-control"};
+        if (c.own_token) args.insert(args.end(), {"--token-file", token_file.c_str()});
+        CliContext ctx;
+        ctx.hub_file = c.hub_file;
+        SignalAtLine text("stop with Ctrl-C", SIGTERM);
+        std::ostream out(&text);
+        std::ostringstream err;
+        CHECK(run_serve(parse(args), ctx, out, err) == 0);
+        // A failure message never holds the output, which has a token.
+        CHECK(text.str().find("\n" + c.controls + "stop with Ctrl-C\n") != std::string::npos);
+        CHECK(err.str().empty() == c.warning.empty());
+        CHECK(err.str().find(c.warning) != std::string::npos);
+    }
+}
+
 namespace {
 
 // A client that says HELLO and collects what the hub sends.
@@ -105,7 +143,8 @@ struct HubClient {
     void send(const caliper_net::wire::Message& m) {
         std::vector<uint8_t> b;
         REQUIRE(caliper_net::wire::encode(m, &b));
-        c.send(b.data(), b.size());
+        REQUIRE(c.send(b.data(), b.size()));
+        while (!closed && c.queued_bytes()) poll();   // the test then waits for another client
     }
 };
 
@@ -227,7 +266,8 @@ TEST_CASE("cli: caliper serve runs as a process, serves, stops on SIGTERM and le
     CHECK(r.text.find(token) == std::string::npos);
 }
 
-TEST_CASE("cli: caliper serve runs as a process without a token file and prints the viewer link once") {
+TEST_CASE("cli: caliper serve runs as a process without a token file, and its printed link only watches") {
+    namespace wire = caliper_net::wire;
     const char* exe = std::getenv("CALIPER_TEST_CALIPER_EXE");
     if (!exe || !*exe) {
         MESSAGE("CALIPER_TEST_CALIPER_EXE is not set: run the ctest entry caliper_cli_serve");
@@ -235,7 +275,7 @@ TEST_CASE("cli: caliper serve runs as a process without a token file and prints 
     }
     TempDir t("serve-own-token");
     Proc p;
-    REQUIRE(p.start(exe, {"serve", "--port", "0"}, {"CALIPER_HUB_FILE=" + t.str("hub.json")}));
+    REQUIRE(p.start(exe, {"serve", "--port", "0", "--allow-control"}, {"CALIPER_HUB_FILE=" + t.str("hub.json")}));
     // A failure message never holds the output of this process, which has a token.
     REQUIRE(p.read_until("stop with Ctrl-C"));
     std::ifstream file(t.str("hub.json"));
@@ -243,10 +283,120 @@ TEST_CASE("cli: caliper serve runs as a process without a token file and prints 
     caliper_net::Json hub;
     std::string error;
     REQUIRE(caliper_net::Json::parse(text.data(), text.size(), &hub, &error));
-    REQUIRE((hub.find("token") && hub.find("url")));
-    const std::string token = hub.find("token")->as_string();
-    CHECK(p.text.find("viewers   " + hub.find("url")->as_string() + "\n") != std::string::npos);
+    REQUIRE((hub.find("token") && hub.find("url") && hub.find("stream_url")));
+    const std::string full = hub.find("url")->as_string();
+    const std::string tag = "viewers   ";
+    const size_t at = p.text.find(tag);
+    REQUIRE(at != std::string::npos);
+    const std::string printed = p.text.substr(at + tag.size(), p.text.find('\n', at) - at - tag.size());
+    const std::string address = full.substr(0, full.find('?')) + "?token=";
+    REQUIRE(printed.compare(0, address.size(), address) == 0);
+
+    const auto join = [&](HubClient& client, const std::string& link, wire::Hello hello) {
+        std::string why;
+        REQUIRE(client.c.connect(hub.find("stream_url")->as_string() + link.substr(link.find('?')), &why));
+        REQUIRE(client.until([&] { return client.open; }));
+        hello.capabilities = {CALIPER_NET_CAP_CONTROLS, CALIPER_NET_CAP_INTERPRETATION};
+        client.send(hello);
+    };
+    const auto reply = [](HubClient& client, uint32_t id) -> const wire::ControlReply* {
+        for (const auto& m : client.got)
+            if (auto* r = std::get_if<wire::ControlReply>(&m); r && r->request_id == id) return r;
+        return nullptr;
+    };
+    // Waits until the script has `count` controls, answers the last one with `result` and returns it.
+    const auto answer = [](HubClient& client, size_t count, const caliper_net::Json& result) {
+        std::vector<wire::Control> controls;
+        REQUIRE(client.until([&] {
+            controls.clear();
+            for (const auto& m : client.got)
+                if (auto* c = std::get_if<wire::Control>(&m)) controls.push_back(*c);
+            return controls.size() >= count;
+        }));
+        REQUIRE(controls.size() == count);
+        wire::ControlReply done;
+        done.request_id = controls.back().request_id;
+        done.op = controls.back().op;
+        done.status = CALIPER_NET_STATUS_OK;
+        done.result = result;
+        client.send(done);
+        return controls.back();
+    };
+    wire::Hello script, viewer;
+    script.role = CALIPER_NET_ROLE_PRODUCER;
+    script.session = wire::Identity{"cli-rights", "train.py", 78, 1}.to_json();
+    viewer.role = CALIPER_NET_ROLE_VIEWER;
+    HubClient producer, watcher, owner;
+    join(producer, full, script);
+    REQUIRE(producer.until([&] { return producer.find<wire::Welcome>() != nullptr; }));
+    for (auto [client, link] : {std::pair{&watcher, &printed}, std::pair{&owner, &full}}) {
+        join(*client, *link, viewer);
+        client->send(wire::Attach{"cli-rights"});
+        REQUIRE(client->until([c = client] { return c->find<wire::Welcome>() && c->find<wire::Views>(); }));
+    }
+
+    // The printed link watches the session. The hub forwards none of its controls.
+    REQUIRE(watcher.find<wire::Welcome>()->control == false);
+    uint32_t id = 0;
+    for (const char* op : {CALIPER_NET_OP_PAUSE, CALIPER_NET_OP_RESUME, CALIPER_NET_OP_STEP, CALIPER_NET_OP_SET, CALIPER_NET_OP_RUN}) {
+        CAPTURE(op);
+        wire::Control c;
+        c.request_id = ++id;
+        c.op = op;
+        if (c.op == CALIPER_NET_OP_SET || c.op == CALIPER_NET_OP_RUN) c.name = "lr";
+        if (c.op == CALIPER_NET_OP_SET) c.value = caliper_net::Json(0.5);
+        watcher.send(c);
+        REQUIRE(watcher.until([&] { return reply(watcher, id) != nullptr; }));
+        CHECK(reply(watcher, id)->status == CALIPER_NET_STATUS_ERROR);
+        CHECK(reply(watcher, id)->error.find("code")->as_string() == CALIPER_NET_ERR_FORBIDDEN);
+    }
+    // The interpretation requests stay allowed, as on a hub without --allow-control. The script gets these four only.
+    size_t received = 0;
+    for (const std::string request : {R"({"version":1,"method":"feature.show","params":{"layer":0,"feature":2}})",
+                                      R"({"version":1,"method":"trace.read","params":{}})",
+                                      R"({"version":1,"method":"trace.status","params":{}})",
+                                      R"({"version":1,"method":"run.eval","params":{"shape":[1],"data_b64":["AACAPw=="]}})"}) {
+        CAPTURE(request);
+        wire::Control c;
+        c.request_id = ++id;
+        c.op = CALIPER_NET_OP_INTERPRET;
+        REQUIRE(caliper_net::Json::parse(request.data(), request.size(), &c.interpretation, &error));
+        watcher.send(c);
+        // The hub answers this pause itself, thus a refusal of the request arrives before that answer.
+        wire::Control pause;
+        pause.request_id = ++id;
+        pause.op = CALIPER_NET_OP_PAUSE;
+        watcher.send(pause);
+        REQUIRE(watcher.until([&] { return reply(watcher, id) != nullptr; }));
+        REQUIRE(reply(watcher, c.request_id) == nullptr);
+        caliper_net::Json result = caliper_net::Json::object();
+        result.set("seen", 1);
+        CHECK(answer(producer, ++received, result).interpretation.dump() == c.interpretation.dump());
+        REQUIRE(watcher.until([&] { return reply(watcher, c.request_id) != nullptr; }));
+        CHECK(reply(watcher, c.request_id)->status == CALIPER_NET_STATUS_OK);
+    }
+    // It opens no session either.
+    HubClient refused;
+    join(refused, printed, script);
+    REQUIRE(refused.until([&] { return refused.closed; }));
+    REQUIRE(refused.find<wire::Error>());
+    CHECK(refused.find<wire::Error>()->code == CALIPER_NET_ERR_UNSUPPORTED);
+    CHECK(refused.code == CALIPER_NET_CLOSE_ROLE_REFUSED);
+
+    // The token of the hub file controls the script.
+    REQUIRE(owner.find<wire::Welcome>()->control == true);
+    wire::Control step;
+    step.request_id = 1;
+    step.op = CALIPER_NET_OP_STEP;
+    step.count = 3;
+    owner.send(step);
+    CHECK(answer(producer, ++received, {}).count == 3u);
+    REQUIRE(owner.until([&] { return reply(owner, 1) != nullptr; }));
+    CHECK(reply(owner, 1)->status == CALIPER_NET_STATUS_OK);
+
     p.stop();
     CHECK(p.wait() == 0);
-    CHECK(p.text.find(token, p.text.find(token) + 1) == std::string::npos);
+    const std::string token = printed.substr(address.size());
+    CHECK(p.text.find(token, p.text.find(token) + 1) == std::string::npos);   // one time, in the viewer link
+    CHECK(p.text.find(hub.find("token")->as_string()) == std::string::npos);
 }
