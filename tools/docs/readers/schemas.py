@@ -364,16 +364,26 @@ def history(root, schema):
     return Table(("Limit", "Value"), rows, [SCHEMA_REL, source])
 
 
-def draw_library(root):
+def draw_library(root, *, passes=False):
     sources = []
     rows = []
     for path in sorted((root / LIBRARY).glob("*/*/piece.toml")):
         sources.append(path.relative_to(root))
         piece = tomllib.loads(path.read_text(encoding="utf-8"))
-        if "draw" in piece:
-            rows.append((f"{piece['name']}@{piece['version']}", piece["description"]))
+        if "draw" not in piece:
+            continue
+        pin = f"{piece['name']}@{piece['version']}"
+        if passes:
+            derive = piece.get("derive", {}).get("passes", [])
+            draw = piece["draw"]
+            rows.append((pin, str(len(derive)), str(len(draw["passes"])), draw["camera"]))
+        else:
+            rows.append((pin, piece["description"]))
     if not rows:
         raise ValueError(f"{LIBRARY}: no draw manifests")
+    if passes:
+        columns = ("Piece", "Derive Passes", "Draw Passes", "Camera Mode")
+        return Table(columns, rows, sources, {"Piece", "Camera Mode"})
     return Table(("Piece", "Purpose"), rows, sources, {"Piece"})
 
 
@@ -428,8 +438,8 @@ def capabilities(root):
 def read(name: str, root: Path) -> Table:
     if name == "capabilities":
         return capabilities(root)
-    if name == "draw-library":
-        return draw_library(root)
+    if name in ("draw-library", "draw-passes"):
+        return draw_library(root, passes=name == "draw-passes")
     if name == "imports":
         return shader_imports(root)
     if name == "prelude":
