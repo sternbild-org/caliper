@@ -192,6 +192,7 @@ public:
                     std::string* err, std::function<bool()> producer_runs = {});
     // The window starts a replacement without giving up the current core.
     // Between frames it accepts the new source or keeps the original attachment.
+    // `ready` runs once: with the source, with the reason of a failure, or with neither after cancel_stream().
     using StreamReady = std::function<void(std::unique_ptr<NetSource>, std::string)>;
     void begin_stream(caliper_host::HostRenderer* renderer, const std::string& url, bool history,
                       std::function<bool()> producer_runs, StreamReady ready);

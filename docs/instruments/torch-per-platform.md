@@ -1,6 +1,6 @@
 # Torch per Platform
 
-On macOS and Windows, a compatible device path can avoid a copy through the CPU. Six steps make up that native bridge path, and the table compares both platforms. Instrument code stays the same on both platforms, and only the layers underneath differ. On Linux, Caliper streams CUDA tensors over Caliper Net instead of native desktop rendering, as [Linux CUDA Streaming](#linux-cuda-streaming) explains.
+On macOS and Windows, a compatible device path can avoid a copy through the CPU. Six steps make up that native bridge path, and the table compares both platforms. Instrument code stays the same on both platforms, and only the layers underneath differ. On Linux, the tensor bridge has no CUDA interop path. Linux builds also support headless CUDA streams over Caliper Net and local CUDA slots, as [Linux CUDA Streaming](#linux-cuda-streaming) explains.
 
 | Step | macOS · Metal | Windows · Vulkan + CUDA |
 |---|---|---|
@@ -36,8 +36,8 @@ An instrument chooses one of two routes from a CUDA tensor to a Vulkan image for
 - **An arbitrary tensor.** Any contiguous CUDA tensor from the default allocator of torch goes through
   `Bridge::texture_from_tensor_mapped` and `update_texture`. Caliper App loads a CUDA kernel into the context of torch.
   The kernel reads the tensor in place and writes the Vulkan image, so nothing is copied and the instrument does not change.
-  If the kernel path refuses the tensor, the app copies it inside VRAM. If that also fails, the app stages it on the
-  CPU. See [Platform and Memory](../development/platform-and-memory.md#windows-vulkan-and-cuda-interoperability).
+  If the kernel path refuses the tensor, the app copies it inside VRAM. If that also fails, the bridge rejects the update
+  and does not copy the tensor to the CPU. See [Platform and Memory](../development/platform-and-memory.md#windows-vulkan-and-cuda-interoperability).
 - **The exportable pool.** Tensors from an `ExportablePool` live in `cuMemCreate` blocks with shareable handles. The
   app imports a block once. Later updates address the tensor as an allocation id and a byte offset.
 

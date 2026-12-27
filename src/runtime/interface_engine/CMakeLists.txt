@@ -48,6 +48,10 @@ set_target_properties(caliper_ui_vm PROPERTIES
     POSITION_INDEPENDENT_CODE ON
 )
 
+include(luau_text.cmake)
+caliper_ui_luau_text_source(_caliper_ui_luau_text_cpp)
+target_sources(caliper_ui_vm PRIVATE "${_caliper_ui_luau_text_cpp}")
+
 # The browser supplies the graphics context through its view layer.
 if(TARGET caliper::ui_stack)
     set(_ui_stack caliper::ui_stack)

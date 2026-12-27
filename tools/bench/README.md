@@ -12,7 +12,7 @@ with a project-local environment that has torch:
 
 ```sh
 uv venv && uv pip install torch numpy
-tools/py_stage.sh cmake-build-notorch
+tools/package/py_stage.sh cmake-build-notorch
 export PYTHONPATH=cmake-build-notorch/py
 ```
 

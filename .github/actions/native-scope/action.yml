@@ -16,7 +16,8 @@ runs:
         case "$GITHUB_EVENT_NAME" in
           pull_request|merge_group)
             # The base defines the exclusions. Isolated Python ignores modules in the checkout.
-            result=$(git show "${BASE_SHA:?}:tools/sanitizer_expectations.py" |
+            checker=$(git ls-tree -r --name-only "${BASE_SHA:?}" -- tools | grep '/sanitizer_expectations\.py$')
+            result=$(git show "${BASE_SHA:?}:${checker:?}" |
               python3 -I - --check-pr-paths "$BASE_SHA" HEAD)
             ;;
           *) result=native=true ;;

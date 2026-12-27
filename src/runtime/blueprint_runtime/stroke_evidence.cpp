@@ -63,7 +63,7 @@ std::optional<Bindings> Bindings::from(const cb::blueprint::Blueprint& bp) {
     });
     std::map<std::string, Piece> pieces{
         {"digit_draw_pad", {combined ? Versions{6, 7, 8, 9} : Versions{5}, {"eval_input", "eval_probs"}}},
-        {"stroke_evidence", {combined ? Versions{3, 4, 5} : Versions{2}, {"eval_reply"}}},
+        {"stroke_evidence", {combined ? Versions{3, 4, 5, 6} : Versions{2}, {"eval_reply"}}},
         {"conv_layer_maps", {combined ? Versions{4, 5} : Versions{3}, {"eval_conv1", "eval_conv2", "eval_probs"}}},
         {"pool_and_channel_detail", {combined ? Versions{4, 5, 6} : Versions{3},
                                      {"eval_conv1", "eval_conv2", "eval_pool1", "eval_probs"}}},

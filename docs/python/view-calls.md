@@ -9,7 +9,7 @@ The view calls of Caliper Py send snapshots to eligible routes.
 
 ## Call Cost
 
-The first call can open a session. Later calls check which routes can accept a snapshot. A network series can retain samples before a viewer connects. A static scene batch can also take a snapshot without a viewer. A scene call also runs its argument checks, which read host metadata only. With no viewer of the scene attached, `scene.mesh`, `scene.lines` and `scene.points` cost a few microseconds ([Python Calls](../development/platform-and-memory.md#python-calls)).
+The first call can open a session. Later calls check which routes can accept a snapshot. A network series can retain samples before a viewer connects. A static scene batch can also take a snapshot without a viewer. A scene call also runs argument checks on metadata and host values, and it copies tensors from non-host devices without queued copies to CPU. With no viewer of the scene attached, `scene.mesh`, `scene.lines` and `scene.points` cost a few microseconds ([Python Calls](../development/platform-and-memory.md#python-calls)).
 
 ## Rate Limit
 
@@ -85,7 +85,7 @@ With an optimizer, `watch` sets up checkpoints and disables automatic session cr
 
 A snapshot is a few torch operations queued on the stream of the tensor. They write into a slot that the route allocated as CPU-readable shared memory and handed to torch through DLPack. The session uses a shared-memory segment, and the window uses a Caliper-made shared `MTLBuffer`.
 
-The snapshot code calls no `.item()`, `.cpu()`, `.numpy()`, `.tolist()` and no `synchronize()`. It detects completion by polling a `torch.mps.Event`. `synchronize()` appears only in `flush()` and `close()`.
+The snapshot code calls no `.item()`, `.cpu()`, `.numpy()`, `.tolist()` and no `synchronize()`. It detects completion by polling a `torch.mps.Event`. Neither `flush()` nor `close()` calls `synchronize()`, because both poll events. Caliper Py calls `synchronize()` only in exit cleanup, GPU programs, and interpretability helpers.
 
 Caliper copies a CPU tensor into the slot once. Without a zero-copy path, Caliper first copies the tensor to the CPU.
 For `points`, labels from the same device follow the points to the CPU. Caliper also accepts CPU labels for points on a device.

@@ -303,7 +303,13 @@ install(FILES
     "${CMAKE_SOURCE_DIR}/examples/mnist/mnist.caliper.toml"
     "${CMAKE_SOURCE_DIR}/examples/mnist/mnist_common.hpp"
     "${CMAKE_SOURCE_DIR}/examples/mnist/mnist.cpp"
+    "${CMAKE_SOURCE_DIR}/examples/mnist/platform.cmake"
     DESTINATION share/caliper-sdk/examples/mnist COMPONENT sdk)
+# The standalone instrument selects these headers at configure time. The other
+# platform files belong to the separate mnist_train program.
+install(DIRECTORY "${CMAKE_SOURCE_DIR}/examples/mnist/platform"
+    DESTINATION share/caliper-sdk/examples/mnist COMPONENT sdk
+    FILES_MATCHING PATTERN "device_*.hpp" PATTERN "environment_*.hpp")
 
 # Host library: loader/negotiation logic, unit-testable without a renderer.
 # tomlplusplus::tomlplusplus is declared and fetched in cmake/Dependencies.cmake.
@@ -788,7 +794,7 @@ set_target_properties(caliper_api PROPERTIES
 # The browser viewer of instruments that GET /v0/blueprint answers
 # (src/app/api/blueprint_page.h): the checked-in build of the web package's blueprint
 # page, sdk/python/caliper/_web/blueprint.html, embedded as bytes, so the C++ build
-# needs no Node. tools/build_web.py refreshes that copy.
+# needs no Node. tools/package/build_web.py refreshes that copy.
 set(_blueprint_page_html "${CMAKE_SOURCE_DIR}/sdk/python/caliper/_web/blueprint.html")
 set(_blueprint_page_cpp "${CMAKE_BINARY_DIR}/generated/caliper_blueprint_page.cpp")
 add_custom_command(OUTPUT "${_blueprint_page_cpp}"
@@ -1035,12 +1041,17 @@ if(BUILD_TESTS)
     include(src/core/cmake/CaliperOfflineTests.cmake)
     caliper_offline_tests()
     add_subdirectory(tests)
-    if(TARGET caliper_demo_workspace_tests)
-        target_sources(caliper_demo_workspace_tests PRIVATE src/app/pages/tests/test_stream_status.cpp)
+    if(TARGET caliper_pages_tests)
+        target_sources(caliper_pages_tests PRIVATE src/app/pages/tests/test_stream_status.cpp)
+        if(APPLE)
+            target_sources(caliper_pages_tests PRIVATE
+                src/app/pages/tests/platform/test_session_rows_mac.cpp)
+        endif()
     endif()
     if(TARGET caliper_live_controls_tests AND CALIPER_WITH_BUILDER)
         # The hidden app and the scripted input driver exercise the frame thread together.
         target_sources(caliper_live_controls_tests PRIVATE tests/interface/test_stream_attach.cpp)
+        target_link_libraries(caliper_live_controls_tests PRIVATE nlohmann_json::nlohmann_json)
     endif()
 
     # caliper_sdk_install: install the SDK component and build the probe and a
@@ -1051,6 +1062,21 @@ if(BUILD_TESTS)
     # checkout.
     set(CALIPER_SDK_PROBE_DIR "${CMAKE_BINARY_DIR}/sdk-probe" CACHE PATH
         "Work folder of the caliper_sdk_install test")
+
+    # The standalone MNIST instrument links the LibTorch recorded by the SDK.
+    if(CALIPER_WITH_TORCH)
+        add_test(NAME caliper_sdk_mnist_install COMMAND "${CMAKE_COMMAND}"
+            "-DCALIPER_BUILD_DIR=${CMAKE_BINARY_DIR}"
+            "-DWORK_DIR=${CALIPER_SDK_PROBE_DIR}/mnist-install"
+            "-DGENERATOR=${CMAKE_GENERATOR}"
+            "-DMAKE_PROGRAM=${CMAKE_MAKE_PROGRAM}"
+            "-DCXX_COMPILER=${CMAKE_CXX_COMPILER}"
+            "-DBUILD_TYPE=$<CONFIG>"
+            -P "${CMAKE_SOURCE_DIR}/tests/install/mnist_sdk_install.cmake")
+        # The install commands share a manifest in the build folder.
+        set_tests_properties(caliper_sdk_mnist_install PROPERTIES LABELS "sdk;torch" RESOURCE_LOCK cmake_install)
+    endif()
+
     if(TARGET caliper_embed)
         set(_sdk_probe_with_embed ON)
     else()
@@ -1073,6 +1099,11 @@ if(BUILD_TESTS)
         -P "${CMAKE_SOURCE_DIR}/tests/install/sdk_install_probe/run.cmake")
     set_tests_properties(caliper_sdk_install PROPERTIES LABELS "sdk" TIMEOUT 0 COST 68
         RESOURCE_LOCK cmake_install)
+
+    if(TARGET caliper_embed_tests AND (APPLE OR TARGET caliper_vulkan_backend))
+        target_sources(caliper_embed_tests PRIVATE
+            tests/interface/test_eval_reconnect.cpp tests/interface/test_stream_start.cpp)
+    endif()
 
     # caliper_embed_install: install the embed component alone to its own
     # prefix, check the installed tree and, on macOS, that the library exports
@@ -1115,28 +1146,28 @@ if(BUILD_TESTS)
     find_package(Python3 COMPONENTS Interpreter)
     if(Python3_Interpreter_FOUND)
         add_test(NAME caliper_host_names_no_instrument COMMAND "${Python3_EXECUTABLE}"
-            "${CMAKE_SOURCE_DIR}/tools/check_app_names_no_instrument.py"
+            "${CMAKE_SOURCE_DIR}/tools/boundaries/check_app_names_no_instrument.py"
             --root "${CMAKE_SOURCE_DIR}")
         set_tests_properties(caliper_host_names_no_instrument PROPERTIES LABELS "boundary" TIMEOUT 0)
         # caliper_theme_colors: the theme holds no raw colour literal outside the generated
         # header of the design tokens. caliper_theme_colors_script tests the check itself.
         add_test(NAME caliper_theme_colors COMMAND "${Python3_EXECUTABLE}"
-            "${CMAKE_SOURCE_DIR}/tools/check_theme_colors.py" --root "${CMAKE_SOURCE_DIR}")
+            "${CMAKE_SOURCE_DIR}/tools/colors/check_theme_colors.py" --root "${CMAKE_SOURCE_DIR}")
         add_test(NAME caliper_theme_colors_script COMMAND "${Python3_EXECUTABLE}"
             "${CMAKE_SOURCE_DIR}/tests/commands/tools/test_check_theme_colors.py")
         set_tests_properties(caliper_theme_colors caliper_theme_colors_script PROPERTIES LABELS "boundary" TIMEOUT 0)
         # Dispatch outside the adapter would require binding edits for each new device.
         add_test(NAME caliper_device_names COMMAND "${Python3_EXECUTABLE}"
-            "${CMAKE_SOURCE_DIR}/tools/check_device_names.py" --root "${CMAKE_SOURCE_DIR}")
+            "${CMAKE_SOURCE_DIR}/tools/boundaries/check_device_names.py" --root "${CMAKE_SOURCE_DIR}")
         add_test(NAME caliper_device_names_script COMMAND "${Python3_EXECUTABLE}"
             "${CMAKE_SOURCE_DIR}/tests/commands/tools/test_check_device_names.py")
         # The full scan must finish even when a busy machine delays the parser.
         set_tests_properties(caliper_device_names caliper_device_names_script PROPERTIES LABELS "boundary" TIMEOUT 0)
-        # caliper_registry: tools/registry.py validates and checks copies for
+        # caliper_registry: tools/registry/registry.py validates and checks copies for
         # registry/versions.toml, registry/env.toml, registry/names.toml, and registry/limits.toml.
-        # caliper_registry_script tests tools/registry.py.
+        # caliper_registry_script tests tools/registry/registry.py.
         add_test(NAME caliper_registry COMMAND "${Python3_EXECUTABLE}"
-            "${CMAKE_SOURCE_DIR}/tools/registry.py" --check --root "${CMAKE_SOURCE_DIR}")
+            "${CMAKE_SOURCE_DIR}/tools/registry/registry.py" --check --root "${CMAKE_SOURCE_DIR}")
         add_test(NAME caliper_registry_script COMMAND "${Python3_EXECUTABLE}"
             "${CMAKE_SOURCE_DIR}/tests/commands/tools/test_registry.py")
         set_tests_properties(caliper_registry caliper_registry_script PROPERTIES LABELS "boundary" TIMEOUT 0)

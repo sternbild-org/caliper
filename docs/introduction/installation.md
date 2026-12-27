@@ -17,9 +17,9 @@ On Apple Silicon with macOS 14 or later, build a local package when you need the
 
 ```sh
 ./init-submodules.sh
-python3 tools/build_wasm.py
-python3 tools/package_macos.py --out-dir dist/macos --work-dir build/macos-package
-sh tools/install.sh --from dist/macos
+python3 tools/package/build_wasm.py
+python3 tools/package/package_macos.py --out-dir dist/macos --work-dir build/macos-package
+sh tools/package/install.sh --from dist/macos
 ```
 
 The `caliper-bundle` target builds `Caliper.app` with the native executable and installer. The packaging script also builds the Caliper Py wheel and adds it and the Python dependency locks to the bundle. The installer uses those files for the private runtime. Keep the package folder for local upgrades.
@@ -38,7 +38,7 @@ You can skip either step on first open and run it later in **Settings** (**⌘,*
 Pass `--from` with the local package folder, its archive or its `Caliper.app` bundle. Pass `--prefix <dir>` to install into one folder. For a plain `caliper-bundle` build, use the bundled installer with `--cli-only --from` to link its executable. Use the package from [Local Package](#local-package) for `--runtime-only`.
 
 ```sh
-sh tools/install.sh --from dist/macos --prefix "$HOME/.local/caliper"
+sh tools/package/install.sh --from dist/macos --prefix "$HOME/.local/caliper"
 sh cmake-build-release/Caliper.app/Contents/Resources/install.sh \
   --cli-only --from cmake-build-release/Caliper.app
 sh /Applications/Caliper.app/Contents/Resources/install.sh --runtime-only
@@ -59,7 +59,7 @@ On an NVIDIA DGX Spark, use DGX OS with its CUDA toolkit and driver. Install `uv
 In a private terminal on the Spark, change to the prepared checkout. Use a prefix that you own and reserve for this producer. Run this command to install Caliper Py and start MNIST on the GPU. Keep the output in this terminal because it includes a private stream link.
 
 ```sh
-sh tools/install.sh --linux-producer --prefix "$HOME/.local/caliper-producer" --demos mnist
+sh tools/package/install.sh --linux-producer --prefix "$HOME/.local/caliper-producer" --demos mnist
 ```
 
 The installer builds the Caliper Py wheel with `caliper._netio`. It installs the wheel and the CUDA 13.2 builds of Torch 2.15.0 and TorchVision 0.29.1 in a private Python 3.12 environment. On Linux, `--demos mnist` starts the producer only after installation succeeds. For installation alone, omit `--demos mnist`.
@@ -154,13 +154,13 @@ caliper demo remove circuit-trace
 
 External demos and their model weights carry separate licenses. The interactive prompt lists the identifiers that require confirmation before a download. An update can reuse earlier acceptance. Pass `--accept-license` to confirm those terms in scripts or CI without a prompt. Pass `--no-models` to stop after repository checkout and environment setup, before model downloads start. Run `caliper demo update` to move an installed demo to the commit that the active Caliper version pins. Pass `<id>` to update one demo, or omit `<id>` to update every installed external demo.
 
-You can also select demos at install time with `sh tools/install.sh --from dist/macos --demos <list>`. For an installed bundle, use its installer with `--runtime-only --demos <list>`. Pass `--accept-license` and `--no-models` with `--demos` for non-interactive setup in scripts or CI. Built-in `mnist` installs the `examples` Python feature, while external demo IDs install into `<runtime>/demos/<id>/`.
+You can also select demos at install time with `sh tools/package/install.sh --from dist/macos --demos <list>`. For an installed bundle, use its installer with `--runtime-only --demos <list>`. Pass `--accept-license` and `--no-models` with `--demos` for non-interactive setup in scripts or CI. Built-in `mnist` installs the `examples` Python feature, while external demo IDs install into `<runtime>/demos/<id>/`.
 
 Each external demo installs in `<runtime>/demos/<id>/`. The installer creates the model folders even with `--no-models`. Each demo folder holds three isolated subdirectories:
 
 - `repo/`: The demo repository at the commit that Caliper pins.
 - `venv/`: An isolated virtual environment that `uv` builds with Caliper Py and the demo dependencies.
-- `models/`: Model weights and caches, because Caliper points `HF_HOME` and `TORCH_HOME` to this directory.
+- `models/`: Model weights and caches, because Caliper points `HF_HOME` to `models/hf` and `TORCH_HOME` to `models/torch`.
 
 `caliper demo remove <id>` deletes the installed demo folder. The app stores its workspace under `<app_data>/demos/<id>/workspace/` ([App-Data Folder](../reference/folders-and-environment.md#app-data-folder)). Removal deletes that workspace too if the runtime folder is the app-data folder. See [`caliper demo`](../reference/cli.md#caliper-demo) for the complete command reference.
 
@@ -173,7 +173,7 @@ The package script applies an ad-hoc signature to the local app. Open the app fr
 Run the installer from the source checkout or from the installed `Caliper.app` bundle.
 
 ```sh
-sh tools/install.sh --uninstall
+sh tools/package/install.sh --uninstall
 sh /Applications/Caliper.app/Contents/Resources/install.sh --uninstall
 ```
 
@@ -182,7 +182,7 @@ Use the path to your app if it is in a different folder. Pass the same `--prefix
 The uninstall removes the app, command link, caches, profile entry and private Python runtime. It keeps your files in the [app-data folder](../reference/folders-and-environment.md#app-data-folder). To delete that folder and its contents, add `--purge`.
 
 ```sh
-sh tools/install.sh --uninstall --purge
+sh tools/package/install.sh --uninstall --purge
 ```
 
 ## Source Build
@@ -191,7 +191,7 @@ Use these steps to build the native executable and wheel separately.
 
 ### Requirements
 
-Caliper builds on macOS and Windows with standard native toolchains. Every platform requires Git, CMake 3.25 or later, Ninja, Python 3.12 or later, and Rust (`cargo` and `rustc`). Rust compiles the runtime WGSL compiler inside Caliper App and Caliper Py, because GPU programs compile while the app and script run.
+Caliper builds on macOS and Windows with standard native toolchains. Every platform requires Git, CMake 3.20 or later, Ninja, Python 3.12 or later, and Rust (`cargo` and `rustc`). Rust compiles the runtime WGSL compiler inside Caliper App and Caliper Py, because GPU programs compile while the app and script run.
 
 macOS requires macOS 14 (Sonoma) or later on Apple Silicon, Xcode Command Line Tools, and the Metal compiler (`xcrun --find metal`). Windows requires Visual Studio 2022 (MSVC v143) in an x64 developer prompt and a Vulkan driver. An optional CUDA Toolkit enables CUDA tensor paths on Windows, while CMake fetches Vulkan headers, `volk`, and `glslang` automatically.
 
@@ -199,7 +199,7 @@ macOS requires macOS 14 (Sonoma) or later on Apple Silicon, Xcode Command Line T
 |---|---|---|
 | macOS | macOS 14 (Sonoma) or later on Apple Silicon, Xcode Command Line Tools, Metal compiler | Native Metal backend and PyTorch MPS |
 | Windows | Visual Studio 2022 (MSVC v143), Vulkan driver, optional CUDA Toolkit | Native Vulkan backend and optional CUDA interop |
-| Build tools | Git, CMake 3.25 or later, Ninja | Submodules, CMake presets, and native builds |
+| Build tools | Git, CMake 3.20 or later, Ninja | Submodules, CMake presets, and native builds |
 | Python | Python 3.12 or later, `pip` or `uv` | Caliper Py and example scripts |
 | Rust | `cargo` and `rustc` | Runtime WGSL compiler in Caliper App and Caliper Py |
 
@@ -233,7 +233,7 @@ Caliper Py builds from the repository root through `scikit-build-core` and `nano
 To include the WebAssembly views in the wheel, build them before you build the wheel. See [WebAssembly Views](../development/setup-and-build.md#webassembly-views).
 
 ```sh
-python tools/build_wasm.py
+python tools/package/build_wasm.py
 ```
 
 Build a wheel with `uv` or install the package directly with `pip` from the repository root.
@@ -296,4 +296,4 @@ For the complete generated catalog of shipped deliverables and pinned dependency
 
 ## Windows Support
 
-The packaged installer targets Apple Silicon macOS only. Windows users build from source. The Windows CLI refuses `caliper setup` and `caliper demo`. The [Plan](../roadmap/plan.md#outside-the-plan) gives the state of Windows work.
+The packaged installers target Apple Silicon macOS and Linux aarch64. Windows users build from source. The Windows CLI refuses `caliper setup` and `caliper demo`. The [Plan](../roadmap/plan.md#outside-the-plan) gives the state of Windows work.

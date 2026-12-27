@@ -85,7 +85,6 @@ static caliper_live_views::Look house_view_look() {
 // only way the person ends an attachment, apart from attaching another
 // session. The live page goes Home; the blueprint's live sources go offline.
 void CaliperApp::detach_live() {
-    landing_.set_attaching({});
 #if CALIPER_WITH_BUILDER
     pending_stream_.reset();
     stream_demo_ = false;
@@ -147,12 +146,11 @@ bool CaliperApp::make_room_for(const std::string& session, Previous* previous, b
 // again, on the page shown now.
 void CaliperApp::restore_previous(const Previous& p) {
     if (!p.attached) return;
-    std::function<bool()> producer_runs;
-    bool history = false;
 #if CALIPER_WITH_BUILDER
-    history = session_->session() != nullptr;
     providers_.connect(*session_, live_, program_host_, p.run, p.managed_run.empty() ? p.url : std::string());
-    if (runner_ && !p.managed_run.empty()) producer_runs = runner_->process_check(p.managed_run);
+    const std::string managed = p.managed_run;
+#else
+    const std::string managed;
 #endif
     auto restore = [this, p](std::unique_ptr<caliper_live::NetSource> source, std::string err) {
         if (!p.url.empty() && !source && err.empty()) return;
@@ -173,7 +171,27 @@ void CaliperApp::restore_previous(const Previous& p) {
         note_live_events();
     };
     if (p.url.empty()) restore({}, {});
-    else live_.begin_stream(renderer_.get(), p.url, history, std::move(producer_runs), std::move(restore));
+    else begin_stream(p.url, managed, true, std::move(restore));
+}
+
+// Shows the line of the attach until `ready` runs, and Cancel at the control that started it when `cancels`.
+void CaliperApp::begin_stream(const std::string& link, const std::string& managed, bool cancels,
+                              caliper_live::Attachment::StreamReady ready) {
+    live_.cancel_stream();   // the attach that this one replaces clears its own line
+    std::function<bool()> producer_runs;
+    bool history = false;
+#if CALIPER_WITH_BUILDER
+    history = session_->session() != nullptr;
+    if (runner_ && !managed.empty()) producer_runs = runner_->process_check(managed);
+#endif
+    std::function<void()> cancel;
+    if (cancels) cancel = [this] { live_.cancel_stream(); };
+    landing_.set_attaching(link, std::move(cancel));
+    live_.begin_stream(renderer_.get(), link, history, std::move(producer_runs),
+                       [this, ready = std::move(ready)](std::unique_ptr<caliper_live::NetSource> source, std::string err) {
+                           landing_.set_attaching({});
+                           ready(std::move(source), std::move(err));
+                       });
 }
 
 // The landing's Attach (and CALIPER_AUTOATTACH): attach through a hosted
@@ -196,7 +214,6 @@ void CaliperApp::attach_session(const std::string& token) {
 
 void CaliperApp::attach_session_now(const std::string& token) {
     live_.cancel_stream();
-    landing_.set_attaching({});
     Previous previous;
     if (!make_room_for(token, &previous)) return;
     const int i = sessions_.find(token);
@@ -270,9 +287,12 @@ void CaliperApp::start_stream_request(caliper_host::StreamAttachRequest request)
 }
 
 void CaliperApp::attach_stream_now(caliper_host::StreamAttachRequest request) {
-    // Managed runs supply the blueprint panels without taking over their page.
-    const bool keep_page = request.keeps_page(page_ == AppPage::Blueprint,
-                                               !pending_blueprint_open_.empty() || demo_open_inflight_);
+    // Managed runs supply the blueprint panels without taking over their page. A C++ instrument keeps its page
+    // until the person leaves it.
+    const auto keeps_page = [this, request] {
+        return page_ == AppPage::Instrument ||
+               request.keeps_page(page_ == AppPage::Blueprint, !pending_blueprint_open_.empty() || demo_open_inflight_);
+    };
     const auto& link = request.link;
     std::string session;
     for (const auto& row : sessions_.sessions())
@@ -281,26 +301,28 @@ void CaliperApp::attach_stream_now(caliper_host::StreamAttachRequest request) {
             break;
         }
     if (live_.attached() && (link == live_url_ || (!session.empty() && session == live_.status().session))) {
-        if (!keep_page) show_live_page();
+        if (!keeps_page()) show_live_page();
         return;
     }
     const std::string shown = link.substr(0, link.find('?'));
-    std::function<bool()> producer_runs;
     std::string managed;
-    bool history = false;
 #if CALIPER_WITH_BUILDER
-    history = session_->session() != nullptr;
     if (runner_) managed = runner_->run_for_stream(link);
-    if (!managed.empty()) producer_runs = runner_->process_check(managed);
 #endif
-    auto finish = [this, request, shown, managed, session, keep_page](std::unique_ptr<caliper_live::NetSource> source,
-                                                                    std::string err) {
-        landing_.set_attaching({});
-        if (!source && err.empty()) return;   // Stop in the Runs pane
+    auto finish = [this, request, shown, managed, session, keeps_page](std::unique_ptr<caliper_live::NetSource> source,
+                                                                     std::string err) {
+        const bool keep_page = keeps_page();   // the person can go to another page while the attach waits
+#if CALIPER_WITH_BUILDER
+        const bool page_run = !managed.empty() && page_run_ && *page_run_ == managed;
+        if (!source && err.empty() && page_run) page_run_.reset();
+        // The Runs pane shows the end of a run that the person stops.
+        if (!source && runner_ && runner_->stopping(managed)) err.clear();
+#endif
+        if (!source && err.empty()) return;
         const auto& link = request.link;
         Previous previous;
         if (source) {
-            // Only a server that sent the first views can replace the workspace.
+            // Only a server that answered can replace the workspace.
             if (!make_room_for(session, &previous, keep_page)) return;
 #if CALIPER_WITH_BUILDER
             providers_.connect(*session_, live_, program_host_,
@@ -311,7 +333,8 @@ void CaliperApp::attach_stream_now(caliper_host::StreamAttachRequest request) {
         }
         if (!err.empty()) {
 #if CALIPER_WITH_BUILDER
-            if (!managed.empty() && page_run_ && *page_run_ == managed) {
+            // The page reads the failure of a process that ended from its run.
+            if (page_run && runner_ && runner_->process_check(managed)()) {
                 page_run_.reset();
                 page_run_failure_ = {err, "Caliper App did not attach to the run."};
             }
@@ -336,11 +359,7 @@ void CaliperApp::attach_stream_now(caliper_host::StreamAttachRequest request) {
         if (page_ == AppPage::Live) set_live_title();
         note_live_events();
     };
-    if (request.intent == caliper_host::StreamAttachIntent::Explicit)
-        landing_.set_attaching(link, [this] { live_.cancel_stream(); });
-    else
-        landing_.set_attaching(link);
-    live_.begin_stream(renderer_.get(), link, history, std::move(producer_runs), std::move(finish));
+    begin_stream(link, managed, request.intent == caliper_host::StreamAttachIntent::Explicit, std::move(finish));
 }
 
 void CaliperApp::autoattach() {
@@ -584,12 +603,6 @@ void CaliperApp::tap_live_events() {
 // (the script exited or died, and the page keeps its last frames);
 // detached (Detach, another session attached, or quitting).
 void CaliperApp::note_live_events() {
-    if (live_.opening_stream()) {
-#if CALIPER_WITH_BUILDER
-        if (session_->ready_for_stream())
-#endif
-            live_.poll_stream();
-    }
     using Event = caliper_live::Attachment::Event;
     for (const Event ev : live_.take_events()) {
         const std::string pid = "pid " + std::to_string(live_pid_);

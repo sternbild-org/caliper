@@ -90,4 +90,4 @@ Sixteen colormaps are available for panels and entities: `viridis`, `magma`, `rd
 
 ## Label Placement
 
-Blueprint scene panels place the labels of annotations and the item labels without overlap. A label takes the first free place of eight around its anchor, then of eight at three times the distance with a leader line. A label with no free place shows only its anchor dot, and a hover shows its text. Labels at a pick or a state come first, then annotation labels in blueprint order, then item labels nearest first. A panel places at most 512 labels. [Annotations](annotations.md) describes the kinds.
+Blueprint scene panels place the labels of annotations and the item labels without overlap. A label takes the first free place of eight around its anchor, then of eight at three times the distance with a leader line. A label with no free place shows only its anchor dot, and a hover shows its text. Annotation labels come first, nearest first, then program labels, then item labels nearest first. A panel places at most 512 labels. [Annotations](annotations.md) describes the kinds.

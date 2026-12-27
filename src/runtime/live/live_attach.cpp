@@ -114,7 +114,10 @@ std::string SessionList::root() const { return data_root(root_.c_str()); }
 // ---- Attachment ----------------------------------------------------------------
 
 Attachment::Attachment() = default;
-Attachment::~Attachment() { detach(); }
+Attachment::~Attachment() {
+    stream_ready_ = {};   // its owner ends with this object
+    detach();
+}
 
 void Attachment::begin_stream(caliper_host::HostRenderer* renderer, const std::string& url, bool history,
                               std::function<bool()> producer_runs, StreamReady ready) {
@@ -132,21 +135,21 @@ void Attachment::begin_stream(caliper_host::HostRenderer* renderer, const std::s
 void Attachment::poll_stream() {
     if (!opening_) return;
     const bool stopped = producer_runs_ && !producer_runs_();
-    if (!stopped && opening_->pending()) return;
+    if (!stopped && !opening_->answered()) return;
     // The callback may detach the old core and collect its events here.
     auto ready = std::move(stream_ready_);
     auto source = std::move(opening_);
     producer_runs_ = {};
-    if (stopped) return ready({}, {});
-    auto err = source->problem();
-    if (!err.empty()) return ready({}, std::move(err));
+    if (stopped) return ready({}, "the process of the script has ended");
+    std::string err;
+    if (source->wait_ready(0, &err) == NetSource::Ready::Failed) return ready({}, std::move(err));
     ready(std::move(source), {});
 }
 
 void Attachment::cancel_stream() {
     opening_.reset();
     producer_runs_ = {};
-    stream_ready_ = {};
+    if (auto ready = std::exchange(stream_ready_, {})) ready({}, {});
 }
 
 bool Attachment::attach(caliper_host::HostRenderer* renderer, const std::string& session,

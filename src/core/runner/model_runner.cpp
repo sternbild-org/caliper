@@ -1094,6 +1094,12 @@ std::function<bool()> ModelRunner::process_check(const std::string& id) const {
     };
 }
 
+bool ModelRunner::stopping(const std::string& id) const {
+    std::lock_guard<std::mutex> lock(state_->m);
+    const Run* r = state_->find(id);
+    return r && r->entry.stopping;
+}
+
 std::string ModelRunner::frame(bool attached, const std::string& attached_link, bool* awaiting_attachment) {
     std::lock_guard<std::mutex> lock(state_->m);
     state_->attached = attached;
@@ -1109,8 +1115,8 @@ std::string ModelRunner::frame(bool attached, const std::string& attached_link, 
     return next;
 }
 
-cb::RunInterpreter ModelRunner::interpreter() {
-    return runner_interpreter(state_->options, nullptr);
+cb::RunInterpreter ModelRunner::interpreter(bool shipped) {
+    return runner_interpreter(state_->options, nullptr, shipped);
 }
 
 std::vector<cb::RunEntry> ModelRunner::list() {

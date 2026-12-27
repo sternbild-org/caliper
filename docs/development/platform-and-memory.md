@@ -240,7 +240,7 @@ The client records each view name in the control table before the link. Readers 
 The Linux client gives callers the CPU address through `host_ptr`.
 On macOS, each Metal buffer keeps its mapping until the last reference to the buffer ends.
 
-The private Linux CUDA reader requires a session file with the same token, producer PID, start time and boot identity as the control segment.
+The Linux CUDA reader checks session file token, PID, and start time against the control segment, and checks `boot_id` against the kernel.
 It compares stored values and makes no process lookup.
 It checks both pageable memory attributes on the device of the active stream.
 The kernel reads the payload, optional point labels and published statistics at their addresses in the reader mapping.
@@ -260,7 +260,7 @@ Client calls run from one thread at a time per client and serialize under the Py
 | Snapshot Ring | `SnapshotRing` | `sdk/python/caliper/_ring.py` |
 | Session Transport | `SessionTransport` | `sdk/python/caliper/live.py` |
 | Window Transport | `WindowTransport` | `sdk/python/caliper/_inproc.py` |
-| Session Reader | `ShmSource` | `src/compute/live/live_run.cpp`, `src/compute/live/live_source.h` |
+| Session Reader | `ShmSource` | `src/compute/live/live_run.cpp`, `src/compute/live/shared_source.h` |
 | Viewer Core | `live_core` | `src/runtime/live/live_core.cpp` |
 | Hosted Viewer | Hosted Caliper C++ view part | `src/runtime/live/live_attach.h` |
 | Caliper C++ | `caliper_core_live_apply()` | `sdk/c/include/caliper/live_views.h` |

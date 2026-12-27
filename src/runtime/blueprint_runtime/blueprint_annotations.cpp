@@ -370,8 +370,11 @@ void draw_plot_annotations(const blueprint::Panel& panel, const AnnotationInput&
         const ImVec2 at(p.x + pad, p.y + pad);
         dl->AddText(ImVec2(at.x + 1.0f, at.y + 1.0f), k.shade, l.text.c_str());
         dl->AddText(at, k.text, l.text.c_str());
-        if (hovered && ImGui::IsMouseClicked(ImGuiMouseButton_Left) && mouse.x >= p.x && mouse.x < p.x + b.width &&
-            mouse.y >= p.y && mouse.y < p.y + b.height)
+        // Only labels and markers have a point to pick. Thresholds and bands also place text here.
+        const auto kind = l.annotation->kind;
+        const bool pickable = kind == blueprint::AnnotationKind::label || kind == blueprint::AnnotationKind::marker;
+        if (pickable && hovered && ImGui::IsMouseClicked(ImGuiMouseButton_Left) &&
+            mouse.x >= p.x && mouse.x < p.x + b.width && mouse.y >= p.y && mouse.y < p.y + b.height)
             host.pick(panel.id, l.annotation->id, l.x, l.y);
     }
     if (hovered && ImGui::IsMouseClicked(ImGuiMouseButton_Left))

@@ -1,4 +1,4 @@
-"""Unit tests for tools/registry_demos.py, demos registry wiring, and bundle staging."""
+"""Unit tests for tools/registry/registry_demos.py, demos registry wiring, and bundle staging."""
 
 from __future__ import annotations
 
@@ -14,8 +14,10 @@ from typing import Any
 
 HERE = Path(__file__).resolve().parents[3] / "tools"
 REPO_ROOT = HERE.parent
-if str(HERE) not in sys.path:
-    sys.path.insert(0, str(HERE))
+if str(HERE / "package") not in sys.path:
+    sys.path.insert(0, str(HERE / "package"))
+if str(HERE / "registry") not in sys.path:
+    sys.path.insert(0, str(HERE / "registry"))
 
 import package_macos
 import registry
