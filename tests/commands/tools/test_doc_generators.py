@@ -80,6 +80,23 @@ class TableCellTest(unittest.TestCase):
             check("event fields", registry_events.reference(events),
                   ["job", value, f"{plain} Values are {value}."], ["job", value, value])
 
+    def test_draw_pass_type_alternatives_share_one_cell(self):
+        parsed, problems = gen_piece.load_and_check(HERE.parent)
+        self.assertEqual(problems, [])
+        draw_pass = parsed["defs"]["piece_draw_pass"]
+        types = draw_pass["properties"]["instances"]["type"]
+        required = "Yes" if "instances" in draw_pass["required"] else "No"
+
+        site = load_config(config_file=str(HERE.parent / "mkdocs.yml"))
+        html = markdown.markdown(gen_piece.render_markdown(parsed), extensions=site.markdown_extensions,
+                                 extension_configs=site.mdx_configs)
+        rows = re.findall(r"<tr>.*?</tr>", html, re.S)
+        row = next(row for row in rows if "<code>instances</code>" in row)
+        cells = ElementTree.fromstring(row).findall("td")
+        self.assertEqual(["".join(cell.itertext()) for cell in cells],
+                         ["instances", " | ".join(types), required, "None"])
+        self.assertEqual([span.text for span in cells[1].findall("code")], types)
+
 
 class McpGeneratorTest(unittest.TestCase):
     def setUp(self):

@@ -127,7 +127,7 @@ Keys of each `[[draw.passes]]` compute or render pass entry.
 | `fragment` | `string` | No | pattern `^\[A-Za-z_\]\[A-Za-z0-9_\]{0,62}$` |
 | `target` | `string` | No | pattern `^\[a-z\]\[a-z0-9_\]{0,31}$` |
 | `reads` | array of `string` | No | max items `4`; item pattern `^\[a-z\]\[a-z0-9_\]{0,31}$` |
-| `instances` | `integer` | `string` | No | None |
+| `instances` | `integer` \| `string` | No | None |
 | `vertices` | `integer` | No | range `1` to `65536` |
 | `indices` | `string` | No | pattern `^\[a-z\]\[a-z0-9_\]{0,31}$` |
 | `topology` | `string` | No | enum: `triangle_list`, `triangle_strip`, `line_list`, `line_strip`, `point_list` |

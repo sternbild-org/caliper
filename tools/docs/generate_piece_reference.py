@@ -196,7 +196,7 @@ def format_schema_type(prop: dict) -> str:
         return md_code(prop["$ref"].split("/")[-1])
     t = prop.get("type")
     if isinstance(t, list):
-        t_str = " | ".join(md_code(x) for x in t)
+        t_str = md_cell(" | ".join(md_code(x) for x in t))
     elif isinstance(t, str):
         if t == "array":
             items = prop.get("items", {})
