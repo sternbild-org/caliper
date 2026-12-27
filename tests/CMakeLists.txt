@@ -52,6 +52,11 @@ if(WIN32)
     target_sources(caliper_crash_guard_tests PRIVATE commands/platform/test_guard_win.cpp)
 else()
     target_sources(caliper_crash_guard_tests PRIVATE commands/platform/test_guard_posix.cpp)
+    # The host process that ends with a fault, for two cases.
+    add_executable(caliper_guard_child commands/platform/guard_child_posix.cpp)
+    target_link_libraries(caliper_guard_child PRIVATE caliper_jobs caliper_crash_guard)
+    add_dependencies(caliper_crash_guard_tests caliper_guard_child)
+    target_compile_definitions(caliper_crash_guard_tests PRIVATE CALIPER_GUARD_CHILD="$<TARGET_FILE:caliper_guard_child>")
 endif()
 caliper_instrument_fixture(caliper_crash_guard_tests throwing_instrument)
 if(TARGET rebuilt_throwing_instrument)
@@ -192,6 +197,22 @@ if(CALIPER_WITH_BUILDER AND NOT WIN32)
     add_test(NAME caliper_blueprint_instrument_session COMMAND caliper_blueprint_instrument_session_tests)
     caliper_headless_test(caliper_blueprint_instrument_session_tests TESTS caliper_blueprint_instrument_session)
     set_tests_properties(caliper_blueprint_instrument_session PROPERTIES TIMEOUT 0)
+    # A second process holds a file lock while a headless session needs it (commands/platform/test_held_locks_posix.cpp).
+    add_executable(caliper_lock_holder support/builder/lock_holder.cpp)
+    target_link_libraries(caliper_lock_holder PRIVATE caliper_builder_commands caliper_host_lib caliper_workspace_files
+        tomlplusplus::tomlplusplus)
+    add_executable(caliper_held_locks_tests commands/platform/test_held_locks_posix.cpp)
+    target_include_directories(caliper_held_locks_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+    target_link_libraries(caliper_held_locks_tests PRIVATE caliper_builder_test_main caliper_host_lib caliper_builder_session
+        caliper_ui_vm caliper_test_run_marker)
+    add_dependencies(caliper_held_locks_tests caliper_lock_holder)
+    target_compile_definitions(caliper_held_locks_tests PRIVATE CALIPER_TEST_SOURCE_ROOT="${CMAKE_SOURCE_DIR}"
+        CALIPER_BUILDER_TEST_TMP="${CMAKE_CURRENT_BINARY_DIR}/test-tmp-held-locks"
+        CALIPER_LOCK_HOLDER_EXE="$<TARGET_FILE:caliper_lock_holder>")
+    add_test(NAME caliper_held_locks COMMAND caliper_held_locks_tests)
+    set_tests_properties(caliper_held_locks PROPERTIES TIMEOUT 0 ENVIRONMENT
+        "CALIPER_DATA_DIR=${CMAKE_CURRENT_BINARY_DIR}/app-data/caliper_held_locks")
+    caliper_headless_test(caliper_held_locks_tests TESTS caliper_held_locks)
 endif()
 
 # Desktop miniaudio playback engine tests (headless under CALIPER_AUDIO_BACKEND=null).
@@ -291,15 +312,24 @@ set_target_properties(caliper_login_shell_tests PROPERTIES CXX_STANDARD 17 CXX_S
 add_test(NAME caliper_login_shell COMMAND caliper_login_shell_tests --test-suite-exclude=long)
 set_tests_properties(caliper_login_shell PROPERTIES LABELS "cli;packaging" TIMEOUT 0)
 
-# The Linux stack test redirects the output of the process-wide signal handler.
-if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
-    add_executable(caliper_thread_stacks_tests support/test_main.cpp commands/platform/test_thread_stacks_linux.cpp)
+# The Linux stack test redirects the output of the process-wide signal handler. The Mac test
+# samples a child, and the child program belongs to the builder tests.
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux" OR (APPLE AND CALIPER_WITH_BUILDER))
+    add_executable(caliper_thread_stacks_tests support/test_main.cpp)
+    if(APPLE)
+        target_sources(caliper_thread_stacks_tests PRIVATE commands/platform/test_thread_stacks_mac.cpp)
+        add_dependencies(caliper_thread_stacks_tests caliper_acp_test_child)
+        target_compile_definitions(caliper_thread_stacks_tests PRIVATE
+            CALIPER_ACP_TEST_CHILD="$<TARGET_FILE:caliper_acp_test_child>")
+    else()
+        target_sources(caliper_thread_stacks_tests PRIVATE commands/platform/test_thread_stacks_linux.cpp)
+    endif()
     target_include_directories(caliper_thread_stacks_tests PRIVATE ${CMAKE_SOURCE_DIR}/src ${CMAKE_SOURCE_DIR}/tests)
     target_link_libraries(caliper_thread_stacks_tests PRIVATE caliper_test_support caliper_test_run_marker)
     set_target_properties(caliper_thread_stacks_tests PROPERTIES CXX_STANDARD 17 CXX_STANDARD_REQUIRED ON)
     add_test(NAME caliper_thread_stacks COMMAND caliper_thread_stacks_tests)
     set_tests_properties(caliper_thread_stacks PROPERTIES TIMEOUT 0)
-    caliper_headless_test(caliper_thread_stacks_tests TESTS caliper_thread_stacks)
+    caliper_headless_test(caliper_thread_stacks_tests KEEP_MAC TESTS caliper_thread_stacks)
 endif()
 
 if(APPLE)
@@ -633,6 +663,14 @@ if(TARGET caliper)
                      "CALIPER_TEST_INSTRUMENTS=${CMAKE_BINARY_DIR}/instruments" "CALIPER_AGENT_OFFLINE=1")
         if(TARGET caliper-viewer)
             list(APPEND _api_env "CALIPER_TEST_VIEWER_EXE=$<TARGET_FILE:caliper-viewer>")
+            add_executable(caliper_viewer_log_tests interface/test_viewer_log.cpp)
+            set_source_files_properties(interface/test_viewer_log.cpp PROPERTIES
+                COMPILE_OPTIONS "-x;objective-c++;-fobjc-arc")
+            target_link_libraries(caliper_viewer_log_tests PRIVATE caliper_test_support caliper_net
+                "-framework Metal" "-framework Foundation")
+            add_test(NAME caliper_viewer_log COMMAND caliper_viewer_log_tests)
+            set_tests_properties(caliper_viewer_log PROPERTIES LABELS "cli;live" TIMEOUT 0 RESOURCE_LOCK gpu
+                ENVIRONMENT "${_api_env}" SKIP_RETURN_CODE 77)
         endif()
         set_tests_properties(caliper_cli_api PROPERTIES LABELS "cli;shot;api" TIMEOUT 0 RESOURCE_LOCK gpu
             ENVIRONMENT "${_api_env}"
@@ -682,30 +720,31 @@ set_target_properties(caliper_gfx_tests PROPERTIES
 target_link_libraries(caliper_gfx_tests PRIVATE caliper_background)
 if(APPLE)
     target_link_libraries(caliper_gfx_tests PRIVATE caliper_background caliper_metal_backend)
-    set_source_files_properties(interface/gfx/gfx_tensor_bridge.cpp PROPERTIES
+    target_sources(caliper_gfx_tests PRIVATE interface/gfx/platform/gfx_tensor_bridge_mac.cpp)
+    set_source_files_properties(interface/gfx/platform/gfx_tensor_bridge_mac.cpp PROPERTIES
         COMPILE_OPTIONS "-x;objective-c++;-fobjc-arc")
     # The graphics layer's rows on Metal (src/compute/gfx), on the same renderer's device.
-    target_sources(caliper_gfx_tests PRIVATE interface/gfx/gfx_layer.cpp)
+    target_sources(caliper_gfx_tests PRIVATE interface/gfx/platform/gfx_layer_mac.cpp)
     target_link_libraries(caliper_gfx_tests PRIVATE caliper_gfx)
     target_include_directories(caliper_gfx_tests PRIVATE ${CMAKE_SOURCE_DIR}/third_party/stb)
-    set_source_files_properties(interface/gfx/gfx_layer.cpp PROPERTIES
+    set_source_files_properties(interface/gfx/platform/gfx_layer_mac.cpp PROPERTIES
         COMPILE_OPTIONS "-x;objective-c++;-fobjc-arc")
     # The scene view's rows: scenes from wire protocol 3.2 messages, applied to the live views'
     # scene view (src/runtime/live/live_scene.cpp, compiled in here as libcaliper compiles it).
     # A scene view draws its shapes with the library pieces, which only a build with the builder part has.
     if(CALIPER_WITH_BUILDER)
-        target_sources(caliper_gfx_tests PRIVATE interface/gfx/gfx_scene_view.cpp interface/gfx/gfx_scene_piece_form.cpp
+        target_sources(caliper_gfx_tests PRIVATE interface/gfx/platform/gfx_scene_view_mac.cpp interface/gfx/platform/gfx_scene_piece_form_mac.cpp
             ${CALIPER_SCENE_VIEW_SOURCES})
         target_link_libraries(caliper_gfx_tests PRIVATE caliper_scene caliper_net)
         target_compile_definitions(caliper_gfx_tests PRIVATE CALIPER_TEST_SOURCE_ROOT="${CMAKE_SOURCE_DIR}")
-        set_source_files_properties(interface/gfx/gfx_scene_view.cpp interface/gfx/gfx_scene_piece_form.cpp PROPERTIES
+        set_source_files_properties(interface/gfx/platform/gfx_scene_view_mac.cpp interface/gfx/platform/gfx_scene_piece_form_mac.cpp PROPERTIES
             COMPILE_OPTIONS "-x;objective-c++;-fobjc-arc")
-        set_source_files_properties(interface/gfx/gfx_scene_view.cpp PROPERTIES COMPILE_DEFINITIONS "CALIPER_MATCH_SUITE=\"scene_view\"")
+        set_source_files_properties(interface/gfx/platform/gfx_scene_view_mac.cpp PROPERTIES COMPILE_DEFINITIONS "CALIPER_MATCH_SUITE=\"scene_view\"")
     endif()
     # The colormap by keys through the layer: the texture path's compute form and the points'
     # vertex stage, from layer and imported buffers, against map_f32_to_rgba8.
-    target_sources(caliper_gfx_tests PRIVATE interface/gfx/gfx_colormap.cpp)
-    set_source_files_properties(interface/gfx/gfx_colormap.cpp PROPERTIES
+    target_sources(caliper_gfx_tests PRIVATE interface/gfx/platform/gfx_colormap_mac.cpp)
+    set_source_files_properties(interface/gfx/platform/gfx_colormap_mac.cpp PROPERTIES
         COMPILE_OPTIONS "-x;objective-c++;-fobjc-arc")
 endif()
 
@@ -714,7 +753,12 @@ endif()
 # Vulkan backend and the adapter that supplies its device allocations.
 if(WIN32)
     target_link_libraries(caliper_gfx_tests PRIVATE caliper_vulkan_backend caliper_device)
-    target_sources(caliper_gfx_tests PRIVATE interface/gfx/platform/test_import_win.cpp)
+    target_sources(caliper_gfx_tests PRIVATE interface/gfx/platform/test_import_win.cpp
+        interface/gfx/platform/gfx_tensor_bridge_win.cpp)
+endif()
+if(NOT APPLE)
+    # The Dock case stays registered even where the graphics matrix has no backend.
+    target_sources(caliper_gfx_tests PRIVATE interface/gfx/platform/dock_linux_win.cpp)
 endif()
 
 add_test(NAME caliper_gfx_tests COMMAND caliper_gfx_tests --test-suite-exclude=long)
@@ -761,7 +805,9 @@ set_target_properties(caliper_export_tests PROPERTIES
 target_link_libraries(caliper_export_tests PRIVATE caliper_background)
 if(APPLE)
     # ObjC++ + ARC for the Metal device query of the live cases.
-    set_source_files_properties(interface/test_export.cpp PROPERTIES
+    target_sources(caliper_export_tests PRIVATE interface/platform/test_export_mac.cpp)
+    target_include_directories(caliper_export_tests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
+    set_source_files_properties(interface/platform/test_export_mac.cpp PROPERTIES
         COMPILE_OPTIONS "-x;objective-c++;-fobjc-arc")
     if(CALIPER_WITH_TORCH)
         set_target_properties(caliper_export_tests PROPERTIES
@@ -832,7 +878,7 @@ add_executable(caliper_embed_tests interface/test_embed.cpp install/embed_c_chec
 if(APPLE)
     target_sources(caliper_embed_tests PRIVATE interface/platform/test_embed_mac.cpp)
 else()
-    target_sources(caliper_embed_tests PRIVATE interface/platform/test_embed_other.cpp)
+    target_sources(caliper_embed_tests PRIVATE interface/platform/test_embed_linux_win.cpp)
 endif()
 if(WIN32)
     target_sources(caliper_embed_tests PRIVATE interface/platform/stderr_win.cpp)
@@ -853,7 +899,7 @@ target_link_libraries(caliper_embed_tests PRIVATE
 # bridge + renderer (white-box) to byte-compare the tensor->texture upload the
 # embed core wired against the shared CPU reference (host_services.h,
 # tensor_bridge.h, renderer/host_renderer.h).
-target_include_directories(caliper_embed_tests PRIVATE ${CMAKE_SOURCE_DIR}/src)
+target_include_directories(caliper_embed_tests PRIVATE ${CMAKE_SOURCE_DIR}/src ${CMAKE_CURRENT_SOURCE_DIR})
 target_compile_definitions(caliper_embed_tests PRIVATE
     CALIPER_TEST_INSTRUMENTS_DIR="${CMAKE_BINARY_DIR}/instruments")
 set_target_properties(caliper_embed_tests PROPERTIES
@@ -881,7 +927,7 @@ set_tests_properties(caliper_embed_tests PROPERTIES TIMEOUT 0 SKIP_RETURN_CODE 7
 # The proxies of an instrument process exchange the child protocol and a real Arrow stream with the
 # services of an embed core. The core selects a renderer, thus the entry holds the GPU lock.
 if(TARGET caliper_process_services)
-    add_executable(caliper_instrument_process_tests commands/test_service_proxies.cpp)
+    add_executable(caliper_instrument_process_tests commands/test_service_proxies.cpp interface/platform/stderr_posix.cpp)
     target_link_libraries(caliper_instrument_process_tests PRIVATE
         caliper_builder_test_main caliper_process_services arrow_static caliper_test_run_marker)
     target_include_directories(caliper_instrument_process_tests PRIVATE
@@ -892,6 +938,16 @@ if(TARGET caliper_process_services)
         RESOURCE_LOCK gpu ENVIRONMENT
         "CALIPER_DATA_DIR=${CMAKE_CURRENT_BINARY_DIR}/app-data/caliper_instrument_process_tests")
 endif()
+
+# A host program can end with a live core. The test starts one and reads its exit code.
+add_executable(caliper_core_exit_host interface/core_exit_host.cpp)
+target_link_libraries(caliper_core_exit_host PRIVATE libcaliper caliper::sdk caliper_test_run_marker)
+set_target_properties(caliper_core_exit_host PROPERTIES CXX_STANDARD 17 CXX_STANDARD_REQUIRED ON)
+caliper_module_tests(core_exit KEEP_MAC SOURCES interface/test_core_exit.cpp
+    LIBS caliper_child_process caliper_stores caliper_test_run_marker)
+target_compile_definitions(caliper_core_exit_tests PRIVATE
+    CALIPER_CORE_EXIT_HOST="$<TARGET_FILE:caliper_core_exit_host>")
+add_dependencies(caliper_core_exit_tests caliper_core_exit_host)
 
 # ---------------------------------------------------------------------------
 # caliper_live_tests — the live-streaming attach (src/runtime/live, sdk/c/include/caliper/

@@ -1,0 +1,53 @@
+name: Save a shared cache
+description: Pass a merge group archive to main or save it directly on an untested push.
+inputs:
+  path:
+    description: The exact path input of the restore.
+    required: true
+  key:
+    description: The primary key of a cache miss.
+    required: true
+runs:
+  using: composite
+  steps:
+    # actions/cache scopes entries by ref. Only a push to main can populate the default branch directly.
+    - if: ${{ !cancelled() && github.event_name == 'push' && github.ref == 'refs/heads/main' }}
+      uses: actions/cache/save@v6  # Match the v6 restore in compiler-cache and the dependency actions.
+      with:
+        path: ${{ inputs.path }}
+        key: ${{ inputs.key }}
+    # GitHub merge_group runs on a temporary ref. A pull request must never supply shared files.
+    - id: pack
+      if: ${{ !cancelled() && github.event_name == 'merge_group' }}
+      continue-on-error: true  # As in Sanitizers, a missing artifact must not fail the checks.
+      shell: bash
+      env:
+        CACHE_PATHS: ${{ inputs.path }}
+      # The Windows image README lists no python3 alias. Follow Build's python on Windows and python3 on macOS and Linux.
+      run: ${{ runner.os == 'Windows' && 'python' || 'python3' }} tools/ci/queue_cache.py pack
+    # GitHub upload-artifact requires distinct names for jobs, shards and attempts in the same run.
+    - id: upload
+      if: ${{ !cancelled() && github.event_name == 'merge_group' && steps.pack.outcome == 'success' }}
+      continue-on-error: true  # In Sanitizers run 50714332830 the upload failed after both suites passed.
+      uses: actions/upload-artifact@v7  # Match the cross-run views handoff in web.yml.
+      with:
+        name: queue-cache-${{ runner.os }}-${{ runner.arch }}_${{ github.run_attempt }}_${{ github.job }}-${{ env.SHARD }}_${{ inputs.key }}
+        path: ${{ runner.temp }}/queue-cache
+        retention-days: 1  # The next push consumes the handoff, as in web.yml. GitHub permits one day at minimum.
+        if-no-files-found: error  # As in web.yml, the consumer needs a complete artifact.
+    # A job can supply several archives. Release each staged copy before the next save.
+    - id: cleanup
+      if: ${{ !cancelled() && github.event_name == 'merge_group' }}
+      continue-on-error: true  # As in Sanitizers, the optional copy cannot decide the job result.
+      shell: bash
+      # As in source-cache, give Bash forward slashes even when RUNNER_TEMP contains Windows separators.
+      run: rm -rf "${RUNNER_TEMP//\\//}/queue-cache"
+    # Sanitizers reads outcome before continue-on-error. Report all failures for this key together.
+    - name: Warn about a failed cache handoff
+      if: >-
+        ${{ !cancelled() && (steps.pack.outcome == 'failure' || steps.upload.outcome == 'failure' ||
+            steps.cleanup.outcome == 'failure') }}
+      shell: bash
+      env:
+        CACHE_KEY: ${{ inputs.key }}
+      run: echo "::warning title=Queue cache::Cache handoff failed for $CACHE_KEY. See the job log."

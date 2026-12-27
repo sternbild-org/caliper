@@ -32,8 +32,8 @@ public:
     // other methods are inert on an unopened store.
     bool open(const std::string& root_dir);
 
-    // Deterministic teardown before main returns (see MetricsStore::close()
-    // — static-destructor DuckDB teardown aborts). Idempotent.
+    // Deterministic teardown before main returns, as MetricsStore::close().
+    // Idempotent.
     void close();
 
     // --- mirrors the caliper.artifacts.v1 vtable ---

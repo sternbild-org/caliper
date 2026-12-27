@@ -43,7 +43,7 @@ The folder holds these items:
 | `metrics.duckdb`, `data.duckdb`, `artifacts.duckdb` | The stores behind [`metrics.v1`](../instruments/services/caliper-metrics-v1.md), [`data.v1`](../instruments/services/caliper-data-v1.md) and [`artifacts.v1`](../instruments/services/caliper-artifacts-v1.md). |
 | `artifacts/` | The content-addressed files of `artifacts.v1`. |
 | `workspace/` | The builder's default workspace: its loaders, blueprints, saved blueprint-based instruments, the command journal `journal/commands.jsonl` and `workspace.duckdb`. The app creates it when the builder first needs it. `--workspace` or `CALIPER_WORKSPACE` names another folder in its place. See [Workspace](cli.md#workspace). |
-| `bin/`, `sdk/python/`, `venv/`, `wheels/` | The private Python 3.12 runtime of a packaged macOS install (`uv`, the managed interpreter, the virtual environment, and the bundled `caliper` wheel). `install.sh --uninstall` removes these four folders and keeps the user items above, while `install.sh --uninstall --purge` removes the whole app-data folder ([Uninstall](../introduction/installation.md#uninstall)). |
+| `bin/`, `python/`, `venv/`, `wheels/` | The private Python 3.12 runtime of a packaged macOS install (`uv`, the managed interpreter, the virtual environment, and the bundled `caliper` wheel). `install.sh --uninstall` removes these four folders and `.uv-cache/`, and it keeps the user items above. `install.sh --uninstall --purge` removes the whole app-data folder ([Uninstall](../introduction/installation.md#uninstall)). |
 
 A managed run ends when its app ends, also after a crash of the app. The next time that Caliper App opens a workspace, it removes the link files and the `api-agent-` files of an app that has ended. The name of each file holds the process ID of that app. If the system gave this ID to another process, the file stays until a later start. The tokens in these files give no right after the app ends.
 
@@ -53,7 +53,7 @@ Do not share one app-data folder between two containers. An app in one container
 
 Caliper uses `instruments/.staging/` inside the workspace for temporary instrument folders. A copy enters the catalog after Caliper publishes both files with one rename. When Caliper renames an instrument, it publishes the new folder before it moves the old folder into staging. An interruption between those moves leaves both instruments readable. To remove an instrument, Caliper moves its folder into staging and deletes it there.
 
-Caliper writes an ownership marker in each staging folder it creates. Before the first catalog scan, Caliper deletes only folders with its generated name and marker.
+Caliper writes an ownership marker in each staging folder it creates. When a session opens the workspace, Caliper deletes only folders with its generated name and marker. A catalog scan does not read the staging folder and changes nothing in it.
 
 ## Workspace Session Folder
 
@@ -71,7 +71,7 @@ If the state is corrupt, uses an unsupported version, or refers to a missing blo
 
 ## Instrument Host Location
 
-The macOS bundle contains `Contents/MacOS/caliper-instrument-host` beside `caliper`. In a build folder, the two programs also share a folder. Caliper App starts one separate host for each library instrument. The child uses the same instrument data folder as the app. For service requirements, debugger attachment, and restart instructions, see [Instrument Host Process](../instruments/instrument-debugging.md#instrument-host-process).
+The macOS bundle contains `Contents/MacOS/caliper-instrument-host` beside `caliper`. In a build folder, the two programs also share a folder. On macOS and Linux with Vulkan, Caliper App starts one separate host for each library instrument. On Windows and on Linux builds without Vulkan, Caliper App loads library instruments in process. The child uses the same instrument data folder as the app. For service requirements, debugger attachment, and restart instructions, see [Instrument Host Process](../instruments/instrument-debugging.md#instrument-host-process).
 
 ## Host Variables
 
@@ -141,7 +141,7 @@ The `caliper` executable reads these. The first six are development hooks.
 
 On Linux and macOS, Caliper App reads `HOME` (on Windows, `USERPROFILE`) to shorten paths in the Event Log and find the app-data folder.
 
-Caliper does not read `CALIPER_API_TOKEN`. The shell examples in [Caliper API](../agents/http-api.md#worked-examples) use this name for your session token. Copy the token from the startup line of Caliper App into your shell, or read it from the file that you gave with `--api-token-file`, to run script commands without review ([Token File](../agents/http-api.md#token-file)). Caliper never writes that token to a file.
+Caliper CLI reads `CALIPER_API_TOKEN` for session commands when you omit `--api-token-file`, while Caliper App does not read it. The shell examples in [Caliper API](../agents/http-api.md#worked-examples) use this name for your session token. Copy the token from the startup line of Caliper App into your shell, or read it from the file that you gave with `--api-token-file`, to run script commands without review ([Token File](../agents/http-api.md#token-file)). Caliper never writes that token to a file.
 
 ## Renderer Variables
 
@@ -295,7 +295,7 @@ The `caliper` executable writes these to stderr and, for the renderer, to the Ev
 | Line | Meaning |
 |---|---|
 | `[renderer] metal` or `[renderer] vulkan` | The backend that initialized. |
-| `caliper: the Vulkan renderer could not start (<reason>), and there is no fallback renderer until the WebGPU fallback through Dawn lands` | The platform's backend failed to start, for example when there is no Vulkan driver, and the app exits with 1 (Metal on macOS). [No Fallback Renderer](../instruments/rendering.md#no-fallback-renderer) gives the other refusals. |
+| `caliper: the Vulkan renderer could not start (<reason>), and there is no fallback renderer until the WebGPU fallback through Dawn lands` or `caliper: the Vulkan renderer could not start (<reason>)` | The platform backend failed to start, for example without a Vulkan driver, and the app exits with 1. On macOS, the line names Metal instead of Vulkan. On Linux, the line omits the Dawn fallback suffix. [No Fallback Renderer](../instruments/rendering.md#no-fallback-renderer) gives the other refusals. |
 | `[autolaunch] <id>` | `CALIPER_AUTOLAUNCH` matched an instrument and launched it. |
 
 On Windows the Vulkan renderer reports how each tensor update traveled. Each distinct message prints once, as `[vulkan] device path: <message>`:
