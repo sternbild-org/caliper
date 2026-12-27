@@ -322,6 +322,7 @@ struct BlueprintPage::Impl {
     std::function<std::vector<std::string>(const std::string&)> dim_names;
     ApiFiles api_files;         // the sidecar's own API file
     std::string widget_api_file;
+    bool widget_ready = false;  // the agent could start when it was made
 
     // Drops the inline surface and ends its sidecar's token.
     void drop_widget() {
@@ -421,15 +422,19 @@ struct BlueprintPage::Impl {
         // Settings changed since the agent was made (set_agent_settings()
         // retires it at each change; this catches a change it did not see).
         if (widget && settings && settings->revision() != widget_revision) retire_widget();
+        // The cause that kept the agent from its start can be gone.
+        if (widget && !widget_ready) retire_widget();
         if (!widget) {
             InlineWidget::Options o;
             o.session = bound;
-            widget_api_file = api_files.issue ? api_files.issue() : std::string();
-            std::string none;
+            cb::Error refused, none;
+            widget_api_file = api_files.issue ? api_files.issue(&refused) : std::string();
             AppWidgetEnv env = app_widget_env(hidden, app.workspace(), widget_api_file);
+            env.api_error = refused;
             if (settings) env.live_attached = settings->options().live_attached;
             o.agent = make_app_widget_agent(env, &none);
-            if (!none.empty() && !widget_api_file.empty()) {   // no sidecar runs: its token ends now
+            widget_ready = none.ok();
+            if (!widget_ready && !widget_api_file.empty()) {   // no sidecar runs: its token ends now
                 if (api_files.revoke) api_files.revoke(widget_api_file);
                 widget_api_file.clear();
             }
