@@ -281,6 +281,12 @@ add_test(NAME caliper_ui_vector_tests COMMAND caliper_ui_vector_tests)
 set_tests_properties(caliper_ui_vector_tests PROPERTIES LABELS "ui;ui_parity" TIMEOUT 0)
 caliper_headless_test(caliper_ui_vector_tests)
 
+if(_desktop_platform STREQUAL "linux")
+    caliper_module_tests(background SOURCES ../src/app/platform/tests/test_background_process_linux.cpp
+        LIBS caliper_background caliper_system glfw)
+    target_include_directories(caliper_background_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+endif()
+
 caliper_module_tests(desktop_menu SOURCES ../src/app/platform/tests/test_desktop_menu.cpp
     LIBS caliper_shortcuts)
 
