@@ -25,8 +25,6 @@
 namespace caliper_ui {
 namespace {
 
-constexpr int kTableStyleColorCount = 5;
-
 ImU32 look_color(ImU32 v, ImU32 fallback) {
     return v != 0 ? v : fallback;
 }
@@ -236,225 +234,46 @@ std::vector<UiAreaLinkRegion> ImGuiUiBackend::finalize_areas() {
 
 bool ImGuiUiBackend::begin_table(std::string_view id, int cols, const UiTableOptions& opts) {
     before_item();
-    if (cols <= 0 || cols >= IMGUI_TABLE_MAX_COLUMNS)
-        return false;
-
-    const std::string id_str = id.empty() ? std::string("##table") : std::string(id);
-    const ImVec2 outer_size(
-        opts.width > 0.0f ? opts.width : 0.0f,
-        opts.height > 0.0f ? opts.height : 0.0f);
-
-    bool open = false;
-    bool pushed_style = false;
-    // A scrolling table opens its own child window inside BeginTable.
-    const bool table_scroll_y = opts.booktabs || opts.scroll_y || opts.height > 0.0f;
-    if (table_scroll_y) body_capture.pause();
-    if (opts.booktabs) {
-        ImGuiTableFlags flags = opts.fixed_fit ? ImGuiTableFlags_SizingFixedFit : ImGuiTableFlags_None;
-        if (opts.resizable)
-            flags |= ImGuiTableFlags_Resizable;
-        open = sternbild::begin_table(id_str.c_str(), cols, outer_size, flags);
-    } else {
-        ImGuiTableFlags flags =
-            (opts.fixed_fit ? ImGuiTableFlags_SizingFixedFit : ImGuiTableFlags_SizingStretchProp) |
-            ImGuiTableFlags_NoPadOuterX |
-            ImGuiTableFlags_BordersInnerH |
-            ImGuiTableFlags_BordersOuterH;
-        if (opts.borders)
-            flags |= ImGuiTableFlags_BordersInnerV | ImGuiTableFlags_BordersOuterV;
-        if (opts.row_bg)
-            flags |= ImGuiTableFlags_RowBg;
-        if (opts.resizable)
-            flags |= ImGuiTableFlags_Resizable;
-        if (table_scroll_y)
-            flags |= ImGuiTableFlags_ScrollY;
-
-        const ImU32 plate = look_color(look_.plate, sternbild::col::plate);
-        const ImU32 rule = look_color(look_.rule, sternbild::col::rule);
-        const ImU32 rule_faint = look_color(look_.rule_faint, sternbild::col::rule_faint);
-
-        ImGui::PushStyleColor(ImGuiCol_TableBorderStrong, rule);
-        ImGui::PushStyleColor(ImGuiCol_TableBorderLight, rule_faint);
-        ImGui::PushStyleColor(ImGuiCol_TableHeaderBg, plate);
-        ImGui::PushStyleColor(ImGuiCol_TableRowBg, IM_COL32_BLACK_TRANS);
-        ImGui::PushStyleColor(
-            ImGuiCol_TableRowBgAlt,
-            opts.row_bg ? sternbild::with_alpha(plate, 128) : IM_COL32_BLACK_TRANS);
-
-        open = ImGui::BeginTable(id_str.c_str(), cols, flags, outer_size);
-        if (!open) ImGui::PopStyleColor(kTableStyleColorCount);
-        pushed_style = open;
-    }
-
-    if (table_scroll_y) body_capture.resume();
-    if (!open) return false;
-    table_stack_.push_back(TableScope{pushed_style, opts.booktabs, table_scroll_y, opts.row_height, cols});
-    if (table_scroll_y)
-        text_regions_.enter_scroll_table();
-    ++open_table_depth_;
-    flow_.enter_column();
-    return true;
+    return tables_.begin(id, cols, opts, look_, flow_, body_capture, text_regions_);
 }
 
 void ImGuiUiBackend::table_setup_column(std::string_view label, float width) {
-    if (open_table_depth_ <= 0)
-        return;
-    const std::string label_str(label);
-    if (width > 0.0f) {
-        ImGui::TableSetupColumn(label_str.c_str(), ImGuiTableColumnFlags_WidthFixed, width);
-    } else {
-        // Only the first layout needs a finite seed. Later layouts derive
-        // stretch weights from the measured content.
-        const float weight = ImGui::GetCurrentTable()->IsInitializing ? 1.0f : 0.0f;
-        ImGui::TableSetupColumn(label_str.c_str(), ImGuiTableColumnFlags_WidthStretch, weight);
-    }
+    tables_.setup_column(label, width);
 }
 
 void ImGuiUiBackend::table_headers_row() {
     clear_last_field_item();
     finish_open_canvas_for_imgui();
-    if (open_table_depth_ <= 0)
-        return;
-    if (!table_stack_.empty() && table_stack_.back().booktabs) {
-        ImGui::TableSetupScrollFreeze(0, 1);
-        sternbild::table_header_row(true, table_font_);
-    } else {
-        ImGui::TableHeadersRow();
-    }
+    tables_.headers_row(table_font_);
 }
 
 void ImGuiUiBackend::table_headers_row_swatches(const std::vector<UiTableHeaderSwatch>& swatches) {
     table_headers_row();
-    if (open_table_depth_ <= 0 || swatches.empty())
-        return;
-    ImGuiTable* table = ImGui::GetCurrentTable();
-    ImDrawList* dl = ImGui::GetWindowDrawList();
-    if (!table || !dl)
-        return;
-    const float scale = (look_.text_scale > 0.0f) ? look_.text_scale : 1.0f;
-    const float sw = std::round(7.0f * scale);
-    const float size = sternbild::font_size::ui_small;
-    ImFont* font = table_font_ ? table_font_ : sternbild::fonts().ui;
-    if (!font) font = look_.ui_font ? look_.ui_font : ImGui::GetFont();
-    for (const UiTableHeaderSwatch& s : swatches) {
-        if (s.col_0based < 0 || s.col_0based >= table->ColumnsCount)
-            continue;
-        const ImGuiTableColumn& tc = table->Columns[s.col_0based];
-        const char* raw_name = ImGui::TableGetColumnName(s.col_0based);
-        if (!raw_name)
-            continue;
-        if (raw_name[0] == '>')
-            ++raw_name;
-        std::string upper(raw_name);
-        for (char& ch : upper)
-            ch = static_cast<char>(std::toupper(static_cast<unsigned char>(ch)));
-        const float lw = sternbild::text_tracked_width(font, size, upper.c_str(), sternbild::metric::tracking * size);
-        const float cy = std::round((table->RowPosY1 + table->RowPosY2) * 0.5f);
-        const float x = s.right_aligned ? (tc.WorkMaxX - lw - sw - 6.0f) : (tc.WorkMinX + lw + 6.0f);
-        dl->AddRectFilled(ImVec2(x, cy - sw * 0.5f), ImVec2(x + sw, cy + sw * 0.5f), static_cast<ImU32>(s.color));
-    }
+    tables_.swatches(swatches, look_, table_font_);
 }
 
 void ImGuiUiBackend::table_source_rows(const UiTableSourceRows& rows) {
     clear_last_field_item();
     finish_open_canvas_for_imgui();
-    if (open_table_depth_ <= 0 || !rows.source.table_rows || !rows.source.table_rows->is_array())
-        return;
-    const nlohmann::json& arr = *rows.source.table_rows;
-    const int nrows = static_cast<int>(arr.size());
-    if (nrows <= 0)
-        return;
-    const int ncols = table_stack_.empty() ? 0 : table_stack_.back().ncols;
-    if (ncols <= 0)
-        return;
-    const float rh = rows.row_height > 0.0f
-        ? rows.row_height
-        : (!table_stack_.empty() && table_stack_.back().row_height > 0.0f ? table_stack_.back().row_height
-                                                                          : sternbild::metric::row);
-    const bool pushed_font = (look_.mono_font != nullptr);
-    if (pushed_font) {
-        const float msz = look_.mono_size > 0.0f ? look_.mono_size : ImGui::GetFontSize();
-        ImGui::PushFont(look_.mono_font, msz);
-    }
-    ImGuiListClipper clip;
-    clip.Begin(nrows, rh);
-    while (clip.Step()) {
-        for (int r = clip.DisplayStart; r < clip.DisplayEnd; ++r) {
-            ImGui::TableNextRow(ImGuiTableRowFlags_None, rh);
-            const nlohmann::json& row = arr[static_cast<std::size_t>(r)];
-            if (!row.is_array())
-                continue;
-            for (int c = 0; c < ncols; ++c) {
-                ImGui::TableNextColumn();
-                if (static_cast<std::size_t>(c) >= row.size())
-                    continue;
-                const nlohmann::json& cell = row[static_cast<std::size_t>(c)];
-                std::string text;
-                const char* cstr = nullptr;
-                if (cell.is_string()) {
-                    cstr = cell.get_ref<const std::string&>().c_str();
-                } else if (!cell.is_null()) {
-                    text = cell.dump();
-                    cstr = text.c_str();
-                } else {
-                    cstr = "";
-                }
-                const bool is_num =
-                    static_cast<std::size_t>(c) < rows.numeric.size() && rows.numeric[static_cast<std::size_t>(c)];
-                if (is_num) {
-                    const float w = ImGui::CalcTextSize(cstr).x;
-                    ImGui::SetCursorPosX(ImGui::GetCursorPosX() + std::max(0.0f, ImGui::GetContentRegionAvail().x - w));
-                }
-                ImGui::TextUnformatted(cstr);
-            }
-        }
-    }
-    if (pushed_font)
-        ImGui::PopFont();
+    tables_.source_rows(rows, look_);
 }
 
 void ImGuiUiBackend::table_next_row() {
     clear_last_field_item();
     finish_open_canvas_for_imgui();
-    if (open_table_depth_ <= 0)
-        return;
-    const float rh = (!table_stack_.empty() && table_stack_.back().row_height > 0.0f)
-        ? table_stack_.back().row_height
-        : 0.0f;
-    ImGui::TableNextRow(ImGuiTableRowFlags_None, rh);
+    tables_.next_row();
 }
 
 bool ImGuiUiBackend::table_next_column() {
     clear_last_field_item();
     finish_open_canvas_for_imgui();
-    if (open_table_depth_ <= 0)
-        return false;
-    return ImGui::TableNextColumn();
+    return tables_.next_column();
 }
 
 void ImGuiUiBackend::end_table() {
     clear_last_field_item();
     finish_open_canvas_for_imgui();
-    if (open_table_depth_ <= 0)
-        return;
-    TableScope scope;
-    if (!table_stack_.empty()) {
-        scope = table_stack_.back();
-        table_stack_.pop_back();
-    }
-    if (scope.scroll_y) body_capture.pause();
-    if (scope.booktabs) {
-        sternbild::end_table();
-    } else {
-        ImGui::EndTable();
-        if (scope.pushed_style)
-            ImGui::PopStyleColor(kTableStyleColorCount);
-    }
-    if (scope.scroll_y) body_capture.resume();
-    if (scope.scroll_y)
-        text_regions_.leave_scroll_table();
-    flow_.leave_scope();
-    --open_table_depth_;
+    tables_.end(flow_, body_capture, text_regions_);
 }
 
 std::pair<int, bool> ImGuiUiBackend::tabs(
@@ -719,7 +538,7 @@ std::pair<int, bool> ImGuiUiBackend::segmented(
 bool ImGuiUiBackend::selectable(std::string_view label, bool selected) {
     before_item();
     const std::string label_str(label);
-    const auto result = controls::selectable(panel_id_, label_str, selected, open_table_depth_ > 0);
+    const auto result = controls::selectable(panel_id_, label_str, selected, tables_.open());
     record_last_item("selectable", label_str);
     return result;
 }

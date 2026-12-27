@@ -9,6 +9,7 @@
 #include "runtime/interface_engine/ui_imgui_plot.h"
 #include "runtime/interface_engine/ui_imgui_plot3d.h"
 #include "runtime/interface_engine/ui_imgui_scene.h"
+#include "runtime/interface_engine/ui_imgui_table.h"
 #include "runtime/interface_engine/ui_text_regions.h"
 #include "runtime/interface_engine/ui_vector.h"
 
@@ -883,19 +884,10 @@ public:
     mutable std::size_t draw_bytes_ = 0;
     std::size_t widget_bytes_ = 0;
 
-    struct TableScope {
-        bool pushed_style = false;
-        bool booktabs = false;
-        bool scroll_y = false;
-        float row_height = 0.0f;
-        int ncols = 0;
-    };
-
     ImGuiArea areas_;
     ImGuiFlow flow_;
     ImGuiFieldRow fields_;
-    std::vector<TableScope> table_stack_;
-    int open_table_depth_ = 0;
+    ImGuiTables tables_;
 
     using ActiveSurfaceKind = UiDrawSurface::Kind;
 
