@@ -12,7 +12,9 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import urllib.request
 from html.parser import HTMLParser
+from http.client import HTTPException
 from pathlib import Path
 from urllib.parse import unquote, urljoin, urlsplit
 
@@ -69,8 +71,26 @@ class References(HTMLParser):
             self.in_style = False
 
 
-def check_links(site: Path, docs: Path, home: str) -> list[str]:
-    """Resolve the two trees at their deployment URLs, without a network request."""
+def external_errors(targets: dict[str, dict[str, str]]) -> list[str]:
+    """Read each document once, even when several pages link to its fragments."""
+    errors = []
+    for url, fragments in sorted(targets.items()):
+        try:
+            with urllib.request.urlopen(url) as response:
+                if response.headers.get_content_type() == "text/html" and any(fragments):
+                    refs = References()
+                    refs.feed(response.read().decode(response.headers.get_content_charset() or "utf-8"))
+                    for fragment, page in fragments.items():
+                        if fragment and unquote(fragment) not in refs.anchors:
+                            errors.append(f"{page}: no anchor for {url}#{fragment}")
+        except (OSError, HTTPException, ValueError, LookupError) as error:
+            errors.append(f"{next(iter(fragments.values()))}: {url}: {error}")
+    return errors
+
+
+def check_links(site: Path, docs: Path, home: str, *, external: bool = False) -> list[str]:
+    """Keep the deployment check offline unless the caller requests external links."""
+    outside = {}
     base = urlsplit(home)
     pages = {}
     errors = []
@@ -93,11 +113,14 @@ def check_links(site: Path, docs: Path, home: str) -> list[str]:
     for name, refs in pages.items():
         for value in refs.values:
             target = urlsplit(urljoin(urljoin(home, name), value))
-            if target.netloc != base.netloc or target.scheme not in ("http", "https"):
+            if target.scheme not in ("http", "https"):
                 continue
             path = unquote(target.path)
             # Other projects on the Pages host have separate deployment trees.
-            if not path.startswith(base.path) and urlsplit(value).netloc:
+            if target.netloc != base.netloc or (not path.startswith(base.path) and urlsplit(value).netloc):
+                if external:
+                    url = target._replace(fragment="").geturl()
+                    outside.setdefault(url, {}).setdefault(target.fragment, name)
                 continue
             checked += 1
             if not path.startswith(base.path) or ".." in Path(path).parts or "//" in path:
@@ -116,6 +139,9 @@ def check_links(site: Path, docs: Path, home: str) -> list[str]:
                 errors.append(f"{name}: no file for {value}")
             elif target.fragment and rel.endswith(".html") and rel in pages and unquote(target.fragment) not in pages[rel].anchors:
                 errors.append(f"{name}: no anchor for {value}")
+    if external:
+        errors.extend(external_errors(outside))
+        print(f"Checked {sum(map(len, outside.values()))} external targets")
     print(f"Checked {checked} local links in {len(pages)} pages and stylesheets")
     return errors
 
@@ -127,9 +153,10 @@ def site_files(pattern: str) -> list[Path]:
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--docs", type=Path, default=ROOT / "build/wiki-site")
+    parser.add_argument("--external", action="store_true", help="also request targets outside the deployment")
     args = parser.parse_args()
     home = yaml.load((ROOT / "mkdocs.yml").read_text(encoding="utf-8"), Loader=yaml.BaseLoader)["extra"]["homepage"]
-    errors = check_links(SITE, args.docs, home)
+    errors = check_links(SITE, args.docs, home, external=args.external)
     if not site_files("*.js"):
         errors.append("No site scripts to parse")
 

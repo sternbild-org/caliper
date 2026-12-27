@@ -345,7 +345,9 @@ The [test design check](testing.md#design-checks) runs five scans and fails when
 
 Docs and Deploy Pages run `python tools/site/check_site.py` after both builds. The check resolves local links against the Pages project prefix. It checks files, directory indexes and HTML fragments. The check includes form targets, preview images, shared navigation and URLs in stylesheets and inline styles. A file that the deployment removes cannot supply a link target.
 
-The check also verifies relative script imports and uses Node to check JavaScript syntax. It sends no request to other sites.
+The check also verifies relative script imports and uses Node to check JavaScript syntax. The hosted jobs send no request to other sites because the project cannot control their availability.
+
+For the local check of external links, run `python tools/site/check_site.py --external` after both builds. Use a trusted checkout because the command contacts the sites that the pages name. It requests each external document once and checks fragment targets in the HTML response. A failed request or a missing HTML anchor fails the check. The output names the source page and target.
 
 `.github/workflows/docs.yml` starts on each pull request, in each merge group and on request. It has three jobs:
 
