@@ -16,6 +16,7 @@ from tools.docs.readers import Table
 C = api.load_hook(Path(__file__).resolve().parents[3])
 EMBED = "sdk/c/include/caliper/embed.h"
 CPP = "sdk/cpp/include/caliper/caliper.hpp"
+SUGAR = "sdk/instrument/include/caliper/caliper.hpp"
 
 
 def events(root: Path) -> Table:
@@ -67,6 +68,43 @@ def services(root: Path, catalog: bool) -> Table:
     return Table(columns, rows, sources, code=columns)
 
 
+def wrappers(root: Path) -> Table:
+    service_tables = services(root, catalog=False)
+    ids = {kind: identifier for identifier, _, kind in service_tables.rows}
+    header = strip_comments((root / SUGAR).read_text(encoding="utf-8"))
+    rows = []
+    for name, body in re.findall(r"^class\s+(\w+)\s*\{(.*?)^\};", header, re.M | re.S):
+        # The primary service pointer is t_. Additional pointers name later revisions.
+        member = re.search(r"^private:\s*const\s+(\w+)\*\s+t_\s*=", body, re.M)
+        if member:
+            if member[1] not in ids:
+                raise ValueError(f"{SUGAR}: unknown service table {member[1]} in {name}")
+            rows.append((name, ids[member[1]]))
+    if not rows:
+        raise ValueError(f"{SUGAR}: no typed service wrappers")
+    columns = ("Wrapper", "Service")
+    return Table(columns, rows, [SUGAR, *service_tables.sources], code=columns)
+
+
+def constexpr_values(header: str) -> dict[str, str]:
+    return dict(re.findall(r"^constexpr\s+\w+\s+(\w+)\s*=\s*([^;]+);", header, re.M))
+
+
+def constants(header: str, prefixes: tuple[str, ...]) -> Table:
+    rows = []
+    for name, value in constexpr_values(header).items():
+        if name.startswith(prefixes or ("kSeries", "kDefault")):
+            # The package table preserves the expression. Prefix selections also show the count.
+            shift = re.fullmatch(r"size_t\((\d+)\)\s*<<\s*(\d+)", value)
+            if shift and prefixes:
+                value = f"{int(shift[1]) << int(shift[2])} ({value})"
+            rows.append((name, value))
+    if not rows:
+        raise ValueError(f"{CPP}: no constants for {prefixes}")
+    columns = ("Constant", "Value")
+    return Table(columns, rows, [CPP], code=columns)
+
+
 def field_default(kind: str, initializer: str | None) -> str:
     if initializer is not None:
         # The Type column already gives the scope of an enum constant.
@@ -79,13 +117,9 @@ def field_default(kind: str, initializer: str | None) -> str:
     raise ValueError(f"unknown default for {kind}")
 
 
-def constants(header: str) -> dict[str, str]:
-    return dict(re.findall(r"^constexpr\s+\w+\s+(\w+)\s*=\s*([^;]+);", header, re.M))
-
-
 def fields(header: str, first: str, last: str | None = None, *, members=False) -> Table:
     """Read the data declarations before inline methods, or a group of plain structs."""
-    values = constants(header)
+    values = constexpr_values(header)
     rows = []
     for match in re.finditer(r"^struct\s+(\w+)\s*\{(.*?)\}\s*;", header, re.M | re.S):
         owner, body = match.groups()
@@ -118,15 +152,19 @@ def fields(header: str, first: str, last: str | None = None, *, members=False) -
     raise ValueError(f"{CPP}: missing struct {last if rows else first}")
 
 
-def methods(header: str, owner: str) -> Table:
+def public_section(header: str, owner: str) -> str:
     public = re.search(
         rf"^class\s+(?:CALIPER_CPP_API\s+)?{re.escape(owner)}\s*\{{\s*public:(.*?)(?:private:|^\}};)",
         header, re.M | re.S,
     )
     if not public:
         raise ValueError(f"{CPP}: missing public declarations of {owner}")
+    return public[1]
+
+
+def methods(header: str, owner: str, first: str | None = None, last: str | None = None) -> Table:
     rows = []
-    for line in public[1].splitlines():
+    for line in public_section(header, owner).splitlines():
         # Constructors have no return type. The conversion operator names its type.
         signature = line.partition("{")[0].strip()
         if not signature or signature.removeprefix("explicit ").startswith(owner + "("):
@@ -139,8 +177,28 @@ def methods(header: str, owner: str) -> Table:
             rows.append((method[2], method[1]))
         else:
             raise ValueError(f"{CPP}: unsupported {owner} signature {signature!r}")
+    if first and last:
+        names = [signature.partition("(")[0] for signature, _ in rows]
+        start = names.index(first)
+        end = names.index(last, start)
+        return Table(("Method",), [(s,) for s, _ in rows[start:end + 1]], [CPP], code={"Method"})
     columns = ("Method", "Return Type")
     return Table(columns, rows, [CPP], code=columns)
+
+
+def transports(header: str, owner: str, first: str, last: str) -> Table:
+    # A transport opens with its own options. Status and close calls take none.
+    options = {row[0] for row in fields(header, first, last).rows}
+    calls = []
+    for declaration in C._split_top(public_section(header, owner), ";"):
+        call = re.fullmatch(r"void\s+(\w+)\([^{}]*\bconst\s+(\w+)&\s+\w+\s*=\s*\{\}\s*\)",
+                            declaration.strip())
+        if call and call[2] in options:
+            calls.append(call.groups())
+    missing = options.difference(kind for _, kind in calls)
+    if missing:
+        raise ValueError(f"{CPP}: missing {owner} methods for {sorted(missing)}")
+    return Table(("Transport",), [(name,) for name, _ in calls], [CPP], code={"Transport"})
 
 
 def element(root: Path, module: str, owner: str, attributes: bool) -> Table:
@@ -182,25 +240,28 @@ def element(root: Path, module: str, owner: str, attributes: bool) -> Table:
 
 
 def read(name: str, root: Path) -> Table:
+    def header():
+        return strip_comments((root / CPP).read_text(encoding="utf-8"))
+
     match name.split():
         case ["events"]:
             return events(root)
         case ["services" | "catalog" as kind]:
             return services(root, catalog=kind == "catalog")
-        case ["constants"]:
-            values = constants(strip_comments((root / CPP).read_text(encoding="utf-8")))
-            rows = [(key, value) for key, value in values.items() if key.startswith(("kSeries", "kDefault"))]
-            if not rows:
-                raise ValueError(f"{CPP}: missing series and default constants")
-            columns = ("Constant", "Value")
-            return Table(columns, rows, [CPP], code=columns)
-        case ["fields" | "members" | "methods" as kind, owner]:
-            header = strip_comments((root / CPP).read_text(encoding="utf-8"))
-            if kind == "methods":
-                return methods(header, owner)
-            return fields(header, owner, members=kind == "members")
+        case ["wrappers"]:
+            return wrappers(root)
+        case ["constants", *prefixes]:
+            return constants(header(), tuple(prefixes))
+        case ["fields" | "members" as kind, owner]:
+            return fields(header(), owner, members=kind == "members")
         case ["group", first, last]:
-            return fields(strip_comments((root / CPP).read_text(encoding="utf-8")), first, last)
+            return fields(header(), first, last)
+        case ["methods", owner]:
+            return methods(header(), owner)
+        case ["methods", owner, first, last]:
+            return methods(header(), owner, first, last)
+        case ["transports", owner, first, last]:
+            return transports(header(), owner, first, last)
         case ["attributes" | "members" as kind, module, owner]:
             return element(root, module, owner, attributes=kind == "attributes")
         case _:
