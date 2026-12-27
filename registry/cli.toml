@@ -1,0 +1,109 @@
+# Caliper CLI invocations, in the order of caliper --help.
+# The parser still owns acceptance and defaults. These values describe it.
+schema_version = 1
+note = "--url - reads one stream link from non-interactive stdin."
+
+# An option with a value accepts a separate word or =value. Session commands
+# take separate words only. The API group applies only where --api appears.
+[options]
+--instruments = { value = "<dir>", repeat = true, default = "no extra folders" }
+--url = { value = "<link|->", default = "no stream" }
+--api = { default = "off unless CALIPER_API=1", children = ["--api-port", "--api-token-file", "--allow-control"] }
+--api-port = { value = "<n>", default = "7341" }
+--api-token-file = { value = "<file>", default = "no file" }
+--allow-control = { default = "off" }
+--hidden = { default = "off unless CALIPER_HIDDEN=1" }
+--workspace = { value = "<dir>", default = "CALIPER_WORKSPACE or workspace/ in the app-data folder" }
+--launch = { value = "<id>" }
+--size = { value = "<W>x<H>", default = "1600x1000" }
+--frames = { value = "<N>", default = "60" }
+--out = { value = "<file.png>" }
+--port = { value = "<n>", default = "7340" }
+--token-file = { value = "<file>", default = "no file" }
+--assets = { value = "<dir>", default = "no override" }
+--list = { default = "off" }
+--python = { default = "off" }
+--json = { default = "off" }
+--remove = { default = "off" }
+--accept-license = { default = "off" }
+--no-models = { default = "off" }
+--help = { default = "off", aliases = ["-h"] }
+--input-json = { value = "<object>", default = "individual command arguments" }
+--async = { default = "off" }
+
+# Each part is an option name or a positional argument. Brackets on an
+# argument mean optional. Required options omit the brackets in the output.
+[entries.run]
+verb = ""
+parts = ["--instruments", "--url", "--api", "--hidden", "--workspace"]
+wrap_before = ["--workspace"]
+
+[entries.dev]
+verb = "dev"
+parts = ["<folder>", "--instruments", "--url", "--api", "--hidden", "--workspace"]
+wrap_before = ["--hidden"]
+
+[entries.list]
+verb = "list"
+parts = ["--instruments", "--workspace"]
+
+[entries.check]
+verb = "check"
+parts = ["<folder>"]
+
+[entries.install]
+verb = "install"
+parts = ["<folder>"]
+
+[entries.new]
+verb = "new"
+parts = ["<name>", "[<dir>]"]
+
+[entries.build]
+verb = "build"
+parts = ["<folder>"]
+
+[entries.info]
+verb = "info"
+parts = []
+
+[entries.shot]
+verb = "shot"
+parts = ["--instruments", "--launch", "--size", "--frames", "--out", "--api", "--workspace"]
+required = ["--launch", "--out"]
+wrap_before = ["--frames", "--workspace"]
+
+[entries.serve]
+verb = "serve"
+parts = ["--port", "--token-file", "--assets", "--allow-control"]
+
+[entries.setup]
+verb = "setup"
+parts = ["[<feature>...]", "--list", "--python", "--json"]
+
+[entries.setup_remove]
+verb = "setup"
+parts = ["--remove", "<feature>..."]
+required = ["--remove"]
+
+# Help groups all options together. The action rows give their actual scope.
+[entries.demo]
+verb = "demo"
+parts = ["--accept-license", "--no-models", "--json"]
+
+[entries.demo.actions]
+list = { parts = ["--json"], default = true }
+install = { parts = ["<id>", "--accept-license", "--no-models", "--json"] }
+update = { parts = ["[<id>]", "--accept-license", "--no-models", "--json"] }
+remove = { parts = ["<id>", "--json"] }
+
+# The command descriptors supply the individual argument flags.
+[entries.session]
+verb = "<group>"
+parts = ["<verb>", "--help", "--input-json", "--async", "--api-token-file"]
+builder = true
+
+[entries.help]
+verb = "--help"
+aliases = ["-h", "help"]
+parts = []

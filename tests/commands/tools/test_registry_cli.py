@@ -1,0 +1,47 @@
+"""Tests of the Caliper CLI declaration and its generated surfaces."""
+
+import sys
+import tomllib
+import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[3]
+sys.path.insert(0, str(ROOT / "tools/registry"))
+
+import registry_cli
+
+
+class CliRegistryTests(unittest.TestCase):
+    def setUp(self):
+        with (ROOT / registry_cli.CLI_TOML_REL).open("rb") as source:
+            self.data = tomllib.load(source)
+
+    def test_invocations(self):
+        registry_cli.validate_cli(self.data)
+
+    def test_invalid_declarations(self):
+        for location, field, value, message in (
+            ((), "schema_version", True, "schema_version"),
+            (("options", "--url"), "values", "<link>", "unknown keys"),
+            (("options", "--api"), "children", ["--api"], "leaf option"),
+            (("entries", "list"), "parts", ["--unknown"], "unknown option"),
+            (("entries", "list"), "parts", ["--workspace", "--workspace"], "distinct"),
+            (("entries", "shot"), "required", ["--port"], "required"),
+            (("entries", "setup_remove"), "required", [], "duplicate invocation"),
+            (("entries", "demo", "actions", "install"), "default", True, "default action"),
+            (("entries", "demo", "actions", "list"), "parts", ["--port"], "action options"),
+        ):
+            with self.subTest(location=location, field=field):
+                row = self.data
+                for key in location:
+                    row = row[key]
+                original = row.copy()
+                row[field] = value
+                with self.assertRaisesRegex(ValueError, message):
+                    registry_cli.validate_cli(self.data)
+                row.clear()
+                row.update(original)
+
+
+if __name__ == "__main__":
+    unittest.main()
