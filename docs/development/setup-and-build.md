@@ -401,7 +401,7 @@ Thus `refs` also counts the other lines that hold the word in files of the same 
 python3 tools/navigation/code_lookup.py diagnose src/core/blueprint/annotation.cpp
 ```
 
-`fix-includes` lists the missing and unused includes of a C or C++ file with the change that clangd proposes. It writes nothing, because clangd can propose a private platform header for a name that a public header supplies. Only this command uses strict include checks, and the editor keeps its own settings.
+`fix-includes` lists the missing and unused includes of a C or C++ file with the change that clangd proposes. It writes nothing, because clangd can propose a private platform header for a name that a public header supplies. Both diagnostic commands use a temporary clangd configuration with strict include checks. Only `fix-includes` reports those findings. The editor keeps its own settings.
 
 ```sh
 python3 tools/navigation/code_lookup.py fix-includes src/protocol/net/http_door.cpp
