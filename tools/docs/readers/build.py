@@ -280,6 +280,7 @@ def instrument_inputs(root: Path) -> Table:
     helper = "sdk/instrument/cmake/CaliperAddInstrument.cmake"
     stack = "cmake/CaliperUiStack.cmake"
     libraries = dict(sdk_libraries(root, cmake, alias))
+    # The SDK helper links the installed, namespaced dependencies privately to each instrument.
     links, = (items for target, scope, *items in calls(root / helper, "target_link_libraries")
               if target == "${target}" and scope == "PRIVATE" and any("::" in item for item in items))
     _, include = sdk_headers(root / cmake)
@@ -293,6 +294,7 @@ def instrument_inputs(root: Path) -> Table:
 def renderer_selection(root: Path) -> Table:
     native = ["CMakeLists.txt", "src/runtime/renderer/CMakeLists.txt"]
     web = Path("web/wasm/CMakeLists.txt")
+    # Native builds link platform backends into libcaliper. WebAssembly declares its renderer in the view layer.
     platforms = {}
     for source in native:
         links = {item for name, *items in calls(root / source, "target_link_libraries")
@@ -559,6 +561,7 @@ def python_extensions(root: Path) -> Table:
     netio = python.parent / "netio/module.cmake"
     with (root / packages.PYPROJECT_REL).open("rb") as source:
         wheel = tomllib.load(source)["tool"]["scikit-build"]
+    # The wheel declares one package. Its build targets select which native extensions ship with it.
     package, = wheel["wheel"]["packages"]
     variables = {"CMAKE_CURRENT_LIST_DIR": netio.parent.as_posix()}
     for name, value in calls(root / netio, "set"):
@@ -599,6 +602,7 @@ def write_command(root: Path, program: str) -> tuple[str, ast.Module]:
              if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute)
              and node.func.attr == "add_argument" and node.args
              and isinstance(node.args[0], ast.Constant) and node.args[0].value == "--write")
+    # The command column follows the interpreter and write option declared by the script.
     interpreter = source.splitlines()[0].removeprefix("#!").split()[-1]
     return f"{interpreter} {program} {flag}", tree
 

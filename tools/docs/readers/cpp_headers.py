@@ -104,6 +104,7 @@ def _declarations(text, owner, section):
 
 
 def _calls(text, owner="", *, constructor=False, section=""):
+    # Only the platform wrapper comparison includes constructors in the public instance interface.
     for declaration in _declarations(text, owner, section):
         if "(" not in declaration or declaration.endswith(("= delete", "= default")):
             continue

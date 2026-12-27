@@ -55,6 +55,7 @@ def viewer_synopsis(text: str) -> list[str]:
 
 def options(syntax: str, source: str, target: str) -> Table:
     # An ellipsis after a placeholder marks repeated operands, not an option value.
+    # Usage declares the option labels. The page supplies the effect of each option.
     labels = re.findall(r"--[\w-]+(?: <[^\s\]]+>(?!\.\.\.))?", syntax)
     if not labels:
         function = "usage()" if source == VIEWER else "usage_text()"

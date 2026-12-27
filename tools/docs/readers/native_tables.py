@@ -96,6 +96,7 @@ def bundle_bounds(root: Path) -> Table:
     defaults = dict(re.findall(r"(?:int|std::size_t)\s+(\w+)\s*=\s*([^;]+);", options))
     rows = []
     for key, value in limits.items():
+        # Each row groups the limits for one part of the context bundle.
         if key == "FragmentBytes":
             bound = f"{byte_size(value)}, at most {int(limits['MaxOtherPanels']):,} other panels"
         elif key == "SourceBytes":
