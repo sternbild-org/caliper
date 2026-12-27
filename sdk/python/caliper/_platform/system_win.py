@@ -8,6 +8,16 @@ from .system_other import (
 )
 
 
+def socket_error_text(error: OSError) -> str:
+    return f"socket error {error.winerror or error.errno}"
+
+
+def peak_resident_bytes() -> int:
+    import psutil
+    info = psutil.Process().memory_info()
+    return int(getattr(info, "peak_wset", info.rss))
+
+
 def app_folder(home, env, fallback):
     # The agent and the sender have distinct defaults when APPDATA is absent.
     return os.path.join(env.get("APPDATA") or fallback(), "Caliper")

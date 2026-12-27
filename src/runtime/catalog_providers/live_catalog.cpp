@@ -1382,6 +1382,9 @@ std::size_t LiveCatalog::track_series(SeriesTrack& t, const ViewFrame& f, const 
     t.updates = f.updates;
     t.values.assign(data, data + look.count);
     t.stamps.assign(stamps, stamps + look.count);
+    // Equal counts rule out omissions. A shorter list of steps can also mean duplicate stamps.
+    t.missing_stamp = t.steps.size() < t.stamps.size() &&
+                      std::find(t.stamps.begin(), t.stamps.end(), absent) != t.stamps.end();
     return from;
 }
 
@@ -1413,6 +1416,10 @@ std::map<std::string, std::string> LiveCatalog::keep_steps(
             note = "The history before step " + std::to_string(*kept.first_kept) +
                    " is unavailable, because the stream holds only the newest " + std::to_string(t.total - t.first) +
                    " values of the series.";
+        }
+        if (t.missing_stamp) {
+            if (!note.empty()) note += ' ';
+            note += "Step history omits some values because they have no step stamp.";
         }
     };
     // Both lists are in that order and point into the frame's list of views.

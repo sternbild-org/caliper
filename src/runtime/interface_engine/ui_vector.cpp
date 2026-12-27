@@ -16,7 +16,6 @@
 namespace caliper_ui {
 namespace {
 
-constexpr float kHalfPi = 1.57079265358979323846f;
 // Ten halvings give a curve at most 1,024 lines, also when its points never come near a line.
 constexpr int kMaxCurveDepth = 10;
 

@@ -144,6 +144,9 @@ At a workspace change and at quit, the frame thread submits `session.close`. It 
 | Home or replacement of a library instrument (`leave_instrument_page`) | The jobs of this instance, then the instance | The app draws frames until the last callback returns. Other owners can still start jobs. An open that waits for cleanup reports `PENDING`. |
 | Stand-in host at a signal | Queue, server, session | None. The main thread submits the close as a queue item and waits for the drain thread, which draws no frame. |
 | Shot mode | Caliper API, session, blueprint page, host jobs, instruments, services, renderer | The joins of Caliper API when enabled, the session, and host jobs. Shot mode has no chat agent, probes, or network sources. |
+| Embed host (`caliper_core_shutdown` in `src/runtime/embed/embed_core.cpp`) | Host jobs, instruments, live sources, views, services, renderer, UI contexts | The join of each host job |
+
+The step for the services closes the three DuckDB stores of the process, for metrics, artifacts and data. It is their only end. The store objects have no static destructor, because the DuckDB close reads `thread_local` objects, and at exit the runtime destroys them first. A process that ends without this step leaves the write-ahead log of each database. The next open applies it.
 
 At quit the app also draws frames until the instrument processes end and the worker for recent workspaces completes its updates.
 

@@ -18,7 +18,7 @@ use naga::valid::{Capabilities, ModuleInfo, ValidationFlags, Validator};
 use naga::{AddressSpace, Binding as IoBinding, ImageClass, Interpolation, Sampling, ScalarKind, ShaderStage, SourceLocation, TypeInner};
 
 const ABI_VERSION: u32 = 4;
-const NAGA_VERSION: &CStr = c"30.0.2";
+const NAGA_VERSION: &CStr = c"31.0.1";
 
 const STATUS_OK: i32 = 0;
 const STATUS_ARGUMENT: i32 = 1;
@@ -177,7 +177,7 @@ struct Entry {
     name: CString,
     stage: ShaderStage,
     workgroup_size: [u32; 3],
-    workgroup_memory: u32,   // bytes of the var<workgroup> declarations that the entry point uses
+    workgroup_memory: u32,   // bytes of the var<workgroup> declarations that the entry point uses, as WebGPU counts them
     io: Vec<Io>,
 }
 
@@ -375,8 +375,11 @@ fn create(source: &[u8], mut options: Options, keep: Option<&str>) -> Result<Mod
         message: e.message().to_string(),
         report: e.emit_to_string(text),
     })?;
-    let mut validator = Validator::new(ValidationFlags::all(), Capabilities::default());
-    let validation = |e: naga::WithSpan<naga::valid::ValidationError>| Failure {
+    // WGSL has linear interpolation, and Metal and Vulkan provide it. Naga puts it behind a
+    // capability because GLSL ES, which this library does not write, has no such qualifier.
+    let capabilities = Capabilities::default() | Capabilities::LINEAR_INTERPOLATION;
+    let mut validator = Validator::new(ValidationFlags::all(), capabilities);
+    let validation = |e: Box<naga::WithSpan<naga::valid::ValidationError>>| Failure {
         status: STATUS_VALIDATION,
         location: e.location(text),
         message: e.as_inner().to_string(),
@@ -509,7 +512,8 @@ fn create(source: &[u8], mut options: Options, keep: Option<&str>) -> Result<Mod
         let mut bytes: u64 = 0;
         for (handle, var) in module.global_variables.iter() {
             if var.space == AddressSpace::WorkGroup && !ep_info[handle].is_empty() {
-                bytes = bytes.saturating_add(layouter[var.ty].size as u64);
+                // WebGPU counts each variable rounded up to 16 bytes (createComputePipeline).
+                bytes = bytes.saturating_add(u64::from(layouter[var.ty].size).next_multiple_of(16));
             }
         }
         e.workgroup_memory = u32::try_from(bytes).unwrap_or(u32::MAX);
@@ -622,7 +626,7 @@ fn spirv_of(m: &Module, name: *const c_char, stage: i32) -> Result<Vec<u8>, Fail
     let mut binding_map = spv::BindingMap::default();
     for (_, var) in m.module.global_variables.iter() {
         if let Some(rb) = var.binding {
-            binding_map.insert(rb, spv::BindingInfo { descriptor_set: rb.group, binding: rb.binding, binding_array_size: None });
+            binding_map.insert(rb, spv::BindingInfo { descriptor_set: rb.group, binding: rb.binding, ..Default::default() });
         }
     }
     let options = spv::Options {
@@ -1197,6 +1201,10 @@ fn second(@builtin(local_invocation_index) i: u32, @builtin(global_invocation_id
         assert_eq!(bytes("first"), 0);
         // second alone uses shared_sum, an array of 64 u32.
         assert_eq!(bytes("second") as usize, 64 * std::mem::size_of::<u32>());
+        // WebGPU rounds each variable up to 16 bytes: 16 for a and 32 for b.
+        let two = "var<workgroup> a: u32;\nvar<workgroup> b: array<u32, 5>;\n@compute @workgroup_size(1) fn run() { a = b[0]; }";
+        let m = module_keeping(two, None).unwrap_or_else(|f| panic!("{}", f.report));
+        assert_eq!(m.entries[0].workgroup_memory, 48);
     }
 
     #[test]

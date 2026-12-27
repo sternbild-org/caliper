@@ -8,8 +8,9 @@ on:
                    '.github/workflows/pages.yml']
   merge_group:
   pull_request:
-    # A draft starts no Mac job, because all pull requests share the hosted runners. The change to
-    # ready starts them on the same revision.
+    # A pull request starts no Mac job of this workflow, because all pull requests share the hosted Mac
+    # runners. The merge group runs the Mac shards. The change of a draft to ready starts the run again,
+    # and the required checks then report.
     types: [opened, synchronize, reopened, ready_for_review]
   workflow_dispatch:
 permissions:
@@ -27,17 +28,12 @@ env:
 jobs:
   scope:
     name: scope
-    runs-on: ubuntu-latest  # Only Git and Python are needed for the path check.
-    outputs:
-      native: ${{ steps.decide.outputs.native }}
-    steps:
-      # Checkout v7 supplies the merge commit and, with full history, its event base.
-      - uses: actions/checkout@v7
-        with:
-          fetch-depth: 0
-          persist-credentials: false
-      - id: decide
-        uses: ./.github/actions/native-scope
+    permissions:
+      contents: read  # Build compares the checkout with the event base.
+      actions: read  # GitHub Actions REST requires read access to verify a push.
+    uses: ./.github/workflows/queue.yml
+    with:
+      native: true  # Keep the native-scope exclusions for reviews and merge groups.
 
   # Each sanitizer runs on more than one Mac. The main shard has the CPU suites and the general GPU suites, and
   # the blueprint shard has the serial blueprint_runtime suites. Run 51638784840 had both ASan parts in one job:
@@ -46,8 +42,9 @@ jobs:
   # archives of the compiler cache and of the dependency sources.
   asan-all:
     needs: scope
-    # Report failed scope, but leave superseded runs cancelled.
-    if: &shard-check ${{ !cancelled() && github.event.pull_request.draft != true && needs.scope.outputs.native != 'false' }}
+    # Report failed scope, but leave superseded runs cancelled. A pull request skips the Mac shards. Its
+    # merge group runs them on the combined revision, thus each change passes them once before main.
+    if: &shard-check ${{ !cancelled() && github.event_name != 'pull_request' && needs.scope.outputs.native != 'false' }}
     strategy:
       fail-fast: false  # A finding in one shard must not hide the findings of the other shard.
       matrix:
@@ -79,7 +76,8 @@ jobs:
         with:
           torch-version: ${{ env.ACCEPTANCE_TORCH_VERSION }}
       # Each build directory has its own Cargo target. The lock file fixes the crate set.
-      - uses: ./.github/actions/main-cache
+      - id: cargo
+        uses: ./.github/actions/main-cache
         with:
           path: |
             ~/.cargo/registry/index
@@ -198,6 +196,13 @@ jobs:
       - name: Warn about a failed diagnostic upload
         if: ${{ !cancelled() && steps.upload.outcome == 'failure' }}
         run: echo "::warning title=Sanitizer artifacts::Upload failed for sanitizer-$SANITIZER-$SHARD. See the job log and summary."
+      # main-cache requests a handoff only for a queue miss after the job populates the cache.
+      # As for compiler objects, all shards share a key and the main shard supplies it.
+      - if: env.SHARD == 'main' && steps.cargo.outputs.handoff-key != ''
+        uses: ./.github/actions/save-cache
+        with:
+          key: ${{ steps.cargo.outputs.handoff-key }}
+          path: ${{ steps.cargo.outputs.path }}
       - uses: ./.github/actions/native-sources
         with:
           mode: save
@@ -317,19 +322,24 @@ jobs:
     # revision end.
     name: ${{ github.event.pull_request.draft && 'asan-draft' || 'asan' }}
     needs: [scope, asan-all, linux-asan]
-    if: &required-check ${{ !cancelled() && github.event.pull_request.draft != true }}
+    # The queue already joined the results on a verified push. Reviews and merge groups keep both required joins.
+    if: &required-check ${{ !cancelled() && github.event.pull_request.draft != true && needs.scope.outputs.passed != 'true' }}
     runs-on: ubuntu-latest  # This job compares statuses without a native toolchain.
     steps:
       - name: Require both ASan shards and the Linux job
         env:
+          EVENT: ${{ github.event_name }}
           SCOPE: ${{ needs.scope.result }}
           NATIVE: ${{ needs.scope.outputs.native }}
           MAC: ${{ needs.asan-all.result }}  # The joint result of both shards.
           LINUX: ${{ needs.linux-asan.result }}
-        # Only a positive docs-only result skips these jobs.
+        # Only a positive docs-only result skips these jobs. A pull request also skips the Mac shards.
+        # On each other event a skipped Mac shard of a native change fails this check.
         run: |
+          mac=success
+          if [ "$EVENT" = pull_request ]; then mac=skipped; fi
           case "$SCOPE/$NATIVE/$MAC/$LINUX" in
-            success/true/success/success|success/false/skipped/skipped) ;;
+            "success/true/$mac/success"|success/false/skipped/skipped) ;;
             *) exit 1 ;;
           esac
 
@@ -341,13 +351,17 @@ jobs:
     steps:
       - name: Require the TSan shards and the Linux job
         env:
+          EVENT: ${{ github.event_name }}
           SCOPE: ${{ needs.scope.result }}
           NATIVE: ${{ needs.scope.outputs.native }}
           MAC: ${{ needs.tsan-all.result }}  # The joint result of the three shards.
           LINUX: ${{ needs.linux-tsan.result }}
-        # Only a positive docs-only result skips these jobs.
+        # Only a positive docs-only result skips these jobs. A pull request also skips the Mac shards.
+        # On each other event a skipped Mac shard of a native change fails this check.
         run: |
+          mac=success
+          if [ "$EVENT" = pull_request ]; then mac=skipped; fi
           case "$SCOPE/$NATIVE/$MAC/$LINUX" in
-            success/true/success/success|success/false/skipped/skipped) ;;
+            "success/true/$mac/success"|success/false/skipped/skipped) ;;
             *) exit 1 ;;
           esac

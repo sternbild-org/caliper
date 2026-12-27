@@ -103,7 +103,7 @@ class _HostedPresetsMixin:
                     self._in_refresh = True
                     try:
                         response = self.service._retrace(
-                            {"prompt": dallas_prompt, "show_more": bool(self.show_more.value)},
+                            {"prompt": dallas_prompt},
                             self.controls.n,
                         )
                         if response is not None and response[0] == "error":

@@ -429,7 +429,6 @@ CODES: dict[str, str] = {
     "program.unavailable": "program.unavailable",
     "program.unknown_input": "program.unknown_input",
     "program.unknown_resource": "program.unknown_resource",
-    "program.workgroup_memory": "program.workgroup_memory",
     "program.writes_input": "program.writes_input",
     "query.timeout": "query.timeout",
     "resolve.bad_transform": "resolve.bad_transform",
@@ -1000,7 +999,6 @@ PROGRAM_UI_OVER_MEMORY = "program.ui_over_memory"
 PROGRAM_UNAVAILABLE = "program.unavailable"
 PROGRAM_UNKNOWN_INPUT = "program.unknown_input"
 PROGRAM_UNKNOWN_RESOURCE = "program.unknown_resource"
-PROGRAM_WORKGROUP_MEMORY = "program.workgroup_memory"
 PROGRAM_WRITES_INPUT = "program.writes_input"
 QUERY_TIMEOUT = "query.timeout"
 RESOLVE_BAD_TRANSFORM = "resolve.bad_transform"

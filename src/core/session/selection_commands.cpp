@@ -419,7 +419,9 @@ CommandOutput annotation_pick(const CommandContext& ctx, InteractiveContext& ic)
             event.kind = EventKind::pick;
             event.panel = panel_id;
             event.origin = command_origin_name(ctx.invocation.origin);
-            event.fields = json{{"annotation", id}, {"position", json::array({args.at("x"), args.at("y")})}};
+            const auto& x = args.at("x");
+            const auto& y = args.at("y");
+            event.fields = json{{"annotation", id}, {"position", json::array({x, y})}, {"fields", {{"x", x}, {"y", y}}}};
             ic.events->push(std::move(event));
         }
         return CommandOutput::ok(json::object());

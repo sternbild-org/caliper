@@ -4,7 +4,7 @@
 // The WGSL of the program colormap_probe, assembled from
 //   src/gpu/shaders/common/colormap.wgsl
 //   src/gpu/shaders/tests/colormap_probe.wgsl
-// Translated with Naga 30.0.2.
+// Translated with Naga 31.0.1.
 
 #pragma once
 
