@@ -32,7 +32,8 @@ runs:
       env:
         ACCEPTANCE_TORCH_VERSION: ${{ inputs.torch-version }}
       run: |
-        uv venv --seed --python "$(which python3)" "$RUNNER_TEMP/acceptance-py"
+        # Use the interpreter from setup-python. The CMake test commands use this path under RUNNER_TEMP.
+        uv venv --python "$(which python3)" "$RUNNER_TEMP/acceptance-py"
         uv pip install --python "$RUNNER_TEMP/acceptance-py/bin/python" \
           -r pyproject.toml --extra test --extra examples "torch==$ACCEPTANCE_TORCH_VERSION" nanobind
         "$RUNNER_TEMP/acceptance-py/bin/python" - <<'PY'
