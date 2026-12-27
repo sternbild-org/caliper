@@ -1,0 +1,145 @@
+// The host starts and stops one Linux sampler. It borrows the store until
+// stop joins the thread. Each unavailable counter leaves a gap in its series.
+#include "core/platform/feed_provider.h"
+#include "core/platform/system_feed.h"
+#include "protocol/base/machine_budget.h"
+
+#include <array>
+#include <chrono>
+#include <cstdio>
+#include <exception>
+#include <fstream>
+#include <functional>
+#include <future>
+#include <optional>
+#include <sstream>
+#include <string>
+#include <thread>
+
+namespace caliper_host {
+namespace {
+
+// registry/limits.toml, telemetry_feed_ring and telemetry_feed_period_ms.
+// These match the Mac feed and retain more than six minutes at 10 Hz.
+constexpr uint32_t kRingCapacity = 4096;
+constexpr int kPeriodMs = 100;
+
+// The aggregate cpu line of /proc/stat includes guest ticks in user and nice.
+enum CpuField { User, Nice, System, Idle, IoWait, Irq, SoftIrq, Steal, FieldCount };
+using CpuTicks = std::array<uint64_t, FieldCount>;
+
+std::optional<CpuTicks> read_cpu() {
+    std::ifstream stat("/proc/stat");
+    std::string line;
+    if (!std::getline(stat, line)) return std::nullopt;
+    std::istringstream fields(line);
+    std::string field;
+    if (!(fields >> field) || field != "cpu") return std::nullopt;
+    CpuTicks ticks;
+    for (auto& tick : ticks) {
+        if (!(fields >> field)) return std::nullopt;
+        // Procfs uses the same unsigned decimal format for ticks and memory.
+        const auto value = parse_linux_memory_value(field);
+        if (!value) return std::nullopt;
+        tick = *value;
+    }
+    return ticks;
+}
+
+std::optional<float> utilization(const CpuTicks& before, const CpuTicks& after) {
+    double busy = 0, total = 0;
+    for (size_t i = 0; i < after.size(); ++i) {
+        // Counters can go backwards, in particular iowait. Discard this interval.
+        if (after[i] < before[i]) return std::nullopt;
+        const auto delta = after[i] - before[i];
+        total += delta;
+        // Idle CPUs, I/O waits and time taken by the hypervisor do no local work.
+        if (i != Idle && i != IoWait && i != Steal) busy += delta;
+    }
+    if (total == 0) return std::nullopt;
+    return static_cast<float>(100 * busy / total);
+}
+
+std::optional<float> read_memory() {
+    // MemAvailable includes reclaimable pages. Use the host totals from one
+    // report because the process memory budget can have a separate cgroup cap.
+    std::ifstream info("/proc/meminfo");
+    std::optional<uint64_t> total, available;
+    std::string line;
+    while (std::getline(info, line)) {
+        std::istringstream fields(line);
+        std::string key, value, unit;
+        if (!(fields >> key) || (key != "MemTotal:" && key != "MemAvailable:")) continue;
+        if (!(fields >> value >> unit) || unit != "kB") return std::nullopt;
+        const auto amount = parse_linux_memory_value(value);
+        if (!amount) return std::nullopt;
+        if (key == "MemTotal:") total = amount;
+        else available = amount;
+        if (total && available) break;
+    }
+    if (!total || !*total || !available || *available > *total) return std::nullopt;
+    return static_cast<float>(100.0 * (*total - *available) / *total);
+}
+
+struct Provider {
+    std::promise<void> stop;
+    std::thread sampler;
+
+    void shutdown() {
+        if (!sampler.joinable()) return;
+        stop.set_value();
+        sampler.join();
+    }
+
+    ~Provider() { shutdown(); }
+};
+
+Provider& provider() {
+    // Construct after the host store so the sampler also stops first at exit.
+    static Provider instance;
+    return instance;
+}
+
+void sample(FeedStore& store, std::optional<CpuTicks> cpu, bool memory, std::future<void> stop) try {
+    using namespace std::chrono;
+    // The first CPU percentage needs a full interval after the baseline.
+    while (stop.wait_for(milliseconds(kPeriodMs)) == std::future_status::timeout) {
+        const auto time = duration_cast<nanoseconds>(steady_clock::now().time_since_epoch()).count();
+        if (cpu) {
+            if (auto ticks = read_cpu()) {
+                if (auto value = utilization(*cpu, *ticks))
+                    store.push(system_feed::cpu.id, time, *value);
+                cpu = ticks;
+            }
+        }
+        if (memory) {
+            if (auto value = read_memory())
+                store.push(system_feed::memory.id, time, *value);
+        }
+    }
+} catch (const std::exception& error) {
+    std::fprintf(stderr, "[feed] Linux sampler stopped: %s\n", error.what());
+}
+} // namespace
+
+void feed_provider_start(FeedStore& store) try {
+    auto& current = provider();
+    if (current.sampler.joinable()) return;
+
+    auto cpu = read_cpu();
+    const bool memory = read_memory().has_value();
+    if (!cpu && !memory) return;
+    system_feed::register_channels(store, kRingCapacity, kPeriodMs, {
+        {system_feed::cpu, cpu.has_value()},
+        {system_feed::memory, memory},
+    });
+    current.stop = std::promise<void>{};
+    current.sampler = std::thread(sample, std::ref(store), cpu, memory, current.stop.get_future());
+} catch (const std::exception& error) {
+    std::fprintf(stderr, "[feed] Linux sampler could not start: %s\n", error.what());
+}
+
+void feed_provider_stop() {
+    provider().shutdown();
+}
+} // namespace caliper_host

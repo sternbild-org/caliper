@@ -246,6 +246,7 @@ class = "tuning"
 value = 4096
 copies = [
     { file = "src/core/platform/feed_provider_mac.mm", pattern = 'constexpr uint32_t kRingCapacity = (?P<value>\d+);' },
+    { file = "src/core/platform/feed_procfs_linux.cpp", pattern = 'constexpr uint32_t kRingCapacity = (?P<value>\d+);' },
     { file = "src/core/platform/feed_provider_win.cpp", pattern = 'constexpr uint32_t kRingCapacity = (?P<value>\d+);' },
 ]
 
@@ -4807,6 +4808,7 @@ class = "tuning"
 value = 100
 copies = [
     { file = "src/core/platform/feed_provider_mac.mm", pattern = 'constexpr int\s+kPeriodMs\s*=\s*(?P<value>\d+);' },
+    { file = "src/core/platform/feed_procfs_linux.cpp", pattern = 'constexpr int\s+kPeriodMs\s*=\s*(?P<value>\d+);' },
     { file = "src/core/platform/feed_provider_win.cpp", pattern = 'constexpr int\s+kPeriodMs\s*=\s*(?P<value>\d+);' },
 ]
 
