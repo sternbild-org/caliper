@@ -331,7 +331,7 @@ InlineButtonState draw_node_live_button(const std::string& name, ImDrawList* dl,
     st.rect = ImRect(ImGui::GetItemRectMin(), ImGui::GetItemRectMax());
     st.hovered = ImGui::IsItemHovered();
     st.active = ImGui::IsItemActive();
-    st.clicked = enabled && caliper_ui::pressed(name, raw_click);
+    st.clicked = caliper_ui::pressed(name, enabled && raw_click, enabled);
 
     ImU32 fill = active_state ? sternbild::col::selection_surface : look.ground;
     ImU32 outline = !enabled ? look.rule_faint : active_state ? sternbild::col::live_mark : look.rule;

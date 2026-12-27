@@ -89,7 +89,7 @@ jobs:
             ~/.cargo/registry/index
             ~/.cargo/registry/cache
             cmake-build-release/caliper-wgsl/source/cargo-target
-          key: caliper-wgsl-source-macos-arm64-${{ hashFiles('tools/shaders/caliper-wgsl/Cargo.lock') }}
+          key: caliper-wgsl-source-macos-arm64-${{ hashFiles('src/compute/wgsl/Cargo.lock') }}
       # The Metal backend is Objective-C++, so the OBJC/OBJCXX launchers are set as well.
       # The core build compiles no instruments. The caliper_sdk_install test installs
       # the SDK and builds a copy of examples/hello_world in CALIPER_SDK_PROBE_DIR,
@@ -560,7 +560,7 @@ jobs:
             ~/.cargo/registry/index
             ~/.cargo/registry/cache
             cmake-build-debug/caliper-wgsl/source/cargo-target
-          key: caliper-wgsl-source-macos-arm64-debug-${{ hashFiles('tools/shaders/caliper-wgsl/Cargo.lock') }}
+          key: caliper-wgsl-source-macos-arm64-debug-${{ hashFiles('src/compute/wgsl/Cargo.lock') }}
       # CMake needs a separate cache launcher for each language, including Objective-C++ for Metal.
       - name: Build Debug Preset
         run: |
@@ -1026,7 +1026,7 @@ jobs:
         env: *offline
         run: >-
           cmake --build "$BUILD_DIR" --target caliper caliper_cli_tests caliper_stores_tests
-          caliper_platform_tests caliper_machine_budget_tests
+          caliper_platform_tests caliper_machine_budget_tests caliper_system_tests caliper_gfx_cuda_tests
           caliper_builder_subprocess_tests caliper_cpp_wire_tests caliper_cpp_controls_tests
           caliper_builder_agent_secret_service_tests caliper_thread_stacks_tests caliper_wgsl_tests
       # Save after compilation because later test failures leave valid objects.
@@ -1049,8 +1049,9 @@ jobs:
             "$@" | tee "$job/doctest.log"
             grep -E '^\[doctest\] test cases: +[1-9][0-9]* *\|' "$job/doctest.log"
           }
-          # Only Linux builds the setup, sensor, pressure and pipe cases in these suites.
-          ctest --test-dir "$BUILD_DIR" --no-tests=error --output-on-failure --output-junit "$RUNNER_TEMP/ctest-junit/modules.xml" -R '^(caliper_(cli|platform|machine_budget)_tests|builder_subprocess)$'
+          # Only Linux builds the setup, sensor, pressure and pipe cases in these suites, and the
+          # CUDA backend cases, which use a recording adapter and need no device.
+          ctest --test-dir "$BUILD_DIR" --no-tests=error --output-on-failure --output-junit "$RUNNER_TEMP/ctest-junit/modules.xml" -R '^(caliper_(cli|platform|machine_budget|system|gfx_cuda)_tests|builder_subprocess)$'
           check_cases "$BUILD_DIR/caliper_stores_tests" '--test-case=metrics*'
           check_cases "$BUILD_DIR/cpp/tests/caliper_cpp_wire_tests" '--test-case=wire golden fixtures*,wire golden invalid fixtures*,program rate*'
           ctest --test-dir "$BUILD_DIR" --no-tests=error --output-on-failure --output-junit "$RUNNER_TEMP/ctest-junit/controls.xml" -R '^caliper_cpp_controls_tests$'

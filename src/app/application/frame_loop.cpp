@@ -442,12 +442,10 @@ void CaliperApp::run(const caliper_host::StopRequest& stop) {
         }
         show_alive_host();
 
-        const bool draw_live_ui = ui_driver_ && (page_ == AppPage::Live ||
+        const bool draw_live_ui = ui_driver_ && (page_ == AppPage::Live || ui_driver_->press_step() ||
                                                 (page_ == AppPage::Blueprint && ui_driver_->blueprint_step()));
         if (blueprint_ui_)
-            blueprint_ui_->begin_draw(page_ == AppPage::Blueprint ? "blueprint" :
-                                      page_ == AppPage::Landing ? "landing" :
-                                      page_ == AppPage::Instrument ? "instrument" : "live", *session_);
+            blueprint_ui_->begin_draw(page_name(), *session_);
 
         if (page_ == AppPage::Landing) {
             // The workstation home, identical on every backend. It reads
@@ -506,8 +504,7 @@ void CaliperApp::run(const caliper_host::StopRequest& stop) {
                         // Only a click requests the switch. The normal runner frame opens the live page.
                         ctx.connect_run = [this, id = workspace_run->id] {
                             if (!runner_ || live_.attached()) return;
-                            caliper_builder::Error error;
-                            if (!runner_->control_of(id, &error)) landing_.log("attach failed", id, error.message);
+                            if (const auto error = runner_->show_run(id)) landing_.log("attach failed", id, error.message);
                         };
                     }
                 } else {
@@ -751,7 +748,7 @@ void CaliperApp::run(const caliper_host::StopRequest& stop) {
 
         // The next input pass must see this draw before a deferred action
         // or the next drain can change the page or its session.
-        if (draw_live_ui) ui_driver_->finish_draw(live_.core(), live_.controls());
+        if (draw_live_ui) ui_driver_->finish_draw(live_.core(), live_.controls(), page_name(), open_work());
         if (blueprint_ui_) record_blueprint_ui();
 
         // Deferred Home and Detach of the live page, for the same

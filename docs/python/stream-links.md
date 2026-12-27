@@ -177,7 +177,7 @@ To serve the Caliper Web page from the hub, pass `--assets` with the `_web` fold
 caliper serve --assets "$(python3 -c 'import caliper, os; print(os.path.join(os.path.dirname(caliper.__file__), "_web"))')"
 ```
 
-At startup, the hub writes a mode `0600` hub file (`hub.json` in the app-data folder, or `$CALIPER_HUB_FILE`) holding its address and control token. The printed viewer link has a watch token, which gives only the [right to watch](#rights-of-a-link). Press `Ctrl-C` or send `SIGTERM` to shut the hub down cleanly and remove the hub file while connected scripts continue training.
+At startup, the hub tries to write a mode `0600` hub file (`hub.json` in the app-data folder, or `$CALIPER_HUB_FILE`) with its address and control token. If the write fails, the hub prints a warning and continues, and `caliper.connect()` does not find it ([`caliper serve`](../reference/shot-and-serve-commands.md#caliper-serve)). The printed viewer link has a watch token, which gives only the [right to watch](#rights-of-a-link). Press `Ctrl-C` or send `SIGTERM` to shut the hub down cleanly and remove the hub file while connected scripts continue training.
 
 ### Producer Connection
 
