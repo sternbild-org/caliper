@@ -67,6 +67,25 @@ struct Options {
             ("active", "bool", "true"),
         ])
 
+    def test_constants_keep_the_expression_and_fields_use_the_count(self):
+        self.source(interfaces.CPP, """
+constexpr size_t kDefaultCount = size_t(1) << 4;
+struct Options { size_t count = kDefaultCount; };
+""")
+        self.assertEqual(interfaces.read("constants", self.root).rows, [("kDefaultCount", "size_t(1) << 4")])
+        self.assertEqual(interfaces.read("fields Options", self.root).rows, [("count", "size_t", "16")])
+
+    def test_members_stop_before_method_bodies(self):
+        self.source(interfaces.CPP, """
+struct View {
+    const void* data = nullptr;
+    std::function<View()> copy;
+    int size() const { int local = 0; return local; }
+};
+""")
+        self.assertEqual(interfaces.read("members View", self.root).rows,
+                         [("data", "const void*"), ("copy", "std::function<View()>")])
+
     def test_group_includes_structs_between_its_endpoints_in_declaration_order(self):
         self.source("sdk/cpp/include/caliper/caliper.hpp", """
 struct First { double width = 1.0; };

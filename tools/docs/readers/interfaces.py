@@ -79,27 +79,39 @@ def field_default(kind: str, initializer: str | None) -> str:
     raise ValueError(f"unknown default for {kind}")
 
 
-def fields(header: str, first: str, last: str | None = None) -> Table:
-    """Read a single plain data struct or a contiguous group in the public header."""
-    constants = dict(re.findall(r"^constexpr\s+\w+\s+(\w+)\s*=\s*([^;]+);", header, re.M))
+def constants(header: str) -> dict[str, str]:
+    return dict(re.findall(r"^constexpr\s+\w+\s+(\w+)\s*=\s*([^;]+);", header, re.M))
+
+
+def fields(header: str, first: str, last: str | None = None, *, members=False) -> Table:
+    """Read the data declarations before inline methods, or a group of plain structs."""
+    values = constants(header)
     rows = []
     for match in re.finditer(r"^struct\s+(\w+)\s*\{(.*?)\}\s*;", header, re.M | re.S):
         owner, body = match.groups()
         if not rows and owner != first:
             continue
+        if members and "{" in body:
+            # The first method body follows the last data declaration.
+            body = body.partition("{")[0].rpartition(";")[0]
         for declaration in body.strip().removesuffix(";").split(";"):
-            field = re.fullmatch(r"([\w:]+(?:<[^;{}]+>)?)\s+(\w+)(?:\s*=\s*(.+))?", declaration.strip())
+            field = re.fullmatch(
+                r"((?:const )?[\w:]+(?:<[^;{}]+>)?\*?)\s+(\w+)(?:\s*=\s*(.+))?", declaration.strip()
+            )
             if not field:
                 raise ValueError(f"{CPP}: unsupported {owner} field {declaration.strip()!r}")
             kind, name, initializer = field.groups()
-            if initializer in constants:
+            if members:
+                rows.append((name, kind))
+                continue
+            if initializer in values:
                 # A field count has no byte unit or digit separators.
-                expr = re.sub(r"size_t\((\d+)\)", r"\1", constants[initializer])
+                expr = re.sub(r"size_t\((\d+)\)", r"\1", values[initializer])
                 initializer = eval_cpp_expr(expr).partition(" (")[0].replace(",", "")
             row = (name, kind, field_default(kind, initializer))
             rows.append((owner, *row) if last else row)
         if owner == (last or first):
-            columns = ("Field", "Type", "Default")
+            columns = ("Member", "Type") if members else ("Field", "Type", "Default")
             if last:
                 columns = ("Struct", *columns)
             return Table(columns, rows, [CPP], code=columns)
@@ -175,9 +187,18 @@ def read(name: str, root: Path) -> Table:
             return events(root)
         case ["services" | "catalog" as kind]:
             return services(root, catalog=kind == "catalog")
-        case ["fields" | "methods" as kind, owner]:
+        case ["constants"]:
+            values = constants(strip_comments((root / CPP).read_text(encoding="utf-8")))
+            rows = [(key, value) for key, value in values.items() if key.startswith(("kSeries", "kDefault"))]
+            if not rows:
+                raise ValueError(f"{CPP}: missing series and default constants")
+            columns = ("Constant", "Value")
+            return Table(columns, rows, [CPP], code=columns)
+        case ["fields" | "members" | "methods" as kind, owner]:
             header = strip_comments((root / CPP).read_text(encoding="utf-8"))
-            return methods(header, owner) if kind == "methods" else fields(header, owner)
+            if kind == "methods":
+                return methods(header, owner)
+            return fields(header, owner, members=kind == "members")
         case ["group", first, last]:
             return fields(strip_comments((root / CPP).read_text(encoding="utf-8")), first, last)
         case ["attributes" | "members" as kind, module, owner]:
