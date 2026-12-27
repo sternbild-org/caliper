@@ -339,6 +339,8 @@ public:
     // a bad URL, a host this layer does not resolve, or a socket error;
     // otherwise poll() reports Open or Closed. connect_timeout_ms bounds the
     // complete opening exchange, including the TCP connect and HTTP upgrade.
+    // As in poll(), a negative value leaves the exchange open until a
+    // network event or destruction of the client.
     bool connect(const std::string& url, std::string* err, const std::string& origin = {},
                  const std::vector<std::pair<std::string, std::string>>& extra_headers = {},
                  int connect_timeout_ms = 10000);

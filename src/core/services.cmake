@@ -3,6 +3,7 @@
 include(src/core/workspace/target.cmake)
 # The instrument host converts timestamps even when the builder is off.
 include(src/core/platform/time.cmake)
+include(src/core/platform/signal_handler.cmake)
 add_library(caliper_crash_guard STATIC src/core/platform/crash_guard.cpp)
 if(WIN32)
     target_sources(caliper_crash_guard PRIVATE src/core/platform/crash_guard_win.cpp)
@@ -87,6 +88,10 @@ if(BUILD_TESTS)
     caliper_module_tests(platform KEEP_MAC SOURCES src/core/platform/tests/test_device.cpp
         LIBS caliper_platform caliper_stores)
     caliper_module_gpu_cases(caliper_platform_tests)
+    if(UNIX)
+        target_sources(caliper_platform_tests PRIVATE src/core/platform/tests/test_signal_handler_posix.cpp)
+        target_link_libraries(caliper_platform_tests PRIVATE caliper_signal_handler)
+    endif()
     if(APPLE)
         target_sources(caliper_platform_tests PRIVATE src/core/platform/tests/test_device_mac.cpp)
     else()
@@ -120,11 +125,4 @@ if(BUILD_TESTS)
     caliper_module_tests(stores SOURCES src/core/stores/tests/test_metrics_store.cpp
         src/core/stores/tests/test_feed_store.cpp src/core/stores/tests/test_artifact_store.cpp
         src/core/stores/tests/test_data_store.cpp LIBS caliper_stores caliper_test_run_marker)
-
-    caliper_module_tests(machine_budget KEEP_MAC SOURCES tests/commands/test_machine_budget.cpp
-        LIBS caliper_system)
-    target_include_directories(caliper_machine_budget_tests PRIVATE tests)
-    if(UNIX)
-        target_sources(caliper_machine_budget_tests PRIVATE tests/commands/platform/test_machine_budget_posix.cpp)
-    endif()
 endif()

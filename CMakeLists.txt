@@ -37,6 +37,13 @@ if(CALIPER_STATIC_CRT)
 else()
     set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>DLL")
 endif()
+
+# MSVC reports C1128 when a translation unit needs more sections than the default
+# object format holds. /bigobj selects the format that has room for them.
+if(MSVC)
+    add_compile_options($<$<COMPILE_LANGUAGE:C,CXX>:/bigobj>)
+endif()
+
 set(BUILD_SHARED_LIBS OFF)
 
 # CUDA enabled
@@ -165,7 +172,6 @@ if(NOT CALIPER_TEST_TIMEOUT_SCALE EQUAL 1)
     add_compile_definitions(CALIPER_TEST_TIMEOUT_SCALE=${CALIPER_TEST_TIMEOUT_SCALE})
 endif()
 
-# The runtime WGSL compiler, the imported target caliper::wgsl when its library is present.
 if(BUILD_TESTS)
     enable_testing()
     include(cmake/HeadlessTests.cmake)
@@ -175,8 +181,6 @@ add_subdirectory(src/protocol)
 if(CALIPER_TOP_LAYER STREQUAL "protocol")
     return()
 endif()
-
-include(cmake/CaliperWgsl.cmake)
 
 # ============================================================================
 # Caliper SDK (installable package, in-tree source)
@@ -635,7 +639,7 @@ if(APPLE AND CALIPER_BUILD_VIEWER)
     add_executable(caliper-viewer src/runtime/live/viewer_main.mm)
     set_source_files_properties(src/runtime/live/viewer_main.mm
         PROPERTIES COMPILE_OPTIONS "-fobjc-arc")
-    target_link_libraries(caliper-viewer PRIVATE libcaliper caliper::sdk
+    target_link_libraries(caliper-viewer PRIVATE libcaliper caliper::sdk caliper_signal_handler
         "-framework Cocoa" "-framework QuartzCore" "-framework Metal")
     set_target_properties(caliper-viewer PROPERTIES
         CXX_STANDARD 17 CXX_STANDARD_REQUIRED ON
@@ -643,7 +647,7 @@ if(APPLE AND CALIPER_BUILD_VIEWER)
 
     if(BUILD_TESTS)
         caliper_module_tests(viewer_stop KEEP_MAC SOURCES src/runtime/live/tests/test_viewer_stop.mm
-            LIBS libcaliper caliper::sdk "-framework Cocoa" "-framework QuartzCore" "-framework Metal")
+            LIBS libcaliper caliper::sdk caliper_signal_handler "-framework Cocoa" "-framework QuartzCore" "-framework Metal")
         set_source_files_properties(src/runtime/live/tests/test_viewer_stop.mm PROPERTIES COMPILE_OPTIONS "-fobjc-arc")
         set_target_properties(caliper_viewer_stop_tests PROPERTIES OBJCXX_STANDARD 17 OBJCXX_STANDARD_REQUIRED ON)
     endif()
@@ -949,7 +953,7 @@ target_include_directories(caliper PRIVATE ${THIRD_PARTY_DIR}/stb)
 # caliper_host_lib + ui_stack + the per-OS renderer backend) plus the UI/platform
 # libs it uses directly (imgui/glfw/implot chrome).
 target_link_libraries(caliper PRIVATE caliper_shortcuts caliper_desktop_settings caliper_demo_workspace caliper_process_start
-    libcaliper caliper_api caliper_cli caliper_blueprint_page caliper_audio_engine ${CALIPER_WINDOW_LIBS})
+    libcaliper caliper_api caliper_cli caliper_signal_handler caliper_blueprint_page caliper_audio_engine ${CALIPER_WINDOW_LIBS})
 if(WIN32)
     target_sources(caliper PRIVATE src/app/api/platform/startup_win.cpp)
 else()
@@ -1048,6 +1052,25 @@ if(BUILD_TESTS)
     include(src/core/cmake/CaliperOfflineTests.cmake)
     caliper_offline_tests()
     add_subdirectory(tests)
+    if(TARGET caliper_pages_tests)
+        target_sources(caliper_pages_tests PRIVATE src/app/pages/tests/test_stream_status.cpp)
+        if(APPLE)
+            target_sources(caliper_pages_tests PRIVATE
+                src/app/pages/tests/platform/test_session_rows_mac.cpp)
+        endif()
+    endif()
+    # Only the Mac and Linux display builds supply the network source in libcaliper.
+    if(APPLE OR (CMAKE_SYSTEM_NAME STREQUAL "Linux" AND TARGET caliper_vulkan_backend))
+        if(TARGET caliper_live_controls_tests AND CALIPER_WITH_BUILDER)
+            # The hidden app and the scripted input driver exercise the frame thread together.
+            target_sources(caliper_live_controls_tests PRIVATE tests/interface/test_stream_attach.cpp)
+            target_link_libraries(caliper_live_controls_tests PRIVATE nlohmann_json::nlohmann_json)
+        endif()
+        if(TARGET caliper_embed_tests)
+            target_sources(caliper_embed_tests PRIVATE
+                tests/interface/test_eval_reconnect.cpp tests/interface/test_stream_start.cpp)
+        endif()
+    endif()
 
     # caliper_sdk_install: install the SDK component and build the probe and a
     # copy of examples/hello_world against it, using only find_package(caliper-sdk),
@@ -1262,7 +1285,7 @@ if(TARGET caliper_builder_session)
         if(TARGET caliper_net AND (APPLE OR (CMAKE_SYSTEM_NAME STREQUAL "Linux" AND TARGET caliper_vulkan_backend)))
             add_executable(caliper-attention-producer tests/support/live_attention_producer.cpp
                 src/runtime/live/stream_url.cpp)
-            target_link_libraries(caliper-attention-producer PRIVATE caliper_net)
+            target_link_libraries(caliper-attention-producer PRIVATE caliper_net caliper_signal_handler)
             target_include_directories(caliper-attention-producer PRIVATE ${CMAKE_SOURCE_DIR}/src ${CMAKE_SOURCE_DIR}/tests)
             set_target_properties(caliper-attention-producer PROPERTIES CXX_STANDARD 17 CXX_STANDARD_REQUIRED ON)
             add_executable(caliper_app_live_tests tests/interface/test_app_live.cpp)

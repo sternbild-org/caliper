@@ -78,8 +78,8 @@ function catchError(fn: () => unknown): unknown {
 }
 
 test('the 3.2 golden frames are there', () => {
-  // The fixture is fixed: tests/support/fixtures/wire_v3/v3_2 holds 204 frames.
-  expect(names.length).toBe(204);
+  // The fixture is fixed: tests/support/fixtures/wire_v3/v3_2 holds 205 frames.
+  expect(names.length).toBe(205);
   expect(names).toContain('scene_update_mesh');
   expect(names).toContain('scene_transforms_stamps');
   expect(typeName(0x70)).toBe('scene_update');
@@ -194,8 +194,8 @@ for (const name of names) {
 
 test('refuses every invalid 3.2 frame as expect.json says', () => {
   const expected: Record<string, { reason?: string; close_code?: number; error?: string }> = JSON.parse(fs.readFileSync(path.join(dir, 'invalid', 'expect.json'), 'utf8'));
-  // The fixture's v3_2/invalid/expect.json names 254 invalid frames.
-  expect(Object.keys(expected).length).toBe(254);
+  // The fixture's v3_2/invalid/expect.json names 255 invalid frames.
+  expect(Object.keys(expected).length).toBe(255);
   for (const [file, want] of Object.entries(expected)) {
     const buf = read('invalid', file);
     if (want.error === undefined) {

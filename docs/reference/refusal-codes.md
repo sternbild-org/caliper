@@ -239,7 +239,7 @@ Codes under `caliper.*` originate from `sdk/python/caliper/agent/caliper_api.py`
 | `caliper.bad_image` | `sdk/python/caliper/agent/caliper_api.py` | The Caliper AI client receives an invalid PNG payload from frame capture. |
 | `caliper.bad_response` | `sdk/python/caliper/agent/caliper_api.py` | The Caliper AI client receives malformed JSON or a non-object command reply. |
 | `caliper.image_too_large` | `sdk/python/caliper/agent/caliper_api.py` | The captured PNG image exceeds the Caliper AI client size cap. |
-| `caliper.no_api_file` | `sdk/python/caliper/agent/caliper_api.py` | The Caliper AI client finds no `api.json` file on disk. |
+| `caliper.no_api_file` | `sdk/python/caliper/agent/caliper_api.py` | The Caliper AI client finds no file at the path of `api.json`, or it cannot read the file. In the first case, Caliper API does not run, or it runs and could not write the file. |
 | `caliper.no_command_layer` | `sdk/python/caliper/agent/caliper_api.py` | Caliper API returns HTTP 404 on the command endpoint. |
 | `caliper.not_loopback` | `sdk/python/caliper/agent/caliper_api.py` | The server address inside `api.json` is not a loopback address. |
 | `caliper.response_too_large` | `sdk/python/caliper/agent/caliper_api.py` | The HTTP response body exceeds the Caliper AI client byte cap. |
@@ -576,7 +576,7 @@ Codes under `mcp.*` originate from `src/agent/mcp/app_client.cpp`.
 | `mcp.forbidden` | `src/agent/mcp/app_client.cpp` | Caliper API refuses the Caliper MCP request with HTTP 403. |
 | `mcp.http_error` | `src/agent/mcp/app_client.cpp` | Caliper API returns an unhandled non-200 HTTP status to Caliper MCP. |
 | `mcp.invalid_result` | `src/agent/mcp/tools.cpp` | Caliper App returns a command result that is neither a JSON object nor an image payload. |
-| `mcp.no_api_file` | `src/agent/mcp/api_file.cpp` | Caliper MCP finds no `api.json` file because Caliper App does not run with `--api`. |
+| `mcp.no_api_file` | `src/agent/mcp/api_file.cpp` | Caliper MCP finds no file at the path of `api.json`. Caliper API does not run, or it runs and could not write the file. |
 | `mcp.no_command_layer` | `src/agent/mcp/app_client.cpp` | The active Caliper App lacks builder support and returns HTTP 404 on command routes. |
 | `mcp.resource_not_found` | `src/agent/mcp/resources.cpp` | The requested MCP resource URI does not exist and maps to JSON-RPC `-32002`. |
 | `mcp.resource_unreadable` | `src/agent/mcp/resources.cpp` | The requested MCP resource file exists on disk, but Caliper MCP cannot read it. |
@@ -750,7 +750,7 @@ Codes under `program.*` originate from `src/compute/programs/sandbox.h`.
 | `program.ui_error` | `src/runtime/interface_engine/ui_vm.cpp` | A sandboxed UI piece raises a runtime Luau error or omits a callable `draw` export. |
 | `program.ui_over_limits` | `src/runtime/interface_engine/ui_vm.cpp` | A sandboxed UI piece frame exceeds a per-frame resource guard: source reads, outbound commands, command arrays and buffers, scene views, source textures and scenes, area depth, or pick masks. |
 | `program.ui_over_memory` | `src/runtime/interface_engine/ui_vm.cpp` | A sandboxed UI piece passes a memory limit: its Luau VM heap, or the native memory of one frame (draw lists, textures, staged scene data, state values). |
-| `program.unavailable` | `src/compute/programs/sandbox.h` | The producer GPU program runtime is closed, unsupported on this platform, or not announced, or the CUDA run-time compiler is absent. |
+| `program.unavailable` | `src/compute/programs/sandbox.h` | The producer runtime is closed, unsupported or unannounced. A required native module or the CUDA run-time compiler can also fail to load. |
 | `program.unknown_input` | `src/compute/programs/sandbox.h` | A program names an input tensor handle or live name absent from the producer runtime. |
 | `program.unknown_resource` | `src/compute/programs/pieces.h` | A pass, pick map, or text table names a resource or target ID absent from the piece. |
 | `program.writes_input` | `src/compute/programs/sandbox.h` | A program declares a training input tensor with write access instead of `var&lt;storage, read&gt;`. |

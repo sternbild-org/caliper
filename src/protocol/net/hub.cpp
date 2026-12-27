@@ -737,14 +737,13 @@ bool write_hub_file(const std::string& path, const std::string& text, std::strin
     const fs::path p(path);
     if (p.has_parent_path()) fs::create_directories(p.parent_path(), ec);
     const std::string tmp = path + ".tmp" + std::to_string(caliper::platform::process_id());
-    if (!write_private_file(tmp, text, err)) return false;
-    fs::rename(tmp, p, ec);
-    if (ec) {
+    if (write_private_file(tmp, text)) {
+        fs::rename(tmp, p, ec);
+        if (!ec) return true;
         fs::remove(tmp, ec);
-        *err = "cannot write " + path;
-        return false;
     }
-    return true;
+    *err = "cannot write " + path;
+    return false;
 }
 
 void remove_hub_file(const std::string& path, const std::string& text) {

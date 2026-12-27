@@ -77,10 +77,20 @@ for (const name of names) {
   });
 }
 
+// The metadata rule of docs/reference/wire-frames.md for an optional key. Zero is the default value.
+for (const name of ['absent', 'null', 'zero']) {
+  test(`a section encoding that is ${name} means a raw section`, () => {
+    const buf = new Uint8Array(fs.readFileSync(path.join(dir, 'section_encoding', `${name}.bin`)));
+    expect(decodeFrame(buf).sections.map((s) => [s.name, s.encoding])).toEqual([['values', 0]]);
+    const message = decode(buf);
+    expect(message.type === 'series' ? Array.from(message.values) : message.type).toEqual([1, 2, 3]);
+  });
+}
+
 test('rejects every invalid frame with its reason and close code', () => {
   const expected: Record<string, { reason: string; close_code: number }> = JSON.parse(fs.readFileSync(path.join(dir, 'invalid', 'expect.json'), 'utf8'));
-  // The fixture's invalid/expect.json names 17 invalid frames.
-  expect(Object.keys(expected).length).toBe(17);
+  // The fixture's invalid/expect.json names 20 invalid frames.
+  expect(Object.keys(expected).length).toBe(20);
   for (const [file, want] of Object.entries(expected)) {
     const buf = new Uint8Array(fs.readFileSync(path.join(dir, 'invalid', file)));
     let err: unknown = null;

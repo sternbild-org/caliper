@@ -221,14 +221,14 @@ def test_a_held_demo_run_has_the_probe_of_its_step(server, ctl, monkeypatch):
     batch = [(torch.linspace(-0.4, 1.2, 2 * 28 * 28).reshape(2, 1, 28, 28), torch.tensor([3, 7]))]
     monkeypatch.setattr(mnist, "load_mnist", lambda *_: (batch, batch, None))
     monkeypatch.setattr(mnist, "make_probe", lambda *_: (*batch[0], torch.zeros(128, 3)))
-    show = caliper.show
+    update = caliper.update
 
-    def show_filters(*args, **kwargs):          # the first view call of a step
-        if ctl.n == PAUSE:
+    def update_view(name=None):
+        if ctl.n == PAUSE and name == "conv1.filters":          # the first view call of a step
             caliper.pause()
-        return show(*args, **kwargs)
+        return update(name)
 
-    monkeypatch.setattr(caliper, "show", show_filters)
+    monkeypatch.setattr(caliper, "update", update_view)
     name = "robust.natural"
 
     async def go():

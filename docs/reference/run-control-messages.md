@@ -28,7 +28,7 @@ A waiting checkpoint stays interruptible, so the person who runs the script can 
 |---|---|
 | `none` | The script has called no checkpoint yet. `pause` and `step` get the error `unsupported` |
 | `running` | The loop runs |
-| `pausing` | A pause was requested, and the training thread has not reached a checkpoint yet, or it runs the GPU programs of the held step in that checkpoint before it reports `paused` |
+| `pausing` | A pause was requested, and the training thread has not reached a checkpoint yet, or it reads the offered sources and runs the GPU programs of the held step in that checkpoint before it reports `paused` |
 | `paused` | The training thread waits in a checkpoint |
 | `finished` | The managed run holds the final model for evaluations. This state requires the `finished_runs` capability, and other peers receive `paused` |
 | `stepping` | The loop runs `steps_left` more steps and then pauses |
@@ -50,6 +50,7 @@ The producer reports “Waiting for device copies.” or “Waiting for a contro
 A hub sends a run state to each viewer after the data it received before that state for that viewer. The hub has no time limit for this wait. If a newer snapshot replaces a pending snapshot, the hub sends the newer snapshot before the run state. A snapshot too large for a custom queue stays pending until a replacement or cancellation. Later series values do not extend the wait. This order does not apply to resources or scene updates. The hub can send a CONTROL_REPLY, a SELECTION or a VIEWS message while the run state waits.
 
 - A series view then holds every value up to that step. A snapshot view holds the snapshot of that step, because the step that ends in a hold takes one snapshot of each view at any rate. The view can hold an earlier snapshot in two cases. The script did not call the view in that step, or the pause arrived after the call.
+- Caliper Py corrects these two cases for a view that `caliper.offer` registered. When the run pauses, finishes or stops, it reads each subscribed source one more time if the viewer does not hold its newest state. A callable source goes out with the step of the run, and a tensor source goes out with the step of its last `caliper.update`. A tensor that the script passed to a view call stays at its newest snapshot, at most N − 1 steps behind the run, where N is the number of steps between two [passes](../agents/gpu-programs.md#views-in-the-cadence). [Views of a Held Run](../python/tensor-views.md#views-of-a-held-run) gives the reason.
 - Separate connections have no order between them. A viewer may draw a view from one connection and show the run state from another, as the WebAssembly views of the element do. It can read `paused` a moment before that view has drawn its last data, and it holds the same data after that data arrives.
 - A view that a viewer subscribes to while the run is paused receives the retained series values at once. The snapshot of another kind of view comes only when the run takes one again, after it resumes. The producer computes snapshots in the view calls of the script, which do not run while it waits.
 

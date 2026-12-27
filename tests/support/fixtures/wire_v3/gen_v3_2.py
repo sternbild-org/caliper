@@ -25,6 +25,7 @@ from __future__ import annotations
 
 import hashlib
 import struct
+from dataclasses import replace
 
 import numpy as np
 
@@ -343,6 +344,9 @@ def valid_vectors() -> dict[str, bytes]:
     msgs.update(_program_vectors())
     msgs.update(_resource_vectors())
     msgs.update(_scene_piece_vectors())
+    # Wire Frames, Metadata: a null optional hash means the same as an absent hash.
+    msgs["scene_update_points_piece_null_hash"] = replace(
+        msgs["scene_update_points_piece"], piece=dict(SCENE_PIECE_PIN, hash=None))
     msgs.update(_scene_bundles(msgs))
     out = {f"v3_2/{name}": w.encode(m, minor=M) for name, m in msgs.items()}
     # A split update: 20 coloured points in five pieces of at most 600 bytes, with a stamp.
@@ -911,6 +915,8 @@ def _scene_piece_invalid() -> dict:
         "scene_update_piece_section": (_frame("points", "p", {"positions": CLOUD, **stamp}, **key), bad),
         "scene_update_piece_wrong": (_frame("points", "p", stamp, **dict(
             key, piece=dict(SCENE_PIECE_PIN, name="lines"))), bad),
+        "scene_update_piece_boolean_hash": (_frame("points", "p", stamp, **dict(
+            key, piece=dict(SCENE_PIECE_PIN, hash=False))), bad),
         "scene_update_piece_arrays": (_frame("points", "p", stamp, **dict(key, arrays=["values"])), bad),
         "scene_update_piece_split": (_frame("points", "p", stamp, **dict(
             key, split={"update": 1, "piece": 0, "pieces": 2, "rows": {"positions": 3},
@@ -1120,7 +1126,6 @@ def _resource_split_invalid(resource, bad) -> dict:
 def _scene_bundles(messages):
     """Each scene part in the same layout that the Python network sender writes."""
     from types import SimpleNamespace
-    from dataclasses import replace
     from caliper import _scene_pieces
     out = {}
     for index, (name, message) in enumerate(list(messages.items()), 100):

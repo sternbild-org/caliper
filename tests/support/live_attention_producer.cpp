@@ -36,6 +36,7 @@
 //   entropy.l<k>  a series per layer: that layer's mean entropy over its
 //                 heads, one value per step, so a viewer has its history
 #include "caliper/live_net.h"
+#include "core/platform/signal_handler.h"
 #include "protocol/net/hub.h"
 #include "protocol/net/wire.h"
 #include "protocol/net/ws.h"
@@ -476,8 +477,8 @@ int main(int argc, char** argv) {
             return 2;
         }
     }
-    std::signal(SIGTERM, on_signal);
-    std::signal(SIGINT, on_signal);
+    caliper::platform::set_signal_handler(SIGTERM, on_signal);
+    caliper::platform::set_signal_handler(SIGINT, on_signal);
 
     // The hub, on a thread of its own, with a token of this run.
     std::unique_ptr<caliper_net::Hub> hub;

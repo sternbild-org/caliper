@@ -504,7 +504,7 @@ int run_shot(const CommandLine& cl) {
         tray.note_failures(views);
         tray.begin_frame(std::move(views), now);
         if (on_blueprint) {
-            blueprint_page.draw(*s.session, s.renderer->name(), &tray, false, nullptr, false, content);
+            blueprint_page.draw(*s.session, s.renderer->name(), &tray, false, nullptr, false, content, chromeless);
             ++blueprint_frames;
         } else {
             const InstrumentPage::Result r =
