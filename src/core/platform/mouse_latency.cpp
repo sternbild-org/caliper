@@ -3,7 +3,9 @@
 #include "core/platform/mouse_latency_recorder.h"
 
 #include <imgui_internal.h>
+#include <cmath>
 #include <memory>
+#include <optional>
 
 namespace caliper_host {
 namespace mouse_trace {
@@ -90,16 +92,24 @@ void Trace::consumed() {
     if (context->FrameCount % 60 == 0) std::fflush(file);
 }
 
+struct CursorPosition { double x, y; };
+
 // The previous callback queues the ImGui events. It must still run after
 // the log reaches its limit.
 template<class Callback, class... Args>
-static void forward_input(int button, Callback callback, Args... args) {
+static void forward_input(int button, std::optional<CursorPosition> cursor, Callback callback, Args... args) {
     Trace& t = *trace;
     if (t.lines >= kLineLimit) {
         if (callback) callback(args...);
         return;
     }
     Sample s = t.begin(button);
+    // Keep native coordinates when available. Only a cursor callback
+    // supplies a position. Scroll arguments are offsets.
+    if (cursor && std::isnan(s.x)) {
+        s.x = cursor->x;
+        s.y = cursor->y;
+    }
     const unsigned first = t.context->InputEventsNextEventId;
     if (callback) callback(args...);
     t.queued(s, first);
@@ -108,13 +118,13 @@ static void forward_input(int button, Callback callback, Args... args) {
 void Trace::attach() {
     std::fputs("stage\tsequence\tevent_id\tns_type\timgui_type\tbutton\tevent_s\tcallback_s\tconsume_lo_s\tconsume_s\tcamera_s\tframe\tx\ty\n", file);
     button_callback = glfwSetMouseButtonCallback(window, [](GLFWwindow* w, int b, int action, int mods) {
-        forward_input(b, trace->button_callback, w, b, action, mods);
+        forward_input(b, std::nullopt, trace->button_callback, w, b, action, mods);
     });
     position_callback = glfwSetCursorPosCallback(window, [](GLFWwindow* w, double x, double y) {
-        forward_input(-1, trace->position_callback, w, x, y);
+        forward_input(-1, CursorPosition{x, y}, trace->position_callback, w, x, y);
     });
     scroll_callback = glfwSetScrollCallback(window, [](GLFWwindow* w, double x, double y) {
-        forward_input(-1, trace->scroll_callback, w, x, y);
+        forward_input(-1, std::nullopt, trace->scroll_callback, w, x, y);
     });
     ImGuiContextHook hook;
     hook.Type = ImGuiContextHookType_NewFramePre;
