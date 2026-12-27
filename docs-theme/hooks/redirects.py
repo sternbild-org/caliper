@@ -18,7 +18,6 @@ REDIRECTS: tuple[tuple[str, str, str], ...] = (
     ("cpp/program-embedding", "cpp/embedding", "Embedding"),
     ("development/panel-primitive-addition", "development/panel-kind-addition", "Panel Kind Addition"),
     ("development/ui-pieces", "development/piece-interfaces", "Piece Interfaces"),
-    ("reference/registries", "reference/registry", "Registry"),
     ("reference/session-messages", "reference/connection-messages", "Connection Messages"),
     ("web/program-embedding", "cpp/embedding", "Program Embedding"),
     ("web/embedding-api", "cpp/embedding-api", "Caliper C++ View Part Reference"),
