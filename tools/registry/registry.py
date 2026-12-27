@@ -3195,6 +3195,8 @@ HANDLERS: dict[str, RegistryHandler] = {
             FullTarget(rel=registry_command_docs.REFERENCE_REL, render=registry_command_docs.render_reference),
             FullTarget(rel=registry_command_bindings.PYTHON_REL, render=registry_command_bindings.render_python),
             FullTarget(rel=registry_command_bindings.PROBES_REL, render=registry_command_bindings.render_probes),
+            FullTarget(rel=registry_command_bindings.TRACE_DEFAULTS_REL,
+                       render=registry_command_bindings.render_trace_defaults),
             FullTarget(rel=registry_command_bindings.TYPESCRIPT_REL,
                        render=registry_command_bindings.render_typescript),
         ),

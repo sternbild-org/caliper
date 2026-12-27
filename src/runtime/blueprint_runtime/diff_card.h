@@ -3,7 +3,7 @@
 // diff_card.h: the compact diff of a change to a blueprint and its drawing in the
 // house style, shared by the widget agent's inline surface (inline_chat_surface.h,
 // design/widget-agent.md, The inline prompt and the preview) and the approval
-// cards (approval_cards.h, design/acp-integration.md, Approvals and diffs for
+// cards (approval_strip.h, design/acp-integration.md, Approvals and diffs for
 // every agent), so that a change reads the same wherever the person decides
 // on it.
 //
@@ -14,13 +14,13 @@
 // by line with added lines in parchment and removed lines faint and struck
 // through.
 //
-// The lines are WidgetDiffLine values, which the conversation keeps as data
-// (chat_conversation.h).
+// The lines are WidgetDiffLine values (diff_line.h), which the conversation
+// keeps as data (app/chat/chat_conversation.h).
 //
 // Built only with CALIPER_WITH_BUILDER. The drawing runs on the frame thread
 // inside an ImGui frame; widget_compact_diff() needs no window.
 // ============================================================================
-#include "app/chat/chat_conversation.h"
+#include "runtime/blueprint_runtime/diff_line.h"
 
 #include <core/blueprint/blueprint.h>
 

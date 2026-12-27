@@ -4,8 +4,7 @@
 #
 #   caliper_widget_surface   the surface's state machine, its layout and its
 #                            ImGui side, the WidgetAgent interface with the
-#                            scripted agent, the agent over AcpClient, and the
-#                            diff card it shares with the approval cards
+#                            scripted agent and the agent over AcpClient
 #   caliper-widget-shot      a development tool, not installed: the surface
 #                            driven through a scripted scenario on one panel of
 #                            a blueprint, a PNG at each state
@@ -21,8 +20,7 @@ add_library(caliper_widget_surface STATIC
     ${_widget_dir}/inline_chat_agent.cpp
     ${_widget_dir}/inline_chat_acp.cpp
     ${_widget_dir}/inline_chat_app.cpp
-    ${_widget_dir}/inline_chat_surface.cpp
-    ${_widget_dir}/diff_card.cpp)
+    ${_widget_dir}/inline_chat_surface.cpp)
 # Where the app finds caliper-agent's package and the command table until the
 # sidecar is packaged with a Python runtime (inline_chat_app.h); only this file.
 if(CALIPER_PACKAGE_BUILD)
