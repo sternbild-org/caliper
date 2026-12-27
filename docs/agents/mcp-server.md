@@ -13,6 +13,10 @@ The file holds the address and token for outside agents. That token runs command
 
 For app calls, `caliper-mcp` reads the connection file. The client configuration needs no token or key. It also follows an app that restarts on another port. It locates the file as the app does: `--api-file` if given, otherwise `$CALIPER_DATA_DIR/api.json`, otherwise `api.json` in the OS app-data folder. Thus an agent configured once works with every run of the app that uses the same app-data folder.
 
+## Local Help on Linux
+
+When the Linux desktop archive includes `share/caliper/docs`, the installer copies the folder to the same path under the installation prefix. Relative links between pages stay intact. To read a local page with Caliper MCP, give `--docs` the path to that folder. An older archive without this folder still installs.
+
 ## Command Line
 
 ```text
