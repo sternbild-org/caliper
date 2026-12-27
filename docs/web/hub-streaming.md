@@ -50,17 +50,7 @@ If the write fails, the hub prints a warning and continues, and these lines do n
 From any Python training script on the same machine, call `caliper.connect()` with no arguments. It reads `CALIPER_HUB_URL` first and then `hub.json`, then connects on a background thread through `caliper._netio`:
 
 ```python
-import time
-import numpy as np
-import caliper
-
-hub = caliper.connect()
-for step in range(100):
-    caliper.step(step)
-    caliper.series(1.0 / (step + 1), "loss")
-    caliper.show(np.eye(16, dtype=np.float32) * (step + 1), "diag")
-    time.sleep(0.05)
-caliper.close()
+--8<-- "examples/python/hub_streaming.py:script"
 ```
 
 Open a viewer link (`http://127.0.0.1:7340/?token=<token>`) in a browser. Without `--token-file`, the hub prints a link that gives the [right to watch](../python/stream-links.md#rights-of-a-link). The link `url` in the hub file can also control the scripts when the hub has `--allow-control`. When the hub holds one live session, the viewer page attaches to it automatically. When multiple scripts connect at once, append `&session=<session-id>` to the page URL or to `src` to pick one session.

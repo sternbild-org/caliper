@@ -155,20 +155,7 @@ This file sets only the mode of the side chat. The `mcp` mode stays Ask, and no 
 This script adds one rule, with the macOS path of the app-data folder. It takes the lock that the app takes for its own saves, thus the two writes never mix. It writes a temporary file, which `mkstemp` makes with mode 0600, and then renames that file:
 
 ```python
-import fcntl, json, os, pathlib, tempfile
-
-path = pathlib.Path.home() / "Library/Application Support/Caliper/agent-permissions.json"
-rule = {"agent": "mcp", "command": "run.action:save_checkpoint"}
-with open(f"{path}.lock", "a") as lock:
-    fcntl.flock(lock, fcntl.LOCK_EX)
-    data = json.loads(path.read_text()) if path.exists() else {"version": 1}
-    rules = data.setdefault("rules", [])
-    if rule not in rules:
-        rules.append(rule)
-    fd, tmp = tempfile.mkstemp(dir=path.parent)
-    with os.fdopen(fd, "w") as f:
-        json.dump(data, f, indent=2)
-    os.replace(tmp, path)
+--8<-- "examples/python/add_rule.py:script"
 ```
 
 The rename of a save, by the app or by this script, replaces a symbolic link at the path with a regular file. Thus keep the file itself in the app-data folder, and not a link to a file in another folder.
