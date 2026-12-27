@@ -1048,10 +1048,17 @@ if(BUILD_TESTS)
                 src/app/pages/tests/platform/test_session_rows_mac.cpp)
         endif()
     endif()
-    if(TARGET caliper_live_controls_tests AND CALIPER_WITH_BUILDER)
-        # The hidden app and the scripted input driver exercise the frame thread together.
-        target_sources(caliper_live_controls_tests PRIVATE tests/interface/test_stream_attach.cpp)
-        target_link_libraries(caliper_live_controls_tests PRIVATE nlohmann_json::nlohmann_json)
+    # Only the Mac and Linux display builds supply the network source in libcaliper.
+    if(APPLE OR (CMAKE_SYSTEM_NAME STREQUAL "Linux" AND TARGET caliper_vulkan_backend))
+        if(TARGET caliper_live_controls_tests AND CALIPER_WITH_BUILDER)
+            # The hidden app and the scripted input driver exercise the frame thread together.
+            target_sources(caliper_live_controls_tests PRIVATE tests/interface/test_stream_attach.cpp)
+            target_link_libraries(caliper_live_controls_tests PRIVATE nlohmann_json::nlohmann_json)
+        endif()
+        if(TARGET caliper_embed_tests)
+            target_sources(caliper_embed_tests PRIVATE
+                tests/interface/test_eval_reconnect.cpp tests/interface/test_stream_start.cpp)
+        endif()
     endif()
 
     # caliper_sdk_install: install the SDK component and build the probe and a
@@ -1099,11 +1106,6 @@ if(BUILD_TESTS)
         -P "${CMAKE_SOURCE_DIR}/tests/install/sdk_install_probe/run.cmake")
     set_tests_properties(caliper_sdk_install PROPERTIES LABELS "sdk" TIMEOUT 0 COST 68
         RESOURCE_LOCK cmake_install)
-
-    if(TARGET caliper_embed_tests AND (APPLE OR TARGET caliper_vulkan_backend))
-        target_sources(caliper_embed_tests PRIVATE
-            tests/interface/test_eval_reconnect.cpp tests/interface/test_stream_start.cpp)
-    endif()
 
     # caliper_embed_install: install the embed component alone to its own
     # prefix, check the installed tree and, on macOS, that the library exports
