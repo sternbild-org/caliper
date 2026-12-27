@@ -109,7 +109,7 @@ void remove(const std::string& name);
 | `OfferSource` | `sizes` | `std::vector<int64_t>` | `empty` |
 | `OfferSource` | `dtype` | `std::optional<DType>` | `unset` |
 | `OfferSource` | `getter` | `std::function<TensorView()>` | `empty` |
-| `OfferOptions` | `kind` | `ViewKind` | `ViewKind::Heatmap` |
+| `OfferOptions` | `kind` | `ViewKind` | `Heatmap` |
 | `OfferOptions` | `cmap` | `std::string` | `"viridis"` |
 | `OfferOptions` | `vmin` | `std::optional<double>` | `unset` |
 | `OfferOptions` | `vmax` | `std::optional<double>` | `unset` |

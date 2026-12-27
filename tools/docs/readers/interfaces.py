@@ -68,7 +68,8 @@ def services(root: Path, catalog: bool) -> Table:
 
 def field_default(kind: str, initializer: str | None) -> str:
     if initializer is not None:
-        return initializer
+        # The Type column already gives the scope of an enum constant.
+        return initializer.removeprefix(kind + "::")
     # C++ default construction leaves an optional disengaged and a container empty.
     if kind.startswith("std::optional<"):
         return "unset"

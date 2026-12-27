@@ -26,7 +26,7 @@ The `caliper-embed` package installs all service headers under `include/caliper-
 | `caliper.tensor_bridge.v1` | `services/tensor_bridge_v1.h` | `CaliperTensorBridgeV1` | Frame thread only | Upload tensors to GPU textures. |
 | `caliper.tensor_bridge.v1_1` | `services/tensor_bridge_v1_1.h` | `CaliperTensorBridgeV1_1` | Frame thread only | Adds `caps()` and stream-ordered handoff. |
 | `caliper.tensor_bridge.v1_2` | `services/tensor_bridge_v1_2.h` | `CaliperTensorBridgeV1_2` | Frame thread only | Adds imports of `MTLBuffer` and CUDA device allocations. |
-| `caliper.ui.v1` | `services/ui_v1.h` | `CaliperUiV1` | Frame thread only | Expose the ImGui, ImPlot and ImPlot3D contexts and the host allocator pair. |
+| `caliper.ui.v1` | `services/ui_v1.h` | `CaliperUiV1` | Frame thread only | Expose the ImGui, ImPlot and ImPlot3D contexts and the allocator pair of Caliper App. |
 | `caliper.ui.v1_1` | `services/ui_v1_1.h` | `CaliperUiV1_1` | Frame thread only | Adds `dock_hint` for window roles in the docked layout. |
 <!-- END checked interfaces services -->
 

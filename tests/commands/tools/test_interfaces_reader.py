@@ -76,7 +76,7 @@ struct Last { Kind kind = Kind::Line; };
         table = interfaces.read("group First Last", self.root)
         self.assertEqual(table.rows, [("First", "width", "double", "1.0"),
                                       ("Middle", "label", "std::string", "empty"),
-                                      ("Last", "kind", "Kind", "Kind::Line")])
+                                      ("Last", "kind", "Kind", "Line")])
 
     def test_unsupported_members_cannot_disappear_from_the_table(self):
         self.source("sdk/cpp/include/caliper/caliper.hpp", "struct Options { int a, b; };")

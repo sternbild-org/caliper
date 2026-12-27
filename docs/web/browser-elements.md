@@ -108,9 +108,9 @@ A change is sent as CONTROL. The control then shows the value it asked for, mark
 | `controls` | `ControlsMsg \| null` | The latest CONTROLS of the session, or null |
 | `setParam(name: string, value: ParamValue)` | `Promise<ControlReplyMsg \| null>` | Sets a parameter and returns the final reply, or `null` if the client cannot send the request. See [Parameter Replies](#parameter-replies) |
 | `runAction(name: string)` | `Promise<ControlReplyMsg \| null>` | Waits through `queued` for the final reply, or returns `null` if the client cannot send the request |
-| `pause()` | `Promise<ControlReplyMsg \| null>` | As on `caliper-view` |
-| `resume()` | `Promise<ControlReplyMsg \| null>` | As on `caliper-view` |
-| `step(n = 1)` | `Promise<ControlReplyMsg \| null>` | As on `caliper-view` |
+| `pause()` | `Promise<ControlReplyMsg \| null>` | Requests a pause at the next checkpoint |
+| `resume()` | `Promise<ControlReplyMsg \| null>` | Resumes a paused run |
+| `step(n = 1)` | `Promise<ControlReplyMsg \| null>` | Runs `n` steps, then pauses |
 | `debugState()` | `Record<string, unknown>` | Read-only state for tests |
 <!-- END checked interfaces members controls CaliperControls -->
 
