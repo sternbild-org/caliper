@@ -999,6 +999,15 @@ if(NOT WIN32 AND CALIPER_WITH_BUILDER)
     endif()
 endif()
 
+# The release job runs CTest before it builds the Python extensions. This
+# preflight needs neither the extensions nor the device fixtures in conftest.
+if(APPLE AND _acceptance_python)
+    add_test(NAME caliper_headless_native_py COMMAND "${_acceptance_python}" -m pytest --noconftest -q -p no:cacheprovider
+        "${CMAKE_SOURCE_DIR}/sdk/python/tests/test_headless_native.py")
+    set_tests_properties(caliper_headless_native_py PROPERTIES LABELS "embed" TIMEOUT 0
+        ENVIRONMENT "PYTHONPATH=${CMAKE_SOURCE_DIR}/sdk/python")
+endif()
+
 # The tests of Caliper Py with the hidden app of this build: a script serves a scene, and the app draws it and
 # sends picks, or the app attaches to a stream of its Sessions list. Each file has one case. pytest ends a run that
 # skipped its case with exit code 0, thus the reason that test_scene_app.py gives for a missing Metal device marks
