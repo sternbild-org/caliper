@@ -384,18 +384,25 @@ class SceneRoute:
                 h = self.held.get(skey, {})
                 for key in [k for k in h if item.removes(k[0], False)]:
                     del h[key]
+            elif isinstance(item, Transform):
+                with st.lock:
+                    if st.transforms.get(item.path) is not item:
+                        continue                      # a newer transform replaced it, or a clear
             elif isinstance(item, Batch):
                 key = (item.path, item.part)
                 if item.part == _wire.PART_CAMERA:
-                    if st.cameras.get(item.path) is not item:
-                        continue                      # a newer camera replaced it, or a clear
+                    with st.lock:
+                        if st.cameras.get(item.path) is not item:
+                            continue                  # a newer camera replaced it, or a clear
                 elif not item.static:
                     h = self.held.setdefault(skey, {})
                     old = h.get(key)
                     if old is None or old.seq < item.seq:
                         h[key] = item
-                elif st.static.get(key) is not item:
-                    continue                          # a newer static batch replaced it, or a clear
+                else:
+                    with st.lock:
+                        if st.static.get(key) is not item:
+                            continue                  # a newer static batch replaced it, or a clear
             for (link, _sub), q in list(self.subs.get(item.scene, {}).items()):
                 if q.view_id != view_id:
                     continue
@@ -441,12 +448,25 @@ class SceneRoute:
         q = SubQueue(s.sub, s.view, s.interval,
                      _wire.CAP_SCENE_PIECES in getattr(link, "caps", ()),
                      view_id=view_id)
-        q.state.append(_wire.SceneClear(s.sub, s.view, st.seq, time.monotonic_ns(), "",
+        scenes = link.scenes
+        if scenes is None:
+            scenes = link.scenes = LinkScenes()
+        watch_key = (s.view, view_id)
+        with st.lock:
+            seq = st.seq
+            classes = st.classes
+            transforms = list(st.transforms.values())
+            items = dict(st.static)
+            cameras = list(st.cameras.items())
+            scenes.subs[s.sub] = q
+            self.subs.setdefault(s.view, {})[(link, s.sub)] = q
+            with self.lock:
+                self.watch[watch_key] = self.watch.get(watch_key, 0) + 1
+        q.state.append(_wire.SceneClear(s.sub, s.view, seq, time.monotonic_ns(), "",
                                         reset=True, state=True))
         late = []
-        if st.classes is not None:
-            q.state.append(q.table(st.classes, True))
-        transforms = list(st.transforms.values())
+        if classes is not None:
+            q.state.append(q.table(classes, True))
         ready = [t for t in transforms if t.ready()]
         late += [t for t in transforms if not t.ready()]
         for t in ready:
@@ -455,11 +475,10 @@ class SceneRoute:
             group = [t for t in ready if t.static == static]
             if group:
                 q.state.extend(_transforms(s.sub, s.view, group, static, True))
-        items = dict(st.static)
         for key, b in self.held.get((s.view, view_id), {}).items():
             if key not in items or items[key].seq < b.seq:
                 items[key] = b
-        for path, b in list(st.cameras.items()):
+        for path, b in cameras:
             items[(path, _wire.PART_CAMERA)] = b
         for key in sorted(items, key=lambda k: _key(*k)):
             b = items[key]
@@ -473,14 +492,6 @@ class SceneRoute:
             with self.lock:
                 known = {id(it) for it, _ in self.pending}
                 self.pending.extend((b, view_id) for b in late if id(b) not in known)
-        scenes = link.scenes
-        if scenes is None:
-            scenes = link.scenes = LinkScenes()
-        scenes.subs[s.sub] = q
-        self.subs.setdefault(s.view, {})[(link, s.sub)] = q
-        key = (s.view, view_id)
-        with self.lock:
-            self.watch[key] = self.watch.get(key, 0) + 1
         self.counters["joined"] += 1
         link.wake.set()
         self.ring._wake()
