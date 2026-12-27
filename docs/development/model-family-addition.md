@@ -4,38 +4,40 @@ The interpretability runtime in Caliper Py (`sdk/python/caliper/interp/`) isolat
 
 ## Model and Dictionary Adapters
 
-`sdk/python/caliper/interp/_backend.py` provides `load_backend()`, `Backend`, and `DictionaryView` as the unified entry point over `transformer-lens`, `circuit-tracer`, and `sae-lens`. At import time, the module sets `os.environ.setdefault("TRANSFORMERLENS_ALLOW_MPS", "1")` so TransformerLens permits Apple Silicon MPS execution. `default_device()` selects CUDA, MPS, or CPU explicitly.
+`sdk/python/caliper/interp/_backend.py` defines `load_backend()` and `Backend`. It imports `DictionaryView` from `sdk/python/caliper/interp/_features.py`. At import, it calls `enable_transformer_backend()` in `sdk/python/caliper/_device.py`. `sdk/python/caliper/_device.py` also supplies the device preference for `default_device()`.
 
-`load_backend()` currently supports two model families, two sparse dictionary adapters, and two offline CPU test fixtures:
+The dictionary source selects the model loader. The two fixture functions also supply small models for offline tests.
 
 | Load Path | Model Class | Dictionary Class | Staging Rule |
 |---|---|---|---|
-| Transcoder circuit path | `TransformerLensReplacementModel` | `TranscoderSet` | Local HF model loads with `low_cpu_mem_usage=True` and `local_files_only=True`, and transcoders use `lazy_decoder=True` |
+| Transcoder circuit path | `TransformerLensReplacementModel` | `TranscoderSet` | Local model with `low_cpu_mem_usage=True` and `local_files_only=True`. Hub and safetensors loaders use `lazy_decoder=True`. |
 | Standalone SAE path | `HookedTransformer` | `sae_lens.SAE` | `SAE.load_from_disk()` or `SAE.from_pretrained()` stages on `device="cpu"` before `.to(device, dtype)` |
 | Offline transcoder fixture | `make_tiny_backend()` | JumpReLU `TranscoderSet` | Deterministic 2-layer `tiny-lm` (`d_model=16`, `n_features=32`, `d_vocab=128`) on CPU |
 | Offline SAE fixture | `make_tiny_sae_backend()` | `StandardSAE` | Deterministic 2-layer `tiny-sae-lm` staged on CPU before device transfer |
 
-All TransformerLens loads pass `fold_ln=False`, `center_writing_weights=False`, and `center_unembed=False` (plus `fold_value_biases=False` for standalone `HookedTransformer`). Those flags keep hook coordinates aligned with original model semantics. `DictionaryView` exposes uniform `metadata`, `encode()`, `encoder_matrix()`, and lazy `decoder_vectors()` (`_DecoderRowProxy` over `_get_decoder_vectors`) across both `TranscoderSet` (`layers.<l>.mlp_in` to `layers.<l>.mlp_out`) and `SAE` (`blocks.<l>.hook_resid_pre` or hook metadata). After each load stage, `load_backend()` calls `_release_buffers()` and checks the active `MemoryGuard`.
+The pretrained TransformerLens calls use `fold_ln=False`, `center_writing_weights=False` and `center_unembed=False`. The standalone `HookedTransformer` also uses `fold_value_biases=False`. These flags preserve the hook coordinates of the model.
+
+`DictionaryView` gives both adapters the same interface. For a transcoder, `decoder_vectors()` requests the selected rows through `_get_decoder_vectors()`. For an SAE, it reads those rows directly from `W_dec`.
 
 Follow these steps to add a model family or dictionary adapter:
 
-1. Add a load path in `load_backend()` (`sdk/python/caliper/interp/_backend.py`) with staged CPU load and `MemoryGuard` checks.
-2. Wrap the new dictionary in `DictionaryView` with `metadata`, `encode()`, `encoder_matrix()`, and lazy `decoder_vectors()`.
-3. Add each new semantic probe name to `[probes]` in `registry/commands.toml`. Give it the hook of the model in `sdk/python/caliper/_ablate.py`, and add its intervention delta path to `Backend.intervene_logits()`.
+1. Add the load path to `load_backend()` in `sdk/python/caliper/interp/_backend.py`. Check the active `MemoryGuard` after each load stage. For a local model, check how `_infer_official_tl_name()` identifies the architecture.
+2. Add the dictionary to `DictionaryView` in `sdk/python/caliper/interp/_features.py`. Supply `metadata`, `encode()`, `encoder_matrix()` and `decoder_vectors()`. Select the input hook in `Backend.activations()` in `sdk/python/caliper/interp/_backend.py` and `_encode_batch_layers()` in `sdk/python/caliper/interp/_index_build.py`.
+3. Add each new semantic probe to `[probes]` in `registry/commands.toml`. Run `python3 tools/registry/registry.py --write commands` to generate the constants in `sdk/python/caliper/_probes_gen.py`. Import the constant and map it to its hook in `_TL_HOOKS` in `sdk/python/caliper/_ablate.py`. For a new feature intervention, update `Backend.intervene_logits()` in `sdk/python/caliper/interp/_backend.py` and the live hooks in `sdk/python/caliper/interp/_features.py`.
 4. Add an offline CPU fixture beside `make_tiny_backend()` and `make_tiny_sae_backend()` in `sdk/python/caliper/interp/_backend.py`.
-5. Add CPU tests under `tests/commands/interp/` that follow the [Test Rules](testing.md#test-rules).
+5. Add CPU cases to `tests/commands/interp/test_backend.py`. Check new probes in `sdk/python/tests/test_ablate.py`. Follow the [Test Rules](testing.md#test-rules).
 
 ## Memory Checks
 
-For hosted inference, `load_resources()` in `_hosted_resources.py` checks memory before it calls `load_backend()`. Only the `tiny-lm` fixture skips this check.
+For hosted inference, `load_resources()` in `sdk/python/caliper/interp/_hosted_resources.py` checks memory before it calls `load_backend()`. Only the `tiny-lm` fixture skips this check.
 If memory use already exceeds the budget, `MemoryGuard` raises `CleanStop` before the backend can allocate weights.
 The check does not inspect local checkpoint headers or estimate how much memory the weights need.
 The backend uses the same guard after it loads the model and after it loads the dictionary.
 
-`MemoryGuard` in `_memory.py` uses the explicit `memory_limit_gb` value or the budget from `caliper._machine_budget`.
+`MemoryGuard` in `sdk/python/caliper/interp/_memory.py` uses the explicit `memory_limit_gb` value or the budget from `caliper._machine_budget`.
 [Interpretability Memory Budgets](platform-and-memory.md#interpretability-memory-budgets) gives the limits for each device.
 
-Every MPS forward pass, sweep batch, and decoder lookup runs inside `autorelease_scope()`, which pushes and pops an Objective-C autorelease pool via `libobjc.A.dylib`. Multi-batch attribution passes also enter `buffer_batch_pool_scope()`, which drains Metal pools around `circuit_tracer` batch frames and synchronizes MPS after each batch. `_release_buffers()` in `sdk/python/caliper/interp/_backend.py` pairs `gc.collect()` with `torch.mps.synchronize()` and `torch.mps.empty_cache()`.
+`autorelease_scope()` in `sdk/python/caliper/_autorelease_mac.py` supplies an autorelease pool for MPS work. The attribution pass uses `buffer_batch_pool_scope()` in `sdk/python/caliper/interp/_memory.py`. After a load stage, `_release_buffers()` in `sdk/python/caliper/interp/_backend.py` calls `gc.collect()`. For a device with a working set, it also synchronizes the available buffer backend and clears its cache.
 
 ## Probe Discovery and Interventions
 
@@ -87,8 +89,4 @@ Managed runs and hosted inference use `checkpoint_metadata()` in `sdk/python/cal
 The [product limits](../reference/limits.md) bound the size of the checkpoint and the number of values that the check visits.
 At each step boundary, the run updates traces, output bars, examples and generated text.
 
-The deterministic CPU fixture suite in `tests/commands/interp/` (18 test files, zero network downloads) covers model families and interpretability. This command runs it:
-
-```bash
-pytest -q tests/commands/interp -m "not local_model and not gpu" --strict-markers
-```
+Run the [offline suite](testing.md#interpretability-suites) with the native modules and sidecar. The cases in `tests/commands/interp/test_native_capability.py` check capability negotiation. The cases in `tests/commands/interp/test_command_sidecar.py` exercise the command host and Caliper MCP.

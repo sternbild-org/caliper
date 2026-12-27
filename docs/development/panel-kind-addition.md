@@ -16,7 +16,7 @@ Caliper separates five visual taxonomies across its headers and runtimes. Mixed 
 
 ## Frozen Primitive Lowering
 
-`blueprint::kFrozenPanelPrimitives` in `src/core/blueprint/blueprint.h` locks the eight declarative panel primitives. In `src/runtime/blueprint_runtime/blueprint_runtime.cpp`, `draw_blueprint_panel()` lowers each frozen primitive to its built-in stock Luau piece under `src/compute/programs/library/pieces/panel_<primitive>/<version>/`. It uses the newest version of the piece. No hard-coded ImGui or ImPlot3D panel draw paths remain in `blueprint_runtime.cpp`.
+`blueprint::kFrozenPanelPrimitives` in `src/core/blueprint/blueprint.h` locks the eight declarative panel primitives. In `src/runtime/blueprint_runtime/blueprint_runtime.cpp`, `draw_blueprint_panel()` calls `draw_panel_component()` for stock content. The component kit in `src/runtime/blueprint_runtime/component_kit.cpp` maps each primitive to its stock Luau piece and selects the newest version. The host still draws the panel frame and progress.
 
 The browser compiles the same blueprint runtime and stock pieces to WebAssembly.
 
@@ -33,8 +33,12 @@ The browser compiles the same blueprint runtime and stock pieces to WebAssembly.
 
 ## Custom Visuals in UI Pieces
 
-To add a new visual panel, author a versioned piece with `piece.toml` and `ui.luau` (plus optional `derive.wgsl` and `draw.wgsl` halves) instead of extending `blueprint::Primitive`. Bind the piece from a `[[panel]]` with `primitive = "ui"` and a `[[program]]` pin. Follow [UI Pieces](piece-interfaces.md) for the immediate-mode `ui`, `plot`, `canvas`, `scene`, and host furniture APIs, and follow [Library Piece Addition](library-piece-addition.md) when a piece ships in the built-in library.
+For a custom panel, add a `[ui]` section to `piece.toml` and export `draw` from `ui.luau`. See `src/compute/programs/piece_checks.cpp` for the file requirements and [UI Pieces](piece-interfaces.md) for the available functions. For a built-in piece, follow [Library Piece Addition](library-piece-addition.md).
+
+In the blueprint, give `[[panel]]` an ID and set `primitive = "ui"`. Set `panel` in `[[program]]` to that ID. Pin the piece by name, version, origin and hash. Use `from = "library"` for a built-in piece. The fixture in `src/core/blueprint/tests/fixtures/piece-interface.blueprint.toml` shows the equivalent inline piece and panel binding.
 
 ## Primitive Parity Tests
 
-Changes to the eight frozen stock pieces or their preparation code require coverage across native and browser parity suites. Run schema and codec tests in `src/core/blueprint/tests/`, native draw and stock-piece checks in `src/runtime/blueprint_runtime/tests/test_blueprint_draw.cpp` and `src/runtime/blueprint_runtime/tests/test_component_kit.cpp`, and browser parity in `web/test/session_page_parity.spec.ts`.
+For a stock piece, run `builder_blueprint` for `src/core/blueprint/tests/test_schema.cpp` and `src/core/blueprint/tests/test_codec.cpp`. Run `caliper_blueprint_runtime` and `caliper_blueprint_runtime_gpu` for the native cases. These include `src/runtime/blueprint_runtime/tests/test_blueprint_prepare.cpp`, `src/runtime/blueprint_runtime/tests/test_blueprint_draw.cpp` and `src/runtime/blueprint_runtime/tests/test_component_kit.cpp`.
+
+Check that `tests/interface/draw_parity/dashboard/blueprint.toml` exercises the affected primitive. Run the CTest entry `caliper_draw_parity_dashboard_app` to supply the native images for `web/test/session_page_parity.spec.ts`. For a custom UI piece, use `caliper_ui_parity_app` and `web/test/session_ui_parity.spec.ts`. Run the applicable browser suite with current WebAssembly views.
