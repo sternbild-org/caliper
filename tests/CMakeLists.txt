@@ -893,11 +893,6 @@ set_tests_properties(caliper_embed_tests PROPERTIES ENVIRONMENT
     "CALIPER_DATA_DIR=${CMAKE_CURRENT_BINARY_DIR}/app-data/caliper_embed_tests")
 set_tests_properties(caliper_embed_tests PROPERTIES TIMEOUT 0 SKIP_RETURN_CODE 77 RESOURCE_LOCK gpu)
 
-# The hosted core needs a renderer object even for CPU data with no draw.
-if(TARGET caliper_catalog_providers_tests AND (TARGET caliper_metal_backend OR TARGET caliper_vulkan_backend))
-    target_sources(caliper_catalog_providers_tests PRIVATE interface/test_live_view_audio_grid.cpp)
-endif()
-
 # ---------------------------------------------------------------------------
 # caliper_live_tests — the live-streaming attach (src/runtime/live, sdk/c/include/caliper/
 # live.h): client segments + viewer-side attach driven in ONE process over an
@@ -977,6 +972,11 @@ set_tests_properties(caliper_gfx_views_tests PROPERTIES LABELS "gfx" TIMEOUT 0 S
     "CALIPER_DATA_DIR=${CMAKE_CURRENT_BINARY_DIR}/app-data/caliper_gfx_views_tests;CALIPER_MATCH_REFERENCES=${CMAKE_SOURCE_DIR}/tests/support/match_references")
 endif()
 endif()  # APPLE (live tests)
+
+# The hosted core needs a renderer object even for CPU data with no draw.
+if(TARGET caliper_catalog_providers_tests AND (TARGET caliper_metal_backend OR TARGET caliper_vulkan_backend))
+    target_sources(caliper_catalog_providers_tests PRIVATE interface/test_live_view_audio_grid.cpp)
+endif()
 
 # The instrument acceptance test (design/instruments.md, Acceptance Test): a script whose only
 # Caliper line is caliper.watch(model, optimizer), the hidden app attached to it, and caliper-mcp
