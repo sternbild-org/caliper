@@ -9,9 +9,9 @@ whole number of steps, thus each phase is one bin.
 """
 from __future__ import annotations
 
-from itertools import accumulate
 import math
 import time
+from itertools import accumulate
 
 import numpy as np
 
