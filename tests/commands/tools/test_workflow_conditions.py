@@ -4,7 +4,9 @@ A direct dependent can answer the skip with such a condition and run. The jobs b
 and the run reports no failure. Thus each job behind a job that can skip needs its own status function.
 """
 import re
+import subprocess
 import unittest
+from itertools import product
 from pathlib import Path
 
 import yaml
@@ -42,6 +44,37 @@ class WorkflowConditionsTest(unittest.TestCase):
         self.assertEqual(silent_skips(jobs), ["sources"])
         jobs["sources"]["if"] = "!cancelled() && needs.scope.outputs.native == 'true'"
         self.assertEqual(silent_skips(jobs), [])
+
+
+class DocsCheckTest(unittest.TestCase):
+    """A required check without a result blocks the pull request or the merge group."""
+
+    def setUp(self):
+        self.workflow = yaml.load((WORKFLOWS / "docs.yml").read_text(encoding="utf-8"), Loader=yaml.BaseLoader)
+
+    def test_each_pull_request_and_merge_group_starts_the_docs_workflow(self):
+        for event in ("pull_request", "merge_group"):
+            with self.subTest(event=event):
+                self.assertIn(event, self.workflow["on"])
+                filters = {"paths", "paths-ignore", "branches", "branches-ignore"}
+                self.assertEqual(filters & set(self.workflow["on"][event]), set())
+
+    def test_docs_joins_each_other_job_under_a_fixed_name(self):
+        jobs = self.workflow["jobs"]
+        self.assertEqual(jobs["docs"].get("name", "docs"), "docs")
+        self.assertEqual(set(jobs["docs"]["needs"]), set(jobs) - {"docs"})
+
+    def test_docs_passes_only_after_the_check_or_an_explicit_skip(self):
+        step, = self.workflow["jobs"]["docs"]["steps"]
+        self.assertEqual(step["env"], {"SCOPE": "${{ needs.scope.result }}",
+                                       "SELECTED": "${{ needs.scope.outputs.selected }}",
+                                       "CHECK": "${{ needs.check.result }}"})
+        # GitHub Actions, needs context. A failed scope job gives an empty output.
+        results = ("success", "failure", "cancelled", "skipped")
+        passed = [case for case in product(results, ("true", "false", ""), results)
+                  if subprocess.run(["bash", "-e", "-c", step["run"]],
+                                    env=dict(zip(("SCOPE", "SELECTED", "CHECK"), case, strict=True))).returncode == 0]
+        self.assertEqual(passed, [("success", "true", "success"), ("success", "false", "skipped")])
 
 
 if __name__ == "__main__":

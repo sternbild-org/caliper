@@ -1,4 +1,5 @@
 #include "commands/cli_support.h"
+#include "protocol/net/hub.h"
 #include "stdin_link.h"
 #include <arpa/inet.h>
 #include <csignal>
@@ -103,9 +104,38 @@ TEST_CASE("cli: with --allow-control, serve names the file of the link that can 
         CHECK(run_serve(parse(args), ctx, out, err) == 0);
         // A failure message never holds the output, which has a token.
         CHECK(text.str().find("\n" + c.controls + "stop with Ctrl-C\n") != std::string::npos);
-        CHECK(err.str().empty() == c.warning.empty());
-        CHECK(err.str().find(c.warning) != std::string::npos);
+        CHECK(err.str() == (c.warning.empty() ? "" : "caliper: cannot write " + c.hub_file + c.warning));
     }
+}
+
+TEST_CASE("cli: serve continues without the hub file that it cannot write, and ends when it cannot listen") {
+    TempDir t("serve-write-or-listen");
+    const std::string token_file = t.str("token");
+    std::ofstream(token_file) << "cli_serve_token-0123456789abcdef\n";
+    fs::permissions(token_file, fs::perms::owner_read | fs::perms::owner_write);
+    caliper_net::HubOptions options;
+    options.token = "another_hub_token-0123456789abcdef";
+    caliper_net::Hub other(options);
+    std::string why;
+    REQUIRE_MESSAGE(other.listen(&why), why);
+    CliContext ctx;
+    ctx.hub_file = token_file + "/hub.json";   // no folder has this name
+    const std::string unwritten = "cannot write " + ctx.hub_file;
+
+    SignalAtLine text("stop with Ctrl-C", SIGTERM);
+    std::ostream out(&text);
+    std::ostringstream err;
+    CHECK(run_serve(parse({"serve", "--port", "0", "--token-file", token_file.c_str()}), ctx, out, err) == 0);
+    CHECK(err.str().find(unwritten) != std::string::npos);
+    CHECK(text.str().find("viewers   http://127.0.0.1:") == 0);
+    CHECK(text.str().find(ctx.hub_file) == std::string::npos);
+
+    const std::string busy = std::to_string(other.port());
+    std::ostringstream busy_out, busy_err;
+    CHECK(run_serve(parse({"serve", "--port", busy.c_str(), "--token-file", token_file.c_str()}), ctx, busy_out, busy_err) == 1);
+    CHECK(busy_err.str().find("127.0.0.1:" + busy) != std::string::npos);
+    CHECK(busy_err.str().find(unwritten) == std::string::npos);
+    CHECK(busy_out.str().empty());
 }
 
 namespace {

@@ -54,7 +54,7 @@ import json
 from collections import OrderedDict
 
 from . import _dataview as dv
-from . import _wire
+from . import _device, _wire
 from ._ring import (FLAG_AUTO_VMAX, FLAG_AUTO_VMIN, KIND_HEATMAP, KIND_HISTOGRAM, KIND_IMAGE,
                     KIND_POINTS, STATS_FLOATS, RingSlot)
 
@@ -247,20 +247,31 @@ class DataViewEngine:
             return dv.dim_sizes(p.kind, x.shape, x.dtype == torch.uint8) == p.sizes
         return self._program(call, resolved) is not None
 
+    @staticmethod
+    def _scratch_of(store: dict, key, device, make):
+        """The scratch memory that ``store`` holds for ``key``. One queue orders the snapshots of a
+        device that share it. Two streams have no order, so each snapshot of a stream device makes
+        its own, as caliper._dataview does with its index tensors."""
+        if _device.uses_stream(device):
+            return make()
+        scratch = store.get(key)
+        if scratch is None:
+            scratch = store[key] = make()
+        return scratch
+
     def _scratch_slot(self, name: str, plan) -> RingSlot:
         import torch
-        key = (name, plan.key)
-        slot = self._scratch.get(key)
-        if slot is None:
-            dev = plan.device
+        dev = plan.device
+
+        def make():
             payload = torch.empty(plan.shape, dtype=plan.dtype, device=dev)
             stats = torch.zeros(STATS_FLOATS, dtype=torch.float32, device=dev)
             aux = torch.empty(plan.aux_shape, dtype=torch.float32, device=dev) if plan.aux_shape else None
             slot = RingSlot(0, payload, stats, aux, None, stats[0], stats[1], stats[2:8:2], stats[3:8:2])
             if plan.init is not None:
                 plan.init(slot)
-            self._scratch[key] = slot
-        return slot
+            return slot
+        return self._scratch_of(self._scratch, (name, plan.key), dev, make)
 
     def apply(self, call: Call, resolved: dict) -> Reduced:
         p = self._program(call, resolved)
@@ -299,13 +310,11 @@ class DataViewEngine:
             stats = None
             whole = y.shape == src.shape and y.stride() == src.stride() and y.data_ptr() == src.data_ptr()
             if not whole and plan.flags & (FLAG_AUTO_VMIN | FLAG_AUTO_VMAX):
-                key = (call.name, "range")
-                r = self._stats.get(key)
-                if r is None or r[0].device != src.device:
-                    stats = torch.zeros(2, dtype=torch.float32, device=src.device)
-                    r = self._stats[key] = (stats, (stats[0], stats[1]))
-                stats = r[0]
-                torch.aminmax(src, out=r[1])
+                def make():
+                    both = torch.zeros(2, dtype=torch.float32, device=src.device)
+                    return both, (both[0], both[1])
+                stats, ends = self._scratch_of(self._stats, (call.name, "range", src.device), src.device, make)
+                torch.aminmax(src, out=ends)
             if not y.is_contiguous():            # a strided zoom: buffer copies to the host need it
                 y = y.contiguous()
             return Reduced(y, stats=stats, stats_count=2, **common)
@@ -366,11 +375,8 @@ class DataViewEngine:
             return self._reduced(plan, slot, p, y.contiguous(), aux, slot.stats)
         if aux is not None:
             aux = dv.take_rows(aux, p)
-        key = (call.name, plan.key)
-        stats = self._stats.get(key)
-        if stats is None:
-            stats = self._stats[key] = torch.zeros(STATS_FLOATS, dtype=torch.float32,
-                                                   device=y.device)
+        stats = self._scratch_of(self._stats, (call.name, plan.key), y.device, lambda: torch.zeros(
+            STATS_FLOATS, dtype=torch.float32, device=y.device))
         torch.aminmax(y, dim=0, out=(stats[2:2 + 2 * d:2], stats[3:3 + 2 * d:2]))
         if aux is not None and plan.label_count == 0 and plan.flags & (FLAG_AUTO_VMIN | FLAG_AUTO_VMAX):
             torch.aminmax(aux, out=(stats[0], stats[1]))

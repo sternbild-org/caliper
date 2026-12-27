@@ -4,7 +4,7 @@ kind: concept
 
 # Live Sessions
 
-A local MPS snapshot can proceed without a GPU wait. Synchronous offscreen output and a network copy from CUDA can delay the script. When no route is open, the first view call can open a local session. Each route decides whether to take a snapshot.
+A view call does not wait for the GPU, apart from synchronous offscreen output and the cases in [Non-Blocking Training](network-streaming.md#non-blocking-training). When no route is open, the first view call can open a local session. Each route decides whether to take a snapshot.
 
 ```mermaid
 flowchart TB
@@ -62,7 +62,7 @@ Both processes map the segment as one shared-storage `MTLBuffer`. As a result, t
 
 The GPU computes autoscale ranges with `torch.aminmax(src, out=...)` directly into the slot's metadata area. A points view also computes its bounding box on the device, and a histogram view bins values on the device. Caliper never calls `.item()`, `.cpu()`, or `synchronize()` on the hot path. Always pass device tensors such as `loss` directly to `caliper.series(loss, "loss")` instead of `loss.item()`, because `.item()` forces PyTorch to drain the GPU on every step.
 
-An MPS snapshot can use a local shared slot. A network route can still copy data to CPU memory. On Linux, a CUDA device with both pageable-memory attributes can write directly to the shared pages. PyTorch sees each slot as a DLPack `kDLCUDA` tensor. The writer uses `copy_` on the current CUDA stream to preserve the order of the model operations. It publishes the slot after the CUDA event completes.
+An MPS snapshot can use a local shared slot. A network route also queues a copy into pinned host memory. On Linux, a CUDA device with both pageable-memory attributes can write directly to the shared pages. PyTorch sees each slot as a DLPack `kDLCUDA` tensor. The writer uses `copy_` on the current CUDA stream to preserve the order of the model operations. It publishes the slot after the CUDA event completes.
 
 A Python number starts a new series in CPU memory. A series can move to MPS. Later Python numbers then go into the MPS buffer.
 
@@ -88,7 +88,7 @@ Each view enforces a rate limit of 60 Hz by default. A call that arrives inside 
 
 When a watched script calls `caliper.step()` and runs GPU derive programs, an adaptive cadence controller coordinates program passes and subscribed network views. That controller measures the base step time and the pass overhead, and it spaces passes across steps to keep overhead bounded ([Views in the Cadence](../agents/gpu-programs.md#views-in-the-cadence)). The sender delivers chunks from the retained series. Old values can expire before delivery.
 
-A busy local slot can cause a skipped snapshot. Synchronous offscreen capture and CUDA copies to the CPU can wait. In an unsynchronized GPU loop, PyTorch can queue work ahead of GPU execution. A snapshot then completes when the GPU reaches that point in its command queue. Latency grows with queue depth until the script reaches a natural sync point, such as logging or evaluation.
+A busy local slot can cause a skipped snapshot. Synchronous offscreen capture waits for the GPU. In an unsynchronized GPU loop, PyTorch can queue work ahead of GPU execution. A snapshot then completes when the GPU reaches that point in its command queue. Latency grows with queue depth until the script reaches a natural sync point, such as logging or evaluation.
 
 ## Display Modes
 

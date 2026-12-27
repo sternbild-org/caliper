@@ -43,7 +43,12 @@ endfunction()
 
 # The app and the shot command share the signal handler and its frame request.
 caliper_module_tests(shell SOURCES ../src/app/shell/tests/test_stop_request.cpp
-    ../src/app/shell/stop_request.cpp LIBS caliper_app_paths)
+    ../src/app/shell/stop_request.cpp LIBS caliper_app_paths caliper_signal_handler)
+if(WIN32)
+    target_sources(caliper_shell_tests PRIVATE ../src/app/shell/tests/platform/installed_handler_win.cpp)
+else()
+    target_sources(caliper_shell_tests PRIVATE ../src/app/shell/tests/platform/installed_handler_posix.cpp)
+endif()
 
 # The instrument startup test restores a UI checkpoint after a fault.
 caliper_module_tests(crash_guard KEEP_MAC SOURCES commands/test_crash_guard.cpp
@@ -748,13 +753,23 @@ if(APPLE)
         COMPILE_OPTIONS "-x;objective-c++;-fobjc-arc")
 endif()
 
-# On Windows the §16 matrix runs on the Vulkan backend (CPU-staged path),
-# plus hardware-gated CUDA device-path + alloc_shared byte-exact tests. Link the
+# With a Vulkan renderer the §16 matrix runs on it (CPU-staged path), plus
+# hardware-gated CUDA device-path + alloc_shared byte-exact tests. Link the
 # Vulkan backend and the adapter that supplies its device allocations.
-if(WIN32)
+if(TARGET caliper_vulkan_backend)
     target_link_libraries(caliper_gfx_tests PRIVATE caliper_vulkan_backend caliper_device)
-    target_sources(caliper_gfx_tests PRIVATE interface/gfx/platform/test_import_win.cpp
-        interface/gfx/platform/gfx_tensor_bridge_win.cpp)
+    target_sources(caliper_gfx_tests PRIVATE interface/gfx/platform/gfx_tensor_bridge_linux_win.cpp
+        interface/gfx/platform/test_import_linux_win.cpp)
+    if(WIN32)
+        target_sources(caliper_gfx_tests PRIVATE support/gfx/platform/cuda_block_win.cpp
+            interface/gfx/platform/test_buffer_path_win.cpp)
+    else()
+        target_sources(caliper_gfx_tests PRIVATE support/gfx/platform/cuda_block_linux.cpp)
+        if(CALIPER_TEST_VULKAN_CUDA AND TARGET CUDA::cudart)
+            target_sources(caliper_gfx_tests PRIVATE interface/gfx/platform/test_vulkan_tensors_linux.cpp)
+            target_link_libraries(caliper_gfx_tests PRIVATE CUDA::cudart)
+        endif()
+    endif()
 endif()
 if(NOT APPLE)
     # The Dock case stays registered even where the graphics matrix has no backend.
@@ -900,13 +915,6 @@ target_link_libraries(caliper_embed_tests PRIVATE
 # embed core wired against the shared CPU reference (host_services.h,
 # tensor_bridge.h, renderer/host_renderer.h).
 target_include_directories(caliper_embed_tests PRIVATE ${CMAKE_SOURCE_DIR}/src ${CMAKE_CURRENT_SOURCE_DIR})
-# The proxy fixture exercises the child protocol with a real Arrow stream.
-if(TARGET caliper_process_services)
-    target_sources(caliper_embed_tests PRIVATE commands/test_service_proxies.cpp)
-    target_link_libraries(caliper_embed_tests PRIVATE caliper_process_services arrow_static)
-    target_include_directories(caliper_embed_tests PRIVATE
-        ${apache_arrow_SOURCE_DIR}/cpp/src ${apache_arrow_BINARY_DIR}/src)
-endif()
 target_compile_definitions(caliper_embed_tests PRIVATE
     CALIPER_TEST_INSTRUMENTS_DIR="${CMAKE_BINARY_DIR}/instruments")
 set_target_properties(caliper_embed_tests PROPERTIES
@@ -930,6 +938,21 @@ add_test(NAME caliper_embed_tests COMMAND caliper_embed_tests)
 set_tests_properties(caliper_embed_tests PROPERTIES ENVIRONMENT
     "CALIPER_DATA_DIR=${CMAKE_CURRENT_BINARY_DIR}/app-data/caliper_embed_tests")
 set_tests_properties(caliper_embed_tests PROPERTIES TIMEOUT 0 SKIP_RETURN_CODE 77 RESOURCE_LOCK gpu)
+
+# The proxies of an instrument process exchange the child protocol and a real Arrow stream with the
+# services of an embed core. The core selects a renderer, thus the entry holds the GPU lock.
+if(TARGET caliper_process_services)
+    add_executable(caliper_instrument_process_tests commands/test_service_proxies.cpp interface/platform/stderr_posix.cpp)
+    target_link_libraries(caliper_instrument_process_tests PRIVATE
+        caliper_builder_test_main caliper_process_services arrow_static caliper_test_run_marker)
+    target_include_directories(caliper_instrument_process_tests PRIVATE
+        ${apache_arrow_SOURCE_DIR}/cpp/src ${apache_arrow_BINARY_DIR}/src)
+    set_target_properties(caliper_instrument_process_tests PROPERTIES CXX_STANDARD 20 CXX_STANDARD_REQUIRED ON)
+    add_test(NAME caliper_instrument_process_tests COMMAND caliper_instrument_process_tests)
+    set_tests_properties(caliper_instrument_process_tests PROPERTIES LABELS module TIMEOUT 0 SKIP_RETURN_CODE 77
+        RESOURCE_LOCK gpu ENVIRONMENT
+        "CALIPER_DATA_DIR=${CMAKE_CURRENT_BINARY_DIR}/app-data/caliper_instrument_process_tests")
+endif()
 
 # A host program can end with a live core. The test starts one and reads its exit code.
 add_executable(caliper_core_exit_host interface/core_exit_host.cpp)

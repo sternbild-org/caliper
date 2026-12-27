@@ -288,7 +288,7 @@ class SnapshotRing:
             work = _StreamWrite(stream, backend.Event(), args)
             _publisher.track_stream(work)
             try:
-                plan = make(*args, stream=True)
+                plan = make(*args)
                 return plan is not None and self.take(name, plan, now, _stream=work)
             except BaseException:
                 work.failed = True

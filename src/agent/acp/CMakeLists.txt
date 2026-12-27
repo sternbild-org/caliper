@@ -24,8 +24,9 @@ target_compile_features(caliper_builder_acp PUBLIC cxx_std_17)
 # The layers above include only these headers (tools/boundaries/includes/deps.py).
 set_target_properties(caliper_builder_acp PROPERTIES PUBLIC_HEADER "acp_client.h;agents.h")
 
+include(../../core/platform/signal_handler.cmake)
 add_executable(caliper-acp-harness harness_main.cpp)
-target_link_libraries(caliper-acp-harness PRIVATE caliper_builder_acp)
+target_link_libraries(caliper-acp-harness PRIVATE caliper_builder_acp caliper_signal_handler)
 
 if(BUILD_TESTS)
     add_executable(caliper_acp_stub_agent tests/stub_agent.cpp tests/platform/stop_${_channel}.cpp)

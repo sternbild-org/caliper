@@ -441,16 +441,7 @@ void scene_piece_form(const Frame& f, const Json& m, int part, SceneUpdate& u) {
     u.program = req(m, "program", [](const Json& v) { return v.is_string() && scene_program_id(v.as_string()); },
                     "a scene program id scene.<n> of 1 to 9 digits")
                     .as_string();
-    u.piece = req(
-        m, "piece",
-        [](const Json& v) {
-            // A library pin: name and version as a pin's, and the hash optional.
-            if (!v.is_object()) return false;
-            Json p = v;
-            if (!p.find("hash")) p.set("hash", Json(std::string("sha256:") + std::string(64, '0')));
-            return piece_pin_ok(p);
-        },
-        "a library pin {name, version} with an optional hash");
+    u.piece = req(m, "piece", library_pin_ok, "a library pin {name, version} with an optional hash");
     const std::string name = u.piece.find("name")->as_string();
     const bool image_piece = name == "image" || name == "depth" || name == "segmentation";
     if (part == kCamera || (part == kImage ? !image_piece : !scene_piece_fits(part, name, Json::object())))
