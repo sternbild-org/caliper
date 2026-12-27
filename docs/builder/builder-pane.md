@@ -134,7 +134,9 @@ Click **Text** to show the blueprint TOML beneath the canvas. Click **Edit** to 
 
 The editor submits valid text to the session. If the editor still waits for a reply to an earlier edit, the new draft stays in the editor. The reply updates the open blueprint and leaves the new draft intact.
 
-For invalid text, the editor marks each line that has an error. The mark shows the error code and the tooltip gives the message. The panels keep the last valid blueprint. Other changes wait until you correct the text or leave the editor. The text strip shows changes from the canvas or Properties and scrolls to the changed line.
+For invalid text, the editor marks each line that has an error. The mark shows the error code and the tooltip gives the message. The editor updates both in the frame of the edit. When the line has no more errors, the mark and tooltip disappear.
+
+The panels keep the last valid blueprint. Other changes wait until you correct the text or leave the editor. The text strip shows changes from the canvas or Properties and scrolls to the changed line.
 
 ## Browser Preview
 

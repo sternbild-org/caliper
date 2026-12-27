@@ -4,9 +4,10 @@ from concurrent.futures import Future
 from io import StringIO
 from unittest.mock import Mock, call
 
+import numpy as np
 import pytest
 
-from finished_stock import Fail, before_app_exit, stock_app_log, wait_stock_run
+from finished_stock import Fail, before_app_exit, check_digit_trace, stock_app_log, wait_stock_run
 
 
 def test_stock_run_waits_for_attachment_after_the_runner_connects(tmp_path):
@@ -83,3 +84,12 @@ def test_spatial_pass_ends_when_the_held_model_changes():
     with pytest.raises(Fail, match="lost the held model"):
         wait_spatial_measurements(session, 1)
     assert session.cursor == 1
+
+
+def test_digit_trace_permits_the_step_of_each_pause():
+    trace = np.array(sorted({0, 1, *range(2, 401, 2), 17, 29}), dtype=np.float64)
+    check_digit_trace(trace, (17, 29))
+    with pytest.raises(Fail, match=r"missing \[\], extra \[17\.0\]"):
+        check_digit_trace(trace, (29,))
+    with pytest.raises(Fail, match=r"missing \[2\], extra \[\]"):
+        check_digit_trace(np.delete(trace, 2), (17, 29))

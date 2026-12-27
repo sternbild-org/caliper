@@ -4,7 +4,7 @@ Caliper tests use doctest, pytest, and Playwright across native C++, Caliper Py,
 
 ## Test Suite Design
 
-This section states the target design of the test suite, and the suite does not meet it. A first count on `main` on 19 December 2026 found 599 test files, and 23 of them have more than 2,000 lines. These counts report the state, and the design sets no line limit. The same count found 189 sleep calls in 98 files and 79 lines with a numeric wait or time limit in 43 files. The [Plan](../roadmap/plan.md) gives the entries that bring the suite to this design. [Old Tests](#old-tests) states the rules for the tests that do not meet it.
+This section states the target design of the test suite, and the suite does not meet it. A first count on `main` on 19 December 2026 found 599 test files, and 23 of them have more than 2,000 lines. These counts report the state, and the design sets no line limit. The time scan in [Design Checks](#design-checks) identifies sleeps and numeric time limits in test code. The [Plan](../roadmap/plan.md) gives the entries that bring the suite to this design. [Old Tests](#old-tests) states the rules for the tests that do not meet it.
 
 ### Test Structure
 
