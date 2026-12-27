@@ -101,6 +101,7 @@ After you load a library instrument offscreen, pump at least two frames before r
 
 `examples/embed_host` implements a full windowless path in `examples/embed_host/embed_host.h`. When `CALIPER_EMBED_OFFSCREEN=1` is set, `main()` runs `embed_run_offscreen()` before it initializes `NSApplication` or a Win32 window class.
 
+<!-- recipe -->
 ```sh
 CALIPER_EMBED_OFFSCREEN=1 \
 CALIPER_EMBED_INSTRUMENTS=<instruments> \
@@ -122,6 +123,7 @@ The Caliper C++ view part has no CPU or OpenGL fallback renderer. If Metal or Vu
 
 The CTest target `caliper_embed_install` (`tests/install/embed_install/run.cmake`, label `embed`) installs `--component embed` into an isolated folder. On macOS, it checks exported symbols. It then builds `examples/embed_host` outside the tree and runs it offscreen on `ai.caliperapp.hello-world`:
 
+<!-- recipe -->
 ```sh
 ctest --test-dir cmake-build-release -R caliper_embed_install --output-on-failure
 ```

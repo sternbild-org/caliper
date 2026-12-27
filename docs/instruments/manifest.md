@@ -8,6 +8,7 @@ The key `[instrument].kind` declares how the instrument is built. The default, `
 
 For an instrument with a library, the manifest is a sidecar file in the same folder as the library, and the two share a stem. For an instrument with the stem `mnist`, the folder holds:
 
+<!-- output: Platform-specific output files of the MNIST build. -->
 ```text
 mnist.caliper.toml
 libmnist.dylib           (macOS; the library prefix is `lib`)

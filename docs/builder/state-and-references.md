@@ -68,6 +68,7 @@ A retarget state whose choices are not all source ids is `blueprint.reference_ty
 
 Exactly one of the keys `control`, `selection` and `state` names the input.
 
+<!-- fragment: Choose one input form and supply its IDs from the blueprint. -->
 ```text
 { control = "<control id>" [, default = <literal>] }
 { selection = "<panel id>" [, field = "<pick field>"] [, entity = "<entity path>"] [, default = <literal>] }

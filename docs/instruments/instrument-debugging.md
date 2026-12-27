@@ -34,6 +34,7 @@ On macOS, start LLDB in wait mode before you open the instrument. The `-w` optio
 
 **LLDB (command line)**
 
+<!-- recipe -->
 ```bash
 cmake --preset debug && cmake --build --preset debug      # in the Caliper checkout
 ./cmake-build-debug/caliper dev <instrument folder>/build/instruments &
@@ -42,9 +43,10 @@ lldb -w -n caliper-instrument-host
 
 At the `(lldb)` prompt, set a breakpoint by symbol or by file and line, then continue. Open the instrument after LLDB starts waiting. This order catches `on_init`.
 
+<!-- recipe -->
 ```
 (lldb) breakpoint set --name HelloWorldInstrument::on_frame
-(lldb) breakpoint set --file hello_world.cpp --line 39
+(lldb) breakpoint set --file hello_world.cpp --line 40
 (lldb) continue
 ```
 

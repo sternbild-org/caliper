@@ -4,6 +4,7 @@ A bound text formats live values and state into a short text. Its language has n
 
 ## Format Language
 
+<!-- fragment: Supply the field names and literal text from the panel format. -->
 ```text
 text   = { literal | "{{" | "}}" | field }
 field  = "{" name [ ":" format ] "}"

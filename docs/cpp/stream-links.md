@@ -62,12 +62,14 @@ The mode of the private file protects the link from other users of the computer.
 
 Attach Caliper App or Caliper Viewer (`caliper-viewer`) to `stream_url()`. Put the link into a private file, or use the file of `CALIPER_RUN_LINK_FILE`. With `--url -`, the program reads the link from standard input:
 
+<!-- recipe -->
 ```sh
 caliper --url - < "$LINK_FILE"
 ```
 
 Run a headless verification check with Caliper Viewer (`caliper-viewer`):
 
+<!-- recipe -->
 ```sh
 caliper-viewer --headless --url - --exit-after 5 --stats < "$LINK_FILE"
 ```
@@ -80,6 +82,7 @@ In Caliper App, you can also click **Attach Session**, paste either `session.url
 
 Start a persistent `caliper serve` hub when several binaries stream at once or when you inspect runs after exit:
 
+<!-- recipe -->
 ```sh
 caliper serve --port 7340
 ```

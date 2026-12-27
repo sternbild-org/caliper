@@ -646,6 +646,7 @@ The Caliper Net wire protocol supports 16 shared colormaps (`0` through `15`), g
 
 This is `v3_2/scene_update_mesh.bin`: the surface of two triangles over four vertices, colored by their values through viridis on the fixed range −4 to 2.
 
+<!-- output: Hex dump of the golden fixture tests/support/fixtures/wire_v3/v3_2/scene_update_mesh.bin. -->
 ```text
 0000  43 41 4c 57 03 00 02 00 70 00 00 00 c8 01 00 00
 0010  48 01 00 00 03 00 00 00 30 00 00 00 18 00 00 00

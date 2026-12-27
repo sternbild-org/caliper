@@ -10,6 +10,7 @@ This guide installs the `caliper-embed` CMake package and links a standalone pro
 
 Caliper builds the embed shared library (`caliper_embed`) on macOS (Metal) and Windows (Vulkan). Build the target and install the `embed` component into a chosen prefix:
 
+<!-- recipe -->
 ```sh
 cmake --preset release
 cmake --build cmake-build-release --target caliper_embed
@@ -46,6 +47,7 @@ If your executable opens a macOS window in Objective-C++, add `OBJCXX` to `proje
 
 Configure and build outside the repository with `CMAKE_PREFIX_PATH`:
 
+<!-- recipe -->
 ```sh
 cmake -S . -B build -DCMAKE_PREFIX_PATH=<prefix>
 cmake --build build
@@ -89,6 +91,7 @@ Refuse any library with a different major version or a lower minor version. Ever
 
 `libcaliper` and `libcaliper_embed.dylib` include no PyTorch headers and link no LibTorch symbols. When your program links its own ML framework or skips the LibTorch download, build with `release-notorch`:
 
+<!-- recipe -->
 ```sh
 cmake --preset release-notorch
 cmake --build cmake-build-notorch --target caliper_embed

@@ -19,6 +19,7 @@ flowchart LR
 
 The complete **Hello World** instrument lives in `examples/hello_world/`, installs under `share/caliper-sdk/examples/hello_world/` in Caliper SDK, and serves as the embedded template for `caliper new`:
 
+<!-- output: Annotated tree listing of examples/hello_world/. -->
 ```text
 examples/hello_world/
 ├── hello_world.caliper.toml   # manifest: identity and required host services
@@ -93,6 +94,7 @@ if (playing_) phase_ += (float)f.delta_sec;
 
 Build C++ instruments against the installed Caliper SDK in a folder outside the Caliper repository. First build Caliper App and install the package from the checkout ([Installation](../introduction/installation.md)):
 
+<!-- recipe -->
 ```bash
 cmake --preset release
 cmake --build --preset release
@@ -102,6 +104,7 @@ CALIPER="$PWD/cmake-build-release/caliper"
 
 Next copy `examples/hello_world` to a standalone folder and build it:
 
+<!-- recipe -->
 ```bash
 mkdir -p "$HOME/caliper-instruments"
 cp -R examples/hello_world "$HOME/caliper-instruments/hello_world"
@@ -123,6 +126,7 @@ For an ML instrument that links LibTorch, see `examples/mnist/CMakeLists.txt` in
 
 Use `caliper new` to create a fresh instrument project instead of a copy of `examples/hello_world`:
 
+<!-- recipe -->
 ```bash
 # 1. Once, in the Caliper checkout: build Caliper App and install Caliper SDK
 cmake --preset release
@@ -148,6 +152,7 @@ ctest --test-dir build
 
 To skip the landing screen on each restart, set `CALIPER_AUTOLAUNCH`:
 
+<!-- recipe -->
 ```bash
 CALIPER_AUTOLAUNCH=dev.example.my-viewer "$CALIPER" dev build/instruments
 ```
@@ -160,10 +165,12 @@ Inside the Caliper repository, the core build compiles no instruments unless `CA
 
 Run `caliper check` first to validate the manifest and library without a window:
 
+<!-- recipe -->
 ```bash
 "$CALIPER" check build/instruments
 ```
 
+<!-- output: caliper check. -->
 ```text
 READY  ai.caliperapp.hello-world  0.1.0  library  <instrument folder>/build/instruments
 1 of 1 instruments pass the checks
@@ -171,6 +178,7 @@ READY  ai.caliperapp.hello-world  0.1.0  library  <instrument folder>/build/inst
 
 Then start the app with the build folder searched first:
 
+<!-- recipe -->
 ```bash
 "$CALIPER" dev build/instruments
 ```

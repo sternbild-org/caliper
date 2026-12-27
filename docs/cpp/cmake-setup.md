@@ -10,6 +10,7 @@ This guide installs the `Caliper` CMake package (`0.1.0`), links an external C++
 
 Build the targets for your platform and install the `cpp` component into a prefix folder. Use `release-notorch` when you do not need LibTorch in the Caliper build itself:
 
+<!-- recipe -->
 ```sh
 cmake --preset release-notorch
 # macOS (sending, lazy Metal producer, and Embed):
@@ -53,6 +54,7 @@ target_link_libraries(my_trainer PRIVATE Caliper::Caliper)
 
 Configure and build outside this repository with `CMAKE_PREFIX_PATH`:
 
+<!-- recipe -->
 ```sh
 cmake -S . -B build -DCMAKE_PREFIX_PATH=<prefix>
 cmake --build build
@@ -95,6 +97,7 @@ On macOS, add `OBJCXX` to `project(...)` if your own code opens an `NSWindow` or
 
 For external projects that link only the C view library (`caliper/embed.h`, `caliper/live.h`, and `caliper/live_views.h`), install `--component embed` into a prefix folder:
 
+<!-- recipe -->
 ```sh
 cmake --install cmake-build-notorch --prefix <prefix> --component embed
 ```

@@ -10,6 +10,7 @@ This page describes the Caliper CLI subcommands that list, check, install, creat
 
 Lists every instrument in the search folders, without opening any library. Instruments are ordered by the position of their folder in the [search order](cli.md#search-order), then by id, then from the highest version down. Each instrument takes one line, with its status, id, version, kind and folder in columns. The kind is `library` for an instrument with a library and `blueprint` for an [instrument written as a blueprint](../instruments/manifest.md#blueprint-based-instruments), whose folder is the instrument's own folder. A refused, failed or shadowed instrument has its reason on the next line, indented under the id:
 
+<!-- output: caliper list. -->
 ```text
 READY     ai.caliperapp.mnist        0.1.0  library    <development folder>
 SHADOWED  ai.caliperapp.mnist        0.1.0  library    <user instruments folder>
@@ -26,6 +27,7 @@ The status is `READY`, `REFUSED`, `FAILED` or `SHADOWED`, and the reasons are th
 
 Runs the checks that Caliper App makes on every instrument in one folder before it opens a library. It checks only that folder. It uses the capabilities of Caliper App (see `caliper info`) and opens no library. The data-schema check reads the stamps in the app-data folder. The output is the same lines as `list`, then a summary:
 
+<!-- output: caliper check. -->
 ```text
 READY  ai.caliperapp.mnist  0.1.0  library  <folder>
 1 of 1 instruments pass the checks
@@ -33,6 +35,7 @@ READY  ai.caliperapp.mnist  0.1.0  library  <folder>
 
 When `<folder>` is a build folder whose instruments are in its `instruments/` subfolder (see [Build Folders](cli.md#build-folders)), `check` uses that subfolder and says so first:
 
+<!-- output: caliper check. -->
 ```text
 using the instruments in <folder>/instruments
 READY  ai.caliperapp.mnist  0.1.0  library  <folder>/instruments
@@ -41,6 +44,7 @@ READY  ai.caliperapp.mnist  0.1.0  library  <folder>/instruments
 
 `check` validates each [instrument written as a blueprint](../instruments/manifest.md#blueprint-based-instruments) that passes the listing checks in full, with the builder's blueprint library, as a launch does. Under each instrument it prints every error and warning of the validator, with the blueprint's file name, its line and column, its severity and its stable code. A blueprint with an error fails, and its first error is its reason. Warnings do not fail it. `<folder>` may be the folder of one blueprint-based instrument, or a folder that holds blueprint-based instruments one folder down, such as a workspace's `instruments/` folder:
 
+<!-- output: caliper check. -->
 ```text
 FAILED  local.broken     0.1.0  blueprint  <folder>/broken
         broken.blueprint.toml:9:14: error blueprint.unknown_source: The binding "nope.loss" names "nope", which is not a source of this blueprint.
@@ -63,6 +67,7 @@ Runs the same checks on a local folder and installs both `kind = "library"` and 
 
 The install is all or nothing for the whole folder. For a library instrument, `install` first copies each item to a hidden temporary name beside its destination. It then renames the library and assets into place before the manifest. For a blueprint, it prepares one hidden folder and renames the folder as a unit. Thus Caliper App never sees a partial install. If a step fails, `install` removes what it placed, puts back what it replaced, and leaves the user instruments folder as it was. The output lists the checks without the summary count. Each installed instrument then has one line.
 
+<!-- output: caliper install. -->
 ```text
 installed ai.caliperapp.mnist 0.1.0 in <user instruments folder>
 ```
@@ -89,6 +94,7 @@ From the short name, `new` derives the stem (hyphens become underscores: `my_vie
 | `<stem>.cpp` | One window, docked in the center through a dock hint, with a Play and Pause button and a sine plot, and the `CALIPER_INSTRUMENT` descriptor |
 | `tests/test_<stem>.cpp` | A doctest case on the Caliper SDK fixture host that checks the descriptor against the manifest and runs the lifecycle without a window |
 
+<!-- output: caliper new. -->
 ```text
 created <dir> for instrument dev.example.my-viewer
   CMakeLists.txt
@@ -103,14 +109,20 @@ The comment at the top of the generated `CMakeLists.txt` gives the next steps: c
 
 Configures and builds an instrument folder against the installed Caliper SDK with CMake, then runs [`caliper check`](#caliper-check) on the result. The folder must hold a `CMakeLists.txt` that finds `caliper-sdk`, such as one that `caliper new` writes. The build goes into `<folder>/build`, in the Release configuration. The library and its manifest land in `<folder>/build/instruments`, where `caliper dev` and `caliper install` take them. It runs these steps and prints what CMake prints as it comes:
 
+<!-- recipe -->
 ```sh
 cmake -S <folder> -B <folder>/build -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH=<sdk prefix>
 cmake --build <folder>/build --config Release --parallel <cores>
 caliper check <folder>/build
 ```
 
+<!-- recipe -->
 ```text
 caliper build my_viewer
+```
+
+<!-- output: caliper build. -->
+```text
 using the Caliper SDK in /home/me/caliper-sdk
 configuring /home/me/my_viewer/build with /usr/local/bin/cmake
 ...
@@ -143,6 +155,7 @@ When none of them holds Caliper SDK, `build` prints where it looked and lets CMa
 
 Prints the Caliper version (`version`), its host compatibility version (`host`), Instrument ABI epoch, Caliper SDK version, libtorch version, and UI-stack hash. The `[compat].min_host` key checks `host`, not `version`. It then prints one line for each service in sorted order. An undefined build value prints as `unknown` for Caliper SDK and `none` for libtorch and the UI-stack hash. This output comes from a release build:
 
+<!-- output: caliper info from a release build. -->
 ```text
 version 0.1.0
 host 0.6.0

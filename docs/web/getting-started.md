@@ -20,12 +20,14 @@ A wheel of Caliper Py installs the compiled TypeScript bundles under `caliper/_w
 
 1. Run this command to verify the required browser assets in your environment:
 
+<!-- recipe -->
 ```sh
 python3 -c "from caliper import _assets; _assets.check_assets(); print(_assets.asset_dir()); print('missing wasm:', _assets.missing_views())"
 ```
 
 2. If `missing_views()` lists absent files and you need WebGPU views, download the CI build:
 
+<!-- recipe -->
 ```sh
 python3 tools/package/fetch_wasm.py
 ```
@@ -34,20 +36,22 @@ Without the WebAssembly files, `<caliper-view>` draws heatmaps, images, point cl
 
 ## Live Stream Startup
 
-The source file is `examples/python/web_quickstart.py`. Create a script named `web_quickstart.py`. It starts a loopback server with `caliper.serve()` and registers one parameter. At each step, it publishes a heatmap and a loss curve.
+The source file is `examples/python/web_quickstart.py`. It starts a loopback server with `caliper.serve()` and registers one parameter. At each step, it publishes a heatmap and a loss curve.
 
 ```python
 --8<-- "examples/python/web_quickstart.py"
 ```
 
-Run the script from your terminal:
+The heatmap needs PyTorch when a viewer requests the grid. Run this command from the repository root.
 
+<!-- recipe -->
 ```sh
-python3 web_quickstart.py
+python3 examples/python/web_quickstart.py
 ```
 
 The script prints two loopback links:
 
+<!-- output: examples/python/web_quickstart.py. -->
 ```text
 viewer: http://127.0.0.1:<port>/?token=<token>
 stream: ws://127.0.0.1:<port>/v3/stream?token=<token>
@@ -67,6 +71,7 @@ To control the script, select it in **Sessions** of Caliper App. You can also us
 
 On a remote Linux machine with CUDA or NVIDIA GB10, `caliper.serve()` and `caliper serve` still bind to `127.0.0.1`. Open an SSH port tunnel from your workstation to map that remote port onto local loopback. Replace `<port>`, `<user>`, and `<host>` with the printed server port and your remote SSH login:
 
+<!-- recipe -->
 ```sh
 ssh -L <port>:127.0.0.1:<port> <user>@<host>
 ```

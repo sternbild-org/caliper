@@ -18,6 +18,7 @@ flowchart LR
 
 `caliper serve` listens on `127.0.0.1` port `7340` by default and needs no window or GPU. Pass `--assets` with the folder that holds `index.html`, `caliper-view.js`, and the optional WebAssembly views. The hub then serves the Caliper JS viewer page directly:
 
+<!-- recipe -->
 ```sh
 ASSETS=$(python3 -c 'import caliper, os; print(os.path.join(os.path.dirname(caliper.__file__), "_web"))')
 caliper serve --assets "$ASSETS"
@@ -27,6 +28,7 @@ Without `--assets`, requests to `/` receive a short plain-text note that names `
 
 To keep one browser URL across hub restarts, write a 22-to-128 character token into a mode `0600` file. Then pass that file with `--token-file`. Pass `--allow-control` to let browser viewers pause, step, edit parameters, and invoke registered actions:
 
+<!-- recipe -->
 ```sh
 python3 -c "import secrets; print(secrets.token_urlsafe(24))" > ~/.caliper-hub-token
 chmod 600 ~/.caliper-hub-token
@@ -35,6 +37,7 @@ caliper serve --port 7340 --token-file ~/.caliper-hub-token --assets "$ASSETS" -
 
 The hub prints its address and writes `hub.json` (mode `0600`) in the app-data folder, or at `$CALIPER_HUB_FILE` when set. With `--token-file`, the browser URL is only in that file, as `url`:
 
+<!-- output: caliper serve with --token-file. -->
 ```text
 viewers   http://127.0.0.1:7340/ (the link is url in <hub file>)
 producers ws://127.0.0.1:7340/v3/stream (address and token in <hub file>)
@@ -66,6 +69,7 @@ If a script states its end, the hub retains that session in state `ended` for 24
 
 To watch a remote Linux machine with CUDA or NVIDIA GB10, start `caliper serve` on that remote machine. Connect training scripts on that machine with `caliper.connect()`, or serve one script directly with `caliper.serve()`. Because both bind only to `127.0.0.1`, forward the hub port to your local machine with SSH:
 
+<!-- recipe -->
 ```sh
 ssh -L 7340:127.0.0.1:7340 <user>@<host>
 ```
@@ -85,6 +89,7 @@ Use `<port>:127.0.0.1:<port>` when the remote hub or `caliper.serve()` listens o
 
 Caliper Web also renders saved blueprint instruments directly from an active Caliper App instance through [Caliper API](../agents/http-api.md#get-v0blueprint). Start the app with `caliper --api` to receive a read-only viewer link:
 
+<!-- output: Caliper App HTTP startup with --api. -->
 ```text
 http://127.0.0.1:7341/v0/blueprint?token=<viewer token>&instrument=<id>
 ```

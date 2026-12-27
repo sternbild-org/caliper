@@ -6,6 +6,7 @@ Caliper SDK installs as the `caliper-sdk` CMake package, version 0.3.0. An instr
 
 Install the package from a core build folder:
 
+<!-- recipe -->
 ```sh
 cmake --preset release
 cmake --build --preset release
@@ -43,6 +44,7 @@ caliper_add_instrument(my_instrument
 
 Configure the instrument with the prefix on `CMAKE_PREFIX_PATH` ([Hello World](hello-world.md#build)):
 
+<!-- recipe -->
 ```sh
 cmake -S . -B build -DCMAKE_PREFIX_PATH=<sdk prefix>
 cmake --build build
@@ -137,6 +139,7 @@ A process holds one libtorch, thus an instrument links the version of Caliper Ap
 
 The hash uses the first 16 hexadecimal digits of the SHA-256 of the recipe below. Each recipe line ends with a newline.
 
+<!-- fragment: Supply the pinned commits, file hashes and compiler definitions from the build. -->
 ```text
 imgui_version=<IMGUI_VERSION_NUM from imgui.h>
 imgui=<commit>
