@@ -645,7 +645,11 @@ static void mouse_xy(NSView* v, NSEvent* e, float* x, float* y) {
     _dataDir = make_private_root();
 
     g_core = make_core(_dataDir);
-    if (!g_core) { std::fprintf(stderr, "[caliper-viewer] core create failed\n"); std::exit(3); }
+    if (!g_core) {
+        std::fprintf(stderr, "[caliper-viewer] core create failed\n");
+        [self end];
+        std::exit(3);
+    }
 
     const CGFloat scale = self.window.backingScaleFactor;
     CaliperCanvasDesc canvas{};
@@ -656,14 +660,14 @@ static void mouse_xy(NSView* v, NSEvent* e, float* x, float* y) {
     canvas.content_scale = (float)scale;
     if (!caliper_core_attach_canvas(g_core, (__bridge void*)self.view, &canvas)) {
         std::fprintf(stderr, "[caliper-viewer] attach_canvas failed: %s\n", caliper_core_last_error(g_core));
+        [self end];
         std::exit(3);
     }
     // The session list is always there to come back to (Detach returns to it).
     caliper_core_live_picker(g_core, 1, g_opt.data_root.c_str());
     if ((!g_opt.session.empty() || !g_opt.url.empty()) && !attach_requested()) {
         std::fprintf(stderr, "[caliper-viewer] %s\n", caliper_core_last_error(g_core));
-        caliper_core_shutdown(g_core);
-        g_core = nullptr;
+        [self end];
         std::exit(2);
     }
     [self updateTitle];
@@ -684,21 +688,26 @@ static void mouse_xy(NSView* v, NSEvent* e, float* x, float* y) {
 
 - (BOOL)applicationShouldTerminateAfterLastWindowClosed:(NSApplication*)a { return YES; }
 
-- (void)windowWillClose:(NSNotification*)n {
+// The one end of the window mode. The window can close first, the application can end with the
+// window open (Quit in the Dock, a log out), or the start can fail. A second call does nothing.
+- (void)end {
     [self.pump invalidate];
-    self.pump = nil;
     if (g_core) {
-        if (g_opt.stats) print_stats(CACurrentMediaTime() - self.t0);
+        if (self.pump && g_opt.stats) print_stats(CACurrentMediaTime() - self.t0);
         caliper_core_shutdown(g_core);   // detaches the live session (unmaps, never unlinks)
         g_core = nullptr;
     }
+    self.pump = nil;
     if (!_dataDir.empty()) {
         std::error_code ec;
         std::filesystem::remove_all(_dataDir, ec);
+        _dataDir.clear();
     }
-    caliper_live::end_viewer_activity(self.activity);
+    if (self.activity) caliper_live::end_viewer_activity(self.activity);
     self.activity = nullptr;
 }
+- (void)windowWillClose:(NSNotification*)n { [self end]; }
+- (void)applicationWillTerminate:(NSNotification*)n { [self end]; }
 @end
 
 // ---------------------------------------------------------------------------

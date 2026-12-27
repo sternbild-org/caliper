@@ -9730,7 +9730,7 @@
                 "type": "boolean"
               },
               "detail": {
-                "description": "The shared readiness count or absent source instruction.",
+                "description": "The shared text below the title: the readiness count, the absent source, or the next step for the run.",
                 "type": "string"
               },
               "ready": {

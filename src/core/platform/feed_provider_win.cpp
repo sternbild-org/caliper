@@ -9,6 +9,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <thread>
+#include <utility>
 
 // The Windows telemetry provider (feed spec §6.2). Every signal here was probed
 // ADMIN-FREE on this box before it was written (see the pass report); a signal
@@ -75,6 +76,7 @@ struct Provider {
     void shutdown();
 
     FeedStore*        store = nullptr;
+    FeedReadResult    on_read;
     std::thread       th;
     std::atomic<bool> stop{false};
 
@@ -232,9 +234,17 @@ bool nvml_open() {
     return true;
 }
 
-void warn_once(bool* latch, const char* channel) {
-    if (*latch) return;
-    *latch = true;
+void publish(const char* channel, int64_t t_ns, float value) {
+    auto& g_prov = provider();
+    const uint64_t seq = g_prov.store->push(channel, t_ns, value);
+    if (g_prov.on_read) g_prov.on_read(channel, seq);
+}
+
+void read_failed(bool* warned, const char* channel) {
+    auto& g_prov = provider();
+    if (g_prov.on_read) g_prov.on_read(channel, 0);
+    if (*warned) return;
+    *warned = true;
     std::fprintf(stderr, "[feed] %s: sensor read failed; failing ticks are "
                          "skipped, never a faked value\n", channel);
 }
@@ -248,28 +258,28 @@ void sample_loop() {
         const int64_t t = now_ns();
         float v;
         if (g_prov.has_cpu) {
-            if (sample_cpu(&v)) g_prov.store->push("sys.cpu.util", t, v);
-            else warn_once(&g_prov.warned_cpu, "sys.cpu.util");
+            if (sample_cpu(&v)) publish("sys.cpu.util", t, v);
+            else read_failed(&g_prov.warned_cpu, "sys.cpu.util");
         }
         if (g_prov.has_mem) {
-            if (sample_mem(&v)) g_prov.store->push("sys.mem.used", t, v);
-            else warn_once(&g_prov.warned_mem, "sys.mem.used");
+            if (sample_mem(&v)) publish("sys.mem.used", t, v);
+            else read_failed(&g_prov.warned_mem, "sys.mem.used");
         }
         if (g_prov.has_gpu) {
-            if (sample_gpu_util(&v)) g_prov.store->push("sys.gpu.util", t, v);
-            else warn_once(&g_prov.warned_gpu, "sys.gpu.util");
+            if (sample_gpu_util(&v)) publish("sys.gpu.util", t, v);
+            else read_failed(&g_prov.warned_gpu, "sys.gpu.util");
         }
         if (g_prov.has_gpu_temp) {
-            if (sample_gpu_temp(&v)) g_prov.store->push("sys.gpu.temp", t, v);
-            else warn_once(&g_prov.warned_gpu_temp, "sys.gpu.temp");
+            if (sample_gpu_temp(&v)) publish("sys.gpu.temp", t, v);
+            else read_failed(&g_prov.warned_gpu_temp, "sys.gpu.temp");
         }
         if (g_prov.has_gpu_power) {
-            if (sample_gpu_power(&v)) g_prov.store->push("sys.gpu.power", t, v);
-            else warn_once(&g_prov.warned_gpu_power, "sys.gpu.power");
+            if (sample_gpu_power(&v)) publish("sys.gpu.power", t, v);
+            else read_failed(&g_prov.warned_gpu_power, "sys.gpu.power");
         }
         if (g_prov.has_power) {
-            if (sample_power(&v)) g_prov.store->push("sys.power.battery", t, v);
-            else warn_once(&g_prov.warned_power, "sys.power.battery");
+            if (sample_power(&v)) publish("sys.power.battery", t, v);
+            else read_failed(&g_prov.warned_power, "sys.power.battery");
         }
         // Sleep the period in short slices so stop() joins within ~20 ms.
         for (int i = 0; i < kPeriodMs / 20 &&
@@ -280,10 +290,11 @@ void sample_loop() {
 
 }  // namespace
 
-void feed_provider_start(FeedStore& store) {
+void feed_provider_start(FeedStore& store, FeedReadResult on_read) {
     auto& g_prov = provider();
     if (g_prov.th.joinable()) return;   // already live
     g_prov.store = &store;
+    g_prov.on_read = std::move(on_read);
     g_prov.stop.store(false, std::memory_order_relaxed);
 
     // --- probe availability + prime baselines (all admin-free) ---
@@ -339,6 +350,7 @@ void Provider::shutdown() {
     if (!th.joinable()) return;
     stop.store(true, std::memory_order_relaxed);
     th.join();
+    on_read = nullptr;
 
     // Close the NVML session so the next start re-opens cleanly (embed cycling).
     nvml_close();

@@ -241,13 +241,17 @@ static void send(CaliperInputEvent ev) {
 
 - (BOOL)applicationShouldTerminateAfterLastWindowClosed:(NSApplication*)a { return YES; }
 
-- (void)windowWillClose:(NSNotification*)n {
+// STEP 5: tear down the core (unload instrument, join jobs, drop renderer +
+// ImGui) — the exact reverse of create. The window can close first, or the
+// application can end with the window open (Quit in the Dock, or a failed
+// step 2 or 3). A second call does nothing.
+- (void)endCore {
     [self.pump invalidate]; self.pump = nil;
-    // STEP 5: tear down the core (unload instrument, join jobs, drop renderer +
-    // ImGui) — the exact reverse of create.
     caliper_core_shutdown(g_core);
     g_core = nullptr;
 }
+- (void)windowWillClose:(NSNotification*)n { [self endCore]; }
+- (void)applicationWillTerminate:(NSNotification*)n { [self endCore]; }
 @end
 
 int main(int argc, const char* argv[]) {

@@ -460,8 +460,7 @@ void CaliperApp::cleanup() {
     // destroyed renderer.
     blueprint_page_->shutdown();
     caliper_host::services_set_renderer(nullptr);
-    // Close the DuckDB stores NOW — leaving them to static destructors
-    // races DuckDB's globals and aborts in malloc at exit.
+    // Close the DuckDB stores now. Nothing else closes them.
     caliper_host::services_shutdown();
     caliper_host::mouse_latency_stop();
     renderer_->shutdown();
