@@ -75,7 +75,6 @@ class HostedInference(_HostedProgressMixin, _HostedControlsMixin, _HostedPresets
         self.traced_prompt = None
         self.traced_specifications = None
         self.traced_state = None
-        self.traced_show_more = None
         self._output_key = None
         self._clamp_version = None
         self._selected_version = None
@@ -205,7 +204,6 @@ class HostedInference(_HostedProgressMixin, _HostedControlsMixin, _HostedPresets
                     "prompt_hash": None,
                     "interventions_hash": None,
                     "traced_prompt": None,
-                    "traced_show_more": None,
                     "selected_node": -1,
                     "comparison": None,
                     "generation": deepcopy(self._generation),
@@ -219,7 +217,6 @@ class HostedInference(_HostedProgressMixin, _HostedControlsMixin, _HostedPresets
                 "state": self._progress_state,
                 "progress": deepcopy(self._progress),
                 "traced_prompt": self.traced_prompt,
-                "traced_show_more": self.traced_show_more,
                 "selected_node": selected_node,
                 "comparison": deepcopy(self._comparison),
                 "generation": deepcopy(self._generation),
@@ -306,7 +303,6 @@ class HostedInference(_HostedProgressMixin, _HostedControlsMixin, _HostedPresets
             self.clamp = add_param("clamp", 0.0, min=-4.0, max=4.0)
             self.clamp_status = add_param("clamp.status", "No feature selected. No slider clamp.")
             self.retrace = add_param("retrace", False)
-            self.show_more = add_param("show_more", False)
             self.baseline_text = add_param("output.baseline", "")
             self.steered_text = add_param("output.steered", "")
             self.actions = [
@@ -413,7 +409,6 @@ class HostedInference(_HostedProgressMixin, _HostedControlsMixin, _HostedPresets
         *,
         prompt: str,
         specs: list[dict],
-        show_more: bool,
         do_trace: bool,
         do_output: bool,
         do_generate: bool,
@@ -425,12 +420,12 @@ class HostedInference(_HostedProgressMixin, _HostedControlsMixin, _HostedPresets
         try:
             if do_trace:
                 self._set_progress("tracing")
-                response = self.service._retrace({"prompt": prompt, "show_more": show_more}, self.controls.n)
+                response = self.service._retrace({"prompt": prompt}, self.controls.n)
                 if response is None:
                     return False
                 if response[0] == "error":
                     msg = response[2]["message"]
-                    self._failed_trace_key = (prompt, deepcopy(specs), show_more)
+                    self._failed_trace_key = (prompt, deepcopy(specs))
                     self._set_progress("error", msg)
                     if raise_on_trace_error:
                         raise ValueError(msg)
@@ -459,17 +454,15 @@ class HostedInference(_HostedProgressMixin, _HostedControlsMixin, _HostedPresets
         key = self._input_state()
         prompt, specs = key
         prompt_inputs(self.backend, self.tokenizer, prompt)
-        show_more = bool(self.show_more.value)
         initial = self._output_key is None
         prev_prompt = self._output_key[0] if self._output_key is not None else None
         changed = self._output_key != key
         prompt_changed = (not initial) and (prompt != prev_prompt)
-        show_more_changed = (self.traced_show_more is not None) and (show_more != self.traced_show_more)
         if changed:
             self._preset_tuples = None
             self._preset_cell = None
 
-        if not force and self._failed_trace_key == (prompt, specs, show_more):
+        if not force and self._failed_trace_key == (prompt, specs):
             if self.guard is not None:
                 self.guard.check("inference boundary", force=False)
             return
@@ -477,12 +470,10 @@ class HostedInference(_HostedProgressMixin, _HostedControlsMixin, _HostedPresets
         need_trace = False
         if initial and self.restored is None:
             need_trace = True
-        elif prompt_changed and (self.traced_prompt != prompt or self.traced_show_more != show_more):
-            need_trace = True
-        elif show_more_changed:
+        elif prompt_changed and self.traced_prompt != prompt:
             need_trace = True
         elif self.retrace.value and (changed or not self._retrace):
-            if (self.traced_prompt, self.traced_specifications, self.traced_show_more) != (prompt, specs, show_more):
+            if (self.traced_prompt, self.traced_specifications) != (prompt, specs):
                 need_trace = True
 
         need_output = changed or force
@@ -493,7 +484,6 @@ class HostedInference(_HostedProgressMixin, _HostedControlsMixin, _HostedPresets
             self._refresh(
                 prompt=prompt,
                 specs=specs,
-                show_more=show_more,
                 do_trace=need_trace,
                 do_output=need_output,
                 do_generate=need_generate,
@@ -516,11 +506,9 @@ class HostedInference(_HostedProgressMixin, _HostedControlsMixin, _HostedPresets
             key = self._input_state()
             prompt, specs = key
             prompt_inputs(self.backend, self.tokenizer, prompt)
-            show_more = bool(self.show_more.value)
             ok = self._refresh(
                 prompt=prompt,
                 specs=specs,
-                show_more=show_more,
                 do_trace=True,
                 do_output=True,
                 do_generate=True,

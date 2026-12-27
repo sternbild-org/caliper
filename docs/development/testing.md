@@ -141,7 +141,7 @@ To run standalone pytest suites without `sdk/python/tests/conftest.py`, pass `--
 
 ## Merge Run
 
-A pull request, a merge group and a push to `main` run the same tests. This set of tests is the merge run. The [path filters](ci.md#workflow-selection-and-merging) leave out the workflows that a change cannot affect. No test runs on a schedule. The merge run has the behavior tests on macOS and Windows, the wire golden tests, the crash and data-loss tests, and the acceptance suites. It also has the SDK install checks, the packaged install check, the check of the minimum macOS version, the registry checks and the documentation links.
+A merge group and a push to `main` run the same tests. This set of tests is the merge run. A pull request runs the same tests without the Mac sanitizer suites, which its merge group runs ([Sanitizer Workflow](ci.md#sanitizer-workflow)). The [path filters](ci.md#workflow-selection-and-merging) leave out the workflows that a change cannot affect. No test runs on a schedule. The merge run has the behavior tests on macOS and Windows, the wire golden tests, the crash and data-loss tests, and the acceptance suites. It also has the SDK install checks, the packaged install check, the check of the minimum macOS version, the registry checks and the documentation links.
 
 The CTest label `long` marks the native tests that take many minutes. These are the tests with measured bounds, the soak runs, the saved image comparisons, and the pixel parity. The job `macos-long` runs them beside the other Mac tests. It sets `CALIPER_SLOW_TESTS=1` for the full colormap comparisons. Windows also registers some of these entries, and only the Mac runs them.
 
@@ -299,7 +299,7 @@ The command suites have separate executables. The `builder_piece_layouts` suite 
 
 The runtime build runs `caliper_piece_commands_tests` with the Luau compiler. It checks source locations and the full set of lint warnings. The compiler requires an explicit provider for each session and blueprint check.
 
-The runtime targets are `caliper_instrument_host_tests`, `caliper_tensor_bridge_tests`, `caliper_layout_tests` and `caliper_live_wire_tests`. The loader and layout suites use different instrument fixtures.
+The runtime targets include `caliper_instrument_host_tests`, `caliper_tensor_bridge_tests`, `caliper_layout_tests`, `caliper_live_camera_tests` and `caliper_live_wire_tests`. The loader and layout suites use different instrument fixtures. The layout suite also checks display fonts, kerning and window bars.
 
 The `caliper_jobs_tests`, `caliper_platform_tests` and `caliper_stores_tests` targets check the core services. The `caliper_machine_budget_tests` target checks memory budgets, pressure signals and job cancellation. The `builder_subprocess` suite checks child processes. The `builder_command_server` suite uses the Caliper MCP client.
 
@@ -308,6 +308,8 @@ The `caliper_instrument_tests` target checks Instrument ABI, the fixture host an
 The `caliper_net_tests` executable checks wire frames, WebSocket traffic, hub scenes and memory pressure in the hub. Run it with `ctest --preset release -R '^caliper_net_tests$'`.
 
 The app targets are `caliper_api_tests`, `caliper_hub_tests`, `caliper_audio_wire_tests` and `caliper_crash_guard_tests`. The API and hub tests use POSIX sockets.
+
+`caliper_pages_tests` checks recent projects and the event log. `caliper_demo_workspace_tests` checks demo discovery, workspace updates and launch commands.
 
 Use `ctest --preset release -L '^module$'` for the module suites below. Add `-LE '^long$'` to exclude the long cases. Use `-R` with a suite name to select one module.
 
@@ -363,6 +365,7 @@ The current renderer cannot write replacement references through these tests.
 `web/test/scenes.spec.ts` checks that every scene fixture draws pieces, produces nonclear pixels and has no notes.
 `web/test/draw_parity.spec.ts` compares the same scenes between the app and browser, including color, IDs and picks.
 `caliper_scene_tests` checks the CPU scene model, camera, labels and frame-pick decode without a GPU.
+`caliper_live_camera_tests` checks how the camera controller distinguishes a click from a drag and applies changes during a press.
 [Graphics and Pieces](graphics-and-pieces.md#scene-core) describes the shared view code.
 
 ### Shader Tests

@@ -6822,17 +6822,12 @@ copies = [
 ]
 
 [limit.py_interp_pruning_thresholds]
-summary = "Default and expanded cumulative-influence pruning thresholds for attribution graphs."
-source = "Matches `docs/python/interpretability.md` (`0.7`/`0.9` default and `0.78`/`0.93` expanded) in `sdk/python/caliper/interp/_graph.py`."
-status = "active"
+summary = "Former default and expanded pruning thresholds for attribution graphs."
+source = "The attribution trace command in `registry/commands.toml` owns the 0.8 node and 0.98 edge defaults of `prune_graph` in circuit-tracer. Callers supply explicit thresholds instead of an expanded option."
+status = "retired"
+replaced_by = "command_table_trace_defaults"
 class = "tuning"
-derive = { rule = "derived", default_node = 0.7, default_edge = 0.9, show_more_node = 0.78, show_more_edge = 0.93 }
-copies = [
-    { file = "sdk/python/caliper/interp/_graph.py", pattern = '^DEFAULT_NODE_THRESHOLD = 0\.7$' },
-    { file = "sdk/python/caliper/interp/_graph.py", pattern = '^DEFAULT_EDGE_THRESHOLD = 0\.9$' },
-    { file = "sdk/python/caliper/interp/_graph.py", pattern = '^SHOW_MORE_NODE_THRESHOLD = 0\.78$' },
-    { file = "sdk/python/caliper/interp/_graph.py", pattern = '^SHOW_MORE_EDGE_THRESHOLD = 0\.93$' },
-]
+copies = []
 
 [limit.py_interp_layout_pair_budget]
 summary = "Maximum edge-pair comparisons allowed during attribution graph layout optimization."
