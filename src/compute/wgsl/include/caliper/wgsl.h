@@ -1,5 +1,5 @@
 /* ==========================================================================
- * caliper/wgsl.h: the runtime WGSL compiler, a C interface to Naga.
+ * compute/wgsl/include/caliper/wgsl.h: the runtime WGSL compiler, a C interface to Naga.
  *
  * The library validates a WGSL source and translates one entry point of it
  * to MSL for Metal, SPIR-V for Vulkan or CUDA C++ for compute. The same Naga
@@ -10,7 +10,7 @@
  * the caller asks for the driver's unchecked buffers (BOUNDS CHECKS).
  *
  * LIBRARY
- *   A Rust static library (tools/shaders/caliper-wgsl), prebuilt for each
+ *   A Rust static library (src/compute/wgsl), prebuilt for each
  *   platform so that a build of Caliper needs no Rust. CMake makes it the
  *   imported target caliper::wgsl when it is present (cmake/CaliperWgsl.cmake).
  *

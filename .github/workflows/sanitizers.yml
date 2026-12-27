@@ -87,7 +87,7 @@ jobs:
             ~/.cargo/registry/index
             ~/.cargo/registry/cache
             cmake-build-${{ env.SANITIZER }}/caliper-wgsl/source/cargo-target
-          key: caliper-wgsl-source-macos-arm64-${{ env.SANITIZER }}-${{ hashFiles('tools/shaders/caliper-wgsl/Cargo.lock') }}
+          key: caliper-wgsl-source-macos-arm64-${{ env.SANITIZER }}-${{ hashFiles('src/compute/wgsl/Cargo.lock') }}
       # The machine's part of the configure passes the compiler launcher and test Python, as the local
       # gate does.
       - id: build

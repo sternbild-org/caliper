@@ -19,7 +19,7 @@
 #include "compute/device/storage.h"
 
 #if defined(CALIPER_PRODUCER_HAVE_WGSL)
-#include <caliper/wgsl.h>
+#include "compute/wgsl/include/caliper/wgsl.h"
 #endif
 #if defined(CALIPER_PRODUCER_HAVE_SANDBOX)
 #include <compute/programs/pieces.h>
@@ -506,7 +506,7 @@ caliper_producer_status wgsl_refused(caliper_wgsl_error& we, const char* other, 
     return fail(error, CALIPER_PRODUCER_REFUSED, kCompileFailed, message, line, column);
 }
 
-// 4 and 5: the module, compiled with every buffer index and texel load checked (caliper/wgsl.h,
+// 4 and 5: the module, compiled with every buffer index and texel load checked (compute/wgsl/include/caliper/wgsl.h,
 // BOUNDS CHECKS): Metal has no robust buffer access, and a store past an output would land in
 // other memory of the process, such as a training tensor. Then the compute entry point: the one
 // named `want`, or the only one.

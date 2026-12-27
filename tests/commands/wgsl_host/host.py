@@ -23,7 +23,7 @@ from pathlib import Path
 
 TESTS = Path(__file__).resolve().parent
 ROOT = TESTS.parents[2]
-CRATE = ROOT / "tools/shaders/caliper-wgsl"
+CRATE = ROOT / "src/compute/wgsl"
 CXX = os.environ.get("CXX", "c++")
 PRELUDE = (CRATE / "src/cuda_prelude.h").read_text()
 SETS = ("zero", "mixed", "tiny")
@@ -70,7 +70,7 @@ def check_tokens(name, body):
 
 
 def translate(library):
-    subprocess.run([CXX, "-std=c++17", "-I", CRATE / "include", TESTS / "translate.cpp",
+    subprocess.run([CXX, "-std=c++17", "-I", ROOT / "src", TESTS / "translate.cpp",
                     library, "-ldl", "-pthread", "-o", "translate"], check=True)
     for name, source in programs():
         output = subprocess.check_output(["./translate", name], input=source, text=True)

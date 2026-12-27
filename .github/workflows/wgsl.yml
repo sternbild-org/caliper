@@ -4,7 +4,7 @@ on:
   push:
     branches: [main]
     # The crate, CMake import, C fixtures and generated inputs define the archive test.
-    paths: &wgsl-inputs ['tools/shaders/caliper-wgsl/**', 'cmake/CaliperWgsl.cmake', 'src/compute/programs/tests/**',
+    paths: &wgsl-inputs ['src/compute/wgsl/**', 'cmake/CaliperWgsl.cmake', 'src/compute/programs/tests/**',
             'src/gpu/shaders/generated/**', '.github/workflows/wgsl.yml']
   pull_request:
     # A draft starts no job here. The change to ready starts them on the same revision.
@@ -55,13 +55,13 @@ jobs:
             ~/.cargo/registry/index
             ~/.cargo/registry/cache
             wgsl-out/cargo-target
-          key: caliper-wgsl-${{ matrix.platform }}-${{ hashFiles('tools/shaders/caliper-wgsl/Cargo.lock', 'tools/shaders/caliper-wgsl/Cargo.toml', 'tools/shaders/caliper-wgsl/src/**') }}
+          key: caliper-wgsl-${{ matrix.platform }}-${{ hashFiles('src/compute/wgsl/Cargo.lock', 'src/compute/wgsl/Cargo.toml', 'src/compute/wgsl/src/**') }}
       - name: Build the library
-        run: python tools/shaders/caliper-wgsl/build_library.py --out wgsl-out --archive
+        run: python src/compute/wgsl/build_library.py --out wgsl-out --archive
       - name: Run the Rust unit tests
         # Cargo also succeeds for an empty crate or an ignored suite.
         run: |
-          cargo test --locked --manifest-path tools/shaders/caliper-wgsl/Cargo.toml --target-dir wgsl-out/cargo-target | tee "$RUNNER_TEMP/rust.log"
+          cargo test --locked --manifest-path src/compute/wgsl/Cargo.toml --target-dir wgsl-out/cargo-target | tee "$RUNNER_TEMP/rust.log"
           grep -E '^test result: ok\. [1-9][0-9]* passed' "$RUNNER_TEMP/rust.log"
       # MSVC supplies the Windows linker. Both hosts need Ninja for the CMake preset.
       - uses: ilammy/msvc-dev-cmd@v1
@@ -95,7 +95,7 @@ jobs:
           mode: save
 
   # On a manual run from main with publish set, the archives become the assets of the release
-  # caliper-wgsl-<version>, with their hashes, which go into tools/shaders/caliper-wgsl/prebuilt.cmake.
+  # caliper-wgsl-<version>, with their hashes, which go into src/compute/wgsl/prebuilt.cmake.
   # A run from another ref builds and tests but publishes nothing.
   publish:
     needs: build
@@ -113,7 +113,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          version=$(python3 -c "import tomllib; print(tomllib.load(open('tools/shaders/caliper-wgsl/Cargo.toml', 'rb'))['package']['version'])")
+          version=$(python3 -c "import tomllib; print(tomllib.load(open('src/compute/wgsl/Cargo.toml', 'rb'))['package']['version'])")
           tag="caliper-wgsl-$version"
           cat dist/*.sha256 > dist/SHA256SUMS
           if gh release view "$tag" > /dev/null 2>&1; then

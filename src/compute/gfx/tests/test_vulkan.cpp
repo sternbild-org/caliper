@@ -3,7 +3,7 @@
 #include "compute/gfx/vulkan_device.h"
 #include "compute/device/cuda/cuda_storage.h"
 
-#include <caliper/wgsl.h>
+#include "compute/wgsl/include/caliper/wgsl.h"
 
 #include <algorithm>
 #include <atomic>

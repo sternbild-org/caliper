@@ -165,7 +165,6 @@ if(NOT CALIPER_TEST_TIMEOUT_SCALE EQUAL 1)
     add_compile_definitions(CALIPER_TEST_TIMEOUT_SCALE=${CALIPER_TEST_TIMEOUT_SCALE})
 endif()
 
-# The runtime WGSL compiler, the imported target caliper::wgsl when its library is present.
 if(BUILD_TESTS)
     enable_testing()
     include(cmake/HeadlessTests.cmake)
@@ -175,8 +174,6 @@ add_subdirectory(src/protocol)
 if(CALIPER_TOP_LAYER STREQUAL "protocol")
     return()
 endif()
-
-include(cmake/CaliperWgsl.cmake)
 
 # ============================================================================
 # Caliper SDK (installable package, in-tree source)

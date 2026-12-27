@@ -19,7 +19,7 @@
 #include <set>
 
 #if defined(CALIPER_BUILDER_PROGRAMS_HAVE_WGSL)
-#include <caliper/wgsl.h>
+#include "compute/wgsl/include/caliper/wgsl.h"
 #endif
 
 namespace caliper_builder::programs {

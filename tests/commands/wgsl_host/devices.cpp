@@ -9,7 +9,7 @@
 #include "compute/gfx/vulkan_backend.h"
 #include "compute/gfx/vulkan_device.h"
 
-#include <caliper/wgsl.h>
+#include "compute/wgsl/include/caliper/wgsl.h"
 
 #include <algorithm>
 #include <cstring>
