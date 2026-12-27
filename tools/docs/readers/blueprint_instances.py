@@ -8,6 +8,7 @@ import re
 import tomllib
 from pathlib import Path
 
+from tools.boundaries.native_source import strip_comments
 from tools.docs.generate_piece_reference import SCHEMA_REL
 from tools.docs.readers import Table, wire_frames
 
@@ -15,6 +16,13 @@ from tools.docs.readers import Table, wire_frames
 def _replay(root: Path, demo: Path) -> Table:
     source = demo / "recording/recording.calrec"
     layout = wire_frames.read("header", root)
+    declarations = strip_comments((root / wire_frames.HEADER).read_text(encoding="utf-8"))
+    magic = re.search(r"^#define\s+CALIPER_NET_MAGIC\s+(\w+)", declarations, re.M)
+    views = re.search(r"^\s*CALIPER_NET_MSG_VIEWS\s*=\s*(\w+)\s*,", declarations, re.M)
+    if not magic or not views:
+        raise ValueError(f"{wire_frames.HEADER}: missing frame magic or view catalog message ID")
+    frame_magic = int(magic[1].rstrip("uU"), 0)
+    catalog_id = int(views[1].rstrip("uU"), 0)
     fields = {name: slice(int(offset), int(offset) + int(size))
               for offset, size, _, name in layout.rows}
     width = max(field.stop for field in fields.values())
@@ -26,11 +34,10 @@ def _replay(root: Path, demo: Path) -> Table:
         while raw := stream.read(width):
             header = {key: int.from_bytes(raw[field], "little") for key, field in fields.items()}
             end = stream.tell() - width + header["frame_len"]
-            if (len(raw) != width or raw[fields["magic"]] != b"CALW"
+            if (len(raw) != width or header["magic"] != frame_magic
                     or end < stream.tell() + header["meta_len"] or end > size):
                 raise ValueError(f"{source}: invalid recording frame")
-            # Message 0x0020 in caliper/live_net.h carries the catalog without sections.
-            if header["type"] == 0x0020:
+            if header["type"] == catalog_id:
                 if header["section_count"]:
                     raise ValueError(f"{source}: unexpected sections in the catalog")
                 try:
