@@ -97,6 +97,68 @@ private:
         self.assertEqual(interfaces.read("methods Handle", self.root).rows,
                          [("set(const T& v)", "T"), ("operator bool()", "bool")])
 
+    def test_constant_prefixes_select_initializers_in_source_order(self):
+        self.source(interfaces.CPP, """
+constexpr size_t kSize = size_t(1) << 3;
+constexpr int kOther = 5;
+constexpr double kRate = 2.0;
+""")
+        self.assertEqual(interfaces.read("constants kRate kSize", self.root).rows,
+                         [("kSize", "8 (size_t(1) << 3)"), ("kRate", "2.0")])
+
+    def test_members_include_qualified_pointers_and_stop_before_inline_methods(self):
+        self.source(interfaces.CPP, """
+struct View {
+    const void* data = nullptr;
+    std::function<View()> copy;
+    int count() const { int result = 1; return result; }
+};
+""")
+        self.assertEqual(interfaces.read("members View", self.root).rows,
+                         [("data", "const void*"), ("copy", "std::function<View()>")])
+
+    def test_method_range_keeps_the_signatures_between_its_endpoints(self):
+        self.source(interfaces.CPP, """
+class Handle {
+public:
+    int id() const;
+    T value() const;
+    T set(const T& v);
+    bool remove();
+    bool removed() const;
+};
+""")
+        self.assertEqual(interfaces.read("methods Handle value remove", self.root).rows,
+                         [("value()",), ("set(const T& v)",), ("remove()",)])
+
+    def test_transport_methods_take_options_from_the_selected_structs(self):
+        self.source(interfaces.CPP, """
+struct Local { bool active = true; };
+struct Remote { std::string name; };
+class Session {
+public:
+    void start(const Local& opts = {});
+    void stop();
+    void attach(const std::string& url, const Remote& opts = {});
+    void draw(const View& opts = {});
+};
+""")
+        self.assertEqual(interfaces.read("transports Session Local Remote", self.root).rows,
+                         [("start",), ("attach",)])
+
+    def test_wrapper_service_id_comes_from_the_declared_table_type(self):
+        self.source("sdk/instrument/include/caliper/services/sample_v1.h", """
+#define CALIPER_SAMPLE_V1 "caliper.sample.v1"
+typedef struct SampleV1 { void (*start)(void); } SampleV1;
+""")
+        self.source("sdk/instrument/include/caliper/caliper.hpp", """
+class Task {
+private:
+    const SampleV1* t_ = nullptr;
+};
+""")
+        self.assertEqual(interfaces.read("wrappers", self.root).rows, [("Task", "caliper.sample.v1")])
+
     def test_attributes_follow_the_literal_list_on_each_read(self):
         for value in ("height", "scale"):
             self.source("sdk/js/widget.ts", f"""
