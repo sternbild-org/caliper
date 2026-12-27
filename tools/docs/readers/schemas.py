@@ -105,6 +105,42 @@ def fields(record, definitions):
     return Table(("Key", "Type", "Required"), rows, [SCHEMA_REL], {"Key", "Type"})
 
 
+def one_pass(root, definitions):
+    """Show required keys and the optional keys specific to a compute pass."""
+    source = "registry/limits.toml"
+    limits = tomllib.loads((root / source).read_text(encoding="utf-8"))["limit"]
+    record = definitions["program_one_pass"]
+    shared = definitions["program_instance"]["properties"]
+    table = fields(record, definitions)
+
+    def referenced(prop):
+        return definitions[prop["$ref"].removeprefix("#/$defs/")]
+
+    rows = []
+    for key, kind, required in table.rows:
+        if key in shared and key not in record["required"]:
+            continue
+        prop = record["properties"][key]
+        if key == "wgsl":
+            # JSON Schema counts characters. The wire protocol counts bytes.
+            size = limits["program_source_max"]["value"]
+            kind = (f"{prop['type'].capitalize()} ({prop['minLength']:,} to {prop['maxLength']:,} characters), "
+                    f"up to {size:,} bytes")
+        elif key == "inputs":
+            item = referenced(prop["items"])
+            pattern = item["properties"]["source"]["pattern"]
+            prefix = re.match(r"\^(\w+:)", pattern)
+            if not prefix:
+                raise ValueError(f"{SCHEMA_REL}: unsupported input source pattern {pattern}")
+            kind = field_type({**prop, "items": item}, definitions) + f", source = {prefix[1]}<name>"
+        elif key == "output":
+            kind = field_type(referenced(prop)["properties"]["kind"], definitions)
+        elif key == "limits":
+            kind = field_type(referenced(prop), definitions)
+        rows.append((key, kind, required))
+    return Table(table.columns, rows, [SCHEMA_REL, source], table.code)
+
+
 def stock_piece(root, name, sources):
     """The component kit selects the newest UI manifest for the component name."""
     versions = []
@@ -423,6 +459,8 @@ def read(name: str, root: Path) -> Table:
         return places(definitions)
     if name == "history":
         return history(root, schema)
+    if name == "one-pass":
+        return one_pass(root, definitions)
     if name.startswith("fields "):
         definition = name.removeprefix("fields ")
         if definition not in definitions:

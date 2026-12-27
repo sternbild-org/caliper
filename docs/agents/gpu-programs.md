@@ -43,15 +43,19 @@ The kernels use a CUDA stream of the producer. The producer changes no stream, l
 
 A program has one compute pass with one dispatch. Its declaration holds the WGSL source, its inputs, one output and its limits.
 
-| Key | Meaning |
-|---|---|
-| `id` | The id of the program, at most 55 characters |
-| `wgsl` | The WGSL source, at most 64 KiB |
-| `entry` | The compute entry point. It is the one compute entry point when absent, and it is never named `main`. |
-| `inputs` | At most 8 pairs of `var` and `source`, where `source` is a live tensor `live:<name>` |
-| `output` | One output of kind `geometry`, `pixels` or `tensor` |
-| `workgroups` | Dispatch counts `[x, y, z]` for the compute pass |
-| `limits` | `time_ms`, `memory_mb` and `every`, each optional |
+The table lists the required keys and the optional keys specific to a compute pass. Inside a record, `?` after a key means that the key is optional.
+
+<!-- BEGIN checked schemas one-pass -->
+| Key | Type | Required | Meaning |
+|---|---|---|---|
+| `id` | `String (up to 55)` | Yes | The program ID. The limit counts characters. |
+| `wgsl` | `String (1 to 65,536 characters), up to 65,536 bytes` | Yes | The WGSL source. The schema limits the character count and the wire format limits the byte count. |
+| `entry` | `String` | No | The compute entry point. If you omit this key, the source must have only one compute entry point. Its name must differ from `main`. |
+| `inputs` | `Array (up to 8) of {var, source}, source = live:<name>` | Yes | Each pair binds a variable to a live tensor. |
+| `output` | `geometry, pixels, tensor` | Yes | The program writes one output of the selected kind. |
+| `limits` | `{time_ms?, memory_mb?, every?}` | No | The limits on GPU time, memory and cadence. |
+| `workgroups` | `Array (3) of Integer (1 to 65,535)` | No | The dispatch counts `[x, y, z]` for the compute pass. |
+<!-- END checked schemas one-pass -->
 
 An input names a tensor of the script. The name is a parameter name of `model.named_parameters()`, such as `0.weight`, or a buffer name of `model.named_buffers()`. A parameter name with `.grad` added is its gradient, and a module name with `.act` added is the last output of the module. Script tensors published with `caliper._publish` also bind through `live:<name>`. Script-only tensors stay inside the script process and do not appear in `catalog_list` or `catalog_describe` until a `tensor` or `pixels` program publishes `live:program.<id>`. The program declares each input at `@group(0)` in order as `var<storage, read>`. An input that has no tensor yet keeps the state `waiting`, and a name that the script does not have gets `program.unknown_input`.
 
