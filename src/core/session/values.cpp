@@ -15,6 +15,7 @@
 //
 // Events are pushed after the store's lock is released.
 #include "protocol/caliper_codes.gen.h"
+#include <core/command_keys.gen.h>
 #include "core/events_gen.h"
 
 #include <core/session/values.h>
@@ -688,12 +689,13 @@ nlohmann::json ValueStore::describe_states(const blueprint::Blueprint& blueprint
     json out = json::array();
     for (const auto& s : blueprint.states) {
         const auto v = impl_->state_values.find(s.id);
-        out.push_back(json{{"id", s.id},
-                           {"type", blueprint::state_type_name(s.type)},
-                           {"value", v == impl_->state_values.end() ? blueprint::state_initial_value(s) : v->second},
-                           {"default", blueprint::state_initial_value(s)},
-                           {"writers", writers[s.id]},
-                           {"readers", readers[s.id]}});
+        out.push_back(json{{cmd::StateGetResult::kId, s.id},
+                           {cmd::StateGetResult::kType, blueprint::state_type_name(s.type)},
+                           {cmd::StateGetResult::kValue,
+                            v == impl_->state_values.end() ? blueprint::state_initial_value(s) : v->second},
+                           {cmd::StateGetResult::kDefault, blueprint::state_initial_value(s)},
+                           {cmd::StateGetResult::kWriters, writers[s.id]},
+                           {cmd::StateGetResult::kReaders, readers[s.id]}});
     }
     return out;
 }

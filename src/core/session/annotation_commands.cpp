@@ -9,6 +9,7 @@
 // refuses the edit and whose warnings are kept. An edit that adds an
 // annotation to a version 0 blueprint raises the version to 1 in the same edit.
 #include "protocol/caliper_codes.gen.h"
+#include <core/command_keys.gen.h>
 
 #include <core/session/interactive_commands.h>
 
@@ -83,8 +84,8 @@ BlueprintEdit annotation_set(const LuauChecks& checks, const blueprint::Blueprin
 }
 
 BlueprintEdit annotation_remove(const LuauChecks& checks, const blueprint::Blueprint& s, const json& args, const blueprint::SourceResolver& resolver) {
-    const std::string panel = str_arg(args, "panel");
-    const std::string id = str_arg(args, "id");
+    const std::string panel = str_arg(args, cmd::AnnotationRemoveArgs::kPanel);
+    const std::string id = str_arg(args, cmd::AnnotationRemoveArgs::kId);
     const std::size_t pi = panel_index(s, panel);
     if (pi == s.panels.size())
         return refuse(Error(caliper_codes::kPanelNotFound, "The blueprint has no panel " + panel + ".", "args.panel"));

@@ -15,12 +15,24 @@ else:
 # Each binding selects a complete schema or a record inside it. The schema
 # supplies the keys, including those of the items of a list or map.
 FRAGMENTS = (
+    "cursor_source", "diagnostic", "intervention", "intervention_point",
     "step_summary",
 )
 ARGUMENTS = (
+    "annotation.pick", "annotation.remove", "blueprint.check", "blueprint.new", "blueprint.set_text",
+    "camera.save", "chat.send", "data.import", "data.query",
+    "entity.remove", "instrument.copy", "instrument.list", "instrument.rename", "instrument.save",
+    "intervene.points", "layout.place", "loader.create", "loader.update", "panel.render",
+    "program.read", "program.status", "run.action", "run.logs", "run.pause", "run.set_param",
+    "run.start", "run.stop", "selection.input", "selection.set", "session.close",
     "catalog.list", "catalog.sample",
 )
 RESULTS = (
+    "instrument.list",
+    "blueprint.check", "blueprint.validate", "catalog.list", "data.import", "events.wait",
+    "instrument.open", "instrument.save", "panel.data", "piece.check", "piece.copy", "piece.list",
+    "piece.remove", "piece.save", "piece.show", "piece.update", "preview.begin", "preview.commit",
+    "preview.diff", "preview.discard", "program.read", "state.get",
     "history.list", "history.undo",
 )
 
@@ -37,8 +49,33 @@ def _record(schema: dict[str, Any]) -> dict[str, Any]:
 
 # Only these fields supply constants in addition to their JSON names.
 VALUES = {
+    "BlueprintCheckArgs": ("sizes",),
+    "BlueprintCheckGesture": ("op", "button", "dt"),
+    "InstrumentListResult": ("origin",),
+    "LayoutPlaceArgs": ("where",),
+    "PageSave": ("state",),
+    "PanelDataResult": ("kind",),
+    "RunLogsArgs": ("lines",),
+    "RunPauseArgs": ("op",),
+    "RunStartArgs": ("kind",),
+    "RunStopArgs": ("kill_after_s",),
+    "SelectionInputArgs": ("kind",),
+    "SelectionSetArgs": ("item",),
+    "SessionCloseArgs": ("end",),
     "CatalogListArgs": ("limit",),
     "CatalogSampleArgs": ("limit",),
+}
+
+
+# A handler can read the same key from more than one child record.
+CHILDREN = {
+    "blueprint.check": ("lint",),
+    "data.import": ("loaders", "refused"),
+    "instrument.list": ("instruments",),
+    "panel.data": ("state", "source_gate"),
+    "piece.check": ("passes", "headers"),
+    "program.read": ("kept",),
+    "state.get": ("states",),
 }
 
 
@@ -47,10 +84,19 @@ def _keys(name: str, fields: dict[str, Any]) -> list[str]:
     for field, prop in fields.items():
         key = cpp_const_name(field)
         lines.append(f"    static constexpr char {key}[] = {json.dumps(field)};")
-        if field in VALUES.get(name, ()):
-            for attr in ("minimum", "maximum", "default"):
-                if attr in prop:
-                    lines.append(f"    static constexpr auto {key}{attr.title()} = {prop[attr]};")
+        if field not in VALUES.get(name, ()):
+            continue
+        for value in prop.get("enum", ()):
+            member = key + cpp_const_name(value)[1:]
+            lines.append(f"    static constexpr char {member}[] = {json.dumps(value)};")
+        for attr in ("minimum", "maximum", "default", "minItems", "maxItems"):
+            if attr in prop:
+                suffix = attr[0].upper() + attr[1:]
+                value = float(prop[attr]) if prop["type"] == "number" else prop[attr]
+                if isinstance(value, str):
+                    lines.append(f"    static constexpr char {key}{suffix}[] = {json.dumps(value)};")
+                else:
+                    lines.append(f"    static constexpr auto {key}{suffix} = {value};")
     return [*lines, "};", ""]
 
 
@@ -62,6 +108,24 @@ def render(data: dict[str, Any]) -> str:
         lines.extend(_keys(cpp_const_name(name)[1:], _record(fragments[name])))
     for name in ARGUMENTS:
         lines.extend(_keys(cpp_const_name(name)[1:] + "Args", _record(commands[name].args)))
+    check = _record(commands["blueprint.check"].args)
+    lines.extend(_keys("BlueprintCheckGesture", _record(check["gestures"])))
+    panel = _record(commands["panel.create"].args)
+    lines.extend(_keys("PanelPlacement", {"place": panel["place"], **_record(panel["place"])}))
     for name in RESULTS:
-        lines.extend(_keys(cpp_const_name(name)[1:] + "Result", _record(commands[name].value_schema)))
+        fields = _record(commands[name].value_schema)
+        keys = fields.copy()
+        for child in CHILDREN.get(name, ()):
+            keys.update(_record(fields[child]))
+        lines.extend(_keys(cpp_const_name(name)[1:] + "Result", keys))
+
+    # Page snapshots also contain records for other clients. Bind only
+    # the run, the stroke receipt and the piece for the native readers.
+    page = _record(commands["page.snapshot"].value_schema)
+    lines.extend(_keys("PageSave", _record(page["save"])))
+    ink = _record(page["ink"])
+    blueprint = _record(page["blueprint"])
+    snapshot = {"run": page["run"], **_record(page["run"]), **_record(ink["taken"]), **_record(blueprint["pieces"])}
+    lines.extend(_keys("PageSnapshotResult", snapshot))
+    lines.extend(_keys("BlueprintEditResult", _record(commands["blueprint.set_text"].value_schema)))
     return "\n".join([*lines, "}  // namespace caliper_builder::cmd", ""])

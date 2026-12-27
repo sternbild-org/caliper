@@ -5,6 +5,7 @@
 // its host reports. An item that no host reports has host none, and its state
 // is review in a foreign blueprint whose provenance lacks its hash, else waiting.
 #include "protocol/caliper_codes.gen.h"
+#include <core/command_keys.gen.h>
 #include "core/events_gen.h"
 
 #include <compute/programs/sandbox.h>
@@ -34,9 +35,14 @@ json draw_status_json(const DrawStatus& d) {
                 {"instances", d.instances},
                 {"error", nullptr},
                 {"warning", nullptr}};
-    if (d.error) out["error"] = {{"code", d.error->code}, {"message", d.error->message}, {"where", d.error_where}};
+    if (d.error)
+        out["error"] = {{cmd::Diagnostic::kCode, d.error->code},
+                        {cmd::Diagnostic::kMessage, d.error->message},
+                        {cmd::Diagnostic::kWhere, d.error_where}};
     if (d.warning)
-        out["warning"] = {{"code", d.warning->code}, {"message", d.warning->message}, {"where", d.warning_where}};
+        out["warning"] = {{cmd::Diagnostic::kCode, d.warning->code},
+                          {cmd::Diagnostic::kMessage, d.warning->message},
+                          {cmd::Diagnostic::kWhere, d.warning_where}};
     return out;
 }
 
@@ -193,7 +199,7 @@ const ProgramStatus* reported(const std::vector<ProgramStatus>& list, const std:
 
 CommandOutput program_status(const json& args, const blueprint::Blueprint& s, const ProgramHost* program_host,
                              const DrawStatusHost* draw_host, const std::string& workspace) {
-    const std::string only = arg_string(args, "id");
+    const std::string only = arg_string(args, cmd::ProgramStatusArgs::kId);
     const std::vector<ProgramStatus> hosted_programs =
         program_host ? program_host->status() : std::vector<ProgramStatus>{};
     const std::vector<ProgramStatus> hosted_draws = draw_host ? draw_host->status() : std::vector<ProgramStatus>{};

@@ -16,6 +16,7 @@
 // release of the readers at the close of a session, thus a reader that leaves
 // its wait for the close finds the end in the ring.
 #include <core/session/events.h>
+#include <core/command_keys.gen.h>
 #include "core/events_gen.h"
 #include "core/events_json.gen.h"
 #include "core/jobs/background_tasks.h"
@@ -451,8 +452,18 @@ struct EventPage final : DeferredResult {
     json write(Error& error) const override { return json::parse(write_text(error)); }
 
     std::string write_text(Error&) const override {
-        std::string out = R"({"cursor":)" + page.at("cursor").dump() + R"(,"lost":)" + page.at("lost").dump() +
-                          R"(,"more":)" + page.at("more").dump() + R"(,"events":[)";
+        std::string out = "{";
+        for (const char* key : {cmd::EventsWaitResult::kCursor, cmd::EventsWaitResult::kLost,
+                                cmd::EventsWaitResult::kMore}) {
+            out += '"';
+            out += key;
+            out += "\":";
+            out += page.at(key).dump();
+            out += ',';
+        }
+        out += '"';
+        out += cmd::EventsWaitResult::kEvents;
+        out += "\":[";
         for (const auto& item : events) {
             if (&item != &events.front()) out += ',';
             out += item.header.dump(-1, ' ', false, json::error_handler_t::replace);
@@ -475,14 +486,16 @@ CommandOutput event_page(const CommandInvocation& reader, EventRing& ring, bool 
     EventRead r = w.snapshot ? ring.snapshot(w.filter) : ring.read(w.cursor, w.filter, whole ? static_cast<std::size_t>(-1) : w.limit);
     if (r.ended) return CommandOutput::fail(Error(caliper_codes::kCommandShutdown, "The session ended, and no later event matches."));
     auto page = std::make_shared<EventPage>();
-    page->page = {{"cursor", r.cursor}, {"lost", r.lost}, {"more", r.more}};
+    page->page = {{cmd::EventsWaitResult::kCursor, r.cursor},
+                  {cmd::EventsWaitResult::kLost, r.lost},
+                  {cmd::EventsWaitResult::kMore, r.more}};
     bool has_answer = false;
     for (const Event& e : r.events) {
         page->events.push_back(event_reply(e, &reader));
         if (page->events.back().answer) has_answer = true;
     }
     if (!has_answer) {
-        auto& events = page->page["events"] = json::array();
+        auto& events = page->page[cmd::EventsWaitResult::kEvents] = json::array();
         for (auto& item : page->events) events.push_back(std::move(item.header));
         return CommandOutput::ok(std::move(page->page));
     }

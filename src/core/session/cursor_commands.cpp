@@ -4,6 +4,7 @@
 // it into the value store for references to the built-in state `cursor`,
 // and add one `cursor` event for each change that a command makes.
 #include "protocol/caliper_codes.gen.h"
+#include <core/command_keys.gen.h>
 #include "core/events_gen.h"
 
 #include <core/session/interactive_commands.h>
@@ -27,13 +28,13 @@ Error no_history() {
 json sources_json(const InstrumentHistory& history) {
     json out = json::array();
     for (const KeptSource& k : history.kept())
-        out.push_back({{"id", k.id},
-                       {"first", k.first},
-                       {"last", k.last},
-                       {"steps", k.steps},
-                       {"requested", k.requested},
-                       {"bytes", k.bytes},
-                       {"note", k.note.empty() ? json(nullptr) : json(k.note)}});
+        out.push_back({{cmd::CursorSource::kId, k.id},
+                       {cmd::CursorSource::kFirst, k.first},
+                       {cmd::CursorSource::kLast, k.last},
+                       {cmd::CursorSource::kSteps, k.steps},
+                       {cmd::CursorSource::kRequested, k.requested},
+                       {cmd::CursorSource::kBytes, k.bytes},
+                       {cmd::CursorSource::kNote, k.note.empty() ? json(nullptr) : json(k.note)}});
     return out;
 }
 
