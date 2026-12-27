@@ -200,7 +200,7 @@ python -m caliper.examples.mnist --mode app
 caliper --workspace examples/mnist
 ```
 
-Open **Stroke Evidence** (`examples/mnist/instruments/stroke_evidence/stroke_evidence.blueprint.toml`) to draw or erase a digit in **Digit Canvas** (`digit_draw_pad@9`). The 28 by 28 pixel pad centers each stamp. The pad sends a centered copy of the ink to the model and keeps the original ink under the pointer. Select **Center** to move the ink to the center of the pad.
+Open **Stroke Evidence** (`examples/mnist/instruments/stroke_evidence/stroke_evidence.blueprint.toml`) to draw or erase a digit in **Digit Canvas** (`digit_draw_pad@10`). The 28 by 28 pixel pad centers each stamp. The pad sends a centered copy of the ink to the model and keeps the original ink under the pointer. Select **Center** to move the ink to the center of the pad. The pad keeps its size and its place while a stroke is open. When a review card makes the panel smaller, the pad takes its new size after the release.
 
 Three panels show the model activations with `conv_layer_maps@5`, `pool_and_channel_detail@6`, and `dense_layer_response@6`. The dense panel shows one card for each layer, and a narrow panel shows the layers as a list. The evidence map (`stroke_evidence@6`) shows the probability of the selected class at each position of a gray square. Its thumbnail shows the input that the model received. The filter inset shows its own model step when the filter is available.
 
@@ -282,7 +282,13 @@ cmake --build cmake-build-release --target mnist_train
 ./cmake-build-release/examples/mnist/mnist_train --mode offscreen --steps 20 --png out/mnist-offscreen.png
 ```
 
-`--mode connect` requires `--url <hub_url>` to send the run to an active Caliper hub. See [Hub Connection Calls](../cpp/transport-calls.md#hub-connection-calls).
+`--mode connect` sends the run to an active Caliper hub. With `--url -`, the program reads the link of the hub from the first line of standard input. Write the link `url` of the [hub file](../python/stream-links.md#hub-startup) into a private file, and pass that file:
+
+```sh
+./cmake-build-release/examples/mnist/mnist_train --mode connect --url - < "$LINK_FILE"
+```
+
+The program accepts no link as an argument, because each user of the computer can read the arguments of a process. See [Hub Connection Calls](../cpp/transport-calls.md#hub-connection-calls).
 
 `--mode window` opens a native macOS window through AppKit, while `--mode offscreen` renders without a window on macOS and Windows. Pass `--hidden` or set `CALIPER_TEST_NO_WINDOW=1` (or `CALIPER_HIDDEN=1`) to run `--mode window` with no visible window. When `CALIPER_RUN_DIR` and `CALIPER_RUN_LINK_FILE` are set, `mnist_train` defaults to `--mode none`, and `Session::serve()` writes the stream link file atomically. The program then prints no link.
 
@@ -318,16 +324,16 @@ During the agent intervention, watch the confusion matrix diagonal and off-diago
 | `loss` | `caliper.watch` | Negative log-likelihood curve during training. Drops steeply in epoch 1 and levels off over later epochs. |
 | `lr` | `caliper.watch` | Effective learning-rate curve and slider. Decays by `0.7` after each epoch. |
 | `accuracy` | `caliper.series` | Batch accuracy curve during training. Rises past 90 percent early and approaches 99 percent test accuracy. |
-| `conv1.filters` | `caliper.show` | Mosaic of 32 `3x3` first-layer weights (`rdbu`). Random noise turns into oriented edge detectors. |
-| `conv1.act` | `caliper.show` | 32 ReLU feature maps for fixed digit `0`. Separate channels isolate vertical, horizontal, and diagonal strokes. |
-| `embedding` | `caliper.points` | 512 probe digits from `fc1` in 3-D across 10 classes. Mixed points split into distinct digit clusters. |
-| `fc1.weight.hist` | `caliper.histogram` | Distribution of `fc1` weights. Tracks weight spread and stability across all 14 epochs. |
+| `conv1.filters` | `caliper.offer` | Mosaic of 32 `3x3` first-layer weights (`rdbu`). Random noise turns into oriented edge detectors. |
+| `conv1.act` | `caliper.offer` | 32 ReLU feature maps for fixed digit `0`. Separate channels isolate vertical, horizontal, and diagonal strokes. |
+| `embedding` | `caliper.offer` | 512 probe digits from `fc1` in 3-D across 10 classes. Mixed points split into distinct digit clusters. |
+| `fc1.weight.hist` | `caliper.offer` | Distribution of `fc1` weights. Tracks weight spread and stability across all 14 epochs. |
 | Confusion matrix | WGSL compute + `heatmap` | Diagonal shows per-digit recall. Bright off-diagonal cells expose confused pairs such as `4` and `9`. |
 | Misclassified tiles | `image_grid@1` + `scene` | Paginated grid of wrong probe predictions with true and predicted digit labels. |
 | `conv1#3` toggle | `caliper.watch` intervention | Zeros filter `3` during forward passes. Shifts per-digit accuracy and recovers after clearance. |
 | `class_projection` | `mnist_class_axes@9` (`ui`) | 2-D projection of class scores (`points@1`), optional digit trail (`lines@1`), class-axis handles, and separation caption. |
 | `digit_inspector` | `mnist_digit_inspector@5` (`ui`) | Stitched `28x28` digit (`ui.image`), class output bars, clickable `10x10` confusion matrix, and cursor-linked metric traces. |
-| Stroke Evidence | `digit_draw_pad@9`, `conv_layer_maps@5`, `pool_and_channel_detail@6`, `dense_layer_response@6`, `stroke_evidence@6` (`run.eval`) | Digit pad, activations, class probabilities, and occlusion evidence from one result. Scrub to a retained result. |
+| Stroke Evidence | `digit_draw_pad@10`, `conv_layer_maps@5`, `pool_and_channel_detail@6`, `dense_layer_response@6`, `stroke_evidence@6` (`run.eval`) | Digit pad, activations, class probabilities, and occlusion evidence from one result. Scrub to a retained result. |
 | Decision Boundary | `probe_digit_bank`, `probe_digit_meta`, `morph_digit_selector@4`, `morph_boundary_stage@7` (`run.eval`) | Blend of two probe digits in linear, aligned, or sharp mode. Marks each interpolated class crossing. |
 
 ## Model and Training Views
@@ -345,7 +351,13 @@ The watch publishes the training loss and learning rate. It also lets Caliper Ap
 --8<-- "sdk/python/caliper/examples/mnist.py:watch"
 ```
 
-The training loop uses `caliper.show` for the first convolution's filters and `caliper.histogram` for the first linear layer's weights.
+The script offers four views of the model. Each source is a callable that gives the present state, thus a paused run shows the filters, the weights and the probe results of its own step. The function `probe` computes the results of the probe digits one time for each step.
+
+```python
+--8<-- "sdk/python/caliper/examples/mnist.py:offers"
+```
+
+The training loop updates the filters and the weight histogram in each step, and the probe views with each probe.
 
 ```python
 --8<-- "sdk/python/caliper/examples/mnist.py:views"

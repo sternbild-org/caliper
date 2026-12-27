@@ -42,7 +42,7 @@ An input of kind `tensor` binds a tensor of the training script. The derive half
 |---|---|
 | `name` | The WGSL name of the generated array |
 | `kind` | `tensor` or `buffer` |
-| `dtype` | For a tensor, `f32` (default), `i32`, `u32`, `u8` or `u16`, or two to five of them joined by `\|`, such as `f32\|u8`. The bound tensor must have one of these types. |
+| `dtype` | For a tensor, `f32` (default), `i32`, `u32`, `u8` or `u16`, or two to five of them joined by `|`, such as `f32|u8`. The bound tensor must have one of these types. |
 | `rank_min`, `rank_max` | For a tensor, the fewest and the most axes, 1 and 8 when absent |
 | `element`, or `struct` with `fields` | For a buffer, the layout that the bound resource must have |
 | `title` | The label of the input in the builder |
@@ -489,6 +489,7 @@ The item is the index of an element of the resource that the item map names. The
 |---|---|
 | `program` | The id of the program |
 | `item` | The element index |
+| `step` | The step of the resource version that the frame showed |
 | `fields` | The fields of the item map for this element, by name, as numbers |
 | `index` | The first four integer fields as tensor indices, and -1 where there are fewer |
 

@@ -57,7 +57,15 @@ An intervention changes a point of the model at a step boundary during a trainin
 
 Each module of `model.named_modules()` is a point, with its dotted name, such as `blocks.0.attn`. A module gives heads when it has an integer attribute `num_heads`, `n_heads` or `n_head`, and one child `nn.Linear` named `out_proj`, `o_proj`, `c_proj` or `proj` whose `in_features` divides by the head count. Each head is then a point `<module>#<h>`, such as `blocks.0.attn#3`. A module of the class `nn.MultiheadAttention` gives no heads, because it never calls its `out_proj`. Multiple `scale` and `clamp` interventions can share a layer on distinct features.
 
-`intervene.set` answers at once, and the script applies the intervention at its next step. A `run` event of change `intervene` then reports each applied change, with the `point`, the `op` and the `step`. The `op` is null when the interventions of the point were cleared. Only `intervene.set` and `intervene.clear` change the run and follow the [approval rules](#approval-rules). A rule allows one point, with the key `intervene.set:<point>` or `intervene.clear:<point>`, and no rule covers a request to clear all points.
+A successful `intervene.set` returns `pending: true`. The script checks the intervention at each checkpoint. It applies the intervention at the next eligible step. If you specify `from_step`, the step number must be at least that value. It removes the intervention when it processes `intervene.clear`. If you specify `until_step`, the intervention applies only to steps below that value.
+
+A controller is a connection that can control the run. When Caliper Py first detects no controllers, it starts a [5-second interval](../reference/limits.md#progress-watchdogs-and-waits). If a check detects a controller, Caliper Py resets the interval. Otherwise, the first check at or after the end of the interval ends all pending and active interventions.
+
+If you start the script and disconnect its only controller, this rule applies. For a [managed run](managed-runs.md), the model runner opens a separate connection. If that connection can still control the run, Detach in Caliper App leaves the interventions in place.
+
+When the attached app detects a change in active interventions, it sends a `run` event with `change: "intervene"`. The event gives the `point`, the `op` and the `step`. An `op` of `null` means that an intervention left the active set.
+
+Only `intervene.set` and `intervene.clear` change the run and follow the [approval rules](#approval-rules). A rule allows one point, with the key `intervene.set:<point>` or `intervene.clear:<point>`, and no rule covers a request to clear all points.
 
 [Model Interventions](../reference/refusal-codes.md#model-interventions) lists the codes of these commands. The codes of the run commands also apply.
 
@@ -84,7 +92,7 @@ A call can also ask for a snapshot of the [pending approvals, jobs and app state
 <!-- BEGIN generated event kinds -->
 | Kind | Cause | Fields |
 |---|---|---|
-| `pick` | A click on an item of a scene, or `selection.set` | `entity`, `primitive`, `index`, `row_id`, `position`, `pixel`, `fields`, `program`, `item`, `annotation`, `instrument` |
+| `pick` | A click on an item of a scene, or `selection.set` | `entity`, `primitive`, `index`, `row_id`, `position`, `pixel`, `fields`, `program`, `item`, `step`, `annotation`, `instrument` |
 | `select` | A selection in a scene, made or cleared | `entities`, `truncated`, `instrument` |
 | `control` | The session accepted a run control, a person completed an edit or `control.set` set a value | `control`, `bind`, `value`, `key`, `instrument` |
 | `run` | The attached script changed | `change`, `state`, `step`, `name`, `value`, `status`, `text`, `attached`, `script`, `run`, `parent`, `exit_code`, `end`, `error`, `point`, `op` |

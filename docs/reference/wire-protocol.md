@@ -160,7 +160,7 @@ A session token has 22 to 128 characters of `A-Z`, `a-z`, `0-9`, `_` and `-`. It
 
 ### Handshake
 
-After the upgrade, the client sends HELLO and the server answers WELCOME. Neither side sends anything else before them, except BYE. A server closes with code 4003 if HELLO does not arrive within 10 seconds of the upgrade. A client closes with code 4003 if WELCOME does not arrive within 10 seconds after it sends HELLO. Each side learns the minor version of the other from the header of HELLO or WELCOME. A viewer can wait for a session after WELCOME.
+After the upgrade, the client sends HELLO and the server answers WELCOME. Neither side sends anything else before them, except BYE. A server closes with code 4003 if HELLO does not arrive within 10 seconds of the upgrade. A client closes with code 4003 if WELCOME does not arrive within 10 seconds after it sends HELLO. For the first attachment, Caliper App waits for a reply, a connection failure or Cancel without a deadline. Each side learns the minor version of the other from the header of HELLO or WELCOME. A viewer can wait for a session after WELCOME.
 
 | Server | Accepts | Refuses |
 |---|---|---|
@@ -199,7 +199,7 @@ After WELCOME, the producer sends VIEWS. On this connection the hub acts as the 
 
 ### Keepalive and Closing
 
-A peer sends PING every 20 seconds after the opening exchange. The other peer answers with PONG and copies the nonce from PING. The sender allows 20 seconds for that PONG after the PING leaves its output queue. The sender handles available replies before it checks the deadline. If the matching PONG does not arrive in time, the sender closes with code 4004. A responsive peer can stay connected while it waits for a session or data.
+A peer sends PING every 20 seconds after the opening exchange. Caliper App starts its probes after it accepts the first stream. The other peer answers with PONG and copies the nonce from PING. The sender allows 20 seconds for that PONG after the PING leaves its output queue. The sender handles available replies before it checks the deadline. If the matching PONG does not arrive in time, the sender closes with code 4004. A responsive peer can stay connected while it waits for a session or data.
 
 The protocol uses application PING because browsers cannot send WebSocket control pings. Caliper App and Caliper Viewer use the same exchange to measure round-trip time. See [Session Timing](../python/viewer.md#session-timing).
 
@@ -378,9 +378,9 @@ Every 3.0 message keeps its meaning and its encoding. As a result, a 3.0 peer an
 
 ## Security
 
-Network streaming stays on the local machine, on the loopback interface and with the session token. A server listens on 127.0.0.1 only. Before every upgrade, it checks the `Host` header, the `Origin` header, and the session token. The token appears in a URL, so it can reach the history of a browser. It protects against other pages and other users on the machine, but not against someone who can read the files of the user. The server of a run makes its watch token and its control token independently, thus nobody can compute one from the other. A connection with the watch token changes nothing in the run. A connection with the control token may control it, unless the script turns controls off.
+Network streaming stays on the local machine, on the loopback interface and with the session token. A server listens on 127.0.0.1 only. Before every upgrade, it checks the `Host` header, the `Origin` header, and the session token. The token appears in a URL, so it can reach the history of a browser. It protects against other pages and other users on the machine, but not against someone who can read the files of the user. The server of a run makes its watch token and its control token independently, thus nobody can compute one from the other. `caliper serve` makes its control token and the watch token of its printed link in the same way. A connection with the watch token changes nothing in the run. A connection with the control token may control it, unless the script turns controls off.
 
-The stream carries data, viewer events and, from 3.1, control requests. It never carries host commands or the command layer, and no message carries code. A CONTROL can only name a parameter or an action that the script registered, matched exactly. The producer checks and clamps every value, and an action takes no argument from the viewer. The only code that a message makes a producer run is such a registered action, at a checkpoint on the training thread. One exception exists in the 3.2 draft: PROGRAM, under the capability `programs`, carries the WGSL source of a GPU program. A producer that announces `programs` runs the program only on the GPU after sandbox checks, never on the CPU. It binds every tensor read-only ([Caliper Net 3.2](wire-protocol-3-2.md#gpu-programs-and-interventions)). A hub forwards controls only when it starts with `--allow-control`, and only to the producer of the session of the viewer.
+The stream carries data, viewer events and, from 3.1, control requests. It never carries host commands or the command layer, and no message carries code. A CONTROL can only name a parameter or an action that the script registered, matched exactly. The producer checks and clamps every value, and an action takes no argument from the viewer. The only code that a message makes a producer run is such a registered action, at a checkpoint on the training thread. One exception exists in the 3.2 draft: PROGRAM, under the capability `programs`, carries the WGSL source of a GPU program. A producer that announces `programs` runs the program only on the GPU after sandbox checks, never on the CPU. It binds every tensor read-only ([Caliper Net 3.2](wire-protocol-3-2.md#gpu-programs-and-interventions)). A hub forwards controls only when it starts with `--allow-control`, only from a connection with its control token, and only to the producer of the session of the viewer.
 
 ## Golden Frames
 
@@ -397,6 +397,7 @@ The folder `tests/support/fixtures/wire_v3` holds test data that every codec imp
 | `ping_future.bin`, `unknown_type.bin` | Frames from a later minor version, with unknown flags, keys and type, which a 3.0 decoder accepts and partly ignores |
 | `v3_1/<name>.bin`, `v3_1/<name>.json` | The frames that 3.1 adds, with minor 1: one for each new message type and op, and 3.0 messages with the keys that 3.1 adds |
 | `v3_2/<name>.bin`, `v3_2/<name>.json` | The frames that 3.2 adds, with minor 2 ([Caliper Net 3.2](wire-protocol-3-2.md#golden-frames)) |
+| `section_encoding/<name>.bin` | One SERIES frame with the optional section key `encoding` absent, `null` and 0. Each decoder gives the same section for the three |
 | `invalid/<name>.bin` | A frame every decoder rejects |
 | `invalid/expect.json` | For each invalid frame, the reason and the close code |
 
@@ -453,6 +454,6 @@ The table pairs each Caliper Net close code with its [header](#header-listing) n
 | Caliper Net protocol error | Receiver | None | 4000 `CALIPER_NET_CLOSE_PROTOCOL_ERROR` | Reconnects. |
 | Incompatible major version | Receiver | None | 4001 `CALIPER_NET_CLOSE_UNSUPPORTED_MAJOR` | Reports the version error and stops. |
 | Refusal of the client role | Server | None | 4002 `CALIPER_NET_CLOSE_ROLE_REFUSED` | Reports the refusal and stops. |
-| Missing HELLO or WELCOME | Peer that awaits the message | None | 4003 `CALIPER_NET_CLOSE_HANDSHAKE_TIMEOUT` | Stops on the first attempt. Reconnects after a previous attachment. |
+| Missing HELLO or WELCOME | Peer that awaits the message | None | 4003 `CALIPER_NET_CLOSE_HANDSHAKE_TIMEOUT` | Caliper App waits for the first WELCOME without a deadline. Other viewers stop on the first attempt. An attached viewer reconnects. |
 | No PONG with the same nonce | Peer that sent PING | None | 4004 `CALIPER_NET_CLOSE_IDLE_TIMEOUT` | Reconnects. |
 | Server at its connection limit | Server | None | 4005 `CALIPER_NET_CLOSE_SERVER_FULL` | Stops on the first attempt. Reconnects after a previous attachment. |

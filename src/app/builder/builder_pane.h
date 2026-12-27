@@ -67,6 +67,24 @@
 //
 // Built only with CALIPER_WITH_BUILDER.
 // ============================================================================
+#include "app/builder/builder_port.h"
+#include "app/builder/builder_sources.h"
+#include "app/builder/builder_plan.h"
+#include "app/builder/builder_gesture.h"
+#include "app/builder/builder_selection.h"
+#include "app/builder/builder_pane_pieces.h"
+#include "app/builder/builder_piece_dialog.h"
+#include "app/builder/builder_save.h"
+#include "app/builder/builder_draft.h"
+#include "app/builder/builder_bindings.h"
+#include "app/builder/builder_transforms.h"
+#include "app/builder/builder_drop.h"
+#include "app/builder/builder_properties.h"
+#include "app/builder/builder_graph.h"
+#include "app/builder/builder_graph_live.h"
+#include "app/builder/builder_canvas_input.h"
+#include "app/builder/builder_inspector.h"
+#include "app/builder/builder_pane_draw.h"
 #include "runtime/interface_engine/luau_checks.h"
 #include "app/builder/builder_pane_edits.h"
 #include "app/builder/builder_pane_layout.h"
@@ -96,6 +114,8 @@ struct ImRect;
 
 namespace caliper_host {
 
+class BuilderGraphView;
+
 class PageCapture;
 
 class BlueprintRuntime;
@@ -103,178 +123,8 @@ struct BlueprintLook;
 struct GraphEdge;
 struct NodeAddRequest;
 struct NodeEditPlan;
-struct NodeEditorState;
-
-// ---- what the pane needs of the app -----------------------------------------------------
-
-// The session as the pane uses it on the frame thread.
-class BuilderPort {
-public:
-    virtual ~BuilderPort() = default;
-    // False while the session must be left alone (a long command runs on the
-    // app's worker): the pane then sends nothing and computes nothing new.
-    virtual bool ready() const { return true; }
-    // The app drains the session queue and runs imports and piece usage scans on its worker.
-    virtual std::future<caliper_builder::CommandResult> submit(caliper_builder::CommandInvocation inv) = 0;
-    // The queue keeps all commands of a gesture together.
-    virtual std::future<caliper_builder::CommandResult> submit_edits(
-        std::vector<caliper_builder::CommandInvocation> edits) = 0;
-    // Only a session can hold the history across worker replies.
-    virtual bool history_job_open() const { return false; }
-    virtual std::optional<caliper_builder::OpenBlueprint> open_blueprint() const = 0;
-    virtual caliper_builder::blueprint::SourceResolver resolver() const = 0;
-    virtual std::shared_ptr<const caliper_builder::FrameCatalog> catalog() const { return {}; }
-    // Grows when the workspace may have changed from elsewhere; the pane reads
-    // the open blueprint again when it moves. The default moves on every call.
-    virtual uint64_t version() const;
-    // The undo and redo stacks are not empty.
-    virtual bool can_undo() const { return true; }
-    virtual bool can_redo() const { return true; }
-    // The names of a catalog source's dims, one per dim, where the source
-    // carries them (a live view's); empty for one that carries none.
-    virtual std::vector<std::string> dim_names(const std::string& catalog_id) const {
-        (void)catalog_id;
-        return {};
-    }
-    // Live instrument telemetry snapshot for the Node Editor (read-only;
-    // empty when running on a headless mock port without a live Session).
-    virtual NodeEditorLiveSnapshot live_snapshot() const {
-        return {};
-    }
-
-private:
-    mutable uint64_t calls_ = 0;
-};
-
-// The pane submits each command to the session queue. The caller can supply a readiness check and a version.
-class SessionBuilderPort : public BuilderPort {
-public:
-    SessionBuilderPort(caliper_builder::Session& session, std::function<bool()> busy = {},
-                       std::function<uint64_t()> version = {});
-    bool ready() const override;
-    std::future<caliper_builder::CommandResult> submit(caliper_builder::CommandInvocation inv) override;
-    std::future<caliper_builder::CommandResult> submit_edits(
-        std::vector<caliper_builder::CommandInvocation> edits) override;
-    bool history_job_open() const override;
-    std::optional<caliper_builder::OpenBlueprint> open_blueprint() const override;
-    caliper_builder::blueprint::SourceResolver resolver() const override;
-    std::shared_ptr<const caliper_builder::FrameCatalog> catalog() const override;
-    uint64_t version() const override;
-    bool can_undo() const override;
-    bool can_redo() const override;
-    std::vector<std::string> dim_names(const std::string& catalog_id) const override;
-    NodeEditorLiveSnapshot live_snapshot() const override;
-    // Where dim_names() reads the names: the app's live views
-    // (AppProviders::dim_names()); none without it.
-    void set_dim_names(std::function<std::vector<std::string>(const std::string&)> names) { names_ = std::move(names); }
-    caliper_builder::Session& session() { return session_; }
-
-private:
-    caliper_builder::Session& session_;
-    std::function<bool()> busy_;
-    std::function<uint64_t()> version_;
-    std::function<std::vector<std::string>(const std::string&)> names_;
-};
 
 // ---- what the pane shows ----------------------------------------------------------------
-
-// One row of the Sources palette: a catalog source, a source of the open
-// blueprint (the group "Blueprint"), which carries its transforms, or a piece (the
-// group "Pieces"), whose key is "piece:<from>/<name>@<version>".
-struct PaneSource {
-    enum class Group { blueprint, table, tensor, live, feed, piece, metric };
-    Group group = Group::table;
-    std::string key;          // the catalog id ("table:run42_metrics"), or "blueprint:<id>"
-    std::string name;         // the catalog name, or the blueprint source's id
-    std::string catalog;      // the catalog id it reads; "" for a blueprint source over SQL or another source
-    PaneShape shape;          // after its transforms, for a blueprint source
-    std::string shape_text;   // pane_shape_text(shape)
-    std::string blueprint_id;      // the blueprint source's id; for a catalog row, the blueprint source that reads it unchanged
-    int transforms = 0;       // a blueprint source's transforms
-    // A metric's run and tag, from its catalog origin; run -1 for other rows.
-    std::int64_t run = -1;
-    std::string run_name, experiment, tag;
-    // A piece's pin without its hash ({name, version, from}), which its
-    // program takes and the session completes with the hash; null for other
-    // rows. Its inputs' names, which a program binds, and whether it draws.
-    nlohmann::json piece;
-    std::vector<std::string> inputs;
-    bool draws = false;
-};
-// "Blueprint", "Tables", "Tensors", "Live", "Feeds", "Pieces", "Metrics"
-const char* pane_group_label(PaneSource::Group g);
-// The rows of the group Pieces from a piece.list result, in its order (the
-// library, then the workspace and the inline pieces, by name and version):
-// the name <name>@<version>, the shape text "<from> · <description>". An
-// entry without a name is left out; nothing throws on a malformed result.
-std::vector<PaneSource> pane_piece_rows(const nlohmann::json& piece_list_result);
-
-// One line of the Sources list as it is drawn. Metrics are grouped by run:
-// a run's line, newest run (highest id) first, opens to its metrics; only
-// the newest kPaneRunsShown runs are listed until "Show all", and a filter
-// searches every run. Every other row is a source line, as are a run's
-// metrics, which are nested under it.
-struct PaneListItem {
-    enum class Kind { source, run, more };
-    Kind kind = Kind::source;
-    const PaneSource* source = nullptr;   // source: the row
-    bool nested = false;                  // source: a metric under its run
-    std::int64_t run = -1;                // run
-    std::string name;                     // run: its name, or "Run <id>"; more: the label
-    std::string experiment;               // run
-    int metrics = 0;                      // run: its metrics; more: the runs in all
-    bool open = false;                    // run: its metrics are shown
-};
-constexpr size_t kPaneRunsShown = 5;
-
-// What is dragged.
-struct DragPayload {
-    enum class Kind { none, source, column, primitive, panel };
-    Kind kind = Kind::none;
-    std::string source;   // source and column: the row's key
-    std::string column;   // column
-    caliper_builder::blueprint::Primitive primitive = caliper_builder::blueprint::Primitive::series;
-    std::string panel;    // panel
-    bool operator==(const DragPayload& o) const {
-        return kind == o.kind && source == o.source && column == o.column && primitive == o.primitive &&
-               panel == o.panel;
-    }
-};
-
-// What a gesture would send, and whether the open blueprint takes it: every
-// command is applied in order to the open blueprint with apply_blueprint_edit() and
-// the session's resolver, as the session will apply it, so a gesture that
-// does not fit is refused before anything is sent, with the validator's (or
-// the command's) message.
-struct PanePlan {
-    std::vector<caliper_builder::CommandInvocation> commands;   // origin, group and merge key are set when sent
-    caliper_builder::Error refusal;                              // empty when it fits
-    std::optional<caliper_builder::blueprint::Blueprint> after;           // the open blueprint it would make
-    std::string placed;                                          // the panel it makes or moves
-    std::string focus_panel;                                     // the focus after it
-    std::string focus_source;
-    bool fits() const { return !refusal && !commands.empty(); }
-};
-
-// A slot's row in Properties: one per slot, and for series.y one per
-// binding and one more to add a line.
-struct PaneBindingRow {
-    std::string slot;
-    size_t index = 0;
-    bool required = false;
-    bool list = false;
-    bool add = false;        // the row that adds a binding to a list slot
-    std::string binding;     // "" when unbound
-};
-
-// A binding a slot can take, and whether it fits.
-struct PaneBindingChoice {
-    std::string binding;     // "metrics.loss"; "" unbinds
-    std::string source;      // the blueprint source
-    std::string column;      // "" for the whole source
-    bool fits = false;
-    std::string message;     // why it does not fit, from the validator
-};
 
 class BuilderPane {
 public:
@@ -328,34 +178,25 @@ public:
     const std::optional<caliper_builder::OpenBlueprint>& open_blueprint() const { return open_; }
 
     // ---- Sources
-    const std::vector<PaneSource>& sources() const { return rows_; }
-    // The list as drawn (PaneListItem), made again only when the rows, the
-    // filter, an expansion or Show all changed, never every frame.
-    const std::vector<PaneListItem>& list_items() const;
-    std::vector<const PaneSource*> visible_sources() const;   // the source lines of list_items()
-    const PaneSource* find_source(const std::string& key) const;
-    const std::string& filter() const { return filter_; }
-    void set_filter(std::string text) {
-        if (text != filter_) items_dirty_ = true;
-        filter_ = std::move(text);
-    }
-    // A row's columns, or a run's metrics ("run:<id>").
-    bool expanded(const std::string& key) const { return expanded_.count(key) != 0; }
-    void toggle_expanded(const std::string& key);
-    // Every run listed, not only the newest kPaneRunsShown.
-    bool show_all_runs() const { return show_all_runs_; }
-    void set_show_all_runs(bool on) {
-        if (on != show_all_runs_) items_dirty_ = true;
-        show_all_runs_ = on;
-    }
+    const std::vector<PaneSource>& sources() const { return sources_.rows(); }
+    const std::vector<PaneListItem>& list_items() const { return sources_.list_items(); }
+    std::vector<const PaneSource*> visible_sources() const { return sources_.visible_sources(); }
+    const PaneSource* find_source(const std::string& key) const { return sources_.find_source(key); }
+    const std::string& filter() const { return sources_.filter(); }
+    void set_filter(std::string text) { sources_.set_filter(std::move(text)); }
+    bool expanded(const std::string& key) const { return sources_.expanded(key); }
+    void toggle_expanded(const std::string& key) { sources_.toggle_expanded(key); }
+    bool show_all_runs() const { return sources_.show_all_runs(); }
+    void set_show_all_runs(bool on) { sources_.set_show_all_runs(on); }
+
     // The selection: one row, or one column of a tabular row. Selecting a
     // row focuses it in Properties; a piece row keeps the focus, so that Add
     // puts the piece into the focused scene panel.
-    const std::string& selected() const { return selected_; }
-    const std::string& selected_column() const { return selected_column_; }
+    const std::string& selected() const { return selection_.row(); }
+    const std::string& selected_column() const { return selection_.column(); }
     void select(const std::string& key, const std::string& column = {});
     bool show_piece_source(const nlohmann::json& pin);
-    const nlohmann::json& piece_source() const { return piece_dialog_source_; }
+    const nlohmann::json& piece_source() const { return piece_dialog_.source(); }
     bool fork_piece(nlohmann::json pin, const std::string& name);
     bool new_piece_version(const nlohmann::json& pin, nlohmann::json piece);
     bool remove_piece(const nlohmann::json& pin);
@@ -370,25 +211,20 @@ public:
     // title and options, and beside the focused blueprint source's catalog, from
     // or SQL and its transforms (the prompt for that one property), and draws
     // the surface under the row it is open on ("source:<key>", "prop:<path>").
-    struct WidgetHooks {
-        std::function<void(const std::string& loader, const std::vector<std::string>& catalog,
-                           const std::string& anchor)> open_file;
-        // A property of a panel (`panel` set) or of a blueprint source (`source` set).
-        std::function<void(const std::string& panel, const std::string& source, const std::string& path)> open_property;
-        std::function<float(const std::string& anchor, float width)> height;   // 0: not open there
-        std::function<void(const std::string& anchor, const BlueprintRect& rect)> draw;
-    };
-    void set_widget_hooks(WidgetHooks hooks) { widget_ = std::move(hooks); }
+    using WidgetHooks = BuilderInspector::WidgetHooks;
+    void set_widget_hooks(WidgetHooks hooks) { inspector_.set_hooks(std::move(hooks)); }
     // ⌘K on the selected row of a file just dropped, as its ⌘K control does;
     // false when the selection is not such a row.
     bool open_file_prompt();
 
     // ---- the focus: one panel of the canvas, or one source
-    const std::string& focused_panel() const { return focus_panel_; }
-    const std::string& focused_source() const { return focus_source_; }   // a row's key
+    const std::string& focused_panel() const { return selection_.panel(); }
+    const std::string& focused_source() const { return selection_.source(); }   // a row's key
     void focus_panel(const std::string& id);
     void focus_source(const std::string& key);
     void clear_focus();
+    const caliper_builder::blueprint::Panel* panel() const;          // the focused panel
+    const caliper_builder::blueprint::Source* blueprint_source() const;   // the focused blueprint source
 
     // ---- gestures: each sends one command or a group of commands from the
     // builder origin, one undo step, and returns false with error() when it
@@ -443,8 +279,8 @@ public:
     bool set_transform_axis(size_t index, int64_t axis);
     // "7 is outside 0–3", after an index was set to the end of its range;
     // "" otherwise. transform_note_step() is the step it is about.
-    const std::string& transform_note() const { return transform_note_; }
-    size_t transform_note_step() const { return transform_note_step_; }
+    const std::string& transform_note() const { return transforms_.note(); }
+    size_t transform_note_step() const { return transforms_.note_step(); }
     // What an empty canvas says in build mode under "No panels": how to
     // start. "" outside build mode and once the open blueprint has a panel.
     std::string canvas_hint() const;
@@ -463,7 +299,7 @@ public:
     // A rectangle of the canvas that a control of the page drew over a
     // panel this frame (the × on its strip): a press there neither focuses
     // nor drags the panel. Cleared as draw() begins.
-    void claim_canvas(const BlueprintRect& r) { claims_.push_back(r); }
+    void claim_canvas(const BlueprintRect& r) { canvas_input_.claim(r); }
     // The ratio of the split at `path` (BlueprintLayoutSplit::path).
     bool set_ratio(const std::string& path, double ratio);
 
@@ -471,29 +307,29 @@ public:
     // group and one merge key, so the gesture is one undo step.
     void begin_gesture(const std::string& what);
     void end_gesture();
-    bool in_gesture() const { return !gesture_group_.empty(); }
+    bool in_gesture() const { return gesture_.active(); }
 
     // ---- the blueprint text
-    bool editing() const { return editing_; }
+    bool editing() const { return draft_.editing(); }
     void set_editing(bool on);
     // The draft while editing, else the open blueprint's canonical text.
     const std::string& text() const;
     // A new draft: validated, and applied by blueprint.set_text when it validates.
     bool set_draft(std::string text);
     // The draft's diagnostics, located at their lines; empty when it applies.
-    const std::vector<caliper_builder::blueprint::Diagnostic>& diagnostics() const { return diagnostics_; }
+    const std::vector<caliper_builder::blueprint::Diagnostic>& diagnostics() const { return draft_.diagnostics(); }
     // The draft failed validation or submission.
-    bool draft_pending() const { return editing_ && draft_pending_; }
+    bool draft_pending() const { return draft_.pending(); }
     // The line, 0-based, that the read-only strip brings into view at its
     // next draw: the last line that changed when the open blueprint's text last
     // changed (pane_text_follow_line()), or -1. Another blueprint opened is not a
     // change to follow.
-    int text_follow_line() const { return text_follow_; }
+    int text_follow_line() const { return draft_.follow_line(); }
 
     // ---- history and saving
     bool undo();
     bool redo();
-    void set_save_copy(std::function<bool(const std::string&, std::function<void()>)> offer) { save_copy_ = std::move(offer); }
+    void set_save_copy(BuilderSave::Offer offer) { save_.set_offer(std::move(offer)); }
     bool save();
     bool can_undo() const;
     bool can_redo() const;
@@ -532,8 +368,8 @@ public:
     // compute_builder_pane_layout() unless the page gives its own
     // (layout_blueprint_page(), which sizes the columns as the side chat does).
     BuilderPaneLayout layout(const ImRect& area, float text_scale) const;
-    using LayoutRule = std::function<BuilderPaneLayout(const BuilderPaneLayoutInput& in, float text_scale)>;
-    void set_layout_rule(LayoutRule rule) { layout_rule_ = std::move(rule); }
+    using LayoutRule = BuilderPaneView::LayoutRule;
+    void set_layout_rule(LayoutRule rule) { view_.set_layout_rule(std::move(rule)); }
     // In build mode, inside a window over the work area: lays the regions
     // out, draws the runtime on the canvas, then the columns, the strip and
     // the canvas's overlays, and turns the mouse into gestures. Outside build
@@ -554,39 +390,21 @@ public:
     bool item_rect(const std::string& name, BlueprintRect* out) const;
     std::vector<std::string> item_names() const;
     // The drag in progress, and where it would land.
-    const DragPayload& dragging() const { return drag_; }
-    const DropHit& drop_hit() const { return hit_; }
+    const DragPayload& dragging() const { return canvas_input_.dragging(); }
+    const DropHit& drop_hit() const { return canvas_input_.hit(); }
 
     struct Draw;   // the ImGui side's state
-    struct Rows;   // Properties' rows
 
 private:
     friend struct Draw;
     void draw_body(const ImRect& area, BlueprintRuntime& runtime, const BlueprintLook& look, PageCapture* capture);
     void draw_graph(const BlueprintRect& rect);
-    NodeEditorState* graph_state();
-    NodeEditorLiveSnapshot graph_live_snapshot() const;
-    bool run_graph_plan(NodeEditPlan plan, const std::string& merge = {});
-    void draw_sources(const BlueprintRect& rect);
+    BuilderGraphView* graph_view();
+    BuilderGraph graph_edits() const;
+    bool run_graph_plan(GraphEdit edit, const std::string& merge = {});
     void draw_piece_actions();
     bool run_piece_command(const char* name, nlohmann::json args);
-    enum class PieceAction { source, fork, version, remove };
-    PieceAction piece_action_ = PieceAction::source;
-    nlohmann::json piece_menu_pin_, piece_dialog_source_;
-    std::string piece_dialog_manifest_;
-    char piece_fork_name_[caliper_builder::blueprint::piece_limits::kNameMax + 1]{};
-    void draw_primitives(const BlueprintRect& rect);
-    void draw_properties(const BlueprintRect& rect, BlueprintRuntime& runtime);
-    void draw_panel_properties(Rows& rows, const caliper_builder::blueprint::Panel& panel, BlueprintRuntime& runtime);
-    void draw_source_properties(Rows& rows);
-    void draw_blueprint_properties(Rows& rows);
-    void draw_text_strip(const BlueprintRect& rect);
-    // Under a row: the surface's space when it is open on `anchor`.
-    void widget_under(const std::string& anchor, float x, float w);
-    // The ⌘K control in `r`; true when clicked.
-    // A property row's ⌘K, and the prompt under the row when it is open there.
-    void property_key(Rows& rows, const ImRect& r, const std::string& panel, const std::string& path,
-                      const std::string& source = {});
+    BuilderPieceDialog piece_dialog_;
     bool run_plan(PanePlan plan, const std::string& merge = {});
     PanePlan simulate(std::vector<caliper_builder::CommandInvocation> commands) const;
     void finish_plan(const PanePlan& plan);
@@ -601,26 +419,8 @@ private:
     void rebuild_rows();
     void invalidate_caches();
     std::string next_group();
-    std::string merge_key(const std::string& what) const;
-    // The blueprint source a row binds as (existing or to add) and its shape.
-    struct Resolved {
-        std::string id;                                   // the blueprint source id
-        std::optional<caliper_builder::CommandInvocation> add;   // source.add when it is not in the blueprint
-        PaneShape shape;
-        caliper_builder::Error error;
-    };
-    Resolved resolve_row(const std::string& key) const;
-    PanePlan plan_new_panel(const std::string& key, const std::string& column,
-                            std::optional<caliper_builder::blueprint::Primitive> primitive, const DropHit& hit) const;
-    // A piece row added or dropped: program.create of an instance of it in
-    // the scene panel under the drop (its centre or a slot), or the focused
-    // one for an Add. A piece with inputs, a primitive, an edge or the whole
-    // layout as the target, and a panel that is no scene panel are refused.
-    PanePlan plan_piece(const PaneSource& row, std::optional<caliper_builder::blueprint::Primitive> primitive,
-                        const DropHit& hit) const;
-    PanePlan plan_blueprint_text(const caliper_builder::blueprint::Blueprint& blueprint) const;
-    const caliper_builder::blueprint::Panel* panel() const;          // the focused panel
-    const caliper_builder::blueprint::Source* blueprint_source() const;   // the focused blueprint source
+    DropPlanner drop_planner() const;
+    BuilderProperties properties() const;
     std::string panel_title_text() const;
 
     std::unique_ptr<BuilderPort> port_;
@@ -628,50 +428,33 @@ private:
     bool build_ = false;
     bool text_open_ = false;
     bool graph_mode_ = false;
-    bool chat_open_ = false;
-    std::function<void(const BlueprintRect&)> chat_draw_;
-    LayoutRule layout_rule_;
+    BuilderPaneView view_;
 
     std::optional<caliper_builder::OpenBlueprint> open_;
     uint64_t seen_version_ = ~uint64_t(0);
     uint64_t seen_piece_files_ = ~uint64_t(0);
     std::shared_ptr<const caliper_builder::FrameCatalog> catalog_;
-    bool pieces_dirty_ = true, piece_changed_ = false;
-    bool reading_piece_ = false, source_ready_ = false;
-    std::optional<std::future<caliper_builder::CommandResult>> piece_list_, piece_reply_;
+    bool pieces_dirty_ = true;
+    std::optional<std::future<caliper_builder::CommandResult>> piece_list_;
+    BuilderPieceCommands piece_commands_;
     nlohmann::json pieces_;                              // Last successful piece.list result.
     std::uint64_t pieces_revision_ = 0;
-    std::vector<PaneSource> rows_;
-    std::string filter_;
-    std::set<std::string> expanded_;
-    bool show_all_runs_ = false;
-    mutable std::vector<PaneListItem> items_;
-    mutable bool items_dirty_ = true;
-    std::string selected_, selected_column_;
+    BuilderSources sources_;
+    BuilderSelection selection_;
     std::vector<std::string> fresh_;
     std::map<std::string, std::string> fresh_loaders_;   // catalog id -> the loader the drop made
-    WidgetHooks widget_;
+    BuilderInspector inspector_;
     bool move_history(const char* name);
     bool submit_input(caliper_builder::CommandInvocation inv, bool changes_document = false);
     bool finish_inputs();
     bool save_current();
-    std::function<bool(const std::string&, std::function<void()>)> save_copy_;
-    std::string focus_panel_, focus_source_;
-    std::string synced_focus_;   // the page's focus as draw() last left it
-    std::map<std::string, std::string> pending_ids_;   // a catalog row's id before it is added
 
-    std::string gesture_group_, gesture_what_;
-    int groups_ = 0;
-    std::string prefix_;
+    BuilderGesture gesture_;
 
-    bool editing_ = false;
-    int text_follow_ = -1;   // text_follow_line()
-    std::string draft_;
-    bool draft_pending_ = false;
-    std::vector<caliper_builder::blueprint::Diagnostic> diagnostics_;
+    BuilderDraft draft_;
 
     std::optional<std::future<caliper_builder::CommandResult>> import_;
-    std::optional<std::future<caliper_builder::CommandResult>> save_;
+    BuilderSave save_;
     struct PendingInput {
         std::future<caliper_builder::CommandResult> result;
         bool changes_document;
@@ -683,18 +466,14 @@ private:
     caliper_builder::Error error_;
     std::vector<caliper_builder::CommandInvocation> sent_;
     caliper_builder::CommandOrigin origin_ = caliper_builder::CommandOrigin::builder;
-    std::vector<BlueprintRect> claims_;   // claim_canvas()
 
     // Caches, dropped whenever the open blueprint, the catalog or the selection change.
-    std::map<std::string, PanePlan> primitive_plans_;
-    std::map<std::string, std::vector<PaneBindingChoice>> choices_;
-    std::optional<std::vector<PaneShape>> shapes_;
-    std::string transform_note_;
-    size_t transform_note_step_ = 0;
+    BuilderDrop drop_;
+    BuilderBindings bindings_;
+    BuilderTransforms transforms_;
     std::map<std::string, PaneShape> blueprint_shapes_;
 
-    DragPayload drag_;
-    DropHit hit_;
+    BuilderCanvasInput canvas_input_;
     std::unique_ptr<Draw> draw_;
 };
 

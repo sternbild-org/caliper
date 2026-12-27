@@ -85,11 +85,8 @@ public:
     double gpu_ms_mean() const { return gpu_n_ ? gpu_ms_sum_ / (double)gpu_n_ : 0.0; }
     uint64_t gpu_frames() const { return gpu_n_; }
     uint64_t colormap_dispatches() const { return dispatches_; }
-    // What the renderer holds now (a long session must not grow these): live
-    // textures, the layer's spare buffers, and released texture views waiting
-    // for the end of the frame.
+    // Live textures and released texture views that await the end of the frame.
     size_t texture_count() const { return tex_.size(); }
-    size_t allocation_count() const { return gfx_ ? gfx_->spare_buffer_count() : 0; }
     size_t retired_view_count() const { return gfx_ ? gfx_->retired_view_count() : 0; }
     // Hands finished readbacks to their callbacks and releases the texture
     // views released since the last frame was recorded. render() calls it; a

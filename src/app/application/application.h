@@ -117,6 +117,8 @@ private:
     void start_ui_drivers();
     void platform_button(int button, bool down, float x, float y);
     void record_blueprint_ui();
+    std::vector<caliper_ui::OpenWork> open_work() const;
+    const char* page_name() const;
     void feed_blueprint_ui();
     void give_ui_driver_blueprint_hooks();
 #if CALIPER_WITH_BUILDER
@@ -212,6 +214,8 @@ private:
     struct Previous;
     bool make_room_for(const std::string& session, Previous* previous, bool keep_page = false);
     void restore_previous(const Previous& p);
+    void begin_stream(const std::string& link, const std::string& managed, bool cancels,
+                      caliper_live::Attachment::StreamReady ready);
     void attach_session(const std::string& token);
     void attach_session_now(const std::string& token);
     void attach_stream(const std::string& link);

@@ -1,9 +1,9 @@
-# The runtime WGSL compiler (tools/shaders/caliper-wgsl), as the imported target caliper::wgsl.
+# The runtime WGSL compiler (src/compute/wgsl), as the imported target caliper::wgsl.
 #
 # The library is Naga behind the C interface of include/caliper/wgsl.h. It is a Rust static
 # library, prebuilt for each platform by CI (.github/workflows/wgsl.yml) and published as a
 # release asset, so that a build of Caliper needs no Rust. The repository holds no binary: it
-# pins each platform's archive by SHA-256 in tools/shaders/caliper-wgsl/prebuilt.cmake.
+# pins each platform's archive by SHA-256 in src/compute/wgsl/prebuilt.cmake.
 #
 # The target exists only when the library is there. Without it nothing changes: no target, no
 # definition, CALIPER_HAS_WGSL is OFF and the tests that need it report a skip. Three ways give
@@ -31,7 +31,7 @@ option(CALIPER_WGSL_FROM_SOURCE "Build the caliper_wgsl library from source with
 set(CALIPER_WGSL_URL "" CACHE STRING
     "Release folder of the prebuilt caliper_wgsl archives (https://github.com/<owner>/<repository>/releases/download/<tag>)")
 
-set(_wgsl_crate "${CMAKE_CURRENT_LIST_DIR}/../tools/shaders/caliper-wgsl")
+set(_wgsl_crate "${CMAKE_CURRENT_LIST_DIR}/../src/compute/wgsl")
 get_filename_component(_wgsl_crate "${_wgsl_crate}" ABSOLUTE)
 include("${_wgsl_crate}/prebuilt.cmake")
 
@@ -61,7 +61,7 @@ set(CALIPER_WGSL_HAS_TEST_HOOKS OFF)
 if(CALIPER_WGSL_LIBRARY)
     if(NOT EXISTS "${CALIPER_WGSL_LIBRARY}")
         message(FATAL_ERROR "CALIPER_WGSL_LIBRARY names ${CALIPER_WGSL_LIBRARY}, which does not exist. "
-            "Build it with tools/shaders/caliper-wgsl/build_library.py, or clear the variable.")
+            "Build it with src/compute/wgsl/build_library.py, or clear the variable.")
     endif()
     set(_wgsl_lib "${CALIPER_WGSL_LIBRARY}")
 elseif(CALIPER_WGSL_FROM_SOURCE)
@@ -100,20 +100,24 @@ elseif(CALIPER_WGSL_FROM_SOURCE)
     if(BUILD_TESTS)
         set(_wgsl_test_hooks --test-hooks)
     endif()
+    set(_wgsl_sources
+        "${_wgsl_crate}/Cargo.toml" "${_wgsl_crate}/Cargo.lock" "${_wgsl_crate}/src/lib.rs"
+        "${_wgsl_crate}/src/cuda.rs" "${_wgsl_crate}/src/cuda_prelude.h" "${_wgsl_crate}/src/pack.rs"
+        "${_wgsl_crate}/build_library.py")
+    set(_wgsl_platform_dir "${CMAKE_CURRENT_LIST_DIR}/../tools/shaders/shader_platform")
     add_custom_command(
         OUTPUT "${_wgsl_lib}"
         COMMAND "${Python3_EXECUTABLE}" "${_wgsl_crate}/build_library.py"
                 --out "${_wgsl_dir}/source" ${_wgsl_test_hooks} --cargo "${CALIPER_CARGO}" ${_wgsl_linker_args}
-        DEPENDS "${_wgsl_crate}/Cargo.toml" "${_wgsl_crate}/Cargo.lock" "${_wgsl_crate}/src/lib.rs"
-                "${_wgsl_crate}/src/cuda.rs" "${_wgsl_crate}/src/cuda_prelude.h"
-                "${_wgsl_crate}/build_library.py"
-                "${_wgsl_crate}/../shader_platform/__init__.py"
-                "${_wgsl_crate}/../shader_platform/build_mac.py"
-                "${_wgsl_crate}/../shader_platform/build_posix.py"
-                "${_wgsl_crate}/../shader_platform/build_win.py"
+        DEPENDS ${_wgsl_sources}
+                "${_wgsl_platform_dir}/__init__.py"
+                "${_wgsl_platform_dir}/build_mac.py"
+                "${_wgsl_platform_dir}/build_posix.py"
+                "${_wgsl_platform_dir}/build_win.py"
         COMMENT "Building caliper_wgsl (Naga ${CALIPER_WGSL_NAGA_VERSION}) with cargo"
         USES_TERMINAL VERBATIM)
-    add_custom_target(caliper_wgsl_build DEPENDS "${_wgsl_lib}")
+    # Cargo embeds the CUDA prelude through include_str. List the crate sources for CMake, too.
+    add_custom_target(caliper_wgsl_build DEPENDS "${_wgsl_lib}" SOURCES ${_wgsl_sources})
     set(_wgsl_build_target caliper_wgsl_build)
     # The shipped archives come from build_library.py without --test-hooks and have none.
     set(CALIPER_WGSL_HAS_TEST_HOOKS ${BUILD_TESTS})
@@ -131,7 +135,7 @@ else()
     elseif(CALIPER_WGSL_DOWNLOAD)
         if(NOT _wgsl_hash)
             message(FATAL_ERROR "CALIPER_WGSL_DOWNLOAD: no prebuilt caliper_wgsl ${CALIPER_WGSL_PREBUILT_VERSION} "
-                "is pinned for ${_wgsl_platform} in tools/shaders/caliper-wgsl/prebuilt.cmake. "
+                "is pinned for ${_wgsl_platform} in src/compute/wgsl/prebuilt.cmake. "
                 "Use CALIPER_WGSL_FROM_SOURCE=ON with Rust, or CALIPER_WGSL_LIBRARY=<file>.")
         endif()
         if(NOT CALIPER_WGSL_URL)
@@ -159,7 +163,6 @@ if(_wgsl_lib)
     add_library(caliper_wgsl STATIC IMPORTED GLOBAL)
     set_target_properties(caliper_wgsl PROPERTIES
         IMPORTED_LOCATION "${_wgsl_lib}"
-        INTERFACE_INCLUDE_DIRECTORIES "${_wgsl_crate}/include"
         INTERFACE_COMPILE_DEFINITIONS "CALIPER_HAS_WGSL=1")
     # The system libraries that Rust's standard library needs in a static link. On Windows,
     # synchronization holds WaitOnAddress and WakeByAddress, which its locks use.

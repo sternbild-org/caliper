@@ -814,10 +814,10 @@ The embedded `.d.luau` declarations define exact field names and types for every
 | `HeatmapOpts` | `colormap: string?`, `scale_min: number?`, `scale_max: number?`, `min: number?`, `max: number?`, `label_format: string?`, `x_min: number?`, `x_max: number?`, `y_min: number?`, `y_max: number?`, `col_major: boolean?`, `selectable: boolean?`, `key_space: string?`, `auto_highlight: boolean?` |
 | `PlotDragOpts` | `color: number?`, `thickness: number?`, `size: number?`, `no_fit: boolean?`, `no_inputs: boolean?`, `delayed: boolean?` |
 | `PlotLimits` | `x_min: number`, `x_max: number`, `y_min: number`, `y_max: number` |
-| `CoordSpace` | `"pixels" \| "plot" \| "world"` |
-| `MarkKey` | `number \| string` |
+| `CoordSpace` | `"pixels" | "plot" | "world"` |
+| `MarkKey` | `number | string` |
 | `CanvasMarkOpts` | `key: PickKey?`, `key_space: string?`, `id: string?`, `hit_padding: number?`, `space: CoordSpace?`, `z: number?`, `auto_highlight: boolean?`, `selectable: boolean?` |
-| `DragOpts` | `button: ("left" \| "right")?`, `space: CoordSpace?`, `z: number?`, `axis: ("x" \| "y")?`, `path: { { number } }?`, `min_x: number?`, `max_x: number?`, `min_y: number?`, `max_y: number?`, `snap_x: number?`, `snap_y: number?`, `snap_values: { number }?`, `radius: number?` |
+| `DragOpts` | `button: ("left" | "right")?`, `space: CoordSpace?`, `z: number?`, `axis: ("x" | "y")?`, `path: { { number } }?`, `min_x: number?`, `max_x: number?`, `min_y: number?`, `max_y: number?`, `snap_x: number?`, `snap_y: number?`, `snap_values: { number }?`, `radius: number?` |
 | `DragState` | `active: boolean`, `started: boolean`, `changed: boolean`, `released: boolean`, `cancelled: boolean`, `hovered: boolean`, `dx: number`, `dy: number`, `t: number?` |
 | `GestureMark` | `key: MarkKey`, `x: number`, `y: number`, `z: number?`, `key_space: string?` |
 | `BrushOpts` | `space: CoordSpace?`, `z: number?`, `key_space: string?`, `draw: boolean?`, `clear_on_click: boolean?`, `marks: { GestureMark }?` |
@@ -836,13 +836,13 @@ The embedded `.d.luau` declarations define exact field names and types for every
 | `TensorData` | `shape: { number }`, `dtype: string`, `values: { number }`, `truncated: boolean?`, `generation: number?`, `steps: { number }?` |
 | `TableData` | `columns: { string }`, `rows: { { any } }`, `total_rows: number`, `truncated: boolean?` |
 | `ResourceData` | `step: number`, `count: number`, `stride: number`, `width: number`, `height: number`, `fields: { string }`, `values: { any }`, `truncated: boolean?` |
-| `PickKey` | `number \| string` |
-| `PickKeyList` | `{ number } \| { string } \| { PickKey }` |
+| `PickKey` | `number | string` |
+| `PickKeyList` | `{ number } | { string } | { PickKey }` |
 | `PickData` | `key: PickKey?`, `keys: { PickKey }?`, `panel: string?`, `version: number`, `entity: string?`, `space: string?`, `index: number?`, `row_id: number?`, `row: number?`, `column: number?`, `x: number?`, `y: number?`, `z: number?`, `value: number?`, `step: number?`, `annotation: string?`, `program: string?`, `item: number?`, `fields: { [string]: number }?` |
 | `PickTarget` | `PickKey` or `{ clear: boolean?, key: PickKey?, keys: PickKeyList?, entity: string?, space: string?, index: number?, row_id: number?, row: number?, column: number?, x: number?, y: number?, z: number?, value: number?, step: number?, annotation: string?, fields: { [string]: number }? }` |
 | `CursorInfo` | `step: number`, `first: number`, `latest: number`, `live: boolean`, `playing: boolean`, `speed: number`, `has_history: boolean`, `steps: { number }` |
 | `CursorSetOpts` | `step: number?`, `live: boolean?`, `playing: boolean?`, `speed: number?` |
-| `AnimCurve` | `"smooth" \| "out_cubic" \| "linear"` |
+| `AnimCurve` | `"smooth" | "out_cubic" | "linear"` |
 | `AnimOpts` | `duration: number?`, `curve: AnimCurve?`, `from: number?`, `epsilon: number?` |
 | `CanvasRect` | `x: number`, `y: number`, `w: number`, `h: number` |
 | `MouseButtons` | `left: boolean`, `right: boolean`, `middle: boolean` |
@@ -854,7 +854,7 @@ The embedded `.d.luau` declarations define exact field names and types for every
 | `ColorbarOpts` | `orientation: string?`, `steps: number?`, `max_ticks: number?`, `label: string?`, `empty: boolean?`, `has_nan: boolean?`, `truncated: boolean?`, `show_labels: boolean?` |
 | `LegendItem` | `key: string?`, `label: string`, `color: number?`, `value: string?`, `active: boolean?`, `muted: boolean?` |
 | `LegendOpts` | `orientation: string?`, `max_items: number?`, `max_height: number?`, `active_key: string?`, `empty_text: string?`, `swatch_size: number?`, `on_click_only: boolean?` |
-| `ClassBarsOpts` | `labels: { read [number]: string }?`, `true_class: number?`, `pred_class: number?`, `index_base: number?`, `retained: boolean?`, `max_bars: number?`, `is_logits: boolean?`, `title: string?`, `empty_text: string?`, `truncated: boolean?`, `show_values: boolean?`, `orientation: ("horizontal" \| "vertical")?`, `min_bar_width: number?` |
+| `ClassBarsOpts` | `labels: { read [number]: string }?`, `true_class: number?`, `pred_class: number?`, `index_base: number?`, `retained: boolean?`, `max_bars: number?`, `is_logits: boolean?`, `title: string?`, `empty_text: string?`, `truncated: boolean?`, `show_values: boolean?`, `orientation: ("horizontal" | "vertical")?`, `min_bar_width: number?` |
 | `TensorViewOpts` | `width: number?`, `height: number?`, `colormap: string?`, `min: number?`, `max: number?`, `colorbar: boolean?`, `show_caption: boolean?`, `title: string?`, `border: boolean?`, `truncated: boolean?`, `max_cells: number?` |
 | `TensorViewState` | `hovered: boolean`, `clicked: boolean`, `row: number?`, `col: number?`, `value: number?`, `is_nan_cell: boolean`, `min: number?`, `max: number?`, `width: number`, `height: number`, `nan_count: number`, `empty: boolean`, `constant: boolean`, `truncated: boolean` |
 
@@ -871,6 +871,10 @@ A UI piece evaluates interactive inputs on the watched model through `cmd.run("r
 Luau `buffer` values pass as binary sidecar payloads, not JSON number arrays, thus a `3x512x512` (`3 MiB`) input transfers cleanly. Payloads up to `16,384` elements use `data_b64` base64 chunks, and larger payloads use a Caliper Net v3.2 binary `Section` named `"input"`. The journal of the app has no entry for `run.eval`, because the command only reads.
 
 `RunControls` keeps at most one `run.eval` request in flight on the wire for each requester. A request without a key is one requester, and each `key` of a scores request is another requester ([Requests by Key](#requests-by-key)). While the request of a requester waits for a reply, newer calls of that requester overwrite its single pending slot. When the reply arrives, the transport dispatches the newest pending input of that requester immediately. Rapid pointer drags thus stay responsive and never trigger `interpret.busy`.
+
+If the connection closes during a scan, Caliper App keeps the last complete result and each unanswered evaluation. When the same session announces `interpretation` on the new connection, the app sends each unanswered request again. The input and tag stay the same. A different session receives none of these requests.
+
+A `run.eval` request that a piece or an agent sends while the connection is closed waits for the same announcement. The app then sends the newest waiting input of each requester. If the session ends before the connection returns, the request ends with an error. A full reply with `expand.occlude` belongs to one connection and ends with it.
 
 A tensor snapshot exposes `generation`, the version of its served source. Zero means that the source has no version. A native instrument binds its own evaluation results through the usual `live:eval.*` names. The app keeps those results with the instrument that sends the request.
 
@@ -976,7 +980,7 @@ cmd.run("run.eval", {
 The built-in MNIST workspace (`examples/mnist/`) ships five blueprint instruments in `examples/mnist/instruments/` backed by versioned pieces in `examples/mnist/pieces/`:
 
 1. **Class Separation** uses `mnist_class_axes@9` for the GPU scene, class handles, and cursor controls. The scene uses `points@1` and `lines@1`. The `mnist_digit_inspector@5` piece shows each digit, its class scores, the confusion matrix, and the metric curves. [MNIST](../examples/mnist.md#class-separation)
-2. **Stroke Evidence** uses `digit_draw_pad@9` for the digit and prediction. It uses `conv_layer_maps@5`, `pool_and_channel_detail@6`, and `dense_layer_response@6` for the activations. The evidence map uses `stroke_evidence@6`. The five pieces share one complete `run.eval` result. A saved workspace keeps its pins and its own copies of the pieces. Thus the instrument also accepts an earlier version of a piece that has the same bindings. `Bindings::from` in `src/runtime/blueprint_runtime/stroke_evidence.cpp` names these versions. The blueprint uses `history = 400` for each evaluation source, including the legacy scores source. [MNIST](../examples/mnist.md#stroke-evidence)
+2. **Stroke Evidence** uses `digit_draw_pad@10` for the digit and prediction. It uses `conv_layer_maps@5`, `pool_and_channel_detail@6`, and `dense_layer_response@6` for the activations. The evidence map uses `stroke_evidence@6`. The five pieces share one complete `run.eval` result. A saved workspace keeps its pins and its own copies of the pieces. Thus the instrument also accepts an earlier version of a piece that has the same bindings. `Bindings::from` in `src/runtime/blueprint_runtime/stroke_evidence.cpp` names these versions. The blueprint uses `history = 400` for each evaluation source, including the legacy scores source. [MNIST](../examples/mnist.md#stroke-evidence)
 3. **Decision Boundary** (`examples/mnist/instruments/decision_boundary/decision_boundary.blueprint.toml`, [MNIST](../examples/mnist.md#decision-boundary)): Combines two WGSL programs (`probe_digit_bank` and `probe_digit_meta`) with `morph_digit_selector@4` and `morph_boundary_stage@7` to trace class flips across probe digits.
 4. **Digit Occlusion** ([MNIST](../examples/mnist.md#digit-occlusion)): Moves an occlusion square over a probe digit and shows the linked class scores through `run.eval`.
 5. **Spatial Robustness** ([MNIST](../examples/mnist.md#spatial-robustness)): Moves a translation handle over a probe digit and shows the prediction across nine shifts. It also shows the loss landscape over rotation and shift through `run.eval`.
@@ -1086,7 +1090,7 @@ Inside the `64 MiB` guard, `UiVm` paces incremental Luau GC and reclaims unreach
 
 ## Type-Check Step
 
-The Luau static type checker plays the same load-time validation role for `ui.luau` that Naga (`tools/shaders/caliper-wgsl/`) plays for WGSL. No `ui.luau` file compiles to bytecode or runs in a VM until static analysis succeeds with zero errors. Both `piece.check` and blueprint panel load invoke this same checker so authors and agents receive immediate diagnostics.
+The Luau static type checker plays the same load-time validation role for `ui.luau` that Naga (`src/compute/wgsl/`) plays for WGSL. No `ui.luau` file compiles to bytecode or runs in a VM until static analysis succeeds with zero errors. Both `piece.check` and blueprint panel load invoke this same checker so authors and agents receive immediate diagnostics.
 
 The checker runs `Luau::Frontend` with `Luau::SolverMode::New` and `Luau::Mode::Strict` completely in memory. A custom `FileResolver` serves only `"ui.luau"` from `readSource` and returns `std::nullopt` from `resolveModule`, which forbids every `require` import. A custom `ConfigResolver` forces `Luau::Mode::Strict` unconditionally regardless of workspace configuration files.
 
@@ -1263,4 +1267,4 @@ NanoVG (`ce3bf745eb2d`) uses the zlib license and adds `+18,363 B` raw (`+8,002 
 
 Rive C++ Runtime (`9002816d0f81`) targets retained `.riv` artboards instead of immediate-mode draw calls. Its build relies on Premake5, offline shader compilation, and separate HarfBuzz and SheenBidi text libraries. On Vulkan, Rive requires pixel-local storage (PLS) and interlock extensions absent in `src/runtime/renderer/platform/vulkan_renderer_win.cpp`. Its published WebAssembly package (`@rive-app/webgl2@2.55.1`) ships a `2,542,044 B` raw (`1,054,648 B` gzip-9) module.
 
-Caliper selects `caliper_ui::VectorSurface` (`src/runtime/interface_engine/ui_vector.h`), a C++17 vector surface over Dear ImGui `ImDrawList`. Each flush submits at most `16,384` triangles (`49,152` vertices) through `ImDrawList::PrimReserve` while `ImGuiBackendFlags_RendererHasVtxOffset` splits larger meshes cleanly. This chunk limit preserves the 16-bit `ImDrawIdx` ABI across Caliper App, Caliper JS, and Caliper SDK without a second GPU device. As a result, UI pieces share Sternbild fonts, one native GPU pipeline, fast analytical hit tests, and a `+13,351 B` gzip-9 WebAssembly delta.
+Caliper selects `caliper_ui::VectorSurface` (`src/runtime/interface_engine/ui_vector.h`), a C++17 vector surface over Dear ImGui `ImDrawList`. The hit tests, the tessellation and the triangle batch of the surface have their own files in the same folder. Each flush of the batch (`ui_vector_batch.h`) submits at most `16,384` triangles (`49,152` vertices) through `ImDrawList::PrimReserve` while `ImGuiBackendFlags_RendererHasVtxOffset` splits larger meshes cleanly. This chunk limit preserves the 16-bit `ImDrawIdx` ABI across Caliper App, Caliper JS, and Caliper SDK without a second GPU device. As a result, UI pieces share Sternbild fonts, one native GPU pipeline, fast analytical hit tests, and a `+13,351 B` gzip-9 WebAssembly delta.

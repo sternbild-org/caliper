@@ -519,6 +519,24 @@ def test_remove_ends_the_scene(server):
     run(body())
 
 
+def test_a_scene_batch_says_whether_a_program_logged_it(monkeypatch):
+    """The sender's time for the output of a program is a cost of the pass that made it, and its time
+    for a scene call of the script is not (NetRing.sending)."""
+    import types
+    from caliper import _programs
+    queued = []
+    monkeypatch.setattr(_scene, "_watching", lambda st, *, auto=True: [types.SimpleNamespace(queue=queued.append)])
+    try:
+        assert caliper.scene("origin").points("script", torch.zeros(1, 3), rate=0) is True
+        program = _programs._Program("sim", {"output": {"kind": "points"}}, "", None, "")
+        program.scene = "origin"
+        monkeypatch.setitem(_programs._PROGS, "sim", program)
+        _programs._publish(program, {"positions": torch.zeros(1, 3), "count": 1})
+        assert [(b.path, b.by_pass) for b in queued] == [("script", False), ("programs/sim", True)]
+    finally:
+        caliper.remove("origin")
+
+
 def test_remove_ends_watch_before_pump_drains(monkeypatch):
     """caliper.remove ends the watched state immediately on the caller thread before the network
     pump processes views_changed and calls SceneRoute.leave. Recreating the scene by the same name
@@ -621,7 +639,7 @@ def test_warns_once_without_a_network_route(monkeypatch):
             return True
 
     monkeypatch.setenv("CALIPER_SESSION", "0")
-    monkeypatch.setattr(_scene, "_warned", False)
+    monkeypatch.setattr(_scene._scene_routes, "_warned", False)
     route = caliper._attach_transport(Fake())
     try:
         with warnings.catch_warnings(record=True) as rec:

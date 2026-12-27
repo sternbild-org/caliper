@@ -119,7 +119,7 @@ struct PageFrame {
     // travels as a null page_step. Without an override, the frame uses the app cursor.
     std::optional<std::int64_t> page_step;
     bool page_live = false;
-    std::vector<std::int64_t> kept_steps;
+    KeptSteps kept_steps;
     std::vector<SnapshotResource> resources;
     ResourceFrames resource_frames;   // native prefetch only, absent on the wire
     std::vector<SnapshotKeptValue> kept_values;

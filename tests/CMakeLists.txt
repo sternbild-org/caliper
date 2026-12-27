@@ -43,11 +43,16 @@ endfunction()
 
 # The app and the shot command share the signal handler and its frame request.
 caliper_module_tests(shell SOURCES ../src/app/shell/tests/test_stop_request.cpp
-    ../src/app/shell/stop_request.cpp LIBS caliper_app_paths)
+    ../src/app/shell/stop_request.cpp LIBS caliper_app_paths caliper_signal_handler)
+if(WIN32)
+    target_sources(caliper_shell_tests PRIVATE ../src/app/shell/tests/platform/installed_handler_win.cpp)
+else()
+    target_sources(caliper_shell_tests PRIVATE ../src/app/shell/tests/platform/installed_handler_posix.cpp)
+endif()
 
 # The instrument startup test restores a UI checkpoint after a fault.
 caliper_module_tests(crash_guard KEEP_MAC SOURCES commands/test_crash_guard.cpp
-    LIBS caliper_process_start caliper::ui_stack caliper::sdk_testing caliper_test_run_marker)
+    LIBS caliper_process_start caliper_child_process caliper::ui_stack caliper::sdk_testing caliper_test_run_marker)
 if(WIN32)
     target_sources(caliper_crash_guard_tests PRIVATE commands/platform/test_guard_win.cpp)
 else()
@@ -246,6 +251,33 @@ caliper_headless_test(caliper_scene_tests)
 add_executable(caliper_ui_tests
     support/test_main.cpp
     ../src/runtime/interface_engine/tests/test_interface_engine.cpp
+    ../src/runtime/interface_engine/tests/test_ui_piece_check.cpp
+    ../src/runtime/interface_engine/tests/test_ui_colormap.cpp
+    ../src/runtime/interface_engine/tests/test_ui_backend.cpp
+    ../src/runtime/interface_engine/tests/test_ui_raw_source.cpp
+    ../src/runtime/interface_engine/tests/test_ui_source_table.cpp
+    ../src/runtime/interface_engine/tests/test_ui_vm_args.cpp
+    ../src/runtime/interface_engine/tests/test_ui_theme_library.cpp
+    ../src/runtime/interface_engine/tests/test_ui_canvas_path.cpp
+    ../src/runtime/interface_engine/tests/test_ui_draw_scope.cpp
+    ../src/runtime/interface_engine/tests/test_ui_plot_library.cpp
+    ../src/runtime/interface_engine/tests/test_ui_scene_library.cpp
+    ../src/runtime/interface_engine/tests/test_ui_layout_scope.cpp
+    ../src/runtime/interface_engine/tests/test_ui_widgets_library.cpp
+    ../src/runtime/interface_engine/tests/test_ui_canvas_library.cpp
+    ../src/runtime/interface_engine/tests/test_ui_pick_value.cpp
+    ../src/runtime/interface_engine/tests/test_ui_number_format.cpp
+    ../src/runtime/interface_engine/tests/test_ui_image_raster.cpp
+    ../src/runtime/interface_engine/tests/test_ui_params_library.cpp
+    ../src/runtime/interface_engine/tests/test_ui_cursor_library.cpp
+    ../src/runtime/interface_engine/tests/test_ui_frame_guard.cpp
+    ../src/runtime/interface_engine/tests/test_ui_luau_value.cpp
+    ../src/runtime/interface_engine/tests/test_ui_state_library.cpp
+    ../src/runtime/interface_engine/tests/test_ui_sources_library.cpp
+    ../src/runtime/interface_engine/tests/test_ui_picks_library.cpp
+    ../src/runtime/interface_engine/tests/test_ui_cmd_library.cpp
+    ../src/runtime/interface_engine/tests/test_ui_vm.cpp
+    ../src/runtime/interface_engine/tests/test_ui_pick_writes.cpp
     ../src/runtime/interface_engine/tests/test_ui_audio.cpp
     ../src/runtime/interface_engine/tests/test_ui_limits_recovery.cpp
     ../src/runtime/interface_engine/tests/test_ui_display_frame_budget.cpp
@@ -257,6 +289,12 @@ add_executable(caliper_ui_tests
     ../src/runtime/interface_engine/tests/test_ui_gestures.cpp
     ../src/runtime/interface_engine/tests/test_ui_furniture.cpp
     ../src/runtime/interface_engine/tests/test_ui_host_modules.cpp
+    ../src/runtime/interface_engine/tests/test_ui_imgui_controls.cpp
+    ../src/runtime/interface_engine/tests/test_ui_text_regions.cpp
+    ../src/runtime/interface_engine/tests/test_ui_imgui_canvas.cpp
+    ../src/runtime/interface_engine/tests/test_ui_imgui_plot3d.cpp
+    ../src/runtime/interface_engine/tests/test_ui_theme_values.cpp
+    ../src/runtime/interface_engine/tests/test_ui_point_source.cpp
     ../src/runtime/interface_engine/tests/test_ui_linked_picks.cpp
     interface/interface_engine/test_probe_scan.cpp
     interface/interface_engine/test_spatial_robustness.cpp
@@ -293,14 +331,48 @@ set_target_properties(caliper_ui_soak_tests PROPERTIES CXX_STANDARD 17 CXX_STAND
 add_test(NAME caliper_ui_soak_tests COMMAND caliper_ui_soak_tests --test-suite-exclude=long)
 set_tests_properties(caliper_ui_soak_tests PROPERTIES LABELS "ui;soak" TIMEOUT 0)
 
-# Standalone C++17 2-D vector surface core tests (src/runtime/interface_engine/ui_vector.*):
+# Standalone C++17 tests of the 2-D vector surface (src/runtime/interface_engine/ui_vector.h) and its components:
 # headless, no GPU, runs on macOS and Windows even when CALIPER_WITH_BUILDER=OFF.
-add_executable(caliper_ui_vector_tests support/test_main.cpp ../src/runtime/interface_engine/tests/test_ui_vector.cpp)
+add_executable(caliper_ui_vector_tests support/test_main.cpp
+    ../src/runtime/interface_engine/tests/test_ui_affine.cpp
+    ../src/runtime/interface_engine/tests/test_ui_plane_geometry.cpp
+    ../src/runtime/interface_engine/tests/test_ui_tessellation.cpp
+    ../src/runtime/interface_engine/tests/test_ui_triangulation.cpp
+    ../src/runtime/interface_engine/tests/test_ui_vector.cpp
+    ../src/runtime/interface_engine/tests/test_ui_vector_batch.cpp
+    ../src/runtime/interface_engine/tests/test_ui_vector_hit.cpp)
 target_link_libraries(caliper_ui_vector_tests PRIVATE caliper_ui_vector caliper_test_support)
 set_target_properties(caliper_ui_vector_tests PROPERTIES CXX_STANDARD 17 CXX_STANDARD_REQUIRED ON)
 add_test(NAME caliper_ui_vector_tests COMMAND caliper_ui_vector_tests)
 set_tests_properties(caliper_ui_vector_tests PROPERTIES LABELS "ui;ui_parity" TIMEOUT 0)
 caliper_headless_test(caliper_ui_vector_tests)
+
+# The base module of the protocol layer (src/protocol/base): headless, no GPU.
+add_executable(caliper_protocol_base_tests support/test_main.cpp ../src/protocol/base/tests/test_thread_role.cpp)
+target_link_libraries(caliper_protocol_base_tests PRIVATE caliper_thread_role caliper_test_support)
+set_target_properties(caliper_protocol_base_tests PROPERTIES CXX_STANDARD 17 CXX_STANDARD_REQUIRED ON)
+add_test(NAME caliper_protocol_base_tests COMMAND caliper_protocol_base_tests)
+set_tests_properties(caliper_protocol_base_tests PROPERTIES TIMEOUT 0)
+caliper_headless_test(caliper_protocol_base_tests)
+if(CMAKE_CXX_COMPILER_ID MATCHES "Clang" AND NOT MSVC)
+    # The build proves that the test file has no report of Clang Thread Safety Analysis. The second test compiles the
+    # file with one function that uses a guarded field with no check, and it reads the refusal of the compiler.
+    target_compile_options(caliper_protocol_base_tests PRIVATE -Wthread-safety -Werror=thread-safety)
+    set(_thread_role_sysroot)
+    if(CMAKE_OSX_SYSROOT)
+        set(_thread_role_sysroot -isysroot ${CMAKE_OSX_SYSROOT})
+    endif()
+    add_test(NAME caliper_thread_role_use_without_check
+        COMMAND ${CMAKE_CXX_COMPILER} -std=c++17 -fsyntax-only -Wthread-safety -Werror=thread-safety
+            -DCALIPER_THREAD_ROLE_USE_WITHOUT_CHECK
+            ${_thread_role_sysroot}
+            "-I${CMAKE_SOURCE_DIR}/src"
+            "-I$<JOIN:$<TARGET_PROPERTY:doctest::doctest,INTERFACE_INCLUDE_DIRECTORIES>,;-I>"
+            "${CMAKE_SOURCE_DIR}/src/protocol/base/tests/test_thread_role.cpp"
+        COMMAND_EXPAND_LISTS)
+    set_tests_properties(caliper_thread_role_use_without_check PROPERTIES TIMEOUT 0
+        PASS_REGULAR_EXPRESSION "requires holding thread role 'thread_'")
+endif()
 
 # Login-shell environment loader at startup (src/app/platform/login_shell_env.h):
 # tests Finder-like minimal env, shell banner filtering, caller precedence, and hang guard.
@@ -344,6 +416,20 @@ if(APPLE)
 endif()
 
 if(APPLE)
+    # The native Python binding keeps its callbacks private. Exercise them
+    # directly without a Python test hook or a window.
+    add_executable(caliper_python_native_tests
+        ${CMAKE_SOURCE_DIR}/sdk/python/src/glfw_input.cpp
+        ${CMAKE_SOURCE_DIR}/sdk/python/tests/test_glfw_input.cpp
+        ${CMAKE_SOURCE_DIR}/sdk/python/src/log_ring.cpp
+        ${CMAKE_SOURCE_DIR}/sdk/python/tests/test_log_ring.cpp)
+    target_include_directories(caliper_python_native_tests PRIVATE
+        ${CMAKE_SOURCE_DIR}/src ${CMAKE_SOURCE_DIR}/sdk/python/src ${CMAKE_SOURCE_DIR}/sdk/c/include)
+    target_link_libraries(caliper_python_native_tests PRIVATE
+        caliper_test_support caliper_test_run_marker caliper::sdk glfw imgui)
+    add_test(NAME caliper_python_native_tests COMMAND caliper_python_native_tests)
+    caliper_headless_test(caliper_python_native_tests)
+
     add_executable(caliper_mouse_latency_tests interface/test_mouse_latency_mac.mm)
     target_link_libraries(caliper_mouse_latency_tests PRIVATE caliper_background caliper_mouse_latency libcaliper imgui_backends glfw)
     set_source_files_properties(interface/test_mouse_latency_mac.mm PROPERTIES COMPILE_OPTIONS "-fobjc-arc")
@@ -359,6 +445,19 @@ if(APPLE)
         CXX_STANDARD 17 CXX_STANDARD_REQUIRED ON OBJCXX_STANDARD 17 OBJCXX_STANDARD_REQUIRED ON)
     add_test(NAME caliper_occluded_window_tests COMMAND caliper_occluded_window_tests)
     set_tests_properties(caliper_occluded_window_tests PROPERTIES TIMEOUT 0 RESOURCE_LOCK gpu)
+endif()
+
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND TARGET caliper_vulkan_backend AND TARGET caliper_builder_session)
+    add_executable(caliper_no_image_tests support/test_main.cpp interface/test_occluded_window_linux.cpp)
+    target_include_directories(caliper_no_image_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR} ${CMAKE_SOURCE_DIR}/src)
+    target_link_libraries(caliper_no_image_tests PRIVATE caliper_test_support caliper_builder_session
+        caliper_background libcaliper imgui_backends glfw volk::volk caliper_test_run_marker)
+    set_target_properties(caliper_no_image_tests PROPERTIES CXX_STANDARD 20 CXX_STANDARD_REQUIRED ON)
+    # A window needs a Vulkan device with CUDA interop. The CPU build still compiles the test.
+    if(CALIPER_TEST_VULKAN_CUDA)
+        add_test(NAME caliper_no_image_tests COMMAND caliper_no_image_tests)
+        set_tests_properties(caliper_no_image_tests PROPERTIES LABELS "gpu;spark" TIMEOUT 0 RESOURCE_LOCK gpu)
+    endif()
 endif()
 
 # The colormap by keys against map_f32_to_rgba8 for all 2^32 inputs on each boundary range,
@@ -748,13 +847,23 @@ if(APPLE)
         COMPILE_OPTIONS "-x;objective-c++;-fobjc-arc")
 endif()
 
-# On Windows the §16 matrix runs on the Vulkan backend (CPU-staged path),
-# plus hardware-gated CUDA device-path + alloc_shared byte-exact tests. Link the
+# With a Vulkan renderer the §16 matrix runs on it (CPU-staged path), plus
+# hardware-gated CUDA device-path + alloc_shared byte-exact tests. Link the
 # Vulkan backend and the adapter that supplies its device allocations.
-if(WIN32)
+if(TARGET caliper_vulkan_backend)
     target_link_libraries(caliper_gfx_tests PRIVATE caliper_vulkan_backend caliper_device)
-    target_sources(caliper_gfx_tests PRIVATE interface/gfx/platform/test_import_win.cpp
-        interface/gfx/platform/gfx_tensor_bridge_win.cpp)
+    target_sources(caliper_gfx_tests PRIVATE interface/gfx/platform/gfx_tensor_bridge_linux_win.cpp
+        interface/gfx/platform/test_import_linux_win.cpp)
+    if(WIN32)
+        target_sources(caliper_gfx_tests PRIVATE support/gfx/platform/cuda_block_win.cpp
+            interface/gfx/platform/test_buffer_path_win.cpp)
+    else()
+        target_sources(caliper_gfx_tests PRIVATE support/gfx/platform/cuda_block_linux.cpp)
+        if(CALIPER_TEST_VULKAN_CUDA AND TARGET CUDA::cudart)
+            target_sources(caliper_gfx_tests PRIVATE interface/gfx/platform/test_vulkan_tensors_linux.cpp)
+            target_link_libraries(caliper_gfx_tests PRIVATE CUDA::cudart)
+        endif()
+    endif()
 endif()
 if(NOT APPLE)
     # The Dock case stays registered even where the graphics matrix has no backend.
@@ -900,13 +1009,6 @@ target_link_libraries(caliper_embed_tests PRIVATE
 # embed core wired against the shared CPU reference (host_services.h,
 # tensor_bridge.h, renderer/host_renderer.h).
 target_include_directories(caliper_embed_tests PRIVATE ${CMAKE_SOURCE_DIR}/src ${CMAKE_CURRENT_SOURCE_DIR})
-# The proxy fixture exercises the child protocol with a real Arrow stream.
-if(TARGET caliper_process_services)
-    target_sources(caliper_embed_tests PRIVATE commands/test_service_proxies.cpp)
-    target_link_libraries(caliper_embed_tests PRIVATE caliper_process_services arrow_static)
-    target_include_directories(caliper_embed_tests PRIVATE
-        ${apache_arrow_SOURCE_DIR}/cpp/src ${apache_arrow_BINARY_DIR}/src)
-endif()
 target_compile_definitions(caliper_embed_tests PRIVATE
     CALIPER_TEST_INSTRUMENTS_DIR="${CMAKE_BINARY_DIR}/instruments")
 set_target_properties(caliper_embed_tests PROPERTIES
@@ -930,6 +1032,21 @@ add_test(NAME caliper_embed_tests COMMAND caliper_embed_tests)
 set_tests_properties(caliper_embed_tests PROPERTIES ENVIRONMENT
     "CALIPER_DATA_DIR=${CMAKE_CURRENT_BINARY_DIR}/app-data/caliper_embed_tests")
 set_tests_properties(caliper_embed_tests PROPERTIES TIMEOUT 0 SKIP_RETURN_CODE 77 RESOURCE_LOCK gpu)
+
+# The proxies of an instrument process exchange the child protocol and a real Arrow stream with the
+# services of an embed core. The core selects a renderer, thus the entry holds the GPU lock.
+if(TARGET caliper_process_services)
+    add_executable(caliper_instrument_process_tests commands/test_service_proxies.cpp interface/platform/stderr_posix.cpp)
+    target_link_libraries(caliper_instrument_process_tests PRIVATE
+        caliper_builder_test_main caliper_process_services arrow_static caliper_test_run_marker)
+    target_include_directories(caliper_instrument_process_tests PRIVATE
+        ${apache_arrow_SOURCE_DIR}/cpp/src ${apache_arrow_BINARY_DIR}/src)
+    set_target_properties(caliper_instrument_process_tests PROPERTIES CXX_STANDARD 20 CXX_STANDARD_REQUIRED ON)
+    add_test(NAME caliper_instrument_process_tests COMMAND caliper_instrument_process_tests)
+    set_tests_properties(caliper_instrument_process_tests PROPERTIES LABELS module TIMEOUT 0 SKIP_RETURN_CODE 77
+        RESOURCE_LOCK gpu ENVIRONMENT
+        "CALIPER_DATA_DIR=${CMAKE_CURRENT_BINARY_DIR}/app-data/caliper_instrument_process_tests")
+endif()
 
 # A host program can end with a live core. The test starts one and reads its exit code.
 add_executable(caliper_core_exit_host interface/core_exit_host.cpp)
@@ -1021,6 +1138,11 @@ set_tests_properties(caliper_gfx_views_tests PROPERTIES LABELS "gfx" TIMEOUT 0 S
 endif()
 endif()  # APPLE (live tests)
 
+# The hosted core needs a renderer object even for CPU data with no draw.
+if(TARGET caliper_catalog_providers_tests AND (TARGET caliper_metal_backend OR TARGET caliper_vulkan_backend))
+    target_sources(caliper_catalog_providers_tests PRIVATE interface/test_live_view_audio_grid.cpp)
+endif()
+
 # The instrument acceptance test (design/instruments.md, Acceptance Test): a script whose only
 # Caliper line is caliper.watch(model, optimizer), the hidden app attached to it, and caliper-mcp
 # as a child. tests/acceptance/instruments/driver.py runs tests/acceptance/instruments/transcript.jsonl through the MCP tools.
@@ -1045,6 +1167,15 @@ if(NOT WIN32 AND CALIPER_WITH_BUILDER)
         set_tests_properties(caliper_instrument_acceptance PROPERTIES LABELS "instruments;acceptance" TIMEOUT 0
             SKIP_RETURN_CODE 77 RESOURCE_LOCK "gpu;mnist")
     endif()
+endif()
+
+# The release job runs CTest before it builds the Python extensions. This
+# preflight needs neither the extensions nor the device fixtures in conftest.
+if(APPLE AND _acceptance_python)
+    add_test(NAME caliper_headless_native_py COMMAND "${_acceptance_python}" -m pytest --noconftest -q -p no:cacheprovider
+        "${CMAKE_SOURCE_DIR}/sdk/python/tests/test_headless_native.py")
+    set_tests_properties(caliper_headless_native_py PROPERTIES LABELS "embed" TIMEOUT 0
+        ENVIRONMENT "PYTHONPATH=${CMAKE_SOURCE_DIR}/sdk/python")
 endif()
 
 # The tests of Caliper Py with the hidden app of this build: a script serves a scene, and the app draws it and
@@ -1158,6 +1289,12 @@ if(NOT WIN32 AND CALIPER_WITH_BUILDER AND _acceptance_python)
         --app "$<TARGET_FILE:caliper>" --mcp "$<TARGET_FILE:caliper-mcp>" --python "${_acceptance_python}"
         --work "${CMAKE_CURRENT_BINARY_DIR}/chart-history-work" --ctest)
     set_tests_properties(caliper_chart_history_acceptance PROPERTIES LABELS "mnist;ui;acceptance" TIMEOUT 0
+        SKIP_RETURN_CODE 77 RESOURCE_LOCK "gpu;mnist")
+
+    add_test(NAME caliper_automatic_launch_acceptance COMMAND "${_acceptance_python}"
+        "${CMAKE_SOURCE_DIR}/tests/interface/automatic_launch.py"
+        "$<TARGET_FILE:caliper>" "$<TARGET_FILE:caliper-mcp>")
+    set_tests_properties(caliper_automatic_launch_acceptance PROPERTIES LABELS "mnist;ui;acceptance" TIMEOUT 0
         SKIP_RETURN_CODE 77 RESOURCE_LOCK "gpu;mnist")
 
     add_test(NAME caliper_demo_run_again_acceptance COMMAND "${_acceptance_python}"

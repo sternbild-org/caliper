@@ -6,7 +6,7 @@
 #endif
 #include "compute/device/cuda/cuda_storage.h"
 
-#include <caliper/wgsl.h>
+#include "compute/wgsl/include/caliper/wgsl.h"
 
 #include <cstdint>
 #include <cstring>
