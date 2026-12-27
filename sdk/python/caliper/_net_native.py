@@ -34,7 +34,7 @@ import time
 import weakref
 from typing import TYPE_CHECKING
 
-from . import _wire
+from . import _net_programs, _wire
 from ._net import (MAX_CONNECTIONS, SERIES_RETAIN, Link, NetServer, NetTransport, Sub, _Producer,
                    _DeliveryRing, _audio_enabled, _script_name)
 from ._net_ring import Group, Pending
@@ -118,6 +118,12 @@ def _no_viewer() -> int:
     return 0
 
 
+_LINK_CAPS = (_wire.CAP_CONTROLS, _wire.CAP_SELECTION, _wire.CAP_SCENES, _wire.CAP_PROGRAMS,
+              _wire.CAP_INTERVENTIONS, _wire.CAP_INTERPRETATION, _wire.CAP_TEXT_PARAMS, _wire.CAP_RESOURCES,
+              _wire.CAP_SCENE_PIECES, _wire.CAP_FINISHED_RUNS, _wire.CAP_AUDIO, _wire.CAP_SESSION_CONTROL,
+              _wire.CAP_EVAL_FULL_OCCLUDE)
+
+
 class _NativeLink(Link):
     """A connection of the native sender: Python sees only the messages it
     must answer; frames go out through the native side."""
@@ -125,6 +131,11 @@ class _NativeLink(Link):
     def __init__(self, producer: "_NativeProducer", conn: int):
         super().__init__(producer, peer=f"conn {conn}")
         self.conn = conn
+
+    def take_info(self, info: dict) -> None:
+        """What the native side says of the connection: its capabilities and its right to control."""
+        self.caps = frozenset(c for c in _LINK_CAPS if info.get(c))
+        self.may_control = bool(info.get("control"))
 
     def queue(self, msg) -> None:
         self.p.nio.send(self.conn, _wire.encode(msg))
@@ -400,6 +411,10 @@ class NativeServer(NetServer):
             self.nio.enable_eval_full_occlude(
                 hasattr(self.nio, "send_required") and eval_full_occlude_enabled())
 
+    def _programs_changed(self) -> None:
+        on = _net_programs.enabled()
+        self.nio.enable_programs(on, on)
+
     def _set_urls(self) -> None:
         self.port = self.nio.port
         self._set_links()
@@ -487,15 +502,7 @@ class NativeServer(NetServer):
         if kind == "opened":
             link = _NativeLink(p, conn)
             if frame:                                 # what the peer announced (3.1)
-                info = json.loads(frame)
-                link.caps = frozenset(c for c in (_wire.CAP_CONTROLS, _wire.CAP_SELECTION,
-                                                  _wire.CAP_SCENES, _wire.CAP_PROGRAMS,
-                                                  _wire.CAP_INTERVENTIONS, _wire.CAP_INTERPRETATION, _wire.CAP_TEXT_PARAMS, _wire.CAP_RESOURCES,
-                                                  _wire.CAP_SCENE_PIECES, _wire.CAP_FINISHED_RUNS, _wire.CAP_AUDIO,
-                                                  _wire.CAP_SESSION_CONTROL,
-                                                  _wire.CAP_EVAL_FULL_OCCLUDE)
-                                      if info.get(c))
-                link.may_control = bool(info.get("control"))
+                link.take_info(json.loads(frame))
             p.by_conn[conn] = link
             p.links.add(link)
             self.counters["connections"] += 1
@@ -503,7 +510,10 @@ class NativeServer(NetServer):
         link = p.by_conn.get(conn)
         if link is None:
             return
-        if kind == "attached":
+        if kind == "capabilities":
+            link.take_info(json.loads(frame))
+            p.controls.on_capabilities(link)
+        elif kind == "attached":
             if not link.attached:
                 link.attached = True
                 link.attachment += 1

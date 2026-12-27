@@ -300,6 +300,7 @@ test('the 3.2 constants agree with include/caliper/live_net.h', () => {
     CALIPER_NET_CAP_SCENES: CAP_SCENES,
     CALIPER_NET_CAP_FINISHED_RUNS: CAP.finishedRuns,
     CALIPER_NET_CAP_SESSION_CONTROL: CAP.sessionControl,
+    CALIPER_NET_CAP_SESSION_CAPABILITIES: CAP.sessionCapabilities,
     CALIPER_NET_KIND_SCENE: KIND_SCENE,
     CALIPER_NET_DTYPE_U16: DTYPE.u16,
     CALIPER_NET_MSG_SCENE_UPDATE: MSG.scene_update,

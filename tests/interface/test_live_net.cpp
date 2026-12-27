@@ -3311,6 +3311,83 @@ TEST_CASE("live/net: behind a hub the controls are off for the session that refu
     CHECK(refuses->controls_in.empty());
 }
 
+TEST_CASE("live/net: an open viewer follows the start and the end of the programs of a script, also behind a hub") {
+    FailSecondMetalAllocation device;
+    if (!device.has_gpu()) CALIPER_SKIP_NO_GPU("no Metal device for the receiver's snapshot slots");
+    hub_test::HubOptions options;
+    options.allow_control = true;
+    hub_test::HubRunner hub(options);
+    const std::string identity = R"({"id":"clp-watch","script":"train.py","pid":123,"start_unix_ms":1763200000000})";
+    const std::string control_token = "control_token_of_the_script-0123456789";
+    caliper_net::NetSender script(0, "watch_token_of_the_script-0123456789", control_token, identity,
+                                  R"({"name":"caliper","version":"0"})", {}, 4, 1024, 5000, 30000, 60000);
+    script.enable_controls(true);
+    script.connect_upstream(hub.url(), identity);
+    std::set<caliper_net::ConnId> attached;
+    size_t programs = 0;
+    const auto listen = [&] {
+        for (auto& event : script.wait_control(0)) {
+            if (event.kind == "attached") attached.insert(event.conn);
+            wire::Message m;
+            if (event.kind == "msg" && wire::decode(event.frame.data(), event.frame.size(), &m).ok())
+                programs += std::holds_alternative<wire::Program>(m);
+        }
+    };
+    REQUIRE(wait_until([&] { listen(); return attached.size() == 1; }));
+
+    std::string error;
+    auto direct = caliper_live::open_net_source(
+        "ws://127.0.0.1:" + std::to_string(script.port()) + "/v3/stream?token=" + control_token, device.get(), &error);
+    REQUIRE_MESSAGE(direct, error);
+    auto behind = caliper_live::open_net_source(hub.url() + "&session=clp-watch", device.get(), &error);
+    REQUIRE_MESSAGE(behind, error);
+    REQUIRE(wait_until([&] { listen(); return attached.size() == 2; }));
+
+    // The viewers have the step after the session list, because both leave the script in this order.
+    uint64_t step = 0;
+    const auto next_step = [&] {
+        wire::Controls controls;
+        controls.run.set("state", CALIPER_NET_RUN_RUNNING);
+        controls.run.set("step", ++step);
+        script.broadcast_message(controls, CALIPER_NET_CAP_CONTROLS);
+        const auto at_step = [&](caliper_live::NetSource& source) {
+            caliper_live::Controls seen;
+            return source.controls(&seen) && seen.step == step;
+        };
+        REQUIRE(wait_until([&] { return at_step(*direct) && at_step(*behind); }));
+    };
+    for (int watch = 0; watch < 2; ++watch) {
+        INFO("watch " << watch);
+        next_step();
+        for (auto* source : {direct.get(), behind.get()}) {
+            INFO((source == direct.get() ? "direct" : "behind the hub"));
+            std::string why;
+            CHECK_FALSE(source->programs_ready(&why));
+            CHECK(why == "the script takes no programs (it needs caliper.watch(model, optimizer))");
+            CHECK_FALSE(source->takes_pieces());
+        }
+        script.enable_programs(true, true);
+        next_step();
+        for (auto* source : {direct.get(), behind.get()}) {
+            INFO((source == direct.get() ? "direct" : "behind the hub"));
+            std::string why;
+            CHECK(source->programs_ready(&why));
+            CHECK(why.empty());
+            CHECK(source->takes_pieces());
+            wire::Program remove;
+            remove.op = CALIPER_NET_PROGRAM_REMOVE;
+            remove.id = "p";
+            const size_t before = programs;
+            REQUIRE(source->send_program(remove) != 0);
+            REQUIRE(wait_until([&] { listen(); return programs == before + 1; }));
+        }
+        script.enable_programs(false, false);
+    }
+    next_step();
+    CHECK_FALSE(direct->programs_ready(nullptr));
+    CHECK_FALSE(behind->programs_ready(nullptr));
+}
+
 // A data view request goes out on the view's own subscription from the frame
 // thread without waiting, and the producer's resolved form is kept with the
 // view's offer from VIEWS (what a data view picker reads).
@@ -6746,7 +6823,7 @@ TEST_CASE("live/net: NetSender coalescing compact CONTROLS onto unsent full CONT
         0, token, "", R"({"id":"clp-sender-coalesce","script":"train.py","pid":123,"start_unix_ms":1763200000000})",
         R"({"name":"caliper","version":"0"})", {}, 4, 1024, 5000, 30000, 60000);
     sender.enable_controls(true);
-    sender.enable_interventions(true);
+    sender.enable_programs(false, true);
 
     Json views = Json::array();
     {

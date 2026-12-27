@@ -9,7 +9,7 @@ This page specifies the built parts of Caliper Net wire protocol version 3.2. Pr
 
 | Piece | Built |
 |---|---|
-| Capability | `scenes`, `scene_pieces`, `timelines`, `programs`, `interventions`, `resources`, `text_params`, `interpretation`, `finished_runs`, `session_control`, `eval_full_occlude`, and `audio` |
+| Capability | `scenes`, `scene_pieces`, `timelines`, `programs`, `interventions`, `resources`, `text_params`, `interpretation`, `finished_runs`, `session_control`, `session_capabilities`, `eval_full_occlude`, and `audio` |
 | Kind | `scene` (6), with the VIEWS key `scene` and its `view_camera`, and `audio` (9), with `sample_rate` and frames-first float32 PCM |
 | Messages | SCENE_UPDATE with the parts `points`, `lines` (segments, strips and index-pair edges), `arrows`, `boxes`, `mesh`, `image` (color, depth, segmentation and encoded) and `camera`. Also SCENE_TRANSFORMS, SCENE_CLEAR, SCENE_CLASSES, the section `stamp` of each, and `stamps` of SCENE_TRANSFORMS |
 | Dtype | `u16` (6) |
@@ -389,7 +389,7 @@ An agent writes a GPU program in WGSL over a live tensor of a training script, a
 | `programs` | PROGRAM and PROGRAM_STATE, and the SNAPSHOT key `cadence` |
 | `interventions` | The CONTROLS key `interventions` and the CONTROL op `intervene` ([Run control messages](run-control-messages.md#interventions)) |
 
-Caliper Py announces both only beside `controls`, while hosted inference loads or while `caliper.watch(model)` is active with or without an optimizer. A peer that connected before that call does not get them. A viewer sends PROGRAM only to a server that announced `programs`, and through a hub only to a session whose producer announced it. A PROGRAM needs the same permission as CONTROL: a server that does not allow control answers it with ERROR `forbidden`.
+Caliper Py announces both only beside `controls`, while hosted inference loads or while `caliper.watch(model)` is active with or without an optimizer. A peer with an open connection learns the start and the end from the [session list](connection-messages.md#capability-change). After the last watch ends, the script takes no programs until the next watch starts. A viewer sends PROGRAM only to a server that announced `programs`, and through a hub only to a session whose producer announced it. A PROGRAM needs the same permission as CONTROL: a server that does not allow control answers it with ERROR `forbidden`.
 
 The wire protocol says that no message carries code. PROGRAM is the one exception. Its WGSL runs only on the GPU, after the sandbox checks of the script, with each tensor bound read-only, and never on the CPU.
 
@@ -427,7 +427,7 @@ A server refuses a PROGRAM with a non-fatal ERROR that names it in `in_reply_to`
 
 | Code | Cause |
 |---|---|
-| `unsupported` | The viewer or the producer did not announce `programs`, or the session has ended |
+| `unsupported` | The viewer did not announce `programs`, the last list of the producer does not have it, or the session has ended |
 | `forbidden` | The server does not allow control, or the token may only watch |
 | `not_attached` | The viewer of a hub is not attached to a session |
 | `bad_request` | The message breaks this page, or `sha256` is not the hash of the source |
@@ -435,7 +435,7 @@ A server refuses a PROGRAM with a non-fatal ERROR that names it in `in_reply_to`
 
 The status list has no item for a program that the script refuses with `limit`. The app shows this program with the code `program.over_limits` when the last list names 16 programs that the page wants, and it sends the program again after it removes one. In each other case, `limit` can come from a busy hub, and the app sends the message again. A new program goes out at most three times in this way, and then its status shows the text of the error. An app sends its removals before its new programs. A removed program keeps its place in the script until its output is clear, and the answer to a new program that needs this place comes after that.
 
-A hub maps the `request_id` of a PROGRAM as it maps the one of a CONTROL, and keeps the latest PROGRAM_STATE without `request_id` for a viewer that attaches later. The script removes every program when no viewer with `programs` stayed connected for 5 seconds, and the app sends each program again after it attaches.
+A hub maps the `request_id` of a PROGRAM as it maps the one of a CONTROL, and keeps the latest PROGRAM_STATE without `request_id` for a viewer that attaches later. It drops this message when the programs of the session end. The script removes every program when no viewer with `programs` stayed connected for 5 seconds, and the app sends each program again after it attaches.
 
 ### Snapshot Cadence
 
@@ -562,6 +562,7 @@ The capabilities below extend `CONTROLS`, `CONTROL`, and `CONTROL_REPLY`. They u
 - **`session_ends` (`CALIPER_NET_CAP_SESSION_ENDS`)** adds the `end` field and the state `lost` to the run list. A hub sends both only to a viewer that announces the capability.
 - **`finished_runs` (`CALIPER_NET_CAP_FINISHED_RUNS`):** Adds run state `finished` to CONTROLS. A producer or hub sends `paused` to a peer without this capability. The wire minor version does not change.
 - **`session_control` (`CALIPER_NET_CAP_SESSION_CONTROL`):** Adds the key `control` to CONTROLS, which states the [control setting of the session](run-control-messages.md#control-permissions). A producer or hub sends no such key to a peer without this capability. The wire minor version does not change.
+- **`session_capabilities` (`CALIPER_NET_CAP_SESSION_CAPABILITIES`):** Only a hub announces it, in its WELCOME. The hub then takes the message `sessions` from a producer when the programs of its session [start or end](connection-messages.md#capability-change). A producer does not send it to a hub without this capability, because an earlier hub closes the connection. The capabilities of the session then stay as HELLO stated them. The wire minor version does not change.
 - **`eval_full_occlude` (`CALIPER_NET_CAP_EVAL_FULL_OCCLUDE`):** Adds occlusion to an instrument-owned full `run.eval` reply. The viewer and producer both announce this capability with `controls` and `interpretation`. The producer must have a sender and active model service that support the request.
 
 A direct producer includes the capability in WELCOME and SESSIONS when the viewer announces it in HELLO with both prerequisites.

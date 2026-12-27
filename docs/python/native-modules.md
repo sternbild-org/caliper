@@ -48,7 +48,7 @@ Each capsule retains a reference to its `CaliperLiveSegment` inside its DLPack d
 
 ## Network I/O Engine
 
-`caliper._netio` implements the GIL-free sender and receiver for the Caliper Net wire protocol behind `caliper.serve()` and `caliper.connect()`. It exports `Server` and `set_watch_capabilities` to `sdk/python/caliper/_net_native.py`. One C++ network thread handles TCP connections, HTTP static assets, WebSocket upgrades, handshakes, and ping timers. The same thread runs latest-wins snapshot queues, coalesced series deltas, binary frames, and outbound hub connections (`connect_upstream()`).
+`caliper._netio` implements the GIL-free sender and receiver for the Caliper Net wire protocol behind `caliper.serve()` and `caliper.connect()`. It exports `Server` to `sdk/python/caliper/_net_native.py`. One C++ network thread handles TCP connections, HTTP static assets, WebSocket upgrades, handshakes, and ping timers. The same thread runs latest-wins snapshot queues, coalesced series deltas, binary frames, and outbound hub connections (`connect_upstream()`).
 
 The native sender frames data outside Python to avoid GIL contention with the training loop. For MPS, the Python training thread reduces due snapshots on the device and queues non-blocking copies to pinned host buffers. For CUDA, the snapshot plan copies tensors to the CPU. The pump thread waits in `Server.control()` with the GIL released. It polls `Event.query()` for queued device copies and passes completed bytes to `_copy_snapshot()` and `_publish_snapshot()`, or to `series_append()`.
 

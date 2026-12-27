@@ -1441,8 +1441,10 @@ private:
         producer_caps_.clear();
         if (w.role == CALIPER_NET_ROLE_PRODUCER) producer_caps_ = w.capabilities;
         server_selection_ = has_cap(w.capabilities, CALIPER_NET_CAP_SELECTION);
-        server_programs_ = has_cap(w.capabilities, CALIPER_NET_CAP_PROGRAMS);
-        server_resources_ = has_cap(w.capabilities, CALIPER_NET_CAP_RESOURCES);
+        // A hub says whether it forwards them. A producer states its own in the session list, which can change.
+        const bool own = w.role == CALIPER_NET_ROLE_PRODUCER;
+        server_programs_ = own || has_cap(w.capabilities, CALIPER_NET_CAP_PROGRAMS);
+        server_resources_ = own || has_cap(w.capabilities, CALIPER_NET_CAP_RESOURCES);
         resource_parts_ = wire::SplitResources();   // a new connection holds no part of a version
         scene_inbox_.clear();
         program_fresh_ = true;   // a new connection: the next attachment is a new epoch
@@ -1713,7 +1715,7 @@ private:
         return nullptr;
     }
 
-    // The attached session's capabilities, from a hub's session list.
+    // The attached session's capabilities, from the last session list.
     void note_session_caps() {
         if (session_id_.empty()) return;
         auto caps = producer_caps_;

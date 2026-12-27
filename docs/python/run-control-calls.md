@@ -111,7 +111,7 @@ On Linux CUDA, `caliper.watch(model, optimizer)` supports pause, step, parameter
 
 ## Programs in the Script
 
-Under `caliper.watch(model, optimizer)`, the script announces the capabilities `programs` and `interventions` to a viewer. The app then sends the GPU programs of its open blueprint as PROGRAM messages ([GPU Programs](../agents/gpu-programs.md)). A script that does not call `caliper.watch(model, optimizer)` announces neither capability.
+Under `caliper.watch(model, optimizer)`, the script announces the capabilities `programs` and `interventions` to a viewer. The app then sends the GPU programs of its open blueprint as PROGRAM messages ([GPU Programs](../agents/gpu-programs.md)). A script that does not call `caliper.watch(model, optimizer)` announces neither capability. A viewer with an open connection learns both changes: it can send a program after the first watch starts, and the app states that the script takes no programs after the last watch ends.
 
 `caliper._producer` runs programs on Metal on macOS and as CUDA kernels on Linux. It checks each program in the sandbox and reads each input tensor in place. At a checkpoint, `caliper.step()` skips due programs if the output queue holds earlier results or a transfer of those results is in progress. That output can still refer to the program buffers. The optimizer hook calls it before the update. The panel shows a refusal or a stopped program, and the script can continue.
 

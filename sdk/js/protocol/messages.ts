@@ -98,7 +98,7 @@ export const LIMITS = {
 export const CAP = {
   events: 'events', controls: 'controls', selection: 'selection', textParams: 'text_params',
   interventions: 'interventions', interpretation: 'interpretation', finishedRuns: 'finished_runs', sessionEnds: 'session_ends',
-  sessionControl: 'session_control',
+  sessionControl: 'session_control', sessionCapabilities: 'session_capabilities',
 } as const;
 
 /** 3.1 limits of controls and linked selection. */
