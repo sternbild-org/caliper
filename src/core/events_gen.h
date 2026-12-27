@@ -72,6 +72,11 @@ inline constexpr char kItem[] = "item";
 inline constexpr char kAnnotation[] = "annotation";
 inline constexpr char kEntities[] = "entities";
 inline constexpr char kTruncated[] = "truncated";
+inline constexpr char kJob[] = "job";
+inline constexpr char kLabel[] = "label";
+inline constexpr char kProgress[] = "progress";
+inline constexpr char kResult[] = "result";
+inline constexpr char kWhere[] = "where";
 }  // namespace event_field
 
 enum class ApprovalState { Requested, Allowed, Denied, Cancelled };
