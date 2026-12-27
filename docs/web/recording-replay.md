@@ -32,25 +32,7 @@ Serve four asset groups from your web root over `https://` or loopback `http://`
 Add the module script and element to your HTML page:
 
 ```html
-<!doctype html>
-<html lang="en">
-<head>
-  <meta charset="utf-8">
-  <title>MNIST Replay</title>
-  <script type="module" src="./caliper-replay.js"></script>
-</head>
-<body>
-  <caliper-replay
-    src="./mnist/recording.calrec"
-    views="conv1.act,embedding,loss,accuracy,conv1.filters,fc1.weight.hist"
-    wasm-base="./wasm/"
-    fallback="./mnist/fallback.png"
-    alt="First epoch of MNIST training in Caliper"
-    step="first"
-    height="260"
-  ></caliper-replay>
-</body>
-</html>
+--8<-- "examples/documentation/browser/replay.html"
 ```
 
 Without `views`, `<caliper-replay>` renders every supported view that the recording declares, in recording order. `step` accepts `first` (default), `last`, or a numeric step value. `height` sets each view plate height in CSS pixels (default `280`, minimum `160`).

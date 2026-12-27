@@ -11,25 +11,7 @@ A custom HTML page can display live views and session controls directly from `ca
 Load `caliper-view.js` as an ES module from the stream server or from your own static asset folder. That module registers `<caliper-view>` and `<caliper-controls>` automatically. The token of the link that `caliper.serve()` prints lets the page watch. For the controls, use the token of the [control link](../python/stream-links.md#rights-of-a-link).
 
 ```html
-<!doctype html>
-<html lang="en">
-<head>
-  <meta charset="utf-8">
-  <title>Live Training Instrument</title>
-  <script type="module" src="http://127.0.0.1:7340/caliper-view.js"></script>
-  <style>
-    .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(360px, 1fr)); gap: 12px; }
-  </style>
-</head>
-<body>
-  <caliper-controls src="ws://127.0.0.1:7340/v3/stream?token=TOKEN"></caliper-controls>
-  <div class="grid">
-    <caliper-view src="ws://127.0.0.1:7340/v3/stream?token=TOKEN" view="embedding" link details run-controls></caliper-view>
-    <caliper-view src="ws://127.0.0.1:7340/v3/stream?token=TOKEN" view="conv1.act" height="360" link></caliper-view>
-    <caliper-view src="ws://127.0.0.1:7340/v3/stream?token=TOKEN" view="loss,val_loss" kind="series" height="260"></caliper-view>
-  </div>
-</body>
-</html>
+--8<-- "examples/documentation/browser/live.html"
 ```
 
 Pass a comma-separated list to `view` to draw multiple series on one plate (that plate draws with Canvas 2D). When the stream comes from a hub with multiple sessions, append `&session=<id>` to `src` to attach to one session.
@@ -41,23 +23,7 @@ Set the element height through the `height` attribute in CSS pixels (default `32
 When JavaScript code creates elements dynamically, import `connect(src)` from `caliper-view.js`. Then assign the returned client to each element's `source` property:
 
 ```js
-import { connect } from 'http://127.0.0.1:7340/caliper-view.js';
-
-const client = connect('ws://127.0.0.1:7340/v3/stream?token=TOKEN');
-client.listen({
-  onViews(views) {
-    console.log('views:', views.map((v) => v.name));
-  },
-  onStatus(state) {
-    console.log('status:', state);
-  },
-});
-client.connect();
-
-const plate = document.createElement('caliper-view');
-plate.setAttribute('view', 'weights');
-plate.source = client;
-document.body.append(plate);
+--8<-- "examples/documentation/browser/connect.mjs"
 ```
 
 When an element receives a custom non-replay `source` property instead of a `src` attribute, it draws with Canvas 2D. To let `<caliper-view>` use the WebAssembly views on WebGPU, set the `src` attribute to the `ws://` URL directly.
@@ -98,14 +64,7 @@ Each method returns a promise. A result of `null` means that the client could no
 The `caliper-reply` event can report `queued` before an action ends. The promise waits for the final reply. This example uses a script that provides the action `save checkpoint`.
 
 ```js
-async function saveCheckpoint(controls) {
-  const reply = await controls.runAction('save checkpoint');
-  if (reply === null) return null;
-  if (reply.status !== 'ok') {
-    throw new Error(reply.error?.message ?? reply.error?.code ?? 'The checkpoint failed.');
-  }
-  return reply.message;
-}
+--8<-- "examples/documentation/browser/checkpoint.js"
 ```
 
 The client can combine rapid edits to one parameter. Each call receives a result. If a new edit replaces an unsent edit, both calls receive the final reply for the new value. If the connection closes first, each pending call receives an error with the code `not_attached`.
