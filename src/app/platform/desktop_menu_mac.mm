@@ -1,4 +1,6 @@
-#include "app/platform/desktop_menu.h"
+// AppKit owns the menus. The frame thread installs items on the active
+// window and discards queued selections when that window loses focus.
+#include "app/platform/desktop_menu_items.h"
 
 #define GLFW_EXPOSE_NATIVE_COCOA
 #include <GLFW/glfw3.h>
@@ -16,36 +18,25 @@
 namespace {
 
 using Action = caliper_host::DesktopMenu::Action;
+namespace menu = caliper_host::desktop_menu;
 constexpr NSEventModifierFlags command_mask = NSEventModifierFlagCommand;
 constexpr NSEventModifierFlags shift_mask = NSEventModifierFlagShift;
 constexpr NSEventModifierFlags chord_mask = command_mask | shift_mask |
     NSEventModifierFlagOption | NSEventModifierFlagControl;
 
-struct Binding {
-    NSString* title;
-    unichar equivalent;
-    NSEventModifierFlags modifiers;
-    ImGuiKey key;
-};
+NSString* key_equivalent(const menu::Item& item) {
+    // AppKit and ImGui both number function keys consecutively from F1.
+    if (item.key >= ImGuiKey_F1 && item.key <= ImGuiKey_F24) {
+        const unichar key = NSF1FunctionKey + (item.key - ImGuiKey_F1);
+        return [NSString stringWithCharacters:&key length:1];
+    }
+    return [NSString stringWithUTF8String:item.label].lowercaseString;
+}
 
-const Binding bindings[] = {
-    {@"Settings…", ',', command_mask, ImGuiKey_Comma},
-    {@"Open Project…", NSF2FunctionKey, 0, ImGuiKey_F2},
-    {@"New Instrument", NSF3FunctionKey, 0, ImGuiKey_F3},
-    {@"Attach Session…", NSF4FunctionKey, 0, ImGuiKey_F4},
-    {@"Live Page", NSF5FunctionKey, 0, ImGuiKey_F5},
-    {@"Undo", 'z', command_mask, ImGuiKey_Z},
-    {@"Redo", 'z', command_mask | shift_mask, ImGuiKey_Z},
-    {@"Command", 'k', command_mask, ImGuiKey_K},
-    {@"Save", 's', command_mask, ImGuiKey_S},
-    {@"Close Window", 'w', command_mask, ImGuiKey_W},
-    {@"Find", 'f', command_mask, ImGuiKey_F},
-    {@"Zoom In", '=', command_mask, ImGuiKey_Equal},
-    {@"Zoom Out", '-', command_mask, ImGuiKey_Minus},
-    {@"Actual Size", '0', command_mask, ImGuiKey_0},
-};
-
-const Binding& binding(Action action) { return bindings[static_cast<int>(action)]; }
+NSEventModifierFlags native_modifiers(menu::Modifiers modifiers) {
+    if (modifiers == menu::Modifiers::none) return 0;
+    return modifiers == menu::Modifiers::primary_shift ? command_mask | shift_mask : command_mask;
+}
 
 struct Selection {
     Action action;
@@ -54,12 +45,12 @@ struct Selection {
 
 // Keep a click's chord separate from real input already in the frame. ImGui's
 // input queue processes the press before the release and modifier restoration.
-void queue_chord(const Binding& chord) {
+void queue_chord(const menu::Item& chord) {
     ImGuiIO& io = ImGui::GetIO();
     const ImGuiKey command = io.ConfigMacOSXBehaviors ? ImGuiMod_Ctrl : ImGuiMod_Super;
     ImGuiKeyChord mods = ImGuiMod_None;
-    if (chord.modifiers & command_mask) mods |= command;
-    if (chord.modifiers & shift_mask) mods |= ImGuiMod_Shift;
+    if (chord.modifiers != menu::Modifiers::none) mods |= command;
+    if (chord.modifiers == menu::Modifiers::primary_shift) mods |= ImGuiMod_Shift;
 
     const ImGuiKeyChord before = io.KeyMods;
     const auto set_modifiers = [&](ImGuiKeyChord desired) {
@@ -124,14 +115,13 @@ struct DesktopMenu::Impl {
     CaliperDesktopMenuTarget* target = [CaliperDesktopMenuTarget new];
     NSMutableArray<NSMenuItem*>* installed = [NSMutableArray new];
 
-    NSMenuItem* item(Action action) {
-        const auto& chord = binding(action);
-        NSString* equivalent = [NSString stringWithCharacters:&chord.equivalent length:1];
-        NSMenuItem* item = [[NSMenuItem alloc] initWithTitle:chord.title
-                                                    action:@selector(selectItem:) keyEquivalent:equivalent];
+    NSMenuItem* item(const desktop_menu::Item& chord) {
+        NSString* title = [NSString stringWithUTF8String:chord.title];
+        NSMenuItem* item = [[NSMenuItem alloc] initWithTitle:title
+                                                    action:@selector(selectItem:) keyEquivalent:key_equivalent(chord)];
         item.target = target;
-        item.tag = static_cast<int>(action);
-        item.keyEquivalentModifierMask = chord.modifiers;
+        item.tag = static_cast<int>(chord.action);
+        item.keyEquivalentModifierMask = native_modifiers(chord.modifiers);
         item.allowsAutomaticKeyEquivalentLocalization = NO;
         return item;
     }
@@ -157,41 +147,32 @@ DesktopMenu::DesktopMenu(GLFWwindow* window, Enabled enabled)
         impl_->target->enabled = std::move(enabled);
 
 #if CALIPER_WITH_BUILDER
-        if (NSMenu* app = [bar itemAtIndex:0].submenu) {
-            NSMenu* services_menu = NSApp.servicesMenu;
-            const NSInteger services = services_menu ? [app indexOfItemWithSubmenu:services_menu] : -1;
-            const NSInteger index = services < 0 ? app.numberOfItems : services;
-            NSMenuItem* settings = impl_->item(Action::settings);
-            NSMenuItem* separator = [NSMenuItem separatorItem];
-            [app insertItem:settings atIndex:index];
-            [app insertItem:separator atIndex:index + 1];
-            [impl_->installed addObjectsFromArray:@[settings, separator]];
-        }
+        constexpr bool builder = true;
+#else
+        constexpr bool builder = false;
 #endif
-
-        NSMenu* file = impl_->submenu(bar, @"File");
-        [file addItem:impl_->item(Action::open_project)];
-#if CALIPER_WITH_BUILDER
-        [file addItem:impl_->item(Action::new_instrument)];
-#endif
-        [file addItem:impl_->item(Action::attach_session)];
-#if CALIPER_WITH_BUILDER
-        [file addItem:impl_->item(Action::save)];
-#endif
-        [file addItem:impl_->item(Action::close)];
-
-        NSMenu* edit = impl_->submenu(bar, @"Edit");
-        [edit addItem:impl_->item(Action::undo)];
-        [edit addItem:impl_->item(Action::redo)];
-        [edit addItem:impl_->item(Action::find)];
-
-        NSMenu* view = impl_->submenu(bar, @"View");
-        [view addItem:impl_->item(Action::command)];
-        [view addItem:impl_->item(Action::live_page)];
-        [view addItem:[NSMenuItem separatorItem]];
-        [view addItem:impl_->item(Action::zoom_in)];
-        [view addItem:impl_->item(Action::zoom_out)];
-        [view addItem:impl_->item(Action::zoom_reset)];
+        NSMenu* menu = [bar itemAtIndex:0].submenu;
+        std::string_view current;
+        desktop_menu::for_each_item(builder, [&](const desktop_menu::Item& row) {
+            if (row.menu != current) {
+                current = row.menu;
+                menu = impl_->submenu(bar, [NSString stringWithUTF8String:current.data()]);
+            }
+            if (!menu) return;
+            const auto add = [&](NSMenuItem* entry) {
+                if (!row.menu.empty()) {
+                    [menu addItem:entry];
+                    return;
+                }
+                // The application menu belongs to GLFW. Remove only our additions at exit.
+                NSMenu* services = NSApp.servicesMenu;
+                const NSInteger index = services ? [menu indexOfItemWithSubmenu:services] : -1;
+                [menu insertItem:entry atIndex:index < 0 ? menu.numberOfItems : index];
+                [impl_->installed addObject:entry];
+            };
+            add(impl_->item(row));
+            if (row.separator_after) add([NSMenuItem separatorItem]);
+        });
     }
 }
 
@@ -218,7 +199,7 @@ void DesktopMenu::dispatch() {
 
     const auto selection = pending.front();
     pending.pop_front();
-    const auto& chord = binding(selection.action);
+    const auto& chord = *desktop_menu::find(selection.action);
     if (selection.active_item == ImGui::GetActiveID() && impl_->target->enabled(selection.action) &&
         !ImGui::IsKeyDown(chord.key))
         queue_chord(chord);
