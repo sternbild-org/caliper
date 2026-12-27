@@ -805,22 +805,44 @@ Each line contains seven tab-separated fields. They are the stage name, item, st
 Both times use nanoseconds from the same machine's monotonic clock. A step of `-1` means the stage has no step.
 The item identifies an instrument, piece, panel, or source. Stages can overlap.
 
+The table describes the log entries that `tools/bench/bench_load.py` uses for its tab switch report.
+Each `view.*` entry marks a change in the state of the visible panels.
+The benchmark calculates `viewer.rebuild` and `run.wait` from the log. Only the report contains these two intervals.
+
+<!-- BEGIN checked load_stages intervals -->
 | Stage | Interval |
 |---|---|
 | `instrument.open` | The instrument command on the session thread |
-| `instrument.read`, `instrument.parse`, `instrument.validate` | Workspace file read, manifest or blueprint parse, and blueprint validation |
-| `viewer.show`, `viewer.draw` | Runtime replacement and the first panel draw after an open |
-| `luau.check`, `luau.compile` | Strict check and bytecode compile for one piece |
-| `shader.create`, `pipeline.create` | Native shader library and pipeline creation on a cache miss |
-| `run.install`, `run.compile` | Producer installation, shader preparation, and device compile |
-| `run.warmup`, `run.first_publish` | From program creation to the end of warm-up and to the first accepted output |
-| `run.inventory` | The installed program IDs after an installation or removal |
-| `run.step` | Producer checkpoint with the pass count of each active program |
+| `instrument.read` | Workspace file read |
+| `instrument.parse` | Manifest or blueprint parse |
+| `instrument.validate` | Blueprint validation |
+| `viewer.show` | Runtime replacement |
+| `viewer.draw` | First panel draw after an open |
+| `viewer.rebuild` | The benchmark combines the first open, runtime replacement and panel draw. It counts each overlap once. |
+| `luau.check` | Strict check for one piece |
+| `luau.compile` | Bytecode compile for one piece |
+| `shader.create` | Creation of the native shader library |
+| `pipeline.create` | Creation of a render pipeline on a cache miss or creation of a compute pipeline |
+| `gpu.upload` | Preparation and upload of source data to GPU buffers or textures, and ImGui texture uploads |
+| `gpu.upload_wait` | Wait for the uploads of a pending frame |
 | `source.transfer` | From the local producer snapshot stamp to receipt in the viewer slot |
-| `gpu.upload`, `gpu.upload_wait` | Source texture preparation and upload submission, ImGui texture uploads, and the wait for a pending frame's uploads |
 | `gate.decision` | The panel checks its required sources at the cursor |
-| `view.loading`, `view.unavailable`, `view.ready`, `view.empty`, `view.error` | A change in the state of the visible panels |
+| `view.loading` | The view starts to wait for data |
+| `view.unavailable` | The view reports unavailable data |
+| `view.ready` | The visible panels become ready |
+| `view.error` | The view shows an error card |
+| `view.empty` | The view has no visible panel |
 | `first.frame` | From runtime replacement to submission of the first complete frame |
+| `run.install` | Installation or replacement of a program or piece on the producer |
+| `run.compile` | Shader preparation and device compile |
+| `run.warmup` | From program creation to the end of warm-up |
+| `run.first_publish` | From program creation to the first accepted output |
+| `run.inventory` | The installed program IDs after an installation or removal |
+| `run.wait` | Time from the instrument open or tab switch until all required programs publish their first output. The time is zero if the tab needs no new output. |
+<!-- END checked load_stages intervals -->
+
+The log also records `run.step` at each producer checkpoint with the pass count of each active program.
+The tab switch report omits this stage.
 
 A paused run can bypass warm-up. A retained source can reach the view without a new publication.
 Only compare transfer times when the producer and viewer use the same clock.
