@@ -79,11 +79,11 @@ With a known context length, the app targets a quarter of it for text and image.
 
 The agent applies this size limit to each prompt image.
 
-<!-- BEGIN generated registry defaults agent_api_image -->
+<!-- BEGIN generated registry settings agent_api_image -->
 | Setting | Value |
 |---|---|
-| `agent_api_image_max_bytes` | 3.75 MB |
-<!-- END generated registry defaults agent_api_image -->
+| Max bytes | 3.75 MB |
+<!-- END generated registry settings agent_api_image -->
 
 The agent withholds any block whose `annotations.audience` names only the user. A prompt holds at most 4 images and 200,000 characters of text. A follow-up prompt in the same session continues the conversation on the same preview.
 

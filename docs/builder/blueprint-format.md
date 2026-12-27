@@ -203,14 +203,18 @@ The commands `control.create`, `control.patch` and `control.remove` edit the ope
 
 The parser reports `blueprint.unknown_control_kind` for a control outside the [supported kinds](controls.md#control-kinds).
 The validator then checks the target, options and binding of each control.
-For example, a scene slot requires `live:<name>`. A control and a panel cannot share an ID.
-Each layout leaf must name a panel or a control.
+A malformed control binding or a scene slot without `live:<name>` gives `blueprint.bad_binding`.
+A control and a panel with the same ID give `blueprint.duplicate_id`.
+If a layout leaf names neither a panel nor a control, the validator gives `blueprint.unknown_panel`.
 
-A slider requires `min` below `max` and a positive `step`. A logarithmic slider also requires a positive `min`.
-The blueprint can have at most 64 controls, 64 patterns and 16 programs.
+If a slider specifies both bounds, `min` must be below `max`. A supplied `step` must be positive.
+For a logarithmic slider, a supplied `min` must also be positive. A violation gives `blueprint.out_of_range`.
+
+A blueprint can have at most 64 controls and 16 programs. Each scene panel can have 64 patterns in each of its `include` and `exclude` lists.
+A count above a limit gives `blueprint.too_many`.
 
 The registry lists these codes for the general validator.
-It retains `blueprint.unsupported_control`, but Caliper lowers each supported control kind to a stock UI piece.
+The current validator never returns `blueprint.unsupported_control` because Caliper lowers all supported control kinds to stock UI pieces.
 
 <!-- BEGIN generated registry codes blueprint src/core/blueprint/validate.cpp -->
 | Code | Cause |
@@ -275,15 +279,17 @@ If the fields of `struct Params` differ from the declared parameters, the progra
 ## Piece Codes
 
 A program must use either a piece pin or the one-pass form. A mix gives `program.form_mixed`.
-An inline piece with a draw half requires a `panel`. An absent key gives `blueprint.missing_key`.
+A program that pins an inline piece with a draw or UI half requires `panel`. An absent key gives `blueprint.missing_key`.
 An unknown panel gives `blueprint.unknown_panel`. A panel of the wrong kind gives `program.bad_target`.
 
 A pin hash requires `sha256:` and 64 lowercase hexadecimal digits. Each parameter name must be a WGSL name.
 A violation of either rule gives `blueprint.bad_value`. More than 16 parameters give `blueprint.too_many`.
 Two inline pieces with the same name and version give `blueprint.duplicate_id`.
+For an inline piece, check the name, manifest and imports if you get `piece.bad_name`, `piece.bad_manifest` or `piece.unknown_import`.
 
 Use `live:<tensor>` or `program:<id>/<resource>` for a binding.
-The program must exist in the blueprint and cannot read its own resource.
+An invalid form or an absent program gives `piece.bad_binding`.
+A program that reads its own resource gives `piece.cycle`.
 [Pieces](../agents/pieces.md#refusals) also lists the program codes for passes, resources and shaders.
 
 <!-- BEGIN generated registry codes piece src/compute/programs/pieces.h -->

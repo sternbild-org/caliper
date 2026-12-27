@@ -92,3 +92,14 @@ struct DrawOptions {
         """, encoding="utf-8")
         with self.assertRaisesRegex(ValueError, "expected sample@2"):
             registry.read("inputs sample@2", self.root)
+
+    def test_resources_distinguish_prefixes_and_complete_uris(self):
+        header = self.root / "src/agent/mcp/resources.h"
+        header.parent.mkdir(parents=True)
+        header.write_text("""
+constexpr const char* kExampleUriPrefix = "example://folder/";
+constexpr const char* kOther = "unrelated";
+constexpr const char* kDocumentUri = "example://schema/file";
+""", encoding="utf-8")
+        self.assertEqual(registry.read("resources", self.root).rows,
+                         [("example://folder/",), ("example://schema/file",)])

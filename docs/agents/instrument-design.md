@@ -88,7 +88,6 @@ Retained steps reuse resident GPU data within the history and memory guards. A U
 
 The [MNIST workspace](../examples/mnist.md) supplies these reference instruments. Open the nearest geometry, then replace its question-specific logic and data bindings. Preserve the cited method and verify each changed interaction.
 
-<!-- by hand: These examples compare design choices for each question. -->
 | Exemplar | Question | Geometry and Control |
 |---|---|---|
 | Class Separation | When do the ten classes separate? | Handles on a class projection |

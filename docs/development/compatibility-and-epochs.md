@@ -32,7 +32,6 @@ New capabilities arrive as new service IDs and never change the base contract. T
 
 A library instrument is compatible with a host only when both use the same toolchain family for the platform.
 
-<!-- by hand: CMake declares the defaults. This comparison explains which toolchains keep hosts and instruments compatible. -->
 | Platform | Compiler and Runtime | Notes |
 |---|---|---|
 | macOS arm64 | AppleClang with libc++ | macOS 14 (Sonoma) or later. The default deployment target is 14.0. A build can set a later target. |
@@ -51,7 +50,6 @@ Every type that crosses the boundary follows the same rules:
 
 ### Excluded Boundary Types
 
-<!-- by hand: This guidance explains why types stay outside the ABI and which interchange types to use. -->
 | Type | Exclusion Reason | Interchange Type |
 |---|---|---|
 | `torch::Tensor` | The LibTorch C++ binary interface differs between versions and builds, thus it would tie every instrument to one build. | `CaliperTensor`: a raw pointer with dtype, shape, strides, and device. See [Tensor Header](../instruments/tensor-and-arrow-headers.md#tensor-header). |

@@ -69,14 +69,19 @@ def limit_value(entry):
 
 def limits(root, kind, family):
     source, entries = active(root, "limits")
-    if kind == "copies":
+    if kind == "copies" or "/" in family:
         members = [(key, row) for key, row in entries.items()
                    if any(copy["file"] == family for copy in row.get("copies", ()))]
     else:
         members = [(key, row) for key, row in entries.items() if key.startswith(family + "_")]
-    if kind == "defaults":
-        rows = [(key, limit_value(row)) for key, row in members]
-        return Table(("Setting", "Value"), rows, [source], {"Setting"})
+    if kind == "settings":
+        # File groups span families. Keep their complete identifiers for lookup.
+        if "/" in family:
+            rows = [(key, limit_value(row)) for key, row in members]
+            return Table(("Setting", "Value"), rows, [source], {"Setting"})
+        rows = [(key.removeprefix(family + "_").replace("_", " ").capitalize(), limit_value(row))
+                for key, row in members]
+        return Table(("Setting", "Value"), rows, [source])
     rows = [(row["summary"], limit_value(row)) for _, row in members]
     return Table(("Limit", "Value"), rows, [source])
 
@@ -132,6 +137,12 @@ def read(name: str, root: Path) -> Table:
     kind, _, family = name.partition(" ")
     if name == "targets":
         table = targets(root)
+    elif name == "resources":
+        source = "src/agent/mcp/resources.h"
+        header = (root / source).read_text(encoding="utf-8")
+        declarations = re.findall(
+            r'^constexpr const char\* \w+Uri(?:Prefix)? = "([^"]+)";', header, re.M)
+        table = Table(("URI or Prefix",), [(uri,) for uri in declarations], [source], {"URI or Prefix"})
     elif name == "schema":
         table = schema(root)
     elif name == "constants":
@@ -144,7 +155,7 @@ def read(name: str, root: Path) -> Table:
         table = inputs(root, family)
     elif kind in ("codes", "cases"):
         table = codes(root, kind, family)
-    elif kind in ("limits", "defaults", "copies"):
+    elif kind in ("limits", "settings", "copies"):
         table = limits(root, kind, family)
     elif kind == "env":
         source, entries = active(root, kind)

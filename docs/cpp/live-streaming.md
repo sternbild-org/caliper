@@ -69,16 +69,16 @@ A series call records every value on open transports and uses `rate_hz` only to 
 
 A local session supports one viewer at a time. A view name must have at least one byte and fit in the name buffer with its NUL terminator.
 
-<!-- BEGIN generated registry limits live_shm -->
-| Limit | Value |
-|---|---|
-| Maximum live views held in the fixed shared-memory control table. | 64 |
-| Number of snapshot ring slots per non-series view in shared memory. | 3 |
-| Fixed byte buffer size of a NUL-terminated view name in shared memory. | 64 |
-| Fixed byte buffer size of a POSIX shared-memory segment name. | 32 |
-| Maximum character length of a shared-memory live session token. | 20 |
-| Fixed byte buffer size of a NUL-terminated script name in shared memory. | 128 |
-| Fixed byte size of the per-slot float statistics region in shared memory. | 256 |
-<!-- END generated registry limits live_shm -->
+<!-- BEGIN checked registry settings live_shm -->
+| Setting | Value | Use |
+|---|---|---|
+| Max views | 64 | Reserve one entry per view in the shared control table. |
+| Slots | 3 | Use this many snapshot slots for a view other than a series. |
+| Name max | 64 | Allow space in bytes for the view name and the NUL terminator. |
+| Segname max | 32 | Keep the POSIX segment name within this byte buffer. |
+| Session max | 20 | Limit the local run identifier to this many characters. |
+| Script max | 128 | Include the NUL terminator in the script name buffer size in bytes. |
+| Stats bytes | 256 | Reserve this many bytes per slot for float statistics. |
+<!-- END checked registry settings live_shm -->
 
 Every shared-memory segment and session file uses POSIX mode `0600`, which restricts access to the same local user. A local session opens no network socket. Use [Network Streaming](network-streaming.md) when multiple viewers attach at once or when your program runs on Windows.

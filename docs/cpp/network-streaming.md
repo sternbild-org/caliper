@@ -84,11 +84,11 @@ The server applies `ServeOptions::max_connections` at the `HELLO` message. It de
 
 The Caliper C++ sender and Caliper Py use the same size for each `RESOURCE` part of a large scene resource.
 
-<!-- BEGIN generated registry limits py_scene_resource -->
+<!-- BEGIN generated registry copies sdk/cpp/src/scene_packer.cpp -->
 | Limit | Value |
 |---|---|
 | Chunk size for streaming large published scene and piece resources in Caliper Py. | stream_parts (part_bytes=8 MiB) |
-<!-- END generated registry limits py_scene_resource -->
+<!-- END generated registry copies sdk/cpp/src/scene_packer.cpp -->
 
 The endpoint for Caliper Net wire protocol 3.2 is `/v3/stream`.
 
