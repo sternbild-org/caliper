@@ -1,6 +1,7 @@
 #include "compute/live/tests/live_fixture.h"
 #include "compute/live/platform/ownership_linux.h"
 #include "compute/live/stream_slot.h"
+#include "../../../../../tests/support/platform/thread_state_linux.h"
 #include <sys/prctl.h>
 #include <sys/syscall.h>
 // Only the thread that sets a fault can consume it. Other clients also reserve pages.
@@ -633,19 +634,6 @@ std::atomic<pid_t> fork_tid{0}, fork_child{-1};
 std::thread fork_thread;
 int fork_ready[2], fork_release[2];
 
-char thread_state(pid_t tid) {
-    char path[64], text[512];
-    std::snprintf(path, sizeof path, "/proc/self/task/%d/stat", (int)tid);
-    const int fd = open(path, O_RDONLY | O_CLOEXEC);
-    if (fd < 0) return 0;
-    const ssize_t n = read(fd, text, sizeof text - 1);
-    close(fd);
-    if (n <= 0) return 0;
-    text[n] = '\0';
-    const char* end = std::strrchr(text, ')');
-    return end && end[1] == ' ' ? end[2] : 0;
-}
-
 void fork_in_window() {
     LockFd::window() = nullptr;   // one fork for one interval
     fork_thread = std::thread([] {
@@ -660,7 +648,7 @@ void fork_in_window() {
         fork_child = pid;
         fork_returned = true;
     });
-    while (!fork_returned && !(fork_entered && thread_state(fork_tid) == 'S')) sched_yield();
+    while (!fork_returned && !(fork_entered && caliper_test::thread_state(fork_tid) == 'S')) sched_yield();
 }
 
 void fork_in_lock_window(const std::string& dir, const std::string& path, bool at_open) {
