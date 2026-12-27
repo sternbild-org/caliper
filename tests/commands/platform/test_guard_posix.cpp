@@ -1,4 +1,6 @@
 #include "../guard_fixture.h"
+#include "core/platform/subprocess.h"
+#include "protocol/base/app_paths.h"
 #include "runtime/instrument_process/parent_watch.h"
 #include <csignal>
 #include <future>
@@ -98,28 +100,40 @@ TEST_CASE("guard: a fault outside any guarded region still terminates") {
     CHECK(expected_termination_signal(status));
 }
 
-TEST_CASE("test program: a signal after an ended subcase ends with the report of its case") {
+// The next case starts this one in a process of its own. The suite skips it, because it ends its process.
+TEST_CASE("test program: a signal after an ended subcase" * doctest::skip()) {
     SUBCASE("ended") {}
-    std::FILE* report = std::tmpfile();
-    REQUIRE(report);
-    const pid_t pid = fork();
-    REQUIRE(pid >= 0);
-    if (pid == 0) {
-        // The child keeps the signal handlers of doctest, and this case is still the current one.
-        dup2(fileno(report), STDOUT_FILENO);
-        std::raise(SIGTERM);
-        _exit(0);                                      // not reached
+    std::raise(SIGTERM);
+}
+
+// The child is a new process and no fork. The long-test notice (test_notice.h) keeps a second thread in each
+// case, and in a fork of a program with threads TSan does not give a raised signal to its handler.
+// run_process also resets SIGTERM in the child. TSan sets SA_SIGINFO on each handler, and a child on macOS
+// inherits that flag. doctest then restores the default action with the flag, and TSan takes it for a handler
+// that does nothing.
+TEST_CASE("test program: a signal after an ended subcase ends with the report of its case") {
+    caliper_builder::acp::SpawnOptions options;
+    options.argv = {caliper::executable_dir() + "/caliper_crash_guard_tests", "--no-skip",
+                    "--test-case=test program: a signal after an ended subcase"};
+    if constexpr (kThreadSanitizer) {
+        // The last check reads the reports of TSan from the child. The runtime reads UBSAN_OPTIONS after
+        // TSAN_OPTIONS, and each can name the output.
+        for (const char* name : {"TSAN_OPTIONS", "UBSAN_OPTIONS"}) {
+            const char* value = std::getenv(name);
+            options.env.push_back({name, std::string(value ? value : "") + ":log_path=stderr"});
+        }
     }
-    int status = 0;
-    REQUIRE(waitpid(pid, &status, 0) == pid);
-    std::rewind(report);
-    std::string text;
-    for (int c; (c = std::fgetc(report)) != EOF;) text += char(c);
-    std::fclose(report);
-    REQUIRE(WIFSIGNALED(status));
-    CHECK(WTERMSIG(status) == SIGTERM);
-    CHECK(text.find("TEST CASE:  test program: a signal after an ended subcase") != std::string::npos);
-    CHECK(text.find("SIGTERM") != std::string::npos);
+    caliper_builder::acp::RunLimits limits;
+    limits.timeout_ms = -1;
+    const auto child = caliper_builder::acp::run_process(options, limits);
+    INFO(child.out, child.err);
+    REQUIRE(child.status.signal == SIGTERM);
+    CHECK(child.out.find("TEST CASE:  test program: a signal after an ended subcase") != std::string::npos);
+    CHECK(child.out.find("SIGTERM") != std::string::npos);
+    // The signal handler of doctest allocates memory for its report. TSan reports these calls and nothing else.
+    const std::string warning = "WARNING: ThreadSanitizer: ";
+    for (size_t at = 0; (at = child.err.find(warning, at)) != std::string::npos; at += warning.size())
+        CHECK(child.err.substr(at + warning.size()).starts_with("signal-unsafe call inside of a signal"));
 }
 
 TEST_CASE("guard: a host-internal job that faults still takes the process down") {
