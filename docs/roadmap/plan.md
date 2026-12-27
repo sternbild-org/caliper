@@ -349,7 +349,7 @@ This input is a module of Caliper Py. A Python component has one module and one 
 | Transform Composition | `_scene_compose.py`, `test_scene_compose.py` (done) | None | Caller | Move |
 | Resource Limits | `_scene_limits.py`, `test_scene_limits.py` (done) | None | Caller | Move |
 | Scene Routes | `_scene_routes.py`, `test_scene_routes.py` (done) | One callable type owns the route cache and the warning flag. | Caller | Move |
-| Batch Snapshot | `_scene_snapshot.py`, `test_scene_snapshot.py` | None. The caller assigns the batch sequence number at publication under `SceneState.lock`. | Caller | Owner First |
+| Batch Snapshot | `_scene_snapshot.py`, `test_scene_snapshot.py` (done) | None. The caller assigns the batch sequence number at publication under `SceneState.lock`. | Caller | Owner First |
 | Scene Calls | `_scene.py`, `test_scene.py` | None | Caller | Center |
 
 The module of each row exists. The cases of the rows are still in `test_net_scene.py`, `test_net_scene_parts.py` and `test_net_scene_pieces.py`. Each row stays open until its component has its test file.
