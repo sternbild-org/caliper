@@ -91,7 +91,7 @@ The members an instrument uses:
 | `ExportablePool(device_index)` | Creates the pool. |
 | `ok()` | Reports whether the pool is backed. |
 | `registry()` | The pool's `AllocRegistry`. |
-| `use()` | Returns a `Scope`. Tensors allocated while the `Scope` is alive land in the pool. On CUDA, `Scope` deletes copy and move operations, thus the begin and end calls balance once. |
+| `use()` | Returns a `Scope`. On CUDA, the pool receives allocations while the scope is active. You cannot copy or move the CUDA scope. The MPS and CPU implementations return an empty scope. |
 | `to_bridge(bridge, t)` | Finds the block of tensor `t` and imports it into the bridge once. The pool caches each result by base address, including refusals. The call returns a `BridgeRef` of `{alloc, offset}`. It returns nothing when the tensor is outside the pool or the app declines the import. |
 <!-- END checked cpp_headers members pool ExportablePool -->
 
