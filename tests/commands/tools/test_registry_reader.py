@@ -52,3 +52,43 @@ class RegistryTables(unittest.TestCase):
         self.declare("env", "[entries]")
         with self.assertRaises(ValueError):
             registry.read("env EXAMPLE", self.root)
+
+    def test_copy_uses_the_declared_rule_and_floor_once_per_limit(self):
+        self.declare("limits", """
+            [limit.example]
+            status = "active"
+            summary = "Queue size."
+            derive = {rule = "share", ratio = 0.25}
+            floor = "32 MiB"
+            copies = [{file = "api.h"}, {file = "api.h"}]
+        """)
+        table = registry.read("copies api.h", self.root)
+        self.assertEqual(table.rows, [("Queue size.", "share (ratio=0.25), floor 32 MiB")])
+
+    def test_cpp_initializers_stay_in_declared_form(self):
+        header = self.root / registry.CPP_HEADER
+        header.parent.mkdir(parents=True)
+        header.write_text("""constexpr int kDefaultCount = 1 << 4;
+struct DrawOptions {
+    int count = kDefaultCount;
+    std::optional<double> scale;
+    std::map<std::string, std::string> labels;
+};
+""", encoding="utf-8")
+        self.assertEqual(registry.read("constants", self.root).rows, [("kDefaultCount", "1 << 4")])
+        self.assertEqual(registry.read("options DrawOptions", self.root).rows, [
+            ("count", "int", "kDefaultCount"),
+            ("scale", "std::optional<double>", "unset"),
+            ("labels", "std::map<std::string, std::string>", "empty"),
+        ])
+
+    def test_input_rows_require_the_requested_piece_version(self):
+        manifest = self.root / "src/compute/programs/library/pieces/sample/2/piece.toml"
+        manifest.parent.mkdir(parents=True)
+        manifest.write_text("""
+            name = "sample"
+            version = 1
+            inputs = []
+        """, encoding="utf-8")
+        with self.assertRaisesRegex(ValueError, "expected sample@2"):
+            registry.read("inputs sample@2", self.root)

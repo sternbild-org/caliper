@@ -19,22 +19,27 @@ The app starts `caliper-agent` as a child process and speaks ACP version 1 on it
 |---|---|
 | `--api-file <path>` | Connection file for Caliper API, which gives the loopback address and a token. The app gives its sidecar a dedicated file with origin `agent`. A session whose `session/new` passes Caliper MCP uses that server's file instead ([Side Chat Use](inline-chat.md#side-chat-use)) |
 | `--command-table <path>` | The command table as JSON |
+| `--tools <list>` | Limit tools to a comma-separated list of command names and groups |
 | `--widget-scopes <path>` | The [scope rule](inline-chat.md#tool-scope). The default file is `widget_scopes.json` beside the command table in the package, or `src/core/commands/inline_chat_scopes.json` in the source tree. Without a rule, the agent refuses widget sessions. |
 | `--preset <id>` | A provider preset, which sets the provider and base URL ([Presets](#presets)) |
 | `--provider claude\|openai-compatible`, `--base-url <url>`, `--model <id>`, `--effort <level>` | Model endpoint, plus the model and effort for new sessions |
 | `--cache-dir <path>` | Folder for the capability cache that `caliper-agent probe` writes. The agent reads the cached answer for the model at startup |
 | `--model-tools yes\|no`, `--model-vision yes\|no`, `--context-length <tokens>` | Explicit model capabilities when the app knows them. Each option overrides the cache |
 | `--widget-requests <n>` | Maximum model requests per widget prompt, from 1 to 20. The table below gives the default. See [Answers](inline-chat-protocol.md#answers). |
+| `--no-compaction` | Disable compaction on the server |
+| `--usage-log <path>` | Append the token counts for each request to a JSON Lines file |
+| `--version` | Print the version and exit |
 
-The following limits apply to each widget prompt by default.
+The widget limits model requests and tool calls per prompt. It sets the output token limit on each model request.
+The registry gives these defaults.
 
-<!-- BEGIN generated registry limits agent_widget_turn -->
-| Limit | Value |
+<!-- BEGIN generated registry defaults agent_widget_turn -->
+| Setting | Value |
 |---|---|
-| Default maximum model requests per inline widget prompt in Caliper AI. | 6 |
-| Default maximum tool calls per inline widget prompt in Caliper AI. | 8 |
-| Default maximum output tokens per inline widget prompt in Caliper AI. | 8000 |
-<!-- END generated registry limits agent_widget_turn -->
+| `agent_widget_turn_requests` | 6 |
+| `agent_widget_turn_tool_calls` | 8 |
+| `agent_widget_turn_tokens` | 8000 |
+<!-- END generated registry defaults agent_widget_turn -->
 
 The Claude key reaches the agent in `ANTHROPIC_API_KEY`. The key for an OpenAI-compatible server reaches it in `CALIPER_MODEL_API_KEY`. A key never appears in command-line arguments. The `-P` flag keeps the workspace folder off the Python import path.
 
@@ -105,6 +110,7 @@ For the Ollama preset, both test requests go to the Ollama chat endpoint with th
 | Option | Meaning |
 |---|---|
 | `--preset <id>`, `--provider`, `--base-url` | The provider configuration, as for the agent |
+| `--model <id>` | The model to check. The probe requires this option even with `--list-models`. |
 | `--cache-dir <path>` | Cache answers in `model-capabilities.json` in this folder, and reuse fresh answers within the limits below |
 | `--refresh` | Probe again even when a fresh cache entry exists |
 | `--list-models` | List server models only, with no test requests |
