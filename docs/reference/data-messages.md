@@ -17,13 +17,13 @@ VIEWS has no section.
 | `session` | string or null | The session id. Required on a viewer connection, where null means not attached. A producer may omit it on its connection to a hub |
 | `views` | array of objects | Every view of the session, at most 256 |
 
-The producer sends the full list again whenever it changes. A change is a view added or removed, or a source that changes its dims. A newer list replaces an unsent older one. Each view object has these keys:
+The producer sends the full list again whenever it changes. A change adds or removes a view, changes its sources, dims, dtype, or default, or changes its item spaces. A newer list replaces an unsent older one. Each view object has these keys:
 
 | Key | Type | Meaning |
 |---|---|---|
 | `id` | integer | Never reused within the session. A view re-created with the same name gets a new id |
 | `name` | string | 1 to 63 bytes, unique in the session |
-| `kind` | integer | The live view: 1 heatmap, 2 image, 3 points, 4 series, 5 histogram (the values of `CaliperLiveKind`) |
+| `kind` | integer | View kind: 1 heatmap, 2 image, 3 points, 4 series, 5 histogram (`CaliperNetKind`). [Caliper Net 3.2](wire-protocol-3-2.md#implementation-status) adds 6 scene, 7 text, 8 bars, and 9 audio |
 | `sources` | array of objects | What the data views of the view can draw from, as [View Sources](data-view-messages.md#view-sources) describes. Empty for a series |
 | `default` | object, optional | The default data view of the view. Absent means `{}` |
 | `items` | string, optional | 3.1, series only: the [item space](linked-selection-messages.md#item-spaces) that the absolute index numbers of the series |
@@ -32,7 +32,7 @@ When a view disappears from the list or its id changes, the producer ends the su
 
 ## `snapshot`
 
-SNAPSHOT has one section, `data`, which holds the payload by kind as the second table below shows. With a second section, `aux`, it has two sections. Only points use `aux`, as `f32` `(N,)`, one label or value per point.
+SNAPSHOT carries section `data` for the payload by kind, as the second table below shows. Points may add section `aux` as `f32` `(N,)` for one label or value per point. [Caliper Net 3.2](wire-protocol-3-2.md) adds optional `stamp` and `colors` sections, empty snapshots with no section, and extension metadata.
 
 | Key | Type | Meaning |
 |---|---|---|
@@ -42,14 +42,14 @@ SNAPSHOT has one section, `data`, which holds the payload by kind as the second 
 | `stamp_ns` | integer | The monotonic clock of the producer in nanoseconds at the call that made the snapshot (Python's `time.monotonic_ns()`) |
 | `kind` | integer | The kind of the view |
 | `data_view` | object | The resolved data view that produced the snapshot |
-| `axes` | array of objects | How the payload maps onto the source, as [Payload Axes](data-view-messages.md#payload-axes) describes. Empty for a histogram |
+| `axes` | array of objects, optional | How the payload maps onto the source, as [Payload Axes](data-view-messages.md#payload-axes) describes. Default empty, and empty for a histogram |
 | `tile` | object, optional | For a tiled heatmap, `{"dim", "rows", "cols"}` |
 | `colormap` | integer, optional | Integer ID from 0 to 15 in [Wire Colormaps](wire-protocol.md#wire-colormaps) (the values of `CALIPER_NET_COLORMAP_*`, where 0 is viridis). Heatmaps, and points with continuous values. Default 0 |
 | `flags` | integer, optional | 1: the low end of the range is `stats[0]`. 2: the high end is `stats[1]`. 4: draw a heatmap or image one texel per pixel at the origin (tests). The values of `CALIPER_LIVE_SNAP_*`. Default 0 |
 | `vmin`, `vmax` | numbers, optional | The fixed ends of the range, for an end whose flag is not set. Default 0 and 1 |
 | `stats` | array, optional | At most 64 numbers from the producer, which can compute them on the CPU or on its device, by kind below. A non-finite value is `null` |
-| `points_dims` | integer | Points only: 2 or 3, equal to the second dimension of `data` |
-| `label_count` | integer | Points only: more than 0 when `aux` holds categorical labels 0 to `label_count` − 1, and 0 when `aux` holds values to colormap |
+| `points_dims` | integer, optional | Points only: 2 or 3, equal to the second dimension of `data`. Defaults to the payload shape when absent |
+| `label_count` | integer, optional | Points only: more than 0 when `aux` holds categorical labels 0 to `label_count` − 1, and 0 when `aux` holds values to colormap |
 
 | Kind | `data` | `stats` |
 |---|---|---|
@@ -62,14 +62,14 @@ A viewer draws a range end from `stats` when its flag is set. As in protocol v2,
 
 ## `series`
 
-SERIES has one section, `values`, as `f32` `(M,)` with 1 ≤ M ≤ 262,144.
+SERIES carries section `values` as `f32` `(M,)` with 1 ≤ M ≤ 262,144. [Caliper Net 3.2](wire-protocol-3-2.md#timelines-and-stamps) adds optional `stamps`, `stamp`, and `indices` sections.
 
 | Key | Type | Meaning |
 |---|---|---|
 | `sub` | integer | The subscription |
 | `view` | string | The name of the view |
 | `start` | integer | The absolute index of the first value: the number of values appended to the series before it |
-| `total` | integer | The number of values appended so far. `start` + M ≤ `total` |
+| `total` | integer | The number of values appended so far. `start` + M ≤ `total` unless a 3.2 decimated series carries `indices` |
 | `stamp_ns` | integer | The monotonic clock of the producer at the newest append |
 
 A series travels only as SERIES messages, never as snapshots. On subscribe, the producer first sends the values it retains, the backfill, in as many messages as needed. Then it sends the new values. The x axis of a series is its absolute index. A viewer stores values by index. A message that starts past the end the viewer holds leaves a gap, and a message that overlaps values the viewer holds replaces them. A series view that is re-created gets a new view id, and its indices start at 0 again.

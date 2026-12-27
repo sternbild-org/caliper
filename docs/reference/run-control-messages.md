@@ -45,20 +45,20 @@ The C++ checkpoint runs the step's due GPU programs after the pause returns. The
 
 The viewer shows “Waiting for data before pause.” in its status line while the run reads `pausing`. Its **Stop** sends `resume` through the existing controls. The viewer shows “Stop requested.” until the producer confirms the result, then “Stopped.” Device copies stay owned by the ring until they complete, even after cancellation.
 
-The producer reports “Waiting for device copies.” or “Waiting for a controller.” on its terminal status stream when that wait starts. Each terminal notice includes “Press CTRL+C to quit”. These notices do not use the protocol output stream.
+When a wait starts, the producer writes a notice on its terminal status stream. The notice is “Waiting for data before pause.”, “Waiting for device copies.”, or “Waiting for a controller.” Each terminal notice includes “Press CTRL+C to quit”. These notices do not use the protocol output stream.
 
 A hub sends a run state to each viewer after the data it received before that state for that viewer. The hub has no time limit for this wait. If a newer snapshot replaces a pending snapshot, the hub sends the newer snapshot before the run state. A snapshot too large for a custom queue stays pending until a replacement or cancellation. Later series values do not extend the wait. This order does not apply to resources or scene updates. The hub can send a CONTROL_REPLY, a SELECTION or a VIEWS message while the run state waits.
 
 - A series view then holds every value up to that step. A snapshot view holds the snapshot of that step, because the step that ends in a hold takes one snapshot of each view at any rate. The view can hold an earlier snapshot in two cases. The script did not call the view in that step, or the pause arrived after the call.
 - Separate connections have no order between them. A viewer may draw a view from one connection and show the run state from another, as the WebAssembly views of the element do. It can read `paused` a moment before that view has drawn its last data, and it holds the same data after that data arrives.
-- A view that a viewer subscribes to while the run is paused receives the retained series values at once. The snapshot of another kind of view comes only when the run takes one again, after it resumes. The producer computes snapshots in the view calls of the script, which do not run while it waits.
+- A viewer that subscribes while the run pauses receives retained series values and any retained snapshot of that resolved data view at once. A data view with no retained snapshot waits until the run resumes. The script computes new snapshots only during its view calls.
 
 ### Parameters
 
-A parameter is a named value that the script registered with a type and, for a number, a range. The script reads it. A viewer shows it as a slider or a field (`number`, `integer`), a toggle (`boolean`) or a menu (`choice`). On `set`, the producer does these steps:
+A parameter is a named value that the script registers with a type and, for a number, a range. The script reads it. A viewer shows a slider or field (`number`, `integer`), a toggle (`boolean`), a menu (`choice`), or a text field (`text`, capability `text_params`). On `set`, the producer does these steps:
 
 1. It finds the parameter by its exact name, or answers `unknown_control`.
-2. It checks the value. A `number` must be a finite number. An `integer` must be a whole number, such as 64 or 64.0, of magnitude at most 2<sup>53</sup>. A `boolean` must be `true` or `false`. A `choice` must be one of `choices`. The producer answers any other value `bad_value`.
+2. It checks the value. A `number` must be a finite number. An `integer` must be a whole number, such as 64 or 64.0, of magnitude at most 2<sup>53</sup>. A `boolean` must be `true` or `false`, and a `choice` must be one of `choices`. A `text` value must be valid UTF-8 without NUL, at most 4,096 bytes (`CALIPER_NET_PARAM_TEXT_MAX`). The producer answers any other value `bad_value`.
 3. It clamps a `number` or an `integer` to `min` and `max`.
 4. It answers `ok` with the clamped value.
 5. Before the first checkpoint of the script, it sets the value at once. After that, it records the value as `pending`, replaces an earlier pending value, and sets it at the next checkpoint. For a paused run, that is the checkpoint it waits in.
@@ -87,16 +87,16 @@ A viewer sends CONTROL only when all three of these hold:
 A viewer that may not control still shows the run state, the parameters and the actions, but it does not let a person change them. A selection is not a control, and every viewer may select. These rules apply to each server:
 
 - **The server of a run**, `caliper.serve()` in Caliper Py and `Session::serve()` in Caliper C++, accepts CONTROL only from a connection with its [control token](wire-protocol.md#roles-and-terms). To a connection with its watch token, WELCOME sets `control` false. The server answers each CONTROL of that connection `forbidden`, except an `interpret` request that only reads. It answers a PROGRAM with the ERROR `forbidden`. A server option makes it refuse the CONTROL of every connection.
-- **The hub**, `caliper serve` of Caliper CLI, forwards no control unless it starts with `--allow-control`, which is off by default. Without the option, its WELCOME sets `control` false to viewers and to producers, and the hub answers every CONTROL itself with `forbidden`.
-- **The Caliper API hub**, in Caliper App, accepts the user session token and agent tokens ([Caliper API](../agents/http-api.md#command-origin)). A viewer connected with an agent token only watches. Its WELCOME sets `control` false, and the hub answers its CONTROL with `forbidden`, even with `--allow-control`. The hub refuses a HELLO of a producer on an agent token, as `caliper.serve()` refuses producers. A viewer connected with the session token may control as with `caliper serve`.
+- **The hub**, `caliper serve` of Caliper CLI, forwards no control unless it starts with `--allow-control`, which is off by default. Without the option, WELCOME sets `control` false to viewers and producers. The hub answers each CONTROL with `forbidden`, except a read-only `interpret` request.
+- **The Caliper API hub**, in Caliper App, accepts the user session token and agent tokens ([Caliper API](../agents/http-api.md#command-origin)). A viewer connected with an agent token only watches. Its WELCOME sets `control` false, and the hub answers its CONTROL with `forbidden` even with `--allow-control`, except a read-only `interpret` request. The hub refuses a HELLO of a producer on an agent token, as `caliper.serve()` refuses producers. A viewer connected with the session token may control as with `caliper serve`.
 
 ### Hub Forwarding
 
 A hub that implements 3.1 announces `controls` and `selection` in its WELCOME. It then does these things:
 
 - It forwards the CONTROL of a viewer only to the producer of the session the viewer is attached to. It rewrites `request_id` in both directions as for SUBSCRIBE. It routes each CONTROL_REPLY to the viewer that asked, and it keeps the route of a `queued` reply until the final one.
-- It answers a CONTROL itself with `forbidden` without `--allow-control`. It answers `not_attached` when the viewer is not attached. It answers `unsupported` when the producer of the session lacks `controls` or the session has ended. When a producer disconnects with requests still waiting, the hub answers them `unsupported`.
-- It answers `timeout` itself to a CONTROL that the producer does not answer within 60 seconds (`CALIPER_NET_REPLY_WAIT_MS`). A `run` that the producer answered `queued` gets its final `timeout` reply from the hub 10 minutes and 60 seconds after the producer queued it (`CALIPER_NET_ACTION_WAIT_MS` plus `CALIPER_NET_REPLY_WAIT_MS`).
+- It answers a CONTROL with `forbidden` without `--allow-control`, except a read-only `interpret` request. It answers `not_attached` when the viewer is not attached. It answers `unsupported` when the session ends or lacks `controls`, `text_params`, or `interventions`, and `interpret.unsupported` when a peer lacks `interpretation`. It answers `limit` when open controls or routes reach the hub cap, or when the producer queue is busy. When a producer disconnects with open requests, the hub answers them `unsupported`.
+- It answers `timeout` itself to a CONTROL that the producer does not answer within 60 seconds (`CALIPER_NET_REPLY_WAIT_MS`). A queued `run` or `interpret` reply gets a hub `timeout` after 10 minutes and 60 seconds (`CALIPER_NET_ACTION_WAIT_MS` plus `CALIPER_NET_REPLY_WAIT_MS`).
 - It forwards the CONTROLS and SELECTION of the producer to every viewer of the session that announced the capability, and it merges them like the producer.
 - It keeps the latest CONTROLS of each session and its latest SELECTION of each item space. It sends them to a viewer right after the VIEWS of an attachment, and it keeps them after the session ends. A viewer disables the controls of an ended session.
 
@@ -104,7 +104,7 @@ A viewer drops its controls and selections when VIEWS names another session or n
 
 ## `controls`
 
-CONTROLS has no section, and the [message types](wire-protocol.md#message-types) table gives its type id. Each message gives the keys of its metadata. Keys marked optional may be absent. The header of every message follows the [frame layout](wire-frames.md#frame-layout).
+CONTROLS has no section in 3.1, and under `timelines` (3.2) it may carry an optional `stamp` section. The [message types](wire-protocol.md#message-types) table gives its type id. Each message gives the keys of its metadata. Keys marked optional may be absent. The header of every message follows the [frame layout](wire-frames.md#frame-layout).
 
 | Key | Type | Meaning |
 |---|---|---|
@@ -123,7 +123,7 @@ The producer sends CONTROLS right after the VIEWS that confirms an attachment. I
 | Parameter key | Type | Meaning |
 |---|---|---|
 | `name` | string | 1 to 63 bytes, unique among the parameters |
-| `type` | string | `number`, `integer`, `boolean` or `choice` |
+| `type` | string | `number`, `integer`, `boolean`, `choice`, or `text` (capability `text_params`, valid UTF-8 without NUL, at most 4,096 bytes) |
 | `value` | number, boolean or string | The value the script reads now |
 | `pending` | as `value`, optional | A value accepted from a viewer that the script reads from the next checkpoint on |
 | `min`, `max` | numbers, optional | `number` and `integer`: the range a value is clamped to. Integers for an `integer` |
@@ -140,35 +140,36 @@ The producer sends CONTROLS right after the VIEWS that confirms an attachment. I
 
 ## `control`
 
-CONTROL has no section.
+CONTROL has no section in 3.1. An `interpret` request for `run.eval` may carry a RAW `f32` `input` section.
 
 | Key | Type | Meaning |
 |---|---|---|
 | `request_id` | integer (uint32) | Chosen by the viewer, echoed by CONTROL_REPLY |
-| `op` | string | `pause`, `resume`, `step`, `set`, `run` or `intervene` |
+| `op` | string | `pause`, `resume`, `step`, `set`, `run`, `intervene`, or `interpret` |
 | `name` | string | `set`: the name of the parameter. `run`: the name of the action. Matched exactly, byte for byte |
 | `value` | number, boolean or string | `set` only: the new value |
 | `count` | integer (uint32), optional | `step` only: how many steps the loop runs before it pauses, at least 1. Default 1 |
-| `intervene` | object | `intervene` only, under the capability `interventions`: exactly one of `{"set": {point, op, from_step, until_step}}`, `{"clear": point}` and `{"clear_all": true}`, as [Interventions](#interventions) describes |
+| `intervene` | object | `intervene` only, under capability `interventions`: exactly one of `{"set": {...}}`, `{"clear": point}`, and `{"clear_all": true}`, at most 262,144 bytes, as [Interventions](#interventions) describes |
+| `interpretation` | object | `interpret` only, under capability `interpretation`: `{"version": 1, "method", "params"}`, at most 262,144 bytes (`CALIPER_NET_INTERPRET_MAX_BYTES`), as [Caliper Net 3.2](wire-protocol-3-2.md#control-extensions) describes |
 
-A receiver ignores the keys that do not belong to the op. The key `args` is reserved for typed action arguments. A viewer sends it only to a producer that announced a capability for it, and 3.1 defines none. A viewer sends CONTROL only as [Control Permissions](#control-permissions) allows. It sends at most 30 `set` requests per second for one parameter, for example while a person drags a slider, and it ends with the value where the drag stops.
+A receiver ignores unrelated op keys, except that it refuses `interpretation` and section `input` on other ops and validates any non-null `name`. The key `args` is reserved for typed action arguments. A viewer sends it only to a producer that announced a capability for it, and 3.1 defines none. A viewer sends CONTROL only as [Control Permissions](#control-permissions) allows. It sends at most 30 `set` requests per second for one parameter, for example while a person drags a slider, and it ends with the value where the drag stops.
 
 A producer or a hub answers a CONTROL from a peer that did not announce `controls` in its HELLO with an ERROR `bad_request`. The ERROR names the request in `in_reply_to` and `request_id`, and the connection stays open.
 
 ## Interventions
 
-An intervention changes a module of the model at a step boundary while the run trains. It belongs to the 3.2 draft and its capability `interventions` ([Caliper Net 3.2](wire-protocol-3-2.md#gpu-programs-and-interventions)). The script announces the capability only under `caliper.watch(model, optimizer)`, and a viewer or a hub sends the op `intervene` and the key `interventions` only to a peer that announced it. A hub answers an `intervene` to a producer without the capability with CONTROL_REPLY error `unsupported`.
+An intervention changes a module of the model at a step boundary while the run executes. It belongs to the 3.2 draft and its capability `interventions` ([Caliper Net 3.2](wire-protocol-3-2.md#gpu-programs-and-interventions)). Caliper Py announces the capability under `caliper.watch(model)` with or without an optimizer, and during hosted inference. A viewer or hub sends `intervene` and `interventions` only to a peer that announces it. A hub answers an `intervene` to a producer without the capability with CONTROL_REPLY error `unsupported`.
 
 CONTROLS then carries the key `interventions`, an object with these keys:
 
 | Key | Type | Meaning |
 |---|---|---|
 | `points` | array of objects, optional | At most 4,096 points: `point` and `module` (1 to 255 bytes), `kind` (`module` or `head`), and optionally `head` (uint32), `type` (the module's class, 1 to 63 bytes) and `shape` (at most 8 integers, or null before the first step). A semantic point adds `probe` (its name in the [result of `intervene.points`](mcp-commands.md#model-intervention-commands)), `layer` (an integer from 0) and `pattern` (`softmax` for the attention pattern, and null for each other probe) |
-| `active` | array of objects | At most 64 interventions: `point`, `op` (1 to 63 bytes), `state` (`pending`, `active` or `ended`), and optionally `from_step`, `until_step` and `since_step` (integers from 0 to 2^53 − 1, or null) |
+| `active` | array of objects | At most 64 entries, each at most 262,144 bytes, with no unknown keys. Each holds `point`, `op` or `kind` (`ablate`, `add`, `scale`, `clamp`, `patch`, or `steer`), and `state` (`pending`, `active`, or `ended`). Optional keys include op parameters, `from_step`, `until_step`, `since_step` (0 to 2^53 − 1 or null), `error` (up to 1,024 bytes), and `error_code` (1 to 63 bytes) |
 
 The producer includes `points` when a peer attaches and when the point table or tensor shapes change. The producer omits `points` on later CONTROLS messages while the table stays unchanged. When `points` is absent, a receiver keeps the last `points` table of the current session. When `points` is present, its value must be an array, and null or any other type is invalid. A hub puts the latest `points` table into its stored CONTROLS frame for late viewers.
 
-In CONTROL, `set.point` holds 1 to 255 bytes, `set.op` 1 to 63 bytes, and `from_step` and `until_step` are integers from 0 to 2^53 − 1 or null. The op `ablate` is the only one built; the script refuses another op, and a range or a point it does not know, in its CONTROL_REPLY. CONTROL_REPLY answers an `intervene` as it answers the other ops.
+In CONTROL, `set.point` holds 1 to 255 bytes, and `set.op` or `set.kind` selects `ablate`, `add`, `scale`, `clamp`, `patch`, or `steer`. Op fields are `vector`, `coefficient`, `feature`, `multiplier`, `value`, `dictionary`, `positions`, `source_prompt`, and `source_position`. Step bounds `from_step` and `until_step` are integers from 0 to 2^53 − 1 or null, with `until_step` above `from_step`. Five ops are built (`ablate`, `add`, `scale`, `clamp`, `patch`), while `steer` is reserved and gets `intervene.op_reserved` in CONTROL_REPLY. Codecs reject unknown ops, unknown keys, inverted ranges, and objects over 262,144 bytes with ERROR `bad_request`. CONTROL_REPLY answers an `intervene` like other ops.
 
 ## `control_reply`
 
@@ -176,12 +177,13 @@ CONTROL_REPLY has no section.
 
 | Key | Type | Meaning |
 |---|---|---|
-| `request_id` | integer | The `request_id` of the CONTROL it answers |
+| `request_id` | integer (uint32) | The `request_id` of the CONTROL it answers |
 | `op` | string | The `op` of that CONTROL |
 | `status` | string | `ok`, `queued` or `error` |
 | `name` | string, optional | The `name` of that CONTROL |
 | `value` | number, boolean or string, optional | `set` with `ok`: the value the producer accepted, after clamping |
 | `message` | string, optional | `run` with `ok`: the result text of the action, at most 1,024 bytes |
-| `error` | object | With the status `error` only: `{"code", "message"}`, with a code from the [error codes](wire-protocol.md#error-codes) |
+| `error` | object, optional | With status `error` only: `{"code", "message"}` (`message` optional, at most 1,024 bytes). Uses [error codes](wire-protocol.md#error-codes) or [Refusal Codes](refusal-codes.md) for `intervene` and `interpret` |
+| `result` | object, optional | Required for `interpret` with status `ok`, forbidden otherwise: bounded JSON object of at most 262,144 bytes (`CALIPER_NET_INTERPRET_MAX_BYTES`) |
 
-The producer answers each CONTROL with one CONTROL_REPLY, to its sender only. The exception is an accepted `run`. The producer answers it `queued` at once and answers it again later: `ok` when the action returned, or `error` with `action_failed`, `timeout` or `unknown_control`. A refused CONTROL gets `error` at once and changes nothing. A malformed CONTROL, such as one without `request_id`, gets an ERROR `bad_request`, as any malformed message does.
+The producer answers each CONTROL with one CONTROL_REPLY, to its sender only. The exceptions are an accepted `run` and a queued `interpret`. The producer answers `queued` at once and sends a final `ok` or `error` later. A failed `run` returns `action_failed`, `timeout`, or `unknown_control`. A refused CONTROL gets `error` at once and changes nothing. A malformed CONTROL, such as one without `request_id`, gets an ERROR `bad_request`, as any malformed message does.

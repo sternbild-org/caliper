@@ -45,8 +45,8 @@ A zoom, a pan at another resolution, or a choice of layer, head or slice is a vi
 
 | Key | Type | Meaning |
 |---|---|---|
-| `request_id` | integer | The `request_id` of the SUBSCRIBE or VIEW_REQUEST it answers |
-| `sub` | integer | The subscription |
+| `request_id` | integer (uint32) | The `request_id` of the SUBSCRIBE or VIEW_REQUEST it answers |
+| `sub` | integer (uint32) | The subscription |
 | `view` | string | The name of its view |
 | `data_view` | object | On success, the resolved data view |
 | `error` | object | On failure, `{"code", "message"}`, with a code from the [error codes](wire-protocol.md#error-codes): `unknown_view`, `unknown_subscription`, `bad_data_view`, `limit`, `not_attached`, `bad_request` or `internal` |
@@ -79,7 +79,7 @@ A view has at most 64 sources. The dims of an image source end with its height a
 | `tile` | string | Heatmaps only: a kept dim to lay out as a mosaic of cells |
 | `budget` | object | The size budget, by kind below |
 
-An index counts from 0. A negative index or bound counts from the end of the dim, as in Python. In a range, `start` and `stop` may be `null`, which means the start and the end of the dim. The producer clamps the bounds to the dim, and `step` is at least 1.
+An index counts from 0. A negative index or bound counts from the end of the dim, as in Python. In a range, `start` and `stop` may be `null` for the dim bounds, and `step` may be `null` for 1. The producer clamps the bounds to the dim, and `step` is at least 1.
 
 | Budget key | Kinds | Default | Limit | Meaning |
 |---|---|---|---|---|
@@ -137,3 +137,5 @@ A tiled heatmap of C cells has `cols = ceil(sqrt(C))` and `rows = ceil(C / cols)
 | Points | 1 (the point dim) | `f32` `(N, D)` after stride sampling, with `aux` sampled alike | `max_points` |
 | Histogram | Any | The counts of every element of the result over its range, binned on the device | none |
 | Series | No sources | SERIES messages | `max_backfill` |
+
+[Caliper Net 3.2](wire-protocol-3-2.md) defines the data views for `scene` (6), `text` (7), `bars` (8), and `audio` (9).

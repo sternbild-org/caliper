@@ -36,11 +36,11 @@ The script may provide details for an item space: a few fields of each item, fro
 
 | Key | Type | Meaning |
 |---|---|---|
-| `fields` | array of strings | The field names, at most 16, each 1 to 63 bytes |
-| `items` | array of integers | The item ids, at most 32 |
-| `values` | array of arrays | One row per item, with one value per field: a number, a string of at most 256 bytes, a boolean or null |
+| `fields` | array of strings | Distinct field names, at most 16, each 1 to 63 UTF-8 bytes |
+| `items` | array of unsigned integers | The item ids, at most 32 |
+| `values` | array of arrays | One row per item, with one value per field: a finite number, a UTF-8 string of at most 256 bytes, a boolean or null |
 
-The function runs neither on the training thread nor on the network thread, and it has 2 seconds (`CALIPER_NET_DETAILS_TIMEOUT_MS`). A producer may send a selection at once and send it again with its details. When the details fail or time out, the selection goes without them and `details_error` says why. In Caliper JS, the view that sent a nonempty selection shows the details table if it receives details and has both `link` and `details`. It never sends code or names of fields to compute.
+The function runs neither on the training thread nor on the network thread, and it has 2 seconds (`CALIPER_NET_DETAILS_TIMEOUT_MS`). A producer may send a selection at once and send it again with its details. When the details fail or time out, the selection goes without them and `details_error` says why. In Caliper JS, a view with `link` and `details` opens the details box for its nonempty selection when it receives `details` or `details_error`. It never sends code or names of fields to compute.
 
 ## `selection`
 
@@ -49,9 +49,9 @@ SELECTION has no section. The [message types](wire-protocol.md#message-types) ta
 | Key | Type | Meaning |
 |---|---|---|
 | `space` | string | The [item space](#item-spaces), 1 to 63 bytes |
-| `items` | array of integers | The selected item ids, ascending and without repeats, at most 32,768. Empty when nothing is selected |
+| `items` | array of unsigned integers | The selected item ids, ascending and without repeats, at most 32,768. Empty when nothing is selected |
 | `truncated` | boolean, optional | True when the selection was cut to its first 32,768 items. Default false |
-| `view` | string, optional | The view in which a viewer made the selection. Absent when the script set it |
+| `view` | string, optional | The view where a viewer made the selection, 1 to 63 UTF-8 bytes. Absent when the script set it |
 | `details` | object, optional | The fields of the script for the first selected items, as [Item Details](#item-details) describes |
 | `details_error` | string, optional | Why `details` is missing although the script provides details for the space, at most 1,024 bytes |
 
