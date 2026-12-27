@@ -334,6 +334,14 @@ struct PanelPlacement {
     static constexpr char kRatio[] = "ratio";
 };
 
+struct AppLaunchResult {
+    static constexpr char kAlreadyOpen[] = "already_open";
+    static constexpr char kId[] = "id";
+    static constexpr char kStatus[] = "status";
+    static constexpr char kVersion[] = "version";
+    static constexpr char kNote[] = "note";
+};
+
 struct InstrumentListResult {
     static constexpr char kOccupiedIds[] = "occupied_ids";
     static constexpr char kInstruments[] = "instruments";

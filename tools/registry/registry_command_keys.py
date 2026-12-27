@@ -28,6 +28,7 @@ ARGUMENTS = (
     "catalog.list", "catalog.sample",
 )
 RESULTS = (
+    "app.launch",
     "instrument.list",
     "blueprint.check", "blueprint.validate", "catalog.list", "data.import", "events.wait",
     "instrument.open", "instrument.save", "panel.data", "piece.check", "piece.copy", "piece.list",
