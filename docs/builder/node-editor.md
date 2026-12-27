@@ -86,6 +86,7 @@ When you connect or rewire pins while a model runs, the session reconciles its p
 
 ## Keyboard Shortcuts
 
+<!-- by hand: The graph shortcuts lack a declaration of chords, gestures, and action conditions. -->
 | Key | Action |
 |---|---|
 | `⌘Z`, `⇧⌘Z` | Undo and redo in the shared workspace history |

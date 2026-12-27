@@ -47,6 +47,7 @@ Custom requires `--base-url`. Use `--base-url` to change the default address for
 
 Every base URL came from the documentation of its service or project on 15 November 2026. The table includes built-in presets and services that use the Custom preset. None of them ran live tests for this page.
 
+<!-- by hand: The comparison includes third-party servers and example addresses for Custom. -->
 | Service or Server | Base URL | Preset | Source |
 |---|---|---|---|
 | OpenAI | `https://api.openai.com/v1` | OpenAI | [openai-python README](https://github.com/openai/openai-python/blob/main/README.md) |
@@ -98,6 +99,7 @@ For the Ollama preset, both test requests go to the Ollama chat endpoint with th
 | `--no-vision-probe` | Skip the image request |
 | `--set tools=yes\|no\|auto`, `--set vision=yes\|no\|auto`, `--set context_length=<tokens>\|auto` | User override stored in the cache until set to `auto`. Sends no network request |
 
+<!-- by hand: The probe response lacks a schema for its fields, nested values, and presence rules. -->
 | Field | Meaning |
 |---|---|
 | `models` | Server model list, or `null` when unavailable or served from cache |

@@ -37,6 +37,7 @@ The app can reuse one `caliper-agent` process for several ⌘K prompts. With a u
 
 **States and actions.** Each state shows a tag and its actions:
 
+<!-- by hand: No inline surface declaration maps states to display, actions, and keyboard behavior. -->
 | State | Display | Actions |
 |---|---|---|
 | Prompt | The input, plus the model and effort that the session reports | Enter, Ask in chat, Escape |

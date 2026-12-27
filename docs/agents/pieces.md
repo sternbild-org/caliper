@@ -197,12 +197,13 @@ Inside `caliper_view`, `step` holds the step of the cursor, the newest step, the
 
 The composer writes the header of each module from the manifest in a fixed order. Thus the app, the script, and Caliper Web bind the same names at the same places. A file that declares `@group` or `@binding` gives `program.binding_not_allowed`.
 
+<!-- by hand: The conditional binding layout for each module half has no shared declaration. -->
 | Half | Group | Bindings |
 |---|---|---|
 | Derive | 0 | 0 `caliper: CaliperFrame`, 1 `params: Params`, 2 `shapes: CaliperShapes` |
 | Derive | 1 | One `var<storage, read>` array for each tensor input, at the index of the input |
 | Derive | 2 | Each resource at 2 times its index, `read_write`, and its counter `<id>_count: atomic<u32>` or a texture's size `<id>_size: vec2<u32>` at 2 times its index plus 1 |
-| Draw | 0 | The five bindings of the prelude, then 5 `params: Params` |
+| Draw | 0 | The five prelude bindings, 5 `params: Params` for a piece with parameters, and 6 for the shared key mask with `pick@2` |
 | Draw | 1 | 0 `counts: CaliperCounts`, then each published resource and each buffer input, read-only, from 1 in the order of the manifest |
 | Draw | 2 | Each draw buffer at its index, and each offscreen target that the pass reads at 4 plus its index |
 
@@ -547,6 +548,7 @@ A pass with `pick = true` writes `pick::id(item)` at location 1 of the `host` ta
 
 The item is the index of an element of the resource that the item map names. The item map lists 1 to 8 fields of that element, and each field is an `f32`, `i32` or `u32` field. The item map of a texture names its one field: `rgba` for an `rgba8unorm` texel or the declared scalar field for an `r32uint` texel, or `value` when absent. Its item is a texel of the version in row order. An `r8unorm` texture and a narrow buffer have no item map. The viewer reads the element from the CPU copy of the version that the frame showed. It then makes a `pick` event with these keys beside the common ones.
 
+<!-- by hand: The program pick payload and its item map conversion have no shared declaration. -->
 | Key | Value |
 |---|---|
 | `program` | The id of the program |
@@ -627,6 +629,7 @@ The 30 s is a hang guard and not a frame budget. It comes from the GPU watchdog 
 
 The draw runtime cannot stop a pass that runs on the GPU. A draw that goes over its frame budget records a warning in status and events while it keeps drawing. The warning clears when the frame time returns within the limit. A draw that the driver ended, a hung draw of a workspace or inline piece and a draw that passes its memory budget stop and release their objects. Other programs of the panel keep drawing, and the derive half keeps its own limits.
 
+<!-- by hand: No draw policy declaration maps budget conditions to warnings, stops, and refusals. -->
 | Condition | Result |
 |---|---|
 | A program is over `frame_ms` on 30 frames in a row | `program.draw_over_time` warning, naming the costliest pass |

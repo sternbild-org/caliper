@@ -212,6 +212,7 @@ Settings (**⌘,**) also show a **Demos** section for the built-in and external 
 
 External demos such as **Circuit Trace** install into isolated folders under the app-data folder. When you choose **Install** on a **Not installed** demo, Settings show an inline license notice with **Accept & Install** and **Cancel**. Installation starts only after you choose **Accept & Install**, and Settings show progress until the task completes.
 
+<!-- by hand: The demo status enum lacks a control map with prerequisites and license prompts. -->
 | Status | Actions |
 |---|---|
 | **Built in** | None. Caliper App includes this demo. |
