@@ -125,10 +125,10 @@ The command schema `cursor_state` defines the response fields.
 | `speed` | `number` | Yes | The play speed in steps per second. |
 <!-- END generated schemas cursor -->
 
-The app describes the cursor bounds in terms of the steps it can show and the steps it receives.
+The app uses the first step the cursor can show. A source can keep an earlier step outside this range.
 The command description of `latest` refers to a kept step. The two descriptions differ when the app receives a step that no source keeps.
 
-<!-- by hand: The cursor record and the command schema disagree about whether latest refers to a received or a kept step. -->
+<!-- by hand: The command schema describes source history. The app uses the first usable step and the latest received step. -->
 | Field | Meaning in the App |
 |---|---|
 | `first` | The first step that the cursor can hold |

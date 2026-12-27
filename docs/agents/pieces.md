@@ -18,7 +18,7 @@ An inline piece lives in one blueprint, in the top-level array `piece`. It has t
 
 The manifest names the piece, its inputs, its parameters, its resources, its imports and the passes of each half. The files of a piece declare no `@group` and no `@binding`. Caliper writes every binding from the manifest, as the section Generated Header shows.
 
-The Required column gives the unconditional requirements of the JSON Schema. In a nested table, a question mark identifies an optional key. A piece needs at least one of `derive`, `draw` or `ui`.
+The Type and Required columns describe the JSON Schema. String lengths count characters. The Required column lists only unconditional requirements. In a nested table, a question mark identifies an optional key. A piece needs at least one of `derive`, `draw` or `ui`.
 
 <!-- BEGIN checked schemas fields piece -->
 | Key | Type | Required | Meaning |
@@ -139,13 +139,13 @@ The draw half runs in the viewer every frame after the scene draws. The `draw` t
 | `buffers` | `Array (up to 4) of {id, element?, struct?, fields?, count, reset?}` | No | The draw buffers keep their contents between frames. Each buffer uses an element type or a struct layout. |
 | `targets` | `Array (up to 4) of {id, scale?, clear?}` | No | Offscreen targets with a clear color. The scale of a target is 1, 0.5 or 0.25 of the panel size. |
 | `passes` | `Array (1 to 16) of piece_draw_pass` | Yes | Passes of one frame in execution order. |
-| `pick` | `{resource, position?, fields}` | No | Maps a picked item to fields of its resource element. The optional `position` names the position field. |
+| `pick` | `{resource, position?, fields}` | No | Maps a picked item to fields of its resource element. The optional `position` names a function with signature `fn(item: u32) -> vec4<f32>`. It returns the three coordinates and a validity flag. |
 | `text` | `{anchors, position?, string?, priority?, strings?, strings_from?, align?, hover?, selected?}` | No | Text labels use published anchors and strings from a literal list or a buffer. The optional `hover` table uses a pointer hit, and `selected` uses a draw parameter. |
-| `frame_ms` | `Number (0.1 to 16)` | No | The GPU time limit for one frame in milliseconds. If absent, the draw half compares the median GPU time of its last three frames with the measured interval between panel frames. It warns when the median exceeds the interval. |
+| `frame_ms` | `Number (0.1 to 16)` | No | The GPU time limit for one frame in milliseconds. See [Draw Budget and Removal](#draw-budget-and-removal) for warnings when this key is absent. |
 | `memory_mb` | `Integer (1 to 512)` | No | The viewer budget covers resources, buffer inputs, draw buffers and targets. The default is 64. |
 <!-- END checked schemas fields piece_draw -->
 
-A pass has these keys. A compute pass uses `entry`, `workgroups` and `writes`. A render pass uses the other keys.
+A compute pass uses `entry`, `workgroups` and `writes`. A render pass uses `fragment` and can specify `vertex`. The `reads` key names offscreen targets that a pass samples.
 
 <!-- BEGIN checked schemas fields piece_draw_pass -->
 | Key | Type | Required | Meaning |
@@ -205,7 +205,8 @@ The composer writes the header of each module from the manifest in a fixed order
 | Derive | 2 | Each resource at 2 times its index, `read_write`, and its counter `<id>_count: atomic<u32>` or a texture's size `<id>_size: vec2<u32>` at 2 times its index plus 1 |
 | Draw | 0 | The five prelude bindings, 5 `params: Params` for a piece with parameters, and 6 for the shared key mask with `pick@2` |
 | Draw | 1 | 0 `counts: CaliperCounts`, then each published resource and each buffer input, read-only, from 1 in the order of the manifest |
-| Draw | 2 | Each draw buffer at its index, and each offscreen target that the pass reads at 4 plus its index |
+| Draw | 2 | Each draw buffer at its index, and each declared offscreen target at 4 plus its index |
+| Draw | 3 | For `pick@2`, 0 `caliper_pick`, 1 `caliper_pick_polygon` and 2 `caliper_pick_keys` |
 
 `CaliperShapes` holds one `vec4<u32>` for each tensor input, named as the input. It holds the last four axes of the shape, padded with 1 at the front. After them, it holds the element count `<name>__len: u32` of each typed input. `CaliperCounts` holds one `u32` for each published resource and buffer input, which is its valid count in the version of the frame: the elements of a buffer, also of a narrow one, and the texels of a texture. `Params` holds the parameters in the order of the manifest. The composer also writes the struct of each layout in both halves.
 
@@ -629,9 +630,10 @@ The 30 s is a hang guard and not a frame budget. It comes from the GPU watchdog 
 
 The draw runtime cannot stop a pass that runs on the GPU. A draw that goes over its frame budget records a warning in status and events while it keeps drawing. The warning clears when the frame time returns within the limit. A draw that the driver ended, a hung draw of a workspace or inline piece and a draw that passes its memory budget stop and release their objects. Other programs of the panel keep drawing, and the derive half keeps its own limits.
 
-<!-- by hand: No draw policy declaration maps budget conditions to warnings, stops, and refusals. -->
+<!-- by hand: No declaration maps draw conditions to results. The frame_ms comment and runtime disagree about warnings without a limit. -->
 | Condition | Result |
 |---|---|
+| A program omits `frame_ms` and the median GPU time of its last three frames exceeds the measured interval between panel frames | `program.draw_over_time` warning |
 | A program is over `frame_ms` on 30 frames in a row | `program.draw_over_time` warning, naming the costliest pass |
 | A frame is not done 1 s after its submit | The frame is late. The view keeps its last picture, and the program submits no new frame until the late frame is done |
 | Heavy frames in a row of a workspace or inline piece took more than 1 s of GPU time together | `program.draw_over_time` warning |

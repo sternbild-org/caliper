@@ -103,7 +103,7 @@ For the Ollama preset, both test requests go to the Ollama chat endpoint with th
 | Field | Meaning |
 |---|---|
 | `models` | Server model list, or `null` when unavailable or served from cache |
-| `capabilities` | `tools`, `vision`, and `context_length`, each `{"value", "source", "detail"}`, with `source` in `probe`, `server`, `known`, `preset`, `override`, `default`, or `unknown` |
+| `capabilities` | `tools`, `vision`, and `context_length`, each with `value`, `source` and an optional `detail`. The source is one of `probe`, `server`, `known`, `preset`, `override`, `default`, or `unknown` |
 | `can_drive_caliper` | `false` when the model lacks tool support |
 | `probe`, `overrides`, `quirks` | Cached probe answers, user overrides, and server quirks (`strict`, `max_tokens_field`, `reasoning_field`, `streamed_arguments`, and `kv_bytes_per_token`) |
 | `probed_at`, `from_cache`, `stale` | Probe timestamp and cache status |
