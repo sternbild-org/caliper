@@ -1092,6 +1092,10 @@ if(BUILD_TESTS)
     set_tests_properties(caliper_sdk_install PROPERTIES LABELS "sdk" TIMEOUT 0 COST 68
         RESOURCE_LOCK cmake_install)
 
+    if(TARGET caliper_embed_tests AND (APPLE OR TARGET caliper_vulkan_backend))
+        target_sources(caliper_embed_tests PRIVATE tests/interface/test_eval_reconnect.cpp)
+    endif()
+
     # caliper_embed_install: install the embed component alone to its own
     # prefix, check the installed tree and, on macOS, that the library exports
     # exactly the C functions of libcaliper.a; then build a copy of
