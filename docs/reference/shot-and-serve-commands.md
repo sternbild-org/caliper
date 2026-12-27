@@ -135,6 +135,7 @@ Other tools can read this output. Thus the viewer link has a watch token and not
 
 With `--allow-control`, the third line names the file of the link that can control:
 
+<!-- output: Caliper CLI at hub startup with control enabled. -->
 ```text
 controls from the link in <hub file> are forwarded to the scripts (--allow-control)
 ```
