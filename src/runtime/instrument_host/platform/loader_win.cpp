@@ -48,6 +48,7 @@ struct StampLock::State {
             CloseHandle(h_);
         }
     }
+    std::lock_guard<std::mutex> process_{stamp_mutex()};
     HANDLE h_ = INVALID_HANDLE_VALUE;
     bool locked_ = false;
 };

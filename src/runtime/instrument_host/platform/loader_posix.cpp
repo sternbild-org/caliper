@@ -36,11 +36,11 @@ struct StampLock::State {
             ::close(fd_);
         }
     }
+    std::lock_guard<std::mutex> process_{stamp_mutex()};
     int fd_ = -1;
     bool locked_ = false;
 };
 
-// A rename publishes the whole stamp, thus a reader needs no lock and never waits for a writer.
 StampLock::StampLock(const fs::path& dir, Mode mode)
     : state_(mode == Mode::Exclusive ? std::make_unique<State>(dir / ".caliper-data.lock") : nullptr) {}
 StampLock::~StampLock() = default;

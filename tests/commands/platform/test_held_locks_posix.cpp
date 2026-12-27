@@ -103,7 +103,7 @@ TEST_CASE("held lock: a scan lists the instruments of the workspace") {
     holder.release();
 }
 
-TEST_CASE("held lock: a scan reads the data schema stamp") {
+TEST_CASE("held lock: a scan reads the data schema stamp, and a raise to a recorded schema returns") {
     const std::string root = fresh_dir("held-lock-stamp"), folder = root + "/instruments", data = root + "/data/x.old";
     write_text(folder + "/old.caliper.toml", "[instrument]\nid=\"x.old\"\nname=\"Old\"\nversion=\"1.0.0\"\n"
                                              "[compat]\nabi_epoch=4\n[data]\nschema=2\n");
@@ -113,5 +113,6 @@ TEST_CASE("held lock: a scan reads the data schema stamp") {
     caliper_host::InstrumentLoader loader(caliper_host::host_caps(), root + "/data");
     REQUIRE(loader.scan(folder) == 1);
     CHECK(loader.at(0).status_text == "Stored data is schema 3; this instrument reads schema 2.");
+    CHECK(caliper_host::raise_data_schema_stamp(data, 3));
     holder.release();
 }

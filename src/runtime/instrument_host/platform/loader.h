@@ -2,6 +2,7 @@
 
 #include <filesystem>
 #include <memory>
+#include <mutex>
 #include <string>
 #include <toml++/toml.hpp>
 
@@ -10,9 +11,14 @@ void* lib_open(const char* path);
 void* lib_sym(void* handle, const char* name);
 std::string lib_error();
 
-// The lock on <data_dir>/.caliper-data.lock, held until destruction. Only
-// Windows locks a shared reader, because an open stamp can stop its replacement
-// there. The OS drops the lock when the process ends, so a crash never leaves
+// Excludes the other threads of this process, also on a file system without locks.
+std::mutex& stamp_mutex();
+
+// The lock on the stamp of a data folder, held until destruction: stamp_mutex(),
+// then <data_dir>/.caliper-data.lock. Only Windows locks a shared reader,
+// because an open stamp can stop its replacement there. On macOS and Linux a
+// shared lock holds nothing, because a rename publishes the whole stamp.
+// The OS drops the file lock when the process ends, so a crash never leaves
 // the folder locked. The lock file stays in the folder: removing it while
 // another process waits on it would let a third one take a second lock.
 class StampLock {

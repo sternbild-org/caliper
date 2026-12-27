@@ -78,22 +78,16 @@ std::string find_binary(const fs::path& dir, const std::string& stem) {
     return {};
 }
 
-// Serializes every stamp reader and writer in this process before taking the
-// cross-process lock file.
-std::mutex& stamp_mutex() {
-    static std::mutex m;
-    return m;
-}
-
 uint32_t parse_stamp_table(const toml::table& t) {
     const auto* n = t["schema"].as_integer();
     if (!n || n->get() < 1 || n->get() > INT32_MAX) return 0;
     return (uint32_t)n->get();
 }
 
-// Reads and parses the stamp file. Callers must hold stamp_mutex() and
-// StampLock.
-uint32_t read_data_schema_stamp_locked(const fs::path& stamp) {
+// The schema in the stamp file, 0 when the file is missing or damaged. The
+// caller holds a StampLock of the folder: a shared one to read, or the
+// exclusive one to raise.
+uint32_t read_stamp_schema(const fs::path& stamp) {
     std::error_code ec;
     if (!fs::is_regular_file(stamp, ec)) return 0;
     try {
@@ -105,27 +99,30 @@ uint32_t read_data_schema_stamp_locked(const fs::path& stamp) {
 
 } // namespace
 
+std::mutex& stamp_mutex() {
+    static std::mutex m;
+    return m;
+}
+
 uint32_t read_data_schema_stamp(const std::string& data_dir) {
     const fs::path dir(data_dir);
-    std::lock_guard<std::mutex> guard(stamp_mutex());
     std::error_code ec;
     if (!fs::is_directory(dir, ec)) return 0;
     StampLock lock(dir, StampLock::Mode::Shared);
-    return read_data_schema_stamp_locked(dir / kDataStampName);
+    return read_stamp_schema(dir / kDataStampName);
 }
 
 bool raise_data_schema_stamp(const std::string& data_dir, uint32_t schema) {
     if (schema == 0) return true;
+    // The stamp never goes down, thus a recorded schema needs no exclusive lock.
+    if (read_data_schema_stamp(data_dir) >= schema) return true;
     const fs::path dir(data_dir);
     const fs::path stamp = dir / kDataStampName;
     // Two processes (or threads) raising the stamp at once would each read
     // the old value and the later rename would win, possibly with the lower
-    // schema. On Windows a reader takes the same locks, so that it never holds
-    // the stamp open across a replacement. Each
-    // write goes through a temporary file of its own (process id and a
-    // counter), and the stamp is read back after the rename in case the lock
-    // is not honoured, as on some network file systems.
-    std::lock_guard<std::mutex> guard(stamp_mutex());
+    // schema. Each write goes through a temporary file of its own (process id
+    // and a counter), and the stamp is read back after the rename in case the
+    // lock is not honoured, as on some network file systems.
     std::error_code ec;
     fs::create_directories(dir, ec);
     StampLock lock(dir, StampLock::Mode::Exclusive);
@@ -135,14 +132,14 @@ bool raise_data_schema_stamp(const std::string& data_dir, uint32_t schema) {
         "schema = " + std::to_string(schema) + "\n";
     static std::atomic<unsigned> counter{0};
     for (int attempt = 0; attempt < 8; attempt++) {
-        if (read_data_schema_stamp_locked(stamp) >= schema) return true;
+        if (read_stamp_schema(stamp) >= schema) return true;
         const fs::path tmp =
             dir / (std::string(kDataStampName) + "." +
                    std::to_string(caliper::platform::process_id()) + "." +
                    std::to_string(counter.fetch_add(1)) + ".tmp");
         if (!write_and_replace_stamp(tmp, stamp, body)) return false;
     }
-    return read_data_schema_stamp_locked(stamp) >= schema;
+    return read_stamp_schema(stamp) >= schema;
 }
 
 std::vector<std::string> split_instrument_path(const std::string& value) {
