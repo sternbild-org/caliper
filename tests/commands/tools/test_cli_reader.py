@@ -47,6 +47,19 @@ class CliReader(unittest.TestCase):
         self.declare(r'"usage: caliper sample [--path <dir>]\n"')
         self.assertEqual(cli.read("options sample", self.root).rows, [("--path <dir>",)])
 
+    def test_viewer_options_come_from_the_standalone_help(self):
+        self.declare(r'"usage: caliper viewer [--other]\n"')
+        viewer = self.root / "src/runtime/live/viewer_main.mm"
+        viewer.parent.mkdir(parents=True)
+        viewer.write_text(r'''
+            static void usage() {
+                std::fprintf(stderr, "%s\nusage: caliper-viewer [--url <link|->] "
+                                     "[--size <w>x<h>] [--quiet]\n", title);
+            }''', encoding="utf-8")
+        table = cli.read("options viewer", self.root)
+        self.assertEqual(table.rows, [("--url <link|->",), ("--size <w>x<h>",), ("--quiet",)])
+        self.assertEqual(table.sources, ["src/runtime/live/viewer_main.mm"])
+
     def test_group_stops_before_the_next_independent_option(self):
         self.declare(r'"usage: caliper [--listen [--port <n>] [--quiet]] [--other]\n"')
         self.assertEqual(cli.read("options --listen", self.root).rows, [
