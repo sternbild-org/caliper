@@ -108,7 +108,7 @@ With `--token-file`, no token goes to standard output. The `viewers` line then g
 viewers   http://127.0.0.1:7340/ (the link is url in <hub file>)
 ```
 
-The **hub file** tells producers on the same machine where the hub is. It is `hub.json` in the app-data folder, or the path in `CALIPER_HUB_FILE` when that is set and not empty. The hub tries to write the file at startup. On macOS and Linux, it requests mode `0600` to restrict access to the owner. On Windows, it uses the default file permissions. If the write fails, the hub prints a warning and continues. Without `--token-file`, no producer can then connect and no viewer can control a script, because no file has the control token. Start the hub again with `--token-file`. At shutdown, it tries to remove the file only if the contents still match. It holds one JSON object:
+The **hub file** tells producers on the same machine where the hub is. It is `hub.json` in the app-data folder, or the path in `CALIPER_HUB_FILE` when that is set and not empty. The hub tries to write the file at startup. On macOS and Linux, it requests mode `0600` to restrict access to the owner. On Windows, it uses the default file permissions. At shutdown, it tries to remove the file only if the contents still match. It holds one JSON object:
 
 | Key | Value |
 |---|---|
@@ -118,5 +118,10 @@ The **hub file** tells producers on the same machine where the hub is. It is `hu
 | `token` | The control token. The printed link does not have it |
 | `stream_url` | `ws://127.0.0.1:<port>/v3/stream`, without the token |
 | `url` | The viewer link with the control token |
+
+If the write of the hub file fails, the hub prints a warning on standard error and continues. Without the file, `caliper.connect()` does not find the hub. The effect depends on the token:
+
+- **With `--token-file`:** give each producer the address and the token of your file. The warning is `caliper: cannot write <hub file>; producers must be given the hub's address`.
+- **Without `--token-file`:** no producer can connect and no viewer can control a script, because no file has the control token. The warning is `caliper: cannot write <hub file>. No producer can connect without the hub file. Start the hub with --token-file <file>.`
 
 SIGINT (Ctrl-C) or SIGTERM stops the hub. The hub sends BYE `shutdown` on every connection, closes them with code 1001, removes the hub file, prints `hub stopped` and exits with 0. It exits with 1 when the port is taken, the token file cannot be used, or the `--assets` folder does not exist. When the default port is taken, another hub is probably running, so start this one with `--port`.
