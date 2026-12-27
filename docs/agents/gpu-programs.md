@@ -63,11 +63,17 @@ A tensor output has `kind = "tensor"` and `shape` (1 to 4 dimensions). After its
 
 A program can also declare one uniform buffer with the name `caliper`. The runtime fills it before each pass with the step, the count of earlier passes, the sizes of the output, the seconds since the install, and the cadence of the pass.
 
-| Limit | Default | Maximum |
+The `time_ms` limit requests GPU time for one pass. Without it, the program requests no specific time. The `memory_mb` limit covers the output buffers and the bound tensors in MiB. The `every` limit sets the fewest steps between passes. If you omit it, the runtime uses one step.
+
+A dash indicates that the registry specifies no default.
+
+<!-- BEGIN generated registry program-limits -->
+| Limit | Registry Default | Maximum |
 |---|---|---|
-| `time_ms`, the wish for the GPU time of one pass | None | 50 |
-| `memory_mb`, the output buffers and the bound tensors | 64 | 512 |
-| `every`, the fewest steps between two passes | 1 | 10000 |
+| `time_ms` | — | 50 |
+| `memory_mb` | 64 | 512 |
+| `every` | — | 10000 |
+<!-- END generated registry program-limits -->
 
 ## Sandbox Rules
 

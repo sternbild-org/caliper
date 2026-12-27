@@ -277,20 +277,35 @@ The MNIST agent driver holds the model weights fixed for the three probe reads. 
 
 ## Environment Variables
 
+<!-- BEGIN generated registry env CALIPER_DATA_DIR CALIPER_TEST_RUN CALIPER_AGENT_OFFLINE CALIPER_ACCEPTANCE_PYTHON CALIPER_BUILDER_TEST_* CALIPER_REQUIRE_GPU CALIPER_TEST_FORCE_NO_GPU -->
 | Variable | Effect |
 |---|---|
-| `CALIPER_DATA_DIR` | Redirects the app-data root so tests never touch user data. Required for manual runs of test binaries and `--hidden`. |
-| `CALIPER_TEST_RUN` | Marks a test process for the app-data guard (`src/core/cmake/CaliperOfflineTests.cmake` sets `1`). |
-| `CALIPER_MATCH_REFERENCES` | Overrides the saved image reference directory for match suites (`tests/support/match_references/`). |
-| `CALIPER_BUILDER_TEST_PYTHON` | Python interpreter with `numpy`, `pyarrow`, and Caliper AI (`caliper-agent`) test packages for builder Python suites. |
-| `CALIPER_BUILDER_TEST_APP` | Path to a `caliper` executable that `builder_mcp_app` launches. |
-| `CALIPER_ACCEPTANCE_PYTHON` | Python interpreter with PyTorch and `caliper._netio` for acceptance suites and `caliper_runner`. |
-| `CALIPER_REQUIRE_GPU` | Value `1` turns any missing-GPU skip into a test failure. |
-| `CALIPER_TEST_FORCE_NO_GPU` | Value `1` forces device suites to report no GPU so skip paths run locally. |
-| `CALIPER_AGENT_OFFLINE` | Value `1` blocks network model calls in builder, runner, and interpretability suites. |
-| `HF_HUB_OFFLINE` | Value `1` stops Hugging Face Hub downloads during offline interpretability tests. |
-| `CALIPER_REQUIRE_PARITY_APP` | Value `1` fails the comparisons with the app in `draw_parity.spec.ts`, `session_page_parity.spec.ts`, `session_ui_parity.spec.ts`, and `interp_pieces.spec.ts` when the app side, a fixture or the WebAssembly views are absent. Without it, Playwright reports these tests as skipped. |
-| `CALIPER_TEST_TIMEOUT_SCALE` | Factor for older waits that use `caliper_test::scaled_wait()`. The default is `1`. `tools/sanitizers/sanitize.sh` sets it to `4`. [Old Tests](#old-tests) gives its rule. |
+| `CALIPER_DATA_DIR` | Moves the entire [App-Data Folder](../reference/folders-and-environment.md#app-data-folder) for Caliper App, Caliper CLI, Caliper C++, Caliper Viewer, and Caliper Py. |
+| `CALIPER_TEST_RUN` | Marks a process and its children as a test run, and blocks OS app-data access without `CALIPER_DATA_DIR`. |
+| `CALIPER_AGENT_OFFLINE` | Blocks Caliper AI and Caliper Py from non-loopback model or network requests when non-empty and not `0`. |
+| `CALIPER_ACCEPTANCE_PYTHON` | Names the Python interpreter with PyTorch and Caliper Py for acceptance and runner test suites. |
+| `CALIPER_BUILDER_TEST_APP` | Names the `caliper` executable for the Caliper MCP test in `src/agent/mcp/tests/test_app_e2e.cpp`. |
+| `CALIPER_BUILDER_TEST_PYTHON` | Names the Python interpreter with NumPy, PyArrow, and Caliper AI dependencies for builder CTest suites. |
+| `CALIPER_REQUIRE_GPU` | Turns test skips without a GPU into test failures when equal to `1`. |
+| `CALIPER_TEST_FORCE_NO_GPU` | Makes GPU test suites behave as if no GPU device exists when equal to `1`. |
+<!-- END generated registry env CALIPER_DATA_DIR CALIPER_TEST_RUN CALIPER_AGENT_OFFLINE CALIPER_ACCEPTANCE_PYTHON CALIPER_BUILDER_TEST_* CALIPER_REQUIRE_GPU CALIPER_TEST_FORCE_NO_GPU -->
+
+Set `CALIPER_DATA_DIR` for manual runs of test binaries and for `--hidden`. The file `src/core/cmake/CaliperOfflineTests.cmake` sets `CALIPER_TEST_RUN` and `CALIPER_AGENT_OFFLINE` to `1`. This blocks network model calls in the builder, runner and interpretability suites.
+
+CMake reads the interpreter paths and the path to the app from its cache. The acceptance suites and `caliper_runner` need an interpreter with `caliper._netio`. The builder interpreter needs the test packages for `caliper-agent`. The `builder_mcp_app` test starts the specified executable.
+
+The following values come from the CMake cache, CTest and the build workflow.
+
+<!-- BEGIN checked registry test-settings CALIPER_TEST_TIMEOUT_SCALE CALIPER_MATCH_REFERENCES HF_HUB_OFFLINE CALIPER_REQUIRE_PARITY_APP -->
+| Variable | Value | Effect |
+|---|---|---|
+| `CALIPER_TEST_TIMEOUT_SCALE` | `1` | Default factor for older waits that use `caliper_test::scaled_wait()`. The script `tools/sanitizers/sanitize.sh` sets it to `4`. See [Old Tests](#old-tests). |
+| `CALIPER_MATCH_REFERENCES` | `${CMAKE_SOURCE_DIR}/tests/support/match_references` | Sets the folder for saved reference images in match suites. |
+| `HF_HUB_OFFLINE` | `1` | Stops Hugging Face Hub downloads during offline interpretability tests. |
+| `CALIPER_REQUIRE_PARITY_APP` | `1` | Fails a comparison if the app output, a fixture or the WebAssembly views are absent. Without this variable, Playwright skips the comparison. |
+<!-- END checked registry test-settings CALIPER_TEST_TIMEOUT_SCALE CALIPER_MATCH_REFERENCES HF_HUB_OFFLINE CALIPER_REQUIRE_PARITY_APP -->
+
+The parity check applies to `draw_parity.spec.ts`, `session_page_parity.spec.ts`, `session_ui_parity.spec.ts` and `interp_pieces.spec.ts`.
 
 ## Fast Unit Suite
 
