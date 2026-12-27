@@ -2,7 +2,7 @@
 // src/gpu/shaders/manifest.json and run the generator again.
 //
 // Every uniform block of the programs as a C++ struct, with its size and offsets checked.
-// Translated with Naga 30.0.2.
+// Translated with Naga 31.0.1.
 
 #pragma once
 
