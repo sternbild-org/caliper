@@ -52,6 +52,8 @@ Outputs, counters, uniform buffers and piece resources are in host memory that t
 
 The renderer of Caliper App uses the Vulkan backend on Linux. The backend selects the Vulkan device with the same UUID as the CUDA device. It needs Vulkan 1.1 and `VK_EXT_external_memory_host`, and it loads the driver at run time. The process of a script does not load Vulkan.
 
+The process keeps the Vulkan instance until it ends, and each canvas makes its device from this instance. The Vulkan loader unloads a driver with its last instance, and the NVIDIA driver cannot load again without limit. There is one instance for each set of extensions and layers. An instance that does not give the CUDA device ends immediately, and the next canvas asks the loader again. If the loader cannot load a driver library, the error of the renderer contains the report of the loader.
+
 The backend can import registered host pages of CUDA. Vulkan checks the address, size, storage usage and memory type before it imports those pages. The allocation must cover the full buffer, including alignment. A descriptor exposes only the requested range.
 
 The backend also takes a Vulkan buffer of its own device as a native buffer. The caller gives an owner, and the backend keeps it until the last submission that reads the buffer ends. On a device with timeline semaphores, a frame can wait for a value of an external semaphore. The renderer uses both for the tensors of instruments ([Platform and Memory](platform-and-memory.md#linux-vulkan-and-cuda-interoperability)).
