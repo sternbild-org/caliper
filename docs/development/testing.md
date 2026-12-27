@@ -305,6 +305,7 @@ The table covers the Linux release, CPU and sender configurations. The Build sum
 | `caliper_browser_run_again_acceptance` | Local real model (Linux) |
 | `caliper_browser_session_acceptance` | Local real model (Linux) |
 | `caliper_builder_app` | Native release |
+| `caliper_builder_components` | Native release |
 | `caliper_builder_pane` | Native release |
 | `caliper_builder_pane_gpu` | Native release |
 | `caliper_catalog_providers_tests` | Native release |
@@ -395,6 +396,7 @@ The table covers the Linux release, CPU and sender configurations. The Build sum
 | `caliper_instrument_tests` | Build / sender, Native release |
 | `caliper_interp_hover_tests` | Native release |
 | `caliper_interp_piece_contracts` | Native release |
+| `caliper_intervention_limit` | Native release |
 | `caliper_job_events` | Native release |
 | `caliper_jobs_tests` | Native release |
 | `caliper_jobs_tests_long` | Native release |
@@ -402,6 +404,7 @@ The table covers the Linux release, CPU and sender configurations. The Build sum
 | `caliper_layout_tests` | Native release |
 | `caliper_live_camera_tests` | Native release |
 | `caliper_live_catalog_audio_tests` | Native release |
+| `caliper_live_components_tests` | Native release |
 | `caliper_live_posix_tests` | Build / sender, DGX Spark |
 | `caliper_live_wire_tests` | Native release |
 | `caliper_loader_noblueprint` | Native release |
@@ -423,6 +426,7 @@ The table covers the Linux release, CPU and sender configurations. The Build sum
 | `caliper_platform_tests_gpu` | Native release |
 | `caliper_producer_tests` | Build / sender, DGX Spark |
 | `caliper_programmable_graphics_acceptance` | Local real model (Linux) |
+| `caliper_protocol_base_tests` | Native release |
 | `caliper_python_host_services` | Native release |
 | `caliper_recording_tests` | Native release |
 | `caliper_registry` | Native release |
