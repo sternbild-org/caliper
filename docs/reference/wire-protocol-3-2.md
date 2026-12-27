@@ -9,7 +9,7 @@ This page specifies the built parts of Caliper Net wire protocol version 3.2. Pr
 
 | Piece | Built |
 |---|---|
-| Capability | `scenes`, `scene_pieces`, `timelines`, `programs`, `interventions`, `resources`, `text_params`, `interpretation`, `finished_runs`, `eval_full_occlude`, and `audio` |
+| Capability | `scenes`, `scene_pieces`, `timelines`, `programs`, `interventions`, `resources`, `text_params`, `interpretation`, `finished_runs`, `session_control`, `eval_full_occlude`, and `audio` |
 | Kind | `scene` (6), with the VIEWS key `scene` and its `view_camera`, and `audio` (9), with `sample_rate` and frames-first float32 PCM |
 | Messages | SCENE_UPDATE with the parts `points`, `lines` (segments, strips and index-pair edges), `arrows`, `boxes`, `mesh`, `image` (color, depth, segmentation and encoded) and `camera`. Also SCENE_TRANSFORMS, SCENE_CLEAR, SCENE_CLASSES, the section `stamp` of each, and `stamps` of SCENE_TRANSFORMS |
 | Dtype | `u16` (6) |
@@ -561,6 +561,7 @@ The capabilities below extend `CONTROLS`, `CONTROL`, and `CONTROL_REPLY`. They u
 - **`interpretation` (`CALIPER_NET_CAP_INTERPRETATION`):** Adds `CONTROL` op `interpret` (`CALIPER_NET_OP_INTERPRET`). Both peers must announce `interpretation`. Requests carry `interpretation = {"version": 1, "method": ..., "params": ...}`. The producer queues work for a step boundary, replies `queued` at once, and later sends one deferred `CONTROL_REPLY` with the original `request_id` and status `ok` (with a structured `result` object) or `error`.
 - **`session_ends` (`CALIPER_NET_CAP_SESSION_ENDS`)** adds the `end` field and the state `lost` to the run list. A hub sends both only to a viewer that announces the capability.
 - **`finished_runs` (`CALIPER_NET_CAP_FINISHED_RUNS`):** Adds run state `finished` to CONTROLS. A producer or hub sends `paused` to a peer without this capability. The wire minor version does not change.
+- **`session_control` (`CALIPER_NET_CAP_SESSION_CONTROL`):** Adds the key `control` to CONTROLS, which states the [control setting of the session](run-control-messages.md#control-permissions). A producer or hub sends no such key to a peer without this capability. The wire minor version does not change.
 - **`eval_full_occlude` (`CALIPER_NET_CAP_EVAL_FULL_OCCLUDE`):** Adds occlusion to an instrument-owned full `run.eval` reply. The viewer and producer both announce this capability with `controls` and `interpretation`. The producer must have a sender and active model service that support the request.
 
 A direct producer includes the capability in WELCOME and SESSIONS when the viewer announces it in HELLO with both prerequisites.

@@ -77,6 +77,9 @@
   "control_intervene_two.bin": {
     "error": "bad_request"
   },
+  "controls_control_kind.bin": {
+    "error": "bad_request"
+  },
   "controls_interventions_active.bin": {
     "error": "bad_request"
   },

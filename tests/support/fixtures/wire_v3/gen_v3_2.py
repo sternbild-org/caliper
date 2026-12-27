@@ -702,6 +702,7 @@ def _program_vectors() -> dict:
                                                  intervene={"clear_all": True}),
         "control_reply_intervene": w.ControlReply(21, w.OP_INTERVENE, w.STATUS_ERROR, error={
             "code": "intervene.unknown_point", "message": "The model has no point blocks.9."}),
+        "controls_refused": w.Controls({"state": w.RUN_RUNNING, "step": 8}, [], [], control=False),
         "controls_interventions": w.Controls(
             {"state": w.RUN_RUNNING, "step": 1200, "steps_left": 0}, [], [],
             interventions={
@@ -832,6 +833,7 @@ def _program_invalid() -> dict:
         "control_intervene_step": (intervene({"set": {"point": "a", "op": "ablate",
                                                       "from_step": -1}}), bad),
         "control_intervene_op": (intervene({"set": {"point": "a"}}), bad),
+        "controls_control_kind": (_meta_frame(CS, {"run": run, "params": [], "actions": [], "control": 0}), bad),
         "controls_interventions_kind": (controls(points=[dict(point, kind="layer")]), bad),
         "controls_interventions_active": (controls(active=[active] * 65), bad),
         "controls_interventions_shape": (controls(points=[dict(point, shape=[1] * 9)]), bad),

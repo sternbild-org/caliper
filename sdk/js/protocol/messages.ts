@@ -98,6 +98,7 @@ export const LIMITS = {
 export const CAP = {
   events: 'events', controls: 'controls', selection: 'selection', textParams: 'text_params',
   interventions: 'interventions', interpretation: 'interpretation', finishedRuns: 'finished_runs', sessionEnds: 'session_ends',
+  sessionControl: 'session_control',
 } as const;
 
 /** 3.1 limits of controls and linked selection. */
@@ -340,7 +341,7 @@ export interface ParamInfo {
 export interface ActionInfo { name: string; running: boolean; queued: boolean; help?: string }
 
 /** Producer to viewer: the run state, the parameters and the actions, whole. */
-export interface ControlsMsg { type: 'controls'; run: RunInfo; params: ParamInfo[]; actions: ActionInfo[]; /** 3.2 draft */ stamp?: BigInt64Array; /** 3.2 draft, capability "interventions": the intervention points and the interventions in force. */ interventions?: InterventionsInfo }
+export interface ControlsMsg { type: 'controls'; run: RunInfo; params: ParamInfo[]; actions: ActionInfo[]; /** 3.2 draft */ stamp?: BigInt64Array; /** 3.2 draft, capability "interventions": the intervention points and the interventions in force. */ interventions?: InterventionsInfo; /** Capability "session_control": false while the session refuses control. */ control?: boolean }
 /** Viewer to producer: pause, resume, step, set a parameter, run an action. */
 export interface ControlMsg {
   type: 'control';

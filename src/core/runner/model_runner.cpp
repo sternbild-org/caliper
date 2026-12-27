@@ -360,7 +360,7 @@ cb::RunState ConnectionControl::state() {
     const json& c = r->conn->controls();
     st.control = r->conn->control_allowed() && c.is_object();
     if (!r->conn->control_allowed())
-        st.why_not = "The script of " + id_ + " started its stream without control.";
+        st.why_not = "The script of " + id_ + " does not let viewers control the run.";
     else if (!c.is_object())
         st.why_not = "The script has sent no controls yet.";
     if (!c.is_object()) return st;

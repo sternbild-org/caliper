@@ -238,7 +238,10 @@ def test_a_read_only_server(make_server, ctl):
     async def go():
         async with Viewer(s) as v:
             assert v.welcome.control is False
-            await v.state(lambda m: True)                   # still shown
+            shown = await v.state(lambda m: True)           # still shown
+            assert shown.control is None
+            async with Viewer(s, caps=CAPS + [w.CAP_SESSION_CONTROL]) as newer:
+                assert (await newer.state(lambda m: True)).control is False
             for op, kw in (("pause", {}), ("set", {"name": "lr", "value": 0.5}),
                            ("run", {"name": "x"})):
                 r = await v.control(op, **kw)

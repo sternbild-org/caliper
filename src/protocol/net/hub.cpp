@@ -209,6 +209,7 @@ wire::Welcome Hub::Impl::hub_welcome(bool client_has_controls, bool client_has_f
                       CALIPER_NET_CAP_RESOURCES,       // 3.2 draft: forwarded
                       CALIPER_NET_CAP_SCENE_PIECES,    // 3.2 draft: bundled per entity part
                       CALIPER_NET_CAP_FINISHED_RUNS,
+                      CALIPER_NET_CAP_SESSION_CONTROL,
                       CALIPER_NET_CAP_TIMELINES};
     if (client_has_full_occlusion) w.capabilities.push_back(CALIPER_NET_CAP_EVAL_FULL_OCCLUDE);
     if (opt.allow_audio) w.capabilities.push_back(CALIPER_NET_CAP_AUDIO);
@@ -238,6 +239,7 @@ void Hub::Impl::on_hello(Peer& p, const wire::Hello& h) {
     p.cap_controls = has_cap(h.capabilities, CALIPER_NET_CAP_CONTROLS);
     p.cap_session_ends = has_cap(h.capabilities, CALIPER_NET_CAP_SESSION_ENDS);
     p.cap_finished_runs = p.cap_controls && has_cap(h.capabilities, CALIPER_NET_CAP_FINISHED_RUNS);
+    p.cap_session_control = p.cap_controls && has_cap(h.capabilities, CALIPER_NET_CAP_SESSION_CONTROL);
     p.cap_selection = has_cap(h.capabilities, CALIPER_NET_CAP_SELECTION);
     p.cap_scenes = has_cap(h.capabilities, CALIPER_NET_CAP_SCENES);
     p.cap_programs = has_cap(h.capabilities, CALIPER_NET_CAP_PROGRAMS);

@@ -78,17 +78,20 @@ A producer handles the CONTROL messages of one connection in the order they arri
 
 ### Control Permissions
 
-A viewer sends CONTROL only when all three of these hold:
+A viewer sends CONTROL only when all four of these hold:
 
 - The WELCOME of the server it is connected to announced `controls`.
 - That WELCOME set `control` true.
 - The session it is attached to lists `controls` among its capabilities.
+- The newest CONTROLS of the session does not have the key `control` with the value false.
 
 A viewer that may not control still shows the run state, the parameters and the actions, but it does not let a person change them. A selection is not a control, and every viewer may select. These rules apply to each server:
 
 - **The server of a run**, `caliper.serve()` in Caliper Py and `Session::serve()` in Caliper C++, accepts CONTROL only from a connection with its [control token](wire-protocol.md#roles-and-terms). To a connection with its watch token, WELCOME sets `control` false. The server answers each CONTROL of that connection `forbidden`, except an `interpret` request that only reads. It answers a PROGRAM with the ERROR `forbidden`. A server option makes it refuse the CONTROL and the PROGRAM of every connection, also those that a hub forwards. The option counts at each request, thus a new setting also counts for an open connection.
 - **The hub**, `caliper serve` of Caliper CLI, forwards no control unless it starts with `--allow-control`, which is off by default. Without the option, its WELCOME sets `control` false to viewers and to producers, and the hub answers every CONTROL itself with `forbidden`. With the option, a viewer needs the control token of the hub. The [printed link](shot-and-serve-commands.md#caliper-serve) has a watch token, and the hub answers its connection as without the option. It refuses a HELLO of a producer on this token.
 - **The Caliper API hub**, in Caliper App, accepts the user session token and agent tokens ([Caliper API](../agents/http-api.md#command-origin)). A viewer connected with an agent token only watches. Its WELCOME sets `control` false, and the hub answers its CONTROL with `forbidden`, even with `--allow-control`. The hub refuses a HELLO of a producer on an agent token, as `caliper.serve()` refuses producers. A viewer connected with the session token may control as with `caliper serve`.
+
+A session that refuses control states this in the key `control` of [CONTROLS](#controls_1), also through a hub. The producer sends CONTROLS again after a change of the setting, thus an open viewer follows it. WELCOME does not change on an open connection. After a script allows control, a viewer that connected directly during the refusal needs a new connection. A peer without the capability [`session_control`](wire-protocol.md#versioning) does not get the key. Its viewer then learns the refusal from the answer `forbidden`.
 
 ### Hub Forwarding
 
@@ -98,6 +101,7 @@ A hub that implements 3.1 announces `controls` and `selection` in its WELCOME. I
 - It answers a CONTROL itself with `forbidden` without `--allow-control`, and on a connection with a watch token. It answers `not_attached` when the viewer is not attached. It answers `unsupported` when the producer of the session lacks `controls` or the session has ended. When a producer disconnects with requests still waiting, the hub answers them `unsupported`.
 - It answers `timeout` itself to a CONTROL that the producer does not answer within 60 seconds (`CALIPER_NET_REPLY_WAIT_MS`). A `run` that the producer answered `queued` gets its final `timeout` reply from the hub 10 minutes and 60 seconds after the producer queued it (`CALIPER_NET_ACTION_WAIT_MS` plus `CALIPER_NET_REPLY_WAIT_MS`).
 - It forwards the CONTROLS and SELECTION of the producer to every viewer of the session that announced the capability, and it merges them like the producer.
+- It forwards the key `control` of CONTROLS to a viewer that announced `session_control`. Thus each session behind one hub has its own setting, and WELCOME gives only the setting of the hub. For another viewer, the hub removes the key.
 - It keeps the latest CONTROLS of each session and its latest SELECTION of each item space. It sends them to a viewer right after the VIEWS of an attachment, and it keeps them after the session ends. A viewer disables the controls of an ended session.
 
 A viewer drops its controls and selections when VIEWS names another session or none.
@@ -111,8 +115,9 @@ CONTROLS has no section, and the [message types](wire-protocol.md#message-types)
 | `run` | object | The run state, below |
 | `params` | array of objects | Every parameter the script registered, at most 64, in the order of registration |
 | `actions` | array of objects | Every action the script registered, at most 64, in the order of registration |
+| `control` | boolean, optional | The control setting of the session, with the capability `session_control`. False: the session answers `forbidden` to each request that needs the right to control. Absent or true: WELCOME and the capabilities decide. A producer sends the key only while the session refuses control |
 
-The producer sends CONTROLS right after the VIEWS that confirms an attachment. It sends CONTROLS again, whole, whenever the run state, a parameter or an action changes. A script that registered nothing and called no checkpoint still sends one, with the state `none` and empty lists. The rules for every field are in [Controls](#controls).
+The producer sends CONTROLS right after the VIEWS that confirms an attachment. It sends CONTROLS again, whole, whenever the run state, a parameter, an action or the control setting changes. A script that registered nothing and called no checkpoint still sends one, with the state `none` and empty lists. The rules for every field are in [Controls](#controls).
 
 | `run` key | Type | Meaning |
 |---|---|---|
