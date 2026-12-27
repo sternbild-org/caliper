@@ -20,6 +20,7 @@ caliper-mcp [--api-file <path>] [--docs <dir>] [--sdk <dir>] [--origin mcp|agent
 caliper-mcp --version | --help
 ```
 
+<!-- by hand: No MCP command-line declaration pairs the options with their effects. -->
 | Option | Meaning |
 |---|---|
 | `--api-file <path>` | Connection file to read in place of `api.json` in the app-data folder |
@@ -120,12 +121,23 @@ The app saves the mode across restarts until you choose another. An approval car
 
 ## Resources
 
+<!-- by hand: The resource handlers have no shared declaration for URI templates and their content. -->
 | URI | Content |
 |---|---|
 | `caliper://docs/<path>` | Markdown page under the `--docs` folder |
 | `caliper://sdk/<path>` | Header under the `--sdk` folder |
-| `caliper://schema/caliper-blueprint-v4.schema.json` | JSON Schema for canonical blueprint JSON, format version 4 |
+| `caliper://schema/<file>` | JSON Schema for canonical blueprint JSON. See [Blueprint Schema](#blueprint-schema). |
 | `caliper://commands/command_table.json` | Command table that defines the tools |
 | `caliper://library/<path>` | Built-in piece library file: a shader module under `lib/` or a piece file under `pieces/<name>/<version>/` |
 
 All resource folders stay confined. Every path must consist of plain segments whose resolved real path stays inside the root folder.
+
+### Blueprint Schema
+
+This file defines the JSON Schema for the current blueprint format.
+
+<!-- BEGIN generated registry schema -->
+| Schema File | Format Version |
+|---|---|
+| `caliper-blueprint-v4.schema.json` | 4 |
+<!-- END generated registry schema -->
