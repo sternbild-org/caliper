@@ -1,12 +1,10 @@
 """Bind preset declarations and CTest inventories to the jobs that select them."""
 
 import json
-import re
-import shlex
 from collections import defaultdict
 from pathlib import Path
 
-from tools.ci.check_reach import presets, workflows
+from tools.ci.check_reach import ctest_filters, presets, workflows
 from tools.docs.readers import Table
 
 
@@ -16,17 +14,6 @@ def table(column, rows, sources):
         [(name, ", ".join(sorted(checks)) or "Unreached") for name, checks in sorted(rows.items())],
         sources, code={column},
     )
-
-
-def selected(args, name, labels):
-    """Apply the name and label expressions of a CTest invocation to its registrations."""
-    for flag, values in (("-R", [name]), ("-E", [name]), ("-L", labels), ("-LE", labels)):
-        if flag in args:
-            pattern = args[args.index(flag) + 1]
-            match = any(re.search(pattern, value) for value in values)
-            if match != (flag in ("-R", "-L")):
-                return False
-    return True
 
 
 def release_gates(labels):
@@ -44,28 +31,24 @@ def test_rows(root, steps, sources):
     for profile in ("release", "linux", "sender"):
         path = Path("tools/ci") / f"ctest-{profile}.gen.json"
         sources.add(path)
-        inventories[profile] = json.loads((root / path).read_text(encoding="utf-8"))["tests"]
-        if not inventories[profile]:
+        inventories[profile] = json.loads((root / path).read_text(encoding="utf-8"))
+        if not inventories[profile]["tests"]:
             raise ValueError(f"empty CTest inventory: {path}")
 
     rows = defaultdict(set)
-    for name, labels in inventories["release"].items():
+    for name, labels in inventories["release"]["tests"].items():
         rows[name].update(release_gates(labels))
 
     for profile in ("linux", "sender"):
-        registrations = inventories[profile]
-        for name in registrations:
+        inventory = inventories[profile]
+        for name in inventory["tests"]:
             rows[name]
-        for job, script in steps:
-            if job.split(" / ")[-1] != profile:
-                continue
-            for line in script.splitlines():
-                if not line.strip().startswith("ctest "):
-                    continue
-                args = shlex.split(line, comments=True)
-                for name, labels in registrations.items():
-                    if selected(args, name, labels):
-                        rows[name].add(job)
+        filters = ctest_filters(steps, profile)
+        if filters.keys() != inventory["selections"].keys():
+            raise ValueError(f"stale CTest filters for {profile}. Regenerate the inventory")
+        for flags, jobs in filters.items():
+            for name in inventory["selections"][flags]:
+                rows[name].update(jobs)
     return rows
 
 

@@ -311,13 +311,31 @@ def compilation_units(build):
             yield path.relative_to(Path.cwd()).as_posix(), target[1]
 
 
+def ctest_filters(steps, profile):
+    """Map CTest selection arguments to the workflow jobs that use them."""
+    filters = defaultdict(set)
+    for job, script in steps:
+        if job.split(" / ")[-1] != profile:
+            continue
+        for line in script.splitlines():
+            if line.strip().startswith("ctest "):
+                args = shlex.split(line, comments=True)
+                flags = [token for i, arg in enumerate(args) if arg in ("--preset", "-R", "-E", "-L", "-LE")
+                         for token in args[i:i + 2]]
+                filters[shlex.join(flags)].add(job)
+    return filters
+
+
 def inventory(build, profile, write, cpu_build=None):
     """Compare one configured tree with the portable list used by the docs job."""
     path = Path("tools/ci") / f"ctest-{profile}.gen.json"
     listing = subprocess.check_output(["ctest", "--test-dir", build, "--show-only=json-v1"])
     tests = registrations(json.loads(listing))
-    data = {"tests": tests}
+    saved = None if write else json.loads(path.read_text())
     if profile == "release":
+        # Only the device and model gates depend on labels.
+        gates = {"spark", "device", "acceptance"}
+        data = {"tests": {name: sorted(gates.intersection(labels)) for name, labels in tests.items()}}
         # The native release lane is the test preset, not an assumption that
         # an unselected registration has a local gate.
         selected = subprocess.check_output(["ctest", "--preset", "release", "--show-only=json-v1"])
@@ -332,19 +350,30 @@ def inventory(build, profile, write, cpu_build=None):
             if target in tests and source.endswith((".cpp", ".mm")):
                 native[source].add(target)
         data["native"] = {source: sorted(names) for source, names in native.items()}
-    # One line per registration keeps a label change local to its test.
-    def format_section(key, entries):
-        body = ",\n".join(f"    {json.dumps(k)}: {json.dumps(v)}" for k, v in sorted(entries.items()))
-        return f'  "{key}": {{\n' + body + "\n  }"
-
-    content = "{\n" + ",\n".join(format_section(k, v) for k, v in data.items()) + "\n}\n"
-    if write:
-        path.write_text(content)
     else:
-        saved = json.loads(path.read_text())
+        # The sparse sender checkout lacks the workflows. Docs checks that
+        # the saved filters still match the jobs. CTest evaluates each one.
+        if write:
+            filters = ctest_filters(((job, script) for job, _, script in workflows()), profile)
+        else:
+            filters = saved["selections"]
+        selections = {}
+        for flags in filters:
+            args = shlex.split(flags)
+            directory = [] if "--preset" in args else ["--test-dir", build]
+            command = ["ctest", *directory, *args, "--show-only=json-v1"]
+            selected = registrations(json.loads(subprocess.check_output(command))) if flags else tests
+            selections[flags] = sorted(selected)
+        data = {"tests": sorted(tests), "selections": selections}
+    if write:
+        path.write_text(json.dumps(data, indent=2, sort_keys=True) + "\n")
+    else:
         for section, entries in data.items():
             expected = saved[section]
-            changed = sorted(k for k in entries.keys() | expected.keys() if entries.get(k) != expected.get(k))
+            if isinstance(entries, list):
+                changed = sorted(set(entries) ^ set(expected))
+            else:
+                changed = sorted(k for k in entries.keys() | expected.keys() if entries.get(k) != expected.get(k))
             if changed:
                 raise SystemExit(f"{path}: stale {section}: {', '.join(changed)}")
     print(f"{path}: {len(tests)} CTest entries")
