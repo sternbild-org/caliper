@@ -231,31 +231,50 @@ def test_selected_feature_subset_activations_and_str_window_token_ids(monkeypatc
     assert "attention_mask" in tok_out
 
 
-def test_published_pruning_default_and_show_more_api():
+def _command_table_trace_defaults() -> tuple[float, float, dict]:
+    import json
+    from pathlib import Path
+
+    table_path = Path(__file__).resolve().parents[3] / "src/core/commands/command_table.json"
+    table = json.loads(table_path.read_text(encoding="utf-8"))
+    matches = [
+        cmd
+        for cmd in table["commands"]
+        if cmd["name"].startswith("trace.")
+        and "node_threshold" in cmd["args"]["properties"]
+        and "edge_threshold" in cmd["args"]["properties"]
+    ]
+    assert len(matches) == 1
+    props = matches[0]["args"]["properties"]
+    return float(props["node_threshold"]["default"]), float(props["edge_threshold"]["default"]), props
+
+
+def test_pruning_thresholds_follow_command_table_defaults():
+    from caliper.interp import _graph
     from caliper.interp._graph import (
-        DEFAULT_EDGE_THRESHOLD,
-        DEFAULT_NODE_THRESHOLD,
         LARGE_EDGE_CAP,
         LARGE_NODE_CAP,
-        SHOW_MORE_EDGE_THRESHOLD,
-        SHOW_MORE_NODE_THRESHOLD,
         Graph,
         Tracer,
         resolve_pruning_thresholds,
     )
     from circuit_tracer import attribute
 
-    assert resolve_pruning_thresholds() == (DEFAULT_NODE_THRESHOLD, DEFAULT_EDGE_THRESHOLD)
-    assert resolve_pruning_thresholds(show_more=True) == (
-        SHOW_MORE_NODE_THRESHOLD,
-        SHOW_MORE_EDGE_THRESHOLD,
-    )
-    assert resolve_pruning_thresholds(show_more=True, node_threshold=0.85) == (
-        0.85,
-        SHOW_MORE_EDGE_THRESHOLD,
-    )
-    with pytest.raises(ValueError, match="show_more"):
-        resolve_pruning_thresholds(show_more=1)  # type: ignore[arg-type]
+    expected_node, expected_edge, props = _command_table_trace_defaults()
+    assert (expected_node, expected_edge) == (0.8, 0.98)
+    assert "show_more" not in props
+    assert resolve_pruning_thresholds() == (expected_node, expected_edge)
+    assert resolve_pruning_thresholds(node_threshold=0.85) == (0.85, expected_edge)
+    assert resolve_pruning_thresholds(edge_threshold=0.95) == (expected_node, 0.95)
+    with pytest.raises(TypeError):
+        resolve_pruning_thresholds(show_more=True)  # type: ignore[call-arg]
+    for removed in (
+        "DEFAULT_NODE_THRESHOLD",
+        "DEFAULT_EDGE_THRESHOLD",
+        "SHOW_MORE_NODE_THRESHOLD",
+        "SHOW_MORE_EDGE_THRESHOLD",
+    ):
+        assert not hasattr(_graph, removed), f"removed threshold constant {removed} still exists"
     with pytest.raises(ValueError, match="node_threshold"):
         resolve_pruning_thresholds(node_threshold=1.5)
     with pytest.raises(ValueError, match="edge_threshold"):
@@ -267,8 +286,13 @@ def test_published_pruning_default_and_show_more_api():
     default_graph = backend.attribute_and_prune(
         prompt, max_n_logits=4, max_feature_nodes=64, batch_size=8
     )
-    more_graph = backend.attribute_and_prune(
-        prompt, max_n_logits=4, max_feature_nodes=64, batch_size=8, show_more=True
+    tighter_graph = backend.attribute_and_prune(
+        prompt,
+        max_n_logits=4,
+        max_feature_nodes=64,
+        batch_size=8,
+        node_threshold=0.6,
+        edge_threshold=0.85,
     )
     unpruned_graph = backend.attribute_and_prune(
         prompt,
@@ -279,34 +303,46 @@ def test_published_pruning_default_and_show_more_api():
         edge_threshold=1.0,
     )
 
-    assert default_graph.settings["node_threshold"] == DEFAULT_NODE_THRESHOLD == 0.7
-    assert default_graph.settings["edge_threshold"] == DEFAULT_EDGE_THRESHOLD == 0.9
-    assert default_graph.settings["show_more"] is False
-    assert default_graph.read()["settings"]["show_more"] is False
+    assert default_graph.settings["node_threshold"] == expected_node
+    assert default_graph.settings["edge_threshold"] == expected_edge
+    assert "show_more" not in default_graph.settings
+    assert "show_more" not in default_graph.read()["settings"]
 
-    assert more_graph.settings["node_threshold"] == SHOW_MORE_NODE_THRESHOLD
-    assert more_graph.settings["edge_threshold"] == SHOW_MORE_EDGE_THRESHOLD
-    assert more_graph.settings["show_more"] is True
+    assert tighter_graph.settings["node_threshold"] == 0.6
+    assert tighter_graph.settings["edge_threshold"] == 0.85
+    assert "show_more" not in tighter_graph.settings
+    with pytest.raises(TypeError):
+        backend.attribute_and_prune(prompt, show_more=True)  # type: ignore[call-arg]
 
-    # Default published pruning drops nodes/edges; show_more reveals more while still pruning.
-    assert len(default_graph.nodes) < len(more_graph.nodes) < len(unpruned_graph.nodes)
-    assert len(default_graph.edges) < len(more_graph.edges) < len(unpruned_graph.edges)
-    assert len(more_graph.nodes) <= LARGE_NODE_CAP
-    assert len(more_graph.edges) <= LARGE_EDGE_CAP
+    # Default registry pruning drops nodes/edges relative to unpruned; tighter thresholds prune further.
+    assert len(tighter_graph.nodes) < len(default_graph.nodes) < len(unpruned_graph.nodes)
+    assert len(tighter_graph.edges) < len(default_graph.edges) < len(unpruned_graph.edges)
+    assert len(default_graph.nodes) <= LARGE_NODE_CAP
+    assert len(default_graph.edges) <= LARGE_EDGE_CAP
 
-    # Tracer.trace routes show_more cleanly with distinct cache entries.
+    # Tracer.trace uses command-table defaults and caches explicit thresholds separately.
     tracer = Tracer(backend.model, backend.tokenizer, backend=backend)
     traced_default = tracer.trace(prompt, max_targets=64, max_n_logits=4, batch_size=8)
-    traced_more = tracer.trace(prompt, max_targets=64, max_n_logits=4, batch_size=8, show_more=True)
+    traced_tighter = tracer.trace(
+        prompt,
+        max_targets=64,
+        max_n_logits=4,
+        batch_size=8,
+        node_threshold=0.6,
+        edge_threshold=0.85,
+    )
     traced_cached = tracer.trace(prompt, max_targets=64, max_n_logits=4, batch_size=8)
     assert traced_cached is traced_default
-    assert traced_more is not traced_default
-    assert traced_default.settings["show_more"] is False
-    assert traced_more.settings["show_more"] is True
-    assert len(traced_default.nodes) < len(traced_more.nodes)
-    assert len(traced_default.edges) < len(traced_more.edges)
+    assert traced_tighter is not traced_default
+    assert traced_default.settings["node_threshold"] == expected_node
+    assert traced_default.settings["edge_threshold"] == expected_edge
+    assert "show_more" not in traced_default.settings
+    assert len(traced_tighter.nodes) < len(traced_default.nodes)
+    assert len(traced_tighter.edges) < len(traced_default.edges)
+    with pytest.raises(TypeError):
+        tracer.trace(prompt, show_more=True)  # type: ignore[call-arg]
 
-    # Graph.from_circuit_tracer applies published pruning directly when pruned is omitted.
+    # Graph.from_circuit_tracer applies command-table defaults when pruned is omitted.
     ct_graph = attribute(
         prompt,
         backend.model,
@@ -317,8 +353,15 @@ def test_published_pruning_default_and_show_more_api():
         verbose=False,
     )
     direct_default = Graph.from_circuit_tracer(ct_graph, tokenizer=backend.tokenizer)
-    direct_more = Graph.from_circuit_tracer(ct_graph, tokenizer=backend.tokenizer, show_more=True)
+    direct_tighter = Graph.from_circuit_tracer(
+        ct_graph, tokenizer=backend.tokenizer, node_threshold=0.6, edge_threshold=0.85
+    )
+    assert direct_default.settings["node_threshold"] == expected_node
+    assert direct_default.settings["edge_threshold"] == expected_edge
+    assert "show_more" not in direct_default.settings
     assert len(direct_default.nodes) == len(default_graph.nodes)
     assert len(direct_default.edges) == len(default_graph.edges)
-    assert len(direct_more.nodes) == len(more_graph.nodes)
-    assert len(direct_more.edges) == len(more_graph.edges)
+    assert len(direct_tighter.nodes) == len(tighter_graph.nodes)
+    assert len(direct_tighter.edges) == len(tighter_graph.edges)
+    with pytest.raises(TypeError):
+        Graph.from_circuit_tracer(ct_graph, tokenizer=backend.tokenizer, show_more=True)  # type: ignore[call-arg]

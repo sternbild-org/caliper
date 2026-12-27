@@ -139,3 +139,22 @@ TEST_CASE("artifact_store: unopened store fails put, stays inert") {
     CHECK_FALSE(store.exists("x"));
     CHECK(store.path_of("x").empty());
 }
+
+TEST_CASE("artifact digest keeps its original bytes across a name conflict") {
+    TempRoot root;
+    ArtifactStore store;
+    REQUIRE(store.open(root.dir.string()));
+    char first[65]{}, second[65]{}, repeated[65]{};
+    REQUIRE(store.put("sample", "A", 1, 0, first));
+    REQUIRE(store.put(first, "B", 1, 0, second));
+    REQUIRE(std::string(first) != second);
+    REQUIRE(store.put("sample", "B", 1, 0, repeated));
+    REQUIRE(std::string(repeated) == second);
+    const auto read_byte = [&](const char* key) {
+        std::ifstream file(store.path_of(key), std::ios::binary);
+        REQUIRE(file.good());
+        return static_cast<char>(file.get());
+    };
+    CHECK(read_byte(first) == 'A');
+    CHECK(read_byte("sample") == 'B');
+}

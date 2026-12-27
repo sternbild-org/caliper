@@ -141,7 +141,7 @@ To run standalone pytest suites without `sdk/python/tests/conftest.py`, pass `--
 
 ## Merge Run
 
-A pull request, a merge group and a push to `main` run the same tests. This set of tests is the merge run. The [path filters](ci.md#workflow-selection-and-merging) leave out the workflows that a change cannot affect. No test runs on a schedule. The merge run has the behavior tests on macOS and Windows, the wire golden tests, the crash and data-loss tests, and the acceptance suites. It also has the SDK install checks, the packaged install check, the check of the minimum macOS version, the registry checks and the documentation links.
+A merge group and a push to `main` run the same tests. This set of tests is the merge run. A pull request runs the same tests without the Mac sanitizer suites, which its merge group runs ([Sanitizer Workflow](ci.md#sanitizer-workflow)). The [path filters](ci.md#workflow-selection-and-merging) leave out the workflows that a change cannot affect. No test runs on a schedule. The merge run has the behavior tests on macOS and Windows, the wire golden tests, the crash and data-loss tests, and the acceptance suites. It also has the SDK install checks, the packaged install check, the check of the minimum macOS version, the registry checks and the documentation links.
 
 The CTest label `long` marks the native tests that take many minutes. These are the tests with measured bounds, the soak runs, the saved image comparisons, and the pixel parity. The job `macos-long` runs them beside the other Mac tests. It sets `CALIPER_SLOW_TESTS=1` for the full colormap comparisons. Windows also registers some of these entries, and only the Mac runs them.
 
@@ -626,7 +626,7 @@ The ctest entry `caliper_programmable_graphics_acceptance` (`tests/acceptance/pr
 8. `selection_set` on a digit column gives the event `pick` with `digit`, `total`, `correct`, `errors` and `accuracy`. The state `digit` equals the picked digit, and the capture of `matrix` changes.
 9. After accuracy settles, the driver pauses the run and ablates `fc1` with `intervene_set`. Advancing single steps drops probe accuracy near random chance, and clearing the intervention restores accuracy.
 10. `run_fork` refuses with `run.fork_unavailable`, shows no card, and starts no child run.
-11. A slow copy of `confusion_grid` whose fragment pass loops (`burn_fs`) states a `draw.frame_ms` of 4 ms. It is written as a piece and placed in a panel of its own. The event `warned` names the program, `program.draw_over_time` and a draw pass. Both programs keep drawing, and the step of the run still rises.
+11. A slow copy of `digit_ring` whose fragment pass loops (`burn_fs`) states a `draw.frame_ms` of 0.1 ms, the least that a piece can state. It is written as a piece and placed in a panel of its own. The event `warned` names the program, and its warning has the code `program.draw_over_time`. The place of the warning is a draw pass, or `draw` on a GPU that needs more than 250 ms for a frame. Both programs keep drawing, and the step of the run still rises.
 12. The `overhead_share` of each derive half is printed with its target of 0.02. A share above 0.02 gives a warning, and a share above 0.04 fails.
 13. After the run stops, no process that the test started is alive, and the SHA-256 of the files has not changed.
 
@@ -683,7 +683,7 @@ CALIPER_REQUIRE_GPU=1 ctest --test-dir cmake-build-release \
 
 `caliper_browser_session_acceptance` uses the dashboard viewer driver with `--session`. It starts the hidden app and a live MNIST run on the selected GPU. It uses the app Open in Browser action for each Chromium project, `webgpu` and `swiftshader`. `CALIPER_TEST_OPEN_URL` supplies each link to the driver.
 
-The test checks one successful launch code exchange and removal of the token from the page address. It checks successful `page.snapshot` reads from origin `ui`. It requires the page to send no other command. Each project must draw both programs and show at least 500 non-background pixels in each scene panel.
+The test checks one successful launch code exchange and removal of the token and the instrument id from the page address. It checks successful `page.snapshot` reads from origin `ui`. It requires the page to send no other command. Each project must draw both programs and show at least 500 non-background pixels in each scene panel.
 
 The final project presses another tab of the page. The test requires the cover until the instrument is complete and another successful snapshot in the same session. It also requires that the app window shows the same tab. Then the app window presses its first tab, and the page must follow. The driver and browser verifier are `tests/acceptance/programmable_graphics/viewer_driver.py` and `tests/acceptance/programmable_graphics/viewer_page.mjs`.
 
@@ -698,7 +698,7 @@ CALIPER_REQUIRE_GPU=1 ctest --test-dir cmake-build-release \
 
 `caliper_browser_run_again_acceptance` (`tests/acceptance/demo_run_again.py --browser`) uses the MNIST demo of the app and the page of **Open in browser**. The page stays open while the app starts a second run with **Run Again**. The page keeps its cover until the first complete frame of that run. In each frame of the run, the step in the run bar of the page is not below the newest kept step. Each answer to the page with newer data also has a newer version of the tab, and the age of a panel belongs to a step that the panel shows. The trail of the probe ends at the step of its logits.
 
-Then the test presses each tab of the page, and the app window must open its instrument. After that, the app window opens each instrument, and the page must follow. For each instrument, both windows must have the same run, step and range of kept steps.
+Then the test presses each tab of the page, and the app window must open its instrument. After that, the app window opens each instrument, and the page must follow. For each instrument, both windows must have the same run, step and range of kept steps. At the end, the test presses **Run Again** in the page and approves the card there. The card must name the Python of the app, and the third run must have the arguments of the second one. Then the test presses **Stop** in the page, and the script must end by itself.
 
 At the end, the test draws a 7 with the mouse on the pad of Stroke Evidence in the page. The app window paints the stroke, and the model evaluates it. The test reads this evaluation from the app window, and the page must show the same evaluation. `web/test/session_page_pen.spec.ts` checks the pad of the page in detail, without an app.
 
@@ -777,7 +777,7 @@ End every GPU test binary with `CALIPER_GPU_TEST_MAIN()` instead of `DOCTEST_CON
 Both scripted drivers accept `press <control>`. For example, `press bar:save` activates Save when the page draws it in the enabled state.
 The control handles the press in that draw. An absent or disabled control keeps the step pending without a time limit.
 The step uses no rectangle or pointer event. For a text field, use `press <field>` before `type <text>`. Use `key <chord>` for a keyboard shortcut.
-The launch of the MNIST demo starts no run. `press page:run` starts it, and the same name gives the control after a run ends, when its label is **Run Again**.
+The launch of the MNIST demo starts no run. `press page:run` starts it, and the same name gives the control after a run ends, when its label is **Run Again**. `press page:stop` stops a live run.
 If the app refuses a scripted MNIST launch or run, the blueprint driver stops with `MNIST launch refused`.
 
 Separate steps with `;`. Wait for a published state, such as `page blueprint`, `pane focus rows` or `state paused`.
