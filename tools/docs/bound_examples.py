@@ -7,8 +7,8 @@ ValueError with its location. The checker never executes a page or an include.
 
 import argparse
 import ast
-import re
 import sys
+import tomllib
 from collections import Counter
 from dataclasses import replace
 from pathlib import Path
@@ -107,73 +107,31 @@ def included_source(body, snippets):
     return next(iter(paths), None)
 
 
-def copied_projects(text):
-    """A package test can configure a private copy of an example directory."""
-    for folder, destination in re.findall(
-        r'file\(COPY "\$\{CALIPER_SOURCE_DIR\}/(examples/[^/"]+)/" DESTINATION "([^"]+)"\)', text
-    ):
-        if f'-S "{destination}"' in text:
-            yield Path(folder)
-
-
 def collect_test_sources(root):
-    """Read test inputs, public header includes and package examples from their owners."""
-    def is_test_input(name):
+    """Read declared inputs without executing tests or inferring coverage from their bodies."""
+    files = set(git_base.tree_files(root))
+    sources = set()
+    for name in files:
         path = Path(name)
-        return (("tests" in path.parts and path.suffix in {".py", ".cpp", ".h", ".cmake", ".txt"})
-                or name.startswith(".github/workflows/") and name.endswith(".yml"))
-
-    tests = set()
-    for name, text in git_base.tree_texts(root, is_test_input):
-        if name.startswith(".github/"):
-            for module in re.findall(r"-m (caliper\.examples\.[\w.]+)", text):
-                tests.add(Path("sdk/python", *module.split(".")).with_suffix(".py"))
+        if "tests" not in path.parts or not path.name.startswith("test_"):
             continue
-        path = Path(name)
-        if path.name.startswith("test_"):
-            tests.add(path)
-        # Read the collector's own glob without importing a test or its runtime.
+        if path.suffix in {".py", ".c", ".cpp", ".h", ".cmake"}:
+            sources.add(path)
         if path.match("test_*_examples.py"):
-            for node in ast.parse(text).body:
+            # Each collector uses its module-level EXAMPLES glob for discovery.
+            for node in ast.parse((root / path).read_text(encoding="utf-8")).body:
                 if isinstance(node, ast.Assign) and any(
                     isinstance(t, ast.Name) and t.id == "EXAMPLES" for t in node.targets
                 ):
-                    tests.update(p.relative_to(root) for p in root.glob(ast.literal_eval(node.value)))
-        for header in re.findall(r'^\s*#include\s+[<"](caliper/[^">]+)[">]', text, re.M):
-            tests.update(p.relative_to(root) for p in root.glob(f"sdk/*/include/{header}"))
-        for source in re.findall(r'["\'](?:\$\{CMAKE_SOURCE_DIR\}/)?((?:tests|examples)/[^"\'\n]+)["\']', text):
-            tests.add(Path(source))
-        # Acceptance fixtures name instrument files relative to the example workspace.
-        for folder in re.findall(r'ROOT / "examples" / "([^"/]+)"', text):
-            for fixture in re.findall(r'"(instruments/[^"\n]+)"', text):
-                tests.add(Path("examples", folder, fixture))
-        if path.suffix == ".cmake":
-            tests.update(project / "CMakeLists.txt" for project in copied_projects(text))
-            for project in re.findall(r'/share/caliper-sdk/(examples/[^/"]+)"', text):
-                tests.add(Path(project))
-    return tests
+                    sources.update(p.relative_to(root) for p in root.glob(ast.literal_eval(node.value)))
 
-
-def owned(root, source, tests):
-    if source.is_absolute() or ".." in source.parts or not (root / source).is_file():
-        return False
-    if source in tests:
-        return True
-    if len(source.parts) < 3 or source.parts[0] != "examples":
-        return False
-    folder = source.parts[1]
-    # The SDK install probes configure whole example projects, including their fixtures.
-    project = Path("examples", folder)
-    build = root / project / "CMakeLists.txt"
-    if not build.is_file():
-        return False
-    config = build.read_text(encoding="utf-8")
-    if project not in tests and "add_test(" not in config:
-        return False
-    relative = source.relative_to(project).as_posix()
-    return (relative == "CMakeLists.txt" or relative in config
-            or any(f'#include "{relative}"' in cpp.read_text(encoding="utf-8")
-                   for cpp in build.parent.glob("*.cpp")))
+    manifest = root / "tools/docs/example_sources.toml"
+    if manifest.is_file():
+        with manifest.open("rb") as stream:
+            for owner, inputs in tomllib.load(stream).items():
+                if owner in files and (root / owner).is_file():
+                    sources.update(map(Path, inputs))
+    return sources
 
 
 def scan(root, pages, checks, *, base=False):
@@ -195,7 +153,8 @@ def scan(root, pages, checks, *, base=False):
                         raise ValueError(f"an included file cannot have a {fence.state} marker")
                     fence = replace(fence, state="included")
                     if not base:
-                        if not owned(root, source, tests):
+                        if (source.is_absolute() or ".." in source.parts
+                                or source not in tests or not (root / source).is_file()):
                             raise ValueError(f"{source} is missing or has no test owner")
                         # Resolve each selection while the opening fence still has a page and line.
                         try:

@@ -17,7 +17,10 @@ class NativeExamples(unittest.TestCase):
 public:
     bool clear(bool recursive = true);
 };
-inline bool valid(const Scene& scene) { return true; }
+inline bool valid(const Scene& scene) {
+    bool local(const Scene& scene);
+    return true;
+}
 """)
 
     def check(self, body):
@@ -29,6 +32,10 @@ inline bool valid(const Scene& scene) { return true; }
         for change in ("bool Scene::clear(bool recursive = false);", "bool Session::clear(bool recursive = true);"):
             with self.subTest(change=change), self.assertRaisesRegex(ValueError, "clear"):
                 self.check(first + change)
+
+    def test_a_local_declaration_is_not_a_public_signature(self):
+        with self.assertRaisesRegex(ValueError, "local"):
+            self.check("bool local(const Scene& scene);")
 
     def test_calls_and_programs_need_their_own_context(self):
         self.assertFalse(self.check("scene.clear();"))

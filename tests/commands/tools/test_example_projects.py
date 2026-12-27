@@ -1,14 +1,27 @@
-"""An install probe owns the example directory it actually configures."""
+"""An example needs a declared test owner. A path in a test body proves nothing."""
 
 import unittest
 from pathlib import Path
+from tempfile import TemporaryDirectory
 
-from tools.docs.bound_examples import copied_projects
+from tools.docs.bound_examples import collect_test_sources
 
 
 class ExampleProjects(unittest.TestCase):
-    def test_copy_needs_a_matching_configure_step(self):
-        copy = 'file(COPY "${CALIPER_SOURCE_DIR}/examples/host/" DESTINATION "${src}")\n'
-        configure = 'run("Configure" "${CMAKE_COMMAND}" -S "${src}" -B "${build}")'
-        self.assertEqual(list(copied_projects(copy + configure)), [Path("examples/host")])
-        self.assertFalse(list(copied_projects(copy + configure.replace("src", "other"))))
+    def test_only_the_declared_input_has_an_owner(self):
+        root = Path(self.enterContext(TemporaryDirectory()))
+        tests = root / "tests/commands"
+        tests.mkdir(parents=True)
+        owner = tests / "test_host.cpp"
+        owner.write_text('void run() { open("examples/other.cpp"); }')
+        source = root / "examples/host.cpp"
+        source.parent.mkdir()
+        source.touch()
+        manifest = root / "tools/docs/example_sources.toml"
+        manifest.parent.mkdir(parents=True)
+        manifest.write_text('"tests/commands/test_host.cpp" = ["examples/host.cpp"]')
+        sources = collect_test_sources(root)
+        self.assertIn(Path("examples/host.cpp"), sources)
+        self.assertNotIn(Path("examples/other.cpp"), sources)
+        owner.unlink()
+        self.assertNotIn(Path("examples/host.cpp"), collect_test_sources(root))

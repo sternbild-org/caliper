@@ -280,6 +280,8 @@ The example check reports one state for each code fence in `docs/`. An included 
 
 Put each complete example in a file that a test runs, builds or validates. Use the Snippets directive `--8<-- "path"` for the file or `--8<-- "path:section"` for a named section. Use a separate directive for each section of the same file. A fence with an include has no other code or marker.
 
+A test file can supply its own example. A Python collector declares its input files with the module constant `EXAMPLES`. For other inputs, list each file under its test in `tools/docs/example_sources.toml`. The check verifies that both files exist. Run the test to verify the example.
+
 Put Python examples in `examples/python/`. Give each file a doctest that checks its result. Keep code that starts a session or uses a device outside the doctest and the module initialization. The test for that runtime belongs in its own suite.
 
 Leave a checked fence without a marker. For example, the check compares C++ declarations with public headers and checks JSON against the applicable schema. For a recipe, fragment or output, put one comment directly above the fence. Use `<!-- recipe -->` for commands that a person types. Use `<!-- fragment: <missing context> -->` for an excerpt and state what the reader must supply. Use `<!-- output: <source> -->` for output and name the program or command that produced it.
