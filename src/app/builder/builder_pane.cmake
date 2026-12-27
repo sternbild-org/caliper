@@ -136,10 +136,12 @@ if(BUILD_TESTS AND TARGET doctest::doctest)
     add_executable(caliper_node_editor_tests
         ${_pane_dir}/tests/test_main.cpp
         ${_pane_dir}/tests/test_node_editor.cpp
+        ${_pane_dir}/tests/test_builder_labels.cpp
         ${_pane_dir}/tests/test_node_editor_live.cpp)
     target_link_libraries(caliper_node_editor_tests PRIVATE caliper_builder_pane caliper_imnodes caliper_test_support
         caliper_builder_duckdb)
-    target_include_directories(caliper_node_editor_tests PRIVATE ${THIRD_PARTY_DIR}/stb)
+    target_include_directories(caliper_node_editor_tests PRIVATE ${THIRD_PARTY_DIR}/stb
+        ${CMAKE_SOURCE_DIR}/tests)
     target_compile_definitions(caliper_node_editor_tests PRIVATE
         CALIPER_BLUEPRINT_FIXTURES="${CMAKE_SOURCE_DIR}/src/core/blueprint/tests/fixtures"
         CALIPER_MNIST_DIR="${CMAKE_SOURCE_DIR}/examples/mnist"
