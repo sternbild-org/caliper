@@ -2,6 +2,7 @@
 
 Each module declares LANGUAGES and validate(fence, root). Return True for a
 checked body, False for an unclassified body, or raise ValueError for a fault.
+For a recipe, False marks a block with an unchecked Caliper CLI call.
 A recipe keeps its state after validation. No validator executes page text.
 """
 
@@ -17,6 +18,7 @@ class Fence:
     language: str
     body: str
     state: str
+    unchecked_cli: bool = False
 
     def location(self):
         return f"{self.page}:{self.line}: {self.language} {self.state}"

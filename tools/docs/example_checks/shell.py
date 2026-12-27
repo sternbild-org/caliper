@@ -4,14 +4,14 @@ Each fence uses the declarations in its own checkout. Invalid input raises
 ValueError for the dispatcher to report with the page and fence line.
 """
 
-import json
 import re
 import shlex
 import subprocess
+import tomllib
 from pathlib import Path
 
-from tools.docs.check_doc_references import COMMAND_TABLE_REL, check_repo_path
-from tools.docs.readers import cli
+from tools.docs.check_doc_references import check_repo_path
+from tools.registry import registry_commands
 
 LANGUAGES = {"sh", "bash", "bat", "text", "none"}
 
@@ -36,99 +36,47 @@ def commands(body):
             yield words
 
 
-def session_options(root, group, args):
-    """Session verbs and their flags come from the same descriptors as Caliper CLI."""
-    table = json.loads((root / COMMAND_TABLE_REL).read_text(encoding="utf-8"))
-    verbs = {row["name"].partition(".")[2]: row["args"] for row in table["commands"]
-             if row["name"].startswith(group + ".")}
-    if not verbs:
-        raise ValueError(f"unknown Caliper CLI command {group!r}")
-    if not args or args[0] == "--help":
-        return {}
-    verb = args.pop(0)
-    if verb not in verbs:
+def session_commands(root):
+    """Use the registry generator to expand argument schemas, including shared fragments."""
+    with (root / registry_commands.SOURCE_REL).open("rb") as source:
+        data = registry_commands.attach(root, tomllib.load(source))
+    groups = {}
+    for command in registry_commands.build(data):
+        groups.setdefault(command.group, {})[command.verb] = command.args["properties"]
+    return groups
+
+
+def check_call(groups, args):
+    """Only a declared session group identifies a call that the registry can check."""
+    if not args or args[0] not in groups:
+        return False
+    group, *tail = args
+    if not tail or tail == ["--help"]:
+        return True
+    verb, *arguments = tail
+    if verb not in groups[group]:
         raise ValueError(f"unknown Caliper CLI command {group} {verb}")
+
     options = {}
-    for name, schema in verbs[verb]["properties"].items():
+    for name, schema in groups[group][verb].items():
         boolean = schema.get("type") == "boolean"
         options["--" + name] = not boolean
         if boolean:
             options["--no-" + name] = False
-    return options
 
-
-def option_values(forms):
-    # Brackets denote optional words. Only a placeholder immediately after a
-    # flag is its value. In [--flag <dir>]... the entire option repeats,
-    # while <feature>... denotes separate operands.
-    options = {}
-    for form in forms:
-        words = form.split()
-        for i, word in enumerate(words):
-            flag = word.strip("[]")
-            if flag.startswith("--"):
-                following = words[i + 1] if i + 1 < len(words) else ""
-                options[flag] = following.startswith("<") and ">..." not in following
-    return options
-
-
-def split_arguments(args, options):
-    flags = set()
-    operands = []
-    arguments = iter(args)
-    for arg in arguments:
-        if not arg.startswith("-") or arg == "-":
-            operands.append(arg)
-            continue
-        flag, equal, value = arg.partition("=")
+    words = iter(arguments)
+    for word in words:
+        flag, equal, value = word.partition("=")
         if flag not in options:
-            raise ValueError(f"unknown Caliper CLI option {flag}")
-        flags.add(flag)
+            raise ValueError(f"unknown Caliper CLI option {flag} for {group} {verb}")
         if options[flag]:
             if not equal:
-                value = next(arguments, "")
+                value = next(words, "")
             if not value or value.startswith("--"):
                 raise ValueError(f"{flag} needs a value")
         elif equal:
             raise ValueError(f"{flag} takes no value")
-    return flags, operands
-
-
-def check_call(root, args):
-    """Resolve the command and its options against the declared invocations."""
-    usage = [line.removeprefix("caliper ") for line, in cli.read("usage", root).rows]
-    # Session commands always start with the group. For the app, options
-    # such as --instruments can precede a subcommand.
-    first = args[0] if args else ""
-    if first and not first.startswith("-") and not any(line.split()[0] == first for line in usage):
-        forms = [line for line in usage if line.startswith("<group> <verb>")]
-        tail = args[1:]
-        options = session_options(root, first, tail)
-        _, operands = split_arguments(tail, options | option_values(forms))
-        if not forms or operands:
-            raise ValueError(f"invalid session command: {first} {' '.join(operands)}")
-        return
-
-    flags, operands = split_arguments(args, option_values(usage))
-    name = operands.pop(0) if operands else ""
-    if name:
-        forms = [line for line in usage if line.split()[0] == name]
-    else:
-        forms = [line for line in usage if line.startswith(("[", "--"))]
-    if not forms:
-        raise ValueError(f"unknown Caliper CLI command {name!r}")
-    invalid = flags - option_values(forms).keys()
-    if invalid:
-        raise ValueError(f"unknown option {min(invalid)} for caliper {name}")
-    # Only flags outside brackets in every form are mandatory.
-    required = set.intersection(*({w for w in form.split() if w.startswith("--")} for form in forms))
-    if missing := required - flags:
-        raise ValueError(f"caliper {name} needs {min(missing)}")
-
-    # A bracketed choice in the synopsis declares the allowed actions.
-    actions = re.findall(r"(?:\[|\| )([a-z][\w-]*)\b", " ".join(forms))
-    if actions and operands and operands[0] not in actions:
-        raise ValueError(f"unknown action {operands[0]!r} for caliper {name}")
+    return True
 
 
 def validate(fence, root):
@@ -143,6 +91,8 @@ def validate(fence, root):
                                 text=True, capture_output=True)
         if result.returncode:
             raise ValueError(result.stderr.strip())
+    groups = None
+    checked = True
     for words in commands(body):
         for word in words:
             # Options and environment assignments can carry repository paths.
@@ -153,5 +103,8 @@ def validate(fence, root):
         while words and (words[0] == "$" or re.match(r"\w+=", words[0])):
             words.pop(0)
         if words and (Path(words[0]).name == "caliper" or words[0] in {"$CALIPER", "${CALIPER}"}):
-            check_call(root, words[1:])
-    return True
+            if groups is None:
+                groups = session_commands(root)
+            if not check_call(groups, words[1:]):
+                checked = False
+    return checked

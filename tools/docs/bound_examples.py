@@ -213,7 +213,9 @@ def scan(root, pages, checks, *, base=False):
                         if not base:
                             raise
                         checked = False
-                    if checked and fence.state == "no marker":
+                    if fence.state == "recipe":
+                        fence = replace(fence, unchecked_cli=not checked)
+                    elif checked:
                         fence = replace(fence, state="checked")
             except (OSError, ValueError) as error:
                 raise ValueError(f"{fence.location()}: {error}") from error
@@ -229,6 +231,8 @@ def check(root, base):
     counts = Counter((f.language, f.state) for f in current)
     for language in sorted({f.language for f in current}):
         print(language + ": " + ", ".join(f"{s}: {counts[language, s]}" for s in STATES))
+
+    print(f"recipes with unchecked Caliper CLI calls: {sum(f.unchecked_cli for f in current)}")
 
     commit = git_base.resolve(root, base, "--check")
     before = scan(root, git_base.base_texts(root, commit, page), checks, base=True)

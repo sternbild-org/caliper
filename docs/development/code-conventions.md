@@ -284,7 +284,9 @@ Put Python examples in `examples/python/`. Give each file a doctest that checks 
 
 Leave a checked fence without a marker. For example, the check compares C++ declarations with public headers and checks JSON against the applicable schema. For a recipe, fragment or output, put one comment directly above the fence. Use `<!-- recipe -->` for commands that a person types. Use `<!-- fragment: <missing context> -->` for an excerpt and state what the reader must supply. Use `<!-- output: <source> -->` for output and name the program or command that produced it.
 
-Use `sh`, `bash`, `bat`, `text` or no language for a recipe. Keep command output in a separate fence. The check reads literal repository paths and compares Caliper CLI commands and options with the help text and command table. For `sh` and `bash`, the shell also checks syntax with `-n`. No recipe runs.
+Use `sh`, `bash`, `bat`, `text` or no language for a recipe. Keep command output in a separate fence. The check verifies literal repository paths. For `sh` and `bash`, the shell also checks syntax with `-n`. No recipe runs.
+
+For a session group in `registry/commands.toml`, the check compares the verb and its options with the command schema. The registry does not declare top-level Caliper CLI calls. The report counts each recipe with one or more unchecked calls once.
 
 If you change a file that a fence reads, check the selected lines and the instructions around them. Run the test for the example and correct the page in the same pull request. If no page needs an edit, give the reason in the commit trailer `Docs-Unchanged: <reason>`. A file change can move a selection or make the instructions incorrect even when the example passes its test.
 

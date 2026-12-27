@@ -565,7 +565,7 @@ The initial survey on 27 December 2026 found 432 code blocks with a language mar
 
         Declare each remaining value before you bind its table. If two implementations declare the same fact, item 8 identifies the common declaration. Each reader must use that declaration.
 
-    3. **Examples That Run.** The [example check](../development/code-conventions.md#bound-examples) and the tests for the included examples are complete. The check reports each state and compares Caliper CLI recipes with the declared commands and options. It identifies a missing section by page and line.
+    3. **Examples That Run.** The [example check](../development/code-conventions.md#bound-examples) reports each state and identifies a missing section by page and line. It checks session verbs and options against the registry. It counts recipes with unchecked top-level Caliper CLI calls. [Generated Command Surfaces](#one-command-path) supplies the declaration for those calls.
 
         Complete the remaining guides. Each example comes from a file that a test runs or passes a check on the page. Mark each recipe, fragment and block of output. The check has no validator for diagrams.
 
