@@ -384,7 +384,7 @@ A code that is used, older than 60 seconds or replaced by a newer link answers 4
 
 ### `GET /v0/blueprint`
 
-Serves the Caliper Web instrument page. The page reads `token` and `instrument` from `/v0/blueprint?token=<token>&instrument=<id>`. A launch code is exchanged at `POST /v0/session` before the page reads data. The page of a browser session does not use the instrument id, because it shows the instrument of the app window. Without an instrument id, a viewer link uses `instrument.list` to show links to saved instruments. The response restricts its content security policy to the server origin and permits WebAssembly execution. It also sets `Referrer-Policy: no-referrer`.
+Serves the Caliper Web instrument page. The page reads `token` and `instrument` from `/v0/blueprint?token=<token>&instrument=<id>`. A launch code is exchanged at `POST /v0/session` before the page reads data. The page of a browser session does not use the instrument id, because it shows the instrument of the app window. Without an instrument id, a viewer link uses `instrument.list` to show links to saved instruments. The content security policy of the response restricts the page to the server origin and permits WebAssembly execution. It permits one inline script, which it names by its SHA-256 hash. It also sets `Referrer-Policy: no-referrer`.
 
 A request with a missing, wrong, used or expired token gets the same page with the status 401. The page is a file of the build and holds no data of the app. The app refuses its reads too, and the page shows Access refused.
 

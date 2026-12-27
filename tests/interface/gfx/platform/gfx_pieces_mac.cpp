@@ -342,6 +342,8 @@ TEST_CASE("gfx/Metal pieces: a draw-half compute pass feeds an instanced draw, k
     draw.passes = {tick, dots, back};
     p.draw = draw;
     p.files["draw.wgsl"] = R"(// draw.wgsl
+var<workgroup> placed: array<Pt, 64>;
+
 @compute @workgroup_size(64)
 fn tick(@builtin(global_invocation_id) id: vec3<u32>) {
     let i = id.x;
@@ -350,7 +352,9 @@ fn tick(@builtin(global_invocation_id) id: vec3<u32>) {
     }
     let col = f32(i % 8u);
     let row = f32(i / 8u);
-    points[i] = Pt(vec4<f32>(-0.7 + col * 0.2, -0.7 + row * 0.2, 0.5, 1.0));
+    placed[i] = Pt(vec4<f32>(-0.7 + col * 0.2, -0.7 + row * 0.2, 0.5, 1.0));
+    workgroupBarrier();
+    points[i] = placed[63u - i];   // the point of another invocation
 }
 
 struct DotOut {
