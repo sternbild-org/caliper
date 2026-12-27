@@ -285,7 +285,7 @@ A slow viewer cannot block a producer, and a connection never blocks training. T
 | `CALIPER_NET_MAX_EVENT_INDICES` | 32,768 | Entries of an event's index list |
 | `CALIPER_NET_DEFAULT_RATE_HZ` | 60 | Default `max_rate` |
 | `CALIPER_NET_LIMIT_RATE_HZ` | 240 | Largest `max_rate` |
-| `CALIPER_NET_MAX_QUEUED_EVENTS` | 256 | Unread events a producer keeps per connection |
+| `CALIPER_NET_MAX_QUEUED_EVENTS` | 256 | Unread events a producer keeps per open connection and in one shared queue for closed connections |
 | `CALIPER_NET_HANDSHAKE_TIMEOUT_MS` | 10,000 | Wait for HELLO or WELCOME |
 | `CALIPER_NET_PING_INTERVAL_MS` | 20,000 | Interval between PING messages |
 | `CALIPER_NET_PONG_TIMEOUT_MS` | 20,000 | Wait for the matching PONG |
@@ -308,6 +308,8 @@ A slow viewer cannot block a producer, and a connection never blocks training. T
 | `CALIPER_NET_ORDER_WAIT_MS` | 2,000 | Legacy constant. Earlier data precedes pause without an elapsed limit. |
 
 With the defaults, a heatmap snapshot is at most 1 MiB, an image snapshot is at most 1 MiB, and a 2-D points snapshot with values is at most 1.2 MB.
+
+When a viewer connection closes, the producer moves its unread events into one shared queue for closed connections with their arrival order. That queue holds at most `CALIPER_NET_MAX_QUEUED_EVENTS` (256) events and drops the oldest event by arrival order when full. A script reads unread events from open connections and from the closed queue in arrival order.
 
 ## Versioning
 

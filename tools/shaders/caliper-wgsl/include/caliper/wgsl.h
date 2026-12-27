@@ -203,9 +203,11 @@ typedef struct caliper_wgsl_entry_point {
     /** The workgroup size of a compute entry point, else 0, 0, 0. */
     uint32_t workgroup_size[3];
     /** The bytes of the var<workgroup> declarations that a compute entry
-     *  point uses, by the layout of WGSL, at most UINT32_MAX; else 0. The
-     *  MSL takes each such declaration as a threadgroup argument whose
-     *  memory the host gives at dispatch. */
+     *  point uses, at most UINT32_MAX; else 0. Each declaration counts by
+     *  the layout of WGSL, rounded up to 16 bytes, as WebGPU compares it
+     *  with maxComputeWorkgroupStorageSize. The MSL takes each such
+     *  declaration as a threadgroup argument whose memory the host gives
+     *  at dispatch. */
     uint32_t workgroup_memory;
 } caliper_wgsl_entry_point;
 
@@ -269,7 +271,7 @@ typedef struct caliper_wgsl_module caliper_wgsl_module;
 /** Returns CALIPER_WGSL_ABI_VERSION as the library was built. */
 uint32_t caliper_wgsl_abi_version(void);
 
-/** Returns the version of Naga in the library, such as "30.0.2". */
+/** Returns the version of Naga in the library, such as "31.0.1". */
 const char* caliper_wgsl_naga_version(void);
 
 /** Writes the default options: the developer-time driver's values, with

@@ -246,6 +246,9 @@ public:
         // when it starts no code (SessionHost::started_library()). Without this
         // hook each launch of an agent needs a card.
         std::function<std::optional<std::string>(const std::string& id)> started_library;
+        // Whether a run start is the run of the open demo that the app shipped, unchanged
+        // (SessionHost::shipped_run()). Without this hook no start is.
+        std::function<bool(const std::string& script, const std::vector<std::string>& args)> shipped_run;
         std::function<bool(const std::string& id)> stop_instrument;
 #if CALIPER_WITH_BUILDER
         // A press on the tab of an instrument. It returns why the press does nothing.

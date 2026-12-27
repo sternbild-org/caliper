@@ -20,6 +20,7 @@ public:
 
     StampLock(const std::filesystem::path& dir, Mode mode);
     ~StampLock();
+    bool locked() const;
     StampLock(const StampLock&) = delete;
     StampLock& operator=(const StampLock&) = delete;
 

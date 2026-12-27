@@ -734,8 +734,13 @@ TEST_CASE("the network pump defers an incomplete CUDA observation and close() do
     caliper::ShowOptions plain;
     plain.rate_hz = 0;
     c10::StreamGuard current(writer.unwrap());
-    // Warm the allocator of the writer stream before a host function holds it.
-    REQUIRE(session.show(caliper::from_torch(torch::zeros({2, 2}, device)), "warm", plain));
+    // CUDA loads a kernel at its first launch, and a load can wait for a held
+    // stream. The call before the hold thus launches the kernels of the held
+    // calls. It also warms the allocator of the writer stream.
+    auto show_full = [&](float value, const char* view) {
+        return session.show(caliper::from_torch(torch::full({2, 2}, value, device)), view, plain);
+    };
+    REQUIRE(show_full(1, "warm"));
     writer.synchronize();
     session.remove("warm");
     REQUIRE(session.show(caliper::from_torch(torch::full({2, 2}, 5.f)), "host", plain));
@@ -766,7 +771,7 @@ TEST_CASE("the network pump defers an incomplete CUDA observation and close() do
     {
         // The stream is held before the first call of the view.
         WriterGate block(writer.stream());
-        REQUIRE(session.show(caliper::from_torch(torch::full({2, 2}, 3.f, device)), "heat", plain));
+        REQUIRE(show_full(3, "heat"));
         subscribe(1, "heat");
         // The late subscriber waits for the device. The pump still handles the next control.
         subscribe(2, "host");
@@ -775,7 +780,7 @@ TEST_CASE("the network pump defers an incomplete CUDA observation and close() do
     CHECK(received(1, 3));
     {
         WriterGate block(writer.stream());
-        REQUIRE(session.show(caliper::from_torch(torch::full({2, 2}, 4.f, device)), "late", plain));
+        REQUIRE(show_full(4, "late"));
         subscribe(3, "late");
         closer.thread = std::thread([&] {
             session.close();

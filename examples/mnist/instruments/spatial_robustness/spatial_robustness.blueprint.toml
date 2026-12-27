@@ -142,36 +142,6 @@ min = 1.0
 max = 3.0
 
 [[state]]
-id = "sr_acc_natural"
-title = "Natural Accuracy"
-type = "number"
-default = -1.0
-
-[[state]]
-id = "sr_acc_random"
-title = "Random Accuracy"
-type = "number"
-default = -1.0
-
-[[state]]
-id = "sr_acc_worst"
-title = "Worst Of 10 Accuracy"
-type = "number"
-default = -1.0
-
-[[state]]
-id = "sr_acc_grid"
-title = "Grid Accuracy"
-type = "number"
-default = -1.0
-
-[[state]]
-id = "sr_acc_step"
-title = "Accuracy Step"
-type = "number"
-default = -1.0
-
-[[state]]
 id = "sr_score_0"
 title = "Class 0 Probability"
 type = "number"
@@ -399,12 +369,12 @@ piece = { from = "workspace", name = "spatial_robustness", version = 4, hash = "
 id = "probe_scores"
 primitive = "ui"
 title = "Scores And Measures"
-bind = { images_0 = "images_0", images_1 = "images_1", images_2 = "images_2", images_3 = "images_3", images_4 = "images_4", images_5 = "images_5", images_6 = "images_6", images_7 = "images_7", labels = "labels", eval_reply = "eval_reply_scan", grid_reply = "eval_reply_grid" }
+bind = { images_0 = "images_0", images_1 = "images_1", images_2 = "images_2", images_3 = "images_3", images_4 = "images_4", images_5 = "images_5", images_6 = "images_6", images_7 = "images_7", labels = "labels", eval_reply = "eval_reply_scan", grid_reply = "eval_reply_grid", natural = "robust_natural", random = "robust_random", worst = "robust_worst" }
 
 [[program]]
 id = "probe_scores_ui"
 panel = "probe_scores"
-piece = { from = "workspace", name = "mnist_probe_scores", version = 6, hash = "sha256:367f84d95f5e81da1630a3807b0fb325b39473553cc206e5eecb27172ba76174" }
+piece = { from = "workspace", name = "mnist_probe_scores", version = 7, hash = "sha256:ee35d79687dd48f22fee0da645fdf62c184b3fc84b22c114cdbb76f2291cc9bc" }
 
 [[panel]]
 id = "robustness_chart"
@@ -416,7 +386,7 @@ bind = { natural = "robust_natural_steps", random = "robust_random_steps", worst
 id = "robustness_chart_ui"
 title = "Accuracy Over Training UI"
 panel = "robustness_chart"
-piece = { from = "workspace", name = "robustness_chart", version = 2, hash = "sha256:5431210f66deeed5ee937f95c6eebade257b3ac87570347474b274ba7b4579cf" }
+piece = { from = "workspace", name = "robustness_chart", version = 3, hash = "sha256:63bb965f92c4c5bf12cb4faf9510e89a702b8c681fa53499ff3e337a23991abd" }
 
 [[control]]
 id = "step_transport"

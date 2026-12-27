@@ -480,7 +480,6 @@ inline constexpr char kProgramUiOverMemory[] = "program.ui_over_memory";
 inline constexpr char kProgramUnavailable[] = "program.unavailable";
 inline constexpr char kProgramUnknownInput[] = "program.unknown_input";
 inline constexpr char kProgramUnknownResource[] = "program.unknown_resource";
-inline constexpr char kProgramWorkgroupMemory[] = "program.workgroup_memory";
 inline constexpr char kProgramWritesInput[] = "program.writes_input";
 inline constexpr char kQueryTimeout[] = "query.timeout";
 inline constexpr char kResolveBadTransform[] = "resolve.bad_transform";

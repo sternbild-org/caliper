@@ -1628,6 +1628,26 @@ def log_lines() -> list[str]:
     return w.core.log_lines() if w is not None and not w.closed else []
 
 
+def _close_details() -> None:
+    ctl = globals().get("_CTL")
+    if ctl is None:
+        return
+    # Python runs a signal handler only after a native call returns. Wait again after each Ctrl-C
+    # so interpreter exit does not leave caliper.details in native code.
+    interrupt = None
+    while True:
+        try:
+            ctl._details_worker.close()
+            break
+        except KeyboardInterrupt as e:
+            interrupt = e
+    if interrupt is not None:
+        raise interrupt
+
+
+atexit.register(_close_details)
+
+
 def _native_core():
     """The live ``_native.Core`` (or None), for benchmarks and tests."""
     w = _window
@@ -1797,6 +1817,13 @@ from . import _programs                                        # noqa: E402
 from ._controls_selection import ItemSpace                    # noqa: E402
 from ._controls_types import Action, Param                       # noqa: E402
 _CTL = _controls.CONTROLS
+
+
+def _stop_details() -> None:
+    _CTL._details_worker.close(wait=False)
+
+
+atexit.register(_stop_details)
 
 
 def step(step=None) -> None:
@@ -2021,9 +2048,12 @@ def items(space: str, details=None) -> ItemSpace:
       item.
 
     The function runs on the thread `caliper.details`, never on the training thread, and has 2
-    seconds. It must read only data that the loop does not change in place, such as labels or
-    arrays that the script computed before. Details cover the first 32 selected items and at most
-    16 fields. Each value is a number, a string of at most 256 bytes, a boolean or `None`.
+    seconds. At script exit, the package starts no new details call and waits for the call in
+    progress with no time limit. A function that never returns keeps the process alive until a stop
+    of a managed run sends `SIGTERM` and `SIGKILL`. The function must read only data that the loop
+    does not change in place, such as labels or arrays that the script computed before. Details
+    cover the first 32 selected items and at most 16 fields. Each value is a number, a string of at
+    most 256 bytes, a boolean or `None`.
 
     A session has at most 16 item spaces. Python code also receives each select event through
     `server.on_event`, `server.events()`, `widget.selection` and `on_select`. Its `detail` has
