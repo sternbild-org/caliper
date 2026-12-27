@@ -3,7 +3,7 @@
 
 Caliper App, Caliper CLI, Caliper MCP, Caliper API, Caliper Py, and Caliper Web return two-part `domain.reason` codes for refusals, errors, and warnings. Every code uses lowercase ASCII letters, digits, and underscores in both parts. For human-readable templates from manifest and loader checks, see [Refusal Messages](refusal-messages.md).
 
-The file `registry/codes.toml` stores every domain prefix and refusal code. The script `tools/registry/registry.py` validates that registry, checks code copies, and generates this page. See [Registries](registries.md) for the full list of canonical registries and their update commands.
+The file `registry/codes.toml` stores every domain prefix and refusal code. The script `tools/registry/registry.py` validates that file, checks code copies, and generates this page. See [Registry](registry.md) for the full list of registry files and their update commands.
 
 ## Domain Prefixes
 

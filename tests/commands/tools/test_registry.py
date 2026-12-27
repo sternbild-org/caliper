@@ -519,7 +519,7 @@ class DriftDetectionTest(RegistryFixtureMixin, unittest.TestCase):
         code, _, stderr = self._run_main(["--root", str(self.root), "--check"])
         self.assertEqual(code, 0, stderr)
 
-        self._write(self.root, registry.REGISTRIES_INDEX_REL, "# Stale Registries\n")
+        self._write(self.root, registry.REGISTRIES_INDEX_REL, "# Stale Registry\n")
         self._assert_drift(f"{registry.REGISTRIES_INDEX_REL}: drifted from registry/")
 
         code, _, stderr = self._run_main(["--root", str(self.root), "--write"])
@@ -845,7 +845,7 @@ copies = [
                 ["versions", "synthetic"],
             )
 
-            # Before --write regenerates docs/reference/registries.md, full --check
+            # Before --write regenerates docs/reference/registry.md, full --check
             # reports index drift while targeted single-registry checks still pass.
             code, _, stderr = self._run_main(["--root", str(self.root), "--check"])
             self.assertEqual(code, 1)
@@ -853,7 +853,7 @@ copies = [
             code, _, stderr = self._run_main(["--root", str(self.root), "--check", "synthetic"])
             self.assertEqual(code, 0, stderr)
 
-            # Full --write updates docs/reference/registries.md in KNOWN_REGISTRIES order.
+            # Full --write updates docs/reference/registry.md in KNOWN_REGISTRIES order.
             code, stdout, stderr = self._run_main(["--root", str(self.root), "--write"])
             self.assertEqual(code, 0, stderr)
             self.assertIn(registry.REGISTRIES_INDEX_REL, stdout)
@@ -1338,12 +1338,12 @@ copies = [{ file = "src/protocol/base/machine_budget.h", pattern = "CALIPER_HIST
             )
 
     def test_single_registry_cli_skips_index_write_and_check(self):
-        # Targeted --write versions should not create docs/reference/registries.md.
+        # Targeted --write versions should not create docs/reference/registry.md.
         code, _, stderr = self._run_main(["--root", str(self.root), "--write", "versions"])
         self.assertEqual(code, 0, stderr)
         self.assertFalse((self.root / registry.REGISTRIES_INDEX_REL).exists())
 
-        # Targeted --check versions passes even when docs/reference/registries.md is missing.
+        # Targeted --check versions passes even when docs/reference/registry.md is missing.
         code, _, stderr = self._run_main(["--root", str(self.root), "--check", "versions"])
         self.assertEqual(code, 0, stderr)
 
@@ -1357,7 +1357,7 @@ copies = [{ file = "src/protocol/base/machine_budget.h", pattern = "CALIPER_HIST
             'const char* kBadBinding = "blueprint.bad_binding";\n',
         )
 
-        # Targeted --write codes writes generated code bindings and refusal-codes.md without touching registries.md.
+        # Targeted --write codes writes generated code bindings and refusal-codes.md without touching registry.md.
         code, _, stderr = self._run_main(["--root", str(self.root), "--write", "codes"])
         self.assertEqual(code, 0, stderr)
         for rel in (
@@ -1378,7 +1378,7 @@ copies = [{ file = "src/protocol/base/machine_budget.h", pattern = "CALIPER_HIST
         code, _, stderr = self._run_main(["--root", str(self.root), "--write", "versions"])
         self.assertEqual(code, 0, stderr)
 
-        # Full --check fails until full --write regenerates docs/reference/registries.md.
+        # Full --check fails until full --write regenerates docs/reference/registry.md.
         code, _, stderr = self._run_main(["--root", str(self.root), "--check"])
         self.assertEqual(code, 1)
         self.assertIn(f"{registry.REGISTRIES_INDEX_REL}: drifted from registry/", stderr)
