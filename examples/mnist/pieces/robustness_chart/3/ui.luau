@@ -7,27 +7,11 @@
 -- reference code (a wrong draw first, then the highest loss). The script logs all three at step 0 for the untrained
 -- model. The grid accuracy (a digit is right only when it is right at all 775 grid points) is measured by the Scores
 -- panel while the run is paused or finished (states sr_grid_step, sr_grid_value and sr_grid_run), and the chart marks
--- it at its step. The step scrub moves the cursor on this chart, and the values at that step go to the measures.
+-- it at its step. The step scrub moves the cursor on this chart. The Scores panel shows the values at that step.
 
 local NAMES: { string } = { "Natural", "Random", "Worst Of 10", "Grid" }
 local SOURCES: { string } = { "natural", "random", "worst" } -- the grid comes from the Scores panel, not a source
-local STATES: { string } = { "sr_acc_natural", "sr_acc_random", "sr_acc_worst", "sr_acc_grid" }
-
-local cached_key = ""
 local GRID_MARK_PX = 16 -- the width of the grid mark (a diamond of radius 8 px)
-
--- The value of a series at the cursor step: the last point at or before the step, and that point's step.
-local function value_at(series: SeriesData?, step: number): (number, number)
-	if series == nil then
-		return -1, -1
-	end
-	for k = #series.x, 1, -1 do
-		if series.x[k] <= step then
-			return series.y[k], series.x[k]
-		end
-	end
-	return -1, -1
-end
 
 return {
 	draw = function(ctx: UiContext): ()
@@ -42,25 +26,6 @@ return {
 		local same_run = state_typed.str("sr_grid_run", "") == (ctx.run or "")
 		if same_run and pass_step >= 0 and pass_value >= 0 then
 			all[4] = { x = { pass_step }, y = { pass_value } }
-		end
-		-- Track the actual values at the cursor, including corrections and same-length history changes.
-		local values, steps = {}, {}
-		local key = ""
-		for k = 1, #NAMES do
-			values[k], steps[k] = value_at(all[k], cur.step)
-			key ..= string.format("%.17g:%.17g;", values[k], steps[k])
-		end
-		if key ~= cached_key then
-			cached_key = key
-			local shown_step = -1
-			for k = 1, #NAMES do
-				local value, at = values[k], steps[k]
-				state.set(STATES[k], value)
-				if k <= #SOURCES then
-					shown_step = math.max(shown_step, at)
-				end
-			end
-			state.set("sr_acc_step", shown_step)
 		end
 
 		local aw, rem_h = ui.avail_size()
