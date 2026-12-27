@@ -55,16 +55,20 @@ When a window resizes or moves between displays with different DPI, send `CALIPE
 
 Translate your window toolkit's events into `CaliperInputEvent` structs with `struct_size = sizeof ev`, zero unused fields, and pass them to `caliper_core_event(core, &ev)`. Mouse coordinates must use physical pixels with a top-left origin (flip Y on AppKit `NSView`).
 
-| `CaliperEventType` | Fields Read | Notes |
+The comments for `CaliperEventType` name the fields of `CaliperInputEvent` for each event.
+
+<!-- BEGIN checked interfaces events -->
+| Event | Fields Read | Notes |
 |---|---|---|
-| `CALIPER_EVENT_MOUSE_MOVE` | `x`, `y` | Physical pixels, top-left origin. Core divides by `content_scale`. |
-| `CALIPER_EVENT_MOUSE_BUTTON` | `button`, `down` | `button`: `0` left, `1` right, `2` middle. `down`: `1` press, `0` release. |
-| `CALIPER_EVENT_MOUSE_SCROLL` | `dx`, `dy` | Scroll deltas in wheel units. |
-| `CALIPER_EVENT_KEY` | `key`, `down`, `mods` | `key` is an `ImGuiKey` value. `mods` combines `CALIPER_MOD_CTRL`, `CALIPER_MOD_SHIFT`, `CALIPER_MOD_ALT`, and `CALIPER_MOD_SUPER`. |
+| `CALIPER_EVENT_MOUSE_MOVE` | `x, y` | Physical pixels, top-left origin. Core divides by `content_scale`. |
+| `CALIPER_EVENT_MOUSE_BUTTON` | `button, down` | `button`: `0` left, `1` right, `2` middle. `down`: `1` press, `0` release. |
+| `CALIPER_EVENT_MOUSE_SCROLL` | `dx, dy` | Scroll deltas in wheel units. |
+| `CALIPER_EVENT_KEY` | `key, down, mods` | `key` is an `ImGuiKey` value. `mods` combines `CALIPER_MOD_CTRL`, `CALIPER_MOD_SHIFT`, `CALIPER_MOD_ALT`, and `CALIPER_MOD_SUPER`. |
 | `CALIPER_EVENT_TEXT` | `codepoint` | UTF-32 code point for typed text input. |
-| `CALIPER_EVENT_RESIZE` | `width`, `height` | New canvas size in physical pixels (must be positive). |
+| `CALIPER_EVENT_RESIZE` | `width, height` | New canvas size in physical pixels (must be positive). |
 | `CALIPER_EVENT_CONTENT_SCALE` | `scale` | New display scale factor (must be positive). |
 | `CALIPER_EVENT_FOCUS` | `focused` | `1` on focus gain, `0` on focus loss. |
+<!-- END checked interfaces events -->
 
 ## Callbacks, Data Root, and Discovery
 
