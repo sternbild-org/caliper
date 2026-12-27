@@ -33,7 +33,7 @@ def main():
         if status.returncode:
             return status.returncode  # Preserve the GPU skip of gpu_skip.h.
         results = json.loads((Path(folder) / "metal.json").read_text())
-    host.run_cases(lambda name, data, grid: [bytes(b) for b in results[name]], cases)
+    host.run_cases("Metal", lambda name, data, grid: [bytes(b) for b in results[name]], cases)
     return 0
 
 

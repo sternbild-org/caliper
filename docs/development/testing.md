@@ -955,13 +955,13 @@ Two programs of that file run only on Linux. WGSL leaves the words of `defined.n
 
 The Linux suite also generates one program for each ordered pair of six integer operators. It prints the seed for repeat runs. Each program runs on the processor with the sanitizers, on CUDA and on Vulkan. All bits of the three results must agree.
 
-`caliper_wgsl_devices` runs the same programs and inputs on a GPU, once as CUDA kernels and once through Vulkan. The script is `tests/commands/wgsl_host/devices.py`, and the program `devices.cpp` in the same folder uses the graphics layer for both backends. The program writes a pattern to 64 bytes behind each buffer and checks it after each run. The kernels must also give the results of `expected.json` and must not change an input.
+`caliper_wgsl_devices` runs the same programs and inputs on a GPU, once as CUDA kernels and once through Vulkan. The script is `tests/commands/wgsl_host/devices.py`, and the program `devices.cpp` in the same folder uses the graphics layer for both backends. The program writes a pattern to 64 bytes behind each buffer and checks it after each run. Both backends must also give the results of `expected.json`, and the kernels must not change an input.
 
-Integers must have equal bytes. Numbers of the type `f32` follow the accuracy that WGSL permits:
+Integers must have equal bytes. The script reads the type of each word from the SPIR-V of the program, and the list `F32_BITS` names the buffers that hold the bits of an `f32` in integer words. Numbers of the type `f32` follow the accuracy that WGSL permits:
 
 - Two values can differ by five units in the last place, because WGSL permits an error of 2.5 units in each division.
 - Two values can differ by 2^-11, the permitted error of `sin` and `cos`.
-- A value below the normal range is equal to zero. The depth piece tests such a value against zero, thus its inputs hold none.
+- A value below the normal range is equal to zero. A program can test such a value, and then both results are correct. Thus the inputs hold no `f32` below the normal range.
 - Two NaN values are equal.
 
 The items of a program with `atomicAdd` are a set, because that function gives their places in any order. Five kernels of the set have no Vulkan result. The compiler of the NVIDIA driver ends the process on `surface-derive`, and the SPIR-V writer refuses `bounds.atomic_output` and `bounds.atomic_exchange`. The program `defined.groups` has 128 threads on its third axis, and Vulkan on this GPU permits 64. WGSL leaves the words of `defined.not_a_number` open. The test compares these five kernels with their host form, which is the same text on the processor, by the same rule.

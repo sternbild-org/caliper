@@ -4044,7 +4044,7 @@ copies = [
 ]
 
 [entries."program.unavailable"]
-summary = "The producer GPU program runtime is closed, unsupported on this platform, or not announced, or the CUDA run-time compiler is absent."
+summary = "The producer runtime is closed, unsupported or unannounced. A required native module or the CUDA run-time compiler can also fail to load."
 source = "src/compute/programs/sandbox.h"
 status = "active"
 copies = [
