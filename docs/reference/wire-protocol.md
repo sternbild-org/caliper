@@ -103,11 +103,13 @@ The workspace name excludes the local path because every command client can read
 
 ## Roles and Terms
 
-| Role | What it is | What it does |
+<!-- BEGIN checked wire_protocol roles -->
+| Role | Participant | Function |
 |---|---|---|
-| Producer | The training process, through `caliper.serve()` in Caliper Py | Owns the tensors, computes every data view on its own device, and sends snapshots and series values |
-| Viewer | A Caliper JS element, the Jupyter widget, or the app's `NetSource` | Draws what it receives. It computes nothing |
-| Hub | `caliper serve`, a Caliper CLI subcommand | Accepts producers and viewers, holds several sessions and forwards between them |
+| `viewer` | A Caliper JS element, the Jupyter widget, or the app's `NetSource` | Draws what it receives. It computes nothing |
+| `producer` | The training process, through `caliper.serve()` in Caliper Py | Owns the tensors, computes every data view on its own device, and sends snapshots and series values |
+| `hub` | `caliper serve`, a Caliper CLI subcommand | Accepts producers and viewers, holds several sessions and forwards between them |
+<!-- END checked wire_protocol roles -->
 
 The side that opens a connection is its **client**. The side that accepts it is its **server**. A connection has one of three kinds:
 
@@ -160,7 +162,7 @@ A session token has 22 to 128 characters of `A-Z`, `a-z`, `0-9`, `_` and `-`. It
 
 ### Handshake
 
-After the upgrade, the client sends HELLO and the server answers WELCOME. Neither side sends anything else before them, except BYE. A server closes with code 4003 if HELLO does not arrive within 10 seconds of the upgrade. A client closes with code 4003 if WELCOME does not arrive within 10 seconds after it sends HELLO. Each side learns the minor version of the other from the header of HELLO or WELCOME. A viewer can wait for a session after WELCOME.
+After the upgrade, the client sends HELLO and the server answers WELCOME. Neither side sends anything else before them, except BYE. A server closes with code 4003 if HELLO does not arrive within 10 seconds of the upgrade. A client closes with code 4003 if WELCOME does not arrive within 10 seconds after it sends HELLO. For the first attachment, Caliper App waits for a reply, a connection failure or Cancel without a deadline. Each side learns the minor version of the other from the header of HELLO or WELCOME. A viewer can wait for a session after WELCOME.
 
 | Server | Accepts | Refuses |
 |---|---|---|
@@ -199,7 +201,7 @@ After WELCOME, the producer sends VIEWS. On this connection the hub acts as the 
 
 ### Keepalive and Closing
 
-A peer sends PING every 20 seconds after the opening exchange. The other peer answers with PONG and copies the nonce from PING. The sender allows 20 seconds for that PONG after the PING leaves its output queue. The sender handles available replies before it checks the deadline. If the matching PONG does not arrive in time, the sender closes with code 4004. A responsive peer can stay connected while it waits for a session or data.
+A peer sends PING every 20 seconds after the opening exchange. Caliper App starts its probes after it accepts the first stream. The other peer answers with PONG and copies the nonce from PING. The sender allows 20 seconds for that PONG after the PING leaves its output queue. The sender handles available replies before it checks the deadline. If the matching PONG does not arrive in time, the sender closes with code 4004. A responsive peer can stay connected while it waits for a session or data.
 
 The protocol uses application PING because browsers cannot send WebSocket control pings. Caliper App and Caliper Viewer use the same exchange to measure round-trip time. See [Session Timing](../python/viewer.md#session-timing).
 
@@ -209,6 +211,7 @@ When a peer sends [BYE](connection-messages.md#bye), it closes the WebSocket nex
 
 Every message is one frame, and [Wire Frames](wire-frames.md) defines the frame.
 
+<!-- by hand: Comments on CaliperNetMessageType in sdk/c/include/caliper/live_net.h give the message directions. -->
 | Id | Name | Direction | Sections | Answer |
 |---|---|---|---|---|
 | `0x0001` | `hello` | client to server | none | `welcome` |
@@ -260,6 +263,7 @@ A slow viewer cannot block a producer, and a connection never blocks training. T
 
 ## Resource Limits
 
+<!-- BEGIN checked wire_protocol base-resource-limits -->
 | Constant | Value | Meaning |
 |---|---|---|
 | `CALIPER_NET_MAX_FRAME_BYTES` | 67,108,864 (64 MiB) | The largest frame |
@@ -276,11 +280,11 @@ A slow viewer cannot block a producer, and a connection never blocks training. T
 | `CALIPER_NET_MAX_SUBSCRIPTIONS` | 256 | Subscriptions on a connection |
 | `CALIPER_NET_MAX_STATS` | 64 | Entries of `stats` |
 | `CALIPER_NET_DEFAULT_MAX_EXTENT` | 512 | Default `max_extent` |
-| `CALIPER_NET_LIMIT_MAX_EXTENT` | 4096 | Largest `max_extent` |
+| `CALIPER_NET_LIMIT_MAX_EXTENT` | 4,096 | Largest `max_extent` |
 | `CALIPER_NET_DEFAULT_MAX_POINTS` | 100,000 | Default `max_points` |
 | `CALIPER_NET_LIMIT_MAX_POINTS` | 1,000,000 | Largest `max_points` |
 | `CALIPER_NET_MAX_BINS` | 65,536 | Bins of a histogram |
-| `CALIPER_NET_SERIES_RETAIN_MIN` | 4096 | Series values a producer retains, at least |
+| `CALIPER_NET_SERIES_RETAIN_MIN` | 4,096 | Series values a producer retains, at least |
 | `CALIPER_NET_SERIES_MAX_VALUES` | 262,144 | Values in one SERIES message |
 | `CALIPER_NET_MAX_EVENT_INDICES` | 32,768 | Entries of an event's index list |
 | `CALIPER_NET_DEFAULT_RATE_HZ` | 60 | Default `max_rate` |
@@ -289,13 +293,12 @@ A slow viewer cannot block a producer, and a connection never blocks training. T
 | `CALIPER_NET_HANDSHAKE_TIMEOUT_MS` | 10,000 | Wait for HELLO or WELCOME |
 | `CALIPER_NET_PING_INTERVAL_MS` | 20,000 | Interval between PING messages |
 | `CALIPER_NET_PONG_TIMEOUT_MS` | 20,000 | Wait for the matching PONG |
+| `CALIPER_NET_IDLE_TIMEOUT_MS` | 30,000 | Legacy default for callers |
 | `CALIPER_NET_MAX_PARAMS` | 64 | Parameters of a session (3.1) |
 | `CALIPER_NET_MAX_ACTIONS` | 64 | Actions of a session (3.1) |
 | `CALIPER_NET_MAX_CHOICES` | 64 | Choices of a `choice` parameter (3.1) |
 | `CALIPER_NET_TEXT_MAX` | 1,024 | Bytes of a `help` text, a reply's `message` or `details_error` (3.1) |
 | `CALIPER_NET_PARAM_TEXT_MAX` | 4,096 | UTF-8 bytes of a free-text parameter value under `text_params` |
-| `CALIPER_NET_INTERPRET_MAX_BYTES` | 262,144 | Serialized JSON byte cap for an `interpretation` request or result object |
-| `CALIPER_NET_INTERPRET_STRING_MAX` | 4,096 | UTF-8 bytes of a string inside an `interpretation` payload |
 | `CALIPER_NET_CONTROL_RATE_HZ` | 30 | `set` requests a viewer sends per parameter per second, at most (3.1) |
 | `CALIPER_NET_ACTION_WAIT_MS` | 600,000 | A queued action that has not started by then is answered `timeout` (3.1) |
 | `CALIPER_NET_MAX_ITEM_SPACES` | 16 | Item spaces of a session (3.1) |
@@ -306,6 +309,9 @@ A slow viewer cannot block a producer, and a connection never blocks training. T
 | `CALIPER_NET_REPLY_WAIT_MS` | 60,000 | A hub answers a CONTROL `timeout` when the producer has not answered it by then (3.1) |
 | `CALIPER_NET_RELEASE_GRACE_MS` | 10,000 | Legacy constant. By default, a route holds a pause until resume or route removal. |
 | `CALIPER_NET_ORDER_WAIT_MS` | 2,000 | Legacy constant. Earlier data precedes pause without an elapsed limit. |
+| `CALIPER_NET_INTERPRET_MAX_BYTES` | 262,144 | Serialized JSON byte cap for an `interpretation` request or result object |
+| `CALIPER_NET_INTERPRET_STRING_MAX` | 4,096 | UTF-8 bytes of a string inside an `interpretation` payload |
+<!-- END checked wire_protocol base-resource-limits -->
 
 With the defaults, a heatmap snapshot is at most 1 MiB, an image snapshot is at most 1 MiB, and a 2-D points snapshot with values is at most 1.2 MB.
 
@@ -336,18 +342,28 @@ Version 3.2 extends controls with four capabilities over `CONTROLS`, `CONTROL`, 
 
 ## Wire Colormaps
 
-Snapshots and scene updates select colormaps by integer ID (`0` to `15`). All 16 live wire colormaps come from `tools/colors/shared_colors.json` and match the `CALIPER_NET_COLORMAP_*` constants in `sdk/c/include/caliper/live_net.h`:
+Snapshots and scene updates select colormaps by integer ID. The live entries in `tools/colors/shared_colors.json` match the `CALIPER_NET_COLORMAP_*` constants in `sdk/c/include/caliper/live_net.h`.
 
-| Id | Name | Constant | Id | Name | Constant |
-|---:|---|---|---:|---|---|
-| 0 | `viridis` | `CALIPER_NET_COLORMAP_VIRIDIS` | 8 | `twilight` | `CALIPER_NET_COLORMAP_TWILIGHT` |
-| 1 | `magma` | `CALIPER_NET_COLORMAP_MAGMA` | 9 | `coolwarm` | `CALIPER_NET_COLORMAP_COOLWARM` |
-| 2 | `rdbu` | `CALIPER_NET_COLORMAP_RDBU` | 10 | `batlow` | `CALIPER_NET_COLORMAP_BATLOW` |
-| 3 | `greys` | `CALIPER_NET_COLORMAP_GREYS` | 11 | `vik` | `CALIPER_NET_COLORMAP_VIK` |
-| 4 | `cividis` | `CALIPER_NET_COLORMAP_CIVIDIS` | 12 | `roma` | `CALIPER_NET_COLORMAP_ROMA` |
-| 5 | `inferno` | `CALIPER_NET_COLORMAP_INFERNO` | 13 | `oslo` | `CALIPER_NET_COLORMAP_OSLO` |
-| 6 | `plasma` | `CALIPER_NET_COLORMAP_PLASMA` | 14 | `lajolla` | `CALIPER_NET_COLORMAP_LAJOLLA` |
-| 7 | `turbo` | `CALIPER_NET_COLORMAP_TURBO` | 15 | `berlin` | `CALIPER_NET_COLORMAP_BERLIN` |
+<!-- BEGIN generated wire_protocol live-wire-colormaps -->
+| Id | Name | Constant |
+|---|---|---|
+| 0 | `viridis` | `CALIPER_NET_COLORMAP_VIRIDIS` |
+| 1 | `magma` | `CALIPER_NET_COLORMAP_MAGMA` |
+| 2 | `rdbu` | `CALIPER_NET_COLORMAP_RDBU` |
+| 3 | `greys` | `CALIPER_NET_COLORMAP_GREYS` |
+| 4 | `cividis` | `CALIPER_NET_COLORMAP_CIVIDIS` |
+| 5 | `inferno` | `CALIPER_NET_COLORMAP_INFERNO` |
+| 6 | `plasma` | `CALIPER_NET_COLORMAP_PLASMA` |
+| 7 | `turbo` | `CALIPER_NET_COLORMAP_TURBO` |
+| 8 | `twilight` | `CALIPER_NET_COLORMAP_TWILIGHT` |
+| 9 | `coolwarm` | `CALIPER_NET_COLORMAP_COOLWARM` |
+| 10 | `batlow` | `CALIPER_NET_COLORMAP_BATLOW` |
+| 11 | `vik` | `CALIPER_NET_COLORMAP_VIK` |
+| 12 | `roma` | `CALIPER_NET_COLORMAP_ROMA` |
+| 13 | `oslo` | `CALIPER_NET_COLORMAP_OSLO` |
+| 14 | `lajolla` | `CALIPER_NET_COLORMAP_LAJOLLA` |
+| 15 | `berlin` | `CALIPER_NET_COLORMAP_BERLIN` |
+<!-- END generated wire_protocol live-wire-colormaps -->
 
 It also adds the error codes `forbidden`, `unknown_control`, `bad_value`, `timeout` and `action_failed`, which only CONTROL_REPLY carries. A peer uses each addition, including the new keys of 3.0 messages, only with a peer that announced its capability. A peer decides by capabilities and never by the minor version alone. Thus an implementation may report minor 1 before it implements both capabilities.
 
@@ -361,6 +377,7 @@ Every 3.0 message keeps its meaning and its encoding. As a result, a 3.0 peer an
 
 ## Error Codes
 
+<!-- BEGIN checked wire_protocol base-errors -->
 | Code | Meaning |
 |---|---|
 | `bad_request` | A field is missing or has the wrong type |
@@ -377,6 +394,7 @@ Every 3.0 message keeps its meaning and its encoding. As a result, a 3.0 peer an
 | `bad_value` | A `set` value of the wrong type, a fraction for an `integer`, or a choice that is not listed |
 | `timeout` | A queued action did not start within `CALIPER_NET_ACTION_WAIT_MS` |
 | `action_failed` | The action raised an error, and the message gives its text |
+<!-- END checked wire_protocol base-errors -->
 
 ## Security
 
@@ -392,13 +410,15 @@ The folder `tests/support/fixtures/wire_v3` holds test data that every codec imp
 - **Caliper Py (`caliper`):** `sdk/python/caliper/_wire.py`, `sdk/python/caliper/_wire_frame.py`, `sdk/python/caliper/_wire_messages.py`, `sdk/python/caliper/_wire_dataview.py`, `sdk/python/caliper/_wire_controls.py`, `sdk/python/caliper/_wire_scenes.py`, `sdk/python/caliper/_wire_programs.py`, and `sdk/python/caliper/_wire_recordings.py`.
 - **Caliper JS** uses `sdk/js/protocol/` for `codec.ts`, `frame.ts`, `messages.ts`, `controls.ts`, `param-text.ts`, `scenes.ts`, `programs.ts` and `timelines.ts`.
 
+<!-- by hand: The generator docstrings in tests/support/fixtures/wire_v3/gen*.py list the fixture families. -->
 | File | Contents |
 |---|---|
 | `<name>.bin` | The bytes of one frame of a 3.0 sender, with minor 0 in its header |
 | `<name>.json` | What a decoder must find: the header fields, `section_lengths`, `meta_offset`, the metadata object, and for each section its name, dtype, shape, offset, length and values |
-| `ping_future.bin`, `unknown_type.bin` | Frames from a later minor version, with unknown flags, keys and type, which a 3.0 decoder accepts and partly ignores |
-| `v3_1/<name>.bin`, `v3_1/<name>.json` | The frames that 3.1 adds, with minor 1: one for each new message type and op, and 3.0 messages with the keys that 3.1 adds |
-| `v3_2/<name>.bin`, `v3_2/<name>.json` | The frames that 3.2 adds, with minor 2 ([Caliper Net 3.2](wire-protocol-3-2.md#golden-frames)) |
+| `ping_future.bin, unknown_type.bin` | Frames from a later minor version, with unknown flags, keys and type, which a 3.0 decoder accepts and partly ignores |
+| `v3_1/<name>.bin, v3_1/<name>.json` | The frames that 3.1 adds, with minor 1: one for each new message type and op, and 3.0 messages with the keys that 3.1 adds |
+| `v3_2/<name>.bin, v3_2/<name>.json` | The frames that 3.2 adds, with minor 2 ([Caliper Net 3.2](wire-protocol-3-2.md#golden-frames)) |
+| `section_encoding/<name>.bin` | One SERIES frame with the optional section key `encoding` absent, `null` and 0. Each decoder gives the same section for the three |
 | `invalid/<name>.bin` | A frame every decoder rejects |
 | `invalid/expect.json` | For each invalid frame, the reason and the close code |
 
@@ -455,6 +475,6 @@ The table pairs each Caliper Net close code with its [header](#header-listing) n
 | Caliper Net protocol error | Receiver | None | 4000 `CALIPER_NET_CLOSE_PROTOCOL_ERROR` | Reconnects. |
 | Incompatible major version | Receiver | None | 4001 `CALIPER_NET_CLOSE_UNSUPPORTED_MAJOR` | Reports the version error and stops. |
 | Refusal of the client role | Server | None | 4002 `CALIPER_NET_CLOSE_ROLE_REFUSED` | Reports the refusal and stops. |
-| Missing HELLO or WELCOME | Peer that awaits the message | None | 4003 `CALIPER_NET_CLOSE_HANDSHAKE_TIMEOUT` | Stops on the first attempt. Reconnects after a previous attachment. |
+| Missing HELLO or WELCOME | Peer that awaits the message | None | 4003 `CALIPER_NET_CLOSE_HANDSHAKE_TIMEOUT` | Caliper App waits for the first WELCOME without a deadline. Other viewers stop on the first attempt. An attached viewer reconnects. |
 | No PONG with the same nonce | Peer that sent PING | None | 4004 `CALIPER_NET_CLOSE_IDLE_TIMEOUT` | Reconnects. |
 | Server at its connection limit | Server | None | 4005 `CALIPER_NET_CLOSE_SERVER_FULL` | Stops on the first attempt. Reconnects after a previous attachment. |

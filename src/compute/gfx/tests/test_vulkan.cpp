@@ -1,13 +1,19 @@
 // Headless Vulkan compute on CUDA-owned pages. Run on the GB10 with validation enabled.
 #include "compute/gfx/vulkan_backend.h"
 #include "compute/gfx/vulkan_device.h"
+#include "compute/gfx/vulkan_share.h"
+#include "compute/device/cuda/cuda_driver.h"
 #include "compute/device/cuda/cuda_storage.h"
+#include "compute/device/device_adapter.h"
 
-#include <caliper/wgsl.h>
+#include "compute/wgsl/include/caliper/wgsl.h"
 
 #include <algorithm>
 #include <atomic>
+#include <cstdlib>
 #include <cstring>
+#include <filesystem>
+#include <fstream>
 #include <iostream>
 #include <limits>
 #include <memory>
@@ -15,6 +21,8 @@
 #include <string>
 #include <utility>
 #include <vector>
+
+#include <unistd.h>
 
 namespace gfx = caliper_gfx;
 namespace cuda = caliper_producer_linux;
@@ -384,6 +392,90 @@ void compute(cuda::CudaStorage& storage, gfx::VulkanDevice& device, gfx::Backend
     backend.poll();
 }
 
+// A program reads memory that CUDA writes, and the queue waits for the event of the writer.
+void share(const std::shared_ptr<gfx::VulkanDevice>& device, gfx::Backend& backend) {
+    std::string error;
+    require(gfx::shares_with_devices(*device) && backend.caps().has(gfx::kCapImportNativeBuffer) &&
+                backend.caps().has(gfx::kCapWaitEvent), "the Vulkan device shares no memory or events");
+    device->timeline = false;
+    require(!gfx::make_shared_event(device, &error) && !error.empty(), "an event needs timeline semaphores");
+    device->timeline = true;
+
+    auto pair = caliper::device::pair(device->uuid.data(), error);
+    require(pair && pair->current() && pair->supports_events() && pair->supports_images(),
+            "no device adapter matches the Vulkan device " + error);
+    const auto event = gfx::make_shared_event(device, &error);
+    require(bool(event), error);
+    const auto producer = pair->import_event(event->share(&error).get());
+    const auto source = gfx::make_shared_buffer(device, kElements * sizeof(uint32_t), &error);
+    require(producer && source, "sharing failed " + error);
+    const auto memory = pair->import_buffer(source->share(&error).get(), source->allocated);
+    require(bool(memory), "CUDA could not import the shared buffer " + error);
+
+    gfx::ExternalMemory external;
+    external.kind = gfx::ExternalKind::NativeBuffer;
+    external.handle = source->buffer;
+    external.size = kElements * sizeof(uint32_t);
+    external.usage = gfx::kStorage;
+    external.allow_copy = false;
+    external.read_only = true;
+    require(!backend.import_buffer(external).buffer, "a native import accepted an absent owner");
+    external.owner = source;
+    const auto imported = backend.import_buffer(external);
+    require(imported.buffer && imported.route == gfx::Route::InPlace && !imported.bytes_copied,
+            "a native import failed or copied " + imported.reason);
+    const auto output = backend.create_buffer({external.size, gfx::kStorage, true, "output"});
+    require(bool(output), "create_buffer failed " + backend.last_error());
+
+    const Kernel prepare = compile(backend, "prepare");
+    gfx::BindGroupDesc reads;
+    reads.program = prepare.program;
+    reads.group = 1;
+    reads.entry_count = 1;
+    reads.entries[0].binding = 2;
+    reads.entries[0].buffer = imported.buffer;
+    auto writes = reads;
+    writes.group = 2;
+    writes.entries[0].buffer = output;
+    const gfx::BindGroup groups[] = {{}, backend.create_bind_group(reads), backend.create_bind_group(writes)};
+    gfx::Frame frame;
+    frame.wait({gfx::ExternalSync::Event, event->semaphore, 1});
+    frame.dispatch(prepare.pipeline, groups, {}, 2, 1, 1);
+    const auto serial = backend.submit(std::move(frame));
+    require(serial != 0, "a frame with an event failed " + backend.last_error());
+    require(!backend.completed(serial) && !event->reached(1), "the queue did not wait for the event");
+
+    std::vector<uint32_t> values(kElements);
+    for (uint32_t i = 0; i < kElements; ++i) values[i] = i * 29u + 5u;
+    const auto& driver = caliper_host::cudadrv::host_api();
+    require(!driver.cuMemcpyHtoD(uintptr_t(memory->data()), values.data(), external.size), "CUDA write failed");
+    require(producer->signal(1, nullptr), "CUDA signal failed");
+    wait(backend, serial);
+    require(event->reached(1), "the event kept its old value");
+    const auto* result = static_cast<const uint32_t*>(backend.mapped(output));
+    for (uint32_t i = 1; i < kElements; ++i)
+        require(result[i] == (values[i] ^ kMask), "the program read other values at " + std::to_string(i));
+    require(!gfx::import_shared_buffer(device, nullptr, external.size, &error), "an import accepted no handle");
+    std::cout << "Vulkan and CUDA shared memory passed\n";
+}
+
+// The loader finds one driver, and its library does not exist.
+void absent_driver(const std::array<uint8_t, VK_UUID_SIZE>& uuid) {
+    const auto manifest = std::filesystem::temp_directory_path() /
+        ("caliper_absent_driver_" + std::to_string(getpid()) + ".json");
+    std::ofstream(manifest) << R"({"file_format_version": "1.0.0", )"
+                               R"("ICD": {"library_path": "/libcaliper_absent_driver.so", "api_version": "1.1.0"}})";
+    setenv("VK_DRIVER_FILES", manifest.c_str(), 1);
+    std::string error;
+    const auto device = gfx::make_vulkan_device(uuid, &error);
+    unsetenv("VK_DRIVER_FILES");
+    std::filesystem::remove(manifest);
+    require(!device && error.find("libcaliper_absent_driver.so") != std::string::npos &&
+                error.find("UUID") == std::string::npos,
+            "the error of an absent driver library has another text: " + error);
+    std::cout << "Vulkan absent driver text passed\n";
+}
+
 void run(int ordinal) {
     require(caliper_wgsl_abi_version() == CALIPER_WGSL_ABI_VERSION &&
                 std::strcmp(caliper_wgsl_naga_version(), "31.0.1") == 0,
@@ -393,6 +485,7 @@ void run(int ordinal) {
     require(bool(storage), "CUDA storage unavailable " + error);
     try {
         std::shared_ptr<std::atomic<unsigned>> validation_messages;
+        absent_driver(storage->uuid());
         {
             auto wrong_uuid = storage->uuid();
             wrong_uuid[0] ^= 0xffu;
@@ -407,6 +500,7 @@ void run(int ordinal) {
             auto backend = gfx::make_vulkan_backend(device, &error);
             require(bool(backend), "Vulkan backend unavailable " + error);
             compute(*storage, *device, *backend);
+            share(device, *backend);
         }
         cuda_check(storage->collect(&error), "CUDA final collection failed", error);
         require(storage->live_allocations() == 0 && storage->pending_bytes() == 0,

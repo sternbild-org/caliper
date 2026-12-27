@@ -408,9 +408,11 @@ def test_max_rate_applies_to_each_entity_part(server, monkeypatch):
     next_item = _net_scene.SubQueue.next_item
 
     def next_at_subscription_time(q, now):
-        if q.view == "pace" and q.sub == 2:
-            now = now_slow
-        return next_item(q, now)
+        if q.view != "pace" or q.sub != 2:
+            return next_item(q, now)
+        # Only the test advances this clock, and then it wakes the sender. With a due time the
+        # network thread would wake without pause and starve the thread of the test.
+        return next_item(q, now_slow)[0], None
 
     monkeypatch.setattr(_net_scene.SubQueue, "next_item", next_at_subscription_time)
     sc = caliper.scene("pace", rate=0)
@@ -519,6 +521,24 @@ def test_remove_ends_the_scene(server):
     run(body())
 
 
+def test_a_scene_batch_says_whether_a_program_logged_it(monkeypatch):
+    """The sender's time for the output of a program is a cost of the pass that made it, and its time
+    for a scene call of the script is not (NetRing.sending)."""
+    import types
+    from caliper import _programs
+    queued = []
+    monkeypatch.setattr(_scene, "_watching", lambda st, *, auto=True: [types.SimpleNamespace(queue=queued.append)])
+    try:
+        assert caliper.scene("origin").points("script", torch.zeros(1, 3), rate=0) is True
+        program = _programs._Program("sim", {"output": {"kind": "points"}}, "", None, "")
+        program.scene = "origin"
+        monkeypatch.setitem(_programs._PROGS, "sim", program)
+        _programs._publish(program, {"positions": torch.zeros(1, 3), "count": 1})
+        assert [(b.path, b.by_pass) for b in queued] == [("script", False), ("programs/sim", True)]
+    finally:
+        caliper.remove("origin")
+
+
 def test_remove_ends_watch_before_pump_drains(monkeypatch):
     """caliper.remove ends the watched state immediately on the caller thread before the network
     pump processes views_changed and calls SceneRoute.leave. Recreating the scene by the same name
@@ -622,7 +642,7 @@ def test_warns_once_without_a_network_route(monkeypatch):
             return True
 
     monkeypatch.setenv("CALIPER_SESSION", "0")
-    monkeypatch.setattr(_scene, "_warned", False)
+    monkeypatch.setattr(_scene._scene_routes, "_warned", False)
     route = caliper._attach_transport(Fake())
     try:
         with warnings.catch_warnings(record=True) as rec:

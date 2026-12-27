@@ -36,11 +36,11 @@ import weakref
 
 from . import _wire
 from ._codes_gen import PROGRAM_UNAVAILABLE
+from ._limits_gen import PY_PROGRAMS_LINGER_S as LINGER_S
 from ._programs_types import _ProgramsFull
 
 __all__ = ["enable", "disable", "enabled", "capabilities", "renewed", "ProgramsPort", "LINGER_S"]
 
-LINGER_S = 5.0                     # programs outlive the last viewer with ``programs`` this long
 UNAVAILABLE = PROGRAM_UNAVAILABLE
 _PERIOD_S = 1.0 / _wire.PROGRAM_STATE_RATE_HZ
 

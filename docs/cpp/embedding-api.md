@@ -60,6 +60,7 @@ The modifier flags of `CaliperInputEvent.mods` are constants:
 
 The Caliper C++ view part owns the instrument canvas end to end. The embedder supplies a native child view, and the core runs the ImGui context, `HostRenderer` and bridge inside it. The chrome of a host (docking, property grids, menus) wraps around those canvases and never paints instrument pixels.
 
+<!-- by hand: This table compares the responsibilities of the embedder and the core. -->
 | Concern | Owner | Note |
 |---|---|---|
 | Process event loop | **Embedder** | `caliper_core_frame` does one frame and returns, with no polling and no vsync wait |
@@ -117,18 +118,25 @@ The macros are integer constant expressions, so `#if` can test them. The call ne
 
 `caliper_core_get_service(core, id)` returns the same service table that an instrument receives from `CaliperHost.get_service` for that id. Examples are `"caliper.metrics.v1"`, `"caliper.jobs.v1"`, `"caliper.artifacts.v1"`, and `"caliper.data.v1"`. Cast the result to the matching struct from the `caliper/services` headers and call its function pointers as an instrument does. No renderer, torch, or ImGui type crosses the seam. The interchange uses Instrument ABI, `CaliperTensor`, and Arrow C streams. A C++ host can use the `caliper.hpp` sugar. The call returns `NULL` for an unknown id or a `NULL` core. The pointer is a process-static table, valid from create until shutdown.
 
-The header states a thread rule for each service:
+The embedder must follow the thread rules in `caliper/embed.h` and the header for each service revision.
 
-| Service | Thread rule |
+<!-- BEGIN checked build services -->
+| Service | Thread Rule |
 |---|---|
-| `caliper.metrics.v1` | Any thread. The store holds one DuckDB connection under one mutex, so reads from a host thread serialize with instrument writes. |
-| `caliper.artifacts.v1` | Any thread, under the same one-connection model. `path_of` returns a thread-local buffer, valid until the next artifacts call on that thread. |
-| `caliper.data.v1` | Any thread, under one mutex. `last_error()` is thread-local, so each thread sees its own last failure. |
-| `caliper.jobs.v1` | Any thread, by design: `submit`, `cancel`, `is_running` and `progress` work over the process job system. |
-| `caliper.device.v1` | Any thread. It reads a record negotiated at startup that never changes. |
-| `caliper.log.v1` | Any thread. It is reentrant and routes to `log_fn` when one is installed. |
-| `caliper.tensor_bridge.v1`, `v1_1`, `v1_2` | Frame thread only. They upload to the GPU. |
-| `caliper.ui.v1` | Frame thread only. It wraps the ImGui and ImPlot contexts, which a host has no use for. |
+| `caliper.artifacts.v1` | Any thread. The core serializes calls. `path_of` returns a thread-local buffer, valid until the next artifacts call on that thread. |
+| `caliper.data.v1` | Any thread. The core serializes calls. Each thread sees its own last failure through `last_error()`. |
+| `caliper.device.v1` | Any thread. The device record does not change after startup. |
+| `caliper.feed.v1` | Any thread. The calls do not block. |
+| `caliper.jobs.v1` | Any thread can call `submit`, `cancel`, `is_running` and `progress`. The callbacks run on host worker threads. |
+| `caliper.log.v1` | Any thread. The service is reentrant and calls `log_fn` if present. |
+| `caliper.metrics.v1` | Any thread. The core serializes writes. This revision has no query function. |
+| `caliper.metrics.v1_1` | Any thread except the frame thread. The core serializes queries and writes. |
+| `caliper.tensor_bridge.v1` | Frame thread only. The bridge uploads tensors to the GPU. |
+| `caliper.tensor_bridge.v1_1` | Frame thread only. |
+| `caliper.tensor_bridge.v1_2` | Frame thread only. |
+| `caliper.ui.v1` | Frame thread only. The service uses the ImGui and ImPlot contexts. |
+| `caliper.ui.v1_1` | Frame thread only. |
+<!-- END checked build services -->
 
 A host pushes parameters, and an instrument worker produces device tensors. One LibTorch runs per process, and it is never the embedding program's LibTorch. The host-side use of the bridge is CPU-staged uploads on the frame thread.
 
@@ -148,9 +156,10 @@ Windowed views are drawn in creation order and tiled left to right. The views of
 
 ### Accepted Layouts
 
+<!-- by hand: No declaration lists the accepted tensor layouts and their draw rules together. -->
 | Tensor | Drawn as | Rule |
 |---|---|---|
-| 2-D f32 `(H,W)` | Colormapped heatmap | `colormap` 0 viridis, 1 magma, 2 rdbu, over `[vmin, vmax]` (both must be finite). `idx = clamp((v-vmin)/(vmax-vmin),0,1)*255+0.5`. NaN maps to index 0. |
+| 2-D f32 `(H,W)` | Colormapped heatmap | Use `colormap` 0 to 15 (0 viridis, 1 magma, 2 rdbu). Both ends of `[vmin, vmax]` must be finite. `idx = clamp((v-vmin)/(vmax-vmin),0,1)*255+0.5`. NaN maps to index 0. |
 | 3-D u8 `(H,W,4)` | RGBA image, as is | C must be 4. RGB and gray are refused. |
 
 Both layouts must be row-major contiguous (strides in elements), with each dimension in 1..16384, on device CPU or METAL. The core refuses anything else with a `view_tensor('<name>'): ...` reason in `caliper_core_last_error`. The Python layer converts other dtypes and shapes into one of these two layouts on the own device of the tensor before the call. For an MPS tensor this is a GPU copy, never a host copy.
@@ -261,11 +270,14 @@ The header defines these feature macros and client flags:
 
 `cmake --install <build> --prefix <prefix> --component embed` installs the `caliper-embed` CMake package on macOS and Windows. It installs separately from Caliper SDK (`--component sdk`) and goes into the Caliper SDK prefix or a prefix of its own.
 
-| Installed path | Contents |
+<!-- by hand: The install() rules in cmake/CaliperEmbed.cmake set the destinations. -->
+| Destination | Contents |
 |---|---|
-| `lib/libcaliper_embed.dylib` (macOS), `bin/caliper_embed.dll` and `lib/caliper_embed.lib` (Windows) | The embed library. |
-| `include/caliper-embed/caliper/` | `embed.h`, `live.h`, and `live_views.h`, with copies of the Caliper SDK C headers they include and of the service tables that `caliper_core_get_service` returns: `tensor.h`, `arrow_c.h`, and `services/`. |
-| `lib/cmake/caliper-embed/` | `caliper-embed-config.cmake`, its version file and the exported target. |
+| `lib/` | The embed shared library (`libcaliper_embed.dylib` on macOS) and the import library (`caliper_embed.lib` on Windows). |
+| `bin/` | The embed shared library (`caliper_embed.dll` on Windows). |
+| `include/caliper-embed/caliper/` | `embed.h`, `live.h`, `live_views.h`, and `live_net.h`, with copies of the Caliper SDK C headers `tensor.h` and `arrow_c.h`. |
+| `include/caliper-embed/caliper/services/` | The headers for the service tables that `caliper_core_get_service` returns. |
+| `lib/cmake/caliper-embed/` | `caliper-embed-config.cmake`, its version file, and the exported target. |
 | `share/caliper-embed/` | `LICENSE` and `NOTICE`. |
 
 `find_package(caliper-embed CONFIG)` gives one imported target, `caliper::embed`, which carries the library and the include root `include/caliper-embed`. On macOS the library needs macOS 14 (Sonoma) or later. The package sets `CALIPER_MACOS_MIN` to its minimum, `14.0` by default. It makes that value `CMAKE_OSX_DEPLOYMENT_TARGET` unless the project, `-DCMAKE_OSX_DEPLOYMENT_TARGET` or `MACOSX_DEPLOYMENT_TARGET` chose one. The package version is the interface version ([Versions](#versions)), `2.2.0`, with the CMake `SameMajorVersion` rule: a request for 2.0 accepts 2.x, and a request for 3 refuses it. In the core build, `caliper::embed` is an alias of the `caliper_embed` target, so one `target_link_libraries` line works in the tree and outside it.
@@ -314,13 +326,25 @@ In a torch-free build the core carries no libtorch at all. The libtorch row of t
 
 ### Options
 
-| Option | Default | Effect |
+The table lists the `CALIPER_WITH_` and `CALIPER_BUILD_` options of the top-level project.
+The declared default precedes preset overrides and dependency checks.
+
+<!-- BEGIN checked build embed options -->
+| Option | Declared Default | Effect |
 |---|---|---|
-| `CALIPER_WITH_TORCH` | ON | OFF skips the PyTorch dependency block (no download, no `find_package(Torch)`) and every target that links torch: `examples/mnist`, `caliper_torch_tests`, and the MSVC torch-DLL copy. No binary carries a libtorch rpath. |
-| `CALIPER_BUILD_INSTRUMENTS` | OFF | Also builds the example instruments (`examples/hello_world` and, when torch is ON, `examples/mnist`) inside the core build. Each also builds on its own against the installed Caliper SDK. |
-| `CALIPER_BUILD_PYTHON` | OFF | Adds the nanobind extensions `caliper._native` and `caliper._live`. The wheel build sets it ON. |
-| `CALIPER_BUILD_VIEWER` | ON | Builds Caliper Viewer (`caliper-viewer`), the live viewer process (Apple only). The wheel ships it as `caliper/bin/caliper-viewer`. |
-| `CALIPER_WITH_BUILDER` | ON, but OFF on Windows | ON builds the builder and links `caliper_draw_host`, `caliper_builder_blueprint`, and `caliper_ui_vm` into `libcaliper` and `caliper_embed`, which `caliper-embed` installs. It also links the DuckDB json extension into core DuckDB, thus `libcaliper`, the embed library, and the `caliper` executable carry that extension. The wheel sets it ON. |
+| `CALIPER_WITH_TORCH` | `ON` | `OFF` skips the LibTorch download, `find_package(Torch)`, the MNIST instrument, Torch tests, and the MSVC copy of Torch DLLs. No binary carries a LibTorch rpath. |
+| `CALIPER_BUILD_INSTRUMENTS` | `OFF` | Builds `examples/hello_world` and, with LibTorch, `examples/mnist` in the core build. Each also builds separately against the installed Caliper SDK. |
+| `CALIPER_BUILD_VIEWER` | `ON` | Builds Caliper Viewer on macOS. The wheel ships it as `caliper/bin/caliper-viewer`. |
+| `CALIPER_BUILD_EXAMPLES` | `ON` | Builds the example host in `examples/embed_host`. |
+| `CALIPER_BUILD_PYTHON` | `OFF` | Adds the Caliper Py extensions. The wheel targets include `_live`, `_netio`, `_producer` and, on macOS, `_native`. |
+<!-- END checked build embed options -->
+
+The builder has a platform-specific default.
+
+<!-- by hand: CMakeLists.txt sets _caliper_builder_default inside a platform condition. -->
+| Option | Declared Default | Effect |
+|---|---|---|
+| `CALIPER_WITH_BUILDER` | `${_caliper_builder_default}` | The default is `ON` except on Windows. The builder links `caliper_draw_host`, `caliper_builder_blueprint` and `caliper_ui_vm` into `libcaliper` and `caliper_embed`. It adds the DuckDB JSON extension to the core, the embed library and the `caliper` executable. |
 
 Three `FetchContent` downloads run in `cmake/Dependencies.cmake`: `sternbild_tokens` (`sternbild::tokens`), `tomlplusplus` (`caliper_host_lib`), and `doctest` (`caliper::sdk_testing` and tests). With `CALIPER_WITH_BUILDER` on, `cmake/Dependencies.cmake` also downloads `nlohmann/json`. When `CALIPER_BUILD_runtime` is on, `CMakeLists.txt` and `src/runtime/interface_engine/CMakeLists.txt` download `luau` (`0.748`, for `caliper_ui_vm` and pieces) and `nlohmann/json`.
 

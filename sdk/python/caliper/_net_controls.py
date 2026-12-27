@@ -503,9 +503,11 @@ class ControlsPort:
                 self._send(requester, _wire.encode_frame(_wire.MsgType.CONTROL_REPLY, meta))
         try:
             for ln, frame, cap in posts:
-                for target in ([ln] if ln is not None else links):
-                    if not target.closed and cap in target.caps:
-                        self._send(target, frame)
+                # A resource version of a piece is an output of a pass.
+                with self.server.ring.sending(cap == _wire.CAP_RESOURCES):
+                    for target in ([ln] if ln is not None else links):
+                        if not target.closed and cap in target.caps:
+                            self._send(target, frame)
         finally:
             if posts:                                 # now in the links' queues, or dropped
                 with self._lock:

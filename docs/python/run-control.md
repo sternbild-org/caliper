@@ -35,7 +35,7 @@ While paused inside `caliper.step()`, the checkpoint continues to apply new para
 
 A finished managed run holds the weights from its last update, and its step is the number of its updates. No batch measured the final model, thus the newest value of `loss` has a step that is one lower. Call `caliper.finish()` before explicit cleanup if your script removes its watch. The app can evaluate the model at that step. With an optimizer, the call also tries to save `kept/checkpoint-<step>.pt` after the last update. The MNIST Stroke Evidence instrument binds stable `eval.single.*` sources and retains one evaluation per step for up to 64 steps. Batch evaluations from other instruments do not erase its history.
 
-When a run finishes, a viewer gets the data of the final step before the finished state. When a run pauses, the programs of the held step run before the run announces the paused state, so a viewer that sees the paused state reads their output for that step. In a run without a pace, the last frame of a `show`, `points` or `histogram` view can be from a step before the last step, and the view shows the step of that frame.
+When a run pauses or finishes, a viewer gets the data of the held step before the new state. The checkpoint reads the sources that `caliper.offer` registered and runs the programs of the held step. Then it announces the state, thus a viewer that sees it reads their output for that step. A stopped run also sends the offered sources of its last step. In a run without a pace, the last frame of a `show`, `points` or `histogram` view can be from an earlier step, and the view shows the step of that frame. See [Views of a Held Run](tensor-views.md#views-of-a-held-run).
 
 ## Parameters and Actions
 
@@ -80,6 +80,8 @@ In managed runs launched by Caliper App (`CALIPER_RUN_DIR` set), `caliper.watch(
 Watched models expose live intervention points through `caliper._ablate.points(model)` and `InterventionExecutor`. Each named module registers under its dotted name, such as `fc1`. The unnamed root has no entry. Bounded convolutional layers also expose per-channel points (`conv1#3` up to 256 channels), and multi-head attention layers expose per-head points (`blocks.0.attn#2`). `HookedTransformer` models also expose semantic probe points (`layers.0.resid_pre`, `layers.0.attn_out`, `layers.0.mlp_out`, and `layers.0.mlp_in`).
 
 Viewers and agents submit structured `intervene` controls supporting five operations: `ablate`, `add`, `scale`, `clamp`, and `patch`. Each intervention can include optional `from_step` and `until_step` bounds. At each step boundary, `Controls` activates due interventions, installs their PyTorch forward hooks, and retires expired interventions cleanly. `caliper._ablate.suspend(model)` suspends interventions for the full scope. `caliper._ablate.rows(model, indices)` limits interventions to specified batch rows.
+
+If the last controller disconnects, Caliper Py can also end pending and active interventions. [Intervention Commands](../agents/run-control-and-events.md#intervention-commands) explains the interval and the separate connection of a managed run.
 
 ## Permission Rules
 

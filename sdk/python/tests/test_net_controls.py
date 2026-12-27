@@ -998,13 +998,17 @@ def test_a_shown_value_keeps_the_step_of_its_newest_frame(server, ctl, monkeypat
             thread.join()
 
 
-def _finish_after_untaken_calls(server, ctl, monkeypatch, names, call, after, viewer=None):
+HOLDS = ["paused", "finished", "stopped"]
+
+
+def _hold_after_untaken_calls(server, ctl, monkeypatch, names, call, after, viewer=None, hold="finished"):
     """Rule G2's harness: steps whose calls (``call()``) the gate holds back, with ``names``
-    subscribed; then steps without calls, ``after()``, and the finish. ``viewer(v, loop)`` gets the
-    viewer and its event loop before the finish. Returns the step of the last calls, the last
-    snapshot of each view before the CONTROLS that says "finished", and the ring's records then."""
+    subscribed; then steps without calls, ``after()``, and the hold: a pause, the finish or the stop
+    of a managed run. ``viewer(v, loop)`` gets the viewer and its event loop before the hold.
+    Returns the step of the last calls, the last snapshot of each view before the CONTROLS that
+    announces the hold or before the end of the connection, and the ring's records then."""
     import types
-    from caliper import _programs
+    from caliper import _managed, _programs
 
     calling = threading.Event()
     calling.set()
@@ -1019,7 +1023,21 @@ def _finish_after_untaken_calls(server, ctl, monkeypatch, names, call, after, vi
     monkeypatch.setattr(_programs._CAD, "due", lambda step: False)
     monkeypatch.setattr(_programs, "_floor_due", lambda ring, now: False)
     finished = types.SimpleNamespace(stopping=False)
-    thread = threading.Thread(target=ctl._wait, kwargs={"finished_run": finished}, daemon=True)
+    managed = _managed.ManagedRun("run", "")
+    managed._pkg = caliper
+
+    def enter():
+        if hold == "paused":
+            ctl.pause()
+            ctl.before_step()
+        elif hold == "finished":
+            ctl._wait(finished_run=finished)
+        else:
+            managed.request_stop()
+            with pytest.raises(SystemExit):
+                managed.exit()
+
+    thread = threading.Thread(target=enter, daemon=True)
     out = {}
 
     async def go():
@@ -1038,14 +1056,19 @@ def _finish_after_untaken_calls(server, ctl, monkeypatch, names, call, after, vi
             if viewer is not None:
                 viewer(v, asyncio.get_running_loop())
             thread.start()
-            done = await v.state(lambda m: m.run["state"] == "finished")
-            out["snaps"] = {m.view: m for m in _before(v, done) if isinstance(m, w.Snapshot)}
+            if hold == "stopped":
+                await v.expect(w.Bye)
+                data = v.seen
+            else:
+                data = _before(v, await v.state(lambda m: m.run["state"] == hold))
+            out["snaps"] = {m.view: m for m in data if isinstance(m, w.Snapshot)}
             out["held"] = dict(server.ring.untaken)
 
     try:
         run(go())
     finally:
         finished.stopping = True
+        ctl._release()
         with ctl.lock:
             ctl.cond.notify_all()
         if thread.is_alive():
@@ -1057,47 +1080,51 @@ def _as_it_was(snap, step):
     return snap.stamp.array().tolist()[0] == step and set(snap.data.array().ravel().tolist()) == {float(step)}
 
 
-def test_an_offered_buffer_goes_out_with_the_step_of_its_last_update(server, ctl, monkeypatch):
-    """An offered buffer belongs to the step of its last caliper.update: the finish reads it once and
-    sends it with that step, k, with the buffer's value, though the run ends at a later step K."""
+@pytest.mark.parametrize("hold", HOLDS)
+def test_an_offered_buffer_goes_out_with_the_step_of_its_last_update(server, ctl, monkeypatch, hold):
+    """An offered buffer belongs to the step of its last caliper.update: the hold reads it once and
+    sends it with that step, k, with the buffer's value, though the run holds at a later step K."""
     from caliper import _dataview
 
     buf = torch.zeros(4, 4)
     caliper.offer("buffer", buf, dims=("row", "col"))
     call = lambda: (buf.fill_(float(ctl.n)), caliper.update("buffer"))          # noqa: E731
     try:
-        step, snaps, held = _finish_after_untaken_calls(server, ctl, monkeypatch, ("buffer",), call,
-                                                        lambda: None)
+        step, snaps, held = _hold_after_untaken_calls(server, ctl, monkeypatch, ("buffer",), call,
+                                                      lambda: None, hold=hold)
     finally:
         _dataview.REGISTRY.clear()
     assert _as_it_was(snaps["buffer"], step) and step < ctl.n and held == {}
 
 
-def test_an_offered_source_without_updates_goes_out_with_the_last_step(server, ctl, monkeypatch):
+@pytest.mark.parametrize("hold", HOLDS)
+def test_an_offered_source_without_updates_goes_out_with_the_last_step(server, ctl, monkeypatch, hold):
     """An offered source that never gets a caliper.update call is live state, such as a parameter or
-    a callable that returns the current tensor: the finish reads it once and sends it with the run's
+    a callable that returns the current tensor: the hold reads it once and sends it with the run's
     last completed step and its value then."""
     from caliper import _dataview
 
     caliper.offer("live", lambda: torch.full((4, 4), float(ctl.n)), dims=("row", "col"))
     try:
-        _, snaps, _ = _finish_after_untaken_calls(server, ctl, monkeypatch, ("live",), lambda: None,
-                                                  lambda: None)
+        _, snaps, _ = _hold_after_untaken_calls(server, ctl, monkeypatch, ("live",), lambda: None,
+                                                lambda: None, hold=hold)
     finally:
         _dataview.REGISTRY.clear()
     assert _as_it_was(snaps["live"], ctl.n)
 
 
-def test_a_callable_source_with_updates_goes_out_with_the_last_step(server, ctl, monkeypatch):
+@pytest.mark.parametrize("hold", HOLDS)
+def test_a_callable_source_with_updates_goes_out_with_the_last_step(server, ctl, monkeypatch, hold):
     """A callable source computes its value from the current state, so it is live state also when
-    the script updates it: updated at step k, it goes out at the finish with the run's last
+    the script updates it: updated at step k, it goes out at the hold with the run's last
     completed step K and the value that the callable returns then."""
     from caliper import _dataview
 
     caliper.offer("live", lambda: torch.full((4, 4), float(ctl.n)), dims=("row", "col"))
     try:
-        step, snaps, held = _finish_after_untaken_calls(server, ctl, monkeypatch, ("live",),
-                                                        lambda: caliper.update("live"), lambda: None)
+        step, snaps, held = _hold_after_untaken_calls(server, ctl, monkeypatch, ("live",),
+                                                        lambda: caliper.update("live"), lambda: None,
+                                                      hold=hold)
     finally:
         _dataview.REGISTRY.clear()
     assert step < ctl.n and _as_it_was(snaps["live"], ctl.n) and held == {}
@@ -1119,7 +1146,7 @@ def test_watch_weights_go_out_with_the_last_step(server, ctl, monkeypatch):
             model.weight.fill_(float(ctl.n))                     # the final weights
 
     try:
-        _, snaps, _ = _finish_after_untaken_calls(server, ctl, monkeypatch, ("weights",), call, after)
+        _, snaps, _ = _hold_after_untaken_calls(server, ctl, monkeypatch, ("weights",), call, after)
     finally:
         handle.remove()
     assert _as_it_was(snaps["weights"], ctl.n)
@@ -1176,6 +1203,30 @@ def test_a_skipped_call_runs_no_getter_and_no_clone(server, ctl, monkeypatch):
         _dataview.REGISTRY.clear()
 
 
+@pytest.mark.parametrize("hold", HOLDS)
+def test_a_source_that_runs_a_managed_model_is_no_step_of_the_run(server, ctl, monkeypatch, hold):
+    """Without an optimizer, a managed run counts the forward passes of its model and stops in them.
+    The pass of a callable source at a hold does neither."""
+    from caliper import _dataview, _managed
+
+    model = torch.nn.Linear(4, 4, bias=False)
+    caliper.offer("output", lambda: model(torch.eye(4)), dims=("row", "col"))
+    held = []
+
+    def after():
+        managed = _managed.ManagedRun("run", "")
+        managed._pkg = caliper
+        managed.stopping = hold == "stopped"
+        model.register_forward_hook(managed._forward)
+        held.append(ctl.n)
+    try:
+        _, snaps, _ = _hold_after_untaken_calls(server, ctl, monkeypatch, ("output",), lambda: None, after,
+                                                hold=hold)
+    finally:
+        _dataview.REGISTRY.clear()
+    assert ctl.n == held[0] == snaps["output"].stamp.array().tolist()[0]
+
+
 def test_an_unsubscribe_during_the_finish_does_not_stop_it(server, ctl, monkeypatch):
     """An unsubscribe that the network thread handles while the finish reads does not break the
     finish: the view that lost its subscriber is left out, and the finished state still comes after
@@ -1203,7 +1254,7 @@ def test_an_unsubscribe_during_the_finish_does_not_stop_it(server, ctl, monkeypa
     caliper.offer("a", first, dims=("row", "col"))
     caliper.offer("b", lambda: torch.full((4, 4), float(ctl.n)), dims=("row", "col"))
     try:
-        _, snaps, _ = _finish_after_untaken_calls(
+        _, snaps, _ = _hold_after_untaken_calls(
             server, ctl, monkeypatch, ("a", "b"), lambda: None, lambda: None,
             viewer=lambda v, loop: box.update(v=v, loop=loop))
     finally:
@@ -1227,8 +1278,8 @@ def test_a_read_that_fails_at_the_finish_is_skipped_with_a_warning(server, ctl, 
     caliper.offer("a", fails, dims=("row", "col"))
     caliper.offer("b", lambda: torch.full((4, 4), float(ctl.n)), dims=("row", "col"))
     try:
-        with pytest.warns(RuntimeWarning, match="could not be read at the finish"):
-            _, snaps, _ = _finish_after_untaken_calls(server, ctl, monkeypatch, ("a", "b"),
+        with pytest.warns(RuntimeWarning, match="could not be read when the run held"):
+            _, snaps, _ = _hold_after_untaken_calls(server, ctl, monkeypatch, ("a", "b"),
                                                       lambda: None, broken.set)
     finally:
         _dataview.REGISTRY.clear()
@@ -1243,7 +1294,7 @@ def test_each_finish_announces_its_state_after_its_data(ctl, monkeypatch):
     seen = []
     monkeypatch.setattr(ctl, "_publish", lambda after_data=False: seen.append(
         (ctl._run_obj()["state"], after_data)))
-    monkeypatch.setattr(ctl, "_finish_data", lambda programs: ctl._publish())   # a publish meanwhile
+    monkeypatch.setattr(ctl, "_held_data", lambda: ctl._publish())   # a publish meanwhile
     for _ in range(2):
         finished = types.SimpleNamespace(stopping=False)
         # The held loop services Stop after the ordered announcement.
@@ -1305,15 +1356,15 @@ def test_mnist_retains_step_zero_until_the_first_probe_subscription(server, ctl,
     # between the initial snapshot and the subscriptions, regardless of network speed.
     ready = threading.Event()
     subscribed = threading.Event()
-    show = caliper.show
+    update = caliper.update
 
-    def show_filters(*args, **kwargs):
+    def update_filters(*args, **kwargs):
         if ctl.n == 4:
             ready.set()
             subscribed.wait()
-        return show(*args, **kwargs)
+        return update(*args, **kwargs)
 
-    monkeypatch.setattr(caliper, "show", show_filters)
+    monkeypatch.setattr(caliper, "update", update_filters)
 
     async def go():
         async with Viewer(server, caps=CAPS + [w.CAP_TIMELINES]) as v:
@@ -1348,6 +1399,60 @@ def test_mnist_retains_step_zero_until_the_first_probe_subscription(server, ctl,
                 assert not torch.equal(torch.from_numpy(trained.data.array().copy()), untrained)
             finally:
                 subscribed.set()
+                assert await training == 0
+
+    try:
+        run(go())
+    finally:
+        _dataview.REGISTRY.clear()
+
+
+def test_a_pause_after_the_views_of_a_step_shows_the_mnist_model_of_that_step(server, ctl, monkeypatch):
+    """The four model views of the MNIST demo are offered sources. The pause arrives after the views
+    of step 4 and between two probes, and each of them shows step 4 when the run says "paused"."""
+    from caliper import _dataview
+    from caliper.examples import mnist
+
+    pixels = torch.linspace(-0.4, 1.2, 2 * 28 * 28).reshape(2, 1, 28, 28)
+    labels = torch.tensor([3, 7])
+    monkeypatch.setattr(mnist, "load_mnist", lambda *_: ([(pixels, labels)], [(pixels, labels)], None))
+    monkeypatch.setattr(mnist, "make_probe", lambda *_: (pixels, labels, torch.ones(128, 3)))
+    views = ["conv1.filters", "fc1.weight.hist", "conv1.act", "embedding"]
+    ready = threading.Event()
+    asked = threading.Event()
+    series = caliper.series
+
+    def before_the_checkpoint(value, name, **kwargs):
+        if name == "accuracy" and ctl.n == 4:
+            ready.set()
+            asked.wait()
+        return series(value, name, **kwargs)
+
+    monkeypatch.setattr(caliper, "series", before_the_checkpoint)
+
+    async def go():
+        async with Viewer(server, caps=CAPS + [w.CAP_TIMELINES]) as v:
+            training = asyncio.create_task(asyncio.to_thread(mnist.main, [
+                "--mode", "app", "--device", "cpu", "--seed", "1", "--steps", "6",
+                "--probe-every", "100", "--wait", "inf",
+            ]))
+            training.add_done_callback(lambda _: ready.set())
+            try:
+                await asyncio.to_thread(ready.wait)
+                await v.expect(w.Views, lambda m: set(views) <= {e["name"] for e in m.views})
+                for sub, name in enumerate(views, 1):
+                    await v.send(w.Subscribe(sub, name, sub))
+                    assert (await v.expect(w.ViewReply, lambda m: m.sub == sub)).error is None
+                assert (await v.control(w.OP_PAUSE)).status == w.STATUS_OK
+                asked.set()
+                paused = await v.state(lambda m: m.run["state"] == "paused")
+                assert paused.run["step"] == 4
+                shown = {m.view: m.stamp.array().tolist()[0] for m in _before(v, paused) if isinstance(m, w.Snapshot)}
+                assert shown == dict.fromkeys(views, 4)
+                assert (await v.control(w.OP_RESUME)).status == w.STATUS_OK
+            finally:
+                asked.set()
+                ctl._release()
                 assert await training == 0
 
     try:

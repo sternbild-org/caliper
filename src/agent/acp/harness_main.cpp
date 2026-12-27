@@ -11,6 +11,7 @@
 #include <agent/acp/acp_client.h>
 #include <agent/acp/agents.h>
 
+#include "core/platform/signal_handler.h"
 #include "protocol/caliper_codes.gen.h"
 
 #include <nlohmann/json.hpp>
@@ -32,6 +33,7 @@ using nlohmann::json;
 namespace {
 
 std::atomic<bool> g_interrupted{false};
+static_assert(std::atomic<bool>::is_always_lock_free, "a signal handler makes the request");
 
 extern "C" void on_interrupt(int) { g_interrupted = true; }
 
@@ -190,8 +192,8 @@ int main(int argc, char** argv) {
     folder = std::filesystem::weakly_canonical(std::filesystem::absolute(folder, ec), ec);
     if (ec || !std::filesystem::is_directory(folder, ec)) return usage_error("--cwd must name a folder.");
 
-    std::signal(SIGINT, on_interrupt);
-    std::signal(SIGTERM, on_interrupt);
+    caliper::platform::set_signal_handler(SIGINT, on_interrupt);
+    caliper::platform::set_signal_handler(SIGTERM, on_interrupt);
 
     AcpClientOptions options;
     options.agent_argv = agent_argv;

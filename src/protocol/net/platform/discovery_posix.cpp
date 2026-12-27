@@ -20,14 +20,11 @@ bool check_token_access(const std::string& path, std::string* err) {
     return true;
 }
 
-bool write_private_file(const std::string& path, const std::string& text, std::string* err) {
+bool write_private_file(const std::string& path, const std::string& text) {
     ::unlink(path.c_str());
     // Create the file exclusively with owner access before the first token byte.
     const int fd = ::open(path.c_str(), O_WRONLY | O_CREAT | O_EXCL | O_TRUNC, 0600);
-    if (fd < 0) {
-        *err = "cannot write " + path;
-        return false;
-    }
+    if (fd < 0) return false;
     size_t offset = 0;
     while (offset < text.size()) {
         const ssize_t written = ::write(fd, text.data() + offset, text.size() - offset);
@@ -37,7 +34,6 @@ bool write_private_file(const std::string& path, const std::string& text, std::s
     ::close(fd);
     if (offset == text.size()) return true;
     ::unlink(path.c_str());
-    *err = "cannot write " + path;
     return false;
 }
 

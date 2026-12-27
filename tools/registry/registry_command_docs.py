@@ -5,25 +5,21 @@ tables and have no shared mutable state.
 """
 from __future__ import annotations
 
-import html
 import json
 from typing import Any
 
 if __package__:
     from . import registry_command_types as types
     from . import registry_commands
+    from .registry_markdown import md_cell, md_code
 else:
     import registry_command_types as types
     import registry_commands
+    from registry_markdown import md_cell, md_code
 
 Command = registry_commands.Command
 
 REFERENCE_REL = "docs/reference/mcp-commands.md"
-
-
-def md_cell(text: str) -> str:
-    escaped = html.escape(" ".join(str(text).split()), quote=False)
-    return escaped.replace("|", "\\|")
 
 
 def _details(schema: dict[str, Any]) -> str:
@@ -34,7 +30,7 @@ def _details(schema: dict[str, Any]) -> str:
     parts = [types.label(types.read(schema))]
     for key in ("minimum", "maximum", "minLength", "maxLength", "pattern", "minItems", "maxItems", "default"):
         if key in schema:
-            parts.append(f"{key} `{json.dumps(schema[key], ensure_ascii=False)}`")
+            parts.append(f"{key} {md_code(json.dumps(schema[key], ensure_ascii=False))}")
     return ", ".join(parts)
 
 
@@ -54,13 +50,13 @@ def _fields(schema: dict[str, Any], prefix: str = "$") -> list[str]:
         path = f"{prefix}.{name}"
         need = "Required" if name in required else "Optional"
         description = md_cell(field.get("description", "")).replace("[", "&#91;").replace("]", "&#93;")
-        rows.append(f"| `{path}` | {need} | {md_cell(_details(field))} | {description} |")
+        rows.append(f"| {md_code(path)} | {need} | {md_cell(_details(field))} | {description} |")
         rows.extend(_fields(field, path))
     if "items" in schema:
         item = schema["items"]
         path = prefix + "[*]"
         if set(item) - {"type", "properties", "required", "additionalProperties"}:
-            rows.append(f"| `{path}` | Each item | {md_cell(_details(item))} | {md_cell(item.get('description', ''))} |")
+            rows.append(f"| {md_code(path)} | Each item | {md_cell(_details(item))} | {md_cell(item.get('description', ''))} |")
         rows.extend(_fields(item, path))
     return rows
 

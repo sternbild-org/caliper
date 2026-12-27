@@ -323,6 +323,23 @@ struct RunnerState {
         return it == runs.end() ? nullptr : it->second.get();
     }
 
+    // The managed run `id` with an open stream, or null with *error.
+    Run* find_open(const std::string& id, cb::Error* error) {
+        Run* r = find(id);
+        if (!r) {
+            *error = fail(cb::kRunNotFound, "There is no run " + id + "; run.list lists the runs.", "args.run");
+            return nullptr;
+        }
+        if (finished(r->entry.state) || !r->conn || r->conn->state() != RunConnection::State::open) {
+            *error = fail(cb::kRunNotReady, "The run " + id + " is " + r->entry.state + " and has no open stream.", "args.run");
+            return nullptr;
+        }
+        return r;
+    }
+
+    // Whether the app is attached to the link of `r` that can control it. A person can attach the link that watches.
+    bool controls_shown(const Run& r) const { return attached && r.link == attached_link; }
+
     cb::RunEntry entry_of(const Run& r) const {
         cb::RunEntry e = r.entry;
         e.attached = attached && r.has_link(attached_link);
@@ -1094,6 +1111,12 @@ std::function<bool()> ModelRunner::process_check(const std::string& id) const {
     };
 }
 
+bool ModelRunner::stopping(const std::string& id) const {
+    std::lock_guard<std::mutex> lock(state_->m);
+    const Run* r = state_->find(id);
+    return r && r->entry.stopping;
+}
+
 std::string ModelRunner::frame(bool attached, const std::string& attached_link, bool* awaiting_attachment) {
     std::lock_guard<std::mutex> lock(state_->m);
     state_->attached = attached;
@@ -1462,19 +1485,18 @@ cb::RunControl* ModelRunner::control_of(const std::string& id, cb::Error* error)
         *error = fail(cb::kRunNotFound, "No script of the person is attached to the app now; run.list lists the runs.", "args.run");
         return nullptr;
     }
-    Run* r = s.find(id);
-    if (!r) {
-        *error = fail(cb::kRunNotFound, "There is no run " + id + "; run.list lists the runs.", "args.run");
-        return nullptr;
-    }
-    if (finished(r->entry.state) || !r->conn || r->conn->state() != RunConnection::State::open) {
-        *error = fail(cb::kRunNotReady, "The run " + id + " is " + r->entry.state + " and has no open stream.", "args.run");
-        return nullptr;
-    }
-    // Only this link has the right to control: a person can attach the link that watches.
-    if (s.attached && r->link == s.attached_link && s.app_control) return s.app_control;
-    s.attach_next = r->link;   // the app switches to it at its next frame
-    return r->control.get();
+    Run* r = s.find_open(id, error);
+    if (!r) return nullptr;
+    return s.controls_shown(*r) && s.app_control ? s.app_control : r->control.get();
+}
+
+cb::Error ModelRunner::show_run(const std::string& id) {
+    if (id == cb::kUserRunId) return {};   // the app shows the script of the person, or there is none
+    std::lock_guard<std::mutex> lock(state_->m);
+    cb::Error error;
+    if (Run* r = state_->find_open(id, &error); r && !state_->controls_shown(*r))
+        state_->attach_next = r->link;   // the app switches to it at its next frame
+    return error;
 }
 
 std::vector<cb::InterventionPoint> ModelRunner::intervention_points(const std::string& id) {

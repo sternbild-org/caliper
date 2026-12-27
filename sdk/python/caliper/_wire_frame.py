@@ -435,7 +435,9 @@ def decode_frame(buf) -> Frame:
             if not isinstance(d, dict):
                 raise WireError("malformed", "section descriptor is not an object")
             name, dt, shape = d.get("name"), d.get("dtype"), d.get("shape")
-            enc = d.get("encoding", 0)
+            enc = d.get("encoding")
+            if enc is None:   # a null optional key means the same as an absent one
+                enc = Encoding.RAW
             if (not isinstance(name, str) or not _is_int(dt) or not _is_int(enc)
                     or not isinstance(shape, list)
                     or not all(_is_int(x) and x >= 0 for x in shape)):

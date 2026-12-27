@@ -1269,8 +1269,9 @@ class _Producer:
             busy = len(ring.pending) > 0
         self._send_replay_failures()
         for p in ready:
-            self.transport.publish(p.view, Slot(0, p.stage.data, p.stage.stats, p.stage.aux,
-                                                p.event), _NetMeta(p))
+            with ring.sending(p.by_pass):
+                self.transport.publish(p.view, Slot(0, p.stage.data, p.stage.stats, p.stage.aux,
+                                                    p.event), _NetMeta(p))
         scenes = ring.__dict__.get("scenes")                        # 3.2 draft
         if scenes is not None and scenes.pump():
             busy = True
@@ -1321,16 +1322,17 @@ class _Producer:
                 if not item.ready():
                     busy = True
                     break
-                h = self.history(st)
-                c_stamps = None
-                if item.stamps:
-                    c_stamps = h._np.empty((item.n, 2), dtype=h._np.int64)
-                    at = 0
-                    for cnt, step, wall in item.stamps:
-                        c_stamps[at:at + cnt, 0] = step
-                        c_stamps[at:at + cnt, 1] = wall
-                        at += cnt
-                h.append(item.buf.numpy()[:item.n], item.stamp_ns, c_stamps)
+                with self.ring.sending(item.by_pass):
+                    h = self.history(st)
+                    c_stamps = None
+                    if item.stamps:
+                        c_stamps = h._np.empty((item.n, 2), dtype=h._np.int64)
+                        at = 0
+                        for cnt, step, wall in item.stamps:
+                            c_stamps[at:at + cnt, 0] = step
+                            c_stamps[at:at + cnt, 1] = wall
+                            at += cnt
+                    h.append(item.buf.numpy()[:item.n], item.stamp_ns, c_stamps)
             q.popleft()
             got = True
         if floats:
@@ -2145,14 +2147,12 @@ class NetServer:
 
         while True:
             ending = self._ending.is_set()
-            t0 = time.thread_time()
             try:
                 busy = p.pump_once()
             except Exception:
                 self.counters["pump_errors"] += 1
                 _log.debug("pump failed", exc_info=True)
                 busy = False
-            self.ring.publish_s += time.thread_time() - t0   # the sender's share of the cadence
             if ending and self._handed_over(busy):
                 try:
                     await self._listener.shutdown()
@@ -2685,8 +2685,10 @@ def hub_stream_url(url: str | None = None) -> str:
             with open(path, encoding="utf-8") as f:
                 info = json.load(f)
         except FileNotFoundError:
-            raise RuntimeError(f"caliper.connect(): no hub runs (no hub file {path}); start one with "
-                               "`caliper serve`, or pass its URL") from None
+            raise RuntimeError(f"caliper.connect(): no file exists at the path of the hub file, {path}. No hub runs, or "
+                               "the hub runs and could not write the file. If no hub runs, start one with `caliper serve`. "
+                               "If the hub runs, pass its URL with the token from your --token-file. If it has no "
+                               "--token-file, start it again with --token-file <file>.") from None
         except (OSError, ValueError) as e:
             raise RuntimeError(f"caliper.connect(): cannot read the hub file {path}: {e}") from None
         token, port = info.get("token"), info.get("port")

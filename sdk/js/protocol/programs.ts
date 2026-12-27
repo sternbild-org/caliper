@@ -181,17 +181,18 @@ export function decodeProgramState(f: Frame): ProgramStateMsg {
 
 // --- 3.2 draft: instances of pieces and RESOURCE (python: _program_instance, Resource) ---
 
-/** The pin of a piece: name ([a-z][a-z0-9_]*, at most PIECE_NAME_MAX bytes), version (1 to PIECE_VERSION_MAX), hash ("sha256:" and 64 lowercase hex digits), and optional from ("library", "workspace" or "inline"). */
-const isPiecePin = (v: unknown) => {
+/** A SCENE_UPDATE library pin has a name and version. The hash is optional. */
+export const isLibraryPin = (v: unknown) => {
   if (!isObj(v)) return false;
   const o = v as Record<string, unknown>;
   return typeof o.name === 'string' && o.name.length > 0 && o.name.length <= PIECE_NAME_MAX && PIECE_NAME_RE.test(o.name)
-    && intIn(1, PIECE_VERSION_MAX)(o.version) && typeof o.hash === 'string' && PIECE_HASH_RE.test(o.hash)
+    && intIn(1, PIECE_VERSION_MAX)(o.version)
+    && (!present(o.hash) || (typeof o.hash === 'string' && PIECE_HASH_RE.test(o.hash)))
     && (!present(o.from) || o.from === 'library' || o.from === 'workspace' || o.from === 'inline');
 };
 
-/** The pin of a library piece in the piece form of SCENE_UPDATE: name and version as in isPiecePin, and hash optional (python: _library_pin). */
-export const isLibraryPin = (v: unknown) => isObj(v) && isPiecePin({ hash: `sha256:${'0'.repeat(64)}`, ...(v as object) });
+/** A PROGRAM instance requires the hash that SCENE_UPDATE can omit. */
+const isPiecePin = (v: unknown) => isLibraryPin(v) && present((v as Record<string, unknown>).hash);
 
 /** One value of "bind": "live:<tensor>" (a tensor name of 1 to TENSOR_NAME_MAX bytes) or "program:<id>/<resource>". */
 const isBinding = (v: unknown) => {

@@ -4,7 +4,7 @@
 #pragma once
 #include "compute/gfx/gfx.h"
 
-#include <caliper/wgsl.h>
+#include "compute/wgsl/include/caliper/wgsl.h"
 
 #include <algorithm>
 #include <cstring>

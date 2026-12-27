@@ -14095,7 +14095,7 @@
         "additionalProperties": false,
         "properties": {
           "run": {
-            "description": "The run to act on: a managed run's id from run.list, or user for the person's own script; the attached script when absent. The app switches to a run it does not show.",
+            "description": "The run to read: a managed run's id from run.list, or user for the person's own script; the attached script when absent. The app keeps the run that it shows.",
             "maxLength": 40,
             "minLength": 1,
             "pattern": "^[a-z0-9-]{1,40}$",
@@ -14150,7 +14150,7 @@
             "type": "array"
           },
           "attached": {
-            "description": "Whether a script is attached to the app.",
+            "description": "Whether a script is connected: the script that the app shows, or the run that the argument run names. The field attached of run.list tells which run the app shows.",
             "type": "boolean"
           },
           "control": {
@@ -14301,7 +14301,7 @@
         ],
         "type": "object"
       },
-      "summary": "Returns the state of the script that the app is attached to: whether one is attached, whether the app may control it and why not, the run's state and step, its parameters with their values, ranges and pending values, and its actions. It changes nothing."
+      "summary": "Returns the state of the script that the app is attached to, or of the run that run names: whether one is attached, whether the app may control it and why not, the run's state and step, its parameters with their values, ranges and pending values, and its actions. It changes nothing."
     },
     {
       "agents": true,
@@ -23751,7 +23751,7 @@
             "type": "string"
           },
           "pending": {
-            "description": "True: the intervention waits for the script's next step.",
+            "description": "True when the request awaits the script.",
             "type": "boolean"
           },
           "point": {
@@ -23766,7 +23766,7 @@
         ],
         "type": "object"
       },
-      "summary": "If review is necessary, command.needs_approval returns the approval ID at once. Read the decision with events.wait and the output with approval.result. Sets one intervention on a point of the attached model, applied at the script's next step through the module hooks. Kinds are ablate, add, scale, clamp, and patch. Steer stays reserved. It lasts until intervene.clear, or from from_step until until_step. The result says it is pending; a run event of change intervene reports the step the script applied it at. intervene.points lists the points."
+      "summary": "If review is necessary, command.needs_approval returns the approval ID at once. Read the decision with events.wait and the output with approval.result. Sets one intervention on a point of the attached model. Kinds are ablate, add, scale, clamp, and patch. Steer stays reserved. The result reports a pending intervention. The script installs the hook at the next step that meets the lower bound from_step, if any. The script removes the intervention when it processes intervene.clear. If set, until_step excludes that step and all later steps. Caliper Py checks for connections that can control the run. If it detects none for 5 seconds, it ends all pending and active interventions. For a managed run, the model runner has a separate connection. Detach in Caliper App leaves interventions in place while that connection can control the run. When the attached app detects a new active intervention, a run event of change intervene reports its step. intervene.points lists the points."
     },
     {
       "agents": true,
@@ -23953,7 +23953,7 @@
                   "type": "string"
                 },
                 "state": {
-                  "description": "pending until the script's next step, active, or ended after until_step.",
+                  "description": "Pending before activation, active while the hook applies, or ended after expiry, controller loss or a hook error.",
                   "enum": [
                     "pending",
                     "active",
@@ -24025,7 +24025,7 @@
         ],
         "type": "object"
       },
-      "summary": "Lists the interventions on the attached model with their points, ops, step ranges and states: pending until the script's next step, active, or ended after their last step. It changes nothing."
+      "summary": "Lists the points, operations, step ranges and states of interventions on the attached model. Each intervention is pending, active or ended. The command changes nothing."
     },
     {
       "agents": false,
