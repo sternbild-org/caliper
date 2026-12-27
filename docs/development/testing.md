@@ -14,6 +14,8 @@ Tests that span modules use `tests/commands/`, `tests/interface/`, `tests/accept
 
 Each module has its own test executable. Use the `module` label to run the module suites.
 
+The build sets `DOCTEST_CONFIG_USE_STD_HEADERS` for doctest in `cmake/Dependencies.cmake`, and doctest then includes the standard stream headers on each platform. A test can thus print each operand that has a stream operator, such as a `std::string_view`. A test file includes `<ostream>` only when the test itself uses a stream.
+
 ### Subjects of Tests
 
 A test proves one of five subjects. A person judges the rest at the demo.
