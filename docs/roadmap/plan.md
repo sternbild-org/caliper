@@ -176,7 +176,7 @@ The member functions of `ImGuiUiBackend` stand in `ui_imgui.cpp`, `ui_imgui_grap
 | Flow Layout | `ui_imgui_flow` (done) | Open rows and columns, and the mark for the same line. The row ends the copies of the column and group functions. The row follows Platform Conditions. | Piece | Owner First |
 | Text Regions | `ui_text_regions` (done) | Region serial, open regions and scroll depths | Piece | Owner First |
 | Field Row | `ui_imgui_field_row` (done) | Open field rows and the last field item. The row ends two copies of the column text. The row follows Platform Conditions. | Piece | Owner First |
-| Sliders and Range | `ui_imgui_sliders` | None. It writes the last field item today. The row ends two copies of the slider body. The row follows Platform Conditions. | Piece | Owner First |
+| Sliders and Range | `ui_imgui_sliders` (done) | None. Field Row owns the last field item. The sliders share one body. The row follows Platform Conditions. | Piece | Owner First |
 | Value Controls | `ui_imgui_controls` (done) | None | Piece | Move |
 | Area Layout | `ui_imgui_area` | Open areas, their order, their children and their links. The row follows Platform Conditions. | Piece | Owner First |
 | Table | `ui_imgui_table` | Open tables and their depth. The row follows Platform Conditions. | Piece | Owner First |
