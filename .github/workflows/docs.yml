@@ -51,6 +51,17 @@ jobs:
       # Fails when any generated reference page drifts from its source definitions.
       - run: python tools/docs/generate_piece_reference.py --check
       - run: python tools/registry/registry.py --check
+      - name: Check Bound Tables
+        env:
+          # Manual runs have no event base. Compare them with the default branch.
+          BASE: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.event.before || github.event.repository.default_branch }}
+        run: |
+          # The shallow checkout can omit the base tree needed for the count.
+          if ! git rev-parse --verify --quiet "${BASE:?}^{commit}" > /dev/null; then
+            git fetch --no-tags --depth=1 origin "$BASE"
+            BASE=$(git rev-parse FETCH_HEAD)
+          fi
+          python tools/docs/bound_tables.py --check --base "$BASE"
       # Fails on broken links/anchors, stale repository paths, or unknown commands, CLI subcommands,
       # or Python symbols across docs, AGENTS.md, CONTRIBUTING.md and README.md.
       - run: python tools/docs/check_doc_references.py
