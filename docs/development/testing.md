@@ -129,6 +129,7 @@ These rules apply to every new and changed test, together with the [Design Rules
 | Caliper Web | `web/test/` | `npm test -w web` and `npm run test:browser -w web` | Pages, audio and WebAssembly integration |
 | Shader and WGSL checks | `tools/shaders/`, `src/gpu/shaders/tests/`, `src/compute/programs/tests/` | `python3 tools/shaders/generate.py --check && python3 tools/shaders/validate_spirv.py` | Verifies generated MSL, SPIR-V, WGSL, and `caliper_wgsl_tests` (`-L wgsl`). |
 | CUDA kernels on the processor | `tests/commands/wgsl_host/` | `ctest --test-dir cmake-build-release -R '^caliper_wgsl_host$'` | Linux only. Needs no GPU and no CUDA toolkit. |
+| GPU programs on Metal | `tests/commands/wgsl_host/` | `ctest --test-dir cmake-build-release -R '^caliper_wgsl_metal$'` | macOS with a Metal device. |
 | CUDA kernels against Vulkan | `tests/commands/wgsl_host/` | `ctest --test-dir cmake-build-release -R '^caliper_wgsl_devices$'` | Linux with CUDA and Vulkan on one GPU. Needs `CALIPER_TEST_VULKAN_CUDA=ON`. |
 
 Run `npm ci` and `npm run typecheck` at the repository root.
@@ -836,7 +837,7 @@ ctest --preset release
 
 A CTest label selects a specific group:
 
-- `gfx`: `caliper_gfx_tests`, `caliper_gfx_views_tests`, `caliper_shader_tests`, and match suites.
+- `gfx`: `caliper_gfx_tests`, `caliper_gfx_views_tests`, `caliper_shader_tests`, `caliper_wgsl_metal`, and match suites.
 - `torch`: `caliper_torch_tests`.
 - `cli`: Command-line tests.
 - `shot`: `caliper shot` runs.
@@ -861,6 +862,12 @@ When you add a program, add it to `programs.toml`. The test writes the programs 
 
 ## Kernel Comparison on the GPU
 
+`caliper_wgsl_metal` runs the cases of `tests/commands/wgsl_host/expected.json` on Metal, through the graphics layer that the app uses. It uses the same WGSL sources, input words, workgroup counts and result checks as the CUDA suite. The Mac and Linux read the same file. Neither device supplies the expected values for the other.
+
+Two programs of that file run only on Linux. WGSL leaves the words of `defined.not_a_number` open, because the conversion of a NaN to an integer gives an indeterminate value. The program `defined.wrong_on_metal` holds the operations that Metal gets wrong, and its comment gives the reason for each one. When a new version of Naga or of macOS corrects an operation, move it to a program that Metal runs.
+
+The Linux suite also generates one program for each ordered pair of six integer operators. It prints the seed for repeat runs. Each program runs on the processor with the sanitizers, on CUDA and on Vulkan. All bits of the three results must agree.
+
 `caliper_wgsl_devices` runs the same programs and inputs on a GPU, once as CUDA kernels and once through Vulkan. The script is `tests/commands/wgsl_host/devices.py`, and the program `devices.cpp` in the same folder uses the graphics layer for both backends. The program writes a pattern to 64 bytes behind each buffer and checks it after each run. The kernels must also give the results of `expected.json` and must not change an input.
 
 Integers must have equal bytes. Numbers of the type `f32` follow the accuracy that WGSL permits:
@@ -870,7 +877,7 @@ Integers must have equal bytes. Numbers of the type `f32` follow the accuracy th
 - A value below the normal range is equal to zero. The depth piece tests such a value against zero, thus its inputs hold none.
 - Two NaN values are equal.
 
-The items of a program with `atomicAdd` are a set, because that function gives their places in any order. Four kernels of the set have no Vulkan result. The compiler of the NVIDIA driver ends the process on `surface-derive`, and the SPIR-V writer refuses `bounds.atomic_output` and `bounds.atomic_exchange`. The program `defined.groups` has 128 threads on its third axis, and Vulkan on this GPU permits 64. The test compares these four kernels with their host form, which is the same text on the processor, by the same rule.
+The items of a program with `atomicAdd` are a set, because that function gives their places in any order. Five kernels of the set have no Vulkan result. The compiler of the NVIDIA driver ends the process on `surface-derive`, and the SPIR-V writer refuses `bounds.atomic_output` and `bounds.atomic_exchange`. The program `defined.groups` has 128 threads on its third axis, and Vulkan on this GPU permits 64. WGSL leaves the words of `defined.not_a_number` open. The test compares these five kernels with their host form, which is the same text on the processor, by the same rule.
 
 ## Chat Captures
 
