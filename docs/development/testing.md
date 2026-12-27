@@ -337,12 +337,14 @@ The build makes the `hello_world` instrument and `throwing_instrument` first, be
 
 ## Pixel-Exact Graphics Suite
 
-`caliper_gfx_tests` checks the path from a tensor to a texture and the scene core. It needs a graphical session because it opens a hidden window. The cases in `tests/interface/gfx/platform/gfx_tensor_bridge_mac.cpp` and `tests/interface/gfx/platform/gfx_tensor_bridge_win.cpp` compare GPU pixels with a CPU reference.
+`caliper_gfx_tests` checks the path from a tensor to a texture and the scene core. It needs a graphical session because it opens a hidden window. The cases in `tests/interface/gfx/platform/gfx_tensor_bridge_mac.cpp` and `tests/interface/gfx/platform/gfx_tensor_bridge_linux_win.cpp` compare GPU pixels with a CPU reference.
 
 The suite runs on the backend that the platform offers:
 
 - Metal runs on macOS when a Metal device is present. It also covers the device paths, built from raw `MTLBuffer` allocations: the compute path for `f32` with a lookup table, the blit path for `u8`, stream-ordered updates, and imported allocations.
-- Vulkan runs on Windows with the CPU-staged path. Cases that need CUDA hardware run only when a CUDA device is present.
+- Vulkan runs on Windows and Linux with the CPU-staged path. Cases that need CUDA hardware run only when a CUDA device is present. They cover direct updates, `alloc_shared` and imported allocations on both platforms. The Windows cases add the buffer path. The Linux cases hold a CUDA stream until the test opens it, thus they prove that no call waits for the stream, and they check the copy counters.
+
+A change of the Vulkan code on Linux also needs one manual run with the Khronos validation layer. No CTest entry starts it. Set `VK_INSTANCE_LAYERS=VK_LAYER_KHRONOS_validation`, `VK_LAYER_VALIDATE_SYNC=1` and `VK_LAYER_ENABLE_MESSAGE_LIMIT=false`, because the layer otherwise hides each message after its tenth report. Then run `caliper_gfx_tests -tc="gfx/Vulkan*,gfx/Linux*"`. Compare each message with the [known false messages](platform-and-memory.md#messages-of-the-validation-layer). Each other message is a fault.
 
 ### Renderer Core Rows
 
@@ -776,16 +778,50 @@ End every GPU test binary with `CALIPER_GPU_TEST_MAIN()` instead of `DOCTEST_CON
 ## Test Hooks
 
 Both scripted drivers accept `press <control>`. For example, `press bar:save` activates Save when the page draws it in the enabled state.
-The control handles the press in that draw. An absent or disabled control keeps the step pending without a time limit.
+The control handles the press in that draw.
 The step uses no rectangle or pointer event. For a text field, use `press <field>` before `type <text>`. Use `key <chord>` for a keyboard shortcut.
 The launch of the MNIST demo starts no run. `press page:run` starts it, and the same name gives the control after a run ends, when its label is **Run Again**. `press page:stop` stops a live run.
 If the app refuses a scripted MNIST launch or run, the blueprint driver stops with `MNIST launch refused`.
+
+A `press` step waits while the app has open work, and it stops the script when the app is at rest without the control. The rule is `ControlPress::answer()` in `src/runtime/ui/control_press.h`, and both drivers use it. The app is at rest when all of these facts are true after a draw:
+
+- The app has no open work.
+- ImGui holds no input of the script and no popup that it did not draw yet.
+- The draw shows the same page, controls and work as the draw before it.
+
+The rule reads no clock and counts no frames. A panel piece draws on a worker, and the worker reports the controls of each frame that it publishes. Thus a panel is open work for a control with the prefix `ui:`, until two of its frames in sequence have the same controls. Both frames must start after the end of the other open work. A stopped panel and a panel with an error are not open work.
+
+The error names the step and the control. If the page does not have the control, the error also names the controls of the page. If the page draws the control, the error says what holds it back: it is disabled, outside the visible area or behind another window.
+
+`open_work()` in `src/app/builder/open_work.h` lists the open work. When the open work of a waiting step changes, the log names the step and the work, for example `press page:run: waits for the open of an instrument`.
+
+| Open Work | Owner |
+|---|---|
+| The job, with its label | The Jobs tray, which shows the jobs of the app and of the session |
+| A command job, a queued command | The command jobs and the command queue of the session |
+| The command script | `AppSession`, for the script in `CALIPER_COMMAND_SCRIPT` |
+| A page change | `CaliperApp`, which leaves a page after the frame |
+| The layout of the page | The page and its Jobs tray |
+| The open of the workspace, of a project, of an instrument or of a stream | `AppSession` and `CaliperApp` |
+| The list of recent projects | The worker that writes the list |
+| The start of a run | `CaliperApp`, from the press of Run until the run is attached or ends |
+| The stop of a run | The runner, from the press of Stop until the process of the run ends |
+| A request of the agent settings, a setup action | `AgentSettings` |
+| The check of the Python of a demo | `DemoFeatureProbe` |
+| The page cover | The blueprint runtime. It holds only a control that the page draws |
+| The panel, with its name | The worker of the panel, for a control with the prefix `ui:` |
+
+Add each new kind of work that can change the controls of a page to this list and to `open_work()`. Without it, a step can stop too early.
+A live stream, a training run, an agent and an open approval are not open work, because only something outside the app ends them. If a control comes with such an event, wait for the event before the `press` step.
+App work that never ends keeps the step open. The log then names that work.
 
 Separate steps with `;`. Wait for a published state, such as `page blueprint`, `pane focus rows` or `state paused`.
 Use `catalog <id>` to wait for a live source in the session catalog.
 Each driver reads the state from the last complete draw because a command can end before the next input pass.
 Keep pointer steps such as `click`, `menu`, `drag` and `select` in interface tests of input.
 A pointer step can depend on layout because the Jobs tray can move a target between draws.
+
+In the live driver, `click`, `set` and `toggle` act only on an enabled control of the run bar. If the control stays disabled, the step stops the script. The error then gives the reason that the bar shows in the tooltip of the control. To check an expected refusal, use `disabled <control>`, for example `disabled pause`. This step waits until the bar draws the control as disabled. It writes the reason to the log, and the script goes on.
 
 Several test-only environment variables control scripted UI input, approval decisions, Python checks, and frame logging. The user page [Folders and Environment](../reference/folders-and-environment.md) omits these hooks:
 

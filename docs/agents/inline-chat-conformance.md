@@ -67,14 +67,14 @@ CALIPER_CONFORMANCE_REAL=1 caliper-agent-conformance --python <python> --preset 
 
 | Option | Meaning |
 |---|---|
-| `--preset <id>`, or `--provider claude\|openai-compatible` with `--base-url <url>` | The provider, as for the agent. The Claude preset runs Claude Haiku 5.5 unless `--model` names another |
+| `--preset <id>`, or `--provider claude|openai-compatible` with `--base-url <url>` | The provider, as for the agent. The Claude preset runs Claude Haiku 5.5 unless `--model` names another |
 | `--model <id>` | The model name, as the server reports it |
 | `--real` | Run against a hosted provider or another machine. This is the only mode without the offline switch. It also requires `CALIPER_CONFORMANCE_REAL=1` and never runs in automated tests |
 | `--runs <n>` | Runs per task, up to 10. A missing or nonpositive count selects 1 for scripted runs and 3 otherwise. |
 | `--tasks 1,2,...` | Only these tasks |
 | `--timeout <seconds>` | Stall timeout in seconds (300 by default). The suite also checks elapsed time when the event wait returns without an event. |
 | `--server <text>`, `--quantization <text>` | Server name and version, plus model quantization, for the result file |
-| `--scripted pass\|fail` | Replay scripted task answers instead of calling a model, to test the suite itself |
+| `--scripted pass|fail` | Replay scripted task answers instead of calling a model, to test the suite itself |
 
 The program prints the paths of its two result files. The program exits with 2 for bad usage and 1 for setup or output errors. A failed task, including a failed agent start, can give a failed verdict with exit status 0.
 
