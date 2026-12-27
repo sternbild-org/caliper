@@ -130,6 +130,8 @@ def regions(root: Path) -> Table:
         return f"{(share * 100).normalize():f} %"
 
     sizes = defaults(metrics)
+    # The blueprint page divides one column between Properties and the chat.
+    upper_share = defaults(column)["upper_share"]
     rows = []
     for declaration in re.findall(r"\bBlueprintRect\s+([^;]+);", rectangles):
         for member in identifiers(declaration):
@@ -145,10 +147,10 @@ def regions(root: Path) -> Table:
                 region = "Blueprint text"
                 size = f"{percent(sizes['strip_share'])} of the center height, at least {lines:g} lines"
             elif member == "properties":
-                size = f"{percent(defaults(column)['upper_share'])} of the right column with Chat open"
+                size = f"{percent(upper_share)} of the right column with Chat open"
             elif member == "chat_rect":
                 region = "Side chat"
-                size = f"{percent(sizes['chat_share'])} of the right column"
+                size = f"{percent(1 - upper_share)} of the right column"
             rows.append((region, size))
     return Table(("Region", "Default Size"), rows, [layout, chat, palette])
 
