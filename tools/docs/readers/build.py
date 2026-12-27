@@ -307,6 +307,13 @@ def read(name: str, root: Path) -> Table:
         with (root / packages.PYPROJECT_REL).open("rb") as source:
             extras = tomllib.load(source)["project"]["optional-dependencies"]
         return Table(("Extra",), [(f"[{key}]",) for key in extras], [packages.PYPROJECT_REL], code={"Extra"})
+    if name == "conformance options":
+        source = "tests/commands/conformance_main.cpp"
+        text = (root / source).read_text(encoding="utf-8")
+        # Read the adjacent string literals of the usage declaration only.
+        usage, = re.findall(r'^const char\* kUsage\s*=((?:\s*"(?:[^"\\]|\\.)*")+);', text, re.M)
+        flags = re.findall(r"--[\w-]+", usage)
+        return Table(("Option",), [(flag,) for flag in flags], [source], code={"Option"})
     if name == "tasks":
         source = "src/agent/sidecar/conformance/tasks.json"
         tasks = json.loads((root / source).read_text(encoding="utf-8"))["tasks"]
