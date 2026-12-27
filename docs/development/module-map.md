@@ -98,6 +98,8 @@ In `src/app/builder/`, `builder_port.h` defines how the pane reads the document 
 
 `builder_selection.cpp` tracks the selected row, column and focus. It maps proposed names to blueprint sources after an edit.
 
+`builder_piece_list.cpp` requests a workspace scan and discards replies for older files. The result revision changes only when the rows change.
+
 `builder_pane_pieces.cpp` submits piece commands and reports a source or a workspace change to the dialog.
 
 `builder_piece_dialog.cpp` keeps the pin, fork name, manifest and source files for the active piece action.

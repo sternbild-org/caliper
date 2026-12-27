@@ -73,6 +73,7 @@
 #include "app/builder/builder_gesture.h"
 #include "app/builder/builder_inputs.h"
 #include "app/builder/builder_selection.h"
+#include "app/builder/builder_piece_list.h"
 #include "app/builder/builder_pane_pieces.h"
 #include "app/builder/builder_piece_dialog.h"
 #include "app/builder/builder_save.h"
@@ -411,8 +412,6 @@ private:
     bool refuse(caliper_builder::Error e);
     bool blocked();
     void reread();
-    // Poll the workspace worker without blocking the frame.
-    void update_piece_list();
     bool finish_piece_command();
     void piece_item(const std::string& name);
     void rebuild_rows();
@@ -431,13 +430,9 @@ private:
 
     std::optional<caliper_builder::OpenBlueprint> open_;
     uint64_t seen_version_ = ~uint64_t(0);
-    uint64_t seen_piece_files_ = ~uint64_t(0);
     std::shared_ptr<const caliper_builder::FrameCatalog> catalog_;
-    bool pieces_dirty_ = true;
-    std::optional<std::future<caliper_builder::CommandResult>> piece_list_;
+    BuilderPieceList piece_list_;
     BuilderPieceCommands piece_commands_;
-    nlohmann::json pieces_;                              // Last successful piece.list result.
-    std::uint64_t pieces_revision_ = 0;
     BuilderSources sources_;
     BuilderSelection selection_;
     std::vector<std::string> fresh_;

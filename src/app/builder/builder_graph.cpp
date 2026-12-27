@@ -78,7 +78,7 @@ std::optional<GraphEdit> BuilderGraph::delete_selection(const NodeEditorSelectio
 }
 
 BuilderGraph BuilderPane::graph_edits() const {
-    return {open_->blueprint, pieces_, *port_, sources(), selection_.panel()};
+    return {open_->blueprint, piece_list_.pieces(), *port_, sources(), selection_.panel()};
 }
 
 bool BuilderPane::run_graph_plan(GraphEdit edit, const std::string& merge) {

@@ -75,7 +75,7 @@ bool BuilderPane::finish_piece_command() {
     if (!reply) return false;
     if (!reply->ok) return refuse(std::move(reply->error));
     if (piece_commands_.reading()) piece_dialog_.set_source(std::move(reply->result().at("piece")));
-    else pieces_dirty_ = true;
+    else piece_list_.invalidate();
     return true;
 }
 

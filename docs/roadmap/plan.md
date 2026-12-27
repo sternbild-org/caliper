@@ -445,7 +445,7 @@ Demo Checkout and Demo Environment each supply one operation for both installati
 | Item Rectangles | `builder_items` (done) | Rectangles of the bar, pane and graph for one frame | Frame | Owner First |
 | Edit Replies | `builder_inputs` (done) | Pending edits, commands sent, their origin and last error | Frame | Owner First |
 | Pane Selection | `builder_selection` (done) | Row, column, panel and source focus, last page focus and proposed source names | Frame | Owner First |
-| Piece List | `builder_piece_list` | Scan request, last result and revisions of the files and result | Frame | Owner First |
+| Piece List | `builder_piece_list` (done) | Scan request, last result and revisions of the files and result | Frame | Owner First |
 | Piece Commands | `builder_pane_pieces` (done) | Request and result until the dialog takes the result | Frame | Owner First |
 | Piece Dialog | `builder_piece_dialog` (done) | Pin, action, fork name, editable files and manifest | Frame | Owner First |
 | Piece Dialog View | `builder_piece_dialog_draw` (done) | None. The view returns each action to the dialog. | Frame | Owner First |

@@ -305,7 +305,7 @@ void BuilderPane::draw_body(const ImRect& area, BlueprintRuntime& runtime, const
     const bool graph_enabled = node_editor_enabled();
     if (graph_enabled) {
         const auto bar = d.graph.bar(L.canvas, look, graph_mode(), open_ ? &*open_ : nullptr,
-                                     pieces_, pieces_revision_, *port_, d.items);
+                                     piece_list_.pieces(), piece_list_.revision(), *port_, d.items);
         if (bar.set_graph_mode) set_graph_mode(bar.next_graph_mode);
         if (bar.reset_view) d.graph.reset_view();
         if (bar.open_add_menu) d.graph.open_add(d.items);
@@ -473,9 +473,9 @@ void BuilderPane::draw_body(const ImRect& area, BlueprintRuntime& runtime, const
             [this] { draw_piece_actions(); },
             [this] { open_file_prompt(); },
             [this](const std::string& key, float x, float w) { inspector_.widget_under(key, x, w); }};
-        const BuilderPalette palette{*this, inspector_.hooks(), pieces_, piece_commands_, canvas_input_,
+        const BuilderPalette palette{*this, inspector_.hooks(), piece_list_.pieces(), piece_commands_, canvas_input_,
                                      d.frame.look(), d.frame.metrics(), d.items, d.fields, actions};
-        palette.draw_sources(L.sources, piece_list_.has_value());
+        palette.draw_sources(L.sources, piece_list_.pending());
         palette.draw_primitives(L.primitives);
     }
     if (L.right)
@@ -536,7 +536,7 @@ void BuilderPane::draw_graph(const BlueprintRect& rect) {
             cb.catalog_ids.push_back(r.catalog);
         }
     }
-    d.graph.draw(rect, d.frame.look(), open_ ? &*open_ : nullptr, pieces_, pieces_revision_, selection_, cb, d.items);
+    d.graph.draw(rect, d.frame.look(), open_ ? &*open_ : nullptr, piece_list_.pieces(), piece_list_.revision(), selection_, cb, d.items);
 }
 
 BuilderGraphView* BuilderPane::graph_view() {

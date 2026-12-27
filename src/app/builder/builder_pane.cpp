@@ -110,11 +110,12 @@ void BuilderPane::update() {
         reread();
     }
     const uint64_t files = options_.piece_files_revision ? options_.piece_files_revision() : v;
-    if (files != seen_piece_files_) {
-        seen_piece_files_ = files;
-        pieces_dirty_ = true;
+    const auto revision = piece_list_.revision();
+    if (auto error = piece_list_.update(*port_, files)) inputs_.set_error(std::move(*error));
+    if (revision != piece_list_.revision()) {
+        rebuild_rows();
+        invalidate_caches();
     }
-    update_piece_list();
 }
 
 std::string BuilderPane::fresh_loader(const std::string& catalog) const {
@@ -133,36 +134,12 @@ bool BuilderPane::open_file_prompt() {
     return true;
 }
 
-void BuilderPane::update_piece_list() {
-    if (piece_list_ && pieces_dirty_) {
-        if (piece_list_->wait_for(std::chrono::seconds(0)) != std::future_status::ready) return;
-        // A newer workspace revision needs another scan before these rows can be shown.
-        piece_list_.reset();
-    }
-    if (!piece_list_ && pieces_dirty_) {
-        pieces_dirty_ = false;
-        piece_list_ = port_->submit(invocation("piece.list", json::object()));
-    }
-    if (!piece_list_ || piece_list_->wait_for(std::chrono::seconds(0)) != std::future_status::ready) return;
-    auto reply = piece_list_->get();
-    piece_list_.reset();
-    if (!reply.ok) {
-        inputs_.set_error(std::move(reply.error));
-        return;
-    }
-    if (pieces_ == reply.result()) return;
-    pieces_ = reply.result();
-    ++pieces_revision_;
-    rebuild_rows();
-    invalidate_caches();
-}
-
 void BuilderPane::reread() {
     std::optional<cb::OpenBlueprint> next = port_->open_blueprint();
     const bool changed = !next != !open_ || (next && open_ && next->text != open_->text);
     if (changed && (!next || !open_ || next->blueprint.pieces != open_->blueprint.pieces ||
                     next->blueprint.programs != open_->blueprint.programs))
-        pieces_dirty_ = true;
+        piece_list_.invalidate();
     const std::string before = open_ ? open_->text : std::string();
     const std::optional<std::string> id_before = open_ ? open_->id : std::nullopt;
     open_ = std::move(next);
@@ -184,7 +161,7 @@ void BuilderPane::reread() {
 }
 
 void BuilderPane::rebuild_rows() {
-    sources_.rebuild(open_ ? &open_->blueprint : nullptr, blueprint_shapes_, catalog_.get(), pieces_);
+    sources_.rebuild(open_ ? &open_->blueprint : nullptr, blueprint_shapes_, catalog_.get(), piece_list_.pieces());
 }
 
 void BuilderPane::select(const std::string& key, const std::string& column) {
