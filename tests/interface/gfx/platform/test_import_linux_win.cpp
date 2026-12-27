@@ -1,5 +1,5 @@
 // Bridge v1.2 imported-allocation rows. Hardware-gated like the CUDA rows of
-// gfx_tensor_bridge.cpp PLUS cudadrv::vmm_api() presence (VMM shareable handles need a
+// gfx_tensor_bridge_linux_win.cpp PLUS cudadrv::vmm_api() presence (VMM shareable handles need a
 // CUDA 10.2+ driver; a missing table skips, never fails). The block's handle has the
 // type of the OS (support/gfx/cuda_block.h).
 #include "support/gfx/backend.h"
