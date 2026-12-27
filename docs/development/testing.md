@@ -668,7 +668,7 @@ The browser applies each snapshot to the WebAssembly module. For the active dash
 
 Both comparisons apply the same color and alpha rule to interior pixels in each region. Both hosts draw text with ImGui, and the tests include text pixels. The tests report edge differences and the share of identical pixels. The `macos-long` job keeps these metrics and the failure captures.
 
-On the DGX Spark, both native tools use Vulkan. The CTest entry `caliper_instrument_page_parity` runs both browser specs on SwiftShader after the tools write their captures. The same [color rule](#draw-parity) applies to both platforms. Missing captures or WebAssembly views fail the comparison. The metrics and pictures go to `tests/page_parity/shots` in the build folder.
+On the DGX Spark, both native tools use Vulkan. The CTest entry `caliper_instrument_page_parity` runs both browser specs on SwiftShader after the tools write their captures. The same [color rule](#draw-parity) applies to both platforms. Missing captures or WebAssembly views fail the comparison. The browser writes its metrics and pictures to `<build>/tests/page_parity/shots`.
 
 ### Dashboard Viewer Acceptance
 
