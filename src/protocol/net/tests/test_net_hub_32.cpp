@@ -1073,6 +1073,26 @@ TEST_CASE("net/hub 3.2: PROGRAM and PROGRAM_STATE are forwarded with the viewers
     CHECK(late_none->all<wire::ProgramState>().empty());
 }
 
+TEST_CASE("net/hub 3.2: the refusal of a PROGRAM reaches its viewer with the viewer's own request id") {
+    Runner h(size_t(1) << 30, true);
+    World32 w;
+    auto p = cap_producer(w, h, kProgramCaps);
+    auto a = scene_viewer(w, h, kProgramCaps);
+    auto b = scene_viewer(w, h, kProgramCaps);
+    a->send(program_remove(7));
+    REQUIRE(w.until([&] { return p->programs.size() == 1; }));
+    wire::Error refusal;
+    refusal.code = CALIPER_NET_ERR_FORBIDDEN;
+    refusal.message = "this server does not allow control";
+    refusal.in_reply_to = CALIPER_NET_MSG_PROGRAM;
+    refusal.request_id = p->programs[0].request_id;
+    p->send(refusal);
+    REQUIRE(w.until([&] { return error_for(*a, CALIPER_NET_MSG_PROGRAM, 7) != nullptr; }));
+    CHECK(error_for(*a, CALIPER_NET_MSG_PROGRAM, 7)->code == CALIPER_NET_ERR_FORBIDDEN);
+    CHECK(error_for(*a, CALIPER_NET_MSG_PROGRAM, 7)->message == refusal.message);
+    CHECK(b->last<wire::Error>() == nullptr);
+}
+
 TEST_CASE("net/hub 3.2: a viewer without programs gets ERROR unsupported for PROGRAM") {
     Runner h(size_t(1) << 30, true);
     World32 w;

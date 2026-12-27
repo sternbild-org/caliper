@@ -16,7 +16,7 @@ The table names the operation that needs a command in that case.
 | Action | Place of State Change | Command or Direct Operation | Callers |
 |---|---|---|---|
 | Launch from a row, Enter or the command line | `instruments.cpp`, `launch_from_landing` and `launch_instrument` | `app.launch` by manifest ID in an open session. Direct launch before a session. | Window. Caliper API and agents use the command. |
-| Automatic launch at startup | `application.cpp`, `launch_instrument` before session startup | Direct launch by index | Window |
+| Automatic launch at startup | `application.cpp`, `initialize`, and `instruments.cpp`, `note_blueprint_instruments` | Direct launch by index for ordinary instruments. Demo instruments use the Home action after the feature check. | Window |
 | Launch through the instrument route | `src/app/api/api_server.cpp`, `Route::Launch` | `app.launch`. The app opens a session first if none is open. | Caliper API and agents |
 | Restart a quarantined library | `instruments.cpp`, `restart_instrument` | Direct unload and restart | Window |
 | Open a saved instrument or select its tab | `instruments.cpp`, `request_blueprint_open`, and `frame_loop.cpp`, `finish_tab_input` | `instrument.open` | Window, Caliper API and agents |

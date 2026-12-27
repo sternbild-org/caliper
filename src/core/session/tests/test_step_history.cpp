@@ -15,7 +15,10 @@
 #include <cstring>
 #include <limits>
 #include <map>
+#include <numeric>
+#include <random>
 #include <string>
+#include <thread>
 #include <vector>
 
 #include "support/scoped_env.h"
@@ -1172,4 +1175,103 @@ TEST_CASE("backfill after a live snapshot does not restart the run") {
     h.append_view("live:act", 2, filled({2, 10}, 2));
     CHECK(h.epoch() == epoch);
     CHECK(h.window("live:act", 4, 8).size() == 2);
+}
+
+TEST_CASE("the list of the kept steps has the steps of the rings after each change, and an old list stays as it was") {
+    // `deep` keeps each step, `short` loses its oldest one, and the resource thins its versions.
+    const blueprint::Blueprint s = parse(std::string(kHead) +
+                                         "[[source]]\nid = \"deep\"\ncatalog = \"live:deep\"\nhistory = 65536\n"
+                                         "[[source]]\nid = \"short\"\ncatalog = \"live:short\"\nhistory = 12\n");
+    blueprint::Program draw;
+    draw.id = "draw";
+    draw.piece = blueprint::PieceRef{"points", 1, "sha256:0", blueprint::PieceFrom::library};
+    StepHistory h;
+    h.retain_programs({draw});
+    h.configure(s, "chart");
+    std::mt19937 choice(7);   // a fixed seed, thus each run makes the same changes
+    std::vector<std::pair<KeptSteps, std::vector<std::int64_t>>> old;
+    std::int64_t step = 0;
+    for (int change = 0; change < 600; ++change) {
+        const std::int64_t earlier = step - static_cast<std::int64_t>(choice() % 30);
+        switch (choice() % 9) {
+            case 0: h.append("live:short", step, filled({1}, float(change))); break;    // the newest step again
+            case 1: h.append("live:deep", earlier, filled({1}, float(change))); break;  // a late step
+            case 2: h.append("live:short", earlier, filled({1}, float(change))); break;
+            case 3: h.series_events("live:deep", 4, {{{earlier, std::nullopt}}}, {}, {}, h.epoch()); break;
+            case 4: h.select_run(choice() % 8 ? h.run() : h.run() == "a" ? "b" : "a"); break;
+            case 5: {
+                ResourceVersion v;
+                v.step = step;
+                v.bytes = std::make_shared<const std::vector<std::uint8_t>>(4);
+                h.append_resource("draw", "points", 5, {}, std::move(v));
+                break;
+            }
+            default:
+                step += 1 + static_cast<std::int64_t>(choice() % 3);
+                h.append("live:deep", step, filled({1}, float(change)));
+                if (choice() % 2) h.append("live:short", step, filled({1}, float(change)));
+        }
+        const KeptSteps kept = h.kept_steps();
+        // A copy of the history makes its list from nothing.
+        REQUIRE(kept == h.clone()->kept_steps());
+        if (!old.empty()) CHECK((kept.version() == old.back().first.version()) == (kept == old.back().first));
+        old.emplace_back(kept, std::vector<std::int64_t>(kept.begin(), kept.end()));
+    }
+    for (const auto& [list, steps] : old) CHECK(list == steps);
+}
+
+TEST_CASE("a read of the kept steps goes over the new steps only, at each length of the list") {
+    const blueprint::Blueprint s = parse(std::string(kHead) +
+                                         "[[source]]\nid = \"loss\"\ncatalog = \"live:loss\"\nhistory = 65536\n"
+                                         "[[source]]\nid = \"act\"\ncatalog = \"live:act\"\nhistory = 64\n");
+    for (const std::int64_t n : {1000, 65535}) {
+        CAPTURE(n);
+        StepHistory h;
+        h.configure(s);
+        const TensorData value = filled({1}, 1);
+        const auto put = [&](std::int64_t step) {
+            h.append("live:loss", step, value);
+            h.append("live:act", step, value);
+        };
+        const auto visits = [&] {
+            const std::uint64_t before = h.visited_steps();
+            const KeptSteps kept = h.kept_steps();
+            return std::make_pair(h.visited_steps() - before, kept);
+        };
+        for (std::int64_t i = 0; i < n; ++i) put(i);
+        const KeptSteps first = visits().second;
+        CHECK(first.size() == static_cast<std::size_t>(n));
+        CHECK(visits().first == 0);
+        CHECK(visits().second.version() == first.version());
+        // Each new step is one step of both sources. The step that `act` drops is one more, which `loss` still has.
+        put(n);
+        const auto [grown, second] = visits();
+        CHECK(grown == 3);
+        CHECK(second.back() == n);
+        CHECK(first.back() == n - 1);
+        // The list moved to a block with free space. The next step goes into that space.
+        put(n + 1);
+        const auto [added, third] = visits();
+        CHECK(added == 3);
+        CHECK(third.back() == n + 1);
+        CHECK(third.end() == second.end() + 1);
+    }
+}
+
+TEST_CASE("a thread reads a list of kept steps while the history adds to the same block") {
+    StepHistory h;
+    h.configure(parse(std::string(kHead) + kSeriesBlueprint));
+    for (std::int64_t i = 0; i < 1001; ++i) {
+        h.append("live:loss", i, filled({1}, 1));
+        h.kept_steps();
+    }
+    const KeptSteps kept = h.kept_steps();
+    std::int64_t sum = 0;
+    std::thread reader([&] { sum = std::accumulate(kept.begin(), kept.end(), std::int64_t(0)); });
+    h.append("live:loss", 1001, filled({1}, 1));
+    const KeptSteps next = h.kept_steps();
+    reader.join();
+    CHECK(sum == 500500);
+    CHECK(next.begin() == kept.begin());
+    CHECK(next.size() == 1002);
 }

@@ -1748,8 +1748,8 @@ def serve(port: int = 0, *, control: bool = True):
     Args:
         port (int): TCP port on 127.0.0.1. 0 lets the system choose a free port.
         control (bool): Whether a viewer with the right to control may pause the run, change
-            parameters and run actions ([Controls](run-control-calls.md#controls)). `False` shows them
-            read-only in every viewer.
+            parameters and run actions ([Controls](run-control-calls.md#controls)). `False` refuses
+            them from every viewer, also through a hub.
 
     Returns:
         NetServer: The running server. It works as a context manager that closes it.
@@ -1779,10 +1779,10 @@ def connect(url: str | None = None):
 
     Args:
         url (str | None): The stream URL of the hub with its token,
-            `ws://127.0.0.1:<port>/v3/stream?token=<token>`, or the viewer link that the hub
-            prints. `None` reads `CALIPER_HUB_URL`, then the hub file: `CALIPER_HUB_FILE`, or
-            `hub.json` in the app-data folder (`~/Library/Application Support/Caliper/hub.json`
-            on macOS).
+            `ws://127.0.0.1:<port>/v3/stream?token=<token>`, or the link `url` of its hub file.
+            The link that the hub prints only watches, and the hub refuses it here. `None` reads
+            `CALIPER_HUB_URL`, then the hub file: `CALIPER_HUB_FILE`, or `hub.json` in the
+            app-data folder (`~/Library/Application Support/Caliper/hub.json` on macOS).
 
     Returns:
         HubConnection: The connection to the hub.

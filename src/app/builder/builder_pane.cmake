@@ -76,6 +76,7 @@ if(BUILD_TESTS AND TARGET doctest::doctest)
         ${_pane_dir}/tests/test_builder_pane.cpp
         ${_pane_dir}/tests/test_builder_pane_layout.cpp
         ${_pane_dir}/tests/test_builder_text.cpp
+        ${_pane_dir}/tests/test_builder_transforms.cpp
         ${_pane_dir}/tests/test_builder_shot.cpp)
     # caliper_catalog_providers (added later, with the same session library):
     # the metrics of a real MetricsStore in Sources, grouped by run.

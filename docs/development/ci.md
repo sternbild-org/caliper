@@ -81,7 +81,7 @@ The `macos-long` job uploads the parity metrics. On failure it also uploads the 
 
 Open the summary of the Build workflow for a native pull request. The `reach` job publishes a table of presets and tests. Each row names the job or the [local gate](testing.md#local-test-selection) that selects the item. The job log gives the result of a run.
 
-The jobs `macos-release`, `macos-long`, `windows` and `linux` each run `tools/ci/check_reach.py record` with their build folder. Each job saves the CTest registrations, compilation units and JUnit results for the same revision. CTest supplies the executable paths, including targets that a Python driver starts. The `macos-release` job also reads the preset inheritance and the commands in the workflows. It asks pytest, unittest and Playwright to collect the tests. The browser check applies the workspace, project and tag filters of each job.
+The jobs `macos-release`, `macos-long`, `windows` and `linux` each run `tools/ci/check_reach.py record` with their build folder. Each job saves the CTest registrations, compilation units and JUnit results for the same revision. CTest supplies the executable paths, including targets that a Python driver starts. The `macos-release` job also reads the preset inheritance and the commands in the workflows. It asks pytest and Playwright to collect the tests, and it reads the unittest cases from the source. Thus a change of only docs cannot add a package to the native job. The browser check applies the workspace, project and tag filters of each job.
 
 Download the four `inventory-*` artifacts into one folder to repeat the check. Run `python tools/ci/check_reach.py report FOLDER` at the same revision. The report checks the inventory against tracked test sources and CMake registrations. It fails if a preset or test has no job or local gate. A missing software dependency fails the native job. A hardware skip gives a local GPU row and no hosted pass.
 
@@ -298,7 +298,7 @@ It counts each directive once, even when a condition spans lines or names more t
 An OS suffix on a file name gives no exemption because shared folders must stay independent of the OS.
 
 Every include and import must pass, and those checks have no exceptions.
-The platform check rejects a condition that the base does not have, because [Enforced Boundaries](../roadmap/plan.md#enforced-boundaries) still removes the present ones.
+The platform check rejects a condition that the base does not have. No condition remains, and the last item of [Enforced Boundaries](../roadmap/plan.md#enforced-boundaries) removes the comparison with the base.
 It counts the uses of the text of each condition at the base commit and in the tree, and it fails when a count rises.
 The path is not part of the count, thus a move, a split or a removal passes with no other edit.
 The message names each new condition and the files that gained a use.

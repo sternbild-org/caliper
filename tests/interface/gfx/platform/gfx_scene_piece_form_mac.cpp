@@ -1,7 +1,9 @@
+// The piece form of a scene on Metal: a part that arrives as piece resources draws the same pixels
+// and gives the same picks as the same part in a scene update without them. The test thread owns the
+// scenes and their Metal backends. A missing device reports a GPU skip.
 #include <doctest/doctest.h>
-#include "../../support/gpu_skip.h"
+#include "support/gpu_skip.h"
 
-#ifdef CALIPER_HAVE_METAL
 #import <Metal/Metal.h>
 #include "compute/gfx/metal_backend.h"
 #include "gpu/shaders/generated/programs_metal.h"
@@ -125,4 +127,3 @@ TEST_CASE("gfx/Metal scene piece resources: every part matches the recording con
         }
     }
 }
-#endif
