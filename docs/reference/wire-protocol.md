@@ -390,15 +390,17 @@ The folder `tests/support/fixtures/wire_v3` holds test data that every codec imp
 - **Caliper Py (`caliper`):** `sdk/python/caliper/_wire.py`, `sdk/python/caliper/_wire_frame.py`, `sdk/python/caliper/_wire_messages.py`, `sdk/python/caliper/_wire_dataview.py`, `sdk/python/caliper/_wire_controls.py`, `sdk/python/caliper/_wire_scenes.py`, `sdk/python/caliper/_wire_programs.py`, and `sdk/python/caliper/_wire_recordings.py`.
 - **Caliper JS** uses `sdk/js/protocol/` for `codec.ts`, `frame.ts`, `messages.ts`, `controls.ts`, `param-text.ts`, `scenes.ts`, `programs.ts` and `timelines.ts`.
 
+<!-- BEGIN checked wire_frames fixture-layout -->
 | File | Contents |
 |---|---|
 | `<name>.bin` | The bytes of one frame of a 3.0 sender, with minor 0 in its header |
 | `<name>.json` | What a decoder must find: the header fields, `section_lengths`, `meta_offset`, the metadata object, and for each section its name, dtype, shape, offset, length and values |
-| `ping_future.bin`, `unknown_type.bin` | Frames from a later minor version, with unknown flags, keys and type, which a 3.0 decoder accepts and partly ignores |
-| `v3_1/<name>.bin`, `v3_1/<name>.json` | The frames that 3.1 adds, with minor 1: one for each new message type and op, and 3.0 messages with the keys that 3.1 adds |
-| `v3_2/<name>.bin`, `v3_2/<name>.json` | The frames that 3.2 adds, with minor 2 ([Caliper Net 3.2](wire-protocol-3-2.md#golden-frames)) |
+| `ping_future.bin, unknown_type.bin` | Frames from a later minor version, with unknown flags, keys and type, which a 3.0 decoder accepts and partly ignores |
+| `v3_1/<name>.bin, v3_1/<name>.json` | The frames that 3.1 adds, with minor 1: one for each new message type and op, and 3.0 messages with the keys that 3.1 adds |
+| `v3_2/<name>.bin, v3_2/<name>.json` | The frames that 3.2 adds, with minor 2 ([Caliper Net 3.2](wire-protocol-3-2.md#golden-frames)) |
 | `invalid/<name>.bin` | A frame every decoder rejects |
 | `invalid/expect.json` | For each invalid frame, the reason and the close code |
+<!-- END checked wire_frames fixture-layout -->
 
 The folder has one frame per message type, a few more for sections and options, and a set of frames to reject. The 3.0 frames keep minor 0, as a 3.0 sender wrote them, so an implementation that knows only 3.0 keeps passing. An implementation that encodes a decoded frame again to compare bytes uses the minor version of the frame. It reads `v3_1/` after it implements 3.1. A 3.0 decoder finds those frames well formed, with the new types unknown to it. The [worked example](wire-frames.md#worked-example) decodes one of these frames by hand.
 
