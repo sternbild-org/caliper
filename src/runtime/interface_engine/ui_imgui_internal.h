@@ -2,6 +2,7 @@
 
 #include "runtime/interface_engine/ui_draw_surface.h"
 #include "runtime/interface_engine/ui_imgui.h"
+#include "runtime/interface_engine/ui_imgui_area.h"
 #include "runtime/interface_engine/ui_imgui_canvas.h"
 #include "runtime/interface_engine/ui_imgui_field_row.h"
 #include "runtime/interface_engine/ui_imgui_flow.h"
@@ -223,8 +224,7 @@ public:
     void area_end() override;
     void area_link_write() override;
     void area_link_read(UiLinkReadKind kind, std::string_view id = {}) override;
-    std::vector<UiAreaLinkRegion> area_links;
-    void finalize_areas();
+    std::vector<UiAreaLinkRegion> finalize_areas();
     bool begin_table(std::string_view id, int cols, const UiTableOptions& opts) override;
     void table_setup_column(std::string_view label, float width) override;
     void table_headers_row() override;
@@ -865,35 +865,6 @@ public:
         int img_h,
         bool border) const;
 
-    struct AreaChildEntry {
-        ImGuiWindow* window = nullptr;
-        double order = 0.0;
-        std::size_t seq = 0;
-    };
-
-    struct AreaScope {
-        ImGuiWindow* parent_window = nullptr;
-        ImGuiWindow* child_window = nullptr;
-        ImVec2 saved_cursor_pos{};
-        ImVec2 saved_cursor_pos_prev_line{};
-        ImVec2 saved_cursor_max_pos{};
-        ImVec2 saved_ideal_max_pos{};
-        ImVec2 saved_prev_line_size{};
-        ImVec2 saved_curr_line_size{};
-        bool saved_is_same_line = false;
-        bool saved_is_set_pos = false;
-        ImVec2 saved_panel_min{};
-        ImVec2 saved_panel_max{};
-        ImGuiFlow::State saved_flow;
-        ImVec2 area_min{};
-        ImVec2 area_max{};
-        double order = 0.0;
-        std::size_t seq = 0;
-        bool border = false;
-        bool scroll = false;
-        bool visible = false;
-    };
-
     const UiLookColors& look_;
     ImFont* table_font_ = nullptr;
     bool control_chrome_ = false;
@@ -920,6 +891,7 @@ public:
         int ncols = 0;
     };
 
+    ImGuiArea areas_;
     ImGuiFlow flow_;
     ImGuiFieldRow fields_;
     std::vector<TableScope> table_stack_;
@@ -946,10 +918,6 @@ public:
 
     std::vector<UiTextItem> text_items_;
     UiTextRegions text_regions_;
-
-    std::vector<AreaScope> area_stack_;
-    std::vector<std::pair<ImGuiWindow*, std::vector<AreaChildEntry>>> area_children_by_parent_;
-    std::size_t next_area_seq_ = 0;
 };
 
 bool imgui_mouse_dragged_before_release(const ImGuiIO& io, int button);

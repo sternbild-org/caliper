@@ -3616,8 +3616,7 @@ UiPanelDrawOutput UiPanelHost::draw(
         }
         ~PendingMaskGuard() { finish(false); }
     } key_mask_guard{impl_->scene_provider, impl_->scene_provider && backend->release_key_mask_frame()};
-    backend->finalize_areas();
-    out.area_links = std::move(backend->area_links);
+    out.area_links = backend->finalize_areas();
     backend->analyze_text_layout(out.clipped_text, out.overlapping_text);
     const auto scene_snapshot = impl_->scene_provider
         ? impl_->scene_provider->snapshot_sources(input.panel_id) : nullptr;

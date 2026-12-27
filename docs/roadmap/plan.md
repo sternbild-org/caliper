@@ -178,7 +178,7 @@ The member functions of `ImGuiUiBackend` stand in `ui_imgui.cpp`, `ui_imgui_grap
 | Field Row | `ui_imgui_field_row` (done) | Open field rows and the last field item. The row ends two copies of the column text. The row follows Platform Conditions. | Piece | Owner First |
 | Sliders and Range | `ui_imgui_sliders` (done) | None. Field Row owns the last field item. The sliders share one body. The row follows Platform Conditions. | Piece | Owner First |
 | Value Controls | `ui_imgui_controls` (done) | None | Piece | Move |
-| Area Layout | `ui_imgui_area` | Open areas, their order, their children and their links. The row follows Platform Conditions. | Piece | Owner First |
+| Area Layout | `ui_imgui_area` (done) | Open areas, their order, their children and their links. The row follows Platform Conditions. | Piece | Owner First |
 | Table | `ui_imgui_table` | Open tables and their depth. The row follows Platform Conditions. | Piece | Owner First |
 | Image Widgets | `ui_imgui_images` | None. The row ends two copies of the image button. The row follows Platform Conditions. | Piece | Move |
 
