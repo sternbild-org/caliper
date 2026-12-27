@@ -1771,7 +1771,7 @@ stop(stop_script)
     (("SIGINT", "SIGINT", "SIGINT"), -signal.SIGINT),
 ], ids=["end", "SIGTERM twice", "SIGTERM and SIGINT", "SIGINT twice after the end", "SIGINT three times"])
 def test_the_end_of_a_script_waits_for_events_in_progress(mode, tmp_path, stops, status):
-    if any(stops) and os.name != "posix":
+    if any(stops) and not posix_processes:
         pytest.skip("POSIX process signals")
     env = {
         **os.environ,
