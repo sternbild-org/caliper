@@ -23,20 +23,24 @@ Both senders of `caliper.serve()` publish [scenes from Caliper Py](../python/sce
 
 A scene is one live view: a tree of entities, named by entity paths, in one 2-D or 3-D space. Its entry in VIEWS has kind 6, an empty `sources` list and the key `scene`:
 
-| Key of `scene` | Type | Meaning |
+<!-- BEGIN checked wire_protocol scene-view -->
+| Key | Type | Meaning |
 |---|---|---|
 | `space` | string | `"3d"` or `"2d"`. Default `"3d"` |
 | `up` | string | The axis a 3-D view keeps upright when it opens: `"+x"`, `"-x"`, `"+y"`, `"-y"`, `"+z"` or `"-z"`. In 2-D, the direction of y on screen, `"-y"` (image pixels) or `"+y"` (a plot). Default `"+y"` in 3-D and `"-y"` in 2-D |
 | `units` | string | A unit note for display, at most 15 bytes. Nothing is converted. Default `"m"` |
 | `view_camera` | object or string, optional | The camera a 3-D view opens on: an object with any of `target` (3 numbers), `distance` (above 0), `azimuth` and `elevation` (degrees, the elevation from −89 to 89), the orbit's angles read against `up`; or the entity path of a camera to look through. A viewer ignores a `view_camera` it cannot read, and one in a 2-D scene, and opens on the fit |
+<!-- END checked wire_protocol scene-view -->
 
 An **entity path** is 0 to 16 segments of `[A-Za-z0-9_.-]{1,63}` joined by `/`, at most 255 bytes, with no segment `.` or `..`. The empty path is the root, the scene's own space. An entity holds at most one batch of each part, and logging a part again at the same path replaces it.
 
 ## Dtype `u16`
 
-| Id | Name | Item size | numpy | TypedArray |
+<!-- BEGIN generated wire_protocol dtypes -->
+| Id | Name | Item Size | NumPy | TypedArray |
 |---|---|---|---|---|
 | 6 | `u16` | 2 | `<u2` | `Uint16Array` |
+<!-- END generated wire_protocol dtypes -->
 
 `u16` carries depth images in stored units, such as millimeters, and segmentation images with class ids up to 65,535. From 3.2 a decoder checks the length of a `u16` section against its shape as it does for the other dtypes. `CaliperDType` in Caliper SDK (`sdk/instrument/include/caliper/tensor.h`) has no `u16`.
 
@@ -52,6 +56,7 @@ Any other data view is answered with `bad_data_view`. The producer applies the b
 
 ## Message Types
 
+<!-- BEGIN checked wire_protocol messages -->
 | Id | Name | Direction | Sections | Answer |
 |---|---|---|---|---|
 | `0x0070` | `scene_update` | producer to viewer or hub, hub to viewer | The arrays of one part, `stamp` | |
@@ -66,18 +71,21 @@ Any other data view is answered with `bad_data_view`. The producer applies the b
 | `0x0080` | `program` | viewer to producer or hub, hub to producer; for `resources`, also producer to viewer or hub, hub to viewer | `wgsl`, or `common`, `derive` and `draw` | `program_state` or `error`, from a producer only |
 | `0x0081` | `program_state` | producer to viewer or hub, hub to viewer | none | |
 | `0x0082` | `resource` | producer to viewer or hub, hub to viewer | `resource` | |
+<!-- END checked wire_protocol messages -->
 
 Every scene message has the keys `sub`, `view`, `seq` and `stamp_ns`, and may carry `static`, `state` and `cursor`:
 
+<!-- BEGIN checked wire_protocol scene-common -->
 | Key | Type | Meaning |
 |---|---|---|
-| `sub` | integer | The subscription |
+| `sub` | number | The subscription number is an integer. |
 | `view` | string | The scene's name |
-| `seq` | integer | The producer's counter of the scene's messages; it grows with every new message of the scene, and a message sent again in a scene's state keeps its own |
-| `stamp_ns` | integer | The producer's monotonic clock at the call, as in SNAPSHOT |
+| `seq` | number | The producer's integer counter for the scene's messages increases with each new message. When the producer sends a message again in the scene's state, the message keeps its counter value. |
+| `stamp_ns` | number | The integer value of the producer's monotonic clock at the call, as in SNAPSHOT. |
 | `static` | boolean, optional | A static item: the scene's setup, which the producer retains. It carries no stamp. Default false |
 | `state` | boolean, optional | Part of a scene's state for a new subscription. Default false |
-| `cursor` | integer, optional | The generation of the TIME_STATE that a recorded message answers; unsigned 32-bit |
+| `cursor` | number, optional | The generation of the TIME_STATE that a recorded message answers. The value is an unsigned 32-bit integer. |
+<!-- END checked wire_protocol scene-common -->
 
 ### Stamp
 
@@ -89,47 +97,58 @@ The hub forwards `VIEWS.timelines` and retains SERIES stamps for viewers that an
 
 One part of one entity. `section_count` is 0 to 8.
 
+<!-- BEGIN checked wire_protocol scene-update -->
 | Key | Type | Meaning |
 |---|---|---|
 | `path` | string | The entity path |
 | `part` | string | `points`, `lines`, `arrows`, `boxes`, `mesh`, `image` or `camera` |
-| `axes` | array, optional | For a batch the budget sampled, the payload axis of its item dim, as in SNAPSHOT |
+| `axes` | array of objects, optional | For a batch the budget sampled, the payload axis of its item dim, as in SNAPSHOT |
 | `items` | string, optional | The item space of 3.1 whose items the batch's rows are; only to a peer with `selection` |
 | `split` | object, optional | A piece of a split update ([Split updates](#split-updates)) |
+<!-- END checked wire_protocol scene-update -->
 
 The sections and keys of each part, with N items and D = 3 in a 3-D scene or 2 in a 2-D scene and under a camera, in the order a sender writes them:
 
-| Part | Sections | Keys |
-|---|---|---|
-| `points` | `positions` f32 (N, D); `colors` u8 (N, 4); `values` f32 (N,); `class_ids` i32 (N,); `radii` f32 (N,) | `color`, `radius`, `labels`, `colormap`, `flags`, `vmin`, `vmax`, `stats` |
-| `lines` | `positions` f32 (V, D); `strip_lengths` i32 (S,) for strips or `indices` i32 (E, 2) for edges; `colors` u8 (V, 4), (S, 4) or (E, 4); `values` f32 (V,), (S,) or (E,) | `mode`, `color_per`, `color`, `width`, `colormap`, `flags`, `vmin`, `vmax`, `stats` |
-| `arrows` | `origins` f32 (N, D); `vectors` f32 (N, D); `colors` u8 (N, 4); `values` f32 (N,) | `color`, `width`, `colormap`, `flags`, `vmin`, `vmax`, `stats` |
-| `boxes` | `centers` f32 (N, D); `half_sizes` f32 (N, D); `rotations` f32 (N, 4), 3-D only; `colors` u8 (N, 4); `class_ids` i32 (N,) | `color`, `labels`, `fill`, `width`, `stats` |
-| `mesh` | `positions` f32 (V, D); `indices` i32 (T, 3); `normals` f32 (V, 3); `colors` u8 (V, 4); `values` f32 (V,); `uvs` f32 (V, 2); `texture` u8 (H, W, 4) | `color`, `colormap`, `flags`, `vmin`, `vmax`, `stats` |
-| `image` | `pixels`: u8 (H, W, 4) or (H, W) for `color`; f32 or u16 (H, W) for `depth`; u16 or u8 (H, W) for `segmentation`; u8 (B,) for `encoded` | `form`, `opacity`, `scale`, `cloud`, `colormap`, `flags`, `vmin`, `vmax`, `format`, `stats` |
-| `camera` | none | `fx`, `fy`, `cx`, `cy`, `width`, `height`, `convention`, `plane_distance` |
+<!-- BEGIN checked wire_protocol scene-parts -->
+| Part | Sections | Keys | Layout |
+|---|---|---|---|
+| `points` | `positions, colors, values, class_ids, radii` | `color, radius, labels, colormap, flags, vmin, vmax, stats` | `positions` f32 (N, D); `colors` u8 (N, 4); `values` f32 (N,); `class_ids` i32 (N,); `radii` f32 (N,) |
+| `lines` | `positions, strip_lengths, indices, colors, values` | `mode, color_per, color, width, colormap, flags, vmin, vmax, stats` | `positions` f32 (V, D); `strip_lengths` i32 (S,) for strips or `indices` i32 (E, 2) for edges; `colors` u8 (V, 4), (S, 4) or (E, 4); `values` f32 (V,), (S,) or (E,) |
+| `arrows` | `origins, vectors, colors, values` | `color, width, colormap, flags, vmin, vmax, stats` | `origins` f32 (N, D); `vectors` f32 (N, D); `colors` u8 (N, 4); `values` f32 (N,) |
+| `boxes` | `centers, half_sizes, rotations, colors, class_ids` | `color, labels, fill, width, stats` | `centers` f32 (N, D); `half_sizes` f32 (N, D); `rotations` f32 (N, 4), 3-D only; `colors` u8 (N, 4); `class_ids` i32 (N,) |
+| `mesh` | `positions, indices, normals, colors, values, uvs, texture` | `color, colormap, flags, vmin, vmax, stats` | `positions` f32 (V, D); `indices` i32 (T, 3); `normals` f32 (V, 3); `colors` u8 (V, 4); `values` f32 (V,); `uvs` f32 (V, 2); `texture` u8 (H, W, 4) |
+| `image` | `pixels` | `form, opacity, scale, cloud, colormap, flags, vmin, vmax, format, stats` | `pixels`: u8 (H, W, 4) or (H, W) for `color`; f32 or u16 (H, W) for `depth`; u16 or u8 (H, W) for `segmentation`; u8 (B,) for `encoded` |
+| `camera` | `none` | `fx, fy, cx, cy, width, height, convention, plane_distance` | none |
+<!-- END checked wire_protocol scene-parts -->
 
+<!-- BEGIN checked wire_protocol part-keys -->
 | Key | Type | Meaning |
 |---|---|---|
 | `mode` | string | Lines, required: `segments`, where vertices 2k and 2k + 1 form segment k and V is even; `strips`, where `strip_lengths` gives the vertices of each strip, each length at least 1 and their sum V; or `edges`, where row k of `indices` is edge k from vertex `indices[k, 0]` to vertex `indices[k, 1]` |
-| `color_per` | string, optional | Lines: `vertex` (default), `strip` (strips only) or `edge` (edges only), what the rows of `colors` and `values` belong to |
-| `color` | `[r, g, b, a]`, optional | One color for every item, from 0 to 255 |
-| `radius` | number, optional | Points: one radius for every point, in scene units; above 0. `radii` gives one per point. Without either, points are discs of a few pixels |
-| `width` | number, optional | Lines, arrows and box edges: the width in pixels, above 0. Default 2. A camera's `width` is its image width instead |
-| `labels` | array of strings, optional | Points and boxes: 1 to 4,096 strings of at most 63 bytes, one for all items or one per item |
-| `fill` | boolean, optional | Boxes: also draw translucent faces |
-| `colormap`, `flags`, `vmin`, `vmax` | | As in SNAPSHOT: the colormap of `values`, or of a depth image, and its range |
-| `stats` | array, optional | `[values min, values max, x min, x max, y min, y max, z min, z max]`, computed on the producer's device; z is 0 in 2-D and the values entries are 0 without `values`. A depth image's are `[min, max]` of its depths in scene units. A non-finite entry is null |
+| `color_per` | string | For lines, this optional key specifies what the rows of `colors` and `values` belong to. The default is `vertex`. Use `strip` only for strips and `edge` only for edges. |
+| `color` | array | This optional color applies to all items. The array is `[r, g, b, a]` with four integers from 0 to 255. |
+| `radius` | number | This optional key gives one radius for all points, in scene units. The value must be greater than 0. `radii` gives one radius per point. If both keys are absent, points appear as discs of a few pixels. |
+| `labels` | array of strings | This key is optional for points and boxes. The array has 1 to 4,096 strings of at most 63 bytes each. Use one string for all items or one per item. |
+| `width` | number | For lines, arrows and box edges, this key is optional. The width is in pixels and must be greater than 0. The default is 2. Cameras require an integer image width from 1 to 8,192 pixels. |
+| `fill` | boolean | For boxes, this optional flag also draws translucent faces when true. |
+| `colormap` | number | As in SNAPSHOT, the colormap of `values` or of a depth image. The value is an integer. |
+| `flags` | number | As in SNAPSHOT, the flags that select automatic ends of the colormap range. The value is an unsigned integer. |
+| `vmin` | number | As in SNAPSHOT, the fixed low end of the colormap range |
+| `vmax` | number | As in SNAPSHOT, the fixed high end of the colormap range |
 | `form` | string | Images, required: `color`, `depth`, `segmentation` or `encoded` |
-| `opacity` | number, optional | Images: from 0 to 1 |
-| `scale` | number, optional | Depth images: scene units per stored unit, above 0 |
-| `cloud` | boolean, optional | Depth images: also draw the back-projected point cloud |
+| `opacity` | number | This key is optional for images. The value is from 0 to 1. |
+| `scale` | number | For depth images, this optional key gives the number of scene units per stored unit. The value must be greater than 0. |
+| `cloud` | boolean | For depth images, this optional flag also draws the back-projected point cloud when true. |
 | `format` | string | Encoded images, required: `jpeg` or `png`. The frame is at most 16 MiB |
-| `fx`, `fy` | number | Cameras, required: the focal lengths in pixels, above 0 |
-| `cx`, `cy` | number | Cameras, required: the principal point in pixels |
-| `width`, `height` | integer | Cameras, required: the image size, from 1 to 8,192 pixels |
+| `fx` | number | Cameras, required. The x focal length in pixels, above 0 |
+| `fy` | number | Cameras, required. The y focal length in pixels, above 0 |
+| `cx` | number | Cameras, required. The x coordinate of the principal point in pixels |
+| `cy` | number | Cameras, required. The y coordinate of the principal point in pixels |
+| `height` | number | Cameras require an integer image height from 1 to 8,192 pixels. |
 | `convention` | string | Cameras, required: `rdf` (x right, y down, z forward) or `rub` (x right, y up, looking along −z) |
-| `plane_distance` | number, optional | Cameras: how far in front of the camera its image plane is drawn, in scene units, above 0 |
+| `plane_distance` | number | This optional key gives the distance of the image plane in front of the camera, in scene units. The value must be greater than 0. |
+| `stats` | array | This key is optional. The producer computes `[values min, values max, x min, x max, y min, y max, z min, z max]` on its device. The z entries are 0 in 2-D. The values entries are 0 when `values` is absent. The array for a depth image is `[min, max]` of its depths in scene units. A non-finite entry is null. |
+<!-- END checked wire_protocol part-keys -->
 
 The first array of each part is required, and so are `vectors` of arrows, `half_sizes` of boxes, `strip_lengths` of strips and `indices` of edges; the other sections are optional. An item's color comes from `colors`, else from `values` through the colormap, else from its class id, else from `color`, else from the viewer's default; `colors` and `values` together are refused, and a mesh takes at most one of `colors`, `values` and `uvs`, with `uvs` and `texture` together or not at all. A mesh without `indices` takes each three vertices as a triangle, so V is a multiple of 3. Index values are never checked by a receiver: an index out of range draws as the last vertex, by the index-clamp contract. An image and a texture are at most 8,192 pixels on a side. A camera part carries no array. N, V, T and E are at most 4,194,304 for points, vertices, triangles and edges, and N and S at most 1,048,576 for arrows, boxes and strips.
 
@@ -139,28 +158,43 @@ A viewer that announces `scene_pieces` beside `scenes` receives every drawable b
 
 In the piece form, the arrays of the batch travel as the RESOURCE versions of a scene program ([`resource`](#resource)), and the SCENE_UPDATE that follows them names them. A scene program is an instance of the part's library piece, which every viewer that announces `scene_pieces` has built in. Its id is `scene.` followed by 1 to 9 decimal digits, a form that no program of a blueprint can take, because the id of a blueprint program has no dot. The producer gives each scene, entity path and part its own scene program, and keeps it. The `step` of such a RESOURCE is the run's step at the call, or 0 before the first step. A version of more than 8 MiB travels as RESOURCE parts, as the versions of other programs do. The producer sends the RESOURCE versions of the batch and then its update on the same subscription, one frame after the other, and the scene's state for a new subscription sends each held batch the same way.
 
+<!-- BEGIN checked wire_protocol piece-form -->
 | Key | Type | Meaning |
 |---|---|---|
-| `program` | string | The scene program whose versions came just before the update |
-| `piece` | object | The library piece: `name` (the library piece below) and `version` (1), with an optional `hash` |
-| `resources` | object | Each resource id of the piece, with the count of the version that came before the update |
 | `arrays` | array of strings | The arrays of the part that the batch held, in the order of the table above, from the part's first array |
+| `piece` | object | The library piece: `name` (the library piece below) and `version` (1), with an optional `hash` |
+| `program` | string | The scene program whose versions came just before the update |
+| `resources` | object | Each resource id of the piece, with the count of the version that came before the update |
+<!-- END checked wire_protocol piece-form -->
 
 The update in the piece form carries every key of its part as before, and `axes` and `items`, but no array section and no `split`. A decoder checks, after `items`, the keys `program`, `piece` (whose name must fit the part), `resources` and `arrays`, then refuses `split`, then checks the part's keys, then that an image's `form` fits its piece, then that no section of the part's arrays is present, and last the stamp.
 
 The resources hold the bytes that the piece's derive half writes, and the producer writes them from its arrays without a derive pass:
 
+<!-- BEGIN checked wire_protocol piece-resources -->
 | Piece | Resource | Element | Bytes of One Element |
 |---|---|---|---|
-| `points@1` | `points` | x, y and z as f32 (z is 0 in 2-D), the radius as f32 (the row's from `radii`, else `radius`, else 1), then a u32: the packed RGBA of `colors` (r, g, b and a from the low byte), else the bits of the f32 of `values`, else the class id of `class_ids`, else the bits of a NaN; then the row as u32 and 8 bytes of zero | 32 |
-| `lines@1` | `segments`, `picks`, `info` | Expanded endpoints with color bits; source indices; value range and flags | 32, 8, 12 |
-| `arrows@1` | `arrows`, `info` | Origin, color bits, vector, source index; value range and flags | 32, 12 |
-| `boxes@1` | `boxes`, `names` | Center, half size, rotation, colors, source index, label index; host labels remain in update keys | 64, 64 |
-| `mesh@1` | `vertices`, `attributes`, `info`, `faces`, `tex` | Position, value, normal, color; source index and UV; alpha flag; clamped indices; RGBA texture | 32, 12, 4, 4, 4 |
-| `depth@1` | `pixels`, `info` | Scaled f32 bits in an `r32uint` texture; size, identity pose, finite range | 4, 96 |
-| `segmentation@1` | `pixels`, `palette`, `info` | Class IDs in an `r32uint` texture; 65,536 class colors; size and identity pose | 4, 4, 80 |
+| `arrows@1` | `arrows` | Origin, color bits, vector, source index | 32 |
+| `arrows@1` | `info` | Value range and flags | 12 |
+| `boxes@1` | `boxes` | Center, half size, rotation, colors, source index, label index | 64 |
+| `boxes@1` | `names` | Label text. The update keys retain the host labels. | 64 |
+| `depth@1` | `pixels` | Scaled f32 bits in an `r32uint` texture | 4 |
+| `depth@1` | `info` | Size, identity pose, finite range | 96 |
 | `image@1` | `pixels` | The texels of an `rgba8unorm` texture whose `width` and `height` are the image's, one packed RGBA a pixel, row by row; a gray image repeats its value in red, green, and blue with alpha 255 | 4 |
 | `image@1` | `info` | The width, the height, the channels (1 or 4) and 0 as u32, then the identity as four columns of four f32 | 80 |
+| `lines@1` | `segments` | Expanded endpoints with color bits | 32 |
+| `lines@1` | `picks` | Source indices | 8 |
+| `lines@1` | `info` | Value range and flags | 12 |
+| `mesh@1` | `vertices` | Position, value, normal, color | 32 |
+| `mesh@1` | `attributes` | Source index and UV | 12 |
+| `mesh@1` | `info` | Alpha flag | 4 |
+| `mesh@1` | `faces` | Clamped indices | 4 |
+| `mesh@1` | `tex` | RGBA texture | 4 |
+| `points@1` | `points` | x, y and z as f32 (z is 0 in 2-D), the radius as f32 (the row's from `radii`, else `radius`, else 1), then a u32: the packed RGBA of `colors` (r, g, b and a from the low byte), else the bits of the f32 of `values`, else the class id of `class_ids`, else the bits of a NaN; then the row as u32 and 8 bytes of zero | 32 |
+| `segmentation@1` | `pixels` | Class IDs in an `r32uint` texture | 4 |
+| `segmentation@1` | `palette` | 65,536 class colors | 4 |
+| `segmentation@1` | `info` | Size and identity pose | 80 |
+<!-- END checked wire_protocol piece-resources -->
 
 Lines also carry bounded `source_*` buffers for the arrays listed in the update. Expanded segments cannot preserve unused indexed vertices or one-position strips. These buffers preserve bounds, selection, and labels. Each buffer uses its original row stride and count.
 
@@ -176,30 +210,37 @@ A viewer keeps the newest version of each resource of each scene program, apart 
 
 The entity transforms of up to 1,024 entities of one scene, each a 4 × 4 matrix.
 
-| Key or section | Meaning |
+<!-- BEGIN checked wire_protocol transforms -->
+| Field | Meaning |
 |---|---|
 | `paths` | The K entity paths, 1 to 1,024 of them, distinct, never the root |
-| Section `matrices` f32 (K, 16) | Row k is the entity transform of `paths[k]`, column-major, the layout of the geometry service's instance poses |
-| Section `stamps` i64 (K, T) or `stamp` i64 (T,) | Each entity transform's stamp, or one for all |
+| `matrices` | Section f32 (K, 16). Row k is the entity transform of `paths[k]`, column-major, the layout of the geometry service's instance poses |
+| `stamp` | Section i64 (T,). One stamp for all entity transforms |
+| `stamps` | Section i64 (K, T). One stamp per entity transform |
+<!-- END checked wire_protocol transforms -->
 
 A static entity transform travels in a message of its own with `static` true. SCENE_CLEAR with `parts` `["transform"]` removes one.
 
 ### scene_clear
 
+<!-- BEGIN checked wire_protocol scene-clear -->
 | Key | Type | Meaning |
 |---|---|---|
 | `path` | string | The entity to clear |
 | `recursive` | boolean, optional | Its subtree too. Default false |
 | `parts` | array of strings, optional | Only these parts: a part of SCENE_UPDATE or `transform`. Default all |
 | `reset` | boolean, optional | Empty the whole scene, static items included. Only with `path` `""`, and only as the first message of a scene's state |
+<!-- END checked wire_protocol scene-clear -->
 
 A clear removes the parts it names from its entity, or its subtree, and leaves static parts unless it is itself static.
 
 ### scene_classes
 
+<!-- BEGIN checked wire_protocol scene-classes -->
 | Key | Type | Meaning |
 |---|---|---|
 | `classes` | array of objects | At most 4,096 entries in ascending `id` order without repeats: `id` 0 to 65,535, `label` of at most 63 bytes, `color` `[r, g, b, a]` |
+<!-- END checked wire_protocol scene-classes -->
 
 The table replaces the scene's table whole; an empty list empties it.
 
@@ -222,6 +263,7 @@ The hub announces `scenes` to producers and viewers. It removes the views of kin
 
 ## Limits
 
+<!-- BEGIN checked wire_protocol limits -->
 | Constant | Value | Meaning |
 |---|---|---|
 | `CALIPER_NET_PATH_MAX` | 255 | Bytes of an entity path |
@@ -238,6 +280,12 @@ The hub announces `scenes` to producers and viewers. It removes the views of kin
 | `CALIPER_NET_MAX_ENCODED_BYTES` | 16,777,216 | Bytes of an encoded frame |
 | `CALIPER_NET_MAX_TRANSFORMS` | 1,024 | Entity transforms in one SCENE_TRANSFORMS |
 | `CALIPER_NET_MAX_TIMELINES` | 8 | Values of a stamp |
+| `CALIPER_NET_SCENE_DEFAULT_MAX_ITEMS` | 100,000 | Default `max_items` of a scene data view |
+| `CALIPER_NET_SCENE_LIMIT_MAX_ITEMS` | 1,048,576 | Largest `max_items` |
+| `CALIPER_NET_SCENE_DEFAULT_MAX_VERTICES` | 1,000,000 | Default `max_vertices` |
+| `CALIPER_NET_SCENE_LIMIT_MAX_VERTICES` | 4,194,304 | Largest `max_vertices` |
+| `CALIPER_NET_SCENE_DEFAULT_MAX_EXTENT` | 1,024 | Default `max_extent` |
+| `CALIPER_NET_SCENE_LIMIT_MAX_EXTENT` | 8,192 | Largest `max_extent` |
 | `CALIPER_NET_STAMP_TEXT_MAX` | 20 | Characters of stamp text |
 | `CALIPER_NET_MAX_PIECES` | 16 | Pieces of a split update |
 | `CALIPER_NET_MAX_UPDATE_BYTES` | 536,870,912 | Bytes of a whole split update |
@@ -251,25 +299,23 @@ The hub announces `scenes` to producers and viewers. It removes the views of kin
 | `CALIPER_NET_MAX_CURSOR_STEP` | 1,000 | Positions a CURSOR `step` moves, either way |
 | `CALIPER_NET_CURSOR_RATE_HZ` | 30 | CURSOR messages a viewer sends a second, at most |
 | `CALIPER_NET_TIME_STATE_RATE_HZ` | 30 | TIME_STATE messages a server sends a second while playing, at most |
-| `CALIPER_NET_MAX_SPEED` | 64 | The fastest playback; the slowest, `CALIPER_NET_MIN_SPEED`, is 1/16 |
+| `CALIPER_NET_MIN_SPEED` | 0.0625 | The slowest playback speed, 1/16 |
+| `CALIPER_NET_MAX_SPEED` | 64 | The fastest playback speed |
 | `CALIPER_NET_RECORDING_LINGER_MS` | 600,000 | How long an opened recording without viewers stays listed |
-| `CALIPER_NET_SCENE_DEFAULT_MAX_ITEMS` | 100,000 | Default `max_items` of a scene data view |
-| `CALIPER_NET_SCENE_LIMIT_MAX_ITEMS` | 1,048,576 | Largest `max_items` |
-| `CALIPER_NET_SCENE_DEFAULT_MAX_VERTICES` | 1,000,000 | Default `max_vertices` |
-| `CALIPER_NET_SCENE_LIMIT_MAX_VERTICES` | 4,194,304 | Largest `max_vertices` |
-| `CALIPER_NET_SCENE_DEFAULT_MAX_EXTENT` | 1,024 | Default `max_extent` |
-| `CALIPER_NET_SCENE_LIMIT_MAX_EXTENT` | 8,192 | Largest `max_extent` |
+<!-- END checked wire_protocol limits -->
 
 A scene batch can hold up to `CALIPER_NET_MAX_UPDATE_BYTES` (512 MiB), and Caliper Py refuses a larger batch at the call. In the piece form (`scene_pieces`), Caliper Py splits each resource above 8 MiB into RESOURCE parts. Each buffer resource holds up to 128 MiB (`CALIPER_NET_RESOURCE_VERSION_MAX_BYTES`), and each texture resource holds up to 256 MiB (`CALIPER_NET_RESOURCE_TEXTURE_VERSION_MAX_BYTES`). For array-form SCENE_UPDATE messages above 64 MiB, `caliper._wire.split_update` splits an update into up to `CALIPER_NET_MAX_PIECES` (16) pieces.
 
 ## Error Codes and Check Order
 
+<!-- BEGIN checked wire_protocol errors -->
 | Code | Meaning |
 |---|---|
 | `unknown_recording` | RECORDING_OPEN named a recording the server does not list |
 | `bad_recording` | The recording's file failed a check of the recording format |
 | `not_seekable` | CURSOR for a session without a recording the server holds |
 | `bad_cursor` | CURSOR with malformed stamp text, a field of its op missing or out of range, an unknown timeline, or `follow` on an ended session |
+<!-- END checked wire_protocol errors -->
 
 A scene message that breaks this page is answered with ERROR `bad_request`, as any invalid message. The three codecs check a message's keys and sections in the same order, so that all of them answer a frame with the same code: the common keys (`sub`, `view`, `seq`, `stamp_ns`), then for SCENE_UPDATE `path` and `part`, then `static`, `state`, `cursor`, `axes` and `items`, then the part's keys in the order of the table, then its sections in the order of the table, and last the stamp.
 
@@ -277,6 +323,7 @@ A scene message that breaks this page is answered with ERROR `bad_request`, as a
 
 A receiver of this version handles the rest of the 3.2 draft by the rules of [Versioning](wire-protocol.md#versioning):
 
+<!-- by hand: No declaration maps each incoming message to a viewer action and reply. -->
 | What arrives | What the receiver does |
 |---|---|
 | A piece of a split update (the key `split`) at a viewer that does not assemble them | Ignores the message and answers ERROR `unsupported` |
@@ -291,6 +338,7 @@ A 3.1 peer does not announce `scenes`, thus it receives no scene view and no sce
 
 Where the draft of 3.2 is silent or ambiguous, this version reads it as follows:
 
+<!-- by hand: These interpretations resolve ambiguities in the draft. -->
 | Point | Reading |
 |---|---|
 | The number of values of a stamp | From 1 to `CALIPER_NET_MAX_TIMELINES` |
@@ -315,12 +363,14 @@ Where the draft of 3.2 is silent or ambiguous, this version reads it as follows:
 
 The codecs build all of these parts of the draft. Senders and the hub send timelines and stamps on SNAPSHOT and SERIES frames, while no producer or server sends text logs, bar charts, or recordings. Each belongs to a capability, which a peer announces as it does `scenes`:
 
+<!-- BEGIN checked wire_protocol timeline-capabilities -->
 | Capability | Adds |
 |---|---|
 | `timelines` | The VIEWS key `timelines`; the section `stamp` of SNAPSHOT and CONTROLS, `stamp` or `stamps` of SERIES and TEXT; the key `static` of SNAPSHOT |
 | `text` | The kind `text` (7) and TEXT |
 | `bars` | The kind `bars` (8), a SNAPSHOT of that kind |
 | `recordings` | RECORDINGS, RECORDING_OPEN, CURSOR and TIME_STATE; the session key `recording`; the VIEWS key `recorded`; the keys `cursor` and `empty` of data messages; the SERIES section `indices` and key `decimated` |
+<!-- END checked wire_protocol timeline-capabilities -->
 
 ### Timelines and Stamps
 
@@ -330,16 +380,22 @@ VIEWS may carry `timelines`: 2 to 8 objects `{"name", "kind", "epoch"}` in the o
 
 New lines of a text log of kind 7, appended as a series' values are. `section_count` is 3, or 4 with a stamp section.
 
-| Key or section | Meaning |
+<!-- BEGIN checked wire_protocol text -->
+| Field | Meaning |
 |---|---|
-| `sub`, `view`, `stamp_ns` | As in SERIES |
-| `start`, `total` | The absolute index of the first line, and the lines appended so far; `start` + M ≤ `total` |
+| `sub` | As in SERIES |
+| `view` | As in SERIES |
+| `start` | The absolute index of the first line. `start` + M ≤ `total` |
+| `total` | The number of lines appended so far |
+| `stamp_ns` | As in SERIES |
+| `text` | Section u8 (L,). The lines' UTF-8 bytes, concatenated |
+| `offsets` | Section i32 (M + 1,). Line i is bytes `offsets[i]` to `offsets[i + 1]`; `offsets[0]` is 0, `offsets[M]` is L, and they never decrease |
+| `levels` | Section u8 (M,). 0 debug, 1 info, 2 warning, 3 error |
 | `dropped` | Optional: lines before `start` that the sender no longer held |
+| `stamp` | Section i64 (T,). One stamp for all lines |
+| `stamps` | Section i64 (M, T). One stamp per line |
 | `cursor` | Optional, as in the scene messages |
-| Section `text` u8 (L,) | The lines' UTF-8 bytes, concatenated |
-| Section `offsets` i32 (M + 1,) | Line i is bytes `offsets[i]` to `offsets[i + 1]`; `offsets[0]` is 0, `offsets[M]` is L, and they never decrease |
-| Section `levels` u8 (M,) | 0 debug, 1 info, 2 warning, 3 error |
-| Section `stamps` i64 (M, T) or `stamp` i64 (T,) | The lines' stamps |
+<!-- END checked wire_protocol text -->
 
 M is 1 to 65,536, and each line is at most 4,096 bytes of valid UTF-8. A text log's data view is a series': `{"budget": {"max_backfill": n}}`.
 
@@ -351,23 +407,28 @@ A bar chart is a SNAPSHOT of kind 8 with the section `data` f32 (B,), 1 ≤ B �
 
 An update whose frame would pass 64 MiB travels as 2 to 16 SCENE_UPDATE pieces with the same `path`, `part`, `seq` and stamp and the key `split`:
 
-| `split` key | Meaning |
+<!-- BEGIN checked wire_protocol split -->
+| Key | Meaning |
 |---|---|
 | `update` | The producer's counter of split updates in the scene |
-| `piece`, `pieces` | This piece's number from 0, and the number of pieces, 2 to 16 |
+| `pieces` | The number of pieces, 2 to 16 |
+| `piece` | This piece's number from 0 |
 | `first` | An object from the name of each array section of this piece to the first row of the whole array that it holds |
 | `rows` | Piece 0 only: an object from the name of each array of the update to its rows |
+<!-- END checked wire_protocol split -->
 
 A piece holds a contiguous range of rows of some arrays, cut along their first axis, and the stamp whole; piece 0 carries the part's keys. The codecs check a piece's `split` and that `first` names exactly its arrays, and put the update together: `SplitUpdates` in Python and TypeScript and `wire::SplitUpdates` in C++ allocate each array when its first rows arrive, refuse a whole update over 512 MiB (`CALIPER_NET_MAX_UPDATE_BYTES`), overlapping rows, a piece twice or a piece that differs from piece 0, and check the whole update as an unsplit one once every piece and row has arrived. A newer update of the same entity part discards an incomplete one, and at most 2 incomplete updates are held per subscription, the oldest going first. In Caliper Py, `caliper._wire.split_update` creates these pieces for array-form updates and recording fixtures. Production senders use RESOURCE parts.
 
 ### Recording Messages
 
+<!-- BEGIN checked wire_protocol recordings -->
 | Message | Keys |
 |---|---|
 | RECORDINGS | `recordings`: at most 1,024 objects with `id` (1 to 63 bytes of `[A-Za-z0-9._-]`), `title`, `script`, `bytes`, `items`, `created_unix_ms` and `ended_unix_ms` (integers or null), `complete`, and `timelines`, each `{"name", "kind", "epoch", "min", "max"}` with `min` and `max` as stamp text |
 | RECORDING_OPEN | `request_id` (uint32) and `recording`, a recording's id |
 | CURSOR | `request_id`, `op` (`seek`, `play`, `pause`, `step` or `follow`); `seek` takes `timeline` and `value` (stamp text); `play` takes `timeline`, and optionally `speed` (1/16 to 64), `pace` (`recorded` or `even`) and `loop` (`[start, end]` as stamp text, start ≤ end, or null); `step` takes `timeline` and `count` (−1,000 to 1,000, not 0) |
 | TIME_STATE | `session`, `generation` (uint32), `state` (`following`, `paused` or `playing`), `timeline`, `cursor` (stamp text, null exactly while following), `ranges` (an object from timeline names to `[min, max]` stamp text), `live`; optionally `request_id`, `speed`, `pace` and `loop` |
+<!-- END checked wire_protocol recordings -->
 
 A session in SESSIONS may carry `recording`, `{"id", "seekable", "complete"}`. A view in VIEWS may carry `recorded`, at most 64 resolved data views. SNAPSHOT, SERIES, TEXT and the scene messages may carry `cursor`, the generation of the TIME_STATE they answer; a SNAPSHOT with `empty` true carries no section; SERIES may carry the section `indices` i64 (M,), the absolute index of each value of a decimated series, with the key `decimated`, the bucket size.
 
@@ -375,10 +436,12 @@ A session in SESSIONS may carry `recording`, `{"id", "seekable", "complete"}`. A
 
 Caliper C++ `Session` provides `enable_programs()` and `enable_interventions()`. An agent writes a GPU program in WGSL over a live tensor, and the script runs it at the selected cadence. SCENE_UPDATE and SNAPSHOT carry the outputs. Two capabilities control these operations.
 
+<!-- BEGIN checked wire_protocol program-capabilities -->
 | Capability | Adds |
 |---|---|
 | `programs` | PROGRAM and PROGRAM_STATE. The C++ and Python codecs also support the SNAPSHOT key `cadence`. |
 | `interventions` | The CONTROLS key `interventions` and the CONTROL op `intervene` ([Run control messages](run-control-messages.md#interventions)) |
+<!-- END checked wire_protocol program-capabilities -->
 
 Caliper Py announces both only beside `controls`, while hosted inference loads or while `caliper.watch(model)` is active with or without an optimizer. A peer that connected before that call does not get them. A viewer sends PROGRAM only to a server that announced `programs`, and through a hub only to a session whose producer announced it. A PROGRAM needs the same permission as CONTROL: a server that does not allow control answers it with ERROR `forbidden`.
 
@@ -388,15 +451,17 @@ The wire protocol says that no message carries code. PROGRAM is the one exceptio
 
 PROGRAM installs, replaces or removes a program. The `params` operation updates parameter values without a new program. A `set` carries one section, `wgsl`, of dtype u8 and shape (B,): the source as UTF-8, 1 to 65,536 bytes. A `remove` carries no section.
 
+<!-- BEGIN checked wire_protocol program -->
 | Key | Type | Meaning |
 |---|---|---|
-| `request_id` | integer (uint32) | Chosen by the viewer, echoed by PROGRAM_STATE or ERROR |
+| `request_id` | number | The viewer chooses an unsigned 32-bit integer. PROGRAM_STATE or ERROR echoes it. |
 | `op` | string | `set`, `remove` or `params` |
 | `id` | string | Up to 55 bytes. Use a lowercase letter followed by characters from `[a-z0-9_-]`, or a qualified `operator.<id>.<n>` or `scene.<n>` identifier. |
-| `declaration` | object | `set` only: the program declaration without `wgsl` |
-| `scene` | string | Target scene name. A geometry declaration requires it. Other declarations can omit it. |
-| `sha256` | string | `set` only: the SHA-256 of the source, 64 lowercase hex digits |
 | `params` | object | The `params` operation requires 1 to 16 WGSL field names with finite numeric values. It carries no `declaration` and no sections. |
+| `declaration` | object | `set` only: the program declaration without `wgsl` |
+| `sha256` | string | `set` only: the SHA-256 of the source, 64 lowercase hex digits |
+| `scene` | string | Target scene name. A geometry declaration requires it. Other declarations can omit it. |
+<!-- END checked wire_protocol program -->
 
 The codecs check `output` first. Its `kind` is `geometry`, `pixels` or `tensor`. A tensor output has only `kind` and `shape`. The shape has 1 to 4 positive integers with a product of at most 1,000,000.
 
@@ -410,12 +475,14 @@ The last checks cover optional `entry`, `params` and `builtin`. The declaration 
 
 PROGRAM_STATE carries no section. The script sends one after each PROGRAM, with its `request_id`, and one without `request_id` after a change of a state and at most twice a second while a program runs. A viewer that attaches also gets one, so that it can remove the programs it no longer wants.
 
+<!-- BEGIN checked wire_protocol program-state -->
 | Key | Type | Meaning |
 |---|---|---|
-| `request_id` | integer (uint32), optional | The PROGRAM it answers |
-| `step` | integer, optional | The script's step |
-| `step_ms` | number, optional | The base step time in milliseconds |
 | `programs` | array of objects | At most 16 status items with unique ids, in the order of installation |
+| `request_id` | number, optional | An unsigned 32-bit integer that identifies the PROGRAM that this message answers. |
+| `step` | number, optional | The script's step is an integer. |
+| `step_ms` | number, optional | The base step time in milliseconds |
+<!-- END checked wire_protocol program-state -->
 
 A status item has the fields of `program.status` except `host`. It requires `id`, `kind` and `state`. The kinds are `geometry`, `pixels`, `tensor`, `operator` and `piece`. The states are `waiting`, `review`, `compiled`, `running`, `refused` and `stopped`.
 
@@ -427,6 +494,7 @@ Each optional diagnostic object (`error`, `warning` or `last_failure`) requires 
 
 A server refuses a PROGRAM with a non-fatal ERROR that names it in `in_reply_to` and `request_id`:
 
+<!-- by hand: No declaration maps PROGRAM refusals to the producer and hub conditions. -->
 | Code | Cause |
 |---|---|
 | `unsupported` | The viewer or the producer did not announce `programs`, or the session has ended |
@@ -443,6 +511,7 @@ A hub maps the `request_id` of a PROGRAM as it maps the one of a CONTROL, and ke
 
 The script runs the programs, the snapshots of the subscribed views and the chunks of the watched series at the passes of one cadence, which keeps their overhead inside a share of the training time: 2 % while a viewer subscribes, 4 % for programs alone. To a peer with `programs`, a SNAPSHOT taken at a pass may carry the key `cadence`, an object with these members:
 
+<!-- by hand: The sender builds cadence metadata without a schema for its fields. -->
 | Key | Type | Meaning |
 |---|---|---|
 | `every` | integer | Steps between two passes of the cadence |
@@ -456,12 +525,16 @@ A reader that does not know the key ignores it.
 
 ### Program Limits
 
+<!-- BEGIN checked wire_protocol program-limits -->
 | Constant | Value | Meaning |
 |---|---|---|
 | `CALIPER_NET_MAX_PROGRAMS` | 16 | Programs of a producer, and status items of PROGRAM_STATE |
 | `CALIPER_NET_PROGRAM_ID_MAX` | 55 | Bytes of a program id |
 | `CALIPER_NET_PROGRAM_SOURCE_MAX` | 65,536 | Bytes of the section `wgsl` |
 | `CALIPER_NET_PROGRAM_STATE_RATE_HZ` | 2 | Unrequested PROGRAM_STATE messages a second, at most |
+| `CALIPER_NET_POINT_MAX` | 255 | Bytes of an intervention point |
+| `CALIPER_NET_MAX_POINTS_LISTED` | 4,096 | Points in the CONTROLS key `interventions` |
+| `CALIPER_NET_MAX_INTERVENTIONS` | 64 | Interventions in the CONTROLS key `interventions` |
 | `CALIPER_NET_PROGRAM_MAX_INPUTS` | 8 | Inputs of a declaration |
 | `CALIPER_NET_PROGRAM_MAX_COUNT` | 1,000,000 | The largest `max_count` of a geometry output |
 | `CALIPER_NET_PROGRAM_SIDE_MAX` | 2,048 | The largest `width` and `height` of a pixels output |
@@ -470,9 +543,7 @@ A reader that does not know the key ignores it.
 | `CALIPER_NET_PROGRAM_EVERY_MAX` | 10,000 | The largest `every`, and the largest cadence |
 | `CALIPER_NET_PROGRAM_WORKGROUPS_MAX` | 65,535 | The largest count of each of the three `workgroups` |
 | `CALIPER_NET_TENSOR_NAME_MAX` | 255 | Bytes of an input's `source` |
-| `CALIPER_NET_POINT_MAX` | 255 | Bytes of an intervention point |
-| `CALIPER_NET_MAX_POINTS_LISTED` | 4,096 | Points in the CONTROLS key `interventions` |
-| `CALIPER_NET_MAX_INTERVENTIONS` | 64 | Interventions in the CONTROLS key `interventions` |
+<!-- END checked wire_protocol program-limits -->
 
 ## Programmable Graphics
 
@@ -484,14 +555,16 @@ Caliper Py and Caliper C++ `Session` publish RESOURCE versions. Caliper App send
 
 A PROGRAM `set` that holds the key `piece` installs an instance of a piece. It has no `declaration`, `scene` or `sha256` and no section `wgsl`. A viewer sends it only to a producer that announced `resources`, else the producer or the hub answers with ERROR `unsupported`.
 
+<!-- BEGIN checked wire_protocol instance -->
 | Key | Type | Meaning |
 |---|---|---|
+| `params` | object | This optional object holds 1 to 16 parameter values, as in the `params` operation. |
 | `piece` | object | The pin: `name` (`[a-z][a-z0-9_]*`, 1 to 32 bytes), `version` (1 to 1,000,000), `hash` (`sha256:` and 64 lowercase hex digits), and optional `from` (`library`, `workspace` or `inline`) |
 | `manifest` | object | The piece's manifest, which the receiver checks before it runs a half |
-| `bind` | object, optional | At most 8 inputs, each a WGSL name with `live:<tensor>` (a name of 1 to 255 bytes) or `program:<id>/<resource>` |
-| `params` | object, optional | 1 to 16 parameter values, as in the op `params` |
-| `panel` | string, optional | The scene panel that the draw half writes, 1 to 63 bytes |
-| `segments` | array, optional | At most 16 objects `{part, first_line, lines}` that give the lines of each lib module and of `common.wgsl` in the section `common`, with `first_line` from 1 |
+| `bind` | object | This optional object holds at most 8 inputs. Each input has a WGSL name and a value of `live:<tensor>` or `program:<id>/<resource>`. The tensor name has 1 to 255 bytes. |
+| `panel` | string | This optional key names the scene panel that the draw half writes. The name has 1 to 63 bytes. |
+| `segments` | array of objects | This optional array has at most 16 objects `{part, first_line, lines}`. The objects give the lines of each lib module and of `common.wgsl` in the section `common`. The value of `first_line` is at least 1. |
+<!-- END checked wire_protocol instance -->
 
 The sections are UTF-8 text of dtype u8 and shape (B,), with the imports resolved. `common` holds the lib modules and `common.wgsl`, 1 to 589,824 bytes. `derive` and `draw` hold the halves, 1 to 65,536 bytes each. An instance carries `derive` or `draw` or both, and each receiver composes the prelude and the generated header itself.
 
@@ -503,17 +576,21 @@ PROGRAM_STATE gives an instance the status kind `piece`.
 
 RESOURCE carries one version of one published resource of a program: the elements that the derive half wrote at one pass of the run's cadence. The producer sends it only to a viewer or a hub that announced `resources`. One message carries one resource, thus a large resource does not hold a small one back.
 
+<!-- BEGIN checked wire_protocol resource -->
 | Key | Type | Meaning |
 |---|---|---|
 | `program` | string | The program's id |
 | `resource` | string | The resource's id, a WGSL name of 1 to 63 bytes that does not start with `__` |
-| `step` | integer | The run's step at the pass, from 0 to 2^53 − 1: the step stamp of the version |
-| `count` | integer (uint32) | The valid elements |
-| `stride` | integer | The bytes of one element, a multiple of 4 from 4 to 256 |
-| `width`, `height` | integer, optional | A texture's size, 1 to 8,192 each, both or neither. A texture has a stride of 4 and a `count` that is the number of 32-bit words of its texels |
+| `step` | number | The run's step at the pass is an integer from 0 to 2^53 − 1. It is the step stamp of the version. |
+| `count` | number | The number of valid elements is an unsigned 32-bit integer. |
+| `stride` | number | The number of bytes in one element is an integer multiple of 4 from 4 to 256. |
+| `width` | number, optional | A texture's width is an integer from 1 to 8,192. Specify both `width` and `height` or omit both. |
+| `height` | number, optional | A texture's height is an integer from 1 to 8,192. A texture has a stride of 4. Its `count` gives the number of 32-bit words in its texels. |
 | `format` | string, optional | A texture's format: `rgba8unorm`, `r8unorm` or `r32uint`. It needs `width` and `height`, and `rgba8unorm` is the default when it is absent. The `count` is `width` times `height` for `rgba8unorm` and `r32uint`, and `width` times `height` plus 3, divided by 4 and rounded down, for `r8unorm` |
 | `element` | string, optional | The type of the elements of a buffer of narrow elements: `u8` or `u16`. It needs `elements` and does not go with `width` |
-| `elements` | integer (uint32), optional | The exact number of narrow elements, with `element`. The stride is 4, and the `count` is `elements` times the bytes of one element (1 for `u8`, 2 for `u16`), plus 3, divided by 4 and rounded down |
+| `elements` | number, optional | The exact number of narrow elements is an unsigned 32-bit integer. Use it with `element`. The stride is 4. To calculate `count`, multiply `elements` by the bytes of one element (1 for `u8` or 2 for `u16`). Add 3, divide by 4, and round down. |
+| `split` | object, optional | A part of a resource version ([Resource Parts](#resource-parts)) |
+<!-- END checked wire_protocol resource -->
 
 The section `resource` is of dtype u8 and shape (B,), and B is exactly `count` times `stride`, at most 67,043,328 bytes. A counted buffer with no valid element has `count` 0 and an empty section. The codecs check the keys in the order of the table, then that `count` is at most 67,043,328 divided by `stride`, and only then the section's length, thus no product of two values from the network can wrap. A texture's bytes are its texels in row order, packed into 32-bit words: one `rgba8unorm` or `r32uint` texel in each word, or four `r8unorm` texels in each word from the low byte up, with the last word padded with zeros. A buffer of narrow elements packs its elements into words in the same way, four `u8` or two `u16` in each word. The codecs check `width` and `height`, then `format`, then `element` and `elements`, and then `split`, as the table lists them.
 
@@ -521,6 +598,7 @@ The section `resource` is of dtype u8 and shape (B,), and B is exactly `count` t
 
 A version whose section would pass one frame travels as 2 to 32 RESOURCE parts. Each part holds the keys of the whole version and the key `split`. The parts go in order on one connection, and each part holds whole elements, without gap or overlap.
 
+<!-- by hand: The RESOURCE limit and the comments on split parts disagree. -->
 | `split` key | Type | Meaning |
 |---|---|---|
 | `version` | integer | The sender's counter of versions in parts, from 0 to 2^53 − 1 |
@@ -546,6 +624,7 @@ A producer keeps at most one unsent RESOURCE for each resource of each program a
 
 The hub keeps the last draw half of each program and the newest version of each resource. When a viewer attaches, the hub offers the view list, then the retained draw halves and their resources. This order applies to an explicit ATTACH and to automatic attachment to a single run. A PROGRAM `remove`, or the draw half of another piece, drops what the hub keeps of the program. The same piece relayed again keeps its resources, thus a static resource, which the script publishes once, stays. The kept versions count toward the hub's budget of retained bytes, and a version over the budget is forwarded but not kept.
 
+<!-- BEGIN checked wire_protocol resource-limits -->
 | Constant | Value | Meaning |
 |---|---|---|
 | `CALIPER_NET_MAX_RESOURCES` | 8 | Resources of one program |
@@ -560,6 +639,7 @@ The hub keeps the last draw half of each program and the newest version of each 
 | `CALIPER_NET_PIECE_VERSION_MAX` | 1,000,000 | The largest version of a piece |
 | `CALIPER_NET_PIECE_COMMON_MAX` | 589,824 | Bytes of the section `common`: eight lib modules and `common.wgsl` of 64 KiB each |
 | `CALIPER_NET_PIECE_SEGMENTS_MAX` | 16 | Items of `segments` |
+<!-- END checked wire_protocol resource-limits -->
 
 ## Control Extensions
 
@@ -596,11 +676,13 @@ It puts the `occlusion` table in the same instrument evaluation frame as the ful
 The first row gives the scores for the original image. The other rows follow the square origins in row order.
 Each row has the tag, the evaluated step and the class log probabilities. The step is `-1` when it is absent.
 
+<!-- BEGIN checked wire_protocol control-limits -->
 | Constant | Value | Meaning |
 |---|---|---|
 | `CALIPER_NET_PARAM_TEXT_MAX` | 4,096 | UTF-8 bytes of a free-text parameter value |
 | `CALIPER_NET_INTERPRET_MAX_BYTES` | 262,144 | Serialized JSON byte limit for an `interpretation` request or `result` object |
 | `CALIPER_NET_INTERPRET_STRING_MAX` | 4,096 | UTF-8 bytes of any string inside an `interpretation` payload |
+<!-- END checked wire_protocol control-limits -->
 
 ## Audio Views
 
@@ -614,6 +696,7 @@ Each `VIEWS` entry of kind `9` carries the clip sample rate, one float32 sample 
 
 Audio views send full PCM data without reduction. Thus, `default` is the empty object `{}` or absent, and `SUBSCRIBE` or `VIEW_REQUEST` accepts only absent or empty `data_view`. Any non-empty `data_view` fails with `bad_data_view`. All subscribed audio viewers share one upstream subscription on a hub and receive bit-exact PCM data.
 
+<!-- by hand: No declaration specifies the required fields of an audio view. -->
 | Key | Type | Rule |
 |---|---|---|
 | `kind` | integer | `9` (`CALIPER_NET_KIND_AUDIO`) |
@@ -627,6 +710,7 @@ Each audio `SNAPSHOT` frame uses kind `9`, an empty `data_view`, a required inte
 
 A sender may include optional `stats` with three finite floats `[min, max, rms]` for peak and root-mean-square level display. If `stats` is present and non-empty, a decoder requires exactly three finite numbers and refuses null or non-finite entries. When both peers negotiate `timelines`, the snapshot also carries section `stamp` with `RAW` dtype `i64` and shape `[2]` for `[step, wall_ns]`.
 
+<!-- by hand: No declaration specifies which fields and sections an audio snapshot requires. -->
 | Field or Section | Type | Rule |
 |---|---|---|
 | `sample_rate` | integer | Required integer in `8,000` to `192,000` Hz |
@@ -639,12 +723,14 @@ A sender may include optional `stats` with three finite floats `[min, max, rms]`
 
 The four audio constants below live in the 3.2 draft block of `sdk/c/include/caliper/live_net.h`. Mono clips hold up to `16,760,832` frames, and stereo clips hold up to `8,380,416` frames. Both bounds keep the raw section within `CALIPER_NET_RESOURCE_MAX_BYTES` (`67,043,328` bytes), which leaves `64` KiB for frame headers and metadata.
 
+<!-- BEGIN checked wire_protocol audio-limits -->
 | Constant | Value | Meaning |
 |---|---|---|
 | `CALIPER_NET_AUDIO_MIN_RATE_HZ` | 8,000 | Minimum valid `sample_rate` in Hz |
 | `CALIPER_NET_AUDIO_MAX_RATE_HZ` | 192,000 | Maximum valid `sample_rate` in Hz |
 | `CALIPER_NET_AUDIO_MAX_CHANNELS` | 2 | Largest supported channel count (mono or stereo) |
 | `CALIPER_NET_AUDIO_MAX_FRAMES` | 16,760,832 | Largest mono frame count within `CALIPER_NET_RESOURCE_MAX_BYTES` |
+<!-- END checked wire_protocol audio-limits -->
 
 ## Wire Colormaps
 
@@ -698,19 +784,24 @@ This is `v3_2/scene_update_mesh.bin`: the surface of two triangles over four ver
 01c0  00 00 80 3e 00 00 80 3f
 ```
 
+<!-- BEGIN generated wire_protocol mesh -->
 | Offset | Bytes | Field | Value |
 |---|---|---|---|
-| 0 | `43 41 4c 57` | `magic` | `CALW` |
-| 4 | `03 00`, `02 00` | `major`, `minor` | 3, 2 |
-| 8 | `70 00` | `type` | `0x0070`, scene_update |
+| 0 | `43 41 4c 57` | `magic` | CALW |
+| 4 | `03 00` | `major` | 3 |
+| 6 | `02 00` | `minor` | 2 |
+| 8 | `70 00` | `type` | 0x0070, scene_update |
+| 10 | `00 00` | `flags` | 0 |
 | 12 | `c8 01 00 00` | `frame_len` | 456 |
 | 16 | `48 01 00 00` | `meta_len` | 328 |
 | 20 | `03 00` | `section_count` | 3 |
-| 24 | `30 00 00 00`, `18 00 00 00`, `10 00 00 00` | `section_len` | 48 `positions`, 24 `indices`, 16 `values` |
-| 36 | `7b 22` to `30 7d` | metadata | 328 bytes, ending at offset 364, then 4 bytes of padding |
-| 368 | `00 00 80 bf` … | `positions` f32 (4, 3) | (−1, −1, −0.75), (1, −1, −0.25), (−1, 1, 0.125), (1, 1, 0.5) |
-| 416 | `00 00 00 00` … | `indices` i32 (2, 3) | (0, 1, 2), (1, 3, 2) |
-| 440 | `00 00 c0 bf` … | `values` f32 (4,) | −1.5, −0.5, 0.25, 1 |
+| 22 | `00 00` | `reserved` | 0 |
+| 24 | `30 00 00 00 18 00 00 00 10 00 00 00` | `section_len` | 48 positions, 24 indices, 16 values |
+| 36 | `7b … 7d` | `metadata` | 328 bytes to offset 364, then 4 bytes of padding |
+| 368 | `00 00 80 bf …` | `positions f32 (4, 3)` | (-1.0, -1.0, -0.75), (1.0, -1.0, -0.25), (-1.0, 1.0, 0.125), (1.0, 1.0, 0.5) |
+| 416 | `00 00 00 00 …` | `indices i32 (2, 3)` | (0, 1, 2), (1, 3, 2) |
+| 440 | `00 00 c0 bf …` | `values f32 (4,)` | -1.5, -0.5, 0.25, 1.0 |
+<!-- END generated wire_protocol mesh -->
 
 The metadata, in canonical form:
 
