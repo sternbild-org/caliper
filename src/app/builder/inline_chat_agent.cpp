@@ -111,9 +111,9 @@ std::chrono::steady_clock::time_point ScriptedWidgetAgent::now() const {
     return now_ ? now_() : std::chrono::steady_clock::now();
 }
 
-bool ScriptedWidgetAgent::available(std::string* why) const {
-    if (!script_.available && why) *why = "no provider";
-    return script_.available;
+bool ScriptedWidgetAgent::available(caliper_builder::Error* why) const {
+    if (why) *why = script_.cause;
+    return script_.cause.ok();
 }
 
 std::string ScriptedWidgetAgent::model_label() const {
