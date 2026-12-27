@@ -6,6 +6,7 @@ Caliper App and Caliper Py each resolve a default app-data folder. It reads the 
 
 Caliper App can also write files in a workspace outside this folder.
 
+<!-- by hand: Platform code selects the default folder and its fallback without a path table. -->
 | OS | Folder |
 |---|---|
 | macOS | `~/Library/Application Support/Caliper/` |
@@ -26,6 +27,7 @@ Caliper App creates the folder on first use. When `list` or `check` reads a sche
 
 The folder holds these items:
 
+<!-- by hand: No declaration maps the files of the app to their contents, writers and environment overrides. -->
 | Path | What it holds |
 |---|---|
 | `instruments/` | The user instruments folder: library instruments and their `.caliper.toml` manifests, plus installed blueprint instruments in `<stem>/` subfolders, unless `CALIPER_USER_INSTRUMENTS_DIR` names another folder. Caliper App searches this folder after development folders and before the `instruments/` folder next to the executable. The `caliper install` subcommand copies instruments into it. See [Caliper CLI](cli.md#search-order). |
@@ -292,6 +294,7 @@ Progress watchdogs across Caliper App, Caliper MCP, workspace database queries, 
 
 The `caliper` executable writes these to stderr and, for the renderer, to the Event Log.
 
+<!-- by hand: No declaration maps each startup message to its trigger, destination and effect. -->
 | Line | Meaning |
 |---|---|
 | `[renderer] metal` or `[renderer] vulkan` | The backend that initialized. |
@@ -300,6 +303,7 @@ The `caliper` executable writes these to stderr and, for the renderer, to the Ev
 
 On Windows the Vulkan renderer reports how each tensor update traveled. Each distinct message prints once, as `[vulkan] device path: <message>`:
 
+<!-- by hand: The renderer selects each diagnostic from the results of image creation and tensor updates. -->
 | Message | Meaning |
 |---|---|
 | `CUDA interop OK — zero-copy (kernel reads the tensor, writes the image)` | The CUDA kernel wrote the update straight into the Vulkan image. |

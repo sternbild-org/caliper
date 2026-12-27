@@ -6,28 +6,37 @@ Whether a blueprint reads static workspace tables or connects to live tensors, s
 
 ## Blueprint Keys
 
-A blueprint declares optional `[instrument]` metadata (`title`, `description`, `layout_locked`, `x`), `source` entries, `panel` entries and a `layout`. A blueprint can also declare live and interactive keys that connect panels to runs, kept steps, state variables, controls and GPU programs. This table lists the interactive and live keys and the page that describes each one.
+The root keys describe the instrument and its parts. The Type column gives the type or record name from the JSON Schema. Only the version is mandatory.
 
-| Key | Place | Content | Page |
+<!-- BEGIN checked schemas root -->
+| Key | Type | Required | Content |
 |---|---|---|---|
-| `state` | Top level | An array of state variables, at most 64 | [State and References](state-and-references.md) |
-| `history` | Source | The number of recent steps that Caliper keeps | [Time Cursor](time-cursor.md) |
-| `window` | Transform `op` | A step over the kept steps | [Time Cursor](time-cursor.md#window-step) |
-| `surface`, `path` | Transform `op` | The two operators | [Operators](operators.md) |
-| `entity` | Scene panel | An array of entities, at most 64 | [Scene Entities](scene-entities.md) |
-| `annotation` | Panel | An array of labels, thresholds, bands and markers, at most 64 | [Annotations](annotations.md) |
-| `select`, `box`, `views` | Scene panel options | A pick that writes state, the data box and the saved views | [Scene Entities](scene-entities.md) |
-| `legend` | Series panel option | The legend of a series panel | [Annotations](annotations.md#legends-and-scale-bars) |
-| `format`, `fields` | Text panel options | A bound text and its values | [Bound Text](bound-text.md) |
-| `slider`, `button`, `transport` | Control `kind` | The three active control kinds | [Controls](controls.md) |
-| `state:<id>`, `cursor` | Control `bind` | The state and the cursor as targets | [Controls](controls.md) |
-| `shares`, `min` | Layout | The shares of a split and the minimum of a leaf | [Layout Shares](#layout-shares) |
-| `closable` | Panel and control | Whether a user or a command can close the component | [Non-Closable Components](#non-closable-components) |
-| `layout_locked` | `[instrument]` | Whether the instrument fixes its layout and blocks close actions | [Layout Lock](#layout-lock) |
-| `params` | Program | Named numbers that the program reads | [Operators](operators.md#program-parameters) |
-| `tensor` | Program output `kind` | An output that the script publishes as a live tensor | [Operators](operators.md#tensor-output) |
-| `piece` | Top level | An array of inline pieces | [Pieces](#pieces) |
-| `piece`, `bind`, `panel` | Program | The instance of a piece: its pin, its bindings and its scene panel | [Pieces](#pieces) |
+| `caliper_blueprint` | `4` | Yes | The [format version](#version-rules). |
+| `instrument` | `instrument` | No | The title, description, [layout lock](#layout-lock) and extensions. |
+| `source` | `Array (up to 64) of source` | No | Data sources, their [history](time-cursor.md) and transforms such as [window](time-cursor.md#window-step), [surface and path](operators.md). |
+| `panel` | `Array (up to 64) of panel` | No | The views of the data. A panel can have [annotations](annotations.md) and a scene can have [entities](scene-entities.md). |
+| `layout` | `layout_node` | No | The [shares of a split and the minimum size of a leaf](#layout-shares). |
+| `control` | `Array (up to 64) of control` | No | [Controls](controls.md) and their targets, such as `state:<id>` and `cursor`. |
+| `state` | `Array (up to 64) of state_var` | No | [State variables](state-and-references.md). |
+| `program` | `Array (up to 16) of program` | No | GPU programs with [parameters](operators.md#program-parameters) and [tensor outputs](operators.md#tensor-output), or piece instances with pins, bindings and scene panels. |
+| `piece` | `Array (up to 64) of piece` | No | [Inline pieces](#pieces). |
+| `provenance` | `provenance` | No | The origin of the blueprint. |
+| `x` | `extension` | No | Extensions. |
+<!-- END checked schemas root -->
+
+The following limits apply to arrays in each panel record.
+
+<!-- BEGIN generated schemas panel-arrays -->
+| Panel Key | Maximum | Panel Kinds |
+|---|---|---|
+| `annotation` | 64 | `series, heatmap, points, histogram, table, image, text, scene, ui` |
+| `entity` | 64 | `scene` |
+<!-- END generated schemas panel-arrays -->
+
+Scene options include `select` for a pick that writes state, `box` for the data box and `views` for saved views.
+A series panel can show a [legend](annotations.md#legends-and-scale-bars).
+A text panel uses `format` and `fields` for [bound text](bound-text.md).
+The `closable` key on panels and controls sets [whether a user or command can close the component](#non-closable-components).
 
 A binding reference can stand at some of these keys. [State and References](state-and-references.md#reference-places) lists the places.
 
@@ -39,7 +48,7 @@ A saved blueprint-based instrument in a workspace loads when its blueprint state
 
 ## Frozen Panel Primitives
 
-The eight declarative panel primitives (`series`, `heatmap`, `points`, `histogram`, `table`, `image`, `text`, and `scene`) are frozen in `blueprint::kFrozenPanelPrimitives`, and Caliper adds no new declarative primitive. At runtime, each frozen primitive lowers to its built-in stock Luau UI piece (`panel_<primitive>@1`), while `primitive = "ui"` hosts custom scripted panels ([UI Pieces](../development/piece-interfaces.md#panel-and-control-library-mapping)).
+The eight declarative panel primitives (`series`, `heatmap`, `points`, `histogram`, `table`, `image`, `text`, and `scene`) are frozen in `blueprint::kFrozenPanelPrimitives`, and Caliper adds no new declarative primitive. At runtime, Caliper lowers each frozen primitive to the newest version of its stock Luau UI piece ([Frozen Primitive Lowering](../development/panel-kind-addition.md#frozen-primitive-lowering)). The primitive `ui` hosts custom scripted panels ([UI Pieces](../development/piece-interfaces.md#panel-and-control-library-mapping)).
 
 ## Scene Panel
 
@@ -54,6 +63,7 @@ bind = { scene = "live:model" }
 options = { up = "+z", axes = true }
 ```
 
+<!-- by hand: See the scene options in src/core/blueprint/schema/caliper-blueprint-v4.schema.json and Data Box in docs/builder/scene-entities.md. -->
 | Option | Type | Default | Meaning |
 |---|---|---|---|
 | `up` | `+x`, `-x`, `+y`, `-y`, `+z` or `-z` | The scene's own | The axis that the view keeps upright |
@@ -63,10 +73,12 @@ options = { up = "+z", axes = true }
 | `labels` | Boolean | `true` | Whether the panel draws the entity labels |
 | `axes` | Boolean | `true` | Whether the panel draws the axes and the ground grid |
 | `scale_bar` | Boolean | `false` | Whether the panel draws a scale bar in the units of the scene |
+| `legend` | `auto` or a Boolean in the schema | See [Legends and Scale Bars](annotations.md#legends-and-scale-bars) | A scene accepts only `auto` at runtime. |
 | `box` | `auto` or three positive numbers | `auto` | The proportions of the data box of the entities |
 | `views` | At most 16 tables | None | The saved views of the camera |
-| `select` | `{ state, field, entity }` | None | The state that a pick writes |
+| `select` | `{ state, field }` with optional `entity` | None | The state that a pick writes |
 | `x_label`, `y_label`, `z_label` | Text | None | The titles of the axes of the data box |
+| `x` | Table | — | Extensions |
 
 An orbit table has the keys `target`, `distance`, `azimuth` and `elevation`. In a pattern, `*` matches one path segment and `**` matches any number of segments. A scene that the script does not send shows "Source offline", and the validator warns with `blueprint.unresolved_source`, because a live scene can come later.
 
@@ -74,16 +86,21 @@ In the app, the blueprint page draws the panel from the live scene of the attach
 
 ## Controls
 
-The array `control` holds the controls of the blueprint. A control acts on one target.
+The array `control` holds the controls of the blueprint. A control acts on one target. A question mark identifies an optional key in a nested table.
 
+<!-- BEGIN checked schemas fields control -->
 | Key | Type | Required | Meaning |
 |---|---|---|---|
-| `id` | Id | Yes | The id of the control. Panels and controls share one set of ids. |
-| `kind` | `slider`, `button`, or `transport` | Yes | The widget |
-| `title` | Text, at most 256 characters | No | The label. The default is the `id`. |
-| `closable` | Boolean | No | Whether a user or a command can close the control. The default is `true`. |
-| `bind` | Target string | Yes | The one target of the control |
-| `options` | Table | No | The options of the kind |
+| `id` | `String` | Yes | The id of the control. Panels and controls share one set of ids. |
+| `kind` | `slider, button, transport` | Yes | The widget |
+| `title` | `String (1 to 256)` | No | The label. |
+| `closable` | `Boolean` | No | Whether a user or a command can close the control. |
+| `bind` | `String (up to 320)` | Yes | The one target of the control |
+| `options` | `{min?, max?, step?, log?, value?, speed?, keys?, x?}` | No | The options of the kind |
+| `x` | `extension` | No | Extensions |
+<!-- END checked schemas fields control -->
+
+The label defaults to the `id`. The default for `closable` is `true`.
 
 The `bind` string has one of these forms:
 
@@ -96,11 +113,15 @@ The `bind` string has one of these forms:
 
 Blueprint format 4 keeps three active control kinds (`slider`, `button`, and `transport`) and lowers each one to a built-in stock UI piece (`control_slider@2`, `control_button@1`, and `control_transport@2`). [Controls](controls.md) describes each kind and lists the `ui.*` widgets in `primitive = "ui"` panels that replace the six retired kinds (`range`, `toggle`, `picker`, `text`, `segmented`, and `readout`).
 
+In the table, `…` stands for a name or an ID. Each kind also accepts the extension table `x`.
+
+<!-- BEGIN generated schemas controls -->
 | Kind | Targets | Options |
 |---|---|---|
-| `slider` | `param:<name>`, `value`, `state:<id>` | `min`, `max`, `step`, `log`, `value` |
-| `button` | `action:<name>`, `run:pause` | None |
-| `transport` | `cursor` | `speed`, `keys` |
+| `slider` | `param:…, value, state:…` | `min, max, step, log, value, x` |
+| `button` | `action:…, run:pause` | `x` |
+| `transport` | `cursor` | `speed, keys, x` |
+<!-- END generated schemas controls -->
 
 A slider bound to a parameter takes the range and the scale of the parameter when `min`, `max` or `log` is absent, and it sets the parameter while you drag it. The script clamps every value to its own range, thus a slider can show a narrower range but not a wider one. A slider bound to `value` holds its value, which starts at the option `value` or at `min`. A button bound to an action runs it. A button bound to `run:pause` pauses a run that runs and resumes a run that is paused. The app submits [run controls](../agents/run-control-and-events.md#run-commands) through the command queue with origin `ui`. They need no approval card. A slider sends previews as you drag it. The session publishes one `control` event for the final edit. The journal records the final value of a parameter. A slider value that only the session holds gets no journal entry.
 
@@ -180,45 +201,110 @@ The commands `control.create`, `control.patch` and `control.remove` edit the ope
 
 ## Validator Codes
 
-Controls, scenes and programs use these validator codes:
+The parser reports `blueprint.unknown_control_kind` for a control outside the [supported kinds](controls.md#control-kinds).
+The validator then checks the target, options and binding of each control.
+A malformed control binding or a scene slot without `live:<name>` gives `blueprint.bad_binding`.
+A control and a panel with the same ID give `blueprint.duplicate_id`.
+If a layout leaf names neither a panel nor a control, the validator gives `blueprint.unknown_panel`.
 
-| Code | Stage | Cause |
-|---|---|---|
-| `blueprint.unknown_control_kind` | Parse | A `kind` that is not `slider`, `button`, or `transport` |
-| `blueprint.control_mismatch` | Validate | A target that the kind cannot take, or an option of another kind |
-| `blueprint.bad_binding` | Validate | A `bind` that does not match the target forms, or a scene slot that is not `live:<name>` |
-| `blueprint.duplicate_id` | Validate | A control id that is also a panel id |
-| `blueprint.unknown_panel` | Validate | A layout leaf that names no panel and no control |
-| `blueprint.out_of_range` | Validate | A slider with `min` not below `max`, a `step` not above 0, or `log` with `min` not above 0 |
-| `blueprint.too_many` | Validate | More than 64 controls, more than 64 patterns or more than 16 programs |
+If a slider specifies both bounds, `min` must be below `max`. A supplied `step` must be positive.
+For a logarithmic slider, a supplied `min` must also be positive. A violation gives `blueprint.out_of_range`.
+
+A blueprint can have at most 64 controls and 16 programs. Each scene panel can have 64 patterns in each of its `include` and `exclude` lists.
+A count above a limit gives `blueprint.too_many`.
+
+The registry lists these codes for the general validator.
+The current validator never returns `blueprint.unsupported_control` because Caliper lowers all supported control kinds to stock UI pieces.
+
+<!-- BEGIN generated registry codes blueprint src/core/blueprint/validate.cpp -->
+| Code | Cause |
+|---|---|
+| `blueprint.bad_binding` | A panel, entity, or control bind string breaks required syntax or target rules. |
+| `blueprint.bad_id` | A blueprint identifier breaks `[a-z][a-z0-9_-]{0,63}` or naming rules. |
+| `blueprint.bad_transform` | A source transform step declares contradictory, incomplete, or invalid transform parameters. |
+| `blueprint.bad_value` | A blueprint field holds an invalid keyword, malformed string, non-UTF-8 text, or disallowed value. |
+| `blueprint.cycle` | Derived blueprint sources form a circular `from` dependency graph. |
+| `blueprint.duplicate_id` | Two blueprint items share an ID in a namespace that requires unique identifiers. |
+| `blueprint.duplicate_placement` | The blueprint layout places the same panel or control more than once. |
+| `blueprint.internal` | The blueprint parser, patcher, or validator catches an unexpected internal exception. |
+| `blueprint.missing_key` | A blueprint table, transform, annotation, or piece pin omits a required key. |
+| `blueprint.missing_slot` | A panel or scene entity omits a required data slot. |
+| `blueprint.not_portable` | A catalog source lacks a wire form and runs in Caliper App, not in Caliper Web. |
+| `blueprint.out_of_range` | A numeric value in the blueprint falls outside minimum, maximum, or safe-integer bounds. |
+| `blueprint.slot_mismatch` | A source in a panel or entity slot has an incompatible data kind or tensor shape. |
+| `blueprint.source_form` | A blueprint source declares none or more than one of `catalog`, `sql`, and `from`. |
+| `blueprint.too_many` | The blueprint exceeds a count limit for values, panels, sources, controls, programs, or items. |
+| `blueprint.unknown_column` | A panel slot names a column absent from the bound tabular source. |
+| `blueprint.unknown_option` | A panel, control, entity, or annotation declares an option key unsupported by that kind. |
+| `blueprint.unknown_panel` | A layout leaf, reference, or target names a panel ID absent from the blueprint. |
+| `blueprint.unknown_slot` | A panel or entity declares a slot absent from that primitive or entity kind. |
+| `blueprint.unknown_source` | A derived source, panel, entity, or control names a source ID absent from the blueprint. |
+| `blueprint.unplaced_panel` | The explicit layout tree omits a declared panel or control, so Caliper App does not draw it. |
+| `blueprint.unresolved_source` | The catalog or live stream lacks metadata for the source, so the validator skips shape checks. |
+| `blueprint.unsupported_control` | The control kind matches the schema, but this build of Caliper App does not draw it. |
+| `blueprint.unsupported_version` | The blueprint declares a `caliper_blueprint` format version that this reader does not support. |
+| `blueprint.unused_source` | No panel or derived source references the declared blueprint source. |
+<!-- END generated registry codes blueprint src/core/blueprint/validate.cpp -->
 
 ## Interactive Codes
 
-Interactive keys add these codes. The pages named above state when each one applies.
+The checks below cover controls, layout, references, history and operators.
+Two controls that write one state variable cause a warning. The other examples describe errors.
+[State and References](state-and-references.md#reference-errors) gives the reference rules.
 
-| Code | Severity | Cause |
-|---|---|---|
-| `blueprint.bad_reference`, `blueprint.reference_not_allowed`, `blueprint.unknown_control`, `blueprint.unknown_state`, `blueprint.unknown_panel`, `blueprint.unknown_field`, `blueprint.reference_type`, `blueprint.reference_cycle`, `blueprint.reference_in_history` | Error | A binding reference that is wrong ([State and References](state-and-references.md#reference-errors)) |
-| `blueprint.history_not_allowed`, `blueprint.no_history` | Error | `history` on a source that is not a live tensor, and a `window` over a source that keeps no steps |
-| `blueprint.operator_shape` | Error | An operator input of another rank, or a column past the last |
-| `blueprint.bad_format` | Error | A bound text that does not parse |
-| `program.params_mismatch` | Error | A `Params` struct whose fields differ from the names |
-| `blueprint.state_writers` | Warning | Two controls write one state variable |
-| `blueprint.not_built` | Error | A key that is part of the format but not built: annotations on heatmaps and images, `legend` set to `true` or `false` outside a series panel, and `scale_bar` outside a scene |
+<!-- BEGIN checked registry cases blueprint src/core/blueprint/validate_*.cpp -->
+| Code | Example |
+|---|---|
+| `blueprint.bad_layout` | A layout mixes two exclusive keys. |
+| `blueprint.bad_reference` | A reference names two inputs. |
+| `blueprint.control_mismatch` | A control has a target or an option for another kind. |
+| `blueprint.history_not_allowed` | A source that is not a live tensor declares `history`. |
+| `blueprint.no_history` | A `window` reads a source that keeps no steps. |
+| `blueprint.not_built` | A heatmap or image has annotations. A panel other than a series panel sets `legend` to a Boolean. A non-scene panel sets `scale_bar`. |
+| `blueprint.operator_shape` | An operator receives an input of the wrong rank or a column past the last one. |
+| `blueprint.reference_cycle` | The bounds of a control depend on its own value. |
+| `blueprint.reference_in_history` | A `window` reads a source whose steps use a reference. |
+| `blueprint.reference_not_allowed` | A reference replaces a literal ID. |
+| `blueprint.reference_type` | A slice index refers to text. |
+| `blueprint.state_writers` | Two controls write one state variable. |
+| `blueprint.unknown_control` | A reference names a control outside the blueprint. |
+| `blueprint.unknown_field` | A reference reads a field that the pick lacks. |
+| `blueprint.unknown_state` | A reference names an absent state variable. |
+<!-- END checked registry cases blueprint src/core/blueprint/validate_*.cpp -->
+
+A selection that names an absent panel gives `blueprint.unknown_panel`.
+A syntax error in bound text gives `blueprint.bad_format`.
+If the fields of `struct Params` differ from the declared parameters, the program gives `program.params_mismatch`.
 
 ## Piece Codes
 
-The keys of pieces add these codes to the validator.
+A program must use either a piece pin or the one-pass form. A mix gives `program.form_mixed`.
+A program that pins an inline piece with a draw or UI half requires `panel`. An absent key gives `blueprint.missing_key`.
+An unknown panel gives `blueprint.unknown_panel`. A panel of the wrong kind gives `program.bad_target`.
 
+A pin hash requires `sha256:` and 64 lowercase hexadecimal digits. Each parameter name must be a WGSL name.
+A violation of either rule gives `blueprint.bad_value`. More than 16 parameters give `blueprint.too_many`.
+Two inline pieces with the same name and version give `blueprint.duplicate_id`.
+For an inline piece, check the name, manifest and imports if you get `piece.bad_name`, `piece.bad_manifest` or `piece.unknown_import`.
+
+Use `live:<tensor>` or `program:<id>/<resource>` for a binding.
+An invalid form or an absent program gives `piece.bad_binding`.
+A program that reads its own resource gives `piece.cycle`.
+[Pieces](../agents/pieces.md#refusals) also lists the program codes for passes, resources and shaders.
+
+<!-- BEGIN generated registry codes piece src/compute/programs/pieces.h -->
 | Code | Cause |
 |---|---|
-| `program.form_mixed` | A program with a `piece` pin that also holds a key of the one-pass form |
-| `blueprint.missing_key` | A program that pins an inline piece with a draw half and names no `panel` |
-| `blueprint.bad_value` | A pin hash that is not `sha256:` and 64 lowercase hex digits, or a name of a parameter that is not a WGSL name |
-| `blueprint.too_many` | A program with more than 16 `params` |
-| `blueprint.duplicate_id` | Two inline pieces with the same name and version |
-| `piece.bad_name`, `piece.bad_manifest`, `piece.unknown_import` | An inline piece that breaks the rules of its name, its manifest or its imports |
-| `piece.bad_binding`, `piece.cycle` | A binding that is not `live:<tensor>` or `program:<id>/<resource>`, names a program that the blueprint lacks, or names a resource of its own program |
-| `blueprint.unknown_panel`, `program.bad_target` | A `panel` that is no panel of the blueprint, and a `panel` that is not a scene panel |
-
-The code `blueprint.unsupported_control` is no longer given, because Caliper lowers all three active control kinds (`slider`, `button`, and `transport`) to stock UI pieces.
+| `piece.bad_binding` | A piece input is unbound, unknown, or incompatible with the tensor dtype, rank, or layout. |
+| `piece.bad_manifest` | A `piece.toml` manifest breaks key, range, count, half-presence, or identifier rules. |
+| `piece.bad_name` | A piece name breaks `[a-z][a-z0-9_]{0,31}` or sets a version outside `1..1000000`. |
+| `piece.bad_path` | A piece file path leaves the piece folder, follows a symlink, exceeds size caps, or uses bad characters. |
+| `piece.cycle` | Piece dependencies or program buffer-input links form a cycle. |
+| `piece.exists` | The workspace already stores a piece with that name and version. |
+| `piece.hash_mismatch` | The pinned SHA-256 hash disagrees with the resolved piece manifest and WGSL files. |
+| `piece.in_use` | Caliper App refuses piece removal because the open blueprint, a saved instrument, or undo history needs that version. |
+| `piece.missing` | A blueprint program pins a piece name and version absent from the library and workspace. |
+| `piece.not_found` | No library, workspace, or inline piece matches the requested name, version, or file. |
+| `piece.read_only` | Only workspace versions permit removal with `piece.remove`. |
+| `piece.unknown_import` | A piece imports an unknown library module or calls an item absent from that module. |
+<!-- END generated registry codes piece src/compute/programs/pieces.h -->

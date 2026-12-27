@@ -58,13 +58,17 @@ By default, controller absence has no elapsed release limit. An explicit `sessio
 
 `session.param(name, initial, opts)` registers up to 64 typed live parameters and returns a `ParamHandle<T>` for `double`, `int64_t`, `bool`, or `std::string`. String parameters with non-empty `ParamOptions::choices` appear as choice menus, while strings without choices appear as UTF-8 text fields up to 4,096 bytes.
 
-| Method on `ParamHandle<T>` | Behavior |
+These methods of [`ParamHandle<T>`](run-control-calls.md#param-and-paramhandlet) read or change the parameter.
+
+<!-- BEGIN checked interfaces methods ParamHandle value version -->
+| Method | Behavior |
 |---|---|
 | `value()` | Returns the active value used by the current step |
 | `pending()` | Returns `std::optional<T>` with the queued viewer value before the next `step()` |
-| `set(v)` | Validates, clamps, sets the active value immediately, clears `pending()`, and broadcasts |
-| `version()` | Monotonic counter incremented on every active value change |
+| `set(const T& v)` | Validates, clamps, sets the active value immediately, clears `pending()`, and broadcasts |
 | `remove()` | Unregisters the parameter, promotes any queued value locally, and broadcasts |
+| `version()` | Monotonic counter incremented on every active value change |
+<!-- END checked interfaces methods ParamHandle value version -->
 
 Viewer edits clamp numbers to `[min, max]`, reject invalid types or out-of-set choices, and store the latest value in `pending()` once checkpoints start. Multiple edits before the next `step()` coalesce, and the newest value wins.
 
@@ -80,10 +84,12 @@ Read the current sorted, deduplicated indices with `space.selection()`, update t
 
 Control rules match Caliper Py across every transport:
 
+<!-- BEGIN checked interfaces transports Session LocalOptions ConnectOptions -->
 | Transport | Default Control Policy | Configuration |
 |---|---|---|
-| `open_local()` | View-only (no control channel) | Add `serve()` or `connect()` |
-| `serve()` | Allowed for a loopback client with the control token. Denied (`forbidden`) for a client with the watch token | [Give the control token](stream-links.md#rights-of-a-link) to the viewer, or set `ServeOptions::control = false` to deny every client |
-| `connect()` to `caliper serve` | Denied (`forbidden`) by hub default | Start hub with `caliper serve --allow-control`, and use the link `url` of the [hub file](../python/stream-links.md#controls-and-selections). The printed link only watches. Set `ConnectOptions::control = false` to deny every client of the hub |
+| `open_local` | View-only (no control channel) | Add `serve()` or `connect()` |
+| `serve` | Allowed for a loopback client with the control token. Denied (`forbidden`) for a client with the watch token | [Give the control token](stream-links.md#rights-of-a-link) to the viewer, or set `ServeOptions::control = false` to deny every client |
+| `connect` | The `caliper serve` hub denies control by default (`forbidden`) | Start hub with `caliper serve --allow-control`, and use the link `url` of the [hub file](../python/stream-links.md#controls-and-selections). The printed link only watches. Set `ConnectOptions::control = false` to deny every client of the hub |
+<!-- END checked interfaces transports Session LocalOptions ConnectOptions -->
 
 Linked selection never mutates model state. As a result, viewers can select items even when control mutations are disabled.

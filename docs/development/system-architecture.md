@@ -41,6 +41,7 @@ Nine properties define a clean Caliper codebase. A change that breaks one of the
 
 Product code under `src/` divides into eight layers: `protocol`, `compute`, `core`, `gpu`, `runtime`, `agent`, `cli` and `app`. The order is the dependency order, and code in a layer can use only the layers before it. Each layer is one folder, `src/<layer>/`, with one or more CMake targets. The layer folders are flat siblings, because a nested folder suggests a dependency that the order can forbid.
 
+<!-- by hand: CMakeLists.txt sets the layer order in the _layers list. -->
 | Layer | Holds | Can Use |
 |---|---|---|
 | `protocol` | Caliper Net wire codecs, the WebSocket hub, base utilities such as app paths and hashes, and the generated codes, versions and environment tables. It holds no GPU code. | Nothing in `src/` |
@@ -56,6 +57,7 @@ The `cli` layer sits before `app`, because the `caliper` executable parses its c
 
 The public C and C++ headers of Caliper SDK and Caliper C++ stand below every layer. Every layer can include them, and they include nothing from `src/`. The other top-level folders have fixed roles too:
 
+<!-- by hand: This table states the policy for what each folder holds and can use. -->
 | Folder | Holds | Can Use |
 |---|---|---|
 | `sdk/` | Caliper SDK for instruments, Caliper Py, Caliper JS, Caliper C++ and the C headers of the embed library | `protocol`, `compute` and the public headers |
@@ -75,6 +77,7 @@ The standard tools do not check platform conditions. The platform check uses `to
 
 The module that owns a concept sits below its users. A mutual include makes each module require the headers of its user. The table gives the directions that `checkdeps` enforces within a layer. The rules cover module tests because these tests must compile with the dependencies of their module.
 
+<!-- by hand: This table states which module can depend on another module and why. -->
 | Layer | User | Owner | Reason |
 |---|---|---|---|
 | `protocol` | `net` | `base` | The hub uses the memory budget to limit the data it keeps. |
@@ -98,6 +101,7 @@ GPU code differs along two axes, and each axis has one interface in `compute`. T
 
 A device adapter is one folder, `src/compute/device/<name>/`. It implements one interface, `DeviceAdapter`, with these parts:
 
+<!-- by hand: This table describes the design responsibilities of the parts of a device adapter. -->
 | Part | Purpose |
 |---|---|
 | Probe | Lists the devices of its kind with name, memory and the unified memory flag |
@@ -194,6 +198,7 @@ The start screen fixture supplies the same clock and page code to two executable
 
 Most properties do not hold. The table states the state of each property.
 
+<!-- by hand: This table assesses the current state of each architecture property. -->
 | Property | State Today |
 |---|---|
 | One reference | Holds. The last scan gave one home to each rule copy and plan copy that it found, and the other pages link to that home. |

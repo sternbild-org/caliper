@@ -20,6 +20,7 @@ The commands `run.set_param`, `run.action` and `run.pause` have the effect class
 
 The app accepts a viewer control only through a stream that permits control. The hub checks access and reserves the request for the selected producer. The session records the command with origin `viewer`. If the viewer or its script disconnects before the command runs, the command fails with `run.not_attached`. The viewer receives the reason of a refusal as the message of the `forbidden` error. The blueprint viewer token still permits reads only.
 
+<!-- by hand: AgentSettings::draw() in src/app/builder/agent_settings.cpp holds the local names and words arrays. -->
 | Mode | A `run` command |
 |---|---|
 | Ask | Asks for a card |

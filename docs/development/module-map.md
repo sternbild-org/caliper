@@ -8,20 +8,25 @@ The shell in `src/app/shell/` handles desktop settings, demo workspaces, stream 
 
 The builder interface in `src/app/builder/` connects the window to the headless [builder modules](#headless-builder-modules). The side chat separates conversation state, agent discovery, display and layout. The display reads conversation data and sends changes through the actions interface. The Caliper API server in `src/app/api/` sends commands through the session gateway.
 
-The entry point in `src/app/main.cpp` dispatches Caliper CLI in `src/cli/` and starts Caliper App. The entry point adapts the stop signals to the `StopRequest` in `src/app/shell/stop_request.h`, and the frame loop reads that request. The header `src/app/application/application.h` declares `CaliperApp` and the window title function in the `caliper_app` namespace. The class stores the pointer state from `window_input.h` and the demo probes from `demo_feature_probe.h`. CMake compiles the eight sources separately. A change to one method body requires a new build of that file and a link of the app.
+The entry point in `src/app/main.cpp` dispatches Caliper CLI in `src/cli/` and starts Caliper App. The entry point adapts the stop signals to the `StopRequest` in `src/app/shell/stop_request.h`, and the frame loop reads that request. The header `src/app/application/application.h` declares `CaliperApp` and the window title function in the `caliper_app` namespace. The class stores the pointer state from `window_input.h` and the demo probes from `demo_feature_probe.h`. CMake compiles the source files separately. A change to one method body requires a new build of that file and a link of the app.
 
-| Source in `src/app/application/` | Responsibility |
+<!-- by hand: The add_executable() call in CMakeLists.txt lists the application files. -->
+| Source File | Responsibility |
 |---|---|
-| `application.cpp` | Startup, window and pointer state, desktop menus and shutdown |
-| `frame_loop.cpp` | Frame order, zoom shortcuts, page draw, settings visibility, status, diagnostic samples and frame log |
-| `ui_drivers.cpp` | Hidden input scripts, pointer events and scene probes |
-| `workspace.cpp` | Workspace selection, session setup, paths and recent workspaces |
-| `instruments.cpp` | Instrument catalog and launch, blueprint navigation, file drops and teardown of instrument and blueprint pages |
-| `instrument_start.h` | Start of an instrument, with recovery of the interface and the end of its jobs after a throw |
-| `demos.cpp` | Python interpreter selection, shared feature probes, demo catalog and launch |
-| `live.cpp` | Startup attachment, events, controls, live page entry and exit, and model runner |
 | `api.cpp` | Caliper API server, request dispatch and browser handoff |
+| `application.cpp` | Startup, window and pointer state, desktop menus and shutdown |
+| `application.h` | Declaration of `CaliperApp` and the window title function |
+| `demo_feature_probe.h` | Shared demo feature probes |
+| `demos.cpp` | Python interpreter selection, shared feature probes, demo catalog and launch |
+| `frame_loop.cpp` | Frame order, zoom shortcuts, page draw, settings visibility, status, diagnostic samples and frame log |
+| `instrument_start.h` | Start of an instrument, with recovery of the interface and the end of its jobs after a throw |
+| `instruments.cpp` | Instrument catalog and launch, blueprint navigation, file drops and teardown of instrument and blueprint pages |
+| `live.cpp` | Startup attachment, events, controls, live page entry and exit, and model runner |
+| `ui_drivers.cpp` | Hidden input scripts, pointer events and scene probes |
+| `window_input.h` | Pointer state for `CaliperApp` |
+| `workspace.cpp` | Workspace selection, session setup, paths and recent workspaces |
 
+<!-- by hand: The table selects related targets across platforms and layers. -->
 | Folder | CMake Targets | Role |
 |---|---|---|
 | `src/protocol/base/` | `caliper_app_paths`, `caliper_sha256`, `caliper_thread_role` | App paths, hashes and the thread role |
@@ -61,9 +66,10 @@ The model runner in `src/core/runner/` uses child processes from `src/core/platf
 
 The five interfaces under `sdk/` have separate source roots. Caliper SDK and Caliper C++ each supply a header named `caliper/caliper.hpp`. The CMake target selects the include root. The C headers for embedded views use a separate root from the instrument headers.
 
+<!-- by hand: The table compares public entry points across languages and packages. -->
 | Interface | Source Root | Public Files | Targets |
 |---|---|---|---|
-| Caliper SDK | `sdk/instrument/` | `sdk/instrument/include/caliper/abi.h`, service tables, adapters and `sdk/instrument/testing/caliper/fixture_host.h` | `caliper::sdk`, `caliper::sdk_testing` |
+| Caliper SDK | `sdk/instrument/` | `sdk/instrument/include/caliper/abi.h`, service tables, adapters and `sdk/instrument/testing/caliper/fixture_host.h` | `caliper::sdk`, `caliper::ui_stack`, `caliper::sdk_testing` |
 | Caliper C++ | `sdk/cpp/` | `sdk/cpp/include/caliper/caliper.hpp`, `embed.hpp` and `torch.hpp` | `Caliper::Caliper`, `Caliper::Embed` |
 | C interface for views | `sdk/c/` | `embed.h`, `live.h`, `live_views.h` and `live_net.h` under `sdk/c/include/caliper/` | `libcaliper`, `caliper_embed` |
 | Caliper Py | `sdk/python/` | `sdk/python/caliper/` and the native sources in `sdk/python/src/` | `_native`, `_live`, `_netio`, `_producer` |
@@ -138,6 +144,7 @@ The editor draws with the vendored `imnodes` library in `third_party/imnodes/`. 
 
 A node key has the form `<kind>:<id>`, and the editor registers screen rectangles as `graph:node:<key>` and `graph:pin:<key>:<port>`. Each wire edit changes one blueprint field through one command:
 
+<!-- by hand: The node editor has no declaration that maps wires to blueprint fields and commands. -->
 | Wire | Blueprint Field | Command |
 |---|---|---|
 | Catalog origin to source | `Source::catalog` | `source.patch` |
@@ -218,7 +225,7 @@ The headers in `src/runtime/interface_engine/` separate frame data from the draw
 
 ## Headless Builder Modules
 
-The file `src/core/CMakeLists.txt` adds 11 modules from `src/core/`, `src/compute/` and `src/agent/`. Each module keeps its headers and tests with the implementation.
+The file `src/core/CMakeLists.txt` adds modules from `src/core/`, `src/compute/` and `src/agent/`. Each module keeps its headers and tests with the implementation.
 
 In `src/core/session/`, `history.cpp` keeps steps and evaluation records. The header `kept_values.h` holds the values of one source by step, and `kept_steps.cpp` makes the list of the kept steps that the frames share. The file `steps_window.cpp` makes the windows over kept steps. The session and the browser mirror share cursor controls and serialization in `cursor.cpp`.
 
@@ -228,19 +235,22 @@ The command table in `registry/commands.toml` defines the typed commands. `tools
 
 The library in `src/compute/programs/library/` holds shared WGSL modules in `lib/` and built-in pieces in `pieces/`. The modules are `camera`, `colormap`, `easing` and `pick`. Each piece version has a `piece.toml` manifest. The native and WebAssembly builds use `src/compute/programs/programs_text.cmake` for the library.
 
-| Module | Header | Targets | Role |
+The Targets column lists the libraries and executables that each module declares directly in its `CMakeLists.txt`. Test helpers can add other targets.
+
+<!-- by hand: Loops in src/core/CMakeLists.txt and src/agent/CMakeLists.txt select the modules. -->
+| Module | Example Header | Targets | Role |
 |---|---|---|---|
+| `src/compute/programs/` | `program.h` | `caliper_programs, caliper_builder_programs_tests` | WGSL sandbox, reflection, library modules and pieces |
 | `src/core/blueprint/` | `blueprint.h` | `caliper_builder_blueprint` | Blueprint format 4, TOML and JSON codecs, schemas, validators |
-| `src/compute/programs/` | `program.h` | `caliper_programs` | WGSL sandbox, reflection, library modules and pieces |
 | `src/core/text/` | `bound_text.h` | `caliper_builder_text` | Bound text templates (`bound_text.cpp`) |
 | `src/core/operators/` | `operators.h` | `caliper_builder_operators` | Built-in WGSL compute operators (`path.wgsl`, `surface.wgsl`) |
 | `src/core/catalog/` | `catalog.h` | `caliper_builder_catalog` | Source catalog entries, memory providers, tensor samples |
 | `src/core/commands/` | `command_table.h` | `caliper_builder_commands` | Registry, schema checks, command table, history, queue |
 | `src/core/loaders/` | `loader.h` | `caliper_builder_loaders` | DuckDB tabular, native tensor/media, Python subprocess loaders |
-| `src/agent/acp/` | `acp_client.h` | `caliper_builder_acp`, `caliper-acp-harness` | ACP v1 `AcpClient`, JSON-RPC, subprocess wrapper |
-| `src/core/session/` | `session.h` | `caliper_builder_session`, `caliper_builder_session_host`, `caliper-builder-host` | Workspace `Session`, resolver, event ring, command handlers |
-| `src/agent/mcp/` | `server.h` | `caliper_builder_mcp`, `caliper-mcp` | Caliper MCP stdio bridge to `/v0/commands` |
-| `src/agent/sidecar/` | `key_store.h` | `caliper_builder_agent`, `caliper-agent-conformance` | OS key store, conformance runner, Caliper AI (`sdk/python/caliper/agent/`) |
+| `src/core/session/` | `session.h` | `caliper_builder_session, caliper_builder_session_host, caliper-builder-host` | Workspace `Session`, resolver, event ring, command handlers |
+| `src/agent/acp/` | `acp_client.h` | `caliper_builder_acp, caliper-acp-harness, caliper_acp_stub_agent` | ACP v1 `AcpClient`, JSON-RPC, subprocess wrapper |
+| `src/agent/mcp/` | `server.h` | `caliper_builder_mcp, caliper-mcp` | Caliper MCP stdio bridge to `/v0/commands` |
+| `src/agent/sidecar/` | `key_store.h` | `caliper_builder_agent, caliper-agent-conformance` | OS key store, conformance runner, Caliper AI (`sdk/python/caliper/agent/`) |
 
 ## Caliper Py, Interpretability, and Tools
 
@@ -272,6 +282,7 @@ Scripts, benchmarks, and the Rust shader driver live in purpose folders under `t
 
 `tools/shaders/naga-driver/` builds `caliper-naga-driver` to translate built-in shaders in `src/gpu/shaders/` into committed C++ headers.
 
+<!-- by hand: The table selects key files for each area. -->
 | Area | Key Files | Role |
 |---|---|---|
 | Native extensions | `sdk/python/src/_native.mm`, `_live.cpp`, `_netio.cpp`, `_producer.cpp`, `_producer.mm` | Embedded views, shared memory, network streams, CUDA and Metal producers |
@@ -293,6 +304,7 @@ The socket and the audio player both read the audio option through `sdk/js/clien
 `tools/package/build_web.py` copies the [browser assets](../web/webgpu-and-renderers.md) into `sdk/python/caliper/_web/` for the Python server and the native executable.
 The native executable embeds `blueprint.html` for the instrument page at `/v0/blueprint`.
 
+<!-- by hand: The table selects example files for Caliper JS and Caliper Web. -->
 | Folder | Key Files | Role |
 |---|---|---|
 | `sdk/js/client/` | `socket.ts`, `stream.ts`, `replay.ts`, `audio.ts` | WebSocket connections, subscriptions, replay and audio option |
@@ -315,6 +327,7 @@ The command `python3 tools/package/build_wasm.py` installs `caliper-views-loader
 
 Caliper Py uses `sdk/python/tests/`. Caliper JS uses `sdk/js/tests/` and Caliper Web uses `web/test/` for Playwright and Node. The WebAssembly project has its own browser checks in `web/wasm/test/`. The top-level `tests/CMakeLists.txt` registers tests across modules and some module tests. A test folder and a test target can still cover different sets of files.
 
+<!-- by hand: The table gives examples of test placement. -->
 | Folder | Examples |
 |---|---|
 | `tests/commands/` | Command scripts, interpretability checks and tool tests |

@@ -24,6 +24,7 @@ A waiting checkpoint stays interruptible, so the person who runs the script can 
 
 ### Pause, Resume and Step
 
+<!-- BEGIN checked messages states -->
 | State | Meaning |
 |---|---|
 | `none` | The script has called no checkpoint yet. `pause` and `step` get the error `unsupported` |
@@ -32,6 +33,7 @@ A waiting checkpoint stays interruptible, so the person who runs the script can 
 | `paused` | The training thread waits in a checkpoint |
 | `finished` | The managed run holds the final model for evaluations. This state requires the `finished_runs` capability, and other peers receive `paused` |
 | `stepping` | The loop runs `steps_left` more steps and then pauses |
+<!-- END checked messages states -->
 
 `pause` makes a running or stepping run `pausing`, and `paused` at its next checkpoint. `resume` makes the run `running` and releases a waiting checkpoint. `step` with `count` n lets the loop run n steps. The loop pauses at the n-th checkpoint after the one it waits in, or, from `running`, after n more checkpoints. A `pause` of a run that is already pausing or paused changes nothing, and neither does a `resume` of a running one. The producer answers all three `ok` at once, and the new state reaches every viewer in CONTROLS.
 
@@ -55,6 +57,8 @@ A hub sends a run state to each viewer after the data it received before that st
 - A view that a viewer subscribes to while the run is paused receives the retained series values at once. The snapshot of another kind of view comes only when the run takes one again, after it resumes. The producer computes snapshots in the view calls of the script, which do not run while it waits.
 
 ### Parameters
+
+The following rules cover the parameter types of Caliper Net 3.1. The `text_params` capability adds a `text` parameter for free text. Its value can contain up to 4,096 UTF-8 bytes.
 
 A parameter is a named value that the script registered with a type and, for a number, a range. The script reads it. A viewer shows it as a slider or a field (`number`, `integer`), a toggle (`boolean`) or a menu (`choice`). On `set`, the producer does these steps:
 
@@ -107,6 +111,7 @@ A viewer drops its controls and selections when VIEWS names another session or n
 
 CONTROLS has no section, and the [message types](wire-protocol.md#message-types) table gives its type id. Each message gives the keys of its metadata. Keys marked optional may be absent. The header of every message follows the [frame layout](wire-frames.md#frame-layout).
 
+<!-- by hand: No schema declares the CONTROLS metadata keys and their types. -->
 | Key | Type | Meaning |
 |---|---|---|
 | `run` | object | The run state, below |
@@ -115,12 +120,14 @@ CONTROLS has no section, and the [message types](wire-protocol.md#message-types)
 
 The producer sends CONTROLS right after the VIEWS that confirms an attachment. It sends CONTROLS again, whole, whenever the run state, a parameter or an action changes. A script that registered nothing and called no checkpoint still sends one, with the state `none` and empty lists. The rules for every field are in [Controls](#controls).
 
+<!-- by hand: No common declaration specifies the CONTROLS run fields and the step report cadence. -->
 | `run` key | Type | Meaning |
 |---|---|---|
 | `state` | string | `none`, `running`, `pausing`, `paused`, `stepping` or `finished`, as [Pause, Resume and Step](#pause-resume-and-step) describes |
 | `step` | integer, optional | The step number of the script at its latest checkpoint, which is the step of the data that the script sent before it. A run that counts its updates is at step 0 before the first one. While the run runs, the producer sends CONTROLS again at most one time each second, so this number can be up to one second old. Paused and finished runs report their current step |
 | `steps_left` | integer, optional | While `stepping`, the steps the loop still runs before it pauses |
 
+<!-- by hand: No common schema declares the parameter fields and which values qualify as integers. -->
 | Parameter key | Type | Meaning |
 |---|---|---|
 | `name` | string | 1 to 63 bytes, unique among the parameters |
@@ -132,6 +139,9 @@ The producer sends CONTROLS right after the VIEWS that confirms an attachment. I
 | `choices` | array of strings | `choice` only: 1 to 64 distinct strings of 1 to 63 bytes |
 | `help` | string, optional | At most 1,024 bytes, for a tooltip |
 
+With `text_params`, the parameter type can also be `text`. The [parameter rules](#parameters) give the size limit.
+
+<!-- by hand: No schema declares the fields and types of a CONTROLS action entry. -->
 | Action key | Type | Meaning |
 |---|---|---|
 | `name` | string | 1 to 63 bytes, unique among the actions |
@@ -141,8 +151,11 @@ The producer sends CONTROLS right after the VIEWS that confirms an attachment. I
 
 ## `control`
 
+The `interpretation` capability adds the `interpret` operation to the table below. Its `interpretation` object contains `version` (1), `method` and `params`.
+
 CONTROL has no section.
 
+<!-- by hand: No schema declares which CONTROL fields each op requires. -->
 | Key | Type | Meaning |
 |---|---|---|
 | `request_id` | integer (uint32) | Chosen by the viewer, echoed by CONTROL_REPLY |
@@ -162,6 +175,7 @@ An intervention changes a module of the model at a step boundary while the run t
 
 CONTROLS then carries the key `interventions`, an object with these keys:
 
+<!-- by hand: No schema declares the point and active entry fields in CONTROLS interventions. -->
 | Key | Type | Meaning |
 |---|---|---|
 | `points` | array of objects, optional | At most 4,096 points: `point` and `module` (1 to 255 bytes), `kind` (`module` or `head`), and optionally `head` (uint32), `type` (the module's class, 1 to 63 bytes) and `shape` (at most 8 integers, or null before the first step). A semantic point adds `probe` (its name in the [result of `intervene.points`](mcp-commands.md#model-intervention-commands)), `layer` (an integer from 0) and `pattern` (`softmax` for the attention pattern, and null for each other probe) |
@@ -173,8 +187,11 @@ In CONTROL, `set.point` holds 1 to 255 bytes, `set.op` 1 to 63 bytes, and `from_
 
 ## `control_reply`
 
+The `interpretation` capability extends the reply rules below. A successful `interpret` reply carries a `result` object. If the first reply has status `queued`, one more reply carries `ok` or `error` with the same request ID.
+
 CONTROL_REPLY has no section.
 
+<!-- by hand: No schema declares the CONTROL_REPLY fields for each op and status. -->
 | Key | Type | Meaning |
 |---|---|---|
 | `request_id` | integer | The `request_id` of the CONTROL it answers |
