@@ -77,18 +77,20 @@ WatchHandle watch(const std::shared_ptr<ModuleT>& model, torch::optim::Optimizer
 
 Throws `std::invalid_argument` if `opts.every < 1` or if a `std::shared_ptr` model is null.
 
+<!-- BEGIN checked cpp_headers fields torch WatchOptions -->
 | Field in `WatchOptions` | Type | Default | Purpose |
 |---|---|---|---|
 | `activations` | `bool` | `true` | Emit `<module>.act` forward activation views and publications |
 | `gradients` | `bool` | `false` | Emit `<module>.<param>.grad` (`rdbu`) views for 2-D+ parameters |
 | `every` | `int` | `1` | Sample one of every `every` forward invocations per module |
-| `include` | `std::vector<std::string>` | empty | Glob patterns (`*`, `?`) that select modules (empty selects leaves, and an empty result selects the root model) |
-| `rate_hz` | `std::optional<double>` | unset | Rate limit applied to watch views and grouped offers |
+| `include` | `std::vector<std::string>` | `empty` | Glob patterns (`*`, `?`) that select modules (empty selects leaves, and an empty result selects the root model) |
+| `rate_hz` | `std::optional<double>` | `unset` | Rate limit applied to watch views and grouped offers |
 | `groups` | `bool` | `true` | Register grouped `weights`, `activations`, and `gradients` offers (up to 64 sources each) |
-| `group_prefix` | `std::string` | empty | Optional prefix prepended with `.` to grouped view names |
+| `group_prefix` | `std::string` | `empty` | Optional prefix prepended with `.` to grouped view names |
 | `scene` | `bool` | `true` | Publish the `model` 3-D module-box scene when an optimizer is attached |
 | `session` | `Session*` | `nullptr` | Target session (`nullptr` uses `default_session()`) |
-| `serve_options` | `std::optional<ServeOptions>` | unset | Optional `ServeOptions` passed when `watch()` calls `serve()` |
+| `serve_options` | `std::optional<ServeOptions>` | `unset` | Optional `ServeOptions` passed when `watch()` calls `serve()` |
+<!-- END checked cpp_headers fields torch WatchOptions -->
 
 ## Optimizer Watch Contract
 
@@ -100,6 +102,7 @@ At the end of `backward()`, an autograd callback publishes the `loss` series and
 
 `WatchHandle` is move-only RAII whose destructor calls `remove()`. The `remove()` method detaches ATen observers and gradient hooks, then drains active callbacks safely. It also removes `lr`, deletes watch views, groups, `loss`, and `model`, and unpublishes the `live:<name>` tensors that `watch()` published.
 
+<!-- BEGIN checked cpp_headers methods torch WatchHandle -->
 | Method on `WatchHandle` | Return Type | Purpose |
 |---|---|---|
 | `remove()` | `void` | Stops all hooks and cleans up watch views and publications |
@@ -108,3 +111,4 @@ At the end of `backward()`, an autograd callback publishes the `loss` series and
 | `views()` | `std::vector<std::string>` | Registered per-module view names |
 | `groups()` | `std::vector<std::string>` | Registered grouped offer names |
 | `operator bool()` | `bool` | Equivalent to `active()` |
+<!-- END checked cpp_headers methods torch WatchHandle -->
