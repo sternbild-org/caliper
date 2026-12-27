@@ -186,6 +186,14 @@ These rules keep the documentation correct and in one place:
 
 CI checks the documentation in `.github/workflows/docs.yml` through `sternbild-docs check-headings`, `tools/docs/generate_piece_reference.py --check`, `tools/registry/registry.py --check`, and `tools/docs/check_doc_references.py`. CI also runs `mkdocs build --strict`, which generates [Packages and Dependencies](../reference/packages-and-dependencies.md) through `mkdocs-gen-files` (see [Setup and Build](setup-and-build.md#reference-generation-and-documentation-preview)).
 
+### Documentation Changes in a Pull Request
+
+Run `python -m tools.docs.check_doc_changes` from the repository root. Set `GITHUB_EVENT_PATH` to the pull request event file. Git needs the base and head commits and their common history. The check compares the head with the merge base to exclude changes from the base branch.
+
+The check lists each changed file with the pages in `docs/` that name it and the line numbers. It reads the same inline paths as `tools/docs/check_doc_references.py`. It reads the original pages and each new or changed page. Thus a deletion or a rename keeps the original references in the report. A folder name does not identify its files. Links between pages serve navigation only.
+
+If none of the listed pages change, explain why in the pull request description. Use one line outside comments and code blocks. For example, write `No documentation page changes: The parser accepts the same input and returns the same result.`
+
 ### Bound Tables
 
 Each Markdown table in `docs/` has one of four states. A generated table takes each cell from a source declaration. A checked table also has a column of prose that the source does not supply. An author writes a table by hand when it gives a judgment. A table with no marker still needs a decision.

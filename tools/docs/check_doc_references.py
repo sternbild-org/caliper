@@ -182,19 +182,15 @@ def outside_fences(text: str) -> list[tuple[int, str]]:
         line = lines[idx]
         m = FENCE_RE.match(line)
         if m:
-            marker = m.group(1)[0] * len(m.group(1))
+            marker = m.group(1)
             if fence is None:
-                fence = marker[0]
-            elif line.lstrip().startswith(fence * 3):
+                fence = marker
+            elif marker.startswith(fence) and not line[m.end():].strip():
                 fence = None
             continue
         if fence is None:
             out.append((idx + 1, line))
     return out
-
-
-def strip_inline_code(line: str) -> str:
-    return INLINE_CODE_RE.sub("", line)
 
 
 def heading_text(raw: str) -> str:
@@ -416,8 +412,8 @@ def load_python_symbols(root: pathlib.Path) -> tuple[dict[str, set[str]], set[st
     return modules, service_ids
 
 
-def check_repo_path(root: pathlib.Path, token: str) -> str | None:
-    cand = token.strip()
+def inline_path(cand: str) -> str | None:
+    """Return the repository path that needs an existence check, even if the file is gone."""
     if " " in cand or "\t" in cand:
         return None
     cand = re.split(r"[:#]", cand, maxsplit=1)[0]
@@ -431,9 +427,16 @@ def check_repo_path(root: pathlib.Path, token: str) -> str | None:
         return None
     if "/target/" in cand or "/.venv" in cand or cand.endswith("-captures"):
         return None
-    if not (root / cand).exists():
-        return "stale path `%s` does not exist" % cand
-    return None
+    return cand
+
+
+def page_references(text: str):
+    """Keep the source line and path of each code span for both documentation checks."""
+    for number, line in outside_fences(text):
+        # The capture group puts code at odd indices and prose at even indices.
+        parts = INLINE_CODE_RE.split(line)
+        codes = (span.strip() for span in parts[1::2])
+        yield number, "".join(parts[::2]), [(code, inline_path(code)) for code in codes if code]
 
 
 def check(root: pathlib.Path) -> list[str]:
@@ -472,11 +475,10 @@ def check(root: pathlib.Path) -> list[str]:
 
     for md_path in md_files:
         rel_file = md_path.relative_to(root).as_posix()
-        lines = outside_fences(md_path.read_text(encoding="utf-8"))
+        lines = page_references(md_path.read_text(encoding="utf-8"))
 
-        for line_no, line in lines:
+        for line_no, prose_line, spans in lines:
             # 1. Check relative Markdown links outside inline code.
-            prose_line = strip_inline_code(line)
             for lm in LINK_RE.finditer(prose_line):
                 target = lm.group(1).strip()
                 if not target or target.startswith(("http://", "https://", "mailto:", "caliper://")):
@@ -508,15 +510,10 @@ def check(root: pathlib.Path) -> list[str]:
                         )
 
             # 2-5. Check inline code spans.
-            for cm in INLINE_CODE_RE.finditer(line):
-                code = cm.group(1).strip()
-                if not code:
-                    continue
-
+            for code, path in spans:
                 # 2. Repository file/folder paths.
-                path_err = check_repo_path(root, code)
-                if path_err:
-                    problems.append("%s:%d: %s" % (rel_file, line_no, path_err))
+                if path is not None and not (root / path).exists():
+                    problems.append(f"{rel_file}:{line_no}: stale path `{path}` does not exist")
                     continue
 
                 # 3. CLI subcommand `caliper <subcmd>`.
