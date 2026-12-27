@@ -86,3 +86,27 @@ typedef struct CaliperNetFrameHeader {
         self.assertEqual(table.rows[0], ("0", "2a 00", "type", "0x002a, sample"))
         self.assertEqual(table.rows[4], ("8", "04 00 00 00", "section_len[0]", "4"))
         self.assertEqual(table.rows[-1], ("16", "00 00 c0 3f", "loss[0]", "1.5"))
+
+    def test_fixture_files_follow_the_declared_families_and_later_minors(self):
+        self.header.write_text("")
+        fixtures = self.root / "tests/support/fixtures/wire_v3"
+        (fixtures / "v3_4").mkdir(parents=True)
+        (fixtures / "generate.py").write_text('''"""Golden frames.
+
+  <name>.bin     frame bytes
+  <name>.json    decoded frame
+  v3_4/...       additions
+"""
+raise RuntimeError("Do not run the generator")
+''')
+        (fixtures / "gen_v3_4.py").write_text('''"""Additional frames.
+
+  v3_4/<name>.bin, .json     frames for the new minor
+"""''')
+        for name, minor in [("plain", 0), ("extra", 7), ("v3_4/update", 4)]:
+            (fixtures / f"{name}.bin").touch()
+            (fixtures / f"{name}.json").write_text('{"header": {"minor": %d}}' % minor)
+
+        table = wire_frames.read("fixture-layout", self.root)
+        self.assertEqual(table.rows, [("<name>.bin",), ("<name>.json",), ("extra.bin",),
+                                      ("v3_4/<name>.bin, v3_4/<name>.json",)])
