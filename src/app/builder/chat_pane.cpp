@@ -10,6 +10,7 @@
 #include "runtime/ui/sternbild_theme.h"
 #include "runtime/ui/work_area.h"
 
+#include "core/events_gen.h"
 #include <core/session/chat_control.h>
 #include <core/session/event.h>
 #include <core/session/session.h>
@@ -326,7 +327,7 @@ struct ChatPane::Impl final : caliper_builder::ChatControl {
         caliper_builder::Event e;
         e.kind = caliper_builder::EventKind::chat;
         e.origin = caliper_builder::command_origin_name(caliper_builder::CommandOrigin::ui);
-        e.fields = {{"state", state}, {"stamp", chat->stamp()}};
+        e.fields = {{caliper_builder::event_field::kState, state}, {caliper_builder::event_field::kStamp, chat->stamp()}};
         session->events().push(std::move(e));
     }
 

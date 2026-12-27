@@ -85,7 +85,7 @@ def header(data: dict[str, Any]) -> str:
     lines.extend(_names("event_verb", data["fields"]["event"]["enum"]))
     # A producer can emit a partial record. Its keys come from the same
     # field declarations as the complete records and the public schema.
-    kinds = ("state", "control", "cursor", "session", "blueprint", "program", "pick", "select", "job")
+    kinds = ("state", "control", "cursor", "session", "blueprint", "program", "pick", "select", "job", "chat")
     fields = dict.fromkeys(key for kind in kinds for key in tags[kind])
     lines.extend(_names("event_field", [*data["envelope"], *fields]))
     for kind, fields in records(data, common_only=True):

@@ -77,6 +77,7 @@ inline constexpr char kLabel[] = "label";
 inline constexpr char kProgress[] = "progress";
 inline constexpr char kResult[] = "result";
 inline constexpr char kWhere[] = "where";
+inline constexpr char kStamp[] = "stamp";
 }  // namespace event_field
 
 enum class ApprovalState { Requested, Allowed, Denied, Cancelled };
