@@ -999,7 +999,7 @@ if(APPLE)
     # Hidden GLFW processes must opt out of Dock activation before creating a window.
     add_library(caliper_background STATIC src/app/platform/background_process_mac.mm)
     target_include_directories(caliper_background PUBLIC ${PROJECT_SOURCE_DIR}/src)
-    target_link_libraries(caliper_background PRIVATE "-framework Cocoa")
+    target_link_libraries(caliper_background PRIVATE glfw "-framework Cocoa")
     target_link_libraries(caliper PRIVATE caliper_background)
     target_sources(caliper PRIVATE src/app/platform/desktop_menu_mac.mm src/app/platform/folder_picker_mac.mm)
     # AppKit owns the asynchronous folder sheet through ARC.
