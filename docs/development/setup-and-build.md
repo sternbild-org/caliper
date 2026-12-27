@@ -40,17 +40,23 @@ Language, shader, and browser builds require extra toolchains beside the C++ com
 
 Python 3.12 or later (`pyproject.toml`) and `uv` run Python tests, build scripts, reference generators, and documentation checks. Node.js (CI uses Node 26 in `.github/workflows/web.yml`) and `npm` build `sdk/js/` and `web/` with `esbuild` 0.28.2, TypeScript 7.0.2, and Playwright 1.65.0 (`sdk/js/package.json` and the root `package.json`). Emscripten `6.0.13` (`web/wasm/emscripten-version.txt`) compiles the WebAssembly views under `web/wasm/`.
 
+<!-- BEGIN checked build toolchains -->
 | Tool or Runtime | Minimum or Pin | Scope |
 |---|---|---|
-| CMake | 3.20 or later | Caliper App, Caliper SDK, headless builder, and Caliper Py extensions |
+| CMake | `3.20` | Caliper App, Caliper SDK, headless builder, and Caliper Py extensions. `CMakeLists.txt` declares the minimum. |
+| Python | `>=3.12` | Caliper Py, scripts, tests, and docs. `pyproject.toml` declares the minimum. Use `uv` for the Python environment. |
+| Node.js | `26` | Caliper JS bundles and Playwright suites use `npm`. `.github/workflows/web.yml` pins Node.js in CI. |
+| Emscripten | `6.0.13` | WebAssembly views for Caliper JS. `web/wasm/emscripten-version.txt` holds the pin. |
+| LibTorch | `2.5.1` | Instruments and torch adapter tests. `cmake/Dependencies.cmake` and `registry/versions.toml` hold the pin. |
+<!-- END checked build toolchains -->
+
+<!-- by hand: This comparison combines tool choices with platform and workflow requirements. -->
+| Tool or Runtime | Minimum or Pin | Scope |
+|---|---|---|
 | Ninja | Current release | Preset build generator and WebAssembly build |
 | Xcode and Metal | macOS 14.0 or later on Apple Silicon | Native macOS app, Metal renderer, and MPS |
 | Visual Studio 2022 | MSVC v143, x64 developer prompt | Native Windows app and Vulkan backend |
-| Python and `uv` | Python 3.12 or later | Caliper Py, scripts, tests, and docs |
 | Rust (`cargo`, `rustc`) | Stable toolchain | Runtime WGSL library and Naga shader generator |
-| Node.js and `npm` | Node 26 in CI | Caliper JS bundles and Playwright suites |
-| Emscripten | `6.0.13` (`web/wasm/emscripten-version.txt`) | WebAssembly views for Caliper JS |
-| LibTorch | `2.5.1` (`cmake/Dependencies.cmake`, `registry/versions.toml`) | Instruments and torch adapter tests |
 
 ### Python Environments
 
@@ -71,17 +77,19 @@ PY
 
 The `--compile-bytecode` option makes `uv` compile `.pyc` files at install, as `pip` does by default, so the first import of each package does not compile it.
 
-The root `pyproject.toml` defines `[test]`, `[agent]`, `[interp]`, and `[docs]` extras for contributor workflows. Keep `[docs]` in a separate virtual environment (`.docs-venv`) to isolate documentation checks from PyTorch and C++ builds.
+The root `pyproject.toml` defines the [optional extras](../introduction/installation.md#optional-extras), including `[site]` for browser checks. Keep `[docs]` in a separate virtual environment (`.docs-venv`) to isolate documentation checks from PyTorch and C++ builds.
 
 ## CMake Presets and Options
 
-`CMakePresets.json` defines three public presets for optimized, debug, and torch-free builds. Every preset selects Ninja, sets `BUILD_TESTS=ON`, and enables `CALIPER_WGSL_FROM_SOURCE=ON`.
+The table lists the public configure presets in `CMakePresets.json` and includes their inherited settings. Each build directory is relative to the repository root. The Build Type column shows `CMAKE_BUILD_TYPE` separately from the other cache settings.
 
-| Preset | Build Directory | Build Type | Key Preset Overrides |
-|---|---|---|---|
-| `release` | `cmake-build-release` | `Release` | `BUILD_TESTS=ON`, `CALIPER_WGSL_FROM_SOURCE=ON` |
-| `debug` | `cmake-build-debug` | `Debug` | `BUILD_TESTS=ON`, `CALIPER_WGSL_FROM_SOURCE=ON` |
-| `release-notorch` | `cmake-build-notorch` | `Release` | `CALIPER_WITH_TORCH=OFF`, `USE_CUDA=OFF`, `BUILD_TESTS=ON`, `CALIPER_WGSL_FROM_SOURCE=ON` |
+<!-- BEGIN generated build presets -->
+| Preset | Generator | Build Directory | Build Type | Cache Variables |
+|---|---|---|---|---|
+| `release` | `Ninja` | `cmake-build-release` | `Release` | `BUILD_TESTS=ON, CALIPER_WGSL_FROM_SOURCE=ON` |
+| `debug` | `Ninja` | `cmake-build-debug` | `Debug` | `BUILD_TESTS=ON, CALIPER_WGSL_FROM_SOURCE=ON` |
+| `release-notorch` | `Ninja` | `cmake-build-notorch` | `Release` | `BUILD_TESTS=ON, CALIPER_WGSL_FROM_SOURCE=ON, CALIPER_WITH_TORCH=OFF, USE_CUDA=OFF` |
+<!-- END generated build presets -->
 
 Configure and build the release target from the repository root. On macOS the binary lands at `cmake-build-release/caliper`, and on Windows it lands at `cmake-build-release\caliper.exe`.
 
@@ -90,28 +98,49 @@ cmake --preset release
 cmake --build --preset release
 ```
 
-The core build compiles no instruments by default. External C++ instruments build against an installed Caliper SDK (`cmake --install cmake-build-release --prefix <prefix> --component sdk`), as [Hello World](../instruments/hello-world.md) and [Caliper SDK Package](../instruments/sdk-package.md) describe. Set `CALIPER_BUILD_INSTRUMENTS=ON` to compile `examples/hello_world` and (with LibTorch) `examples/mnist` inside the core build.
+The native presets enable tests, which use `examples/hello_world` and, with LibTorch, `examples/mnist` as fixtures.
+To build the example instruments without tests, set `CALIPER_BUILD_INSTRUMENTS=ON`.
+External C++ instruments use an installed Caliper SDK (`cmake --install cmake-build-release --prefix <prefix> --component sdk`).
+See [Hello World](../instruments/hello-world.md) and [Caliper SDK Package](../instruments/sdk-package.md).
 
-| Option | Default | Effect |
+The tables show the declared defaults and initial cache values. Preset settings, platform defaults, and tool detection can change the effective values.
+
+<!-- BEGIN checked build options -->
+| Option | Declared Default | Effect |
 |---|---|---|
-| `CALIPER_WGSL_FROM_SOURCE` | `OFF` (`ON` in presets) | Builds `caliper_wgsl` with `cargo` via `tools/shaders/caliper-wgsl/build_library.py` |
-| `CALIPER_WGSL_LIBRARY` | Empty | Uses a prebuilt `libcaliper_wgsl.a` or `caliper_wgsl.lib` directly |
-| `CALIPER_WGSL_DOWNLOAD` | `OFF` | Downloads the SHA-256 pinned `caliper_wgsl` archive from `CALIPER_WGSL_URL` |
-| `CALIPER_WITH_BUILDER` | `ON` (`OFF` on Windows) | Builds `src/core/`, Caliper MCP (`caliper-mcp`), builder UI, and DuckDB `json` extension |
-| `CALIPER_BUILD_PYTHON` | `OFF` | Builds the nanobind Caliper Py extensions under `sdk/python/` |
-| `CALIPER_BUILD_INSTRUMENTS` | `OFF` | Builds `examples/hello_world` and (with LibTorch) `examples/mnist` in the core tree |
-| `CALIPER_WITH_TORCH` | `ON` (`OFF` in `release-notorch`) | Resolves LibTorch 2.5.1 for instruments, Caliper SDK metadata, and Torch tests by default |
-| `CALIPER_TORCH_DIR` | Empty (or env var) | Uses a local LibTorch root or CMake prefix and skips the shared-cache download |
-| `CALIPER_LIBTORCH_CACHE_DIR` | `~/.cache/caliper/libtorch` (or env var) | Sets the shared LibTorch cache folder across checkouts and worktrees |
-| `CALIPER_BUILD_VIEWER` | `ON` | Builds Caliper Viewer (`caliper-viewer`) on macOS |
-| `CALIPER_BUILD_EXAMPLES` | `ON` | Builds `examples/embed_host` |
 | `CALIPER_STATIC_CRT` | `OFF` | Uses MSVC `/MT` instead of the default dynamic `/MD` runtime |
 | `USE_CUDA` | `ON` | Enables CUDA support when a toolkit exists (turns `OFF` otherwise) |
-| `USE_MPS` | `ON` on macOS with Metal | Enables Apple Silicon MPS support |
+| `USE_MPS` | `ON, OFF` | Enables Apple Silicon MPS support. Defaults to `ON` on macOS with Metal. |
+| `BUILD_TESTS` | `OFF` | Registers the doctest, Python, and boundary suites in CTest. The presets set it to `ON`. |
+| `CALIPER_WITH_TORCH` | `ON` | Resolves LibTorch 2.5.1 for instruments, Caliper SDK metadata, and Torch tests by default. The `release-notorch` preset sets it to `OFF`. |
+| `CALIPER_BUILD_INSTRUMENTS` | `OFF` | Builds `examples/hello_world` and (with LibTorch) `examples/mnist` in the core tree |
+| `CALIPER_BUILD_VIEWER` | `ON` | Builds Caliper Viewer (`caliper-viewer`) on macOS |
+| `CALIPER_BUILD_EXAMPLES` | `ON` | Builds `examples/embed_host` |
+| `CALIPER_BUILD_PYTHON` | `OFF` | Builds the nanobind Caliper Py extensions under `sdk/python/` |
+| `CALIPER_PACKAGE_BUILD` | `OFF` | Omits local source and build-tree fallback paths for distributable packages |
+| `CALIPER_WITH_BUILDER` | `${_caliper_builder_default}` | Builds `src/core/`, Caliper MCP (`caliper-mcp`), builder UI, and DuckDB `json` extension. Defaults to `OFF` on Windows and `ON` elsewhere. |
+| `CALIPER_WGSL_DOWNLOAD` | `OFF` | Downloads the SHA-256 pinned `caliper_wgsl` archive from `CALIPER_WGSL_URL` |
+| `CALIPER_WGSL_FROM_SOURCE` | `OFF` | Builds `caliper_wgsl` with `cargo` via `tools/shaders/caliper-wgsl/build_library.py`. The presets set it to `ON`. |
+<!-- END checked build options -->
+
+<!-- BEGIN checked build cache -->
+| Variable | Initial Value | Purpose |
+|---|---|---|
+| `CALIPER_TEST_TIMEOUT_SCALE` | `1` | Factor for waits inside tests (sanitizer builds) |
 | `CALIPER_TOP_LAYER` | `app` | Includes the named [layer](system-architecture.md#layers) and its prerequisites. Use `compute` for the SDK and sender without a host. |
-| `BUILD_TESTS` | `OFF` (`ON` in presets) | Registers the doctest, Python, and boundary suites in CTest |
-| `CALIPER_BUILDER_TEST_PYTHON` | Auto-detected | Python interpreter for loader, session, and Caliper AI (`caliper-agent`) tests |
-| `CALIPER_ACCEPTANCE_PYTHON` | Empty | Python interpreter with `torch` and Caliper Py for acceptance and runner tests |
+| `CALIPER_SDK_PROBE_DIR` | `${CMAKE_BINARY_DIR}/sdk-probe` | Work folder of the `caliper_sdk_install` test |
+| `CALIPER_EMBED_PROBE_DIR` | `${CMAKE_BINARY_DIR}/embed-probe` | Work folder of the `caliper_embed_install` test |
+| `CALIPER_WGSL_LIBRARY` | `""` | Uses a prebuilt `libcaliper_wgsl.a` or `caliper_wgsl.lib` directly |
+| `CALIPER_WGSL_URL` | `""` | Release folder of the prebuilt `caliper_wgsl` archives |
+| `CALIPER_SOURCE_CACHE_DIR` | `$ENV{CALIPER_SOURCE_CACHE_DIR}` | Shared folder for downloaded dependency archives. By default, each build folder downloads its own archives. |
+| `CALIPER_TORCH_DIR` | `$ENV{CALIPER_TORCH_DIR}` | Uses a local LibTorch root or CMake prefix and skips the shared-cache download |
+| `CALIPER_LIBTORCH_CACHE_DIR` | `$ENV{CALIPER_LIBTORCH_CACHE_DIR}` | Sets the shared LibTorch cache folder across checkouts and worktrees. The fallback is `~/.cache/caliper/libtorch`. |
+| `CALIPER_BUILDER_TEST_PYTHON` | `""` | Python interpreter for loader, session, and Caliper AI (`caliper-agent`) tests. CMake detects the interpreter when the value is empty. |
+| `CALIPER_ACCEPTANCE_PYTHON` | `""` | Python interpreter with `torch` and Caliper Py for acceptance and runner tests. If empty, CMake uses the builder test interpreter or the Python interpreter that it finds. |
+| `CALIPER_PACKAGED_STAGED` | `""` | A staged `Caliper.app` that holds its caliper wheel, for the packaged-app acceptance |
+| `CALIPER_PACKAGED_WHEEL` | `""` | A prebuilt caliper wheel for the packaged-app acceptance |
+| `CALIPER_CPP_PROBE_DIR` | `${CMAKE_BINARY_DIR}/cpp-probe` | Work folder of the `caliper_cpp_install` test |
+<!-- END checked build cache -->
 
 When `CALIPER_BUILDER_TEST_PYTHON` is empty, `src/core/CMakeLists.txt` probes `src/agent/sidecar/.venv`, `.venv`, and `CALIPER_ACCEPTANCE_PYTHON` in order. It selects the first interpreter that imports `numpy`, `pydantic_ai`, `anthropic`, `openai`, `pytest`, and `acp.schema`. When you pass `-DCALIPER_BUILDER_TEST_PYTHON` explicitly, CMake stops at configure time if any package is absent. Pass both variables together to match the macOS CI lane.
 
@@ -134,6 +163,7 @@ LibTorch 2.5.1 is the default archive version. An explicit prefix can supply a d
 
 CMake checks `share/cmake/Torch/TorchConfig.cmake` before it downloads. A directory lock (`file(LOCK ... DIRECTORY)`) prevents races across parallel configures, and extraction stages into a temporary folder before rename. CMake verifies SHA-256 digests on macOS arm64, Windows Release CPU, and Linux CPU archives.
 
+<!-- by hand: The dependency script selects each archive and builds its cache path. No declaration lists these choices by platform. -->
 | Platform | Archive Selection | Cache Entry |
 |---|---|---|
 | macOS (Apple Silicon) | Prebuilt `libtorch-macos-arm64-2.5.1.zip` with MPS support | `2.5.1-macos-arm64-cpu/` |
@@ -342,12 +372,20 @@ A single list omits files that only another platform uses.
 
 ## Reference Generation and Documentation Preview
 
-The registry generator writes the command files and their reference page from `registry/commands.toml`. The piece reference has its own generator. [Generated Files and Manual Mirrors](code-conventions.md#generated-files-and-manual-mirrors) lists the generated files.
+The table lists the full pages from registry handlers and the inputs for [Piece Format](../reference/piece-format.md) and [UI Call Card](../reference/ui-call-card.md).
+The registry generator also writes command files from `registry/commands.toml`.
+The piece generator uses `src/protocol/caliper_codes.gen.h` when the file exists.
+[Generated Files and Manual Mirrors](code-conventions.md#generated-files-and-manual-mirrors) lists the other generated files.
 
+<!-- BEGIN generated build generators -->
 | Command | Generated File | Canonical Source |
 |---|---|---|
+| `python3 tools/registry/registry.py --write` | `docs/reference/naming.md` | `registry/names.toml` |
+| `python3 tools/registry/registry.py --write` | `docs/reference/limits.md` | `registry/limits.toml` |
+| `python3 tools/registry/registry.py --write` | `docs/reference/refusal-codes.md` | `registry/codes.toml` |
 | `python3 tools/registry/registry.py --write` | `docs/reference/mcp-commands.md` | `registry/commands.toml` |
-| `python3 tools/docs/generate_piece_reference.py --write` | `docs/reference/piece-format.md` | `src/compute/programs/piece.h`, `src/compute/programs/pieces.h`, `src/compute/programs/piece_checks.cpp`, `src/core/blueprint/schema/caliper-blueprint-v4.schema.json` |
+| `python3 tools/docs/generate_piece_reference.py --write` | `docs/reference/piece-format.md, docs/reference/ui-call-card.md` | `src/compute/programs/piece.h, src/compute/programs/pieces.h, src/protocol/caliper_codes.gen.h, src/compute/programs/piece_checks.cpp, src/core/blueprint/schema/caliper-blueprint-v4.schema.json, src/runtime/interface_engine/ui_defs.d.luau, src/runtime/interface_engine/ui_vm.cpp` |
+<!-- END generated build generators -->
 
 The `mkdocs-gen-files` plugin builds [Packages and Dependencies](../reference/packages-and-dependencies.md) during `mkdocs build` through `docs-theme/gen_packages_reference.py` and `tools/docs/generate_packages_reference.py`. It reads `pyproject.toml`, `.gitmodules`, `cmake/Dependencies.cmake`, `sdk/js/package.json`, and `web/wasm/emscripten-version.txt` without a committed Markdown file.
 
@@ -365,6 +403,7 @@ PY
 .docs-venv/bin/sternbild-docs check-headings
 .docs-venv/bin/python tools/docs/generate_piece_reference.py --check
 .docs-venv/bin/python tools/registry/registry.py --check
+.docs-venv/bin/python tools/docs/bound_tables.py --check
 .docs-venv/bin/python tools/docs/check_doc_references.py
 .docs-venv/bin/mkdocs build --strict
 ```

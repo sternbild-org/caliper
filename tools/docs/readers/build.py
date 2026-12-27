@@ -1,0 +1,321 @@
+"""Read build declarations for the documentation without running a configure.
+
+Each read owns its data. Invalid declarations raise ValueError.
+"""
+
+import ast
+import json
+import re
+import tomllib
+from pathlib import Path
+
+import yaml
+
+from tools.docs import check_api_reference
+from tools.docs import generate_packages_reference as packages
+from tools.docs.readers import Table
+from tools.registry import registry
+
+
+def calls(path: Path, command: str):
+    """Read literal CMake declarations. A quoted argument can contain parentheses."""
+    source = packages._strip_cmake_comments(path.read_text(encoding="utf-8"))
+    pattern = rf'^\s*(?:{command})\s*\(((?:"(?:\\.|[^"\\])*"|[^()"])*)\)'
+    for body in re.findall(pattern, source, re.M | re.I):
+        yield [quoted or plain for quoted, plain in packages.TOKEN_RE.findall(body)]
+
+
+def presets(root: Path) -> Table:
+    source = "CMakePresets.json"
+    entries = json.loads((root / source).read_text(encoding="utf-8"))["configurePresets"]
+    by_name = {entry["name"]: entry for entry in entries}
+    if len(by_name) != len(entries):
+        raise ValueError(f"{source}: duplicate configure preset")
+
+    def resolve(name, ancestors=()):
+        if name in ancestors:
+            raise ValueError(f"{source}: inheritance cycle at {name}")
+        if name not in by_name:
+            raise ValueError(f"{source}: unknown parent {name}")
+        entry = by_name[name]
+        parents = entry.get("inherits", [])
+        if isinstance(parents, str):
+            parents = [parents]
+        # CMake gives the first parent precedence. The child overrides both
+        # individual cache entries and inherited fields such as binaryDir.
+        fields, cache = {}, {}
+        for parent in reversed(parents):
+            inherited, variables = resolve(parent, (*ancestors, name))
+            fields.update(inherited)
+            cache.update(variables)
+        fields.update(entry)
+        cache.update(entry.get("cacheVariables", {}))
+        return fields, cache
+
+    rows = []
+    for name, entry in by_name.items():
+        fields, cache = resolve(name)
+        if entry.get("hidden"):
+            continue
+        directory = fields["binaryDir"].removeprefix("${sourceDir}/")
+        # A null entry cancels the inherited variable.
+        variables = {key: value for key, value in cache.items() if value is not None}
+        if not all(isinstance(value, str) for value in variables.values()):
+            raise ValueError(f"{source}: expected string cache values in {name}")
+        kind = variables.pop("CMAKE_BUILD_TYPE")
+        overrides = ", ".join(f"{key}={value}" for key, value in variables.items())
+        rows.append((name, fields["generator"], directory, kind, overrides))
+    columns = ("Preset", "Generator", "Build Directory", "Build Type", "Cache Variables")
+    return Table(columns, rows, [source], code=columns)
+
+
+def workflows(root: Path) -> Table:
+    sources, rows = [], []
+    for path in sorted((root / ".github/workflows").iterdir()):
+        if path.suffix not in {".yml", ".yaml"}:
+            continue
+        relative = path.relative_to(root)
+        sources.append(relative)
+        # BaseLoader keeps the YAML key "on" as text.
+        workflow = yaml.load(path.read_text(encoding="utf-8"), Loader=yaml.BaseLoader)
+        events = workflow["on"]
+        triggers = {events} if isinstance(events, str) else set(events)
+        if triggers != {"workflow_call"}:
+            rows.append((workflow["name"], relative.as_posix()))
+    return Table(("Workflow", "File"), rows, sources, code={"Workflow", "File"})
+
+
+def toolchains(root: Path) -> Table:
+    cmake = "CMakeLists.txt"
+    web = ".github/workflows/web.yml"
+    (_, minimum), = calls(root / cmake, "cmake_minimum_required")
+    with (root / packages.PYPROJECT_REL).open("rb") as source:
+        python = tomllib.load(source)["project"]["requires-python"]
+    workflow = yaml.load((root / web).read_text(encoding="utf-8"), Loader=yaml.BaseLoader)
+    node, = (step["with"]["node-version"] for step in workflow["jobs"]["views"]["steps"]
+             if step.get("uses", "").startswith("actions/setup-node@"))
+    emscripten, errors = packages.parse_emscripten_version(root)
+    if errors:
+        raise ValueError("\n".join(errors))
+    with (root / packages.VERSIONS_REL).open("rb") as source:
+        torch = tomllib.load(source)["entries"]["libtorch"]
+    rows = [("CMake", minimum.split("...")[0]), ("Python", python),
+            ("Node.js", node), ("Emscripten", emscripten), (torch["title"], torch["value"])]
+    return Table(("Tool or Runtime", "Minimum or Pin"), rows,
+                 [cmake, packages.PYPROJECT_REL, web, packages.EMSCRIPTEN_VERSION_REL, packages.VERSIONS_REL],
+                 code={"Minimum or Pin"})
+
+
+def sdk_targets(root: Path) -> Table:
+    cmake = "CMakeLists.txt"
+    stack = "sdk/instrument/cmake/caliper-ui-stack.cmake"
+    installs = [args for args in calls(root / cmake, "install") if args[-2:] == ["COMPONENT", "sdk"]]
+    targets, = (args for kind, *args in installs if kind == "TARGETS")
+    export = targets.index("EXPORT")
+    namespace, = (args[3] for args in installs if args[:3] == ["EXPORT", targets[export + 1], "NAMESPACE"])
+    names = {args[0]: args[3] for args in calls(root / cmake, "set_target_properties")
+             if args[1:3] == ["PROPERTIES", "EXPORT_NAME"]}
+    rows = [(namespace + names[target],) for target in targets[:export]]
+    # The installed package builds the UI stack from source and adds its alias.
+    rows.extend((name,) for name, kind, *_ in calls(root / stack, "add_library") if kind == "ALIAS")
+    return Table(("Target",), rows, [cmake, stack], code={"Target"})
+
+
+def sdk_variables(root: Path) -> Table:
+    template = "sdk/instrument/cmake/caliper-sdk-info.cmake.in"
+    minimum = "cmake/CaliperMacOSTarget.cmake"
+    with (root / packages.VERSIONS_REL).open("rb") as source:
+        versions = tomllib.load(source)["entries"]
+    macos, = (value for name, value, *_ in calls(root / minimum, "set") if name == "CALIPER_MACOS_MIN")
+    rows = []
+    for name, variable, *_ in calls(root / template, "set"):
+        if not variable.startswith("@"):
+            continue
+        if variable == "@CALIPER_SDK_VERSION@":
+            value = versions["sdk_version"]["value"]
+        elif variable == "@CALIPER_SDK_ABI_EPOCH@":
+            value = str(versions["abi_epoch"]["value"])
+        elif variable == "@CMAKE_OSX_DEPLOYMENT_TARGET@":
+            value = macos
+        else:
+            # These values belong to the build that installs the package.
+            value = variable
+        rows.append((name, value))
+    return Table(("Variable", "Version or Input"), rows, [template, packages.VERSIONS_REL, minimum],
+                 code={"Variable", "Version or Input"})
+
+
+def destinations(root: Path, component: str) -> Table:
+    cmake = "CMakeLists.txt" if component == "sdk" else "cmake/CaliperEmbed.cmake"
+    sources = [cmake]
+    paths = {}
+    for args in calls(root / cmake, "install"):
+        if "COMPONENT" in args and args[args.index("COMPONENT") + 1] == component:
+            for keyword, value in zip(args, args[1:]):
+                if keyword == "DESTINATION":
+                    paths[value] = None
+    if component == "sdk":
+        stack = "cmake/CaliperUiStack.cmake"
+        sources.append(stack)
+        base, = (value for name, value, *_ in calls(root / stack, "set") if name == "_ui_dest")
+        paths[base] = None
+    return Table(("Destination",), [(path + "/",) for path in paths], sources, code={"Destination"})
+
+
+def options(root: Path, *, embed: bool) -> Table:
+    sources = ["CMakeLists.txt"]
+    if not embed:
+        sources.append("cmake/CaliperWgsl.cmake")
+    defaults = {}
+    for source in sources:
+        for name, _, default in calls(root / source, "option"):
+            if embed and not name.startswith(("CALIPER_BUILD_", "CALIPER_WITH_")):
+                continue
+            # An option can have different declarations in platform branches.
+            # Report their arguments without evaluating the conditions.
+            defaults.setdefault(name, {})[default] = None
+    rows = [(name, ", ".join(values)) for name, values in defaults.items()]
+    columns = ("Option", "Declared Default")
+    return Table(columns, rows, sources, code=columns)
+
+
+def cache_variables(root: Path) -> Table:
+    sources = ["CMakeLists.txt", "cmake/CaliperWgsl.cmake", packages.CMAKE_DEPS_REL,
+               "src/core/CMakeLists.txt", "tests/CMakeLists.txt"]
+    rows = []
+    for source in sources:
+        for args in calls(root / source, "set"):
+            # FORCE assigns a new value after detection, not the initial value.
+            if args[2:3] == ["CACHE"] and args[0].startswith("CALIPER_") and "FORCE" not in args:
+                rows.append((args[0], args[1] or '""'))
+    columns = ("Variable", "Initial Value")
+    return Table(columns, rows, sources, code=columns)
+
+
+def modules(root: Path) -> Table:
+    core = Path("src/core/CMakeLists.txt")
+    agent = Path("src/agent/CMakeLists.txt")
+    sources = [core, agent]
+    # The standalone builder declares its sandbox with a source directory.
+    # The other two directories each declare a literal list of module names.
+    sandbox, = (directory for directory, *_ in calls(root / core, "add_subdirectory")
+                if directory.startswith("${_caliper_repo_root}/src/"))
+    folders = [Path(sandbox.removeprefix("${_caliper_repo_root}/"))]
+    for source in (core, agent):
+        names, = (items for key, *items in calls(root / source, "foreach") if key == "module")
+        folders.extend(source.parent / name for name in names)
+    rows = []
+    for folder in folders:
+        source = folder / "CMakeLists.txt"
+        sources.append(source)
+        targets = [args[0] for args in calls(root / source, "add_library|add_executable")]
+        if not targets or any("$" in target for target in targets):
+            raise ValueError(f"{source}: expected literal target names")
+        rows.append((folder.as_posix() + "/", ", ".join(targets)))
+    return Table(("Module", "Targets"), rows, sources, code={"Module", "Targets"})
+
+
+def write_command(root: Path, program: str) -> tuple[str, ast.Module]:
+    source = (root / program).read_text(encoding="utf-8")
+    tree = ast.parse(source, filename=program)
+    # Both generators declare a write mode through argparse.
+    flag, = (node.args[0].value for node in ast.walk(tree)
+             if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute)
+             and node.func.attr == "add_argument" and node.args
+             and isinstance(node.args[0], ast.Constant) and node.args[0].value == "--write")
+    interpreter = source.splitlines()[0].removeprefix("#!").split()[-1]
+    return f"{interpreter} {program} {flag}", tree
+
+
+def generators(root: Path) -> Table:
+    program = "tools/registry/registry.py"
+    piece = "tools/docs/generate_piece_reference.py"
+    sources = [program, piece]
+    rows = []
+    command, _ = write_command(root, program)
+    for name in registry.resolve_registries(root):
+        handler = registry.HANDLERS[name]
+        for target in handler.full_targets:
+            if target.rel.endswith(".md"):
+                source = f"{registry.REGISTRY_DIR_REL}/{handler.name}.toml"
+                sources.append(source)
+                rows.append((command, target.rel, source))
+
+    # The generator declares paths for the two pages together. Its individual
+    # renderers choose which inputs they use, so keep one row for the command.
+    paths = {}
+    command, tree = write_command(root, piece)
+    for node in tree.body:
+        if isinstance(node, ast.Assign):
+            for target in node.targets:
+                if isinstance(target, ast.Name) and target.id.endswith("_REL"):
+                    paths[target.id] = ast.literal_eval(node.value)
+    outputs = paths.pop("OUTPUT_REL"), paths.pop("CALL_CARD_REL")
+    rows.append((command, ", ".join(outputs), ", ".join(paths.values())))
+    columns = ("Command", "Generated File", "Canonical Source")
+    return Table(columns, rows, sources, code=columns)
+
+
+def read(name: str, root: Path) -> Table:
+    if name == "presets":
+        return presets(root)
+    if name == "workflows":
+        return workflows(root)
+    if name == "toolchains":
+        return toolchains(root)
+    if name == "generators":
+        return generators(root)
+    if name in ("options", "embed options"):
+        return options(root, embed=name == "embed options")
+    if name == "cache":
+        return cache_variables(root)
+    if name == "services":
+        hook = check_api_reference.load_hook(root)
+        headers = sorted((root / check_api_reference.SERVICES).glob("*.h"))
+        rows = []
+        for path in headers:
+            header = hook.parse_header(str(path))
+            service, = (json.loads(item.value) for item in header.of("macro")
+                        if item.value.startswith('"caliper.'))
+            rows.append((service,))
+        return Table(("Service",), rows, [path.relative_to(root) for path in headers], code={"Service"})
+    if name == "sdk targets":
+        return sdk_targets(root)
+    if name == "sdk variables":
+        return sdk_variables(root)
+    if name in ("sdk destinations", "embed destinations"):
+        return destinations(root, name.split()[0])
+    if name == "instrument arguments":
+        source = "sdk/instrument/cmake/CaliperAddInstrument.cmake"
+        groups, = (args[3:] for args in calls(root / source, "cmake_parse_arguments")
+                   if args[:1] == ["PARSE_ARGV"])
+        rows = [(key,) for group in groups for key in group.split(";") if key]
+        return Table(("Argument",), rows, [source], code={"Argument"})
+    if name == "modules":
+        return modules(root)
+    if name == "application":
+        source = "CMakeLists.txt"
+        files, = (args for target, *args in calls(root / source, "add_executable") if target == "caliper")
+        folder = "src/app/application/"
+        rows = [(path.removeprefix(folder),) for path in files if path.startswith(folder)]
+        return Table(("Source File",), rows, [source], code={"Source File"})
+    if name == "layers":
+        source = "CMakeLists.txt"
+        layers, = (values for key, *values in calls(root / source, "set") if key == "_layers")
+        return Table(("Layer",), [(layer,) for layer in layers], [source], code={"Layer"})
+    if name == "extras":
+        with (root / packages.PYPROJECT_REL).open("rb") as source:
+            extras = tomllib.load(source)["project"]["optional-dependencies"]
+        return Table(("Extra",), [(f"[{key}]",) for key in extras], [packages.PYPROJECT_REL], code={"Extra"})
+    if name == "conformance options":
+        source = "tests/commands/conformance_main.cpp"
+        text = (root / source).read_text(encoding="utf-8")
+        # Read the adjacent string literals of the usage declaration only.
+        usage, = re.findall(r'^const char\* kUsage\s*=((?:\s*"(?:[^"\\]|\\.)*")+);', text, re.M)
+        flags = re.findall(r"--[\w-]+", usage)
+        return Table(("Option",), [(flag,) for flag in flags], [source], code={"Option"})
+    if name == "tasks":
+        source = "src/agent/sidecar/conformance/tasks.json"
+        tasks = json.loads((root / source).read_text(encoding="utf-8"))["tasks"]
+        return Table(("#", "Request"), [(str(task["id"]), task["request"]) for task in tasks], [source])
+    raise ValueError(f"unknown build table {name!r}")
