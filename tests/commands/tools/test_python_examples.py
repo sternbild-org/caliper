@@ -5,12 +5,13 @@ import unittest
 from importlib.util import module_from_spec, spec_from_file_location
 from pathlib import Path
 
+EXAMPLES = "examples/python/**/*.py"
+
 
 class PythonExamples(unittest.TestCase):
     def test_each_example_checks_its_result(self):
-        folder = Path(__file__).resolve().parents[3] / "examples/python"
-        scripts = sorted(folder.rglob("*.py"))
-        self.assertTrue(scripts, f"No Python examples in {folder}")
+        scripts = sorted(Path(__file__).resolve().parents[3].glob(EXAMPLES))
+        self.assertTrue(scripts, f"No Python examples match {EXAMPLES}")
         for script in scripts:
             with self.subTest(script=script.name):
                 spec = spec_from_file_location(script.stem, script)
