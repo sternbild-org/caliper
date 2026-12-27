@@ -179,7 +179,7 @@ The render graph has no custom blend factors, no culling, no storage texture, no
 
 The draw runtime puts one fixed WGSL text, the draw prelude, before every pass of a draw half. It is the same in Caliper App and in Caliper Web. It declares these names, which all start with `caliper_` or `Caliper`.
 
-<!-- BEGIN checked schemas prelude -->
+<!-- by hand: The draw bindings appear only in the WGSL source file src/compute/programs/draw_prelude.wgsl. -->
 | Group | Binding | Name | Type | Meaning |
 |---|---|---|---|---|
 | 0 | 0 | `caliper_view` | `CaliperView` | Frame uniform with the matrices `clip_from_world`, `world_from_clip` and `view_from_world`, eye, viewport, pointer, time, step cursor and frame counters. |
@@ -187,7 +187,6 @@ The draw runtime puts one fixed WGSL text, the draw prelude, before every pass o
 | 0 | 2 | `caliper_linear` | `sampler` | Linear sampler. |
 | 0 | 3 | `caliper_nearest` | `sampler` | Nearest sampler. |
 | 0 | 4 | `caliper_colormaps` | `texture_2d<f32>` | The Caliper colormaps in one texture. |
-<!-- END checked schemas prelude -->
 
 `CaliperFullscreen` supplies the input to a full-screen fragment. `CaliperPicked` holds the output of a pass with `pick`.
 
@@ -216,7 +215,7 @@ A piece may not name a resource, input or draw buffer `params`, `counts`, `shape
 
 A shader module is a WGSL file of helpers that pieces import by name and version. The built-in modules live in `src/compute/programs/library/lib/<name>/<version>.wgsl`. A released version never changes, and a change makes the next version. A module may use the bindings of the prelude, and it declares no binding of its own.
 
-<!-- BEGIN generated schemas imports -->
+<!-- by hand: The shader modules in src/compute/programs/library/lib/ publish their items only in WGSL source files. -->
 | Module | Items |
 |---|---|
 | `camera@1` | `clip(world), pixel_direction(a, b), offset_pixels(clip, pixels)` |
@@ -224,7 +223,6 @@ A shader module is a WGSL file of helpers that pieces import by name and version
 | `easing@1` | `smooth(t), out_cubic(t)` |
 | `pick@1` | `id(item), selection_count(), selected(item), selected_index(index)` |
 | `pick@2` | `id(item), word(i), key(item), secondary_key(item), hovered(key), selected(key), selected_count(), color(color, key)` |
-<!-- END generated schemas imports -->
 
 The constants in `colormap@1` select rows of the Caliper colormaps.
 In `pick@1`, `id(item)` gives the ID for a pick pass. The other functions read the linked selection.

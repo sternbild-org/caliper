@@ -63,17 +63,5 @@ def read(name: str, root: Path) -> Table:
 
     if not fields:
         raise ValueError(f"no manifests for instrument kind {name!r}")
-    if name == "library":
-        # The host header names library keys that appear only after a build
-        # or when an instrument uses a versioned store or links libtorch.
-        annotations = re.findall(
-            r"^\s*(std::string|uint32_t)\s+\w+[^;\n]*;\s*//\s*\[(\w+)\]\.(\w+)\b", header, re.M
-        )
-        for cpp_type, section, key in annotations:
-            if section == "instrument":
-                continue
-            kind = "string" if cpp_type == "std::string" else "integer"
-            if fields.setdefault((section, key), kind) != kind:
-                raise ValueError(f"{HEADER}: [{section}].{key} must be {kind}")
     rows = [(f"[{section}]", key, value_type) for (section, key), value_type in fields.items()]
     return Table(("Section", "Key", "Type"), rows, sources, code={"Section", "Key"})

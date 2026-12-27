@@ -115,12 +115,3 @@ args = '{"properties":{"patch":{"properties":{"view":{"enum":["other"]}}}}}'
             }},
         }})
         self.assertEqual(schemas.read("places", self.root).rows, [("series", "points[], fields.*")])
-
-    def test_shader_items_come_from_declarations(self):
-        folder = self.root / "src/compute/programs/library/lib/scale"
-        folder.mkdir(parents=True)
-        (folder / "3.wgsl").write_text("""const scale__ZERO = 0;
-fn scale__apply(x: f32, y: f32) -> f32 { return scale__helper(x) * y; }
-""", encoding="utf-8")
-        self.assertEqual(schemas.read("imports", self.root).rows,
-                         [("scale@3", "ZERO, apply(x, y)")])

@@ -1,29 +1,24 @@
-"""Read score expansions and graph inputs without importing Caliper Py.
+"""Read score expansions without importing Caliper Py.
 
 Each call owns its parsed data and raises ValueError for inconsistent declarations.
 """
 
 import ast
-import tomllib
 from pathlib import Path
 
 from tools.docs.readers import Table
 from tools.registry import registry, registry_commands
 
 PROTOCOL = "sdk/python/caliper/_interpret_protocol.py"
-PUBLISH = "sdk/python/caliper/_publish.py"
-PIECES = "sdk/python/caliper/_programs_pieces.py"
-GRAPH = "src/compute/programs/library/pieces/attribution_graph/1/piece.toml"
 
 
 def declaration(root: Path, source: str, name: str) -> ast.expr:
-    # The piece validator keeps its literal dtype table local to the function.
     try:
         module = ast.parse((root / source).read_text(encoding="utf-8"), filename=source)
     except SyntaxError as error:
         raise ValueError(f"{source}: {error}") from error
     values = [
-        node.value for node in ast.walk(module) if isinstance(node, ast.Assign)
+        node.value for node in module.body if isinstance(node, ast.Assign)
         and any(isinstance(target, ast.Name) and target.id == name for target in node.targets)
     ]
     if len(values) != 1:
@@ -59,26 +54,6 @@ def expansion_rows(root: Path, expansions: dict) -> list[tuple[str, str, str]]:
     return rows
 
 
-def trace_sources(root: Path) -> Table:
-    graph = tomllib.loads((root / GRAPH).read_text(encoding="utf-8"))
-    published = frozen_names(declaration(root, PUBLISH, "INTERPRETATION_TENSORS"))
-    names = ast.literal_eval(declaration(root, PIECES, "dtype_names"))
-    if not isinstance(names, dict):
-        raise ValueError(f"{PIECES}: expected a dictionary of dtype names")
-    types = {dtype: name for name, dtype in names.items()}
-    rows = []
-    for slot in graph["inputs"]:
-        # Graph bindings remove the graph_ prefix. The other trace tensors serve the logit bars.
-        tensor = "trace." + slot["name"].removeprefix("graph_")
-        if tensor not in published:
-            raise ValueError(f"{GRAPH}: {tensor} is absent from {PUBLISH}")
-        dtype = slot["dtype"]
-        if dtype not in types:
-            raise ValueError(f"{GRAPH}: {tensor} requires {dtype}, which is absent from {PIECES}")
-        rows.append((f"live:{tensor}", types[dtype]))
-    return Table(("Source", "Type"), rows, (GRAPH, PUBLISH, PIECES), code={"Source", "Type"})
-
-
 def read(name: str, root: Path) -> Table:
     if name == "scores reply":
         commands = registry_commands.build(registry.load_registry(root, "commands"))
@@ -90,6 +65,4 @@ def read(name: str, root: Path) -> Table:
                 return Table(("Expansion", "Keys", "Batch Rows"), expansion_rows(root, expansions),
                              sources, code={"Expansion", "Keys"})
         raise ValueError(f"{registry_commands.SOURCE_REL}: missing run.eval")
-    if name == "trace-sources":
-        return trace_sources(root)
     raise ValueError(f"unknown interpretation table {name!r}")

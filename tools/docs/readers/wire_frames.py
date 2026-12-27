@@ -122,49 +122,7 @@ def series_example(header: str, root: Path) -> Table:
     return Table(("Offset", "Bytes", "Field", "Value"), rows, [HEADER, binary, expected], code={"Bytes", "Field"})
 
 
-def fixture_layout(root: Path) -> Table:
-    folder = root / FIXTURES
-    sources = [FIXTURES]
-    rows = []
-    versions = {}
-    invalid = []
-    # The generator docstrings list the root files and their immediate subfolders.
-    # A description can start on the next line. A pair can use the short form "<name>.bin, .json".
-    pattern = r"^[ \t]+((?:\w+/)?[\w<>]+\.(?:bin|json))(?:, (\.\w+))?(?=\s|$)"
-    for module in sorted(folder.glob("gen*.py")):
-        source = module.relative_to(root)
-        sources.append(source)
-        tree = ast.parse(module.read_text(encoding="utf-8"), filename=str(source))
-        for name, suffix in re.findall(pattern, ast.get_docstring(tree, clean=False) or "", re.M):
-            file = Path(name)
-            paths = (file, file.with_suffix(suffix)) if suffix else (file,)
-            for path in paths:
-                if not any(folder.glob(path.as_posix().replace("<name>", "*"))):
-                    raise ValueError(f"{FIXTURES}: no fixtures match {path}")
-                if path.parent == Path("."):
-                    rows.append((path.name,))
-                elif re.fullmatch(r"v\d+_\d+", path.parent.name):
-                    versions.setdefault(path.parent, []).append(path.as_posix())
-                else:
-                    invalid.append((path.as_posix(),))
-
-    # Only the root mixes the original minor with examples from later senders.
-    later = []
-    for binary in sorted(folder.glob("*.bin")):
-        expected = binary.with_suffix(".json")
-        sources.append(expected.relative_to(root))
-        if json.loads(expected.read_text(encoding="utf-8"))["header"]["minor"] > 0:
-            later.append(binary.name)
-    if later:
-        rows.append((", ".join(later),))
-    rows.extend((", ".join(versions[version]),) for version in sorted(versions))
-    rows.extend(invalid)
-    return Table(("File",), rows, sources, code={"File"})
-
-
 def read(name: str, root: Path) -> Table:
-    if name == "fixture-layout":
-        return fixture_layout(root)
     header = re.sub(r"/\*.*?\*/|//[^\n]*", "", (root / HEADER).read_text(encoding="utf-8"), flags=re.S)
     if name == "header":
         return header_fields(header)

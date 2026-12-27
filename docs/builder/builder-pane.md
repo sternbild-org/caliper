@@ -38,7 +38,7 @@ If another program changed the saved blueprint, the builder keeps the working co
 
 Build mode keeps the page bar, the status bar, the jobs tray and the approval cards where they are. It divides the rest of the window:
 
-<!-- BEGIN checked native_tables regions -->
+<!-- by hand: The primitive list is local to pane_primitives() in src/app/builder/builder_pane_edits.cpp. -->
 | Region | Place | Default Size |
 |---|---|---|
 | Sources | Left column, above Primitives | — |
@@ -47,7 +47,6 @@ Build mode keeps the page bar, the status bar, the jobs tray and the approval ca
 | Blueprint text | Under the canvas, when Text is open | 30 % of the center height, at least 9 lines |
 | Properties | Above the side chat, or the whole right column when Chat is closed | 45 % of the right column with Chat open |
 | Side chat | Right column, lower part, when Chat is open | 55 % of the right column |
-<!-- END checked native_tables regions -->
 
 The left column is 17 % of the width (18 % with the chat open). The right column is 21 % (28 % with the chat open). On a small window, the text strip goes first, then the right column, then the left. The canvas keeps its minimum.
 

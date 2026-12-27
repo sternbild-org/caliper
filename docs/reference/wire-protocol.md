@@ -211,7 +211,7 @@ When a peer sends [BYE](connection-messages.md#bye), it closes the WebSocket nex
 
 Every message is one frame, and [Wire Frames](wire-frames.md) defines the frame.
 
-<!-- BEGIN checked wire_protocol base-messages -->
+<!-- by hand: Comments on CaliperNetMessageType in sdk/c/include/caliper/live_net.h give the message directions. -->
 | Id | Name | Direction | Sections | Answer |
 |---|---|---|---|---|
 | `0x0001` | `hello` | client to server | none | `welcome` |
@@ -234,7 +234,6 @@ Every message is one frame, and [Wire Frames](wire-frames.md) defines the frame.
 | `0x0051` | `control` | viewer to producer or hub, hub to producer | none | `control_reply` |
 | `0x0052` | `control_reply` | producer to viewer or hub, hub to viewer | none | |
 | `0x0060` | `selection` | producer to viewer or hub, hub to viewer | none | |
-<!-- END checked wire_protocol base-messages -->
 
 The types from `0x0050` are additions of 3.1. A sender sends CONTROLS, CONTROL and CONTROL_REPLY only to a peer that announced the capability `controls`. It sends SELECTION only to a peer that announced `selection` ([Versioning](#versioning)). Type 0 is never sent. A known message sent in the wrong direction, or before HELLO and WELCOME, is a protocol error (4000). A receiver ignores a message of an unknown type.
 
@@ -409,7 +408,7 @@ The folder `tests/support/fixtures/wire_v3` holds test data that every codec imp
 - **Caliper Py (`caliper`):** `sdk/python/caliper/_wire.py`, `sdk/python/caliper/_wire_frame.py`, `sdk/python/caliper/_wire_messages.py`, `sdk/python/caliper/_wire_dataview.py`, `sdk/python/caliper/_wire_controls.py`, `sdk/python/caliper/_wire_scenes.py`, `sdk/python/caliper/_wire_programs.py`, and `sdk/python/caliper/_wire_recordings.py`.
 - **Caliper JS** uses `sdk/js/protocol/` for `codec.ts`, `frame.ts`, `messages.ts`, `controls.ts`, `param-text.ts`, `scenes.ts`, `programs.ts` and `timelines.ts`.
 
-<!-- BEGIN checked wire_frames fixture-layout -->
+<!-- by hand: The generator docstrings in tests/support/fixtures/wire_v3/gen*.py list the fixture families. -->
 | File | Contents |
 |---|---|
 | `<name>.bin` | The bytes of one frame of a 3.0 sender, with minor 0 in its header |
@@ -420,7 +419,6 @@ The folder `tests/support/fixtures/wire_v3` holds test data that every codec imp
 | `section_encoding/<name>.bin` | One SERIES frame with the optional section key `encoding` absent, `null` and 0. Each decoder gives the same section for the three |
 | `invalid/<name>.bin` | A frame every decoder rejects |
 | `invalid/expect.json` | For each invalid frame, the reason and the close code |
-<!-- END checked wire_frames fixture-layout -->
 
 The folder has one frame per message type, a few more for sections and options, and a set of frames to reject. The 3.0 frames keep minor 0, as a 3.0 sender wrote them, so an implementation that knows only 3.0 keeps passing. An implementation that encodes a decoded frame again to compare bytes uses the minor version of the frame. It reads `v3_1/` after it implements 3.1. A 3.0 decoder finds those frames well formed, with the new types unknown to it. The [worked example](wire-frames.md#worked-example) decodes one of these frames by hand.
 

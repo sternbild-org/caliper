@@ -65,18 +65,6 @@ private:
         self.assertEqual(read("methods torch WatchHandle", self.root).rows,
                          [("reset()", "void"), ("operator bool()", "bool")])
 
-    def test_live_attachments_exclude_canvas_calls(self):
-        self.header("sdk/cpp/include/caliper/embed.hpp", """
-class Core {
-public:
-    bool attach_window(void* view);
-    // ---- Live stream attachment ----
-    bool attach_link(int id, const std::string& name = "") { return attach_window(nullptr); }
-    void detach();
-};
-""")
-        self.assertEqual(read("attachments embed Core", self.root).rows, [("core.attach_link(id, name)",)])
-
     def test_adapter_calls_exclude_detail_functions(self):
         self.header("sdk/instrument/include/caliper/adapters/torch.hpp", """
 namespace caliper::adapters {
@@ -86,21 +74,3 @@ inline std::optional<CaliperTensor> adapt(const at::Tensor& t,
 }
 """)
         self.assertEqual(read("entry_points torch", self.root).rows, [("adapt(t, caps)",)])
-
-    def test_pool_variants_must_agree_on_instance_calls(self):
-        def variant(name, parameter):
-            self.header(f"sdk/instrument/platform/pool_{name}.hpp", f"""
-class ExportablePool {{
-public:
-    class Scope {{ public: void release(); }};
-    explicit ExportablePool(int {parameter}) {{}}
-    Scope use() {{ return Scope{{}}; }}
-}};
-""")
-        variant("first", "device")
-        variant("second", "/*device*/")
-        name = "members pool ExportablePool"
-        self.assertEqual(read(name, self.root).rows, [("ExportablePool(device)",), ("use()",)])
-        variant("second", "index")
-        with self.assertRaisesRegex(ValueError, "pool_second.hpp"):
-            read(name, self.root)

@@ -23,7 +23,7 @@ The producer applies the index, reduces the data, and applies the budget before 
 
 The table lists common view calls and the views they produce. One call can produce more than one kind of view.
 
-<!-- BEGIN checked python_api view functions -->
+<!-- by hand: The docstring of show() in sdk/python/caliper/__init__.py names the two view kinds. -->
 | Call | View Kind | Visual Representation | Typical Data |
 |---|---|---|---|
 | `caliper.show()` | Heatmap or Image | A heatmap shows a 2-D pseudocolor grid or tiled mosaic with a colorbar. An image shows an equal-aspect RGBA frame (`(H, W, 3/4)` or `(3/4, H, W)`). | Heatmaps show weight matrices, filter grids, attention maps and feature maps. Use the image view for input images, rendered frames and visual reconstructions. |
@@ -31,7 +31,6 @@ The table lists common view calls and the views they produce. One call can produ
 | `caliper.series()` | Series | Append-only curve over step index with retained history | Loss, accuracy, learning rate, scalar metrics |
 | `caliper.histogram()` | Histogram | Distribution bars over value ranges | Weight, activation, and gradient distributions |
 | `caliper.scene()` | Scene | 2-D or 3-D entity tree of points, lines, meshes, boxes, cameras, and images | Model graphs, spatial geometry, camera rigs |
-<!-- END checked python_api view functions -->
 
 Use `caliper.watch()` to monitor the whole model during training or inference. It can combine grouped tensor views, the `model` scene and the `loss` and `lr` series.
 

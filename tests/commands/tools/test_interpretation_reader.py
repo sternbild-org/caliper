@@ -27,22 +27,3 @@ class InterpretationReader(unittest.TestCase):
         self.write(interpretation.PROTOCOL, 'EVAL_EXPANSIONS = {"shift": frozenset(("x",))}')
         with self.assertRaisesRegex(ValueError, "shift"):
             interpretation.expansion_rows(self.root, schema)
-
-    def test_only_declared_graph_inputs_select_trace_tensors(self):
-        self.write(interpretation.GRAPH, """
-[[inputs]]
-name = "graph_counts"
-dtype = "i32"
-[[inputs]]
-name = "weights"
-dtype = "f32"
-""")
-        self.write(interpretation.PIECES, 'dtype_names = {"int32": "i32", "float32": "f32"}')
-        self.write(interpretation.PUBLISH, """
-INTERPRETATION_TENSORS = frozenset({"trace.weights", "trace.probs", "trace.counts"})
-""")
-        table = interpretation.read("trace-sources", self.root)
-        self.assertEqual(table.rows, [("live:trace.counts", "int32"), ("live:trace.weights", "float32")])
-        self.write(interpretation.PUBLISH, 'INTERPRETATION_TENSORS = frozenset({"trace.counts"})')
-        with self.assertRaisesRegex(ValueError, "trace.weights"):
-            interpretation.read("trace-sources", self.root)

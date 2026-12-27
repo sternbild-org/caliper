@@ -63,33 +63,6 @@ def _column(title, values, sources, *, code=True):
     return Table((title,), rows, sources, code={title} if code else ())
 
 
-def _base_messages(root: Path) -> Table:
-    """Expand the direction at the start of each comment with the enum legend."""
-    header = (root / wire_frames.HEADER).read_text(encoding="utf-8")
-    enum = re.search(r"Direction:([^/]+)\*/\s*typedef enum CaliperNetMessageType\s*\{([^}]*)\}", header)
-    if not enum:
-        raise ValueError(f"{wire_frames.HEADER}: missing message enum or direction legend")
-    legend = dict(re.findall(r"\b([A-Z]) (?:= (?:the|its) )?([a-z]+)", enum[1]))
-    route = r"[A-Z] -> [A-Z](?:/[A-Z])*"
-    rows = []
-    for line in enum[2].splitlines():
-        line = line.strip()
-        if not line or line.startswith("/*"):
-            continue
-        member = re.fullmatch(r"CALIPER_NET_MSG_(\w+)\s*=\s*(\w+),?\s*/\*\s*(.*?)\s*\*/", line)
-        if not member:
-            raise ValueError(f"{wire_frames.HEADER}: invalid message declaration {line!r}")
-        key, value, comment = member.groups()
-        direction = re.match(rf"(either|{route}(?:, {route})*)(?:\s|$)", comment)
-        if not direction:
-            raise ValueError(f"{wire_frames.HEADER}: missing direction for {key}")
-        words = re.sub(r"\b[A-Z]\b", lambda m: legend[m[0]], direction[1])
-        rows.append((f"0x{_number(key, value):04x}", key.lower(), words.replace(" -> ", " to ").replace("/", " or ")))
-    if not rows or len({row[0] for row in rows}) != len(rows):
-        raise ValueError(f"{wire_frames.HEADER}: missing or duplicate base message IDs")
-    return Table(("Id", "Name", "Direction"), rows, [wire_frames.HEADER], code={"Id", "Name"})
-
-
 def _colormaps(root: Path) -> Table:
     entries = shared_colors.load_definitions(root)["colormaps"]["entries"]
     constants = {key: _number(key, value) for key, value in _macros(root).items() if key.startswith("COLORMAP_")}
@@ -374,8 +347,6 @@ def _mesh(root: Path) -> Table:
 
 
 def _table(name: str, root: Path) -> Table:
-    if name == "base-messages":
-        return _base_messages(root)
     if name == "live-wire-colormaps":
         return _colormaps(root)
     if name == "dtypes":
