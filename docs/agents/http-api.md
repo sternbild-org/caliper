@@ -178,6 +178,7 @@ Modes do not govern Caliper AI in its widget role, your session token, or the vi
 
 Returns what `caliper info` prints as JSON. `version` gives the Caliper version. `host` gives the app's host compatibility version, which `[compat].min_host` checks. `sdk`, `libtorch`, and `ui_stack` are `null` when unknown or absent.
 
+<!-- output: GET /v0/info -->
 ```json
 {"abi_epoch":4,"host":"0.6.0","libtorch":"2.5.1","sdk":"0.3.0","services":["caliper.artifacts.v1","caliper.data.v1","caliper.log.v1","caliper.ui.v1"],"ui_stack":"03c557182adc5cd9","version":"0.1.0"}
 ```
@@ -190,6 +191,7 @@ Returns what `caliper list` prints for discovered instruments in the same order:
 - `kind` is `library` for a compiled library instrument or `blueprint` for an [instrument written as a blueprint](../instruments/manifest.md#blueprint-based-instruments).
 - `reason` is the text printed under the instrument by `caliper list`. It is empty for a `READY` instrument.
 
+<!-- output: GET /v0/instruments -->
 ```json
 {"instruments":[{"folder":"/path/to/build/instruments","id":"com.example.my-viewer","kind":"library","reason":"","status":"ACTIVE","version":"0.1.0"}]}
 ```
@@ -206,6 +208,7 @@ The card names the instrument and the library file. Your approval holds for that
 
 A launch that waits returns HTTP `409` at once with the approval ID:
 
+<!-- output: POST /v0/instruments/{id}/launch -->
 ```json
 {"approval":"ap-3","code":"command.needs_approval","error":"app.launch needs the person's approval. Read the approval event with events.wait for the decision."}
 ```
@@ -217,12 +220,14 @@ If the launch fails, the app stays on the start screen and reports the reason in
 
 For an [instrument written as a blueprint](../instruments/manifest.md#blueprint-based-instruments), the page is the blueprint page ([Caliper CLI](../reference/cli.md)). The response arrives after blueprint validation, and the page opens a frame or two later via `instrument.open` from the token origin. If the open blueprint has unsaved changes, a launch from `mcp` or `agent` waits on an approval card in the app. That response returns at once with `status` `PENDING_APPROVAL` instead of `ACTIVE` and a `note` that explains the wait. A denial leaves the open blueprint unchanged.
 
+<!-- output: POST /v0/instruments/{id}/launch -->
 ```json
 {"already_open":false,"id":"local.attention-entropy","note":"Accepted, not open yet: opening it would replace the open blueprint's unsaved changes, so it waits for the person's approval in the app. blueprint.get names the open blueprint once it has opened; if the person denies it, the open blueprint stays as it is.","status":"PENDING_APPROVAL","version":"0.1.0"}
 ```
 
 The app can check for unsaved changes while a command job runs. On macOS, a library launch answers `PENDING` until its host supplies the first complete frame. `GET /v0/instruments` then reports `ACTIVE`. Other completed launches answer `ACTIVE`. A launch with your session token opens a blueprint at once, and ⌘Z restores the unsaved blueprint.
 
+<!-- output: POST /v0/instruments/{id}/launch -->
 ```json
 {"already_open":false,"id":"com.example.my-viewer","status":"ACTIVE","version":"0.1.0"}
 ```
@@ -278,6 +283,7 @@ Each entry gives a summary, examples and JSON Schemas for the arguments and the 
 
 `caliper-mcp` and `caliper-agent` build their tool lists from this table. For the token in `api.json` or an agent token, the table omits commands with `agents` false, which [Session-Only Commands](../reference/mcp-commands.md#session-only-commands) lists. The command layer refuses those tokens with `command.not_allowed`, and an agent reverts changes through ordinary edits instead.
 
+<!-- output: GET /v0/commands -->
 ```json
 {"commands":[{"agents":true,"args":{"additionalProperties":false,"properties":{},"required":[],"type":"object"},"brief":"...","destructive":false,"effect":"read","examples":[{}],"frame_thread":false,"mutates":false,"name":"app.info","result":{"...":"..."},"summary":"..."}],"version":0}
 ```
@@ -318,6 +324,7 @@ If another job holds a resource, `command.busy` identifies that job in `error.jo
 
 Commands act on the builder session workspace (`--workspace` or `CALIPER_WORKSPACE`, else `workspace/` in the app-data folder, as [Caliper CLI](../reference/cli.md#workspace) describes). The first command opens the default workspace, and concurrent commands wait for it. If the workspace fails to open, the command answers `command.not_available` with the reason, and the next command tries the open again. `GET /v0/commands` needs no workspace. When `instrument.open` succeeds from any origin, the app opens that instrument on the blueprint page. With no blueprint open, `blueprint.get` answers `{"open": false}` rather than an error, and with one open it answers `"open": true` with the blueprint.
 
+<!-- output: POST /v0/commands/{name} -->
 ```json
 {"id":"api-7","ok":true,"result":{"applied":true,"diff":"...","id":"note","warnings":[]}}
 {"id":"api-8","ok":false,"error":{"code":"blueprint.no_open_blueprint","message":"...","where":""}}
@@ -336,6 +343,7 @@ Request-level faults keep their HTTP status codes ([Errors](#errors)).
 The command waits for the person to decide.
 The request releases its connection.
 
+<!-- output: POST /v0/commands/{name} -->
 ```json
 {"id":"api-9","ok":false,"error":{"approval":"ap-3","code":"command.needs_approval","message":"...","where":""}}
 ```
@@ -364,6 +372,7 @@ Returns the state of a pending or decided approval `{id}`. `state` takes one of 
 
 A pending approval also reports the command `name`, `origin`, and `review`. For a blueprint edit under review, `review` holds `{"diff", "warnings"}`: the unified diff of canonical blueprint text and validator warnings. For a pending `run.start`, only the browser session that sent the request receives `{"interpreter": {"path", "source"}}`. Other requests for that review receive null.
 
+<!-- output: GET /v0/approvals/{id} -->
 ```json
 {"approval":"ap-2","name":"panel.create","origin":"mcp","review":{"diff":"--- a/run42-dashboard.blueprint.toml\n+++ b/run42-dashboard.blueprint.toml\n...","warnings":[]},"state":"pending"}
 {"approval":"ap-3","name":"loader.delete","origin":"api","review":null,"state":"pending"}
@@ -376,6 +385,7 @@ An id must have 1 to 128 characters from `A-Z`, `a-z`, `0-9`, `.`, `_`, `:`, and
 
 `POST /v0/session` exchanges the launch code of an Open in browser link for the [browser session](#browser-session). The code comes in the `Authorization: Bearer` header, and the request has no body. The first exchange answers:
 
+<!-- output: POST /v0/session -->
 ```json
 {"asset_token":"<asset token>","origin":"ui","token":"<browser session token>"}
 ```
@@ -420,6 +430,7 @@ A scene panel also includes `programs`, one entry per piece instance targeting t
 
 Numeric arrays travel as `{"dtype": "f32" | "f64", "shape", "base64"}` using little-endian bytes in base64, while tables, cells, and counts travel as JSON. Passing a previous `version` as `known` returns `unchanged` with no payload until the sources, the blueprint, the catalog, or the state of the run change. The app resolves panel data again when its inputs change.
 
+<!-- output: panel.data command -->
 ```json
 {"id":"api-12","ok":true,"result":{"bounds":[],"data":{"bound_sources":[],"lines":[{"binding":"metrics.loss","count":200,"name":"loss","last":0.12,"row":null,"x":{"base64":"...","dtype":"f64","shape":[200]},"y":{"base64":"...","dtype":"f64","shape":[200]}}],"steps":200,"x_index":false,"x_name":"step"},"error":null,"panel":"curves","primitive":"series","state":null,"unchanged":false,"version":"3f2a9c0b5d17e640"}}
 ```

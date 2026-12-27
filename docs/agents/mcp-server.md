@@ -36,15 +36,7 @@ Configure the stdio client to start `caliper-mcp`. Command-line arguments are op
 **Claude Code** keeps project servers in `.mcp.json` at the project root:
 
 ```json
-{
-  "mcpServers": {
-    "caliper": {
-      "command": "/absolute/path/to/caliper-mcp",
-      "args": ["--docs", "/absolute/path/to/caliper/docs"],
-      "env": {}
-    }
-  }
-}
+--8<-- "examples/documentation/mcp.json"
 ```
 
 The client also accepts the same executable and arguments through its `mcp add` command.
@@ -52,12 +44,7 @@ The client also accepts the same executable and arguments through its `mcp add` 
 **Codex** keeps servers in `~/.codex/config.toml`, or in `.codex/config.toml` of a trusted project:
 
 ```toml
-[mcp_servers.caliper]
-command = "/absolute/path/to/caliper-mcp"
-args = ["--docs", "/absolute/path/to/caliper/docs"]
-
-[mcp_servers.caliper.env]
-# CALIPER_DATA_DIR = "/path/to/the/app-data/folder"
+--8<-- "examples/documentation/config.toml"
 ```
 
 The launch tool reports a pending review through [launch status](http-api.md#post-v0instrumentsidlaunch).

@@ -55,6 +55,7 @@ An **entity path** is 0 to 16 segments of `[A-Za-z0-9_.-]{1,63}` joined by `/`, 
 
 A subscription to a scene takes the default data view only: `data_view` absent, `{}`, or the resolved default itself. It resolves to:
 
+<!-- output: Caliper Net scene data view resolver -->
 ```json
 {"budget":{"max_extent":1024,"max_items":100000,"max_points":100000,"max_vertices":1000000},"entities":{"exclude":[],"include":["**"]}}
 ```
@@ -694,6 +695,7 @@ This is `v3_2/scene_update_mesh.bin`: the surface of two triangles over four ver
 
 The metadata, in canonical form:
 
+<!-- output: Caliper Net 3.2 decoder, SCENE_UPDATE mesh frame metadata -->
 ```json
 {"colormap":0,"flags":0,"part":"mesh","path":"surface","sections":[{"dtype":0,"name":"positions","shape":[4,3]},{"dtype":4,"name":"indices","shape":[2,3]},{"dtype":0,"name":"values","shape":[4]}],"seq":39,"stamp_ns":81234567893623,"stats":[-1.5,1.0,-1.0,1.0,-1.0,1.0,-0.75,0.5],"sub":2,"view":"landscape","vmax":2.0,"vmin":-4.0}
 ```

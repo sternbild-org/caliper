@@ -118,21 +118,13 @@ A file over 1 MiB has an error. After the app retains 4096 distinct rules, anoth
 This file lets Claude Code edit panels and lets Caliper MCP clients change one training parameter:
 
 ```json
-{
-  "version": 1,
-  "modes": {"chat": "ask", "mcp": "ask"},
-  "rules": [
-    {"agent": "claude", "command": "panel.patch"},
-    {"agent": "claude", "command": "panel.create"},
-    {"agent": "mcp", "command": "run.set_param:lr"}
-  ]
-}
+--8<-- "examples/documentation/rules/permissions.json"
 ```
 
 This file sets only the mode of the side chat. The `mcp` mode stays Ask, and no rule applies:
 
 ```json
-{"version": 1, "modes": {"chat": "accept_edits"}}
+--8<-- "examples/documentation/modes/permissions.json"
 ```
 
 This script adds one rule, with the macOS path of the app-data folder. It takes the lock that the app takes for its own saves, thus the two writes never mix. It writes a temporary file, which `mkstemp` makes with mode 0600, and then renames that file:

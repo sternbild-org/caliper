@@ -59,6 +59,7 @@ Every base URL came from the documentation of its service or project on 15 Novem
 
 The widget can use a default model for the native Anthropic API. The Claude, OpenAI, Gemini, and OpenRouter presets accept no other base URL, thus each preset key goes only to its own host. A base URL must be an `http` or `https` address without a user name, password, query, or fragment. Any other address causes the agent to exit with 2. The answer to `initialize` reports the choice and any warnings for the pane:
 
+<!-- output: initialize -->
 ```json
 {"_meta": {"caliper": {"provider": {"preset": "lmstudio", "api": "openai-compatible",
   "base_url": "http://192.0.2.10:1234/v1", "host": "192.0.2.10", "loopback": false,
@@ -111,6 +112,7 @@ For each capability, the agent uses the first available source at startup: a com
 
 A model without tool support cannot drive Caliper App. For such a model, `session/new` fails with error -32602 and `data.code` `agent.no_tools`. The error names the model and answer source, with a message that the pane can display. With a provider, a successful `session/new` reports model capabilities. For the first prompt, the app builds the context bundle from its settings before it starts the session.
 
+<!-- output: session/new -->
 ```json
 {"_meta": {"caliper": {"model": {"id": "qwen3.8:27b", "tools": true, "vision": false, "context_length": 32768,
                                   "sources": {"tools": "probe", "vision": "probe", "context_length": "override"}}}}}

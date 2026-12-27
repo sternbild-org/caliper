@@ -127,6 +127,7 @@ This is the golden frame `tests/support/fixtures/wire_v3/series.bin`. It holds t
 
 The metadata, in canonical form:
 
+<!-- output: Caliper Net decoder, SERIES frame metadata -->
 ```json
 {"sections":[{"dtype":0,"name":"values","shape":[3]}],"stamp_ns":81234567891123,"start":0,"sub":3,"total":3,"view":"loss"}
 ```

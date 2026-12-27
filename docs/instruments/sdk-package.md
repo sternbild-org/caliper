@@ -109,6 +109,7 @@ The check reads only the scalar keys of `[instrument]` and `[compat]`. It reads 
 
 Beside the library, `caliper_add_instrument()` writes a copy of the manifest with a `[build]` table appended:
 
+<!-- output: caliper_add_instrument() -->
 ```toml
 # Written by caliper_add_instrument() when the instrument was built.
 [build]
