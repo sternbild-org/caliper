@@ -140,21 +140,6 @@ cleanup() {
   fi
 }
 
-# Only commas and whitespace separate identifiers. Shell patterns and
-# command options must not change which features or demos the CLI installs.
-selection_list() (
-  _kind="$1"
-  set -f
-  set -- $(printf '%s' "$2" | tr ',' ' ')
-  [ "$#" -gt 0 ] || die "--${_kind}s requires a non-empty $_kind list"
-  for _id do
-    case "$_id" in
-      -*) die "invalid $_kind identifier '$_id'" ;;
-    esac
-  done
-  printf '%s' "$*"
-)
-
 parse_args() {
   while [ "$#" -gt 0 ]; do
     case "$1" in
@@ -196,24 +181,43 @@ parse_args() {
         RUNTIME_ONLY=1
         shift
         ;;
-      --features|--features=*|--demos|--demos=*)
-        case "$1" in
-          --features|--features=*) _kind=feature ;;
-          --demos|--demos=*) _kind=demo ;;
-        esac
-        case "$1" in
-          *=*) _list=${1#*=} ;;
-          *)
-            [ "$#" -ge 2 ] || die "$1 requires a $_kind list"
-            shift
-            _list="$1"
-            ;;
-        esac
-        _list=$(selection_list "$_kind" "$_list")
-        case "$_kind" in
-          feature) FEATURES="${FEATURES:+$FEATURES }$_list" ;;
-          demo) DEMOS="${DEMOS:+$DEMOS }$_list" ;;
-        esac
+      --features)
+        [ "$#" -ge 2 ] || die "--features requires a feature list"
+        if [ -n "$FEATURES" ]; then
+          FEATURES="${FEATURES} $2"
+        else
+          FEATURES="$2"
+        fi
+        shift 2
+        ;;
+      --features=*)
+        _fval="${1#--features=}"
+        [ -n "$_fval" ] || die "--features requires a non-empty feature list"
+        if [ -n "$FEATURES" ]; then
+          FEATURES="${FEATURES} ${_fval}"
+        else
+          FEATURES="$_fval"
+        fi
+        shift
+        ;;
+      --demos)
+        [ "$#" -ge 2 ] || die "--demos requires a demo list"
+        [ -n "$2" ] || die "--demos requires a non-empty demo list"
+        if [ -n "$DEMOS" ]; then
+          DEMOS="${DEMOS} $2"
+        else
+          DEMOS="$2"
+        fi
+        shift 2
+        ;;
+      --demos=*)
+        _dval="${1#--demos=}"
+        [ -n "$_dval" ] || die "--demos requires a non-empty demo list"
+        if [ -n "$DEMOS" ]; then
+          DEMOS="${DEMOS} ${_dval}"
+        else
+          DEMOS="$_dval"
+        fi
         shift
         ;;
       --accept-license)
@@ -251,6 +255,24 @@ parse_args() {
   fi
   if [ "$CLI_ONLY" -eq 1 ] && [ "$RUNTIME_ONLY" -eq 1 ]; then
     die "--cli-only and --runtime-only cannot be used together"
+  fi
+  if [ -n "$DEMOS" ]; then
+    _check_demos="$(printf '%s' "$DEMOS" | tr ',' ' ')"
+    _has_demo=0
+    set -f
+    for _d in $_check_demos; do
+      if [ -n "$_d" ]; then
+        case "$_d" in
+          -*)
+            set +f
+            die "invalid demo identifier '$_d'"
+            ;;
+        esac
+        _has_demo=1
+      fi
+    done
+    set +f
+    [ "$_has_demo" -eq 1 ] || die "--demos requires a non-empty demo list"
   fi
   if [ "$CLI_ONLY" -eq 1 ]; then
     if [ -n "$DEMOS" ]; then
@@ -437,13 +459,16 @@ stage_app_bundle() {
 
 run_features() {
   _caliper_exe="$1"
-  set -f
+  _raw_features="$(printf '%s' "$FEATURES" | tr ',' ' ')"
   set --
-  for _feat in $FEATURES; do
-    if [ "$_feat" = examples ] && [ "$EXAMPLES_INSTALLED" -eq 1 ]; then continue; fi
-    set -- "$@" "$_feat"
+  for _feat in $_raw_features; do
+    if [ "$_feat" = examples ] && [ "$EXAMPLES_INSTALLED" -eq 1 ]; then
+      continue
+    fi
+    if [ -n "$_feat" ]; then
+      set -- "$@" "$_feat"
+    fi
   done
-  set +f
   if [ "$#" -gt 0 ]; then
     [ -x "$_caliper_exe" ] || die "cannot install features: caliper executable not found at $_caliper_exe"
     log "installing optional features: $*"
@@ -460,10 +485,24 @@ is_mnist() {
 
 run_demos() {
   _caliper_exe="$1"
+  _raw_demos="$(printf '%s' "$DEMOS" | tr ',' ' ')"
+  _demo_count=0
   set -f
-  for _demo in $DEMOS; do
+  for _demo in $_raw_demos; do
+    if [ -n "$_demo" ]; then
+      _demo_count=$((_demo_count + 1))
+    fi
+  done
+  set +f
+  if [ "$_demo_count" -eq 0 ]; then
+    return 0
+  fi
+  [ -x "$_caliper_exe" ] || die "cannot install demos: caliper executable not found at $_caliper_exe"
+
+  set -f
+  for _demo in $_raw_demos; do
+    [ -n "$_demo" ] || continue
     if is_mnist "$_demo"; then
-      [ "$EXAMPLES_INSTALLED" -eq 0 ] || continue
       log "installing built-in demo $_demo (examples Python feature)"
       set -- setup examples
     else
@@ -476,8 +515,9 @@ run_demos() {
       fi
       log "installing demo: $_demo"
     fi
-    [ -x "$_caliper_exe" ] || die "cannot install demos: caliper executable not found at $_caliper_exe"
+    set +f
     CALIPER_DATA_DIR="$RUNTIME_DIR" "$_caliper_exe" "$@"
+    set -f
   done
   set +f
 }
@@ -884,13 +924,23 @@ check_linux_package_args() {
   esac
   for _arg do
     case "$_arg" in
-      --features|--features=*|--demos|--demos=*|--accept-license|--no-models) ;;
+      --features|--demos|--accept-license|--no-models) continue ;;
+      --features=*|--demos=*) _arg=${_arg#*=} ;;
       -*) linux_package_usage ;;
+    esac
+    # The common parser joins repeated lists and can lose an empty argument.
+    case "$_arg" in
+      *[!,[:space:]]*) ;;
+      *) linux_package_usage ;;
     esac
   done
 }
 
 resolve_linux_layout() {
+  # A dash at the start of a feature selects a setup option.
+  case "$FEATURES" in
+    -*|*[,[:space:]]-*) die "invalid feature list: $FEATURES" ;;
+  esac
   if [ "$RUNTIME_ONLY" -eq 1 ] && [ ! "$SCRIPT_DIR/install.sh" -ef "$SCRIPT_DIR/share/caliper/install.sh" ]; then
     # The app calls the copy in share/caliper. The archive link runs at the root.
     SOURCE_RUNTIME="$SCRIPT_DIR"
@@ -955,14 +1005,19 @@ setup_runtime() {
     set -- --no-deps
   fi
 
-  # The package supplies MNIST. Its CUDA pair satisfies the examples
-  # feature for both the feature list and every built-in demo request.
+  # The package supplies MNIST. Install its CUDA pair once for all requests,
+  # including the examples feature. Only external demos need the command.
+  _raw_demos="$(printf '%s' "$DEMOS" | tr ',' ' ')"
+  DEMOS=""
   set -f
-  for _demo in $DEMOS; do
+  for _demo in $_raw_demos; do
     if is_mnist "$_demo"; then
-      install_cuda_mnist "$uv" "$python"
-      EXAMPLES_INSTALLED=1
-      break
+      if [ "$EXAMPLES_INSTALLED" -eq 0 ]; then
+        install_cuda_mnist "$uv" "$python"
+        EXAMPLES_INSTALLED=1
+      fi
+    else
+      DEMOS="${DEMOS:+$DEMOS }$_demo"
     fi
   done
   set +f
@@ -983,6 +1038,12 @@ install_linux_files() {
   done
   cp -a --remove-destination -- "$SCRIPT_DIR/bin/." "$PREFIX/bin/"
 }
+
+run_linux_features() (
+  # Package feature names must not expand to files in the caller's directory.
+  set -f
+  run_features "$@"
+)
 
 report_linux_install() {
   if [ "$RUNTIME_ONLY" -eq 1 ]; then
@@ -1176,7 +1237,7 @@ do_install() {
   fi
 
   if [ -n "$FEATURES" ]; then
-    run_features "$CALIPER_EXE"
+    "$RUN_FEATURES" "$CALIPER_EXE"
   fi
   if [ -n "$DEMOS" ]; then
     run_demos "$CALIPER_EXE"
@@ -1192,6 +1253,7 @@ main() {
     STAGE_RELEASE=stage_linux_package
     SETUP_RUNTIME=setup_runtime
     EXPOSE_COMMAND=install_linux_files
+    RUN_FEATURES=run_linux_features
     REPORT_INSTALL=report_linux_install
     COMMAND_ONLY=linux_package_usage
     REMOVE_PACKAGE=linux_package_usage
@@ -1206,6 +1268,7 @@ main() {
     STAGE_RELEASE=install_app_bundle
     SETUP_RUNTIME=setup_private_runtime
     EXPOSE_COMMAND=configure_mac_path
+    RUN_FEATURES=run_features
     REPORT_INSTALL=report_mac_install
     COMMAND_ONLY=do_cli_only
     REMOVE_PACKAGE=do_uninstall
