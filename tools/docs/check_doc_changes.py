@@ -1,24 +1,25 @@
-"""Check the documentation that names files in a pull request.
+"""Check the documentation that names files changed between a base commit and HEAD.
 
-Run from the repository root with python -m tools.docs.check_doc_changes.
-The check reads local Git objects and the event file without a checkout.
-It keeps all state in one call and returns 1 for a missing reason or 2 for input errors.
+Run from the repository root with python3 tools/docs/check_doc_changes.py --base <commit>.
+The check reads only local Git objects. It returns 1 for a missing reason or 2 for input errors.
 """
 
-import json
+import argparse
 import os
 import posixpath
-import re
 import subprocess
 import sys
 from dataclasses import dataclass, field
 from itertools import batched, chain
 from pathlib import Path
 
-from tools.boundaries.git_base import base_texts, git
+if not __package__:
+    sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+
+from tools.boundaries.git_base import base_texts, git, resolve
 from tools.docs import check_doc_references as references
 
-REASON = "No documentation page changes: "
+TRAILER = "Docs-Unchanged"
 
 
 @dataclass
@@ -44,7 +45,7 @@ def named_files(text: str) -> dict[str, set[int]]:
 
 
 def impact(root: Path, base: str, head: str) -> Impact:
-    # Exclude changes on the base branch. A runner can have a merge commit checked out.
+    # Exclude changes that belong only to the base branch.
     start = git(root, "merge-base", base, head).decode().strip()
     # A delete and an add retain both names even when Git cannot infer a rename.
     diff = git(root, "diff", "--no-renames", "--raw", "-z", start, head, "--")
@@ -72,26 +73,29 @@ def impact(root: Path, base: str, head: str) -> Impact:
     return Impact(files, pages, pages & changed, locations)
 
 
-def has_reason(body: str | None) -> bool:
-    """Count only a completed line in the visible description, outside examples."""
-    visible = re.sub(r"<!--.*?(?:-->|\Z)", "", body or "", flags=re.DOTALL)
-    reasons = [
-        line.removeprefix(REASON).strip()
-        for _, line in references.outside_fences(visible)
-        if line.startswith(REASON)
-    ]
-    return sum(bool(reason) and not reason.startswith(("<reason>", "[ ]", "(state why below)"))
-               for reason in reasons) == 1
+def has_reason(value: str) -> bool:
+    """An empty trailer or an unfilled prompt gives no reason."""
+    reason = value.strip().casefold()
+    return bool(reason) and not reason.startswith(("<reason>", "[ ]", "(state why below)", "<!--"))
 
 
-def main() -> int:
+def range_has_reason(root: Path, base: str, head: str) -> bool:
+    # Git identifies trailers and unfolds continuations into one line per value.
+    values = git(root, "log", f"--format=%(trailers:key={TRAILER},valueonly,unfold)", f"{base}..{head}", "--")
+    return any(has_reason(value) for value in values.decode().splitlines())
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument("--base", required=True, help="base commit of the change")
+    args = parser.parse_args(argv)
+    root = Path.cwd()
     try:
-        event = json.loads(Path(os.environ["GITHUB_EVENT_PATH"]).read_text(encoding="utf-8"))
-        request = event["pull_request"]
-        result = impact(Path.cwd(), request["base"]["sha"], request["head"]["sha"])
-        reason = has_reason(request["body"])
-    except (KeyError, TypeError, ValueError, OSError, subprocess.CalledProcessError) as error:
-        print(f"Cannot read the pull request or its Git history: {error}", file=sys.stderr)
+        base = resolve(root, args.base, "Documentation check")
+        result = impact(root, base, "HEAD")
+        missing = result.requires_reason and not range_has_reason(root, base, "HEAD")
+    except (ValueError, OSError, subprocess.CalledProcessError) as error:
+        print(f"Cannot read Git history: {error}", file=sys.stderr)
         return 2
 
     if not result.files:
@@ -99,8 +103,8 @@ def main() -> int:
         return 0
     for path, page, number in sorted(result.locations):
         print(f"{page}:{number}: {path}")
-    if result.requires_reason and not reason:
-        print(f"Update an affected page or add one line to the pull request:\n{REASON}<reason>")
+    if missing:
+        print(f"Update an affected page or add a commit trailer:\n{TRAILER}: <reason>")
         return 1
     return 0
 

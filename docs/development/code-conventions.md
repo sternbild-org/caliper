@@ -174,7 +174,7 @@ Never use semicolons or contractions. Join clauses with approved connectors (`an
 
 These rules keep the documentation correct and in one place:
 
-- **Same pull request.** A change to behavior or structure changes its reference page in the same pull request. A pull request that changes no page states why in its description. [Generated Files and Manual Mirrors](#generated-files-and-manual-mirrors) gives the rule for generated reference pages.
+- **Same pull request.** A change to behavior or structure changes its reference page in the same pull request. If no page needs a change, [explain why in a commit](#documentation-changes-in-a-pull-request). [Generated Files and Manual Mirrors](#generated-files-and-manual-mirrors) gives the rule for generated reference pages.
 - **One home per kind of document.** The docs site lives under `docs/`, in one folder per area. A page covers one topic, has a lowercase hyphenated file name, and sits in the folder of its area. Only `instruments/services/` goes deeper. Each `index.md` introduces its section, and a `.nav.yml` file sets the order of a folder.
 - **Repository root.** Among documents, the root holds only `README.md`, `CONTRIBUTING.md`, `AGENTS.md`, `CLAUDE.md`, `LICENSE` and `NOTICE`. Every other document goes in `docs/`.
 - **Living pages.** Tutorials, guides, references and explanations describe the current code. They hold no status tables, schedules or history. The [Plan](../roadmap/plan.md) is the only place for order and status.
@@ -188,11 +188,18 @@ CI checks the documentation in `.github/workflows/docs.yml` through `sternbild-d
 
 ### Documentation Changes in a Pull Request
 
-Run `python -m tools.docs.check_doc_changes` from the repository root. Set `GITHUB_EVENT_PATH` to the pull request event file. Git needs the base and head commits and their common history. The check compares the head with the merge base to exclude changes from the base branch.
+Run `python3 tools/docs/check_doc_changes.py --base <commit>` from the repository root. Use the tip of the target branch as the base. Git needs the full history of the base and `HEAD`. The check compares `HEAD` with the merge base to exclude changes that belong only to the target branch.
 
 The check lists each changed file with the pages in `docs/` that name it and the line numbers. It reads the same inline paths as `tools/docs/check_doc_references.py`. It reads the original pages and each new or changed page. Thus a deletion or a rename keeps the original references in the report. A folder name does not identify its files. Links between pages serve navigation only.
 
-If none of the listed pages change, explain why in the pull request description. Use one line outside comments and code blocks. For example, write `No documentation page changes: The parser accepts the same input and returns the same result.`
+If the check lists files and none of their pages change, explain why in a Git trailer. Add `Docs-Unchanged: <reason>` to a commit in `<base>..HEAD`. Replace `<reason>` with the explanation. The check accepts one or more reasons in this range. A merge group has the commit history but no pull request description.
+
+To add the reason later, make an empty commit.
+
+```sh
+git commit --allow-empty -m "Explain the parser change" \
+  -m "Docs-Unchanged: The parser accepts the same input and returns the same result."
+```
 
 ### Bound Tables
 
