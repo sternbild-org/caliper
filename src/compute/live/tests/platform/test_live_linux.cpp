@@ -32,17 +32,19 @@ bool prepare_producer() {
 pid_t fork_producer(char command, const std::function<void()>& work) {
     const auto child = [](void* run) -> int {
         (*static_cast<const std::function<void()>*>(run))();
-        _exit(0);
+        return 0;
     };
     void* run = const_cast<std::function<void()>*>(&work);
     if (command == 'f') {
         const pid_t pid = fork();
-        return pid ? pid : child(run);
+        if (pid) return pid;
+        _exit(child(run));
     }
     // 'c' makes a child without the fork handlers, so it keeps the producer's open file
     // descriptions and their locks. ThreadSanitizer knows clone() of the C library, but no raw
     // system call. After such a call it compares the child with the threads of the producer,
-    // which the child does not have.
+    // which the child does not have. The child ends with the return of its function and calls no
+    // _exit(), because AddressSanitizer does not know the stack of the child.
     pthread_attr_t usual;
     size_t size = 0;
     if (pthread_attr_init(&usual) != 0 || pthread_attr_getstacksize(&usual, &size) != 0) return -1;

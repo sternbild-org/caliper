@@ -145,8 +145,9 @@ inline SessionState listed_state(const Session& test) {
 // Linux are plain mappings.
 extern const bool kForkKeepsDevice;
 bool prepare_producer();
-// Start a child of the producer that does the work and exits. The command 'c' makes a child
-// without the fork handlers where the host has a call for it.
+// Start a child of the producer that does the work and ends. The work returns and calls no
+// _exit(). The command 'c' makes a child without the fork handlers where the host has a call
+// for it.
 pid_t fork_producer(char command, const std::function<void()>& work);
 // True when no process can open a segment of this process by a name.
 bool segments_have_no_name();

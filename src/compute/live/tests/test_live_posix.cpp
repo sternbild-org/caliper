@@ -32,7 +32,7 @@ int producer(const char* root, const char* token) {
         if (command == 'f' || command == 'c') {
             const pid_t worker = fork_producer(command, [&] {
                 // Keep the inherited descriptors open until the test releases us.
-                if (!transfer(STDOUT_FILENO, &reply, true)) _exit(1);
+                if (!transfer(STDOUT_FILENO, &reply, true)) return;
                 transfer(STDIN_FILENO, &command, false);
                 if (kForkKeepsDevice) client.reset();
                 transfer(STDOUT_FILENO, &reply, true);   // a crash in the close gives no reply
