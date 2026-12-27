@@ -23,7 +23,7 @@ public:
 };
 }  // namespace
 
-TEST_CASE("the UI examples draw with fixture sources and no live session") {
+TEST_CASE("the UI examples draw with fixture sources") {
     namespace fs = std::filesystem;
     caliper_ui::UiFrameInput input;
     input.width = 640;

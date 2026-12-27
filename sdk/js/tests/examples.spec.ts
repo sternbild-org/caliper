@@ -25,11 +25,9 @@ for (const file of fs.readdirSync(folder)) {
         return route.fulfill({ contentType: 'text/html', body: html
           .replaceAll(/127\.0\.0\.1:(<port>|\d+)/g, '127.0.0.1').replaceAll('<token>', 'fixture') });
       }
-      if (url.pathname === '/caliper-view.js') {
-        return route.fulfill({ path: path.join(WEB, 'dist/caliper-view.js') });
-      }
-      if (url.pathname === '/caliper-replay.js') {
-        return route.fulfill({ path: path.join(WEB, 'docs-embed/caliper-replay.js') });
+      if (url.pathname.endsWith('.js')) {
+        const bundle = path.join(WEB, replay ? 'docs-embed' : 'dist', path.basename(url.pathname));
+        if (fs.existsSync(bundle)) return route.fulfill({ path: bundle });
       }
       if (url.pathname === '/mnist/fallback.png') {
         return route.fulfill({ contentType: 'image/svg+xml', body: '<svg xmlns="http://www.w3.org/2000/svg"/>' });
@@ -42,7 +40,7 @@ for (const file of fs.readdirSync(folder)) {
       await expect(page.locator('caliper-replay img')).toHaveAttribute('src', /mnist\/fallback\.png$/);
     } else {
       await expect.poll(() => streams).toContain('/v3/stream');
-      await expect(page.locator('caliper-view:defined').first()).toBeAttached();
+      await expect(page.locator('[view]:defined').first()).toBeAttached();
     }
   });
 }

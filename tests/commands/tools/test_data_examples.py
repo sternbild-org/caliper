@@ -35,7 +35,7 @@ class DataExamples(unittest.TestCase):
             ("json", '{"name": "missing end"'),
             ("toml", "key = 1\nkey = 2"),
             ("js", "const value = ;"),
-            ("html", "<caliper-view></caliper-controls>"),
+            ("html", "<section></article>"),
             ("html", '<script type="module">export const broken = </script>'),
         ):
             with self.subTest(language=language, body=body), self.assertRaises(ValueError):

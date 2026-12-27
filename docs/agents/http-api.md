@@ -385,7 +385,7 @@ An id must have 1 to 128 characters from `A-Z`, `a-z`, `0-9`, `.`, `_`, `:`, and
 
 `POST /v0/session` exchanges the launch code of an Open in browser link for the [browser session](#browser-session). The code comes in the `Authorization: Bearer` header, and the request has no body. The first exchange answers:
 
-<!-- output: POST /v0/session -->
+<!-- output: Browser session launch code exchange -->
 ```json
 {"asset_token":"<asset token>","origin":"ui","token":"<browser session token>"}
 ```

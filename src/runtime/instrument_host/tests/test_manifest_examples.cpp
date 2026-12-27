@@ -4,7 +4,7 @@
 
 #include <filesystem>
 
-TEST_CASE("the host resolves the example manifests to their blueprints") {
+TEST_CASE("the bundled instrument manifests resolve to their blueprints") {
     namespace fs = std::filesystem;
     const auto folder = fs::path(CALIPER_TEST_SOURCE_ROOT) / "examples";
     bool found = false;

@@ -22,7 +22,7 @@ TEST_CASE("the desktop reads the example interface size") {
 }
 
 TEST_CASE("the widget settings retain the example provider choices") {
-    const auto path = examples / "widget-agent.json";
+    const auto path = examples / "providers.json";
     caliper_host::AgentSettingsData settings;
     REQUIRE(caliper_host::read_agent_settings(path.string(), &settings));
     const auto expected = nlohmann::json::parse(std::ifstream(path));

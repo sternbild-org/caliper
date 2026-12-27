@@ -83,12 +83,21 @@ def check_request(value, root):
             raise ValueError("missing blueprint.check descriptor")
     if "mcpServers" in value and "_meta" in value:
         scopes = json.loads((commands / "inline_chat_scopes.json").read_text(encoding="utf-8"))
+        field = "_meta.caliper.widget"
         try:
-            widget = value["_meta"]["caliper"]["widget"]
-            target = scopes["targets"][widget["target"]["kind"]]
-            unknown = set(widget["scope"]) - set(target["reads"]) - set(target["edits"])
+            widget = value
+            for key in field.split("."):
+                widget = widget[key]
+            if not isinstance(widget["preview"], str) or not widget["preview"]:
+                raise ValueError(f"{field}.preview needs a preview ID")
+            target = widget["target"]
+            kind = target["kind"]
+            if kind == "property":
+                kind = "panel_property" if "panel" in target else "source_property"
+            rule = scopes["targets"][kind]
+            unknown = set(widget.get("scope", [])) - set(rule["reads"]) - set(rule["edits"])
         except (KeyError, TypeError) as error:
-            raise ValueError(f"invalid widget scope: {error}") from error
+            raise ValueError(f"invalid {field}: {error}") from error
         if unknown:
             raise ValueError(f"unknown commands for this widget: {sorted(unknown)}")
 
