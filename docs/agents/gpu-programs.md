@@ -8,7 +8,17 @@ Each command maps to one Caliper MCP tool with the first dot of its name replace
 
 [GPU Program Commands](../reference/mcp-commands.md#gpu-program-commands) lists the arguments, and [Tools](mcp-server.md#tools) says where to read the nested keys and the result. `program.create` adds a program, `program.patch` changes it and checks it again, and `program.remove` removes it. `program.status` reads the state of each program.
 
-The app sends each program of the open blueprint to the script that it is attached to. It sends them again after each new attachment. Without an attached script, the state of a program is `waiting`. The [review rules](http-api.md#command-origin) for blueprint edits also apply to program edits.
+The app sends the programs of each instrument that a window shows to the script that it is attached to. It sends them again after each new attachment. Without an attached script, the state of a program is `waiting`. The [review rules](http-api.md#command-origin) for blueprint edits also apply to program edits.
+
+## Program IDs in the Script
+
+The app window and each browser window can show different instruments. The script then runs the programs of all of them. Two instruments share one program when the script would get the same message from both, and nothing that the program computes from reads a control, a state or the selection. The title and the name of the panel do not count. A shared program takes one of the 16 places of the script.
+
+An instrument can have a different program under an ID that is in use, for example after the person duplicates an instrument and edits a program. The script then runs both. The second one gets the ID of its blueprint, a hyphen and 12 hex digits, such as `rows-67746e663158` for the program `rows` of the instrument `two`. The digits come from these two IDs, thus the same pair always gets the same digits. A long ID loses its end, because an ID in the script has at most 55 characters. An ID stays with the first instrument that used it until the project closes, because the kept steps stay under it.
+
+The ID of the blueprint is the one to use in each command and in each blueprint. `program.status`, the events and the texts in the panels also have it. The ID in the script shows in the Live page, in `catalog.list`, in the script itself, and in the messages of a client that reads the stream. An edit that names it gets the ID of the blueprint in its place. The ID of another instrument is refused with `program.not_found`.
+
+The path of a geometry output in a live scene follows the same rule. A different program that draws under a path that is in use gets the path of its blueprint, a hyphen and 12 hex digits, such as `programs/rows-c9a18a6af8b2`. The digits come from the ID of its instrument and that path. A long path loses its end, because a segment has at most 63 characters. A scene panel draws the entities of the script and of the programs of its own instrument. It does not draw an entity that only another instrument has. The options `include` and `exclude`, a pick and a selection use the path of the blueprint. The path in the script shows in the window of the scene, in the script itself and in the messages of a client that reads the stream.
 
 ## Linux CUDA Inputs
 
@@ -61,7 +71,9 @@ A program can also declare one uniform buffer with the name `caliper`. The runti
 
 ## Sandbox Rules
 
-The sandbox is always on. The same checks run in the editor before an edit, and in the script before a program runs. A failed program is an error of its panel and never of the app. It is also not an error of the training script, except after a [CUDA device fault](#cuda-device-faults). The checks run in this order, and the first failure stops the program with its code:
+The sandbox is always on. The editor checks the source before an edit. After the binding checks, it translates the selected entry point for each device on every system. It checks MSL for Metal, SPIR-V for Vulkan and then CUDA. The first refusal gives `program.compile_failed` with the output name, the reason, the line and the column. If the writer gives no location, the editor points to the entry point name.
+
+The script checks the program again before it runs. A failed program is an error of its panel and never of the app. It is also not an error of the training script, except after a [CUDA device fault](#cuda-device-faults). The script stops at the first failure in this order.
 
 1. The ids, the counts, the sizes and the limits are inside their maximums.
 2. The source is inside its size limit and has no `enable`, `requires` or `diagnostic` directive.
@@ -112,6 +124,23 @@ Capture and interpretability runs skip step marks. In other runs on Metal, the s
 
 From the completion times, it measures two times for each cycle between two passes. The base step time `b` is the median of the last 9 cycles. The overhead `D` is the mean of the last 8 cycles without the largest and the smallest. It is the time that a pass adds to the wall clock. Control pauses, actions, and interpretation requests inside `caliper.step()` reset the open cycle and do not count as program overhead.
 
+`D` is never less than the time that the script measures for the work of the pass itself. This is the time of the training thread in the view calls of the pass and the CPU time of the sender thread for what the pass gave to it. The sender time counts only for its origin, as in [QVM (Arnold, Vechev and Yahav, OOPSLA 2008, section 4)](https://doi.org/10.1145/1449764.1449776). Snapshots, series chunks and the outputs of the programs count. The work that the sender does without a pass does not count: numbers that the script adds to a series at each step, scene calls of the script, audio, the messages of a viewer, and a snapshot that the library publishes at once outside the passes.
+
+In each cycle, `D` is the time of the first half less the time of as many steps of the second half. A loop can also do more work in some steps, for example at each second step. The two halves then hold different numbers of slow steps, and that difference is not a cost of the pass. N keeps the passes at the same place of such a pattern, thus the error has the same sign in each cycle, and a mean does not remove it.
+
+The script therefore looks for the period of the pattern and removes the mean curve of the period from `b` and `D`. It uses phase dispersion minimization, the method of [R. F. Stellingwerf, *The Astrophysical Journal* 224, 953 (1978)](https://doi.org/10.1086/156444). The search uses the last 500 steps of the second halves. It tries each period from 2 to 100 steps, because many training loops report the loss at each 100th step. The method loses accuracy with fewer than 5 steps for each phase, thus a period of 100 steps needs 500 steps. The significance test of the paper decides, with a probability of 1 %. In a simulated loop of 20,000 steps, the search adds 1.1 to 2.2 microseconds of processor time to each step, measured on a Mac and on a DGX Spark. A short run searches more often: in a run of the MNIST demo with 400 steps on a Mac, it took 4.1 to 5.8 microseconds for each step.
+
+Two more rules are not from the paper. They are necessary because the passes depend on the result of the search:
+
+- **Repeat between two passes:** A new period must also be significant in the steps between two passes alone. Without this rule, a simulated loop of equal steps that the GPU limits got periods of 17 to 58 steps, because the script sees the marks after a pass late.
+- **Missing places of the pattern:** When N is near the period, the second halves can miss some steps of the pattern for a long time. The script then keeps the pattern that it knows. Without this rule, N rose to 170 for a time in a simulated loop with a slow step at each 32nd step, where the right N is 24.
+
+The method has three limits. In each case, N can stay above the right value, thus the passes cost less than their share and the views update less often. The numbers are medians of simulated loops:
+
+- **Slow steps at random places:** They have no period, thus their time stays in `D` when they fall in the first half of a cycle. When 2 % of the steps took 8 times as long, N was 2 times the right value.
+- **A long period with short cycles:** The script finds a period only when half a cycle is longer than the period. When each 100th step took 10 times as long and the right N was 16, N was 6 times the right value. When the right N was 64 or more, N was at most 1.2 times the right value.
+- **A period of more than 100 steps:** The script does not look for it. When each 120th step took 10 times as long and the right N was 64, N was 2.9 times the right value.
+
 Then N follows from this rule:
 
 ```text
@@ -122,7 +151,7 @@ target = min(max(N_want, 3), N_max)
 
 A run with a library pace can reset N directly to 1. Otherwise, each update can increase N by a factor of at most 2. When N exceeds the target by more than 25 percent, the script divides N by 1.5 and rounds down. The result stays at or above the target. The usual minimum is 3. A new program runs at the first step boundary after its inputs and compiled program are ready. Later passes follow the measured cadence.
 
-A paused checkpoint runs the programs of the open instrument once at that step. A new instrument can install programs during the pause. A viewer that subscribes to a tensor or pixel output receives the result from the paused step. Training resumes at its usual cadence.
+A paused checkpoint runs the programs of the shown instruments once at that step. Another instrument that a window shows can install programs during the pause. A viewer that subscribes to a tensor or pixel output receives the result from the paused step. Training resumes at its usual cadence.
 
 At a pause, the producer runs each ready program once, including programs that a new instrument installs. Each snapshot carries the step number of that pause. A later pause gets fresh results even if the script uses the same step number again.
 
@@ -149,6 +178,8 @@ Every value of a watched series, for example the loss, still arrives. The script
 While views are attached, the passes keep to 2 % of the training time. GPU programs alone keep to 4 %. The script measures only its own part of a pass, and the work of the viewer on the same snapshots costs the run about as much again.
 
 When the passes come less often than every 0.5 s, for example beside a costly program, the views can get a pass of their own every 0.5 s. They get it only while their own time in a pass is at most 2 % of 0.5 s, which is 10 ms. The cadence does not count such a pass, and the programs keep to N. A script that calls the views by hand without `caliper.step()` keeps its ticks on the clock, at most 60 a second. A script whose checkpoints stop for a second does the same.
+
+The step that ends in a hold of the run is also a pass of the views. That step is the last of the single steps, or the present step after a pause arrives. Each view that the script then calls takes one snapshot at any rate, and the held run shows its own step.
 
 Each snapshot of a pass carries the cadence in the SNAPSHOT key `cadence` for a peer that announced `programs`. The keys are `every`, `passes_per_s`, `step_ms`, `pass_ms`, `share`, `budget`, and `limit`. See [Caliper Net 3.2](../reference/wire-protocol-3-2.md). The live catalog of the app gives a live view that the cadence thinned a warning when `limit` is `budget` or `floor`. The tool `catalog_list` shows it in the `warnings` of the entry. For example:
 

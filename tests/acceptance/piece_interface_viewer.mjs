@@ -8,7 +8,7 @@
 // Each step prints one line when it starts, thus the last line names the step that a waiting run has reached.
 // The result is the last line, as JSON.
 //
-//   node piece_interface_viewer.mjs --web <repo>/web --url <viewer link> --project swiftshader|webgpu --shot <png>
+//   node piece_interface_viewer.mjs --web <repo>/web --project swiftshader|webgpu --shot <png> < <file with the viewer link>
 import fs from 'node:fs';
 import path from 'node:path';
 import { createRequire } from 'node:module';
@@ -20,7 +20,7 @@ const arg = (k, d = '') => {
 };
 
 const web = arg('web');
-const url = arg('url');
+const url = fs.readFileSync(0, 'utf8').trim();   // standard input: other users can read the arguments of a process
 const project = arg('project', 'swiftshader');
 const shot = arg('shot', '');
 
@@ -163,8 +163,8 @@ try {
   step('wait for the gallery of the accuracy bar');
   const barPick = await waitForGallery('class_accuracy', false);
 
-  // 2. Click a diagonal cell in "Probe Confusion Matrix (512)" (around cell (4, 4) near fx=0.55, fy=0.47).
-  const cmPt = await widgetPt('mnist_ctrl', 'Probe Confusion Matrix (512)', 0.55, 0.47);
+  // 2. Click a diagonal cell in "Probe Confusion Matrix (512)" (the middle of cell (4, 4) is at fx=0.555, fy=0.435).
+  const cmPt = await widgetPt('mnist_ctrl', 'Probe Confusion Matrix (512)', 0.555, 0.435);
   if (!cmPt) throw new Error('Probe Confusion Matrix (512) plot not found in mnist_ctrl widgets');
   await clickWidget(cmPt, 'the matrix cell');
 

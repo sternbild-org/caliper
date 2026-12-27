@@ -216,7 +216,7 @@ public:
                                          const caliper_builder::BlueprintCheckOptions& options = {});
     // The session's values and kept steps, which the panel's annotations,
     // cursor line and bound texts read; null reads their defaults.
-    void set_instrument_state(caliper_builder::ValueStore* values, caliper_builder::StepHistory* history,
+    void set_instrument_state(caliper_builder::ValueStore* values, caliper_builder::StepHistorySource* history,
                               caliper_builder::DataSources* sources = nullptr) {
         values_ = values;
         history_ = history;
@@ -231,7 +231,7 @@ private:
         const std::vector<caliper_builder::PanelData>& panel_data, int width, int height,
         const caliper_builder::BlueprintCheckOptions& options);
     caliper_builder::ValueStore* values_ = nullptr;
-    caliper_builder::StepHistory* history_ = nullptr;
+    caliper_builder::StepHistorySource* history_ = nullptr;
     caliper_builder::DataSources* sources_ = nullptr;
     std::string workspace_;
     BlueprintOffscreen* shared_ = nullptr;

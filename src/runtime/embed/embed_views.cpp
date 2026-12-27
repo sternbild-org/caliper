@@ -27,6 +27,7 @@
 
 #include "runtime/embed/embed_core.h"
 #include "compute/device/device_adapter.h"
+#include "protocol/net/wire.h"
 #include "runtime/live/slot_view.h"
 #include "runtime/instrument_host/host_services.h"   // services_bridge
 #include "runtime/embed/render_stats.h"    // copy counters
@@ -40,6 +41,12 @@ using namespace caliper_host;
 std::atomic<CaliperCore*>& caliper_core_slot() {
     static std::atomic<CaliperCore*> slot{nullptr};
     return slot;
+}
+
+void CaliperCore::log(int level, const std::string& msg) {
+    const std::string line = caliper_net::holds_token(msg, stream_token) ? "live: message (private)" : msg;
+    if (log_fn) log_fn(userdata, level, line.c_str());
+    else std::fprintf(stderr, "[embed] %s\n", line.c_str());
 }
 
 namespace {
@@ -111,6 +118,14 @@ void caliper_core_destroy_hosted(CaliperCore* core) {
 
 const char* caliper_core_last_error(CaliperCore* core) {
     return core ? core->last_error.c_str() : "";
+}
+
+void caliper_core_set_error(CaliperCore* core, const char* message) {
+    if (!core) return;
+    try {
+        core->last_error = message ? message : "";
+    } catch (...) {
+    }
 }
 // ===========================================================================
 // v1.2 — built-in tensor views (embed.h). The core draws a host's tensor itself:
@@ -528,7 +543,6 @@ int caliper_core_view_tensor(CaliperCore* core, const CaliperViewDesc* desc) {
     caliper_stats::add_since(core, name, copies0);
     v->last_update_ms = std::chrono::duration<double, std::milli>(
                             std::chrono::steady_clock::now() - t0).count();
-    core->last_error.clear();
     return 1;
 }
 

@@ -245,12 +245,24 @@ print("done", flush=True)
 """
 
 
-def _start(tmp_path, name, interventions=None, resume=None, parent=None):
-    """Run SCRIPT as a managed run to its end; returns (run dir, exit code, output)."""
+# Each forward pass prints the step of its data, and whether the ablation of the head is on in it.
+BOUNDS = SCRIPT[:SCRIPT.index("seen = []")] + """
+model.attn.proj.register_forward_hook(lambda mod, args, out: print(json.dumps(
+    [caliper._CTL.n, bool((args[0][:, 4:] == 0).all())]), flush=True))
+x = torch.randn(4, 8)
+for i in range(4):
+    opt.zero_grad()
+    model(x).square().mean().backward()
+    opt.step()
+"""
+
+
+def _start(tmp_path, name, interventions=None, resume=None, parent=None, script=SCRIPT):
+    """Run ``script`` as a managed run to its end; returns (run dir, exit code, output)."""
     run_dir = tmp_path / "runs" / name
     run_dir.mkdir(parents=True)
     src = tmp_path / f"{name}.py"
-    src.write_text(SCRIPT)
+    src.write_text(script)
     env = dict(os.environ, PYTHONPATH=PYTHONPATH, CALIPER_SESSION="0", CALIPER_NETIO="0",
                CALIPER_RUN_ID=name, CALIPER_RUN_DIR=str(run_dir),
                CALIPER_RUN_LINK_FILE=str(run_dir / "link"))
@@ -289,15 +301,49 @@ def test_a_fork_with_an_unknown_point_fails(tmp_path):
 
 
 def test_a_managed_run_keeps_its_first_checkpoint_and_a_fork_resumes_from_it(tmp_path):
-    """A run with an optimizer writes kept/checkpoint-1.pt at its first step, and a second run
-    with CALIPER_RUN_RESUME set to that file says that it resumes at step 1."""
+    """A run with an optimizer writes kept/checkpoint-0.pt before its first update, and a second run
+    with CALIPER_RUN_RESUME set to that file says that it resumes at step 0."""
     run_dir, code, out = _start(tmp_path, "parent")
     assert code == 0, out
-    kept = run_dir / M.KEEP_DIR / "checkpoint-1.pt"
+    kept = run_dir / M.KEEP_DIR / "checkpoint-0.pt"
     assert kept.is_file(), out
     _, code, out = _start(tmp_path, "child", resume=kept, parent="parent")
     assert code == 0, out
-    assert "resumes from" in out and "at step 1" in out, out
+    assert "resumes from" in out and "at step 0" in out, out
+
+
+def test_a_checkpoint_of_another_version_is_refused(tmp_path):
+    """The step of a version 1 file has two meanings, thus a fork from it could start at the wrong
+    step without a sign. The run ends before it loads any state, and its text names the file, both
+    versions and what to do."""
+    import torch
+
+    run_dir, code, out = _start(tmp_path, "parent")
+    assert code == 0, out
+    kept = run_dir / M.KEEP_DIR / "checkpoint-0.pt"
+    saved = torch.load(kept, weights_only=True)
+    assert saved["version"] == 2
+    torch.save(dict(saved, version=1), kept)
+    _, code, out = _start(tmp_path, "child", resume=kept, parent="parent")
+    assert code != 0 and "done" not in out, out
+    assert f"The checkpoint {kept} has version 1, and this Caliper reads version 2." in out, out
+    assert "Make the run again" in out, out
+
+
+@pytest.mark.parametrize("fork", [False, True])
+def test_the_bounds_of_an_intervention_name_the_steps_of_the_data(tmp_path, fork):
+    """An intervention from step 1 until step 3 acts in the forward passes whose data has the steps
+    1 and 2, in a new run and in a fork from step 0."""
+    resume = None
+    if fork:
+        run_dir, code, out = _start(tmp_path, "parent", script=BOUNDS)
+        assert code == 0, out
+        resume = run_dir / M.KEEP_DIR / "checkpoint-0.pt"
+    _, code, out = _start(tmp_path, "child", '[{"point": "attn#1", "op": "ablate", "from_step": 1, "until_step": 3}]',
+                          resume=resume, script=BOUNDS)
+    assert code == 0, out
+    passes = [json.loads(line) for line in out.splitlines() if line.startswith("[")]
+    assert passes == [[0, False], [1, True], [2, True], [3, False]], out
 
 
 def _make_lora_model(seed: int = 0, adapter_name: str = "lora"):

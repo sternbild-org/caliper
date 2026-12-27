@@ -45,10 +45,8 @@ runs:
         PY
         PYTHONPATH=sdk/python "$RUNNER_TEMP/acceptance-py/bin/python" -c "import torch, torchvision, circuit_tracer, transformer_lens, sae_lens, pydantic_ai, anthropic, openai, acp.schema, pyarrow.parquet, numpy, websockets, caliper, caliper.agent, caliper.interp._service; print('C++ test Python ready, torch', torch.__version__)"
     # A populated download cache survives a later test failure. Exact keys are immutable.
-    - if: >-
-        ${{ steps.restore.outputs.cache-hit != 'true' && github.ref == 'refs/heads/main' &&
-            (github.event_name == 'push' || github.event_name == 'schedule') }}
-      uses: actions/cache/save@v6
+    - if: steps.restore.outputs.cache-hit != 'true'
+      uses: ./.github/actions/save-cache
       with:
         path: ~/.cache/uv
         key: ${{ steps.restore.outputs.cache-primary-key }}

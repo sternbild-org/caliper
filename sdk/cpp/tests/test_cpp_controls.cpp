@@ -145,7 +145,7 @@ TEST_CASE("run controls: a frame built before a state change never reaches the t
         }
     } threads{*cs, mu, cv, pump_released};
 
-    cs->step(1);  // the first checkpoint publishes "running"
+    cs->checkpoint();  // the first checkpoint publishes "running"
     threads.pump = std::thread([&] {
         wire::Control pause;
         pause.request_id = 1;
@@ -161,7 +161,7 @@ TEST_CASE("run controls: a frame built before a state change never reaches the t
         REQUIRE(pump_holds_pausing);
     }
     threads.trainer = std::thread([&] {
-        cs->step(2);  // sets "paused", publishes it and waits while paused
+        cs->checkpoint();  // sets "paused", publishes it and waits while paused
         std::lock_guard<std::mutex> lk(mu);
         trainer_returned = true;
         cv.notify_all();
@@ -224,14 +224,14 @@ TEST_CASE("run controls: earlier data precedes pause and resume or route loss ca
         }
     };
     cs->set_hooks(std::move(hooks));
-    cs->step(1);
+    cs->checkpoint();
     REQUIRE(cs->pause());
     struct Trainer {
         std::shared_ptr<ControlsState> state;
         std::thread thread;
         ~Trainer() { state->notify_shutdown(); if (thread.joinable()) thread.join(); }
     } trainer{cs, std::thread([&] {
-        cs->step(2);
+        cs->checkpoint();
         std::lock_guard<std::mutex> lock(mu);
         returned = true;
         cv.notify_all();

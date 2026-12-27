@@ -14,7 +14,7 @@ import types
 from pathlib import Path
 
 import pytest
-from _platform import posix_processes
+from _platform import chromium_webgpu, posix_processes
 
 import caliper
 from caliper import _assets
@@ -174,7 +174,7 @@ def test_missing_widget_module_names_the_build_command(tmp_path):
             "except FileNotFoundError as e:\n    print(e)\n")
     r = run_python(code, **{CALIPER_WEB_DIR: str(tmp_path)})
     assert r.returncode == 0, r.stderr
-    assert "caliper-widget.js" in r.stdout and "tools/build_web.py" in r.stdout
+    assert "caliper-widget.js" in r.stdout and "tools/package/build_web.py" in r.stdout
 
 
 # ---------------------------------------------------------------------------
@@ -249,15 +249,14 @@ def changed(png1: bytes, png2: bytes) -> bool:
 
 @pytest.mark.skipif(not posix_processes, reason="the harness manages POSIX process groups")
 @needs_anywidget
-# Chromium uses Metal on macOS and the software WebGPU adapter on Linux.
-@pytest.mark.parametrize("mode", ["metal" if sys.platform == "darwin" else "swiftshader", "canvas2d"])
+@pytest.mark.parametrize("mode", [chromium_webgpu, "canvas2d"])
 def test_widget_draws_in_jupyterlab(tmp_path, mode):
     """The widget draws a real view of caliper.serve() inside its cell, keeps
     updating, takes the data view chosen in its picker or set from Python, and
     reports selections and data views back to Python. The WebGPU mode draws with the
     WebAssembly views on WebGPU, or with the element's own views when the
-    package has no WebAssembly views (tools/build_wasm.py and
-    tools/fetch_wasm.py put them there); "canvas2d" with the element's own
+    package has no WebAssembly views (tools/package/build_wasm.py and
+    tools/package/fetch_wasm.py put them there); "canvas2d" with the element's own
     views. The element's own views draw with Canvas 2D in both modes."""
     for mod in ("jupyterlab", "ipykernel", "websockets", "PIL", "torch", "playwright"):
         pytest.importorskip(mod)

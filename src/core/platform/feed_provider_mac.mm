@@ -18,6 +18,7 @@
 #include <cstring>
 #include <new>
 #include <thread>
+#include <utility>
 #include <vector>
 
 // The macOS telemetry provider (feed spec §4 / T2). Every signal here was probed
@@ -96,10 +97,13 @@ bool smc_read_flt(io_connect_t conn, const char* key4, float* out) {
 // The single machine provider (one per process — one host, one sensor set).
 // ---------------------------------------------------------------------------
 struct Provider {
+    ~Provider() { shutdown(); }
+    void shutdown();
+
     FeedStore*        store = nullptr;
+    FeedReadResult    on_read;
     std::thread       th;
     std::atomic<bool> stop{false};
-    bool              running = false;   // lifecycle-thread only (no data race)
 
     // Which signals proved readable at start() → which channels exist.
     bool has_cpu = false, has_mem = false, has_gpu = false;
@@ -120,13 +124,19 @@ struct Provider {
     bool warned_cpu = false, warned_mem = false, warned_gpu = false;
     bool warned_fan = false, warned_temp = false, warned_power = false;
 };
-Provider g_prov;
+
+// First use follows construction of the host store. At exit the provider
+// must join the sampler before the store releases its channels.
+Provider& provider() {
+    static Provider instance;
+    return instance;
+}
 
 // --- samplers: each returns false on a read failure (skip the tick) ---
 
 // Aggregate CPU busy/total ticks over all cores.
 bool read_cpu_ticks(uint64_t* busy, uint64_t* total) {
-    auto& samples = g_prov.cpu_samples;
+    auto& samples = provider().cpu_samples;
     {
         struct ProcessorInfo {
             processor_info_array_t values = nullptr;
@@ -174,6 +184,7 @@ bool read_cpu_ticks(uint64_t* busy, uint64_t* total) {
 
 // CPU utilization % from the delta since the previous tick.
 bool sample_cpu(float* out) {
+    auto& g_prov = provider();
     uint64_t busy, total;
     if (!read_cpu_ticks(&busy, &total)) return false;
     uint64_t db = busy - g_prov.prev_busy;
@@ -187,6 +198,7 @@ bool sample_cpu(float* out) {
 // Memory pressure %: (active + wired + compressed) / physical, a sudo-free
 // continuous proxy for the used-memory footprint (spec: host_statistics64).
 bool sample_mem(float* out) {
+    auto& g_prov = provider();
     vm_statistics64_data_t vm;
     mach_msg_type_number_t cnt = HOST_VM_INFO64_COUNT;
     if (host_statistics64(mach_host_self(), HOST_VM_INFO64,
@@ -206,6 +218,7 @@ int thermal_state() {
 
 // GPU "Device Utilization %" from the cached IOAccelerator entry.
 bool sample_gpu(float* out) {
+    auto& g_prov = provider();
     if (!g_prov.gpu_service) return false;
     CFMutableDictionaryRef props = nullptr;
     if (IORegistryEntryCreateCFProperties(g_prov.gpu_service, &props,
@@ -231,6 +244,7 @@ bool sample_gpu(float* out) {
 // (mA, signed; negative = discharge) × Voltage (mV) / 1e6. ~0 W when charged
 // on AC — honest, and it swings once running on battery.
 bool sample_power(float* out) {
+    auto& g_prov = provider();
     if (!g_prov.pm_service) return false;
     CFMutableDictionaryRef props = nullptr;
     if (IORegistryEntryCreateCFProperties(g_prov.pm_service, &props,
@@ -251,9 +265,17 @@ bool sample_power(float* out) {
     return true;
 }
 
-void warn_once(bool* latch, const char* channel) {
-    if (*latch) return;
-    *latch = true;
+void publish(const char* channel, int64_t t_ns, float value) {
+    auto& g_prov = provider();
+    const uint64_t seq = g_prov.store->push(channel, t_ns, value);
+    if (g_prov.on_read) g_prov.on_read(channel, seq);
+}
+
+void read_failed(bool* warned, const char* channel) {
+    auto& g_prov = provider();
+    if (g_prov.on_read) g_prov.on_read(channel, 0);
+    if (*warned) return;
+    *warned = true;
     std::fprintf(stderr, "[feed] %s: sensor read failed; channel goes stale "
                          "(no samples) until it recovers\n", channel);
 }
@@ -262,37 +284,38 @@ void warn_once(bool* latch, const char* channel) {
 // single shared timestamp per tick; a read failure skips only that channel
 // (stale = visible via timestamps), never a faked value.
 void sample_loop() {
+    auto& g_prov = provider();
     while (!g_prov.stop.load(std::memory_order_relaxed)) {
         const int64_t t = now_ns();
         @autoreleasepool {
             float v;
             if (g_prov.has_cpu) {
-                if (sample_cpu(&v)) g_prov.store->push("sys.cpu.util", t, v);
-                else warn_once(&g_prov.warned_cpu, "sys.cpu.util");
+                if (sample_cpu(&v)) publish("sys.cpu.util", t, v);
+                else read_failed(&g_prov.warned_cpu, "sys.cpu.util");
             }
             if (g_prov.has_mem) {
-                if (sample_mem(&v)) g_prov.store->push("sys.mem.used", t, v);
-                else warn_once(&g_prov.warned_mem, "sys.mem.used");
+                if (sample_mem(&v)) publish("sys.mem.used", t, v);
+                else read_failed(&g_prov.warned_mem, "sys.mem.used");
             }
             // thermal state never fails (public API)
-            g_prov.store->push("sys.thermal.state", t, (float)thermal_state());
+            publish("sys.thermal.state", t, (float)thermal_state());
             if (g_prov.has_gpu) {
-                if (sample_gpu(&v)) g_prov.store->push("sys.gpu.util", t, v);
-                else warn_once(&g_prov.warned_gpu, "sys.gpu.util");
+                if (sample_gpu(&v)) publish("sys.gpu.util", t, v);
+                else read_failed(&g_prov.warned_gpu, "sys.gpu.util");
             }
             if (g_prov.has_fan) {
                 if (smc_read_flt(g_prov.smc_conn, "F0Ac", &v))
-                    g_prov.store->push("sys.fan.rpm", t, v);
-                else warn_once(&g_prov.warned_fan, "sys.fan.rpm");
+                    publish("sys.fan.rpm", t, v);
+                else read_failed(&g_prov.warned_fan, "sys.fan.rpm");
             }
             if (g_prov.has_temp) {
                 if (smc_read_flt(g_prov.smc_conn, "TB0T", &v))
-                    g_prov.store->push("sys.temp.battery", t, v);
-                else warn_once(&g_prov.warned_temp, "sys.temp.battery");
+                    publish("sys.temp.battery", t, v);
+                else read_failed(&g_prov.warned_temp, "sys.temp.battery");
             }
             if (g_prov.has_power) {
-                if (sample_power(&v)) g_prov.store->push("sys.power.battery", t, v);
-                else warn_once(&g_prov.warned_power, "sys.power.battery");
+                if (sample_power(&v)) publish("sys.power.battery", t, v);
+                else read_failed(&g_prov.warned_power, "sys.power.battery");
             }
         }
         // Sleep the period in short slices so stop() joins within ~20 ms.
@@ -304,9 +327,11 @@ void sample_loop() {
 
 }  // namespace
 
-void feed_provider_start(FeedStore& store) {
-    if (g_prov.running) return;   // already live (idempotent)
+void feed_provider_start(FeedStore& store, FeedReadResult on_read) {
+    auto& g_prov = provider();
+    if (g_prov.th.joinable()) return;   // already live
     g_prov.store = &store;
+    g_prov.on_read = std::move(on_read);
     g_prov.stop.store(false, std::memory_order_relaxed);
 
     // --- probe availability + prime baselines (all sudo-free) ---
@@ -393,23 +418,26 @@ void feed_provider_start(FeedStore& store) {
                  store.channel_count(), g_prov.has_cpu, g_prov.has_mem, g_prov.has_gpu,
                  g_prov.has_fan, g_prov.has_temp, g_prov.has_power);
 
-    g_prov.running = true;
     g_prov.th = std::thread(sample_loop);
 }
 
-void feed_provider_stop() {
-    if (!g_prov.running) return;
-    g_prov.stop.store(true, std::memory_order_relaxed);
-    if (g_prov.th.joinable()) g_prov.th.join();
-    g_prov.running = false;
+void Provider::shutdown() {
+    if (!th.joinable()) return;
+    stop.store(true, std::memory_order_relaxed);
+    th.join();
+    on_read = nullptr;
 
     // Release sensor handles so the next start re-opens cleanly (embed cycling).
-    if (g_prov.smc_conn)    { IOServiceClose(g_prov.smc_conn);    g_prov.smc_conn = 0; }
-    if (g_prov.gpu_service) { IOObjectRelease(g_prov.gpu_service); g_prov.gpu_service = 0; }
-    if (g_prov.pm_service)  { IOObjectRelease(g_prov.pm_service);  g_prov.pm_service = 0; }
+    if (smc_conn)    { IOServiceClose(smc_conn);    smc_conn = 0; }
+    if (gpu_service) { IOObjectRelease(gpu_service); gpu_service = 0; }
+    if (pm_service)  { IOObjectRelease(pm_service);  pm_service = 0; }
     // Re-arm the one-shot warn latches for the next run.
-    g_prov.warned_cpu = g_prov.warned_mem = g_prov.warned_gpu = false;
-    g_prov.warned_fan = g_prov.warned_temp = g_prov.warned_power = false;
+    warned_cpu = warned_mem = warned_gpu = false;
+    warned_fan = warned_temp = warned_power = false;
+}
+
+void feed_provider_stop() {
+    provider().shutdown();
 }
 
 }  // namespace caliper_host

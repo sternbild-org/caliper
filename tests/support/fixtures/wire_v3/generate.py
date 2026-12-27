@@ -13,6 +13,10 @@ them byte for byte), the native NetSource, the hub and the TypeScript viewer.
   v3_1/<name>.bin      the frames that 3.1 adds (minor 1): its new messages and
   v3_1/<name>.json     the keys it adds to 3.0 messages. A 3.0 decoder finds
                        them well formed; their new types are unknown to it.
+  section_encoding/<name>.bin
+                       one SERIES frame with the optional section key encoding
+                       absent, null and zero. Each decoder gives the same
+                       section for the three.
   invalid/<name>.bin   a frame every decoder must reject
   invalid/expect.json  per invalid file: the reason and the close code
   v3_2/...             the protocol 3.2 draft's scenes subset (gen_v3_2.py)
@@ -199,6 +203,19 @@ def _raw(type_: int, meta: bytes, sections: list[bytes] = (), *, major: int = w.
     return out
 
 
+def _series_with(encoding: bytes) -> bytes:
+    """A SERIES frame with the literal bytes `encoding` in the descriptor of its section."""
+    meta = (b'{"sections":[{"dtype":0,' + encoding + b'"name":"values","shape":[3]}],"start":0,"stamp_ns":1,'
+            b'"sub":3,"total":3,"view":"loss"}')
+    return bytes(_raw(w.MsgType.SERIES, meta, [np.array([1.0, 2.0, 3.0], dtype=np.float32).tobytes()]))
+
+
+def section_encoding_vectors() -> dict[str, bytes]:
+    return {"section_encoding/absent": _series_with(b""),
+            "section_encoding/null": _series_with(b'"encoding":null,'),
+            "section_encoding/zero": _series_with(b'"encoding":0,')}
+
+
 def invalid_vectors(valid: dict[str, bytes]) -> dict[str, tuple[bytes, str, int]]:
     ping, series = valid["ping"], valid["series"]
     P, M, B = w.CLOSE_PROTOCOL_ERROR, w.CLOSE_UNSUPPORTED_MAJOR, w.CLOSE_TOO_BIG
@@ -231,6 +248,9 @@ def invalid_vectors(valid: dict[str, bytes]) -> dict[str, tuple[bytes, str, int]
             w.MsgType.SERIES,
             b'{"sections":[{"dtype":0,"name":"values","shape":[4]}],"start":0,"stamp_ns":1,'
             b'"sub":3,"total":4,"view":"loss"}', [f32])), "malformed", P),
+        "section_encoding_text": (_series_with(b'"encoding":"0",'), "malformed", P),
+        "section_encoding_boolean": (_series_with(b'"encoding":false,'), "malformed", P),
+        "section_encoding_fraction": (_series_with(b'"encoding":0.5,'), "malformed", P),
     }
 
 
@@ -513,6 +533,8 @@ def render() -> dict[str, bytes]:
                                  lambda match: b'"values": [' + b' '.join(match[1].split()) + b']',
                                  description)
         files[f"{name}.json"] = description
+    for name, buf in section_encoding_vectors().items():
+        files[f"{name}.bin"] = buf
     expect = {}
     for name, (buf, reason, code) in invalid_vectors(valid).items():
         files[f"invalid/{name}.bin"] = buf

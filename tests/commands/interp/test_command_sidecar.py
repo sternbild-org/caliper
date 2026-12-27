@@ -70,7 +70,7 @@ def test_offline_command_sidecar(actual, tmp_path, monkeypatch):
         server = caliper.serve(port=0, control=True)
         worker.start()
         log = cleanup.enter_context((tmp_path / "host.log").open("w"))
-        host_process = subprocess.Popen([host, server.stream_url, str(tmp_path / "workspace"), str(tmp_path / "api")],
+        host_process = subprocess.Popen([host, server._control_stream_url, str(tmp_path / "workspace"), str(tmp_path / "api")],
                                         stdout=subprocess.PIPE, stderr=log, text=True)
         cleanup.callback(stop_process, host_process)
 
@@ -137,11 +137,40 @@ def test_offline_command_sidecar(actual, tmp_path, monkeypatch):
         examples = complete("feature.examples", {"layer": 0, "feature": feature})
         assert len(examples["examples"]) == 16
         assert len(examples["examples"][0]["tokens"]) == 33
+        table_path = Path(__file__).resolve().parents[3] / "src/core/commands/command_table.json"
+        table = json.loads(table_path.read_text(encoding="utf-8"))
+        trace_cmd_row = next(
+            cmd
+            for cmd in table["commands"]
+            if cmd["name"].startswith("trace.")
+            and "node_threshold" in cmd["args"]["properties"]
+            and "edge_threshold" in cmd["args"]["properties"]
+        )
+        trace_cmd = trace_cmd_row["name"]
+        trace_props = trace_cmd_row["args"]["properties"]
+        expected_node = float(trace_props["node_threshold"]["default"])
+        expected_edge = float(trace_props["edge_threshold"]["default"])
+
         # Only the trace changes the run, thus only the trace needs consent.
-        assert complete("trace.run", {"prompt": "AB", "max_targets": 32, "max_nodes": 64, "max_edges": 128},
-                        needs_approval=True)["state"] == "done"
-        assert complete("trace.status", {})["state"] == "done"
+        trace = complete(
+            trace_cmd,
+            {"prompt": "AB", "max_targets": 32, "max_nodes": 64, "max_edges": 128},
+            needs_approval=True,
+        )
+        assert trace["state"] == "done"
+        assert trace["settings"]["node_threshold"] == expected_node
+        assert trace["settings"]["edge_threshold"] == expected_edge
+        assert "show_more" not in trace["settings"]
+        assert tool(trace_cmd, {"prompt": "AB", "show_more": True})["isError"]
+        status = complete("trace.status", {})
+        assert status["state"] == "done"
+        assert status["settings"]["node_threshold"] == expected_node
+        assert status["settings"]["edge_threshold"] == expected_edge
+        assert "show_more" not in status["settings"]
         graph = complete("trace.read", {"node_limit": 256, "edge_limit": 256})
+        assert graph["settings"]["node_threshold"] == expected_node
+        assert graph["settings"]["edge_threshold"] == expected_edge
+        assert "show_more" not in graph["settings"]
         feature_node = next(i for i, node in enumerate(graph["nodes"]) if node["kind"] == "feature")
         selected = complete("feature.examples", {"node": feature_node})
         assert selected["feature"] == graph["nodes"][feature_node]["feature"]

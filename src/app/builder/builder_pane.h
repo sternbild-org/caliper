@@ -71,6 +71,7 @@
 #include "app/builder/builder_pane_edits.h"
 #include "app/builder/builder_pane_layout.h"
 #include "app/builder/node_editor_live.h"
+#include "runtime/ui/window_bars.h"
 
 #include <core/commands/command.h>
 #include <core/error.h>
@@ -481,7 +482,7 @@ public:
     bool set_draft(std::string text);
     // The draft's diagnostics, located at their lines; empty when it applies.
     const std::vector<caliper_builder::blueprint::Diagnostic>& diagnostics() const { return diagnostics_; }
-    // The draft does not validate, so it is not applied.
+    // The draft failed validation or submission.
     bool draft_pending() const { return editing_ && draft_pending_; }
     // The line, 0-based, that the read-only strip brings into view at its
     // next draw: the last line that changed when the open blueprint's text last
@@ -501,8 +502,7 @@ public:
     // ui origin (a file the person dropped), through the session's queue,
     // which the app runs on its worker with their loaders; the sources they
     // make are selected in the palette once it answers.
-    bool drop_files(const std::vector<std::string>& paths,
-                    caliper_builder::CommandOrigin origin = caliper_builder::CommandOrigin::ui);
+    bool drop_files(const std::vector<std::string>& paths);
     bool importing() const { return import_.has_value(); }
     // The files the last import refused, each with its path, the loader
     // store's code (loader.pickle_refused, loader.no_reader, ...) and its
@@ -523,9 +523,8 @@ public:
     static float compact_bar_width();
     void clear_page_bar_items();
     void page_bar(float max_width, bool in_popup = false);
-    // In a status bar: the code of the last refusal or failure in build mode, with its message in a tooltip. False
-    // when there is none.
-    bool error_status_item() const;
+    // For a status bar: the code of the last refusal or failure in build mode, with its message in a tooltip.
+    std::optional<caliper_ui::StatusItem> error_status_item() const;
 
     // Editing keys and Escape for the current builder interaction.
     bool keys(bool escape);

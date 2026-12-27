@@ -21,7 +21,8 @@ from conftest import (COMMAND_TABLE, message, message_text, prompts, read_reques
                       tool_results, tool_use, widget_meta)
 
 from caliper.agent.tools import NOT_FOR_THE_MODEL, load_command_table, parse_command_table, tool_name
-from caliper.agent.inline_chat import (HANDOFF_TOOL, MAX_META_BYTES, WIDGET_MAX_REQUESTS, WIDGET_MAX_TOKENS,
+from caliper.agent.inline_chat import (HANDOFF_TOOL, MAX_META_BYTES, MAX_PROMPT_IMAGE_BYTES,
+                                  WIDGET_MAX_REQUESTS, WIDGET_MAX_TOKENS,
                                   WIDGET_MAX_TOOL_CALLS, ScopeRule, WidgetError, default_scope_file,
                                   parse_widget_meta, prompt_content, widget_tools)
 
@@ -115,14 +116,14 @@ def test_the_rule_reads_the_table_and_not_a_list_of_schemas():
 
 
 def test_the_scope_file_is_checked_as_hostile_input():
-    with pytest.raises(WidgetError):
-        ScopeRule.parse(b"not json")
-    with pytest.raises(WidgetError):
-        ScopeRule.parse(json.dumps({"version": 1, "targets": {}}))
-    with pytest.raises(WidgetError):
-        ScopeRule.parse(json.dumps({"version": 0, "targets": {"panel": {"reads": "blueprint.get"}}}))
-    with pytest.raises(WidgetError):
-        ScopeRule.parse(b" " * (64 << 10) + b"{}")
+    for data in (
+        b"not json",
+        json.dumps({"version": 1, "targets": {}}),
+        json.dumps({"version": 0, "targets": {"panel": {"reads": "blueprint.get"}}}),
+        b" " * (64 << 10) + b"{}",
+    ):
+        with pytest.raises(WidgetError):
+            ScopeRule.parse(data)
     with pytest.raises(WidgetError):
         _rule().scope("galaxy", _table())
 
@@ -130,11 +131,9 @@ def test_the_scope_file_is_checked_as_hostile_input():
 # ---- _meta.caliper.widget --------------------------------------------------------------------------
 
 
-def test_meta_without_a_widget_field_gives_the_general_session():
-    commands, rule = _table(), _rule()
-    assert parse_widget_meta(None, commands, rule) is None
-    assert parse_widget_meta({}, commands, rule) is None
-    assert parse_widget_meta({"other": 1, "caliper": {"usage": True}}, commands, rule) is None
+@pytest.mark.parametrize("meta", [None, {}, {"other": 1, "caliper": {"usage": True}}])
+def test_meta_without_a_widget_field_gives_the_general_session(meta):
+    assert parse_widget_meta(meta, _table(), _rule()) is None
 
 
 def test_meta_gives_each_kind_of_target_with_its_scope():
@@ -155,6 +154,12 @@ def test_meta_gives_each_kind_of_target_with_its_scope():
     # The app may send a smaller scope; it is kept in the table's order.
     w = parse_widget_meta(widget_meta(scope=["panel.patch", "blueprint.get"]), commands, rule)
     assert w.scope == ("blueprint.get", "panel.patch")
+
+
+def _meta_with(**fields):
+    meta = widget_meta()
+    meta["caliper"]["widget"].update(fields)
+    return meta
 
 
 @pytest.mark.parametrize("meta", [
@@ -180,12 +185,25 @@ def test_meta_gives_each_kind_of_target_with_its_scope():
     widget_meta(scope=["no.such"]),
     widget_meta(scope=[]),
     widget_meta(scope="panel.patch"),
-    {"caliper": {"widget": {**widget_meta()["caliper"]["widget"], "pad": "x" * MAX_META_BYTES}}},
-    {"caliper": {"widget": {**widget_meta()["caliper"]["widget"], "deep": json.loads("[" * 40 + "]" * 40)}}},
+    _meta_with(pad="x" * MAX_META_BYTES),
+    _meta_with(deep=json.loads("[" * 40 + "]" * 40)),
 ])
 def test_a_widget_field_that_cannot_be_used_refuses_the_session(meta):
     with pytest.raises(WidgetError):
         parse_widget_meta(meta, _table(), _rule())
+
+
+def test_widget_metadata_limit_counts_utf8_bytes():
+    meta = widget_meta()
+    widget = meta["caliper"]["widget"]
+    widget["note"] = "é"
+    room = MAX_META_BYTES - len(json.dumps(widget, ensure_ascii=False).encode("utf-8"))
+    widget["note"] += "x" * room
+    commands, rule = _table(), _rule()
+    assert parse_widget_meta(meta, commands, rule) is not None
+    widget["note"] += "x"
+    with pytest.raises(WidgetError, match="larger"):
+        parse_widget_meta(meta, commands, rule)
 
 
 def test_the_widget_tools_have_no_dry_run_and_leave_render_without_vision():
@@ -205,6 +223,28 @@ def test_the_widget_tools_have_no_dry_run_and_leave_render_without_vision():
 
 def _image_block(png: bytes | None = None) -> dict:
     return {"type": "image", "mimeType": "image/png", "data": base64.b64encode(png or tiny_png(6, 4)).decode()}
+
+
+@pytest.mark.parametrize("extra", [0, 1, 2, 3])
+def test_prompt_image_limit_counts_decoded_bytes(extra):
+    import struct
+    import zlib
+
+    # One Base64 group covers three bytes. Use a private PNG chunk for each padding case.
+    png = tiny_png()
+    size = MAX_PROMPT_IMAGE_BYTES + extra
+    # Each PNG chunk has a four-byte length, type and CRC. IEND has no payload.
+    payload = bytes(size - len(png) - 12)
+    body = b"caLi" + payload
+    chunk = struct.pack(">I", len(payload)) + body + struct.pack(">I", zlib.crc32(body))
+    raw = png[:-12] + chunk + png[-12:]
+    assert len(raw) == size
+    blocks = [{"type": "text", "text": "x"}, _image_block(raw)]
+    if extra:
+        with pytest.raises(WidgetError, match="larger"):
+            prompt_content(blocks, vision=True, max_chars=1)
+    else:
+        assert prompt_content(blocks, vision=True, max_chars=1).parts[-1].data == raw
 
 
 def test_prompt_blocks_become_text_and_images():
@@ -527,7 +567,9 @@ def _collect(agent, ids: set, earlier: list | None = None) -> dict:
 
 def test_an_out_of_scope_command_is_refused_on_the_call_path_itself(caliper):
     from caliper.agent.caliper_api import CaliperApi
-    from caliper.agent.loop import SessionState, TurnRunner, build_agent
+    from caliper.agent._session_state import SessionState
+    from caliper.agent._agent_graph import build_agent
+    from caliper.agent.loop import TurnRunner
     from caliper.agent.prompt import WIDGET_SYSTEM_PROMPT
     from caliper.agent.provider import Settings
     from caliper.agent.tools import derive_tools

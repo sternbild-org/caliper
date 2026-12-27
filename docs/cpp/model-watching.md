@@ -34,14 +34,14 @@ watch.remove();
 An optimizer argument activates five behaviors automatically:
 
 - **Automatic server:** Calls `serve()` on the session when no server or hub link is active.
-- **Post-backward checkpoint:** Queues a callback at the end of `loss.backward()` that calls `Session::step()` before `optimizer.step()` updates weights. Do not call `caliper::step()` manually when you pass an optimizer.
+- **Post-backward checkpoint:** Queues a callback at the end of `loss.backward()` that runs the checkpoint of `Session::step()` before `optimizer.step()` updates weights. The next step begins at the end of the callback, thus `loss` and `lr` of one update have the same step. Do not call `caliper::step()` manually when you pass an optimizer.
 - **Loss and `lr` Curves**. The hook selects the highest priority loss candidate and uses the last one at that priority. It publishes a finite group 0 rate as `lr`.
 - **Live `lr` slider:** Registers a log-scale `lr` parameter from `start_lr / 1000` to `max(start_lr * 10, 2.0)`. A viewer edit scales every parameter group by the same factor.
 - **3-D Module Graph**. With `scene` enabled, the `model` scene has one box per selected module. On macOS, it also enables GPU programs and installs `torch::mps::commit()` for Apple Silicon MPS.
 
 ## Model-Only Watch
 
-When you run inference or manage checkpoints without an optimizer, omit the optimizer argument. Call `caliper::step()` once per batch:
+When you run inference or manage checkpoints without an optimizer, omit the optimizer argument. Call `caliper::step()` once per batch. A number names the step that begins, thus the call comes before the forward pass:
 
 ```cpp
 caliper::serve();
@@ -54,8 +54,8 @@ wopts.every = 10;
 auto watch = caliper::watch(model, wopts);
 
 for (int step = 0; step < 200; ++step) {
-    auto out = model->forward(batch_x);
     caliper::step(step);
+    auto out = model->forward(batch_x);
 }
 ```
 
@@ -79,6 +79,8 @@ caliper::series(loss, "loss");
 caliper::publish("fc1.weight", model->fc1->weight);
 ```
 
-On Linux, CMake builds `libcaliper_cpp.so` for headless network sessions and CUDA tensor sends ([Linux Training Build](../development/setup-and-build.md#linux-training-build)). CUDA tensors synchronize when `libcaliper_cpp.so` copies them into host wire buffers for subscribed viewers. `torch::mps::commit()` applies only to Apple Silicon MPS. Bridge a remote session on Linux CUDA to Caliper App on macOS (`caliper --url`) or Caliper Web with `ssh -L`. `Caliper::Embed` targets macOS and Windows, and `libcaliper_producer.dylib` loads on macOS only. Linux training binaries run headless without embedded windows or GPU derive programs.
+On Linux, CMake builds `libcaliper_cpp.so` for headless network sessions and CUDA tensor sends ([Linux Training Build](../development/setup-and-build.md#linux-training-build)). In a network-only session, `update_source()` and `trigger_source()` synchronize CUDA tensors on the caller thread only for subscribed sources. In that mode, unthrottled `show()`, `points()`, `series()`, `histogram()`, enabled `audio()`, and scene calls synchronize CUDA tensors on the caller thread even without viewers.
+
+`torch::mps::commit()` applies only to Apple Silicon MPS. Bridge a remote session on Linux CUDA to Caliper App on macOS (`caliper --url`) or Caliper Web with `ssh -L`. `Caliper::Embed` targets macOS and Windows, and `libcaliper_producer.dylib` loads on macOS only. Linux training binaries run headless without embedded windows or GPU derive programs.
 
 See [LibTorch Adapter Calls](torch-calls.md) for every overload and option field. For a complete training program that pairs `caliper::watch()` with live views, GPU probe tensors, and `Caliper::Embed`, see `examples/mnist/train.cpp` in [MNIST](../examples/mnist.md#caliper-c-training-program).

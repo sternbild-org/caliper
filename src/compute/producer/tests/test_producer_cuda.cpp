@@ -18,6 +18,7 @@
 #include <cstring>
 #include <memory>
 #include <ostream>
+#include <regex>
 #include <string>
 #include <vector>
 
@@ -224,6 +225,12 @@ struct Piece {
         writes.push_back(std::move(written));
     }
     uint32_t compile(Fixture& fixture) {
+        uint32_t program = 0;
+        Error error;
+        REQUIRE_MESSAGE(compile(fixture, &program, &error.value) == CALIPER_PRODUCER_OK, error.text());
+        return program;
+    }
+    caliper_producer_status compile(Fixture& fixture, uint32_t* program, caliper_producer_error* error) {
         for (size_t i = 0; i < passes.size(); ++i) {
             passes[i].writes = writes[i].data();
             passes[i].write_count = writes[i].size();
@@ -244,11 +251,7 @@ struct Piece {
         desc.param_types = param_types.data();
         desc.param_count = params.size();
         desc.memory_limit_bytes = 64u << 20;
-        uint32_t program = 0;
-        Error error;
-        REQUIRE_MESSAGE(caliper_producer_compile_derive(fixture.runtime, &desc, &program, &error.value) ==
-                            CALIPER_PRODUCER_OK, error.text());
-        return program;
+        return caliper_producer_compile_derive(fixture.runtime, &desc, program, error);
     }
 };
 
@@ -518,6 +521,32 @@ fn twice(@builtin(global_invocation_id) id: vec3<u32>) {
     CHECK(linux_producer::read_resource(fixture.runtime, program, "secret", &rejected, &error.value) ==
           CALIPER_PRODUCER_REFUSED);
     CHECK(error.code() == "program.unknown_resource");
+}
+
+TEST_CASE("a Linux derive pass keeps the values of its workgroup memory after a barrier") {
+    CALIPER_NEEDS_CUDA_DEVICE();
+    Fixture fixture;
+    Piece piece;
+    // 4,096 values take the 16,384 bytes that one pass can use.
+    piece.source = R"(var<workgroup> part: array<u32, 4096>;
+@compute @workgroup_size(4)
+fn run(@builtin(local_invocation_index) i: u32) {
+    part[4092u + i] = i + 1u;
+    workgroupBarrier();
+    a[i] = part[4095u - i];
+}
+)";
+    piece.buffer("a", "u32", 4);
+    piece.pass("run", {"a"});
+    const uint32_t program = piece.compile(fixture);
+    fixture.run(program, 1);
+    CHECK(fixture.resource<uint32_t>(program, "a") == std::vector<uint32_t>{4, 3, 2, 1});
+
+    piece.source = std::regex_replace(piece.source, std::regex("4096"), "4097");
+    uint32_t over = 0;
+    Error error;
+    CHECK(piece.compile(fixture, &over, &error.value) == CALIPER_PRODUCER_REFUSED);
+    CHECK(error.code() == "program.over_web_limits");
 }
 
 TEST_CASE("the Linux producer returns geometry counts and exact packed pixels through CUDA owners") {

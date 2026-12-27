@@ -19,7 +19,7 @@ watch = caliper.watch(model, optimizer, activations=False, groups=False)
 Passing an optimizer activates four behaviors automatically:
 
 - **Stream server**. The hook starts `caliper.serve()` if necessary and disables automatic session creation. An open shared memory session stays open.
-- **Automatic checkpoint:** Attaches a step pre-hook to `optimizer.step()` that calls `caliper.step()` once per batch before weights update. Do not call `caliper.step()` manually when you pass an optimizer.
+- **Automatic checkpoint:** Runs the checkpoint of `caliper.step()` once per batch in a step pre-hook of `optimizer.step()`, before the weights update. The step count goes up after the update. Do not call `caliper.step()` manually when you pass an optimizer.
 - **Automatic views:** Publishes the `loss` series from the last 0-D `backward()` tensor and the `lr` series from parameter group 0. It also publishes the `model` scene with one box per watched module.
 - **Live Learning Rate**. A positive finite initial rate in group 0 enables the logarithmic `lr` slider. See [Watch With an Optimizer](run-control-calls.md#watch-with-an-optimizer) for the effect on other groups.
 

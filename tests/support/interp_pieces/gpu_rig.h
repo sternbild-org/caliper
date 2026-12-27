@@ -137,7 +137,7 @@ inline void write_page_snapshot(const std::filesystem::path& out, const std::str
 
     cb::PageSnapshot snapshot;
     snapshot.instrument = hover ? "hover-test" : "layout-test";
-    snapshot.open_in_app = true;
+    snapshot.displayed = true;
     snapshot.blueprint_version = "fixture";
     snapshot.frame_version = "fixture";
     snapshot.blueprint_text = cs::to_snapshot_text(blueprint);

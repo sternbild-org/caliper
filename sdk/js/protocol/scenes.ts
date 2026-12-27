@@ -267,7 +267,7 @@ function writeFlags(meta: Record<string, unknown>, m: { static?: boolean; state?
   if (m.cursor !== undefined && m.cursor !== null) meta.cursor = m.cursor;
 }
 
-interface PieceForm { program: string; piece: { name: string; version: number; hash: string }; resources: Record<string, number>; names: string[] }
+type PieceForm = Required<Pick<SceneUpdateMsg, 'program' | 'piece' | 'resources' | 'names'>>;
 const SCENE_PIECES: Record<string, readonly string[]> = {
   points: ['points'], lines: ['lines'], arrows: ['arrows'], boxes: ['boxes'], mesh: ['mesh'], image: ['image', 'depth', 'segmentation'],
 };

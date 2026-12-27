@@ -197,10 +197,11 @@ def run(monkeypatch):
 def _train(net, opt, steps, first=0):
     x = torch.randn(16, 8, device=next(net.parameters()).device)
     for i in range(first, first + steps):
+        caliper._CTL.begin_step(i)
         loss = net(x).square().mean()
         opt.zero_grad()
         loss.backward()
-        caliper.step(i)            # the checkpoint of watch(model, optimizer): before the update
+        caliper._before_step()     # the checkpoint of watch(model, optimizer): before the update
         opt.step()
 
 
@@ -685,7 +686,9 @@ def test_the_runtime_loads_only_at_the_first_program():
 
 
 # Two installs wait for the program thread. The first compile begins in the close of the stream, or in
-# the wait after an interrupt of that close if a stop signal belongs there.
+# the wait after an interrupt of that close if a stop signal belongs there. The network thread sends the
+# signal of the close. It can come before the main thread waits for the end of the server, or during that
+# wait. The last argument forces one of these two orders.
 EXIT_DURING_A_COMPILE = r"""
 import atexit, contextlib, io, os, signal, sys, threading
 from types import SimpleNamespace
@@ -698,13 +701,14 @@ def threads():
 import torch, caliper
 from caliper import _programs, _wire
 
-device, stop_script, stop_close, stop_wait = sys.argv[1:]
+device, stop_script, stop_close, stop_wait, order = sys.argv[1:]
 torch.zeros(1, device=device)
 with contextlib.redirect_stdout(io.StringIO()):     # the link has a token
     server = caliper.serve()
 port = server.producer.controls.programs
 producer = _programs._producer_module()
-inside, closing, started, complete = threading.Event(), threading.Event(), [], []
+inside, closing, ready, signalled = (threading.Event() for _ in range(4))
+started, complete = [], []
 
 def prepare(wgsl, entry, native=producer.prepare):
     started.append(1)
@@ -718,16 +722,26 @@ def stop(name):
         os.kill(os.getpid(), getattr(signal, name))
 
 def close(first=port.close):
+    if order:
+        ready.wait()
+    signalled.set()
     stop(stop_close)
     if not stop_wait:
         closing.set()
     first()
 
-def ended(waits=[], wait=server._ended.wait):
-    waits.append(1)
-    if len(waits) == 2 and stop_wait:
+def wake(first=server._wake_end, hold=threading.Event().wait):
+    first()
+    if order == "signal first" and not ready.is_set():
+        ready.set()
+        hold()                                      # the signal of the close ends it
+
+def ended(wait=server._ended.wait):
+    if stop_wait and signalled.is_set() and not closing.is_set():
         closing.set()
         stop(stop_wait)
+    if order == "wait first":
+        ready.set()
     wait()
 
 class Last:
@@ -738,7 +752,7 @@ class Last:
         if len(complete) < len(started) and sys.platform == "linux":
             lock.acquire(); lock.acquire()
 
-producer.prepare, port.close, server._ended.wait = prepare, close, ended
+producer.prepare, port.close, server._wake_end, server._ended.wait = prepare, close, wake, ended
 caliper.last = Last()
 work = "\n".join(f"  x = sin(x * {i}.5) + cos(x);" for i in range(40))
 wgsl = ("@group(0) @binding(0) var<storage, read_write> out: array<f32>;\n"
@@ -756,15 +770,19 @@ stop(stop_script)
 
 @pytest.mark.gpu
 @needs_device
-@pytest.mark.parametrize("stops, status", [
-    (("", "", ""), 0),
-    (("SIGTERM", "SIGTERM", ""), 128 + signal.SIGTERM),
-    (("SIGTERM", "SIGINT", ""), 128 + signal.SIGTERM),
-    (("", "SIGINT", "SIGINT"), 0),                          # Python: the script itself had ended
-    (("SIGINT", "SIGINT", "SIGINT"), -signal.SIGINT),
-], ids=["end", "SIGTERM twice", "SIGTERM and SIGINT", "SIGINT twice after the end", "SIGINT three times"])
-def test_the_end_of_a_script_waits_for_the_compile_in_progress(tmp_path, stops, status):
-    out = subprocess.run([sys.executable, "-c", EXIT_DURING_A_COMPILE, DEVICE, *stops], text=True,
+@pytest.mark.parametrize("stops, order, status", [
+    (("", "", ""), "", 0),
+    (("SIGTERM", "SIGTERM", ""), "", 128 + signal.SIGTERM),
+    (("SIGTERM", "SIGINT", ""), "", 128 + signal.SIGTERM),
+    (("", "SIGINT", "SIGINT"), "wait first", 0),            # Python: the script itself had ended
+    (("", "SIGINT", "SIGINT"), "signal first", 0),
+    (("SIGINT", "SIGINT", "SIGINT"), "wait first", -signal.SIGINT),
+    (("SIGINT", "SIGINT", "SIGINT"), "signal first", -signal.SIGINT),
+], ids=["end", "SIGTERM twice", "SIGTERM and SIGINT",
+        "SIGINT twice after the end, wait first", "SIGINT twice after the end, signal first",
+        "SIGINT three times, wait first", "SIGINT three times, signal first"])
+def test_the_end_of_a_script_waits_for_the_compile_in_progress(tmp_path, stops, order, status):
+    out = subprocess.run([sys.executable, "-c", EXIT_DURING_A_COMPILE, DEVICE, *stops, order], text=True,
                          capture_output=True, env=dict(os.environ, CALIPER_DATA_DIR=str(tmp_path)))
     assert "terminate called" not in out.stderr
     assert out.stdout == "threads left: 0\n1 of 1 compiles complete\n", out.stderr
@@ -802,7 +820,8 @@ def test_mnist_initial_probe_can_be_imported_when_the_stream_starts(tmp_path, mo
             model.fc2.bias.add_(torch.arange(10, device=device) / 3)
             checkpoint = tmp_path / "checkpoint.pt"
             checkpoint.write_bytes(_managed.TORCH.state(
-                model, extra={"format": _managed.FORMAT, "step": 8, "finished": True}))
+                model, extra={"format": _managed.FORMAT, "version": _managed.CHECKPOINT_VERSION, "step": 8,
+                              "finished": True}))
             monkeypatch.setenv(_managed.ENV_RESUME, str(checkpoint))
         expected = model(inputs)
 
@@ -819,7 +838,7 @@ def test_mnist_initial_probe_can_be_imported_when_the_stream_starts(tmp_path, mo
             assert controls.n == (8 if resume else 0)
             P.remove("probe_start")
             checked = True
-        return SimpleNamespace(url="http://127.0.0.1:1/")
+        return SimpleNamespace(_control_url="http://127.0.0.1:1/")
 
     def train(*_args, probe_logits, **_kwargs):
         assert checked
@@ -1074,9 +1093,29 @@ def test_a_producer_module_of_another_abi_is_refused_with_both_versions(monkeypa
     assert f"needs ABI {P.PRODUCER_ABI}" in e.value.error["message"]
 
 
+def _held(monkeypatch, step):
+    """The programs of a run that holds at ``step``, with a framework that is done."""
+    adapter = SimpleNamespace(framework_fence=lambda: None, recording=lambda: False)
+    monkeypatch.setattr(P, "_torch_adapter", lambda: adapter)
+    monkeypatch.setattr(P, "_publish_output", lambda p, outs: None)
+    controls = SimpleNamespace(wait_paused_fence=lambda event: True, can_run_paused=lambda: True)
+    held = P.PausedPrograms(step)
+    held.service(controls)
+    held.service(controls)
+
+
+def test_a_held_step_runs_a_program_that_declares_every(sim, monkeypatch):
+    """The program of a held run has the step of the run, also between two steps of its every."""
+    loop = sim(cpu=0.0003, gpu=0.0004, pass_s=0.002)
+    P._PROGS["sim"].every_min = 50
+    loop.train(400)
+    assert P._CAD.period(50) > 1
+    _held(monkeypatch, 401)
+    assert P.status()[0]["last_step"] == 401
+
+
 def test_a_held_step_run_keeps_the_slow_rate_in_the_status(sim, monkeypatch):
     """After the held step's run at a pause, a slow program's every agrees with its warning."""
-
     loop = sim(cpu=0.0003, gpu=0.0004, pass_s=0.002)
     prog = P._PROGS["sim"]
     prog.time_ms = 4.0
@@ -1084,13 +1123,7 @@ def test_a_held_step_run_keeps_the_slow_rate_in_the_status(sim, monkeypatch):
     loop.train(400)
     item = P.status()[0]
     assert item["warning"] is not None and item["warning"]["code"] == "program.slow_pass", item
-    adapter = SimpleNamespace(framework_fence=lambda: None, recording=lambda: False)
-    controls = SimpleNamespace(wait_paused_fence=lambda event: True, can_run_paused=lambda: True)
-    monkeypatch.setattr(P, "_torch_adapter", lambda: adapter)
-    monkeypatch.setattr(P, "_publish_output", lambda p, outs: None)
-    held = P.PausedPrograms(10000)
-    held.service(controls)
-    held.service(controls)
+    _held(monkeypatch, 10000)
     item = P.status()[0]
     assert item["warning"]["code"] == "program.slow_pass"
     assert item["every"] == P._CAD.period(P._program_every(prog)) and item["every"] > 1, item

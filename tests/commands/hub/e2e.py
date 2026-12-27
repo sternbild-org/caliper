@@ -28,7 +28,7 @@ Python environment with torch, numpy and websockets. It checks, in order:
 
 With --connect the two scripts are tests/commands/hub/producer_connect.py instead,
 which stream with the package's own caliper.connect() (the native sender
-must be built: python tools/build_netio.py), and their sessions are found
+must be built: python tools/package/build_netio.py), and their sessions are found
 in the session list by pid. They take the controls of step 7 through the
 package: caliper.param(), caliper.action() and caliper.step(), and a viewer
 pauses one of them through the hub: the run pauses at a step and the viewer
@@ -58,6 +58,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 sys.path.append(os.path.join(HERE, "..", "..", "support"))
 import viewer  # noqa: E402  (tests/commands/hub/viewer.py)
+from api_start import new_token_file  # noqa: E402
 from process_end import end_processes  # noqa: E402
 
 FAILED = []
@@ -116,8 +117,9 @@ def stop(proc, stop_file: str, timeout: float = 60.0) -> int | None:
 
 
 def native_viewer(exe: str, link: str, data_dir: str, seconds: int = 5) -> dict:
-    r = subprocess.run([exe, "--headless", "--url", link, "--exit-after", str(seconds), "--stats",
-                        "--data-dir", data_dir], capture_output=True, text=True, timeout=seconds + 30)  # hang guard
+    r = subprocess.run([exe, "--headless", "--url", "-", "--exit-after", str(seconds), "--stats",
+                        "--data-dir", data_dir], input=link + "\n", capture_output=True, text=True,
+                       timeout=seconds + 30)  # hang guard
     views = {}
     session = None
     for line in r.stderr.splitlines():
@@ -164,7 +166,8 @@ def main() -> int:
     hub = None
     try:
         # 1. the hub
-        hub = spawn([caliper, "serve", "--port", "0"], "hub.log")
+        hub = spawn([caliper, "serve", "--port", "0", "--token-file", new_token_file(os.path.join(work, "hub-token"))],
+                    "hub.log")
         h = wait_hub_file(hub_file)
         if not check(h is not None, "caliper serve writes its hub file"):
             return 1
@@ -328,7 +331,8 @@ def controls(spawn, url: str, caliper: str, work: str, session: str, connect: bo
           f"without --allow-control both CONTROLs are answered forbidden: {r['replies']}")
 
     hub_file2 = os.path.join(work, "hub2.json")
-    hub2 = spawn([caliper, "serve", "--port", "0", "--allow-control"], "hub2.log", {"CALIPER_HUB_FILE": hub_file2})
+    hub2 = spawn([caliper, "serve", "--port", "0", "--token-file", new_token_file(os.path.join(work, "hub2-token")),
+                  "--allow-control"], "hub2.log", {"CALIPER_HUB_FILE": hub_file2})
     h2 = wait_hub_file(hub_file2)
     if not check(h2 is not None, "a hub started with --allow-control writes its hub file"):
         return
@@ -361,17 +365,18 @@ def controls(spawn, url: str, caliper: str, work: str, session: str, connect: bo
         # A pause through the hub: the script sends the paused step's data before its
         # run state, and the viewer ends up with exactly that step's loss values.
         o = asyncio.run(viewer.pause_order(url2, sid, seconds=60.0))
-        check(o["step"] is not None and o["later"] == o["step"] and not o["errors"],
+        # The script numbers its steps from 0, thus the newest of n loss values has the step n - 1.
+        check(o["step"] is not None and o["later"] == o["step"] + 1 and not o["errors"],
               f"a pause through the hub stops the run at step {o['step']}, and the viewer holds "
               f"that step's loss values: {o['later']} ({o['errors']})")
         # THE HUB'S ORDER, switched on with --hub-pause-order: the hub delivers the run
         # state after the data it received before it.
         if hub_pause_order:
-            check(o["before"] == o["step"],
+            check(o["before"] == o["step"] + 1,
                   f"the hub delivered the paused state after those values: {o['before']} of "
-                  f"{o['step']} had arrived before it")
+                  f"{o['step'] + 1} had arrived before it")
         else:
-            print(f"info  through the hub, {o['before']} of {o['step']} loss values arrived before "
+            print(f"info  through the hub, {o['before']} of {o['step'] + 1} loss values arrived before "
                   "the paused state (checked with --hub-pause-order)", flush=True)
     stop(pc, stop_c)
     with open(os.path.join(work, "producer-ctl.log")) as f:

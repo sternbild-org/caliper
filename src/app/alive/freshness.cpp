@@ -508,6 +508,7 @@ ViewFreshness FreshnessTracker::evaluate_record(const Record& rec,
         const std::int64_t effective_wall_ns =
             safe_add_nonneg(safe_sub_nonneg(rec.stamp.wall_ns, rec.positive_skew_ns),
                             rec.paused_shift_ns);
+        out.arrived_ns = effective_wall_ns;
         if (effective_viewer_ns != kStampAbsent && effective_viewer_ns > effective_wall_ns) {
             out.age_seconds = safe_nonneg_diff(effective_viewer_ns, effective_wall_ns) / kNsPerSec;
         } else {
@@ -517,9 +518,7 @@ ViewFreshness FreshnessTracker::evaluate_record(const Record& rec,
         out.age_seconds = 0;
     }
 
-    if (out.step != kStampAbsent) {
-        out.step_text = "step " + std::to_string(out.step);
-    }
+    if (out.step != kStampAbsent) out.step_text = panel_step_title(out.step).step_text;
 
     const std::int64_t declared = std::max<std::int64_t>(1, rec.rhythm.declared_every);
     if (rec.rhythm.kind == SourceUpdateKind::on_demand) {
@@ -555,7 +554,7 @@ ViewFreshness FreshnessTracker::evaluate_record(const Record& rec,
 
     if (out.is_behind) {
         if (rec.stamp.has_wall()) {
-            out.age_text = "updated " + std::to_string(out.age_seconds) + " s ago";
+            out.age_text = panel_step_title(out.step, out.age_seconds).age_text;
         }
         if (!out.step_text.empty() && !out.age_text.empty()) {
             out.header_text = out.step_text + kDotSep + out.age_text;

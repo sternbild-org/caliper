@@ -11,10 +11,11 @@ from __future__ import annotations
 
 import collections
 import math
+import random
 
 import pytest
 
-from caliper import _adapter, _net_ring
+from caliper import _adapter, _net_ring, _step_pattern
 from caliper import _programs as P
 
 
@@ -23,7 +24,8 @@ class Sim:
     thread queues a step's GPU work in ``cpu`` seconds, the GPU runs each step in ``gpu`` seconds
     once a mark gives it the work, and a program pass waits for the queue, then runs ``pass_s``.
     As Metal does, a commit waits while ``inflight`` command buffers have not completed, which
-    bounds how far the thread runs ahead of the GPU."""
+    bounds how far the thread runs ahead of the GPU. ``cpu`` and ``gpu`` can also be functions of the
+    step, for a loop that does more work in some steps."""
 
     INFLIGHT = 16
 
@@ -117,18 +119,18 @@ class SimRing:
     def step_tick(self, step, now):
         pass
 
-    def wants_pass(self, now):
-        return now - self.last >= _net_ring.PASS_SLACK * self.interval
+    def wants_pass(self, now, whole=False):
+        return whole or now - self.last >= _net_ring.PASS_SLACK * self.interval
 
-    def open_pass(self, step):
-        self.gate_open = True
+    def open_pass(self, step, whole=False):
+        self.gate_open, self.gate_whole = True, whole
         self.gate_step = step
         self.gate_cost = 0.0
 
     def hooks(self, step):
         """The view calls of one step: snapshots only while the gate is open, after the look at
         the marks that the ring's first call of a pass makes."""
-        if self.gate_open and self.sim.t - self.last >= self.interval / 2:
+        if self.gate_open and (self.gate_whole or self.sim.t - self.last >= self.interval / 2):
             self.sim.t += self.snap_s
             self.gate_cost += self.snap_s
             self.sim.queued += self.snap_gpu
@@ -189,8 +191,9 @@ def loop(monkeypatch):
             for k in range(first, first + steps):
                 if ring is not None:
                     ring.hooks(k)             # the view calls come at the start of the forward
-                s.t += s.cpu                  # forward and backward of step k, optimizer of k - 1
-                s.queued += s.gpu
+                # forward and backward of step k, optimizer of k - 1
+                s.t += s.cpu(k) if callable(s.cpu) else s.cpu
+                s.queued += s.gpu(k) if callable(s.gpu) else s.gpu
                 if P.ACTIVE:
                     P.at_step(k)
                 s.t += s.pause                # a loop that also waits on the CPU
@@ -244,6 +247,132 @@ def test_the_pass_is_measured_at_its_own_cost(loop, sleep, cost_s, step_s):
     s.train(4000)
     assert P._CAD.cost_s() == cost_s
     assert P._CAD.step_s() == step_s
+
+
+def _slow_each(period, slow, base):
+    """The time of each step in a loop that does more work in each ``period``-th step."""
+    return lambda k: slow if k % period == 0 else base
+
+
+def _slow_at_random(seed):
+    """One step of 50 takes 80 ms instead of 10 ms, at random places."""
+    draw = random.Random(seed)
+    times = [80e-3 if draw.random() < 0.02 else 10e-3 for _ in range(3000)]
+    return times.__getitem__
+
+
+@pytest.mark.parametrize("side", ["cpu", "gpu"])
+@pytest.mark.parametrize("step_time, period, right", [
+    (_slow_each(2, 93e-3, 3e-3), 2, 42),
+    (_slow_each(10, 60e-3, 10e-3), 10, 134),
+    (_slow_each(16, 200e-3, 10e-3), 16, 92),
+    (_slow_each(32, 200e-3, 10e-3), 32, 126),
+    (_slow_each(100, 100e-3, 5e-3), 100, 337),
+    (lambda k: 70e-3 if k % 7 == 0 else 40e-3 if k % 3 == 0 else 10e-3, 21, 74),
+])
+def test_a_pattern_in_the_step_times_is_not_a_cost_of_the_passes(loop, side, step_time, period, right):
+    # A pass costs 40 ms. The right cycle is ceil(40 ms / (VIEWS_SHARE * the mean step)), and N keeps
+    # within the band of 25 percent above it.
+    s = loop(**{"cpu": 1e-3, "gpu": 1e-3, side: step_time}, snap_s=40e-3)
+    s.train(3000)
+    assert P._CAD.pattern.period == period
+    assert P._CAD.want == right
+    late = [b - a for a, b in zip(s.ring.steps, s.ring.steps[1:])][-5:]
+    assert all(right <= n <= right * (1 + P.CHANGE) for n in late)
+
+
+@pytest.mark.parametrize("step_time", [lambda k: 10e-3, _slow_at_random(1), _slow_at_random(2), _slow_at_random(3)])
+def test_a_loop_without_a_pattern_keeps_the_cycles_of_the_measured_difference(loop, monkeypatch, step_time):
+    # The search finds nothing, thus each pass comes at the step at which it comes without a search.
+    # This is also the limit of the method: a slow step at a random place stays in the cost.
+    steps = []
+    for find in (_step_pattern.find, lambda *a: None):
+        monkeypatch.setattr(_step_pattern, "find", find)
+        s = loop(cpu=step_time, gpu=1e-3, snap_s=40e-3)
+        s.train(3000)
+        steps.append(s.ring.steps)
+    assert steps[0] == steps[1]
+
+
+def test_the_cadence_follows_a_pattern_that_changes(loop):
+    # The loop changes from a period of 2 steps to equal steps and then to a period of 3 steps. The
+    # mean step stays 48 ms, thus the right cycle stays 42.
+    def step_time(k):
+        if k < 1500:
+            return 93e-3 if k % 2 == 0 else 3e-3
+        return 48e-3 if k < 3000 else 138e-3 if k % 3 == 0 else 3e-3
+    s = loop(cpu=step_time, gpu=1e-3, snap_s=40e-3)
+    for first, period in ((0, 2), (1500, None), (3000, 3)):
+        s.train(1500, first=first)
+        assert (P._CAD.pattern.period if P._CAD.pattern else None) == period
+        assert P._CAD.want == 42
+
+
+def test_step_numbers_that_begin_again_drop_the_pattern(loop):
+    # The phases of the earlier steps are not known in the new count, thus the search begins again.
+    s = loop(cpu=_slow_each(2, 93e-3, 3e-3), gpu=1e-3, snap_s=40e-3)
+    s.train(1500)
+    d = P._CAD.cost_s()
+    assert P._CAD.pattern is not None
+    s.train(1, first=1)
+    assert P._CAD.pattern is None and not P._CAD.free and P._CAD.cost_s() == d
+    s.train(1500, first=2)
+    assert P._CAD.pattern.period == 2 and P._CAD.want == 42
+
+
+def _stretches(length, count):
+    """The step numbers of the second halves of ``count`` cycles, and the pass of each."""
+    steps = [k + length + i for k in range(0, 2 * length * count, 2 * length) for i in range(length)]
+    return steps, [s - s % (2 * length) for s in steps]
+
+
+@pytest.mark.parametrize("half, slow", [(11, 0), (15, 7)])
+def test_an_effect_of_the_passes_is_not_a_pattern_of_the_loop(half, slow):
+    # One step in the second half of each cycle is slow because of the pass. That looks like the
+    # period of the cycle or a part of it, but it never repeats between two passes.
+    steps, passes = _stretches(half, 25)
+    times = [30e-3 if s % (2 * half) == half + slow else 10e-3 for s in steps]
+    assert _step_pattern.find(steps, times, passes) is None
+
+
+def test_a_pattern_of_the_loop_is_found_beside_an_effect_of_the_passes():
+    steps, passes = _stretches(11, 25)
+    times = [(10e-3 if s % 2 else 50e-3) + (20e-3 if s % 22 == 11 else 0.0) for s in steps]
+    assert _step_pattern.find(steps, times, passes).period == 2
+
+
+def test_a_known_period_stays_when_the_passes_come_close_together():
+    # With one step in each second half, no period can repeat between two passes. The period that was
+    # found before stays while the step times still show it.
+    steps, passes = _stretches(1, 60)
+    steps = [s * 3 // 2 for s in steps]                     # a pass at each third step
+    times = [93e-3 if s % 2 == 0 else 3e-3 for s in steps]
+    found = _step_pattern.Pattern([45e-3, -45e-3])
+    assert _step_pattern.find(steps, times, passes) is None
+    assert _step_pattern.find(steps, times, passes, found).period == 2
+    assert _step_pattern.find(steps, [48e-3] * len(steps), passes, found) is None
+
+
+def test_a_pattern_stays_while_the_second_halves_miss_its_slow_step(loop):
+    # Each 32nd step is slow, and the right N is 24. While N is near 32, the second halves of many
+    # cycles miss the slow step, which is not a reason to drop the pattern. Without that rule, N
+    # rises to 170 in this loop.
+    draw, right, mean = random.Random(10), 24, (100e-3 + 31 * 10e-3) / 32
+    times = [(100e-3 if (k + 3) % 32 == 0 else 10e-3) * (1 + 0.03 * draw.gauss(0, 1)) for k in range(5200)]
+    s = loop(cpu=times.__getitem__, gpu=0.5e-3, snap_s=right * P.VIEWS_SHARE * mean, rate=1000.0)
+    n = []
+    for first in range(0, 5000, 100):
+        s.train(100, first=first)
+        n.append(P._CAD.n)
+    assert P._CAD.pattern.period == 32
+    assert max(n[20:]) < 2 * right
+
+
+@pytest.mark.parametrize("f, n1, n2, tail", [(3.326, 5, 10, 0.05), (3.368, 10, 20, 0.01), (2.201, 30, 40, 0.01)])
+def test_the_significance_agrees_with_the_tables_of_the_f_distribution(f, n1, n2, tail):
+    # The published critical values of F. The sums of squares give theta = 1 / f.
+    level = _step_pattern._deviate(n2 / f, n2, n1, n1)
+    assert math.erfc(level / math.sqrt(2)) / 2 == pytest.approx(tail, rel=0.02)
 
 
 def test_cheap_snapshots_follow_their_own_rate(loop):
@@ -660,6 +789,41 @@ def test_the_gate_holds_snapshots_back_between_passes(monkeypatch):
     assert not r.gate_open and r.pending
     r.step_tick(2, time.perf_counter())
     assert not r.due("v", r.default_interval, time.perf_counter())
+
+
+def test_a_whole_pass_takes_each_view_once_whatever_its_rate(monkeypatch):
+    import time
+
+    import torch
+    from caliper import _controls as C
+    monkeypatch.setattr(P, "views", lambda ring: None)
+    r, plan = _subscribed_ring()
+    r.changed()
+    r.views["v"].groups["k"].interval = 1e6              # the rate of the subscription allows one snapshot
+    args = (torch.ones(4, 4), 0, None, None, False)
+
+    def take():
+        return r.take_call("v", plan, time.perf_counter(), args)
+
+    r.step_tick(1, time.perf_counter())
+    r.open_pass(2)
+    assert take()
+    r.close_pass(2, time.perf_counter())
+    r.open_pass(3)
+    assert not take()
+    r.close_pass(3, time.perf_counter())
+    r.open_pass(4, whole=True)
+    assert take() and not take()
+    r.close_pass(4, time.perf_counter())
+    # A pause during step 5 ends the wait of the view calls, and the next call opens the gate.
+    r.step_tick(4, time.perf_counter())
+    assert r.next_due > time.perf_counter()
+    monkeypatch.setattr(C.CONTROLS, "state", C.RUN_PAUSING)
+    r.hold_views()
+    assert r.next_due == 0.0
+    assert take() and not take()
+    r.close_pass(5, time.perf_counter())
+    assert not r.gate_open and not r.gate_whole
 
 
 def test_a_closed_ring_leaves_the_cadence():

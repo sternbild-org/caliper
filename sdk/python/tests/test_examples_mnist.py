@@ -113,7 +113,8 @@ def test_mnist_offers_the_untrained_probe_before_the_first_update(monkeypatch):
     labels = torch.tensor([3, 7])
     batch = [(inputs, labels)]
     monkeypatch.setattr(mnist, "load_mnist", lambda *_: (batch, batch, None))
-    monkeypatch.setattr(mnist, "make_probe", lambda *_: (inputs, labels, torch.zeros(128, 3)))
+    projection = torch.linspace(-1.0, 1.0, 128 * 3).reshape(128, 3)
+    monkeypatch.setattr(mnist, "make_probe", lambda *_: (inputs, labels, projection))
 
     offered = {}
     snapshots = {}
@@ -128,13 +129,16 @@ def test_mnist_offers_the_untrained_probe_before_the_first_update(monkeypatch):
         watched.train()
         return SimpleNamespace(_run=None, remove=lambda: None)
 
-    def offer(name, tensor, **_kwargs):
-        offered[name] = tensor
+    def offer(name, source, *_args, **_kwargs):
+        offered[name] = source
+
+    def read(name):
+        return (offered[name]() if callable(offered[name]) else offered[name]).detach().clone()
 
     def update(name=None):
         names = offered if name is None else [name]
         for key in names:
-            snapshots.setdefault(key, []).append(offered[key].clone())
+            snapshots.setdefault(key, []).append(read(key))
 
     monkeypatch.setattr(caliper, "watch", watch)
     monkeypatch.setattr(caliper, "offer", offer)
@@ -143,6 +147,16 @@ def test_mnist_offers_the_untrained_probe_before_the_first_update(monkeypatch):
         monkeypatch.setattr(caliper, name, lambda *_args, **_kwargs: None)
 
     assert mnist.main(["--mode", "none", "--steps", "1", "--device", "cpu"]) == 0
+    trained = {}
+    model.conv1.register_forward_hook(lambda _mod, _inp, out: trained.update(act=out[0].relu()))
+    model.fc1.register_forward_hook(lambda _mod, _inp, out: trained.update(embedding=out.relu() @ projection))
+    with torch.no_grad():
+        model.eval()(inputs)
+    for name, value in (("conv1.filters", model.conv1.weight.squeeze(1)), ("fc1.weight.hist", model.fc1.weight),
+                        ("conv1.act", trained["act"]), ("embedding", trained["embedding"])):
+        torch.testing.assert_close(snapshots.pop(name), [value.detach()])
+        # The finished run reads the source again after the training.
+        torch.testing.assert_close(read(name), value.detach())
     assert set(snapshots) == {"probe.class_separation.labels", "probe.class_separation.images", "probe.class_separation.logits"}
     assert len(snapshots["probe.class_separation.labels"]) == len(snapshots["probe.class_separation.images"]) == 1
     assert len(snapshots["probe.class_separation.logits"]) == 2
@@ -153,6 +167,34 @@ def test_mnist_offers_the_untrained_probe_before_the_first_update(monkeypatch):
     with torch.no_grad():
         torch.testing.assert_close(snapshots["probe.class_separation.logits"][1], model.eval()(inputs))
     assert not torch.equal(snapshots["probe.class_separation.logits"][0], snapshots["probe.class_separation.logits"][1])
+
+
+@pytest.mark.parametrize("private", [(), ("CALIPER_RUN_LINK_FILE",), ("CALIPER_RUN_DIR", "CALIPER_RUN_LINK_FILE")])
+def test_app_mode_names_the_link_only_without_a_link_file(tmp_path, monkeypatch, capsys, private):
+    """The output of a managed run is a log for other readers. Its link file holds the link."""
+    import torch
+
+    from caliper import _managed
+    from caliper.examples import mnist
+
+    inputs = torch.linspace(-0.4, 1.2, 2 * 28 * 28).reshape(2, 1, 28, 28)
+    labels = torch.tensor([3, 7])
+    batch = [(inputs, labels)]
+    monkeypatch.setattr(mnist, "load_mnist", lambda *_: (batch, batch, None))
+    monkeypatch.setattr(mnist, "make_probe", lambda *_: (inputs, labels, torch.zeros(128, 3)))
+    for name in _managed._VARS:
+        monkeypatch.delenv(name, raising=False)
+    link = tmp_path / "link"
+    for name in private:
+        monkeypatch.setenv(name, str(link if name == _managed.ENV_LINK else tmp_path))
+
+    # No app attaches and the wait is zero, so the example prints how to attach and ends with 3.
+    assert mnist.main(["--mode", "app", "--wait", "0", "--device", "cpu"]) == 3
+    out, err = capsys.readouterr()
+    assert "open this script's row" in out
+    assert ("token=" in out) is not bool(private)
+    assert "token=" not in err
+    assert link.exists() is bool(private)
 
 
 def _run_cuda_mnist(case):
@@ -310,22 +352,22 @@ def test_managed_cuda_mnist_refreshes_importable_probes(managed_cuda_mnist):
                 frame = await viewer.expect(w.Snapshot, lambda msg: msg.sub == sub and msg.stamp.array()[0] == step)
                 return torch.from_numpy(frame.data.array().copy())[0]
 
-            # A watch checkpoint precedes the optimizer update. Step 1 reads the untrained model.
-            await viewer.state(lambda m: m.run["state"] == "paused" and m.run["step"] == 1)
+            # A watch checkpoint precedes the optimizer update, thus the first pause is at step 0, with the untrained model.
+            await viewer.state(lambda m: m.run["state"] == "paused" and m.run["step"] == 0)
             await install(1, "live")
-            initial = await read(1, 1)
+            initial = await read(1, 0)
             assert (await viewer.control("step", count=1)).status == "ok"
-            await viewer.state(lambda m: m.run["state"] == "paused" and m.run["step"] == 2)
-            updated = await read(1, 2)
+            await viewer.state(lambda m: m.run["state"] == "paused" and m.run["step"] == 1)
+            updated = await read(1, 1)
             await subscribe(2, mnist._CLASS_PROBE_LOGITS_VIEW)
             # Keep the last update on hold until the late subscriber has the original offer.
             assert (await viewer.control("step", count=1)).status == "ok"
-            await viewer.state(lambda m: m.run["state"] == "paused" and m.run["step"] == 3)
+            await viewer.state(lambda m: m.run["state"] == "paused" and m.run["step"] == 2)
             torch.testing.assert_close(initial[4:], await read(2, 0))
             assert (await viewer.control("resume")).status == "ok"
             await viewer.state(lambda m: m.run["state"] == "finished" and m.run["step"] == 3)
 
-            # A new program must import the final update even at the same checkpoint number.
+            # A new program must import the final update. No checkpoint follows this update.
             await install(3, "late")
             final = await read(3, 3)
             torch.testing.assert_close(final[4:], await read(2, 3))

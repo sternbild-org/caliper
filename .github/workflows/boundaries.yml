@@ -14,14 +14,25 @@ permissions:
   contents: read
 
 jobs:
+  queue:
+    # Only the push can reuse a result. Reviews and merge groups keep the required check.
+    if: github.event_name == 'push'
+    permissions:
+      contents: read  # The scope job checks out the caller's revision.
+      actions: read  # GitHub Actions REST requires read access to verify the merge group.
+    uses: ./.github/workflows/queue.yml
+
   boundaries:
+    needs: queue
+    # GitHub skips dependents of skipped jobs by default. Only a verified push can omit this check.
+    if: ${{ !cancelled() && needs.queue.outputs.passed != 'true' }}
     # The checks need Git and the linters, with no product build or GPU.
     runs-on: ubuntu-latest
     env:
       # The merge tree can differ from either parent. Use the event's base.
       BASE: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.event.before }}
     steps:
-      # The platform check needs the event base. Full history
+      # The platform and test design checks need the event base. Full history
       # keeps that base available even for a merge group.
       - uses: actions/checkout@v7
         with:
@@ -33,28 +44,48 @@ jobs:
           python-version: '3.12'
       # Cache only the sources that the installer verifies. Its content pins
       # both the Chromium tag and the checksum.
-      - uses: actions/cache@v6
+      - id: checkdeps
+        uses: ./.github/actions/main-cache
         with:
           path: .venv/checkdeps/*.py
           key: checkdeps-${{ hashFiles('tools/boundaries/includes/install.sh') }}
       - name: Install and Verify Chromium checkdeps
         run: sh tools/boundaries/includes/install.sh
+      # main-cache requests a handoff only for a queue miss after the job populates the cache.
+      - if: steps.checkdeps.outputs.handoff-key != ''
+        uses: ./.github/actions/save-cache
+        with:
+          key: ${{ steps.checkdeps.outputs.handoff-key }}
+          path: ${{ steps.checkdeps.outputs.path }}
       - name: Check Includes
         run: python -m tools.boundaries.check includes
       - name: Check Caliper Py Imports
         run: |
           python -m pip install -r tools/boundaries/python/requirements.txt
           python -m tools.boundaries.check python
+          # Check new files until the repository-wide import sort.
+          git diff --name-only --diff-filter=A -z "${BASE:?}" HEAD -- "*.py" | xargs -0 -r ruff check --select I --
       - uses: actions/setup-node@v7
         with:
           # Node 26 supplies the npm version that produced the lock file.
           node-version: '26'
       - name: Check Caliper JS Imports
         run: |
-          # Only the parser and rule are needed. Run no package lifecycle scripts.
+          # The import and test checks share ESLint. Run no package lifecycle scripts.
           npm ci --prefix tools/boundaries/web --ignore-scripts
           python -m tools.boundaries.check web
       - name: Check Platform Conditions
         run: python -m tools.boundaries.check platform --base "${BASE:?}"
+      - name: Check Test Design
+        # The docs extra pins Ruff. Only the linter is needed for the scans.
+        run: |
+          python - <<'PY'
+          import subprocess, sys, tomllib
+          with open("pyproject.toml", "rb") as project:
+              docs = tomllib.load(project)["project"]["optional-dependencies"]["docs"]
+          ruff, = (dep for dep in docs if dep.startswith("ruff=="))
+          subprocess.check_call([sys.executable, "-m", "pip", "install", ruff])
+          PY
+          python -m tools.boundaries.check_test_design --base "${BASE:?}"
       - name: Check Boundary Fixtures
-        run: python -m unittest tests/commands/tools/test_boundaries.py
+        run: python -m unittest tests/commands/tools/test_boundaries.py tests/commands/tools/test_check_test_design.py

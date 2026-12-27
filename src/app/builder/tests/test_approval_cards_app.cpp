@@ -12,6 +12,7 @@
 #include "protocol/env_gen.h"
 #include "mcp_child.h"
 #include "blueprint_test_workspace.h"
+#include "../../../../tests/support/api_start.h"
 #include "../../../../tests/support/app_renderer.h"
 #include "../../../../tests/support/platform/test_proc_posix.h"
 
@@ -69,7 +70,7 @@ TEST_CASE("approval cards: an outside agent's panel.create over MCP waits in the
     fs::create_directories(root + "/user-instruments");
 
     Proc p;
-    REQUIRE(p.start(exe, {"--hidden", "--api", "--api-port", "0", "--workspace", ws},
+    REQUIRE(p.start(exe, caliper_test::with_api(root, {"--hidden", "--workspace", ws}),
                     {std::string(caliper_env::kDataDir) + "=" + data,
                      std::string(caliper_env::kUserInstrumentsDir) + "=" + root + "/user-instruments",
                      std::string(caliper_env::kWindowSize) + "=800x500",

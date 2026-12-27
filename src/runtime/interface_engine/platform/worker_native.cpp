@@ -124,7 +124,7 @@ private:
         UiPieceReplay pixels;
         UiPieceInput::HitRect pen{};
         UiPanelDrawOutput output;
-        std::string activation;
+        ControlPress::PanelDraw activation;
         std::shared_ptr<UiFrameInput> sources;
         nlohmann::json display_states = nlohmann::json::object();
         std::shared_ptr<const UiSceneProvider::SourceSnapshot> scene;
@@ -196,7 +196,7 @@ struct LiveWorker::Generation {
     UiPlotAppearanceHistory plots;
     UiDiagnostic error;
     UiFrameInput input;
-    std::string activation;
+    ControlPress::PanelDraw activation;
     nlohmann::json display_states = nlohmann::json::object();
     UiPanelDrawOutput output;
     std::set<std::string> state_reads;
@@ -272,9 +272,9 @@ struct LiveWorker::Generation {
             backend.set_table_font(table_font ? table_font : ImGui::GetFont());
             backend.body_capture.start(*body);
             ControlPress press;
-            if (!activation.empty()) press.offer(activation);
+            if (!activation.name.empty()) press.offer(activation.name);
             result = vm.frame(input, backend);
-            if (!press.finish()) activation.clear();
+            press.finish(activation);
             if (!result.cursor_writes.empty()) context->slider_edits.publish();
             if (result.ok() && !service.stop) {
                 backend.body_capture.pause();
@@ -558,7 +558,7 @@ void LiveWorker::receive(ImGuiContext& display, UiPanelDrawOutput& out, Placemen
     // image cannot be used. Remove it before checking the replay.
     // A press is complete when its edit is taken. A discarded picture has no
     // publication, and the driver would then press the same control again.
-    if (placement && placement->intake && placement->intake(input, result))
+    if (placement && placement->intake && placement->intake(input, result) && job.activation.taken)
         ControlPress::acknowledge(std::exchange(job.activation, {}));
     result.source_gate = caliper::source_gate(input.bound_sources, cursor_step(input));
     if (!result.missing_sources.empty()) {
@@ -721,7 +721,7 @@ void LiveWorker::promote(ImVec2 min, const ImRect& surface, const UiFrameInput& 
         if (!filter.skipped_mask_spaces.empty())
             provider_->skip_key_mask_merge(filter.skipped_mask_spaces);
     }
-    if (!filter.dropped_effects) ControlPress::acknowledge(candidate_.activation);
+    if (!filter.dropped_effects) ControlPress::acknowledge(std::move(candidate_.activation));
     shown_ = std::move(candidate_);
     candidate_ = {};
     std::vector<UiPieceOverlay> overlays;
@@ -872,18 +872,7 @@ bool LiveWorker::kick(ImVec2 min, ImVec2 max, const UiFrameInput& input, const U
     if (retained && !(shown_.sources && (!external || shown_.scene))) return false;
     auto next = input;
     next.bound_sources = std::move(bindings);
-    if (retained) {
-        const auto& prior = *shown_.sources;
-        next.bound_sources = prior.bound_sources;
-        next.series = prior.series;
-        next.tensors = prior.tensors;
-        next.tables = prior.tables;
-        next.resources = prior.resources;
-        next.raw_sources = prior.raw_sources;
-        next.source_resolver = {};
-        next.step = prior.step;
-        next.source_revision = prior.source_revision;
-    }
+    if (retained) keep_shown_sources(next, *shown_.sources);
     dispatch(parent, viewport, clip, min, max, look, std::move(next), retained);
     return worker_ && worker_->phase.load() != Generation::Idle;
 }
@@ -902,6 +891,7 @@ UiPanelDrawOutput LiveWorker::draw(ImVec2 min, ImVec2 max, const UiFrameInput& i
     ImGuiWindow* anchor = ImGui::GetCurrentWindow();
     const ImRect clip = anchor->OuterRectClipped;
     const bool hidden = anchor->Hidden || clip.GetWidth() <= 0 || clip.GetHeight() <= 0;
+    if (!stopped && diagnostic.ok()) ControlPress::panel_draws(input.panel_id, !hidden);
     images_.prepare(&display);
     if ((shown_.pixels.valid() && !shown_.pixels.belongs_to(&display)) ||
         (placement && shown_.sources && shown_.sources->run != input.run)) shown_ = {};
@@ -951,18 +941,7 @@ UiPanelDrawOutput LiveWorker::draw(ImVec2 min, ImVec2 max, const UiFrameInput& i
         auto next = input;
         if (keep_bindings) next.bound_sources = bindings;
         else next.bound_sources = std::move(bindings);
-        if (retained) {
-            const auto& prior = *shown_.sources;
-            next.bound_sources = prior.bound_sources;
-            next.series = prior.series;
-            next.tensors = prior.tensors;
-            next.tables = prior.tables;
-            next.resources = prior.resources;
-            next.raw_sources = prior.raw_sources;
-            next.source_resolver = {};
-            next.step = prior.step;
-            next.source_revision = prior.source_revision;
-        }
+        if (retained) keep_shown_sources(next, *shown_.sources);
         if (placement) {
             drawing_action_ = action_waits();
             if ((drawing_action_ || placement->draw_previous) && placement->controls) {
@@ -1081,7 +1060,9 @@ UiPanelDrawOutput LiveWorker::draw(ImVec2 min, ImVec2 max, const UiFrameInput& i
             });
         // A draw of an earlier step is shown in its order, before the next one starts. A linked pair is of one revision.
         const bool stale = !candidate_.pixels.belongs_to(&display) || out.source_gate.unavailable || input.run != source.run ||
-            (placement && (stale_selection || cursor_step(input) != cursor_step(source) ||
+            (placement && (stale_selection ||
+                           // A draw of the shown pair keeps the cursor of its data.
+                           (source.source_revision != placement->current && cursor_step(input) != cursor_step(source)) ||
                            source.width != max.x - min.x || source.height != max.y - min.y ||
                            (source.source_revision != input.source_revision &&
                             source.source_revision != placement->current)));
@@ -1117,6 +1098,12 @@ UiPanelDrawOutput LiveWorker::draw(ImVec2 min, ImVec2 max, const UiFrameInput& i
             out.commands_queued = out.commands.size();
         }
     }
+    if (out.source_gate.unavailable && !out.partial_frame && !stopped) {
+        // A panel without its data shows the waiting state alone. A draw that the panel cannot keep leaves the frame.
+        shown_ = {};
+        scan_.clear();
+        input_.release();
+    }
     if (!diagnostic.ok()) {
         out.error = diagnostic;
         out.error_card = true;
@@ -1125,7 +1112,7 @@ UiPanelDrawOutput LiveWorker::draw(ImVec2 min, ImVec2 max, const UiFrameInput& i
         out.widgets = shown_.output.widgets;
         out.shown_step = shown_.output.shown_step;
         out.loading = !stopped && (!shown_.pixels.valid() || !out.source_gate.complete() || out.held_mark);
-        out.empty_state = !stopped && out.source_gate.unavailable;
+        out.empty_state = !stopped && out.source_gate.unavailable && !shown_.pixels.valid();
         out.stopped = stopped;
         out.running = busy() && display.FrameCount > start_frame_;
         if (out.running) out.elapsed_ms = std::chrono::duration<double, std::milli>(UiClock::now() - start_).count();

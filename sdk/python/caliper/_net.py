@@ -63,6 +63,7 @@ from ._env_gen import (
     CALIPER_HUB_FILE,
     CALIPER_HUB_URL,
     CALIPER_NETIO,
+    CALIPER_RUN_LINK_FILE,
 )
 from ._machine_budget import control_queue_bytes
 from ._names_gen import PRODUCT_TITLES
@@ -136,9 +137,7 @@ CAUSE_ABORTED = "output aborted"
 
 def _socket_error_text(error: OSError) -> str:
     """The text of the native sender for the same error (sock_error_text in ws.cpp)."""
-    if sys.platform == "win32":
-        return f"socket error {error.winerror or error.errno}"
-    return os.strerror(error.errno) if error.errno else str(error)
+    return _platform.socket_error_text(error)
 
 
 class _Fatal(Exception):
@@ -587,7 +586,7 @@ class Link:
     with the seconds until a rate-limited frame is due (None: nothing pending). ``wake`` is set when something new
     may be sendable. Network thread only."""
     caps: frozenset = frozenset()            # 3.1: "controls", "selection" if the peer announced them
-    may_control = False                      # 3.1: a CONTROL from it is accepted
+    may_control = False                      # 3.1: the right to control, which ControlsPort.allow can refuse
     scenes = None                            # 3.2 draft: its scene subscriptions (caliper._net_scene)
 
     def __init__(self, producer: "_Producer", peer: str = ""):
@@ -916,14 +915,16 @@ class Link:
             self.control_bytes -= len(item)
             return item, None
         wait = None
-        # series before snapshots; every subscription at its own rate
+        # series before snapshots; every subscription at its own rate, except at the end and while a held
+        # state waits for the data of its step
+        at_once = self.ending or (self.p.controls is not None and self.p.controls.data_wait)
         for s in self.subs.values():
             if s.series is None:
                 continue
             h = self.p.history(s.series)
             if h is None or s.next >= h.total:
                 continue
-            due = 0 if self.ending else s.last_sent + s.interval - now
+            due = 0 if at_once else s.last_sent + s.interval - now
             if due > 0:
                 wait = due if wait is None else min(wait, due)
                 continue
@@ -949,7 +950,7 @@ class Link:
         for s in self.subs.values():
             if s.snap is None:
                 continue
-            due = 0 if self.ending else s.last_sent + s.interval - now
+            due = 0 if at_once else s.last_sent + s.interval - now
             if due > 0:
                 wait = due if wait is None else min(wait, due)
                 continue
@@ -997,6 +998,7 @@ class Link:
             return
         self.closed = True
         self.drop_all()
+        self.p.close_events(self.id)
         if self.attached:
             self.attached = False
             self.p.attached_changed(-1)
@@ -1016,7 +1018,12 @@ class _Producer:
         self.links: set[Link] = set()
         self.views_version = -1
         self.hist: dict = {}                       # SeriesState -> _History
-        self.events: collections.deque = collections.deque(maxlen=_wire.MAX_QUEUED_EVENTS)
+        self._events_lock = threading.Lock()
+        self._event_seq = 0
+        self.events: dict[int, collections.deque[tuple[int, dict]]] = {}
+        self.closed_events: collections.deque[tuple[int, dict]] = collections.deque(
+            maxlen=_wire.MAX_QUEUED_EVENTS
+        )
         self.handlers: list[Callable] = []
         self._event_q: queue.SimpleQueue | None = None
         self.counters = collections.Counter()
@@ -1196,12 +1203,29 @@ class _Producer:
               "seq": msg.seq, "data_view": msg.data_view, "connection": link.id,
               "time": time.time()}
         self.counters["events"] += 1
-        self.events.append(ev)
+        with self._events_lock:
+            conn_q = self.events.get(link.id)
+            if conn_q is None:
+                conn_q = self.events[link.id] = collections.deque(maxlen=_wire.MAX_QUEUED_EVENTS)
+            self._event_seq += 1
+            conn_q.append((self._event_seq, ev))
         q = self._event_q
         if q is not None:
             q.put(ev)
         if msg.type == _wire.EVENT_SELECT and self.controls is not None:
             self.controls.on_select(link, msg)
+
+    def close_events(self, conn_id: int) -> None:
+        with self._events_lock:
+            conn_q = self.events.pop(conn_id, None)
+            if not conn_q:
+                return
+            if not self.closed_events or conn_q[0][0] > self.closed_events[-1][0]:
+                self.closed_events.extend(conn_q)
+                return
+            merged = sorted((*self.closed_events, *conn_q), key=lambda item: item[0])
+            self.closed_events.clear()
+            self.closed_events.extend(merged)
 
     # -- the pump -----------------------------------------------------------------
     def pump_once(self) -> bool:
@@ -1228,8 +1252,9 @@ class _Producer:
             busy = len(ring.pending) > 0
         self._send_replay_failures()
         for p in ready:
-            self.transport.publish(p.view, Slot(0, p.stage.data, p.stage.stats, p.stage.aux,
-                                                p.event), _NetMeta(p))
+            with ring.sending(p.by_pass):
+                self.transport.publish(p.view, Slot(0, p.stage.data, p.stage.stats, p.stage.aux,
+                                                    p.event), _NetMeta(p))
         scenes = ring.__dict__.get("scenes")                        # 3.2 draft
         if scenes is not None and scenes.pump():
             busy = True
@@ -1280,16 +1305,17 @@ class _Producer:
                 if not item.ready():
                     busy = True
                     break
-                h = self.history(st)
-                c_stamps = None
-                if item.stamps:
-                    c_stamps = h._np.empty((item.n, 2), dtype=h._np.int64)
-                    at = 0
-                    for cnt, step, wall in item.stamps:
-                        c_stamps[at:at + cnt, 0] = step
-                        c_stamps[at:at + cnt, 1] = wall
-                        at += cnt
-                h.append(item.buf.numpy()[:item.n], item.stamp_ns, c_stamps)
+                with self.ring.sending(item.by_pass):
+                    h = self.history(st)
+                    c_stamps = None
+                    if item.stamps:
+                        c_stamps = h._np.empty((item.n, 2), dtype=h._np.int64)
+                        at = 0
+                        for cnt, step, wall in item.stamps:
+                            c_stamps[at:at + cnt, 0] = step
+                            c_stamps[at:at + cnt, 1] = wall
+                            at += cnt
+                    h.append(item.buf.numpy()[:item.n], item.stamp_ns, c_stamps)
             q.popleft()
             got = True
         if floats:
@@ -1577,8 +1603,11 @@ class _Listener:
             if not origin_ok(request.headers.get("Origin")):
                 s.counters["refused_origin"] += 1
                 return _response(403, b"Forbidden: Origin\n")
-            token = parse_qs(query, keep_blank_values=True).get(_wire.TOKEN_PARAM, [""])[0]
-            if not hmac.compare_digest(token.encode("utf-8"), s.token.encode("utf-8")):
+            token = parse_qs(query, keep_blank_values=True).get(_wire.TOKEN_PARAM, [""])[0].encode("utf-8")
+            watch = hmac.compare_digest(token, s.token.encode("utf-8"))
+            # The connection keeps this right until it closes. websockets passes the same object to handler().
+            connection.control_token = hmac.compare_digest(token, s._control_token.encode("utf-8"))
+            if not (watch or connection.control_token):
                 s.counters["refused_token"] += 1
                 return _response(403, b"Forbidden: token\n")
             if len(self.conns) >= MAX_CONNECTIONS:
@@ -1641,7 +1670,7 @@ class _Listener:
                 from ._net_controls import peer_caps
                 link.caps = peer_caps(hello.capabilities)
                 if _wire.CAP_CONTROLS in link.caps:
-                    control = link.may_control = ctl.allow
+                    control = link.may_control = ctl.allow and ws.control_token
                 # 3.2 draft: the resources of pieces and their draw halves go to a viewer that
                 # announced "resources" beside "programs", which watch() turns on.
                 if _wire.CAP_PROGRAMS in link.caps and _wire.CAP_RESOURCES in hello.capabilities:
@@ -1960,10 +1989,10 @@ class NetServer:
     It works as a context manager that closes the server on exit.
 
     Attributes:
-        url (str): The link of the viewer page, with the token.
-        stream_url (str): The `ws://` URL of the stream, with the token.
+        url (str): The link of the viewer page, with the watch token.
+        stream_url (str): The `ws://` URL of the stream, with the watch token.
         port (int): The port the server listens on.
-        token (str): The session token.
+        token (str): The watch token. A connection with it changes nothing in the run.
         closed (bool): `True` once the server is stopped.
     """
 
@@ -1977,12 +2006,29 @@ class NetServer:
         self._aborting = threading.Event()
         self._ended = threading.Event()
         self._last_close = None
+        self._events_lock = threading.Lock()
+        self._events_closed = False
+
+    def _make_tokens(self) -> None:
+        """Two independent tokens: a connection with the first one watches the run, and a
+        connection with the second one can also control it."""
+        self.token = secrets.token_urlsafe(24)
+        self._control_token = secrets.token_urlsafe(24)
+
+    def _set_links(self) -> None:
+        """The public links carry the watch token, because an agent can read the output of a run.
+        Only a private file gets a control link: the stream file, and the link file of a managed run."""
+        def links(token):
+            return (f"http://127.0.0.1:{self.port}/?token={token}",
+                    f"ws://127.0.0.1:{self.port}{_wire.PATH}?{_wire.TOKEN_PARAM}={token}")
+        self.url, self.stream_url = links(self.token)
+        self._control_url, self._control_stream_url = links(self._control_token)
 
     def __init__(self, port: int = 0, *, engine=None, control: bool = True):
         port = int(port)
         if not 0 <= port <= 65535:
             raise ValueError(f"port must be in 0..65535, got {port}")
-        self.token = secrets.token_urlsafe(24)
+        self._make_tokens()
         self.counters = collections.Counter()
         self._init_end()
         pid = os.getpid()
@@ -2013,8 +2059,7 @@ class NetServer:
             self._stop_loop()
             raise
         self.port = self._listener.port
-        self.url = f"http://127.0.0.1:{self.port}/?token={self.token}"
-        self.stream_url = f"ws://127.0.0.1:{self.port}{_wire.PATH}?{_wire.TOKEN_PARAM}={self.token}"
+        self._set_links()
         from ._net_controls import ControlsPort
         self.producer.controls = ControlsPort(self, control, native=False)
 
@@ -2077,14 +2122,12 @@ class NetServer:
 
         while True:
             ending = self._ending.is_set()
-            t0 = time.thread_time()
             try:
                 busy = p.pump_once()
             except Exception:
                 self.counters["pump_errors"] += 1
                 _log.debug("pump failed", exc_info=True)
                 busy = False
-            self.ring.publish_s += time.thread_time() - t0   # the sender's share of the cadence
             if ending and self._handed_over(busy):
                 try:
                     await self._listener.shutdown()
@@ -2122,8 +2165,12 @@ class NetServer:
         are data for Python code to read, and nothing in them runs as a command.
 
         The functions run on a thread named `caliper.events`, never on the training thread. An
-        exception in one becomes a `RuntimeWarning` and does not stop the others. The server keeps
-        at most 256 unread events for `events()` and drops the oldest.
+        exception in one becomes a `RuntimeWarning` and does not stop the others. At close or
+        script exit, the server starts no new event call and waits for the call in progress with
+        no time limit. A function that never returns keeps the process alive until a stop of a
+        managed run sends `SIGTERM` and `SIGKILL`. The server keeps at most 256 unread events per
+        open connection for `events()`. When a connection closes, its unread events move into one
+        shared queue of 256 events. A full queue drops its oldest event by arrival order.
 
         Args:
             fn (Callable[[dict], object]): The function to call with each event.
@@ -2137,12 +2184,13 @@ class NetServer:
         if not callable(fn):
             raise TypeError("on_event() takes a callable")
         p = self.producer
-        p.handlers.append(fn)
-        if self._events_thread is None:
-            p._event_q = queue.SimpleQueue()
-            self._events_thread = threading.Thread(target=self._dispatch_events,
-                                                   name="caliper.events", daemon=True)
-            self._events_thread.start()
+        with self._events_lock:
+            p.handlers.append(fn)
+            if not self._events_closed and self._events_thread is None:
+                p._event_q = queue.SimpleQueue()
+                self._events_thread = threading.Thread(target=self._dispatch_events,
+                                                       name="caliper.events", daemon=True)
+                self._events_thread.start()
         return fn
 
     def remove_event_handler(self, fn) -> bool:
@@ -2154,40 +2202,68 @@ class NetServer:
         Returns:
             bool: `True` if the function was registered.
         """
-        try:
-            self.producer.handlers.remove(fn)
-            return True
-        except ValueError:
-            return False
+        with self._events_lock:
+            try:
+                self.producer.handlers.remove(fn)
+                return True
+            except ValueError:
+                return False
 
     def _dispatch_events(self) -> None:
         q = self.producer._event_q
         while True:
             ev = q.get()
-            if ev is None:
+            if ev is None or self._events_closed:
                 return
-            for fn in list(self.producer.handlers):
+            with self._events_lock:
+                if self._events_closed:
+                    return
+                handlers = list(self.producer.handlers)
+            for fn in handlers:
+                if self._events_closed:
+                    return
                 try:
                     fn(ev)
                 except Exception as e:
                     warnings.warn(f"caliper: event handler {fn!r} raised {type(e).__name__}: {e}",
                                   RuntimeWarning, stacklevel=1)
 
-    def events(self) -> list[dict]:
-        """Return the events received since the last call, oldest first, and clear them.
+    def _stop_events(self, *, wait: bool = True) -> None:
+        q = None
+        with self._events_lock:
+            if not self._events_closed:
+                self._events_closed = True
+                q = self.producer._event_q
+            thread = self._events_thread
+        if q is not None:
+            q.put(None)
+        if wait and thread is not None and threading.current_thread() is not thread:
+            thread.join()
 
-        The call never blocks. The server keeps at most 256 unread events and drops the oldest.
+    def events(self) -> list[dict]:
+        """Return the unread events of all connections in arrival order and clear them.
+
+        The call never blocks. The server keeps at most 256 unread events per open connection. When
+        a connection closes, its unread events move into one shared queue of 256 events. A full
+        queue drops its oldest event by arrival order.
 
         Returns:
             list[dict]: The events, in the form that `on_event` describes.
         """
-        out = []
-        d = self.producer.events
-        while True:
-            try:
-                out.append(d.popleft())
-            except IndexError:
-                return out
+        p = self.producer
+        with p._events_lock:
+            if not p.events and not p.closed_events:
+                return []
+            queues = list(p.events.values())
+            if p.closed_events:
+                queues.append(list(p.closed_events))
+                p.closed_events.clear()
+            p.events.clear()
+        if len(queues) == 1:
+            return [ev for _, ev in queues[0]]
+        items = [item for conn_q in queues for item in conn_q]
+        items.sort(key=lambda item: item[0])
+        return [ev for _, ev in items]
 
     # -- inspection ----------------------------------------------------------------
     def stats(self) -> dict:
@@ -2254,7 +2330,8 @@ class NetServer:
                 self._request_abort()
             elif first:
                 self._wake_end()
-        if threading.current_thread() is not self._thread:
+        self._stop_events(wait=False)
+        if threading.current_thread() not in (self._thread, self._events_thread):
             self._ended.wait()
             self._thread.join()
             import caliper
@@ -2282,10 +2359,8 @@ class NetServer:
         try:
             self.closed = True
             self.ring.close()
+            self._stop_events(wait=False)
             _unroute(self)
-            q = self.producer._event_q
-            if q is not None:
-                q.put(None)
         finally:
             self._ended.set()
 
@@ -2358,7 +2433,7 @@ def _make_server(port: int, control: bool = True) -> NetServer:
             _said_python_sender = True
             print("caliper: the native network sender (caliper._netio) is not built, so serve() "
                   "sends from Python, which costs a training loop about 5 to 9 % of its steps "
-                  "while a viewer watches; build it with `python tools/build_netio.py`.",
+                  "while a viewer watches; build it with `python tools/package/build_netio.py`.",
                   file=sys.stderr, flush=True)
     return NetServer(port, control=control)
 
@@ -2385,6 +2460,8 @@ _producer = None                     # the route's server: serve()'s, or connect
 def serve(port: int = 0, control: bool = True) -> NetServer:
     """Start (or return) the stream server of this process. See caliper.serve."""
     import caliper
+    from . import _managed
+    managed = _managed.current() is not None      # before the server starts: a wrong variable raises
     with caliper.LOCK:
         s = current_server()
         if s is not None:
@@ -2403,7 +2480,18 @@ def serve(port: int = 0, control: bool = True) -> NetServer:
         s._stream_file = sf
         s.producer.stream_file = sf
         sf.write()
-    print(s.url, flush=True)
+    # A token goes to standard output only when the script has no private file for its link. The
+    # output of a managed run is a log that run.logs returns to agents, and watch() writes its link
+    # file (caliper._managed), because the app attaches as soon as the file is there.
+    link_file = os.environ.get(CALIPER_RUN_LINK_FILE)
+    if not managed and link_file:
+        try:
+            _managed._write(link_file, s._control_url.encode("utf-8"))
+        except BaseException:
+            s.close()        # nothing names this server
+            raise
+    elif not managed:
+        print(s.url, flush=True)
     from ._assets import note_missing_views
     note_missing_views()
     return s
@@ -2456,7 +2544,7 @@ _private_folder = _platform.host().private_folder
 class StreamFile(_streams.Record):
     """Owner-only discovery record for a listening server on this host.
 
-    The record carries the loopback URL and its token. The pump replaces it
+    The record carries the loopback URL with the control token. The pump replaces it
     atomically when views change, and close removes it. On Linux the record
     holds an owner lock, and its name includes the server's session ID. A
     failure to publish leaves the server and its link working.
@@ -2482,7 +2570,7 @@ class StreamFile(_streams.Record):
         info = {"version": STREAM_FILE_VERSION, "pid": self._pid, "host": _host_name(),
                 "session": s.identity["id"], "script": s.identity["script"],
                 "start_unix_ms": s.identity["start_unix_ms"], "port": s.port,
-                "stream_url": s.stream_url, "control": bool(s.control), "views": list(views)}
+                "stream_url": s._control_stream_url, "control": bool(s.control), "views": list(views)}
         if self._scope is not None:
             info["boot_id"], info["net_ns"] = self._scope
         return json.dumps(info, indent=2, sort_keys=True) + "\n"
@@ -2563,7 +2651,7 @@ def hub_file() -> str:
 
 def hub_stream_url(url: str | None = None) -> str:
     """The hub's stream URL with its token: ``url`` (a ws:// stream URL, or the
-    http:// viewer link the hub prints), else $CALIPER_HUB_URL, else the hub file."""
+    http:// link of the hub file), else $CALIPER_HUB_URL, else the hub file."""
     from urllib.parse import parse_qs, urlsplit
     src = url or os.environ.get(CALIPER_HUB_URL)
     if not src:
@@ -2600,7 +2688,7 @@ def connect(url: str | None = None):
         from . import _netio  # noqa: F401
     except ImportError:
         raise RuntimeError("caliper.connect() needs the native sender (caliper._netio); build it "
-                           "with `python tools/build_netio.py`") from None
+                           "with `python tools/package/build_netio.py`") from None
     with caliper.LOCK:
         p = _producer if _producer is not None and not _producer.closed else None
         if p is None:
@@ -2633,11 +2721,16 @@ def _unroute(server: NetServer) -> None:
     """Forget ``server`` when it ended. Until then a second stop must still find it."""
     import caliper
     global _producer
-    ctl = server.producer.controls
-    if ctl is not None:
-        ctl.detach()                     # a paused run with no other route goes on
-    with caliper.LOCK:
-        if _producer is server:
-            _producer = None
-        if getattr(caliper, "_server", None) is server:
-            caliper._server = None
+    try:
+        ctl = server.producer.controls
+        if ctl is not None:
+            ctl.detach()                     # a paused run with no other route goes on
+    finally:
+        try:
+            server._stop_events()
+        finally:
+            with caliper.LOCK:
+                if _producer is server:
+                    _producer = None
+                if getattr(caliper, "_server", None) is server:
+                    caliper._server = None

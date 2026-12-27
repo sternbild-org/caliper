@@ -21,6 +21,7 @@
 
 #include <core/commands/registry.h>
 #include <core/error.h>
+#include <core/session/page_tab.h>
 #include <core/session/run_control.h>
 
 #include <nlohmann/json.hpp>
@@ -28,6 +29,7 @@
 #include <cstdint>
 #include <optional>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace caliper_builder {
@@ -108,6 +110,11 @@ inline const RunEntry* awaited_run(const std::string& state, bool attached, cons
     return nullptr;
 }
 
+// The run that the windows of the person offer to stop: the run that the app shows, else the newest run that did not end.
+// The app started each of them. While the app shows a script that the person started, it offers none, because the person
+// stops that script.
+PageStop run_to_stop(const std::vector<RunEntry>& runs);
+
 // Whether `id` is a valid run id: 1 to 40 bytes of a-z, 0-9 and '-'.
 bool valid_run_id(const std::string& id);
 
@@ -143,6 +150,28 @@ std::string run_interpreter_source_text(const std::string& source);
 // The target file's identity and metadata, or empty when the path cannot be inspected.
 std::string run_interpreter_identity(const std::string& path);
 
+// A file that a decision covers, as it was at that time. Another file or a new
+// build at the same path needs a new decision.
+class ReviewedFile {
+public:
+    explicit ReviewedFile(std::string path) : path_(std::move(path)), identity_(run_interpreter_identity(path_)) {}
+    // An owner that names no file gives an empty path both times. A file that
+    // could not be read has no identity, thus it never counts as the same one.
+    bool same(const std::string& path) const {
+        return path == path_ && (path.empty() || (!identity_.empty() && run_interpreter_identity(path) == identity_));
+    }
+
+private:
+    std::string path_, identity_;
+};
+
+// The identity of the files that an approval of a start holds for: the interpreter and the script. An empty path names no
+// file. Empty when a named file has no identity, thus it never counts as the approved one.
+std::string run_start_identity(const std::string& interpreter, const std::string& script);
+
+// The script file of a run.start, as the start resolves it. "" for local inference, which runs a module of Caliper.
+std::string run_script_path(const nlohmann::json& args, const std::string& workspace);
+
 // The path and source saved in the registry's pending review.
 std::optional<RunInterpreter> run_review_interpreter(const nlohmann::json& review);
 
@@ -170,15 +199,16 @@ struct RunStartRequest {
     std::vector<std::string> args;
     nlohmann::json params = nlohmann::json::object();
     std::string id;              // empty: the runner chooses one from the script's name
-    // The app's own start of a script that it shipped, unchanged: the runner then picks the interpreter without
-    // the workspace and keeps the workspace off the import path. Commands never set it.
+    // The start of a script that the app shipped, unchanged: the runner then picks the interpreter without the
+    // workspace and keeps the workspace off the import path. The press in the app window sets it, and so does the
+    // press in the browser page of the person after the card (SessionHost::shipped_run()). No other command sets it.
     bool shipped = false;
     // The interpreter named on the review card when run.start went through approval; empty for
     // unreviewed internal, shipped, or Allow all starts. When set, ModelRunner::start() refuses
-    // if the current choice no longer matches.
+    // if the current choice or the files no longer match.
     std::optional<RunInterpreter> reviewed_interpreter;
-    // Identity of the interpreter's target file at review time.
-    std::string reviewed_interpreter_identity;
+    // run_start_identity() of the interpreter and the script at review time.
+    std::string reviewed_identity;
 };
 
 // The most interventions of a fork, and the byte limit of all their points
@@ -212,7 +242,7 @@ public:
     virtual std::optional<std::vector<RunEntry>> try_list() { return list(); }
     // Starts the script as a managed run; *out is the new run, in the state
     // starting. Fails with run.bad_id, run.exists, run.start_failed, or
-    // history.conflict when reviewed_interpreter no longer matches.
+    // history.conflict when the interpreter or the script is no longer the reviewed one.
     virtual Error start(const RunStartRequest& request, RunEntry* out) = 0;
     // Asks the parent for a checkpoint and starts the fork when it comes, or
     // with `step` starts the fork at once from the parent's newest kept
@@ -230,10 +260,13 @@ public:
     // run.not_found or run.not_managed.
     virtual Error logs(const std::string& run, int lines, std::vector<std::string>* out) = 0;
     // The run control that acts on `run` for the run commands of
-    // run_control.h, and the app's switch to that run at its next frame when it does not show it.
+    // run_control.h. The lookup changes nothing: the app keeps the run that it shows.
     // Null with *error (run.not_found, run.not_ready) when there is none. The
     // pointer stays valid until the next call of the frame thread.
     virtual RunControl* control_of(const std::string& run, Error* error) = 0;
+    // Makes the app attach to `run` at its next frame, when it does not show it. Only a request that changes the
+    // run, or a click of the person, calls it. Fails with run.not_found or run.not_ready.
+    virtual Error show_run(const std::string& run) = 0;
     // The intervention points that the managed run `run` lists, without
     // switching the app to it, for the check of a fork's interventions;
     // empty when the run lists none or is not there.
@@ -242,8 +275,11 @@ public:
         return {};
     }
     // The interpreter that a start would use now, the one choice that start() itself makes, so that a card
-    // never names another interpreter than the one that runs.
-    virtual RunInterpreter interpreter() { return {}; }
+    // never names another interpreter than the one that runs. `shipped` is RunStartRequest::shipped.
+    virtual RunInterpreter interpreter(bool shipped) {
+        (void)shipped;
+        return {};
+    }
 };
 
 // The handler of run.list, run.start, run.fork, run.stop and run.logs, by the

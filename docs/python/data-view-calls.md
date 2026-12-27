@@ -62,7 +62,7 @@ The producer computes each distinct data view once per snapshot for every subscr
 
 ::: caliper.DataViewError
 
-Over a server, a view called without `dims` offers one source named `data` over its payload. A heatmap or image has the dimensions `row` and `col`, points have `point`, and a histogram has none. A viewer can range or pool the source, which is how it zooms in on a plain heatmap. The default is the whole payload within the budget.
+Over a server, a view called without `dims` or `data_view` offers one source named `data` over its payload. A heatmap or image has the dimensions `row` and `col`, points have `point`, and a histogram has none. A viewer can range or pool the source, which is how it zooms in on a plain heatmap. The default is the whole payload within the budget.
 
 ```python
 caliper.show(attention, "attention", dims=("layer", "sequence", "head", "query", "key"),

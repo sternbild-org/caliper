@@ -8,6 +8,7 @@
 #include <core/session/history.h>
 #include <core/session/loader_catalog.h>
 #include <core/session/values.h>
+#include <core/session/window_rows.h>
 #include <core/blueprint/control.h>
 #include <core/blueprint/format.h>
 
@@ -57,10 +58,11 @@ bool is_served(RootKind k) { return k == RootKind::served_tensor || k == RootKin
 // Returns true if catalog is not a live:program.* view or names a declared producer
 // program in blueprint (or an operator program).
 bool waiting_is_declared_program(const blueprint::Blueprint& blueprint, std::string_view catalog) {
-    constexpr std::string_view kProgramPrefix = "live:program.";
-    if (catalog.rfind(kProgramPrefix, 0) != 0) return true;
+    constexpr std::string_view prefix = blueprint::kProgramCatalogPrefix;
+    if (catalog.rfind(prefix, 0) != 0) return true;
     if (catalog.rfind("live:program.operator.", 0) == 0) return true;
-    const auto* program = blueprint.find_program(catalog.substr(kProgramPrefix.size()));
+    const auto id = blueprint.program_of(std::string(catalog.substr(prefix.size())));
+    const auto* program = id ? blueprint.find_program(*id) : nullptr;
     return program && !program->panel;
 }
 
@@ -103,12 +105,11 @@ Chain chain_of(const blueprint::Blueprint& blueprint, const std::string& id, con
         return c;
     }
     c.catalog_kind = parsed.kind;
-    c.catalog = *root.catalog;
+    c.catalog = blueprint.read_catalog(root);
     if (!root.evaluation_catalog.empty()) {
-        c.catalog = root.evaluation_catalog;
         c.evaluation_role = root.evaluation_role;
     } else if (parsed.kind == CatalogKind::live && operator_runs_in_script(blueprint, root, 0))
-        c.catalog = "live:program.operator." + root.id + ".0";
+        c.catalog = std::string(blueprint::kProgramCatalogPrefix) + blueprint.script_id("operator." + root.id + ".0");
     switch (parsed.kind) {
         case CatalogKind::tensor: c.kind = RootKind::tensor; return c;
         case CatalogKind::table: c.kind = RootKind::table; return c;
@@ -743,6 +744,15 @@ private:
         return sources_->generation(chain.catalog);
     }
 
+    // The error of a served root as its panel states it.
+    Error source_error(const Chain& chain, Error err) const {
+        if (err.code == caliper_codes::kResolveWaiting && !waiting_is_declared_program(blueprint_, chain.catalog))
+            err.code = caliper_codes::kResolveUnavailable;
+        err.message = blueprint_.with_own_ids(std::move(err.message));
+        if (err.where.empty()) err.where = chain.path.front()->id;
+        return err;
+    }
+
     // The tensor of a served root (a live view) through its shipped steps,
     // from the cache when the chain was computed from the generation its
     // source has now.
@@ -772,16 +782,10 @@ private:
             return {};
         }
         ServedData data = read ? std::move(*read) : sources_->read(chain.catalog, request);
-        if (data.error) {
-            Error err = data.error;
-            if (err.code == caliper_codes::kResolveWaiting && !waiting_is_declared_program(blueprint_, chain.catalog))
-                err.code = caliper_codes::kResolveUnavailable;
-            if (err.where.empty()) err.where = root.id;
-            return err;
-        }
+        if (data.error) return source_error(chain, std::move(data.error));
         if (data.tabular || !data.tensor.valid())
             return Error(caliper_codes::kResolveNotATensor,
-                         "The served source " + chain.catalog + " gave no tensor.", root.id);
+                         blueprint_.with_own_ids("The served source " + chain.catalog + " gave no tensor."), root.id);
         if (data.tensor.nbytes() > limits_.max_tensor_bytes)
             return Error(caliper_codes::kResolveTooLarge,
                          "The source " + *root.catalog + " gave a tensor of " + std::to_string(data.tensor.nbytes()) +
@@ -846,7 +850,28 @@ private:
             const ChainStep& w = steps[*window];
             blueprint::Transform literal;
             if (Error err = literal_step(w, &literal)) return err;
-            if (Error err = apply_window(literal, *w.source, chain_, &v.tensor, &v.steps)) {
+            // A live window ends at the step of the copy that each other source of the frame reads. The thread that
+            // receives the data can already have a newer step in the history. It can also have the first step before
+            // the first copy, and then the window waits as its source does. A run that left gives no copy at all, and
+            // its window keeps the steps of the history.
+            ChainContext end = chain_;
+            if (chain_.cursor_live && chain.kind == RootKind::served_tensor && sources_ && sources_->get(chain.catalog_kind)) {
+                ServedData copy = sources_->read(chain.catalog, {});
+                if (copy.error.code == caliper_codes::kResolveWaiting) return source_error(chain, std::move(copy.error));
+                if (!copy.error && copy.step) end.cursor_step = *copy.step;
+            }
+            std::vector<TensorTransform> after;
+            for (std::size_t i = *window + 1; i < steps.size(); ++i) {
+                blueprint::Transform next;
+                TensorTransform transform;
+                if (is_operator(steps[i].op()) || literal_step(steps[i], &next) || tensor_transform(steps[i], next, &transform))
+                    break;
+                after.push_back(std::move(transform));
+            }
+            WindowRows unkept;
+            WindowRows& rows = chain_.windows ? (*chain_.windows)[bound] : unkept;
+            std::size_t applied = 0;
+            if (Error err = apply_window(literal, *w.source, end, after, rows, &v.tensor, &v.steps, &applied)) {
                 if (err.where.empty()) err.where = step_where(w);
                 if (err.code == caliper_codes::kResolveUnavailable && chain.kind == RootKind::served_tensor &&
                     chain_.history && sources_ && waiting_is_declared_program(blueprint_, chain.catalog)) {
@@ -861,7 +886,9 @@ private:
             }
             if (v.steps.valid() && v.steps.numel() > 0)
                 v.snapshot_step = static_cast<std::int64_t>(v.steps.element(v.steps.numel() - 1));
-            if (Error err = run_steps(steps, *window + 1, v)) return err;
+            if (applied && v.tensor.nbytes() > limits_.max_tensor_bytes)
+                return too_large(v.tensor.nbytes(), step_where(steps[*window + applied]));
+            if (Error err = run_steps(steps, *window + 1 + applied, v)) return err;
             g = served_generation(chain);
         } else if (chain_.history && chain.kind == RootKind::served_tensor && !newest_reply &&
                    (!chain_.cursor_live || (keep_ui_frame && held_.matches(chain, &chain_)))) {
@@ -914,7 +941,7 @@ private:
         if (!chain_.cursor_live && v.snapshot_step && *v.snapshot_step > chain_.cursor_step &&
             !keeps_no_history(blueprint_, *chain.path.back()))
             return Error(keep_ui_frame ? caliper_codes::kResolveWaiting : caliper_codes::kResolveUnavailable,
-                         "No publication at or before the cursor for " + chain.catalog + ".", bound);
+                         blueprint_.with_own_ids("No publication at or before the cursor for " + chain.catalog + "."), bound);
         values_[bound] = {v, g};
         *generation = g;
         *out = std::move(v);
@@ -940,6 +967,25 @@ private:
         return {};
     }
 
+    // The tensor transform of a literal shipped step.
+    static Error tensor_transform(const ChainStep& s, const blueprint::Transform& literal, TensorTransform* out) {
+        blueprint::Source one;
+        one.id = s.source->id;
+        one.transforms = {literal};
+        json record = blueprint::to_json(one).value("transform", json::array()).at(0);
+        record.erase("x");
+        Error err = transform_from_json(record, out);
+        if (err) err.where = step_where(s);
+        return err;
+    }
+
+    Error too_large(std::uint64_t bytes, const std::string& where) const {
+        return Error(caliper_codes::kResolveTooLarge,
+                     "The transform would make a tensor of " + std::to_string(bytes) + " bytes, past the limit of " +
+                         std::to_string(limits_.max_tensor_bytes) + ".",
+                     where);
+    }
+
     // Applies the chain's steps from `from` to the end, refusing a result
     // past max_tensor_bytes before it is made. An operator gives geometry,
     // and no shipped step may follow it.
@@ -962,16 +1008,8 @@ private:
                 }
                 continue;
             }
-            blueprint::Source one;
-            one.id = s.source->id;
-            one.transforms = {literal};
-            json record = blueprint::to_json(one).value("transform", json::array()).at(0);
-            record.erase("x");
             TensorTransform tt;
-            if (Error err = transform_from_json(record, &tt)) {
-                err.where = where;
-                return err;
-            }
+            if (Error err = tensor_transform(s, literal, &tt)) return err;
             std::vector<int64_t> shape;
             DType dtype = DType::f32;
             if (Error err = transform_result_shape(v.tensor.shape(), v.tensor.dtype(), tt, &shape, &dtype)) {
@@ -984,11 +1022,7 @@ private:
                 err.where = where;
                 return err;
             }
-            if (nbytes > limits_.max_tensor_bytes)
-                return Error(caliper_codes::kResolveTooLarge,
-                             "The transform would make a tensor of " + std::to_string(nbytes) +
-                                 " bytes, past the limit of " + std::to_string(limits_.max_tensor_bytes) + ".",
-                             where);
+            if (nbytes > limits_.max_tensor_bytes) return too_large(nbytes, where);
             TensorData rows = v.steps.valid() ? rows_after(tt, v.tensor.rank(), v.steps) : TensorData();
             TensorResult r = apply_transform(v.tensor, tt);
             if (r.error) {
@@ -1151,6 +1185,19 @@ private:
 };
 
 }  // namespace
+
+bool panel_reads_program(const blueprint::Blueprint& blueprint, const blueprint::Panel& panel, const std::string& id,
+                         const ChainContext* chain) {
+    const std::string catalog = std::string(blueprint::kProgramCatalogPrefix) + blueprint.script_id(id);
+    const auto reads = [&](const std::string& binding) {
+        return chain_of(blueprint, split_binding(binding).source, nullptr).catalog == catalog;
+    };
+    for (const BoundSlot& b : panel_bindings(panel, chain, nullptr))
+        if (reads(b.binding)) return true;
+    for (const auto& [entity, b] : entity_bindings(panel, chain, nullptr))
+        if (reads(b.binding)) return true;
+    return false;
+}
 
 std::uint64_t panel_generation(const blueprint::Blueprint& s, std::string_view panel_id, const DataSources& sources,
                                const ChainContext* chain) {

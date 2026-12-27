@@ -85,6 +85,14 @@ type = "integer"
 default = 6
 
 [[state]]
+id = "rescan_seq"
+title = "Rescan Trigger"
+type = "integer"
+default = 0
+min = 0.0
+max = 1000000.0
+
+[[state]]
 id = "probe_x"
 type = "integer"
 default = 11
@@ -130,6 +138,11 @@ type = "text"
 default = ""
 
 [[state]]
+id = "score_run"
+type = "text"
+default = ""
+
+[[state]]
 id = "retained"
 type = "boolean"
 default = false
@@ -138,6 +151,12 @@ default = false
 id = "completed"
 type = "integer"
 default = 0
+
+[[state]]
+id = "shown_map"
+title = "Shown Map"
+type = "list"
+default = []
 
 [[state]]
 id = "complete_digits"
@@ -213,7 +232,7 @@ bind = { loss = "loss", images_0 = "images_0", images_1 = "images_1", images_2 =
 [[program]]
 id = "probe_stage_ui"
 panel = "probe_stage"
-piece = { from = "workspace", name = "mnist_transform_probe", version = 9, hash = "sha256:f8163d820221573576c91a5fe69479a0a974f96becf0ec07c782fe4eb12c2bcf" }
+piece = { from = "workspace", name = "mnist_transform_probe", version = 10, hash = "sha256:cf7980a917591a0a12caba02a1f3d3cc488c27cf2a2b13d714889e8e18b467d8" }
 
 [[panel]]
 id = "probe_scores"
@@ -224,7 +243,7 @@ bind = { labels = "labels" }
 [[program]]
 id = "probe_scores_ui"
 panel = "probe_scores"
-piece = { from = "workspace", name = "occlusion_probe_scores", version = 1, hash = "sha256:73ba021824c4adbd98972fd7af000e646205d8d9187085dd13013dc1a29c29ac" }
+piece = { from = "workspace", name = "occlusion_probe_scores", version = 2, hash = "sha256:08d0b2400555555549e210e57e9074a34815d6a819f5d0be4aeb5879f254af04" }
 
 [[program]]
 id = "probe_images_0"

@@ -16,7 +16,7 @@ flowchart LR
     pump -->|state updates| app
 ```
 
-Every socket read, frame encode, and coalesced write runs on background threads. As a result, the producer loop never waits on a viewer.
+Background threads perform socket reads and coalesced writes, and they encode snapshot and series frames. The caller thread encodes scene, control, and selection frames before it queues them. As a result, the producer loop never waits on a viewer.
 
 ## Direct Server and Hub Modes
 
@@ -25,13 +25,13 @@ A `caliper::Session` supports two network topologies from the same view calls, a
 - **Direct server (`serve()`):** Opens a loopback HTTP and WebSocket server on `127.0.0.1` inside the C++ process. Set `ServeOptions::port` to `0` for an ephemeral port, or pass a fixed port. Pass `ServeOptions::assets_dir` if the server should also serve Caliper Web static files.
 - **Hub producer (`connect()`):** Opens an upstream WebSocket client to a standalone `caliper serve` hub ([Network Streams](stream-links.md)). The hub relays multiple C++ and Python producers to multiple viewers and retains ended runs for inspection.
 
-When you call `serve()` without a custom token, the session generates a random 16-byte hex token. Call `session.url()` for the browser link and `session.stream_url()` for the `/v3/stream` WebSocket link. When you call `connect()`, `session.wait_connected()` waits up to a timeout until the upstream handshake succeeds.
+When you call `serve()` without custom tokens, the session makes a random 16-byte hex token to watch the run and another one to control it. Call `session.url()` for the browser link and `session.stream_url()` for the `/v3/stream` WebSocket link. Both give the [right to watch](stream-links.md#rights-of-a-link). When you call `connect()`, `session.wait_connected()` waits up to a timeout until the upstream handshake succeeds.
 
 ## Capability Negotiation
 
 During the handshake, the session and each viewer exchange `HELLO` and `WELCOME` flags under [Caliper Net 3.2](../reference/wire-protocol-3-2.md).
 
-The session advertises controls independently of the control option. For a direct viewer that supports controls, the server uses its control setting. For an upstream link, the hub must also grant control in its welcome message. The session advertises `programs` when `programs` is `true` or `enable_programs(true)` enables it. It advertises `interventions` only when enabled through `enable_interventions(true)`. Viewers that advertise `scene_pieces` receive packed 3.2 piece resources for scene geometry, while viewers without that flag receive cameras, transforms, class tables, and clears.
+The session advertises controls independently of the control option. For a direct viewer that supports controls, the server uses its control setting. For an upstream link, the hub must also grant control in its welcome message. The session has one control setting for both, and a call of `serve()` or `connect()` changes it only when its option `control` has a value. A new setting counts at once for each open connection. The session has one setting for GPU programs, which permits them at the start. The option `programs` of `serve()` and `connect()` changes it only when it has a value, and `enable_programs()` changes it directly. The session advertises `programs` at each handshake while the setting permits them. It advertises `interventions` only when enabled through `enable_interventions(true)`. Viewers that advertise `scene_pieces` receive packed 3.2 piece resources for scene geometry, while viewers without that flag receive cameras, transforms, class tables, and clears.
 
 ## Latest-Wins Snapshots and Data Views
 
@@ -49,17 +49,17 @@ The default capacity is `kSeriesNetworkRetain` (`1,048,576` floats), and `ServeO
 
 ## Remote CUDA Streams
 
-On Linux, CMake builds `libcaliper_cpp.so` for headless network sessions with `caliper::Session::serve()` and `caliper::Session::connect()`. Tensors wrapped through `<caliper/torch.hpp>` on CUDA synchronize when `libcaliper_cpp.so` copies them into host wire buffers for subscribed viewers. Because the sender binds only to `127.0.0.1`, a remote Linux machine with CUDA or NVIDIA GB10 streams through an SSH tunnel. Run `ssh -L <port>:127.0.0.1:<port> <user>@<host>` on your local machine to forward the remote loopback port.
+On Linux, CMake builds `libcaliper_cpp.so` for headless network sessions with `caliper::Session::serve()` and `caliper::Session::connect()`. In a network-only session, `update_source()` and `trigger_source()` synchronize `<caliper/torch.hpp>` CUDA tensors on the caller thread only for subscribed sources. In that mode, unthrottled `show()`, `points()`, `series()`, `histogram()`, enabled `audio()`, and scene calls synchronize them on the caller thread even without viewers. Because the sender binds only to `127.0.0.1`, a remote Linux machine with CUDA or NVIDIA GB10 streams through an SSH tunnel. Run `ssh -L <port>:127.0.0.1:<port> <user>@<host>` on your local machine to forward the remote loopback port.
 
 ```sh
 ssh -L <port>:127.0.0.1:<port> <user>@<host>
 ```
 
-After the tunnel opens, attach Caliper App on macOS with `caliper --url <http-url>` or open the same URL in Caliper Web. The remote `libcaliper_cpp.so` binary still binds only to loopback while SSH encrypts traffic between both machines. Headless Linux sessions support views, scenes, and run control, while `Caliper::Embed` targets macOS and Windows and `libcaliper_producer.dylib` targets macOS only.
+After the tunnel opens, attach Caliper App on macOS with [`caliper --url -`](stream-links.md#viewer-attachment) or open the same URL in Caliper Web. This URL gives the [right to watch](stream-links.md#rights-of-a-link). For run control, use the link that `serve()` writes into the file of `CALIPER_RUN_LINK_FILE`. The remote `libcaliper_cpp.so` binary still binds only to loopback while SSH encrypts traffic between both machines. Headless Linux sessions support views, scenes, and run control, while `Caliper::Embed` targets macOS and Windows and `libcaliper_producer.dylib` targets macOS only.
 
 ## Security and Limits
 
-The network sender binds exclusively to `127.0.0.1` and accepts loopback connections only. HTTP requests must supply a loopback `Host` header. A WebSocket upgrade requires an allowed host and a valid session token. If the request includes `Origin`, the server also checks it.
+The network sender binds exclusively to `127.0.0.1` and accepts loopback connections only. HTTP requests must supply a loopback `Host` header. A WebSocket upgrade requires an allowed host and the watch token or the control token. If the request includes `Origin`, the server also checks it.
 
 The shared HTTP listener uses the [nginx 1.28.0 defaults](https://github.com/nginx/nginx/blob/release-1.28.0/src/http/ngx_http_core_module.c).
 It allows 60 seconds for the complete request head and 60 seconds between body reads or response writes.

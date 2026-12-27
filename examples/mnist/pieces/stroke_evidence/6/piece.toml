@@ -1,0 +1,7 @@
+name = "stroke_evidence"
+version = 6
+description = "Occlusion map with the evaluated digit, probability range, and target class from a selected result"
+hash = "sha256:adefae1d902b2035c1f6833c7aa0ba8596ed3ac1f285c80270bf3b2e3987c4b7"
+
+[ui]
+frame_ms = 16

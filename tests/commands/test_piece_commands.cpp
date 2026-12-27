@@ -87,8 +87,8 @@ TEST_CASE("pieces: piece.check binds each derive pass alone, at most 8 storage b
         "fn copy(@builtin(local_invocation_index) i: u32) {\n    part[i] = w[i];\n    workgroupBarrier();\n"
         "    row[i] = part[63u - i];\n}\n";
     r = ok(*s, "piece.check", {{"piece", shared}});
-    CHECK(r["ok"] == false);
-    CHECK(has_code(r["messages"], "program.workgroup_memory"));
+    INFO(r.dump());
+    CHECK(r["ok"] == true);
     json drawn = {{"name", "sums"},
                   {"draw",
                    {{"camera", "none"},
@@ -98,24 +98,22 @@ TEST_CASE("pieces: piece.check binds each derive pass alone, at most 8 storage b
                       {{"kind", "render"}, {"fragment", "fs"}}}}}},
                   {"files",
                    {{"draw",
-                     "var<workgroup> part: array<f32, 64>;\n@compute @workgroup_size(64)\n"
+                     "var<workgroup> part: array<f32, 4096>;\n@compute @workgroup_size(64)\n"
                      "fn sum(@builtin(local_invocation_index) i: u32) {\n    part[i] = f32(i);\n"
                      "    workgroupBarrier();\n    acc[i] = part[63u - i];\n}\n"
                      "@fragment\nfn fs(in: CaliperFullscreen) -> @location(0) vec4<f32> {\n"
                      "    return vec4<f32>(acc[0], in.uv, 1.0);\n}\n"}}}};
     r = ok(*s, "piece.check", {{"piece", drawn}});
-    CHECK(r["ok"] == false);
-    REQUIRE(has_code(r["messages"], "program.workgroup_memory"));
-    for (const json& m : r["messages"])
-        if (m["code"] == "program.workgroup_memory") CHECK(m["where"] == "draw.passes[0]");
-    // The same pass without workgroup memory checks.
-    drawn["files"]["draw"] =
-        "@compute @workgroup_size(64)\nfn sum(@builtin(local_invocation_index) i: u32) {\n    acc[i] = f32(i);\n}\n"
-        "@fragment\nfn fs(in: CaliperFullscreen) -> @location(0) vec4<f32> {\n"
-        "    return vec4<f32>(acc[0], in.uv, 1.0);\n}\n";
-    r = ok(*s, "piece.check", {{"piece", drawn}});
     INFO(r.dump());
     CHECK(r["ok"] == true);
+    // One value more is over WebGPU's maxComputeWorkgroupStorageSize of 16,384 bytes.
+    std::string& over = drawn["files"]["draw"].get_ref<std::string&>();
+    over.replace(over.find("4096"), 4, "4097");
+    r = ok(*s, "piece.check", {{"piece", drawn}});
+    CHECK(r["ok"] == false);
+    REQUIRE(has_code(r["messages"], "program.over_web_limits"));
+    for (const json& m : r["messages"])
+        if (m["code"] == "program.over_web_limits") CHECK(m["where"] == "draw.passes[0]");
 }
 
 TEST_CASE("pieces: piece.update writes the next version, and saved versions never change") {
@@ -690,7 +688,7 @@ TEST_CASE("page.snapshot refuses unreviewed or unpinned workspace files in both 
         write_text(file, blueprint::to_toml(bp));
         ok(*s, "blueprint.new");
         const PageSnapshot closed = read_page_snapshot(ok(*s, "page.snapshot", named, CommandOrigin::viewer));
-        CHECK_FALSE(closed.open_in_app);
+        CHECK_FALSE(closed.displayed);
         check_snapshot_refusal(closed, "program.needs_review");
 
         ok(*s, "instrument.open", {{"id", "field_view"}});
@@ -699,7 +697,7 @@ TEST_CASE("page.snapshot refuses unreviewed or unpinned workspace files in both 
         REQUIRE(unreviewed.deferred);
         REQUIRE(s->approve_foreign_piece("program:field", hash).ok());
         const PageSnapshot prior = read_page_snapshot(command_result_value(unreviewed));
-        CHECK(prior.open_in_app);
+        CHECK(prior.displayed);
         check_snapshot_refusal(prior, "program.needs_review");
         const PageSnapshot reviewed = read_page_snapshot(ok(*s, "page.snapshot", named, CommandOrigin::viewer));
         REQUIRE(reviewed.pieces.size() == 1);
@@ -979,14 +977,6 @@ TEST_CASE("pieces: piece.check and blueprint.validate pass the MNIST pieces and 
     for (const fs::path& dir : piece_dirs) {
         CAPTURE(dir.string());
         const json r = check_piece_json(caliper_ui::luau_checks(), load_piece_json(dir), false, nullptr);
-        // pool_and_channel_detail 5 declares a tensor input, but it has no derive or draw half to read one, and
-        // piece.check refuses that manifest. The test states the refusal, thus a corrected version fails it here.
-        if (dir.parent_path().filename() == "pool_and_channel_detail" && dir.filename() == "5") {
-            CHECK(r["ok"] == false);
-            REQUIRE(r["messages"].size() == 1);
-            CHECK(r["messages"][0]["where"] == "inputs[0].kind");
-            continue;
-        }
         CHECK_MESSAGE(r["ok"] == true, r["messages"].dump());
         CHECK_MESSAGE(r["messages"].empty(), r["messages"].dump());
     }

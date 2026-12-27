@@ -13,7 +13,7 @@ Follow these steps to add a standalone library piece:
 1. Create `src/compute/programs/library/pieces/<name>/1/piece.toml` with `version = 1` and valid manifest keys.
 2. Add `derive.wgsl`, `draw.wgsl`, or both, plus optional helper functions in `common.wgsl`.
 3. Reconfigure and build the native target to embed the new folder through `programs_text.cmake`.
-4. Run `python3 tools/build_wasm.py` to rebuild WebAssembly views in `sdk/python/caliper/_web/`.
+4. Run `python3 tools/package/build_wasm.py` to rebuild WebAssembly views in `sdk/python/caliper/_web/`.
 5. Run the manifest, native GPU runtime, and browser parity test suites.
 
 `library_piece()` in `src/runtime/draw/library_pieces.cpp` loads only version 1 manifests whose path equals `pieces/<name>/1`. It skips any other version number or folder mismatch at lookup time.
@@ -35,13 +35,14 @@ Every piece manifest and shader module passes strict validation in `src/compute/
 
 Layout fields accept only seven aligned WGSL types: `f32`, `i32`, `u32`, `vec2<f32>`, `vec4<f32>`, `vec2<u32>`, and `vec4<u32>`. Non-draw buffer elements also accept narrow `u8` and `u16` values, which generate checked `<id>_at()` accessors. The validator refuses `vec3` in all layouts because its alignment differs from its byte size.
 
-Reflection checks in `src/compute/programs/piece_reflection.cpp` refuse `var<workgroup>` with `program.workgroup_memory` because Metal compute passes allocate no threadgroup memory for pieces. `check_source()` in `src/compute/programs/sandbox.cpp` refuses `enable`, `requires`, and `diagnostic`, and no entry point may take the name `main`. During draw composition, `blank_other_entries()` in `src/compute/programs/compose_draw.cpp` replaces unrelated entry points with spaces and keeps line numbers intact. As a result, a compute entry that writes a `[[draw.buffers]]` binding does not break compilation of a read-only render pass.
+`check_source()` in `src/compute/programs/sandbox.cpp` refuses `enable`, `requires`, and `diagnostic`, and no entry point may take the name `main`. During draw composition, `blank_other_entries()` in `src/compute/programs/compose_draw.cpp` replaces unrelated entry points with spaces and keeps line numbers intact. As a result, a compute entry that writes a `[[draw.buffers]]` binding does not break compilation of a read-only render pass.
 
 | Limit Category | Source Constant or Check | Enforced Cap |
 |---|---|---|
 | Storage buffers per draw stage | `check_web_limits()` | 8 total (7 piece buffers plus `caliper_selection`) |
 | Sampled textures per draw pass | `check_web_limits()` | 16 total (with `caliper_colormaps` and read targets) |
 | Workgroup invocations and axes | `piece_reflection.cpp` | 256 invocations, max `(256, 256, 64)` per axis |
+| Workgroup memory per compute pass | `piece_reflection.cpp` | 16,384 bytes of `var<workgroup>` |
 | Dispatch workgroups per axis | `kWorkgroupsMax` | 65,535 per dimension |
 | Private resource or draw buffer | `kResourceBytesMax` | 64 MiB |
 | Published buffer resource | `kPublishedResourceBytesMax` | 128 MiB |

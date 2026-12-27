@@ -2,12 +2,15 @@
 // The command owns its resources. The signal handler can stop the active hub.
 #include "cli/cli.h"
 #include "cli/new_template.h"
+#include "core/platform/signal_handler.h"
 #include "protocol/caliper_versions.gen.h"
 #include "protocol/net/hub.h"
 #include "protocol/net/json.h"
+#include "protocol/net/wire.h"
 #include <atomic>
 #include <iterator>
 #include <cctype>
+#include <cerrno>
 #include <chrono>
 #include <csignal>
 #include <cstdint>
@@ -609,15 +612,21 @@ std::atomic<caliper_net::Hub*>& serving_hub() {
     static std::atomic<caliper_net::Hub*> hub{nullptr};
     return hub;
 }
+static_assert(std::atomic<caliper_net::Hub*>::is_always_lock_free, "a signal handler reads the hub");
 extern "C" void caliper_serve_on_signal(int) {
+    // Hub::stop() sends a byte, and a refused send changes the errno of the interrupted code.
+    const int error = errno;
     if (caliper_net::Hub* h = serving_hub().load()) h->stop();
+    errno = error;
 }
 
 } // namespace cli_detail
 
 // Runs the hub until SIGINT or SIGTERM. Prints the viewer link and the
 // producer address, writes the hub file (0600) for producers on this machine
-// and removes it on the way out.
+// and removes it on the way out. Other tools can read the output. Thus the
+// printed link has a token of its own, which gives the right to watch only.
+// The full token is in the hub file and in the file of --token-file.
 int run_serve(const CommandLine& cl, const CliContext& ctx, std::ostream& out,
                      std::ostream& err) {
     caliper_net::HubOptions o;
@@ -625,6 +634,7 @@ int run_serve(const CommandLine& cl, const CliContext& ctx, std::ostream& out,
     o.allow_control = cl.allow_control;
     o.assets_dir = cl.assets_dir;
     o.software_version = ctx.caps.version;
+    std::string watch;   // the token of the printed link, "" with --token-file, which prints none
     if (!cl.token_file.empty()) {
         std::string why;
         if (!caliper_net::read_token_file(cl.token_file, &o.token, &why)) {
@@ -633,6 +643,14 @@ int run_serve(const CommandLine& cl, const CliContext& ctx, std::ostream& out,
         }
     } else {
         o.token = caliper_net::random_token();
+        watch = caliper_net::random_token();
+        o.stream_access = [full = o.token, watch](const std::string& t) {
+            using Access = caliper_net::HubOptions::StreamAccess;
+            // Both are compared, in constant time each, whichever matches.
+            const bool is_full = caliper_net::wire::token_equal(t, full);
+            const bool is_watch = caliper_net::wire::token_equal(t, watch);
+            return is_full ? Access::kFull : is_watch ? Access::kWatch : Access::kRefused;
+        };
     }
     o.log = [&out](const std::string& line) { out << line << std::endl; };
     caliper_net::Hub hub(o);
@@ -644,32 +662,44 @@ int run_serve(const CommandLine& cl, const CliContext& ctx, std::ostream& out,
                    "for any free port\n";
         return 1;
     }
+    // The signals stop the hub from before its file exists until the file is gone. A reader can answer
+    // the last line below at once, and a stop before run() ends run() at its start.
+    cli_detail::serving_hub().store(&hub);
+    const auto old_int = caliper::platform::set_signal_handler(SIGINT, cli_detail::caliper_serve_on_signal);
+    const auto old_term = caliper::platform::set_signal_handler(SIGTERM, cli_detail::caliper_serve_on_signal);
     std::string hub_text;
     if (!ctx.hub_file.empty()) {
         const long pid = caliper::platform::process_id();
         hub_text = caliper_net::hub_file_text(hub.port(), hub.token(), pid);
         if (!caliper_net::write_hub_file(ctx.hub_file, hub_text, &why)) {
-            err << "caliper: " << why << "; producers must be given the hub's address\n";
+            // Without a token file, the full token is then in no place that a producer can read.
+            if (watch.empty()) err << "caliper: " << why << "; producers must be given the hub's address\n";
+            else err << "caliper: " << why << ". No producer can connect without the hub file. "
+                        "Start the hub with --token-file <file>.\n";
             hub_text.clear();
         }
     }
-    out << "viewers   " << hub.viewer_url() << "\n";
+    // A token goes to standard output only when the person gave no file for it.
+    out << "viewers   http://127.0.0.1:" << hub.port() << "/";
+    if (!watch.empty()) out << "?" CALIPER_NET_TOKEN_PARAM "=" << watch << "\n";
+    else if (!hub_text.empty()) out << " (the link is url in " << ctx.hub_file << ")\n";
+    else out << " (the token is in " << cl.token_file << ")\n";
     out << "producers " << hub.stream_url();
     if (!hub_text.empty()) out << " (address and token in " << ctx.hub_file << ")";
     out << "\n";
     if (!cl.assets_dir.empty()) out << "serving the viewer page from " << cl.assets_dir << "\n";
-    out << (cl.allow_control ? "controls are forwarded to the scripts (--allow-control)\n"
-                             : "controls are not forwarded; start with --allow-control to allow them\n");
+    // The line names the place of the full token, because only a viewer with that token can control.
+    if (!cl.allow_control) out << "controls are not forwarded; start with --allow-control to allow them\n";
+    else if (!hub_text.empty()) out << "controls from the link in " << ctx.hub_file << " are forwarded to the scripts (--allow-control)\n";
+    else if (watch.empty()) out << "controls from a link with the token in " << cl.token_file << " are forwarded to the scripts (--allow-control)\n";
+    else out << "controls are not forwarded, because no hub file holds the link that can control\n";
     out << "stop with Ctrl-C" << std::endl;
 
-    cli_detail::serving_hub().store(&hub);
-    auto old_int = std::signal(SIGINT, cli_detail::caliper_serve_on_signal);
-    auto old_term = std::signal(SIGTERM, cli_detail::caliper_serve_on_signal);
     hub.run();
-    std::signal(SIGINT, old_int);
-    std::signal(SIGTERM, old_term);
-    cli_detail::serving_hub().store(nullptr);
     if (!hub_text.empty()) caliper_net::remove_hub_file(ctx.hub_file, hub_text);
+    caliper::platform::restore_signal_action(old_int);
+    caliper::platform::restore_signal_action(old_term);
+    cli_detail::serving_hub().store(nullptr);
     out << "hub stopped" << std::endl;
     return 0;
 }

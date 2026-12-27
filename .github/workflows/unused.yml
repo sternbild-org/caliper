@@ -15,9 +15,20 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  queue:
+    # Only the push can reuse a result. Reviews and merge groups keep the required check.
+    if: github.event_name == 'push'
+    permissions:
+      contents: read  # The scope job checks out the caller's revision.
+      actions: read  # GitHub Actions REST requires read access to verify the merge group.
+    uses: ./.github/workflows/queue.yml
+
   # A docs-only change cannot change which target holds a source file, thus it
   # needs no native runner. The checker that Build also calls holds the path rule.
   scope:
+    needs: queue
+    # GitHub skips dependents of skipped jobs by default. Only a verified push can omit this check.
+    if: ${{ !cancelled() && needs.queue.outputs.passed != 'true' }}
     name: unused-scope
     runs-on: ubuntu-latest
     outputs:
@@ -34,7 +45,8 @@ jobs:
         run: |
           # The checker comes from the event base, thus a change cannot select its own jobs.
           # An empty revision would read the checker of the change from the index.
-          result="$(git show "${BASE_SHA:?Missing event base}:tools/sanitizer_expectations.py" | python3 - --check-pr-paths "$BASE_SHA" HEAD)"
+          checker="$(git ls-tree -r --name-only "${BASE_SHA:?Missing event base}" -- tools | grep '/sanitizer_expectations\.py$')"
+          result="$(git show "${BASE_SHA:?Missing event base}:${checker:?Missing sanitizer_expectations.py in event base}" | python3 - --check-pr-paths "$BASE_SHA" HEAD)"
           case "$result" in
             native=true|native=false) echo "$result" >> "$GITHUB_OUTPUT" ;;
             *) echo "::error::Invalid result from the path check."; exit 1 ;;
@@ -44,7 +56,9 @@ jobs:
   # target members after CMake resolves paths, variables and conditions.
   sources:
     needs: scope
-    if: needs.scope.outputs.native == 'true'
+    # On a review and in a merge group, queue skips. GitHub applies a skip to the whole chain, thus this job and
+    # membership state their own conditions.
+    if: ${{ !cancelled() && needs.scope.outputs.native == 'true' }}
     strategy:
       matrix:
         os: [macos-15, ubuntu-24.04-arm, windows-latest]
@@ -85,17 +99,18 @@ jobs:
           opts=(-DCALIPER_WITH_BUILDER=ON)
           if [[ "$RUNNER_OS" == Linux ]]; then opts+=(-DCALIPER_TEST_VULKAN_CUDA=ON); fi
           cmake --preset release-notorch -B build/native "${opts[@]}"
-          python tools/check_cmake_membership.py --build build/native > "$RUNNER_OS.txt"
+          python tools/ci/check_cmake_membership.py --build build/native > "$RUNNER_OS.txt"
           if [[ "$RUNNER_OS" == Linux ]]; then
             # A build without Vulkan selects the renderer fallback. A build
             # without Secret Service selects the unavailable key store.
             cmake --preset release-notorch -B build/native -DCALIPER_WITH_BUILDER=ON \
               -DCALIPER_WITH_VULKAN=OFF -DCALIPER_TEST_VULKAN_CUDA=OFF -DCALIPER_WITH_SECRET_SERVICE=OFF
-            python tools/check_cmake_membership.py --build build/native >> "$RUNNER_OS.txt"
+            python tools/ci/check_cmake_membership.py --build build/native >> "$RUNNER_OS.txt"
           fi
       # The browser has a separate CMake project. Configure it once with
       # the compiler that produces the WebAssembly views.
-      - if: runner.os == 'macOS'
+      - id: emsdk
+        if: runner.os == 'macOS'
         uses: ./.github/actions/main-cache
         with:
           path: ~/emsdk
@@ -110,13 +125,19 @@ jobs:
           mkdir -p build/web/.cmake/api/v1/query
           touch build/web/.cmake/api/v1/query/codemodel-v2
           emcmake cmake -G Ninja -S web/wasm -B build/web
-          python tools/check_cmake_membership.py --build build/web >> "$RUNNER_OS.txt"
+          python tools/ci/check_cmake_membership.py --build build/web >> "$RUNNER_OS.txt"
       - uses: actions/upload-artifact@v7
         with:
           name: members-${{ runner.os }}
           retention-days: 1  # Only the membership job of this run reads the lists.
           path: ${{ runner.os }}.txt
           if-no-files-found: error
+      # main-cache requests a handoff only for a queue miss after the job populates the cache.
+      - if: steps.emsdk.outputs.handoff-key != ''
+        uses: ./.github/actions/save-cache
+        with:
+          key: ${{ steps.emsdk.outputs.handoff-key }}
+          path: ${{ steps.emsdk.outputs.path }}
       - uses: ./.github/actions/native-sources
         with:
           mode: save
@@ -124,6 +145,7 @@ jobs:
   # GitHub skips this job when it skips the sources job.
   membership:
     needs: sources
+    if: ${{ !cancelled() && needs.sources.result == 'success' }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -138,10 +160,13 @@ jobs:
       - name: CMake Membership
         run: |
           python tests/commands/tools/test_cmake_membership.py
-          python tools/check_cmake_membership.py --check members/{Linux,macOS,Windows}.txt
+          python tools/ci/check_cmake_membership.py --check members/{Linux,macOS,Windows}.txt
 
   # This job runs for each change, because the documentation folders also hold Python files.
   unused:
+    needs: queue
+    # GitHub skips dependents of skipped jobs by default. Only a verified push can omit this check.
+    if: ${{ !cancelled() && needs.queue.outputs.passed != 'true' }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -151,7 +176,7 @@ jobs:
       - name: Vulture
         run: |
           python -m pip install --group unused
-          python tools/check_unused_python.py
+          python tools/ci/check_unused_python.py
       - uses: actions/setup-node@v7
         with:
           node-version: '26'  # Match the compiler and test environment of Caliper JS.

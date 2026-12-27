@@ -8,7 +8,7 @@ A custom HTML page can display live views and session controls directly from `ca
 
 ## Script Import and Elements
 
-Load `caliper-view.js` as an ES module from the stream server or from your own static asset folder. That module registers `<caliper-view>` and `<caliper-controls>` automatically.
+Load `caliper-view.js` as an ES module from the stream server or from your own static asset folder. That module registers `<caliper-view>` and `<caliper-controls>` automatically. The token of the link that `caliper.serve()` prints lets the page watch. For the controls, use the token of the [control link](../python/stream-links.md#rights-of-a-link).
 
 ```html
 <!doctype html>
@@ -89,7 +89,26 @@ controls.addEventListener('caliper-controls-change', (e) => {
 });
 ```
 
-Call `view.pause()`, `view.resume()`, `view.step(1)`, `controls.setParam(name, value)`, or `controls.runAction(name)` from JavaScript to drive a controllable session. For a sent request, check the status of the final reply. A `queued` reply is intermediate. If the client refuses the request before it can send it, the result is `null`. The client can combine rapid changes to one parameter. Wait for the reply to one change before you send the next if you need a result for each.
+## Run Control Replies
+
+Use `view.pause()`, `view.resume()` or `view.step(1)` to control the run. Use `controls.setParam(name, value)` for a parameter and `controls.runAction(name)` for an action.
+
+Each method returns a promise. A result of `null` means that the client could not send the request. A refusal from the producer or a lost connection gives a final reply with the status `error`. Only `ok` means success.
+
+The `caliper-reply` event can report `queued` before an action ends. The promise waits for the final reply. This example uses a script that provides the action `save checkpoint`.
+
+```js
+async function saveCheckpoint(controls) {
+  const reply = await controls.runAction('save checkpoint');
+  if (reply === null) return null;
+  if (reply.status !== 'ok') {
+    throw new Error(reply.error?.message ?? reply.error?.code ?? 'The checkpoint failed.');
+  }
+  return reply.message;
+}
+```
+
+The client can combine rapid edits to one parameter. Each call receives a result. If a new edit replaces an unsent edit, both calls receive the final reply for the new value. If the connection closes first, each pending call receives an error with the code `not_attached`.
 
 ## Data View Selection and Renderer Overrides
 

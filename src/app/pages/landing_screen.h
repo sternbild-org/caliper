@@ -36,6 +36,7 @@
 #include "app/platform/folder_picker.h"
 #include "app/pages/recent_workspaces.h"
 #include "protocol/caliper_versions.gen.h"
+#include "runtime/ui/window_bars.h"
 
 #include <cstddef>
 #include <cstdint>
@@ -425,9 +426,9 @@ private:
 };
 
 // Status-bar items every page shares (VS Code status bar): the backend,
-// uppercased, then the device name. Call between sternbild::status_bar_begin()
-// and status_bar_end(); page-specific items follow.
-void draw_host_status_items(const char* renderer_name);
+// uppercased, then the device name, the flag and the note below. The items of
+// the page follow.
+std::vector<caliper_ui::StatusItem> host_status_items(const char* renderer_name);
 // A fact of the app's that every page's status bar shows after the machine,
 // such as the address of Caliper API while it runs; "" shows nothing.
 void set_host_status_note(std::function<std::string()> note);

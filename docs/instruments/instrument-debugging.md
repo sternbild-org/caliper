@@ -24,7 +24,7 @@ During a resize, the app shows the loading bar until it has a complete frame at 
 
 When you return Home, the Inspector shows `CLOSING` until the child finishes cleanup. The app also waits for cleanup when you quit. If you switch workspaces during cleanup, the Inspector still lists the closing process. Select **Stop** there if cleanup stalls.
 
-The `app.stop_instrument` command stops the process for the specified manifest ID. The first stop closes the frame socket for writes. This asks the child to run its cleanup. A second stop during cleanup kills the child if it still runs. If its page is open, the app shows the fault card. If you view another page, that page stays open. The command uses the run permission and has no undo step. The `app.launch` command can restart the instrument after a process fault. It reports `PENDING` until the first complete frame arrives.
+The `app.stop_instrument` command stops the process for the specified manifest ID. The first stop closes the frame socket for writes. This asks the child to run its cleanup. A second stop during cleanup kills the child if it still runs. If its page is open, the app shows the fault card. If you view another page, that page stays open. The command uses the run permission and has no undo step. The `app.launch` command can restart the instrument after a process fault. From an agent, this launch [waits for your card](../agents/http-api.md#post-v0instrumentsidlaunch), because it starts the library again. It reports `PENDING` until the first complete frame arrives.
 
 ## Debugger Attachment
 
@@ -64,7 +64,7 @@ bool on_init(caliper::Host& host) override {
 }
 ```
 
-Host logging goes to the same sink as the diagnostics of Caliper App, which are the launch console and the dev-mode tail. On macOS, the log proxy sends each line from the instrument host to the app. Each message carries the instrument's identity. Logging keeps working when the dylib's stdio has no terminal, as in a bundled app. Declare `caliper.log.v1` in the `required` list of your manifest, as the Hello World instrument does.
+Host logging goes to the same sink as the diagnostics of Caliper App, which are the launch console and the dev-mode tail. On macOS and on Linux with Vulkan, the log proxy sends each line from the instrument host to the app. The app writes the manifest ID of the instrument before the text, as in `[ai.caliperapp.hello-world] hello_world.on_init`. Logging keeps working when the dylib's stdio has no terminal, as in a bundled app. Declare `caliper.log.v1` in the `required` list of your manifest, as the Hello World instrument does.
 
 When the loader turns an instrument away, the diagnostic is on the **landing screen** and not in the console. The instrument's row in the Instruments section shows its status: `REFUSED`, `FAILED` or `QUARANTINED`. When you select the row, the Inspector shows the reason under Status and beside the disabled **Launch** button (see [Refusal Messages](../reference/refusal-messages.md)). The reason is one of these:
 
@@ -73,7 +73,7 @@ When the loader turns an instrument away, the diagnostic is on the **landing scr
 - An unmet required service
 - An Instrument ABI epoch mismatch
 
-The same rows name the fault for instruments that crashed and were quarantined. The Event Log shows each `launch failed` and `quarantined` event with the instrument's name. If an instrument does not appear at all, run `caliper check` on its folder. It lists every manifest there, with the status and reason that Caliper App gives, and opens no window ([Instrument Commands](../reference/instrument-commands.md#caliper-check)).
+The same rows name the fault for instruments that crashed and were quarantined. The Event Log shows each `launch failed` and `QUARANTINED` event with the instrument's name. If an instrument does not appear at all, run `caliper check` on its folder. It lists every manifest there, with the status and reason that Caliper App gives, and opens no window ([Instrument Commands](../reference/instrument-commands.md#caliper-check)).
 
 A background job that faults or throws prints one line on the stderr of its host, for example `[jobs] job #3 "train" failed: SIGSEGV (invalid memory access)`. The instrument host inherits the app's stderr on macOS. The jobs tray marks the job `FAILED` with the reason until you press `clear finished`. Activity logs a `job failed` row. If an entry point of the instrument submitted the job, the loader also quarantines the instrument. The status then reads `crashed in background job "train": <reason>` (see [`caliper.jobs.v1`](services/caliper-jobs-v1.md)).
 

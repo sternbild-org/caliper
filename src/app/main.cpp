@@ -11,6 +11,7 @@
 #include "protocol/base/app_paths.h"
 #include "protocol/env_gen.h"
 #include "runtime/instrument_host/negotiation.h"
+#include "runtime/live/stream_url.h"
 #include <csignal>
 #include <cstdio>
 #include <cstdlib>
@@ -86,7 +87,11 @@ int main(int argc, char** argv) {
     }
 
     if (cl.url == "-") {
-        if (const int status = caliper_host::read_stream_link(cl.url)) return status;
+        std::string error;
+        if (!caliper_live::read_stream_url(std::cin, caliper_host::input_is_terminal(), &cl.url, &error)) {
+            std::fprintf(stderr, "caliper: %s\n", error.c_str());
+            return 2;
+        }
     }
 
     std::cout << "=== " << caliper_names::kProductAppTitle << " ===" << std::endl;
@@ -113,7 +118,7 @@ int main(int argc, char** argv) {
     // hidden app takes Ctrl+C.
     const caliper_host::SignalStop stop(hidden ? std::vector<int>{SIGTERM, SIGINT} : std::vector<int>{SIGTERM});
     app.start_session(cl);
-    if (caliper_host::api_wanted(cl)) app.start_api(cl);
+    if (caliper_host::api_wanted(cl)) app.start_api(cl, caliper_host::AppApi::StartedBy::person);
     if (!cl.url.empty()) app.attach_at_start(cl.url);
 
     app.run(stop.request());

@@ -47,14 +47,14 @@ For offline tests without downloads, `load_backend("tiny-lm")`, `make_tiny_backe
 
 Caliper resolves feature summaries, promoted tokens, and ranked 33-token activation windows through two interchangeable index classes:
 
-- **`FeatureIndex`** reads `index.json` as text and maps `table.npy`, `counts.npy` and the nonempty binary files `tokens.bin` and `documents.bin` for read access. It validates dimensions against `dictionary.metadata` and serves `show()` and `examples()` with zero model forward passes. `FeatureIndex.resolve(path)` checks an explicit index directory, a nested `<dictionary>/index` folder, and a local sibling `<dictionary>/../index` folder in that order.
+- **`FeatureIndex`** reads `index.json` as text and maps `table.npy`, `counts.npy` and the nonempty binary files `tokens.bin` and `documents.bin` for read access. It validates dimensions against `dictionary.metadata` and serves `show()` with zero model forward passes. On a cache miss with indexed windows, `examples()` runs one forward pass over those windows to compute per-token activations. `FeatureIndex.resolve(path)` checks an explicit index directory, a nested `<dictionary>/index` folder, and a local sibling `<dictionary>/../index` folder in that order.
 - **`LiveFeatureIndex`:** Runs with zero disk index. With `allow_online=True` and a `neuronpedia_id`, it can fetch Neuronpedia examples unless `CALIPER_AGENT_OFFLINE=1`. Offline or on unindexed transcoders, it scans recorded prompts with a bounded min-heap, zeros BOS positions, and ranks up to 16 top 33-token windows in memory.
 
 For each of up to 16 ranked windows, the service selects valid tokens at indices 4 through 28. It publishes the results in the five `live:examples.*` tensors for `token_strip@1` ([Example Panel Bindings](../agents/interpretation.md#example-panel-bindings)).
 
 ## Attribution Graphs and Publication
 
-`Tracer(model, tokenizer, dictionary, backend=backend)` computes pruned attribution circuits for prompts up to 32 tokens (including BOS, with longer inputs refused rather than truncated). `Tracer.trace(prompt)` runs `circuit_tracer.attribute`, moves graph data to CPU, runs `prune_graph`, and wraps the result in a `Graph`. Default thresholds keep up to 10 logit targets (`desired_logit_prob=0.95`), up to 5,000 feature targets, `node_threshold=0.7`, and `edge_threshold=0.9`. Passing `show_more=True` relaxes pruning to `0.78` and `0.93`. `Tracer` maintains a 16-entry cache keyed by prompt, active interventions, thresholds, and label index identity.
+`Tracer(model, tokenizer, dictionary, backend=backend)` computes pruned attribution circuits for prompts up to 32 tokens (including BOS, with longer inputs refused rather than truncated). `Tracer.trace(prompt)` runs `circuit_tracer.attribute`, moves graph data to CPU, runs `prune_graph`, and wraps the result in a `Graph`. Default settings keep up to 10 logit targets (`desired_logit_prob=0.95`), up to 5,000 feature targets, `node_threshold=0.8`, and `edge_threshold=0.98`. These pruning defaults come from the attribution trace command in `registry/commands.toml`, and callers pass explicit thresholds for another graph. `Tracer` maintains a 16-entry cache keyed by prompt, active interventions, thresholds, and label index identity.
 
 `Graph.publish()` uses `_publish_many` to publish the fixed-capacity `live:trace.*` tensors as a group.
 

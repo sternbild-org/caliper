@@ -1647,24 +1647,15 @@ void draw_ui_loading_state(ImVec2 rect_min, ImVec2 rect_max,
         caliper_host::ViewLoading::note_panel_loading_surface();
         return;
     }
-    if (!caliper_host::ViewLoading::project()) {
-        if (const auto action = caliper_host::run_action(caliper_host::LoadingRun::state())) {
-            draw_load_surface(rect_min, rect_max, *action, look);
-            return;
-        }
+    // A run that starts can compile the panel's programs, and the panel then shows that work.
+    const auto text = caliper::panel_wait_text(gate, caliper_host::LoadingRun::attached(), caliper_host::LoadingRun::state());
+    if (text && (text->run || !active_launch)) {
+        draw_load_surface(rect_min, rect_max, {text->title, text->detail, 0, 0, false, true}, look);
+        return;
     }
-    if (gate.unavailable) {
-        // The page's run decides what a source without data means: a run to wait for, or a run that ended without it.
-        if (!active_launch) {
-            draw_load_surface(rect_min, rect_max,
-                              {caliper::source_gate_title(gate, phase), caliper::source_gate_detail(gate, phase), 0, 0, false, true},
-                              look);
-            return;
-        }
-        if (caliper_host::ViewLoading::project()) {
-            caliper_host::ViewLoading::note_panel_loading_surface();
-            return;
-        }
+    if (gate.unavailable && caliper_host::ViewLoading::project()) {
+        caliper_host::ViewLoading::note_panel_loading_surface();
+        return;
     }
     // Standalone gates (including WebAssembly mounts) live in their panel's ImGui window.
     ImGuiStorage* store = ImGui::GetStateStorage();
@@ -2391,8 +2382,7 @@ struct UiPanelHost::Impl {
 
         double deadline();
         bool pressed() const;
-        void control(ImVec2 min, ImVec2 max, const UiLookColors& look, UiPanelDrawOutput& out,
-                     std::optional<float> close_left = {});
+        void control(ImVec2 min, ImVec2 max, const UiLookColors& look, UiPanelDrawOutput& out);
     };
     std::unique_ptr<Browser> browser;
     void discard_browser_work();
@@ -2753,8 +2743,7 @@ bool UiPanelHost::Impl::Browser::pressed() const {
     return true;
 }
 
-void UiPanelHost::Impl::Browser::control(ImVec2 min, ImVec2 max, const UiLookColors& look, UiPanelDrawOutput& out,
-                                         std::optional<float> close_left) {
+void UiPanelHost::Impl::Browser::control(ImVec2 min, ImVec2 max, const UiLookColors& look, UiPanelDrawOutput& out) {
     out.running = out.held_mark = !stopped;
     out.stopped = stopped;
     if (!stopped) out.elapsed_ms = caliper_ui::elapsed_ms() - started_ms;
@@ -2767,13 +2756,6 @@ void UiPanelHost::Impl::Browser::control(ImVec2 min, ImVec2 max, const UiLookCol
     const float pad = style.FramePadding.x;
     const float height = ImGui::GetFrameHeight();
     const float width = ImGui::CalcTextSize(action).x + 2 * pad;
-    if (close_left) {
-        const float right = std::min(max.x, *close_left);
-        if (right - min.x >= width + pad) {
-            max.x = right;
-            out.browser_close_reserved = true;
-        }
-    }
     const float left = std::max(min.x, max.x - width - pad);
     const float top = min.y + std::max(0.f, (std::min(max.y - min.y, height + 2 * pad) - height) / 2);
     button = ImRect(left, top, std::min(max.x, left + width), top + height);
@@ -3155,20 +3137,14 @@ UiPanelDrawOutput UiPanelHost::draw(
             return;
         }
         auto bounds = body_clip;
-        std::optional<float> close_left;
         const auto& panel = *ImGui::GetCurrentWindow();
         if (content_min.y - panel.Pos.y >= ImGui::GetFrameHeight()) {
             ImRect strip(panel.Pos, ImVec2(panel.Pos.x + panel.Size.x, content_min.y));
-            // Close occupies a square at the right edge of the unclipped title strip.
-            const float close_x = strip.Max.x - strip.GetHeight();
             strip.ClipWith(panel.OuterRectClipped);
-            if (strip.GetHeight() >= ImGui::GetFrameHeight()) {
-                bounds = strip;
-                close_left = close_x;
-            }
+            if (strip.GetHeight() >= ImGui::GetFrameHeight()) bounds = strip;
         }
         if (!host_child->Hidden && bounds.GetWidth() > 0.0f && bounds.GetHeight() > 0.0f)
-            browser->control(bounds.Min, bounds.Max, look, out, close_left);
+            browser->control(bounds.Min, bounds.Max, look, out);
         else {
             browser->control_frame = -1;
             out.running = out.held_mark = !browser->stopped;
@@ -3226,6 +3202,7 @@ UiPanelDrawOutput UiPanelHost::draw(
             impl_->shown_input.reset();
             impl_->shown_scene_sources.reset();
             impl_->shown_step.reset();
+            out.shown_step.reset();
             impl_->input.release();
         }
         out.widgets.clear();
@@ -3380,25 +3357,10 @@ UiPanelDrawOutput UiPanelHost::draw(
         if (adjusted_input->height <= 0.0f) adjusted_input->height = size.y;
         const UiFrameInput* source_input = &input;
         if (!out.source_gate.complete()) {
-            // Controls use the complete displayed snapshot while newer sources wait.
             waiting_gate = out.source_gate;
             source_input = impl_->shown_input.get();
-            adjusted_input->series = source_input->series;
-            adjusted_input->tensors = source_input->tensors;
-            adjusted_input->tables = source_input->tables;
-            adjusted_input->resources = source_input->resources;
-            adjusted_input->raw_sources = source_input->raw_sources;
-            adjusted_input->source_resolver = {};
-            adjusted_input->step = source_input->step;
-            adjusted_input->source_revision = source_input->source_revision;
-            adjusted_input->bound_sources = source_input->bound_sources;
+            keep_shown_sources(*adjusted_input, *source_input);
             bound_sources = adjusted_input->bound_sources;
-            if (!input.cursor.live) {
-                // The script reads the step of the displayed snapshot, and the sliders keep the step of the person.
-                if (!adjusted_input->page_cursor) adjusted_input->page_cursor = input.cursor;
-                adjusted_input->cursor.step = source_input->cursor.step;
-                adjusted_input->cursor.live = source_input->cursor.live;
-            }
             out.source_gate = check_sources();
         }
         if (impl_->active_scan.active() && (!impl_->active_scan.reads(ui_cursor_step(*adjusted_input)) ||

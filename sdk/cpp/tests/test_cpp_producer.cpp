@@ -150,7 +150,7 @@ TEST_CASE("lazy GPU producer loads on PROGRAM, executes WGSL confusion kernel ov
     CHECK_FALSE(sess.producer_loaded());
 
     caliper_test::TestViewer viewer;
-    REQUIRE(viewer.connect(sess.stream_url()));
+    REQUIRE(viewer.connect(caliper::detail::control_stream_url(sess)));
     wire::Views init_views;
     REQUIRE(viewer.wait_for<wire::Views>(&init_views));
 

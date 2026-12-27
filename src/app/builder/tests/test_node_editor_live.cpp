@@ -177,12 +177,14 @@ private:
 
 class FakeProgramHost final : public cb::ProgramHost {
 public:
-    void reconcile(const blueprint::Blueprint& bp) override {
+    cb::ShownPrograms show(std::vector<cb::HostedInstrument> shown) override {
         std::lock_guard<std::mutex> lock(mu_);
         ++reconcile_calls;
-        last_blueprint = bp;
+        last_blueprint = std::move(shown.front().blueprint);
+        return {};
     }
 
+    std::vector<cb::ProgramStatus> status(const std::string&) const override { return status(); }
     std::vector<cb::ProgramStatus> status() const override {
         std::lock_guard<std::mutex> lock(mu_);
         return statuses;

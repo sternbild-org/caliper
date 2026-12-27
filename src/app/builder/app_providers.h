@@ -27,6 +27,7 @@ namespace caliper_runner { class ModelRunner; }
 namespace caliper_host {
 
 class AppSession;
+class LiveCatalog;
 struct MetricsRunSnapshot;
 
 class AppProviders {
@@ -41,8 +42,10 @@ public:
     void frame(AppSession& session, const caliper_live::Attachment& live,
                const caliper_live::AppProgramHost& programs);
     void close(AppSession& session);
+    // Selects the run of an attachment that opens now. For a stream without a managed run, `stream` is its link
+    // (LiveCatalog::connect).
     void connect(AppSession& session, caliper_live::Attachment& live,
-                 caliper_live::AppProgramHost& programs, const std::string& run);
+                 caliper_live::AppProgramHost& programs, const std::string& run, const std::string& stream = {});
     void detach(caliper_live::Attachment& live);
     void refresh_retention(caliper_live::AppProgramHost& programs);
     void restore(const std::string& run);
@@ -51,6 +54,8 @@ public:
     // empty for any other source and for a view whose axes carry none.
     std::vector<std::string> dim_names(const std::string& catalog_id) const;
     std::shared_ptr<const MetricsRunSnapshot> metrics_runs() const;
+    // The live views as the last frame() copied them. Null without a session.
+    const LiveCatalog* live_views() const;
 
     struct Impl;
 

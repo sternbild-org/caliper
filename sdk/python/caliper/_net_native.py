@@ -253,7 +253,8 @@ class _NativeProducer(_Producer):
             busy = len(ring.pending) > 0
         self._send_replay_failures()
         for p in ready:
-            self.deliver(p)
+            with ring.sending(p.by_pass):
+                self.deliver(p)
         sc = ring.__dict__.get("scenes")                            # 3.2 draft: scene messages
         if sc is not None:
             if sc.pump():
@@ -284,14 +285,15 @@ class _NativeProducer(_Producer):
                 if not item.ready():
                     busy = True
                     break
-                c_stamps = array.array("q")
-                for cnt, step, wall in item.stamps:
-                    if cnt == 1:
-                        c_stamps.extend((step, wall))
-                    else:
-                        c_stamps.extend((step, wall) * cnt)
-                s_ptr = c_stamps.buffer_info()[0] if c_stamps else 0
-                self.nio.series_append(st.name, item.buf.data_ptr(), item.n, item.stamp_ns, s_ptr)
+                with self.ring.sending(item.by_pass):
+                    c_stamps = array.array("q")
+                    for cnt, step, wall in item.stamps:
+                        if cnt == 1:
+                            c_stamps.extend((step, wall))
+                        else:
+                            c_stamps.extend((step, wall) * cnt)
+                    s_ptr = c_stamps.buffer_info()[0] if c_stamps else 0
+                    self.nio.series_append(st.name, item.buf.data_ptr(), item.n, item.stamp_ns, s_ptr)
                 if len(st.pool) < 4:
                     st.pool.append(item.buf)              # copied: the training thread may reuse it
             q.popleft()
@@ -352,7 +354,7 @@ class NativeServer(NetServer):
             port = int(port)
             if not 0 <= port <= 65535:
                 raise ValueError(f"port must be in 0..65535, got {port}")
-        self.token = secrets.token_urlsafe(24)
+        self._make_tokens()
         self.counters = collections.Counter()
         self._init_end()
         pid = os.getpid()
@@ -362,7 +364,7 @@ class NativeServer(NetServer):
         self.software = {"name": "caliper-python", "version": __version__, "sender": "native"}
         self._idle = True
         self.ring = _DeliveryRing(engine, wake=self._wake)
-        self.nio = _netio.Server(-1 if port is None else port, self.token,
+        self.nio = _netio.Server(-1 if port is None else port, self.token, self._control_token,
                                  _wire.canonical_json(self.identity).decode(),
                                  _wire.canonical_json(self.software).decode(), _asset_table(),
                                  MAX_CONNECTIONS, SERIES_RETAIN, int(_wire.HANDSHAKE_TIMEOUT_MS),
@@ -402,8 +404,7 @@ class NativeServer(NetServer):
 
     def _set_urls(self) -> None:
         self.port = self.nio.port
-        self.url = f"http://127.0.0.1:{self.port}/?token={self.token}"
-        self.stream_url = f"ws://127.0.0.1:{self.port}{_wire.PATH}?{_wire.TOKEN_PARAM}={self.token}"
+        self._set_links()
 
     @property
     def listening(self) -> bool:
@@ -455,14 +456,12 @@ class NativeServer(NetServer):
                 msgs = nio.control(wait)
                 ending = self._ending.is_set()
                 self._idle = False
-                t0 = time.thread_time()
                 for kind, conn, frame in msgs:
                     self._on_control(kind, conn, frame)
                 try:
                     busy = p.pump_once()
                 finally:
                     p.controls.flush()
-                self.ring.publish_s += time.thread_time() - t0   # the pump's share of the cadence
             except Exception:                         # a bug: count it, keep serving
                 self.counters["pump_errors"] += 1
                 busy = False

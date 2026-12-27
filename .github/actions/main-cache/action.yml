@@ -1,5 +1,5 @@
 name: Main Branch Cache
-description: Restore on all refs. Only a push or scheduled run on main can save after a successful job.
+description: Restore on all refs. Only a push to main can save after a successful job.
 inputs:
   path:
     description: Files or directories to cache.
@@ -9,19 +9,28 @@ inputs:
     required: true
   restore-keys:
     description: Fallback prefixes in order of preference.
+outputs:
+  handoff-key:
+    description: A queue miss needs a handoff when the job finishes.
+    # The main push already saves in the post step. A pull request cannot supply a shared archive.
+    value: ${{ github.event_name == 'merge_group' && steps.restore.outputs.cache-hit != 'true' && inputs.key || '' }}
+  path:
+    description: Preserve the restore input because GitHub includes it in the cache version.
+    value: ${{ inputs.path }}
 # Call this action directly from a workflow. A nested post-job save loses the path input.
 runs:
   using: composite
   steps:
     # GitHub lets other branches restore the default branch cache. Only trusted
     # runs can supply those archives. v6 provides the matching read-only restore.
-    - if: ${{ github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'schedule') }}
+    - if: ${{ github.ref == 'refs/heads/main' && github.event_name == 'push' }}
       uses: actions/cache@v6
       with:
         path: ${{ inputs.path }}
         key: ${{ inputs.key }}
         restore-keys: ${{ inputs.restore-keys }}
-    - if: ${{ github.ref != 'refs/heads/main' || (github.event_name != 'push' && github.event_name != 'schedule') }}
+    - id: restore
+      if: ${{ github.ref != 'refs/heads/main' || github.event_name != 'push' }}
       uses: actions/cache/restore@v6
       with:
         path: ${{ inputs.path }}

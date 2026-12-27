@@ -36,7 +36,6 @@ from __future__ import annotations
 
 import atexit
 import os
-import signal
 import sys
 import threading
 import time
@@ -44,7 +43,7 @@ import warnings
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
-from . import _env_gen
+from . import _env_gen, _platform
 
 # A process that the app's model runner started ends when the app ends, also when the app crashes
 # before the script calls watch() or param(). Without CALIPER_RUN_APP_PID nothing of this loads.
@@ -194,17 +193,12 @@ def _set_routes() -> None:
 
 
 def _update_sigterm() -> None:
-    # Only the main thread can install a Python signal handler. A script
-    # with its own handler (including SIG_IGN) owns the shutdown decision.
-    if os.name == "posix" and threading.current_thread() is threading.main_thread():
-        handler = signal.getsignal(signal.SIGTERM)
+    def active():
         # The network route stays alive through the drain after close()
         # clears the route list. A second stop must still reach it.
-        active = _routes or getattr(sys.modules.get(__name__ + "._net"), "_producer", None)
-        if active and handler == signal.SIG_DFL:
-            signal.signal(signal.SIGTERM, _terminate)
-        elif not active and handler is _terminate:
-            signal.signal(signal.SIGTERM, signal.SIG_DFL)
+        return _routes or getattr(sys.modules.get(__name__ + "._net"), "_producer", None)
+
+    _platform.update_sigterm(active, _terminate)
 
 
 def _auto_routes() -> tuple:
@@ -280,7 +274,7 @@ def _route_attached(r, name: str | None = None) -> bool:
 def _untaken(r, name: str, source) -> None:
     """Route ``r`` took no snapshot of a ``caliper.update`` call of source ``source`` of offered view
     ``name``. The network ring keeps the step of that call, one number for each view and source,
-    which the finish needs (rule G2, ``_send_final_reads``). Nothing else is kept: no tensor, no
+    which a held run needs (rule G2, ``_send_final_reads``). Nothing else is kept: no tensor, no
     clone and no getter call."""
     untaken = getattr(r.ring, "untaken", None)
     if untaken is not None:
@@ -298,9 +292,9 @@ def _took(r, name: str, source) -> None:
 
 
 def _send_final_reads() -> None:
-    """Rule G2, at the end of a run: each network route reads once each offered source that a
-    subscription selects and that the viewer does not hold at the step it belongs to, through the
-    same reduction as a pass, and sends it with that step before the run announces its finished
+    """Rule G2, when a run pauses, finishes or stops: each network route reads once each offered
+    source that a subscription selects and that the viewer does not hold at the step it belongs to,
+    through the same reduction as a pass, and sends it with that step before the run announces its
     state. A tensor source that the script updates with ``caliper.update`` belongs to the step of
     its last update, and goes out when no pass took that update. A callable source, a tensor source
     without updates and the weights of ``watch`` are live state, which belongs to the run's last
@@ -338,10 +332,10 @@ def _send_final_reads() -> None:
                 with ring.immediate_publish(step=None if step < 0 else step):
                     _dv_dispatch(e, src)
             except Exception as ex:             # noqa: BLE001 - the other sources still go out
-                warnings.warn(f"caliper: source {src!r} of view {e.name!r} could not be read at the "
-                              f"finish: {ex!r}", RuntimeWarning, stacklevel=2)
+                warnings.warn(f"caliper: source {src!r} of view {e.name!r} could not be read when "
+                              f"the run held: {ex!r}", RuntimeWarning, stacklevel=2)
         with LOCK:
-            for _, e, src in reads:             # a read at the finish leaves no record behind
+            for _, e, src in reads:             # a read at the hold leaves no record behind
                 untaken.pop((e.name, src), None)
 
 
@@ -408,7 +402,8 @@ def show(t, name: str = "tensor", cmap="viridis", vmin=None, vmax=None, rate=Non
     directly into a shared slot on the source device. The call does not wait for the device
     ([Non-Blocking Training](network-streaming.md#non-blocking-training)). With `dims` or `data_view`,
     the view shows a data view of `t` instead of the layouts below
-    ([Data Views](data-view-calls.md#data-views)).
+    ([Data Views](data-view-calls.md#data-views)). In a paused run the view can show an earlier
+    step ([Views of a Held Run](tensor-views.md#views-of-a-held-run)).
 
     | Input | Shown as |
     |---|---|
@@ -488,7 +483,8 @@ def points(z, labels=None, name: str = "points", classes=None, cmap="viridis", v
     ([Non-Blocking Training](network-streaming.md#non-blocking-training)).
     With `dims` or `data_view`, `z` is a source of data views and `labels` follows its kept dimension. Above
     the point budget, points and labels are sampled with a stride. See
-    [Data Views](data-view-calls.md#data-views).
+    [Data Views](data-view-calls.md#data-views). In a paused run the view can show an earlier
+    step ([Views of a Held Run](tensor-views.md#views-of-a-held-run)).
 
     Args:
         z (torch.Tensor): The points, `(N, 2)` or `(N, 3)`. With `dims`, one more leading
@@ -553,7 +549,8 @@ def histogram(t, name: str = "histogram", bins: int = 64, rate=None, *, dims=Non
     Accelerator slots use `index_add_` on the device. On the CPU the plan uses
     `torch.histc`. With `dims` or
     `data_view`, the histogram bins the data view of `t`. See
-    [Data Views](data-view-calls.md#data-views).
+    [Data Views](data-view-calls.md#data-views). In a paused run the view can show an earlier
+    step ([Views of a Held Run](tensor-views.md#views-of-a-held-run)).
 
     Args:
         t (torch.Tensor): The tensor.
@@ -814,7 +811,8 @@ def offer(name: str, sources, kind: str = "heatmap", dims=None, *, data_view=Non
           items=None, **options):
     """Register view `name` with several sources, for tensors that no view call shows.
 
-    Examples are attention maps or the output of a layer on a fixed probe batch. A viewer, or
+    Examples are attention maps or the output of a layer on a fixed probe batch. Use it also for a
+    view that must be current when the run pauses. A viewer, or
     [`set_data_view`][caliper.set_data_view], picks one source and a data view of it. The view takes
     snapshots when the training loop calls [`update`][caliper.update]. A later `offer()` of the same
     name replaces the view.
@@ -892,7 +890,7 @@ def update(name: str | None = None):
 
     After `update`, the content of a tensor source belongs to the step of the call until the next
     `update`, so a script that calls `update` writes that tensor only there. A callable source
-    gives the current state, so at the end of a run it goes out with the last step.
+    gives the current state, so in a paused or ended run it goes out with the last step.
 
     Args:
         name (str | None): The view to update. `None` updates every view that is due.
@@ -1621,6 +1619,26 @@ def log_lines() -> list[str]:
     return w.core.log_lines() if w is not None and not w.closed else []
 
 
+def _close_details() -> None:
+    ctl = globals().get("_CTL")
+    if ctl is None:
+        return
+    # Python runs a signal handler only after a native call returns. Wait again after each Ctrl-C
+    # so interpreter exit does not leave caliper.details in native code.
+    interrupt = None
+    while True:
+        try:
+            ctl._details_worker.close()
+            break
+        except KeyboardInterrupt as e:
+            interrupt = e
+    if interrupt is not None:
+        raise interrupt
+
+
+atexit.register(_close_details)
+
+
 def _native_core():
     """The live ``_native.Core`` (or None), for benchmarks and tests."""
     w = _window
@@ -1698,21 +1716,28 @@ _series_tap = None                  # its series tap while it runs
 def serve(port: int = 0, *, control: bool = True):
     """Start the stream server of this process, print its link, and return the server.
 
-    The link is `http://127.0.0.1:<port>/?token=<token>`. Viewers on this machine use it: the
-    browser page, the notebook widget and Caliper App. A second call while the server runs
-    returns the same server. [`close`][caliper.close] stops it.
+    The link is `http://127.0.0.1:<port>/?token=<token>`. A viewer on this machine that opens it
+    watches the run: the browser page, the notebook widget or Caliper App. It receives the views and
+    can select, and it changes nothing in the run. A second call while the server runs returns the
+    same server. [`close`][caliper.close] stops it.
 
-    The server listens on 127.0.0.1 only and makes a new random session token. While it listens,
-    it writes a JSON file in the `streams/` subfolder of the Caliper data folder
-    (`$CALIPER_DATA_DIR` when set, see [Environment](../reference/folders-and-environment.md)).
-    The file has mode 0600 in a folder of mode 0700. It holds the pid, the machine name, the
-    session id, the script name, the start time, the port, the stream link with its token,
-    `control` and the view names. The server rewrites the file when the views change.
+    When `CALIPER_RUN_LINK_FILE` names a file, `serve` prints nothing. It writes a link with the right
+    to control the run into that file, which only you can read (mode 0600). The output of a
+    [managed run](../agents/managed-runs.md) is a log, thus `serve` prints no link there, and
+    [`watch`][caliper.watch] writes the file.
 
-    Caliper App lists the stream from this file in `F4 Attach to process`, so it attaches
-    without a pasted link. `close()` removes the file, and the next listing of the app removes
-    the file of a killed script. A file that cannot be written leaves the server running, and the
-    printed link still attaches.
+    The server listens on 127.0.0.1 only and makes two new random tokens, one to watch the run and
+    one to control it. While it listens, it writes a JSON file in the `streams/` subfolder of the
+    Caliper data folder (`$CALIPER_DATA_DIR` when set, see
+    [Environment](../reference/folders-and-environment.md)). The file has mode 0600 in a folder of
+    mode 0700. It holds the pid, the machine name, the session id, the script name, the start time,
+    the port, the stream link with the right to control, `control` and the view names. The server
+    rewrites the file when the views change.
+
+    Caliper App lists the stream from this file in `F4 Attach to process`, so it attaches with
+    control and without a pasted link. `close()` removes the file, and the next listing of the app
+    removes the file of a killed script. A file that cannot be written leaves the server running, and
+    the printed link still attaches to watch.
 
     The server is one more route. Every view call is offered to it. A view takes a snapshot for
     it only while a viewer subscribes to that view, once for each data view that its
@@ -1722,8 +1747,9 @@ def serve(port: int = 0, *, control: bool = True):
 
     Args:
         port (int): TCP port on 127.0.0.1. 0 lets the system choose a free port.
-        control (bool): Whether viewers may pause the run, change parameters and run actions
-            ([Controls](run-control-calls.md#controls)). `False` shows them read-only.
+        control (bool): Whether a viewer with the right to control may pause the run, change
+            parameters and run actions ([Controls](run-control-calls.md#controls)). `False` refuses
+            them from every viewer, also through a hub.
 
     Returns:
         NetServer: The running server. It works as a context manager that closes it.
@@ -1753,10 +1779,10 @@ def connect(url: str | None = None):
 
     Args:
         url (str | None): The stream URL of the hub with its token,
-            `ws://127.0.0.1:<port>/v3/stream?token=<token>`, or the viewer link that the hub
-            prints. `None` reads `CALIPER_HUB_URL`, then the hub file: `CALIPER_HUB_FILE`, or
-            `hub.json` in the app-data folder (`~/Library/Application Support/Caliper/hub.json`
-            on macOS).
+            `ws://127.0.0.1:<port>/v3/stream?token=<token>`, or the link `url` of its hub file.
+            The link that the hub prints only watches, and the hub refuses it here. `None` reads
+            `CALIPER_HUB_URL`, then the hub file: `CALIPER_HUB_FILE`, or `hub.json` in the
+            app-data folder (`~/Library/Application Support/Caliper/hub.json` on macOS).
 
     Returns:
         HubConnection: The connection to the hub.
@@ -1783,6 +1809,13 @@ from ._controls_types import Action, Param                       # noqa: E402
 _CTL = _controls.CONTROLS
 
 
+def _stop_details() -> None:
+    _CTL._details_worker.close(wait=False)
+
+
+atexit.register(_stop_details)
+
+
 def step(step=None) -> None:
     """Mark the checkpoint of the training loop, where the controls change the script.
 
@@ -1790,6 +1823,11 @@ def step(step=None) -> None:
     the controls change the script. There it sets the parameter values that viewers changed, runs
     the actions they asked for in the order they asked, and waits while a viewer has paused the
     run.
+
+    The checkpoint belongs to the step whose data the script sent before the call. The next step
+    begins when the call returns. Thus a run that waits here shows the step of its newest data, and
+    an evaluation that it answers here has the step of the weights. A run is at step 0 before its
+    first call returns.
 
     A waiting `step()` returns in these cases:
 
@@ -1801,9 +1839,15 @@ def step(step=None) -> None:
     While it waits, it still sets values and runs actions as they arrive. Ctrl-C, or the
     interrupt of a notebook, ends the wait with `KeyboardInterrupt`, and the run is no longer
     paused afterward. Right before it waits, it sends the snapshots and series values of the step
-    where it paused. The run state goes to each viewer after them, so a view that reads `paused`
-    already shows that step ([What a viewer may rely
-    on](../reference/run-control-messages.md#what-a-viewer-may-rely-on-when-a-run-pauses)).
+    where it paused. The step that ends in a wait takes one snapshot of each view that the script
+    calls in it, whatever the rate of the view. The run state goes to each viewer after them, so a
+    view that reads `paused` already shows that step ([What a viewer may rely
+    on](../reference/run-control-messages.md#what-a-viewer-may-rely-on-when-a-run-pauses)). A pause
+    can also arrive after the views of the step. The checkpoint then reads the sources of
+    [`offer`][caliper.offer] again. A tensor that the script passed to a view call cannot be read
+    again. Its view shows the newest snapshot, which can be up to N - 1 steps old, where N is the
+    number of steps between passes ([Views of a Held
+    Run](tensor-views.md#views-of-a-held-run)).
 
     With nothing waiting, a call only counts the step and reads one flag. While the run runs and
     a server is open, the first call after each second also sends the step number to the viewers.
@@ -1812,9 +1856,18 @@ def step(step=None) -> None:
     effect at once. They cannot pause the run, and actions wait for the first checkpoint.
 
     Args:
-        step (int | None): The number of the step, which viewers show where the run paused.
-            `None` counts the calls.
+        step (int | None): The number of the step that begins when the call returns, thus the data
+            after the call has it. `None` adds 1 to the present number.
     """
+    _before_step(step)
+    _CTL.begin_step(step)
+
+
+def _before_step(step=None) -> None:
+    """The checkpoint at the end of the present step: the controls, the wait of a paused run and the
+    GPU programs. The count stays, thus each of them has the step of the data that the script sent.
+    ``Controls.begin_step`` counts when the script goes on. ``step`` is the number that the script
+    gives to the next step."""
     c = _CTL
     service = c.intervention_service
     if service is not None and service.executor.preparing_source:
@@ -1824,15 +1877,14 @@ def step(step=None) -> None:
         actions_before = c.counters["actions_run"]
         interp_service = c.interpretation_service
         had_work = c.busy and (
-            c.state == _controls.RUN_PAUSING
-            or (c.state == _controls.RUN_STEPPING and c.steps_left <= 1)
+            c.holds_next()
             or bool(c.queue)
             or (interp_service is not None and interp_service.pending)
         )
-        c.step(step)
+        c.before_step(step)
         control_work = had_work or c.counters["actions_run"] != actions_before
     else:
-        c.step(step)
+        c.before_step(step)
     if _programs.ACTIVE:                                       # GPU programs (caliper._programs)
         _programs.at_step(c.n, control_work=control_work)
 
@@ -1847,7 +1899,8 @@ def finish() -> None:
     A viewer gets the data of the final step before the finished state. A view of a value that the
     script passes to `show`, `points` or `histogram`, or that `watch` gets from a hook, keeps the
     step of its newest frame, which in a run without a pace can be up to N - 1 steps before the end,
-    where N is the number of steps between passes.
+    where N is the number of steps between passes ([Views of a Held
+    Run](tensor-views.md#views-of-a-held-run)).
     """
     from . import _managed
     managed = _managed.current()
@@ -1989,9 +2042,12 @@ def items(space: str, details=None) -> ItemSpace:
       item.
 
     The function runs on the thread `caliper.details`, never on the training thread, and has 2
-    seconds. It must read only data that the loop does not change in place, such as labels or
-    arrays that the script computed before. Details cover the first 32 selected items and at most
-    16 fields. Each value is a number, a string of at most 256 bytes, a boolean or `None`.
+    seconds. At script exit, the package starts no new details call and waits for the call in
+    progress with no time limit. A function that never returns keeps the process alive until a stop
+    of a managed run sends `SIGTERM` and `SIGKILL`. The function must read only data that the loop
+    does not change in place, such as labels or arrays that the script computed before. Details
+    cover the first 32 selected items and at most 16 fields. Each value is a number, a string of at
+    most 256 bytes, a boolean or `None`.
 
     A session has at most 16 item spaces. Python code also receives each select event through
     `server.on_event`, `server.events()`, `widget.selection` and `on_select`. Its `detail` has
@@ -2020,7 +2076,11 @@ def controls(*, height: int = 160):
     Step buttons, every parameter and every action of the script, and the result of the last
     action it ran. It reads the stream directly, so it works while a cell runs, and it starts
     [`serve`][caliper.serve] when no server runs. Its traits are `src` and `height`. The header of
-    every view widget also shows the run state and the Pause, Resume and Step buttons.
+    every view widget also shows the run state.
+
+    The trait `src` holds a link that only watches the script, because a notebook file can store the
+    traits of its widgets. The kernel gives the panel the right to control in a message that no
+    notebook file stores.
 
     A build whose browser assets lack the module of the panel, `caliper-controls-widget.js`,
     warns and shows a note in its place. The call needs the notebook extra `caliper[notebook]`.

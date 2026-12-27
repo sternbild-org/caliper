@@ -9,6 +9,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <thread>
+#include <utility>
 
 // The Windows telemetry provider (feed spec §6.2). Every signal here was probed
 // ADMIN-FREE on this box before it was written (see the pass report); a signal
@@ -71,10 +72,13 @@ bool nvml_sym(HMODULE dll, const char* name, Fn* out) {
 // The single machine provider (one per process — one host, one sensor set).
 // ---------------------------------------------------------------------------
 struct Provider {
+    ~Provider() { shutdown(); }
+    void shutdown();
+
     FeedStore*        store = nullptr;
+    FeedReadResult    on_read;
     std::thread       th;
     std::atomic<bool> stop{false};
-    bool              running = false;   // lifecycle-thread only (no data race)
 
     // Which signals proved readable at start() → which channels exist.
     bool has_cpu = false, has_mem = false, has_power = false;
@@ -89,7 +93,13 @@ struct Provider {
     bool warned_cpu = false, warned_mem = false, warned_power = false;
     bool warned_gpu = false, warned_gpu_temp = false, warned_gpu_power = false;
 };
-Provider g_prov;
+
+// First use follows construction of the host store. At exit the provider
+// must join the sampler before the store releases its channels.
+Provider& provider() {
+    static Provider instance;
+    return instance;
+}
 
 // --- samplers: each returns false on a read failure (skip the tick) ---
 
@@ -108,6 +118,7 @@ bool read_cpu_times(uint64_t* idle, uint64_t* kernel, uint64_t* user) {
 
 // CPU utilization % from the delta since the previous tick.
 bool sample_cpu(float* out) {
+    auto& g_prov = provider();
     uint64_t idle, kernel, user;
     if (!read_cpu_times(&idle, &kernel, &user)) return false;
     uint64_t di = idle - g_prov.prev_idle;
@@ -147,6 +158,7 @@ bool sample_power(float* out) {
 // --- NVML samplers (all skip-on-fail; see the probe notes on the Nvml block) ---
 
 bool sample_gpu_util(float* out) {
+    auto& g_prov = provider();
     if (!g_prov.nvml.dev) return false;
     NvmlUtilization u;
     if (g_prov.nvml.utilization(g_prov.nvml.dev, &u) != 0) return false;
@@ -155,6 +167,7 @@ bool sample_gpu_util(float* out) {
 }
 
 bool sample_gpu_temp(float* out) {
+    auto& g_prov = provider();
     if (!g_prov.nvml.dev) return false;
     unsigned int c = 0;
     if (g_prov.nvml.temperature(g_prov.nvml.dev, kNvmlTempGpu, &c) != 0)
@@ -164,6 +177,7 @@ bool sample_gpu_temp(float* out) {
 }
 
 bool sample_gpu_power(float* out) {
+    auto& g_prov = provider();
     if (!g_prov.nvml.dev) return false;
     unsigned int mw = 0;
     if (g_prov.nvml.power_usage(g_prov.nvml.dev, &mw) != 0) return false;
@@ -189,7 +203,7 @@ bool probe_nvml(bool (*sampler)(float*)) {
 }
 
 void nvml_close() {
-    Nvml& n = g_prov.nvml;
+    Nvml& n = provider().nvml;
     if (n.inited && n.shutdown) n.shutdown();
     if (n.dll) FreeLibrary(n.dll);
     n = Nvml{};
@@ -198,7 +212,7 @@ void nvml_close() {
 // Load + init NVML and cache the device-0 handle and power junk bound.
 // Any failure → nvml_close() → all GPU channels absent (fail-closed).
 bool nvml_open() {
-    Nvml& n = g_prov.nvml;
+    Nvml& n = provider().nvml;
     n.dll = LoadLibraryA("nvml.dll");   // installed to System32 by the driver
     if (!n.dll) return false;
     bool ok = nvml_sym(n.dll, "nvmlInit_v2", &n.init) &&
@@ -220,9 +234,17 @@ bool nvml_open() {
     return true;
 }
 
-void warn_once(bool* latch, const char* channel) {
-    if (*latch) return;
-    *latch = true;
+void publish(const char* channel, int64_t t_ns, float value) {
+    auto& g_prov = provider();
+    const uint64_t seq = g_prov.store->push(channel, t_ns, value);
+    if (g_prov.on_read) g_prov.on_read(channel, seq);
+}
+
+void read_failed(bool* warned, const char* channel) {
+    auto& g_prov = provider();
+    if (g_prov.on_read) g_prov.on_read(channel, 0);
+    if (*warned) return;
+    *warned = true;
     std::fprintf(stderr, "[feed] %s: sensor read failed; failing ticks are "
                          "skipped, never a faked value\n", channel);
 }
@@ -231,32 +253,33 @@ void warn_once(bool* latch, const char* channel) {
 // single shared timestamp per tick; a read failure skips only that channel
 // (stale = visible via timestamps), never a faked value.
 void sample_loop() {
+    auto& g_prov = provider();
     while (!g_prov.stop.load(std::memory_order_relaxed)) {
         const int64_t t = now_ns();
         float v;
         if (g_prov.has_cpu) {
-            if (sample_cpu(&v)) g_prov.store->push("sys.cpu.util", t, v);
-            else warn_once(&g_prov.warned_cpu, "sys.cpu.util");
+            if (sample_cpu(&v)) publish("sys.cpu.util", t, v);
+            else read_failed(&g_prov.warned_cpu, "sys.cpu.util");
         }
         if (g_prov.has_mem) {
-            if (sample_mem(&v)) g_prov.store->push("sys.mem.used", t, v);
-            else warn_once(&g_prov.warned_mem, "sys.mem.used");
+            if (sample_mem(&v)) publish("sys.mem.used", t, v);
+            else read_failed(&g_prov.warned_mem, "sys.mem.used");
         }
         if (g_prov.has_gpu) {
-            if (sample_gpu_util(&v)) g_prov.store->push("sys.gpu.util", t, v);
-            else warn_once(&g_prov.warned_gpu, "sys.gpu.util");
+            if (sample_gpu_util(&v)) publish("sys.gpu.util", t, v);
+            else read_failed(&g_prov.warned_gpu, "sys.gpu.util");
         }
         if (g_prov.has_gpu_temp) {
-            if (sample_gpu_temp(&v)) g_prov.store->push("sys.gpu.temp", t, v);
-            else warn_once(&g_prov.warned_gpu_temp, "sys.gpu.temp");
+            if (sample_gpu_temp(&v)) publish("sys.gpu.temp", t, v);
+            else read_failed(&g_prov.warned_gpu_temp, "sys.gpu.temp");
         }
         if (g_prov.has_gpu_power) {
-            if (sample_gpu_power(&v)) g_prov.store->push("sys.gpu.power", t, v);
-            else warn_once(&g_prov.warned_gpu_power, "sys.gpu.power");
+            if (sample_gpu_power(&v)) publish("sys.gpu.power", t, v);
+            else read_failed(&g_prov.warned_gpu_power, "sys.gpu.power");
         }
         if (g_prov.has_power) {
-            if (sample_power(&v)) g_prov.store->push("sys.power.battery", t, v);
-            else warn_once(&g_prov.warned_power, "sys.power.battery");
+            if (sample_power(&v)) publish("sys.power.battery", t, v);
+            else read_failed(&g_prov.warned_power, "sys.power.battery");
         }
         // Sleep the period in short slices so stop() joins within ~20 ms.
         for (int i = 0; i < kPeriodMs / 20 &&
@@ -267,9 +290,11 @@ void sample_loop() {
 
 }  // namespace
 
-void feed_provider_start(FeedStore& store) {
-    if (g_prov.running) return;   // already live (idempotent)
+void feed_provider_start(FeedStore& store, FeedReadResult on_read) {
+    auto& g_prov = provider();
+    if (g_prov.th.joinable()) return;   // already live
     g_prov.store = &store;
+    g_prov.on_read = std::move(on_read);
     g_prov.stop.store(false, std::memory_order_relaxed);
 
     // --- probe availability + prime baselines (all admin-free) ---
@@ -318,21 +343,24 @@ void feed_provider_start(FeedStore& store) {
                  g_prov.has_gpu, g_prov.has_gpu_temp, g_prov.has_gpu_power,
                  g_prov.has_power);
 
-    g_prov.running = true;
     g_prov.th = std::thread(sample_loop);
 }
 
-void feed_provider_stop() {
-    if (!g_prov.running) return;
-    g_prov.stop.store(true, std::memory_order_relaxed);
-    if (g_prov.th.joinable()) g_prov.th.join();
-    g_prov.running = false;
+void Provider::shutdown() {
+    if (!th.joinable()) return;
+    stop.store(true, std::memory_order_relaxed);
+    th.join();
+    on_read = nullptr;
 
     // Close the NVML session so the next start re-opens cleanly (embed cycling).
     nvml_close();
     // Re-arm the one-shot warn latches for the next run.
-    g_prov.warned_cpu = g_prov.warned_mem = g_prov.warned_power = false;
-    g_prov.warned_gpu = g_prov.warned_gpu_temp = g_prov.warned_gpu_power = false;
+    warned_cpu = warned_mem = warned_power = false;
+    warned_gpu = warned_gpu_temp = warned_gpu_power = false;
+}
+
+void feed_provider_stop() {
+    provider().shutdown();
 }
 
 }  // namespace caliper_host

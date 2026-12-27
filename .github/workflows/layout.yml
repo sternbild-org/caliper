@@ -11,7 +11,21 @@ permissions:
   contents: read
 
 jobs:
+  queue:
+    # Only the push can reuse a result. Reviews and merge groups keep the required check.
+    if: github.event_name == 'push'
+    permissions:
+      contents: read  # The scope job checks out the caller's revision.
+      actions: read  # GitHub Actions REST requires read access to verify the merge group.
+    uses: ./.github/workflows/queue.yml
+    with:
+      # Layout has no path filter, thus every push can collect all cache producers, including Browser views.
+      publish: true
+
   layout:
+    needs: queue
+    # GitHub skips dependents of skipped jobs by default. Only a verified push can omit this check.
+    if: ${{ !cancelled() && needs.queue.outputs.passed != 'true' }}
     # Both checks need only Git and the Python standard library on the hosted runner.
     runs-on: ubuntu-latest
     steps:
@@ -20,6 +34,6 @@ jobs:
           persist-credentials: false
       - run: python3 -m unittest tests/commands/tools/test_check_layout.py -v
       - name: Layer folders
-        run: python3 tools/check_layout.py layers
+        run: python3 tools/boundaries/check_layout.py layers
       - name: Test locations
-        run: python3 tools/check_layout.py tests
+        run: python3 tools/boundaries/check_layout.py tests

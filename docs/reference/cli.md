@@ -27,7 +27,11 @@ usage: caliper [--instruments <dir>]... [--url <link|->] [--api [--api-port <n>]
        caliper --help
 ```
 
-Results go to standard output. Errors go to standard error and start with `caliper:`. Only `shot` opens the metrics, data or artifacts store, in a temporary folder or in `CALIPER_DATA_DIR` (see [`caliper shot`](shot-and-serve-commands.md#caliper-shot)). `list`, `check`, `info`, `new` and `--help` create nothing in the app-data folder. `install` writes only the user instruments folder. `shot` without `CALIPER_DATA_DIR` creates nothing there either.
+Results go to standard output. Errors go to standard error and start with `caliper:`. Only [`caliper shot`](shot-and-serve-commands.md#caliper-shot) opens the metrics, data or artifacts store. It uses a temporary folder unless you set `CALIPER_DATA_DIR`. The commands `info`, `new` and `--help` create nothing in the app-data folder.
+
+The commands `list` and `check` do not create a data folder. If an instrument declares a data schema, these commands read the schema stamp in its data folder. If `data/<id>/` exists, they can create `.caliper-data.lock` there. The lock orders the processes that write the stamp. The commands leave the stamp unchanged.
+
+The command `install` copies files to the user instruments folder. Its source check can also create the schema lock.
 
 ## App Startup
 
@@ -35,16 +39,22 @@ Results go to standard output. Errors go to standard error and start with `calip
 
 On macOS the app needs a desktop session, also with `--hidden`. When nobody is logged in at the screen, for example over SSH, the app prints `caliper: this process has no macOS desktop session ...` on standard error and exits with 1.
 
-`--url <link>`, or `--url=<link>`, attaches the app to a [Caliper Net](wire-protocol.md) stream as soon as it starts. It works as pasting the link into the attach pane does. The link is one of these:
+`--url` attaches the app to a [Caliper Net](wire-protocol.md) stream as soon as it starts. It works as pasting the link into the attach pane does. The link is one of these:
 
 - The page link `http://127.0.0.1:<port>/?token=<token>` that `caliper.serve()` prints.
 - The stream link `ws://127.0.0.1:<port>/v3/stream?token=<token>` of a script or a hub.
 
-The app opens on the stream's live page. If the link does not attach, the app stays on its landing page. The Event Log and standard error show the cause. Use `--url` once with `caliper` or `caliper dev <folder>`. A link in the command line exposes its session token in process arguments. See [Stream Links](../python/stream-links.md).
+The app opens on the stream's live page. If the link does not attach, the app stays on its landing page. The Event Log and standard error show the cause. Use `--url` once with `caliper` or `caliper dev <folder>`. See [Stream Links](../python/stream-links.md).
 
-On macOS, use `--url -` or `--url=-` to keep the link out of process arguments. Caliper reads the first line from a pipe or redirected standard input. If standard input is a terminal, or the line is empty or invalid, Caliper exits with code 2 before the app starts. Caliper reports a fixed error in each case.
+Use `--url -` or `--url=-` to keep the link out of process arguments. Caliper reads the first line from a pipe or redirected standard input. For a link in a private file, enter this command:
 
-On Linux, Caliper rejects `--url -` and `--url=-` with exit code 1 before it reads standard input.
+```sh
+caliper --url - < <link-file>
+```
+
+If standard input is a terminal, or the line is empty or invalid, Caliper exits with code 2 before the app starts. Caliper reports a fixed error in each case.
+
+`--url <link>` or `--url=<link>` takes the link as an argument. Each user of the computer can read the arguments of a process, thus use this form only on a computer that you do not share.
 
 `caliper dev <folder>` starts the app with `<folder>` searched first, before any `--instruments` folders. The folder is usually an instrument's build folder, such as `build`, or its build output, `build/instruments` (see [Build Folders](#build-folders)). The `scanned` line in the Activity pane names the folder. If `<folder>` is not a folder, `dev` prints `caliper: not a folder: <folder>` and exits with 1 without starting the app. On macOS, return Home after a rebuild, then launch the instrument again. Its new host loads the rebuilt library. On Windows, quit and start `dev` again after each rebuild.
 
@@ -56,7 +66,7 @@ Start a loopback stream on the Linux host. For the MNIST example with CUDA, ente
 python -m caliper.examples.mnist --mode app --device cuda
 ```
 
-Find the HTTP page link after `or open` in the Linux terminal. Keep this link private. In a Mac terminal, replace both instances of `8765` with the port from the link. Replace `ssh.example.invalid` with your SSH host.
+Find the HTTP page link after `or open` in the Linux terminal. Keep this link private. It gives the right to watch. To control the run from the Mac, use the link in the key `stream_url` of the [stream file](../python/stream-links.md#rights-of-a-link) on the Linux host instead. In a Mac terminal, replace both instances of `8765` with the port from the link. Replace `ssh.example.invalid` with your SSH host.
 
 ```sh
 ssh -N -o ExitOnForwardFailure=yes -L 127.0.0.1:8765:127.0.0.1:8765 ssh.example.invalid
@@ -75,7 +85,7 @@ Keep the tunnel open. In a second Mac terminal, enter these commands in zsh or B
 )
 ```
 
-At the prompt, paste only the HTTP page link and press Return. The terminal hides the link, and the pipe passes it to Caliper. For a development folder, use `caliper dev <folder> --url -` at the end of the pipe.
+At the prompt, paste only the link and press Return. The terminal hides the link, and the pipe passes it to Caliper. For a development folder, use `caliper dev <folder> --url -` at the end of the pipe.
 
 Leave Caliper App and the SSH tunnel open. In the Mac browser, paste the same HTTP page link into the address bar and press Return. Caliper Web shows the same live run.
 
@@ -85,12 +95,12 @@ Leave Caliper App and the SSH tunnel open. In the Mac browser, paste the same HT
 
 | Option | Meaning |
 |---|---|
-| `--api` | Serve Caliper API. The process prints the address, your session token (or the name of your token file), and the Caliper Web link for blueprint-based instruments. Until exit, it also writes the address, a token for outside agents, and the link in `api.json` in the app-data folder with owner-only permissions. Caliper App reviews commands from outside agents. The app writes your session token to no file ([Command Origin](../agents/http-api.md#command-origin)). |
+| `--api` | Serve Caliper API. The process prints the address, your session token (or the name of your token file), and the Caliper Web link for blueprint-based instruments. A build without Caliper Web has no such link. At startup, the process tries to write the address, a token for outside agents, and the link to `api.json` in the app-data folder with owner-only permissions. It removes the file on exit. Caliper App reviews commands from outside agents. The app writes your session token to no file ([Command Origin](../agents/http-api.md#command-origin)). |
 | `--api-port <n>` | The port, from 0 to 65535. The default is 7341, and 0 takes any free port. It needs `--api`, and you may give it once. |
-| `--api-token-file <file>` | Read your session token from the first line of `<file>`, with the rules of `caliper serve --token-file`. A relative `<file>` starts from the working folder of the command. The process then prints the absolute path of the file and never the token ([Token File](../agents/http-api.md#token-file)). It needs `--api`, and you may give it once. |
+| `--api-token-file <file>` | Read your session token from the first line of `<file>`, with the rules of `caliper serve --token-file`. A relative `<file>` starts from the working folder of the command. The process then prints the absolute path of the file, the name of the connection file for the Caliper Web link, and no token ([Token File](../agents/http-api.md#token-file)). It needs `--api`, and you may give it once. |
 | `--allow-control` | The hub of the HTTP interface forwards viewer controls to the scripts, as `caliper serve --allow-control` does. It needs `--api`. It is off by default. `CALIPER_API=1` alone never turns it on. |
 
-`--api-port` also takes the form `--api-port=<n>`, and `--api-token-file` the form `--api-token-file=<file>`. `--api` takes no value. When the port is in use or the token file is not usable, the app starts without the HTTP interface and writes the reason to standard error and the Activity pane. In the same case `shot` exits with 1. With `--api`, SIGINT and SIGTERM end the frames of `shot` early, and it then writes its image as usual.
+`--api-port` also takes the form `--api-port=<n>`, and `--api-token-file` the form `--api-token-file=<file>`. `--api` takes no value. When the port is in use or the token file is not usable, the app starts without the HTTP interface and writes the reason to standard error and the Activity pane. In the same case `shot` exits with 1. A failed write of `api.json` stops neither of them: the process prints a warning, and outside agents cannot find the HTTP interface ([Connection File Failure](../agents/http-api.md#connection-file-failure)). With `--api`, SIGINT and SIGTERM end the frames of `shot` early, and it then writes its image as usual.
 
 ### Workspace
 
@@ -167,8 +177,8 @@ Lists, installs, updates, and removes Caliper demos from the command line ([Inst
 | Command | Meaning |
 |---|---|
 | `caliper demo [list] [--json]` | Lists every built-in and external demo with its status and location. Creates nothing in the app-data folder. |
-| `caliper demo install <id> [--accept-license] [--no-models] [--json]` | Installs an external demo into `<app_data>/demos/<id>/` after explicit license acceptance. |
-| `caliper demo remove <id> [--json]` | Deletes `<app_data>/demos/<id>/` to remove the repository, virtual environment, and cached models and return disk space. |
+| `caliper demo install <id> [--accept-license] [--no-models] [--json]` | Installs an external demo in `<runtime>/demos/<id>/` after you accept the license. |
+| `caliper demo remove <id> [--json]` | Deletes the external demo folder `<runtime>/demos/<id>/`. |
 | `caliper demo update [<id>] [--accept-license] [--no-models] [--json]` | Moves one installed external demo to the commit that the active Caliper version pins. Updates every installed external demo when you omit `<id>`. |
 
 `caliper demo` accepts three options:
@@ -179,9 +189,13 @@ Lists, installs, updates, and removes Caliper demos from the command line ([Inst
 | `--no-models` | Stops after repository checkout and environment setup, before model downloads start. Applies to `install` and `update` and takes no value. |
 | `--json` | Prints the command result as a single JSON object on standard output. Takes no value. |
 
-Caliper splits demos into built-in demos and external demos. Built-in demos such as `mnist` ship inside Caliper App, and their Python dependencies live in the `examples` feature (`caliper setup examples`). External demos such as `circuit-trace` and `stable-diffusion` come from separate repositories and install on demand into `<app_data>/demos/<id>/`. On macOS, that folder is `~/Library/Application Support/Caliper/demos/<id>/`, and `CALIPER_DATA_DIR` moves `<app_data>` ([App-Data Folder](folders-and-environment.md#app-data-folder)).
+Caliper App includes built-in demos such as `mnist`. The `examples` feature supplies their Python dependencies (`caliper setup examples`). To find external demos such as `circuit-trace` and `stable-diffusion`, go to **Demos** on **Home**.
 
-Each external demo folder holds three isolated subdirectories. `repo/` holds the demo repository at the commit that Caliper pins. `venv/` holds a virtual environment that `uv` builds with Caliper Py and the demo dependencies. `models/` stores model weights and caches because Caliper points `HF_HOME` and `TORCH_HOME` to it. As a result, `caliper demo remove <id>` deletes `<app_data>/demos/<id>/`, removes every demo file, and returns all disk space.
+Caliper installs external demos in `<runtime>/demos/<id>/`. The managed runtime (`<runtime>`) can be part of the installation, for example `<prefix>/share/caliper/`, or the [app-data folder](folders-and-environment.md#app-data-folder). Caliper App keeps the workspace in `<app_data>/demos/<id>/workspace/`. The variable `CALIPER_DATA_DIR` moves the app-data folder.
+
+Each external demo folder holds three isolated subdirectories. `repo/` holds the demo repository at the commit that Caliper pins. `venv/` holds a virtual environment that `uv` builds with Caliper Py and the demo dependencies. `models/` stores model weights and caches because Caliper points `HF_HOME` and `TORCH_HOME` to it.
+
+`caliper demo remove <id>` deletes the repository, virtual environment and cached models. If the managed runtime is separate from app data, the workspace and its files stay in app data. If the managed runtime is the app-data folder, the command deletes the workspace too.
 
 External demos require explicit license acceptance before installation or update starts. In an interactive terminal, `caliper demo` displays the license notice and asks for confirmation before it downloads code or weights. Pass `--accept-license` in scripts or CI to accept the terms without a prompt. Pass `--no-models` to stop after repository checkout and environment setup, before model downloads start. `caliper demo update` moves an installed external demo to the commit that the active Caliper version pins.
 
@@ -230,7 +244,7 @@ The Windows build refuses `caliper serve`, `caliper build`, `caliper setup`, `ca
 |---|---|
 | `CALIPER_INSTRUMENT_PATH` | Adds development folders after the `--instruments` folders. A build folder in it stands for its `instruments/` subfolder, as [Build Folders](#build-folders) describes. Read when starting the app, and by `dev`, `list` and `shot`. |
 | `CALIPER_USER_INSTRUMENTS_DIR` | Replaces the user instruments folder, for the app, `dev`, `list`, `install` and `shot`. |
-| `CALIPER_DATA_DIR` | Moves the whole app-data folder: the stores, `imgui.ini`, `data/`, `live/`, `demos/` and, unless `CALIPER_USER_INSTRUMENTS_DIR` is set, the user instruments folder `instruments/`. `check` reads its data-schema stamps there and `install` copies into its `instruments/`. `list`, `check`, `info`, `new`, `demo list` and `--help` create nothing in it, whether it is set or not. `shot` keeps its stores and the instrument's data folder there when it is set, and in a temporary folder when it is not. |
+| `CALIPER_DATA_DIR` | Moves the app-data folder, which includes the stores, `imgui.ini`, `data/`, `live/` and `demos/`. It also moves `instruments/` unless you set `CALIPER_USER_INSTRUMENTS_DIR`. The commands `list` and `check` can create `.caliper-data.lock` only in an existing instrument data folder. The commands `info`, `new`, `demo list` and `--help` create nothing there. If you set this variable, `shot` keeps its stores and the instrument data here. Otherwise, `shot` uses a temporary folder. |
 | `CALIPER_DEMO_CATALOG` | Replaces the bundled demo catalog with the JSON file at the given path, for `demo` and Settings. |
 | `CALIPER_CHROMELESS` | `1` draws the instrument page without the page bar, the status bar and the jobs tray, in the app and in `shot`. |
 | `CALIPER_HUB_FILE` | Replaces the path of the hub file that `serve` writes, `hub.json` in the app-data folder, when it is set and not empty. |

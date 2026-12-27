@@ -298,7 +298,7 @@ options = { select = { state = "point", field = "index" } }
     CHECK(pick_fields_json(picked)["index"] == json::array({41, -1, -1, -1}));
 }
 
-TEST_CASE("a click on a plot annotation sends its position and leaves the selection alone") {
+TEST_CASE("a click on a plot annotation sends the fields of its anchor and leaves the selection alone") {
     auto s = bench("annotation-click");
     ok(*s, "source.add", {{"id", "src"}, {"catalog", "live:x"}});
     ok(*s, "panel.create", caliper_test::panel_args("bins", "histogram", {{"values", "src"}}));
@@ -310,7 +310,8 @@ TEST_CASE("a click on a plot annotation sends its position and leaves the select
     REQUIRE(picks.size() == 1);
     CHECK(picks[0].panel == "bins");
     CHECK(picks[0].origin == "ui");
-    CHECK(picks[0].fields == json{{"annotation", "peak"}, {"position", {1.25, 3.0}}});
+    CHECK(picks[0].fields == json{{"annotation", "peak"}, {"position", {1.25, 3.0}},
+                                  {"fields", {{"x", 1.25}, {"y", 3.0}}}});
     CHECK(ok(*s, "selection.get", {{"panel", "bins"}})["fields"].is_null());
 
     ok(*s, "annotation.remove", {{"panel", "bins"}, {"id", "peak"}});
@@ -452,7 +453,8 @@ bind = { scene = "live:model" }
     StepHistory history;
     history.configure(sp);
     Recorder recorder;
-    InteractiveContext ic{sp, true, values, history, &recorder};
+    InstrumentHistory reader(history, {});
+    InteractiveContext ic{sp, true, values, reader, &recorder};
     const auto run = [&](const char* name, const json& args) {
         CommandInvocation inv;
         inv.name = name;

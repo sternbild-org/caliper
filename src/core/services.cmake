@@ -3,6 +3,7 @@
 include(src/core/workspace/target.cmake)
 # The instrument host converts timestamps even when the builder is off.
 include(src/core/platform/time.cmake)
+include(src/core/platform/signal_handler.cmake)
 add_library(caliper_crash_guard STATIC src/core/platform/crash_guard.cpp)
 if(WIN32)
     target_sources(caliper_crash_guard PRIVATE src/core/platform/crash_guard_win.cpp)
@@ -82,11 +83,15 @@ if(BUILD_TESTS)
     caliper_module_tests(jobs SOURCES src/core/jobs/tests/test_jobs.cpp
         src/core/jobs/tests/test_progress_watchdog.cpp LIBS caliper_jobs)
     target_include_directories(caliper_jobs_tests PRIVATE tests)
-    # The cancellation cases measure elapsed time and belong in the nightly lane.
-    caliper_nightly_cases(caliper_jobs_tests)
+    # The cancellation cases measure elapsed time, thus they belong in the long entry.
+    caliper_long_cases(caliper_jobs_tests)
     caliper_module_tests(platform KEEP_MAC SOURCES src/core/platform/tests/test_device.cpp
         LIBS caliper_platform caliper_stores)
     caliper_module_gpu_cases(caliper_platform_tests)
+    if(UNIX)
+        target_sources(caliper_platform_tests PRIVATE src/core/platform/tests/test_signal_handler_posix.cpp)
+        target_link_libraries(caliper_platform_tests PRIVATE caliper_signal_handler)
+    endif()
     if(APPLE)
         target_sources(caliper_platform_tests PRIVATE src/core/platform/tests/test_device_mac.cpp)
     else()
@@ -105,17 +110,19 @@ if(BUILD_TESTS)
         configure_file(${_feed_header} feed_channels.h COPYONLY)
         target_include_directories(caliper_platform_tests PRIVATE ${CMAKE_CURRENT_BINARY_DIR})
         target_sources(caliper_platform_tests PRIVATE src/core/platform/tests/test_feed_provider.cpp)
+
+        # Only these platforms start a sampler. CTest must see the process
+        # exit after static destruction, with no deadline or graphics device.
+        add_executable(caliper_feed_exit_tests src/core/platform/tests/test_feed_exit.cpp)
+        target_link_libraries(caliper_feed_exit_tests PRIVATE caliper_platform caliper_stores caliper_test_run_marker)
+        add_test(NAME caliper_feed_exit_tests COMMAND caliper_feed_exit_tests)
+        set_tests_properties(caliper_feed_exit_tests PROPERTIES LABELS module TIMEOUT 0
+            ENVIRONMENT "CALIPER_DATA_DIR=${CMAKE_CURRENT_BINARY_DIR}/app-data/caliper_feed_exit_tests")
+        caliper_headless_test(caliper_feed_exit_tests KEEP_MAC)
     else()
         target_sources(caliper_platform_tests PRIVATE src/core/platform/tests/test_feed_linux.cpp)
     endif()
     caliper_module_tests(stores SOURCES src/core/stores/tests/test_metrics_store.cpp
         src/core/stores/tests/test_feed_store.cpp src/core/stores/tests/test_artifact_store.cpp
         src/core/stores/tests/test_data_store.cpp LIBS caliper_stores caliper_test_run_marker)
-
-    caliper_module_tests(machine_budget KEEP_MAC SOURCES tests/commands/test_machine_budget.cpp
-        LIBS caliper_system)
-    target_include_directories(caliper_machine_budget_tests PRIVATE tests)
-    if(UNIX)
-        target_sources(caliper_machine_budget_tests PRIVATE tests/commands/platform/test_machine_budget_posix.cpp)
-    endif()
 endif()

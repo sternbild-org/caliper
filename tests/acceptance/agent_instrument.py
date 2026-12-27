@@ -45,6 +45,7 @@ from mnist_history import HISTORY_STEPS, check_kept_steps, history_ready
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.append(str(ROOT / "tests" / "support"))
+from api_start import api_args
 from app_wait import AppWaits
 from process_end import end_processes
 if str(ROOT / "sdk" / "python") not in sys.path:
@@ -66,7 +67,6 @@ from caliper._env_gen import (  # noqa: E402
     CALIPER_WORKSPACE,
 )
 
-TRAIN_SCRIPT = ROOT / "sdk" / "python" / "caliper" / "examples" / "mnist.py"
 DEFAULT_DATA_DIR = Path(
     os.environ.get(CALIPER_MNIST_DATA_DIR, str(Path.home() / ".cache" / "caliper" / "mnist"))
 ).expanduser()
@@ -695,7 +695,7 @@ def drive(s: Session, data_dir: Path, ws: Path, pids: set[int]) -> dict:
     return result
 
 
-def run_all(a: argparse.Namespace, driver=drive, prepare_workspace=None, *, train_script=TRAIN_SCRIPT) -> dict:
+def run_all(a: argparse.Namespace, train_script: Path) -> dict:
     for exe in (a.app, a.mcp):
         if not exe or not Path(exe).is_file():
             raise Fail(f"{exe or 'caliper / caliper-mcp'} is not built")
@@ -718,8 +718,6 @@ def run_all(a: argparse.Namespace, driver=drive, prepare_workspace=None, *, trai
     ws = work / "workspace"
     ws.mkdir()
     (ws / "train.py").write_text(train_script.read_text())
-    if prepare_workspace is not None:
-        prepare_workspace(ws)
 
     data_dir = Path(a.data_dir).expanduser().resolve()
     env.update({
@@ -742,7 +740,7 @@ def run_all(a: argparse.Namespace, driver=drive, prepare_workspace=None, *, trai
     log = None
     try:
         app = subprocess.Popen(
-            [a.app, "--hidden", "--api", "--api-port", "0"],
+            [a.app, "--hidden", *api_args(work / "api-token")],
             env={**env, CALIPER_TEST_APPROVALS: str(approvals)},
             stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
         )
@@ -756,7 +754,7 @@ def run_all(a: argparse.Namespace, driver=drive, prepare_workspace=None, *, trai
         mcp.request("server/discover", {})
 
         sess = Session(mcp, approvals, Path(a.capture_dir).resolve(), transcript, app, log)
-        return driver(sess, data_dir, ws, child_pids)
+        return drive(sess, data_dir, ws, child_pids)
     finally:
         transcript.close()
         for p in reversed(procs):
@@ -799,7 +797,7 @@ def main(argv: list[str] | None = None) -> int:
     if a.work is None:
         a.work = str(Path(a.capture_dir) / "work")
     try:
-        res = run_all(a, train_script=Path(__file__).with_name("agent_mnist.py"))
+        res = run_all(a, Path(__file__).with_name("agent_mnist.py"))
     except NoGpu as e:
         if a.ctest:
             print(f"caliper_mnist_agent_acceptance skipped: {e}", flush=True)

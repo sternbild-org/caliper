@@ -271,6 +271,20 @@ struct Blueprint {
     Provenance provenance;           // `provenance` (../../compute/programs/program.h); empty for the person's own blueprint
     nlohmann::json x;
     std::string evaluation_owner;    // runtime only
+    // Runtime only: the ID that the script has for a program, or for operator.<source>.0, where it
+    // is not the ID of this blueprint, because another instrument has a different program under that
+    // ID (ProgramHost::show()). Each text for a person has the ID of the blueprint.
+    std::map<std::string, std::string> script_ids;
+
+    const std::string& script_id(const std::string& id) const;
+    // The program or the operator of this blueprint that the script knows as `name`.
+    // Empty when this blueprint uses that ID for another program.
+    std::optional<std::string> program_of(const std::string& name) const;
+    // The catalog ID that the chain of the root source `root` reads: the evaluation of this
+    // instrument, or the view of a program under its ID in the script.
+    std::string read_catalog(const Source& root) const;
+    // `text` with the IDs of this blueprint in place of the IDs of the script.
+    std::string with_own_ids(std::string text) const;
 
     // The first source, panel or control with this id, or null.
     const Source* find_source(std::string_view id) const;

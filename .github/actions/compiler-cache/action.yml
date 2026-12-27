@@ -19,11 +19,13 @@ runs:
     - uses: mozilla-actions/sccache-action@v0.0.11
       with:
         version: v0.19.0
-    # Keep the preprocessed source in the object key, as with the remote backend.
+    # Direct mode compares the headers that an earlier compile read and skips the preprocessor. A header
+    # that a later commit adds, first on the include path or behind __has_include, then returns the old
+    # object. The merge queue decides on these builds, so the preprocessed source stays in each key.
     # At its limit, sccache removes the object with the oldest use, and the same build can need that object
     # later. Thus the limit must hold the restored objects and a full set of new ones. The macos-debug job needs
-    # the most space. Hosted builds of December 22, 2026 had 1019 MiB of debug objects. Two sets need 2038 MiB.
-    # A limit of 2 GiB leaves only 10 MiB for new code, thus the limit is 3 GiB.
+    # the most space. Its first hosted build (run 51662765477) had 1074 MiB of objects. Two sets need 2148 MiB,
+    # which is more than 2 GiB, thus the limit is 3 GiB.
     # The stored archive stays at one set, because save-compiler-cache removes the unused objects.
     # By default the server stops after ten idle minutes, and its counts are lost. The CTest step of the
     # macos-release job takes about 19 minutes. With SCCACHE_IDLE_TIMEOUT=0 the server does not stop by itself

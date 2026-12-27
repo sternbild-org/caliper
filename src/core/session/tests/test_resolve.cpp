@@ -8,6 +8,7 @@
 #include <core/session/resolve.h>
 #include <core/session/session.h>
 #include <core/session/values.h>
+#include <core/session/window_rows.h>
 
 #include <doctest/doctest.h>
 
@@ -16,6 +17,7 @@
 #include <cstring>
 #include <limits>
 #include <map>
+#include <random>
 
 using namespace caliper_builder;
 using namespace session_test;
@@ -214,6 +216,34 @@ public:
     TensorData newest;
     std::optional<std::int64_t> stamp;
     std::uint64_t gen = 0;
+};
+
+// The live views of a run as the app holds them: the newest copy of each
+// view, and each snapshot also kept in the step history, as LiveCatalog does.
+struct LiveRun final : public CatalogDataSource {
+    std::map<std::string, ServedData> newest;
+    StepHistory* history = nullptr;
+    std::uint64_t serial = 0;
+    bool attached = false;   // the live catalog then says that a view without data waits
+    std::uint64_t generation(const std::string& id) override {
+        const auto it = newest.find(id);
+        return it == newest.end() ? 0 : it->second.generation;
+    }
+    ServedData read(const std::string& id, const ServedRequest&) override {
+        const auto it = newest.find(id);
+        if (it != newest.end()) return it->second;
+        ServedData missing;
+        missing.error = Error(attached ? "resolve.waiting" : "resolve.unavailable", "No data for " + id + ".");
+        return missing;
+    }
+    void publish(const std::string& id, std::int64_t step, const TensorData& value) {
+        ServedData d;
+        d.tensor = value;
+        d.step = step;
+        d.generation = ++serial;
+        newest[id] = d;
+        history->append_view(id, step, value);
+    }
 };
 
 TensorData row(float v, std::int64_t n = 2) {
@@ -455,20 +485,25 @@ TEST_CASE("the loading gate resolves a live history window and a slower snapshot
     auto parsed = blueprint::parse_toml(kCursorBlueprint);
     REQUIRE(parsed.ok());
     auto& bp = parsed.blueprint;
+    blueprint::Source slow;
+    slow.id = "slow";
+    slow.catalog = "live:slow";
+    bp.sources.push_back(slow);
     blueprint::Panel pair;
     pair.id = "pair";
     pair.primitive = blueprint::Primitive::ui;
-    pair.bind["latest"] = blueprint::SlotValue{{"act"}, false};
+    pair.bind["latest"] = blueprint::SlotValue{{"slow"}, false};
     pair.bind["window"] = blueprint::SlotValue{{"recent"}, false};
     bp.panels.push_back(pair);
-    auto live = std::make_shared<LiveFake>();
-    live->stamp = 20;
-    live->put(row(20));
-    DataSources sources;
-    sources.set(CatalogKind::live, live);
     StepHistory history;
     history.configure(bp);
-    for (int step : {10, 20, 30}) history.append("live:act", step, row(float(step)));
+    // Two views of one run: the slower one has no data after step 20.
+    auto live = std::make_shared<LiveRun>();
+    live->history = &history;
+    live->publish("live:slow", 20, row(20));
+    for (int step : {10, 20, 30}) live->publish("live:act", step, row(float(step)));
+    DataSources sources;
+    sources.set(CatalogKind::live, live);
     ChainContext at_live{nullptr, &history, 30, true};
     const auto data = resolve_panel(bp, "pair", *opened.store, {}, &sources, &at_live);
     REQUIRE(data.error.ok());
@@ -751,33 +786,6 @@ TEST_CASE("the loading gate accepts mixed cadences, holds pending sources, and s
 
 namespace {
 
-// The live views of a run as the app holds them: the newest copy of each
-// view, and each snapshot also kept in the step history, as LiveCatalog does.
-struct LiveRun final : public CatalogDataSource {
-    std::map<std::string, ServedData> newest;
-    StepHistory* history = nullptr;
-    std::uint64_t serial = 0;
-    std::uint64_t generation(const std::string& id) override {
-        const auto it = newest.find(id);
-        return it == newest.end() ? 0 : it->second.generation;
-    }
-    ServedData read(const std::string& id, const ServedRequest&) override {
-        const auto it = newest.find(id);
-        if (it != newest.end()) return it->second;
-        ServedData missing;
-        missing.error = Error("resolve.unavailable", "No data for " + id + ".");
-        return missing;
-    }
-    void publish(const std::string& id, std::int64_t step, const TensorData& value) {
-        ServedData d;
-        d.tensor = value;
-        d.step = step;
-        d.generation = ++serial;
-        newest[id] = d;
-        history->append_view(id, step, value);
-    }
-};
-
 // A scores reply of one row: the tag, the model step and two scores.
 TensorData scores_reply(float tag, float step) {
     TensorResult r = TensorData::allocate(DType::f32, {1, 4});
@@ -822,6 +830,72 @@ const SlotData* slot_named(const PanelData& d, const std::string& name) {
 }
 
 }  // namespace
+
+// The thread that receives a stream keeps a step in the history before the app copies the view of that step.
+TEST_CASE("a live window ends at the step of the copy that its panel shows") {
+    StoreOpen opened = LoaderStore::open(fresh_dir("resolve-live-window"));
+    REQUIRE(opened.error.ok());
+    const blueprint::ParseResult parsed = blueprint::parse_toml(std::string() + R"(caliper_blueprint = 4
+[[source]]
+id = "logits"
+catalog = "live:logits"
+history = 64
+[[source]]
+id = "trail"
+from = "logits"
+  [[source.transform]]
+  op = "window"
+)" + panel_text("axes", "ui", "logits = \"logits\", trail = \"trail\""));
+    REQUIRE(parsed.ok());
+    StepHistory history;
+    history.configure(parsed.blueprint);
+    auto live = std::make_shared<LiveRun>();
+    live->history = &history;
+    DataSources sources;
+    sources.set(CatalogKind::live, live);
+    const auto resolve = [&] {
+        const CursorState cursor = history.cursor();
+        const ChainContext now{nullptr, &history, cursor.step, cursor.live};
+        return resolve_panel(parsed.blueprint, "axes", *opened.store, {}, &sources, &now);
+    };
+    const auto steps = [&] {
+        const PanelData d = resolve();
+        std::map<std::string, std::int64_t> out;
+        for (const caliper::BoundSource& b : d.sources) out[b.slot] = b.step.value_or(-1);
+        out["title"] = caliper::source_gate(d.sources).step.value_or(-1);
+        return out;
+    };
+    const auto all = [](std::int64_t step) {
+        return std::map<std::string, std::int64_t>{{"logits", step}, {"trail", step}, {"title", step}};
+    };
+    SUBCASE("before the first copy, the window waits with its source") {
+        live->attached = true;
+        history.append_view("live:logits", 0, row(0.0f));
+        const PanelData d = resolve();
+        REQUIRE(d.sources.size() == 2);
+        for (const caliper::BoundSource& b : d.sources) {
+            CAPTURE(b.slot);
+            CHECK(b.state == caliper::SourceState::pending);
+            CHECK_FALSE(b.step.has_value());
+        }
+        CHECK_FALSE(slot_named(d, "trail"));
+        live->publish("live:logits", 0, row(0.0f));
+        CHECK(steps() == all(0));
+    }
+    SUBCASE("after the run left, the window keeps its steps") {
+        history.append_view("live:logits", 0, row(0.0f));
+        CHECK(steps() == std::map<std::string, std::int64_t>{{"logits", -1}, {"trail", 0}, {"title", 0}});
+    }
+    live->publish("live:logits", 76, row(0.5f));
+    live->publish("live:logits", 84, row(1.0f));
+    history.append_view("live:logits", 92, row(2.0f));
+    CHECK(steps() == all(84));
+    live->publish("live:logits", 92, row(2.0f));
+    CHECK(steps() == all(92));
+    // A held cursor reads the kept steps alone.
+    history.set_cursor({80, 0, 0, false});
+    CHECK(steps() == all(76));
+}
 
 // An evaluation answers the present model, so a panel reads the newest reply
 // of an evaluation source that states no history at a held cursor: a piece
@@ -1145,4 +1219,81 @@ TEST_CASE("guard: a keyed evaluation reply is on demand and in range at a held c
     // A keyed reply view gets the panel states of eval.reply.
     CHECK(states.at("live:eval.reply.scan") == states.at("live:eval.reply"));
     CHECK(states.at("live:eval.reply.a.b-c_1") == states.at("live:eval.reply"));
+}
+
+TEST_CASE("the rows that a page keeps give the window that a read without rows gives, and an old window stays as it was") {
+    const auto source = [](const std::string& id, const std::string& transform) {
+        return "[[source]]\nid = \"" + id + "\"\nfrom = \"act\"\ntransform = [" + transform + "]\n" +
+               panel_text(id, "histogram", "values = \"" + id + "\"");
+    };
+    const std::string window = "{ op = \"window\" }";
+    const std::string row = "{ op = \"slice\", axis = 1, index = 1 }", mean = "{ op = \"reduce\", axis = -1, fn = \"mean\" }";
+    const blueprint::ParseResult parsed = blueprint::parse_toml(
+        "caliper_blueprint = 4\n[[source]]\nid = \"act\"\ncatalog = \"live:act\"\nhistory = 40\n" +
+        source("all", window) + source("newest", "{ op = \"window\", steps = 8 }") +
+        source("range", "{ op = \"window\", start = 20, stop = 90 }") +
+        // These steps read each row alone.
+        source("row", window + ", " + row) + source("mean", window + ", " + row + ", " + mean) +
+        source("scaled", window + ", { op = \"normalise\", mode = \"softmax\", axis = 2 }") +
+        // These read other rows, or come after such a step.
+        source("total", window + ", " + row + ", { op = \"reduce\", axis = 0, fn = \"sum\" }") +
+        source("last", window + ", { op = \"slice\", axis = -3, index = 0 }, " + mean) +
+        source("scale_all", window + ", { op = \"normalise\", mode = \"minmax\" }"));
+    INFO((parsed.diagnostics.empty() ? std::string() : parsed.diagnostics.front().message));
+    REQUIRE(parsed.ok());
+    const blueprint::Blueprint& s = parsed.blueprint;
+    StoreOpen opened = LoaderStore::open(fresh_dir("resolve-window-rows"));
+    REQUIRE(opened.error.ok());
+    auto live = std::make_shared<LiveFake>();
+    DataSources sources;
+    sources.set(CatalogKind::live, live);
+    StepHistory history;
+    history.configure(s);
+    std::mt19937 choice(7);   // a fixed seed, thus each run makes the same changes
+    std::int64_t step = 0;
+    float fill = 0;
+    std::int64_t columns = 3;
+    const auto put = [&](std::int64_t at) {
+        TensorResult value = TensorData::allocate(DType::f32, {2, columns});
+        REQUIRE(value.error.ok());
+        for (std::int64_t i = 0; i < 2 * columns; ++i) reinterpret_cast<float*>(value.tensor.mutable_data())[i] = ++fill;
+        history.append("live:act", at, value.tensor);
+        if (at < step) return;
+        live->stamp = at;
+        live->put(value.tensor);
+    };
+    std::map<std::string, WindowRows> rows;
+    std::vector<std::pair<TensorData, std::vector<double>>> old;
+    for (int change = 0; change < 400; ++change) {
+        switch (choice() % 8) {
+            case 0: put(step); break;   // the newest step again
+            case 1: put(std::max<std::int64_t>(0, step - static_cast<std::int64_t>(choice() % 12))); break;
+            case 2:
+                if (choice() % 6 == 0) columns = 7 - columns;   // 3 or 4, thus a new stack starts
+                break;
+            case 3: history.select_run(choice() % 6 ? history.run() : history.run() == "a" ? "b" : "a"); break;
+            default: put(step += 1 + static_cast<std::int64_t>(choice() % 2));
+        }
+        const bool held = choice() % 3 == 0;
+        const std::int64_t at = held ? step - static_cast<std::int64_t>(choice() % 20) : step;
+        const ChainContext without{nullptr, &history, at, !held}, with{nullptr, &history, at, !held, &rows};
+        for (const blueprint::Panel& panel : s.panels) {
+            CAPTURE(change);
+            CAPTURE(panel.id);
+            const PanelData a = resolve_panel(s, panel.id, *opened.store, {}, &sources, &with);
+            const PanelData b = resolve_panel(s, panel.id, *opened.store, {}, &sources, &without);
+            REQUIRE(a.error.code == b.error.code);
+            REQUIRE(a.error.message == b.error.message);
+            if (b.error) continue;
+            const SlotData &x = a.slots.at(0), &y = b.slots.at(0);
+            REQUIRE(x.tensor.shape() == y.tensor.shape());
+            REQUIRE(x.tensor.dtype() == y.tensor.dtype());
+            REQUIRE(values_of(x.tensor) == values_of(y.tensor));
+            REQUIRE(values_of(x.steps) == values_of(y.steps));
+            REQUIRE(x.snapshot_step == y.snapshot_step);
+            old.emplace_back(x.tensor, values_of(x.tensor));
+        }
+    }
+    CHECK(old.size() > 1000);
+    for (const auto& [tensor, values] : old) CHECK(values_of(tensor) == values);
 }

@@ -9,9 +9,9 @@
 // One module instance draws on one canvas (Module.canvas) and shows one view,
 // or every view of the session when no view is named. The instance reads its
 // settings from Module.caliperConfig: {src, view, kind, header, compat, feed,
-// scene, instrument, commands}; compat "true" asks for a WebGPU device in
-// compatibility mode, and with feed "session", commands "true" makes the page
-// the person's own window, whose host sends the commands of its controls.
+// scene, instrument, window}; compat "true" asks for a WebGPU device in
+// compatibility mode, and with feed "session", window makes the page a window
+// of the person with this name, whose host sends the commands of its controls.
 //
 // With feed "page" there is no stream: the instance draws one scene of its own
 // over the whole canvas, as the app's blueprint runtime draws a scene panel that
@@ -1041,8 +1041,8 @@ void frame() {
     if (submitted && caliper_web::page_runtime_active()) {
         EM_ASM({
             var f = Module["onPageDraw"];
-            if (f) f(!!$0);
-        }, static_cast<int>(caliper_web::page_runtime_submitted()));
+            if (f) f(!!$0, !!$1);
+        }, static_cast<int>(caliper_web::page_runtime_submitted()), static_cast<int>(caliper_web::page_runtime_has_tabs()));
     }
 
     const double t1 = emscripten_get_now();
@@ -1099,7 +1099,7 @@ void start() {
     if (!g.cfg.page_feed && !g.cfg.ui_feed && !g.cfg.session_feed) {
         caliper_web::apply_page_style(!g.cfg.header);
     }
-    caliper_web::input_install();
+    caliper_web::input_install(g.cfg.session_feed);
 
     auto r = std::make_unique<WebGpuRenderer>(g.instance, g.adapter, g.device, "!canvas");
     if (!r->init(nullptr)) return fail("WebGPU renderer init failed");

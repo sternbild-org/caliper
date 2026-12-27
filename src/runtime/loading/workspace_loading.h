@@ -8,12 +8,11 @@
 
 struct ImRect;
 namespace caliper_builder {
+struct RunReadout;
 namespace blueprint { struct Blueprint; }
 }
 
 namespace caliper_host {
-
-struct RunReadout;
 
 struct InstrumentGuide {
     const char* title;
@@ -45,7 +44,7 @@ public:
     std::optional<LoadProgress::Durations> end(bool complete);
     std::optional<LoadSurface> settle_scan();
     LoadSurface report(caliper::LoadStage stage, const LoadFacts& facts, const std::optional<LoadSurface>& status = {});
-    bool replacing_run(const RunReadout* run) const;
+    bool replacing_run(const caliper_builder::RunReadout* run) const;
     // The app's note for a demo whose run was not started, such as a changed script; "" for none. While it is
     // set and no run is attached, run_status() gives it as the page notice in the panels' place.
     void set_notice(const std::string& title, const std::string& notice) { notice_title_ = title; notice_ = notice; }
@@ -53,13 +52,16 @@ public:
     // for and whether a script is attached.
     // `failure` is why a failed run ended.
     std::optional<LoadSurface> run_status(const std::string& state, bool attached, const std::string& failure = {});
+    // The state to give to run_status(): the readout's, or `load_state` of the snapshot while the readout says only that
+    // a stream is connected.
+    static const std::string& shown_state(const caliper_builder::RunReadout* run, const std::string& load_state);
     // Whether the last run_status() was of a run that failed with no script attached. No source of the page can wait
     // for that run, thus the panels without data show the same status.
     bool run_failed() const { return run_failed_; }
     // Whether a blueprint reads a live source, the only case where the page shows the run's status.
     static bool live_sources(const caliper_builder::blueprint::Blueprint& blueprint);
     static void cover(const ImRect& area, const LoadSurface& surface, const InstrumentGuide* guide = nullptr);
-    static void strip(ImRect& area, const LoadSurface* status, const RunReadout* run);
+    static void strip(ImRect& area, const LoadSurface* status, const caliper_builder::RunReadout* run);
 
 private:
     std::filesystem::path file_;

@@ -23,7 +23,7 @@ TEST_CASE("demo launch: an installed demo starts no run here, and its approved f
     run.fork_params_json = R"({"lr":0.001})";
     demo.runs = {run};
     // An installed demo starts nothing: code runs only through the shipped demo and an approved request.
-    caliper_host::start_demo_run(demo, ws, runner);
+    caliper_host::start_demo_run(demo, ws, runner, caliper_host::demo_run_proof(demo, ws));
     CHECK(runner.starts.empty());
     // The pages say so, with the path of the demo's script, until a run is attached.
     demo.source_dir = ws + "/repo";
@@ -82,7 +82,7 @@ struct ShippedDemo {
     }
     // A press of the run control.
     void press(std::string* error = nullptr, std::string* started = nullptr, std::string* selected = nullptr) {
-        caliper_host::start_demo_run(demo, ws, runner, error, started, selected);
+        caliper_host::start_demo_run(demo, ws, runner, caliper_host::demo_run_proof(demo, ws), error, started, selected);
     }
     void set_run(std::size_t at, const std::string& state) {
         runner.runs[at].managed = true;
@@ -91,6 +91,53 @@ struct ShippedDemo {
 };
 
 }  // namespace
+
+TEST_CASE("demo launch: the run control starts on the drain and another client observes the request") {
+    ShippedDemo d("demo-window");
+    d.press();
+    d.set_run(0, "finished");
+    auto session = open_session(d.ws);
+    const auto proof = caliper_host::demo_run_proof(d.demo, d.ws);
+    const auto cursor = session->events().latest();
+    auto run = session->submit_window_action(cb::Session::WindowAction::run, [&] {
+        std::string error;
+        caliper_host::start_demo_run(d.demo, d.ws, d.runner, proof, &error);
+        return error.empty() ? cb::Error{} : cb::Error(cb::kRunStartFailed, error);
+    });
+    REQUIRE(d.runner.starts.size() == 1);
+    cb::CommandInvocation watch;
+    watch.name = "events.wait";
+    watch.origin = cb::CommandOrigin::api;
+    watch.connection = "observer";
+    watch.args = {{"cursor", cursor}, {"kinds", {"window"}}, {"follow", true}};
+    auto seen = session->queue().submit(watch);
+    session->queue().drain();
+    REQUIRE(run.get().ok);
+    REQUIRE(d.runner.starts.size() == 2);
+    CHECK(d.runner.starts.back().shipped);
+    CHECK(d.runner.starts.back().args == d.demo.run_args);
+    CHECK(session->registry().pending_approvals().empty());
+    const auto result = seen.get();
+    REQUIRE(result.ok);
+    const auto& events = result.result().at("events");
+    REQUIRE(events.size() == 1);
+    CHECK(events.front().at("command") == "window.run");
+    const auto journal = cb::read_journal(d.ws + "/journal/commands.jsonl");
+    REQUIRE(journal.events.size() == 1);
+    CHECK(journal.events.front().name == "window.run");
+    CHECK(journal.events.front().ok);
+}
+
+TEST_CASE("demo launch: a queued proof cannot authorize a different script or arguments") {
+    ShippedDemo d("demo-window-change");
+    const auto proof = caliper_host::demo_run_proof(d.demo, d.ws);
+    SUBCASE("arguments changed") { d.demo.run_args.push_back("--other"); }
+    SUBCASE("both copies changed") {
+        for (const auto& root : {d.source, d.ws}) write_text(fs::path(root) / "mnist.py", "print('replacement')\n");
+    }
+    caliper_host::start_demo_run(d.demo, d.ws, d.runner, proof);
+    CHECK(d.runner.starts.empty());
+}
 
 TEST_CASE("demo launch: the unchanged shipped demo starts directly, with the app's script and arguments") {
     ShippedDemo d("demo-direct");
@@ -119,7 +166,7 @@ TEST_CASE("demo launch: the script has the shipped bytes at the moment the run s
         }
     } runner;
     ShippedDemo d("demo-compare-start");
-    caliper_host::start_demo_run(d.demo, d.ws, runner);
+    caliper_host::start_demo_run(d.demo, d.ws, runner, caliper_host::demo_run_proof(d.demo, d.ws));
     REQUIRE(runner.starts.size() == 1);
     CHECK(runner.seen == "print('shipped')\n");
 }
@@ -958,46 +1005,54 @@ TEST_CASE("run banners: a failed run shows its reason, and panels without data s
     CHECK_FALSE(load.run_failed());
 }
 
-TEST_CASE("source gate: a source without data waits for the run, and only a fault or an ended run is unavailable") {
+TEST_CASE("source gate: the state of the run gives the text of a panel that waits, and a fault keeps its own") {
     caliper::SourceGate gate;
     gate.total = 1;
     gate.unavailable = true;
     gate.missing = "probe_logits";
-    using caliper::RunPhase;
-    // No run is attached: the person starts a script.
-    CHECK(std::string(caliper::source_gate_title(gate, RunPhase::none)) == "Waiting for Data");
-    CHECK(caliper::source_gate_detail(gate, RunPhase::none) == "Run your script with Python, and Caliper App attaches to it.");
+    using Text = std::pair<std::string, std::string>;
+    const auto text = [&](std::string_view state, bool attached = false) {
+        const auto out = caliper::panel_wait_text(gate, attached, state);
+        REQUIRE(out);
+        return Text{out->title, out->detail};
+    };
+    // No run of the app: the person starts a script.
+    CHECK(text("none") == Text{"Waiting for Data", "Run your script with Python, and Caliper App attaches to it."});
     // The shipped demo before its first run: the page bar has the control.
-    CHECK(std::string(caliper::source_gate_title(gate, RunPhase::not_started)) == "Waiting for Data");
-    CHECK(caliper::source_gate_detail(gate, RunPhase::not_started) == "Select Run, and the views fill with live data.");
-    // A run goes on: the data comes.
-    CHECK(std::string(caliper::source_gate_title(gate, RunPhase::live)) == "Waiting for Data");
-    CHECK(caliper::source_gate_detail(gate, RunPhase::live) == "No data for the source probe_logits yet.");
-    // A run ended without the source.
-    CHECK(std::string(caliper::source_gate_title(gate, RunPhase::ended)) == "Source Unavailable");
-    CHECK(caliper::source_gate_detail(gate, RunPhase::ended) == "No data for the source probe_logits.");
+    CHECK(text(caliper::kRunNotStarted) == Text{"Waiting for Data", "Select Run, and the views fill with live data."});
+    // An attached run before its first step.
+    CHECK(text("none", true) == Text{"Waiting for Data", "No data for the source probe_logits yet."});
+    for (const bool attached : {true, false}) {
+        CHECK(text("running", attached) == Text{"Waiting for Data", "No data for the source probe_logits yet."});
+        CHECK(text("paused", attached) == Text{"Run Paused", "Resume the run for more steps."});
+        CHECK(text("finished", attached) == Text{"Run Finished", "Scrub the retained steps, or start a new run."});
+        CHECK(text("exited", attached) == Text{"Run Ended", "Open a retained step, or start the run again."});
+        CHECK(text("failed", attached) == Text{"Run Failed", "Open a retained step, or start the run again."});
+    }
     // A fault never waits, whatever the run is.
     gate.fault = true;
-    for (const RunPhase phase : {RunPhase::none, RunPhase::not_started, RunPhase::live, RunPhase::ended}) {
-        CHECK(std::string(caliper::source_gate_title(gate, phase)) == "Source Unavailable");
-        CHECK(caliper::source_gate_detail(gate, phase) == "No data for the source probe_logits.");
-    }
-    // The title of a gate that waits for sources is still the loading title, and no text offers a start.
+    for (const char* state : {"none", caliper::kRunNotStarted, "running", "paused", "finished", "exited", "failed"})
+        CHECK(text(state) == Text{"Source Unavailable", "No data for the source probe_logits."});
+    // While the sources come, only a run that does not go on has a text.
     caliper::SourceGate loading;
     loading.total = 2;
-    CHECK(std::string(caliper::source_gate_title(loading, RunPhase::none)) == "View Loading");
-    for (const RunPhase phase : {RunPhase::none, RunPhase::not_started, RunPhase::live, RunPhase::ended})
-        CHECK(caliper::source_gate_detail(gate, phase).find("Start the run") == std::string::npos);
+    CHECK_FALSE(caliper::panel_wait_text(loading, true, "running"));
+    CHECK(caliper::panel_wait_text(loading, true, "paused")->title == "Run Paused");
+    CHECK(std::string(caliper::source_gate_title(loading)) == "View Loading");
 }
 
-TEST_CASE("source gate: an attached run that has not ended is live, also before its first step") {
+TEST_CASE("source gate: the state of the run gives its phase, also when the app is not attached to it") {
     using caliper::RunPhase;
+    // No run of the app and no attached script.
     CHECK(caliper::run_phase(false, "") == RunPhase::none);
-    CHECK(caliper::run_phase(false, "running") == RunPhase::none);
+    CHECK(caliper::run_phase(false, "none") == RunPhase::none);
+    CHECK(caliper::run_phase(false, caliper::kRunNotStarted) == RunPhase::not_started);
     CHECK(caliper::run_phase(true, "none") == RunPhase::live);   // an attached run before its first step
     CHECK(caliper::run_phase(true, "") == RunPhase::live);
-    for (const char* state : {"starting", "running", "paused"}) CHECK(caliper::run_phase(true, state) == RunPhase::live);
-    for (const char* state : {"finished", "exited", "failed"}) CHECK(caliper::run_phase(true, state) == RunPhase::ended);
+    for (const bool attached : {true, false}) {
+        for (const char* state : {"starting", "running", "paused"}) CHECK(caliper::run_phase(attached, state) == RunPhase::live);
+        for (const char* state : {"finished", "exited", "failed"}) CHECK(caliper::run_phase(attached, state) == RunPhase::ended);
+    }
 }
 
 TEST_CASE("demo launch: the installed demo notice has its own page title") {
@@ -1160,7 +1215,7 @@ TEST_CASE("runs panel: review card keeps its bound interpreter and invalidates w
         CHECK(panel.card().find(cb::run_card_field_text(changed.path)) != std::string::npos);
         const std::string expected_source = cb::run_interpreter_source_text(changed.source);
         if (!expected_source.empty()) CHECK(panel.card().find(expected_source) != std::string::npos);
-        CHECK(panel.problem() == "The Python interpreter changed before the run started. Review the updated card.");
+        CHECK(panel.problem() == "The Python interpreter or the script changed before the run started. Review the updated card.");
 
         // Approving the updated card starts the run with reviewed_interpreter matching the new choice.
         REQUIRE(panel.approve());

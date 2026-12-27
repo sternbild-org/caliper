@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """The driver of the instrument acceptance test and the instrument check.
 
-It starts sdk/python/caliper/examples/mnist.py in app mode, starts the hidden app on the script's stream link and caliper-mcp
+It starts sdk/python/caliper/examples/mnist.py in app mode, starts the hidden app on the script's control link and caliper-mcp
 as a child over stdio, and sends tests/acceptance/instruments/transcript.jsonl through the MCP tools. It waits on the
 script's output, on events and on published state, never for a fixed time. Without a window and
 without the network. Exit code 77 means that Caliper Py found no supported GPU.
@@ -25,6 +25,7 @@ from approval import command_answer
 from platforms.desktop import AppLog, MODEL_MODULES, NoGpu, ProcessLog, check_gpu
 
 sys.path.append(str(ROOT / "tests" / "support"))
+from api_start import api_args, give_link
 from app_wait import AppWaits
 from process_end import end_processes
 SKIP = 77
@@ -105,6 +106,15 @@ class Check(AppWaits):
         return self.until(f"a line of the script that matches {pattern!r}", found, seen=seen)
 
 
+def control_link(data, pid):
+    """The link with the right to control the script. The printed link only watches, and the stream file has this one."""
+    for path in (data / "streams").glob("*.json"):
+        record = json.loads(path.read_text())
+        if record["pid"] == pid:
+            return record["stream_url"]
+    raise Fail(f"no stream file names the script {pid}")
+
+
 def run(a):
     work = Path(a.work).resolve()
     if work.exists():
@@ -140,13 +150,15 @@ def run(a):
         )
         procs.append(script)
         script_log = ProcessLog(script, work / "script.log")
-        link = script_log.wait_for("the link of the script", lambda: next(
-            (m for line in script_log.lines if (m := re.search(r"https?://\S+", line))), None), Fail).group()
+        # The script writes its stream file before it prints its link.
+        script_log.wait_for("the link of the script", lambda: any(
+            re.search(r"https?://\S+", line) for line in script_log.lines), Fail)
 
         app_env = dict(env, CALIPER_TEST_APPROVALS=str(decisions), CALIPER_TEST_UI=UI_SCRIPT)
-        app = subprocess.Popen([a.app, "--hidden", "--url", link, "--api", "--api-port", "0"], env=app_env,
-                               stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+        app = subprocess.Popen([a.app, "--hidden", "--url", "-", *api_args(work / "api-token")], env=app_env,
+                               stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
         procs.append(app)
+        give_link(app, control_link(work / "data", script.pid))
         log = AppLog(app, work)
         api_file = log.wait_for_api(Fail)
         mcp = Mcp([a.mcp, "--api-file", str(api_file)], env)

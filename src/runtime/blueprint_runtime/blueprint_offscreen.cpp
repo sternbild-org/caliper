@@ -984,7 +984,7 @@ public:
     ReplayPanelSource(const std::map<std::string, const caliper_builder::PanelData*>& fallback,
                       const caliper_builder::BlueprintCheckOptions& opts,
                       caliper_builder::ValueStore* rv,
-                      caliper_builder::StepHistory* rh,
+                      caliper_builder::StepHistorySource* rh,
                       caliper_builder::DataSources* sources)
         : fallback_(fallback), opts_(opts), rv_(rv), rh_(rh), sources_(sources) {}
 
@@ -1048,7 +1048,7 @@ private:
     const std::map<std::string, const caliper_builder::PanelData*>& fallback_;
     const caliper_builder::BlueprintCheckOptions& opts_;
     caliper_builder::ValueStore* rv_ = nullptr;
-    caliper_builder::StepHistory* rh_ = nullptr;
+    caliper_builder::StepHistorySource* rh_ = nullptr;
     caliper_builder::DataSources* sources_ = nullptr;
 };
 
@@ -1754,9 +1754,9 @@ BlueprintCheckResult OffscreenPanelRenderer::check_blueprint_once(
 
         const blueprint::Blueprint& bp_replay = options.raw_blueprint ? *options.raw_blueprint : s;
         std::unique_ptr<caliper_builder::ValueStore> owned_values;
-        std::unique_ptr<caliper_builder::StepHistory> owned_history;
+        std::unique_ptr<caliper_builder::StepHistorySource> owned_history;
         caliper_builder::ValueStore* rv = options.replay_values.get();
-        caliper_builder::StepHistory* rh = options.replay_history.get();
+        caliper_builder::StepHistorySource* rh = options.replay_history.get();
         if (!rv) {
             if (values_) {
                 owned_values = values_->clone();
@@ -1768,10 +1768,11 @@ BlueprintCheckResult OffscreenPanelRenderer::check_blueprint_once(
         }
         if (!rh) {
             if (history_) {
-                owned_history = history_->clone();
+                owned_history = history_->copy();
             } else {
-                owned_history = std::make_unique<caliper_builder::StepHistory>();
-                owned_history->configure(bp_replay);
+                auto fresh = std::make_unique<caliper_builder::StepHistory>();
+                fresh->configure(bp_replay);
+                owned_history = std::move(fresh);
             }
             rh = owned_history.get();
         }

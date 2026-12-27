@@ -144,15 +144,22 @@ TEST_CASE("side chat: a mode that was not saved shows its error") {
     Fixture f("chat-mode");
     SideChat::Hooks hooks;
     caliper_builder::Error held("command.busy", "Another process holds the permissions file.");
-    hooks.set_permission_mode = [&](const std::string&) { return held; };
+    hooks.set_permission_mode = [&](const std::string&) {
+        std::promise<caliper_builder::CommandResult> answer;
+        answer.set_value(held ? caliper_builder::CommandResult::failure({}, held)
+                              : caliper_builder::CommandResult::success({}, json::object()));
+        return answer.get_future();
+    };
     SideChat chat(f.options(), std::move(hooks));
     chat.set_allow_all(true);
+    chat.update();
     REQUIRE(chat.items().size() == 1);
     CHECK(chat.items().back().kind == K::notice);
     CHECK(chat.items().back().detail == held.code);
     CHECK(chat.items().back().lines == std::vector<std::string>{held.message});
     held = {};
     chat.set_allow_all(true);
+    chat.update();
     CHECK(chat.items().size() == 1);
 }
 
@@ -1106,22 +1113,6 @@ TEST_CASE("side chat data: a change of the header alone takes a stamp that the e
     // Nothing changed: no new stamp.
     chat.update();
     CHECK(chat.stamp() == stamp + 1);
-}
-
-TEST_CASE("side chat data: a state's name in the header reads back as the state, and none as idle") {
-    for (ChatState s : {ChatState::no_agent, ChatState::idle, ChatState::starting, ChatState::ready, ChatState::running,
-                        ChatState::cancelling, ChatState::needs_login, ChatState::exited, ChatState::failed}) {
-        ChatState back = s == ChatState::idle ? ChatState::failed : ChatState::idle;
-        REQUIRE(chat_state_from_name(chat_state_name(s), &back));
-        CHECK(back == s);
-    }
-    // Before the chat is made: a window may send, as chat.send makes the chat.
-    ChatState none = ChatState::no_agent;
-    REQUIRE(chat_state_from_name(ChatHeader{}.state, &none));
-    CHECK(none == ChatState::idle);
-    ChatState other = ChatState::ready;
-    CHECK_FALSE(chat_state_from_name("stopped", &other));
-    CHECK(other == ChatState::ready);
 }
 
 TEST_CASE("side chat data: a page of chat.get holds what changed after a stamp, and a trim resets the reader") {

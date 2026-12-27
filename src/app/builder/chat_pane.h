@@ -50,6 +50,8 @@
 // Frame thread only. Without CALIPER_WITH_BUILDER the pane is a stub that
 // never opens, so the app builds and behaves as before.
 // ============================================================================
+#include "runtime/ui/window_bars.h"
+
 #include <functional>
 #include <memory>
 #include <optional>
@@ -121,10 +123,8 @@ public:
     void set_open(bool open);
     void toggle() { set_open(!open()); }
 
-    // In a page bar (a menu bar): the toggle, at the cursor.
-    bool draw_toggle();
-    // The toggle's width in the page bar, to align it at the right.
-    static float toggle_width();
+    // The action of a page bar that opens and closes the pane, with the outline while it is open.
+    caliper_ui::BarAction bar_action() const;
     // After the page's bars and strips, before its content: the right
     // column as a viewport side bar, with the chat in it, while open.
     void draw_column();

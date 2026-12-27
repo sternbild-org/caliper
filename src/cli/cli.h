@@ -57,7 +57,8 @@
 // `--url <link>` (or `--url=<link>`) attaches the app to a stream of wire
 // protocol v3 as soon as it starts, as the attach pane's stream link does: the
 // ws:// link of a viewer or the http:// page link, holding the session token.
-// On macOS, `--url -` (or `--url=-`) reads one link from non-interactive stdin.
+// `--url -` (or `--url=-`) reads one link from non-interactive stdin
+// (../runtime/live/stream_url.h).
 // The app validates that link before startup and omits it from input errors.
 // It applies to starting the app and to dev; a link that does not attach
 // leaves the app on its landing page and says why in Activity.
@@ -158,7 +159,7 @@ inline const char* usage_text() {
            "       caliper <group> <verb> [--help] [--input-json <object>] [--async] [--api-token-file <file>]\n"
 #endif
            "       caliper --help\n"
-           "       On macOS, --url - reads one stream link from non-interactive stdin.\n";
+           "       --url - reads one stream link from non-interactive stdin.\n";
 }
 
 namespace cli_detail {

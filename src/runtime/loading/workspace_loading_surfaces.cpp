@@ -68,6 +68,10 @@ std::optional<LoadSurface> ProjectLoading::run_status(const std::string& state, 
     return {};
 }
 
+const std::string& ProjectLoading::shown_state(const cb::RunReadout* run, const std::string& load_state) {
+    return run && run->state != "connected" ? run->state : load_state;
+}
+
 bool ProjectLoading::live_sources(const caliper_builder::blueprint::Blueprint& blueprint) {
     return std::any_of(blueprint.sources.begin(), blueprint.sources.end(), [](const auto& source) {
         return source.catalog && source.catalog->rfind("live:", 0) == 0;
@@ -81,14 +85,16 @@ LoadSurface ProjectLoading::report(caliper::LoadStage stage, const LoadFacts& fa
     if (stage.id == Id::sources && facts.session) {
         if (starting_) stage = {Id::python, "Starting Python"};
         else if (facts.shaders) stage = caliper::LoadStage{Id::shaders, "Compiling shaders", *facts.shaders};
-        else if (const auto* state = LoadingRun::snapshot()) {
-            if (state->state == "stepping" && state->step && *state->step >= 0 && state->steps_left &&
+        else if (const auto* state = LoadingRun::snapshot(); state && state->step) {
+            // The target needs the two values of one report. The current step is the step that the bars show.
+            const std::int64_t now = LoadingRun::step().value_or(*state->step);
+            if (state->state == "stepping" && *state->step >= 0 && state->steps_left &&
                 *state->steps_left > 0 && *state->steps_left <= std::numeric_limits<std::int64_t>::max() - *state->step) {
                 if (!wait_step_) wait_step_ = state->step;
-                stage = caliper::waiting_for_step(*wait_step_, *state->step, *state->step + *state->steps_left);
-            } else if (state->step && stage.units && stage.units->done == 0) {
+                stage = caliper::waiting_for_step(*wait_step_, now, *state->step + *state->steps_left);
+            } else if (stage.units && stage.units->done == 0) {
                 // The producer can change its cadence. An observed step alone does not supply a target.
-                stage.detail = stage.description() + ", now at step " + std::to_string(*state->step);
+                stage.detail = stage.description() + ", now at step " + std::to_string(now);
                 wait_step_.reset();
             }
         }
@@ -180,7 +186,7 @@ void ProjectLoading::cover(const ImRect& area, const LoadSurface& surface, const
     ImGui::PopStyleColor();
 }
 
-void ProjectLoading::strip(ImRect& area, const LoadSurface* status, const RunReadout* run) {
+void ProjectLoading::strip(ImRect& area, const LoadSurface* status, const cb::RunReadout* run) {
     using namespace sternbild;
     if (run && run->state != "connected" && status && status->title != run_title(run->state)) status = nullptr;
     if (!status && !run) return;

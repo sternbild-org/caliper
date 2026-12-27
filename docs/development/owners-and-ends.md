@@ -38,11 +38,11 @@ A worker is a thread that an object starts for its own work. The table gives eac
 | Command worker | `CommandJobs` | A stop flag under the job list mutex after the last job end, then a join of the idle thread | None |
 | Headless drain thread | `CommandQueue` | The closing state, then a join in the destructor | None |
 | Session state writer | `SessionStateWriter` (`src/core/session/session_state.cpp`) | A closed flag, one last write, then a join | None |
-| Snapshot encoder | The gateway of `AppSession` (`src/app/api/snapshot_encoder.cpp`) | A stop flag, the answer `shut_down` for each write that waits, then a join | None |
+| Snapshot encoder | The gateway of `AppSession` (`src/app/api/snapshot_encoder.cpp`) | A stop flag, a join, then the answer `command.shutdown` for each write that waits | None |
 | Hub thread and capture encoder | `Server` (`src/app/api/api_server.cpp`) | A stop flag, the answer 503 for each call that waits, then two joins | At quit, the hub writes each final HTTP reply until the socket would block. An abort can discard the rest. |
 | Event wait thread of Caliper API | `EventRing` | The reader returns after an event, cancellation or session close. The ring joins the reader after queue shutdown. | None. |
-| Stand-in server acceptor | `CommandServer` (`src/core/session/command_server.cpp`) | A wake pipe, then a join | A poll each 250 ms covers a failed write to the wake pipe. |
-| Stand-in connection thread | `CommandServer` | The same wake pipe, then a join | The queue answers each command. A read that returns no bytes ends a follow. |
+| Stand-in server acceptor | `CommandServer` (`src/core/session/platform/command_server_posix.cpp`) | A wake pipe, then a join | A poll each 250 ms covers a failed write to the wake pipe. |
+| Stand-in connection thread | `CommandServer` | The same wake pipe, then a join | The queue answers each command. A follow ends when the socket becomes readable. |
 | Model runner thread | `ModelRunner` (`src/core/runner/model_runner.cpp`) | A stop flag, then a join | The loop wakes each 20 ms. |
 | Metrics summary thread | `MetricsCatalog` | A stop flag, then a join in the destructor | None |
 | Network source thread | `NetSourceImpl` (`src/runtime/live/live_net_source.mm`) | A stop flag and a wake of the socket, then a join in the destructor | The loop polls in slices of 50 ms. |
@@ -58,7 +58,7 @@ A worker is a thread that an object starts for its own work. The table gives eac
 | Parent watch of an instrument process | `ParentWatch` | The kernel reports parent exit. A normal return from the child closes the watch and joins the thread. | None |
 | Instrument service lanes | `Server` (`src/runtime/instrument_process/service_server.cpp`) | A cancel and a disconnect of each lane, then a join in the destructor | A failed read ends a lane. A store call ends after 10,000 ms. |
 | Query watchdog | The caller of the query (`src/core/loaders/db.cpp`) | A done flag, then a join | The watchdog interrupts a query after a time with no progress. |
-| Feed provider thread | `src/core/platform/feed_provider_mac.mm` | A stop flag, then a join | The thread sleeps in slices of 20 ms. |
+| Feed provider thread | `Provider` on macOS and Windows | An explicit stop or the destructor sets the stop flag and joins the thread while `FeedStore` still exists. | The thread checks the stop flag between samples and during each pause. |
 | URL reaper | The app process | The worker collects the exit status with `waitpid`. The app joins the worker at exit. | None. |
 | Renderer trace writes | `MetalRenderer`, as a dispatch group | None | `shutdown` waits for the group with no bound. |
 
@@ -101,7 +101,7 @@ A worker is a thread that an object starts for its own work. The table gives eac
 | Caliper MCP input | The MCP client | The end of the standard input | The end of the input is the stop signal of the server. The server then waits 2,000 ms for calls that run. |
 | Instrument frame socket | `MetalSession` or `VulkanSession` | The half close asks the child to end | A failed read ends the child loop. |
 | Instrument service socket | `Server` in `service_server.cpp` | None | A failed read or a store call past 10,000 ms ends the lane. |
-| Web client connection | `SocketClient` (`sdk/js/client/socket.ts`) | BYE sets the ended state for each reason | Each other close starts a new connection. |
+| Web client connection | `SocketClient` (`sdk/js/client/socket.ts`) | BYE `normal` with 1000, or `cancelled` or `error` with 1001, sets the ended state. BYE `shutdown` or `replaced` does not. | Close codes 4000, 4001, and 4002 set the ended state without BYE. Each other close starts a new connection. |
 
 Each sender reports the end of the last connection in `stats()["last_close"]`, with the same fields. The C++ package gives the same facts in `ConnectionEnd`.
 
@@ -143,7 +143,10 @@ At a workspace change and at quit, the frame thread submits `session.close`. It 
 | Workspace change (`switch_workspace`) | Host jobs, instrument, chat, gateway, providers, model runner, blueprint page, live sources, session, host jobs, instruments, new session | The same waits without Caliper API, services and renderer. The previous session closes its files later, in the job that opens the next workspace. |
 | Home or replacement of a library instrument (`leave_instrument_page`) | The jobs of this instance, then the instance | The app draws frames until the last callback returns. Other owners can still start jobs. An open that waits for cleanup reports `PENDING`. |
 | Stand-in host at a signal | Queue, server, session | None. The main thread submits the close as a queue item and waits for the drain thread, which draws no frame. |
-| Shot mode | Caliper API, session, host jobs, instruments, blueprint page, services, renderer | The same joins as the quit |
+| Shot mode | Caliper API, session, blueprint page, host jobs, instruments, services, renderer | The joins of Caliper API when enabled, the session, and host jobs. Shot mode has no chat agent, probes, or network sources. |
+| Embed host (`caliper_core_shutdown` in `src/runtime/embed/embed_core.cpp`) | Host jobs, instruments, live sources, views, services, renderer, UI contexts | The join of each host job |
+
+The step for the services closes the three DuckDB stores of the process, for metrics, artifacts and data. It is their only end. The store objects have no static destructor, because the DuckDB close reads `thread_local` objects, and at exit the runtime destroys them first. A process that ends without this step leaves the write-ahead log of each database. The next open applies it.
 
 At quit the app also draws frames until the instrument processes end and the worker for recent workspaces completes its updates.
 
@@ -200,6 +203,14 @@ A process that gets SIGKILL as the first step runs no release of its own. The ta
 | Agent process | The close of its input, then SIGTERM, then SIGKILL | Outside this repository |
 | Settings, login shell and CLI probes, feature and demo installers | The worker sends SIGTERM to the process group and collects the exit status. | The owner uses the subprocess grace period before it forces a stop. |
 | Processes in acceptance tests | The driver sends SIGTERM to a child and waits for its exit. For a surviving descendant, it registers a kernel exit watch first. | The quarantine test sends SIGKILL to cause the crash that it checks. A hidden app still has a window and a layer. |
+
+### Signal Handlers
+
+`set_signal_handler` in `src/core/platform/signal_handler.h` installs each stop handler of the product: `caliper serve`, the frame loops of Caliper App and `caliper shot --api`, the headless mode of `caliper-viewer`, and `caliper-acp-harness`. New code installs a handler function through it and not with `std::signal`. The signal then has the same action as after `std::signal` on macOS and on Linux with glibc. The function returns the complete earlier action, and `restore_signal_action` puts that action back. Code that needs other flags calls `sigaction` itself, as the crash guard does (`src/core/platform/crash_guard_posix.cpp`).
+
+The reason is ThreadSanitizer on macOS. Its runtime holds a signal back while the thread is inside the runtime, but only for a handler that `sigaction` installs. A handler that `std::signal` installs runs at once, also when its thread holds a lock of the runtime. An atomic operation in the handler then waits for that lock on the same thread, and the process does not end. A build without ThreadSanitizer does not have this lock.
+
+A handler function does only work that is safe in a signal handler. Each atomic object that it uses has a `static_assert` that the object is always lock-free. A handler that calls a function which can change `errno` puts the earlier value back.
 
 ### Autorelease Pools
 

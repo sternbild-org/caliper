@@ -18,6 +18,8 @@ A script opts in when it calls a checkpoint in its training loop, once per step,
 2. It runs the queued actions one at a time, in the order the producer accepted them.
 3. It waits, when the run pauses here. While it waits, it sets parameter values and runs actions as they arrive, until a `resume` or a `step` releases it.
 
+The checkpoint belongs to the step whose data the script sent before it. The step number goes up only when the script goes on. Thus each run state, each action and each evaluation of a waiting checkpoint has the step of the newest data.
+
 A waiting checkpoint stays interruptible, so the person who runs the script can still stop it, for example with Ctrl-C or the interrupt of a notebook. After such an interrupt, the run is no longer paused. A pause also ends when its last transport route closes. By default, controller absence does not release a pause while a route remains. A viewer can reconnect and resume the run. A C++ caller can set an explicit controller absence grace with `Session::set_release_grace_ms(ms)`. Its expiry resumes the run.
 
 ### Pause, Resume and Step
@@ -26,7 +28,7 @@ A waiting checkpoint stays interruptible, so the person who runs the script can 
 |---|---|
 | `none` | The script has called no checkpoint yet. `pause` and `step` get the error `unsupported` |
 | `running` | The loop runs |
-| `pausing` | A pause was requested, and the training thread has not reached a checkpoint yet, or it runs the GPU programs of the held step in that checkpoint before it reports `paused` |
+| `pausing` | A pause was requested, and the training thread has not reached a checkpoint yet, or it reads the offered sources and runs the GPU programs of the held step in that checkpoint before it reports `paused` |
 | `paused` | The training thread waits in a checkpoint |
 | `finished` | The managed run holds the final model for evaluations. This state requires the `finished_runs` capability, and other peers receive `paused` |
 | `stepping` | The loop runs `steps_left` more steps and then pauses |
@@ -35,7 +37,7 @@ A waiting checkpoint stays interruptible, so the person who runs the script can 
 
 #### What a viewer may rely on when a run pauses
 
-After Pause or Step, the CONTROLS that reports `paused` follows the earlier data on the same connection. This applies to direct viewers and viewers of a hub. The producer records the series boundary at the start of the checkpoint wait. It sends the held state after the earlier snapshots and series values for the subscribed views leave the producer. Later series values do not extend the wait. This order also applies to the final control flush.
+After Pause or Step, the CONTROLS that reports `paused` follows the earlier data on the same connection. This applies to direct viewers and viewers of a hub. The producer records the series boundary at the start of the checkpoint wait. It sends the held state after the earlier snapshots and series values for the subscribed views leave the producer. Later series values do not extend the wait. During this wait, the producer sends the data of a subscription at once, because its `max_rate` would delay the held state. This order also applies to the final control flush.
 
 Python can run due GPU programs before the checkpoint reports `paused`. A program that already ran at that step keeps its output. The checkpoint can report `paused` before a program produces output if no controller is attached or a program cannot complete. For example, the program can have a missing input, an error or an outstanding input request. Python can try those programs again while the checkpoint waits. Piece resources can also arrive after `paused` when the link has a full backlog.
 
@@ -47,7 +49,8 @@ The producer reports “Waiting for device copies.” or “Waiting for a contro
 
 A hub sends a run state to each viewer after the data it received before that state for that viewer. The hub has no time limit for this wait. If a newer snapshot replaces a pending snapshot, the hub sends the newer snapshot before the run state. A snapshot too large for a custom queue stays pending until a replacement or cancellation. Later series values do not extend the wait. This order does not apply to resources or scene updates. The hub can send a CONTROL_REPLY, a SELECTION or a VIEWS message while the run state waits.
 
-- A series view then holds every value up to that step. A snapshot view holds the last snapshot the view took. The rate limit (60 per second by default) can place that snapshot a few steps before the step at which the run stopped.
+- A series view then holds every value up to that step. A snapshot view holds the snapshot of that step, because the step that ends in a hold takes one snapshot of each view at any rate. The view can hold an earlier snapshot in two cases. The script did not call the view in that step, or the pause arrived after the call.
+- Caliper Py corrects these two cases for a view that `caliper.offer` registered. When the run pauses, finishes or stops, it reads each subscribed source one more time if the viewer does not hold its newest state. A callable source goes out with the step of the run, and a tensor source goes out with the step of its last `caliper.update`. A tensor that the script passed to a view call stays at its newest snapshot, at most N − 1 steps behind the run, where N is the number of steps between two [passes](../agents/gpu-programs.md#views-in-the-cadence). [Views of a Held Run](../python/tensor-views.md#views-of-a-held-run) gives the reason.
 - Separate connections have no order between them. A viewer may draw a view from one connection and show the run state from another, as the WebAssembly views of the element do. It can read `paused` a moment before that view has drawn its last data, and it holds the same data after that data arrives.
 - A view that a viewer subscribes to while the run is paused receives the retained series values at once. The snapshot of another kind of view comes only when the run takes one again, after it resumes. The producer computes snapshots in the view calls of the script, which do not run while it waits.
 
@@ -84,8 +87,8 @@ A viewer sends CONTROL only when all three of these hold:
 
 A viewer that may not control still shows the run state, the parameters and the actions, but it does not let a person change them. A selection is not a control, and every viewer may select. These rules apply to each server:
 
-- **`caliper.serve()`** in Caliper Py accepts CONTROL from every connection that holds the session token. A server option makes it refuse every CONTROL. Its WELCOME then sets `control` false, and it answers a CONTROL `forbidden`.
-- **The hub**, `caliper serve` of Caliper CLI, forwards no control unless it starts with `--allow-control`, which is off by default. Without the option, its WELCOME sets `control` false to viewers and to producers, and the hub answers every CONTROL itself with `forbidden`.
+- **The server of a run**, `caliper.serve()` in Caliper Py and `Session::serve()` in Caliper C++, accepts CONTROL only from a connection with its [control token](wire-protocol.md#roles-and-terms). To a connection with its watch token, WELCOME sets `control` false. The server answers each CONTROL of that connection `forbidden`, except an `interpret` request that only reads. It answers a PROGRAM with the ERROR `forbidden`. A server option makes it refuse the CONTROL and the PROGRAM of every connection, also those that a hub forwards. The option counts at each request, thus a new setting also counts for an open connection.
+- **The hub**, `caliper serve` of Caliper CLI, forwards no control unless it starts with `--allow-control`, which is off by default. Without the option, its WELCOME sets `control` false to viewers and to producers, and the hub answers every CONTROL itself with `forbidden`. With the option, a viewer needs the control token of the hub. The [printed link](shot-and-serve-commands.md#caliper-serve) has a watch token, and the hub answers its connection as without the option. It refuses a HELLO of a producer on this token.
 - **The Caliper API hub**, in Caliper App, accepts the user session token and agent tokens ([Caliper API](../agents/http-api.md#command-origin)). A viewer connected with an agent token only watches. Its WELCOME sets `control` false, and the hub answers its CONTROL with `forbidden`, even with `--allow-control`. The hub refuses a HELLO of a producer on an agent token, as `caliper.serve()` refuses producers. A viewer connected with the session token may control as with `caliper serve`.
 
 ### Hub Forwarding
@@ -93,7 +96,7 @@ A viewer that may not control still shows the run state, the parameters and the 
 A hub that implements 3.1 announces `controls` and `selection` in its WELCOME. It then does these things:
 
 - It forwards the CONTROL of a viewer only to the producer of the session the viewer is attached to. It rewrites `request_id` in both directions as for SUBSCRIBE. It routes each CONTROL_REPLY to the viewer that asked, and it keeps the route of a `queued` reply until the final one.
-- It answers a CONTROL itself with `forbidden` without `--allow-control`. It answers `not_attached` when the viewer is not attached. It answers `unsupported` when the producer of the session lacks `controls` or the session has ended. When a producer disconnects with requests still waiting, the hub answers them `unsupported`.
+- It answers a CONTROL itself with `forbidden` without `--allow-control`, and on a connection with a watch token. It answers `not_attached` when the viewer is not attached. It answers `unsupported` when the producer of the session lacks `controls` or the session has ended. When a producer disconnects with requests still waiting, the hub answers them `unsupported`.
 - It answers `timeout` itself to a CONTROL that the producer does not answer within 60 seconds (`CALIPER_NET_REPLY_WAIT_MS`). A `run` that the producer answered `queued` gets its final `timeout` reply from the hub 10 minutes and 60 seconds after the producer queued it (`CALIPER_NET_ACTION_WAIT_MS` plus `CALIPER_NET_REPLY_WAIT_MS`).
 - It forwards the CONTROLS and SELECTION of the producer to every viewer of the session that announced the capability, and it merges them like the producer.
 - It keeps the latest CONTROLS of each session and its latest SELECTION of each item space. It sends them to a viewer right after the VIEWS of an attachment, and it keeps them after the session ends. A viewer disables the controls of an ended session.
@@ -115,7 +118,7 @@ The producer sends CONTROLS right after the VIEWS that confirms an attachment. I
 | `run` key | Type | Meaning |
 |---|---|---|
 | `state` | string | `none`, `running`, `pausing`, `paused`, `stepping` or `finished`, as [Pause, Resume and Step](#pause-resume-and-step) describes |
-| `step` | integer, optional | The step number of the script at its latest checkpoint. While the run runs, the producer sends CONTROLS again at most one time each second, so this number can be up to one second old. Paused and finished runs report their current step |
+| `step` | integer, optional | The step number of the script at its latest checkpoint, which is the step of the data that the script sent before it. A run that counts its updates is at step 0 before the first one. While the run runs, the producer sends CONTROLS again at most one time each second, so this number can be up to one second old. Paused and finished runs report their current step |
 | `steps_left` | integer, optional | While `stepping`, the steps the loop still runs before it pauses |
 
 | Parameter key | Type | Meaning |

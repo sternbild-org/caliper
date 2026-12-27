@@ -814,7 +814,7 @@ return {
 
 TEST_CASE("ui_piece: the list of dense_layer_response needs no more height than its cards") {
     HeadlessImGui env;
-    std::ifstream file(CALIPER_TEST_SOURCE_ROOT "/examples/mnist/pieces/dense_layer_response/5/ui.luau", std::ios::binary);
+    std::ifstream file(CALIPER_TEST_SOURCE_ROOT "/examples/mnist/pieces/dense_layer_response/6/ui.luau", std::ios::binary);
     const std::string source{std::istreambuf_iterator<char>(file), {}};
     REQUIRE_FALSE(source.empty());
     const auto scroll = [&](float width, float height) {

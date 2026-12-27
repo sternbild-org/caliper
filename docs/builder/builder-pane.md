@@ -124,21 +124,35 @@ With a source selected, Properties shows its id, its catalog id and its shape. F
 
 A slice's or a reduce's axis is a choice of every axis of the step's input, each with its index range, such as `axis 1 · 0–3` for an axis of 4. Where the source carries names, the axis also has its name, as in `axis 0 layer · 0–3`. A tensor from a safetensors file has no names. While the shape is not known, as for a live view before its first snapshot, the axis is a number. A slice takes one axis. A reduce takes a list of axes, and a click on an axis adds it or takes it out. The last axis stays, because a reduce over no axis is not a reduce.
 
+When you add, change or remove a transform, Properties keeps all fields of the other transforms. These fields include state references and `x` extensions.
+
 An index outside a slice's axis range is set to the nearer end, such as `3` for a `7` typed on an axis of 4. The field then says `7 is outside 0–3` until the next change of the transforms. A negative index counts from the end, as the blueprint format says.
 
 With nothing focused, Properties shows the blueprint's title, description, Lock layout flag, numbers of panels and sources, and file (plus its workspace id when saved). Text and numbers apply as you type.
 
 ## Blueprint Text
 
-Click **Text** to show the blueprint TOML beneath the canvas. Click **Edit** to edit it. Click **Done** or press Esc to leave the editor. An edit applies as soon as the text is a valid blueprint, and the panels follow. While the text is not valid, each error's line is marked with its code and the message is in the line's tooltip. The panels keep the last valid blueprint, and other changes wait until you fix the text or leave the editor. A change made on the canvas or in Properties shows in the text at once, and the strip scrolls to the changed line.
+Click **Text** to show the blueprint TOML beneath the canvas. Click **Edit** to edit it. Click **Done** or press Esc to leave the editor.
+
+The editor submits valid text to the session. If the editor still waits for a reply to an earlier edit, the new draft stays in the editor. The reply updates the open blueprint and leaves the new draft intact.
+
+For invalid text, the editor marks each line that has an error. The mark shows the error code and the tooltip gives the message. The editor updates both in the frame of the edit. When the line has no more errors, the mark and tooltip disappear.
+
+The panels keep the last valid blueprint. Other changes wait until you correct the text or leave the editor. The text strip shows changes from the canvas or Properties and scrolls to the changed line.
 
 ## Browser Preview
 
-Click **Open in browser** to open the preview in your default browser. Caliper Web draws the blueprint on display in the app, including unsaved changes. App run controls are disabled. The browser keeps its history cursor, layout changes and picks local. The button works in build mode and outside it. [Caliper API](../agents/http-api.md#get-v0blueprint)
+Click **Open in browser** to open the preview in your default browser. Caliper Web opens the instrument of the app window. The page draws an open instrument with its unsaved changes, and the status bar of the app window then says so. The controls of the page act on the same session as the ones of the app window. The app continues to run the instrument while other windows cover its window. The button works in build mode and outside it. [Caliper API](../agents/http-api.md#get-v0blueprint)
 
-The browser session follows the open instrument. When you change tabs or start a new run, the page shows a cover until the instrument is ready. During a temporary connection loss, the page dims the last view and disables input. Input returns after the browser draws a valid snapshot. The button is disabled, with the reason in its tooltip, for a blueprint that was never saved and for an instrument written as a blueprint found outside the workspace.
+The page has the tab row of the app window, with the same marks on the tabs. A tab names the instrument, thus the page has no page bar above the row. A viewer link has no tab row, and its page bar shows the title of the instrument. The page and the app window show the same instrument. A tab that you press in the page opens its instrument in the app window, and the page follows each change of the app window. Thus the address of the page names no instrument. If the open instrument has unsaved changes, both windows show the question about them, and you can answer it in each window. A new instrument, or a copy that Save makes, also needs a name. You enter that name in the app window, and the page says "Enter the name in the app window." until the dialog closes. When the app window is on Home, a tab of the page takes it to the instrument. The texts and the controls of the page have the default [Interface Size](../agents/inline-chat-setup.md#settings-access) of the app.
 
-The link carries a single-use launch code, which the page exchanges for a browser session that reads the instrument open in the app. A new link ends the browser session of the last one. If you started the app without `--api`, the button starts Caliper API as the side chat does. It uses a free port of 127.0.0.1 only, with new tokens, and the status bar shows `api 127.0.0.1:<port>`. The HTTP interface stays on until the app quits, because the browser page continues to read the instrument's data. [Caliper API](../agents/http-api.md#app-startup) describes what the link carries and who can use it.
+The page shows the run bar of the app window above the panels. The bar gives the state of the run and its newest step. For the MNIST demo it also gives the batch accuracy and the loss. While a new run starts, the bar shows Starting Run. Each panel title shows the step of its data as in the app window ([Host Loading Gate](../development/piece-interfaces.md#host-loading-gate)). A late source also has the age of its data.
+
+The status bar of the page has the items of the app window, in the same order. It shows the renderer of the browser in place of the renderer of the app. Directly after the connection of the app with the script, it shows the state of the connection of the page with the app. It does not show the address of Caliper API. A viewer link shows the renderer, the run, its connection with the app, the numbers of panels and sources, and `layout locked`. The layout belongs to the instrument, thus you lock it and remove panels in the app window alone.
+
+When you change the instrument or start a new run, the page shows a cover until the instrument is ready. During a temporary connection loss, the page dims the last view and disables input. Input returns after the browser draws a valid snapshot. The button is disabled, with the reason in its tooltip, for a blueprint that was never saved and for an instrument written as a blueprint found outside the workspace.
+
+The link carries a single-use launch code, which the page exchanges for a browser session that reads the instruments of the project. A new link ends the browser session of the last one. If you started the app without `--api`, the button starts Caliper API as the side chat does. It uses a free port of 127.0.0.1 only, with new tokens, and the status bar shows `api 127.0.0.1:<port>`. The HTTP interface stays on until the app quits, because the browser page continues to read the instrument's data. [Caliper API](../agents/http-api.md#app-startup) describes what the link carries and who can use it.
 
 ## Keys
 

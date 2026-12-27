@@ -1,9 +1,11 @@
 """Tests for HostedInference controls, service handlers, checkpoints, and readiness."""
+import json
+
 import pytest
 
 import caliper
-from caliper import _controls, _programs as P, _wire
-from caliper._inference_checkpoint import CHECKPOINT_FORMAT
+from caliper import _controls, _managed, _programs as P, _wire
+from caliper._inference_checkpoint import CHECKPOINT_FORMAT, CHECKPOINT_VERSION
 from caliper._machine_budget import CleanStop
 from caliper.interp import _hosted_resources, _publish
 from caliper.interp._hosted import (
@@ -23,6 +25,23 @@ def test_hosted_load_refuses_over_budget_process_before_weight_allocation(tmp_pa
     # One byte is the smallest positive byte budget. The Python process alone exceeds it.
     with pytest.raises(CleanStop, match="memory limit"):
         _hosted_resources.load_resources(str(tmp_path), tmp_path, device="cpu", memory_limit_gb=1e-9)
+
+
+def test_a_checkpoint_of_another_version_is_refused(tmp_path):
+    """The file of an inference run follows the rule of a training checkpoint: its version decides before any state
+    loads. The text names the file, both versions and what to do."""
+    class Loads:
+        def load_checkpoint(self, record, *, params=None):
+            pytest.fail("A refused file must not load.")
+
+    path = tmp_path / "checkpoint-0.json"
+    path.write_text(json.dumps({"format": CHECKPOINT_FORMAT, "version": 1, "step": 1}))
+    run = _managed.ManagedRun("fork", str(tmp_path), resume=str(path))
+    run.inference = Loads()
+    with pytest.raises(ValueError) as refused:
+        run._load(caliper, None, None)
+    assert str(refused.value) == (f"The checkpoint {path} has version 1, and this Caliper reads version 2. "
+                                  "Make the run again to get a checkpoint for a fork.")
 
 
 def test_hosted_inference_lifecycle_clamp_generate_sweep_validate_and_checkpoint(tmp_path, monkeypatch):
@@ -64,7 +83,7 @@ def test_hosted_inference_lifecycle_clamp_generate_sweep_validate_and_checkpoint
         # Checkpoint state_dict / load_checkpoint round-trip
         saved = {
             "format": CHECKPOINT_FORMAT,
-            "version": 1,
+            "version": CHECKPOINT_VERSION,
             "step": ctl.n,
             "params": {"prompt": run.prompt.value},
             **run.state_dict(),
@@ -137,7 +156,21 @@ def _isolated_hosted(tmp_path, monkeypatch, prompt="carrot"):
 
 
 def test_prompt_change_retraces_regenerates_text_refreshes_examples_and_progress(tmp_path, monkeypatch):
+    import json
+    from pathlib import Path
     from caliper._net import current_server
+
+    table_path = Path(__file__).resolve().parents[3] / "src/core/commands/command_table.json"
+    table = json.loads(table_path.read_text(encoding="utf-8"))
+    trace_props = next(
+        cmd["args"]["properties"]
+        for cmd in table["commands"]
+        if cmd["name"].startswith("trace.")
+        and "node_threshold" in cmd["args"]["properties"]
+        and "edge_threshold" in cmd["args"]["properties"]
+    )
+    expected_node = float(trace_props["node_threshold"]["default"])
+    expected_edge = float(trace_props["edge_threshold"]["default"])
 
     assert DEFAULT_PROMPT == "He saw a carrot and had to grab it, his hunger was like a starving"
     run, ctl, published = _isolated_hosted(tmp_path, monkeypatch, prompt="carrot")
@@ -145,7 +178,10 @@ def test_prompt_change_retraces_regenerates_text_refreshes_examples_and_progress
     try:
         assert run.status.value == "ready"
         assert run.traced_prompt == "carrot"
-        assert run.traced_show_more is False
+        assert not hasattr(run, "show_more")
+        assert "show_more" not in ctl.params
+        assert not hasattr(run, "traced_show_more")
+        assert "traced_show_more" not in run.inference_status()
         assert run.selected.value >= 0 and run.selection is not None
         assert run.baseline_text.value != "" and run.steered_text.value != ""
         assert {"trace.counts", "output.probs", "examples.tokens"} <= set(published)
@@ -165,10 +201,9 @@ def test_prompt_change_retraces_regenerates_text_refreshes_examples_and_progress
             examples_calls.append((layer, feature))
             return orig_publish_examples(layer, feature, limit=limit)
 
-        def spy_trace(prompt, *, show_more=False, **kwargs):
+        def spy_trace(prompt, **kwargs):
             trace_calls.append({
                 "prompt": prompt,
-                "show_more": show_more,
                 "status_during_trace": run.status.value,
                 "inference_state_during_trace": run.inference_status()["state"],
             })
@@ -188,7 +223,6 @@ def test_prompt_change_retraces_regenerates_text_refreshes_examples_and_progress
 
         assert trace_calls[-1] == {
             "prompt": "hunger",
-            "show_more": False,
             "status_during_trace": "tracing",
             "inference_state_during_trace": "tracing",
         }
@@ -225,12 +259,14 @@ def test_prompt_change_retraces_regenerates_text_refreshes_examples_and_progress
         assert run.clamp.value == 0.0
         assert run.baseline_text.value == run.output.generate("ox")["baseline"]
 
-        # 3. Prompt change via agent trace.run command retraces, regenerates text, refreshes examples, emits progress.
+        # 3. Prompt change via agent trace.run command retraces with command-table defaults.
         status_history.clear()
         trace_res = execute(run.service, "trace.run", {"prompt": "lantern"})
         assert trace_res["state"] == "done"
+        assert trace_res["settings"]["node_threshold"] == expected_node
+        assert trace_res["settings"]["edge_threshold"] == expected_edge
+        assert "show_more" not in trace_res["settings"]
         assert trace_calls[-1]["prompt"] == "lantern"
-        assert trace_calls[-1]["show_more"] is False
         assert trace_calls[-1]["status_during_trace"] == "tracing"
         assert status_history == ["tracing", "ready"]
         assert run.prompt.value == "lantern"
@@ -240,16 +276,7 @@ def test_prompt_change_retraces_regenerates_text_refreshes_examples_and_progress
         assert run.steered_text.value == expected_lantern["steered"]
         assert examples_calls[-1] == (run.selection["layer"], run.selection["feature"])
 
-        # 4. Toggling show_more retraces the current prompt with show_more=True.
-        status_history.clear()
-        run.show_more.set(True)
-        run.boundary()
-        assert trace_calls[-1]["prompt"] == "lantern"
-        assert trace_calls[-1]["show_more"] is True
-        assert status_history == ["tracing", "ready"]
-        assert run.traced_show_more is True
-
-        # 5. Run action recomputes graph, output bars, generated text, and examples for current prompt and clamp.
+        # 4. Run action recomputes graph, output bars, generated text, and examples for current prompt and clamp.
         assert any(a.name == "run" for a in run.actions)
         run.clamp.set(1.5)
         run.apply_clamp()
@@ -260,7 +287,6 @@ def test_prompt_change_retraces_regenerates_text_refreshes_examples_and_progress
         assert len(trace_calls) == calls_before_run + 1
         assert trace_calls[-1] == {
             "prompt": "lantern",
-            "show_more": True,
             "status_during_trace": "tracing",
             "inference_state_during_trace": "tracing",
         }

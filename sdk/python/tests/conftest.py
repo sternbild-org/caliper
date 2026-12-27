@@ -2,7 +2,6 @@
 the offscreen core at the size that module needs; views are removed after every
 test so tests do not see each other's state."""
 import os
-import sys
 
 os.environ["CALIPER_TEST_UI_CLOCK"] = "1"
 
@@ -10,7 +9,8 @@ import caliper
 import numpy as np
 import pytest
 import torch
-from caliper._env_gen import CALIPER_DATA_DIR, CALIPER_TEST_RUN
+from _platform import has_embed_module
+from caliper._env_gen import CALIPER_DATA_DIR, CALIPER_RUN_LINK_FILE, CALIPER_TEST_RUN
 from cuda_hold import cuda_hold  # noqa: F401  (fixture)
 from mps_hold import mps_hold  # noqa: F401  (session fixture)
 
@@ -42,6 +42,8 @@ _GPU_SUITES = frozenset({
     "test_scene_app.py",
     "test_scene_events.py",
     "test_scene_pieces_app.py",
+    # A hidden-app suite for each renderer of the app.
+    "test_stream_list_app.py",
 })
 _GPU_CASES = frozenset({
     ("test_watch.py", "test_watch_registers_produces_and_removes"),
@@ -85,7 +87,7 @@ def hold(device, request):
 def native_window():
     """The window and the offscreen canvas need `caliper._native`. A fixture or a case that opens
     one names this fixture, and it skips where sdk/python/CMakeLists.txt does not build the module."""
-    if sys.platform != "darwin":
+    if not has_embed_module:
         pytest.skip("caliper.window() and caliper.offscreen() need caliper._native, which only macOS builds")
 
 
@@ -113,6 +115,18 @@ def _private_app_data(_app_data, monkeypatch):
     the tests keep it in a folder of their own, never the user's (a test that
     needs another one sets CALIPER_DATA_DIR itself)."""
     monkeypatch.setenv(CALIPER_DATA_DIR, _app_data)
+
+
+@pytest.fixture(scope="session")
+def _run_link(tmp_path_factory):
+    return str(tmp_path_factory.mktemp("run-link") / "link")
+
+
+@pytest.fixture(autouse=True)
+def _private_run_link(_run_link, monkeypatch):
+    """The output of a test goes into a log. Thus caliper.serve() of each test, and of each script
+    that a test starts, writes its link into a private file and prints nothing."""
+    monkeypatch.setenv(CALIPER_RUN_LINK_FILE, _run_link)
 
 
 @pytest.fixture(autouse=True)

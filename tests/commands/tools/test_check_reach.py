@@ -1,12 +1,15 @@
 """Coverage must come from a selector or a recorded result."""
+import contextlib
+import importlib
 import json
+import shlex
 import sys
 import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "tools"))
+sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "tools" / "ci"))
 
 import check_reach  # noqa: E402
 
@@ -22,15 +25,44 @@ class ReachTests(unittest.TestCase):
         self.assertEqual({case.partition("::")[0] for case in cases}, {f"{root}/test_check_reach.py"})
         self.assertEqual(list(check_reach.unit_selection(f"python -m unittest {boundary}")), [boundary])
 
+    def test_unit_selection_needs_no_package_of_the_selected_files(self):
+        with tempfile.TemporaryDirectory() as temp, contextlib.chdir(temp):
+            Path("test_tool.py").write_text(
+                "import a_package_of_another_job, unittest\n"
+                "class Shared:\n    def test_shared(self): pass\n"
+                "class First(Shared, unittest.TestCase):\n    def test_first(self): pass\n    def helper(self): pass\n"
+                "class Second(Shared, unittest.TestCase):\n    async def test_second(self): pass\n"
+                "class Plain:\n    def test_plain(self): pass\n")
+            with patch.object(check_reach, "tracked", return_value=["test_tool.py"]):
+                cases = list(check_reach.unit_selection("git ls-files -z -- '*.py' | xargs -0 -r python -m unittest -v"))
+        self.assertCountEqual(cases, [f"test_tool.py::{name}" for name in (
+            "First.test_first", "First.test_shared", "Second.test_second", "Second.test_shared")])
+
+    def test_unit_selection_gives_each_case_that_unittest_loads(self):
+        line, = (line for *_, script in check_reach.workflows() for line in script.splitlines()
+                 if line.startswith("git ls-files") and " -m unittest " in line)
+        loaded = set()
+        for path in check_reach.tracked(*shlex.split(line.partition("|")[0])[4:]):
+            module = importlib.import_module(path.removesuffix(".py").replace("/", "."))
+            # A file can import a suite of a sibling. The sibling gives the cases of that suite.
+            loaded.update(f"{path}::{cls.__name__}.{name}" for cls in vars(module).values()
+                          if isinstance(cls, type) and issubclass(cls, unittest.TestCase) and cls.__module__ == module.__name__
+                          for name in unittest.defaultTestLoader.getTestCaseNames(cls))
+        cases = list(check_reach.unit_selection(line))
+        self.assertEqual(len(cases), len(set(cases)))
+        self.assertEqual(set(cases), loaded)
+
     @patch.object(check_reach, "tracked", return_value=[])
     @patch.object(check_reach, "browser_cases", return_value=["view.spec.ts:1:1"])
-    def test_browser_lanes_select_their_own_workspaces(self, cases, _tracked):
-        command = ("npm run test:browser ${{ inputs.nightly && '--workspace web' || '--workspaces' }} -- "
-                   "${{ inputs.nightly && '--grep @nightly' || '--grep-invert @nightly' }} --project=canvas2d")
-        rows = check_reach.browser_suites([("browser", command)])
-        self.assertEqual(rows["web/test/view.spec.ts:1:1"], {"browser (merge)", "browser (nightly)"})
-        self.assertEqual(rows["sdk/js/tests/view.spec.ts:1:1"], {"browser (merge)"})
-        cases.assert_any_call("sdk/js", ["--grep-invert", "@nightly", "--project=canvas2d"])
+    def test_browser_jobs_select_their_own_workspaces(self, cases, _tracked):
+        rows = check_reach.browser_suites([
+            ("views", "npm run test:browser --workspaces -- --grep-invert @long --project=canvas2d --reporter=list"),
+            ("long", "npx playwright test --project=webgpu --grep @long --reporter=list test/view.spec.ts"),
+        ])
+        self.assertEqual(rows["web/test/view.spec.ts:1:1"], {"views", "long"})
+        self.assertEqual(rows["sdk/js/tests/view.spec.ts:1:1"], {"views"})
+        cases.assert_any_call("sdk/js", ["--grep-invert", "@long", "--project=canvas2d"])
+        cases.assert_any_call("web", ["--project=webgpu", "--grep", "@long", "test/view.spec.ts"])
 
     def test_only_the_selected_kind_and_its_parents_have_a_job(self):
         config = {
@@ -47,8 +79,8 @@ class ReachTests(unittest.TestCase):
     @patch.object(check_reach, "tracked", return_value=[])
     def test_an_unselected_registration_fails_even_when_another_suite_passes(self, _tracked):
         with tempfile.TemporaryDirectory() as temp:
-            data = dict(tests={"runs": [], "lost": ["nightly"]}, results={"runs": "passed"}, scripts={}, native={})
-            for job in check_reach.JOBS.values():
+            data = dict(tests={"runs": [], "lost": ["long"]}, results={"runs": "passed"}, scripts={}, native={})
+            for job in check_reach.JOBS:
                 (Path(temp) / f"{job}.json").write_text(json.dumps(data))
             with self.assertRaisesRegex(SystemExit, "lost"):
                 check_reach.report(Path(temp))

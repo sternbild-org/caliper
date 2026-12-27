@@ -110,7 +110,10 @@ public:
     static Json without_scenes(const Json& views);
     static Json without_audio(const Json& views);
 
-    NetSender(int port, std::string token, std::string identity_json, std::string software_json,
+    // A connection with `token` watches the run, and one with `control_token` can also
+    // control it. An empty token admits nobody.
+    NetSender(int port, std::string token, std::string control_token, std::string identity_json,
+              std::string software_json,
               std::vector<std::tuple<std::string, std::string, std::string>> assets, int max_connections,
               size_t series_retain, int handshake_ms, int ping_ms, int idle_ms);
     ~NetSender();
@@ -120,6 +123,8 @@ public:
 
     uint16_t port() const;
     bool listening() const;
+    // Before listen(), for a sender that connected to a hub first.
+    void set_tokens(std::string token, std::string control_token);
     uint16_t listen(int port);
 
     void connect_upstream(std::string url, std::string identity_json);
@@ -273,7 +278,8 @@ private:
         bool cap_eval_full_occlude = false;
         bool cap_interventions = false;
         bool cap_audio = false;
-        bool may_control = false;
+        bool control_token = false;      // it connected with the control token
+        bool control_right = false;      // the handshake gave it the right to control
         std::deque<QueuedFrame> after_views;
         std::map<std::string, SharedBytes> coalesced;
         size_t control_bytes = 0;
@@ -292,6 +298,9 @@ private:
     };
     std::optional<std::map<std::pair<ConnId, uint32_t>, DataWait>> data_wait_;
     void capture_data_wait(const std::optional<std::map<std::string, uint64_t>>& series_ends);
+    // The earliest time of the next data of a subscription. While a held state waits for the data of its step,
+    // that data goes out at any rate.
+    uint64_t due_ns(const Sub& s) const;
 
     struct Asset {
         std::string content_type;
@@ -303,6 +312,8 @@ private:
     static const Json& timelines();
     static bool announces(const std::vector<std::string>& caps, const char* cap);
     static std::vector<uint8_t> link_info(const Link& l);
+    // The setting of the script counts at each request, also for a link that is open.
+    bool may_control(const Link& l) const { return allow_control_ && l.control_right; }
     static bool link_has_cap(const Link& l, const std::string& cap);
 
     bool programs_enabled() const;
@@ -362,7 +373,7 @@ private:
     std::atomic<bool> abort_{false};
     std::atomic<bool> stop_{false};
     std::atomic<int> attached_{0};
-    std::string token_;
+    std::string token_, control_token_;
     Json identity_;
     wire::Identity ident_;
     Json software_;
@@ -373,6 +384,7 @@ private:
 
     mutable std::mutex mu_;
     std::map<ConnId, Link> links_;
+    std::set<ConnId> control_upgrades_;   // upgraded with the control token, not yet open
     std::optional<Event> last_close_;
     std::map<int64_t, Group> groups_;
     std::map<std::string, History> histories_;

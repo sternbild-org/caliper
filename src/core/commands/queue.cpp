@@ -298,6 +298,14 @@ std::size_t CommandQueue::drain(std::size_t max) {
         ++ran;
         switch (item.kind) {
         case Kind::reply: item.reply(); break;
+        case Kind::window: {
+            const auto error = item.window();
+            // A card with a rule can approve its request only after the rule succeeds.
+            if (error) item.promise.set_value(CommandResult::failure({}, error));
+            else if (!item.approval.empty()) item.promise.set_value(registry_.dispatch_approval(item.approval, true));
+            else item.promise.set_value(CommandResult::success({}, nlohmann::json::object()));
+            break;
+        }
         case Kind::approve:
         case Kind::invoke: {
             // A replacement card still needs consent. Only an accepted job
@@ -439,10 +447,7 @@ std::optional<QueuedItem> CommandQueue::peek() const {
     if (shut_ || items_.empty()) return std::nullopt;
     const Item& front = items_.front();
     QueuedItem out;
-    out.kind = front.kind == Kind::reply ? QueuedItem::Kind::reply : front.kind == Kind::invoke ? QueuedItem::Kind::invoke
-               : front.kind == Kind::approve ? QueuedItem::Kind::approve
-               : front.kind == Kind::deny ? QueuedItem::Kind::deny
-               : QueuedItem::Kind::close;
+    out.kind = front.kind;
     if (front.kind == Kind::invoke) out.invocation = front.invocation;
     out.approval = front.approval;
     return out;

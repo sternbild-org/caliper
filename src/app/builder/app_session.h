@@ -75,12 +75,14 @@
 #include <functional>
 #include <memory>
 #include <ostream>
+#include <optional>
 #include <string>
 #include <vector>
 
 #if CALIPER_WITH_BUILDER
 #include <core/commands/registry.h>
 #include <core/session/events.h>
+#include <core/session/page_tab.h>
 #include <core/session/run_control.h>
 #include "runtime/live/live_attach.h"
 
@@ -89,6 +91,8 @@
 
 namespace caliper_builder {
 namespace blueprint { struct Blueprint; }
+enum class AppPage;
+struct Error;   // core/error.h
 class Session;
 struct FramePermissions;
 class RunControl;
@@ -116,6 +120,10 @@ namespace caliper_host {
 class PanelRenderSeam;   // panel_renderer.h
 
 #if CALIPER_WITH_BUILDER
+// A launch and the saved instrument it opens must use the same caller for review.
+caliper_builder::CommandInvocation instrument_command(const char* name, const std::string& id,
+                                                       const caliper_api::CommandSource& source);
+
 // The app's run control (caliper_builder::RunControl, design/instruments.md,
 // Run Control in App): run.state, run.set_param, run.action and run.pause act
 // on the attached script through a caliper_live::RunLink, which in the app is
@@ -234,7 +242,20 @@ public:
         // "mcp", "agent"), which an instrument's instrument.open is sent from.
         std::function<LaunchOutcome(const std::string& id, const caliper_api::CommandSource& source)> launch;
         std::function<bool(const std::string& attachment)> detach;
+        // The library file whose native code that launch would start now, none
+        // when it starts no code (SessionHost::started_library()). Without this
+        // hook each launch of an agent needs a card.
+        std::function<std::optional<std::string>(const std::string& id)> started_library;
+        // Whether a run start is the run of the open demo that the app shipped, unchanged
+        // (SessionHost::shipped_run()). Without this hook no start is.
+        std::function<bool(const std::string& script, const std::vector<std::string>& args)> shipped_run;
         std::function<bool(const std::string& id)> stop_instrument;
+#if CALIPER_WITH_BUILDER
+        // A press on the tab of an instrument. It returns why the press does nothing.
+        std::function<caliper_builder::Error(const std::string& id)> open_tab;
+        // An answer to the question about unsaved changes. False for a question that ended.
+        std::function<bool(const std::string& question, caliper_builder::SaveAnswer answer)> decide_save;
+#endif
         // "" when the app can read its frame back; otherwise why it cannot,
         // which capture.frame answers as capture.unavailable.
         std::string capture_unavailable;
@@ -311,6 +332,8 @@ public:
     // never waits. Null when it is not open (open_error() then says why, or it
     // is still opening). The session stays valid until close().
     caliper_builder::Session* wait_open(std::chrono::milliseconds limit);
+    // A page change that keeps the document and its session. Before a session opens, show it directly.
+    void request_page(caliper_builder::AppPage page, std::function<void()> show);
     // The adopted session, or null. Frame thread.
     caliper_builder::Session* session();
     // Why the workspace could not be opened; "" otherwise.
@@ -319,9 +342,13 @@ public:
     // The recovery worker found a document that the person has yet to open.
     bool restored_document() const;
 #if CALIPER_WITH_BUILDER
-    bool activate_restored_document(const caliper_builder::blueprint::Blueprint& blueprint);
+    bool activate_restored_document();
+    // Frame thread. A stream can replace the workspace after the last command job ends.
+    bool ready_for_stream();
 #endif
     const std::string& workspace() const;
+    // The folder's own name, which the status bar of each window shows.
+    std::string workspace_name() const;
 
     // Frame thread only. A script can observe jobs without preventing a draw.
     bool has_command_jobs() const;
@@ -445,7 +472,7 @@ std::string allow_all_status(const caliper_builder::FramePermissions& s);
 // The Permissions section's note, "" when the file has no errors and holds
 // what the session holds. While the file has errors: their count and the
 // first (Session::permission_errors()). While it holds rules for commands
-// that can run Python code (rule_runs_code()): their count and the first,
+// that can start code (rule_runs_code()): their count and the first,
 // which do not apply. After a failed save: why. While a
 // mode in use differs from the file's: which mode the file still holds and
 // returns at the next launch. After either, that choosing the mode again
@@ -464,8 +491,8 @@ std::vector<std::pair<std::string, std::string>> permission_notice(const caliper
 // does: End sets that mode to Ask, or never looser than the mode in use, as
 // the Allow all banner's End does, and
 // Revoke removes the rule from the file, as Settings' Revoke does (a failed
-// save then shows in Settings' note). False for a line without a button, a
-// line that no longer has that text, and an End whose save failed.
-bool permission_notice_act(caliper_builder::Session& s, std::size_t line, const std::string& text);
+// save then shows in Settings' note). permissions.changed for a line without
+// a button and a line that no longer has that text, else the error of the save.
+caliper_builder::Error permission_notice_act(caliper_builder::Session& s, std::size_t line, const std::string& text);
 
 }  // namespace caliper_host

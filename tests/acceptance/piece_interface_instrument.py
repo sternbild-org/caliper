@@ -53,6 +53,7 @@ from mnist_history import HISTORY_STEPS, check_kept_steps, check_ui_data, histor
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
 sys.path.append(str(ROOT / "tests" / "support"))
+from api_start import api_args
 from app_wait import AppWaits
 from process_end import end_processes
 if str(ROOT / "sdk" / "python") not in sys.path:
@@ -1300,14 +1301,16 @@ def run_web_viewer(s: AgentSession, url: str, project: str, shot_path: Path, log
             "node",
             str(HERE / "piece_interface_viewer.mjs"),
             "--web", str(ROOT / "web"),
-            "--url", url,
             "--project", project,
             "--shot", str(shot_path),
         ],
+        stdin=subprocess.PIPE,
         stdout=subprocess.PIPE,
         stderr=subprocess.STDOUT,
         text=True,
     )
+    with proc.stdin:
+        proc.stdin.write(url)
     log = BrowserLog(proc, log_path)
     try:
         out = s.until(f"the result of the browser page ({project})", lambda: log.next_result(Fail), seen=log.seen)
@@ -1437,7 +1440,7 @@ def drive(args) -> dict:
     app_log: AppLog | None = None
     try:
         app = subprocess.Popen(
-            [app_exe, "--hidden", "--api", "--api-port", "0"],
+            [app_exe, "--hidden", *api_args(work / "api-token")],
             env=app_env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
         )
         procs.append(app)

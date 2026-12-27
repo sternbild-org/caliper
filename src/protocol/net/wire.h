@@ -55,6 +55,11 @@ namespace caliper_net {
 
 struct HttpRequest;   // ws.h
 
+// Whether a text repeats this token or holds the token parameter of a link. A script chooses its name, its
+// session ID and the names of its views and parameters, and a peer chooses the text of its errors. No program
+// prints such a text, logs it or puts it into a window title.
+bool holds_token(const std::string& text, const std::string& token);
+
 namespace wire {
 
 // ---- the upgrade request (the reference page, "The upgrade request") --------------

@@ -1,5 +1,5 @@
 # Canonical registry of Caliper product limits.
-# tools/registry.py validates every entry, checks code copies, and generates
+# tools/registry/registry.py validates every entry, checks code copies, and generates
 # docs/reference/limits.md.
 
 schema_version = 1
@@ -2333,8 +2333,8 @@ class = "input_safety"
 value = 4096
 copies = [
     { file = "src/protocol/net/wire_controls.cpp", pattern = 'kEvalReplyRowsMax = (?P<value>\d+);' },
-    { file = "examples/mnist/pieces/mnist_probe_scores/5/ui.luau", pattern = '^local REPLY_ROWS_MAX = (?P<value>\d+)' },
-    { file = "examples/mnist/pieces/spatial_robustness/3/ui.luau", pattern = '^local REPLY_ROWS_MAX = (?P<value>\d+)' },
+    { file = "examples/mnist/pieces/mnist_probe_scores/7/ui.luau", pattern = '^local REPLY_ROWS_MAX = (?P<value>\d+)' },
+    { file = "examples/mnist/pieces/spatial_robustness/4/ui.luau", pattern = '^local REPLY_ROWS_MAX = (?P<value>\d+)' },
     { file = "src/core/session/intervene_commands.cpp", pattern = 'kEvalReplyRowsMax = (?P<value>\d+);' },
     { file = "sdk/python/caliper/_interpret_protocol.py", pattern = '^EVAL_REPLY_ROWS_MAX = (?P<value>\d+)$' },
 ]
@@ -3293,6 +3293,17 @@ class = "input_safety"
 value = 16
 copies = [
     { file = "src/compute/programs/piece_reflection.cpp", pattern = 'kInterStageMax = (?P<value>\d+);' },
+]
+
+[limit.wgsl_workgroup_bytes_max]
+summary = "Maximum bytes of `var<workgroup>` variables that one compute pass of a piece uses."
+source = "Matches WebGPU standard default maxComputeWorkgroupStorageSize of 16384."
+status = "active"
+class = "input_safety"
+value = 16384
+copies = [
+    { file = "src/compute/programs/piece_reflection.cpp", pattern = 'kWorkgroupBytesMax = (?P<value>\d+);' },
+    { file = "src/compute/producer/producer_runtime.inc", pattern = 'kPassWorkgroupBytesMax = (?P<value>\d+);' },
 ]
 
 [limit.wgsl_stage_storage_buffers_max]
@@ -4983,7 +4994,7 @@ copies = [
 
 [limit.live_program_max_sends]
 summary = "Maximum wire delivery attempts per installed GPU program before backoff stops."
-source = "3-attempt retry cap in src/runtime/live/live_programs.h."
+source = "Sends of one program with the same text before the app shows it as refused. A script can drop a program again and again, and the wire has one error for a busy hub and for a script with no place. The value is an estimate from src/runtime/live/live_programs.h and counts sends, not time. The second reason ends when the live protocol has a code for each of the two causes."
 status = "active"
 class = "tuning"
 value = 3
@@ -5549,7 +5560,7 @@ status = "active"
 class = "wait"
 value = 5.0
 copies = [
-    { file = "sdk/python/caliper/_net_programs.py", pattern = 'timeout=_PERIOD_S if self\._installed else (?P<value>[0-9.]+)\)' },
+    { file = "sdk/python/caliper/_net_programs.py", pattern = 'timeout=_PERIOD_S if self\._installed or self\._held else (?P<value>[0-9.]+)\)' },
 ]
 
 [limit.agent_probe_silence_watchdog]
@@ -5621,9 +5632,9 @@ status = "active"
 class = "wait"
 derive = { rule = "exponential_backoff", cap = "30 s", retry_after_cap = "60 s", max_attempts = 5 }
 copies = [
-    { file = "sdk/python/caliper/agent/loop.py", pattern = '^MAX_ATTEMPTS = 5$' },
-    { file = "sdk/python/caliper/agent/loop.py", pattern = '^MAX_RETRY_AFTER_S = 60\.0$' },
-    { file = "sdk/python/caliper/agent/loop.py", pattern = '^MAX_BACKOFF_S = 30\.0$' },
+    { file = "sdk/python/caliper/agent/_model_request.py", pattern = '^MAX_ATTEMPTS = 5$' },
+    { file = "sdk/python/caliper/agent/_model_request.py", pattern = '^MAX_RETRY_AFTER_S = 60\.0$' },
+    { file = "sdk/python/caliper/agent/_provider_errors.py", pattern = '^MAX_BACKOFF_S = 30\.0$' },
 ]
 
 [limit.agent_provider_http_timeout_s]
@@ -6434,23 +6445,23 @@ copies = [
 
 [limit.agent_error_max_chars]
 summary = "Maximum characters retained in model error summaries by Caliper AI."
-source = "Bounds scrubbed provider error text in `sdk/python/caliper/agent/loop.py` and `sdk/python/caliper/agent/ollama_native.py`."
+source = "Bounds scrubbed provider error text in `sdk/python/caliper/agent/_provider_errors.py` and `sdk/python/caliper/agent/ollama_native.py`."
 status = "active"
 class = "input_safety"
 value = 500
 copies = [
-    { file = "sdk/python/caliper/agent/loop.py", pattern = '^MAX_ERROR_TEXT = (?P<value>\d+)$' },
+    { file = "sdk/python/caliper/agent/_provider_errors.py", pattern = '^MAX_ERROR_TEXT = (?P<value>\d+)$' },
     { file = "sdk/python/caliper/agent/ollama_native.py", pattern = '^MAX_ERROR_CHARS = (?P<value>\d+)$' },
 ]
 
 [limit.agent_pane_max_text]
 summary = "Maximum text characters shown per tool summary in the chat pane by Caliper AI."
-source = "Bounds pane update size in `sdk/python/caliper/agent/loop.py`."
+source = "Bounds pane update size in `sdk/python/caliper/agent/_pane_events.py`."
 status = "active"
 class = "input_safety"
 value = 4096
 copies = [
-    { file = "sdk/python/caliper/agent/loop.py", pattern = '^MAX_PANE_TEXT = (?P<value>\d+)$' },
+    { file = "sdk/python/caliper/agent/_pane_events.py", pattern = '^MAX_PANE_TEXT = (?P<value>\d+)$' },
 ]
 
 # ---------------------------------------------------------------------------
@@ -6520,6 +6531,26 @@ copies = [
     { file = "sdk/python/caliper/_programs.py", pattern = '^COST_SAMPLES = (?P<value>\d+)\b' },
     { file = "sdk/python/caliper/_programs.py", pattern = '^RATE_PASSES = (?P<value>\d+)\b' },
     { file = "sdk/python/caliper/_programs.py", pattern = '^VIEW_SAMPLES = (?P<value>\d+)\b' },
+]
+
+[limit.py_cadence_pattern_steps]
+summary = "Most recent steps without a pass in which the cadence looks for a repeated pattern of the step times."
+source = "Five steps for each phase of the longest period, because phase dispersion minimization loses accuracy with more bins (Stellingwerf 1978, section II f)."
+status = "active"
+class = "tuning"
+value = 500
+copies = [
+    { file = "sdk/python/caliper/_programs.py", pattern = '^PATTERN_STEPS = (?P<value>\d+)\b' },
+]
+
+[limit.py_cadence_pattern_period_max]
+summary = "Longest period in steps that the cadence looks for in the step times."
+source = "Many training loops report the loss at each 100th step, as the quickstart tutorial of PyTorch does."
+status = "active"
+class = "tuning"
+value = 100
+copies = [
+    { file = "sdk/python/caliper/_step_pattern.py", pattern = '^PATTERN_PERIOD_MAX = (?P<value>\d+)\b' },
 ]
 
 [limit.py_cadence_change_band]
@@ -6822,17 +6853,12 @@ copies = [
 ]
 
 [limit.py_interp_pruning_thresholds]
-summary = "Default and expanded cumulative-influence pruning thresholds for attribution graphs."
-source = "Matches `docs/python/interpretability.md` (`0.7`/`0.9` default and `0.78`/`0.93` expanded) in `sdk/python/caliper/interp/_graph.py`."
-status = "active"
+summary = "Former default and expanded pruning thresholds for attribution graphs."
+source = "The attribution trace command in `registry/commands.toml` owns the 0.8 node and 0.98 edge defaults of `prune_graph` in circuit-tracer. Callers supply explicit thresholds instead of an expanded option."
+status = "retired"
+replaced_by = "command_table_trace_defaults"
 class = "tuning"
-derive = { rule = "derived", default_node = 0.7, default_edge = 0.9, show_more_node = 0.78, show_more_edge = 0.93 }
-copies = [
-    { file = "sdk/python/caliper/interp/_graph.py", pattern = '^DEFAULT_NODE_THRESHOLD = 0\.7$' },
-    { file = "sdk/python/caliper/interp/_graph.py", pattern = '^DEFAULT_EDGE_THRESHOLD = 0\.9$' },
-    { file = "sdk/python/caliper/interp/_graph.py", pattern = '^SHOW_MORE_NODE_THRESHOLD = 0\.78$' },
-    { file = "sdk/python/caliper/interp/_graph.py", pattern = '^SHOW_MORE_EDGE_THRESHOLD = 0\.93$' },
-]
+copies = []
 
 [limit.py_interp_layout_pair_budget]
 summary = "Maximum edge-pair comparisons allowed during attribution graph layout optimization."
@@ -6980,33 +7006,33 @@ copies = [
 
 [limit.agent_tool_retries]
 summary = "Maximum unknown-tool retries permitted inside one Pydantic AI run in Caliper AI."
-source = "Configured in `sdk/python/caliper/agent/toolset.py` and `sdk/python/caliper/agent/loop.py`."
+source = "Configured in `sdk/python/caliper/agent/toolset.py` and `sdk/python/caliper/agent/_agent_graph.py`."
 status = "active"
 class = "tuning"
 value = 50
 copies = [
     { file = "sdk/python/caliper/agent/toolset.py", pattern = '^MAX_TOOL_RETRIES = (?P<value>\d+)$' },
-    { file = "sdk/python/caliper/agent/loop.py", pattern = 'retries=\{"tools": (?P<value>\d+), "output": 2\},' },
+    { file = "sdk/python/caliper/agent/_agent_graph.py", pattern = 'retries=\{"tools": (?P<value>\d+), "output": 2\},' },
 ]
 
 [limit.agent_output_retries]
 summary = "Maximum output validation retries permitted inside one Pydantic AI run in Caliper AI."
-source = "Configured in `sdk/python/caliper/agent/loop.py`."
+source = "Configured in `sdk/python/caliper/agent/_agent_graph.py`."
 status = "active"
 class = "tuning"
 value = 2
 copies = [
-    { file = "sdk/python/caliper/agent/loop.py", pattern = 'retries=\{"tools": 50, "output": (?P<value>\d+)\},' },
+    { file = "sdk/python/caliper/agent/_agent_graph.py", pattern = 'retries=\{"tools": 50, "output": (?P<value>\d+)\},' },
 ]
 
 [limit.agent_context_reserve_tokens]
 summary = "Maximum reply token reserve held back by the context estimator in Caliper AI."
-source = "Leaves room for model replies in `sdk/python/caliper/agent/loop.py`."
+source = "Leaves room for model replies in `sdk/python/caliper/agent/_request_context.py`."
 status = "active"
 class = "tuning"
 value = 4096
 copies = [
-    { file = "sdk/python/caliper/agent/loop.py", pattern = '^CONTEXT_RESERVE_MAX = (?P<value>\d+)$' },
+    { file = "sdk/python/caliper/agent/_request_context.py", pattern = '^CONTEXT_RESERVE_MAX = (?P<value>\d+)$' },
 ]
 
 [limit.agent_context_chars_per_token]
@@ -7016,11 +7042,11 @@ status = "active"
 class = "tuning"
 derive = { rule = "derived", instructions = 3.5, tools = 3.4, text = 1.6, image_tokens = 350, template_tokens = 200 }
 copies = [
-    { file = "sdk/python/caliper/agent/loop.py", pattern = '^CHARS_PER_TOKEN_INSTRUCTIONS = 3\.5$' },
-    { file = "sdk/python/caliper/agent/loop.py", pattern = '^CHARS_PER_TOKEN_TOOLS = 3\.4$' },
-    { file = "sdk/python/caliper/agent/loop.py", pattern = '^CHARS_PER_TOKEN_TEXT = 1\.6$' },
-    { file = "sdk/python/caliper/agent/loop.py", pattern = '^IMAGE_TOKENS = 350$' },
-    { file = "sdk/python/caliper/agent/loop.py", pattern = '^TEMPLATE_TOKENS = 200$' },
+    { file = "sdk/python/caliper/agent/_context_estimate.py", pattern = '^CHARS_PER_TOKEN_INSTRUCTIONS = 3\.5$' },
+    { file = "sdk/python/caliper/agent/_context_estimate.py", pattern = '^CHARS_PER_TOKEN_TOOLS = 3\.4$' },
+    { file = "sdk/python/caliper/agent/_context_estimate.py", pattern = '^CHARS_PER_TOKEN_TEXT = 1\.6$' },
+    { file = "sdk/python/caliper/agent/_context_estimate.py", pattern = '^IMAGE_TOKENS = 350$' },
+    { file = "sdk/python/caliper/agent/_context_estimate.py", pattern = '^TEMPLATE_TOKENS = 200$' },
 ]
 
 [limit.agent_widget_turn_requests]

@@ -1,8 +1,10 @@
 #include "runtime/ui/control_press.h"
 #include "app/alive/alive_ui.h"
 
+#include "runtime/ui/bar_item_draw.h"
 #include "runtime/ui/sternbild_fonts.h"
 #include "runtime/ui/sternbild_theme.h"
+#include "runtime/ui/window_bars.h"
 
 #include <algorithm>
 #include <cmath>
@@ -16,220 +18,6 @@ namespace {
 
 constexpr const char* kEmDash = "\xE2\x80\x94";
 constexpr const char* kDotSep = " \xC2\xB7 ";
-
-ImU32 styled_col(ImU32 c) {
-    return ImGui::GetColorU32(c);
-}
-
-void draw_box_1px(ImDrawList* dl, const ImRect& bb, ImU32 c) {
-    const float x0 = std::floor(bb.Min.x);
-    const float y0 = std::floor(bb.Min.y);
-    const float x1 = std::floor(bb.Max.x);
-    const float y1 = std::floor(bb.Max.y);
-    if (x1 <= x0 || y1 <= y0) return;
-    sternbild::rule_h(dl, x0, x1, y0, c);
-    sternbild::rule_h(dl, x0, x1, y1 - 1.0f, c);
-    sternbild::rule_v(dl, x0, y0 + 1.0f, y1 - 1.0f, c);
-    sternbild::rule_v(dl, x1 - 1.0f, y0 + 1.0f, y1 - 1.0f, c);
-}
-
-struct MeasuredText {
-    ImFont* font = nullptr;
-    float font_size = 0.0f;
-    ImVec2 size{0.0f, 0.0f};
-};
-
-MeasuredText measure_text(ImFont* face, float base_size, std::string_view text) {
-    MeasuredText out;
-    ImGui::PushFont(face, base_size);
-    out.font = ImGui::GetFont();
-    out.font_size = ImGui::GetFontSize();
-    if (!text.empty()) {
-        out.size = ImGui::CalcTextSize(text.data(), text.data() + text.size(), false);
-    } else {
-        out.size = ImVec2(0.0f, out.font_size);
-    }
-    ImGui::PopFont();
-    return out;
-}
-
-void draw_text_sv(ImDrawList* dl,
-                  ImFont* font,
-                  float font_size,
-                  ImVec2 pos,
-                  ImU32 color,
-                  std::string_view text) {
-    if (!dl || text.empty()) return;
-    dl->AddText(font,
-                font_size,
-                ImVec2(std::floor(pos.x), std::floor(pos.y)),
-                styled_col(color),
-                text.data(),
-                text.data() + text.size());
-}
-
-void draw_tooltip_text(std::string_view text, ImU32 text_color, bool mono) {
-    if (text.empty() || !ImGui::BeginItemTooltip()) return;
-    ImFont* face = mono ? sternbild::fonts().mono : sternbild::fonts().ui;
-    ImGui::PushFont(face, sternbild::font_size::ui_small);
-    ImGui::PushStyleColor(ImGuiCol_Text, text_color);
-    ImGui::TextUnformatted(text.data(), text.data() + text.size());
-    ImGui::PopStyleColor();
-    ImGui::PopFont();
-    ImGui::EndTooltip();
-}
-
-struct RolePalette {
-    ImU32 fill = sternbild::col::plate;
-    ImU32 border = sternbild::col::rule;
-    ImU32 mark = sternbild::col::secondary;
-    ImU32 text = sternbild::col::parchment;
-    bool filled_mark = false;
-};
-
-RolePalette agent_role_palette(AgentActivityKind kind) {
-    switch (kind) {
-        case AgentActivityKind::waiting_approval:
-            return {sternbild::col::plate,
-                    sternbild::col::primary_action,
-                    sternbild::col::primary_action,
-                    sternbild::col::parchment,
-                    true};
-        case AgentActivityKind::running_command:
-        case AgentActivityKind::running_tool:
-            return {sternbild::col::plate,
-                    sternbild::col::live_mark,
-                    sternbild::col::live_mark,
-                    sternbild::col::parchment,
-                    true};
-        case AgentActivityKind::thinking:
-        case AgentActivityKind::writing_reply:
-        case AgentActivityKind::working:
-        case AgentActivityKind::starting:
-        case AgentActivityKind::cancelling:
-            return {sternbild::col::plate,
-                    sternbild::col::caliper_teal_rule,
-                    sternbild::col::live_mark,
-                    sternbild::col::parchment,
-                    true};
-        case AgentActivityKind::stalled:
-        case AgentActivityKind::needs_login:
-            return {sternbild::col::plate,
-                    sternbild::col::warning,
-                    sternbild::col::warning,
-                    sternbild::col::warning,
-                    true};
-        case AgentActivityKind::failed:
-            return {sternbild::col::plate,
-                    sternbild::col::status_error,
-                    sternbild::col::status_error,
-                    sternbild::col::error_text,
-                    true};
-        case AgentActivityKind::idle:
-        case AgentActivityKind::exited:
-        case AgentActivityKind::none:
-        default:
-            return {sternbild::col::ground,
-                    sternbild::col::rule_faint,
-                    sternbild::col::secondary,
-                    sternbild::col::secondary,
-                    false};
-    }
-}
-
-RolePalette connection_role_palette(ConnectionRouteState state) {
-    switch (state) {
-        case ConnectionRouteState::live:
-            return {sternbild::col::plate,
-                    sternbild::col::live_mark,
-                    sternbild::col::live_mark,
-                    sternbild::col::parchment,
-                    true};
-        case ConnectionRouteState::local:
-            return {sternbild::col::plate,
-                    sternbild::col::rule,
-                    sternbild::col::live_mark,
-                    sternbild::col::parchment,
-                    true};
-        case ConnectionRouteState::starting:
-            return {sternbild::col::plate,
-                    sternbild::col::caliper_teal_rule,
-                    sternbild::col::live_mark,
-                    sternbild::col::parchment,
-                    false};
-        case ConnectionRouteState::reconnecting:
-            return {sternbild::col::plate,
-                    sternbild::col::warning,
-                    sternbild::col::warning,
-                    sternbild::col::warning,
-                    true};
-        case ConnectionRouteState::ended:
-            return {sternbild::col::ground,
-                    sternbild::col::rule_faint,
-                    sternbild::col::secondary,
-                    sternbild::col::secondary,
-                    false};
-        case ConnectionRouteState::disconnected:
-        default:
-            return {sternbild::col::ground,
-                    sternbild::col::rule_faint,
-                    sternbild::col::faint,
-                    sternbild::col::secondary,
-                    false};
-    }
-}
-
-ImRect draw_square_status_plate(const char* id_salt,
-                                std::string_view label_text,
-                                std::string_view tooltip_text,
-                                const RolePalette& palette,
-                                bool mono_label) {
-    ImGuiWindow* window = ImGui::GetCurrentWindow();
-    if (!window || window->SkipItems) return ImRect();
-
-    const float scale = ui_scale();
-    ImFont* face = mono_label ? sternbild::fonts().mono : sternbild::fonts().ui;
-    const MeasuredText mt = measure_text(face, sternbild::font_size::ui_small, label_text);
-
-    const float pad_x = std::round(8.0f * scale);
-    const float diamond_half = std::max(2.5f, std::round(3.5f * scale));
-    const float mark_slot = std::round(diamond_half * 2.0f);
-    const float gap = std::round(6.0f * scale);
-    const float height = std::floor(std::max(mt.size.y + std::round(5.0f * scale), std::round(18.0f * scale)));
-    const float width = std::ceil(pad_x + mark_slot + gap + mt.size.x + pad_x);
-    const float text_offset_y = std::floor((height - mt.size.y) * 0.5f);
-    const float drop = std::max(0.0f, window->DC.CurrLineTextBaseOffset - text_offset_y);
-
-    float y_pos = std::floor(window->DC.CursorPos.y + drop);
-    const float win_bottom = window->Pos.y + window->Size.y;
-    if (window->Size.y <= sternbild::metric::status_bar + 4.0f && y_pos + height > win_bottom - 1.0f) {
-        y_pos = std::floor(window->Pos.y + 1.0f + std::max(0.0f, (window->Size.y - 1.0f - height) * 0.5f));
-    }
-    const ImVec2 pos(std::floor(window->DC.CursorPos.x), y_pos);
-    const ImRect bb(pos, ImVec2(pos.x + width, pos.y + height));
-
-    ImGui::ItemSize(ImVec2(width, height + drop), text_offset_y + drop);
-    ImGui::PushID((id_salt && id_salt[0] != '\0') ? id_salt : "##alive_status_plate");
-    const ImGuiID item_id = window->GetID("##alive_status_plate");
-    ImGui::PopID();
-    if (!ImGui::ItemAdd(bb, item_id)) return bb;
-
-    ImDrawList* dl = window->DrawList;
-    dl->AddRectFilled(bb.Min, bb.Max, styled_col(palette.fill));
-    draw_box_1px(dl, bb, styled_col(palette.border));
-
-    const ImVec2 centre(std::floor(bb.Min.x + pad_x + diamond_half) + 0.5f,
-                        std::floor((bb.Min.y + bb.Max.y) * 0.5f) + 0.5f);
-    sternbild::diamond(dl, centre, diamond_half, styled_col(palette.mark), palette.filled_mark);
-
-    const ImVec2 text_pos(bb.Min.x + pad_x + mark_slot + gap, bb.Min.y + text_offset_y);
-    draw_text_sv(dl, mt.font, mt.font_size, text_pos, palette.text, label_text);
-
-    if (!tooltip_text.empty()) {
-        draw_tooltip_text(tooltip_text, sternbild::col::parchment, false);
-    }
-    return bb;
-}
 
 struct FreshnessSegments {
     std::string step_part;
@@ -619,101 +407,6 @@ ImRect draw_launch_details_dropdown_window(const ImVec2& pos,
 
 }  // namespace
 
-float ui_scale() {
-    ImGui::PushFont(sternbild::fonts().ui, sternbild::font_size::ui);
-    const float current_size = ImGui::GetFontSize();
-    ImGui::PopFont();
-    const float base = sternbild::font_size::ui > 0.0f ? sternbild::font_size::ui : 15.0f;
-    return std::max(0.5f, current_size / base);
-}
-
-ImRect draw_status_heartbeat(const HeartbeatSnapshot& snap,
-                             bool* out_clicked,
-                             bool has_launch_log) {
-    if (out_clicked) *out_clicked = false;
-    ImGuiWindow* window = ImGui::GetCurrentWindow();
-    if (!window || window->SkipItems) return ImRect();
-
-    const float scale = ui_scale();
-    const bool live_active = (snap.run_state == "running" || snap.run_state == "stepping");
-    const bool starting = (snap.run_state == "starting");
-    const bool disconnected = (snap.run_state == "disconnected");
-    const std::string fallback = snap.run_state.empty() ? std::string("idle") : snap.run_state;
-    const std::string_view text = !snap.summary_text.empty() ? std::string_view(snap.summary_text)
-                                                             : std::string_view(fallback);
-
-    const MeasuredText mt = measure_text(sternbild::fonts().mono, sternbild::font_size::ui_small, text);
-
-    const float pad_x = std::round(4.0f * scale);
-    const float half = std::max(3.0f, std::round(3.5f * scale));
-    const float outer_half = half + std::max(2.0f, std::round(2.5f * scale));
-    const float mark_box = std::ceil(outer_half * 2.0f + 2.0f);
-    const float gap = std::round(6.0f * scale);
-    const float height = std::ceil(std::max(mt.size.y + std::round(2.0f * scale), mark_box));
-    const float width = std::ceil(pad_x + mark_box + gap + mt.size.x + pad_x);
-    const float text_offset_y = std::floor((height - mt.size.y) * 0.5f);
-    const float drop = std::max(0.0f, window->DC.CurrLineTextBaseOffset - text_offset_y);
-
-    float y_pos = std::floor(window->DC.CursorPos.y + drop);
-    const float win_bottom = window->Pos.y + window->Size.y;
-    if (window->Size.y <= sternbild::metric::status_bar + 4.0f && y_pos + height > win_bottom - 1.0f) {
-        y_pos = std::floor(window->Pos.y + 1.0f + std::max(0.0f, (window->Size.y - 1.0f - height) * 0.5f));
-    }
-    const ImVec2 pos(std::floor(window->DC.CursorPos.x), y_pos);
-    const ImRect bb(pos, ImVec2(pos.x + width, pos.y + height));
-
-    ImGui::ItemSize(ImVec2(width, height + drop), text_offset_y + drop);
-    const ImGuiID id = window->GetID("##alive_heartbeat");
-    if (!ImGui::ItemAdd(bb, id)) return bb;
-
-    bool hovered = false;
-    bool held = false;
-    const bool pressed = caliper_ui::pressed("alive:status-heartbeat", ImGui::ButtonBehavior(bb, id, &hovered, &held));
-    if (out_clicked) *out_clicked = pressed;
-
-    ImDrawList* dl = window->DrawList;
-    if (hovered && (has_launch_log || out_clicked != nullptr)) {
-        dl->AddRectFilled(bb.Min, bb.Max, styled_col(held ? sternbild::col::plate : sternbild::col::plate_hover));
-        draw_box_1px(dl, bb, styled_col(sternbild::col::rule));
-    }
-
-    const ImVec2 centre(std::floor(bb.Min.x + pad_x + mark_box * 0.5f) + 0.5f,
-                        std::floor((bb.Min.y + bb.Max.y) * 0.5f) + 0.5f);
-
-    if (live_active) {
-        if (snap.pulse > 0.0f) {
-            const float clamped = std::clamp(snap.pulse, 0.0f, 1.0f);
-            const int alpha = std::clamp(static_cast<int>(std::lround(clamped * 215.0f)), 28, 215);
-            sternbild::diamond(dl,
-                               centre,
-                               outer_half,
-                               styled_col(sternbild::with_alpha(sternbild::col::live_mark, alpha)),
-                               false);
-        }
-        sternbild::diamond(dl, centre, half, styled_col(sternbild::col::live_mark), true);
-    } else if (starting) {
-        sternbild::diamond(dl, centre, half, styled_col(sternbild::col::live_mark), false);
-    } else {
-        const ImU32 still_col = disconnected ? sternbild::col::warning : sternbild::col::secondary;
-        sternbild::diamond(dl, centre, half, styled_col(still_col), false);
-    }
-
-    const ImU32 text_col =
-        (live_active || starting) ? sternbild::col::parchment
-                                  : (disconnected ? sternbild::col::warning : sternbild::col::secondary);
-    draw_text_sv(dl,
-                 mt.font,
-                 mt.font_size,
-                 ImVec2(bb.Min.x + pad_x + mark_box + gap, bb.Min.y + text_offset_y),
-                 text_col,
-                 text);
-
-    if (has_launch_log) {
-        draw_tooltip_text("Click to view launch log", sternbild::col::parchment, false);
-    }
-    return bb;
-}
-
 ImRect draw_view_freshness_in_header(ImDrawList* dl,
                                      const ImRect& header_rect,
                                      const ViewFreshness& fresh,
@@ -724,7 +417,7 @@ ImRect draw_view_freshness_in_header(ImDrawList* dl,
     const FreshnessSegments segs = build_freshness_segments(fresh);
     if (segs.step_part.empty() && segs.age_suffix.empty()) return ImRect();
 
-    const float scale = ui_scale();
+    const float scale = sternbild::ui_scale();
     const MeasuredText step_mt =
         measure_text(sternbild::fonts().mono, sternbild::font_size::ui_small, segs.step_part);
     const MeasuredText age_mt =
@@ -788,71 +481,21 @@ ImRect draw_view_freshness_inline(const ViewFreshness& fresh) {
     return bb;
 }
 
-float tab_activity_marks_width(const TabMark& mark, float scale) {
-    const bool show_unread = !mark.is_active && mark.has_unread_data;
-    const bool show_loss = mark.has_snapshot_loss;
-    if (!show_unread && !show_loss) return 0.0f;
-
-    const float s = scale > 0.0f ? scale : ui_scale();
-    const float gap = std::round(5.0f * s);
-    const float dot_r = std::max(2.0f, 2.5f * s);
-    const float loss_half = std::max(3.0f, std::round(3.5f * s));
-    float w = 0.0f;
-    if (show_unread) w += gap + std::ceil(dot_r * 2.0f);
-    if (show_loss) w += gap + std::ceil(loss_half * 2.0f);
-    return w;
-}
-
-void draw_tab_activity_marks_after_label(ImDrawList* dl,
-                                         const ImRect& tab_rect,
-                                         float label_end_x,
-                                         const TabMark& mark,
-                                         float scale) {
-    if (!dl || tab_rect.GetWidth() <= 0.0f || tab_rect.GetHeight() <= 0.0f) return;
-    const bool show_unread = !mark.is_active && mark.has_unread_data;
-    const bool show_loss = mark.has_snapshot_loss;
-    if (!show_unread && !show_loss) return;
-
-    const float s = scale > 0.0f ? scale : ui_scale();
-    const float gap = std::round(5.0f * s);
-    const float cy = std::floor((tab_rect.Min.y + tab_rect.Max.y) * 0.5f) + 0.5f;
-    float x = std::floor(label_end_x) + gap;
-
-    dl->PushClipRect(tab_rect.Min, tab_rect.Max, true);
-    if (show_unread) {
-        const float dot_r = std::max(2.0f, 2.5f * s);
-        const float cx = std::floor(x + dot_r) + 0.5f;
-        dl->AddCircleFilled(ImVec2(cx, cy), dot_r, styled_col(sternbild::col::live_mark), 12);
-        x = cx + dot_r + gap;
-    }
-    if (show_loss) {
-        const float loss_half = std::max(3.0f, std::round(3.5f * s));
-        const float cx = std::floor(x + loss_half) + 0.5f;
-        sternbild::diamond(dl, ImVec2(cx, cy), loss_half, styled_col(sternbild::col::warning), true);
-    }
-    dl->PopClipRect();
-}
-
-void draw_tab_activity_marks_after_label(const ImRect& tab_rect,
-                                         float label_end_x,
-                                         const TabActivityState& state,
-                                         float scale) {
-    draw_tab_activity_marks_after_label(ImGui::GetWindowDrawList(), tab_rect, label_end_x, state, scale);
-}
-
 ImRect draw_instrument_tab_item(const char* id,
                                 const char* label,
-                                const TabMark& mark,
+                                bool selected,
+                                const caliper_ui::TabMarks& marks,
+                                const std::string& loss,
                                 bool* clicked) {
     if (clicked) *clicked = false;
     ImGuiWindow* window = ImGui::GetCurrentWindow();
     if (!window || window->SkipItems) return ImRect();
 
-    const float scale = ui_scale();
+    const float scale = sternbild::ui_scale();
     const std::string_view text = label ? std::string_view(label) : std::string_view();
     const MeasuredText mt = measure_text(sternbild::fonts().ui, sternbild::font_size::ui_small, text);
 
-    const float marks_w = tab_activity_marks_width(mark, scale);
+    const float marks_w = caliper_ui::tab_marks_width(marks);
     const float pad_x = std::round(10.0f * scale);
     const float height = std::floor(std::max(mt.size.y + std::round(8.0f * scale),
                                              std::round(sternbild::metric::pane_header * scale)));
@@ -872,11 +515,11 @@ ImRect draw_instrument_tab_item(const char* id,
     if (clicked) *clicked = pressed;
 
     ImDrawList* dl = window->DrawList;
-    const ImU32 bg = mark.is_active ? sternbild::col::selection_surface
+    const ImU32 bg = selected ? sternbild::col::selection_surface
                                     : (hovered ? sternbild::col::plate_hover : sternbild::col::ground);
     dl->AddRectFilled(bb.Min, bb.Max, styled_col(bg));
 
-    if (mark.is_active) {
+    if (selected) {
         sternbild::rule_h(dl, bb.Min.x, bb.Max.x, bb.Min.y, styled_col(sternbild::col::selection_mark));
         sternbild::rule_h(dl, bb.Min.x, bb.Max.x, bb.Min.y + 1.0f, styled_col(sternbild::col::selection_mark));
         sternbild::rule_v(dl, bb.Max.x - 1.0f, bb.Min.y, bb.Max.y, styled_col(sternbild::col::rule));
@@ -885,41 +528,55 @@ ImRect draw_instrument_tab_item(const char* id,
         sternbild::rule_v(dl, bb.Max.x - 1.0f, bb.Min.y, bb.Max.y, styled_col(sternbild::col::rule_faint));
     }
 
-    const ImU32 label_col = (mark.is_active || hovered) ? sternbild::col::parchment : sternbild::col::secondary;
+    const ImU32 label_col = (selected || hovered) ? sternbild::col::parchment : sternbild::col::secondary;
     const float label_x = bb.Min.x + pad_x;
     draw_text_sv(dl, mt.font, mt.font_size, ImVec2(label_x, bb.Min.y + text_y_off), label_col, text);
 
-    draw_tab_activity_marks_after_label(dl, bb, label_x + mt.size.x, mark, scale);
+    caliper_ui::draw_tab_marks(dl, bb, label_x + mt.size.x, marks);
 
-    if (mark.has_snapshot_loss && !mark.loss_tooltip.empty()) {
-        draw_tooltip_text(mark.loss_tooltip, sternbild::col::warning, false);
-    }
+    if (!loss.empty()) draw_tooltip_text(loss, sternbild::col::warning, false);
     return bb;
 }
 
-ImRect draw_agent_presence(const AgentPresenceSnapshot& presence) {
-    if (presence.kind == AgentActivityKind::none || presence.text.empty()) {
-        return ImRect();
-    }
-    std::string tooltip;
-    if (!presence.agent_title.empty()) {
-        tooltip = presence.agent_title + " \xC2\xB7 " + presence.text;
-    }
-    return draw_square_status_plate("##alive_agent_presence",
-                                    presence.text,
-                                    tooltip,
-                                    agent_role_palette(presence.kind),
-                                    false);
+caliper_builder::PageStatus agent_status(const AgentPresenceSnapshot& presence) {
+    using caliper_builder::StatusTone;
+    if (presence.kind == AgentActivityKind::none || presence.text.empty()) return {};
+    const auto tone = [&] {
+        switch (presence.kind) {
+            case AgentActivityKind::waiting_approval: return StatusTone::asking;
+            case AgentActivityKind::running_command:
+            case AgentActivityKind::running_tool: return StatusTone::active;
+            case AgentActivityKind::thinking:
+            case AgentActivityKind::writing_reply:
+            case AgentActivityKind::working:
+            case AgentActivityKind::starting:
+            case AgentActivityKind::cancelling: return StatusTone::working;
+            case AgentActivityKind::stalled:
+            case AgentActivityKind::needs_login: return StatusTone::warning;
+            case AgentActivityKind::failed: return StatusTone::error;
+            case AgentActivityKind::idle:
+            case AgentActivityKind::exited:
+            case AgentActivityKind::none: break;
+        }
+        return StatusTone::idle;
+    };
+    return {presence.text, presence.agent_title.empty() ? std::string() : presence.agent_title + kDotSep + presence.text, tone()};
 }
 
-ImRect draw_connection_pill(const ConnectionPillModel& pill) {
-    const std::string fallback = "Host \xC2\xB7 CPU \xC2\xB7 offline";
-    const std::string_view label = !pill.text.empty() ? std::string_view(pill.text) : std::string_view(fallback);
-    return draw_square_status_plate("##alive_connection_pill",
-                                    label,
-                                    pill.tooltip,
-                                    connection_role_palette(pill.state),
-                                    false);
+caliper_builder::PageStatus connection_status(const ConnectionPillModel& pill) {
+    using caliper_builder::StatusTone;
+    const auto tone = [&] {
+        switch (pill.state) {
+            case ConnectionRouteState::live: return StatusTone::active;
+            case ConnectionRouteState::local: return StatusTone::ready;
+            case ConnectionRouteState::starting: return StatusTone::starting;
+            case ConnectionRouteState::reconnecting: return StatusTone::warning;
+            case ConnectionRouteState::ended: return StatusTone::idle;
+            case ConnectionRouteState::disconnected: break;
+        }
+        return StatusTone::off;
+    };
+    return {pill.text, pill.tooltip, tone()};
 }
 
 ImRect draw_launch_log(LaunchLog& log,
@@ -932,7 +589,7 @@ ImRect draw_launch_log(LaunchLog& log,
     ImGuiWindow* window = ImGui::GetCurrentWindow();
     if (!window || window->SkipItems) return ImRect();
 
-    const float scale = ui_scale();
+    const float scale = sternbild::ui_scale();
     const float avail_w = ImGui::GetContentRegionAvail().x;
     const float box_w = std::floor(width > 0.0f ? width : std::max(260.0f * scale, avail_w));
     const float bar_h = std::floor(std::round(28.0f * scale));
@@ -972,7 +629,7 @@ ImRect draw_launch_log_overlay(const ImRect& work_area,
     const bool show_dropdown = log.should_show_details_dropdown();
     if (!show_bar && !show_dropdown) return ImRect();
 
-    const float eff_scale = scale > 0.0f ? scale : ui_scale();
+    const float eff_scale = scale > 0.0f ? scale : sternbild::ui_scale();
     const float pad = std::round(12.0f * eff_scale);
     const float bar_h = std::floor(std::round(28.0f * eff_scale));
     const float max_w = std::max(1.0f, work_area.GetWidth() - 2.0f * pad);
@@ -1051,7 +708,7 @@ ImRect draw_view_loading_cover(const ImRect& view_rect,
     ImDrawList* dl = ImGui::GetWindowDrawList();
     if (!dl) return ImRect();
 
-    const float scale = ui_scale();
+    const float scale = sternbild::ui_scale();
     const ImRect rect(ImVec2(std::floor(view_rect.Min.x), std::floor(view_rect.Min.y)),
                       ImVec2(std::floor(view_rect.Max.x), std::floor(view_rect.Max.y)));
 

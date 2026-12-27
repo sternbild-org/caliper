@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""End-to-end acceptance test for the built-in MNIST demo Run Again control.
+"""End-to-end acceptance test for the run control of the built-in MNIST demo: Run, Stop and Run Again.
 
 Drives the real hidden Caliper App and ``caliper-mcp`` on the shipped built-in
 MNIST demo (``examples/mnist/``):
@@ -10,10 +10,12 @@ MNIST demo (``examples/mnist/``):
 2. Draws a digit in Stroke Evidence with no run. Presses ``page:run`` (**Run**) while a
    file stands in the place of the data folder, thus the script of ``mnist-1`` fails
    before the app attaches to it. Checks the text of the failure in ``panel.data``, that
-   the control is there again, and captures ``failed-run.png``.
+   the control is there again, and captures ``failed-run.png``. A run that a command starts fails in the
+   same way, and the text names that run.
 3. Puts the data folder back, presses ``page:run`` and confirms zero review
-   cards, and that the control is absent while ``mnist-2`` is ``running`` and
-   while it is ``paused``. The paused model evaluates the digit of the time before the failed run.
+   cards, and that ``page:stop`` (**Stop**) has the place of the control while
+   ``mnist-2`` is ``running`` and while it is ``paused``. The paused model evaluates
+   the digit of the time before the failed run.
 4. Resumes ``mnist-2`` to completion (step 400, ``state == "finished"``) and
    verifies that the control (now **Run Again**) appears in the page bar,
    capturing ``before-run-again.png``.
@@ -25,6 +27,9 @@ MNIST demo (``examples/mnist/``):
      follows ``mnist-3`` live, capturing ``after-run-again.png``;
    - Stroke Evidence still has the digit, and its evidence follows ``mnist-3`` to step 400
      with no other edit.
+6. Presses the control again, then ``page:stop`` while ``mnist-4`` is live. Verifies that
+   ``run.stop`` ends it with the exit code 0, and that **Run Again** is there again,
+   capturing ``after-stop.png``.
 
 Usage:
     python tests/acceptance/demo_run_again.py [<capture_dir>]
@@ -32,7 +37,11 @@ Usage:
         [--data-dir <mnist_cache>] [--work <work_dir>] [--ctest] [--browser]
 
 Browser mode has no failed run. It keeps the Open in Browser document through Run Again and waits for
-the replacement run's finished event. It also captures the pinned Stroke Evidence viewer.
+the replacement run's finished event. Then it opens each instrument from the tabs of the page and from the
+app window. The other window follows, and both must have the same run and the same kept steps. Then the page draws a
+stroke on the pad of Stroke Evidence, and it must show the evaluation that the app window has of this ink. It also
+captures the pinned Stroke Evidence viewer. At the end **Run Again** of the page asks for a third run with a card, the
+person approves it in the page, and **Stop** of the page ends that run.
 """
 from __future__ import annotations
 
@@ -64,8 +73,10 @@ from class_separation_instrument import (
     inspect_png_rgba,
     pids_of,
 )
+from api_start import api_args
 from finished_stock import stroke_evidence_result
 from process_end import end_processes
+from stroke_evidence_proof import MNIST_MEAN, MNIST_STD
 
 if str(ROOT / "sdk" / "python") not in sys.path:
     sys.path.insert(0, str(ROOT / "sdk" / "python"))
@@ -170,6 +181,57 @@ def browser_run_events(s: AgentSession, run: str, handoffs, clicked: Path | None
                 raise Fail(f"The run ended before its finish event: {run}")
 
 
+def compare_tab(s: AgentSession, instrument: str, page: dict, run: str) -> None:
+    """The page shows the instrument, thus the app window has the same one, with the same run and the same kept steps."""
+    if (shown := s.call("blueprint_get")["id"]) != instrument:
+        raise Fail(f"the page shows {instrument}, and the app window has {shown}")
+    step = s.call("run_state", {"run": run})["step"]
+    app = s.call("cursor_get")
+    kept = {key: app["cursor"][key] for key in ("first", "latest", "step", "live")}
+    got = {key: page["cursor"][key] for key in kept}
+    if got != kept or page["run"] != run or page["load"] != "finished" or page["step"] != step:
+        raise Fail(f"{instrument}: the page shows {page}, and the app window has {app['cursor']} at step {step} of {run}")
+
+
+def failed_run(s: AgentSession, run: str) -> dict:
+    """Waits until the script of the run failed and the panel names this failure."""
+    s.run = run
+    failed = s.until(f"{run} failed", lambda: (lambda r: r if r and r["state"] == "failed" else None)(s.runs().get(run)),
+                     trains=True)
+    s.run = None
+    why = f"The script ended with exit code {failed['exit_code']}. The output is in runs/{run}/output.log."
+    s.until(f"the failure of {run} in the panel",
+            lambda: (lambda g: g["title"] == "Run Failed" and g["detail"] == why)(
+                s.call("panel_data", {"panel": "class_projection"})["source_gate"]))
+    return failed
+
+
+def check_stopped(run: dict) -> None:
+    """The press reached the run as ``run.stop``, which alone sets ``stopping``, and the script ended by itself."""
+    if (run["state"], run["stopping"], run["exit_code"]) != ("exited", True, 0):
+        raise Fail(f"Stop did not end the run: {run}")
+
+
+def draw_in_the_page(s: AgentSession, browser, read_browser, browser_reply, send) -> dict:
+    """The page draws a 7 on the pad of the app window, the model evaluates the ink, and both show the same result."""
+    s.call("instrument_open", {"id": "stroke_evidence"})
+    for message in ({"id": "stroke_evidence", "by": "app"}, {"draw": True}):
+        read_browser(browser, f"the pen: {message}")
+        send(browser, json.dumps(message))
+        shown = browser_reply()
+    if set(shown["actions"][:-1]) != {"ink"} or shown["actions"][-1] != "release" or shown["points"] < 5:
+        raise Fail(f"the page did not send its stroke: {shown}")
+    # The page answers after the last evaluation, thus the app window has no later one.
+    while (result := stroke_evidence_result(s, DEMO_STEPS)) is None:
+        s.pace()
+    if result.evaluation_id != shown["evaluation"]:
+        raise Fail(f"the page shows the evaluation {shown['evaluation']}, and the app window has {result.evaluation_id}")
+    ink = result.values["eval_input"][1].reshape(28, 28) * MNIST_STD + MNIST_MEAN
+    if min(ink[4:12].max(), ink[18:24].max()) < 0.9:
+        raise Fail(f"the ink has not both ends of the stroke: rows {ink.max(axis=1).round(2).tolist()}")
+    return {**shown, "digit": int(result.values["eval_probs"][1].argmax())}
+
+
 def drive(args: argparse.Namespace) -> dict:
     app_exe = args.app or find_built("caliper")
     mcp_exe = args.mcp or find_built("caliper-mcp")
@@ -212,7 +274,7 @@ def drive(args: argparse.Namespace) -> dict:
     (work / "user").mkdir()
     capture_dir = Path(args.capture_dir).resolve()
     capture_dir.mkdir(parents=True, exist_ok=True)
-    for png in ("failed-run.png", "before-run-again.png", "after-run-again.png"):
+    for png in ("failed-run.png", "before-run-again.png", "after-run-again.png", "after-stop.png"):
         (capture_dir / png).unlink(missing_ok=True)
 
     approvals = work / "approvals.txt"
@@ -227,6 +289,8 @@ def drive(args: argparse.Namespace) -> dict:
         browser_steps = [f"wait-file {browser_gate}", "press page:browser", f"wait-file {restart_gate}"]
         replacement = [f"wait-file {work / 'run2_finished'}"]
         kept_ink = []
+        # The page starts the third run and stops it.
+        stop = ["item page:stop present", "item page:run present"]
     else:
         # The launch starts no run, and neither does the row of a demo instrument on Home. The press of the control does.
         # The control must stay absent while the first run trains or pauses.
@@ -241,9 +305,9 @@ def drive(args: argparse.Namespace) -> dict:
             "click ui:draw_pad:7", "leave", "press tab:class_separation", "tab class_separation", "press page:run",
             f"wait-file {work / 'run_failed'}", "item page:run present", "shot-event failed-run",
             f"touch {work / 'failed_run_shown'}", f"wait-file {work / 'data_restored'}", "press page:run",
-            f"wait-file {work / 'run1_running'}", "cards 0", "item page:run absent",
+            f"wait-file {work / 'run1_running'}", "cards 0", "item page:run absent", "item page:stop present",
             f"touch {work / 'run1_running_checked'}",
-            f"wait-file {work / 'run1_paused'}", "item page:run absent",
+            f"wait-file {work / 'run1_paused'}", "item page:run absent", "item page:stop present",
             f"touch {work / 'run1_paused_checked'}", "press tab:stroke_evidence", "tab stroke_evidence",
             f"touch {work / 'digit_shown'}", f"wait-file {work / 'digit_evaluated'}",
             "press tab:class_separation", "tab class_separation",
@@ -251,6 +315,9 @@ def drive(args: argparse.Namespace) -> dict:
         browser_steps = []
         replacement = [f"wait-file {work / 'run2_live'}", "cards 0", "item page:run absent"]
         kept_ink = ["press tab:stroke_evidence", "tab stroke_evidence"]
+        stop = [f"wait-file {work / 'run3_wanted'}", "item page:run present", "press page:run", f"wait-file {work / 'run3_live'}",
+                "item page:stop present", "item page:run absent", "press page:stop", "item page:run present", "shot-event after-stop",
+                f"touch {work / 'run3_stopped'}"]
     ui_steps = [
         "patience event",
         "setup dismiss",
@@ -272,6 +339,7 @@ def drive(args: argparse.Namespace) -> dict:
         "shot-event after-run-again",
         *kept_ink,
         f"touch {work / 'run2_captured'}",
+        *stop,
         f"wait-file {work / 'end'}",
         "quit",
     ]
@@ -330,7 +398,7 @@ def drive(args: argparse.Namespace) -> dict:
 
     try:
         app = subprocess.Popen(
-            [str(app_exe), "--hidden", "--api", "--api-port", "0"],
+            [str(app_exe), "--hidden", *api_args(work / "api-token")],
             env=app_env,
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE if args.browser else subprocess.STDOUT,
@@ -369,19 +437,45 @@ def drive(args: argparse.Namespace) -> dict:
                 )
                 viewer.send(browser, json.dumps(second))
                 after = browser_reply()
-            runs = s.runs()
-            if runs["mnist-1"].get("attached") or not runs["mnist-2"].get("attached"):
-                raise Fail("Run Again did not replace the attached run")
-            (work / "run2_finished").touch()
-            viewer.wait_for_marker(handoffs, work / "run2_captured")
-            s.call("instrument_open", {"id": "stroke_evidence"})
-            viewer_url = json.loads(api_file.read_text())["blueprint_url"] + "&instrument=stroke_evidence"
-            with viewer.browser_page(viewer_url, "webgpu", "read-only", work / "browser-read-only.log",
-                                     captures=capture_dir) as pinned:
-                read_browser(pinned, "read-only Stroke Evidence")
-                read_only = browser_reply()
-            browser_result = {"before": before, "first_events": first, "after": after,
-                              "finished_event": second["finish"], "viewer": read_only}
+                instruments = sorted(path.name for path in (EXAMPLE_DIR / "instruments").iterdir())
+                tabs = {"page": {}, "app": {}}
+                for by, shown in tabs.items():
+                    # The first instrument of a round is not the last one of the round before.
+                    for instrument in instruments:
+                        read_browser(browser, f"{instrument} from the {by}")
+                        if by == "app":
+                            s.call("instrument_open", {"id": instrument})
+                        viewer.send(browser, json.dumps({"id": instrument, "by": by}))
+                        shown[instrument] = browser_reply()
+                        compare_tab(s, instrument, shown[instrument], "mnist-2")
+                pen = draw_in_the_page(s, browser, read_browser, browser_reply, viewer.send)
+                s.call("instrument_open", {"id": "class_separation"})
+                runs = s.runs()
+                if runs["mnist-1"].get("attached") or not runs["mnist-2"].get("attached"):
+                    raise Fail("Run Again did not replace the attached run")
+                (work / "run2_finished").touch()
+                viewer.wait_for_marker(handoffs, work / "run2_captured")
+                s.call("instrument_open", {"id": "stroke_evidence"})
+                viewer_url = json.loads(api_file.read_text())["blueprint_url"] + "&instrument=stroke_evidence"
+                with viewer.browser_page(viewer_url, "webgpu", "read-only", work / "browser-read-only.log",
+                                         captures=capture_dir) as pinned:
+                    read_browser(pinned, "read-only Stroke Evidence")
+                    read_only = browser_reply()
+                read_browser(browser, "Run Again of the page")
+                viewer.send(browser, json.dumps({"id": "mnist-3", "by": "run"}))
+                started = browser_reply()
+                # The card names the Python that the press in the app window takes.
+                if args.python not in "\n".join(started["card"]["lines"]):
+                    raise Fail(f"the card of the page does not name the Python of the app: {started}")
+                if s.runs()["mnist-3"]["args"] != s.runs()["mnist-2"]["args"]:
+                    raise Fail(f"the page started another run than the app window: {s.runs()}")
+                read_browser(browser, "Stop of the page")
+                viewer.send(browser, json.dumps({"id": "mnist-3", "by": "stop"}))
+                stopped = browser_reply()
+                viewer.send(browser, "end")
+            check_stopped(s.runs()["mnist-3"])
+            browser_result = {"before": before, "first_events": first, "after": after, "tabs": tabs, "pen": pen,
+                              "finished_event": second["finish"], "viewer": read_only, "started": started, "stopped": stopped}
             (capture_dir / "browser-run-again.json").write_text(json.dumps(browser_result, indent=2) + "\n")
             (work / "end").touch()
             if app.wait() != 0:
@@ -410,18 +504,13 @@ def drive(args: argparse.Namespace) -> dict:
         (work / "no_run_checked").touch()
 
         # 2. The script of the first run fails before the app attaches to it. The page names the failure.
-        s.run = lost = "mnist-1"
-        failed = s.until(f"{lost} failed", lambda: (lambda r: r if r and r["state"] == "failed" else None)(s.runs().get(lost)),
-                         trains=True)
-        s.run = None
-        why = f"The script ended with exit code {failed['exit_code']}. The output is in runs/{lost}/output.log."
-        gate = s.until("the failure in the panel",
-                       lambda: (lambda g: g if g["title"] == "Run Failed" else None)(
-                           s.call("panel_data", {"panel": "class_projection"})["source_gate"]))
-        if gate["detail"] != why:
-            raise Fail(f"the panel does not name the failure: {gate}")
+        lost = "mnist-1"
+        failed = failed_run(s, lost)
         (work / "run_failed").touch()
         s.until("the UI script reaches failed_run_shown", (work / "failed_run_shown").is_file)
+        # A run that a command starts fails in the same way, and the page names that run and no longer the first one.
+        s.call("run_start", {"script": "mnist.py", "args": ["--steps", "1"], "id": "by-command"})
+        failed_run(s, "by-command")
         script_data.unlink()
         script_data.symlink_to(data_dir, target_is_directory=True)
         (work / "data_restored").touch()
@@ -514,9 +603,18 @@ def drive(args: argparse.Namespace) -> dict:
         (work / "run2_live").touch()
         s.until("the UI script reaches run2_captured", (work / "run2_captured").is_file)
 
-        # 6. The digit is still on the pad, and its evidence follows the new run to its last step.
+        # The digit is still on the pad, and its evidence follows the new run to its last step.
         last = s.until(f"evidence of the digit at step {DEMO_STEPS}", lambda: stroke_evidence_result(s, DEMO_STEPS))
         np.testing.assert_array_equal(last.values["eval_input"][1], ink, err_msg="The digit changed")
+
+        # 6. The person stops the next run while it is live, and the control offers Run Again.
+        (work / "run3_wanted").touch()
+        s.run = "mnist-4"
+        rid3 = s.until("mnist-4 running and attached", lambda: native_running_run(s, rid2), trains=True)["id"]
+        s.run = None
+        (work / "run3_live").touch()
+        s.until("the UI script reaches run3_stopped", (work / "run3_stopped").is_file)
+        check_stopped(s.runs()[rid3])
 
         (work / "end").touch()
         rc = app.wait()
@@ -530,7 +628,7 @@ def drive(args: argparse.Namespace) -> dict:
             raise Fail(f"UI script did not finish cleanly:\n{log_text[-1600:]}")
 
         captures_info = {}
-        for name in ("failed-run", "before-run-again", "after-run-again"):
+        for name in ("failed-run", "before-run-again", "after-run-again", "after-stop"):
             shot_path = capture_dir / f"{name}.png"
             if not shot_path.is_file():
                 raise Fail(f"missing capture {shot_path}")

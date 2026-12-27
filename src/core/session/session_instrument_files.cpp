@@ -89,12 +89,21 @@ void apply_change(Session::Impl& owner, InstrumentChange& change, bool reverse, 
         e.message = "Caliper published " + new_files->id + " and could not remove " + old_files->id + ". " + e.message;
         if (owner.options.on_instrument_warning) owner.options.on_instrument_warning(e.message);
         else std::fprintf(stderr, "%s\n", e.message.c_str());
-    } else if (owner.doc) {
+        return;
+    }
+    // The state follows the open document first. A state of an instrument that is not open follows the files.
+    if (owner.doc) {
         owner.edit_document();
         auto& doc = owner.doc;
+        const std::string key = owner.working_key(*doc), shown = owner.displayed_key(*doc);
         update_home(doc->instrument_id, doc->path, doc->id, change.detached_doc, old_files, new_files);
+        owner.move_instrument_state(key, owner.working_key(*doc));
         update_home(doc->displayed_instrument_id, doc->displayed_path, doc->id, change.detached_display, old_files, new_files);
+        owner.move_instrument_state(shown, owner.displayed_key(*doc));
     }
+    if (!old_files) return;
+    if (new_files) owner.move_instrument_state(old_files->id, new_files->id);
+    else owner.drop_instrument_state(old_files->id);
 }
 
 }  // namespace
@@ -134,8 +143,7 @@ void Session::Impl::bind_instrument_undo() {
             auto& replayed = std::any_cast<ReplayedFiles&>(data);
             std::lock_guard<std::mutex> lock(doc_mutex);
             apply_change(*this, replayed.change, undo, replayed.error);
-            history.retain_depths(std::move(replayed.depths));
-            if (options.on_instruments_changed) options.on_instruments_changed();
+            saved_instruments_changed(std::move(replayed.depths));
             if (replayed.error) return replayed.error;
             kept["detached_doc"] = replayed.change.detached_doc;
             kept["detached_display"] = replayed.change.detached_display;
@@ -181,8 +189,7 @@ CommandOutput Session::Impl::instrument_file_command(const CommandContext& ctx) 
             std::lock_guard<std::mutex> lock(owner.doc_mutex);
             // A partially published rename also needs a warning and a rescan.
             apply_change(owner, change, false, result.error);
-            owner.history.retain_depths(std::move(depths));
-            if (owner.options.on_instruments_changed) owner.options.on_instruments_changed();
+            owner.saved_instruments_changed(std::move(depths));
             if (!result.error)
                 result.undo = {kInstrumentFiles, {{"before", saved_fields(change.before)}, {"after", saved_fields(change.after)},
                                                    {"detached_doc", change.detached_doc}, {"detached_display", change.detached_display}}};

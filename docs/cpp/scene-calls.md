@@ -49,7 +49,7 @@ bool Scene::segmentation(const std::string& path, const TensorView& pixels,
                          const SceneSegmentationOptions& opts = {});
 ```
 
-Static batches (`is_static = true`) bypass rate limits and persist across non-static clears.
+Static batches (`is_static = true`) bypass rate limits and persist across non-static clears. The step that ends in a hold of the run takes one batch of each part at any rate.
 
 | Option Struct | Fields and Defaults |
 |---|---|

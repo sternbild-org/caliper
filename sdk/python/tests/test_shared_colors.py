@@ -11,7 +11,7 @@ import pytest
 from caliper import _colors_gen, _convert
 
 REPO = Path(__file__).resolve().parents[3]
-SCRIPT = REPO / "tools" / "shared_colors.py"
+SCRIPT = REPO / "tools" / "colors" / "shared_colors.py"
 
 EXPECTED_NAMES = (
     "viridis", "magma", "rdbu", "greys", "cividis", "inferno", "plasma", "turbo",
@@ -43,7 +43,7 @@ def test_colormap_luts_structure_and_samples():
         assert all((c >> 24) == 0xFF for c in lut), name
     greys = _colors_gen.COLORMAP_LUTS["greys"]
     assert greys == tuple(0xFF000000 | (i << 16) | (i << 8) | i for i in range(256))
-    # Spot check known matplotlib / cmcrameri entries matching tests/interface/test_gfx_layer.cpp.
+    # Spot check known matplotlib / cmcrameri entries matching src/gpu/colormaps/tests/test_colormap_tables.cpp.
     assert _colors_gen.COLORMAP_LUTS["cividis"][0] == 0xFF4E2200
     assert _colors_gen.COLORMAP_LUTS["cividis"][255] == 0xFF38E8FE
     assert _colors_gen.COLORMAP_LUTS["berlin"][0] == 0xFFFFB09E
@@ -70,7 +70,7 @@ def test_shared_colors_cli_passes_and_detects_drift(tmp_path):
     assert ok.returncode == 0, ok.stderr
 
     # Copy managed files into tmp_path and drift one copy.
-    sys.path.insert(0, str(REPO / "tools"))
+    sys.path.insert(0, str(REPO / "tools" / "colors"))
     import shared_colors  # noqa: E402
 
     rels = [

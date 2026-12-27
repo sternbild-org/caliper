@@ -46,7 +46,7 @@ set_target_properties(caliper_new_template PROPERTIES CXX_STANDARD 17 CXX_STANDA
 # The executable and its command tests use the same signal handler,
 # build command, setup routines and embedded template.
 add_library(caliper_cli STATIC src/cli/cli_build.cpp src/cli/cli.cpp)
-target_link_libraries(caliper_cli PUBLIC caliper_cli_setup PRIVATE caliper_new_template)
+target_link_libraries(caliper_cli PUBLIC caliper_cli_setup PRIVATE caliper_new_template caliper_signal_handler)
 if(TARGET caliper_builder_mcp)
     target_sources(caliper_cli PRIVATE src/cli/cli_commands.cpp)
     # The inline parser in cli.h and the dispatcher must see the same commands.
@@ -73,7 +73,7 @@ if(BUILD_TESTS)
             src/cli/tests/platform/test_cli_posix.cpp
             src/cli/tests/platform/test_demo_posix.cpp
             src/cli/tests/platform/test_setup_posix.cpp
-            src/cli/tests/platform/test_url_${_cli_os}.cpp)
+            src/cli/tests/platform/test_url_posix.cpp)
         if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
             target_sources(caliper_cli_tests PRIVATE src/cli/tests/platform/test_setup_linux.cpp)
         endif()

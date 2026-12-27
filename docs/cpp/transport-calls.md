@@ -77,16 +77,17 @@ std::string Session::session_id() const;
 int Session::attached() const;
 ```
 
-`serve()` starts a loopback HTTP and WebSocket server on `127.0.0.1` that speaks Caliper Net wire protocol 3.2 at `/v3/stream`. `url()` returns `http://127.0.0.1:<port>/?token=<token>`, and `stream_url()` returns `ws://127.0.0.1:<port>/v3/stream?token=<token>`. Both return an empty string while the server does not listen. `attached()` returns the sum of attached WebSocket viewers plus `1` if a local shared-memory viewer heartbeat is fresh.
+`serve()` starts a loopback HTTP and WebSocket server on `127.0.0.1` that speaks Caliper Net wire protocol 3.2 at `/v3/stream`. `url()` returns `http://127.0.0.1:<port>/?token=<token>`, and `stream_url()` returns `ws://127.0.0.1:<port>/v3/stream?token=<token>`. Both return an empty string while the server does not listen. These links and `token()` give the [right to watch](stream-links.md#rights-of-a-link). `attached()` returns the sum of attached WebSocket viewers plus `1` if a local shared-memory viewer heartbeat is fresh.
 
 | Field in `ServeOptions` | Type | Default | Purpose |
 |---|---|---|---|
 | `port` | `uint16_t` | `0` | Loopback TCP port (`0` selects an ephemeral port) |
-| `token` | `std::string` | empty | Explicit session token (random 32-char hex string when empty) |
+| `token` | `std::string` | empty | Watch token (random 32-char hex string when empty) |
+| `control_token` | `std::string` | empty | Control token (random 32-char hex string when empty) |
 | `script` | `std::string` | empty | Script label sent in session identity (default `"caliper-cpp"`) |
 | `session_id` | `std::string` | empty | Session identifier (auto-generated `clp-<pid>-<hex>` when empty) |
-| `control` | `bool` | `true` | Allow connected loopback clients to issue run-control mutations |
-| `programs` | `bool` | `true` | Advertise GPU derive program support in `WELCOME` |
+| `control` | `std::optional<bool>` | unset | Allow or refuse the changes of a client with the control token. Unset keeps the setting of the session, which allows them at the start |
+| `programs` | `std::optional<bool>` | unset | Advertise or refuse GPU derive programs in `WELCOME`. Unset keeps the setting of the session, which advertises them at the start |
 | `audio` | `std::optional<bool>` | unset | Enable or force off Wire 3.2 `audio` negotiation (reads `CALIPER_AUDIO` when unset) |
 | `max_connections` | `int` | `64` | Limit at viewer admission (`kDefaultMaxConnections`). This option applies only when `serve()` creates the sender |
 | `series_retain` | `size_t` | `1048576` | Retained float history per series (`kSeriesNetworkRetain`, floor `4096`) |
@@ -111,7 +112,7 @@ bool Session::wait_connected(int timeout_ms = kDefaultWaitConnectedMs) const;
 | `token` | `std::string` | empty | Hub token for a URL without a literal `token=` field |
 | `script` | `std::string` | empty | Script label announced to the hub |
 | `session_id` | `std::string` | empty | Proposed session ID (hub appends `-2`, `-3` on live collision) |
-| `control` | `bool` | `true` | Accept run controls forwarded by a hub started with `--allow-control` |
-| `programs` | `bool` | `true` | Advertise GPU derive program support to the hub |
+| `control` | `std::optional<bool>` | unset | Accept or refuse run controls forwarded by a hub started with `--allow-control`. Unset keeps the setting of the session, which accepts them at the start |
+| `programs` | `std::optional<bool>` | unset | Advertise or refuse GPU derive programs to the hub. Unset keeps the setting of the session, which advertises them at the start |
 | `audio` | `std::optional<bool>` | unset | Enable or force off Wire 3.2 `audio` negotiation (reads `CALIPER_AUDIO` when unset) |
 | `series_retain` | `size_t` | `1048576` | Retained float history per series (`kSeriesNetworkRetain`, floor `4096`) |

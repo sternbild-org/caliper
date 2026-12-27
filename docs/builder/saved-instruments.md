@@ -39,11 +39,11 @@ The workspace keeps the open blueprint and its undo history on disk. An orderly 
 
 ## Instrument Processes
 
-On macOS, a native library instrument, such as the C++ MNIST instrument, runs in its own host process. A crash stops only that host process, and a hang leaves the app responsive with a **Stop** action. After a fault, the app shows a fault card with a **Restart** action and keeps your workspace open. Blueprint-based instruments run in the app process, because the app validates each blueprint before it draws it. [Trust Model](../instruments/trust-model.md) describes the process model.
+On macOS, a native library instrument, such as the C++ MNIST instrument, runs in its own host process. A crash stops only that host process, and a hang leaves the app responsive with a **Stop** action. After a fault, the app returns to the landing screen and keeps your workspace open. The Inspector shows `QUARANTINED`, the fault reason, and a **Restart** button when the instrument can restart. Blueprint-based instruments run in the app process, because the app validates each blueprint before it draws it. [Trust Model](../instruments/trust-model.md) describes the process model.
 
 ## Demo Script
 
-`tests/acceptance/m17_demo.py` uses the UI driver, the command script, Caliper API, and Caliper MCP to check the built-in MNIST demo. The script checks Class Separation by default. The installed app check uses `--instrument` to select Class Separation, Stroke Evidence, and Spatial Robustness in turn. The script launches the demo, then checks that `instrument.save` refuses a write to the read-only original.
+`tests/acceptance/m17_demo.py` uses the UI driver, the command script, Caliper API, and Caliper MCP to check the built-in MNIST demo. The script checks Class Separation by default. The `--instrument` option selects `class_separation`, `stroke_evidence`, or `spatial_robustness`. The script launches the demo, then checks that `instrument.save` refuses a write to the read-only original.
 
 Next, the script opens a copy, applies one hand edit, and starts a live MNIST run. It checks live data in the copy and applies three edits in two turns on one MCP connection. It checks the undo journal and uses Undo and Redo to verify each turn. The script sends `SIGTERM`, checks that Caliper App exits with status zero, and restarts it without an explicit workspace.
 

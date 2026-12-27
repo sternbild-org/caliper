@@ -490,7 +490,7 @@ struct Hub::Impl {
 
     void write_replies();
     void log(const std::string& line) {
-        if (opt.log) opt.log(line);
+        if (opt.log) opt.log(holds_token(line, opt.token) ? "session change (private)" : line);
     }
 
     // ---- sending (hub.cpp) ---------------------------------------------------------

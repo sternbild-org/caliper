@@ -32,6 +32,7 @@ from class_separation_instrument import (  # noqa: E402
     McpClient,
     find_built,
 )
+from api_start import api_args  # noqa: E402
 from process_end import end_processes  # noqa: E402
 
 TABS = ("digit_occlusion", "stroke_evidence", "decision_boundary", "spatial_robustness", "class_separation")
@@ -143,7 +144,7 @@ def hidden_session(args, work, ui):
     )
     with (work / "app.log").open("w") as app_log, (work / "mcp.jsonl").open("w") as transcript:
         app = subprocess.Popen(
-            [args.app, "--hidden", "--api", "--api-port", "0"],
+            [args.app, "--hidden", *api_args(work / "api-token")],
             cwd=work, env=env, stdout=app_log, stderr=subprocess.STDOUT,
         )
         mcp = None
@@ -351,11 +352,11 @@ def check_state(state, entry, paused_step):
     )
 
 
-def finish_run(app, session, work, run, expected_steps=STEPS, *, stop_at_finish=False, log_name="run-tail.log"):
+def finish_run(app, session, work, run, expected_steps=STEPS, *, log_name="run-tail.log"):
     terminal = ("exited", "stopped", "failed")
-    states = (*terminal, "finished") if stop_at_finish else terminal
+    states = (*terminal, "finished")
     exit_entry = wait_for(
-        app, "MNIST to finish" if stop_at_finish else "natural MNIST exit",
+        app, "MNIST to finish",
         lambda: (entry if (entry := run_status(session, run)).get("state") in states else None),
     )
     if exit_entry["state"] == "finished":
@@ -451,10 +452,10 @@ def switch_pass(args, work, state, repeat, programs, rows):
         }, before, window, publication, args.blueprints["class_separation"]))
 
         if state == "ended":
-            finish_run(app, session, work, run, stop_at_finish=True)
+            finish_run(app, session, work, run)
         elif state == "live":
             # Record the stock launch first, then use the long run for the tab switches.
-            finish_run(app, session, work, run, stop_at_finish=True, log_name="stock-run-tail.log")
+            finish_run(app, session, work, run, log_name="stock-run-tail.log")
             config = tomllib.loads((EXAMPLE_DIR / "demo.toml").read_text(encoding="utf-8"))["run"]
             run_args = list(config["args"])
             run_args[run_args.index("--steps") + 1] = str(LIVE_STEPS)
@@ -490,7 +491,7 @@ def switch_pass(args, work, state, repeat, programs, rows):
         if state != "ended":
             if state == "paused":
                 session.call("run_pause", {"run": run, "op": "resume"})
-            finish_run(app, session, work, run, LIVE_STEPS if state == "live" else STEPS, stop_at_finish=True)
+            finish_run(app, session, work, run, LIVE_STEPS if state == "live" else STEPS)
 
 
 def blueprint_path(tab):

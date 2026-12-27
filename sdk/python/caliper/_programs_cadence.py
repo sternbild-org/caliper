@@ -3,11 +3,15 @@ from __future__ import annotations
 
 from collections import deque
 import math
+from typing import NamedTuple, TYPE_CHECKING
 import weakref
 
 from . import _controls
 from ._codes_gen import PROGRAM_OVER_BUDGET, PROGRAM_SLOW_PASS
 from ._programs_types import _Program
+
+if TYPE_CHECKING:
+    from ._step_pattern import Pattern
 
 _EARLY_GRANTS: dict[int, weakref.WeakKeyDictionary] = {}
 _EARLY_GRANTS_MAX = 64
@@ -58,6 +62,25 @@ def _median(xs) -> float:
     return s[n // 2] if n % 2 else 0.5 * (s[n // 2 - 1] + s[n // 2])
 
 
+class _Base(NamedTuple):
+    """The time per step of the steps ``first`` to ``last``, none of them near a pass."""
+    step_s: float
+    first: int
+    last: int
+
+
+class _Cost(NamedTuple):
+    """One measured pass: the time difference of the two halves of its cycle, the timed work of the
+    pass, and the parts sent since the cycle before. The first half has the steps ``first`` to
+    ``mid``, the second half the steps to ``last``. A pass that is timed by itself has no halves."""
+    difference_s: float
+    work_s: float = 0.0
+    extra_s: float = 0.0
+    first: int = 0
+    mid: int = -1
+    last: int = -1
+
+
 class _Cadence:
     """The cadence N by feedback on the measured overhead of a pass (``design/gpu-programs.md``).
 
@@ -82,6 +105,13 @@ class _Cadence:
       torch's queue fills again or the publish path works in its own thread. ``D`` is the mean of
       the last ``COST_SAMPLES`` cycles without the largest and the smallest. Thus it ignores a single
       slow pass but counts costs that come back often, which a median can miss.
+
+    A loop can do more work in some steps, for example at each second step. The two halves then hold
+    different numbers of slow steps, and N keeps the passes on the same phase, thus the error has the
+    same sign in each cycle and no mean removes it. The controller finds the period of such a pattern
+    in the last steps of the second halves (:mod:`caliper._step_pattern`) and takes the mean curve of
+    the period out of ``b`` and ``D``, also of the cycles that are still in their samples. The search
+    runs when a fifth of its steps are new. A loop without a pattern keeps the rule above.
 
     When the training thread waits at each step anyway, all marks are late by the same time, and
     the lateness cancels. Else a mark in the middle of a cycle can be late, which makes ``D``
@@ -138,6 +168,9 @@ class _Cadence:
         self.prev_pass = None       # the pass before it, for unpass()
         self.view_cost: dict = {}   # pass step -> the training thread's time in its view calls
         self.extra = 0.0            # the training thread's time in the parts sent since the last cycle
+        self.free = deque(maxlen=_mod.PATTERN_STEPS)   # (step, seconds, pass) of the second halves
+        self.fresh = 0              # the steps in free since the last search for a pattern
+        self.pattern: Pattern | None = None     # the pattern of the step times
         self.updates: dict = {}     # offered view -> [the pass step of its last update, its interval]
         self.kept: dict = {}        # offered view -> the step of the last pass at its update
         self.window = None          # (d, (step, sources) or None): the placement of the pass due at d
@@ -152,6 +185,15 @@ class _Cadence:
         self.passes = set()
         self.k = None
         self.view_cost = {}
+
+    def renumbered(self) -> None:
+        """The step numbers jumped: the phases of the earlier steps are not known any more. The
+        samples keep their values without the pattern, and the search begins again."""
+        if self.free:
+            self.base = deque((_Base(b, 0, -1) for b in self._bases()), self.base.maxlen)
+            self.cost = deque((_Cost(d) for d in self._costs()), self.cost.maxlen)
+            self.free.clear()
+            self.fresh, self.pattern = 0, None
 
     def reset_mode(self) -> None:
         """Clear cadence measurements when switching between training and interpretability runs,
@@ -170,11 +212,13 @@ class _Cadence:
         self.over = 0
         self.view_cost = {}
         self.extra = 0.0
+        self.free.clear()
+        self.fresh, self.pattern = 0, None
 
     def record_pass_cost(self, cost_s: float) -> None:
         """Record direct program-pass wall time for an interpretability run without touching
         training-step timing or cadence throttling."""
-        self.cost.append(max(0.0, float(cost_s)))
+        self.cost.append(_Cost(max(0.0, float(cost_s))))
 
     def n_min(self) -> int:
         """The smallest N: 1 in a training run under a library pace, else ``N_MIN``, which keeps two
@@ -197,12 +241,34 @@ class _Cadence:
         library pace."""
         if self.pace > 0:
             return self.pace
-        return _median(self.base) if self.base else None
+        return _median(self._bases()) if self.base else None
+
+    def _bases(self) -> list:
+        """The samples of ``b`` without the pattern of the step times."""
+        if self.pattern is None:
+            return [x.step_s for x in self.base]
+        return [x.step_s - self.pattern.extra_s(x.first, x.last) / max(1, x.last - x.first + 1)
+                for x in self.base]
+
+    def _costs(self) -> list:
+        """The samples of ``D`` without the pattern of the step times. ``D`` is never less than the
+        timed work of the pass: the training thread's time in its view calls and the sender's time
+        for its snapshots. The parts of large versions that later steps sent belong to the passes too."""
+        return [max(max(0.0, x.difference_s - self._uneven_s(x)), x.work_s) + x.extra_s for x in self.cost]
+
+    def _uneven_s(self, x: _Cost) -> float:
+        """The time difference that the pattern alone gives the two halves of a cycle."""
+        if self.pattern is None or x.mid < x.first:
+            return 0.0
+        uneven = self.pattern.extra_s(x.first, x.mid)
+        if x.last > x.mid:
+            uneven -= self.pattern.extra_s(x.mid + 1, x.last) * (x.mid - x.first + 1) / (x.last - x.mid)
+        return uneven
 
     def cost_s(self):
         """The overhead ``D`` of a pass in seconds, or None before the first pass is measured: the
         mean of the last cycles without the largest and the smallest once there are four."""
-        c = sorted(self.cost)
+        c = sorted(self._costs())
         if len(c) >= 4:
             c = c[1:-1]
         return sum(c) / len(c) if c else None
@@ -328,20 +394,20 @@ class _Cadence:
             if k is None:                           # the first cycle: no pass at its start
                 first = min(done)
                 if step - 1 > first and end > done[first]:
-                    self.base.append((end - done[first]) / (step - 1 - first))
+                    self.base.append(_Base((end - done[first]) / (step - 1 - first), first + 1, step - 1))
             else:
                 m = max(k + 1, (k + step) // 2)
                 mid, start = done.get(m), done.get(k - 1)
                 b = None
                 if mid is not None and step - 1 > m and end > mid:
                     b = (end - mid) / (step - 1 - m)
-                    self.base.append(b)
+                    self.base.append(_Base(b, m + 1, step - 1))
+                    self._find_pattern(m, step - 1)
                 if mid is not None and start is not None and self.base:
+                    last = m if b is None else step - 1     # b of the earlier cycles has no pattern
                     b = self.step_s() if b is None else b
-                    d = max(0.0, mid - start - (m - k + 1) * b)
-                    # never less than the training thread's own time in the pass's view calls; the
-                    # parts of large versions that later steps sent belong to the passes too
-                    self.cost.append(max(d, self.view_cost.pop(k, 0.0)) + self.extra)
+                    self.cost.append(_Cost(mid - start - (m - k + 1) * b, self.view_cost.pop(k, 0.0),
+                                           self.extra, k, m, last))
                     self.extra = 0.0
                     self._update()
             if not self.base:
@@ -354,6 +420,20 @@ class _Cadence:
         self.passes = {s for s in self.passes if s >= step - 1}
         self.view_cost = {s: v for s, v in self.view_cost.items() if s >= step}
 
+    def _find_pattern(self, mid: int, last: int) -> None:
+        """Keep the times of the steps after ``mid`` to ``last``, and look for a pattern again when a
+        fifth of the kept steps are new."""
+        from . import _step_pattern             # its NumPy loads with the first cycle, not with caliper
+
+        done = self.done
+        for s in range(max(mid, last - self.free.maxlen) + 1, last + 1):
+            if s - 1 in done and s in done:
+                self.free.append((s, done[s] - done[s - 1], self.k))
+                self.fresh += 1
+        if self.free and self.fresh * _step_pattern.STEPS_PER_PHASE >= len(self.free):
+            self.fresh = 0
+            self.pattern = _step_pattern.find(*zip(*self.free), self.pattern)
+
     def _update(self) -> None:
         from . import _programs as _mod
 
@@ -362,7 +442,7 @@ class _Cadence:
             return
         floor = self.n_min()
         if self.pace > 0 and (len(self.cost) < _mod.PACED_SAMPLES or
-                              _median(self.cost) <= _mod.VIEWS_SHARE * self.pace):
+                              _median(self._costs()) <= _mod.VIEWS_SHARE * self.pace):
             # The passes keep to the views' share of the paced step, or too few passes are timed
             # for one slow pass not to decide: each step is a pass.
             self.want, self.n, self.over = 1, 1, 0
@@ -552,13 +632,6 @@ def _floor_due(ring, now: float) -> bool:
         return False
     v = _mod._STATE["view_s"]
     return not v or _median(v) <= _mod._CAD.target * _mod.FLOOR_S
-
-
-def _last_single_step() -> bool:
-    """The run single-steps and pauses after the next step: that step is a pass whatever its
-    views cost, so that the paused run shows its own step and not an older one."""
-    c = _controls.CONTROLS
-    return c.state == _controls.RUN_STEPPING and c.steps_left == 1
 
 
 def _views_status(ring, floor: bool) -> dict:

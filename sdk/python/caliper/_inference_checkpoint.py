@@ -9,8 +9,24 @@ from ._intervention_protocol import MAX_VECTOR
 # Readers must accept the same records that writers publish. The byte cap
 # bounds the file read and the value cap bounds work on decoded JSON.
 CHECKPOINT_FORMAT = "caliper.inference"
+# In version 1 the step of a kept file was the step that came next, and the step of a finished file was the last
+# update. In version 2 each file has the step of its state. A reader cannot tell the two old meanings apart in each
+# case, thus it refuses version 1.
+CHECKPOINT_VERSION = 2
 CHECKPOINT_BYTES = 4 * 1024 * 1024
 CHECKPOINT_VALUES = 262144
+
+
+def check_version(extra: dict, path) -> None:
+    """Refuse a checkpoint file of another version, before any of its state loads.
+
+    Raises:
+        ValueError: When the version of ``extra`` is not ``CHECKPOINT_VERSION``.
+    """
+    version = extra.get("version")
+    if type(version) is not int or version != CHECKPOINT_VERSION:
+        raise ValueError(f"The checkpoint {path} has version {version}, and this Caliper reads version "
+                         f"{CHECKPOINT_VERSION}. Make the run again to get a checkpoint for a fork.")
 
 
 def checkpoint_metadata(value) -> bool:

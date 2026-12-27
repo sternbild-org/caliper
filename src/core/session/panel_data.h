@@ -96,11 +96,12 @@ std::string panel_data_version(const blueprint::Blueprint& blueprint, const std:
 // `error` is the resolver's error, `state` a state of the data
 // ({"kind": "empty" | "mismatch", "detail"}), and `data` the primitive's
 // data, null with either.
-// `run` is the phase of the run that supplies the sources (source_gate.h), so that a source without data says
-// whether a run is attached. `run_failure` is why the run that the panel waits for failed (RunFailure::shared).
+// `run_state` is the state of the run that supplies the sources, and `attached` says whether its script is attached.
+// They give the text of a panel that waits (caliper::panel_wait_text()). `run_failure` is why the run that the panel
+// waits for failed (RunFailure::shared).
 nlohmann::json panel_data_result(const blueprint::Blueprint& blueprint, const PanelData& data, std::uint64_t catalog_revision,
-                                 const PanelDataLimits& limits = {}, caliper::RunPhase run = caliper::RunPhase::none,
-                                 const std::string& run_failure = {});
+                                 const PanelDataLimits& limits = {}, bool attached = false,
+                                 const std::string& run_state = {}, const std::string& run_failure = {});
 
 // The entities of a scene panel (design/instrument-interface.md, Scene
 // Entities): panel_data_result() calls it for a scene panel with entities
@@ -131,7 +132,7 @@ struct ViewerInputs {
     const PieceLibrary* library = nullptr;
     std::string workspace;
     const ValueStore* values = nullptr;
-    const StepHistory* history = nullptr;
+    const StepHistorySource* history = nullptr;
     std::optional<bool> run_attached;
     // The state word of run.state while a script is attached; the page sends it to UI pieces as ctx.run_state.
     std::optional<std::string> run_state;

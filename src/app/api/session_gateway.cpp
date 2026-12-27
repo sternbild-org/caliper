@@ -147,10 +147,8 @@ private:
 std::unique_ptr<PendingCommand> session_command(caliper_builder::Session& session,
                                                 caliper_builder::CommandInvocation invocation,
                                                 SnapshotEncoder& encoder) {
-    if (invocation.name == "page.snapshot" || invocation.name == "capture.frame") {
-        std::string slot = snapshot_slot(invocation);
-        return encoder.pending(session.queue().submit(std::move(invocation)), std::move(slot));
-    }
+    if (invocation.name == "page.snapshot" || invocation.name == "capture.frame")
+        return encoder.pending(session.queue().submit(std::move(invocation)));
     if (invocation.name != "events.wait") return queued_command(session.queue().submit(std::move(invocation)));
     auto cancelled = std::make_shared<std::atomic<bool>>(false);
     auto result = session.events().read_async(session.queue(), std::move(invocation), cancelled);

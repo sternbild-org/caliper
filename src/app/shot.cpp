@@ -5,6 +5,7 @@
 
 #include "protocol/caliper_codes.gen.h"
 #include "app/api/app_api.h"
+#include "app/api/process_start.h"
 #include "protocol/base/app_paths.h"
 #include "runtime/instrument_host/instrument_loader.h"
 #include "app/platform/background_process.h"
@@ -79,6 +80,9 @@ fs::path make_temp_root() {
 // Everything a shot sets up, torn down in the app's order (CaliperApp::
 // cleanup) whichever way the shot ends.
 struct ShotSession {
+    // With --api, SIGINT and SIGTERM end the frames from before the API file exists until it is gone.
+    // As a member, it puts the earlier handlers back after the destructor removed the file.
+    std::optional<SignalStop> stop;
     fs::path temp_root;                      // removed last, when set
     std::unique_ptr<AppApi> api;             // stopped first: waiting calls get 503
     std::unique_ptr<AppSession> session;     // closed next, before the host's stores
@@ -328,6 +332,10 @@ int run_shot(const CommandLine& cl) {
         AppSession::Hooks h = app_session_hooks();
         h.instruments_json = [&] { return instruments_json(loader); };
         h.launch = [&launch](const std::string& id, const caliper_api::CommandSource&) { return launch(id); };
+        h.started_library = [&loader, &current](const std::string& want) -> std::optional<std::string> {
+            const int i = loader.find(want);
+            return i < 0 ? std::nullopt : started_library(loader.at(i), i == current);
+        };
         h.request_capture = [&](CaptureContent content) { capture_wanted = content; };
         auto options = app_session_options(cl, /*scripts_allowed=*/true);
 #if CALIPER_WITH_BUILDER
@@ -365,8 +373,8 @@ int run_shot(const CommandLine& cl) {
     // so a capture is read back from it at the end of a frame, as the image is.
     // SIGINT and SIGTERM then end the frames after the one being drawn, and
     // the shot writes its image as usual.
-    std::optional<SignalStop> stop;
     if (serve_api) {
+        s.stop.emplace(std::vector<int>{SIGINT, SIGTERM});
         s.api = std::make_unique<AppApi>();
         // Its command endpoints serve the session's command layer, from the
         // first request on.
@@ -374,11 +382,10 @@ int run_shot(const CommandLine& cl) {
         std::string why;
         // The API file goes into the data folder above, so a shot without
         // CALIPER_DATA_DIR never replaces the running app's api.json.
-        if (!s.api->start(cl, "", data_root.string(), std::cout, &why))
+        if (!s.api->start(cl, "", data_root.string(), AppApi::StartedBy::person, std::cout, &why))
             return fail("cannot start " + std::string(caliper_names::kProductHttpApiTitle) + ": " + why);
-        stop.emplace(std::vector<int>{SIGINT, SIGTERM});
     }
-
+    const auto stopped = [&s] { return s.stop && s.stop->request().requested(); };
 
     // N frames at about 60 a second, as the app draws them, so jobs and
     // workers the instrument starts get the time they get in the app.
@@ -396,15 +403,17 @@ int run_shot(const CommandLine& cl) {
     bool blueprint_asked = false;     // instrument.open of a blueprint shot was sent
     bool blueprint_waiting = blueprint_shot;   // and has not opened the page yet
     // A command script keeps the frames coming until it is done, and a blueprint
-    // page until it has opened and settled.
+    // page until it has opened and settled. The image needs one frame, also when
+    // the stop came before it.
     for (int f = 0; (f < cl.frames || s.session->script_running() || blueprint_waiting ||
                      (on_blueprint && blueprint_frames < kBlueprintSettle) ||
                      !page_requests.empty() || !window_requests.empty() || page_only) &&
-                    alive && (page_only || !(stop && stop->request().requested()));
+                    alive && (f == 0 || page_only || !stopped());
          ++f) {
-        // The API's calls of this frame: the instruments and launches now,
-        // before the frame is drawn, and captures once it is rendered.
-        if (s.api && !(stop && stop->request().requested())) {
+        // The API's calls of this frame: the instruments now, before the
+        // frame is drawn, and captures once it is rendered. take() also hands
+        // the commands to the session, a launch with them.
+        if (s.api && !stopped()) {
             for (const caliper_api::Call& c : s.api->take()) {
                 if (c.kind == caliper_api::Call::Kind::Instruments) {
                     s.api->reply(c.ticket, 200, instruments_json(loader));
@@ -413,9 +422,7 @@ int run_shot(const CommandLine& cl) {
                         ? window_requests : page_requests;
                     requests.push_back(c.ticket);
                 } else {
-                    const LaunchOutcome o = launch(c.instrument_id);
-                    if (o.status == 200) s.api->reply(c.ticket, 200, o.body);
-                    else s.api->reply_error(c.ticket, o.status, o.body);
+                    s.api->reply_error(c.ticket, 404, "a headless shot serves no audio clip");
                 }
             }
         }
@@ -548,7 +555,6 @@ int run_shot(const CommandLine& cl) {
             captures.clear();
         }
     }
-    stop.reset();
     const std::string shown = on_blueprint ? blueprint_page.title() : loader.at(current).manifest.id;
     if (!alive)
         return fail(shown + " was quarantined: " + loader.at(current).status_text);

@@ -1,6 +1,7 @@
 // Serve the product page and app-shaped snapshots. The WebAssembly views draw the canvas.
 
 import type { Page } from '@playwright/test';
+import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { instrumentList, type Json } from './command-results.js';
@@ -45,6 +46,11 @@ export function tensorSlot(slot: string, binding: string, tensor: Json, override
     truncated: false, live_only: false, tensor, columns: [], values: null, ...overrides };
 }
 
+/** A panel of a blueprint. */
+export function blueprintPanel(id: string, kind: string, title: string, rest: Json = {}): Json {
+  return { id, primitive: kind, title, ...rest };
+}
+
 export function panelData(panel: string, primitive: string, slots: Json[] = [], overrides: Json = {}): Json {
   const sources = [...new Map(slots.map((slot) =>
     [slot.source, { source: slot.source, slot: slot.slot, state: 'ready', on_demand: false }])).values()];
@@ -60,8 +66,20 @@ export function rng(seed: number): () => number {
   };
 }
 
+/** The page keeps the state of its last draw from the first read on. This read comes before any step of a test. */
+export const readStateFromStart = (page: Page) => page.addInitScript(() => {
+  const read = () => {
+    if ((window as any).caliperBlueprint?.debugState().page.covered === undefined) requestAnimationFrame(read);
+  };
+  read();
+});
+
 export async function mockApp(page: Page, app: MockApp, assets = WASM): Promise<void> {
   const html = fs.readFileSync(path.join(WEB, 'dist', 'blueprint.html'), 'utf8');
+  // The rule of the app: the policy names the hash of the one inline script of the page (page_policy in api_server.cpp).
+  const script = /<script type="module">([\s\S]*?)<\/script>/.exec(html)![1];
+  const scriptHash = `'sha256-${createHash('sha256').update(script).digest('base64')}'`;
+  await readStateFromStart(page);
   await page.route(`${ORIGIN}/**`, async (route) => {
     const req = route.request();
     const url = new URL(req.url());
@@ -72,7 +90,7 @@ export async function mockApp(page: Page, app: MockApp, assets = WASM): Promise<
     });
     if (req.method() === 'GET' && url.pathname === '/v0/blueprint') {
       return route.fulfill({ status: 200, contentType: 'text/html; charset=utf-8', body: html, headers: {
-        'Content-Security-Policy': "default-src 'none'; script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval'; " +
+        'Content-Security-Policy': `default-src 'none'; script-src 'self' ${scriptHash} 'wasm-unsafe-eval'; ` +
           "style-src 'unsafe-inline'; font-src data:; img-src data: blob:; connect-src 'self'; base-uri 'none'; " +
           "form-action 'none'; frame-ancestors 'none'",
       } });
@@ -133,20 +151,33 @@ export interface PageState {
   hasBlueprint?: boolean;
   instrument: string;
   title: string;
-  openInApp?: boolean;
+  displayed?: boolean;
   banner: string;
   notOpen: boolean;
-  layoutLocked?: boolean;
   panelCount?: number;
   sourceCount?: number;
   requests: number;
   disconnected: boolean;
   workspaceGeneration?: string;
+  /** The snapshots that the page has, with one that waits for its draw. */
+  snapshots?: number;
+  /** What the last submitted draw shows. */
   page: Json;
 }
 
 export const pageState = (page: Page): Promise<PageState> =>
   page.evaluate(() => (window as unknown as { caliperBlueprint: { debugState(): PageState } }).caliperBlueprint.debugState());
+
+/**
+ * Waits until the page shows the question about unsaved changes in this state, or shows none. A dim tab or button takes
+ * no press, and a new dialog has the places of its buttons from its second frame.
+ */
+export const saveQuestion = (page: Page, state?: 'asking' | 'naming') => page.waitForFunction((wanted) => {
+  const { caliperBlueprint } = window as unknown as { caliperBlueprint: { debugState(): PageState } };
+  const { saveQuestion: shown, tabsBusy, bars } = caliperBlueprint.debugState().page;
+  if (!wanted) return !shown && !tabsBusy;
+  return shown?.[wanted] && (wanted === 'naming' || bars['save:save']);
+}, state, { timeout: 0 });
 
 /**
  * Return the first uncovered canvas submission after this call that meets the request.

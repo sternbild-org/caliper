@@ -296,25 +296,31 @@ struct LocalOptions {
     bool write_session_file = true;
 };
 
+// A session has one setting for control and one for GPU programs, and it permits both at the start. `control` and
+// `programs` of ServeOptions and of ConnectOptions change them. Without a value, the session keeps its setting.
+// A new control setting counts for every connection, and a new programs setting for each later connection.
 struct ServeOptions {
     uint16_t port = 0;
     std::string token;
     std::string script;
     std::string session_id;
-    bool control = true;
-    bool programs = true;
+    std::optional<bool> control;
+    std::optional<bool> programs;
     int max_connections = kDefaultMaxConnections;
     size_t series_retain = kSeriesNetworkRetain;
     std::string assets_dir;
     std::optional<bool> audio;
+    // `token` gives the right to watch the run, and this one also gives the right to control it.
+    // Each one is random when it is empty.
+    std::string control_token;
 };
 
 struct ConnectOptions {
     std::string token;
     std::string script;
     std::string session_id;
-    bool control = true;
-    bool programs = true;
+    std::optional<bool> control;
+    std::optional<bool> programs;
     size_t series_retain = kSeriesNetworkRetain;
     std::optional<bool> audio;
 };
@@ -340,6 +346,8 @@ struct ItemSpaceOptions {
 
 class Session;
 
+class Session;
+
 namespace detail {
 struct SessionImpl;
 struct ParamImpl;
@@ -348,6 +356,9 @@ struct ItemSpaceImpl;
 struct SceneImpl;
 class WeakSession;
 class SessionLease;
+// The stream URL with the control token, for Core::attach(session) in embed.hpp. That viewer runs
+// in the process of the run. A program that prints a link uses Session::url(), which only watches.
+CALIPER_CPP_API std::string control_stream_url(const Session& session);
 }  // namespace detail
 
 template <typename T>
@@ -596,6 +607,7 @@ public:
 
     bool serving() const;
     uint16_t port() const;
+    // These three carry the watch token: a connection with it changes nothing in the run.
     std::string url() const;
     std::string stream_url() const;
     std::string token() const;
@@ -684,6 +696,7 @@ public:
 
 private:
     friend class detail::WeakSession;
+    friend CALIPER_CPP_API std::string detail::control_stream_url(const Session& session);
     std::shared_ptr<detail::SessionImpl> impl_;
 };
 
@@ -720,7 +733,9 @@ public:
     void set_pre_program_sync(std::function<void()> fn);
     Scene scene(const std::string& name, const SceneOptions& opts = {});
     ParamHandle<double> param(const std::string& name, double value, const ParamOptions& opts = {});
-    void step(std::optional<int64_t> step_number = std::nullopt);
+    // The checkpoint of the present step. The next step begins when the result is destroyed, thus caliper::watch can
+    // still publish data of the present step.
+    [[nodiscard]] std::shared_ptr<void> checkpoint();
 
 private:
     std::shared_ptr<SessionImpl> impl_;

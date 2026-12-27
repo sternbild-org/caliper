@@ -39,12 +39,13 @@
 // blueprint with unsaved changes), since the card shows what is lost. A command
 // that deletes or overwrites saved work keeps its card under Allow all by
 // binding its approval to that content in the session, as instrument.save does. A rule
-// never covers a command that can run Python code (the loader commands that
-// run a loader, a managed run's start or fork: rule_runs_code()), which only a
-// card or Allow all lets run; and Read only beats every rule. Nothing an agent
+// never covers a command that can start code on the computer (the loader
+// commands that run a loader, a managed run's start or fork, the launch of an
+// instrument library: rule_runs_code()), which only a card or Allow all lets
+// run; and Read only beats every rule. Nothing an agent
 // sends sets a mode or a rule: there is no command for them, and only the
 // app's UI calls the session's functions that change them. No rule covers the
-// twelve commands whose card never offers one (rule_command_allowed()).
+// thirteen commands whose card never offers one (rule_command_allowed()).
 //
 // The saved file (agent-permissions.json in the app-data folder) is a
 // supported settings file: the person may also write it by hand or from a
@@ -103,7 +104,7 @@ struct PermissionContext {
     bool session_rule = false;        // a rule of this session allows the command
     bool saved_rule = false;          // a saved rule of the agent allows it
     bool bound = false;               // a data-loss card, bound to content: only a card decides, in every mode
-    bool python = false;              // it runs Python code (a loader, a run's start or fork): no rule covers it
+    bool runs_code = false;           // it starts code (a Python loader, a run, an instrument library): no rule covers it
 };
 
 struct PermissionVerdict {
@@ -116,7 +117,7 @@ struct PermissionVerdict {
 // Not governed: `base`. Read only: deny what changes something. Otherwise
 // only an ask can become an allow: never when bound; Allow all, for the chat
 // and for mcp; Accept edits for an edit; a session rule, then a saved rule,
-// unless it runs Python.
+// unless it starts code.
 PermissionVerdict decide_agent_permission(const CommandDescriptor& descriptor, const CommandInvocation& invocation,
                                           ApprovalDecision base, const PermissionContext& context);
 
@@ -143,22 +144,23 @@ std::string permission_rule_key(const CommandInvocation& invocation);
 // for a chat agent ("claude", "custom").
 bool valid_rule_agent(std::string_view agent);
 // A command an agent may be allowed always: in the table, open to agents,
-// one that changes something, and none of the twelve whose card never offers
+// one that changes something, and none of the thirteen whose card never offers
 // a rule. Those are the seven commands whose card is bound to the content it
 // shows (instrument.copy, instrument.rename, instrument.remove,
 // instrument.save, blueprint.new, blueprint.open, instrument.open) and the
-// five of rule_runs_code(). A rule key with
+// six of rule_runs_code(). A rule key with
 // a target passes when the command takes one (run.set_param, run.action,
 // intervene.set, intervene.clear) and the target is a valid name (1 to 63
 // bytes, or 1 to 255 for a point, no control characters). The bare name of
 // such a command passes too, as the check of a card's command; the saved file
 // reports a rule of it as an error, because it would allow no target.
 bool rule_command_allowed(std::string_view command);
-// The commands that can run Python code: loader.run, loader.create and
-// loader.update, which run a Python loader's script, and run.start and
-// run.fork, which start a managed run. Python loaders and run starts stay on
-// their cards: no rule applies to these commands. The file may hold a rule
-// for one, which is no error of the file, thus its other rules apply.
+// The commands that can start code on the computer: loader.run, loader.create
+// and loader.update, which run a Python loader's script, run.start and
+// run.fork, which start a managed run, and app.launch, which starts the native
+// code of an instrument library. They stay on their cards: no rule applies to
+// these commands. The file may hold a rule for one, which is no error of the
+// file, thus its other rules apply.
 bool rule_runs_code(std::string_view command);
 
 struct AgentPermissionsFile {

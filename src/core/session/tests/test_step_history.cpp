@@ -8,13 +8,17 @@
 #include <core/session/values.h>
 #include <core/blueprint/format.h>
 
+#include "core/session/tests/helpers.h"
 #include "protocol/env_gen.h"
 
 #include <cstdlib>
 #include <cstring>
 #include <limits>
 #include <map>
+#include <numeric>
+#include <random>
 #include <string>
+#include <thread>
 #include <vector>
 
 #include "support/scoped_env.h"
@@ -196,6 +200,122 @@ TEST_CASE("saved instruments rebuild training sources from newer raw snapshots")
     REQUIRE(values.size() == 3);
     CHECK(values.back().first == 30);
     CHECK(values.back().second.element(0) == 30);
+}
+
+TEST_CASE("each shown instrument reads its own sources, also when two of them use one source ID") {
+    const auto a = parse(std::string(kHead) + "[[source]]\nid = \"act\"\ncatalog = \"live:act\"\nhistory = 2\n");
+    const auto b = parse(std::string(kHead) + "[[source]]\nid = \"act\"\ncatalog = \"live:other\"\n");
+    StepHistory h;
+    InstrumentHistory first(h, "a"), second(h, "b");
+    h.show({{"a", a, {}}, {"b", b, {}}});
+    for (int step = 1; step <= 3; ++step) {
+        h.append_view("live:act", step, filled({1}, float(step)));
+        h.append_view("live:other", step, filled({2}, float(-step)));
+    }
+    CHECK(h.at("act", 3)->second.element(0) == 3);   // the instrument of the app window comes first
+    CHECK(first.at("act", 3)->second.element(0) == 3);
+    CHECK(second.at("act", 3)->second.element(0) == -3);
+    CHECK(first.window("act", 1, 3).size() == 2);
+    CHECK(second.window("act", 1, 3).size() == 3);
+    CHECK(first.kept_steps() == std::vector<std::int64_t>{2, 3});
+    CHECK(second.kept_steps() == std::vector<std::int64_t>{1, 2, 3});
+    REQUIRE(second.kept().size() == 1);
+    CHECK(second.kept()[0].steps == 3);
+    CHECK(second.at("live:act", 1)->second.element(0) == 1);   // all instruments read the views of the run
+
+    // The app window changes to b, and no window shows a. Then a returns with the steps of the raw view.
+    h.show({{"b", b, {}}});
+    CHECK(h.at("act", 3)->second.element(0) == -3);
+    CHECK_FALSE(first.at("act", 3));
+    h.append_view("live:act", 4, filled({1}, 4));
+    h.show({{"b", b, {}}, {"a", a, {}}});
+    CHECK(h.at("act", 4)->second.element(0) == -3);
+    REQUIRE(first.window("act", 1, 4).size() == 2);
+    CHECK(first.at("act", 4)->second.element(0) == 4);
+
+    // A copy for one instrument has that instrument first.
+    CHECK(second.copy()->at("act", 4)->second.element(0) == -3);
+    CHECK(first.copy()->at("act", 4)->second.element(0) == 4);
+
+    // The other run has its own steps for both instruments.
+    h.select_run("second");
+    CHECK_FALSE(first.at("act", 4));
+    h.append_view("live:other", 7, filled({2}, -7));
+    CHECK_FALSE(first.at("act", 7));
+    CHECK(second.at("act", 7)->second.element(0) == -7);
+}
+
+TEST_CASE("the evaluations of an instrument stay while no window shows it, until it ends") {
+    const auto s = parse(std::string(kHead) +
+                         "[[source]]\nid = \"eval_result\"\ncatalog = \"live:eval.classification\"\nhistory = 64\n");
+    const auto other = parse(std::string(kHead) + "[[source]]\nid = \"act\"\ncatalog = \"live:act\"\n");
+    StepHistory h;
+    InstrumentHistory a(h, "a");
+    h.select_run("first");
+    h.show({{"b", other, {}}, {"a", s, {}}});
+    h.append_view("live:eval.classification", 3, filled({1}, 1));
+    h.show({{"b", other, {}}});
+    CHECK_FALSE(a.at("eval_result", 3));
+    h.show({{"b", other, {}}, {"a", s, {}}});
+    REQUIRE(a.at("eval_result", 3));
+    CHECK(a.at("eval_result", 3)->second.element(0) == 1);
+
+    // The end of the instrument covers the run that shows and each earlier run.
+    h.select_run("second");
+    h.append_view("live:eval.classification", 5, filled({1}, 2));
+    h.show({{"b", other, {}}});
+    h.forget("a");
+    h.show({{"b", other, {}}, {"a", s, {}}});
+    CHECK_FALSE(a.at("eval_result", 5));
+    h.select_run("first");
+    CHECK_FALSE(a.at("eval_result", 3));
+}
+
+TEST_CASE("the budget drops the evaluations of a closed instrument first, then the oldest run") {
+    const auto evaluates = parse(std::string(kHead) +
+                                 "[[source]]\nid = \"eval_result\"\ncatalog = \"live:eval.classification\"\nhistory = 64\n");
+    const auto trains = parse(std::string(kHead) + "[[source]]\nid = \"act\"\ncatalog = \"live:act\"\n");
+    constexpr std::uint64_t unit = 4096;
+    const auto units = [](std::int64_t n) { return filled({n * std::int64_t(unit) / 4}, 1); };
+    StepHistory h(17 * unit);
+    InstrumentHistory closed(h, "closed");
+    // The run before holds 4 units: the raw view and the ring of the source.
+    h.select_run("before");
+    h.show({{"open", trains, {}}});
+    h.append_view("live:act", 1, units(2));
+    // This run holds the reply of the evaluation twice, 2 units, and the closed instrument owns one of them.
+    h.select_run("now");
+    h.show({{"open", trains, {}}, {"closed", evaluates, {}}});
+    h.append_view("live:eval.classification", 1, units(1));
+    h.show({{"open", trains, {}}});
+    REQUIRE(h.retained_bytes() == 6 * unit);
+    const auto train_to = [&](int last) {
+        for (int step = 1; step <= last; ++step) h.append_view("live:act", step, units(2));   // 4 units each
+    };
+    const auto reopen = [&] { h.show({{"open", trains, {}}, {"closed", evaluates, {}}}); };
+    SUBCASE("the budget holds all") {
+        train_to(2);
+        CHECK(h.retained_bytes() == 14 * unit);
+        reopen();
+        CHECK(closed.at("eval_result", 1));
+        h.select_run("before");
+        CHECK(h.at("act", 1));
+    }
+    SUBCASE("the evaluations go first") {
+        train_to(3);
+        CHECK(h.retained_bytes() == 17 * unit);
+        reopen();
+        CHECK_FALSE(closed.at("eval_result", 1));
+        h.select_run("before");
+        CHECK(h.at("act", 1));
+    }
+    SUBCASE("then the oldest run goes, and the open instrument keeps its steps") {
+        train_to(4);
+        CHECK(h.retained_bytes() == 17 * unit);
+        CHECK(h.window("act", 1, 4).size() == 4);
+        h.select_run("before");
+        CHECK_FALSE(h.at("act", 1));
+    }
 }
 
 TEST_CASE("a run that becomes active again keeps the depth that the project asks now") {
@@ -385,6 +505,141 @@ TEST_CASE("a live series keeps its newest value at each step only for a source t
     CHECK(at->first == 30);
     CHECK(at->second.rank() == 0);
     CHECK(at->second.element(0) == doctest::Approx(1.0 / 3));
+}
+
+TEST_CASE("a deeper source takes the earlier steps from the raw view, also from a shorter source of the same chain") {
+    const auto with_depth = [](int depth) {
+        return parse(std::string(kHead) + "[[source]]\nid = \"act\"\ncatalog = \"live:act\"\nhistory = " +
+                     std::to_string(depth) + "\n");
+    };
+    StepHistory h;
+    h.retain_depths({{"live:act", 16}});
+    h.configure(with_depth(16), "deep");
+    for (int step = 1; step <= 10; ++step) h.append_view("live:act", step, filled({1}, float(step)));
+    REQUIRE(h.kept_steps().size() == 10);
+    h.configure(with_depth(4), "short");
+    CHECK(h.kept_steps() == std::vector<std::int64_t>{7, 8, 9, 10});
+    h.configure(with_depth(16), "deep");
+    CHECK(h.kept_steps().size() == 10);
+    REQUIRE(h.at("act", 2));
+    CHECK(h.at("act", 2)->second.element(0) == 2);
+
+    // An edit of the depth in the same instrument.
+    h.configure(with_depth(4), "deep");
+    CHECK(h.kept_steps().size() == 4);
+    h.configure(with_depth(8), "deep");
+    CHECK(h.kept_steps().size() == 8);
+}
+
+TEST_CASE("a staged edit keeps rings only for the sources that it changes, and its instrument takes them") {
+    const auto text = [](int depth, const char* evaluation) {
+        return parse(std::string(kHead) + "[[source]]\nid = \"act\"\ncatalog = \"live:act\"\nhistory = 8\n"
+                     "[[source]]\nid = \"reply\"\ncatalog = \"live:eval.reply\"\nhistory = " + std::to_string(depth) + "\n" +
+                     (*evaluation ? std::string("[[source]]\nid = \"second\"\ncatalog = \"") + evaluation + "\"\nhistory = 8\n" : ""));
+    };
+    StepHistory h;
+    InstrumentHistory window(h, "a"), edit(h, "a", true);
+    h.show({{"a", text(8, ""), {}}});
+    for (int step = 1; step <= 4; ++step) {
+        h.append_view("live:act", step, filled({4}, float(step)));
+        h.append_view("live:eval.reply", step, filled({4}, float(step)));
+    }
+    const std::uint64_t before = h.retained_bytes();
+    h.show({{"a", text(8, ""), {}}, {"a", text(8, ""), {}, true}});
+    CHECK(h.retained_bytes() == before);   // an edit that changes no source adds nothing
+    CHECK(edit.kept().size() == 2);
+    CHECK(edit.at("reply", 2)->second.element(0) == 2);
+
+    // The edit lowers one depth and adds a source of evaluations.
+    h.show({{"a", text(8, ""), {}}, {"a", text(2, "live:eval.second"), {}, true}});
+    h.append_view("live:eval.second", 5, filled({4}, 50));
+    CHECK(window.window("reply", 1, 5).size() == 4);
+    CHECK(edit.window("reply", 1, 5).size() == 2);
+    CHECK(edit.at("second", 5)->second.element(0) == 50);
+    CHECK(edit.kept_steps() == std::vector<std::int64_t>{1, 2, 3, 4, 5});
+    CHECK(window.kept_steps() == std::vector<std::int64_t>{1, 2, 3, 4});
+
+    SUBCASE("the instrument takes the edit") {
+        h.show({{"a", text(2, "live:eval.second"), {}}});
+        CHECK(window.window("reply", 1, 5).size() == 2);
+        REQUIRE(window.at("second", 5));
+        CHECK(window.at("second", 5)->second.element(0) == 50);
+    }
+    SUBCASE("the edit goes") {
+        h.show({{"a", text(8, ""), {}}});
+        CHECK(window.window("reply", 1, 5).size() == 4);
+        CHECK_FALSE(window.at("second", 5));
+        // The next edit starts without the replies of the first one.
+        h.show({{"a", text(8, ""), {}}, {"a", text(8, "live:eval.second"), {}, true}});
+        CHECK_FALSE(edit.at("second", 5));
+    }
+}
+
+TEST_CASE("each shown instrument reads the one cursor within its own steps, and a read changes nothing") {
+    const auto deep = parse(std::string(kHead) + "[[source]]\nid = \"act\"\ncatalog = \"live:act\"\nhistory = 16\n");
+    const auto shallow = parse(std::string(kHead) + "[[source]]\nid = \"act\"\ncatalog = \"live:act\"\nhistory = 4\n");
+    // Its panel needs a sample of a view that has not arrived yet.
+    const auto waiting = parse(std::string(kHead) + R"(
+[[source]]
+id = "late"
+catalog = "live:late"
+history = 8
+[[source]]
+id = "path"
+from = "late"
+transform = [{ op = "window", steps = 8 }]
+)" + session_test::panel_text("chart", "ui", "path = \"path\""));
+    StepHistory h;
+    InstrumentHistory a(h, "a"), b(h, "b"), c(h, "c");
+    h.show({{"a", deep, {}}, {"b", shallow, {}}, {"c", waiting, {}}});
+    for (int step = 1; step <= 10; ++step) h.append_view("live:act", step, filled({1}, float(step)));
+
+    CursorState want = a.cursor();
+    CHECK(want.first == 1);
+    want.live = false;
+    want.step = 2;
+    CHECK(a.set_cursor(want).step == 2);
+    CHECK(b.cursor().step == 7);
+    CHECK(b.cursor().first == 7);
+    CHECK_FALSE(b.cursor().live);
+    CHECK(c.cursor().live);
+    CHECK(c.cursor().step == 10);
+    CHECK(a.cursor().step == 2);   // the reads of the other two left it
+    CHECK(h.cursor().step == 2);
+
+    // The app window shows b and then a again: no command, thus the held step returns.
+    h.show({{"b", shallow, {}}, {"c", waiting, {}}});
+    CHECK(h.cursor().step == 7);
+    h.show({{"a", deep, {}}, {"b", shallow, {}}, {"c", waiting, {}}});
+    CHECK(h.cursor().step == 2);
+
+    // The sample arrives, and the held step applies to c.
+    h.append_view("live:late", 10, filled({1}, 1));
+    CHECK_FALSE(c.cursor().live);
+    CHECK(c.cursor().step == 10);
+
+    // A move starts at the step that its instrument shows, and it is the new step for all.
+    CHECK(b.step_cursor(1).step == 8);
+    CHECK(a.cursor().step == 8);
+    CHECK(a.step_cursor(-3).step == 5);
+    CHECK(b.cursor().step == 7);
+
+    // Play moves from the earliest step that an instrument shows. The app window shows b from step 7 on.
+    want = a.cursor();
+    want.playing = true;
+    want.speed = 1;
+    a.set_cursor(want);
+    h.tick(1);
+    CHECK(h.cursor().step == 6);
+    h.show({{"b", shallow, {}}, {"a", deep, {}}});
+    CHECK(h.cursor().step == 7);
+    h.tick(1);
+    CHECK(a.cursor().step == 7);
+    CHECK(h.cursor().step == 7);
+    h.tick(1);
+    CHECK(a.cursor().step == 8);
+    CHECK(h.cursor().step == 8);
+    CHECK(h.cursor().playing);
 }
 
 TEST_CASE("an explicit run change starts a fresh history and releases the held cursor") {
@@ -920,4 +1175,103 @@ TEST_CASE("backfill after a live snapshot does not restart the run") {
     h.append_view("live:act", 2, filled({2, 10}, 2));
     CHECK(h.epoch() == epoch);
     CHECK(h.window("live:act", 4, 8).size() == 2);
+}
+
+TEST_CASE("the list of the kept steps has the steps of the rings after each change, and an old list stays as it was") {
+    // `deep` keeps each step, `short` loses its oldest one, and the resource thins its versions.
+    const blueprint::Blueprint s = parse(std::string(kHead) +
+                                         "[[source]]\nid = \"deep\"\ncatalog = \"live:deep\"\nhistory = 65536\n"
+                                         "[[source]]\nid = \"short\"\ncatalog = \"live:short\"\nhistory = 12\n");
+    blueprint::Program draw;
+    draw.id = "draw";
+    draw.piece = blueprint::PieceRef{"points", 1, "sha256:0", blueprint::PieceFrom::library};
+    StepHistory h;
+    h.retain_programs({draw});
+    h.configure(s, "chart");
+    std::mt19937 choice(7);   // a fixed seed, thus each run makes the same changes
+    std::vector<std::pair<KeptSteps, std::vector<std::int64_t>>> old;
+    std::int64_t step = 0;
+    for (int change = 0; change < 600; ++change) {
+        const std::int64_t earlier = step - static_cast<std::int64_t>(choice() % 30);
+        switch (choice() % 9) {
+            case 0: h.append("live:short", step, filled({1}, float(change))); break;    // the newest step again
+            case 1: h.append("live:deep", earlier, filled({1}, float(change))); break;  // a late step
+            case 2: h.append("live:short", earlier, filled({1}, float(change))); break;
+            case 3: h.series_events("live:deep", 4, {{{earlier, std::nullopt}}}, {}, {}, h.epoch()); break;
+            case 4: h.select_run(choice() % 8 ? h.run() : h.run() == "a" ? "b" : "a"); break;
+            case 5: {
+                ResourceVersion v;
+                v.step = step;
+                v.bytes = std::make_shared<const std::vector<std::uint8_t>>(4);
+                h.append_resource("draw", "points", 5, {}, std::move(v));
+                break;
+            }
+            default:
+                step += 1 + static_cast<std::int64_t>(choice() % 3);
+                h.append("live:deep", step, filled({1}, float(change)));
+                if (choice() % 2) h.append("live:short", step, filled({1}, float(change)));
+        }
+        const KeptSteps kept = h.kept_steps();
+        // A copy of the history makes its list from nothing.
+        REQUIRE(kept == h.clone()->kept_steps());
+        if (!old.empty()) CHECK((kept.version() == old.back().first.version()) == (kept == old.back().first));
+        old.emplace_back(kept, std::vector<std::int64_t>(kept.begin(), kept.end()));
+    }
+    for (const auto& [list, steps] : old) CHECK(list == steps);
+}
+
+TEST_CASE("a read of the kept steps goes over the new steps only, at each length of the list") {
+    const blueprint::Blueprint s = parse(std::string(kHead) +
+                                         "[[source]]\nid = \"loss\"\ncatalog = \"live:loss\"\nhistory = 65536\n"
+                                         "[[source]]\nid = \"act\"\ncatalog = \"live:act\"\nhistory = 64\n");
+    for (const std::int64_t n : {1000, 65535}) {
+        CAPTURE(n);
+        StepHistory h;
+        h.configure(s);
+        const TensorData value = filled({1}, 1);
+        const auto put = [&](std::int64_t step) {
+            h.append("live:loss", step, value);
+            h.append("live:act", step, value);
+        };
+        const auto visits = [&] {
+            const std::uint64_t before = h.visited_steps();
+            const KeptSteps kept = h.kept_steps();
+            return std::make_pair(h.visited_steps() - before, kept);
+        };
+        for (std::int64_t i = 0; i < n; ++i) put(i);
+        const KeptSteps first = visits().second;
+        CHECK(first.size() == static_cast<std::size_t>(n));
+        CHECK(visits().first == 0);
+        CHECK(visits().second.version() == first.version());
+        // Each new step is one step of both sources. The step that `act` drops is one more, which `loss` still has.
+        put(n);
+        const auto [grown, second] = visits();
+        CHECK(grown == 3);
+        CHECK(second.back() == n);
+        CHECK(first.back() == n - 1);
+        // The list moved to a block with free space. The next step goes into that space.
+        put(n + 1);
+        const auto [added, third] = visits();
+        CHECK(added == 3);
+        CHECK(third.back() == n + 1);
+        CHECK(third.end() == second.end() + 1);
+    }
+}
+
+TEST_CASE("a thread reads a list of kept steps while the history adds to the same block") {
+    StepHistory h;
+    h.configure(parse(std::string(kHead) + kSeriesBlueprint));
+    for (std::int64_t i = 0; i < 1001; ++i) {
+        h.append("live:loss", i, filled({1}, 1));
+        h.kept_steps();
+    }
+    const KeptSteps kept = h.kept_steps();
+    std::int64_t sum = 0;
+    std::thread reader([&] { sum = std::accumulate(kept.begin(), kept.end(), std::int64_t(0)); });
+    h.append("live:loss", 1001, filled({1}, 1));
+    const KeptSteps next = h.kept_steps();
+    reader.join();
+    CHECK(sum == 500500);
+    CHECK(next.begin() == kept.begin());
+    CHECK(next.size() == 1002);
 }

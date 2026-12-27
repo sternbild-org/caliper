@@ -16,7 +16,7 @@ Before a first change, read the first four pages below, then the Plan and the Gl
 
 1. [System Architecture](system-architecture.md) states the properties of a clean codebase, the layers, the command path, the rules for new work and the migration state.
 2. [Code Conventions](code-conventions.md) states naming, file placement, threads, errors, limits, generated files, documentation, commits and pull requests.
-3. [Testing](testing.md) states the test suite design, the test rules, the suites, the test lanes and the local real-model gate.
+3. [Testing](testing.md) states the test suite design, the test rules, the suites, the merge run and the local real-model gate.
 4. [Development Practices](development-practices.md) states the practices of the work, the scope of a change, the method for parallel work and the response to a returned fault.
 5. [UI Principles](ui-principles.md) states the structure rules for the text, layout and behavior of the interface.
 
@@ -28,7 +28,7 @@ The [Glossary](../reference/glossary.md) gives the one name of each concept. The
 
 ## Subsystems
 
-Four pages describe the current subsystems in detail. [Module Map](module-map.md) inventories every source directory, native target, Python module, Caliper JS bundle, and Rust crate. [Data Flow and Threads](data-flow-and-threads.md) traces the processes, live view streams, command queues, and interpretability RPC across threads and locks. [Graphics and Pieces](graphics-and-pieces.md) documents `caliper_gfx`, integer-key colormaps, shader translation, `ScenePieces`, `DrawRuntime`, and the WGSL piece sandbox. [UI Pieces](piece-interfaces.md) specifies the `ui.luau` piece format, its immediate-mode interface, sandbox limits, the Luau type-check step, and native and WebAssembly builds.
+Six pages describe the current subsystems in detail. [Module Map](module-map.md) inventories every source directory, native target, Python module, Caliper JS bundle, and Rust crate. [Data Flow and Threads](data-flow-and-threads.md) traces the processes, live view streams, command queues, and interpretability RPC across threads and locks. [Owners and Ends](owners-and-ends.md) lists each owner and end statement, and [App Actions](app-actions.md) maps window and Caliper API actions to commands and direct operations. [Graphics and Pieces](graphics-and-pieces.md) documents `caliper_gfx`, integer-key colormaps, shader translation, `ScenePieces`, `DrawRuntime`, and the WGSL piece sandbox. [UI Pieces](piece-interfaces.md) specifies the `ui.luau` piece format, its immediate-mode interface, sandbox limits, the Luau type-check step, and native and WebAssembly builds.
 
 ## Extensions
 

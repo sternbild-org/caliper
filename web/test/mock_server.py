@@ -39,7 +39,8 @@ samples and the loss's steps; in --fixed mode the points' and the heatmap
 h's rows, space "test", and the series' steps) and a SELECTION, with item
 details for the sample spaces, for each select event that names a space.
 --read-only refuses every CONTROL (WELCOME's control false, replies
-forbidden), --no-checkpoint keeps the run state none, and --v30 makes it a
+forbidden), --control-token TOKEN does so for each connection without that
+token, --no-checkpoint keeps the run state none, and --v30 makes it a
 3.0 producer: frames at minor 0 and none of the 3.1 additions.
 
 Wire protocol 3.2 (--scene3): the producer also announces the capability
@@ -530,7 +531,9 @@ ORIGIN = re.compile(r"^(https?://(127\.0\.0\.1|localhost|\[::1\])(:\d+)?|vscode-
 class Producer:
     def __init__(self, run: Run, token: str, dist: Path, session_id: str, wasm: Path | None = None,
                  fixed: bool = False, controls: bool = False, read_only: bool = False, v30: bool = False,
-                 scene3: bool = False):
+                 scene3: bool = False, control_token: str | None = None):
+        # As in caliper.serve(): with a second token, a connection with the first one only watches.
+        self.control_token = control_token or token
         self.run, self.token, self.dist, self.wasm, self.fixed = run, token, dist, wasm, fixed
         self.v30 = v30
         self.scene3 = scene3 and not v30
@@ -565,7 +568,8 @@ class Producer:
         url = urlsplit(request.path)
         token = parse_qs(url.query).get(W.TOKEN_PARAM, [""])[0]
         if url.path == W.PATH:
-            return None if secrets.compare_digest(token, self.token) else self.text(403, "bad token")
+            connection.may_control = secrets.compare_digest(token, self.control_token)
+            return None if connection.may_control or secrets.compare_digest(token, self.token) else self.text(403, "bad token")
         name = "index.html" if url.path == "/" else url.path.lstrip("/")
         if name == "index.html" and not secrets.compare_digest(token, self.token):
             return self.text(403, "bad token")
@@ -597,7 +601,7 @@ class Producer:
             return
         # 3.1 additions only for what the viewer announced and this producer implements.
         caps = set(first.capabilities) & set(self.capabilities())
-        control = (not self.read_only) if W.CAP_CONTROLS in caps else None
+        control = (ws.may_control and not self.read_only) if W.CAP_CONTROLS in caps else None
         await send(W.Welcome(W.ROLE_PRODUCER, self.capabilities(), {"name": "mock_server", "version": "0"}, self.identity,
                              control=control))
         entry = dict(self.identity, state=W.SESSION_LIVE, views=len(self.views()))
@@ -700,7 +704,7 @@ class Producer:
             if self.ctl is None or W.CAP_CONTROLS not in self.conns.get(send, set()):
                 await send(W.Error(W.ERR_UNSUPPORTED, "this producer has no controls", in_reply_to=int(W.MsgType.CONTROL)))
             else:
-                await self.ctl.handle(msg, send, not self.read_only)
+                await self.ctl.handle(msg, send, ws.may_control and not self.read_only)
         elif isinstance(msg, W.Ping):
             if type(msg) is W.Ping:
                 await send(W.Pong(msg.nonce))
@@ -754,6 +758,8 @@ async def main():
     ap.add_argument("--fixed", action="store_true", help="serve the fixed data of the view tests")
     ap.add_argument("--controls", action="store_true", help="3.1: run state, parameters, an action and linked selection")
     ap.add_argument("--read-only", action="store_true", help="refuse every CONTROL")
+    ap.add_argument("--control-token", default=None, metavar="TOKEN",
+                    help="the token of a connection that may control the run; the printed link then only watches")
     ap.add_argument("--no-checkpoint", action="store_true", help="never call the checkpoint (run state none)")
     ap.add_argument("--v30", action="store_true", help="a 3.0 producer: minor 0, none of the 3.1 additions")
     ap.add_argument("--step-ms", type=float, default=50.0, help="the time of one training step")
@@ -769,7 +775,7 @@ async def main():
               flush=True)
     token = secrets.token_urlsafe(24)
     prod = Producer(run, token, Path(a.dist), "mock", Path(a.wasm) if a.wasm else None, fixed=a.fixed,
-                    controls=a.controls, read_only=a.read_only, v30=a.v30, scene3=a.scene3)
+                    controls=a.controls, read_only=a.read_only, v30=a.v30, scene3=a.scene3, control_token=a.control_token)
     async with serve(prod.handler, "127.0.0.1", a.port, process_request=prod.process_request,
                      compression=None, max_size=W.MAX_FRAME_BYTES) as server:
         prod.port = server.sockets[0].getsockname()[1]

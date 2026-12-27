@@ -22,6 +22,7 @@ endif()
 
 add_library(caliper_builder_session STATIC
     ${CALIPER_PAGE_STATE}
+    approval_card.cpp
     instrument_files.cpp
     session_instrument_files.cpp
     context_bundle.cpp
@@ -34,6 +35,7 @@ add_library(caliper_builder_session STATIC
     panel_data.cpp
     panel_data_viewer.cpp
     session_page_snapshot.cpp
+    stroke_commands.cpp
     program_commands.cpp
     piece_commands.cpp
     piece_usage.cpp
@@ -119,6 +121,7 @@ caliper_builder_add_tests(session KEEP_MAC
         tests/test_run_commands.cpp
         tests/test_runner_commands.cpp
         tests/test_program_commands.cpp
+        tests/test_program_pick.cpp
         tests/test_resource_commands.cpp
         tests/test_intervene_commands.cpp
         tests/test_line_diff.cpp
@@ -135,6 +138,7 @@ caliper_builder_add_tests(session KEEP_MAC
         tests/test_panel_data_viewer.cpp
         tests/test_panel_snapshot.cpp
         tests/test_page_snapshot.cpp
+        tests/test_browser_windows.cpp
         tests/test_shown_panel.cpp
         tests/test_served_sources.cpp
         tests/test_acceptance.cpp
@@ -143,11 +147,17 @@ caliper_builder_add_tests(session KEEP_MAC
         tests/test_entity_commands.cpp
         tests/test_references.cpp
         tests/test_state.cpp
+        tests/test_instrument_state.cpp
         tests/test_step_history.cpp
         tests/test_cursor.cpp
         tests/test_annotation_commands.cpp
     LIBS caliper_builder_session_host caliper_subprocess caliper_builder_duckdb)
 if(TARGET caliper_builder_session_tests)
+    # The editor tests compare the command error with each writer of the library.
+    if(TARGET caliper::wgsl)
+        target_sources(caliper_builder_session_tests PRIVATE tests/test_program_writers.cpp)
+        target_link_libraries(caliper_builder_session_tests PRIVATE caliper::wgsl)
+    endif()
     target_sources(caliper_builder_session_tests PRIVATE tests/platform/permissions_${_session_api}.cpp)
     # Only the Mac can interrupt the actual move with the immutable flag.
     if(APPLE)

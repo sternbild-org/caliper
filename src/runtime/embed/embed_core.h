@@ -83,6 +83,7 @@ namespace caliper_live { struct Retention; }
 
 struct CaliperCore {
     std::shared_ptr<caliper_live::Retention> live_retention;
+    std::function<bool()> live_producer_runs;   // for open_net_source()
     std::unique_ptr<caliper_host::HostRenderer> renderer;
     // The deleter is a function pointer set where the loader is made
     // (embed_core.cpp), so destroying a core without one (a hosted core, the
@@ -147,10 +148,11 @@ struct CaliperCore {
         uint64_t frames = 0, window_frames = 0;
     } copy_stats;
 
-    void log(int level, const std::string& msg) {
-        if (log_fn) log_fn(userdata, level, msg.c_str());
-        else std::fprintf(stderr, "[embed] %s\n", msg.c_str());
-    }
+    // The token of the last attached stream, which no log line holds. A script chooses the names of its
+    // views and its session ID, and a line can repeat them.
+    std::string stream_token;
+
+    void log(int level, const std::string& msg);
     void fail(const std::string& why) { last_error = why; log(2, why); }
 };
 

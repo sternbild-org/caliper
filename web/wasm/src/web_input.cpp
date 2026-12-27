@@ -1,6 +1,8 @@
 // web_input.cpp: see web_input.h.
 #include "web_input.h"
 
+#include "runtime/ui/sternbild_theme.h"
+
 #include <imgui.h>
 
 #include <emscripten/emscripten.h>
@@ -62,6 +64,8 @@ void mods(int m) {
 double g_last_ms = 0.0;
 float g_last_dt = 0.0f;   // the previous frame's io.DeltaTime
 int g_cursor = -2;
+bool g_mirrors_app = false;
+ImVec2 g_units(1.0f, 1.0f);   // ImGui units for one CSS pixel
 caliper_web::InputCounts g_counts;
 
 }  // namespace
@@ -73,7 +77,7 @@ EMSCRIPTEN_KEEPALIVE void caliper_input_pointer(float x, float y, int source) {
     ImGuiIO& io = ImGui::GetIO();
     io.AddMouseSourceEvent(source == 1 ? ImGuiMouseSource_TouchScreen
                            : source == 2 ? ImGuiMouseSource_Pen : ImGuiMouseSource_Mouse);
-    io.AddMousePosEvent(x, y);
+    io.AddMousePosEvent(x * g_units.x, y * g_units.y);
     ++g_counts.pointer;
 }
 
@@ -155,9 +159,26 @@ EM_JS(void, caliper_listen, (), {
         var r = c.getBoundingClientRect();
         return e.clientX >= r.left && e.clientX <= r.right && e.clientY >= r.top && e.clientY <= r.bottom;
     }
-    function move(e) {
+    // The last place that the module received, in CSS pixels of the canvas. It is null when the module has no place.
+    var place = null;
+    function placeOf(e) {
         var r = c.getBoundingClientRect();
-        _caliper_input_pointer(e.clientX - r.left, e.clientY - r.top, src(e));
+        return [e.clientX - r.left, e.clientY - r.top];
+    }
+    function move(e) {
+        place = placeOf(e);
+        _caliper_input_pointer(place[0], place[1], src(e));
+    }
+    function leave() {
+        place = null;
+        _caliper_input_leave();
+    }
+    // A wheel event gives its place in whole pixels, and a pointer event gives fractions of a pixel. Less than one
+    // pixel between the two is no motion. A panel gives the wheel only to an item that it drew at the present place,
+    // thus a false motion here takes the turn away from the item.
+    function moved(e) {
+        var p = placeOf(e);
+        return place === null || Math.abs(p[0] - place[0]) >= 1 || Math.abs(p[1] - place[1]) >= 1;
     }
 
     var downButtons = 0;
@@ -172,6 +193,7 @@ EM_JS(void, caliper_listen, (), {
         downButtons = 0;
         if (id !== null && hasCapture(id)) c.releasePointerCapture(id);
         c.blur();
+        place = null;
         _caliper_input_reset();
     };
 
@@ -205,7 +227,7 @@ EM_JS(void, caliper_listen, (), {
                 try { c.releasePointerCapture(capturedPointerId); } catch (x) {}
             }
             capturedPointerId = null;
-            if (isCancel || !insideCanvas(e)) _caliper_input_leave();
+            if (isCancel || !insideCanvas(e)) leave();
         }
     }
 
@@ -225,13 +247,13 @@ EM_JS(void, caliper_listen, (), {
         if (e.buttons === 0 && downButtons !== 0) {
             move(e);
             releaseAll(mods(e));
-            if (!insideCanvas(e)) _caliper_input_leave();
+            if (!insideCanvas(e)) leave();
         } else if (downButtons === 0 && capturedPointerId === e.pointerId) {
             capturedPointerId = null;
         }
     });
     on("pointerleave", function(e) {
-        if (downButtons === 0 && !hasCapture(e.pointerId)) _caliper_input_leave();
+        if (downButtons === 0 && !hasCapture(e.pointerId)) leave();
     });
     onTarget(window, "pointermove", function(e) {
         if (downButtons === 0 || e.target === c || !isTracked(e)) return;
@@ -248,13 +270,13 @@ EM_JS(void, caliper_listen, (), {
     onTarget(window, "blur", function() {
         if (downButtons !== 0) {
             releaseAll(0);
-            _caliper_input_leave();
+            leave();
         }
     });
     on("contextmenu", function(e) { e.preventDefault(); });
     on("wheel", function(e) {
         var s = e.deltaMode === 1 ? 1 / 3 : e.deltaMode === 2 ? 3 : 1 / 100;
-        move(e);
+        if (moved(e)) move(e);
         if (_caliper_input_wheel(-e.deltaX * s, -e.deltaY * s)) e.preventDefault();
     }, {passive: false});
     function key(e, down) {
@@ -269,7 +291,8 @@ EM_JS(void, caliper_listen, (), {
     on("keydown", function(e) { key(e, 1); });
     on("keyup", function(e) { key(e, 0); });
     on("focus", function() { _caliper_input_focus(1); });
-    on("blur", function() { _caliper_input_focus(0); });
+    // Dear ImGui forgets the place of the pointer when the canvas loses the focus.
+    on("blur", function() { place = null; _caliper_input_focus(0); });
     if (!c.hasAttribute("tabindex")) c.tabIndex = 0;
     c.style.touchAction = "none";
     c.style.outline = "none";
@@ -290,7 +313,10 @@ EM_JS(void, caliper_set_cursor, (int cursor), {
 
 namespace caliper_web {
 
-void input_install() {
+void input_install(bool mirrors_app) {
+    g_mirrors_app = mirrors_app;
+    const float unit = mirrors_app ? sternbild::DesktopZoom{}.factor() : 1.0f;
+    g_units = ImVec2(1.0f / unit, 1.0f / unit);
     ImGuiIO& io = ImGui::GetIO();
     io.BackendPlatformName = "caliper_web";
     io.BackendFlags |= ImGuiBackendFlags_HasMouseCursors;
@@ -301,6 +327,8 @@ void input_install() {
 void input_uninstall() { caliper_unlisten(); }
 
 InputCounts input_counts() { return g_counts; }
+
+UnitSize input_unit_size() { return {1.0f / g_units.x, 1.0f / g_units.y}; }
 
 FrameSize input_new_frame() {
     FrameSize f;
@@ -320,6 +348,7 @@ FrameSize input_new_frame() {
     io.DisplaySize = ImVec2(f.css_w, f.css_h);
     io.DisplayFramebufferScale = ImVec2(f.css_w > 0.0f ? (float)f.fb_w / f.css_w : 1.0f,
                                         f.css_h > 0.0f ? (float)f.fb_h / f.css_h : 1.0f);
+    if (g_mirrors_app) g_units = sternbild::DesktopZoom{}.apply(io);
     const double now = emscripten_get_now();
     io.DeltaTime = now > g_last_ms ? (float)((now - g_last_ms) * 1e-3) : 1.0f / 60.0f;
     g_last_ms = now;

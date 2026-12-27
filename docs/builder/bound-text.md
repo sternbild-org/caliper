@@ -41,4 +41,4 @@ A bound text stands in two places:
 - **Text panel.** The options `format` and `fields`. They exclude the static option `text`, and both together are `blueprint.bad_value`. A bound `value` slot is optional and supplies the field `value` when its source holds one element.
 - **Annotation.** The keys `text` and `fields` of each [annotation](annotations.md) kind.
 
-`panel.data` of a text panel gives the bound value of the slot `value`, and not the formatted text. The formatted text shows in `capture.frame` and in `panel.render`. Custom status rows inside `primitive = "ui"` panels use `ui.text_mono` ([UI Pieces](../development/piece-interfaces.md#layout-and-widgets)).
+`panel.data` of a text panel gives `value` from the bound slot and `fields` for bound text, and not the formatted text. The formatted text shows in `capture.frame` and in `panel.render`. Custom status rows inside `primitive = "ui"` panels use `ui.text_mono` ([UI Pieces](../development/piece-interfaces.md#layout-and-widgets)).

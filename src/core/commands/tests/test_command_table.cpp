@@ -109,6 +109,11 @@ TEST_CASE("every schema is closed, lists its required properties and describes e
     CHECK(cb::check_closed_command_schema(get->result, "result").where == "result.json");
 }
 
+TEST_CASE("takes_instrument() names the commands that have the argument instrument") {
+    for (const auto& d : cb::command_table())
+        CHECK_MESSAGE(cb::takes_instrument(d.name) == d.args.at("properties").contains("instrument"), d.name);
+}
+
 TEST_CASE("every command has a unique one-sentence brief within the length limit") {
     std::set<std::string> briefs;
     for (const auto& d : cb::command_table()) {
@@ -153,13 +158,13 @@ TEST_CASE("the flags follow the design page") {
                                 "annotation.remove", "camera.save", "piece.save", "piece.copy", "piece.update",
                                 "piece.remove", "provenance.approve"});
     CHECK(names_where([](const CommandDescriptor& d) { return d.frame_thread; }) ==
-          std::set<std::string>{"app.instruments", "app.launch", "app.detach", "app.stop_instrument", "blueprint.new", "blueprint.open", "blueprint.get", "blueprint.set_text",
+          std::set<std::string>{"app.instruments", "app.launch", "app.detach", "app.stop_instrument", "app.open_tab", "app.decide_save", "blueprint.new", "blueprint.open", "blueprint.get", "blueprint.set_text",
                                 "blueprint.validate", "blueprint.check", "source.add", "source.patch", "source.remove", "panel.create",
                                 "panel.patch", "panel.remove", "panel.render", "panel.data", "layout.place", "layout.set", "layout.lock",
                                 "preview.begin", "preview.diff", "preview.commit", "preview.discard",
                                 "instrument.open", "capture.frame", "control.create", "control.patch",
                                 "control.remove", "state.create", "state.patch", "state.remove", "state.set",
-                                "state.get", "control.set", "annotation.pick", "selection.input", "selection.set", "selection.get", "entity.set",
+                                "state.get", "control.set", "annotation.pick", "selection.input", "stroke.input", "selection.set", "selection.get", "entity.set",
                                 "entity.remove", "annotation.set", "annotation.remove", "cursor.get", "cursor.set",
                                 "cursor.step", "camera.get", "camera.set", "camera.save", "run.state", "run.set_param", "run.action", "run.pause",
                                 "run.list", "run.start", "run.fork", "run.stop", "run.logs", "run.eval",
@@ -253,14 +258,14 @@ TEST_CASE("the catalog's JSON forms pass the catalog commands' result schemas") 
 TEST_CASE("command_table.json is exactly the table's JSON, so the sidecar sees the same tools") {
     const std::string path = std::string(CALIPER_TEST_SOURCE_ROOT) + "/src/core/commands/command_table.json";
     std::ifstream in(path, std::ios::binary);
-    REQUIRE_MESSAGE(in.good(), "command_table.json is missing; write it with python3 tools/registry.py --write");
+    REQUIRE_MESSAGE(in.good(), "command_table.json is missing; write it with python3 tools/registry/registry.py --write");
     std::stringstream ss;
     ss << in.rdbuf();
     const std::string file = ss.str();
     const std::string expected = cb::command_table_json_text();
     CHECK_MESSAGE(file == expected,
                   "command_table.json differs from the compiled rows; write both with "
-                  "python3 tools/registry.py --write");
+                  "python3 tools/registry/registry.py --write");
     CHECK(file.back() == '\n');
 
     const json body = cb::command_table_to_json();

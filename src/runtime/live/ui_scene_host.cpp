@@ -605,6 +605,7 @@ struct UiSceneHost::Impl {
         std::map<PartKey, StagedMarkPart> staged_marks;
         std::map<std::string, std::string> path_to_part;
         std::map<std::string, std::string> path_to_source;
+        ProgramPaths program_paths;          // of the borrowed live scene
         std::set<PartKey> emitted_this_frame;
 
 #if defined(CALIPER_HAVE_DRAW)
@@ -995,7 +996,7 @@ struct UiSceneHost::Impl {
         if (!active.opts.panel.empty() && panel_scene_resolver)
             current = panel_scene_resolver(active.opts.panel).view;
         else if (!active.opts.live_scene.empty() && live_scene_resolver)
-            current = live_scene_resolver(active.opts.live_scene);
+            current = live_scene_resolver(active.opts.live_scene).view;
         return current == active.view ? current : nullptr;
     }
 
@@ -1147,7 +1148,7 @@ struct UiSceneHost::Impl {
         } else if (!raw_path.empty() && raw_path[0] == '/') {
             out.entity = raw_path.substr(1);
         } else {
-            out.entity = raw_path;
+            out.entity = blueprint_path(vp.program_paths, raw_path);
         }
         if (active.open && !active.panel_id.empty())
             out.panel = active.panel_id;
@@ -2335,16 +2336,20 @@ caliper_ui::UiSceneProvider::BeginResult UiSceneHost::begin_viewport(
     if (!opts.panel.empty()) {
         borrowed = true;
         if (impl_->panel_scene_resolver) {
-            const BorrowedScene b = impl_->panel_scene_resolver(opts.panel);
+            BorrowedScene b = impl_->panel_scene_resolver(opts.panel);
             view = b.view;
+            vp.program_paths = std::move(b.program_paths);
             base_feed = b.feed;
             impl_->borrowed_entities |= !b.sources.empty();
             impl_->frame_sources.insert(impl_->frame_sources.end(), b.sources.begin(), b.sources.end());
         }
     } else if (!opts.live_scene.empty()) {
         borrowed = true;
-        if (impl_->live_scene_resolver)
-            view = impl_->live_scene_resolver(opts.live_scene);
+        if (impl_->live_scene_resolver) {
+            BorrowedScene b = impl_->live_scene_resolver(opts.live_scene);
+            view = b.view;
+            vp.program_paths = std::move(b.program_paths);
+        }
     } else {
         if (!vp.owned_view) {
             if (impl_->ensure_backend()) {

@@ -293,6 +293,65 @@ TEST_CASE("HTTP input expiry answers 408 and output expiry closes the connection
     }
 }
 
+TEST_CASE("command server stop interrupts client reads, writes and drains") {
+    Served sv("stop-reads");
+    const std::string headers = " HTTP/1.1\r\nHost: 127.0.0.1:" + std::to_string(sv.port) +
+                                "\r\nAuthorization: Bearer " + sv.token + "\r\nContent-Type: application/json\r\n";
+    const auto start = [&](HeldSocket& peer, const std::string& text) {
+        peer.fd = ::socket(AF_INET, SOCK_STREAM, 0);
+        REQUIRE(peer.fd >= 0);
+        // Limit receive credit to one page. The client can leave a reply in progress.
+        const int page = ::getpagesize();
+        REQUIRE(::setsockopt(peer.fd, SOL_SOCKET, SO_RCVBUF, &page, sizeof page) == 0);
+        sockaddr_in address{};
+        address.sin_family = AF_INET;
+        address.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+        address.sin_port = htons(sv.port);
+        REQUIRE(::connect(peer.fd, reinterpret_cast<sockaddr*>(&address), sizeof(address)) == 0);
+        REQUIRE(::send(peer.fd, text.data(), text.size(), 0) == static_cast<ssize_t>(text.size()));
+    };
+    HeldSocket head, body, writer, drain;
+    start(head, "GET /v0/commands HTTP/1.1\r\n");
+    start(body, "POST /v0/commands/blueprint.get" + headers + "Content-Length: 2\r\n\r\n{");
+
+    // Both test hosts report a 4 MiB TCP send maximum (autosndbufmax
+    // and tcp_wmem). Two such buffers exceed it plus the receive window.
+    Event event;
+    event.kind = EventKind::run;
+    event.fields = {{"change", "action"}, {"text", std::string(8 * 1024 * 1024, 'x')}};
+    sv.s->events().push(std::move(event));
+    start(writer, "POST /v0/commands/events.wait" + headers + "Content-Length: 2\r\n\r\n{}");
+    pollfd response{writer.fd, POLLIN, 0};
+    REQUIRE(::poll(&response, 1, -1) == 1);
+    REQUIRE(response.revents == POLLIN);
+
+    // The last response proves that the accept loop reached all four clients.
+    // Keep the client open after the server ends its side of the response.
+    REQUIRE(http(sv.port, "GET", "/v0/commands", sv.token, {}, {}, -1, false, &drain).status == 200);
+    char byte;
+    REQUIRE(::recv(drain.fd, &byte, 1, 0) == 0);
+    REQUIRE(sv.server->served() == 1);
+    sv.s->queue().shutdown(End(EndReason::shutdown, "The test closed the queue."));
+    sv.server->stop();
+
+    // Both clients still own their write ends. Read through EOF to distinguish
+    // cancellation from a complete HTTP error response.
+    const auto reply = [](const HeldSocket& peer) {
+        std::string data;
+        char bytes[4096];
+        ssize_t count;
+        while ((count = ::recv(peer.fd, bytes, sizeof bytes, 0)) > 0)
+            data.append(bytes, static_cast<std::size_t>(count));
+        CHECK(count == 0);
+        return data;
+    };
+    CHECK(reply(head).empty());
+    CHECK(reply(body).empty());
+    const auto partial = reply(writer);
+    CHECK(partial.find("HTTP/1.1 200") == 0);
+    CHECK_FALSE(whole_reply(partial));
+}
+
 TEST_CASE("a disconnected client releases its event follow without a server stop") {
     Served sv("follow-close");
     // The helper closes its write half after the body. The server can still

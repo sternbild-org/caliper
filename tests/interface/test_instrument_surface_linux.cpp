@@ -260,6 +260,20 @@ void wait_acquired(SlotReader& reader) {
 
 } // namespace
 
+TEST_CASE("linux renderer: a pass waits one tick of 60 Hz for the image of its window") {
+    static std::vector<uint64_t> waits;
+    waits.clear();
+    gfx::VulkanDevice device;
+    device.vk.vkAcquireNextImageKHR = [](VkDevice, VkSwapchainKHR, uint64_t timeout, VkSemaphore, VkFence, uint32_t*) {
+        waits.push_back(timeout);
+        return VK_TIMEOUT;
+    };
+    const caliper_host::linux_vk::Targets targets(device);
+    uint32_t image = 0;
+    CHECK(targets.acquire(VK_NULL_HANDLE, &image) == VK_TIMEOUT);
+    CHECK(waits == std::vector<uint64_t>{1'000'000'000 / 60});
+}
+
 TEST_CASE("instrument surface: close retires an acquire without a window draw") {
     enum Event { Submitted, FenceWait, DeviceWait, DestroyFence, DestroyPool, DestroyImage };
     static std::vector<Event> events;
@@ -432,7 +446,7 @@ TEST_CASE("instrument surface: the child ends when the app ends") {
         Fd app_socket(frames[0]), child_socket(frames[1]);
         REQUIRE(pipe2(pipe_fds, O_CLOEXEC) == 0);
         Fd helper_input(pipe_fds[0]), helper_release(pipe_fds[1]);
-        auto server = service::Server::start(app_socket.fd);
+        auto server = service::Server::start(app_socket.fd, "ai.caliperapp.hello-world");
         REQUIRE(server);
 
         // The helper starts the child in the background with the frame socket
@@ -529,7 +543,7 @@ TEST_CASE("instrument process: app close at the first startup service request") 
         int frames[2];
         REQUIRE(socketpair(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0, frames) == 0);
         Fd app_socket(frames[0]), child_socket(frames[1]);
-        auto server = service::Server::start(app_socket.fd);
+        auto server = service::Server::start(app_socket.fd, "ai.caliperapp.hello-world");
         REQUIRE(server);
 
         const std::string host = CALIPER_TEST_INSTRUMENT_HOST;

@@ -29,8 +29,7 @@ Caliper App validates every tensor before it becomes a texture. A violation retu
   `[vmin,vmax]` to `[0,1]`.
 - **3-D `(H,W,C≤4)` `u8`** goes to `texture_from_tensor` as direct RGBA.
 
-The tensor must also be **contiguous** (row-major, no gaps). Its device must be CPU or the active backend's device, which
-is Metal on macOS and CUDA on Windows. The instrument-side [torch adapter](../adapters.md) enforces the mirror of these rules
+The tensor must also be **contiguous** (row-major, no gaps). Its device must be CPU, the active backend device, or a device with a registered adapter. The active backend device is Metal on macOS, CUDA on Windows and Linux with paired interop, and CPU in other cases. The instrument-side [torch adapter](../adapters.md) enforces the mirror of these rules
 before the tensor reaches the app. It rejects a bad tensor and never copies it silently.
 
 ### Frame Thread Only
@@ -48,10 +47,11 @@ the renderer reports says which path ran.
 | Backend | Path | Staging |
 |---|---|---|
 | Metal (macOS default) | A device compute pass (f32 with a colormap) or a blit (u8) reads the MPS `MTLBuffer` in place | None |
+| Vulkan with CUDA (Linux) | A CUDA kernel reads the tensor and writes the Vulkan image (`direct-cmap`, `direct-blit`). A failed device update returns to the caller | None |
 | Vulkan with CUDA (Windows default) | Tried in order: a CUDA kernel reads the tensor and writes the Vulkan image (`direct-cmap`, `direct-blit`), then a Vulkan pass from a shared buffer (`compute`, `blit`). Only data outside that buffer needs a copy. A failed device update returns to the caller | None on the first two rungs, and no in-VRAM copy on the direct rung |
 | Supported CPU tensors | The bridge uploads converted RGBA pixels or passes mapped floats to a renderer that accepts them | The instrument supplies tensor data |
 
-The Windows ladder is described in [Platform and Memory](../../development/platform-and-memory.md#windows-vulkan-and-cuda-interoperability).
+Platform and Memory describes the [Windows ladder](../../development/platform-and-memory.md#windows-vulkan-and-cuda-interoperability) and the [Linux paths](../../development/platform-and-memory.md#linux-vulkan-and-cuda-interoperability).
 
 !!! note "One tensor cannot be both"
     A device update can read the input directly or copy it into a shared buffer. For a device without a direct path, a registered adapter can copy a tensor to CPU memory synchronously if the tensor has no stream. An ML instrument can hand over the training-device tensor first. If the
@@ -75,7 +75,7 @@ frame, because creating a texture costs far more than updating one.
 example with `torch::from_blob`) and writes into it. Call `update_texture` to transfer or convert the buffer contents into pixels.
 Free the memory with `free_shared`. The result depends on the backend:
 
-- **Vulkan with CUDA** returns a tensor on `CALIPER_DEV_CUDA` if shared allocation succeeds. If device allocation is unavailable, the bridge can supply a CPU buffer. For device storage, kernels write the shared buffer in place. A CUDA update of a `u8` image requires four channels even if allocation accepted fewer.
+- **Vulkan with CUDA** returns a tensor on `CALIPER_DEV_CUDA` if shared allocation succeeds. If device allocation is unavailable, the bridge can supply a CPU buffer. For device storage, kernels write the shared buffer in place. On Windows, a CUDA update of a `u8` image requires four channels even if allocation accepted fewer. On Linux, it takes 1 to 4 channels.
 - **Metal** returns a CPU vector in unified memory. CPU writers can fill that vector directly. The bridge still stages its contents for the texture update.
 - **Vulkan without paired interop** returns a CPU vector.
 
@@ -124,4 +124,4 @@ v1_2 adds three entry points to the seven v1_1 members. A host without bit 1 kee
 
 ## Instrument Process
 
-The instrument host owns the Metal device, command queue, textures, and allocations for all three revisions. Call the bridge on the instrument frame thread. The app receives the completed instrument surface.
+The instrument host owns the local renderer, textures, and allocations for all three revisions. On macOS, it owns the Metal device and command queue. On Linux with Vulkan, it owns a Vulkan device and queue. Call the bridge on the instrument frame thread. The app receives the completed instrument surface.

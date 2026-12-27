@@ -6,8 +6,10 @@
 #include "compute/live/audio_gate.h"
 #include "core/commands/former_names.gen.h"
 #include "core/names_gen.h"
+#include "protocol/base/sha256.h"
 #include "protocol/net/control_gate.h"
 #include "protocol/net/json.h"
+#include "protocol/net/sha1.h"
 #include "protocol/net/wire.h"
 
 #include <algorithm>
@@ -20,6 +22,7 @@
 #include <map>
 #include <mutex>
 #include <string>
+#include <string_view>
 #include <thread>
 #include <utility>
 
@@ -81,6 +84,27 @@ bool read_blueprint_asset(const std::string& dir, const std::string& name, std::
     out->assign(static_cast<size_t>(n), '\0');
     f.seekg(0);
     return static_cast<bool>(f.read(out->data(), n));
+}
+
+// The content security policy of the blueprint page `html`. Its one inline script is the script of the build, and the
+// policy names the hash of that script in the page that this server answers, thus no other inline script runs. VS Code
+// does the same for its callback page (src/vs/server/node/webClientServer.ts, _getScriptCspHashes). A browser reads each
+// CRLF of a page as LF before it computes the hash.
+std::string page_policy(const std::string& html) {
+    constexpr std::string_view kOpen = "<script type=\"module\">";
+    std::string script_hash;
+    if (const size_t open = html.find(kOpen); open != std::string::npos) {
+        const size_t begin = open + kOpen.size();
+        std::string script = html.substr(begin, html.find("</script>", begin) - begin);
+        for (size_t at = 0; (at = script.find("\r\n", at)) != std::string::npos;) script.erase(at, 1);
+        const std::string hex = caliper_host::sha256_hex(script.data(), script.size());
+        std::string digest;
+        for (size_t i = 0; i < hex.size(); i += 2) digest += static_cast<char>(std::stoi(hex.substr(i, 2), nullptr, 16));
+        script_hash = " 'sha256-" + caliper_net::base64_encode(digest.data(), digest.size()) + "'";
+    }
+    return "default-src 'none'; script-src 'self'" + script_hash + " 'wasm-unsafe-eval'; "
+           "style-src 'unsafe-inline'; font-src data:; img-src data: blob:; connect-src 'self'; "
+           "base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
 }
 
 size_t header_count(const HttpRequest& r, const char* name) {
@@ -759,6 +783,27 @@ std::string envelope_refusal(const std::string& reply) {
                                                                             : std::string("The command failed.");
 }
 
+// POST /v0/instruments/{id}/launch answers its app.launch as a plain endpoint
+// does: the result alone, or the refusal with its code. A launch that waits for
+// the person gives the approval ID of the command, for GET /v0/approvals/{id}.
+std::pair<int, std::string> launch_answer(const std::string& envelope) {
+    caliper_net::Json reply;
+    std::string why;
+    if (!caliper_net::Json::parse(envelope.data(), envelope.size(), &reply, &why))
+        return {500, error_json("The command gave no result.")};
+    if (const auto* result = reply.find("result")) return {200, result->dump()};
+    caliper_net::Json out = caliper_net::Json::object();
+    out.set("error", envelope_refusal(envelope));
+    std::string code;
+    if (const auto* error = reply.find("error"); error && error->is_object())
+        for (const char* key : {"code", "approval"})
+            if (const auto* value = error->find(key); value && value->is_string()) {
+                out.set(key, value->as_string());
+                if (std::string(key) == "code") code = value->as_string();
+            }
+    return {code == caliper_codes::kAppInstrumentNotFound ? 404 : 409, out.dump()};
+}
+
 // A read that waits for the next event or the next frame, with no time limit.
 bool follows_without_bound(const CommandRequest& request) {
     if (request.name != "events.wait" && request.name != "page.snapshot") return false;
@@ -776,13 +821,17 @@ struct Server::Impl {
         uint64_t deadline_ms = 0;
         bool layer = false;              // a command request or an approval lookup
         bool read_wait = false;  // A disconnect must release even a bounded poll.
-        bool held = false;               // a command the frame thread handed to the command layer
+        // The frame thread took it, and only its owner states the result: a command in the command layer,
+        // or a capture that a frame has or drew.
+        bool held = false;
+        bool launch = false;             // the launch route, which answers as launch_answer() says
         std::unique_ptr<PendingCommand> result;   // its answer, once submit() returned
     };
     // A request for the command layer that waits for the frame thread.
     struct LayerCall {
         uint64_t ticket = 0;
         bool lookup = false;             // GET /v0/approvals/{id}
+        bool launch = false;             // POST /v0/instruments/{id}/launch, the command app.launch
         CommandRequest request;          // the command, or the browser session of a lookup
         std::string approval;            // the lookup's approval id
     };
@@ -793,6 +842,7 @@ struct Server::Impl {
     };
 
     const Options& opt;
+    const std::string blueprint_policy = page_policy(opt.blueprint_page_html);
     std::unique_ptr<caliper_net::Hub> hub;
     std::thread hub_thread;
 
@@ -818,11 +868,12 @@ struct Server::Impl {
     };
     // Accessed on the hub thread, or after it joins.
     std::map<ConnId, std::string> connections;
-    size_t held = 0;                     // entries of `pending` with held set
+    size_t held = 0;                     // commands in `pending` with held set
+    std::vector<uint64_t> undrawn;       // captures that a frame gave back, for the next take()
     uint64_t next_ticket = 1;
     bool stopping = false;
     Stats st;
-    // Read without the lock: queue.size(), layer_queue.size() and held.
+    // Read without the lock: the calls for the next take(), layer_queue.size() and held.
     std::atomic<size_t> queued{0}, layer_waiting{0}, held_count{0};
     std::atomic<uint64_t> next_command{1};
 
@@ -854,7 +905,7 @@ struct Server::Impl {
 
     // Under mu: the counters read without the lock.
     void publish_counts() {
-        queued.store(queue.size());
+        queued.store(queue.size() + undrawn.size());
         layer_waiting.store(layer_queue.size());
         held_count.store(held);
     }
@@ -915,6 +966,16 @@ struct Server::Impl {
         answer(c, status, "application/json", error_json(message), std::move(extra));
     }
 
+    // The blueprint page: the file of the build, which holds no data of the app.
+    // It reaches nothing but its own origin, and its address, which holds a
+    // token, is never sent as a referrer. It loads the WebAssembly views from its
+    // own origin (GET /v0/blueprint/<name>), which compile under wasm-unsafe-eval.
+    void answer_page(ConnId c, int status, std::vector<std::pair<std::string, std::string>> extra = {}) {
+        extra.emplace_back("Content-Security-Policy", blueprint_policy);
+        extra.emplace_back("Referrer-Policy", "no-referrer");
+        answer(c, status, "text/html; charset=utf-8", opt.blueprint_page_html, std::move(extra));
+    }
+
     void answer_audio_result(ConnId c, AudioLookupResult res) {
         if (res.status != 200) {
             answer_error(c, res.status, res.error.empty() ? "audio clip not found" : res.error);
@@ -973,7 +1034,10 @@ struct Server::Impl {
         const bool audio_on = server->audio_active();
         const Verdict v = check(r, tokens, gw != nullptr, audio_on);
         if (v.status == 401) {
-            answer_error(c, 401, v.message, {{"WWW-Authenticate", "Bearer realm=\"caliper\""}});
+            const std::vector<std::pair<std::string, std::string>> bearer = {{"WWW-Authenticate", "Bearer realm=\"caliper\""}};
+            // The page reads with the same token, is refused, and says how to open it again.
+            if (v.routed.route == Route::BlueprintPage && !opt.blueprint_page_html.empty()) answer_page(c, 401, bearer);
+            else answer_error(c, 401, v.message, bearer);
             return;
         }
         if (v.status == 405) {
@@ -988,6 +1052,14 @@ struct Server::Impl {
         LayerCall layer;
         const auto head = std::static_pointer_cast<const RequestContext>(r.context);
         bool to_layer = false;
+        // The caller of a command is the token's, whatever the request says.
+        const auto from_caller = [&](CommandRequest& request) {
+            request.id = "api-" + std::to_string(next_command.fetch_add(1));
+            request.origin = v.origin;
+            request.client = v.client;
+            request.connection = v.connection;
+            request.group = r.header("x-caliper-group");
+        };
         switch (v.routed.route) {
             case Route::McpConnection: {
                 const std::string token = server->issue_token("mcp");
@@ -1033,16 +1105,7 @@ struct Server::Impl {
                     answer_error(c, 404, "this build has no blueprint page");
                     return;
                 }
-                // The page reaches nothing but its own origin, and its address,
-                // which holds a token, is never sent as a referrer.
-                // It loads the WebAssembly views from its own origin
-                // (GET /v0/blueprint/<name>), which compile under wasm-unsafe-eval.
-                answer(c, 200, "text/html; charset=utf-8", opt.blueprint_page_html,
-                       {{"Content-Security-Policy",
-                         "default-src 'none'; script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval'; "
-                         "style-src 'unsafe-inline'; font-src data:; img-src data: blob:; connect-src 'self'; "
-                         "base-uri 'none'; form-action 'none'; frame-ancestors 'none'"},
-                        {"Referrer-Policy", "no-referrer"}});
+                answer_page(c, 200);
                 return;
             case Route::BlueprintAsset: {
                 // One of three fixed names in one folder: the request picks the
@@ -1070,7 +1133,8 @@ struct Server::Impl {
                     answer_error(c, 503, "the body was not read; send the request again", {{"Retry-After", "1"}});
                     return;
                 }
-                const std::string id = "api-" + std::to_string(next_command.fetch_add(1));
+                from_caller(layer.request);
+                const std::string& id = layer.request.id;
                 switch (body_shape(r.body)) {
                     case BodyShape::NotJson:
                         answer_error(c, 400, "the body is not JSON");
@@ -1088,18 +1152,13 @@ struct Server::Impl {
                     case BodyShape::Object:
                         break;
                 }
-                layer.request.id = id;
                 layer.request.name = v.routed.name;
                 layer.request.args = r.body;
-                layer.request.origin = v.origin;
-                layer.request.client = v.client;
-                layer.request.connection = v.connection;
                 // The head fixes the turn. The check above still rejects a revoked token.
                 if (head) {
                     layer.request.agent_turn = head->turn;
                     layer.request.turn_open = head->open;
                 }
-                layer.request.group = r.header("x-caliper-group");
                 layer.request.preview = r.header("x-caliper-preview");
                 layer.request.source_panel = v.source_panel;
                 layer.request.parameter_drag = v.parameter_drag;
@@ -1129,16 +1188,18 @@ struct Server::Impl {
             case Route::Instruments:
                 call.kind = Call::Kind::Instruments;
                 break;
-            case Route::Launch:
-                call.kind = Call::Kind::Launch;
-                call.instrument_id = v.routed.instrument_id;
-                call.origin = v.origin;
-                call.client = v.client;
-                call.connection = v.connection;
-                call.agent_turn = v.agent_turn;
-                call.turn_open = v.turn_open;
-                call.group = r.header("x-caliper-group");
+            case Route::Launch: {
+                caliper_net::Json args = caliper_net::Json::object();
+                args.set("id", v.routed.instrument_id);
+                from_caller(layer.request);
+                layer.request.name = "app.launch";
+                layer.request.args = args.dump();
+                layer.request.agent_turn = v.agent_turn;
+                layer.request.turn_open = v.turn_open;
+                layer.launch = true;
+                to_layer = true;
                 break;
+            }
             case Route::Audio: {
                 if (AudioLookup lookup = current_audio_lookup()) {
                     answer_audio_result(c, lookup(v.audio_source, v.audio_step));
@@ -1169,7 +1230,8 @@ struct Server::Impl {
                 busy = "the app is closing";
             } else if (to_layer && !gateway) {
                 no_layer = true;
-            } else if (to_layer && !layer.lookup && (!head || head->generation != gateway_generation)) {
+            } else if (to_layer && !layer.lookup && !layer.launch && (!head || head->generation != gateway_generation)) {
+                // Only the body of a command arrives after its head.
                 workspace_changed = true;
             } else if (waiting >= opt.max_pending) {
                 busy = "the app is busy: " + std::to_string(waiting) + " requests are waiting for it";
@@ -1183,6 +1245,7 @@ struct Server::Impl {
                 p.kind = call.kind;
                 p.deadline_ms = caliper_net::monotonic_ms() + (uint64_t)opt.frame_timeout_ms;
                 p.layer = to_layer;
+                p.launch = layer.launch;
                 p.read_wait = to_layer && (layer.request.name == "events.wait" || layer.request.name == "page.snapshot");
                 if (to_layer) {
                     layer.ticket = ticket;
@@ -1207,12 +1270,17 @@ struct Server::Impl {
     // waits for the command layer.
     void poll_commands() {
         if (held_count.load() == 0) return;
-        std::vector<std::pair<ConnId, std::unique_ptr<PendingCommand>>> done;
+        struct Done {
+            ConnId conn;
+            bool launch;
+            std::unique_ptr<PendingCommand> result;
+        };
+        std::vector<Done> done;
         {
             std::lock_guard<std::mutex> g(mu);
             for (auto it = pending.begin(); it != pending.end();) {
                 if (it->second.result && it->second.result->ready()) {
-                    done.emplace_back(it->second.conn, std::move(it->second.result));
+                    done.push_back({it->second.conn, it->second.launch, std::move(it->second.result)});
                     --held;
                     it = pending.erase(it);
                 } else {
@@ -1222,11 +1290,12 @@ struct Server::Impl {
             publish_counts();
         }
         for (auto& d : done) {
-            std::string envelope = d.second->envelope();
+            std::string envelope = d.result->envelope();
             std::vector<std::pair<std::string, std::string>> headers;
-            if (const auto completed = d.second->completed())
+            if (const auto completed = d.result->completed())
                 headers.emplace_back("X-Caliper-Completed", std::to_string(completed));
-            answer(d.first, 200, "application/json", std::move(envelope), std::move(headers));
+            auto reply = d.launch ? launch_answer(envelope) : std::make_pair(200, std::move(envelope));
+            answer(d.conn, reply.first, "application/json", std::move(reply.second), std::move(headers));
         }
     }
 
@@ -1238,7 +1307,7 @@ struct Server::Impl {
         {
             std::lock_guard<std::mutex> g(mu);
             for (auto it = pending.begin(); it != pending.end();) {
-                // Once the frame takes a command, only its owner can state the result.
+                // Once the frame holds a command or a capture, only its owner can state the result.
                 if (it->second.held || it->second.deadline_ms > now) {
                     ++it;
                     continue;
@@ -1266,7 +1335,7 @@ struct Server::Impl {
         auto it = pending.find(ticket);
         if (it == pending.end()) return false;
         *conn = it->second.conn;
-        if (it->second.held) --held;
+        if (it->second.held && it->second.layer) --held;
         pending.erase(it);
         publish_counts();
         return true;
@@ -1641,6 +1710,16 @@ std::vector<Call> Server::take() {
             it->second.held = true;
             ++m.held;
         }
+        // This frame has each capture whose deadline has not passed.
+        const uint64_t now = caliper_net::monotonic_ms();
+        const auto hold = [&](uint64_t ticket) {
+            const auto it = m.pending.find(ticket);
+            if (it != m.pending.end() && it->second.deadline_ms > now) it->second.held = true;
+        };
+        for (const Call& c : out)
+            if (c.kind == Call::Kind::Capture) hold(c.ticket);
+        for (uint64_t ticket : m.undrawn) hold(ticket);
+        m.undrawn.clear();
         m.publish_counts();
     }
     for (Impl::LayerCall& l : layer) {
@@ -1684,6 +1763,16 @@ void Server::reply_capture(uint64_t ticket, uint32_t w, uint32_t h, std::vector<
         impl_->enc_jobs.push_back({ticket, w, h, std::move(rgba)});
     }
     impl_->enc_cv.notify_one();
+}
+
+void Server::return_capture(uint64_t ticket) {
+    if (!impl_) return;
+    std::lock_guard<std::mutex> g(impl_->mu);
+    const auto it = impl_->pending.find(ticket);
+    if (it == impl_->pending.end()) return;
+    it->second.held = false;
+    impl_->undrawn.push_back(ticket);
+    impl_->publish_counts();
 }
 
 void Server::reply_audio(uint64_t ticket, AudioClip clip) {

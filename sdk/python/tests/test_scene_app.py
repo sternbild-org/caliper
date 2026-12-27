@@ -36,6 +36,7 @@ import pytest
 from _platform import has_viewer
 import torch
 
+from api_start import api_args, give_link
 import caliper
 from caliper import _scene, _wire as w
 from caliper._env_gen import (
@@ -294,20 +295,24 @@ def skip_no_device(why):
 
 
 class AppLog:
-    """The hidden app attached to a stream, and the lines that it writes to stderr."""
+    """The hidden app, and the lines that it writes to stderr."""
 
     def start(self, url, env, *args, progress=None):
+        """Start the app. A url attaches it to that stream, and None gives it no link."""
         if os.environ.get(CALIPER_TEST_FORCE_NO_GPU) == "1":
             skip_no_device(f"by request of {CALIPER_TEST_FORCE_NO_GPU}")
-        self.p = subprocess.Popen([EXE, "--hidden", "--url", url, *args], env=env,
+        link = ["--url", "-"] if url else []
+        self.p = subprocess.Popen([EXE, "--hidden", *link, *args], env=env, stdin=subprocess.PIPE if url else subprocess.DEVNULL,
                                   stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True)
+        if url:
+            give_link(self.p, url)
         self.lines: list[str] = []
         self.progress = progress or threading.Condition()
         self.ended = False
         self.reader = threading.Thread(target=self._read, daemon=True)
         self.reader.start()
         renderer = self.wait_for(lambda l: l.startswith("[renderer] "))
-        if renderer == "[renderer] metal":
+        if renderer in ("[renderer] metal", "[renderer] vulkan"):   # the one renderer of each platform
             return
         # The caller has no app to close yet, thus the process ends here.
         if renderer is not None:
@@ -318,7 +323,7 @@ class AppLog:
         refusal = "caliper: the Metal renderer could not start (no Metal device)"
         if code == 1 and any(line.startswith(refusal) for line in self.lines):
             skip_no_device("the app found none")
-        pytest.fail("the app did not start its Metal renderer\n" + "\n".join(self.lines[-40:]))
+        pytest.fail("the app did not start its renderer\n" + "\n".join(self.lines[-40:]))
 
     def _read(self):
         for line in self.p.stderr:
@@ -349,7 +354,7 @@ class App(AppLog):
         os.makedirs(env[CALIPER_USER_INSTRUMENTS_DIR])
         self.data = env[CALIPER_DATA_DIR]
         self.api_port = api_port  # With --api-port 0 the OS selects a free port.
-        self.start(url, env, "--api", "--api-port", str(api_port))
+        self.start(url, env, *api_args(os.path.join(data, "api-token"), api_port))
 
     def capture(self) -> bytes:
         with open(os.path.join(self.data, "api.json")) as f:

@@ -25,7 +25,7 @@ json parse_or_note(const generated::JsonText& text, const std::string& where, st
     return v;
 }
 
-// The rows are complete: tools/registry.py put each fragment in its place and
+// The rows are complete: tools/registry/registry.py put each fragment in its place and
 // added each derived text and flag. Thus this function only reads them.
 Table build() {
     Table t;
@@ -94,6 +94,10 @@ std::vector<std::pair<std::string, std::string>> command_table_open_paths() {
     return {{"blueprint.get", "result.json"}, {"panel.create", "args.bind"},
             {"panel.patch", "args.patch.bind"}, {"panel.patch", "result.panel.bind"},
             {"panel.data", "result.data"},
+            // Blueprint v4 lets each vendor define the keys in a transform's x table.
+            {"source.add", "args.transform[].x"},
+            {"source.patch", "args.patch.transform[].x"},
+            {"source.patch", "result.source.transform[].x"},
             // The original command descriptor defines the result fields.
             {"approval.result", "result.response.result"},
             {"events.wait", "result.events[].result"},
@@ -103,7 +107,8 @@ std::vector<std::pair<std::string, std::string>> command_table_open_paths() {
             {"patch.sweep", "result.result"}, {"trace.validate", "result.result"},
             {"run.eval", "result.result"}, {"page.snapshot", "result.frame"},
             {"page.snapshot", "result.blueprint.pieces[].files"},
-            {"page.snapshot", "result.blueprint.pieces[].error"}};
+            {"page.snapshot", "result.blueprint.pieces[].error"},
+            {"page.snapshot", "result.ink.taken"}};
 }
 
 }  // namespace caliper_builder
