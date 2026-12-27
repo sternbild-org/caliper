@@ -61,9 +61,9 @@ import warnings
 from dataclasses import dataclass, field
 from typing import Any
 
-from . import _wire
+from . import _programs, _wire
 from ._colors_gen import CATEGORICAL_PALETTE, LIVE_COLORMAPS
-from ._convert import _upload, check_range, cmap_index
+from ._convert import _keep, _upload, check_range, cmap_index
 
 __all__ = ["scene", "Scene", "SceneState", "Batch", "Transform", "Classes", "Clear", "SCENES",
            "forget"]
@@ -128,6 +128,7 @@ class Batch:
     refused: bool = False                 # finished and found invalid: never sent
     step: int | None = None               # the run's step at the call (the step of a piece form's RESOURCE)
     packed: Any = None                    # the piece form's resources, packed once (caliper._scene_pieces)
+    by_pass: bool = False                 # the output of a program, which a pass gives (NetRing.sending)
 
     def ready(self) -> bool:
         return all(e.query() for e in self.events)
@@ -1606,13 +1607,6 @@ def _admit(st: SceneState, path: str, part: str) -> None:
     st.kinds.setdefault(path, set()).add(part)
 
 
-def _keep(t):
-    """Reserve the memory of a caller's tensor until the current stream has read it. The caller can
-    release a tensor of another stream after the call."""
-    if isinstance(t, (_TORCH or _torch()).Tensor) and _device.uses_stream(t.device):
-        t.record_stream(_device.backend(t.device).current_stream(t.device))
-
-
 def _together(a, b):
     """Two arrays on one device for a calculation. An array in host memory goes to the device of the
     other array."""
@@ -1860,6 +1854,7 @@ def _log(st: SceneState, path: str, spec: _Spec, static: bool, iv) -> bool:
     _ensure_routes(st)
     with st.lock:
         b.seq = st.next_seq()
+        b.by_pass = _programs._OUTPUT_DRAINING   # a call of the script follows its own rate instead
         if static:
             st.entities.add(path)
             st.batches.add(key)

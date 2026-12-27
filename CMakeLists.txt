@@ -37,6 +37,13 @@ if(CALIPER_STATIC_CRT)
 else()
     set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>DLL")
 endif()
+
+# MSVC reports C1128 when a translation unit needs more sections than the default
+# object format holds. /bigobj selects the format that has room for them.
+if(MSVC)
+    add_compile_options($<$<COMPILE_LANGUAGE:C,CXX>:/bigobj>)
+endif()
+
 set(BUILD_SHARED_LIBS OFF)
 
 # CUDA enabled
