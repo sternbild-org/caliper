@@ -128,13 +128,25 @@ def exports(root: Path, cmake: str, component: str, properties: str):
                 yield target, namespace + names.get(target, target)
 
 
+def sdk_libraries(root: Path, cmake: str, stack: str):
+    yield from exports(root, cmake, "sdk", cmake)
+    # The installed package builds the UI stack from source and adds its alias.
+    for name, kind, *args in calls(root / stack, "add_library"):
+        if kind == "ALIAS":
+            yield args[0], name
+
+
 def sdk_targets(root: Path) -> Table:
     cmake = "CMakeLists.txt"
     stack = "sdk/instrument/cmake/caliper-ui-stack.cmake"
-    rows = [(name,) for _, name in exports(root, cmake, "sdk", cmake)]
-    # The installed package builds the UI stack from source and adds its alias.
-    rows.extend((name,) for name, kind, *_ in calls(root / stack, "add_library") if kind == "ALIAS")
+    rows = [(name,) for _, name in sdk_libraries(root, cmake, stack)]
     return Table(("Target",), rows, [cmake, stack], code={"Target"})
+
+
+def deployment_target(root: Path, source: str) -> tuple[str, str]:
+    values = {key: value for key, value, *_ in calls(root / source, "set")}
+    name = "CMAKE_OSX_DEPLOYMENT_TARGET"
+    return name, packages._expand_cmake_vars(values[name], values)
 
 
 def sdk_variables(root: Path) -> Table:
@@ -142,7 +154,7 @@ def sdk_variables(root: Path) -> Table:
     minimum = "cmake/CaliperMacOSTarget.cmake"
     with (root / packages.VERSIONS_REL).open("rb") as source:
         versions = tomllib.load(source)["entries"]
-    macos, = (value for name, value, *_ in calls(root / minimum, "set") if name == "CALIPER_MACOS_MIN")
+    _, macos = deployment_target(root, minimum)
     rows = []
     for name, variable, *_ in calls(root / template, "set"):
         if not variable.startswith("@"):
@@ -161,6 +173,15 @@ def sdk_variables(root: Path) -> Table:
                  code={"Variable", "Version or Input"})
 
 
+def abi_toolchains(root: Path) -> Table:
+    minimum = "cmake/CaliperMacOSTarget.cmake"
+    cmake = "CMakeLists.txt"
+    crt, = ((name, default) for name, _, default in calls(root / cmake, "option")
+            if name == "CALIPER_STATIC_CRT")
+    columns = ("CMake Setting", "Default")
+    return Table(columns, [deployment_target(root, minimum), crt], [minimum, cmake], code=columns)
+
+
 def install_rules(source: Path, component: str):
     """Each artifact group of install(TARGETS) has its own component and options."""
     for kind, *args in calls(source, "install"):
@@ -175,6 +196,11 @@ def install_rules(source: Path, component: str):
             yield args[index + 1] + "/", rule, args[:index]
 
 
+def ui_destination(source: Path) -> str:
+    base, = (value for name, value, *_ in calls(source, "set") if name == "_ui_dest")
+    return base + "/"
+
+
 def destinations(root: Path, component: str) -> Table:
     cmake = "CMakeLists.txt" if component == "sdk" else "cmake/CaliperEmbed.cmake"
     sources = [cmake]
@@ -182,8 +208,7 @@ def destinations(root: Path, component: str) -> Table:
     if component == "sdk":
         stack = "cmake/CaliperUiStack.cmake"
         sources.append(stack)
-        base, = (value for name, value, *_ in calls(root / stack, "set") if name == "_ui_dest")
-        paths[base + "/"] = None
+        paths[ui_destination(root / stack)] = None
     return Table(("Destination",), [(path,) for path in paths], sources, code={"Destination"})
 
 
@@ -210,6 +235,15 @@ def installation(root: Path, component: str) -> Table:
     return Table(columns, rows, sources, code=columns)
 
 
+def sdk_headers(source: Path) -> tuple[str, str]:
+    include, = (arg.removeprefix("$<INSTALL_INTERFACE:").removesuffix(">")
+                for target, *args in calls(source, "target_include_directories")
+                if target == "caliper_sdk" for arg in args if arg.startswith("$<INSTALL_INTERFACE:"))
+    folder, = (files[0] for path, kind, files in install_rules(source, "sdk")
+               if kind == "DIRECTORY" and path == include + "/")
+    return folder, include + "/"
+
+
 def package_targets(root: Path) -> Table:
     package = "cmake/CaliperPackage.cmake"
     cpp = "sdk/cpp/CMakeLists.txt"
@@ -230,14 +264,51 @@ def package_targets(root: Path) -> Table:
               if kind == "FILES" and path.endswith("/caliper/") for item in files if item.endswith(".hpp")]
     public.remove(header)
     api, = (items for key, *items in calls(root / embed, "foreach") if key == "_header")
-    include, = (folder for kind, folder, *args in calls(root / sdk, "install")
-                if kind == "DIRECTORY" and args == ["DESTINATION", "include", "COMPONENT", "sdk"])
+    include, _ = sdk_headers(root / sdk)
     headers = sorted((root / include / "caliper").glob("*.h"))
     sources.extend(path.relative_to(root) for path in headers)
     rows = [(sender, ", ".join(public)), (wrapper, header), (view, ", ".join(api)),
             (instrument, ", ".join(path.name for path in headers))]
     columns = ("CMake Target", "Public Headers")
     return Table(columns, rows, sources, code=columns)
+
+
+def instrument_inputs(root: Path) -> Table:
+    cmake = "CMakeLists.txt"
+    alias = "sdk/instrument/cmake/caliper-ui-stack.cmake"
+    helper = "sdk/instrument/cmake/CaliperAddInstrument.cmake"
+    stack = "cmake/CaliperUiStack.cmake"
+    libraries = dict(sdk_libraries(root, cmake, alias))
+    links, = (items for target, scope, *items in calls(root / helper, "target_link_libraries")
+              if target == "${target}" and scope == "PRIVATE" and any("::" in item for item in items))
+    _, include = sdk_headers(root / cmake)
+    directories = {libraries["caliper_sdk"]: include,
+                   libraries["caliper_sdk_ui_stack"]: ui_destination(root / stack)}
+    rows = [(directories[link], link) for link in links]
+    columns = ("Installed Source", "Link Target")
+    return Table(columns, rows, [helper, cmake, alias, stack], code=columns)
+
+
+def renderer_selection(root: Path) -> Table:
+    native = ["CMakeLists.txt", "src/runtime/renderer/CMakeLists.txt"]
+    web = Path("web/wasm/CMakeLists.txt")
+    platforms = {}
+    for source in native:
+        links = {item for name, *items in calls(root / source, "target_link_libraries")
+                 if name == "libcaliper" for item in items}
+        for name, _, *files in calls(root / source, "add_library"):
+            if name in links and name.endswith("_backend"):
+                backend = name.removeprefix("caliper_").removesuffix("_backend")
+                renderer, = (Path(file).stem for file in files if Path(file).parent.name == "platform")
+                # The native files use <backend>_renderer_<os> or <os>_<backend>.
+                platform = renderer.removeprefix(backend + "_renderer_").removesuffix("_" + backend)
+                label = {"mac": "macOS", "win": "Windows"}.get(platform, platform.title())
+                platforms.setdefault(backend, []).append(label)
+    layer, = (files for name, _, *files in calls(root / web, "add_library") if name == "caliper_view_layer")
+    browser, = (Path(file) for file in layer if file.endswith("_renderer.cpp"))
+    platforms[browser.stem.removesuffix("_renderer")] = [web.parent.as_posix()]
+    rows = [(backend.title().replace("gpu", "GPU"), ", ".join(labels)) for backend, labels in platforms.items()]
+    return Table(("Backend", "Build Selection"), rows, [*native, web])
 
 
 def options(root: Path, *, embed: bool) -> Table:
@@ -341,6 +412,10 @@ def read(name: str, root: Path) -> Table:
         return workflows(root)
     if name == "toolchains":
         return toolchains(root)
+    if name == "abi toolchains":
+        return abi_toolchains(root)
+    if name == "renderer build selection":
+        return renderer_selection(root)
     if name == "generators":
         return generators(root)
     if name in ("options", "embed options"):
@@ -367,6 +442,8 @@ def read(name: str, root: Path) -> Table:
         return destinations(root, name.split()[0])
     if name in ("cpp installation", "embed installation"):
         return installation(root, name.split()[0])
+    if name == "instrument library inputs":
+        return instrument_inputs(root)
     if name == "instrument arguments":
         source = "sdk/instrument/cmake/CaliperAddInstrument.cmake"
         groups, = (args[3:] for args in calls(root / source, "cmake_parse_arguments")

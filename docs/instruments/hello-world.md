@@ -30,15 +30,20 @@ examples/hello_world/
 
 ## Library Sources
 
-Install platform toolchains and build Caliper App first, as [Installation](../introduction/installation.md) describes. CMake links each C++ instrument dependency from a fixed source:
+Install platform toolchains and build Caliper App first, as [Installation](../introduction/installation.md) describes. The `caliper_add_instrument` function links the following targets from the installed `caliper-sdk` package. Paths start at the installation prefix.
 
-| Library | Source | Link Target | Notes |
-|---|---|---|---|
-| Caliper SDK headers | Installed `caliper-sdk` package (`sdk/instrument/include/`) | `caliper::sdk` | Header-only INTERFACE target for Instrument ABI, services, sugar, and adapters. |
-| ImGui, ImPlot, ImPlot3D, FileDialog | Pinned sources inside `caliper-sdk` | `caliper::ui_stack` | Compiled in the instrument build without a graphics backend. Do not supply another copy because the pin is part of Instrument ABI ([Compatibility and Epochs](../development/compatibility-and-epochs.md)). |
-| LibTorch | Prebuilt archive named by Caliper SDK | `caliper_add_instrument(... TORCH)` | Links the LibTorch version of Caliper App and records it in the manifest. `caliper` and `libcaliper` do not link LibTorch ([Architecture](../introduction/architecture.md#design-decisions)). |
-| curl, zlib | Platform system libraries | `CURL::libcurl`, `ZLIB::ZLIB` | Optional for instruments that download or decompress data. |
-| DuckDB | Host-internal | Not exposed | No DuckDB type crosses Instrument ABI. Use `caliper.metrics.v1`, `caliper.artifacts.v1`, and `caliper.data.v1` instead. |
+<!-- BEGIN checked build instrument library inputs -->
+| Installed Source | Link Target | Contents |
+|---|---|---|
+| `include/` | `caliper::sdk` | This header-only interface supplies Instrument ABI, services, sugar, and adapters from `sdk/instrument/include/`. |
+| `share/caliper-sdk/ui_stack/` | `caliper::ui_stack` | The instrument build compiles the pinned ImGui, ImPlot, ImPlot3D and ImGuiFileDialog sources without a graphics backend. Do not supply another copy because the pin is part of Instrument ABI ([Compatibility and Epochs](../development/compatibility-and-epochs.md)). |
+<!-- END checked build instrument library inputs -->
+
+For LibTorch, pass `TORCH` to `caliper_add_instrument`. This option links the prebuilt LibTorch version that Caliper SDK specifies and records it in the manifest. Neither `caliper` nor `libcaliper` links LibTorch ([Architecture](../introduction/architecture.md#design-decisions)).
+
+An instrument can use `CURL::libcurl` to download data and `ZLIB::ZLIB` to decompress it. The platform can supply these libraries. The Windows build uses archives from `cmake/Dependencies.cmake`.
+
+DuckDB stays in the host. No DuckDB type crosses Instrument ABI. Use `caliper.metrics.v1`, `caliper.artifacts.v1`, and `caliper.data.v1` instead.
 
 [Caliper SDK Package](sdk-package.md) describes the installed package layout in full.
 

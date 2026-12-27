@@ -24,11 +24,13 @@ Instruments written in C++ render only through ImGui and ImPlot and never issue 
 
 ## Backends
 
-| Backend | Selection | Update Path | Notes |
+<!-- BEGIN checked build renderer build selection -->
+| Backend | Build Selection | Update Path | Notes |
 |---|---|---|---|
-| Metal | Default on macOS | Compute pass (`f32` with colormap) or blit (`u8`) reads the MPS `MTLBuffer` in place | No CPU staging |
-| Vulkan with CUDA Interop | Default on Windows | CUDA kernel writes the Vulkan image directly ([Windows Update Ladder](#windows-update-ladder)) | Details in [Platform and Memory](../development/platform-and-memory.md) |
-| WebGPU | Caliper JS (`web/wasm`) | WGSL compute pass colormaps the CPU snapshot into the texture | Browser only ([WebGPU Backend](#webgpu-backend)) |
+| Metal | macOS | A compute pass (`f32` with a colormap) or blit (`u8`) reads the MPS `MTLBuffer` in place. | Default on macOS, without CPU staging |
+| Vulkan | Windows, Linux | With CUDA interop on Windows, a CUDA kernel writes the Vulkan image directly ([Windows Update Ladder](#windows-update-ladder)). | Default on Windows and optional on Linux. See [Platform and Memory](../development/platform-and-memory.md). |
+| WebGPU | web/wasm | A WGSL compute pass applies a colormap to the CPU snapshot and writes the texture. | Caliper JS in the browser only ([WebGPU Backend](#webgpu-backend)) |
+<!-- END checked build renderer build selection -->
 
 Vulkan supplies the Windows app interface and tensor textures without a scene draw path. Metal is the sole desktop backend on macOS, and Vulkan is the sole desktop backend on Windows. [No Fallback Renderer](#no-fallback-renderer) defines behavior when a backend cannot start. Every backend produces byte-identical pixels for the same tensor, and the graphics test suite compares backend readbacks against the CPU reference conversion.
 
