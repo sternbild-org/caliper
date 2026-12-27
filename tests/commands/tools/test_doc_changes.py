@@ -1,16 +1,13 @@
-"""Exercise the documentation check on local Git history and pull request events.
+"""Exercise the documentation check on local Git history and commit trailers.
 
 Each case owns its temporary repository. Git errors fail the case.
 """
 
-import json
-import os
 import unittest
 from contextlib import chdir, redirect_stdout
 from io import StringIO
 from pathlib import Path
 from tempfile import TemporaryDirectory
-from unittest.mock import patch
 
 from tools.boundaries.git_base import git
 from tools.docs import check_doc_changes as check
@@ -30,10 +27,10 @@ class DocumentationChanges(unittest.TestCase):
         self.page.write_text("See `src/item.py:1` and `src/`.\n")
         self.base = self.commit()
 
-    def commit(self):
+    def commit(self, message="Fixture"):
         git(self.root, "add", ".")
         git(self.root, "-c", "user.name=Fixture", "-c", "user.email=", "-c", "commit.gpgsign=false",
-            "commit", "-qm", "Fixture")
+            "commit", "--allow-empty", "-qm", message)
         return git(self.root, "rev-parse", "HEAD").decode().strip()
 
     def test_unrelated_page_does_not_cover_a_change_on_the_pull_request_branch(self):
@@ -42,18 +39,32 @@ class DocumentationChanges(unittest.TestCase):
         git(self.root, "checkout", "-q", "--detach", self.base)
         self.source.write_text("value = 2\n")
         (self.root / "docs/other.md").write_text("Unrelated.\n")
-        head = self.commit()
-        git(self.root, "checkout", "-q", upstream)
-        event = self.root / "event.json"
-        request = {"base": {"sha": upstream}, "head": {"sha": head}, "body": None}
+        self.commit()
         output = StringIO()
-        with chdir(self.root), patch.dict(os.environ, GITHUB_EVENT_PATH=str(event)), redirect_stdout(output):
-            event.write_text(json.dumps({"pull_request": request}))
-            self.assertEqual(check.main(), 1)
-            self.assertIn("docs/guide.md:1: src/item.py", output.getvalue())
-            request["body"] = "## Documentation\n\nNo documentation page changes: Only the fixture value changed."
-            event.write_text(json.dumps({"pull_request": request}))
-            self.assertEqual(check.main(), 0)
+        with chdir(self.root), redirect_stdout(output):
+            self.assertEqual(check.main(["--base", upstream]), 1)
+        self.assertIn("docs/guide.md:1: src/item.py", output.getvalue())
+        self.assertIn("Docs-Unchanged: <reason>", output.getvalue())
+
+    def test_only_a_trailer_after_the_base_can_supply_the_reason(self):
+        reason = "Docs-Unchanged: Only the fixture value changed."
+        base = self.commit(f"Earlier change\n\n{reason}")
+        self.source.write_text("value = 2\n")
+        self.commit(f"Example\n\n{reason}\n\nThis line follows the example.")
+        with chdir(self.root), redirect_stdout(StringIO()):
+            self.assertEqual(check.main(["--base", base]), 1)
+            self.commit("Incomplete\n\nDocs-Unchanged: <reason>\nDocs-Unchanged:")
+            self.assertEqual(check.main(["--base", base]), 1)
+            self.commit(f"Explain the change\n\n{reason}")
+            self.assertEqual(check.main(["--base", base]), 0)
+
+    def test_reasons_in_earlier_commits_remain_valid_at_the_head(self):
+        self.source.write_text("value = 2\n")
+        self.commit("Change the fixture\n\nDocs-Unchanged: The file format stays the same.")
+        self.commit("Explain the test\n\nDocs-Unchanged: The example still applies.")
+        self.commit("Finish the change")
+        with chdir(self.root), redirect_stdout(StringIO()):
+            self.assertEqual(check.main(["--base", self.base]), 0)
 
     def test_each_file_has_its_own_page_and_line_numbers(self):
         other = self.root / "src/other.py"
@@ -99,7 +110,7 @@ class DocumentationChanges(unittest.TestCase):
 
     def test_directory_examples_and_root_pages_do_not_name_a_file(self):
         (self.root / "src/other.py").touch()
-        self.page.write_text("`src/`\n```\n`src/other.py`\n```\n")
+        self.page.write_text("`src/`\n````markdown\n```\n`src/other.py`\n```\n````\n")
         (self.root / "README.md").write_text("`src/other.py`")
         self.assertFalse(check.impact(self.root, self.base, self.commit()).files)
 
@@ -111,28 +122,10 @@ class DocumentationChanges(unittest.TestCase):
 
 
 class DocumentationReason(unittest.TestCase):
-    def test_one_visible_reason_in_the_description(self):
-        reason = "No documentation page changes: The file format stays the same."
-        for body in (reason, f"## Documentation\n\n{reason}\n", f"<!--\n{reason}\n-->\r\n{reason}\r\n"):
-            with self.subTest(body=body):
-                self.assertTrue(check.has_reason(body))
+    def test_trailer_value_explains_the_change(self):
+        self.assertTrue(check.has_reason("  The file format stays the same.  "))
 
-    def test_missing_or_incomplete_reason(self):
-        label = "No documentation page changes: "
-        for body in (
-            None, "", label, label + "  ", label + "\nNext line", label + "<reason>",
-            label + "<!-- explain -->", label + "(state why below)", label + "[ ]",
-            "- [x] No documentation page changes (state why below).",
-        ):
-            with self.subTest(body=body):
-                self.assertFalse(check.has_reason(body))
-
-    def test_examples_comments_and_duplicates_do_not_supply_a_reason(self):
-        reason = "No documentation page changes: The file format stays the same."
-        for body in (
-            f"<!--\n{reason}\n-->", f"```text\n{reason}\n```", f"~~~\n{reason}\n~~~",
-            f"````markdown\n```\n{reason}\n```\n````", "    " + reason,
-            "- [ ] " + reason, "> " + reason, reason + "\n" + reason,
-        ):
-            with self.subTest(body=body):
-                self.assertFalse(check.has_reason(body))
+    def test_empty_and_placeholder_trailer_values(self):
+        for value in ("", " \t", " <reason> ", "<!-- explain -->", "(state why below)", "[ ]"):
+            with self.subTest(value=value):
+                self.assertFalse(check.has_reason(value))
