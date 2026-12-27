@@ -199,6 +199,8 @@ The headers in `src/runtime/interface_engine/` separate frame data from the draw
 
 `ui_imgui_plot` sets the plot style and restores the input map after a gesture.
 
+`ui_imgui_scene` keeps the viewport and the fallback camera for a scene. It counts the bytes that the provider copies.
+
 `ui_pick_value` compares pick keys and converts pick records to and from JSON.
 
 `ui_number_format` checks the conversion type and syntax of numeric formats.

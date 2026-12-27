@@ -5,6 +5,7 @@
 #include "runtime/interface_engine/ui_imgui_canvas.h"
 #include "runtime/interface_engine/ui_imgui_plot.h"
 #include "runtime/interface_engine/ui_imgui_plot3d.h"
+#include "runtime/interface_engine/ui_imgui_scene.h"
 #include "runtime/interface_engine/ui_text_regions.h"
 #include "runtime/interface_engine/ui_vector.h"
 
@@ -948,7 +949,6 @@ public:
     // draw bytes that a host call adds to a window it opens and closes.
     mutable std::map<const ImGuiWindow*, std::size_t> seen_draw_bytes_;
     mutable std::size_t draw_bytes_ = 0;
-    std::size_t scene_staged_bytes_ = 0;
     std::size_t widget_bytes_ = 0;
 
     struct TableScope {
@@ -980,24 +980,10 @@ public:
     UiSceneProvider* scene_provider_ = nullptr;
     bool key_mask_frame_active_ = false;
     UiImageTexturePool* image_pool_ = nullptr;
-    bool next_scene_suppress_left_drag_ = false;
     const std::map<std::string, UiKeySpaceSnapshot>* key_spaces_ = nullptr;
     UiSourceMarkPick last_mark_pick_;
     const std::function<bool(float, float, float, float)>* scene_delegate_hook_ = nullptr;
-    bool scene_open_ = false;
-    bool scene_delegated_ = false;
-    bool scene_splitter_active_ = false;
-    ImDrawList* scene_draw_list_ = nullptr;
-    ImDrawListSplitter scene_splitter_{};
-    ImVec2 scene_clip_min_{0.0f, 0.0f};
-    ImVec2 scene_clip_max_{0.0f, 0.0f};
-    ImVec2 scene_rect_min_{0.0f, 0.0f};
-    UiCanvasRect scene_rect_{};
-    UiSceneInput last_scene_input_{};
-    double fallback_center_x_ = 0.0;
-    double fallback_center_y_ = 0.0;
-    double fallback_half_height_ = 1.25;
-    bool fallback_y_down_ = false;
+    ImGuiScene scene_;
 
     std::vector<UiTextItem> text_items_;
     UiTextRegions text_regions_;

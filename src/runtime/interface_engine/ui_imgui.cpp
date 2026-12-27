@@ -644,7 +644,7 @@ std::size_t ImGuiUiBackend::frame_host_bytes(bool exact) const {
         draw_bytes_ = draw_bytes_ - it->second + now;
         it->second = now;
     }
-    std::size_t bytes = draw_bytes_ + widget_bytes_ + scene_staged_bytes_ + body_capture.bytes();
+    std::size_t bytes = draw_bytes_ + widget_bytes_ + scene_.staged_bytes() + body_capture.bytes();
     bytes += vector_surface_.frame_bytes();
     if (image_pool_)
         bytes += image_pool_->frame_bytes();

@@ -120,6 +120,7 @@ set(CALIPER_PANEL_SOURCES
     ${_engine}/ui_imgui_canvas.cpp
     ${_engine}/ui_draw_surface.cpp
     ${_engine}/ui_imgui_plot.cpp
+    ${_engine}/ui_imgui_scene.cpp
     ${_engine}/ui_imgui_plot3d.cpp
     ${_engine}/ui_theme_values.cpp
     ${_engine}/ui_point_source.cpp
