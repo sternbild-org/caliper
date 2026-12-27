@@ -603,6 +603,8 @@ class Publisher:
                         left += r.poll()
                     except Exception:      # a closed transport; its owner reports it
                         pass
+                    # The loop variable can keep a closed server alive through the idle wait.
+                    del r
                 if not left:
                     self._wake.clear()
             if left:

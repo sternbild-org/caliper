@@ -78,6 +78,8 @@ When no slot is available, the producer drops the new snapshot and increments a 
 
 For MPS the ring records a `torch.mps.Event` after the snapshot. A CPU slot needs no event. CUDA tracks completion separately. The ring checks pending writes in order and stops at the first unfinished write. It can publish the last successful snapshot before that write. Subsequent view calls poll those events, and a background publisher thread also polls every 2 ms while snapshots wait. Thus a snapshot taken before a long training step still reaches the viewer promptly.
 
+The publisher releases its temporary reference to each ring after the poll. Thus an idle publisher cannot keep a server alive after its route closes.
+
 Caliper never blocks on the viewer's GPU reads. The duration of a viewer slot claim depends on the view kind, as [Platform and Memory](../development/platform-and-memory.md#slot-claims) records.
 
 ## Sampling and Speed
