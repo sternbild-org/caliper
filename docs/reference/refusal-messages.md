@@ -14,14 +14,14 @@ The checks run in this fixed order: **Instrument ABI epoch → minimum host vers
 | `Built against libtorch {instrument_torch}; this host provides {host_torch}.` | The `[compat].torch` key in the manifest differs from the libtorch version of Caliper App. | Install an instrument build for `{host_torch}`, or use a Caliper App build that provides `{instrument_torch}`. |
 | `Built against libtorch {instrument_torch}; this host provides no libtorch.` | The manifest sets `[compat].torch`, and Caliper App has no libtorch. | Use a Caliper App build with libtorch `{instrument_torch}`. |
 | `Requires a capability this host doesn't have: {service_id}.` | A service in the manifest's `required` array is not vended by this host. `{service_id}` is the **first** missing service in declaration order. | Use a host that provides `{service_id}`, or an instrument build that does not require it. Optional services never cause a refusal. |
-| `app.instrument_process_service: Requires a capability this host doesn't have: {service_id}.` | On macOS, the manifest or library descriptor requires an unknown service. The app refuses the instrument before `create()` runs. | Remove the unknown service id, or update Caliper if a newer version provides that service. Rebuild the instrument and manifest together. |
+| `app.instrument_process_service: Requires a capability this host doesn't have: {service_id}.` | On macOS and on Linux with Vulkan, the manifest or library descriptor requires an unknown service. The app refuses the instrument before `create()` runs. | Remove the unknown service id, or update Caliper if a newer version provides that service. Rebuild the instrument and manifest together. |
 | `Stored data is schema {stored}; this instrument reads schema {instrument}.` | The manifest's `[data].schema` is lower than the schema that a newer instrument version stored in the data folder. An instrument without the key is never checked. | Install an instrument version with a schema of at least `{stored}`. |
 
 Placeholders in `{braces}` are filled at runtime. `{min_host}` and `{host_version}` are host compatibility versions, semver strings such as `0.6.0`. A host compatibility version is not the Caliper version that the start screen shows. `{service_id}` is a service id such as `caliper.jobs.v1`. `{instrument_torch}` and `{host_torch}` are libtorch versions such as `2.5.1`. `{instrument_ui_stack}` and `{host_ui_stack}` are the first 12 characters of each UI-stack hash. The epoch and schema placeholders are integers.
 
 Caliper records the highest data schema that opened `data/<id>/` in the file `.caliper-data.toml` in that folder. `launch()` checks this stamp again before it opens the library. If the stamp rose after the scan, the instrument gets the same message and the same `Refused` status. The instrument host raises the stamp before `create()` and `initialize()` run.
 
-The required-services check also runs inside `launch()`. After `dlopen` and descriptor checks, the loader compares the binary `required_services` list (from `.services` in `CALIPER_INSTRUMENT`) with the instrument host services. A missing service gives the same message and the same `Refused` status before `create()` runs. This catches a manifest whose `required` list omits a service that the binary needs. On macOS, this check runs in the instrument host, and the app adds `app.instrument_process_service` to an unknown-service refusal.
+The required-services check also runs inside `launch()`. After `dlopen` and descriptor checks, the loader compares the binary `required_services` list (from `.services` in `CALIPER_INSTRUMENT`) with the instrument host services. A missing service gives the same message and the same `Refused` status before `create()` runs. This catches a manifest whose `required` list omits a service that the binary needs. On macOS and on Linux with Vulkan, this check runs in the instrument host, and the app adds `app.instrument_process_service` to an unknown-service refusal.
 
 ## Loader Statuses
 
@@ -30,14 +30,14 @@ After an instrument passes negotiation, the **loader** finds the binary, calls `
 - **Failed**: The instrument is broken, but Caliper App works normally. Causes are a bad manifest, a missing or unloadable binary, a descriptor that contradicts its manifest, or a lifecycle hook that returned an honest "no". The instrument can launch again after the cause is fixed.
 - **Quarantined**: The instrument faulted, its process exited, or a job that it submitted faulted. A native fault is a signal (SIGSEGV, SIGBUS, SIGFPE or SIGILL, including a stack overflow) or a C++ exception that escapes an entry point. The loader never calls the faulted instance again.
 
-On macOS, the instrument host reports the fault and exits. The Inspector offers **Restart** after the app reaps the process and both service workers finish. Restart starts a new host and loads the current library from disk. This rule applies after every fault, so a rebuilt dylib needs no app restart.
+On macOS and on Linux with Vulkan, the instrument host reports the fault and exits. The Inspector offers **Restart** after the app reaps the process and both service workers finish. Restart starts a new instrument host and loads the current library from disk. This rule applies after every fault, thus a rebuilt library needs no app restart.
 
 What happens next in an in-process host depends on the kind of fault:
 
 - **After a C++ exception**: The process is unharmed. The loader keeps the instance, uncalled, and a host with an Inspector offers Restart. Restart runs the old instance's `cleanup()` (if its `initialize()` succeeded) and `destroy()`, both guarded. Then it launches a fresh instance in the same process. If no Restart comes, the loader makes the same two calls when it closes. Restart reuses the loaded library, so a rebuilt dylib needs a host restart.
 - **After a signal**: Memory may be corrupt. The loader abandons the instance and calls neither `cleanup()` nor `destroy()`. The instance stays until the process ends, and the dylib stays mapped. The instrument stays quarantined until the instrument host restarts, and Caliper App on Windows says `restart Caliper to reload`. Every Windows SEH exception counts as a signal, even a C++ throw that MSVC cannot unwind through Instrument ABI.
 
-`scan()` is manifest-first and never calls `dlopen`. Thus Caliper App decides parse, missing-binary, and negotiation results before any instrument code runs. On macOS, the app's scan makes these decisions before it starts an instrument host. Everything from `load failed` downward happens only inside `launch()`, which starts the instrument host on macOS.
+`scan()` is manifest-first and never calls `dlopen`. Thus Caliper App decides parse, missing-binary, and negotiation results before any instrument code runs. On macOS and on Linux with Vulkan, the scan makes these decisions before it starts an instrument host. Everything from `load failed` downward happens only inside `launch()`, which starts the instrument host on macOS and on Linux with Vulkan.
 
 A copy can also be **Shadowed**. For each id in the current list, the loader gives priority to active copies and copies that still own a child process. Other candidates must be `Ready`. Within a priority group, the loader compares the three version components as signed integers and prefers the higher version. Ties follow the [search order](cli.md#search-order), then the file path within a folder. Each other `Ready` copy becomes `Shadowed`, with the text `Version {version} in {folder} is used instead.` Caliper App never launches a shadowed copy, and the status bar excludes it from the instrument count. A refused or failed copy keeps its own reason.
 
@@ -45,7 +45,7 @@ A copy can also be **Shadowed**. For each id in the current list, the loader giv
 
 | Message template | When it fires | What to do |
 |------------------|---------------|------------|
-| _(manifest parser text, passed through verbatim)_ | `scan()` could not parse `caliper.toml`. The TOML is malformed, or a required field is missing or invalid. | Fix the manifest as the message says. See [Manifest](../instruments/manifest.md). |
+| _(manifest parser text, passed through verbatim)_ | `scan()` could not parse `<stem>.caliper.toml`. The TOML is malformed, or a required field is missing or invalid. | Fix the manifest as the message says. See [Manifest](../instruments/manifest.md). |
 | `manifest missing [instrument] table` | The manifest has no `[instrument]` table. | Add the `[instrument]` table. |
 | `instrument.kind is not a string` | `instrument.kind` is present and not a string. | Set `instrument.kind` to `"library"` or `"blueprint"`. |
 | `instrument.kind is not "library" or "blueprint": {word}` | `instrument.kind` names an unknown kind. | Use `"library"` or `"blueprint"`. |
@@ -55,14 +55,14 @@ A copy can also be **Shadowed**. For each id in the current list, the loader giv
 | `manifest missing instrument.version` | `instrument.version` is absent or has a type other than string. | Set `instrument.version`. |
 | `instrument.version is not strict semver x.y.z: {version}` | `instrument.version` is not three numeric parts. | Use strict semver `x.y.z`. |
 | `manifest missing instrument.blueprint, the blueprint file of a kind = "blueprint" instrument` | `instrument.blueprint` is absent for `kind = "blueprint"`. | Set `instrument.blueprint` to the blueprint file name. |
-| `instrument.blueprint is not a plain file name in the instrument's folder: {file}` | `instrument.blueprint` contains a path separator or invalid characters. | Use a plain file name in the instrument's folder. |
+| `instrument.blueprint is not a plain file name in the instrument's folder: {file}` | `instrument.blueprint` is not a string, is empty, is `.` or `..`, exceeds 255 bytes, or contains a path separator or invalid character. A non-string value prints `(not a string)` for `{file}`. | Use a plain file name in the instrument's folder. |
 | `compat.abi_epoch does not apply to a kind = "blueprint" instrument, which has no library` | `compat.abi_epoch` is present for `kind = "blueprint"`. | Remove `compat.abi_epoch`. |
 | `compat.torch does not apply to a kind = "blueprint" instrument, which has no library` | `compat.torch` is present for `kind = "blueprint"`. | Remove `compat.torch`. |
 | `[build] does not apply to a kind = "blueprint" instrument, which has no library` | `[build]` is present for `kind = "blueprint"`. | Remove `[build]`. |
 | `[services] does not apply to a kind = "blueprint" instrument, which calls no service` | `[services]` is present for `kind = "blueprint"`. | Remove `[services]`. |
 | `[data] does not apply to a kind = "blueprint" instrument, which keeps no data of its own` | `[data]` is present for `kind = "blueprint"`. | Remove `[data]`. |
 | `instrument id is not path-safe: {id}` | The loader's own id check, made before it builds the data folder path. The parser refuses the same ids first. | Rename to a valid lowercase reverse-DNS id. |
-| `instrument binary not found next to {manifest_filename}` | `scan()` found the manifest but no sibling library. The loader looks for `<stem>` and `lib<stem>` with the platform extension (`.dylib`, `.so` or `.dll`) beside `<stem>.caliper.toml`. | Put the compiled library next to its manifest, named after the manifest's stem. |
+| `instrument binary not found next to {manifest_filename}` | `scan()` found the manifest but no sibling library. The loader checks `<stem>.dylib` and `lib<stem>.dylib` on macOS, `<stem>.so` and `lib<stem>.so` on Linux, and `<stem>.dll` on Windows beside `<stem>.caliper.toml`. | Put the compiled library next to its manifest, named after the manifest's stem. |
 | `load failed: {dlerror}` | `dlopen` or `LoadLibrary` failed at `launch()`: a corrupt image, a wrong architecture, or an unresolved dependency. `{dlerror}` is the OS loader's text. | Rebuild the instrument for this platform and architecture, and resolve its dependencies. |
 | `Could not create an instrument process.` | The configured process factory returned no session. No library was opened. | Check that `caliper-instrument-host` is beside the app, then launch again. |
 | `missing export caliper_instrument_descriptor` | The library does not export the required symbol. It is usually not an instrument library, or it was built without `CALIPER_INSTRUMENT` or `CALIPER_EXPORT`. | Build with the Caliper SDK `CALIPER_INSTRUMENT` macro, or export the descriptor by hand. |
@@ -71,6 +71,7 @@ A copy can also be **Shadowed**. For each id in the current list, the loader giv
 | `descriptor id disagrees with manifest` | The descriptor's `id` is NULL or differs from the manifest's `id`. | Make both ids identical. |
 | `descriptor version disagrees with manifest` | The descriptor's `version` is NULL or differs from the manifest's `version`. | Set the same version in both and rebuild. |
 | `descriptor function table incomplete` | One of the required `api` entry points (`create`, `destroy`, `initialize`, `frame`, `cleanup`) is NULL. | Provide all five functions. The `CALIPER_INSTRUMENT` macro wires them. |
+| `could not lock the data schema in {data_dir}` | The manifest declares `[data].schema`, and `scan()` or `launch()` could not lock the data folder. No entry point ran. | Make the data folder accessible, and check that no lock blocks it. |
 | `could not record the data schema in {stamp_path}` | The manifest declares `[data].schema`, and Caliper App could not write the stamp in the data folder. No entry point ran. | Make the data folder writable. |
 | `create() returned null` | `create()` ran cleanly but returned no instance. | Return a valid instance, or report the real error from `initialize()`. |
 | `initialize() returned false` | `initialize()` ran cleanly but reported failure. The loader calls `destroy()` on the instance. | Check the instrument's logs for the reason. |
@@ -83,12 +84,12 @@ A copy can also be **Shadowed**. For each id in the current list, the loader giv
 | `crashed in initialize(): {fault}` | The instrument faulted inside `initialize()`. After a signal, `destroy()` is not called. After an exception, Restart calls `destroy()` but not `cleanup()`. | Fix the init path, then restart. |
 | `crashed in frame(): {fault}` | The instrument faulted during `frame()`. The loader never calls `frame()` again. | Fix the per-frame path, then restart. |
 | `crashed during teardown: {fault}` | The instrument faulted in `cleanup()` or `destroy()`. Teardown stops. After an exception in `cleanup()`, Restart makes the `destroy()` call that is still owed. | Fix the teardown path, then restart. |
-| `crashed in background job "{label}": {fault}` | A job that the instrument submitted through `caliper.jobs.v1` faulted or threw. See [`caliper.jobs.v1`](../instruments/services/caliper-jobs-v1.md). The loader quarantines the instrument before the next `frame()` or at teardown. A `frame()` that already runs finishes. An in-process host permits restart after a throw, but not after a signal. | Fix the job function, then restart. On macOS, select Restart for a new process. |
+| `crashed in background job "{label}": {fault}` | A job that the instrument submitted through `caliper.jobs.v1` faulted or threw. See [`caliper.jobs.v1`](../instruments/services/caliper-jobs-v1.md). The loader quarantines the instrument before the next `frame()` or at teardown. A `frame()` that already runs finishes. An in-process host permits restart after a throw, but not after a signal. | Fix the job function, then restart. On macOS and on Linux with Vulkan, select Restart for a new process. |
 | `crashed while restarting: {fault}` | The guarded `cleanup()` or `destroy()` of the old instance faulted during an in-process Restart. After a throw from `cleanup()`, a later Restart tries `destroy()` again. | Fix the teardown path. After a signal, restart the instrument host. |
 
-`{fault}` is the crash guard's description: a signal such as `SIGSEGV (invalid memory access)`, `C++ exception: <what()>`, or `C++ exception (non-std type)`. `{label}` is the label of the job. `{dlerror}`, `{manifest_filename}`, `{id}` and `{stamp_path}` name the OS loader message, the scanned manifest file, the manifest's `instrument.id` and the `.caliper-data.toml` file.
+`{fault}` is the crash guard description. On POSIX it reports a signal such as `SIGSEGV (invalid memory access)`, `SIGBUS (bad memory alignment/mapping)`, `SIGFPE (arithmetic fault)`, `SIGILL (illegal instruction)`, or `signal`. On Windows it reports `SEH exception 0x%08lX` for a structured exception. Both platforms report `C++ exception: <what()>` or `C++ exception (non-std type)` for a C++ throw. `{label}` is the job label. `{dlerror}`, `{manifest_filename}`, `{id}`, `{data_dir}`, and `{stamp_path}` name the OS loader message, the manifest file, `instrument.id`, the data folder, and `.caliper-data.toml`.
 
-On macOS, Restart starts a new instrument host after any of these faults. In an in-process host, Restart follows the exception and signal rules under [Loader Statuses](#loader-statuses).
+On macOS and on Linux with Vulkan, Restart starts a new instrument host after any of these faults. In an in-process host, Restart follows the exception and signal rules under [Loader Statuses](#loader-statuses).
 
 ### Process Messages
 
@@ -102,11 +103,14 @@ These messages describe the instrument host on macOS and on Linux with Vulkan. T
 | `The instrument process disconnected.` | The frame socket closed or failed while the app sent a request. | Select Restart. Report the fault if the instrument did not initiate the disconnect. |
 | `The instrument process was stopped.` | The person used Stop or `app.stop_instrument`. | Select Restart to open the instrument again. |
 | `The previous instrument process is still closing.` | The previous host for this instrument still needs cleanup. The Event Log records a refused launch from the Instruments list. The HTTP API can return this message with status `409`. | If the old host still runs, you can use Stop in the Inspector. Launch again after cleanup. |
+| `Waiting for instrument cleanup.` | `teardown()` started cleanup of the instrument host on Home or quit, and the row shows status `CLOSING`. | Wait for cleanup to finish, or use Stop in the Inspector if the instrument host stalls. |
+| `A job of the previous instance still runs.` | `restart()` ran while a background job from the previous in-process instance still runs. | Wait for the job to finish, then select Restart again. |
+| `The previous instrument is still closing.` | Caliper API receives a launch request while Caliper App still closes a previous instrument page, and returns HTTP `409` with `app.launch_refused`. | Wait for the previous instrument page to close, then send the launch request again. |
 
 !!! note
-    The Instruments section omits shadowed copies with the `Demo` tag. Other rows can show `CLOSING`, `REFUSED`, `FAILED`, `QUARANTINED` or `SHADOWED` in the Status column. When you select the row, the Inspector's Status field shows the exact `status_text` from the tables above, and **Launch** is disabled. On macOS, the Inspector offers **Restart** after process cleanup. An in-process host offers Restart after an exception or asks for a host restart after a signal.
+    The Instruments section omits shadowed copies with the `Demo` tag. Other rows can show `CLOSING`, `REFUSED`, `FAILED`, `QUARANTINED` or `SHADOWED` in the Status column. When you select the row, the Inspector's Status field shows the exact `status_text` from the tables above, and **Launch** is disabled. On macOS and on Linux with Vulkan, the Inspector offers **Restart** after process cleanup. An in-process host offers Restart after an exception or asks for a host restart after a signal.
 
-    The Event Log shows `launch failed` with the reason, `QUARANTINED`, `restart`, and `restart failed`. The landing screen reads the statuses every frame, so a quarantine during a session shows at once.
+    The Event Log shows `launch failed` with the reason, `QUARANTINED` or `REFUSED` on mid-frame exit, `restart`, and `restart failed`. The landing screen reads the statuses every frame, thus a status change during a session shows at once.
 
 ## Blueprint-Based Instruments
 
@@ -130,16 +134,19 @@ The loader makes only cheap checks when it lists a blueprint-based instrument, i
 | `blueprint file {blueprint} not found next to {manifest_filename}` | The file that `instrument.blueprint` names is not in the manifest's folder. | Put the blueprint beside its manifest, or correct `instrument.blueprint`. |
 | `blueprint file {blueprint} is a symbolic link; an instrument's blueprint is a regular file in its folder` | The blueprint is a symbolic link. The loader never follows a link, so a blueprint cannot lead out of its folder. | Replace the link with the file. |
 | `blueprint file {blueprint} is not a regular file` | The blueprint's name is a folder or another kind of file. | Put the blueprint file there. |
+| `blueprint file {blueprint} could not be read` | The loader could not read the blueprint file or its size. | Check file permissions on the blueprint file, then scan or launch again. |
 | `blueprint file {blueprint} is larger than 512 KiB` | The blueprint exceeds the blueprint format's limit. | Make the blueprint smaller. |
 | `blueprint file {blueprint} has no line caliper_blueprint = <version> before its first table` | No top-level `caliper_blueprint` key comes before the first table header. | Start the blueprint with `caliper_blueprint = 4`, as the builder writes it. |
 | `blueprint file {blueprint} has a caliper_blueprint that is not a decimal integer` | The value of the version line is not a decimal integer. | Write a decimal integer. |
 | `manifest is larger than 64 KiB` | A manifest one folder down, or in the workspace's folder, exceeds 64 KiB. | Shorten the manifest. |
 | `manifest has a dotted key of more than 32 parts` | Such a manifest has a dotted key of more than 32 parts. The loader refuses it before it parses the file. | Shorten the key. |
-| `{blueprint}:{line}:{column}: {code}: {message}` | The blueprint fails the full validation. The text is the blueprint library's first error, with its place, its stable code (such as `blueprint.unknown_source`) and its sentence. Without a known place it reads `{blueprint}: {code}: {message} (at {path})`. | Fix the blueprint as the message says. `caliper check <folder>` prints every error and warning. |
+| `{blueprint}:{line}:{column}: {code}: {message}` | The blueprint fails full validation. The text shows the first error with its place, stable code (such as `blueprint.unknown_source`), and sentence. If `column` is unknown, the text omits `:{column}`. Without a line, it reads `{blueprint}: {code}: {message} (at {path})`, or omits ` (at {path})` when `path` is empty. | Fix the blueprint as the message says. `caliper check <folder>` prints every error and warning. |
 
 `{blueprint}` is the blueprint file name. `{blueprint_version}` and `{host_version}` are blueprint format versions, and Caliper App reads version `4`. `{line}` and `{column}` count from 1.
 
-An instrument written as a blueprint that passes every check opens on the app blueprint page at launch ([Blueprint Page](../builder/workspace.md#blueprint-page)) and stays `ACTIVE` while the page shows it. `InstrumentLoader::launch()` loads C++ shared-library instruments only. For a blueprint, a direct call to `InstrumentLoader::launch()` checks the file only if the status is `READY`. The call returns false. A valid file keeps that status. If the file fails validation, the status changes to `FAILED`.
+An instrument written as a blueprint that passes every check opens on the app blueprint page at launch ([Blueprint Page](../builder/workspace.md#blueprint-page)) and stays `ACTIVE` while the page shows it. `InstrumentLoader::launch()` loads C++ shared-library instruments only.
+
+For a blueprint, a direct call to `InstrumentLoader::launch()` checks the file only if the status is `READY`, and it returns false. A valid file keeps that status. Its `status_text` is `An instrument written as a blueprint opens as a page, which this version of Caliper does not draw yet.` If the file fails validation, the status changes to `FAILED`.
 
 ## Renderer Refusals
 
@@ -147,10 +154,11 @@ Caliper has [no fallback renderer](../instruments/rendering.md#no-fallback-rende
 
 ### Renderer Selection
 
-`CALIPER_RENDERER=gl` requests the removed OpenGL renderer. `core_select_renderer()` checks this request before it selects the default renderer. If the build includes neither Metal nor Vulkan, no native renderer is available.
+`core_select_renderer()` checks an explicit renderer request first, then checks `CALIPER_RENDERER=gl` for the removed OpenGL renderer before it selects the default renderer. If the build includes neither Metal nor Vulkan, no native renderer is available.
 
 | Condition | Message After the Prefix |
 |---|---|
+| An explicit `CaliperRenderer` in `caliper_core_create` does not match the platform backend | `requested renderer not available on this platform` |
 | `CALIPER_RENDERER=gl` on Linux with Vulkan | `CALIPER_RENDERER=gl asks for the OpenGL renderer, which was removed; unset it to use Vulkan on Linux` |
 | `CALIPER_RENDERER=gl` on macOS, on Windows or in a build without a native renderer | `CALIPER_RENDERER=gl asks for the OpenGL renderer, which was removed; unset it, and Caliper draws with Metal on macOS and Vulkan on Windows` |
 | The build includes neither Metal nor Vulkan, and the request is not `gl`. | `this platform has no renderer: Caliper draws with Metal on macOS and Vulkan on Windows` |
