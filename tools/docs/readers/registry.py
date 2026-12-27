@@ -185,6 +185,21 @@ def test_settings(root, family):
     return Table(("Variable", "Value"), rows, [cache, tests, build], {"Variable", "Value"})
 
 
+def viewer_settings(root, family):
+    build = "web/wasm/CMakeLists.txt"
+    widget = "sdk/python/caliper/_widget.py"
+    options = _strip_cmake_comments((root / build).read_text(encoding="utf-8"))
+    entries = dict(re.findall(r"^\s*(-s[A-Z_]+)=(\S+)\s*$", options, re.M))
+    module = ast.parse((root / widget).read_text(encoding="utf-8"))
+    for node in module.body:
+        if isinstance(node, ast.ClassDef) and node.name == "CaliperWidget":
+            for field in node.body:
+                if isinstance(field, ast.Assign) and isinstance(field.targets[0], ast.Name):
+                    entries[field.targets[0].id] = ast.unparse(field.value)
+    columns = ("Setting", "Declaration")
+    return Table(columns, select(entries, family), [build, widget], columns)
+
+
 def inputs(root, pin):
     name, _, version = pin.partition("@")
     if not name.isidentifier() or not version.isdecimal():
@@ -259,6 +274,8 @@ def read(name: str, root: Path) -> Table:
         table = ui_guards(root, family)
     elif kind == "test-settings":
         table = test_settings(root, family)
+    elif kind == "viewer-settings":
+        table = viewer_settings(root, family)
     elif kind in ("codes", "cases"):
         table = codes(root, kind, family)
     elif kind in ("limits", "settings", "copies", "budgets"):

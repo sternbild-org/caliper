@@ -94,9 +94,17 @@ The native sender closes the connection with code 1008 if the peer floods it wit
 
 The server runs on macOS and the Linux aarch64 training build. It binds to `127.0.0.1`. Remote viewers connect through SSH port forwarding. MPS copies data after reduction on the device. CUDA copies data to the CPU for the snapshot.
 
-Browsers draw snapshots and run no model code or library instruments. The WebAssembly heap has a limit of 2,048 MiB. Browsers copy snapshots from WebAssembly memory to the browser GPU process. Tests run headless Chromium on SwiftShader and Apple GPUs at device pixel ratios of 1 and 2. Without WebGPU, the browser uses Canvas 2D.
+Browsers draw snapshots and run no model code or library instruments. Browsers copy snapshots from WebAssembly memory to the browser GPU process. Tests run headless Chromium on SwiftShader and Apple GPUs at device pixel ratios of 1 and 2. Without WebGPU, the browser uses Canvas 2D.
 
-A canvas with focus accepts pointer, wheel, keyboard and text input. It has no support for the clipboard, multi-touch or screen readers. The notebook traits `selection` and `data_view` use Jupyter messages to stay in sync between cells. Widget pickers use the live stream.
+<!-- BEGIN checked registry viewer-settings -sMAXIMUM_MEMORY data_view selection -->
+| Setting | Declaration | Effect |
+|---|---|---|
+| `-sMAXIMUM_MEMORY` | `2048MB` | Limits the WebAssembly heap to 2,048 MiB. |
+| `data_view` | `traitlets.Dict().tag(sync=True)` | The notebook and the browser exchange data views through Jupyter messages between cells. Widget pickers use the live stream. |
+| `selection` | `traitlets.Dict().tag(sync=True)` | The browser sends the latest selection through Jupyter messages. The kernel reads it between cells. |
+<!-- END checked registry viewer-settings -sMAXIMUM_MEMORY data_view selection -->
+
+A canvas with focus accepts pointer, wheel, keyboard and text input. It has no support for the clipboard, multi-touch or screen readers.
 
 One WebSocket delivers frames in order. A large snapshot delays subsequent frames. With one or two viewers, MPS kept 95.4 to 99.0 percent of the throughput of a control with the same commits. See [Platform and Memory](../development/platform-and-memory.md#live-streaming).
 
