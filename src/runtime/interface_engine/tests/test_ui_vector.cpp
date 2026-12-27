@@ -1188,6 +1188,43 @@ TEST_CASE("ui_vector: a stroke fills one batch of 49152 vertices exactly, and a 
     env.end_window();
 }
 
+TEST_CASE("ui_vector: a list with no vertex offset keeps the rectangles that 16-bit indices can address") {
+    // AllowVtxOffset clear -> clamps cleanly at <= 65535 vertices.
+    HeadlessVectorImGui env(false);
+    ImDrawList* dl = env.begin_window();
+    REQUIRE((dl->Flags & ImDrawListFlags_AllowVtxOffset) == 0);
+
+    caliper_ui::VectorSurface surface;
+    caliper_ui::VectorPointerScreen ptr;
+    surface.begin(dl, ImVec2(0, 0), ImVec2(1280, 720), ImVec2(0, 0), ptr);
+
+    const int vtx_before = dl->VtxBuffer.Size;
+    caliper_ui::FillOptions opts;
+    opts.anti_aliased = false;
+    // 20,000 non-AA rects = 80,000 attempted vertices (> 65,535).
+    for (int i = 0; i < 20000; ++i) {
+        surface.rect_filled(10.0f, 10.0f, 4.0f, 4.0f, IM_COL32(200, 220, 255, 255), opts);
+    }
+    CHECK_FALSE(surface.has_error());
+    CHECK(dl->_VtxCurrentIdx <= 65535u);
+    CHECK(dl->VtxBuffer.Size <= 65535);
+    CHECK(dl->VtxBuffer.Size >= 65000);
+    CHECK(surface.vertices_emitted() == static_cast<std::size_t>(dl->VtxBuffer.Size - vtx_before));
+
+    for (int c = 0; c < dl->CmdBuffer.Size; ++c) {
+        const ImDrawCmd& cmd = dl->CmdBuffer[c];
+        CHECK(cmd.VtxOffset == 0u);
+        REQUIRE(cmd.IdxOffset + cmd.ElemCount <= static_cast<unsigned int>(dl->IdxBuffer.Size));
+        for (unsigned int k = 0; k < cmd.ElemCount; ++k) {
+            const unsigned int idx = dl->IdxBuffer[static_cast<int>(cmd.IdxOffset + k)];
+            CHECK(idx < static_cast<unsigned int>(dl->VtxBuffer.Size));
+            CHECK(idx < 65536u);
+        }
+    }
+    surface.finish();
+    env.end_window();
+}
+
 TEST_CASE("ui_vector: text null context/font, empty quota, non-finite align, non-NUL slices, and UTF-8 / ImWchar") {
     const float nan_f = std::numeric_limits<float>::quiet_NaN();
     const float inf_f = std::numeric_limits<float>::infinity();
