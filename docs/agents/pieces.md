@@ -629,7 +629,7 @@ The 30 s is a hang guard and not a frame budget. It comes from the GPU watchdog 
 
 The draw runtime cannot stop a pass that runs on the GPU. A draw that goes over its frame budget records a warning in status and events while it keeps drawing. The warning clears when the frame time returns within the limit. A draw that the driver ended, a hung draw of a workspace or inline piece and a draw that passes its memory budget stop and release their objects. Other programs of the panel keep drawing, and the derive half keeps its own limits.
 
-<!-- by hand: No declaration maps draw conditions to results. The frame_ms comment and runtime disagree about warnings without a limit. -->
+<!-- by hand: See Draw::frame_ms in src/compute/programs/piece.h and the warning check in src/runtime/draw/draw_runtime.cpp. -->
 | Condition | Result |
 |---|---|
 | A program omits `frame_ms` and the median GPU time of its last three frames exceeds the measured interval between panel frames | `program.draw_over_time` warning |
@@ -689,9 +689,8 @@ A refusal gives a stable code. The table gives examples for pieces and their ins
 <!-- END checked registry cases src/compute/programs/pieces.h -->
 
 The [piece limits](../reference/piece-format.md#quantitative-limits) give the stride, size and count limits.
-The manifest check and the registry disagree about the reserved entry name.
 
-<!-- by hand: The registry assigns main to a different code than the manifest check. -->
+<!-- by hand: See program.entry_stage in registry/codes.toml and entry() in src/compute/programs/piece_checks.cpp. -->
 | Code in the Registry | Example | Manifest Result |
 |---|---|---|
 | `program.entry_stage` | An entry point of the wrong stage, none, or the name `main` | The manifest check returns `program.bad_pass` for `main`. |

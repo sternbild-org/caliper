@@ -598,7 +598,7 @@ The section `resource` is of dtype u8 and shape (B,), and B is exactly `count` t
 
 A version whose section would pass one frame travels as 2 to 32 RESOURCE parts. Each part holds the keys of the whole version and the key `split`. The parts go in order on one connection, and each part holds whole elements, without gap or overlap.
 
-<!-- by hand: The RESOURCE limit and the comments on split parts disagree. -->
+<!-- by hand: See CALIPER_NET_RESOURCE_MAX_PARTS and the RESOURCE description in sdk/c/include/caliper/live_net.h. -->
 | `split` key | Type | Meaning |
 |---|---|---|
 | `version` | integer | The sender's counter of versions in parts, from 0 to 2^53 − 1 |
