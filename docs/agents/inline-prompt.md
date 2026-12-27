@@ -56,15 +56,30 @@ Ask in chat hands the request, target, conversation so far, and preview diff to 
 
 Click **Agent** on the landing screen to open the Caliper AI settings. On any page, press **⌘,** on macOS or **Ctrl+,** on other platforms. In the inline prompt, click **Setup** when there is no provider or **Model** after a refusal. Click **Close** or press Esc to close the popup.
 
+<!-- by hand: No declaration defines the display and actions in settings. -->
 | Row | Content |
 |---|---|
 | Provider | The presets, one chosen. Shows Ollama detected and Use Ollama when local Ollama answers with no provider set up |
-| Base URL | Fixed text for Claude, OpenAI, Gemini, and OpenRouter. An editable field for Ollama, LM Studio, and Custom, with the tags Remote address, Unencrypted, and Invalid address |
+| Base URL | Fixed text or an editable field, with the tags Remote address, Unencrypted, and Invalid address |
 | Model | A text field, plus choices for the four Claude models or the server list after **List** (`caliper-agent probe --list-models`) |
 | Effort | Claude only: low, medium, high, xhigh, and max, supported by each of the four models |
 | Key | Set or Not set. A password field with Save, or Replace and Remove. Absent for Ollama and LM Studio, and for Custom before its address is valid |
 | Capabilities | Tool support, vision, and context length, each with its source (probe, server, known, preset, override, assumed). Yes, No, and Auto for user overrides (`caliper-agent probe --set`), and **Probe** (`--refresh`). Shows Context cache about N GB when a local server would allocate 4 GB or more |
 | Note | Shared GPU, while a live run attaches and the base URL is a loopback address |
+
+You can change the base URL for a local preset or Custom. The other presets use a fixed address.
+
+<!-- BEGIN generated schemas addresses -->
+| Preset | Local | Base URL |
+|---|---|---|
+| Claude | No | `https://api.anthropic.com` |
+| OpenAI | No | `https://api.openai.com/v1` |
+| Gemini | No | `https://generativelanguage.googleapis.com/v1beta/openai/` |
+| OpenRouter | No | `https://openrouter.ai/api/v1` |
+| Ollama | Yes | `http://localhost:11434/v1` |
+| LM Studio | Yes | `http://localhost:1234/v1` |
+| Custom | No | `Custom` |
+<!-- END generated schemas addresses -->
 
 The settings never display a key or read one back. They save and remove keys through the key store, and they clear the field text when you save or cancel. A hidden app uses an in-memory key store, thus it never touches the Keychain.
 

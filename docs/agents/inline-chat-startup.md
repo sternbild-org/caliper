@@ -31,15 +31,19 @@ The Claude key reaches the agent in `ANTHROPIC_API_KEY`. The key for an OpenAI-c
 
 Caliper AI and the key store share one preset table:
 
-| Id | Preset | Base URL | Key |
-|---|---|---|---|
-| `anthropic` | Claude | `https://api.anthropic.com`, fixed | Required, in `ANTHROPIC_API_KEY` |
-| `openai` | OpenAI | `https://api.openai.com/v1` | Required, in `CALIPER_MODEL_API_KEY` |
-| `gemini` | Gemini | `https://generativelanguage.googleapis.com/v1beta/openai/` | Required, in `CALIPER_MODEL_API_KEY` |
-| `openrouter` | OpenRouter | `https://openrouter.ai/api/v1` | Required, in `CALIPER_MODEL_API_KEY` |
-| `ollama` | Ollama | `http://localhost:11434/v1`, or another host with `--base-url` | None |
-| `lmstudio` | LM Studio | `http://localhost:1234/v1`, or another host with `--base-url` | None |
-| `custom` | Custom | `--base-url`, required | Optional, in `CALIPER_MODEL_API_KEY` |
+<!-- BEGIN generated schemas presets -->
+| Id | Preset | Base URL | Key | Environment Variable |
+|---|---|---|---|---|
+| `anthropic` | Claude | `https://api.anthropic.com` | Required | `ANTHROPIC_API_KEY` |
+| `openai` | OpenAI | `https://api.openai.com/v1` | Required | `CALIPER_MODEL_API_KEY` |
+| `gemini` | Gemini | `https://generativelanguage.googleapis.com/v1beta/openai/` | Required | `CALIPER_MODEL_API_KEY` |
+| `openrouter` | OpenRouter | `https://openrouter.ai/api/v1` | Required | `CALIPER_MODEL_API_KEY` |
+| `ollama` | Ollama | `http://localhost:11434/v1` | None | `None` |
+| `lmstudio` | LM Studio | `http://localhost:1234/v1` | None | `None` |
+| `custom` | Custom | `Custom` | Optional | `CALIPER_MODEL_API_KEY` |
+<!-- END generated schemas presets -->
+
+Custom requires `--base-url`. Use `--base-url` to change the default address for Ollama or LM Studio.
 
 Every base URL came from the documentation of its service or project on 15 November 2026. The table includes built-in presets and services that use the Custom preset. None of them ran live tests for this page.
 
@@ -122,10 +126,12 @@ A model without vision receives no image and no `panel.render`. For a chosen or 
 
 The OpenAI-compatible endpoint of Ollama accepts no context length. It ignores `options.num_ctx`, thus Ollama loads the model at its own default length. For a model with a large context window, the context cache alone can consume significant memory. The Ollama preset thus sends chat requests to the native Ollama `/api/chat` endpoint. Each request sets `options.num_ctx` and a `keep_alive` of 60 seconds. As a result, the model loads with that context length and unloads a minute after its last request. Model discovery still uses `/v1/models`. LM Studio, Custom and the other compatible presets use the OpenAI-compatible endpoint. The Anthropic preset uses its native API.
 
-| Role | Context Length (`num_ctx`) | Setting |
+<!-- BEGIN checked schemas context ollama -->
+| Role | Tokens | Setting |
 |---|---|---|
-| Caliper AI in its widget role (⌘K) | 32,768 tokens | Context length in Caliper AI settings (a cache override), or `--context-length` |
-| Caliper AI in its general role (side chat) | 81,920 tokens | `--context-length` on its command line |
+| `widget` | 32,768 | Caliper AI in its widget role (⌘K). Context length in Caliper AI settings (a cache override), or `--context-length` |
+| `general` | 81,920 | Caliper AI in its general role (side chat). `--context-length` on its command line |
+<!-- END checked schemas context ollama -->
 
 These defaults fit the first request of each role. The general role exposes the commands that pass the tool filter. Each tool result adds context.
 

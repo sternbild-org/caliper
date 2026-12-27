@@ -46,17 +46,19 @@ If the new file is absent at startup, the app can copy a valid size from `deskto
 
 ## Provider Choice
 
-Choose one of the presets under **Provider**. Each preset fills in the provider endpoint address.
+Choose a preset under **Provider**. You can change the address for Ollama and LM Studio. For Custom, enter the address yourself.
 
+<!-- BEGIN generated schemas providers -->
 | Preset | Base URL | Key |
 |---|---|---|
-| Claude | `https://api.anthropic.com`, fixed | A Claude key |
-| OpenAI | `https://api.openai.com/v1`, fixed | An OpenAI key |
-| Gemini | `https://generativelanguage.googleapis.com/v1beta/openai/`, fixed | A Gemini key |
-| OpenRouter | `https://openrouter.ai/api/v1`, fixed | An OpenRouter key |
-| Ollama | `http://localhost:11434/v1`, editable | None |
-| LM Studio | `http://localhost:1234/v1`, editable | None |
-| Custom | The address you type | Optional |
+| Claude | `https://api.anthropic.com` | Required |
+| OpenAI | `https://api.openai.com/v1` | Required |
+| Gemini | `https://generativelanguage.googleapis.com/v1beta/openai/` | Required |
+| OpenRouter | `https://openrouter.ai/api/v1` | Required |
+| Ollama | `http://localhost:11434/v1` | None |
+| LM Studio | `http://localhost:1234/v1` | None |
+| Custom | `Custom` | Optional |
+<!-- END generated schemas providers -->
 
 Claude always runs on the Anthropic endpoint, thus its native features, such as prompt cache support, stay available. The hosted presets lock their addresses, thus a key goes only to its own service. For any other server, use Custom.
 
@@ -97,15 +99,17 @@ Type the model id under **Model**, or choose one from the list under the field.
 
 - **Claude** offers four models. The default is Claude Haiku 5.5 at low effort. It answers fastest and costs least, and a widget request is a small change with full context.
 
-  | Model | Use |
-  |---|---|
-  | Claude Haiku 5.5 | The default: quick changes, fastest and lowest cost |
-  | Claude Sonnet 5.5 | Changes that require more judgment, still fast |
-  | Claude Opus 5.5 | Harder requests, slower and higher cost |
-  | Claude Fable 5.2 | The hardest requests, at the highest cost |
-
   **Effort** sets how much the model thinks before it acts: low (the default), medium, high, xhigh, or max. Higher effort runs slower and costs more.
 - **Other presets** have no default model. **List** asks the server for its models and shows them as choices when the server supports a list. A hosted service requires its key for this step.
+
+<!-- BEGIN checked schemas models anthropic -->
+| Model | Use |
+|---|---|
+| Claude Opus 5.5 | Harder requests, slower and higher cost |
+| Claude Sonnet 5.5 | Changes that require more judgment, still fast |
+| Claude Haiku 5.5 | Default for quick changes, fastest and lowest cost |
+| Claude Fable 5.2 | The hardest requests, at the highest cost |
+<!-- END checked schemas models anthropic -->
 
 Caliper AI has no review setting, because every change in its widget role appears as a preview for you to accept or reject.
 
