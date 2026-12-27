@@ -1,5 +1,5 @@
 #include "../guard_fixture.h"
-#include "core/platform/subprocess.h"
+#include "core/platform/child_process.h"
 #include "protocol/base/app_paths.h"
 #include "runtime/instrument_process/parent_watch.h"
 #include <csignal>
@@ -108,32 +108,38 @@ TEST_CASE("test program: a signal after an ended subcase" * doctest::skip()) {
 
 // The child is a new process and no fork. The long-test notice (test_notice.h) keeps a second thread in each
 // case, and in a fork of a program with threads TSan does not give a raised signal to its handler.
-// run_process also resets SIGTERM in the child. TSan sets SA_SIGINFO on each handler, and a child on macOS
-// inherits that flag. doctest then restores the default action with the flag, and TSan takes it for a handler
-// that does nothing.
+// start_child sets the default action of SIGTERM in the child (POSIX_SPAWN_SETSIGDEF). TSan sets SA_SIGINFO on
+// each handler, and a child on macOS inherits that flag with no such reset. doctest then restores the default
+// action with the flag, and TSan takes it for a handler that does nothing.
 TEST_CASE("test program: a signal after an ended subcase ends with the report of its case") {
-    caliper_builder::acp::SpawnOptions options;
-    options.argv = {caliper::executable_dir() + "/caliper_crash_guard_tests", "--no-skip",
-                    "--test-case=test program: a signal after an ended subcase"};
+    const auto output = caliper_test::unique_temp_path("caliper-signal-report");
+    caliper_runner::ChildSpec spec;
+    spec.program = caliper::executable_dir() + "/caliper_crash_guard_tests";
+    spec.args = {"--no-skip", "--test-case=test program: a signal after an ended subcase"};
+    spec.env = caliper_runner::current_environment();
+    spec.output = output.string();
     if constexpr (kThreadSanitizer) {
-        // The last check reads the reports of TSan from the child. The runtime reads UBSAN_OPTIONS after
-        // TSAN_OPTIONS, and each can name the output.
-        for (const char* name : {"TSAN_OPTIONS", "UBSAN_OPTIONS"}) {
-            const char* value = std::getenv(name);
-            options.env.push_back({name, std::string(value ? value : "") + ":log_path=stderr"});
-        }
+        // The last check reads the reports of TSan from the child. TSan writes to stderr by default, and each of
+        // these two variables can name a file in its place.
+        for (auto& [name, value] : spec.env)
+            if (name == "TSAN_OPTIONS" || name == "UBSAN_OPTIONS") value += ":log_path=stderr";
     }
-    caliper_builder::acp::RunLimits limits;
-    limits.timeout_ms = -1;
-    const auto child = caliper_builder::acp::run_process(options, limits);
-    INFO(child.out, child.err);
-    REQUIRE(child.status.signal == SIGTERM);
-    CHECK(child.out.find("TEST CASE:  test program: a signal after an ended subcase") != std::string::npos);
-    CHECK(child.out.find("SIGTERM") != std::string::npos);
+    std::string error;
+    const auto child = caliper_runner::start_child(spec, &error);
+    REQUIRE_MESSAGE(child, error);
+    std::int64_t code = 0;
+    REQUIRE(child->wait(&code));
+    std::ifstream file(output);
+    const std::string text{std::istreambuf_iterator<char>(file), {}};
+    std::filesystem::remove(output);
+    INFO(text);
+    REQUIRE(code == -SIGTERM);   // the negative number of the signal that ended the child
+    CHECK(text.find("TEST CASE:  test program: a signal after an ended subcase") != std::string::npos);
+    CHECK(text.find("SIGTERM") != std::string::npos);
     // The signal handler of doctest allocates memory for its report. TSan reports these calls and nothing else.
     const std::string warning = "WARNING: ThreadSanitizer: ";
-    for (size_t at = 0; (at = child.err.find(warning, at)) != std::string::npos; at += warning.size())
-        CHECK(child.err.substr(at + warning.size()).starts_with("signal-unsafe call inside of a signal"));
+    for (size_t at = 0; (at = text.find(warning, at)) != std::string::npos; at += warning.size())
+        CHECK(text.substr(at + warning.size()).starts_with("signal-unsafe call inside of a signal"));
 }
 
 TEST_CASE("guard: a host-internal job that faults still takes the process down") {
