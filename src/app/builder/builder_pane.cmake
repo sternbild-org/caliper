@@ -76,6 +76,7 @@ if(BUILD_TESTS AND TARGET doctest::doctest)
         ${_pane_dir}/tests/test_builder_pane.cpp
         ${_pane_dir}/tests/test_builder_pane_layout.cpp
         ${_pane_dir}/tests/test_builder_text.cpp
+        ${_pane_dir}/tests/test_builder_transforms.cpp
         ${_pane_dir}/tests/test_builder_shot.cpp)
     # caliper_catalog_providers (added later, with the same session library):
     # the metrics of a real MetricsStore in Sources, grouped by run.
@@ -97,6 +98,7 @@ if(BUILD_TESTS AND TARGET doctest::doctest)
     if(TARGET caliper AND NOT WIN32)
         # Exercise Open in browser with the app API. Its info endpoint uses the CLI.
         target_sources(caliper_builder_pane_tests PRIVATE ${_pane_dir}/tests/test_builder_app.cpp
+            ${_pane_dir}/tests/test_chromeless_blueprint.cpp
             ${CMAKE_SOURCE_DIR}/src/app/api/app_api.cpp)
         target_link_libraries(caliper_builder_pane_tests PRIVATE caliper_browser caliper_blueprint_page caliper_cli)
         if(APPLE)

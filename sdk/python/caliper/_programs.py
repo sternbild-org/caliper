@@ -11,7 +11,8 @@ The facade keeps the cadence (``design/gpu-programs.md``, Cadence) by feedback o
 clock. At each step it puts a mark on torch's queue (:class:`caliper._adapter.StepMarks`), which
 also gives the queued work to the GPU, and it reads the marks that completed without a wait. From
 their completion times it measures the base step time ``b`` over the second half of each cycle
-between two passes and the overhead ``D`` that a pass adds to the first half, and it runs the
+between two passes and the overhead ``D`` that a pass adds to the first half, without the pattern
+of a loop that does more work in some steps (:mod:`caliper._step_pattern`), and it runs the
 programs every
 ``N = ceil(D / (0.04 * b))`` steps, moved by bounded factors, at least ``N_MIN`` and at most the
 steps of ``CEILING_S`` seconds. In training runs, when even that ceiling costs more than the share,
@@ -44,11 +45,12 @@ colors, operators and programs) keeps to one budget. The checkpoint before a ste
 that step is a pass: N steps after the last one and something due, a program by its ``every`` or
 a view by its own rate. The view calls of a pass step take their snapshots, and its checkpoint
 closes them with one event and runs the programs with one wait. The overhead ``D`` of a pass is
-at least the training thread's own time in its view calls plus the sender thread's time until the
-next pass, and while views are attached the passes keep to ``VIEWS_SHARE`` instead of ``SHARE``,
-because the viewer's own work on the snapshots costs the run about as much again. While the views' own work in a pass is
-cheap enough that a pass every ``FLOOR_S`` stays inside the share by itself, they get such a pass
-of their own when the cadence is slower (the floor), which the cadence does not count.
+at least the training thread's own time in its view calls plus the sender thread's time for what
+the pass gave to it (:meth:`caliper._net_ring.NetRing.sending`), and while views are attached the
+passes keep to ``VIEWS_SHARE`` instead of ``SHARE``, because the viewer's own work on the snapshots
+costs the run about as much again. While the views' own work in a pass is cheap enough that a pass
+every ``FLOOR_S`` stays inside the share by itself, they get such a pass of their own when the
+cadence is slower (the floor), which the cadence does not count.
 :func:`views_stats` gives the cadence of the views for their status.
 
 THREADS. The wire path may call :func:`install`, :func:`remove` and :func:`status` from any
@@ -189,6 +191,7 @@ VIEWS_SHARE = 0.02      # the share while views are attached: the sender's and t
 N_MIN = 3               # a cycle keeps two steps without a pass, which the measurement needs
 BASE_SAMPLES = 9        # stretches without a pass in the median of the base step time b
 COST_SAMPLES = 8        # cycles in the trimmed mean of the overhead D
+PATTERN_STEPS = 500     # the last steps without a pass in which it looks for a pattern of the step times
 PACED_SAMPLES = 3       # passes before a paced run's N may rise: the smallest odd median that one
                         # slow pass cannot move
 CHANGE = 0.25           # N moves down only when it is more than this share above the wanted value

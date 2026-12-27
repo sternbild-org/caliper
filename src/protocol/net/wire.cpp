@@ -710,6 +710,7 @@ bool decode_frame(const uint8_t* buf, size_t n, Frame* out, FrameError* err) {
             const Json* dt = d.find("dtype");
             const Json* shape = d.find("shape");
             const Json* enc = d.find("encoding");
+            if (enc && enc->is_null()) enc = nullptr;   // a null optional key means the same as an absent one
             bool ok = name && name->is_string() && dt && dt->is_int() && (!enc || enc->is_int()) && shape &&
                       shape->is_array();
             if (ok)

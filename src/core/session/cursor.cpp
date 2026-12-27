@@ -8,7 +8,7 @@
 
 namespace caliper_builder {
 
-std::int64_t nearest_kept_step(const std::vector<std::int64_t>& all, std::int64_t step) {
+std::int64_t nearest_kept_step(const KeptSteps& all, std::int64_t step) {
     if (all.empty()) return step;
     const auto hi = std::lower_bound(all.begin(), all.end(), step);
     if (hi == all.end()) return all.back();
@@ -20,7 +20,7 @@ std::int64_t nearest_kept_step(const std::vector<std::int64_t>& all, std::int64_
     return down <= up ? below : *hi;
 }
 
-void cursor_set(const std::vector<std::int64_t>& kept, const CursorState& wanted, CursorState* cursor, double* play) {
+void cursor_set(const KeptSteps& kept, const CursorState& wanted, CursorState* cursor, double* play) {
     CursorState& c = *cursor;
     // Steps a second, 0.1 to 1,000, as at open (design/instrument-interface.md, the transport's `speed`).
     c.speed = std::clamp(std::isfinite(wanted.speed) ? wanted.speed : c.speed, 0.1, 1000.0);
@@ -36,7 +36,7 @@ void cursor_set(const std::vector<std::int64_t>& kept, const CursorState& wanted
     }
 }
 
-void cursor_step(const std::vector<std::int64_t>& all, std::int64_t count, CursorState* cursor, double* play) {
+void cursor_step(const KeptSteps& all, std::int64_t count, CursorState* cursor, double* play) {
     CursorState& c = *cursor;
     if (all.empty() || count == 0) return;
     const std::int64_t n = (std::int64_t)all.size();
