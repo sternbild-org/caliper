@@ -30,6 +30,7 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import pytest
+from _platform import posix_processes
 
 ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(ROOT / "sdk" / "python"))
@@ -1515,7 +1516,7 @@ def test_the_end_of_a_script_waits_for_details_in_progress(tmp_path, with_server
     pytest.importorskip("torch")
     if with_server and importlib.util.find_spec("caliper._netio") is None:
         pytest.importorskip("websockets")
-    if any(stops) and os.name != "posix":
+    if any(stops) and not posix_processes:
         pytest.skip("POSIX process signals")
     env = {
         **os.environ,

@@ -8,11 +8,13 @@ This section states the target design of the test suite, and the suite does not 
 
 ### Test Structure
 
-Tests follow the layers of [System Architecture](system-architecture.md#layers). A module keeps its unit tests in `src/<layer>/<module>/tests/`, and each module has one test target. Each registered device adapter is a module with tests in `src/compute/device/<name>/tests/`. Caliper CLI uses `src/cli/tests/` because the layer itself is the module. Packages and examples with their own build keep tests beside their sources. Rust also permits an inline `#[cfg(test)]` module because the compiler includes it only in the test build.
+Tests follow the layers of [System Architecture](system-architecture.md#layers). A module keeps its unit tests in `src/<layer>/<module>/tests/`, and each module has one test target. Each registered device adapter is a module with tests in `src/compute/device/<name>/tests/`. Caliper CLI uses `src/cli/tests/` because the layer itself is the module. Packages and examples with their own build keep tests beside their sources. Rust also permits an inline `#[cfg(test)]` module because the compiler includes it only in the test build. [Test Files](source-file-structure.md#test-files) gives the name and the scope of one test file.
 
 Tests that span modules use `tests/commands/`, `tests/interface/`, `tests/acceptance/` or `tests/install/`. No test file sits loose at the top of `tests/`. Shared fixtures, helpers and runners without cases go in `tests/support/`. A script that takes the source tree as its `--root` option is a check tool. It stays in a purpose folder under `tools/` when CTest runs it on this tree.
 
 Each module has its own test executable. Use the `module` label to run the module suites.
+
+The build sets `DOCTEST_CONFIG_USE_STD_HEADERS` for doctest in `cmake/Dependencies.cmake`, and doctest then includes the standard stream headers on each platform. A test can thus print each operand that has a stream operator, such as a `std::string_view`. A test file includes `<ostream>` only when the test itself uses a stream.
 
 ### Subjects of Tests
 
@@ -55,7 +57,7 @@ These rules apply to every test of the design, and a new or changed test keeps t
 - **No timed waits.** The support library offers no wait that takes a time. The only time guard is the job limit of CI.
 - **Shared fixtures.** Shared fixtures live only in `support/` under `tests/`.
 - **No repeats.** No test repeats another test. A new check extends the existing test of its behavior.
-- **Product code rules.** Tests follow the names, style and file shape rules of product code in [Code Conventions](code-conventions.md#file-shape-unused-code-and-repeated-code). A test file groups the tests for a cohesive area that a maintainer works on as a unit. Each test still proves one behavior.
+- **Product code rules.** Tests follow the names, style and file shape rules of product code in [Code Conventions](code-conventions.md#file-shape-unused-code-and-repeated-code). A unit test file proves one product file and has its name. A test of a behavior through a public interface or across files has the name of that behavior. [Test Files](source-file-structure.md#test-files) gives both rules. Each test still proves one behavior.
 - **Removal.** A change removes a case that proves none of the subjects, or that repeats another test. The pull request has one line for each removed case: the test that proves its subject, or what a person sees at the demo.
 - **Cheapest form.** A test takes the cheapest form that proves its subject: a unit test of the module, then a command-level test, then an app case that activates controls by name, then a pointer step.
 
@@ -116,7 +118,7 @@ These rules apply to every new and changed test, together with the [Design Rules
 
 The native CTest suites use `tests/`, `src/**/tests/`, `sdk/cpp/tests/` and `sdk/instrument/tests/`. The release preset selects the build directory for the full run.
 
-<!-- BEGIN checked build suite reference -->
+<!-- by hand: tests/CMakeLists.txt constructs test names in a loop. sdk/js/playwright.config.ts and web/playwright.config.ts pass testDir to defineConfig(). -->
 | Suite | Location | Command | Notes |
 |---|---|---|---|
 | Native CTest suites | `cmake-build-release/` | `ctest --preset release` | Runs doctest binaries and Caliper CLI checks across CTest labels. |
@@ -128,7 +130,6 @@ The native CTest suites use `tests/`, `src/**/tests/`, `sdk/cpp/tests/` and `sdk
 | GPU programs on Metal | `tests/commands/wgsl_host/` | `ctest --test-dir cmake-build-release -R '^caliper_wgsl_metal$'` | macOS with a Metal device. |
 | CUDA kernels on the processor | `tests/commands/wgsl_host/` | `ctest --test-dir cmake-build-release -R '^caliper_wgsl_host$'` | Linux only. Needs no GPU and no CUDA toolkit. |
 | CUDA kernels against Vulkan | `tests/commands/wgsl_host/` | `ctest --test-dir cmake-build-release -R '^caliper_wgsl_devices$'` | Linux with CUDA and Vulkan on one GPU. Needs `CALIPER_TEST_VULKAN_CUDA=ON`. |
-<!-- END checked build suite reference -->
 
 With `CALIPER_WITH_BUILDER=ON`, run `ctest --test-dir cmake-build-release -R '^builder_'` for the builder suites. Their sources are in `src/core/*/tests/`, `src/compute/programs/tests/` and `src/agent/*/tests/`.
 
@@ -202,7 +203,7 @@ On macOS, `tools/sanitizer-suppressions/tsan.txt` suppresses only documented fal
 
 ThreadSanitizer reports a race only in a run that takes the bad order of the threads. The other shards run each test once. The `stress` shard repeats the `live_session` suites for the network receiver and shared memory, and the `live` suites for the hidden app, to find intermittent races. The owner of a module with threads adds its label to `STRESS_LABELS` in `tools/sanitizers/sanitize.sh`.
 
-Static lock checks complement dynamic ThreadSanitizer runs on macOS. Targets in `CALIPER_THREAD_SAFETY_SOURCES` compile with Clang `-Wthread-safety` (`-Werror=thread-safety`), which checks `CALIPER_GUARDED_BY` and `CALIPER_REQUIRES` annotations at build time. The network receiver (`src/runtime/live/live_net_source.mm`) uses these annotations first, and [Thread Safety Annotations](code-conventions.md#thread-safety-annotations) explains the macros and limits.
+Static lock checks complement dynamic ThreadSanitizer runs on macOS. Targets in `CALIPER_THREAD_SAFETY_SOURCES` compile with Clang `-Wthread-safety` (`-Werror=thread-safety`), which checks `CALIPER_GUARDED_BY` and `CALIPER_REQUIRES` annotations at build time. The target `caliper_ui_vector` compiles with the same options, which check the thread role of the vector surface. The CTest entry `caliper_thread_role_use_without_check` proves that Clang refuses a guarded member with no check before it. The network receiver (`src/runtime/live/live_net_source.mm`) uses these annotations first, and [Thread Safety Annotations](code-conventions.md#thread-safety-annotations) explains the macros and limits.
 
 ### Offscreen Suites with the NVIDIA Driver
 
@@ -215,7 +216,7 @@ for kind in asan tsan; do
     cmake --build "cmake-build-$kind" --target caliper_builder_pane_tests caliper_alive_tests
 done
 
-VK_LOADER_DISABLE_DYNAMIC_LIBRARY_UNLOADING=1 DBUS_SYSTEM_BUS_ADDRESS=unix:path=/dev/null \
+DBUS_SYSTEM_BUS_ADDRESS=unix:path=/dev/null \
     ctest --test-dir cmake-build-asan --no-tests=error --output-on-failure -R "$suites"
 
 clang++ -shared -fPIC -O1 tools/sanitizer-suppressions/evidence/pthread_lookup.cpp \
@@ -226,7 +227,9 @@ LD_PRELOAD="$PWD/cmake-build-tsan/pthread_lookup.so" TSAN_OPTIONS=halt_on_error=
 
 The driver looks up `pthread_create` in the C library itself. ThreadSanitizer does not see the threads that the driver starts, and the process stops at the first allocation of such a thread. The preloaded library gives the driver the functions of the sanitizer. The driver then works, and ThreadSanitizer sees its threads.
 
-LeakSanitizer reports five allocations at the exit of each process that starts the driver, and the exit status is then 1. Two of them have their owner in a driver library that the Vulkan loader removed. The first variable keeps the libraries in the process. The driver does not release the other three, which belong to one message of the system bus. The second variable gives the process no system bus. A suppression entry is not necessary, and Caliper code has no part in these reports. `tools/sanitizer-suppressions/evidence/vulkan_driver.cpp` gives each report without Caliper.
+The driver does not release three allocations, which belong to one message of the system bus. LeakSanitizer reports them at the exit of each process that starts the driver, and the exit status is then 1. The variable gives the process no system bus. A suppression entry is not necessary, and Caliper code has no part in these reports.
+
+`tools/sanitizer-suppressions/evidence/vulkan_driver.cpp` gives each report without Caliper. That program also destroys its Vulkan instance, and the loader then removes the driver library. This gives two more reports, which these suites do not have, because Caliper keeps the instance.
 
 ## CTest Selection
 
@@ -561,14 +564,13 @@ CMake reads the interpreter paths and the path to the app from its cache. The ac
 
 The following values come from the CMake cache, CTest and the build workflow.
 
-<!-- BEGIN checked registry test-settings CALIPER_TEST_TIMEOUT_SCALE CALIPER_MATCH_REFERENCES HF_HUB_OFFLINE CALIPER_REQUIRE_PARITY_APP -->
+<!-- by hand: tests/CMakeLists.txt sets CALIPER_MATCH_REFERENCES in the ENVIRONMENT arguments of test rules. -->
 | Variable | Value | Effect |
 |---|---|---|
 | `CALIPER_TEST_TIMEOUT_SCALE` | `1` | Default factor for older waits that use `caliper_test::scaled_wait()`. The script `tools/sanitizers/sanitize.sh` sets it to `4`. See [Old Tests](#old-tests). |
 | `CALIPER_MATCH_REFERENCES` | `${CMAKE_SOURCE_DIR}/tests/support/match_references` | Sets the folder for saved reference images in match suites. |
 | `HF_HUB_OFFLINE` | `1` | Stops Hugging Face Hub downloads during offline interpretability tests. |
 | `CALIPER_REQUIRE_PARITY_APP` | `1` | Fails a comparison if the app output, a fixture or the WebAssembly views are absent. Without this variable, Playwright skips the comparison. |
-<!-- END checked registry test-settings CALIPER_TEST_TIMEOUT_SCALE CALIPER_MATCH_REFERENCES HF_HUB_OFFLINE CALIPER_REQUIRE_PARITY_APP -->
 
 The parity check applies to `draw_parity.spec.ts`, `session_page_parity.spec.ts`, `session_ui_parity.spec.ts` and `interp_pieces.spec.ts`.
 
@@ -811,7 +813,7 @@ The builder session in the app has its own entries. The entries that start the h
 
 An entry that needs the renderer of the hidden app checks the startup message for Metal on macOS and Vulkan on supported Linux builds (`tests/support/app_renderer.h`). It follows [GPU Tests](#gpu-tests) if the app reports no device. Other startup failures fail the test. A case that needs a tool of one platform does not start the app on the other platforms. It counts as not applicable there.
 
-<!-- BEGIN checked build builder test entries -->
+<!-- by hand: CMakeLists.txt builds _app_live_cases by platform and cmake/CaliperModuleTests.cmake constructs test names. -->
 | Entry | Coverage |
 |---|---|
 | `caliper_app_session, caliper_app_session_hidden` | The session in `src/app/builder/app_session.h`. The first uses a fake frame loop. The second runs a command script ([Workspace](../reference/cli.md#workspace)) that imports a CSV file, builds and saves a blueprint-based instrument and renders a panel, then checks the workspace and its journal. |
@@ -826,7 +828,6 @@ An entry that needs the renderer of the hidden app checks the startup message fo
 | `caliper_chat_tests, caliper_side_chat, caliper_side_chat_gpu, caliper_chat_pane, caliper_side_chat_app` | The chat suite checks the names of the chat states without a chat. The side chat suites check agent calls, approvals and access to the API. The hidden app checks the journal, undo, permission files and live sources while the frame thread draws. |
 | `caliper_builder_pane, caliper_builder_pane_gpu, caliper_builder_app` | The builder pane runs headless and offscreen with `caliper-builder-shot`. The hidden app checks project changes, browser access and API commands during draw. |
 | `caliper_approval_cards, caliper_approval_cards_app` | The approval cards (`src/app/builder/approval_cards.h`): Approve, Deny (`command.denied`), cancellation, conflict and destructive commands, then the same through the real `caliper-mcp` and `CALIPER_TEST_APPROVALS`. |
-<!-- END checked build builder test entries -->
 
 In `caliper_app_live_entropy`, a client checks the tensor shapes and reopens a saved instrument after another instrument starts. The client decodes the PNG files from `capture.frame` and `panel.render`. In `caliper_app_live_capture`, the capture for a script must show both views and leave the bars out. The case `caliper_app_live_second_stream` checks both replacement and refusal. After a refusal the catalog must still identify the first stream.
 
@@ -842,14 +843,13 @@ The driver waits for output lines, events and published state. It needs PyTorch,
 
 The hidden app takes the input of the test through `CALIPER_TEST_UI` and the decisions on cards through `CALIPER_TEST_APPROVALS`. The app reads both only with `--hidden`. The table lists the steps that the blueprint page adds to `CALIPER_TEST_UI`.
 
-<!-- BEGIN generated driver_grammar blueprint -->
+<!-- by hand: The step names and arguments come from the blueprint comment at line 35 of src/runtime/live/live_ui_driver.h. -->
 | Step | Meaning |
 |---|---|
 | `panel <id>` | wait until the open blueprint's scene panel &lt;id&gt; draws its live scene |
 | `pick_panel <id> <fx> <fy>` | a pick at the fraction (fx, fy) of the scene panel's content (BlueprintPage::pick_scene), once the panel draws its live scene |
 | `held [<kind>]` | wait until a call of events.wait waits on the event ring (a long poll), with a kind one whose filter takes events of that kind |
 | `drag_panel <id> <fx0> <fy0> <fx1> <fy1> <frames> [left|right|middle] [stale]` | once the panel draws its scene, a drag with that button (left without one) across its content from (fx0, fy0) to (fx1, fy1), fractions of it, one move each frame for &lt;frames&gt; frames; each frame logs the time since the frame before and what the panel drew: "drag &lt;k&gt; ms &lt;time&gt; &lt;the probe of scene_probe&gt;". With `stale`, as a window that got no cursor moves before the press: the pointer was last seen at (fx1, fy1), and the press at (fx0, fy0) comes through the platform's callback (platform_button) |
-<!-- END generated driver_grammar blueprint -->
 
 For example, `pick_panel <id> 0.5 0.5` requests a pick at the center of the scene panel's content.
 
@@ -877,7 +877,7 @@ The entry has the labels `gpu_programs` and `acceptance`. It needs NumPy, the na
 
 Pieces have tests at several levels. Each refusal that [Pieces](../agents/pieces.md#refusals) lists has a case at the level of the runtime that gives it.
 
-<!-- BEGIN checked build graphics test entries -->
+<!-- by hand: src/core/CMakeLists.txt constructs module test names. CMakeLists.txt, tests/CMakeLists.txt and tests/runtime.cmake register the graphics tests. -->
 | Level | Entry | Coverage |
 |---|---|---|
 | Builder | `builder_programs, builder_blueprint, builder_commands, builder_session, builder_mcp, caliper_piece_commands_tests` | The names, files, imports, hash and layouts of a piece, the manifest checks with one case for each code, the composers of both halves, the codec and validator of the blueprint, the piece commands with their pins and undo steps, the command table, and the resources of `caliper://library/` (`src/compute/programs/tests/`, `tests/commands/test_piece_commands.cpp`) |
@@ -887,7 +887,6 @@ Pieces have tests at several levels. Each refusal that [Pieces](../agents/pieces
 | Library piece | `caliper_points_match` | The piece `points@1` against saved Metal images and original pick identities, including the live points view depth cues (`tests/interface/points_match/`) |
 | Host | `caliper_blueprint_runtime, caliper_blueprint_runtime_gpu` | The `programs` cases: the item map gives the fields and the index of an item and refuses an item past the count, the text table gives a label at each valid anchor, and a piece in a scene panel is picked at its pixel, writes a select state and places its labels |
 | Python | `sdk/python/tests/test_programs_pieces.py` | The facade of the script: an instance installs, the derive half runs and publishes RESOURCE, a draw half relays to a viewer, the backlog of RESOURCE frames stays bounded, a viewer gets the first chunk of a pass with the pass or skips the pass, a version above 8 MiB goes in parts that come back whole, each part only while the viewer's queue has room, a piece that publishes 64 MiB at every pass keeps its overhead share, and a pass above 128 MiB per buffer, 256 MiB per texture or 512 MiB in total stops the program with `program.resource_too_large` |
-<!-- END checked build graphics test entries -->
 
 The wire frames have golden files and codec tests in all three languages, as [Wire Golden Frames](#wire-golden-frames) describes. The folder `tests/support/fixtures/wire_v3/v3_2` holds the frames of PROGRAM for an instance of a piece and of RESOURCE, and the invalid frames that each codec refuses.
 
@@ -1217,13 +1216,13 @@ Two programs of that file run only on Linux. WGSL leaves the words of `defined.n
 
 The Linux suite also generates one program for each ordered pair of six integer operators. It prints the seed for repeat runs. Each program runs on the processor with the sanitizers, on CUDA and on Vulkan. All bits of the three results must agree.
 
-`caliper_wgsl_devices` runs the same programs and inputs on a GPU, once as CUDA kernels and once through Vulkan. The script is `tests/commands/wgsl_host/devices.py`, and the program `devices.cpp` in the same folder uses the graphics layer for both backends. The program writes a pattern to 64 bytes behind each buffer and checks it after each run. The kernels must also give the results of `expected.json` and must not change an input.
+`caliper_wgsl_devices` runs the same programs and inputs on a GPU, once as CUDA kernels and once through Vulkan. The script is `tests/commands/wgsl_host/devices.py`, and the program `devices.cpp` in the same folder uses the graphics layer for both backends. The program writes a pattern to 64 bytes behind each buffer and checks it after each run. Both backends must also give the results of `expected.json`, and the kernels must not change an input.
 
-Integers must have equal bytes. Numbers of the type `f32` follow the accuracy that WGSL permits:
+Integers must have equal bytes. The script reads the type of each word from the SPIR-V of the program, and the list `F32_BITS` names the buffers that hold the bits of an `f32` in integer words. Numbers of the type `f32` follow the accuracy that WGSL permits:
 
 - Two values can differ by five units in the last place, because WGSL permits an error of 2.5 units in each division.
 - Two values can differ by 2^-11, the permitted error of `sin` and `cos`.
-- A value below the normal range is equal to zero. The depth piece tests such a value against zero, thus its inputs hold none.
+- A value below the normal range is equal to zero. A program can test such a value, and then both results are correct. Thus the inputs hold no `f32` below the normal range.
 - Two NaN values are equal.
 
 The items of a program with `atomicAdd` are a set, because that function gives their places in any order. Five kernels of the set have no Vulkan result. The compiler of the NVIDIA driver ends the process on `surface-derive`, and the SPIR-V writer refuses `bounds.atomic_output` and `bounds.atomic_exchange`. The program `defined.groups` has 128 threads on its third axis, and Vulkan on this GPU permits 64. WGSL leaves the words of `defined.not_a_number` open. The test compares these five kernels with their host form, which is the same text on the processor, by the same rule.

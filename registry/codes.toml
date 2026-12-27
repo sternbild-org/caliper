@@ -210,7 +210,7 @@ status = "active"
 copies = [
     { file = "src/core/session/resolve.cpp", pattern = '\bcaliper_codes::kPrefixLoader\b' },
     { file = "src/runtime/blueprint_runtime/blueprint_prepare.cpp", pattern = '\bcaliper_codes::kPrefixLoader\b' },
-    { file = "src/app/builder/builder_pane_draw.cpp", pattern = '\bcaliper_codes::kPrefixLoader\b' },
+    { file = "src/app/builder/builder_palette.cpp", pattern = '\bcaliper_codes::kPrefixLoader\b' },
 ]
 
 [prefixes.mcp]
@@ -355,6 +355,13 @@ source = "src/core/loaders/tensor.cpp"
 status = "active"
 copies = []
 
+[prefixes.thread]
+title = "Thread Ownership"
+summary = "An object that belongs to one thread emits this code when another thread calls it."
+source = "src/protocol/base/thread_role.cpp"
+status = "active"
+copies = []
+
 [prefixes.transform]
 title = "Tensor Transforms"
 summary = "The tensor transform evaluator emits these codes for invalid slice, reduce, and normalise arguments or bounds."
@@ -395,7 +402,7 @@ copies = [
 "caliper.net" = "Python logger and pump thread name for the Caliper Net wire protocol in sdk/python/caliper/_net.py."
 "caliper.programs" = "Python worker thread name for GPU program execution in sdk/python/caliper/_net_programs.py."
 "caliper.publish" = "Python worker thread name for shared-memory publication in sdk/python/caliper/_ring.py."
-"caliper.render" = "Render thread and heartbeat view name in sdk/python/src/_native.mm."
+"caliper.render" = "Render thread name in sdk/python/src/render_owner_mac.mm and panel name in sdk/python/src/heartbeat_panel.h."
 "caliper.stop" = "Built-in run action name for managed run stop requests in model_runner.cpp and _managed.py."
 "caliper.texture" = "WebGPU bind group layout label for texture views in src/runtime/renderer/webgpu_renderer.cpp."
 "caliper.train" = "Python worker thread name for in-process training loops in sdk/python/caliper/_inproc.py."
@@ -416,8 +423,8 @@ copies = [
 "probe.images" = "Published probe image tensor name in sdk/python/caliper/examples/mnist.py."
 "probe.labels" = "Published probe label tensor name in sdk/python/caliper/examples/mnist.py."
 "probe.logits" = "Published probe logit tensor name in sdk/python/caliper/examples/mnist.py."
-"scene.lines" = "Luau UI API function name passed to option-parser error messages in src/runtime/interface_engine/ui_vm_graphics.cpp."
-"scene.points" = "Luau UI API function name passed to option-parser error messages in src/runtime/interface_engine/ui_vm_graphics.cpp."
+"scene.lines" = "Luau UI API function name passed to option-parser error messages in src/runtime/interface_engine/ui_scene_library.cpp."
+"scene.points" = "Luau UI API function name passed to option-parser error messages in src/runtime/interface_engine/ui_scene_library.cpp."
 
 # ---------------------------------------------------------------------------
 # Codes
@@ -934,26 +941,26 @@ copies = [
 
 [entries."blueprint.lint_partial_frame"]
 summary = "A view cannot retain a complete frame behind its source gate."
-source = "src/runtime/blueprint_runtime/blueprint_offscreen.cpp"
+source = "src/runtime/blueprint_runtime/blueprint_check.cpp"
 status = "active"
 copies = [
-    { file = "src/runtime/blueprint_runtime/blueprint_offscreen.cpp", pattern = '\bcaliper_codes::kBlueprintLintPartialFrame\b' },
+    { file = "src/runtime/blueprint_runtime/blueprint_check.cpp", pattern = '\bcaliper_codes::kBlueprintLintPartialFrame\b' },
 ]
 
 [entries."blueprint.lint_broken_link"]
 summary = "A replayed gesture changed linked state, pick, or cursor data, but no linked sibling panel updated its pixels in that frame."
-source = "src/runtime/blueprint_runtime/blueprint_offscreen.cpp"
+source = "src/runtime/blueprint_runtime/blueprint_check_result.cpp"
 status = "active"
 copies = [
-    { file = "src/runtime/blueprint_runtime/blueprint_offscreen.cpp", pattern = '\bcaliper_codes::kBlueprintLintBrokenLink\b' },
+    { file = "src/runtime/blueprint_runtime/blueprint_check_result.cpp", pattern = '\bcaliper_codes::kBlueprintLintBrokenLink\b' },
 ]
 
 [entries."blueprint.lint_empty_render"]
 summary = "Offscreen panel rendering produced a blank panel content area with no visible primitives or pixel contrast."
-source = "src/runtime/blueprint_runtime/blueprint_offscreen.cpp"
+source = "src/runtime/blueprint_runtime/blueprint_check.cpp"
 status = "active"
 copies = [
-    { file = "src/runtime/blueprint_runtime/blueprint_offscreen.cpp", pattern = '\bcaliper_codes::kBlueprintLintEmptyRender\b' },
+    { file = "src/runtime/blueprint_runtime/blueprint_check.cpp", pattern = '\bcaliper_codes::kBlueprintLintEmptyRender\b' },
 ]
 
 [entries."blueprint.lint_no_continuous_link"]
@@ -1330,14 +1337,15 @@ source = "src/app/builder/builder_pane.cpp"
 status = "active"
 copies = [
     { file = "src/app/builder/builder_pane.cpp", pattern = '\bcaliper_codes::kBuilderNoSource\b' },
+    { file = "src/app/builder/builder_drop.cpp", pattern = '\bcaliper_codes::kBuilderNoSource\b' },
 ]
 
 [entries."builder.no_target"]
 summary = "A drag-and-drop gesture in the builder pane ends without a valid drop target."
-source = "src/app/builder/builder_pane.cpp"
+source = "src/app/builder/builder_drop.cpp"
 status = "active"
 copies = [
-    { file = "src/app/builder/builder_pane.cpp", pattern = '\bcaliper_codes::kBuilderNoTarget\b' },
+    { file = "src/app/builder/builder_drop.cpp", pattern = '\bcaliper_codes::kBuilderNoTarget\b' },
 ]
 
 [entries."builder.nothing"]
@@ -1346,6 +1354,7 @@ source = "src/app/builder/builder_pane.cpp"
 status = "active"
 copies = [
     { file = "src/app/builder/builder_pane.cpp", pattern = '\bcaliper_codes::kBuilderNothing\b' },
+    { file = "src/app/builder/builder_drop.cpp", pattern = '\bcaliper_codes::kBuilderNothing\b' },
 ]
 
 # --- bundle.* ---
@@ -2590,7 +2599,8 @@ source = "src/core/session/blueprint_edit.cpp"
 status = "active"
 copies = [
     { file = "src/core/session/blueprint_edit.cpp", pattern = '\bcaliper_codes::kLayoutInvalid\b' },
-    { file = "src/app/builder/builder_pane.cpp", pattern = '\bcaliper_codes::kLayoutInvalid\b' },
+    { file = "src/app/builder/builder_properties.cpp", pattern = '\bcaliper_codes::kLayoutInvalid\b' },
+    { file = "src/app/builder/builder_drop.cpp", pattern = '\bcaliper_codes::kLayoutInvalid\b' },
 ]
 
 [entries."layout.locked"]
@@ -2607,7 +2617,7 @@ source = "src/core/session/blueprint_edit.cpp"
 status = "active"
 copies = [
     { file = "src/core/session/blueprint_edit.cpp", pattern = '\bcaliper_codes::kLayoutSamePanel\b' },
-    { file = "src/app/builder/builder_pane.cpp", pattern = '\bcaliper_codes::kLayoutSamePanel\b' },
+    { file = "src/app/builder/builder_drop.cpp", pattern = '\bcaliper_codes::kLayoutSamePanel\b' },
 ]
 
 # --- loader.* ---
@@ -3222,7 +3232,7 @@ source = "src/compute/programs/pieces.h"
 status = "active"
 copies = [
     { file = "src/compute/programs/pieces.h", pattern = '\bcaliper_codes::kPieceBadBinding\b' },
-    { file = "src/app/builder/builder_pane.cpp", pattern = '\bcaliper_codes::kPieceBadBinding\b' },
+    { file = "src/app/builder/builder_drop.cpp", pattern = '\bcaliper_codes::kPieceBadBinding\b' },
     { file = "src/compute/producer/producer_runtime.inc", pattern = '\bcaliper_codes::kPieceBadBinding\b' },
     { file = "sdk/python/caliper/_programs_pieces.py", pattern = '\bPIECE_BAD_BINDING\b' },
 ]
@@ -3325,7 +3335,7 @@ copies = [
 
 [entries."piece.ui_check_timeout"]
 summary = "Former refusal when the Luau static type check exceeded the removed 0.5 s module time limit."
-source = "src/runtime/interface_engine/ui_vm.cpp"
+source = "src/runtime/interface_engine/ui_piece_check.cpp"
 status = "retired"
 replaced_by = "piece.ui_type_error"
 copies = []
@@ -3368,10 +3378,10 @@ copies = [
 
 [entries."piece.ui_lint_slow_frame"]
 summary = "A UI panel or control frame exceeded its 16 ms quality budget (or declared frame_ms). The frame still draws."
-source = "src/runtime/blueprint_runtime/blueprint_offscreen.cpp"
+source = "src/runtime/blueprint_runtime/blueprint_check.cpp"
 status = "active"
 copies = [
-    { file = "src/runtime/blueprint_runtime/blueprint_offscreen.cpp", pattern = '\bcaliper_codes::kPieceUiLintSlowFrame\b' },
+    { file = "src/runtime/blueprint_runtime/blueprint_check.cpp", pattern = '\bcaliper_codes::kPieceUiLintSlowFrame\b' },
     { file = "src/core/session/session_blueprint.cpp", pattern = '\bcaliper_codes::kPieceUiLintSlowFrame\b' },
     { file = "src/compute/programs/pieces.h", pattern = '\bcaliper_codes::kPieceUiLintSlowFrame\b' },
 ]
@@ -3387,19 +3397,19 @@ copies = [
 
 [entries."piece.ui_lint_text_clipped"]
 summary = "Rendered text in a UI panel extends past its active clip rectangle beyond the antialiasing tolerance."
-source = "src/runtime/blueprint_runtime/blueprint_offscreen.cpp"
+source = "src/runtime/blueprint_runtime/blueprint_check_result.cpp"
 status = "active"
 copies = [
-    { file = "src/runtime/blueprint_runtime/blueprint_offscreen.cpp", pattern = '\bcaliper_codes::kPieceUiLintTextClipped\b' },
+    { file = "src/runtime/blueprint_runtime/blueprint_check_result.cpp", pattern = '\bcaliper_codes::kPieceUiLintTextClipped\b' },
     { file = "src/compute/programs/pieces.h", pattern = '\bcaliper_codes::kPieceUiLintTextClipped\b' },
 ]
 
 [entries."piece.ui_lint_text_overlap"]
 summary = "Two distinct rendered text items in a UI panel collide with overlapping bounding boxes."
-source = "src/runtime/blueprint_runtime/blueprint_offscreen.cpp"
+source = "src/runtime/blueprint_runtime/blueprint_check_result.cpp"
 status = "active"
 copies = [
-    { file = "src/runtime/blueprint_runtime/blueprint_offscreen.cpp", pattern = '\bcaliper_codes::kPieceUiLintTextOverlap\b' },
+    { file = "src/runtime/blueprint_runtime/blueprint_check_result.cpp", pattern = '\bcaliper_codes::kPieceUiLintTextOverlap\b' },
     { file = "src/compute/programs/pieces.h", pattern = '\bcaliper_codes::kPieceUiLintTextOverlap\b' },
 ]
 
@@ -3414,19 +3424,19 @@ copies = [
 
 [entries."piece.ui_parse_error"]
 summary = "A `ui.luau` script exceeds the 256 KiB cap, fails Luau parsing or compilation, or uses `--!nocheck`, `--!nonstrict`, or `type function`."
-source = "src/runtime/interface_engine/ui_vm.cpp"
+source = "src/runtime/interface_engine/ui_piece_check.cpp"
 status = "active"
 copies = [
-    { file = "src/runtime/interface_engine/ui_vm.cpp", pattern = '\bcaliper_codes::kPieceUiParseError\b' },
+    { file = "src/runtime/interface_engine/ui_piece_check.cpp", pattern = '\bcaliper_codes::kPieceUiParseError\b' },
     { file = "src/compute/programs/pieces.h", pattern = '\bcaliper_codes::kPieceUiParseError\b' },
 ]
 
 [entries."piece.ui_type_error"]
 summary = "A `ui.luau` script fails Luau strict static type checking against the built-in Caliper UI declarations."
-source = "src/runtime/interface_engine/ui_vm.cpp"
+source = "src/runtime/interface_engine/ui_piece_check.cpp"
 status = "active"
 copies = [
-    { file = "src/runtime/interface_engine/ui_vm.cpp", pattern = '\bcaliper_codes::kPieceUiTypeError\b' },
+    { file = "src/runtime/interface_engine/ui_piece_check.cpp", pattern = '\bcaliper_codes::kPieceUiTypeError\b' },
     { file = "src/compute/programs/pieces.h", pattern = '\bcaliper_codes::kPieceUiTypeError\b' },
 ]
 
@@ -3683,7 +3693,7 @@ source = "src/compute/programs/sandbox.h"
 status = "active"
 copies = [
     { file = "src/compute/programs/sandbox.h", pattern = '\bcaliper_codes::kProgramBadTarget\b' },
-    { file = "src/app/builder/builder_pane.cpp", pattern = '\bcaliper_codes::kProgramBadTarget\b' },
+    { file = "src/app/builder/builder_drop.cpp", pattern = '\bcaliper_codes::kProgramBadTarget\b' },
     { file = "sdk/python/caliper/_programs.py", pattern = '\bPROGRAM_BAD_TARGET\b' },
 ]
 
@@ -4044,7 +4054,7 @@ copies = [
 ]
 
 [entries."program.unavailable"]
-summary = "The producer GPU program runtime is closed, unsupported on this platform, or not announced, or the CUDA run-time compiler is absent."
+summary = "The producer runtime is closed, unsupported or unannounced. A required native module or the CUDA run-time compiler can also fail to load."
 source = "src/compute/programs/sandbox.h"
 status = "active"
 copies = [
@@ -4634,7 +4644,7 @@ source = "src/core/session/blueprint_edit.cpp"
 status = "active"
 copies = [
     { file = "src/core/session/blueprint_edit.cpp", pattern = '\bcaliper_codes::kSourceInUse\b' },
-    { file = "src/app/builder/builder_pane.cpp", pattern = '\bcaliper_codes::kSourceInUse\b' },
+    { file = "src/app/builder/builder_properties.cpp", pattern = '\bcaliper_codes::kSourceInUse\b' },
 ]
 
 [entries."source.not_found"]
@@ -4728,6 +4738,16 @@ source = "src/core/loaders/tensor.cpp"
 status = "active"
 copies = [
     { file = "src/core/loaders/tensor.cpp", pattern = '\bcaliper_codes::kTensorTooLarge\b' },
+]
+
+# --- thread.* ---
+
+[entries."thread.not_owner"]
+summary = "A thread calls an object that belongs to another thread. The first call gave the object its thread."
+source = "src/protocol/base/thread_role.cpp"
+status = "active"
+copies = [
+    { file = "src/protocol/base/thread_role.cpp", pattern = '\bcaliper_codes::kThreadNotOwner\b' },
 ]
 
 # --- transform.* ---
@@ -4841,9 +4861,9 @@ copies = [
 
 [entries."piece.ui_lint_heap_growth"]
 summary = "Post-GC heap increases at each steady-state sample beyond the live-heap allowance."
-source = "src/runtime/blueprint_runtime/blueprint_offscreen.cpp"
+source = "src/runtime/blueprint_runtime/blueprint_check.cpp"
 status = "active"
 copies = [
-    { file = "src/runtime/blueprint_runtime/blueprint_offscreen.cpp", pattern = '\bcaliper_codes::kPieceUiLintHeapGrowth\b' },
+    { file = "src/runtime/blueprint_runtime/blueprint_check.cpp", pattern = '\bcaliper_codes::kPieceUiLintHeapGrowth\b' },
     { file = "src/compute/programs/pieces.h", pattern = '\bcaliper_codes::kPieceUiLintHeapGrowth\b' },
 ]

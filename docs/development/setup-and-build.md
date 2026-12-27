@@ -40,7 +40,7 @@ Language, shader, and browser builds require extra toolchains beside the C++ com
 
 Python 3.12 or later (`pyproject.toml`) and `uv` run Python tests, build scripts, reference generators, and documentation checks. Node.js (CI uses Node 26 in `.github/workflows/web.yml`) and `npm` build `sdk/js/` and `web/` with `esbuild` 0.28.2, TypeScript 7.0.2, and Playwright 1.65.0 (`sdk/js/package.json` and the root `package.json`). Emscripten `6.0.13` (`web/wasm/emscripten-version.txt`) compiles the WebAssembly views under `web/wasm/`.
 
-<!-- BEGIN checked build toolchains -->
+<!-- by hand: The CMake minimum comes from cmake_minimum_required() in CMakeLists.txt. -->
 | Tool or Runtime | Minimum or Pin | Scope |
 |---|---|---|
 | CMake | `3.20` | Caliper App, Caliper SDK, headless builder, and Caliper Py extensions. `CMakeLists.txt` declares the minimum. |
@@ -48,7 +48,6 @@ Python 3.12 or later (`pyproject.toml`) and `uv` run Python tests, build scripts
 | Node.js | `26` | Caliper JS bundles and Playwright suites use `npm`. `.github/workflows/web.yml` pins Node.js in CI. |
 | Emscripten | `6.0.13` | WebAssembly views for Caliper JS. `web/wasm/emscripten-version.txt` holds the pin. |
 | LibTorch | `2.5.1` | Instruments and torch adapter tests. `cmake/Dependencies.cmake` and `registry/versions.toml` hold the pin. |
-<!-- END checked build toolchains -->
 
 <!-- by hand: This comparison combines tool choices with platform and workflow requirements. -->
 | Tool or Runtime | Minimum or Pin | Scope |
@@ -110,7 +109,6 @@ The tables show the declared defaults and initial cache values. Preset settings,
 |---|---|---|
 | `CALIPER_STATIC_CRT` | `OFF` | Uses MSVC `/MT` instead of the default dynamic `/MD` runtime |
 | `USE_CUDA` | `ON` | Enables CUDA support when a toolkit exists (turns `OFF` otherwise) |
-| `USE_MPS` | `ON, OFF` | Enables Apple Silicon MPS support. Defaults to `ON` on macOS with Metal. |
 | `BUILD_TESTS` | `OFF` | Registers the doctest, Python, and boundary suites in CTest. The presets set it to `ON`. |
 | `CALIPER_WITH_TORCH` | `ON` | Resolves LibTorch 2.5.1 for instruments, Caliper SDK metadata, and Torch tests by default. The `release-notorch` preset sets it to `OFF`. |
 | `CALIPER_BUILD_INSTRUMENTS` | `OFF` | Builds `examples/hello_world` and (with LibTorch) `examples/mnist` in the core tree |
@@ -118,29 +116,44 @@ The tables show the declared defaults and initial cache values. Preset settings,
 | `CALIPER_BUILD_EXAMPLES` | `ON` | Builds `examples/embed_host` |
 | `CALIPER_BUILD_PYTHON` | `OFF` | Builds the nanobind Caliper Py extensions under `sdk/python/` |
 | `CALIPER_PACKAGE_BUILD` | `OFF` | Omits local source and build-tree fallback paths for distributable packages |
-| `CALIPER_WITH_BUILDER` | `${_caliper_builder_default}` | Builds `src/core/`, Caliper MCP (`caliper-mcp`), builder UI, and DuckDB `json` extension. Defaults to `OFF` on Windows and `ON` elsewhere. |
 | `CALIPER_WGSL_DOWNLOAD` | `OFF` | Downloads the SHA-256 pinned `caliper_wgsl` archive from `CALIPER_WGSL_URL` |
 | `CALIPER_WGSL_FROM_SOURCE` | `OFF` | Builds `caliper_wgsl` with `cargo` via `src/compute/wgsl/build_library.py`. The presets set it to `ON`. |
 <!-- END checked build options -->
+
+The next two defaults depend on the platform.
+
+<!-- by hand: CMakeLists.txt sets USE_MPS and _caliper_builder_default inside platform conditions. -->
+| Option | Declared Default | Effect |
+|---|---|---|
+| `USE_MPS` | `ON, OFF` | Enables Apple Silicon MPS support. Defaults to `ON` on macOS with Metal. |
+| `CALIPER_WITH_BUILDER` | `${_caliper_builder_default}` | Builds `src/core/`, Caliper MCP (`caliper-mcp`), builder UI, and DuckDB `json` extension. Defaults to `OFF` on Windows and `ON` elsewhere. |
+
+These cache entries have fixed initial values.
 
 <!-- BEGIN checked build cache -->
 | Variable | Initial Value | Purpose |
 |---|---|---|
 | `CALIPER_TEST_TIMEOUT_SCALE` | `1` | Factor for waits inside tests (sanitizer builds) |
 | `CALIPER_TOP_LAYER` | `app` | Includes the named [layer](system-architecture.md#layers) and its prerequisites. Use `compute` for the SDK and sender without a host. |
-| `CALIPER_SDK_PROBE_DIR` | `${CMAKE_BINARY_DIR}/sdk-probe` | Work folder of the `caliper_sdk_install` test |
-| `CALIPER_EMBED_PROBE_DIR` | `${CMAKE_BINARY_DIR}/embed-probe` | Work folder of the `caliper_embed_install` test |
 | `CALIPER_WGSL_LIBRARY` | `""` | Uses a prebuilt `libcaliper_wgsl.a` or `caliper_wgsl.lib` directly |
 | `CALIPER_WGSL_URL` | `""` | Release folder of the prebuilt `caliper_wgsl` archives |
-| `CALIPER_SOURCE_CACHE_DIR` | `$ENV{CALIPER_SOURCE_CACHE_DIR}` | Shared folder for downloaded dependency archives. By default, each build folder downloads its own archives. |
-| `CALIPER_TORCH_DIR` | `$ENV{CALIPER_TORCH_DIR}` | Uses a local LibTorch root or CMake prefix and skips the shared-cache download |
-| `CALIPER_LIBTORCH_CACHE_DIR` | `$ENV{CALIPER_LIBTORCH_CACHE_DIR}` | Sets the shared LibTorch cache folder across checkouts and worktrees. The fallback is `~/.cache/caliper/libtorch`. |
 | `CALIPER_BUILDER_TEST_PYTHON` | `""` | Python interpreter for loader, session, and Caliper AI (`caliper-agent`) tests. CMake detects the interpreter when the value is empty. |
+<!-- END checked build cache -->
+
+Other entries depend on test conditions, the build folder or the environment.
+
+<!-- by hand: CMakeLists.txt, tests/CMakeLists.txt and cmake/Dependencies.cmake use conditions or variable references for these entries. -->
+| Variable | Initial Value | Purpose |
+|---|---|---|
+| `CALIPER_SDK_PROBE_DIR` | `${CMAKE_BINARY_DIR}/sdk-probe` | Work folder of the `caliper_sdk_install` test |
+| `CALIPER_EMBED_PROBE_DIR` | `${CMAKE_BINARY_DIR}/embed-probe` | Work folder of the `caliper_embed_install` test |
 | `CALIPER_ACCEPTANCE_PYTHON` | `""` | Python interpreter with `torch` and Caliper Py for acceptance and runner tests. If empty, CMake uses the builder test interpreter or the Python interpreter that it finds. |
 | `CALIPER_PACKAGED_STAGED` | `""` | A staged `Caliper.app` that holds its caliper wheel, for the packaged-app acceptance |
 | `CALIPER_PACKAGED_WHEEL` | `""` | A prebuilt caliper wheel for the packaged-app acceptance |
+| `CALIPER_SOURCE_CACHE_DIR` | `$ENV{CALIPER_SOURCE_CACHE_DIR}` | Shared folder for downloaded dependency archives. By default, each build folder downloads its own archives. |
+| `CALIPER_TORCH_DIR` | `$ENV{CALIPER_TORCH_DIR}` | Uses a local LibTorch root or CMake prefix and skips the shared-cache download |
+| `CALIPER_LIBTORCH_CACHE_DIR` | `$ENV{CALIPER_LIBTORCH_CACHE_DIR}` | Sets the shared LibTorch cache folder across checkouts and worktrees. The fallback is `~/.cache/caliper/libtorch`. |
 | `CALIPER_CPP_PROBE_DIR` | `${CMAKE_BINARY_DIR}/cpp-probe` | Work folder of the `caliper_cpp_install` test |
-<!-- END checked build cache -->
 
 When `CALIPER_BUILDER_TEST_PYTHON` is empty, `src/core/CMakeLists.txt` probes `src/agent/sidecar/.venv`, `.venv`, and `CALIPER_ACCEPTANCE_PYTHON` in order. It selects the first interpreter that imports `numpy`, `pydantic_ai`, `anthropic`, `openai`, `pytest`, and `acp.schema`. When you pass `-DCALIPER_BUILDER_TEST_PYTHON` explicitly, CMake stops at configure time if any package is absent. Pass both variables together to match the macOS CI lane.
 
@@ -173,7 +186,7 @@ CMake checks `share/cmake/Torch/TorchConfig.cmake` before it downloads. A direct
 
 With `USE_CUDA=ON`, `cmake/Dependencies.cmake` matches the CUDA Toolkit version to a LibTorch archive. CUDA 12.4 or newer selects `cu124`, 12.1 or newer selects `cu121`, and 11.8 or newer selects `cu118`. Any older toolkit falls back to `cpu` and sets `USE_CUDA=OFF`. Each variant and Windows build type uses its own cache entry, thus variant switches reuse or fetch without folder deletion.
 
-CMake fetches extra source packages with `FetchContent` at configure time: `doctest` (`v2.4.11`), `tomlplusplus` (`v3.4.0`), `nlohmann_json` (`v3.11.3` with the builder), and `luau` (`0.748` for UI pieces and `web/wasm`). On Windows, `cmake/Dependencies.cmake` also fetches `zlib` (`v1.3.1`), static `curl` (`8.11.1` with Schannel TLS), and `Vulkan-Headers`, `volk`, and `glslang` at `vulkan-sdk-1.3.290.0`.
+CMake fetches extra source packages with `FetchContent` at configure time: `doctest` (`v2.5.3`), `tomlplusplus` (`v3.4.0`), `nlohmann_json` (`v3.11.3` with the builder), and `luau` (`0.748` for UI pieces and `web/wasm`). On Windows, `cmake/Dependencies.cmake` also fetches `zlib` (`v1.3.1`), static `curl` (`8.11.1` with Schannel TLS), and `Vulkan-Headers`, `volk`, and `glslang` at `vulkan-sdk-1.3.290.0`.
 
 `cmake/SternbildTokens.cmake` fetches the Sternbild design token package (`packages/sternbild-tokens-c`), pinned to tag `design-v2.1.0` and commit `2ee7639ff8fb3cd0e0d7a846826f92e58e90fb99`. CMake downloads the archive of that commit and checks its SHA-256 hash, which `cmake/Dependencies.cmake` holds. It provides `sternbild::tokens` plus the house fonts. Later configures of the build directory reuse the unpacked copy offline. For an offline initial configure, pass `-DFETCHCONTENT_SOURCE_DIR_STERNBILD_TOKENS=<path>` to a local checkout at that exact commit.
 
@@ -335,13 +348,107 @@ python3 tools/shaders/generate.py --check
 
 Pass `--check` to verify byte-exact agreement with committed files, or `--driver <exe>` to reuse a prebuilt `caliper-naga-driver`. Because generated shader headers stay committed, standard C++ builds need no Rust for built-in shaders.
 
-## Language Servers
+## Code Navigation
 
-Configure the `release` preset before you start clangd. The root `.clangd` file points clangd to the compilation database at `cmake-build-release/compile_commands.json`. The server stores its index in `cmake-build-release/.cache/clangd/index/`. To use another preset, pass `--compile-commands-dir=<build-folder>` to your local clangd.
+`tools/navigation/code_lookup.py` asks a language server for the references, the callers and the definition of a symbol. A text search cannot tell two symbols with the same name apart. The file extension selects clangd, Pyright or the TypeScript server. Each call starts its own server for the checkout that holds the file and stops it at the end.
 
-Use the repository root as the workspace root for `pyright-langserver --stdio`. Pyright reads `[tool.pyright]` in `pyproject.toml` there. It finds Caliper Py in `sdk/python/` and its dependencies in `.venv/`.
+### Language Server Setup
 
-From the repository root, start the TypeScript 7 server with `web/node_modules/.bin/tsc --lsp --stdio`. Set the workspace root to `web/`. Open a TypeScript file under `web/src/` first to load `web/tsconfig.json`. This project includes `sdk/js/` and `web/test/`.
+Each language has one condition:
+
+- **C++.** Configure the `release` preset and then run `python3 tools/navigation/code_lookup.py index`. The configure step writes the compilation database `cmake-build-release/compile_commands.json`, and no build is necessary. The root `.clangd` file names this folder. On macOS, Xcode supplies `clangd`.
+- **Python.** Install the npm package `pyright`, which supplies `pyright-langserver`. Pyright reads `[tool.pyright]` in `pyproject.toml`. It finds Caliper Py in `sdk/python/` and its dependencies in `.venv/`.
+- **TypeScript.** Run `npm ci` at the repository root, which installs the compiler in `node_modules/`. The server answers only from the projects of its open files. Thus the command opens one source for each `tsconfig.json`.
+
+The table gives the cost for C++ on a Mac with an M5 Max processor, measured on 23 December 2026. LibTorch was already in the shared cache. The first download of LibTorch adds 273 MB there.
+
+<!-- by hand: The values are measurements of one machine on one date. No source declares them. -->
+| Step | Time | Space |
+|---|---|---|
+| First configure step | 46 s | 160 MB in the build folder |
+| Later configure step | 5 to 10 s | None |
+| First index with six threads | 145 s | 122 MB in the build folder and 3.7 GB of memory |
+| Index after an edit of one header | 10 s | None |
+| One lookup with two threads | 4 s | None |
+
+Run `index` again after a merge of `main`. A lookup also indexes each changed file, but it uses only two threads. Set `--threads` to change the thread count of `index`. The index is in `cmake-build-release/.cache/clangd/index/`. A Python or TypeScript lookup needs no index and takes at most two seconds.
+
+An editor uses the same settings with the repository root as its workspace root. Start its TypeScript server with `node_modules/.bin/tsc --lsp --stdio`. To use another preset in an editor, pass `--compile-commands-dir=<build-folder>` to its clangd.
+
+### Symbol Lookup
+
+The commands `refs`, `callers` and `def` take a file, a line and a column. Lines and columns start at one, and the column points into the name. Each result gives the path, line, column and source text. A position without a symbol is an error. For a name search, use `symbol NAME --language LANG` with `cpp`, `python` or `typescript`.
+
+```sh
+python3 tools/navigation/code_lookup.py refs src/protocol/base/app_paths.h 43 13
+```
+
+`refs` gives the declaration and each use that the server resolves. Three kinds of use stay out of the result:
+
+- Code that the configuration does not compile, such as the Vulkan and CUDA sources on a Mac.
+- A member of a Python object whose type Pyright cannot find, such as a parameter without an annotation.
+- A word in a comment or a string, and a name that a macro builds.
+
+Thus `refs` also counts the other lines that hold the word in files of the same language. It names the `git grep` command that shows them. Read these lines before you change or remove a symbol.
+
+`callers` adds the name of the function around each call. For a C++ member field it names the function around each use, and these functions include each one that writes the field. It can leave out a call outside a function and a function that is an argument. Use `refs` for the full list.
+
+### Code Operations
+
+`diagnose` shows the errors and warnings for the file on disk without a build. It returns status 1 if the file has an error. It cannot find link errors. The configuration must compile a C++ source, because clangd guesses the flags of another source and reports false errors.
+
+```sh
+python3 tools/navigation/code_lookup.py diagnose src/core/blueprint/annotation.cpp
+```
+
+`fix-includes` lists the missing and unused includes of a C or C++ file with the change that clangd proposes. It writes nothing, because clangd can propose a private platform header for a name that a public header supplies. Only this command uses strict include checks, and the editor keeps its own settings.
+
+```sh
+python3 tools/navigation/code_lookup.py fix-includes src/protocol/net/http_door.cpp
+```
+
+`unused` lists the uses outside declarations and definitions. It returns status 0 only if the server finds no use and no other line of the same language holds the word. A name that code constructs from strings and a call from another language can still escape it.
+
+```sh
+python3 tools/navigation/code_lookup.py unused src/protocol/base/app_paths.h 43 13
+```
+
+`rename` applies the edits of the server and prints the edit count for each file. Then a word search of all tracked files lists each line that keeps the old name as `not changed`. Check these lines. Code for another platform, untyped Python code, comments, documentation and export aliases can need an edit by hand.
+
+```sh
+python3 tools/navigation/code_lookup.py rename src/compute/gfx/core.cpp 244 20 kHandleGenerationLimit
+```
+
+For syntax searches, `sgconfig.yml` maps `.h` and `.inc` to C++ in ast-grep. It cannot resolve names or expand macros.
+
+### File Moves
+
+`tools/navigation/move_files.py` reads a rules file with three tab-separated fields per line. The first `file` or `prefix` match sets the destination. A prefix ends with a slash on both sides. A `rename` rule uses a regular expression on the complete destination path. A path without a match stays in place.
+
+```text
+file	src/core/old.h	src/core/types/value.h
+prefix	tests/old/	tests/new/
+```
+
+Keep the rules file outside the checkout or commit it before the move. Preview the paths, then use `--apply` in a clean checkout. The command stages the moves and updates literal paths in includes, CMake files, documentation, test lists and TypeScript imports. Check the staged diff for paths that code constructs from parts.
+
+```sh
+python3 tools/navigation/move_files.py ../rules.tsv
+python3 tools/navigation/move_files.py ../rules.tsv --apply
+git diff --cached
+```
+
+### Module Lookup
+
+Use the [documentation environment](#reference-generation-and-documentation-preview) for `tools/navigation/module_map.py`. The command accepts a path or a unique module name. It lists the layer, targets, test commands and documentation pages that name paths in the module. The compilation database identifies targets that compile files in the module.
+
+The map lists CTest entries by registration site, test executable or script. A shared executable can include tests for other modules. The map also lists Python tests and the tests of each npm workspace by folder. A configured checkout needs no build for the full map. Without a configured checkout, the layer, the pages and the tests by folder remain available.
+
+```sh
+.docs-venv/bin/python tools/navigation/module_map.py show src/core/session
+```
+
+Add `--json` to the lookup or module command for use in a script. Use `all --json` in place of `show PATH` for all modules. Without a compilation database, `targets` is `null` and the list of tests excludes CTest entries.
 
 ## Unused Code Checks
 
@@ -377,7 +484,7 @@ The registry generator also writes command files from `registry/commands.toml`.
 The piece generator uses `src/protocol/caliper_codes.gen.h` when the file exists.
 [Generated Files and Manual Mirrors](code-conventions.md#generated-files-and-manual-mirrors) lists the other generated files.
 
-<!-- BEGIN generated build generators -->
+<!-- by hand: The argument parsers in tools/registry/registry.py and tools/docs/generate_piece_reference.py specify the write option inside functions. -->
 | Command | Generated File | Canonical Source |
 |---|---|---|
 | `python3 tools/registry/registry.py --write` | `docs/reference/naming.md` | `registry/names.toml` |
@@ -385,7 +492,6 @@ The piece generator uses `src/protocol/caliper_codes.gen.h` when the file exists
 | `python3 tools/registry/registry.py --write` | `docs/reference/refusal-codes.md` | `registry/codes.toml` |
 | `python3 tools/registry/registry.py --write` | `docs/reference/mcp-commands.md` | `registry/commands.toml` |
 | `python3 tools/docs/generate_piece_reference.py --write` | `docs/reference/piece-format.md, docs/reference/ui-call-card.md` | `src/compute/programs/piece.h, src/compute/programs/pieces.h, src/protocol/caliper_codes.gen.h, src/compute/programs/piece_checks.cpp, src/core/blueprint/schema/caliper-blueprint-v4.schema.json, src/runtime/interface_engine/ui_defs.d.luau, src/runtime/interface_engine/ui_vm.cpp` |
-<!-- END generated build generators -->
 
 The `mkdocs-gen-files` plugin builds [Packages and Dependencies](../reference/packages-and-dependencies.md) during `mkdocs build` through `docs-theme/gen_packages_reference.py` and `tools/docs/generate_packages_reference.py`. It reads `pyproject.toml`, `.gitmodules`, `cmake/Dependencies.cmake`, `sdk/js/package.json`, and `web/wasm/emscripten-version.txt` without a committed Markdown file.
 

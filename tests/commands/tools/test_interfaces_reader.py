@@ -18,22 +18,6 @@ class InterfacesReader(unittest.TestCase):
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(text, encoding="utf-8")
 
-    def test_event_comments_select_only_fields_of_the_input_struct(self):
-        self.source("sdk/c/include/caliper/embed.h", """
-typedef enum CaliperEventType {
-    /** The core reads `key` of type `KeyCode` and `down`. */
-    KEY = 4,
-    /** The core reads `x` and `y`. */
-    MOVE = 2
-} CaliperEventType;
-typedef struct CaliperInputEvent {
-    float x, y;
-    int key, down;
-} CaliperInputEvent;
-""")
-        table = interfaces.read("events", self.root)
-        self.assertEqual(table.rows, [("KEY", "key, down"), ("MOVE", "x, y")])
-
     def test_service_tables_follow_the_ids_and_types_of_the_available_headers(self):
         for version in ("1", "1_2", "1_10"):
             self.source(f"sdk/instrument/include/caliper/services/sample_v{version}.h", f"""
@@ -177,30 +161,6 @@ private:
 };
 """)
         self.assertEqual(interfaces.read("wrappers", self.root).rows, [("Task", "caliper.sample.v1")])
-
-    def test_attributes_follow_the_literal_list_on_each_read(self):
-        for value in ("height", "scale"):
-            self.source("sdk/js/widget.ts", f"""
-export class Widget extends HTMLElement {{
-  static get observedAttributes(): string[] {{
-    return ['src', '{value}'];
-  }}
-}}
-""")
-            table = interfaces.read("attributes widget Widget", self.root)
-            self.assertEqual(table.rows, [("src",), (value,)])
-
-    def test_computed_attributes_are_not_a_declaration(self):
-        self.source("sdk/js/widget.ts", """
-export class Widget extends HTMLElement {
-  static get observedAttributes(): string[] {
-    if (expanded) return ['width'];
-    return ['height'];
-  }
-}
-""")
-        with self.assertRaises(ValueError):
-            interfaces.read("attributes widget Widget", self.root)
 
     def test_element_members_use_the_public_signatures_only(self):
         self.source("sdk/js/widget.ts", """

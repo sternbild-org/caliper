@@ -67,7 +67,7 @@ CALIPER_CONFORMANCE_REAL=1 caliper-agent-conformance --python <python> --preset 
     --out <folder>
 ```
 
-<!-- BEGIN checked build conformance options -->
+<!-- by hand: The usage text in tests/commands/conformance_main.cpp uses kUsage, a mutable pointer to constant characters. -->
 | Option | Meaning |
 |---|---|
 | `--python` | Required. `PATH` to a Python interpreter with the sidecar dependencies. |
@@ -85,7 +85,6 @@ CALIPER_CONFORMANCE_REAL=1 caliper-agent-conformance --python <python> --preset 
 | `--assume-vision` | Use `yes` or `no` to set the vision capability for scripted runs. The default is `yes`. |
 | `--server` | Server name and version as `TEXT` for the result file. |
 | `--quantization` | Model quantization as `TEXT` for the result file. |
-<!-- END checked build conformance options -->
 
 The program prints the paths of its two result files. The program exits with 2 for bad usage and 1 for setup or output errors. A failed task, including a failed agent start, can give a failed verdict with exit status 0.
 

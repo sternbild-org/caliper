@@ -29,6 +29,31 @@ if(NOT MSVC)
 endif()
 
 add_library(caliper_builder_pane STATIC
+    ${_pane_dir}/builder_port.cpp
+    ${_pane_dir}/session_builder_port.cpp
+    ${_pane_dir}/builder_sources.cpp
+    ${_pane_dir}/builder_plan.cpp
+    ${_pane_dir}/builder_option_value.cpp
+    ${_pane_dir}/builder_controls.cpp
+    ${_pane_dir}/builder_fields.cpp
+    ${_pane_dir}/builder_gesture.cpp
+    ${_pane_dir}/builder_items.cpp
+    ${_pane_dir}/builder_selection.cpp
+    ${_pane_dir}/builder_piece_dialog.cpp
+    ${_pane_dir}/builder_piece_dialog_draw.cpp
+    ${_pane_dir}/builder_save.cpp
+    ${_pane_dir}/builder_draft.cpp
+    ${_pane_dir}/builder_bindings.cpp
+    ${_pane_dir}/builder_transforms.cpp
+    ${_pane_dir}/builder_drop.cpp
+    ${_pane_dir}/builder_properties.cpp
+    ${_pane_dir}/node_editor_selection.cpp
+    ${_pane_dir}/builder_graph_live.cpp
+    ${_pane_dir}/builder_canvas_input.cpp
+    ${_pane_dir}/builder_graph_view.cpp
+    ${_pane_dir}/builder_palette.cpp
+    ${_pane_dir}/builder_inspector.cpp
+    ${_pane_dir}/builder_text_strip.cpp
     ${_pane_dir}/builder_pane.cpp
     ${_pane_dir}/builder_pane_draw.cpp
     ${_pane_dir}/builder_graph.cpp
@@ -73,10 +98,37 @@ caliper_blueprint_runtime_fonts(caliper-builder-shot)
 if(BUILD_TESTS AND TARGET doctest::doctest)
     add_executable(caliper_builder_pane_tests
         ${_pane_dir}/tests/test_main.cpp
+        ${_pane_dir}/tests/test_builder_port.cpp
+        ${_pane_dir}/tests/test_session_builder_port.cpp
+        ${_pane_dir}/tests/test_builder_sources.cpp
+        ${_pane_dir}/tests/test_builder_plan.cpp
+        ${_pane_dir}/tests/test_builder_option_value.cpp
+        ${_pane_dir}/tests/test_builder_controls.cpp
+        ${_pane_dir}/tests/test_builder_fields.cpp
+        ${_pane_dir}/tests/test_builder_gesture.cpp
+        ${_pane_dir}/tests/test_builder_items.cpp
+        ${_pane_dir}/tests/test_builder_selection.cpp
+        ${_pane_dir}/tests/test_builder_pane_pieces.cpp
+        ${_pane_dir}/tests/test_builder_piece_dialog.cpp
+        ${_pane_dir}/tests/test_builder_piece_dialog_draw.cpp
+        ${_pane_dir}/tests/test_builder_save.cpp
+        ${_pane_dir}/tests/test_builder_draft.cpp
+        ${_pane_dir}/tests/test_builder_bindings.cpp
+        ${_pane_dir}/tests/test_builder_transforms.cpp
+        ${_pane_dir}/tests/test_builder_drop.cpp
+        ${_pane_dir}/tests/test_builder_properties.cpp
+        ${_pane_dir}/tests/test_node_editor_selection.cpp
+        ${_pane_dir}/tests/test_builder_graph.cpp
+        ${_pane_dir}/tests/test_builder_graph_live.cpp
+        ${_pane_dir}/tests/test_builder_canvas_input.cpp
+        ${_pane_dir}/tests/test_builder_graph_view.cpp
+        ${_pane_dir}/tests/test_builder_palette.cpp
+        ${_pane_dir}/tests/test_builder_inspector.cpp
+        ${_pane_dir}/tests/test_builder_text_strip.cpp
+        ${_pane_dir}/tests/test_builder_pane_draw.cpp
         ${_pane_dir}/tests/test_builder_pane.cpp
         ${_pane_dir}/tests/test_builder_pane_layout.cpp
         ${_pane_dir}/tests/test_builder_text.cpp
-        ${_pane_dir}/tests/test_builder_transforms.cpp
         ${_pane_dir}/tests/test_builder_shot.cpp)
     # caliper_catalog_providers (added later, with the same session library):
     # the metrics of a real MetricsStore in Sources, grouped by run.
@@ -91,6 +143,8 @@ if(BUILD_TESTS AND TARGET doctest::doctest)
             ${CMAKE_SOURCE_DIR}/src/runtime/loading/workspace_loading.cpp
             ${CMAKE_SOURCE_DIR}/src/app/pages/workspace_tabs.cpp
             ${_pane_dir}/instrument_actions.cpp
+            ${_pane_dir}/save_prompt_view.cpp
+            ${_pane_dir}/tests/test_save_prompt_view.cpp
             ${CMAKE_SOURCE_DIR}/src/app/pages/instrument_page.cpp)
         target_link_libraries(caliper_builder_pane_tests PRIVATE caliper_blueprint_page_layout caliper_api_session)
         caliper_blueprint_runtime_fonts(caliper_builder_pane_tests)
@@ -119,10 +173,11 @@ if(BUILD_TESTS AND TARGET doctest::doctest)
     add_dependencies(caliper_builder_pane_tests caliper-builder-shot)
     # Headless: the pane's state and every gesture over a real session, the
     # drop targets, the blueprint text both ways, the regions and the file drop.
-    add_test(NAME caliper_builder_pane COMMAND caliper_builder_pane_tests --test-suite-exclude=gpu,app)
+    add_test(NAME caliper_builder_pane COMMAND caliper_builder_pane_tests --test-suite-exclude=gpu,app,components)
+    add_test(NAME caliper_builder_components COMMAND caliper_builder_pane_tests --test-suite=components)
     # Offscreen: caliper-builder-shot builds the dashboard by hand as a process.
     add_test(NAME caliper_builder_pane_gpu COMMAND caliper_builder_pane_tests --test-suite=gpu)
-    set_tests_properties(caliper_builder_pane caliper_builder_pane_gpu PROPERTIES LABELS "builder;builder_pane" TIMEOUT 0)
+    set_tests_properties(caliper_builder_pane caliper_builder_components caliper_builder_pane_gpu PROPERTIES LABELS "builder;builder_pane" TIMEOUT 0)
     set_tests_properties(caliper_builder_pane_gpu PROPERTIES RESOURCE_LOCK gpu SKIP_RETURN_CODE 77)
     set_tests_properties(caliper_builder_pane caliper_builder_pane_gpu PROPERTIES
         ENVIRONMENT "CALIPER_AGENT_OFFLINE=1;CALIPER_DATA_DIR=${CMAKE_CURRENT_BINARY_DIR}/app-data/caliper_builder_pane")

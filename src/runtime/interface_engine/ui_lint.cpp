@@ -1,4 +1,5 @@
-#include "runtime/interface_engine/ui_vm_internal.h"
+// The lint pass reads the syntax tree of a piece and collects its dependencies.
+#include "runtime/interface_engine/ui_piece_check_internal.h"
 
 #include "protocol/caliper_codes.gen.h"
 

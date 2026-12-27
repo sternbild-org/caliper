@@ -92,6 +92,8 @@ if((APPLE OR WIN32) AND TARGET caliper_embed)
         DESTINATION include/caliper-cpp/caliper
         COMPONENT cpp
     )
+    install(FILES "${CMAKE_SOURCE_DIR}/sdk/cpp/include/caliper/detail/png.hpp"
+        DESTINATION include/caliper-cpp/caliper/detail COMPONENT cpp)
     install(DIRECTORY "${CMAKE_SOURCE_DIR}/sdk/instrument/include/caliper/services/"
         DESTINATION include/caliper-cpp/caliper/services
         COMPONENT cpp

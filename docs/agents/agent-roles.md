@@ -95,14 +95,13 @@ Caliper AI in its widget role can use only the commands that apply to its target
 
 Caliper App controls which agent commands wait on approval cards through four modes. In the side chat input, `Shift-Tab` cycles the first three modes, while the header menu and Settings select all four. Modes do not apply to Caliper AI in its widget role, because every widget change waits in a preview until you accept it.
 
-<!-- BEGIN checked native_tables mode labels -->
+<!-- by hand: AgentSettings::draw() in src/app/builder/agent_settings.cpp holds the local names and words arrays. -->
 | File Value | Label | Behavior |
 |---|---|---|
 | `ask` | `Ask` | Default mode. Open-blueprint edits, saved-data changes, and code execution wait on a card. |
 | `accept_edits` | `Accept edits` | Open-blueprint edits apply at once. Other governed commands still wait on a card. |
 | `read_only` | `Read only` | Permits reads, dry runs, and preview edits. Refuses every other change. |
 | `allow_all` | `Allow all` | Runs governed commands without a card. A copy, a rename, a removal or an overwrite of a saved instrument and the replacement of a blueprint with unsaved changes still wait for your card. |
-<!-- END checked native_tables mode labels -->
 
 The app stores modes and saved allow rules in `agent-permissions.json` inside the app-data folder. That JSON file holds `version` (`1`), `modes.chat`, `modes.mcp`, and `rules` entries that pair an `agent` identifier with a `command`. Caliper App checks this file once per frame and before each governed command, then reloads changes from disk without a restart.
 

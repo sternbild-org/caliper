@@ -61,37 +61,18 @@ def budgets(defines: dict[str, str]) -> list[tuple[str, str]]:
 
 def read(name: str, root: Path) -> Table:
     source = (root / HEADER).read_text(encoding="utf-8")
-    # The comments beside declarations supply point dimensions and detail units.
-    header = re.sub(r"/\*.*?\*/|//[^\n]*", lambda m: "\n" * m[0].count("\n"), source, flags=re.S)
-    lines = source.splitlines()
+    header = re.sub(r"/\*.*?\*/|//[^\n]*", "", source, flags=re.S)
     defines = {}
-    comments = {}
-    for index, line in enumerate(header.splitlines()):
+    for line in header.splitlines():
         macro = re.fullmatch(r"\s*#\s*define\s+CALIPER_NET_(\w+)\s+(.+)", line)
         if macro:
             defines[macro[1]] = macro[2].strip()
-            comments[macro[1]] = lines[index]
-        elif re.match(r"\s*CALIPER_NET_KIND_POINTS\s*=", line):
-            comments["KIND_POINTS"] = lines[index]
 
     if name == "connections" or name == "states":
         rows = states(defines, "RUN_LIVE" if name == "connections" else "RUN_NONE")
         return Table(("State",), rows, [HEADER], code={"State"})
     if name == "kinds":
         return Table(("Kind", "Id"), kinds(header), [HEADER])
-    if name == "views":
-        rows = []
-        for kind, _ in kinds(header):
-            if kind != "Points":
-                rows.append((kind,))
-                continue
-            # Each point dimension has its own display and input instructions.
-            declaration = comments.get("KIND_POINTS", "")
-            dims = re.search(r"\bpoints_dims\s+(\d+(?:\s*\|\s*\d+)*)\s*(?:;|\*/|$)", declaration)
-            if not dims:
-                raise ValueError(f"{HEADER}: missing or invalid points_dims")
-            rows.extend((f"{kind}, {dim.strip()}-D",) for dim in dims[1].split("|"))
-        return Table(("View",), rows, [HEADER])
     if name == "extensions":
         rows = [(key.removeprefix("KIND_").capitalize(), str(number(key, value)))
                 for key, value in defines.items() if key.startswith("KIND_")]
@@ -103,15 +84,6 @@ def read(name: str, root: Path) -> Table:
     elif name == "budgets":
         rows = budgets(defines)
         columns = ("Default", "Limit")
-    elif name == "details":
-        rows = []
-        for key, value in defines.items():
-            if key.startswith(("MAX_DETAIL_", "DETAIL_")):
-                comment = re.search(r"/\*\s*(.+?)\s*\*/", comments[key])
-                if not comment:
-                    raise ValueError(f"{HEADER}: missing quantity for {key}")
-                rows.append((comment[1].capitalize(), str(number(key, value))))
-        columns = ("Quantity", "Maximum")
     else:
         raise ValueError(f"unknown message table {name!r}")
     if not rows:

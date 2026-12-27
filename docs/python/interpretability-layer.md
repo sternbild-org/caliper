@@ -58,7 +58,7 @@ For each of up to 16 ranked windows, the service selects valid tokens at indices
 
 `Graph.publish()` uses `_publish_many` to publish the fixed-capacity `live:trace.*` tensors as a group. The table lists the inputs of `attribution_graph@1`.
 
-<!-- BEGIN checked interpretation trace-sources -->
+<!-- by hand: The dtype_names dictionary is local to _check_tensor_inputs() in sdk/python/caliper/_programs_pieces.py. -->
 | Source | Type | Contents |
 |---|---|---|
 | `live:trace.counts` | `int32` | Node count, edge count, token count, layer count |
@@ -67,7 +67,6 @@ For each of up to 16 ranked windows, the service selects valid tokens at indices
 | `live:trace.edge_i` | `int32` | Source row, target row |
 | `live:trace.edge_f` | `float32` | Edge weight, normalized weight |
 | `live:trace.label_text` | `uint32` | Packed UTF-8 prompt and node labels |
-<!-- END checked interpretation trace-sources -->
 
 The graph allocates space for `N` nodes and `E` edges. The `counts` tensor has shape `(4,)`. Both `node_i` and `node_f` have shape `(N, 4)`. Both `edge_i` and `edge_f` have shape `(E, 2)`. The `label_text` tensor has shape `(32 + N, 16)`.
 

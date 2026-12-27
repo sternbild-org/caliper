@@ -1,4 +1,6 @@
 #include "../guard_fixture.h"
+#include "core/platform/child_process.h"
+#include "protocol/base/app_paths.h"
 #include "runtime/instrument_process/parent_watch.h"
 #include "../../support/platform/test_proc_posix.h"
 #include <csignal>
@@ -85,6 +87,48 @@ TEST_CASE("guard: a fault outside any guarded region still terminates") {
     REQUIRE(waitpid(pid, &status, 0) == pid);
     CHECK(WIFSIGNALED(status));
     CHECK(expected_termination_signal(status));
+}
+
+// The next case starts this one in a process of its own. The suite skips it, because it ends its process.
+TEST_CASE("test program: a signal after an ended subcase" * doctest::skip()) {
+    SUBCASE("ended") {}
+    std::raise(SIGTERM);
+}
+
+// The child is a new process and no fork. The long-test notice (test_notice.h) keeps a second thread in each
+// case, and in a fork of a program with threads TSan does not give a raised signal to its handler.
+// start_child sets the default action of SIGTERM in the child (POSIX_SPAWN_SETSIGDEF). TSan sets SA_SIGINFO on
+// each handler, and a child on macOS inherits that flag with no such reset. doctest then restores the default
+// action with the flag, and TSan takes it for a handler that does nothing.
+TEST_CASE("test program: a signal after an ended subcase ends with the report of its case") {
+    const auto output = caliper_test::unique_temp_path("caliper-signal-report");
+    caliper_runner::ChildSpec spec;
+    spec.program = caliper::executable_dir() + "/caliper_crash_guard_tests";
+    spec.args = {"--no-skip", "--test-case=test program: a signal after an ended subcase"};
+    spec.env = caliper_runner::current_environment();
+    spec.output = output.string();
+    if constexpr (kThreadSanitizer) {
+        // The last check reads the reports of TSan from the child. TSan writes to stderr by default, and each of
+        // these two variables can name a file in its place.
+        for (auto& [name, value] : spec.env)
+            if (name == "TSAN_OPTIONS" || name == "UBSAN_OPTIONS") value += ":log_path=stderr";
+    }
+    std::string error;
+    const auto child = caliper_runner::start_child(spec, &error);
+    REQUIRE_MESSAGE(child, error);
+    std::int64_t code = 0;
+    REQUIRE(child->wait(&code));
+    std::ifstream file(output);
+    const std::string text{std::istreambuf_iterator<char>(file), {}};
+    std::filesystem::remove(output);
+    INFO(text);
+    REQUIRE(code == -SIGTERM);   // the negative number of the signal that ended the child
+    CHECK(text.find("TEST CASE:  test program: a signal after an ended subcase") != std::string::npos);
+    CHECK(text.find("SIGTERM") != std::string::npos);
+    // The signal handler of doctest allocates memory for its report. TSan reports these calls and nothing else.
+    const std::string warning = "WARNING: ThreadSanitizer: ";
+    for (size_t at = 0; (at = text.find(warning, at)) != std::string::npos; at += warning.size())
+        CHECK(text.substr(at + warning.size()).starts_with("signal-unsafe call inside of a signal"));
 }
 
 TEST_CASE("guard: a host-internal job that faults still takes the process down") {

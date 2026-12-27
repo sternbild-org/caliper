@@ -32,8 +32,8 @@ jobs:
       # The merge tree can differ from either parent. Use the event's base.
       BASE: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.event.before }}
     steps:
-      # The platform and test design checks need the event base. Full history
-      # keeps that base available even for a merge group.
+      # The import order and test design checks need the event base. Full
+      # history keeps that base available even for a merge group.
       - uses: actions/checkout@v7
         with:
           fetch-depth: 0
@@ -75,7 +75,7 @@ jobs:
           npm ci --prefix tools/boundaries/web --ignore-scripts
           python -m tools.boundaries.check web
       - name: Check Platform Conditions
-        run: python -m tools.boundaries.check platform --base "${BASE:?}"
+        run: python -m tools.boundaries.check platform
       - name: Check Test Design
         # The docs extra pins Ruff. Only the linter is needed for the scans.
         run: |

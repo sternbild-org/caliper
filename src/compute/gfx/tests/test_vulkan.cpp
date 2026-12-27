@@ -10,7 +10,10 @@
 
 #include <algorithm>
 #include <atomic>
+#include <cstdlib>
 #include <cstring>
+#include <filesystem>
+#include <fstream>
 #include <iostream>
 #include <limits>
 #include <memory>
@@ -18,6 +21,8 @@
 #include <string>
 #include <utility>
 #include <vector>
+
+#include <unistd.h>
 
 namespace gfx = caliper_gfx;
 namespace cuda = caliper_producer_linux;
@@ -454,6 +459,23 @@ void share(const std::shared_ptr<gfx::VulkanDevice>& device, gfx::Backend& backe
     std::cout << "Vulkan and CUDA shared memory passed\n";
 }
 
+// The loader finds one driver, and its library does not exist.
+void absent_driver(const std::array<uint8_t, VK_UUID_SIZE>& uuid) {
+    const auto manifest = std::filesystem::temp_directory_path() /
+        ("caliper_absent_driver_" + std::to_string(getpid()) + ".json");
+    std::ofstream(manifest) << R"({"file_format_version": "1.0.0", )"
+                               R"("ICD": {"library_path": "/libcaliper_absent_driver.so", "api_version": "1.1.0"}})";
+    setenv("VK_DRIVER_FILES", manifest.c_str(), 1);
+    std::string error;
+    const auto device = gfx::make_vulkan_device(uuid, &error);
+    unsetenv("VK_DRIVER_FILES");
+    std::filesystem::remove(manifest);
+    require(!device && error.find("libcaliper_absent_driver.so") != std::string::npos &&
+                error.find("UUID") == std::string::npos,
+            "the error of an absent driver library has another text: " + error);
+    std::cout << "Vulkan absent driver text passed\n";
+}
+
 void run(int ordinal) {
     require(caliper_wgsl_abi_version() == CALIPER_WGSL_ABI_VERSION &&
                 std::strcmp(caliper_wgsl_naga_version(), "31.0.1") == 0,
@@ -463,6 +485,7 @@ void run(int ordinal) {
     require(bool(storage), "CUDA storage unavailable " + error);
     try {
         std::shared_ptr<std::atomic<unsigned>> validation_messages;
+        absent_driver(storage->uuid());
         {
             auto wrong_uuid = storage->uuid();
             wrong_uuid[0] ^= 0xffu;
