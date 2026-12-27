@@ -794,7 +794,7 @@ endif()
 # the hub. Headless, like caliper_net, so the unit tests link it directly; the
 # app's side (src/app/api/app_api.cpp) is in the caliper executable.
 add_library(caliper_api STATIC src/app/api/api_server.cpp)
-target_link_libraries(caliper_api PUBLIC caliper_net PRIVATE caliper_audio_config)
+target_link_libraries(caliper_api PUBLIC caliper_net PRIVATE caliper_audio_config caliper_sha256)
 set_target_properties(caliper_api PROPERTIES
     CXX_STANDARD 17 CXX_STANDARD_REQUIRED ON POSITION_INDEPENDENT_CODE ON)
 
@@ -1161,6 +1161,11 @@ if(BUILD_TESTS)
         add_test(NAME caliper_registry_script COMMAND "${Python3_EXECUTABLE}"
             "${CMAKE_SOURCE_DIR}/tests/commands/tools/test_registry.py")
         set_tests_properties(caliper_registry caliper_registry_script PROPERTIES LABELS "boundary" TIMEOUT 0)
+        # The native jobs can test the host services without Torch or a Python extension.
+        add_test(NAME caliper_python_host_services COMMAND "${Python3_EXECUTABLE}"
+            "${CMAKE_SOURCE_DIR}/sdk/python/tests/_platform/test_host_services.py")
+        set_tests_properties(caliper_python_host_services PROPERTIES LABELS "sdk" TIMEOUT 0
+            ENVIRONMENT "PYTHONPATH=${CMAKE_SOURCE_DIR}/sdk/python")
     else()
         message(STATUS "Python 3 not found: caliper_host_names_no_instrument is not registered")
     endif()
