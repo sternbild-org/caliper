@@ -1,8 +1,7 @@
+// The demo command dispatches one action on the caller thread and returns its exit code.
+// DemoFolder owns removal and the installer owns installation and updates.
 #pragma once
-// ============================================================================
-// cli_demo.h: Demo Manager local install/update/remove engine,
-// and `caliper demo` CLI entry point, shared with the app settings surface.
-// ============================================================================
+
 #include "cli/demo_catalog.h"
 #include "cli/demo_folder.h"
 #include "cli/demo_install.h"
@@ -22,6 +21,7 @@ namespace caliper_host {
 struct CommandLine;
 struct CliContext;
 
+// Each caller supplies its own options and keeps the input and callbacks alive until the call returns.
 struct DemoInstallOptions {
     bool accept_license = false;
     bool no_models = false;

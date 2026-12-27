@@ -100,6 +100,7 @@ if(BUILD_TESTS)
         target_sources(caliper_cli_tests PRIVATE
             # Demo operations require the POSIX tool runner.
             src/cli/tests/test_demo_install.cpp
+            src/cli/tests/test_cli_demo.cpp
             src/cli/tests/platform/test_cli_posix.cpp
             src/cli/tests/platform/test_demo_posix.cpp
             src/cli/tests/platform/test_setup_posix.cpp

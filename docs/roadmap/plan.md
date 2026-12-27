@@ -424,7 +424,7 @@ The connection controls setup and shutdown for both endpoints. It gives both pat
 | Demo Status | `demo_status` (done) | None | Caller | Move |
 | Demo Report | `demo_report` (done) | None | Caller | Move |
 | Demo Installation | `demo_install` (done) | Sequence of operations and result for each demo | Caller | Owner First |
-| Demo Command | `cli_demo` | Options for one call | Caliper CLI | Center |
+| Demo Command | `cli_demo` (done) | Options for one call | Caliper CLI | Center |
 
 Caliper CLI and Caliper App use one decoder for the receipt. Caliper App checks the launch requirements separately. Demo Folder distinguishes a new installation from an update in place.
 

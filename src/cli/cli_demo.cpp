@@ -1,4 +1,4 @@
-// The demo command installs, updates and removes local demos.
+// The demo command selects an action and supplies the options for one call.
 #include "cli/cli_demo.h"
 
 #include "cli/cli.h"
@@ -12,6 +12,24 @@
 #include <string>
 
 namespace caliper_host {
+
+namespace {
+
+DemoInstallOptions demo_options(const CommandLine& cl, const CliContext& ctx) {
+    DemoInstallOptions opts;
+    opts.accept_license = cl.demo_accept_license;
+    opts.no_models = cl.demo_no_models;
+    opts.json_output = cl.demo_json;
+    opts.override_runtime_dir = ctx.setup_runtime_dir;
+    opts.override_catalog_path = ctx.demo_catalog_path;
+    opts.exe_dir = ctx.exe_dir;
+    opts.host_version = ctx.caps.version;
+    opts.input = ctx.input;
+    opts.input_is_tty = ctx.input_is_tty;
+    return opts;
+}
+
+}  // namespace
 
 int run_demo(const CommandLine& cl, const CliContext& ctx, std::ostream& out, std::ostream& err) {
     if (!require_tools("caliper demo", err)) return 1;
@@ -28,17 +46,7 @@ int run_demo(const CommandLine& cl, const CliContext& ctx, std::ostream& out, st
         return write_demo_report(state, cl.demo_json, out);
     }
 
-    DemoInstallOptions opts;
-    opts.accept_license = cl.demo_accept_license;
-    opts.no_models = cl.demo_no_models;
-    opts.json_output = cl.demo_json;
-    opts.override_runtime_dir = ctx.setup_runtime_dir;
-    opts.override_catalog_path = ctx.demo_catalog_path;
-    opts.exe_dir = ctx.exe_dir;
-    opts.host_version = ctx.caps.version;
-    opts.input = ctx.input;
-    opts.input_is_tty = ctx.input_is_tty;
-
+    const auto opts = demo_options(cl, ctx);
     if (action == "install") {
         return install_demo(cl.operands[1], opts, out, err);
     }
