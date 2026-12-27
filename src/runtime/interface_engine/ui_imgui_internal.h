@@ -1,5 +1,6 @@
 #pragma once
 
+#include "runtime/interface_engine/ui_draw_surface.h"
 #include "runtime/interface_engine/ui_imgui.h"
 #include "runtime/interface_engine/ui_imgui_canvas.h"
 #include "runtime/interface_engine/ui_imgui_plot3d.h"
@@ -743,11 +744,7 @@ public:
     // Shared helpers implemented in ui_imgui.cpp and ui_imgui_graphics.cpp
     void finish_open_canvas_for_imgui();
     void restore_plot_input_map();
-    bool require_active_vector_surface(std::string* error_out) const;
-    bool use_legacy_canvas_path(bool has_opts) const;
     TextOptions resolve_vector_text_options(const UiCanvasTextOptions& opts) const;
-    VectorPointerScreen make_vector_pointer(ImVec2 rmin, const UiCanvasInput& inp) const;
-    bool consume_vector_error(std::string* error_out);
 
     void before_item();
     UiCanvasRect open_canvas(std::string_view id, float w, float h, bool legacy);
@@ -981,12 +978,7 @@ public:
     std::vector<TableScope> table_stack_;
     int open_table_depth_ = 0;
 
-    enum class ActiveSurfaceKind {
-        None,
-        Canvas,
-        Plot,
-        Scene,
-    };
+    using ActiveSurfaceKind = UiDrawSurface::Kind;
 
     std::string active_plot_title_;
     bool plot_style_active_ = false;
@@ -1017,15 +1009,8 @@ public:
     ImVec2 plot_clip_min_{0.0f, 0.0f};
     ImVec2 plot_clip_max_{0.0f, 0.0f};
 
-    // None states that this backend has no open canvas. The end of a frame and the destructor read it before they use the
-    // vector surface, thus a surface that refuses the thread gives the piece an error and does not end the process.
-    ActiveSurfaceKind active_surface_kind_ = ActiveSurfaceKind::None;
     ImGuiCanvas canvas_;
-    bool canvas_legacy_mode_ = false;
-    bool canvas_vector_finished_ = false;
-    std::string canvas_saved_hit_;
-    UiCanvasInput last_canvas_input_{};
-    VectorSurface vector_surface_;
+    UiDrawSurface vector_surface_;
 
     std::string panel_id_;
     UiSceneProvider* scene_provider_ = nullptr;

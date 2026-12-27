@@ -195,6 +195,8 @@ The headers in `src/runtime/interface_engine/` separate frame data from the draw
 
 `ui_canvas_library` registers the canvas functions. They draw paths, place marks and process gestures on the active surface.
 
+`ui_draw_surface` keeps the input and the last hit for the vector surface of a canvas, plot or scene.
+
 `ui_pick_value` compares pick keys and converts pick records to and from JSON.
 
 `ui_number_format` checks the conversion type and syntax of numeric formats.

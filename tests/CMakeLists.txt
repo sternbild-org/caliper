@@ -292,6 +292,7 @@ add_executable(caliper_ui_tests
     ../src/runtime/interface_engine/tests/test_ui_imgui_controls.cpp
     ../src/runtime/interface_engine/tests/test_ui_text_regions.cpp
     ../src/runtime/interface_engine/tests/test_ui_imgui_canvas.cpp
+    ../src/runtime/interface_engine/tests/test_ui_draw_surface.cpp
     ../src/runtime/interface_engine/tests/test_ui_imgui_plot3d.cpp
     ../src/runtime/interface_engine/tests/test_ui_theme_values.cpp
     ../src/runtime/interface_engine/tests/test_ui_point_source.cpp

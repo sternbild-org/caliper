@@ -645,10 +645,7 @@ std::size_t ImGuiUiBackend::frame_host_bytes(bool exact) const {
         it->second = now;
     }
     std::size_t bytes = draw_bytes_ + widget_bytes_ + scene_staged_bytes_ + body_capture.bytes();
-    if (active_surface_kind_ != ActiveSurfaceKind::None) {
-        bytes += vector_surface_.path_point_count() * sizeof(ImVec2);
-        bytes += vector_surface_.transform_depth() * sizeof(Affine2D);
-    }
+    bytes += vector_surface_.frame_bytes();
     if (image_pool_)
         bytes += image_pool_->frame_bytes();
     return bytes;
