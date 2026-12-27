@@ -36,16 +36,19 @@ Section i starts at the first offset that is a multiple of 8, counted from the f
 
 ### Metadata
 
-The metadata is one JSON object (RFC 8259) in UTF-8. It is at least 2 bytes long, has no byte order mark, and nests objects and arrays at most 16 deep. It holds no `NaN` or `Infinity`, which JSON cannot express. A value that may be non-finite is written as `null`. A sender never repeats a key in an object. An optional key with the value `null` means the same as an absent key.
+The metadata is one JSON object (RFC 8259) in UTF-8. It is at least 2 bytes long, has no byte order mark, and nests objects and arrays at most 16 deep. It holds no `NaN` or `Infinity`, which JSON cannot express. A sender never repeats a key in an object.
 
-The largest safe integer in JavaScript is 2<sup>53</sup> − 1. A JavaScript number can represent 2<sup>53</sup> exactly, but it cannot distinguish that value from the next integer. The monotonic clock `stamp_ns` can exceed this range. Timeline stamps in binary sections can also use the full signed 64-bit range. A conversion to a JavaScript number can thus change the latency display by a few nanoseconds.
+The sender writes `null` for a non-finite value. An optional key can use `null` for an absent value. Omit `encoding` for a raw section because [receivers differ](#frame-decoding) on `null`.
+
+The largest safe integer in JavaScript is 2<sup>53</sup> − 1. A JavaScript number can represent 2<sup>53</sup> exactly, but it cannot distinguish that value from the next integer. The monotonic clock `stamp_ns` can exceed this range. Binary sections store timeline stamps as signed 64-bit integers. The minimum value, −2<sup>63</sup>, means that the timeline has no stamp. A conversion to a JavaScript number can thus change the latency display by a few nanoseconds.
 
 A receiver accepts keys in any order and any whitespace. The Python frame encoder (`sdk/python/caliper/_wire_frame.py`, re-exported by `sdk/python/caliper/_wire.py`) and golden frames write canonical JSON: no whitespace, sorted keys, and raw UTF-8. The TypeScript encoder (`sdk/js/protocol/frame.ts`) sorts keys. The C++ golden frame checks compare the complete encoded bytes.
 
 ### Sections
 
-When `section_count` is not 0, the metadata key `sections` is an array with one descriptor per section, in order. The key `sections` is reserved in every message.
+When `section_count` is not 0, the metadata key `sections` is an array with one descriptor per section, in order. When the count is 0, the sender can omit `sections`. The key `sections` is reserved in every message.
 
+<!-- by hand: The codecs select the metadata keys. No wire schema declares the keys, types and optional fields of a section descriptor. -->
 | Key | Type | Meaning |
 |---|---|---|
 | `name` | string | The name of the section, unique in the frame. Each message names its sections |
@@ -75,7 +78,8 @@ Producers of 3.1 send `f32` and `u8` payloads. Version 3.2 messages also carry `
 
 The protocol specifies this order for the checks. The receivers differ for a section descriptor with `"encoding": null`. The JavaScript receiver reads a raw array, but the Python and C++ receivers reject the frame with code 4000.
 
-| Step | Check | Close code |
+<!-- by hand: No declaration pairs each decoder check with its position and close code. The codecs implement the order. -->
+| Step | Check | Close Code |
 |---|---|---|
 | 1 | Fewer than 8 bytes | 4000 |
 | 2 | `magic` is not `0x574C4143` | 4000 |
@@ -85,9 +89,11 @@ The protocol specifies this order for the checks. The receivers differ for a sec
 | 6 | The message length is not `frame_len` | 4000 |
 | 7 | The layout does not end exactly at `frame_len` | 4000 |
 | 8 | The metadata is not a JSON object as described above | 4000 |
-| 9 | `sections` is missing or has another count, a descriptor is malformed, or a raw section of a known dtype has a length that disagrees with its shape | 4000 |
+| 9 | A frame with sections lacks `sections`, the count differs, a descriptor is invalid, or the raw length disagrees with the shape and known dtype | 4000 |
 
-`minor`, `flags`, `reserved` and the padding bytes are never grounds to reject a frame. A frame that passes every check is **well formed**. If a well-formed frame holds an invalid message, such as one with a missing field, an unknown view or a bad data view, the receiver answers with an ERROR message and the connection stays open. If a section has an encoding or dtype the receiver does not support, the receiver ignores the message and answers ERROR `unsupported`.
+`minor`, `flags`, `reserved` and the padding bytes are never grounds to reject a frame. A frame that passes every check is **well formed**. A well-formed frame can hold an invalid message with a missing field, an unknown view or a bad data view. The receiver answers with an ERROR message and keeps the connection open.
+
+The error code depends on the message. For example, a RESOURCE message with an `f32` section in place of `u8` causes `bad_request`. In Caliper Py, `Section.array()` reports `unsupported` for an encoding or dtype that it cannot read.
 
 ## Worked Example
 
