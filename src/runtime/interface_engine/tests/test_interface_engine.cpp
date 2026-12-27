@@ -5717,6 +5717,7 @@ TEST_CASE("ui_piece: examples/mnist Class Separation, Stroke Evidence, Decision 
             in.tensors["labels"] = make_tensor({512}, std::vector<double>(512, 3.0));
             in.tensors["eval_reply"] = make_tensor({1, 12}, std::vector<double>(12, 0.0));
             in.tensors["eval_reply"].generation = 1;
+            for (const char* name : {"natural", "random", "worst"}) in.tensors[name] = make_tensor({}, {0.98});
             // The landscape has published the scores of digit 0, so the class bars draw.
             in.states["sr_digit"] = 0;
             for (int c = 0; c < 10; ++c) in.states["sr_score_" + std::to_string(c)] = c == 3 ? 0.91 : 0.01;
@@ -7338,7 +7339,7 @@ void accept_edit(nlohmann::json& pen, const caliper_ui::UiCommandCall& edit) {
 
 TEST_CASE("ui_piece: live pad repeats unconfirmed ink and submits the clamped release endpoint") {
     const auto path = std::filesystem::path(CALIPER_TEST_SOURCE_ROOT)
-        / "examples/mnist/pieces/digit_draw_pad/9/ui.luau";
+        / "examples/mnist/pieces/digit_draw_pad/10/ui.luau";
     caliper_ui::UiVm vm;
     REQUIRE_MESSAGE(vm.load(read_text_file(path)), vm.diagnostic().message);
     struct Pad final : RecordingBackend {
@@ -7443,17 +7444,18 @@ namespace {
 // One window with the pad: a pointer, the buttons, and the cells that it draws.
 struct PadWindow final : RecordingBackend {
     explicit PadWindow(const nlohmann::json& changes) {
-        const auto path = std::filesystem::path(CALIPER_TEST_SOURCE_ROOT) / "examples/mnist/pieces/digit_draw_pad/9/ui.luau";
+        const auto path = std::filesystem::path(CALIPER_TEST_SOURCE_ROOT) / "examples/mnist/pieces/digit_draw_pad/10/ui.luau";
         REQUIRE_MESSAGE(vm.load(read_text_file(path)), vm.diagnostic().message);
         input.width = 480;
         input.height = 620;
         input.cursor.live = true;
         input.props["stroke"] = pen_props(changes);
     }
-    std::pair<float, float> avail_size() override { return {480, 620}; }
+    std::pair<float, float> avail_size() override { return {480, height}; }
+    void set_cursor_pos(float x, float y) override { place = {x, y}; }
     caliper_ui::UiCanvasInput canvas_begin(std::string_view name, float w, float) override {
         on_pad = name == "digit_pad";
-        if (on_pad) size = w;
+        if (on_pad) size = w, pad_place = place;
         return canvas_input();
     }
     caliper_ui::UiCanvasInput canvas_input() const override { return on_pad ? pointer : caliper_ui::UiCanvasInput{}; }
@@ -7498,7 +7500,8 @@ struct PadWindow final : RecordingBackend {
     caliper_ui::UiCanvasInput pointer;
     std::map<std::pair<float, float>, std::uint32_t> cells;
     std::string press;
-    float size = 324;
+    std::pair<float, float> place, pad_place;
+    float size = 324, height = 620;
     bool on_pad = false, escape = false;
 };
 
@@ -7637,6 +7640,65 @@ TEST_CASE("ui_piece: the ink of two windows is that of their strokes in order, w
     }
 }
 
+TEST_CASE("ui_piece: the pad keeps its size and its place while a stroke is open") {
+    // A review card above the status bar takes its height from the panel, and the pointer does not move.
+    constexpr float kFull = 620, kWithCard = 480;
+    PadWindow pad(nlohmann::json::object());
+    pad.input.can_evaluate = true;
+    const auto draw = [&] {
+        const auto out = pad.draw();
+        for (const auto& command : out.commands)
+            if (command.name == "stroke.edit") accept_edit(pad.pen(), command);
+        return out.commands.size();
+    };
+    pad.point(6, 20, true, true, false);
+    CHECK(draw() > 0);
+    const auto size = pad.size;
+    const auto place = pad.pad_place;
+    const auto same = [&] { return pad.size == size && pad.pad_place == place; };
+    pad.pointer.pressed.left = false;
+    for (const float height : {kWithCard, kFull, kWithCard}) {
+        pad.height = height;
+        CHECK(draw() == 0);
+        CHECK(same());
+    }
+    pad.point(12, 20, false, true, false);
+    CHECK(draw() > 0);
+    CHECK(same());
+
+    SUBCASE("The release ends the hold, and the ink is that of a panel without a card") {
+        pad.point(12, 20, false, false, true);
+        CHECK(draw() > 0);
+        CHECK(same());
+        PadWindow plain(nlohmann::json::object());
+        plain.input.can_evaluate = true;
+        for (const auto& [x, pressed, down] : {std::tuple{6, true, true}, std::tuple{12, false, true}, std::tuple{12, false, false}}) {
+            plain.point(x, 20, pressed, down, !down);
+            const auto out = plain.draw();
+            REQUIRE_FALSE(out.commands.empty());
+            accept_edit(plain.pen(), out.commands.front());
+        }
+        CHECK((pad.pen().at("pixels") == plain.pen().at("pixels")));  // A failure does not print the pixels.
+    }
+    SUBCASE("Escape ends the hold") {
+        pad.escape = true;
+        CHECK(draw() > 0);
+        CHECK(same());
+        pad.escape = false;
+    }
+    SUBCASE("A pad that loses the model during the stroke ends the hold with the release") {
+        pad.input.can_evaluate = false;
+        draw();
+        CHECK(same());
+        pad.point(12, 20, false, false, true);
+        draw();
+    }
+    pad.pointer = {};
+    draw();
+    CHECK(pad.size < size);
+    CHECK(pad.pad_place.first > place.first);
+}
+
 TEST_CASE("ui_piece: the pad of a browser page sends its input and shows it over the ink of the app window") {
     using nlohmann::json;
     // A page gets no evaluation of its own. Its host gives the ink and the input that the ink does not have.
@@ -7708,7 +7770,7 @@ TEST_CASE("ui_piece: the pad of a browser page sends its input and shows it over
 
 TEST_CASE("ui_piece: Stroke Evidence pad records a held edit and restores the accepted live ink") {
     const auto path = std::filesystem::path(CALIPER_TEST_SOURCE_ROOT)
-        / "examples/mnist/pieces/digit_draw_pad/9/ui.luau";
+        / "examples/mnist/pieces/digit_draw_pad/10/ui.luau";
     caliper_ui::UiVm vm;
     REQUIRE_MESSAGE(vm.load(read_text_file(path)), vm.diagnostic().message);
     struct PadBackend final : RecordingBackend {
@@ -7828,7 +7890,7 @@ TEST_CASE("ui_piece: Stroke Evidence pad records a held edit and restores the ac
 
 TEST_CASE("ui_piece: Digit Canvas names what it waits for") {
     const auto path = std::filesystem::path(CALIPER_TEST_SOURCE_ROOT)
-        / "examples/mnist/pieces/digit_draw_pad/9/ui.luau";
+        / "examples/mnist/pieces/digit_draw_pad/10/ui.luau";
     caliper_ui::UiVm vm;
     REQUIRE_MESSAGE(vm.load(read_text_file(path)), vm.diagnostic().message);
     struct PadBackend final : RecordingBackend {
@@ -7912,7 +7974,7 @@ TEST_CASE("ui_piece: Digit Canvas names what it waits for") {
 
 TEST_CASE("ui_piece: Digit Canvas keeps the size of the prediction in a narrow card") {
     const auto path = std::filesystem::path(CALIPER_TEST_SOURCE_ROOT)
-        / "examples/mnist/pieces/digit_draw_pad/9/ui.luau";
+        / "examples/mnist/pieces/digit_draw_pad/10/ui.luau";
     caliper_ui::UiVm vm;
     REQUIRE_MESSAGE(vm.load(read_text_file(path)), vm.diagnostic().message);
     struct CardBackend final : RecordingBackend {
@@ -8114,9 +8176,9 @@ TEST_CASE("ui_piece: the published Stroke Evidence pad records the exact read-on
     const auto pin = pad["piece"];
     REQUIRE(pin["from"].value_or<std::string>("") == "workspace");
     REQUIRE(pin["name"].value_or<std::string>("") == "digit_draw_pad");
-    REQUIRE(pin["version"].value_or(0) == 9);
+    REQUIRE(pin["version"].value_or(0) == 10);
 
-    const auto piece = mnist / "pieces/digit_draw_pad/9";
+    const auto piece = mnist / "pieces/digit_draw_pad/10";
     const auto source = read_text_file(piece / "ui.luau");
     std::string manifest_hash;
     const auto hash = compute_ui_piece_hash(read_text_file(piece / "piece.toml"), source,
@@ -8171,7 +8233,7 @@ TEST_CASE("ui_piece: the read-only notice of a narrow Digit Canvas ends above th
     } backend;
     caliper_ui::UiVm vm;
     REQUIRE_MESSAGE(vm.load(read_text_file(std::filesystem::path(CALIPER_TEST_SOURCE_ROOT)
-        / "examples/mnist/pieces/digit_draw_pad/9/ui.luau")), vm.diagnostic().message);
+        / "examples/mnist/pieces/digit_draw_pad/10/ui.luau")), vm.diagnostic().message);
     caliper_ui::UiFrameInput input;
     input.height = 620;
     input.can_evaluate = false;
@@ -8202,7 +8264,7 @@ TEST_CASE("ui_piece: Draw pad and Stroke Evidence in a frozen view send nothing 
     // The pad.
     {
         caliper_ui::UiVm vm;
-        REQUIRE_MESSAGE(vm.load(read_text_file(root / "digit_draw_pad/9/ui.luau")), vm.diagnostic().message);
+        REQUIRE_MESSAGE(vm.load(read_text_file(root / "digit_draw_pad/10/ui.luau")), vm.diagnostic().message);
         struct PadBackend final : RecordingBackend {
             std::vector<std::string> labels;
             bool click_clear = false;
@@ -10599,6 +10661,44 @@ return {
     CHECK(panel.imgui_errors == 0);
 }
 
+TEST_CASE("class_bars: the fill of each vertical bar has the height of its score") {
+    struct BarBackend final : RecordingBackend {
+        std::vector<std::array<float, 4>> fills;
+        void canvas_rect_filled(float x, float y, float w, float h, std::uint32_t) override { fills.push_back({x, y, w, h}); }
+    } backend;
+    caliper_ui::UiVm vm;
+    REQUIRE_MESSAGE(vm.load(R"luau(--!strict
+return {
+    draw = function(_ctx: UiContext): ()
+        canvas.begin("bars", 600, 200)
+        class_bars.draw(0, 0, 600, 200, sources.tensor("scores"), {
+            index_base = 0, pred_class = 3, title = "Live Probabilities", orientation = "vertical",
+        })
+        canvas.finish()
+    end,
+}
+)luau"), vm.diagnostic().message);
+    const std::vector<double> scores = {0.02, 0.0, 0.05, 0.5, 0.01, 0.12, 0.03, 0.2, 0.06, 0.01};
+    caliper_ui::UiFrameInput input;
+    input.width = 600;
+    input.height = 200;
+    input.tensors["scores"] = {{10}, "f32", scores};
+    const auto out = vm.frame(input, backend);
+    REQUIRE_MESSAGE(out.ok(), out.error.message);
+    // The ground of the panel comes first, then the track and the fill of each class.
+    REQUIRE(backend.fills.size() == 1 + 2 * scores.size());
+    for (std::size_t c = 0; c < scores.size(); ++c) {
+        CAPTURE(c);
+        const auto& track = backend.fills[1 + 2 * c];
+        const auto& fill = backend.fills[2 + 2 * c];
+        CHECK(track[3] > 100.0f);
+        CHECK(fill[0] == track[0]);
+        CHECK(fill[2] == track[2]);
+        CHECK(fill[3] / track[3] == doctest::Approx(scores[c]).epsilon(1e-4));
+        CHECK(fill[1] + fill[3] == doctest::Approx(track[1] + track[3]).epsilon(1e-4));
+    }
+}
+
 TEST_CASE("mnist_transform_probe v9: live training step increments never abort an in-flight scan and swap the complete map in one frame") {
     const auto probe_path = std::filesystem::path(CALIPER_TEST_SOURCE_ROOT)
         / "examples/mnist/pieces/mnist_transform_probe/10/ui.luau";
@@ -10620,6 +10720,7 @@ TEST_CASE("mnist_transform_probe v9: live training step increments never abort a
         std::vector<std::string> texts;
         std::vector<std::uint32_t> rect_colors;
         int map_images = 0;
+        std::vector<std::uint32_t> last_digit_rgba;
         std::vector<std::uint32_t> last_map_rgba;
         int map_w = 0;
         int map_h = 0;
@@ -10711,6 +10812,7 @@ TEST_CASE("mnist_transform_probe v9: live training step increments never abort a
             if (w == 28 && h == 28) {
                 digit_top = y;
                 digit_size = disp_w;
+                last_digit_rgba.assign(rgba, rgba + 28 * 28);
             } else {
                 ++map_images;
                 map_w = w;
@@ -10790,6 +10892,18 @@ TEST_CASE("mnist_transform_probe v9: live training step increments never abort a
     REQUIRE(backend.map_h == 23);
     const auto digit0_map_rgba = backend.last_map_rgba;
     const std::size_t settled_rects = backend.rect_colors.size();
+    // The image of digit 0 has a bright column and the image of digit 1 a bright row. The cover does not reach the last
+    // row or the last column.
+    const auto draws_the_row = [&] {
+        const auto& pixels = backend.last_digit_rgba;
+        const auto ground = pixels[27 * 28 + 27];
+        return pixels[14 * 28 + 27] != ground && pixels[27 * 28 + 14] == ground;
+    };
+    REQUIRE_FALSE(draws_the_row());
+    REQUIRE(input.states.at("retained") == false);
+    REQUIRE(input.states.at("score_step") == 100);
+    std::array<double, 10> digit0_scores{};
+    for (std::size_t c = 0; c < 10; ++c) digit0_scores[c] = input.states.at("score_" + std::to_string(c)).get<double>();
 
     // Switch to probe_digit = 1 with a 10x10 cover (19x19 = 361 positions, 12 batches) while live training
     // advances model_step on EVERY single batch frame. The scan must never reset completed to 0 mid-scan,
@@ -10817,6 +10931,13 @@ TEST_CASE("mnist_transform_probe v9: live training step increments never abort a
             CHECK(backend.map_w == 23);
             CHECK(backend.map_h == 23);
             CHECK(backend.last_map_rgba == digit0_map_rgba);
+            CHECK(draws_the_row());
+            // The first request holds the selected position. The old scores stay until its reply.
+            CHECK(input.states.at("retained") == (comp == 0));
+            CHECK(input.states.at("score_step") == (comp == 0 ? 100 : 101));
+            for (std::size_t c = 0; c < 10; ++c)
+                CHECK(input.states.at("score_" + std::to_string(c)) ==
+                      doctest::Approx(comp == 0 ? digit0_scores[c] : c == 8 ? 0.60 : 0.40 / 9.0));
             CHECK(backend.rect_colors.size() == settled_rects + 2u);
             CHECK(std::any_of(backend.texts.begin(), backend.texts.end(),
                               [](const std::string& t) { return t.find("/361") != std::string::npos; }));

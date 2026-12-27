@@ -1,7 +1,6 @@
 // Validation: the fixtures, shape propagation through `from` and transforms,
 // the slot rules, the layout, the warnings and every error code.
 #include "support/builder/format_checks.h"
-#include <ostream>
 #include <string>
 
 #include <doctest/doctest.h>

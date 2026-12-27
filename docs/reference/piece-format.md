@@ -44,12 +44,12 @@ Keys of each `[[inputs]]` entry for derive tensors and draw buffer inputs.
 |---|---|---|---|
 | `name` | `string` | Yes | pattern `^\[a-z\]\[a-z0-9_\]{0,31}$` |
 | `kind` | `string` | Yes | enum: `tensor`, `buffer` |
-| `dtype` | `string` | No | pattern `^(f32\|i32\|u32\|u8\|u16)(\\|(f32\|i32\|u32\|u8\|u16)){0,4}$` |
+| `dtype` | `string` | No | pattern `^(f32|i32|u32|u8|u16)(\|(f32|i32|u32|u8|u16)){0,4}$` |
 | `rank_min` | `integer` | No | range `0` to `8` |
 | `rank_max` | `integer` | No | range `0` to `8` |
 | `element` | `string` | No | enum: `f32`, `i32`, `u32`, `vec2&lt;f32&gt;`, `vec4&lt;f32&gt;`, `vec2&lt;u32&gt;`, `vec4&lt;u32&gt;`, `u8`, `u16` |
 | `struct` | `string` | No | pattern `^\[A-Z\]\[A-Za-z0-9_\]{0,31}$` |
-| `fields` | array of `string` | No | items `1` to `16`; item pattern `^\[a-z_\]\[a-z0-9_\]{0,31}: (f32\|i32\|u32\|vec2&lt;f32&gt;\|vec4&lt;f32&gt;\|vec2&lt;u32&gt;\|vec4&lt;u32&gt;)$` |
+| `fields` | array of `string` | No | items `1` to `16`; item pattern `^\[a-z_\]\[a-z0-9_\]{0,31}: (f32|i32|u32|vec2&lt;f32&gt;|vec4&lt;f32&gt;|vec2&lt;u32&gt;|vec4&lt;u32&gt;)$` |
 | `title` | `string` | No | length `1` to `256` |
 | `optional` | `boolean` | No | None |
 
@@ -76,7 +76,7 @@ Keys of each `[[resources]]` entry for published or private buffers and textures
 | `kind` | `string` | Yes | enum: `buffer`, `texture` |
 | `element` | `string` | No | enum: `f32`, `i32`, `u32`, `vec2&lt;f32&gt;`, `vec4&lt;f32&gt;`, `vec2&lt;u32&gt;`, `vec4&lt;u32&gt;`, `u8`, `u16` |
 | `struct` | `string` | No | pattern `^\[A-Z\]\[A-Za-z0-9_\]{0,31}$` |
-| `fields` | array of `string` | No | items `1` to `16`; item pattern `^\[a-z_\]\[a-z0-9_\]{0,31}: (f32\|i32\|u32\|vec2&lt;f32&gt;\|vec4&lt;f32&gt;\|vec2&lt;u32&gt;\|vec4&lt;u32&gt;)$` |
+| `fields` | array of `string` | No | items `1` to `16`; item pattern `^\[a-z_\]\[a-z0-9_\]{0,31}: (f32|i32|u32|vec2&lt;f32&gt;|vec4&lt;f32&gt;|vec2&lt;u32&gt;|vec4&lt;u32&gt;)$` |
 | `count` | `integer` | No | range `1` to `134217728` |
 | `counted` | `boolean` | No | None |
 | `width` | `integer` | No | range `1` to `8192` |
@@ -127,7 +127,7 @@ Keys of each `[[draw.passes]]` compute or render pass entry.
 | `fragment` | `string` | No | pattern `^\[A-Za-z_\]\[A-Za-z0-9_\]{0,62}$` |
 | `target` | `string` | No | pattern `^\[a-z\]\[a-z0-9_\]{0,31}$` |
 | `reads` | array of `string` | No | max items `4`; item pattern `^\[a-z\]\[a-z0-9_\]{0,31}$` |
-| `instances` | `integer` | `string` | No | None |
+| `instances` | `integer` \| `string` | No | None |
 | `vertices` | `integer` | No | range `1` to `65536` |
 | `indices` | `string` | No | pattern `^\[a-z\]\[a-z0-9_\]{0,31}$` |
 | `topology` | `string` | No | enum: `triangle_list`, `triangle_strip`, `line_list`, `line_strip`, `point_list` |
@@ -253,7 +253,6 @@ The settle check uses the component budget for a library panel or control.
 | `program.entry_stage` | `kProgramEntryStage` | Composer and reflection | an entry point of the wrong stage, or none |
 | `program.interface_mismatch` | `kProgramInterfaceMismatch` | Composer and reflection | stage interfaces, or a fragment's outputs and its target, disagree |
 | `program.over_web_limits` | `kProgramOverWebLimits` | Manifest check | over a default limit of WebGPU |
-| `program.workgroup_memory` | `kProgramWorkgroupMemory` | Composer and reflection | a compute entry uses var&lt;workgroup&gt; |
 | `program.resources_unavailable` | `kProgramResourcesUnavailable` | Host runtime | no capability "resources" |
 | `program.resource_too_large` | `kProgramResourceTooLarge` | Host runtime | a version over its bytes |
 | `program.draw_over_time` | `kProgramDrawOverTime` | Host runtime | over frame_ms for 30 frames in a row, or heavy or late frames of a workspace or inline piece |

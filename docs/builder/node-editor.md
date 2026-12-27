@@ -20,16 +20,20 @@ Click **Canvas** to return to the Canvas view. The Sources and Primitives column
 
 The graph flows from left to right. Input pins sit on the left edge of each node, and output pins sit on the right edge. Filled pins mark active connections, and hollow pins mark unbound slots. Pin shape marks connection type: circles for data streams, squares for GPU programs and pieces, and triangles for state writes and binding references.
 
-| Category | Blueprint Record | Key Pins |
-|---|---|---|
-| `CATALOG` | Workspace or live catalog entry (`live:`, `table:`, `tensor:`, `feed:`, `metric:`, `run:`) | `out` output |
-| `SOURCE` | `[[source]]` with `catalog`, `sql`, `from`, `history`, and transforms | `in`, transform `step[<i>].<key>` inputs, `out`, and `.<column>` outputs |
-| `STATE` | `[[state]]` variable and built-in `cursor` state | `write` input, `value` output |
-| `CONTROL` | `[[control]]` (`slider`, `button`, `transport`) | `ref:min`, `ref:max`, `write`, `value` |
-| `WGSL` | Standalone GPU `[[program]]` | `inputs` vars, `params`, `geometry` / `pixels` / `tensor` |
-| `PIECE` | Pinned piece instance (`library`, `workspace`, `inline`) | Reflected inputs, `params`, resources, `draw` / `ui` |
-| `PANEL` | Declarative or `ui` `[[panel]]` | Primitive slots, `+ bind`, `program`, `entities`, `pick` |
-| `ENTITY` | Scene `[[panel.entity]]` (`points`, `lines`, `surface`) | Geometry slots, `ref:highlight`, `ref:visible`, `scene` |
+The category names come from the graph model. The graph uses uppercase badges and shows `WGSL` for the program category.
+
+<!-- BEGIN checked schemas nodes -->
+| Category | Blueprint Record | Schema Values | Key Pins |
+|---|---|---|---|
+| `catalog` | Workspace or live catalog prefix | `table:, tensor:, live:, feed:, metric:, run:` | `out` output |
+| `source` | `[[source]]` keys | `catalog or sql or from, id, transform, history, x` | `in`, transform `step[<i>].<key>` inputs, `out`, and `.<column>` outputs |
+| `state` | `[[state]]` type | `number, integer, boolean, text, range, list` | `write` input, `value` output |
+| `control` | `[[control]]` kind | `slider, button, transport` | `ref:min`, `ref:max`, `write`, `value` |
+| `program` | Standalone GPU `[[program]]` output kind | `geometry, pixels, tensor` | `inputs` variables, `params` and outputs of the specified kind |
+| `piece` | Piece pin origin | `library, workspace, inline` | Reflected inputs, `params`, resources, `draw` and `ui` |
+| `panel` | `[[panel]]` primitive | `series, heatmap, points, histogram, table, image, text, scene, ui` | Primitive slots, `+ bind`, `program`, `entities`, `pick` |
+| `entity` | `[[panel.entity]]` draw kind | `points, lines, surface` | Geometry slots, `ref:highlight`, `ref:visible`, `scene` |
+<!-- END checked schemas nodes -->
 
 Catalog nodes and the built-in `cursor` node are read-only virtual nodes. The editor derives all nodes and wires directly from the [Blueprint Format](blueprint-format.md) document and never keeps a separate graph file.
 
@@ -82,6 +86,7 @@ When you connect or rewire pins while a model runs, the session reconciles its p
 
 ## Keyboard Shortcuts
 
+<!-- by hand: The graph shortcuts lack a declaration of chords, gestures, and action conditions. -->
 | Key | Action |
 |---|---|
 | `⌘Z`, `⇧⌘Z` | Undo and redo in the shared workspace history |

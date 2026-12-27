@@ -20,6 +20,11 @@
       "before": [12],
       "after": {"0": [2147483520, -2147483648, 4294967040, 0, -2, 0, 2, 2, -4, 1266679808, 1065353216, 1]}
     },
+    "defined.wrong_on_metal": {
+      "groups": [1, 1, 1],
+      "before": [3],
+      "after": {"0": [-2147483648, 1, -1]}
+    },
     "defined.not_a_number": {
       "groups": [1, 1, 1],
       "before": [3],
@@ -37,8 +42,8 @@
     },
     "defined.packs": {
       "groups": [1, 1, 1],
-      "before": [16],
-      "after": {"0": [2176941888, 65408, 2147565568, 4294934528, 1, 1, 1, 1, 2133655042, 2155871746, 2133655042, 4294967042, 217, 985, -265, 2295]}
+      "before": [20],
+      "after": {"0": [2178973504, 65408, 2147565568, 4294934528, 1, 1, 1, 1, 2133655042, 2155871746, 2133655042, 4294967042, 217, 985, -265, 2295, 1086422789, 3221291265, 2164196097, 4294901889]}
     },
     "defined.algebra": {
       "groups": [1, 1, 1],
@@ -69,6 +74,11 @@
       "groups": [1, 2, 3],
       "before": [18],
       "after": {"0": [32101127, 32103127, 32101255, 32103255, 32101383, 32103383, 511, 511, 511, 511, 511, 511, 256, 256, 256, 256, 256, 256]}
+    },
+    "defined.mirror": {
+      "groups": [2, 1, 1],
+      "before": [16],
+      "after": {"0": [8, 7, 6, 5, 4, 3, 2, 1, 16, 15, 14, 13, 12, 11, 10, 9]}
     },
     "bounds.load_input": {
       "groups": [1, 1, 1],
@@ -155,11 +165,13 @@
     "defined.functions",
     "defined.groups",
     "defined.integers",
+    "defined.mirror",
     "defined.not_a_number",
     "defined.packs",
     "defined.positions",
     "defined.scalars",
     "defined.vectors",
+    "defined.wrong_on_metal",
     "depth-derive-depth-u16.copy_depth",
     "depth-derive-depth-u16.place_depth",
     "depth-derive.copy_depth",

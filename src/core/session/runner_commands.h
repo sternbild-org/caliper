@@ -21,6 +21,7 @@
 
 #include <core/commands/registry.h>
 #include <core/error.h>
+#include <core/session/page_tab.h>
 #include <core/session/run_control.h>
 
 #include <nlohmann/json.hpp>
@@ -109,6 +110,11 @@ inline const RunEntry* awaited_run(const std::string& state, bool attached, cons
     return nullptr;
 }
 
+// The run that the windows of the person offer to stop: the run that the app shows, else the newest run that did not end.
+// The app started each of them. While the app shows a script that the person started, it offers none, because the person
+// stops that script.
+PageStop run_to_stop(const std::vector<RunEntry>& runs);
+
 // Whether `id` is a valid run id: 1 to 40 bytes of a-z, 0-9 and '-'.
 bool valid_run_id(const std::string& id);
 
@@ -193,8 +199,9 @@ struct RunStartRequest {
     std::vector<std::string> args;
     nlohmann::json params = nlohmann::json::object();
     std::string id;              // empty: the runner chooses one from the script's name
-    // The app's own start of a script that it shipped, unchanged: the runner then picks the interpreter without
-    // the workspace and keeps the workspace off the import path. Commands never set it.
+    // The start of a script that the app shipped, unchanged: the runner then picks the interpreter without the
+    // workspace and keeps the workspace off the import path. The press in the app window sets it, and so does the
+    // press in the browser page of the person after the card (SessionHost::shipped_run()). No other command sets it.
     bool shipped = false;
     // The interpreter named on the review card when run.start went through approval; empty for
     // unreviewed internal, shipped, or Allow all starts. When set, ModelRunner::start() refuses
@@ -253,10 +260,13 @@ public:
     // run.not_found or run.not_managed.
     virtual Error logs(const std::string& run, int lines, std::vector<std::string>* out) = 0;
     // The run control that acts on `run` for the run commands of
-    // run_control.h, and the app's switch to that run at its next frame when it does not show it.
+    // run_control.h. The lookup changes nothing: the app keeps the run that it shows.
     // Null with *error (run.not_found, run.not_ready) when there is none. The
     // pointer stays valid until the next call of the frame thread.
     virtual RunControl* control_of(const std::string& run, Error* error) = 0;
+    // Makes the app attach to `run` at its next frame, when it does not show it. Only a request that changes the
+    // run, or a click of the person, calls it. Fails with run.not_found or run.not_ready.
+    virtual Error show_run(const std::string& run) = 0;
     // The intervention points that the managed run `run` lists, without
     // switching the app to it, for the check of a fork's interventions;
     // empty when the run lists none or is not there.
@@ -265,8 +275,11 @@ public:
         return {};
     }
     // The interpreter that a start would use now, the one choice that start() itself makes, so that a card
-    // never names another interpreter than the one that runs.
-    virtual RunInterpreter interpreter() { return {}; }
+    // never names another interpreter than the one that runs. `shipped` is RunStartRequest::shipped.
+    virtual RunInterpreter interpreter(bool shipped) {
+        (void)shipped;
+        return {};
+    }
 };
 
 // The handler of run.list, run.start, run.fork, run.stop and run.logs, by the

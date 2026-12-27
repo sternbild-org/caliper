@@ -309,7 +309,7 @@ Gives one catalog source in full: its kind, where it comes from, its columns and
 
 | Key | Presence | Type and Limits | Description |
 |---|---|---|---|
-| `$.id` | Required | string, minLength `3`, maxLength `263`, pattern `"^(table\|tensor\|live\|feed\|metric\|run):.+$"` | The source id, &lt;kind&gt;:&lt;name&gt;, from catalog.list. |
+| `$.id` | Required | string, minLength `3`, maxLength `263`, pattern `"^(table|tensor|live|feed|metric|run):.+$"` | The source id, &lt;kind&gt;:&lt;name&gt;, from catalog.list. |
 
 **Result**
 
@@ -371,7 +371,7 @@ Returns a job ID. Follow job events with events.wait for the result or failure. 
 
 | Key | Presence | Type and Limits | Description |
 |---|---|---|---|
-| `$.id` | Required | string, minLength `3`, maxLength `263`, pattern `"^(table\|tensor\|live\|feed\|metric\|run):.+$"` | The source id, &lt;kind&gt;:&lt;name&gt;, from catalog.list. |
+| `$.id` | Required | string, minLength `3`, maxLength `263`, pattern `"^(table|tensor|live|feed|metric|run):.+$"` | The source id, &lt;kind&gt;:&lt;name&gt;, from catalog.list. |
 | `$.limit` | Optional | integer, minimum `1`, maximum `1000`, default `20` | For a tabular source, the most rows to give, from 1 to 1000; 20 when absent. |
 | `$.start` | Optional | list of integer, maxItems `8` | For a tensor-shaped source, the box's first index on each axis, one per axis; zeros when absent. |
 | `$.start[*]` | Each item | integer, minimum `0` |  |
@@ -1168,7 +1168,7 @@ If review is necessary, command.needs_approval returns the approval ID at once. 
 | Key | Presence | Type and Limits | Description |
 |---|---|---|---|
 | `$.id` | Required | string, minLength `1`, maxLength `64`, pattern `"^[a-z][a-z0-9_-]{0,63}$"` | The source's id in this blueprint, which panels bind. |
-| `$.catalog` | Optional | string, minLength `3`, maxLength `256`, pattern `"^(table\|tensor\|live\|feed\|metric\|run):.+$"` | A catalog source id, from catalog.list, such as live:attn.weights or table:run42_metrics. |
+| `$.catalog` | Optional | string, minLength `3`, maxLength `256`, pattern `"^(table|tensor|live|feed|metric|run):.+$"` | A catalog source id, from catalog.list, such as live:attn.weights or table:run42_metrics. |
 | `$.sql` | Optional | string, minLength `1`, maxLength `65536` | One read-only SELECT (DuckDB SQL) over the workspace's tables, named as in data.query. |
 | `$.from` | Optional | string, minLength `1`, maxLength `64`, pattern `"^[a-z][a-z0-9_-]{0,63}$"` | The id of another source of this blueprint that this one derives from, usually through transforms. |
 | `$.transform` | Optional | list of object, maxItems `16` | Up to 16 tensor transforms applied in order; only for tensor-shaped data. |
@@ -1212,6 +1212,7 @@ If review is necessary, command.needs_approval returns the approval ID at once. 
 | `$.transform[*].columns` | Optional | list of integer, minItems `2`, maxItems `3` | path: the two or three column indices that give the coordinates; the first three columns when absent. |
 | `$.transform[*].columns[*]` | Each item | integer, minimum `0` |  |
 | `$.transform[*].max_points` | Optional | integer, minimum `2`, maximum `1048576` | path: the most points of the polyline, from 2 to 1048576; 65536 when absent. |
+| `$.transform[*].x` | Optional | object | The extension table of this transform. |
 | `$.history` | Optional | integer, minimum `0`, maximum `65536` | The steps the app keeps for a source whose root is a live tensor, from 0 to 65536; 64 when absent for such a source without from. |
 | `$.dry_run` | Optional | boolean, default `false` | Whether to check the change and return its diff without applying it, so that it can be shown for approval first; false when absent. |
 
@@ -1251,7 +1252,7 @@ If review is necessary, command.needs_approval returns the approval ID at once. 
 |---|---|---|---|
 | `$.id` | Required | string, minLength `1`, maxLength `64`, pattern `"^[a-z][a-z0-9_-]{0,63}$"` | The source's id in the open blueprint. |
 | `$.patch` | Required | object | The keys to change: catalog, sql, from, transform or history; null removes one. |
-| `$.patch.catalog` | Optional | string, minLength `3`, maxLength `256`, pattern `"^(table\|tensor\|live\|feed\|metric\|run):.+$"` or null | A catalog source id, from catalog.list, such as live:attn.weights or table:run42_metrics. |
+| `$.patch.catalog` | Optional | string, minLength `3`, maxLength `256`, pattern `"^(table|tensor|live|feed|metric|run):.+$"` or null | A catalog source id, from catalog.list, such as live:attn.weights or table:run42_metrics. |
 | `$.patch.sql` | Optional | string, minLength `1`, maxLength `65536` or null | One read-only SELECT (DuckDB SQL) over the workspace's tables, named as in data.query. |
 | `$.patch.from` | Optional | string, minLength `1`, maxLength `64`, pattern `"^[a-z][a-z0-9_-]{0,63}$"` or null | The id of another source of this blueprint that this one derives from, usually through transforms. |
 | `$.patch.transform` | Optional | list of object, maxItems `16` or null | Up to 16 tensor transforms applied in order; only for tensor-shaped data. |
@@ -1295,6 +1296,7 @@ If review is necessary, command.needs_approval returns the approval ID at once. 
 | `$.patch.transform[*].columns` | Optional | list of integer, minItems `2`, maxItems `3` | path: the two or three column indices that give the coordinates; the first three columns when absent. |
 | `$.patch.transform[*].columns[*]` | Each item | integer, minimum `0` |  |
 | `$.patch.transform[*].max_points` | Optional | integer, minimum `2`, maximum `1048576` | path: the most points of the polyline, from 2 to 1048576; 65536 when absent. |
+| `$.patch.transform[*].x` | Optional | object | The extension table of this transform. |
 | `$.patch.history` | Optional | integer, minimum `0`, maximum `65536` or null | The steps the app keeps for a source whose root is a live tensor, from 0 to 65536; 64 when absent for such a source without from. |
 | `$.dry_run` | Optional | boolean, default `false` | Whether to check the change and return its diff without applying it, so that it can be shown for approval first; false when absent. |
 
@@ -1308,7 +1310,7 @@ The command can require approval. Use `approval.result` after the decision.
 |---|---|---|---|
 | `$.source` | Required | object | The source as it is now, or would be after a dry run. |
 | `$.source.id` | Required | string, minLength `1`, maxLength `64`, pattern `"^[a-z][a-z0-9_-]{0,63}$"` | The source's id in this blueprint, which panels bind. |
-| `$.source.catalog` | Optional | string, minLength `3`, maxLength `256`, pattern `"^(table\|tensor\|live\|feed\|metric\|run):.+$"` | A catalog source id, from catalog.list, such as live:attn.weights or table:run42_metrics. |
+| `$.source.catalog` | Optional | string, minLength `3`, maxLength `256`, pattern `"^(table|tensor|live|feed|metric|run):.+$"` | A catalog source id, from catalog.list, such as live:attn.weights or table:run42_metrics. |
 | `$.source.sql` | Optional | string, minLength `1`, maxLength `65536` | One read-only SELECT (DuckDB SQL) over the workspace's tables, named as in data.query. |
 | `$.source.from` | Optional | string, minLength `1`, maxLength `64`, pattern `"^[a-z][a-z0-9_-]{0,63}$"` | The id of another source of this blueprint that this one derives from, usually through transforms. |
 | `$.source.transform` | Optional | list of object, maxItems `16` | Up to 16 tensor transforms applied in order; only for tensor-shaped data. |
@@ -1352,6 +1354,7 @@ The command can require approval. Use `approval.result` after the decision.
 | `$.source.transform[*].columns` | Optional | list of integer, minItems `2`, maxItems `3` | path: the two or three column indices that give the coordinates; the first three columns when absent. |
 | `$.source.transform[*].columns[*]` | Each item | integer, minimum `0` |  |
 | `$.source.transform[*].max_points` | Optional | integer, minimum `2`, maximum `1048576` | path: the most points of the polyline, from 2 to 1048576; 65536 when absent. |
+| `$.source.transform[*].x` | Optional | object | The extension table of this transform. |
 | `$.source.history` | Optional | integer, minimum `0`, maximum `65536` | The steps the app keeps for a source whose root is a live tensor, from 0 to 65536; 64 when absent for such a source without from. |
 | `$.warnings` | Required | list of object | What the validator warns about, such as blueprint.not_portable for a source that cannot run in Caliper Web. |
 | `$.warnings[*].code` | Required | string | A stable code, such as blueprint.unknown_primitive or blueprint.not_portable. |
@@ -2036,7 +2039,7 @@ The reply supplies the result directly.
 | `$.source_gate.unavailable` | Required | boolean | At least one bound source has a confirmed absence. |
 | `$.source_gate.step` | Required | integer or null | The selected snapshot step, or null for static sources. |
 | `$.source_gate.title` | Required | string | The shared title for the loading or empty state. |
-| `$.source_gate.detail` | Required | string | The shared readiness count or absent source instruction. |
+| `$.source_gate.detail` | Required | string | The shared text below the title: the readiness count, the absent source, or the next step for the run. |
 | `$.data` | Required | object or null | The primitive's data, null with an error, a state or unchanged. Arrays of numbers are objects of dtype (f32 or f64), shape and base64, the little-endian bytes; tables, cells and counts are JSON. series: x_index, steps and lines of binding, row, count, last, x and y. heatmap: source_rows, source_cols, stride_rows, stride_cols and values. image: source_rows, source_cols, stride, channels, float and values. points: three_d, total, stride, x, y, z, color, color_integer and size. histogram: lo, hi, total, outside and counts. table: columns, rows, total_rows and truncated. text: value. ui: series, states, step and ui_piece. |
 
 ## Layout Commands
@@ -2705,7 +2708,7 @@ If review is necessary, command.needs_approval returns the approval ID at once. 
 | `$.kind` | Required | one of `"slider"`, `"button"`, `"transport"` | slider sets a number in a range; button acts once when pressed; transport binds cursor and draws the step controls. |
 | `$.title` | Optional | string, minLength `1`, maxLength `256` | The control's label; the id when absent. |
 | `$.closable` | Optional | boolean | Whether the control can be closed or removed; true when absent. |
-| `$.bind` | Required | string, minLength `5`, maxLength `320`, pattern `"^(param:.{1,63}\|action:.{1,63}\|run:pause\|value\|state:[a-z][a-z0-9_-]{0,63}\|cursor)$"` | The one target of the control: param:&lt;name&gt; for a parameter the script registered with caliper.param, action:&lt;name&gt; for an action it registered with caliper.action, run:pause for the run's pause and resume, value for a value the blueprint holds, state:&lt;id&gt; for a state variable of the blueprint, or cursor for the time cursor. A slider binds param:, value or state:; a button binds action: or run:pause; a transport binds cursor. run.state lists the names of parameters and actions. |
+| `$.bind` | Required | string, minLength `5`, maxLength `320`, pattern `"^(param:.{1,63}|action:.{1,63}|run:pause|value|state:[a-z][a-z0-9_-]{0,63}|cursor)$"` | The one target of the control: param:&lt;name&gt; for a parameter the script registered with caliper.param, action:&lt;name&gt; for an action it registered with caliper.action, run:pause for the run's pause and resume, value for a value the blueprint holds, state:&lt;id&gt; for a state variable of the blueprint, or cursor for the time cursor. A slider binds param:, value or state:; a button binds action: or run:pause; a transport binds cursor. run.state lists the names of parameters and actions. |
 | `$.options` | Optional | object | The control's options. |
 | `$.options.min` | Optional | number or object | slider: the low end of the range, a number or a reference to a control, a selection or a state such as the cursor's first; with param:, the parameter's own minimum when absent. |
 | `$.options.min.control` | Optional | string, minLength `1`, maxLength `64` | The id of a control whose current value the place takes. |
@@ -2771,7 +2774,7 @@ If review is necessary, command.needs_approval returns the approval ID at once. 
 | `$.patch.kind` | Optional | one of `"slider"`, `"button"`, `"transport"` | What the control is. |
 | `$.patch.title` | Optional | string, minLength `1`, maxLength `256` or null | The control's label. |
 | `$.patch.closable` | Optional | boolean or null | Whether the control can be closed or removed; null restores the default (true). |
-| `$.patch.bind` | Optional | string, minLength `5`, maxLength `320`, pattern `"^(param:.{1,63}\|action:.{1,63}\|run:pause\|value\|state:[a-z][a-z0-9_-]{0,63}\|cursor)$"` | The one target of the control: param:&lt;name&gt; for a parameter the script registered with caliper.param, action:&lt;name&gt; for an action it registered with caliper.action, run:pause for the run's pause and resume, value for a value the blueprint holds, state:&lt;id&gt; for a state variable of the blueprint, or cursor for the time cursor. A slider binds param:, value or state:; a button binds action: or run:pause; a transport binds cursor. run.state lists the names of parameters and actions. |
+| `$.patch.bind` | Optional | string, minLength `5`, maxLength `320`, pattern `"^(param:.{1,63}|action:.{1,63}|run:pause|value|state:[a-z][a-z0-9_-]{0,63}|cursor)$"` | The one target of the control: param:&lt;name&gt; for a parameter the script registered with caliper.param, action:&lt;name&gt; for an action it registered with caliper.action, run:pause for the run's pause and resume, value for a value the blueprint holds, state:&lt;id&gt; for a state variable of the blueprint, or cursor for the time cursor. A slider binds param:, value or state:; a button binds action: or run:pause; a transport binds cursor. run.state lists the names of parameters and actions. |
 | `$.patch.options` | Optional | object | Options to set, or null to clear one. |
 | `$.patch.options.min` | Optional | number or object or null | slider: the low end of the range, a number or a reference to a control, a selection or a state such as the cursor's first; with param:, the parameter's own minimum when absent. |
 | `$.patch.options.min.control` | Optional | string, minLength `1`, maxLength `64` or null | The id of a control whose current value the place takes. |
@@ -3605,13 +3608,13 @@ Returns the attachment status, step, parameters, and actions of a script run. Th
 
 **Summary**
 
-Returns the state of the script that the app is attached to: whether one is attached, whether the app may control it and why not, the run's state and step, its parameters with their values, ranges and pending values, and its actions. It changes nothing.
+Returns the state of the script that the app is attached to, or of the run that run names: whether one is attached, whether the app may control it and why not, the run's state and step, its parameters with their values, ranges and pending values, and its actions. It changes nothing.
 
 **Parameters**
 
 | Key | Presence | Type and Limits | Description |
 |---|---|---|---|
-| `$.run` | Optional | string, minLength `1`, maxLength `40`, pattern `"^[a-z0-9-]{1,40}$"` | The run to act on: a managed run's id from run.list, or user for the person's own script; the attached script when absent. The app switches to a run it does not show. |
+| `$.run` | Optional | string, minLength `1`, maxLength `40`, pattern `"^[a-z0-9-]{1,40}$"` | The run to read: a managed run's id from run.list, or user for the person's own script; the attached script when absent. The app keeps the run that it shows. |
 
 **Result**
 
@@ -3619,7 +3622,7 @@ The reply supplies the result directly.
 
 | Key | Presence | Type and Limits | Description |
 |---|---|---|---|
-| `$.attached` | Required | boolean | Whether a script is attached to the app. |
+| `$.attached` | Required | boolean | Whether a script is connected: the script that the app shows, or the run that the argument run names. The field attached of run.list tells which run the app shows. |
 | `$.script` | Optional | string | The attached script's name; absent when none is attached. |
 | `$.control` | Required | boolean | Whether the app may pause the run, set its parameters and run its actions. |
 | `$.why_not` | Optional | string | When control is false, the reason in one sentence, such as a stream started without control. |
@@ -4247,13 +4250,13 @@ If review is necessary, command.needs_approval returns the approval ID at once. 
 | `$.inline.inputs` | Optional | list of object, maxItems `8` | The typed inputs that an instance binds. |
 | `$.inline.inputs[*].name` | Required | string, pattern `"^[a-z][a-z0-9_]{0,31}$"` | The input's name, which the WGSL reads as a generated read-only array. |
 | `$.inline.inputs[*].kind` | Required | one of `"tensor"`, `"buffer"` | tensor: a tensor of the script, read by the derive half; buffer: another program's published buffer resource, read by the draw half. |
-| `$.inline.inputs[*].dtype` | Optional | string, pattern `"^(f32\|i32\|u32\|u8\|u16)(\\\|(f32\|i32\|u32\|u8\|u16)){0,4}$"` | tensor: the element type, f32, i32, u32, u8 or u16, or two to five of them joined by \|, each once; f32 when absent. The bound tensor holds one of them. A narrow type or several types bind the tensor's bytes as array&lt;u32&gt;, read through the checked accessor &lt;name&gt;_at(). |
+| `$.inline.inputs[*].dtype` | Optional | string, pattern `"^(f32|i32|u32|u8|u16)(\\|(f32|i32|u32|u8|u16)){0,4}$"` | tensor: the element type, f32, i32, u32, u8 or u16, or two to five of them joined by \|, each once; f32 when absent. The bound tensor holds one of them. A narrow type or several types bind the tensor's bytes as array&lt;u32&gt;, read through the checked accessor &lt;name&gt;_at(). |
 | `$.inline.inputs[*].rank_min` | Optional | integer, minimum `0`, maximum `8` | tensor: the fewest axes; 1 when absent. |
 | `$.inline.inputs[*].rank_max` | Optional | integer, minimum `0`, maximum `8` | tensor: the most axes; 8 when absent. |
 | `$.inline.inputs[*].element` | Optional | one of `"f32"`, `"i32"`, `"u32"`, `"vec2&lt;f32&gt;"`, `"vec4&lt;f32&gt;"`, `"vec2&lt;u32&gt;"`, `"vec4&lt;u32&gt;"`, `"u8"`, `"u16"` | buffer: a plain element type, or the narrow u8 or u16 packed four or two to a 32-bit word; give either element, or struct with fields. |
 | `$.inline.inputs[*].struct` | Optional | string, pattern `"^[A-Z][A-Za-z0-9_]{0,31}$"` | buffer: the name of the struct that the composer generates from fields. |
 | `$.inline.inputs[*].fields` | Optional | list of string, minItems `1`, maxItems `16` | buffer: the struct's fields in order, each written name: type. |
-| `$.inline.inputs[*].fields[*]` | Each item | string, pattern `"^[a-z_][a-z0-9_]{0,31}: (f32\|i32\|u32\|vec2&lt;f32&gt;\|vec4&lt;f32&gt;\|vec2&lt;u32&gt;\|vec4&lt;u32&gt;)$"` |  |
+| `$.inline.inputs[*].fields[*]` | Each item | string, pattern `"^[a-z_][a-z0-9_]{0,31}: (f32|i32|u32|vec2&lt;f32&gt;|vec4&lt;f32&gt;|vec2&lt;u32&gt;|vec4&lt;u32&gt;)$"` |  |
 | `$.inline.inputs[*].title` | Optional | string, minLength `1`, maxLength `256` | The input's label in the builder. |
 | `$.inline.inputs[*].optional` | Optional | boolean | true: a program may leave the input unbound; a tensor input then has the shape (0, 0, 0, 0) and reads zero, and a buffer input has the count 0. false when absent. |
 | `$.inline.params` | Optional | list of object, maxItems `16` | The parameters, which become controls when an instance gives no value. |
@@ -4269,7 +4272,7 @@ If review is necessary, command.needs_approval returns the approval ID at once. 
 | `$.inline.resources[*].element` | Optional | one of `"f32"`, `"i32"`, `"u32"`, `"vec2&lt;f32&gt;"`, `"vec4&lt;f32&gt;"`, `"vec2&lt;u32&gt;"`, `"vec4&lt;u32&gt;"`, `"u8"`, `"u16"` | buffer: a plain element type, or the narrow u8 or u16 packed four or two to a 32-bit word; give either element, or struct with fields. |
 | `$.inline.resources[*].struct` | Optional | string, pattern `"^[A-Z][A-Za-z0-9_]{0,31}$"` | buffer: the name of the struct that the composer generates from fields. |
 | `$.inline.resources[*].fields` | Optional | list of string, minItems `1`, maxItems `16` | buffer: the struct's fields in order, each written name: type. |
-| `$.inline.resources[*].fields[*]` | Each item | string, pattern `"^[a-z_][a-z0-9_]{0,31}: (f32\|i32\|u32\|vec2&lt;f32&gt;\|vec4&lt;f32&gt;\|vec2&lt;u32&gt;\|vec4&lt;u32&gt;)$"` |  |
+| `$.inline.resources[*].fields[*]` | Each item | string, pattern `"^[a-z_][a-z0-9_]{0,31}: (f32|i32|u32|vec2&lt;f32&gt;|vec4&lt;f32&gt;|vec2&lt;u32&gt;|vec4&lt;u32&gt;)$"` |  |
 | `$.inline.resources[*].count` | Optional | integer, minimum `1`, maximum `134217728` | buffer: the elements, at most 33,554,432 words: 134,217,728 u8 or 67,108,864 u16 elements. |
 | `$.inline.resources[*].counted` | Optional | boolean | buffer: the derive half also gets the counter &lt;id&gt;_count, an atomic&lt;u32&gt; set to zero before each run, and the valid elements are the first min(counter, count); false when absent. |
 | `$.inline.resources[*].width` | Optional | integer, minimum `1`, maximum `8192` | texture: the largest width of a version in pixels. |
@@ -4301,7 +4304,7 @@ If review is necessary, command.needs_approval returns the approval ID at once. 
 | `$.inline.draw.buffers[*].element` | Optional | one of `"f32"`, `"i32"`, `"u32"`, `"vec2&lt;f32&gt;"`, `"vec4&lt;f32&gt;"`, `"vec2&lt;u32&gt;"`, `"vec4&lt;u32&gt;"` | a plain element type; give either element, or struct with fields. |
 | `$.inline.draw.buffers[*].struct` | Optional | string, pattern `"^[A-Z][A-Za-z0-9_]{0,31}$"` | the name of the struct that the composer generates from fields. |
 | `$.inline.draw.buffers[*].fields` | Optional | list of string, minItems `1`, maxItems `16` | the struct's fields in order, each written name: type. |
-| `$.inline.draw.buffers[*].fields[*]` | Each item | string, pattern `"^[a-z_][a-z0-9_]{0,31}: (f32\|i32\|u32\|vec2&lt;f32&gt;\|vec4&lt;f32&gt;\|vec2&lt;u32&gt;\|vec4&lt;u32&gt;)$"` |  |
+| `$.inline.draw.buffers[*].fields[*]` | Each item | string, pattern `"^[a-z_][a-z0-9_]{0,31}: (f32|i32|u32|vec2&lt;f32&gt;|vec4&lt;f32&gt;|vec2&lt;u32&gt;|vec4&lt;u32&gt;)$"` |  |
 | `$.inline.draw.buffers[*].count` | Required | integer, minimum `1`, maximum `33554432` | The elements. |
 | `$.inline.draw.buffers[*].reset` | Optional | one of `"install"`, `"cursor"`, `"resource"` | When the buffer returns to zero besides an install and a new run: install only, also when the cursor moves by a command, a key or the transport, or also when a resource changes version; install when absent. |
 | `$.inline.draw.targets` | Optional | list of object, maxItems `4` | Offscreen rgba8unorm targets, such as a glow for a bloom. |
@@ -4701,13 +4704,13 @@ Checks a piece without a save: manifest, imports, derive and draw passes, and Lu
 | `$.piece.inputs` | Optional | list of object, maxItems `8` | The typed inputs that an instance binds. |
 | `$.piece.inputs[*].name` | Required | string, pattern `"^[a-z][a-z0-9_]{0,31}$"` | The input's name, which the WGSL reads as a generated read-only array. |
 | `$.piece.inputs[*].kind` | Required | one of `"tensor"`, `"buffer"` | tensor: a tensor of the script, read by the derive half; buffer: another program's published buffer resource, read by the draw half. |
-| `$.piece.inputs[*].dtype` | Optional | string, pattern `"^(f32\|i32\|u32\|u8\|u16)(\\\|(f32\|i32\|u32\|u8\|u16)){0,4}$"` | tensor: the element type, f32, i32, u32, u8 or u16, or two to five of them joined by \|, each once; f32 when absent. The bound tensor holds one of them. A narrow type or several types bind the tensor's bytes as array&lt;u32&gt;, read through the checked accessor &lt;name&gt;_at(). |
+| `$.piece.inputs[*].dtype` | Optional | string, pattern `"^(f32|i32|u32|u8|u16)(\\|(f32|i32|u32|u8|u16)){0,4}$"` | tensor: the element type, f32, i32, u32, u8 or u16, or two to five of them joined by \|, each once; f32 when absent. The bound tensor holds one of them. A narrow type or several types bind the tensor's bytes as array&lt;u32&gt;, read through the checked accessor &lt;name&gt;_at(). |
 | `$.piece.inputs[*].rank_min` | Optional | integer, minimum `0`, maximum `8` | tensor: the fewest axes; 1 when absent. |
 | `$.piece.inputs[*].rank_max` | Optional | integer, minimum `0`, maximum `8` | tensor: the most axes; 8 when absent. |
 | `$.piece.inputs[*].element` | Optional | one of `"f32"`, `"i32"`, `"u32"`, `"vec2&lt;f32&gt;"`, `"vec4&lt;f32&gt;"`, `"vec2&lt;u32&gt;"`, `"vec4&lt;u32&gt;"`, `"u8"`, `"u16"` | buffer: a plain element type, or the narrow u8 or u16 packed four or two to a 32-bit word; give either element, or struct with fields. |
 | `$.piece.inputs[*].struct` | Optional | string, pattern `"^[A-Z][A-Za-z0-9_]{0,31}$"` | buffer: the name of the struct that the composer generates from fields. |
 | `$.piece.inputs[*].fields` | Optional | list of string, minItems `1`, maxItems `16` | buffer: the struct's fields in order, each written name: type. |
-| `$.piece.inputs[*].fields[*]` | Each item | string, pattern `"^[a-z_][a-z0-9_]{0,31}: (f32\|i32\|u32\|vec2&lt;f32&gt;\|vec4&lt;f32&gt;\|vec2&lt;u32&gt;\|vec4&lt;u32&gt;)$"` |  |
+| `$.piece.inputs[*].fields[*]` | Each item | string, pattern `"^[a-z_][a-z0-9_]{0,31}: (f32|i32|u32|vec2&lt;f32&gt;|vec4&lt;f32&gt;|vec2&lt;u32&gt;|vec4&lt;u32&gt;)$"` |  |
 | `$.piece.inputs[*].title` | Optional | string, minLength `1`, maxLength `256` | The input's label in the builder. |
 | `$.piece.inputs[*].optional` | Optional | boolean | true: a program may leave the input unbound; a tensor input then has the shape (0, 0, 0, 0) and reads zero, and a buffer input has the count 0. false when absent. |
 | `$.piece.params` | Optional | list of object, maxItems `16` | The parameters, which become controls when an instance gives no value. |
@@ -4723,7 +4726,7 @@ Checks a piece without a save: manifest, imports, derive and draw passes, and Lu
 | `$.piece.resources[*].element` | Optional | one of `"f32"`, `"i32"`, `"u32"`, `"vec2&lt;f32&gt;"`, `"vec4&lt;f32&gt;"`, `"vec2&lt;u32&gt;"`, `"vec4&lt;u32&gt;"`, `"u8"`, `"u16"` | buffer: a plain element type, or the narrow u8 or u16 packed four or two to a 32-bit word; give either element, or struct with fields. |
 | `$.piece.resources[*].struct` | Optional | string, pattern `"^[A-Z][A-Za-z0-9_]{0,31}$"` | buffer: the name of the struct that the composer generates from fields. |
 | `$.piece.resources[*].fields` | Optional | list of string, minItems `1`, maxItems `16` | buffer: the struct's fields in order, each written name: type. |
-| `$.piece.resources[*].fields[*]` | Each item | string, pattern `"^[a-z_][a-z0-9_]{0,31}: (f32\|i32\|u32\|vec2&lt;f32&gt;\|vec4&lt;f32&gt;\|vec2&lt;u32&gt;\|vec4&lt;u32&gt;)$"` |  |
+| `$.piece.resources[*].fields[*]` | Each item | string, pattern `"^[a-z_][a-z0-9_]{0,31}: (f32|i32|u32|vec2&lt;f32&gt;|vec4&lt;f32&gt;|vec2&lt;u32&gt;|vec4&lt;u32&gt;)$"` |  |
 | `$.piece.resources[*].count` | Optional | integer, minimum `1`, maximum `134217728` | buffer: the elements, at most 33,554,432 words: 134,217,728 u8 or 67,108,864 u16 elements. |
 | `$.piece.resources[*].counted` | Optional | boolean | buffer: the derive half also gets the counter &lt;id&gt;_count, an atomic&lt;u32&gt; set to zero before each run, and the valid elements are the first min(counter, count); false when absent. |
 | `$.piece.resources[*].width` | Optional | integer, minimum `1`, maximum `8192` | texture: the largest width of a version in pixels. |
@@ -4755,7 +4758,7 @@ Checks a piece without a save: manifest, imports, derive and draw passes, and Lu
 | `$.piece.draw.buffers[*].element` | Optional | one of `"f32"`, `"i32"`, `"u32"`, `"vec2&lt;f32&gt;"`, `"vec4&lt;f32&gt;"`, `"vec2&lt;u32&gt;"`, `"vec4&lt;u32&gt;"` | a plain element type; give either element, or struct with fields. |
 | `$.piece.draw.buffers[*].struct` | Optional | string, pattern `"^[A-Z][A-Za-z0-9_]{0,31}$"` | the name of the struct that the composer generates from fields. |
 | `$.piece.draw.buffers[*].fields` | Optional | list of string, minItems `1`, maxItems `16` | the struct's fields in order, each written name: type. |
-| `$.piece.draw.buffers[*].fields[*]` | Each item | string, pattern `"^[a-z_][a-z0-9_]{0,31}: (f32\|i32\|u32\|vec2&lt;f32&gt;\|vec4&lt;f32&gt;\|vec2&lt;u32&gt;\|vec4&lt;u32&gt;)$"` |  |
+| `$.piece.draw.buffers[*].fields[*]` | Each item | string, pattern `"^[a-z_][a-z0-9_]{0,31}: (f32|i32|u32|vec2&lt;f32&gt;|vec4&lt;f32&gt;|vec2&lt;u32&gt;|vec4&lt;u32&gt;)$"` |  |
 | `$.piece.draw.buffers[*].count` | Required | integer, minimum `1`, maximum `33554432` | The elements. |
 | `$.piece.draw.buffers[*].reset` | Optional | one of `"install"`, `"cursor"`, `"resource"` | When the buffer returns to zero besides an install and a new run: install only, also when the cursor moves by a command, a key or the transport, or also when a resource changes version; install when absent. |
 | `$.piece.draw.targets` | Optional | list of object, maxItems `4` | Offscreen rgba8unorm targets, such as a glow for a bloom. |
@@ -4922,13 +4925,13 @@ The reply supplies the result directly.
 | `$.piece.inputs` | Optional | list of object, maxItems `8` | The typed inputs that an instance binds. |
 | `$.piece.inputs[*].name` | Required | string, pattern `"^[a-z][a-z0-9_]{0,31}$"` | The input's name, which the WGSL reads as a generated read-only array. |
 | `$.piece.inputs[*].kind` | Required | one of `"tensor"`, `"buffer"` | tensor: a tensor of the script, read by the derive half; buffer: another program's published buffer resource, read by the draw half. |
-| `$.piece.inputs[*].dtype` | Optional | string, pattern `"^(f32\|i32\|u32\|u8\|u16)(\\\|(f32\|i32\|u32\|u8\|u16)){0,4}$"` | tensor: the element type, f32, i32, u32, u8 or u16, or two to five of them joined by \|, each once; f32 when absent. The bound tensor holds one of them. A narrow type or several types bind the tensor's bytes as array&lt;u32&gt;, read through the checked accessor &lt;name&gt;_at(). |
+| `$.piece.inputs[*].dtype` | Optional | string, pattern `"^(f32|i32|u32|u8|u16)(\\|(f32|i32|u32|u8|u16)){0,4}$"` | tensor: the element type, f32, i32, u32, u8 or u16, or two to five of them joined by \|, each once; f32 when absent. The bound tensor holds one of them. A narrow type or several types bind the tensor's bytes as array&lt;u32&gt;, read through the checked accessor &lt;name&gt;_at(). |
 | `$.piece.inputs[*].rank_min` | Optional | integer, minimum `0`, maximum `8` | tensor: the fewest axes; 1 when absent. |
 | `$.piece.inputs[*].rank_max` | Optional | integer, minimum `0`, maximum `8` | tensor: the most axes; 8 when absent. |
 | `$.piece.inputs[*].element` | Optional | one of `"f32"`, `"i32"`, `"u32"`, `"vec2&lt;f32&gt;"`, `"vec4&lt;f32&gt;"`, `"vec2&lt;u32&gt;"`, `"vec4&lt;u32&gt;"`, `"u8"`, `"u16"` | buffer: a plain element type, or the narrow u8 or u16 packed four or two to a 32-bit word; give either element, or struct with fields. |
 | `$.piece.inputs[*].struct` | Optional | string, pattern `"^[A-Z][A-Za-z0-9_]{0,31}$"` | buffer: the name of the struct that the composer generates from fields. |
 | `$.piece.inputs[*].fields` | Optional | list of string, minItems `1`, maxItems `16` | buffer: the struct's fields in order, each written name: type. |
-| `$.piece.inputs[*].fields[*]` | Each item | string, pattern `"^[a-z_][a-z0-9_]{0,31}: (f32\|i32\|u32\|vec2&lt;f32&gt;\|vec4&lt;f32&gt;\|vec2&lt;u32&gt;\|vec4&lt;u32&gt;)$"` |  |
+| `$.piece.inputs[*].fields[*]` | Each item | string, pattern `"^[a-z_][a-z0-9_]{0,31}: (f32|i32|u32|vec2&lt;f32&gt;|vec4&lt;f32&gt;|vec2&lt;u32&gt;|vec4&lt;u32&gt;)$"` |  |
 | `$.piece.inputs[*].title` | Optional | string, minLength `1`, maxLength `256` | The input's label in the builder. |
 | `$.piece.inputs[*].optional` | Optional | boolean | true: a program may leave the input unbound; a tensor input then has the shape (0, 0, 0, 0) and reads zero, and a buffer input has the count 0. false when absent. |
 | `$.piece.params` | Optional | list of object, maxItems `16` | The parameters, which become controls when an instance gives no value. |
@@ -4944,7 +4947,7 @@ The reply supplies the result directly.
 | `$.piece.resources[*].element` | Optional | one of `"f32"`, `"i32"`, `"u32"`, `"vec2&lt;f32&gt;"`, `"vec4&lt;f32&gt;"`, `"vec2&lt;u32&gt;"`, `"vec4&lt;u32&gt;"`, `"u8"`, `"u16"` | buffer: a plain element type, or the narrow u8 or u16 packed four or two to a 32-bit word; give either element, or struct with fields. |
 | `$.piece.resources[*].struct` | Optional | string, pattern `"^[A-Z][A-Za-z0-9_]{0,31}$"` | buffer: the name of the struct that the composer generates from fields. |
 | `$.piece.resources[*].fields` | Optional | list of string, minItems `1`, maxItems `16` | buffer: the struct's fields in order, each written name: type. |
-| `$.piece.resources[*].fields[*]` | Each item | string, pattern `"^[a-z_][a-z0-9_]{0,31}: (f32\|i32\|u32\|vec2&lt;f32&gt;\|vec4&lt;f32&gt;\|vec2&lt;u32&gt;\|vec4&lt;u32&gt;)$"` |  |
+| `$.piece.resources[*].fields[*]` | Each item | string, pattern `"^[a-z_][a-z0-9_]{0,31}: (f32|i32|u32|vec2&lt;f32&gt;|vec4&lt;f32&gt;|vec2&lt;u32&gt;|vec4&lt;u32&gt;)$"` |  |
 | `$.piece.resources[*].count` | Optional | integer, minimum `1`, maximum `134217728` | buffer: the elements, at most 33,554,432 words: 134,217,728 u8 or 67,108,864 u16 elements. |
 | `$.piece.resources[*].counted` | Optional | boolean | buffer: the derive half also gets the counter &lt;id&gt;_count, an atomic&lt;u32&gt; set to zero before each run, and the valid elements are the first min(counter, count); false when absent. |
 | `$.piece.resources[*].width` | Optional | integer, minimum `1`, maximum `8192` | texture: the largest width of a version in pixels. |
@@ -4976,7 +4979,7 @@ The reply supplies the result directly.
 | `$.piece.draw.buffers[*].element` | Optional | one of `"f32"`, `"i32"`, `"u32"`, `"vec2&lt;f32&gt;"`, `"vec4&lt;f32&gt;"`, `"vec2&lt;u32&gt;"`, `"vec4&lt;u32&gt;"` | a plain element type; give either element, or struct with fields. |
 | `$.piece.draw.buffers[*].struct` | Optional | string, pattern `"^[A-Z][A-Za-z0-9_]{0,31}$"` | the name of the struct that the composer generates from fields. |
 | `$.piece.draw.buffers[*].fields` | Optional | list of string, minItems `1`, maxItems `16` | the struct's fields in order, each written name: type. |
-| `$.piece.draw.buffers[*].fields[*]` | Each item | string, pattern `"^[a-z_][a-z0-9_]{0,31}: (f32\|i32\|u32\|vec2&lt;f32&gt;\|vec4&lt;f32&gt;\|vec2&lt;u32&gt;\|vec4&lt;u32&gt;)$"` |  |
+| `$.piece.draw.buffers[*].fields[*]` | Each item | string, pattern `"^[a-z_][a-z0-9_]{0,31}: (f32|i32|u32|vec2&lt;f32&gt;|vec4&lt;f32&gt;|vec2&lt;u32&gt;|vec4&lt;u32&gt;)$"` |  |
 | `$.piece.draw.buffers[*].count` | Required | integer, minimum `1`, maximum `33554432` | The elements. |
 | `$.piece.draw.buffers[*].reset` | Optional | one of `"install"`, `"cursor"`, `"resource"` | When the buffer returns to zero besides an install and a new run: install only, also when the cursor moves by a command, a key or the transport, or also when a resource changes version; install when absent. |
 | `$.piece.draw.targets` | Optional | list of object, maxItems `4` | Offscreen rgba8unorm targets, such as a glow for a bloom. |
@@ -5150,13 +5153,13 @@ Writes a new version of a workspace piece after it passes the checks: the versio
 | `$.piece.inputs` | Optional | list of object, maxItems `8` | The typed inputs that an instance binds. |
 | `$.piece.inputs[*].name` | Required | string, pattern `"^[a-z][a-z0-9_]{0,31}$"` | The input's name, which the WGSL reads as a generated read-only array. |
 | `$.piece.inputs[*].kind` | Required | one of `"tensor"`, `"buffer"` | tensor: a tensor of the script, read by the derive half; buffer: another program's published buffer resource, read by the draw half. |
-| `$.piece.inputs[*].dtype` | Optional | string, pattern `"^(f32\|i32\|u32\|u8\|u16)(\\\|(f32\|i32\|u32\|u8\|u16)){0,4}$"` | tensor: the element type, f32, i32, u32, u8 or u16, or two to five of them joined by \|, each once; f32 when absent. The bound tensor holds one of them. A narrow type or several types bind the tensor's bytes as array&lt;u32&gt;, read through the checked accessor &lt;name&gt;_at(). |
+| `$.piece.inputs[*].dtype` | Optional | string, pattern `"^(f32|i32|u32|u8|u16)(\\|(f32|i32|u32|u8|u16)){0,4}$"` | tensor: the element type, f32, i32, u32, u8 or u16, or two to five of them joined by \|, each once; f32 when absent. The bound tensor holds one of them. A narrow type or several types bind the tensor's bytes as array&lt;u32&gt;, read through the checked accessor &lt;name&gt;_at(). |
 | `$.piece.inputs[*].rank_min` | Optional | integer, minimum `0`, maximum `8` | tensor: the fewest axes; 1 when absent. |
 | `$.piece.inputs[*].rank_max` | Optional | integer, minimum `0`, maximum `8` | tensor: the most axes; 8 when absent. |
 | `$.piece.inputs[*].element` | Optional | one of `"f32"`, `"i32"`, `"u32"`, `"vec2&lt;f32&gt;"`, `"vec4&lt;f32&gt;"`, `"vec2&lt;u32&gt;"`, `"vec4&lt;u32&gt;"`, `"u8"`, `"u16"` | buffer: a plain element type, or the narrow u8 or u16 packed four or two to a 32-bit word; give either element, or struct with fields. |
 | `$.piece.inputs[*].struct` | Optional | string, pattern `"^[A-Z][A-Za-z0-9_]{0,31}$"` | buffer: the name of the struct that the composer generates from fields. |
 | `$.piece.inputs[*].fields` | Optional | list of string, minItems `1`, maxItems `16` | buffer: the struct's fields in order, each written name: type. |
-| `$.piece.inputs[*].fields[*]` | Each item | string, pattern `"^[a-z_][a-z0-9_]{0,31}: (f32\|i32\|u32\|vec2&lt;f32&gt;\|vec4&lt;f32&gt;\|vec2&lt;u32&gt;\|vec4&lt;u32&gt;)$"` |  |
+| `$.piece.inputs[*].fields[*]` | Each item | string, pattern `"^[a-z_][a-z0-9_]{0,31}: (f32|i32|u32|vec2&lt;f32&gt;|vec4&lt;f32&gt;|vec2&lt;u32&gt;|vec4&lt;u32&gt;)$"` |  |
 | `$.piece.inputs[*].title` | Optional | string, minLength `1`, maxLength `256` | The input's label in the builder. |
 | `$.piece.inputs[*].optional` | Optional | boolean | true: a program may leave the input unbound; a tensor input then has the shape (0, 0, 0, 0) and reads zero, and a buffer input has the count 0. false when absent. |
 | `$.piece.params` | Optional | list of object, maxItems `16` | The parameters, which become controls when an instance gives no value. |
@@ -5172,7 +5175,7 @@ Writes a new version of a workspace piece after it passes the checks: the versio
 | `$.piece.resources[*].element` | Optional | one of `"f32"`, `"i32"`, `"u32"`, `"vec2&lt;f32&gt;"`, `"vec4&lt;f32&gt;"`, `"vec2&lt;u32&gt;"`, `"vec4&lt;u32&gt;"`, `"u8"`, `"u16"` | buffer: a plain element type, or the narrow u8 or u16 packed four or two to a 32-bit word; give either element, or struct with fields. |
 | `$.piece.resources[*].struct` | Optional | string, pattern `"^[A-Z][A-Za-z0-9_]{0,31}$"` | buffer: the name of the struct that the composer generates from fields. |
 | `$.piece.resources[*].fields` | Optional | list of string, minItems `1`, maxItems `16` | buffer: the struct's fields in order, each written name: type. |
-| `$.piece.resources[*].fields[*]` | Each item | string, pattern `"^[a-z_][a-z0-9_]{0,31}: (f32\|i32\|u32\|vec2&lt;f32&gt;\|vec4&lt;f32&gt;\|vec2&lt;u32&gt;\|vec4&lt;u32&gt;)$"` |  |
+| `$.piece.resources[*].fields[*]` | Each item | string, pattern `"^[a-z_][a-z0-9_]{0,31}: (f32|i32|u32|vec2&lt;f32&gt;|vec4&lt;f32&gt;|vec2&lt;u32&gt;|vec4&lt;u32&gt;)$"` |  |
 | `$.piece.resources[*].count` | Optional | integer, minimum `1`, maximum `134217728` | buffer: the elements, at most 33,554,432 words: 134,217,728 u8 or 67,108,864 u16 elements. |
 | `$.piece.resources[*].counted` | Optional | boolean | buffer: the derive half also gets the counter &lt;id&gt;_count, an atomic&lt;u32&gt; set to zero before each run, and the valid elements are the first min(counter, count); false when absent. |
 | `$.piece.resources[*].width` | Optional | integer, minimum `1`, maximum `8192` | texture: the largest width of a version in pixels. |
@@ -5204,7 +5207,7 @@ Writes a new version of a workspace piece after it passes the checks: the versio
 | `$.piece.draw.buffers[*].element` | Optional | one of `"f32"`, `"i32"`, `"u32"`, `"vec2&lt;f32&gt;"`, `"vec4&lt;f32&gt;"`, `"vec2&lt;u32&gt;"`, `"vec4&lt;u32&gt;"` | a plain element type; give either element, or struct with fields. |
 | `$.piece.draw.buffers[*].struct` | Optional | string, pattern `"^[A-Z][A-Za-z0-9_]{0,31}$"` | the name of the struct that the composer generates from fields. |
 | `$.piece.draw.buffers[*].fields` | Optional | list of string, minItems `1`, maxItems `16` | the struct's fields in order, each written name: type. |
-| `$.piece.draw.buffers[*].fields[*]` | Each item | string, pattern `"^[a-z_][a-z0-9_]{0,31}: (f32\|i32\|u32\|vec2&lt;f32&gt;\|vec4&lt;f32&gt;\|vec2&lt;u32&gt;\|vec4&lt;u32&gt;)$"` |  |
+| `$.piece.draw.buffers[*].fields[*]` | Each item | string, pattern `"^[a-z_][a-z0-9_]{0,31}: (f32|i32|u32|vec2&lt;f32&gt;|vec4&lt;f32&gt;|vec2&lt;u32&gt;|vec4&lt;u32&gt;)$"` |  |
 | `$.piece.draw.buffers[*].count` | Required | integer, minimum `1`, maximum `33554432` | The elements. |
 | `$.piece.draw.buffers[*].reset` | Optional | one of `"install"`, `"cursor"`, `"resource"` | When the buffer returns to zero besides an install and a new run: install only, also when the cursor moves by a command, a key or the transport, or also when a resource changes version; install when absent. |
 | `$.piece.draw.targets` | Optional | list of object, maxItems `4` | Offscreen rgba8unorm targets, such as a glow for a bloom. |
@@ -5663,7 +5666,7 @@ Schedules an intervention on a model probe point or returns an approval ID at on
 
 **Summary**
 
-If review is necessary, command.needs_approval returns the approval ID at once. Read the decision with events.wait and the output with approval.result. Sets one intervention on a point of the attached model, applied at the script's next step through the module hooks. Kinds are ablate, add, scale, clamp, and patch. Steer stays reserved. It lasts until intervene.clear, or from from_step until until_step. The result says it is pending; a run event of change intervene reports the step the script applied it at. intervene.points lists the points.
+If review is necessary, command.needs_approval returns the approval ID at once. Read the decision with events.wait and the output with approval.result. Sets one intervention on a point of the attached model. Kinds are ablate, add, scale, clamp, and patch. Steer stays reserved. The result reports a pending intervention. The script installs the hook at the next step that meets the lower bound from_step, if any. The script removes the intervention when it processes intervene.clear. If set, until_step excludes that step and all later steps. Caliper Py checks for connections that can control the run. If it detects none for 5 seconds, it ends all pending and active interventions. For a managed run, the model runner has a separate connection. Detach in Caliper App leaves interventions in place while that connection can control the run. When the attached app detects a new active intervention, a run event of change intervene reports its step. intervene.points lists the points.
 
 **Parameters**
 
@@ -5696,7 +5699,7 @@ The command can require approval. Use `approval.result` after the decision.
 |---|---|---|---|
 | `$.point` | Required | string | The point. |
 | `$.op` | Required | string | The op sent. |
-| `$.pending` | Required | boolean | True: the intervention waits for the script's next step. |
+| `$.pending` | Required | boolean | True when the request awaits the script. |
 
 ### `intervene.clear`
 
@@ -5742,7 +5745,7 @@ Lists queued, active, and finished interventions on the attached model. The MCP 
 
 **Summary**
 
-Lists the interventions on the attached model with their points, ops, step ranges and states: pending until the script's next step, active, or ended after their last step. It changes nothing.
+Lists the points, operations, step ranges and states of interventions on the attached model. Each intervention is pending, active or ended. The command changes nothing.
 
 **Parameters**
 
@@ -5772,7 +5775,7 @@ The reply supplies the result directly.
 | `$.interventions[*].source_position` | Optional | integer, minimum `0`, maximum `31` | The one source position, or matching positions when absent. |
 | `$.interventions[*].dictionary` | Optional | string, minLength `1`, maxLength `255` | The configured dictionary identifier for scale or clamp. |
 | `$.interventions[*].since_step` | Required | integer or null | The first step whose data has the intervention, or null while it is pending. |
-| `$.interventions[*].state` | Required | one of `"pending"`, `"active"`, `"ended"` | pending until the script's next step, active, or ended after until_step. |
+| `$.interventions[*].state` | Required | one of `"pending"`, `"active"`, `"ended"` | Pending before activation, active while the hook applies, or ended after expiry, controller loss or a hook error. |
 | `$.interventions[*].error` | Optional | string, maxLength `1024` | The execution refusal, when present. |
 | `$.interventions[*].error_code` | Optional | string, maxLength `63` | The structured refusal code, when present. |
 
@@ -6208,7 +6211,7 @@ The reply supplies the result directly.
 | `$.blueprint_version` | Required | string | The version of the blueprint part: 16 hex digits, empty when no blueprint is open. |
 | `$.frame_version` | Required | string | The version of the frame part: 16 hex digits, empty when no blueprint is open. |
 | `$.completed` | Required | integer, minimum `0` | The number of the last completed command that the answer includes. The queue counts each command except reads, and the response header X-Caliper-Completed of a command gives its number. |
-| `$.tabs_version` | Optional | string | The version of tabs and of the facts beside it, from workspace to agent: 16 hex digits. It is absent for a viewer, and before the app window listed the project. |
+| `$.tabs_version` | Optional | string | The version of tabs and of the facts beside it, from workspace to decided: 16 hex digits. It is absent for a viewer, and before the app window listed the project. |
 | `$.tabs` | Optional | list of object | The instruments of the project in the order of the tab row, present when known_tabs differs. A viewer gets none. |
 | `$.tabs[*].id` | Required | string | The ID of the saved instrument. |
 | `$.tabs[*].name` | Required | string | Its name in the tab. |
@@ -6220,6 +6223,27 @@ The reply supplies the result directly.
 | `$.workspace` | Optional | string | The name of the project folder, present with tabs. |
 | `$.allow_all` | Optional | string | For whom the permission mode Allow all is on, as the status bar says it, present with tabs. It is absent when agents ask before a command. |
 | `$.device` | Optional | string | The accelerator of the computer that runs the app, present with tabs. |
+| `$.run` | Optional | object | The run of the open demo that the page bar offers to start with run.start, by this script and these arguments. It is absent while a run is live, and without a demo. |
+| `$.run.script` | Required | string | The script, relative to the workspace. |
+| `$.run.args` | Required | list of string | Its arguments. |
+| `$.run.again` | Required | boolean | Whether a run ended before, thus the control is Run Again. |
+| `$.stop` | Optional | object | The run that the page bar offers to stop with run.stop: a run that the app started and that did not end. It is absent without such a run, and while the app shows a script that the person started. |
+| `$.stop.run` | Required | string | The ID of the run. |
+| `$.stop.stopping` | Required | boolean | Whether run.stop asked the run to stop. |
+| `$.approvals` | Optional | list of object | The approval cards of the run starts and forks that this browser session asked for, oldest first. approval.decide decides one. It is present with tabs, and absent for a session that asked for none. |
+| `$.approvals[*].id` | Required | string | The ID of the approval. |
+| `$.approvals[*].command` | Required | string | The command that waits. |
+| `$.approvals[*].who` | Required | string | Who asks, as the card says it. |
+| `$.approvals[*].what` | Required | string | The command and its target. |
+| `$.approvals[*].loss` | Optional | string | What the command does, for a card without lines. |
+| `$.approvals[*].detail` | Optional | string | The full text of the card. |
+| `$.approvals[*].body_lines` | Optional | list of string | The lines of the card. |
+| `$.decided` | Optional | list of object | The answers to the commands of this browser session that waited for an approval, without their output. It is present with approvals. |
+| `$.decided[*].id` | Required | string | The ID of the approval. |
+| `$.decided[*].ok` | Required | boolean | Whether the command ran. |
+| `$.decided[*].code` | Optional | string | The error code of a command that did not run. |
+| `$.decided[*].message` | Optional | string | Why the command did not run. |
+| `$.decided[*].approval` | Optional | string | The ID of the new card, when the content of the first one changed. |
 | `$.link` | Optional | object | The link of the app with the script, as the status bar of the app window says it: the device, the backend and the route. It is present with tabs. |
 | `$.link.text` | Required | string | What the status bar says. |
 | `$.link.note` | Optional | string | The tooltip of the item. It is absent for an item without one. |

@@ -95,5 +95,6 @@ private:
 
 double now_ms();
 void require_main_thread(const char* what);
+void require_desktop_session();
 
 }  // namespace caliper_py

@@ -102,6 +102,8 @@ Caps device_caps(const VulkanDevice& device, const VkQueueFamilyProperties* grap
     out.adapter = device.properties.deviceName;
     out.bits = kCapBlockingWait | kCapPersistentMap;
     if (device.host_alignment) out.bits |= kCapImportHostMemory;
+    out.bits |= kCapImportNativeBuffer;
+    if (device.timeline) out.bits |= kCapWaitEvent;
     out.limits.max_bind_groups = std::min(kMaxBindGroups, limits.maxBoundDescriptorSets);
     out.limits.max_dynamic_uniform_buffers = std::min(kMaxDynamicOffsets, limits.maxDescriptorSetUniformBuffersDynamic);
     out.limits.max_storage_buffers_per_stage = std::min(limits.maxPerStageDescriptorStorageBuffers,
@@ -190,6 +192,9 @@ struct Submission {
     VulkanBuffer arena;
     VulkanBuffer staging;
     std::shared_ptr<Image> upload;
+    // Timeline semaphores of producers. The caller keeps each one until this submission completes.
+    std::vector<VkSemaphore> events;
+    std::vector<uint64_t> event_values;
     Serial serial = 0;  // texture uploads have a fence but no core serial
     bool reported = false;
 
@@ -544,6 +549,16 @@ protected:
     bool on_import_buffer(uint32_t slot, const ExternalMemory& ext, ImportResult* result) override {
         if (!healthy(&result->reason)) return false;
         VulkanBuffer buffer;
+        if (ext.kind == ExternalKind::NativeBuffer) {
+            if (!ext.owner || ext.usage != kStorage) {
+                result->reason = "a native Vulkan buffer needs an owner and storage usage";
+                return false;
+            }
+            result->route = Route::InPlace;
+            grow(objects_->buffers, slot);
+            objects_->buffers[slot] = VulkanBuffer(static_cast<VkBuffer>(ext.handle), ext.size, ext.owner);
+            return true;
+        }
         result->route = Route::InPlace;
         if (!objects_->device->host_alignment || !objects_->device->import_host(buffer, ext, &result->reason)) {
             if (result->reason.empty()) result->reason = "the device cannot import host memory";
@@ -600,7 +615,7 @@ protected:
                 if (!encode_render(*submission, render->list, base, error)) return false;
                 base += arena.size;
             } else {
-                continue;  // ExternalSync::Drained
+                continue;  // prepare_frame() took the events for the whole submission
             }
             // A pass can feed any later shader, vertex or index fetch, attachment load or transfer.
             barrier(submission->command, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, VK_ACCESS_MEMORY_WRITE_BIT,
@@ -760,6 +775,16 @@ private:
         VkSubmitInfo submit{VK_STRUCTURE_TYPE_SUBMIT_INFO};
         submit.commandBufferCount = 1;
         submit.pCommandBuffers = &submission->command;
+        // The device waits for a producer before the first pass, also when a later pass names its event.
+        VkTimelineSemaphoreSubmitInfo timeline{VK_STRUCTURE_TYPE_TIMELINE_SEMAPHORE_SUBMIT_INFO};
+        const std::vector<VkPipelineStageFlags> stages(submission->events.size(), VK_PIPELINE_STAGE_ALL_COMMANDS_BIT);
+        if (!submission->events.empty()) {
+            timeline.waitSemaphoreValueCount = submit.waitSemaphoreCount = uint32_t(submission->events.size());
+            timeline.pWaitSemaphoreValues = submission->event_values.data();
+            submit.pWaitSemaphores = submission->events.data();
+            submit.pWaitDstStageMask = stages.data();
+            submit.pNext = &timeline;
+        }
         // Reserve queue bookkeeping before the driver can accept the command.
         objects_->submissions.push_back(std::move(submission));
         auto& queued = *objects_->submissions.back();
@@ -828,10 +853,9 @@ private:
                     }
                 count_groups(*dispatch, 0);
             } else if (const auto* wait = std::get_if<WaitPass>(&pass)) {
-                if (wait->sync.kind != ExternalSync::Drained) {
-                    *error = "the Vulkan backend requires completed external writes";
-                    return false;
-                }
+                if (wait->sync.kind == ExternalSync::Drained) continue;
+                submission.events.push_back(static_cast<VkSemaphore>(wait->sync.object));
+                submission.event_values.push_back(wait->sync.value);
             } else if (!objects_->graphics) {
                 *error = "the headless Vulkan backend submits compute passes";
                 return false;

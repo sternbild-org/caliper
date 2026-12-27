@@ -542,7 +542,7 @@ export interface SceneUpdateMsg {
   items?: string;
   /** The piece form (capability "scene_pieces"): the scene program, the library piece pin, the count of each resource, and the arrays the batch held (the wire key is "arrays"). No section, no split, so `arrays` is empty. */
   program?: string;
-  piece?: { name: string; version: number; hash?: string };
+  piece?: { name: string; version: number; hash?: string | null };
   resources?: Record<string, number>;
   names?: string[];
   /** The key of a piece of a split update; its `arrays` then hold the piece's rows, and `params` the part's keys in piece 0 only. */

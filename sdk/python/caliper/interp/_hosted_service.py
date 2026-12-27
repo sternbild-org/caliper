@@ -112,12 +112,8 @@ class HostedService(InterpretationService):
             return super()._execute(method, params, step, complete=complete)
 
         prompt_param = self.owner.prompt
-        show_more_param = self.owner.show_more
-        has_show_more = "show_more" in params
-        show_more = bool(params["show_more"]) if has_show_more else bool(show_more_param.value)
         with self.owner.controls.lock:
             prompt_version = prompt_param._version
-            show_more_version = show_more_param._version
             entry = prompt_param.entry()
             entry["value"] = params["prompt"]
             self.owner.controls._check_param_budget(prompt_param, entry)
@@ -129,8 +125,6 @@ class HostedService(InterpretationService):
                 self.owner._reconcile_interventions_for_prompt(params["prompt"])
 
         traced_specs = self.owner.interventions.specifications()
-        exec_params = dict(params)
-        exec_params["show_more"] = show_more
 
         def on_complete(_result):
             publish_controls = False
@@ -142,17 +136,9 @@ class HostedService(InterpretationService):
                     self.owner.checkpoint_prompt = params["prompt"]
                     self.owner.controls._update_busy()
                     publish_controls = True
-                if (has_show_more
-                        and self.owner.controls.params.get(show_more_param.name) is show_more_param
-                        and show_more_param._version == show_more_version and show_more_param.pending is None):
-                    show_more_param._value = show_more
-                    show_more_param._version += 1
-                    self.owner.controls._update_busy()
-                    publish_controls = True
             self.owner.traced_prompt = params["prompt"]
             self.owner.traced_specifications = traced_specs
             self.owner.traced_state = deepcopy(traced_specs)
-            self.owner.traced_show_more = show_more
             self.owner._failed_trace_key = None
             self.owner._panels_ready.add("graph")
             self.owner._reconcile_selection(self.graph, auto_select=True)
@@ -179,7 +165,7 @@ class HostedService(InterpretationService):
             if publish_controls:
                 self.owner.controls._publish()
 
-        return super()._execute(method, exec_params, step, complete=on_complete)
+        return super()._execute(method, params, step, complete=on_complete)
 
     def step(self, step=None):
         with self.lock:

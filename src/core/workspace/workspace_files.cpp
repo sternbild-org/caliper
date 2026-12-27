@@ -221,7 +221,7 @@ std::error_code discard_stage(const fs::path& root, const fs::path& stage) {
 std::error_code clean_instrument_staging(const fs::path& root) {
     const auto staging = fs::path("instruments") / ".staging";
     std::error_code ec;
-    // A catalog scan of an unopened workspace must not create the workspace.
+    // A workspace without a staging folder needs no lock.
     ParentDirectory dir;
     ec = dir.open(root, staging / "entry", false);
     if (ec == std::errc::no_such_file_or_directory) return {};

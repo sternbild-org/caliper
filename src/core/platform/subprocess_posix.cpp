@@ -314,6 +314,7 @@ RunResult run_process(const SpawnOptions& options, const RunLimits& limits) {
     using clock = std::chrono::steady_clock;
     const auto deadline = clock::now() + std::chrono::milliseconds(limits.timeout_ms < 0 ? 0 : limits.timeout_ms);
     std::size_t fed = 0;
+    detail::PipeWriter input(im.in);
     if (limits.stdin_data.empty()) p->close_stdin();
     bool out_open = true;
     bool err_open = true;
@@ -346,7 +347,7 @@ RunResult run_process(const SpawnOptions& options, const RunLimits& limits) {
         int out_i = -1, err_i = -1, in_i = -1;
         if (out_open) { fds[n] = {im.out, POLLIN, 0}; out_i = static_cast<int>(n++); }
         if (err_open) { fds[n] = {im.err, POLLIN, 0}; err_i = static_cast<int>(n++); }
-        if (im.in >= 0) { fds[n] = {im.in, POLLOUT, 0}; in_i = static_cast<int>(n++); }
+        if (im.in >= 0) { fds[n] = input.entry(); in_i = static_cast<int>(n++); }
         const int r = poll(fds, n, wait_ms);
         if (fds[0].revents) break;
         if (r < 0 && errno != EINTR) break;
@@ -355,8 +356,7 @@ RunResult run_process(const SpawnOptions& options, const RunLimits& limits) {
         if (err_i >= 0 && fds[err_i].revents) take(im.err, result.err, result.err_truncated, err_open);
         if (in_i >= 0 && fds[in_i].revents) {
             std::size_t w = 0;
-            const IoStatus st = detail::write_fd(im.in, limits.stdin_data.data() + fed,
-                                                 limits.stdin_data.size() - fed, &w, 0);
+            const IoStatus st = input.write(limits.stdin_data.data() + fed, limits.stdin_data.size() - fed, &w);
             fed += w;
             if (st == IoStatus::eof || st == IoStatus::error || fed >= limits.stdin_data.size()) p->close_stdin();
         }

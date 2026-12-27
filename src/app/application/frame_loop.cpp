@@ -165,6 +165,14 @@ void CaliperApp::run(const caliper_host::StopRequest& stop) {
         loader_->poll_processes();
         if (api_.running()) serve_api();
         session_->frame();
+        // Accept a replacement after the command drain. The catalog must publish the new views
+        // before a page snapshot can read the new run's history.
+        if (live_.opening_stream()) {
+#if CALIPER_WITH_BUILDER
+            if (session_->ready_for_stream())
+#endif
+                live_.poll_stream();
+        }
 #if CALIPER_WITH_BUILDER
         if (demo_run_request_.valid() && demo_run_request_.wait_for(std::chrono::seconds::zero()) == std::future_status::ready) {
             const auto result = demo_run_request_.get();
@@ -242,8 +250,19 @@ void CaliperApp::run(const caliper_host::StopRequest& stop) {
         } else {
             demo_runs_cache_.clear();
         }
+        // A run that a command started has no press here. While the windows show no live run, they wait for it as for
+        // a run of the press, thus the reason of an earlier failure goes.
+        const auto newest = std::find_if(demo_runs_cache_.rbegin(), demo_runs_cache_.rend(),
+                                         [](const auto& run) { return run.managed; });
+        if (newest != demo_runs_cache_.rend() && newest->id != newest_run_) {
+            newest_run_ = newest->id;
+            if (!live_.attached() && (!page_run_ || !page_run_->empty())) {
+                page_run_ = newest_run_;
+                page_run_failure_.reset();
+            }
+        }
         // The run control of the built-in demo in the page bar: "Run" for its first run, "Run Again" after a run
-        // ended, and no control while a run is live (GitHub Actions' Run workflow and Re-run, #302 and #404).
+        // ended (GitHub Actions' Run workflow and Re-run, #302 and #404), and "Stop" while a run of the app is live.
         using RunChoice = caliper_host::DemoRunChoice;
         const auto run_choice =
             active_demo_ && !stream_demo_ && runner_ && session_->session() &&
@@ -264,6 +283,14 @@ void CaliperApp::run(const caliper_host::StopRequest& stop) {
         } else {
             blueprint_page_->set_run_control({}, false);
         }
+        const caliper_builder::PageStop run_stop = caliper_builder::run_to_stop(demo_runs_cache_);
+        blueprint_page_->set_run_stop(run_stop, [this, run = run_stop.run] {
+            caliper_builder::CommandInvocation stop;
+            stop.name = "run.stop";
+            stop.args = {{"run", run}};
+            stop.origin = caliper_builder::CommandOrigin::ui;
+            if (auto* s = session_->session()) s->queue().submit(std::move(stop));
+        });
 #endif
         note_blueprint_instruments();
         note_drops();
@@ -375,6 +402,9 @@ void CaliperApp::run(const caliper_host::StopRequest& stop) {
             project.agent = caliper_alive::host_agent_status();
             project.tabs_busy = blueprint_page_->tabs_busy(save_prompt_);
             project.save = save_prompt_.question();
+            if (run_choice != RunChoice::none)
+                project.run = {active_demo_->run_script, active_demo_->run_args, run_choice == RunChoice::again};
+            project.stop = run_stop;
             save_prompt_.instruments.mark_tabs(*session_, page_drawn, std::move(project));
             s->set_late_panels(caliper_alive::host_late_panels());
             s->set_app_evaluates(page_drawn && blueprint_page_->draws_panels());
@@ -420,12 +450,10 @@ void CaliperApp::run(const caliper_host::StopRequest& stop) {
         }
         show_alive_host();
 
-        const bool draw_live_ui = ui_driver_ && (page_ == AppPage::Live ||
+        const bool draw_live_ui = ui_driver_ && (page_ == AppPage::Live || ui_driver_->press_step() ||
                                                 (page_ == AppPage::Blueprint && ui_driver_->blueprint_step()));
         if (blueprint_ui_)
-            blueprint_ui_->begin_draw(page_ == AppPage::Blueprint ? "blueprint" :
-                                      page_ == AppPage::Landing ? "landing" :
-                                      page_ == AppPage::Instrument ? "instrument" : "live", *session_);
+            blueprint_ui_->begin_draw(page_name(), *session_);
 
         if (page_ == AppPage::Landing) {
             // The workstation home, identical on every backend. It reads
@@ -484,8 +512,7 @@ void CaliperApp::run(const caliper_host::StopRequest& stop) {
                         // Only a click requests the switch. The normal runner frame opens the live page.
                         ctx.connect_run = [this, id = workspace_run->id] {
                             if (!runner_ || live_.attached()) return;
-                            caliper_builder::Error error;
-                            if (!runner_->control_of(id, &error)) landing_.log("attach failed", id, error.message);
+                            if (const auto error = runner_->show_run(id)) landing_.log("attach failed", id, error.message);
                         };
                     }
                 } else {
@@ -729,7 +756,7 @@ void CaliperApp::run(const caliper_host::StopRequest& stop) {
 
         // The next input pass must see this draw before a deferred action
         // or the next drain can change the page or its session.
-        if (draw_live_ui) ui_driver_->finish_draw(live_.core(), live_.controls());
+        if (draw_live_ui) ui_driver_->finish_draw(live_.core(), live_.controls(), page_name(), open_work());
         if (blueprint_ui_) record_blueprint_ui();
 
         // Deferred Home and Detach of the live page, for the same

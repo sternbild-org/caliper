@@ -123,6 +123,7 @@ Error item_fields(const EntityData& e, std::int64_t index, PickFields* out) {
             if (const TensorData* a = array_of(e, axes[k])) p[static_cast<std::size_t>(k)] = a->element_at(index).value_or(0.0);
     }
     out->index = index;
+    out->row_id = e.path_row_ids().element_at(index);
     out->position = p;
     if (const TensorData* v = array_of(e, "values"); v && static_cast<std::int64_t>(v->numel()) == n)
         out->value = v->element_at(index);
@@ -418,7 +419,9 @@ CommandOutput annotation_pick(const CommandContext& ctx, InteractiveContext& ic)
             event.kind = EventKind::pick;
             event.panel = panel_id;
             event.origin = command_origin_name(ctx.invocation.origin);
-            event.fields = json{{"annotation", id}, {"position", json::array({args.at("x"), args.at("y")})}};
+            const auto& x = args.at("x");
+            const auto& y = args.at("y");
+            event.fields = json{{"annotation", id}, {"position", json::array({x, y})}, {"fields", {{"x", x}, {"y", y}}}};
             ic.events->push(std::move(event));
         }
         return CommandOutput::ok(json::object());

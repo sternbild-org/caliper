@@ -27,6 +27,7 @@ if(NOT SKBUILD)
         platform/linux_vulkan.cpp
         ../live/live_vulkan.cpp
         vulkan_display.cpp
+        vulkan_tensors.cpp
         ${THIRD_PARTY_DIR}/imgui/backends/imgui_impl_vulkan.cpp)
     target_compile_definitions(caliper_vulkan_backend
         PUBLIC CALIPER_HAVE_VULKAN=1

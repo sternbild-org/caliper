@@ -10,14 +10,14 @@ namespace caliper_builder {
 // Only the request that owns the reply can promote it to a displayed pair.
 struct EvaluationFrame {
     struct Lane {
-        EvaluationHistory history;
+        std::shared_ptr<const EvaluationHistory> history;   // the frames share it until it changes
         TensorData served;
         EvaluationRoute route;
 
         TensorData visible() const {
-            if (history.accepted) return history.selected;
-            if (served.valid() || history.raw.empty()) return served;
-            return history.raw.rbegin()->second;
+            if (history->accepted) return history->selected;
+            if (served.valid() || history->raw.empty()) return served;
+            return history->raw.rbegin()->second;
         }
     };
     std::map<std::string, Lane> lanes;

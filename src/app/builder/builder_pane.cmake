@@ -128,6 +128,7 @@ if(BUILD_TESTS AND TARGET doctest::doctest)
         ${_pane_dir}/tests/test_builder_pane_draw.cpp
         ${_pane_dir}/tests/test_builder_pane.cpp
         ${_pane_dir}/tests/test_builder_pane_layout.cpp
+        ${_pane_dir}/tests/test_builder_text.cpp
         ${_pane_dir}/tests/test_builder_shot.cpp)
     # caliper_catalog_providers (added later, with the same session library):
     # the metrics of a real MetricsStore in Sources, grouped by run.
@@ -149,9 +150,9 @@ if(BUILD_TESTS AND TARGET doctest::doctest)
         caliper_blueprint_runtime_fonts(caliper_builder_pane_tests)
     endif()
     if(TARGET caliper AND NOT WIN32)
-        target_include_directories(caliper_builder_pane_tests PRIVATE ${CMAKE_SOURCE_DIR}/tests)
         # Exercise Open in browser with the app API. Its info endpoint uses the CLI.
         target_sources(caliper_builder_pane_tests PRIVATE ${_pane_dir}/tests/test_builder_app.cpp
+            ${_pane_dir}/tests/test_chromeless_blueprint.cpp
             ${CMAKE_SOURCE_DIR}/src/app/api/app_api.cpp)
         target_link_libraries(caliper_builder_pane_tests PRIVATE caliper_browser caliper_blueprint_page caliper_cli)
         if(APPLE)
@@ -161,6 +162,7 @@ if(BUILD_TESTS AND TARGET doctest::doctest)
         add_dependencies(caliper_builder_pane_tests caliper)
     endif()
     target_include_directories(caliper_builder_pane_tests PRIVATE ${THIRD_PARTY_DIR}/stb
+        ${CMAKE_SOURCE_DIR}/tests
         ${CMAKE_SOURCE_DIR}/src/runtime/blueprint_runtime/tests)
     target_compile_definitions(caliper_builder_pane_tests PRIVATE
         CALIPER_BLUEPRINT_FIXTURES="${CMAKE_SOURCE_DIR}/src/core/blueprint/tests/fixtures"

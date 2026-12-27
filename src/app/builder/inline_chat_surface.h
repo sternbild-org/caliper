@@ -46,9 +46,9 @@
 //
 // Built only with CALIPER_WITH_BUILDER.
 // ============================================================================
-#include "app/builder/diff_card.h"
 #include "app/builder/inline_chat_agent.h"
-#include "app/builder/layout_rect.h"
+#include "runtime/blueprint_runtime/diff_card.h"
+#include "runtime/blueprint_runtime/layout_rect.h"
 
 #include <core/commands/command.h>
 #include <core/error.h>
@@ -135,7 +135,7 @@ public:
 // ---- the compact diff -------------------------------------------------------------------
 
 // widget_compact_diff() is in diff_card.h, which the approval cards share.
-// WidgetDiffLine is in chat_conversation.h.
+// WidgetDiffLine is in diff_line.h.
 
 // ---- the state machine ------------------------------------------------------------------
 
@@ -413,9 +413,6 @@ struct WidgetLayoutMetrics {
     int max_full_lines = 12; // full-diff lines shown before it scrolls
     static WidgetLayoutMetrics for_text_scale(float s);
 };
-
-enum class WidgetFont { label, key, mono, tag };
-using WidgetMeasure = std::function<float(const std::string& text, WidgetFont font)>;
 
 struct WidgetLayoutInput {
     WidgetRect panel;       // the whole panel

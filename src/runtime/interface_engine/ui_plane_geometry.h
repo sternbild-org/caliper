@@ -16,6 +16,7 @@
 namespace caliper_ui {
 
 inline constexpr float kPi = 3.14159265358979323846f;
+inline constexpr float kHalfPi = kPi / 2.0f;
 inline constexpr float kTwoPi = 6.28318530717958647692f;
 inline constexpr double kTwoPiD = 6.28318530717958647692;
 inline constexpr double kQuarterPiD = 0.78539816339744830962;

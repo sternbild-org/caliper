@@ -32,9 +32,9 @@ External memory enters the layer through `import_buffer()` and `import_texture()
 
 Five concrete backends implement `caliper_gfx::Backend`. On macOS, `src/compute/gfx/metal_backend.mm` shares `HostRenderer::native_device()` and `HostRenderer::native_queue()`, thus commit order serializes its work with ImGui passes. It imports device `MTLBuffer` objects and non-transient page-aligned host memory in place, and it copies other host memory. It resolves each bind group once into Metal objects and updates dynamic offsets with `setVertexBufferOffset`. It skips duplicate state binds and omits command-buffer resource retention because the core defers destruction. Direct CPU writes update idle buffers and shared textures immediately, while writes to busy resources queue as blits to keep commit order.
 
-In the browser, `src/compute/gfx/webgpu_backend.cpp` runs on WebGPU (`webgpu.h`) behind the WebAssembly renderer ([WebGPU Backend](../instruments/rendering.md#webgpu-backend)). It copies every host import into power-of-two buffers from a spare pool capped at 64 MiB and 16 buffers. It honors compatibility-mode WebGPU limits and collects asynchronous shader, pipeline, and submit errors inside `device_errors()`. For headless unit tests, `src/compute/gfx/recording_backend.cpp` needs no GPU, keeps buffer and texture bytes in host memory, and logs every frame operation. On Windows, `src/runtime/renderer/platform/vulkan_renderer_win.cpp` supplies the Caliper App UI and tensor textures without a `caliper_gfx::Backend` scene path.
+In the browser, `src/compute/gfx/webgpu_backend.cpp` runs on WebGPU (`webgpu.h`) behind the WebAssembly renderer ([WebGPU Backend](../instruments/rendering.md#webgpu-backend)). It copies every host import into power-of-two buffers from a spare pool of at most 16 buffers. The pool byte limit scales to one quarter of `max_buffer_size` with a 64 MiB floor, and it never exceeds `max_buffer_size`. It honors compatibility-mode WebGPU limits and collects asynchronous shader, pipeline, and submit errors inside `device_errors()`. For headless unit tests, `src/compute/gfx/recording_backend.cpp` needs no GPU, keeps buffer and texture bytes in host memory, and logs every frame operation. On Windows, `src/runtime/renderer/platform/vulkan_renderer_win.cpp` supplies the Caliper App UI and tensor textures without a `caliper_gfx::Backend` scene path.
 
-The following tests validate the graphics layer. `caliper_recording_tests --test-case="gfx layer*"` verifies handles, limits, uniform arenas, deferred release, readbacks, imports, and frame refusals on `recording_backend.cpp`. `caliper_gfx_tests --test-case="gfx/Metal layer*"` checks indexed draws, depth, additive blending, `RG32Uint` targets, in-place `MTLBuffer` imports, and generated compute pipelines on Metal. Set `CALIPER_GFX_CAPTURE_DIR` to write PNG captures. `web/test/wasm.spec.ts` runs the WebGPU backend in headless Chromium on default and compatibility-mode devices ([Testing](testing.md)).
+The following tests validate the graphics layer. `caliper_recording_tests --test-case="gfx layer*"` verifies handles, limits, uniform arenas, deferred release, readbacks, imports, and frame refusals on `recording_backend.cpp`. On Linux, `caliper_gfx_cuda_tests` checks the CUDA backend against an adapter that records each launch, and it needs no GPU. `caliper_gfx_tests --test-case="gfx/Metal layer*"` checks indexed draws, depth, additive blending, `RG32Uint` targets, in-place `MTLBuffer` imports, and generated compute pipelines on Metal. Set `CALIPER_GFX_CAPTURE_DIR` to write PNG captures. `web/test/wasm.spec.ts` runs the WebGPU backend in headless Chromium on default and compatibility-mode devices ([Testing](testing.md)).
 
 ### CUDA Kernels on Linux
 
@@ -52,11 +52,15 @@ Outputs, counters, uniform buffers and piece resources are in host memory that t
 
 The renderer of Caliper App uses the Vulkan backend on Linux. The backend selects the Vulkan device with the same UUID as the CUDA device. It needs Vulkan 1.1 and `VK_EXT_external_memory_host`, and it loads the driver at run time. The process of a script does not load Vulkan.
 
+The process keeps the Vulkan instance until it ends, and each canvas makes its device from this instance. The Vulkan loader unloads a driver with its last instance, and the NVIDIA driver cannot load again without limit. There is one instance for each set of extensions and layers. An instance that does not give the CUDA device ends immediately, and the next canvas asks the loader again. If the loader cannot load a driver library, the error of the renderer contains the report of the loader.
+
 The backend can import registered host pages of CUDA. Vulkan checks the address, size, storage usage and memory type before it imports those pages. The allocation must cover the full buffer, including alignment. A descriptor exposes only the requested range.
+
+The backend also takes a Vulkan buffer of its own device as a native buffer. The caller gives an owner, and the backend keeps it until the last submission that reads the buffer ends. On a device with timeline semaphores, a frame can wait for a value of an external semaphore. The renderer uses both for the tensors of instruments ([Platform and Memory](platform-and-memory.md#linux-vulkan-and-cuda-interoperability)).
 
 The caller must complete all CUDA writes before submission. The backend orders compute passes with barriers and retains each allocation until the queue fence signals completion. Check `submit_failure()` after `wait()` before use of a result. A rejected submission has no serial.
 
-The Linux build enables `CALIPER_WITH_VULKAN` by default. For device tests, configure the `release-notorch` preset with `-DCALIPER_TEST_VULKAN_CUDA=ON`. Build and run `caliper_producer_tests`, `caliper_wgsl_devices` and `caliper_gfx_vulkan_tests`. The last one needs the Khronos validation layer. The device tests need the WGSL compiler, the program sandbox, and CUDA support for coherent host pages.
+The Linux build enables `CALIPER_WITH_VULKAN` by default. For device tests, configure the `release-notorch` preset with `-DCALIPER_TEST_VULKAN_CUDA=ON`. Build and run `caliper_device_cuda_tests`, `caliper_producer_tests`, `caliper_wgsl_devices` and `caliper_gfx_vulkan_tests`. The last one needs the Khronos validation layer. The device tests need the WGSL compiler, the program sandbox, and CUDA support for coherent host pages.
 
 ## Colormap by Keys
 
@@ -77,15 +81,19 @@ Three verification levels prove exactness against `tests/support/shaders/colorma
 
 The graphics layer keeps core WGSL compute shaders in `src/gpu/shaders/` and translates them at developer time into committed headers under `src/gpu/shaders/generated/`. Normal C++ builds include those headers directly without a Rust toolchain. Piece shaders live in `src/compute/programs/library/pieces/` instead and compile at runtime through the piece pipeline.
 
+<!-- BEGIN checked build shader paths -->
 | Path | Role |
 |---|---|
 | `src/gpu/shaders/common/` | Shared integer-key colormap module (`colormap.wgsl`) |
-| `src/gpu/shaders/compute/` | Compute kernels (`colormap_texture.wgsl`, `fill_texture.wgsl`) |
 | `src/gpu/shaders/tests/` | Test-only shader programs (`colormap_probe.wgsl`) |
+| `src/gpu/shaders/compute/` | Compute kernels (`colormap_texture.wgsl`, `fill_texture.wgsl`) |
 | `src/gpu/shaders/manifest.json` | Ordered program list, source lists, target outputs, `hand_written` overrides, and `fast_math` flags |
 | `src/gpu/shaders/generated/` | Committed WGSL, MSL, SPIR-V, uniform, and program table headers in `caliper_gfx::shaders` |
+<!-- END checked build shader paths -->
 
-`tools/shaders/generate.py` concatenates each program's sources in manifest order and runs the Rust crate `tools/shaders/naga-driver/`. Both `tools/shaders/naga-driver/Cargo.toml` and `tools/shaders/caliper-wgsl/Cargo.toml` pin Naga `=30.0.2` with aligned lockfiles so build-time shaders and runtime programs share one translator. For each program, the script writes `<program>_wgsl.h`, `<program>_msl.h`, and `<program>_spv.h`. Across all programs, it writes `uniforms.h` (with `static_assert` layout checks), `programs.h` (`ProgramId`, `EntryDesc`, `BindingDesc`), per-backend tables (`programs_metal.h`, `programs_vulkan.h`, `programs_webgpu.h`), and `programs.json`.
+`tools/shaders/generate.py` concatenates each program's sources in manifest order and runs the Rust crate `tools/shaders/naga-driver/`. Both `tools/shaders/naga-driver/Cargo.toml` and `src/compute/wgsl/Cargo.toml` pin Naga `=31.0.1` with aligned lockfiles so build-time shaders and runtime programs share one translator. For each program, the script writes `<program>_wgsl.h`, `<program>_msl.h`, and `<program>_spv.h`. Across all programs, it writes `uniforms.h` (with `static_assert` layout checks), `programs.h` (`ProgramId`, `EntryDesc`, `BindingDesc`), per-backend tables (`programs_metal.h`, `programs_vulkan.h`, `programs_webgpu.h`), and `programs.json`.
+
+Naga writes the packing functions `pack4x8snorm`, `pack4x8unorm`, `pack2x16snorm` and `pack2x16unorm` as functions of the device. Those can round an exact half down, and WGSL rounds it up. Thus both crates replace the functions with the formula of WGSL before they write MSL or SPIR-V (`src/compute/wgsl/src/pack.rs`). The comment of that file gives the condition for its removal.
 
 The custom Naga driver enforces strict backend binding rules. On Metal (MSL 2.4), it numbers buffer, texture, and sampler indices separately from 0 in `(group, binding)` order. Buffer indices stay below `kMetalSizesIndex` (15), index 15 holds the runtime storage-size array, and vertex buffer slot `i` maps to `16 + i` (`kMetalVertexBufferBase`). On Vulkan (SPIR-V 1.3), it keeps WGSL groups and bindings as descriptor sets and keeps WebGPU `+y` clip space. The Vulkan backend then flips clip space with a negative viewport height. Every uniform binding uses dynamic offsets, override constants fail translation, and unused declarations compact out.
 
@@ -95,11 +103,11 @@ Metal compiles every generated shader with fast math off unless `manifest.json` 
 
 ## Runtime WGSL Sandbox and Piece Composition
 
-Runtime programmable graphics shares one compiler and validator stack across the blueprint editor, Caliper Py, Caliper App, and Caliper JS. The Rust static library `tools/shaders/caliper-wgsl/` wraps Naga `=30.0.2` behind the C header `tools/shaders/caliper-wgsl/include/caliper/wgsl.h` (`CALIPER_WGSL_ABI_VERSION` = 4). It parses, validates, compacts, reflects, and translates WGSL into MSL, SPIR-V, or CUDA C++, and it catches Rust panics at the C boundary (`CALIPER_WGSL_ERROR_INTERNAL`).
+Runtime programmable graphics shares one compiler and validator stack across the blueprint editor, Caliper Py, Caliper App, and Caliper JS. The Rust static library `src/compute/wgsl/` wraps Naga `=31.0.1` behind the C header `src/compute/wgsl/include/caliper/wgsl.h` (`CALIPER_WGSL_ABI_VERSION` = 4). It parses, validates, compacts, reflects, and translates WGSL into MSL, SPIR-V, or CUDA C++, and it catches Rust panics at the C boundary (`CALIPER_WGSL_ERROR_INTERNAL`).
 
 Because Metal lacks hardware robust buffer access, runtime translation enables bounds checks by default (`CALIPER_WGSL_BOUNDS_CHECKED`). Out-of-range reads from uniform buffers, storage buffers, or `textureLoad` return zero, and out-of-range buffer stores do nothing (`ReadZeroSkipWrite`). Fixed-size arrays, vectors, and matrices clamp out-of-range indices to the last element (`Restrict`), while Metal and Vulkan discard out-of-range texture stores. Runtime-sized storage arrays check bounds against the Metal sizes buffer at index 15 (`OpArrayLength` in SPIR-V). The Metal backend binds one byte size there for each storage binding in `(group, binding)` order.
 
-The function `caliper_wgsl_translate_cuda()` writes one compute entry as a CUDA kernel for NVRTC. The producer runtime calls it on Linux. The writer `tools/shaders/caliper-wgsl/src/cuda.rs` walks the Naga module, and each text starts with the fixed prelude `tools/shaders/caliper-wgsl/src/cuda_prelude.h`. The kernel `caliper_main` takes one address and one byte length for each buffer, in `(group, binding)` order. One CUDA block is one workgroup, and its first axis holds all invocations. The rules for an index out of range are the rules of the Metal route, and a caller cannot turn them off.
+The function `caliper_wgsl_translate_cuda()` writes one compute entry as a CUDA kernel for NVRTC. The producer runtime calls it on Linux. The writer `src/compute/wgsl/src/cuda.rs` walks the Naga module, and each text starts with the fixed prelude `src/compute/wgsl/src/cuda_prelude.h`. The kernel `caliper_main` takes one address and one byte length for each buffer, in `(group, binding)` order. One CUDA block is one workgroup, and its first axis holds all invocations. The rules for an index out of range are the rules of the Metal route, and a caller cannot turn them off.
 
 The prelude is the only part of a kernel that touches an address. The generated part calls its functions and holds no pointer. The writer refuses textures, samplers and unknown operations with their place in the source. It also refuses more than 8,192 bytes of variables and array values in a function, 8,192 bytes of private variables or 16,384 bytes of workgroup variables. The test `caliper_wgsl_host` proves these rules on the processor. The test `caliper_wgsl_devices` compares the kernels with Vulkan on one GPU. See [Testing](testing.md#kernel-tests-on-the-processor).
 
@@ -107,7 +115,7 @@ The exception-free library `caliper_programs` (`src/compute/programs/`) separate
 
 Pieces compose from `piece.toml` plus up to three WGSL files (`common.wgsl`, `derive.wgsl`, `draw.wgsl`) with zero `@group` or `@binding` attributes in user source. Five files in `src/compute/programs/` implement this pipeline with zero host dependencies so WebAssembly compiles the exact same C++ code. `src/compute/programs/pieces.cpp` checks names and paths and resolves `module@version` imports (`::` becomes `__` with unchanged line numbers). It also computes RFC 8785 canonical JSON and `sha256:` hashes and maps compiler error lines back to original files. `src/compute/programs/piece_checks.cpp` computes 64-bit element layouts and byte bounds, rejects `vec3` fields, validates pass graphs, and checks WebGPU default limits.
 
-Two composers generate all bindings from the manifest without runtime reflection in the browser. `src/compute/programs/compose_derive.cpp` writes the derive header for groups 0, 1, and 2. Group 0 binds `caliper`, `params`, and `shapes`, group 1 binds read-only tensors and typed `<name>_at()` accessors, and group 2 binds resources and counters. `src/compute/programs/compose_draw.cpp` prepends `draw_prelude.wgsl` and binds the prelude, `params`, `counts`, published resources, buffer inputs, draw buffers, and offscreen targets. It also blanks inactive entry points per pass so compute writes and render reads stay valid inside one `draw.wgsl`. `src/compute/programs/piece_reflection.cpp` verifies entry stages, forbids `var<workgroup>`, checks up to 16 inter-stage variables, matches fragment outputs, and caps stage storage buffers at 8.
+Two composers generate all bindings from the manifest without runtime reflection in the browser. `src/compute/programs/compose_derive.cpp` writes the derive header for groups 0, 1, and 2. Group 0 binds `caliper`, `params`, and `shapes`, group 1 binds read-only tensors and typed `<name>_at()` accessors, and group 2 binds resources and counters. `src/compute/programs/compose_draw.cpp` prepends `draw_prelude.wgsl` and binds the prelude, `params`, `counts`, published resources, buffer inputs, draw buffers, and offscreen targets. It also blanks inactive entry points per pass so compute writes and render reads stay valid inside one `draw.wgsl`. `src/compute/programs/piece_reflection.cpp` verifies entry stages, caps `var<workgroup>` at 16,384 bytes for each pass, checks up to 16 inter-stage variables, matches fragment outputs, and caps stage storage buffers at 8.
 
 See [Piece Format Reference](../reference/piece-format.md) for the complete generated schema, constants, bind-group numbers, and refusal codes.
 
@@ -153,7 +161,7 @@ The view imports each snapshot buffer through `caliper_gfx::Backend`. Shared Met
 
 Depth cues (`att_ref`, `fade_w0`, `fade_w1`) scale size by `clamp(att_ref / w, 0.5, 2)` and fade distant unselected colors to half strength. In 3-D, the camera orbits about `+y` with ImGui axes, ticks, and floor grids around the transparent target. Hover and lasso project CPU-visible coordinates with the exact `f32` matrix given to `points@1`.
 
-Scene and view tests run across `caliper_scene_tests`, `caliper_gfx_tests`, `caliper_gfx_views_tests`, `web/test/scenes.spec.ts`, `web/test/draw_parity.spec.ts`, and `sdk/python/tests/test_scene_app.py` ([Testing](testing.md#pixel-exact-graphics-suite)).
+Scene and view tests run across `caliper_scene_tests`, `caliper_live_camera_tests`, `caliper_gfx_tests`, `caliper_gfx_views_tests`, `web/test/scenes.spec.ts`, `web/test/draw_parity.spec.ts`, and `sdk/python/tests/test_scene_app.py` ([Testing](testing.md#pixel-exact-graphics-suite)).
 
 ## Built-In Piece Library and Interpretability Pieces
 
@@ -164,8 +172,9 @@ Scene and view tests run across `caliper_scene_tests`, `caliper_gfx_tests`, `cal
 - **`easing@1`** (`lib/easing/1.wgsl`): Provides `easing::smooth` and `easing::out_cubic` for stateful draw-buffer transitions.
 - **`pick@1`** (`lib/pick/1.wgsl`): Provides `pick::id`, `pick::selection_count`, `pick::selected`, and `pick::selected_index` over `caliper_selection`.
 
-The library in `src/compute/programs/library/pieces/` has 27 pieces. The table lists 15 of them.
+Each piece below has a `draw` section in its manifest under `src/compute/programs/library/pieces/`.
 
+<!-- BEGIN checked schemas draw-passes -->
 | Piece | Derive Passes | Draw Passes | Camera Mode | Primary Purpose |
 |---|---:|---:|---|---|
 | `arrows@1` | 3 | 2 | `orbit` | Shafts and flat heads from origins and vectors, split across opaque and translucent depth passes |
@@ -175,6 +184,7 @@ The library in `src/compute/programs/library/pieces/` has 27 pieces. The table l
 | `frustum@1` | 1 | 1 | `orbit` | Pinhole camera frustum edges and image-plane outline |
 | `heat_grid@1` | 1 | 1 | `pan_zoom` | Blue-neutral-red 2-D grid of layer-by-token recovery values with cell picks |
 | `image@1` | 2 | 1 | `orbit` | Bilinearly sampled color or gray image quad with opacity control |
+| `image_grid@1` | 2 | 1 | `pan_zoom` | Pages of 2-D images with optional error filters, predicted labels and tile picks |
 | `lines@1` | 6 | 2 | `orbit` | Pixel-width segments, strips, or index-pair edges across opaque and translucent passes |
 | `logit_bars@1` | 1 | 1 | `pan_zoom` | Ten token output probability bars over baseline ghost bars with centered token labels |
 | `mesh@1` | 4 | 5 | `orbit` | Headlight-lit triangle meshes with vertex colors, colormaps, or bilinear textures |
@@ -183,6 +193,7 @@ The library in `src/compute/programs/library/pieces/` has 27 pieces. The table l
 | `segmentation@1` | 3 | 1 | `orbit` | Nearest-sampled class-ID mask colored through the scene class table |
 | `surface@1` | 1 | 4 | `orbit` | Lit height field over a grid with auto-fit data box and NaN hole removal |
 | `token_strip@1` | 3 | 1 | `pan_zoom` | Eight rows of 25 activation-colored token cells across two pages with row picks |
+<!-- END checked schemas draw-passes -->
 
 ### Interpretability Pieces
 

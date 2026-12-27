@@ -242,7 +242,6 @@ void CaliperApp::start_session(const caliper_host::CommandLine& cl) {
     if (so.chosen) remember_project(workspace_dir_);
     configure_workspace_session(std::move(so));
 #if CALIPER_WITH_BUILDER
-    builtin_demos_ = caliper_host::discover_builtin_demos(caliper::shipped_examples_dir());
     if (!builtin_demos_.empty()) refresh_demo_python_state();
 #endif
     reopen_at_launch();
@@ -278,6 +277,12 @@ void CaliperApp::configure_workspace_session(caliper_host::AppSession::Options s
     h.instruments_json = [this] { return listed_instruments_json(); };
     h.launch = [this](const std::string& id, const caliper_api::CommandSource& source) { return launch_by_id(id, source); };
     h.started_library = [this](const std::string& id) { return started_library(id); };
+#if CALIPER_WITH_BUILDER
+    h.shipped_run = [this](const std::string& script, const std::vector<std::string>& args) {
+        return active_demo_ && !stream_demo_ &&
+               caliper_host::is_shipped_run(*active_demo_, workspace_dir_, script, args);
+    };
+#endif
     if (!renderer_->window_capture_supported())
         h.capture_unavailable = caliper_host::WindowCaptures::unsupported(renderer_->name());
     h.request_capture = [this](caliper_api::CaptureContent content) {
@@ -530,6 +535,7 @@ void CaliperApp::switch_workspace(const std::string& new_workspace, const std::s
     demo_launch_without_child_.reset();
     pending_mnist_script_run_ = false;
     page_run_.reset();
+    newest_run_.clear();
     page_run_failure_.reset();
     demo_runs_cache_.clear();
     if (from != "demo") {
