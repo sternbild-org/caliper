@@ -172,6 +172,28 @@ TEST_CASE("runner: native interpretation validation and protocol errors need no 
         error.message = "The fixture ended this request.";
         send(error);
     }
+    SUBCASE("a session that refuses control changes nothing") {
+        wire::Controls controls;
+        controls.run.set("state", "running");
+        controls.control = false;
+        CHECK(connection.control_allowed());
+        send(controls);
+        send(wire::Ping{20});
+        until([&] { return pong == 20; });
+        CHECK_FALSE(connection.control_allowed());
+        CHECK(connection.interpret("trace.validate", {{"prompt", prompt}}, 0)["error"]["code"] == "run.control_not_allowed");
+        controls.control.reset();
+        send(controls);
+        send(wire::Ping{21});
+        until([&] { return pong == 21; });
+        CHECK(connection.control_allowed());
+        wire::Error error;
+        error.in_reply_to = CALIPER_NET_MSG_CONTROL;
+        error.request_id = id;
+        error.code = CALIPER_NET_ERR_BAD_REQUEST;
+        error.message = "The fixture ended this request.";
+        send(error);
+    }
     SUBCASE("CONTROL ERROR") {
         wire::Error error;
         error.in_reply_to = CALIPER_NET_MSG_CONTROL;

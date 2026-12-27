@@ -1,4 +1,4 @@
-# Canonical registry of Caliper product limits.
+# Registry file of the Caliper product limits.
 # tools/registry/registry.py validates every entry, checks code copies, and generates
 # docs/reference/limits.md.
 
