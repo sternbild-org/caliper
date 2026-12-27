@@ -193,12 +193,14 @@ Click the left of the status bar, which shows the newest event or the words Even
 
 The rail shows the Caliper icon, the CALIPER wordmark, and the version. Below them are four sections. Click a section to show it in the content area.
 
+<!-- BEGIN checked native_tables sections -->
 | Section | Contents |
 |---|---|
-| **Projects** | The recent projects, with `New Project`, **Open Project**, and **Attach Session**. |
-| **Demos** | The built-in demos with their parts and status, and the inspector of the selected demo with its **Launch** button. |
-| **Instruments** | Every installed instrument with name, id, version, tag, and status (`READY`, `ACTIVE`, `CLOSING`, `REFUSED`, `FAILED`, `QUARANTINED`, or `SHADOWED`). Only `READY` rows launch. Click a header to sort. The Inspector shows the selected manifest and **Launch**, or the refusal reason beside a disabled button. The instruments of the open project are in its workspace, not in this list. |
-| **Sessions** | The live sessions and streams on this machine ([Training Script Attachment](#training-script-attachment)). |
+| Projects | The recent projects, with `New Project`, **Open Project**, and **Attach Session**. |
+| Demos | The built-in demos with their parts and status, and the inspector of the selected demo with its **Launch** button. |
+| Instruments | Every installed instrument with name, id, version, tag, and status (`READY`, `ACTIVE`, `CLOSING`, `REFUSED`, `FAILED`, `QUARANTINED`, or `SHADOWED`). Only `READY` rows launch. Click a header to sort. The Inspector shows the selected manifest and **Launch**, or the refusal reason beside a disabled button. The instruments of the open project are in its workspace, not in this list. |
+| Sessions | The live sessions and streams on this machine ([Training Script Attachment](#training-script-attachment)). |
+<!-- END checked native_tables sections -->
 
 ### Projects
 

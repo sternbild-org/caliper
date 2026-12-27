@@ -22,12 +22,16 @@ Before opening the session, the app begins a stacked preview of the open bluepri
    "scope": ["blueprint.get", "panel.patch"]}}}}
 ```
 
-| Target | Fields |
+The `kind` field of `target` determines which other fields the app sends.
+
+<!-- BEGIN checked native_tables target kinds -->
+| Target Kind | Other Fields |
 |---|---|
-| A panel | `{"kind": "panel", "panel": <panel id>}` |
-| A selection | `{"kind": "selection", "panel": <panel id>}` |
-| A dropped file | `{"kind": "dropped_file", "loader": <loader id>, "catalog": [<catalog ids>]}` |
-| A property | `{"kind": "property", "panel": <panel id>, "path": "options.colormap"}`, or `"source"` in place of `"panel"` |
+| `panel` | `panel` gives the panel id. |
+| `selection` | `panel` identifies the panel that contains the selection. |
+| `dropped_file` | `loader` gives the loader id, and `catalog` lists the catalog ids. |
+| `property` | `panel` or `source` identifies the owner. The `path` field names the property, for example `"options.colormap"`. |
+<!-- END checked native_tables target kinds -->
 
 - `preview` is required and must match the id of a preview that the app began.
 - `scope` is optional. Without it, the agent uses the full scope for the target kind.

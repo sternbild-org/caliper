@@ -34,15 +34,17 @@ The name of a view is free text, thus the file name is the percent-encoding of t
 
 The Sessions section of Caliper App and the "Live sessions" window of Caliper Viewer list the sessions and relist them each second. The app lists the newest first, with the script, the PID, the start time (clock time and how long ago), the state and the view names of each. The viewer window shows the script, the PID, the start time, the number of views, the state and an **Attach** button. The app also lists the streams of this computer with the state `stream`, as [Network Streams](stream-links.md#stream-listing) shows. A row that cannot attach is faint in the app, and **Attach** is off with the reason beside it.
 
-| State | Meaning | Attach |
-|---|---|---|
-| running | The script runs and no viewer is attached | On |
-| starting | The session file exists but the shared memory is not ready | On, and the viewer waits |
-| viewed by `<pid>` | One more viewer holds the session | Off |
-| closing | The script closes the session | Off |
-| protocol v`N` | A Caliper version that is not compatible wrote it | Off |
-| attached | The app is attached, and Enter opens its live page | Not applicable |
-| stream | A script that streams listens on this computer | On |
+<!-- BEGIN checked native_tables session states -->
+| Session State | Meaning and Attachment |
+|---|---|
+| `Running` | The list shows `running` when the script runs without a viewer. You can attach. |
+| `Starting` | The list shows `starting` when the session file exists but the shared memory is not ready. You can attach, and the viewer waits. |
+| `Closing` | The list shows `closing` when the script closes the session. You cannot attach. |
+| `Viewed` | Another viewer holds the session. The label `viewed by <pid>` identifies its process. You cannot attach. |
+| `Incompatible` | The label protocol v`N` gives the protocol version of the incompatible session. You cannot attach. |
+<!-- END checked native_tables session states -->
+
+The app shows `attached` for a session that it already uses. Press Enter to open its live page without a new attachment. The label `stream` means that a script on this computer listens for a connection. You can attach to that stream.
 
 ## Display
 

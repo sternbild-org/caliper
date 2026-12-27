@@ -120,6 +120,7 @@ The app saves the mode across restarts until you choose another. An approval car
 
 ## Resources
 
+<!-- BEGIN checked native_tables resource uris -->
 | URI | Content |
 |---|---|
 | `caliper://docs/<path>` | Markdown page under the `--docs` folder |
@@ -127,5 +128,6 @@ The app saves the mode across restarts until you choose another. An approval car
 | `caliper://schema/caliper-blueprint-v4.schema.json` | JSON Schema for canonical blueprint JSON, format version 4 |
 | `caliper://commands/command_table.json` | Command table that defines the tools |
 | `caliper://library/<path>` | Built-in piece library file: a shader module under `lib/` or a piece file under `pieces/<name>/<version>/` |
+<!-- END checked native_tables resource uris -->
 
 All resource folders stay confined. Every path must consist of plain segments whose resolved real path stays inside the root folder.
