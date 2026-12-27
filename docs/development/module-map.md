@@ -110,7 +110,7 @@ The headers in `src/runtime/interface_engine/` separate frame data from the draw
 
 The file `src/core/CMakeLists.txt` adds 11 modules from `src/core/`, `src/compute/` and `src/agent/`. Each module keeps its headers and tests with the implementation.
 
-In `src/core/session/`, `history.cpp` keeps steps and evaluation records. The header `kept_values.h` holds the values of one source by step, and `kept_steps.cpp` makes the list of the kept steps that the frames share. The session and the browser mirror share cursor controls and serialization in `cursor.cpp`.
+In `src/core/session/`, `history.cpp` keeps steps and evaluation records. The header `kept_values.h` holds the values of one source by step, and `kept_steps.cpp` makes the list of the kept steps that the frames share. The file `steps_window.cpp` makes the windows over kept steps. The session and the browser mirror share cursor controls and serialization in `cursor.cpp`.
 
 The files in `src/core/session/` implement `Session` and its command handlers. `session.cpp` handles lifecycle and journal replay, `session_catalog.cpp` handles catalog and loader commands, and `session_blueprint.cpp` handles open-blueprint and `panel.data` commands. `session_preview.cpp` handles review and stacked previews, while `session_permissions.cpp` handles approvals and policy files. Dedicated handler files cover interventions (`intervene_commands.cpp`), run controls (`run_commands.cpp`), hosted runs (`runner_commands.cpp`), and browser blueprint reads (`panel_data_viewer.cpp`). Additional handler files cover pieces (`piece_commands.cpp`), GPU programs (`program_commands.cpp`), resources (`resource_commands.cpp`), annotations, cameras, cursors, entities, selection, and state.
 

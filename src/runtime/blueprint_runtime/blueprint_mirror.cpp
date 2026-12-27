@@ -123,7 +123,7 @@ public:
             if (k.source == source && k.step <= step) return std::make_pair(k.step, k.value);
         return std::nullopt;
     }
-    std::vector<std::pair<std::int64_t, cb::TensorData>> window(const std::string&, std::int64_t, std::int64_t) const override {
+    cb::WindowRead read_window(const std::string&, std::int64_t, std::int64_t, std::size_t, const cb::WindowPart*) const override {
         return {};
     }
     cb::KeptSteps kept_steps() const override { return kept_; }

@@ -1015,8 +1015,8 @@ struct StepHistory::Impl {
 
     // The reads of a part (StepHistory::at() and the others).
     std::optional<std::pair<std::int64_t, TensorData>> at(const Part& part, const std::string& source, std::int64_t step) const;
-    std::vector<std::pair<std::int64_t, TensorData>> window(const Part& part, const std::string& source, std::int64_t lo,
-                                                            std::int64_t hi) const;
+    WindowRead read_window(const Part& part, const std::string& source, std::int64_t lo, std::int64_t hi, std::size_t limit,
+                           const WindowPart* has) const;
     std::vector<KeptSource> kept(const Part& part, std::map<std::string, std::int64_t>* latest) const;
 
     // Makes the rings of the active run fit the shown instruments, after a change of either.
@@ -1826,32 +1826,58 @@ std::optional<std::pair<std::int64_t, TensorData>> StepHistory::Impl::at(const P
     return std::make_pair(v->first, std::move(tensor));
 }
 
-std::vector<std::pair<std::int64_t, TensorData>> StepHistory::window(const std::string& source, std::int64_t lo,
-                                                                     std::int64_t hi) const {
+WindowRead StepHistory::read_window(const std::string& source, std::int64_t lo, std::int64_t hi, std::size_t limit,
+                                    const WindowPart* has) const {
     std::lock_guard<std::mutex> lock(impl_->mutex);
-    return impl_->window(impl_->parts.front(), source, lo, hi);
+    return impl_->read_window(impl_->parts.front(), source, lo, hi, limit, has);
 }
 
-std::vector<std::pair<std::int64_t, TensorData>> StepHistory::Impl::window(const Part& part, const std::string& source,
-                                                                           std::int64_t lo, std::int64_t hi) const {
-    std::vector<std::pair<std::int64_t, TensorData>> out;
+WindowRead StepHistory::Impl::read_window(const Part& part, const std::string& source, std::int64_t lo, std::int64_t hi,
+                                          std::size_t limit, const WindowPart* has) const {
+    WindowRead out;
     const auto projection = part.evaluation_sources.find(source);
     const bool scoped = projection != part.evaluation_sources.end();
     const Ring* ring = ring_of(part, scoped ? projection->second.catalog : source);
-    if (!ring || ring->values.empty() || lo > hi) return out;
+    if (!ring || lo > hi) return out;
     const auto& values = ring->values;
-    const auto first = scoped ? first_of(*ring, projection->second.requested) : values.begin();
-    auto v = values.upper_bound(hi);
-    while (v != values.begin() && v != first) {
-        --v;
-        if (v->first < lo || v->first < first->first) break;
-        TensorData tensor = scoped ? project_evaluation(v->second, projection->second) : v->second;
-        if (!tensor.valid() || (!out.empty() && (tensor.shape() != out.front().second.shape() ||
-                                                tensor.dtype() != out.front().second.dtype()))) break;
-        out.emplace_back(v->first, std::move(tensor));
-        ++visits;
+    const auto value_of = [&](const auto& at) { return scoped ? project_evaluation(at->second, projection->second) : at->second; };
+    const auto end = values.upper_bound(hi);
+    auto begin = std::max(scoped ? first_of(*ring, projection->second.requested) : values.begin(), values.lower_bound(lo));
+    if (begin >= end) return out;
+    if (static_cast<std::size_t>(end - begin) > limit) begin = end - static_cast<std::ptrdiff_t>(limit);
+    out.mark = values.mark();
+    // The reader has the values from `had` to before `news`.
+    auto had = end, news = end;
+    if (has && has->mark.ring == out.mark.ring) {
+        out.from = values.changed_from(has->mark);
+        had = values.lower_bound(has->first);
+        news = out.from ? values.lower_bound(*out.from) : values.end();
+        // A window that starts earlier than the last one needs all values again.
+        if (had > begin && had < news) {
+            ++visits;
+            const TensorData before = value_of(std::prev(had));
+            if (before.valid() && before.shape() == has->shape && before.dtype() == has->dtype) had = news = end;
+        }
     }
-    std::reverse(out.begin(), out.end());
+    // A stack has one shape, thus the window starts after the newest value of another shape.
+    const TensorData* like = nullptr;
+    auto at = end;
+    for (; at > begin; --at) {
+        if (at > had && at <= news && (!like || (like->shape() == has->shape && like->dtype() == has->dtype))) {
+            out.all = false;
+            at = std::max(begin, had);
+            break;
+        }
+        ++visits;
+        TensorData tensor = value_of(std::prev(at));
+        if (!tensor.valid() || (like && (tensor.shape() != like->shape() || tensor.dtype() != like->dtype()))) break;
+        out.values.emplace_back(std::prev(at)->first, std::move(tensor));
+        like = &out.values.front().second;
+    }
+    out.count = static_cast<std::size_t>(end - at);
+    if (!out.count) return out;
+    out.first = at->first;
+    std::reverse(out.values.begin(), out.values.end());
     return out;
 }
 
@@ -2004,11 +2030,11 @@ std::optional<std::pair<std::int64_t, TensorData>> InstrumentHistory::at(const s
     return h.at(h.part(key_), source, step);
 }
 
-std::vector<std::pair<std::int64_t, TensorData>> InstrumentHistory::window(const std::string& source, std::int64_t lo,
-                                                                           std::int64_t hi) const {
+WindowRead InstrumentHistory::read_window(const std::string& source, std::int64_t lo, std::int64_t hi, std::size_t limit,
+                                          const WindowPart* has) const {
     const StepHistory::Impl& h = *history_.impl_;
     std::lock_guard<std::mutex> lock(h.mutex);
-    return h.window(h.part(key_), source, lo, hi);
+    return h.read_window(h.part(key_), source, lo, hi, limit, has);
 }
 
 std::optional<ResourceVersion> InstrumentHistory::resource_at(const std::string& key, std::int64_t step) const {

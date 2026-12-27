@@ -16,6 +16,7 @@
 #include <core/session/program_host.h>
 #include <core/session/evaluation_frame.h>
 #include <core/session/runner_commands.h>
+#include <core/session/window_rows.h>
 
 #include <algorithm>
 #include <atomic>
@@ -391,6 +392,7 @@ struct PageSnapshotCache {
     std::shared_ptr<const OpenBlueprint> editor;
     std::weak_ptr<const Preview> preview;
     std::map<std::string, std::pair<std::uint64_t, std::shared_ptr<const PanelData>>> panels;
+    std::map<std::string, WindowRows> windows;   // of the document
     // Only fields visible to the page contribute to the version. Keep the values for the next comparison.
     nlohmann::json run_fields;
     std::uint64_t run_version = 0;
@@ -486,6 +488,7 @@ void Session::Impl::select_document(PageSnapshotCache& c, const ShownDocument& s
         c.editor.reset();
         c.blueprint = std::move(b);
         c.panels.clear();
+        c.windows.clear();
         c.frame.reset();
     }
 }
@@ -600,7 +603,7 @@ PageRead Session::Impl::read_page(PageSnapshotCache& c, const ShownDocument& sho
     std::optional<std::int64_t> page_step;
     if (page.own && page.step) page_step = kept.empty() ? *page.step : std::clamp(*page.step, cursor.first, cursor.latest);
     const ChainContext chain{values, steps, page_step.value_or(page_live ? cursor.latest : cursor.step),
-                             page_live || (!page_step && cursor.live)};
+                             page_live || (!page_step && cursor.live), &c.windows};
     const std::int64_t at_step = chain.cursor_live ? std::numeric_limits<std::int64_t>::max() : chain.cursor_step;
     // Resolve each panel against the same publication as its generation.
     const DataSources::Frame frame(sources);
