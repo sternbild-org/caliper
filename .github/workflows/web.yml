@@ -35,17 +35,12 @@ jobs:
     name: web-scope
     # The views job fails if this job does not succeed.
     if: github.event.pull_request.draft != true
-    runs-on: ubuntu-latest  # Only Git and Python are needed for the path check.
-    outputs:
-      native: ${{ steps.decide.outputs.native }}
-    steps:
-      # Checkout v7 supplies the merge commit and, with full history, its event base.
-      - uses: actions/checkout@v7
-        with:
-          fetch-depth: 0
-          persist-credentials: false
-      - id: decide
-        uses: ./.github/actions/native-scope
+    permissions:
+      contents: read  # Build compares the checkout with the event base.
+      actions: read  # GitHub Actions REST requires read access to verify a push.
+    uses: ./.github/workflows/queue.yml
+    with:
+      native: true  # Keep the native-scope exclusions for reviews and merge groups.
 
   # Builds Caliper's views compiled to WebAssembly (web/wasm) at the pinned
   # Emscripten release, checks them and the <caliper-view> element in headless
@@ -78,7 +73,8 @@ jobs:
       # The emsdk checkout at the tag of the pinned release, with that release
       # installed. The cache keeps the toolchain and the emdawnwebgpu port that
       # the first build downloads into upstream/emscripten/cache.
-      - uses: ./.github/actions/main-cache
+      - id: emsdk
+        uses: ./.github/actions/main-cache
         with:
           path: ~/emsdk
           key: emsdk-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('web/wasm/emscripten-version.txt') }}
@@ -219,6 +215,12 @@ jobs:
             web/playwright-report
             web/test-results
           if-no-files-found: ignore
+      # main-cache requests a handoff only for a queue miss after the job populates the cache.
+      - if: steps.emsdk.outputs.handoff-key != ''
+        uses: ./.github/actions/save-cache
+        with:
+          key: ${{ steps.emsdk.outputs.handoff-key }}
+          path: ${{ steps.emsdk.outputs.path }}
       - uses: ./.github/actions/source-cache
         with:
           mode: save
@@ -226,11 +228,11 @@ jobs:
   # The wheel, with the views the job above built, as a release would build
   # it: the artifact goes into sdk/python/caliper/_web/ first, and the wheel build
   # fails without it (sdk/python/check_web_views.cmake, CI=true). It compiles the
-  # native core from source, so it runs for main and on request, not for every
-  # pull request.
+  # native core from source. The merge group tests the wheel before a landing.
   wheel:
     needs: views
-    if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
+    # Keep the wheel build off pull requests. The queue, a fallback push and a manual run build it after the views.
+    if: ${{ !cancelled() && needs.views.result == 'success' && github.event_name != 'pull_request' }}
     runs-on: macos-15
     steps:
       - uses: actions/checkout@v7
