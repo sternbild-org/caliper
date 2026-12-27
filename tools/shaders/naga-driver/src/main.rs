@@ -378,6 +378,7 @@ fn main() -> ExitCode {
             if let Some(rb) = var.binding {
                 binding_map.insert(
                     rb,
+                    // Preserve the WGSL group and binding. Naga supplies the other SPIR-V defaults.
                     spv::BindingInfo { descriptor_set: rb.group, binding: rb.binding, ..Default::default() },
                 );
             }
