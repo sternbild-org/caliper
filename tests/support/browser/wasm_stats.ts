@@ -21,21 +21,16 @@ export async function mountHeatmap(page: Page, origin: string) {
             colormap: 0, flags: 0, vmin: 0, vmax: 1 }));
         }
       },
-    }).catch((error: Error) => {
-      if (error.name === 'CaliperViewsUnavailable') return null;
-      throw error;
     });
-    if (!mount) return null;
     return {
       stats: () => mount.stats as { updates?: number; error?: string; gfxBuffers?: number; gfxSpare?: number },
       removeView: () => mount.feedFrame(encode({ type: 'views', views: [] })),
       destroy: () => mount.destroy(),
     };
   }, { loader: new URL(LOADER_FILE, origin).href, kind: KIND_IDS.heatmap, minor: PROTOCOL_MINOR });
-  if (!(await handle.evaluate((mount) => !!mount))) return null;
   return {
-    stats: () => handle.evaluate((mount) => mount!.stats()),
-    removeView: () => handle.evaluate((mount) => mount!.removeView()),
-    destroy: () => handle.evaluate((mount) => mount!.destroy()),
+    stats: () => handle.evaluate((mount) => mount.stats()),
+    removeView: () => handle.evaluate((mount) => mount.removeView()),
+    destroy: () => handle.evaluate((mount) => mount.destroy()),
   };
 }

@@ -184,7 +184,11 @@ When the shape of a heatmap changes, the renderer creates a new texture. A resiz
 
 The graphics layer reports two buffer counts. `gfxBuffers` counts buffers in use. A released buffer stays in this count until the GPU completes the last submission that uses it. `gfxSpare` counts released buffers that the layer keeps for reuse. When the layer reuses a buffer, it moves from `gfxSpare` to `gfxBuffers`.
 
-After warm-up on a Mac GPU, `test/wasm.spec.ts` made 300 data view changes and 300 resizes. The renderer held two textures before and after the test. No released view remained at the end of the frame. Memory use in the two modules went from 2,667,152 to 2,666,952 bytes. Over 900 changes, the JavaScript heap stayed between 3.0 and 3.35 MB after garbage collection.
+In a headless run on a Mac GPU, [the memory test](../test/wasm.spec.ts) made 300 data view changes and 300 resizes after warm-up. The heatmap created 300 textures, and the points view created 300 render targets. Before and after these changes, the two modules held two textures and seven buffers. That measurement counted the points buffers and the spare buffers. No released view remained at the end of the frame. Memory use in the two modules went from 2,667,152 to 2,666,952 bytes.
+
+The test now records `gfxBuffers` and `gfxSpare` separately for each view. It checks that the count of buffers in use returns to the previous value or less. The pool size can vary with the time that the GPU takes to complete a submission.
+
+Over 900 changes, the JavaScript heap stayed between 3.0 and 3.35 MB after garbage collection.
 
 ## Size
 
