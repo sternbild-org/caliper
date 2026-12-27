@@ -41,6 +41,7 @@
 #include <filesystem>
 #include <fstream>
 #include <functional>
+#include <optional>
 #include <set>
 #include <sstream>
 #include <thread>
@@ -783,6 +784,96 @@ TEST_CASE("press driver: open work holds the step until the app brings the contr
               "press b: the landing page has no such control, and the app has no open work. It has c");
     }
     CHECK(test.driver.done());
+}
+
+// Another process can bring the target after any number of frames. The script goes on then, and its log says what each
+// step waits for.
+TEST_CASE("script drivers: a step waits for its target with no limit of frames") {
+    using Log = std::vector<std::string>;
+    SUBCASE("the blueprint driver") {
+        const std::string file = blueprint_test::fresh_dir("driver-wait") + "/ready";
+        PressPage test("wait-file " + file + ";page landing");
+        const auto draw = [&] { test.draw([] {}); };
+        draw();
+        CHECK(test.driver.take_log() == Log{"waits: wait-file " + file + ": no file " + file});
+        for (int frame = 0; frame < 2000; ++frame) {
+            draw();
+            REQUIRE_FALSE(test.driver.done());
+        }
+        CHECK(test.driver.take_log().empty());   // the log says it once, not in each draw
+        std::ofstream(file) << "ready";
+        while (!test.driver.done()) draw();
+        CHECK(test.driver.take_log() == Log{"found ready", "page landing"});
+        CHECK_MESSAGE(test.driver.error().empty(), test.driver.error());
+    }
+    SUBCASE("the live driver") {
+        HeadlessPageUi ui;
+        bool ready = false;
+        caliper_live::UiDriver live("panel world;leave");
+        caliper_live::UiDriver::BlueprintHooks hooks;
+        hooks.scene_ready = [&](const std::string&) { return ready; };
+        live.set_blueprint_hooks(hooks);
+        const auto draw = [&] {
+            live.finish_draw(nullptr, nullptr, "blueprint", {});
+            live.feed();
+        };
+        draw();
+        CHECK(live.take_log() == Log{"waits: panel world: the scene panel 'world' does not draw its scene"});
+        for (int frame = 0; frame < 13000; ++frame) {
+            draw();
+            REQUIRE_FALSE(live.done());
+        }
+        CHECK(live.take_log().empty());
+        ready = true;
+        while (!live.done()) draw();
+        CHECK(live.take_log() == Log{"panel world draws its scene", "left the window"});
+        CHECK_MESSAGE(live.error().empty(), live.error());
+    }
+}
+
+// A step without its words would wait for nothing that exists.
+TEST_CASE("script drivers: a step with a missing or wrong word stops the script before it waits") {
+    struct Row {
+        const char *step, *error;
+    };
+    const auto stops = [](auto& driver, const auto& draw, const Row& row) {
+        CAPTURE(std::string(row.step));
+        draw();
+        CHECK(driver.done());
+        CHECK(driver.error() == row.error);
+        for (const auto& line : driver.take_log()) CHECK(line.rfind("waits: ", 0) != 0);
+    };
+    for (const Row& row : std::vector<Row>{
+             {"click", "click takes <item>"},
+             {"wait-file", "wait-file takes <path>"},
+             {"tab ready", "tab ready takes <id>"},
+             {"tab marks run", "tab marks takes <id> <marks>"},
+             {"page home", "page takes landing|blueprint|live|instrument"},
+             {"landing section all", "landing section takes projects|demos|instruments|sessions"},
+             {"landing", "landing takes selected|status|actions|section|recent|choose <word>"},
+             {"save maybe", "save takes until|save|dont-save|cancel"},
+             {"until done",
+              "until takes idle|prompt|running|preview|applied|declined|handoff|unavailable|conflict|failed"},
+             {"patience 30", "patience takes event"}}) {
+        PressPage test(row.step);
+        stops(test.driver, [&] { test.draw([] {}); }, row);
+    }
+    for (const Row& row : std::vector<Row>{
+             {"click", "click takes <widget>"},
+             {"set lr", "set takes <param> <text>"},
+             {"pick_panel world 0.5", "pick_panel takes <id> <fx> <fy>"},
+             {"pick_panel world 0.5 low", "pick_panel takes <id> <fx> <fy>"},
+             {"held nothing", "no event has the kind nothing"}}) {
+        PressPage test(row.step);
+        caliper_live::UiDriver::BlueprintHooks hooks;
+        hooks.scene_ready = [](const std::string&) { return false; };
+        hooks.long_poll_held = [](const std::string&) { return std::optional<bool>(); };
+        test.live.set_blueprint_hooks(hooks);
+        test.live.finish_draw(nullptr, nullptr, "blueprint", {});
+        stops(test.live, [&] { test.live.feed(); }, row);
+    }
+    PressPage test("panel world");
+    stops(test.live, [&] { test.live.feed(); }, {"panel world", "panel: the app has no blueprint page"});
 }
 
 TEST_CASE("press driver: each kind of open work of the app holds the step") {

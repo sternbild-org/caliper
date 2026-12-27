@@ -242,7 +242,7 @@ test('a reload of the page of Open in browser says that the access ended and how
   });
   const watcher = fs.watch(links, () => written());
   const app = await startApp(root, {
-    [CALIPER_TEST_BLUEPRINT_UI]: 'patience event; page blueprint; tab ready run42-dashboard; press page:browser',
+    [CALIPER_TEST_BLUEPRINT_UI]: 'page blueprint; tab ready run42-dashboard; press page:browser',
     [CALIPER_TEST_OPEN_URL]: linkFile,
     [CALIPER_WINDOW_SIZE]: '1440x900',   // the full page bar shows Open in browser outside the Actions menu
   }, true);
@@ -289,7 +289,7 @@ test('the page saves a new instrument, and the app window asks for its name', as
     [`wait-file ${at(`new-${n}`)}`, 'key f3', 'dialog Save Instrument', `touch ${at(`asks-${n}`)}`, `wait-file ${at(`answer-${n}`)}`, ...answer];
   const app = await startApp(root, {
     [CALIPER_TEST_OPEN_URL]: at('link'),
-    [CALIPER_TEST_BLUEPRINT_UI]: ['patience event', 'setup dismiss', `wait-file ${at('open')}`, 'page blueprint', 'press page:browser',
+    [CALIPER_TEST_BLUEPRINT_UI]: ['setup dismiss', `wait-file ${at('open')}`, 'page blueprint', 'press page:browser',
       ...dialog(1, 'key cmd+a', 'type Named', 'key enter'), ...dialog(2, 'key escape')].join(';'),
   }, true);
   const file = (name: string) => untilFiles(app.proc, app.log, [root], () => fs.existsSync(at(name)) || undefined);
