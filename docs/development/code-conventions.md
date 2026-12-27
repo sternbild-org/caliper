@@ -265,15 +265,19 @@ Run `python tools/docs/bound_tables.py --write` to fill the generated blocks. Co
 
 ### Bound Examples
 
-Put each complete example in a file that a test runs, builds or validates. Include that file in a code fence with a Snippets directive. Use a separate directive for each section of the same file. A fence with an include has no other code or marker.
+The example check reports one state for each code fence in `docs/`. An included fence reads a file. A checked fence contains code or data that a validator checks on the page. A marker identifies a recipe, a fragment or output. The report lists each other fence under `no marker` because it still needs a state.
+
+Put each complete example in a file that a test runs, builds or validates. Use the Snippets directive `--8<-- "path"` for the file or `--8<-- "path:section"` for a named section. Use a separate directive for each section of the same file. A fence with an include has no other code or marker.
 
 Put Python examples in `examples/python/`. Give each file a doctest that checks its result. Keep code that starts a session or uses a device outside the doctest and the module initialization. The test for that runtime belongs in its own suite.
 
-The Docs check can validate data directly in a fence. For other examples, put one comment directly above the fence. Use `<!-- recipe -->` for commands that a person types. Use `<!-- fragment: <missing context> -->` for an excerpt and state what the reader must supply. Use `<!-- output: <source> -->` for output and name the program or command that produced it.
+Leave a checked fence without a marker. For example, the check compares C++ declarations with public headers and checks JSON against the applicable schema. For a recipe, fragment or output, put one comment directly above the fence. Use `<!-- recipe -->` for commands that a person types. Use `<!-- fragment: <missing context> -->` for an excerpt and state what the reader must supply. Use `<!-- output: <source> -->` for output and name the program or command that produced it.
 
 Use `sh`, `bash`, `bat`, `text` or no language for a recipe. Keep command output in a separate fence. The check reads literal repository paths and compares Caliper CLI commands and options with the help text and command table. For `sh` and `bash`, the shell also checks syntax with `-n`. No recipe runs.
 
-Run `python tools/docs/bound_examples.py --check --base <commit>` to see the counts for each language and state. The check fails if the total number of fences without a state increases from the base commit.
+If you change a file that a fence reads, check the selected lines and the instructions around them. Run the test for the example and correct the page in the same pull request. If no page needs an edit, give the reason in the commit trailer `Docs-Unchanged: <reason>`. A file change can move a selection or make the instructions incorrect even when the example passes its test.
+
+Run `python tools/docs/bound_examples.py --check --base <commit>` to see the counts for each language and state. The check fails if a named section is absent or a fence fails validation. It also fails if the total number of fences without a state increases from the base commit.
 
 ## Commits and Pull Requests
 

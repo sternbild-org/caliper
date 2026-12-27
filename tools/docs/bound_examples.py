@@ -14,6 +14,7 @@ from dataclasses import replace
 from pathlib import Path
 
 from markdown import Markdown
+from pymdownx.snippets import SnippetMissingError
 
 if not __package__:
     sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
@@ -176,7 +177,10 @@ def owned(root, source, tests):
 
 
 def scan(root, pages, checks, *, base=False):
-    snippets = Markdown(extensions=["pymdownx.snippets"]).preprocessors["snippet"]
+    snippets = Markdown(
+        extensions=["pymdownx.snippets"],
+        extension_configs={"pymdownx.snippets": {"base_path": [str(root)], "check_paths": True}},
+    ).preprocessors["snippet"]
     tests = set() if base else collect_test_sources(root)
     for page, text in pages:
         try:
@@ -190,8 +194,14 @@ def scan(root, pages, checks, *, base=False):
                     if fence.state != "no marker":
                         raise ValueError(f"an included file cannot have a {fence.state} marker")
                     fence = replace(fence, state="included")
-                    if not base and not owned(root, source, tests):
-                        raise ValueError(f"{source} is missing or has no test owner")
+                    if not base:
+                        if not owned(root, source, tests):
+                            raise ValueError(f"{source} is missing or has no test owner")
+                        # Resolve each selection while the opening fence still has a page and line.
+                        try:
+                            snippets.run(fence.body.splitlines())
+                        except SnippetMissingError as error:
+                            raise ValueError(f"{source}: {error}") from error
                 elif fence.state == "recipe" and fence.language not in shell.LANGUAGES:
                     # A data validator can parse the body but cannot check commands.
                     raise ValueError("this language has no recipe validator")
