@@ -134,7 +134,9 @@ def one_pass(root, definitions):
                 raise ValueError(f"{SCHEMA_REL}: unsupported input source pattern {pattern}")
             kind = field_type({**prop, "items": item}, definitions) + f", source = {prefix[1]}<name>"
         elif key == "output":
-            kind = field_type(referenced(prop)["properties"]["kind"], definitions)
+            output = referenced(prop)
+            choices = field_type(output["properties"]["kind"], definitions)
+            kind = f"{output['type'].capitalize()}, kind = {choices}"
         elif key == "limits":
             kind = field_type(referenced(prop), definitions)
         rows.append((key, kind, required))

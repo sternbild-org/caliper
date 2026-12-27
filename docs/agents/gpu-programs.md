@@ -52,7 +52,7 @@ The table lists the required keys and the optional keys specific to a compute pa
 | `wgsl` | `String (1 to 65,536 characters), up to 65,536 bytes` | Yes | The WGSL source. The schema limits the character count and the wire format limits the byte count. |
 | `entry` | `String` | No | The compute entry point. If you omit this key, the source must have only one compute entry point. Its name must differ from `main`. |
 | `inputs` | `Array (up to 8) of {var, source}, source = live:<name>` | Yes | Each pair binds a variable to a live tensor. |
-| `output` | `geometry, pixels, tensor` | Yes | The program writes one output of the selected kind. |
+| `output` | `Object, kind = geometry, pixels, tensor` | Yes | The program writes one output of the selected kind. |
 | `limits` | `{time_ms?, memory_mb?, every?}` | No | The limits on GPU time, memory and cadence. |
 | `workgroups` | `Array (3) of Integer (1 to 65,535)` | No | The dispatch counts `[x, y, z]` for the compute pass. |
 <!-- END checked schemas one-pass -->
