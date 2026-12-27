@@ -17,18 +17,30 @@ caliper shot --instruments build --launch com.example.my-viewer --out page.png
 wrote /home/me/my-viewer/page.png: com.example.my-viewer at 1600x1000 after 60 frames
 ```
 
+<!-- BEGIN checked cli options shot -->
 | Option | Meaning |
 |---|---|
+| `--instruments <dir>` | Add a development folder to the [search order](cli.md#search-order). You can give this option more than once. |
 | `--launch <id>` | The manifest id of the instrument to launch, blueprint-based instruments included, or the workspace id of an instrument that a command script saves in the same run ([Blueprint Page](../builder/workspace.md#blueprint-page)). Required (omitting the value prints `--launch needs an instrument id`). |
-| `--out <file.png>` | The image to write. Its folder must exist, and a file already there is replaced. Required. |
 | `--size <W>x<H>` | The size of the image in pixels, each side from 1 to 16384. The default is `1600x1000`. |
 | `--frames <N>` | The number of frames drawn, from 1 to 100000. The image is the last one. The default is 60, one second. |
+| `--out <file.png>` | The image to write. Its folder must exist, and a file already there is replaced. Required. |
+| `--api` | Serve [Caliper API](cli.md#caliper-api) while `shot` draws the frames. |
+| `--api-port <n>` | Select the port for Caliper API. |
+| `--api-token-file <file>` | Read the access token for Caliper API from a file. |
+| `--allow-control` | Enable viewer controls for [Caliper API](cli.md#caliper-api). |
+| `--workspace <dir>` | Select the [workspace](cli.md#workspace) for the builder. |
+<!-- END checked cli options shot -->
 
-Each option takes its value as the next argument or after `=`, as in `--size=800x500`, and you may give it once. Any of them with another subcommand is a usage error.
+Only `shot` takes `--launch`, `--size`, `--frames`, and `--out`. You can give each of these options once. Supply the value as the next argument or after `=`, as in `--size=800x500`. The options `--api-port`, `--api-token-file`, and `--allow-control` require `--api` with `shot`.
 
 The page is drawn at a scale of 1, so a 1600x1000 image shows what a window of 1600 by 1000 points shows on a display without scaling. The image is opaque. As in the app, an instrument's windows do not appear in the first frame and are docked in place from the second. Give enough frames for the instrument to load what it shows.
 
-Nothing appears on screen. `shot` draws into the renderer's offscreen canvas, the canvas that the Caliper C++ view part uses in `CALIPER_CANVAS_OFFSCREEN` mode, and reads the frame back from it. It creates no window. On macOS the process has no Dock icon and no menu bar. The offscreen canvas needs Metal on macOS or Vulkan on Windows or Linux, and there is no fallback renderer. When that renderer cannot start, or with `CALIPER_RENDERER=gl`, `shot` prints `caliper: shot cannot draw offscreen: ` followed by the renderer reason (for example `caliper: shot cannot draw offscreen: the Metal renderer could not start (no Metal device)` with a no-fallback notice, as [Renderer Refusals](refusal-messages.md#renderer-refusals) describes) and exits with 1.
+Nothing appears on screen. `shot` draws into the renderer's offscreen canvas and reads the frame back from it. The Caliper C++ view part uses the same canvas in `CALIPER_CANVAS_OFFSCREEN` mode. The command creates no window. On macOS the process has no Dock icon and no menu bar.
+
+The offscreen canvas needs Metal on macOS or Vulkan on Windows or Linux. There is no fallback renderer. If the renderer cannot start or you set `CALIPER_RENDERER=gl`, `shot` prints `caliper: shot cannot draw offscreen: ` and the reason. It then exits with 1.
+
+On Linux, the startup message ends after the reason. On macOS and Windows, it includes a notice about the lack of a fallback renderer. See [Renderer Refusals](refusal-messages.md#renderer-refusals).
 
 `shot` never reads or writes the saved window layout, `imgui.ini`. Every image thus shows the layout of a first run, with each window where its dock role puts it. `CALIPER_DATA_DIR` decides where the stores and the instrument's data folder go:
 
@@ -66,12 +78,14 @@ For a library instrument, the `shot` process calls `initialize` and `frame` and 
 
 Runs the [Caliper Net](wire-protocol.md) hub. Producers, such as training scripts, connect to the hub and each becomes a session. Viewers (Caliper JS, the notebook widget, and Caliper App) connect to it, list the sessions, and attach to one. The hub needs no window, renderer, or GPU, and listens on 127.0.0.1 only. [Hub Setup](../python/stream-links.md#hub-setup) explains how to use it, what it keeps, and its limits.
 
+<!-- BEGIN checked cli options serve -->
 | Option | Meaning |
 |---|---|
 | `--port <n>` | The port to listen on, 0 to 65535. The default is 7340. 0 takes any free port. |
 | `--token-file <file>` | Read the session token from the first line of `<file>` instead of making a random one. The token must be 22 to 128 characters of `A-Z`, `a-z`, `0-9`, `_` and `-`. On macOS and Linux, the file must not be readable or writable by other users (`chmod 600`). |
 | `--assets <dir>` | Serve the browser page and its files from `<dir>`, such as `caliper/_web/` in Caliper Py. Without it, `/` answers with a short note on the page location. |
 | `--allow-control` | Forward viewer controls from [the wire protocol](run-control-messages.md#hub-forwarding) version 3.1 to the session script: pause, resume, step, parameter updates, and registered actions. This option is off by default. Without it, the hub still allows `feature.*`, `trace.read`, `trace.status` and `run.eval` interpretation requests. It refuses other controls with `forbidden`. |
+<!-- END checked cli options serve -->
 
 The options with a value also take the form `--port=<n>`. They apply only to `serve`, except `--allow-control`, which takes no value and also applies with `--api` (see [Caliper API](cli.md#caliper-api)). The token is never given on the command line, where other users could read it from the process list. Without `--token-file`, the hub makes a random token of 32 characters (24 random bytes) for this run.
 
@@ -95,6 +109,7 @@ viewers   http://127.0.0.1:7340/ (the link is url in <hub file>)
 
 The **hub file** tells producers on the same machine where the hub is. It is `hub.json` in the app-data folder, or the path in `CALIPER_HUB_FILE` when that is set and not empty. The hub tries to write the file at startup. On macOS and Linux, it requests mode `0600` to restrict access to the owner. On Windows, it uses the default file permissions. If the write fails, the hub prints a warning and continues. At shutdown, it tries to remove the file only if the contents still match. It holds one JSON object:
 
+<!-- by hand: The hub writes each key in code and has no declaration for the file format. -->
 | Key | Value |
 |---|---|
 | `version` | 1 |
