@@ -12,7 +12,7 @@ TEST_CASE("the example instrument logs its greeting at initialization") {
     const CaliperInstrumentDescriptor* d = caliper_instrument_descriptor();
     REQUIRE(d != nullptr);
     CHECK(d->abi_epoch == CALIPER_ABI_EPOCH);
-    CHECK(std::string(d->id) == "dev.example.myinstrument");
+    CHECK(std::string(d->id) == "ai.caliperapp.my-instrument");
 
     void* self = d->api.create();
     REQUIRE(self != nullptr);

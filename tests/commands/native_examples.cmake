@@ -1,7 +1,7 @@
 # Build the projects that readers copy. The Linux build exposes the same C
 # interface through the core but does not export a separate embed package.
 add_subdirectory("${CMAKE_SOURCE_DIR}/examples/tensor_views" examples/tensor_views)
-add_subdirectory("${CMAKE_SOURCE_DIR}/examples/fixture_instrument" examples/fixture_instrument)
+add_subdirectory("${CMAKE_SOURCE_DIR}/examples/my_instrument" examples/my_instrument)
 
 function(caliper_embed_example suite folder program)
     add_subdirectory("${CMAKE_SOURCE_DIR}/${folder}" "${folder}")

@@ -13,7 +13,7 @@ public:
 };
 
 CALIPER_INSTRUMENT(MyInstrument,
-    .id       = "dev.example.myinstrument",
+    .id       = "ai.caliperapp.my-instrument",
     .version  = "0.1.0",
     .name     = "My Instrument",
     .summary  = "Log a greeting at initialization.",

@@ -1,5 +1,5 @@
 [instrument]
-id = "dev.example.myinstrument"
+id = "ai.caliperapp.my-instrument"
 name = "My Instrument"
 version = "0.1.0"
 

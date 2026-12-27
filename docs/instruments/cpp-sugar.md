@@ -7,7 +7,7 @@
 You write a class that derives from `caliper::Instrument` and invoke the macro once:
 
 ```cpp
---8<-- "examples/fixture_instrument/my_instrument.cpp"
+--8<-- "examples/my_instrument/my_instrument.cpp"
 ```
 
 ### Required Field Order
@@ -72,7 +72,7 @@ Instrument ABI has no user-data pointer, so the thunks use one static active poi
 To drive an instrument, call `caliper_instrument_descriptor()`, then `api.create()`, `api.initialize(self, fx.host())`, `api.frame(self, &fi)` with a `CaliperFrameInfo` (set `struct_size`, `fb_width`, `fb_height`, `dpi_scale`), `api.cleanup(self)` and `api.destroy(self)`. Check the log with `fx.log_contains("hi")`.
 
 ```cpp
---8<-- "examples/fixture_instrument/tests/test_instrument.cpp"
+--8<-- "examples/my_instrument/tests/test_instrument.cpp"
 ```
 
 ## Full Source
