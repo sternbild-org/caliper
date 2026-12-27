@@ -58,14 +58,17 @@ Over `caliper.serve()`, each value of a live series carries the step at which th
 
 A chart over a stamped series shows the recorded scalar values from step 0 (the first step of the run). This holds when its instrument opens at the start of the run, during training, or after the run ends. The live view of a series holds its newest 65,536 values with their steps, and `history` is at most 65,536 steps. In each frame, Caliper gives each source over the series every value of the run that the view holds, at its step. A source that opens late thus receives the full series from step 0, and new values follow. The same applies when a source grows its `history`.
 
-A step identifies a sample within a run. A late sample can fill a gap or replace a value at the same step. It does not remove later steps from this source or any other source. In a stamped series, a value without a stamp has no position in the step history. Caliper trims the history of each source to its depth after each group of samples.
+A step identifies a sample within a run. A late sample can fill a gap or replace a value at the same step. It does not remove later steps from this source or any other source. Caliper trims the history of each source to its depth after each group of samples.
 
 The sender identifies the run. The history changes when the owner selects another run or replaces the attachment. A script that starts a new run must give it a new identity. A smaller step on the same attachment cannot state the end of a run. Behind a stream link, the session names the run. Thus two sessions of one hub have two histories, and so have two scripts that serve the same address one after the other. A connection that comes back to its session continues the history of that session.
 
-The chart shows fewer steps in two cases. In each case the catalog entry of the series (`catalog.describe`) has a warning that gives the cause:
+The catalog entry of the series (`catalog.describe`) gives the reason when step history lacks values.
 
+- Some values in a stamped series have no step stamp. Caliper cannot place them in step history. It keeps each stamped value at its recorded step. The warning stays until all values in the view have stamps.
 - The first values of the run left the view before Caliper read them. This occurs when Caliper attaches after the sender dropped them, or after more than 65,536 values. The history then begins at the oldest value that the view holds.
 - The history budget gives the source fewer steps than the series has. The source keeps the newest steps.
+
+Gaps between step numbers alone cause no warning. For example, a series with six values at steps 0, 10, 20, 30, 60 and 70 has a stamp for each value.
 
 An unstamped series has no recorded steps. Caliper keeps its newest value at the step of the run at each arrival, and its catalog entry says so. An instrument that the workspace does not hold, opened after the run detaches, reads the newest steps that Caliper kept for the series. That is 64 steps, or the largest `history` that an instrument of the workspace states for the series.
 
