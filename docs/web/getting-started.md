@@ -34,33 +34,10 @@ Without the WebAssembly files, `<caliper-view>` draws heatmaps, images, point cl
 
 ## Live Stream Startup
 
-Create a script named `web_quickstart.py`. It starts a loopback server with `caliper.serve()` and registers one parameter. At each step, it publishes a heatmap and a loss curve.
+The source file is `examples/python/web_quickstart.py`. Create a script named `web_quickstart.py`. It starts a loopback server with `caliper.serve()` and registers one parameter. At each step, it publishes a heatmap and a loss curve.
 
 ```python
-import math
-import time
-import numpy as np
-import caliper
-
-server = caliper.serve(port=0)
-print("viewer:", server.url, flush=True)
-print("stream:", server.stream_url, flush=True)
-
-gain = caliper.param("gain", 1.0, min=0.1, max=4.0)
-
-rng = np.random.default_rng(0)
-grid = rng.standard_normal((32, 32)).astype(np.float32)
-
-try:
-    for step in range(200):
-        caliper.step(step)
-        scale = float(gain.value)
-        caliper.show(grid * scale, "weights", cmap="rdbu")
-        loss = math.exp(-step / 40.0) / scale
-        caliper.series(loss, "loss")
-        time.sleep(0.05)
-finally:
-    caliper.close()
+--8<-- "examples/python/web_quickstart.py"
 ```
 
 Run the script from your terminal:

@@ -246,6 +246,7 @@ Each Markdown table in `docs/` has one of four states. A generated table takes e
 
 Use a generated block when the source supplies all cells. Descriptions can come from comments or help text. Use a checked block when you must add prose. Put each marker on a separate line with the table between the two markers.
 
+<!-- fragment: Supply a reader name, a block name and the table between each pair of markers. -->
 ```markdown
 <!-- BEGIN generated <reader> <name> -->
 <!-- END generated <reader> <name> -->
@@ -261,6 +262,16 @@ For a new source, add a Python module in `tools/docs/readers/`. Use its file nam
 Import `Table` from `tools.docs.readers`. Return `Table(columns, rows, sources, code)` with column names, rows of text and paths relative to the repository root. The optional `code` argument names the columns that contain code. The tool supplies the Markdown. For a checked block, return only the columns of fact. Use the same column names and row order on the page.
 
 Run `python tools/docs/bound_tables.py --write` to fill the generated blocks. Correct a checked table by hand. Run `python tools/docs/bound_tables.py --check --base <commit>` to compare the tables with their sources. The check reports the count for each state. It fails if a block has no owner or if a fact differs. It also fails if the total number of tables with no marker increases from the base commit.
+
+### Bound Examples
+
+Put each complete example in a file that a test runs, builds or validates. Include that file in a code fence with a Snippets directive. Use a separate directive for each section of the same file. A fence with an include has no other code or marker.
+
+Put Python examples in `examples/python/`. Give each file a doctest that checks its result. Keep code that starts a session or uses a device outside the doctest and the module initialization. The test for that runtime belongs in its own suite.
+
+The Docs check can validate data directly in a fence. For other examples, put one comment directly above the fence. Use `<!-- recipe -->` for commands that a person types. Use `<!-- fragment: <missing context> -->` for an excerpt and state what the reader must supply. Use `<!-- output: <source> -->` for output and name the program or command that produced it.
+
+Run `python tools/docs/bound_examples.py --check --base <commit>` to see the counts for each language and state. The check fails if the total number of fences without a state increases from the base commit.
 
 ## Commits and Pull Requests
 
