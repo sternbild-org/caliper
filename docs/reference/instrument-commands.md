@@ -20,7 +20,9 @@ READY     ai.caliperapp.hello-world  0.1.0  library    <instruments folder besid
 
 `--workspace <dir>` names the workspace whose blueprint-based instruments `list` shows. Without it, `list` shows those of `CALIPER_WORKSPACE` or of the default workspace, as the app does.
 
-The status is `READY`, `REFUSED`, `FAILED` or `SHADOWED`, and the reasons are those in [Refusal Messages](refusal-messages.md). Folders print as absolute paths. `list` makes only the checks of the listing. It reads a blueprint-based instrument's manifest and the first lines of its blueprint, and it does not validate the blueprint. When no folder holds an instrument, `list` prints `no instruments found`. It always exits with 0.
+The status is `READY`, `REFUSED`, `FAILED` or `SHADOWED`. [Refusal Messages](refusal-messages.md) gives the reasons. The output shows absolute paths. For a blueprint instrument, `list` reads the manifest and the first lines of the blueprint. It does not validate the blueprint.
+
+`list` exits with 0 even when it prints `no instruments found`. An invalid option or an extra operand gives exit code 2. A test or hidden run exits with 1 if `CALIPER_DATA_DIR` does not specify a folder outside the default app-data folder.
 
 ## `caliper check`
 
@@ -55,21 +57,34 @@ An instrument passes when it is `READY` or `SHADOWED`. `check` exits with 0 when
 
 - Any instrument does not pass.
 - `<folder>` is not a folder (`caliper: not a folder: <folder>`).
-- Neither `<folder>` nor its `instruments/` subfolder holds an instrument (`caliper: no instruments in <folder>`).
+- The search finds no instrument (`caliper: no instruments in <path>`). The message shows the normalized path of the folder that `check` searched. It uses an absolute path when possible.
 
 ## `caliper install`
 
-Runs the same checks on a local folder and installs both `kind = "library"` and `kind = "blueprint"` instruments into the user instruments folder. For a library instrument, `install` copies its library, its optional `assets/<stem>/` folder beside the library, and its manifest directly into the user instruments folder. For a blueprint instrument, `install` copies `<stem>.caliper.toml`, its blueprint file, and any optional `assets/<stem>/` folder into `<user instruments folder>/<stem>/`. An instrument that reads files from beside its library or blueprint keeps them in `assets/<stem>/`. An installed asset folder replaces the old one as a whole. Other files beside the instrument are not copied. A build folder resolves as for `check`, with the same `using the instruments in` line.
+`install` accepts a local folder or one manifest file. For a folder, it runs the same checks as `check` and selects all instruments. A build folder gives the same `using the instruments in` line as `check`. For a file named `<stem>.caliper.toml`, `install` scans the parent folder but selects only the instrument with that manifest.
 
-The install is all or nothing for the whole folder. For a library instrument, `install` first copies each item to a hidden temporary name beside its destination. It then renames the library and assets into place before the manifest. For a blueprint, it prepares one hidden folder and renames the folder as a unit. Thus Caliper App never sees a partial install. If a step fails, `install` removes what it placed, puts back what it replaced, and leaves the user instruments folder as it was. The output lists the checks without the summary count. Each installed instrument then has one line.
+For `kind = "library"`, `install` copies the library, its optional `assets/<stem>/` folder and the manifest into the user instruments folder. For `kind = "blueprint"`, it copies the manifest, the blueprint file and any `assets/<stem>/` folder into `<user instruments folder>/<stem>/`. Keep files that the instrument needs beside its library or blueprint in `assets/<stem>/`. Each new asset folder replaces the old folder as a unit. The command excludes other files beside the instrument.
+
+The command installs all selected instruments in one transaction. For a library instrument, `install` first copies each item to a hidden temporary name beside its destination. It then renames the library and assets into place before the manifest. For a blueprint, it prepares one hidden folder and renames the folder as a unit. If a step fails, `install` removes the new files and restores the files that it replaced.
+
+The output lists the checks without the summary count. Each installed instrument then has one line.
 
 ```text
 installed ai.caliperapp.mnist 0.1.0 in <user instruments folder>
 ```
 
-If any instrument fails a check, `install` copies nothing, prints `caliper: nothing installed; N of M instruments do not pass the checks`, and exits with 1.
+If a selected instrument fails a check, `install` copies nothing and exits with 1. It prints `caliper: nothing installed; N of M instruments do not pass the checks`.
 
-`install` also exits with 1 when the user instruments folder is unknown (`caliper: the user instruments folder is unknown`), when `<folder>` is the user instruments folder itself (`caliper: <folder> is the user instruments folder already`), when that folder cannot be created, or when a copy fails. It reports copy failures as `caliper: nothing installed; <reason>`. A URL in place of a folder is a usage error (`caliper: install takes a local folder, not <url>`), with exit code 2.
+These conditions also give exit code 1.
+
+- The command cannot find the location of the user instruments folder (`caliper: the user instruments folder is unknown`) or cannot create it.
+- The source folder or the parent of the specified manifest is the user instruments folder (`caliper: <folder> is the user instruments folder already`).
+- Two selected instruments have the same stem (`caliper: nothing installed; duplicate instrument stem "<stem>"`).
+- A blueprint stem is empty, starts with `.` or equals `assets` (`caliper: nothing installed; unusable blueprint stem "<stem>"`).
+- The blueprint source folder is already the destination `<user instruments folder>/<stem>/` (`caliper: <folder> is already installed in <user instruments folder>`).
+- A copy fails (`caliper: nothing installed; <reason>`).
+
+A URL gives exit code 2 and the message `caliper: install takes a local folder, not <url>`.
 
 ## `caliper new`
 
