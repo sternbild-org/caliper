@@ -46,7 +46,7 @@ When `section_count` is not 0, the metadata key `sections` is an array with one 
 | `name` | string | The name of the section, unique in the frame. Each message names its sections |
 | `dtype` | integer | A dtype id from the table below |
 | `shape` | array of integers | The shape of the array, row-major |
-| `encoding` | integer, optional | 0, a raw array (the default). 1, Arrow IPC, is reserved and not used in 3.0 |
+| `encoding` | integer, optional | 0, a raw array (the default). 1, Arrow IPC, is reserved and not used in version 3 |
 
 A raw section holds the product of `shape` times the item size bytes, little-endian, row-major.
 
@@ -84,6 +84,7 @@ A receiver applies these checks in this order, so every implementation rejects a
 
 This is the golden frame `tests/support/fixtures/wire_v3/series.bin`. It holds three values of the series `loss` for subscription 3: 2.5, 1.25 and 0.75. They are the first three values ever appended. The frame comes from a 3.0 sender, so its minor version is 0. A 3.1 sender writes 1 there, and 3.2 golden frames in `tests/support/fixtures/wire_v3/v3_2` write 2 ([Caliper Net 3.2](wire-protocol-3-2.md#golden-frames)).
 
+<!-- BEGIN generated wire frames example -->
 ```text
 0000  43 41 4c 57 03 00 00 00 31 00 00 00 a4 00 00 00
 0010  7a 00 00 00 01 00 00 00 0c 00 00 00 7b 22 73 65
@@ -121,5 +122,6 @@ The metadata, in canonical form:
 ```json
 {"sections":[{"dtype":0,"name":"values","shape":[3]}],"stamp_ns":81234567891123,"start":0,"sub":3,"total":3,"view":"loss"}
 ```
+<!-- END generated wire frames example -->
 
 The values section starts at offset 152, so a browser reads it as `new Float32Array(buffer, 152, 3)`.
