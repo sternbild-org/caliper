@@ -203,7 +203,7 @@ cb::CursorState History::cursor() const {
 std::optional<cb::RetainedEvaluation> History::read(const std::string& id, std::int64_t step,
                                                     cb::DataSources* sources) const {
     if (!frame_) return sources ? sources->read_evaluation(*source_, id, step) : source_->evaluation_at(id, step);
-    const auto& raw = frame_->lanes.at(id).history.raw;
+    const auto& raw = frame_->lanes.at(id).history->raw;
     const auto end = raw.upper_bound(step);
     if (end == raw.begin()) return {};
     const auto item = std::prev(end);
@@ -213,7 +213,7 @@ std::optional<cb::RetainedEvaluation> History::read(const std::string& id, std::
 bool History::claim(const std::string& run, const Selection& current) {
     auto next = snapshot(current.get());
     if (frame_) {
-        const auto& history = frame_->lanes.at(baseline_.scores.catalog).history;
+        const auto& history = *frame_->lanes.at(baseline_.scores.catalog).history;
         if (run != frame_->page->run || !history.can_claim ||
             (history.accepted && history.accepted->full.catalog != baseline_.full.catalog)) return false;
         submit_({frame_->epoch, run, baseline_, next, {}});
@@ -242,7 +242,7 @@ Selection History::at(std::int64_t cursor, const Selection& current) const {
     const cb::AcceptedEvaluations::Record* best = nullptr;
     std::optional<cb::AcceptedEvaluations::Selection> held;
     if (frame_) {
-        const auto& list = frame_->lanes.at(id).history.accepted;
+        const auto& list = frame_->lanes.at(id).history->accepted;
         if (list && list->full.catalog != baseline_.full.catalog) return {};
         best = list ? list->at(cursor) : baseline_.at(cursor);
     } else {
@@ -257,7 +257,7 @@ Selection History::at(std::int64_t cursor, const Selection& current) const {
 }
 
 void History::refresh(const Bindings& bindings, cb::DataSources* sources) {
-    if (frame_ ? frame_->lanes.at(bindings.scores.catalog).history.accepted.has_value()
+    if (frame_ ? frame_->lanes.at(bindings.scores.catalog).history->accepted != nullptr
                : cb::AcceptedEvaluations::select(*source_, bindings.scores.catalog, -1).has_value()) return;
     auto read = [&](const Bindings::Lane& lane, Ring& ring) {
         Ring retained;
