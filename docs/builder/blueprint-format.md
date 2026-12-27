@@ -6,28 +6,37 @@ Whether a blueprint reads static workspace tables or connects to live tensors, s
 
 ## Blueprint Keys
 
-A blueprint declares optional `[instrument]` metadata (`title`, `description`, `layout_locked`, `x`), `source` entries, `panel` entries and a `layout`. A blueprint can also declare live and interactive keys that connect panels to runs, kept steps, state variables, controls and GPU programs. This table lists the interactive and live keys and the page that describes each one.
+The root keys describe the instrument and its parts. The Type column gives the type or record name from the JSON Schema. Only the version is mandatory.
 
-| Key | Place | Content | Page |
+<!-- BEGIN checked schemas root -->
+| Key | Type | Required | Content |
 |---|---|---|---|
-| `state` | Top level | An array of state variables, at most 64 | [State and References](state-and-references.md) |
-| `history` | Source | The number of recent steps that Caliper keeps | [Time Cursor](time-cursor.md) |
-| `window` | Transform `op` | A step over the kept steps | [Time Cursor](time-cursor.md#window-step) |
-| `surface`, `path` | Transform `op` | The two operators | [Operators](operators.md) |
-| `entity` | Scene panel | An array of entities, at most 64 | [Scene Entities](scene-entities.md) |
-| `annotation` | Panel | An array of labels, thresholds, bands and markers, at most 64 | [Annotations](annotations.md) |
-| `select`, `box`, `views` | Scene panel options | A pick that writes state, the data box and the saved views | [Scene Entities](scene-entities.md) |
-| `legend` | Series panel option | The legend of a series panel | [Annotations](annotations.md#legends-and-scale-bars) |
-| `format`, `fields` | Text panel options | A bound text and its values | [Bound Text](bound-text.md) |
-| `slider`, `button`, `transport` | Control `kind` | The three active control kinds | [Controls](controls.md) |
-| `state:<id>`, `cursor` | Control `bind` | The state and the cursor as targets | [Controls](controls.md) |
-| `shares`, `min` | Layout | The shares of a split and the minimum of a leaf | [Layout Shares](#layout-shares) |
-| `closable` | Panel and control | Whether a user or a command can close the component | [Non-Closable Components](#non-closable-components) |
-| `layout_locked` | `[instrument]` | Whether the instrument fixes its layout and blocks close actions | [Layout Lock](#layout-lock) |
-| `params` | Program | Named numbers that the program reads | [Operators](operators.md#program-parameters) |
-| `tensor` | Program output `kind` | An output that the script publishes as a live tensor | [Operators](operators.md#tensor-output) |
-| `piece` | Top level | An array of inline pieces | [Pieces](#pieces) |
-| `piece`, `bind`, `panel` | Program | The instance of a piece: its pin, its bindings and its scene panel | [Pieces](#pieces) |
+| `caliper_blueprint` | `4` | Yes | The [format version](#version-rules). |
+| `instrument` | `instrument` | No | The title, description, [layout lock](#layout-lock) and extensions. |
+| `source` | `Array (up to 64) of source` | No | Data sources, their [history](time-cursor.md) and transforms such as [window](time-cursor.md#window-step), [surface and path](operators.md). |
+| `panel` | `Array (up to 64) of panel` | No | The views of the data. A panel can have [annotations](annotations.md) and a scene can have [entities](scene-entities.md). |
+| `layout` | `layout_node` | No | The [shares of a split and the minimum size of a leaf](#layout-shares). |
+| `control` | `Array (up to 64) of control` | No | [Controls](controls.md) and their targets, such as `state:<id>` and `cursor`. |
+| `state` | `Array (up to 64) of state_var` | No | [State variables](state-and-references.md). |
+| `program` | `Array (up to 16) of program` | No | GPU programs with [parameters](operators.md#program-parameters) and [tensor outputs](operators.md#tensor-output), or piece instances with pins, bindings and scene panels. |
+| `piece` | `Array (up to 64) of piece` | No | [Inline pieces](#pieces). |
+| `provenance` | `provenance` | No | The origin of the blueprint. |
+| `x` | `extension` | No | Extensions. |
+<!-- END checked schemas root -->
+
+The following limits apply to arrays in each panel record.
+
+<!-- BEGIN generated schemas panel-arrays -->
+| Panel Key | Maximum | Panel Kinds |
+|---|---|---|
+| `annotation` | 64 | `series, heatmap, points, histogram, table, image, text, scene, ui` |
+| `entity` | 64 | `scene` |
+<!-- END generated schemas panel-arrays -->
+
+Scene options include `select` for a pick that writes state, `box` for the data box and `views` for saved views.
+A series panel can show a [legend](annotations.md#legends-and-scale-bars).
+A text panel uses `format` and `fields` for [bound text](bound-text.md).
+The `closable` key on panels and controls sets [whether a user or command can close the component](#non-closable-components).
 
 A binding reference can stand at some of these keys. [State and References](state-and-references.md#reference-places) lists the places.
 
@@ -39,7 +48,7 @@ A saved blueprint-based instrument in a workspace loads when its blueprint state
 
 ## Frozen Panel Primitives
 
-The eight declarative panel primitives (`series`, `heatmap`, `points`, `histogram`, `table`, `image`, `text`, and `scene`) are frozen in `blueprint::kFrozenPanelPrimitives`, and Caliper adds no new declarative primitive. At runtime, each frozen primitive lowers to its built-in stock Luau UI piece (`panel_<primitive>@1`), while `primitive = "ui"` hosts custom scripted panels ([UI Pieces](../development/piece-interfaces.md#panel-and-control-library-mapping)).
+The eight declarative panel primitives (`series`, `heatmap`, `points`, `histogram`, `table`, `image`, `text`, and `scene`) are frozen in `blueprint::kFrozenPanelPrimitives`, and Caliper adds no new declarative primitive. At runtime, Caliper lowers each frozen primitive to the newest version of its stock Luau UI piece ([Frozen Primitive Lowering](../development/panel-kind-addition.md#frozen-primitive-lowering)). The primitive `ui` hosts custom scripted panels ([UI Pieces](../development/piece-interfaces.md#panel-and-control-library-mapping)).
 
 ## Scene Panel
 
@@ -54,6 +63,7 @@ bind = { scene = "live:model" }
 options = { up = "+z", axes = true }
 ```
 
+<!-- by hand: The scene schema omits the axis labels that the data box description names. -->
 | Option | Type | Default | Meaning |
 |---|---|---|---|
 | `up` | `+x`, `-x`, `+y`, `-y`, `+z` or `-z` | The scene's own | The axis that the view keeps upright |
@@ -63,10 +73,12 @@ options = { up = "+z", axes = true }
 | `labels` | Boolean | `true` | Whether the panel draws the entity labels |
 | `axes` | Boolean | `true` | Whether the panel draws the axes and the ground grid |
 | `scale_bar` | Boolean | `false` | Whether the panel draws a scale bar in the units of the scene |
+| `legend` | `auto` or a Boolean in the schema | See [Legends and Scale Bars](annotations.md#legends-and-scale-bars) | A scene accepts only `auto` at runtime. |
 | `box` | `auto` or three positive numbers | `auto` | The proportions of the data box of the entities |
 | `views` | At most 16 tables | None | The saved views of the camera |
-| `select` | `{ state, field, entity }` | None | The state that a pick writes |
+| `select` | `{ state, field }` with optional `entity` | None | The state that a pick writes |
 | `x_label`, `y_label`, `z_label` | Text | None | The titles of the axes of the data box |
+| `x` | Table | — | Extensions |
 
 An orbit table has the keys `target`, `distance`, `azimuth` and `elevation`. In a pattern, `*` matches one path segment and `**` matches any number of segments. A scene that the script does not send shows "Source offline", and the validator warns with `blueprint.unresolved_source`, because a live scene can come later.
 
@@ -74,16 +86,21 @@ In the app, the blueprint page draws the panel from the live scene of the attach
 
 ## Controls
 
-The array `control` holds the controls of the blueprint. A control acts on one target.
+The array `control` holds the controls of the blueprint. A control acts on one target. A question mark identifies an optional key in a nested table.
 
+<!-- BEGIN checked schemas fields control -->
 | Key | Type | Required | Meaning |
 |---|---|---|---|
-| `id` | Id | Yes | The id of the control. Panels and controls share one set of ids. |
-| `kind` | `slider`, `button`, or `transport` | Yes | The widget |
-| `title` | Text, at most 256 characters | No | The label. The default is the `id`. |
-| `closable` | Boolean | No | Whether a user or a command can close the control. The default is `true`. |
-| `bind` | Target string | Yes | The one target of the control |
-| `options` | Table | No | The options of the kind |
+| `id` | `String` | Yes | The id of the control. Panels and controls share one set of ids. |
+| `kind` | `slider, button, transport` | Yes | The widget |
+| `title` | `String (1 to 256)` | No | The label. |
+| `closable` | `Boolean` | No | Whether a user or a command can close the control. |
+| `bind` | `String (up to 320)` | Yes | The one target of the control |
+| `options` | `{min?, max?, step?, log?, value?, speed?, keys?, x?}` | No | The options of the kind |
+| `x` | `extension` | No | Extensions |
+<!-- END checked schemas fields control -->
+
+The label defaults to the `id`. The default for `closable` is `true`.
 
 The `bind` string has one of these forms:
 
@@ -96,11 +113,15 @@ The `bind` string has one of these forms:
 
 Blueprint format 4 keeps three active control kinds (`slider`, `button`, and `transport`) and lowers each one to a built-in stock UI piece (`control_slider@2`, `control_button@1`, and `control_transport@2`). [Controls](controls.md) describes each kind and lists the `ui.*` widgets in `primitive = "ui"` panels that replace the six retired kinds (`range`, `toggle`, `picker`, `text`, `segmented`, and `readout`).
 
+In the table, `…` stands for a name or an ID. Each kind also accepts the extension table `x`.
+
+<!-- BEGIN generated schemas controls -->
 | Kind | Targets | Options |
 |---|---|---|
-| `slider` | `param:<name>`, `value`, `state:<id>` | `min`, `max`, `step`, `log`, `value` |
-| `button` | `action:<name>`, `run:pause` | None |
-| `transport` | `cursor` | `speed`, `keys` |
+| `slider` | `param:…, value, state:…` | `min, max, step, log, value, x` |
+| `button` | `action:…, run:pause` | `x` |
+| `transport` | `cursor` | `speed, keys, x` |
+<!-- END generated schemas controls -->
 
 A slider bound to a parameter takes the range and the scale of the parameter when `min`, `max` or `log` is absent, and it sets the parameter while you drag it. The script clamps every value to its own range, thus a slider can show a narrower range but not a wider one. A slider bound to `value` holds its value, which starts at the option `value` or at `min`. A button bound to an action runs it. A button bound to `run:pause` pauses a run that runs and resumes a run that is paused. The app submits [run controls](../agents/run-control-and-events.md#run-commands) through the command queue with origin `ui`. They need no approval card. A slider sends previews as you drag it. The session publishes one `control` event for the final edit. The journal records the final value of a parameter. A slider value that only the session holds gets no journal entry.
 

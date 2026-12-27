@@ -1,0 +1,107 @@
+"""Check the source declarations behind schema tables in a temporary tree."""
+
+import json
+import unittest
+from pathlib import Path
+from tempfile import TemporaryDirectory
+
+from tools.docs.readers import schemas
+
+
+class SchemaTables(unittest.TestCase):
+    def setUp(self):
+        directory = TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.root = Path(directory.name)
+
+    def declare(self, path, data):
+        source = self.root / path
+        source.parent.mkdir(parents=True, exist_ok=True)
+        source.write_text(json.dumps(data), encoding="utf-8")
+
+    def test_preset_address_changes_reach_both_tables(self):
+        preset = dict(id="test", name="Test", local=False, base_url="https://example.org",
+                      key="none", key_env=None)
+        self.declare(schemas.PRESETS, {"presets": [preset]})
+        self.assertEqual(schemas.read("providers", self.root).rows,
+                         [("Test", "https://example.org", "None")])
+        preset["base_url"] = None
+        self.declare(schemas.PRESETS, {"presets": [preset]})
+        self.assertEqual(schemas.read("providers", self.root).rows,
+                         [("Test", "None", "None")])
+        self.assertEqual(schemas.read("presets", self.root).rows,
+                         [("test", "Test", "None", "None", "None")])
+
+    def test_scope_keeps_the_commands_of_each_target_in_order(self):
+        self.declare(schemas.SCOPES, {"targets": {
+            "panel": {"reads": ["z.get", "a.get"], "edits": ["a.edit"]},
+        }})
+        self.assertEqual(schemas.read("scopes", self.root).rows,
+                         [("panel", "z.get, a.get", "a.edit")])
+
+    def test_fields_follow_the_required_list_and_nested_declarations(self):
+        self.declare(schemas.SCHEMA_REL, {"$defs": {
+            "record": {"properties": {
+                "choice": {"enum": ["b", "a"]},
+                "points": {"type": "array", "maxItems": 8, "items": {"$ref": "#/$defs/point"}},
+                "pair": {"type": "object", "properties": {"x": {}, "y": {}}, "required": ["y"]},
+            }, "required": ["points"]},
+            "point": {"type": "integer", "minimum": 0, "maximum": 25},
+        }})
+        table = schemas.read("fields record", self.root)
+        self.assertEqual(table.rows, [
+            ("choice", "b, a", "No"),
+            ("points", "Array (up to 8) of Integer (0 to 25)", "Yes"),
+            ("pair", "{x?, y}", "No"),
+        ])
+
+    def test_control_options_follow_exclusions_for_each_kind(self):
+        self.declare(schemas.SCHEMA_REL, {"$defs": {"control": {
+            "properties": {"kind": {"enum": ["dial"]},
+                           "options": {"properties": {"step": {}, "label": {}}}},
+            "allOf": [{
+                "if": {"properties": {"kind": {"const": "dial"}}},
+                "then": {"properties": {"bind": {"pattern": "^value$"},
+                                        "options": {"properties": {"label": False}}}},
+            }],
+        }}})
+        self.assertEqual(schemas.read("controls", self.root).rows, [("dial", "value", "step")])
+
+    def test_patch_cannot_omit_a_panel_kind(self):
+        self.declare(schemas.SCHEMA_REL, {"$defs": {
+            "panel": {"oneOf": [{"$ref": "#/$defs/card"}]},
+            "card": {"required": ["view"], "properties": {"view": {"const": "card"}}},
+            "control": {"properties": {"kind": {"enum": ["switch"]}}},
+        }})
+        commands = self.root / schemas.COMMANDS
+        commands.parent.mkdir()
+        commands.write_text("""[[commands]]
+name = "panel.patch"
+args = '{"properties":{"patch":{"properties":{"view":{"enum":["other"]}}}}}'
+""", encoding="utf-8")
+        with self.assertRaisesRegex(ValueError, "panel.patch"):
+            schemas.read("taxonomies", self.root)
+
+    def test_reference_paths_include_map_entries_and_array_elements(self):
+        reference = {"$ref": "#/$defs/reference"}
+        self.declare(schemas.SCHEMA_REL, {"$defs": {
+            "reference": {"type": "object", "oneOf": [{"required": ["state"]}]},
+            "value": {"anyOf": [{"type": "number"}, reference]},
+            "nested": {"anyOf": [{"type": "array", "items": {"$ref": "#/$defs/nested"}}]},
+            "series": {"type": "object", "properties": {
+                "extension": {"$ref": "#/$defs/nested"},
+                "points": {"items": {"$ref": "#/$defs/value"}},
+                "fields": {"additionalProperties": reference},
+                "id": {"type": "string"},
+            }},
+        }})
+        self.assertEqual(schemas.read("places", self.root).rows, [("series", "points[], fields.*")])
+
+    def test_shader_items_come_from_declarations(self):
+        folder = self.root / "src/compute/programs/library/lib/scale"
+        folder.mkdir(parents=True)
+        (folder / "3.wgsl").write_text("""const scale__ZERO = 0;
+fn scale__apply(x: f32, y: f32) -> f32 { return scale__helper(x) * y; }
+""", encoding="utf-8")
+        self.assertEqual(schemas.read("imports", self.root).rows,
+                         [("scale@3", "ZERO, apply(x, y)")])
