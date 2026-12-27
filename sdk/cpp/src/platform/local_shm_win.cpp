@@ -16,6 +16,7 @@ void LocalShmClient::close() {}
 bool LocalShmClient::is_open() const { return false; }
 std::string LocalShmClient::session() const { return {}; }
 std::string LocalShmClient::session_file() const { return {}; }
+std::string LocalShmClient::data_dir() const { return {}; }
 bool LocalShmClient::attached() const { return false; }
 bool LocalShmClient::publish_snapshot(const std::string&, const PreparedSnapshot&, uint64_t) { return false; }
 bool LocalShmClient::append_series(const std::string&, const float*, size_t, uint64_t, bool) { return false; }

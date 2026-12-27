@@ -1,5 +1,5 @@
 caliper_register_adapter(host.cpp)
-# Browser views receive bytes over the wire. Only native processes share a name.
+# Browser views receive bytes over the wire. Only native processes share memory.
 if(EMSCRIPTEN)
     target_sources(${device_target} PRIVATE platform/segment_web.cpp)
 elseif(WIN32)

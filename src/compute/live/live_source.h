@@ -324,10 +324,14 @@ public:
     // False once the producer has gone (closed or died). Views keep their last
     // pixels. Called once per poll; must be cheap.
     virtual bool producer_alive() = 0;
+    // True when the producer went without a close, for example after a kill.
+    virtual bool producer_lost() { return false; }
     // Refresh the view list. Returns false (and leaves *views alone) when
     // nothing changed; true with the FULL new list otherwise. Views keep their
     // `key` for their lifetime; a re-added name gets a new key.
     virtual bool sync(std::vector<SourceView>* views) = 0;
+    // Why a view of the session is not in the list, once for each failure. "" without one.
+    virtual std::string view_failure() { return {}; }
     // Claim the newest COMPLETED snapshot of view `key` with seq > after_seq
     // (after_seq 0 = anything). Routinely called with nothing new: it must then
     // return false quickly and leave the claims unchanged. On true, the
@@ -472,23 +476,16 @@ public:
     }
 };
 
-// Why open_shm_source returned NULL.
-enum class OpenFail {
-    None,
-    Missing,    // no control segment (yet): a session file may say it is starting
-    Starting,   // the control segment exists but is not initialised yet: retry
-    Refused     // wrong magic/version/layout, another viewer attached, no device
-};
+// Shared-memory session of another process (live_run.cpp), over a connection that the
+// producer admitted (live_socket.h). `mtl_device` is the renderer's id<MTLDevice>: each
+// segment's MTLBuffer is created on it, so the embed core's import accepts it (registryID
+// match). NULL + *err on failure, and the connection then ends.
+class SessionConnection;
+std::unique_ptr<Source> open_shm_source(std::unique_ptr<SessionConnection> connection, void* mtl_device,
+                                        std::string* err);
 
-// Shared-memory session of another process (live_run.cpp). `mtl_device` is
-// the renderer's id<MTLDevice>: each segment's MTLBuffer is created on it, so
-// the embed core's import accepts it (registryID match). NULL + *err + *why on
-// failure.
-std::unique_ptr<Source> open_shm_source(const std::string& session, void* mtl_device,
-                                        std::string* err, OpenFail* why);
-
-// Session files (live_run.cpp): the live sessions under <root>/live after
-// reclaiming stale ones. Also used by the picker and attach-by-pid.
+// Session files (live_run.cpp): the live sessions under <root>/live. The call removes the
+// files of dead ones. Also used by the picker and attach-by-pid.
 struct SessionEntry {
     std::string path;
     std::string session;
@@ -498,9 +495,7 @@ struct SessionEntry {
     uint64_t    start_unix_ms = 0;
     int32_t     view_count = 0;
     int32_t     viewer_pid = 0;
-    bool        viewed = false;     // Linux: a reader holds the reader lock, with or without a PID
-    bool        alive = false;      // the process runs and its session is open
-    bool        starting = false;   // the process runs, its control segment is not there yet
+    bool        viewed = false;     // a viewer has the session, with or without a visible PID
     std::vector<std::string> views; // view names, from the session file
     // A caliper.serve() stream (list_streams): its stream URL with the
     // session token, ws://127.0.0.1:<port>/v3/stream?token=..., which attaches
@@ -521,22 +516,17 @@ inline std::string streams_dir(const std::string& root) { return root + "/stream
 // caliper-viewer's picker and the Caliper app's session list (../../runtime/live/live_attach.h).
 enum class SessionState {
     Running,        // alive, nobody attached: attach
-    Starting,       // its control segment is not initialised yet: attach and wait
-    Closing,        // the script is closing its session
     Viewed,         // another viewer holds it (one viewer per session)
     Incompatible    // written by another protocol version
 };
 inline SessionState session_state(const SessionEntry& e) {
     if (!e.stream_url.empty()) return SessionState::Running;   // listed only while its server listens
     if (e.protocol != (int32_t)CALIPER_LIVE_PROTOCOL_VERSION) return SessionState::Incompatible;
-    if (e.starting) return SessionState::Starting;
-    if (!e.alive) return SessionState::Closing;
     if (e.viewed || e.viewer_pid) return SessionState::Viewed;
     return SessionState::Running;
 }
 inline bool can_attach(const SessionEntry& e) {
-    const SessionState s = session_state(e);
-    return s == SessionState::Running || s == SessionState::Starting;
+    return session_state(e) == SessionState::Running;
 }
 
 }  // namespace caliper_live

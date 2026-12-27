@@ -8,9 +8,10 @@
  * the hub, the TypeScript viewer) decodes in its tests. Plain C99 and C++, no
  * platform headers, no functions to link: other languages port it by hand.
  *
- * Protocol v2 (caliper/live.h, shared memory) is unchanged. v2 stays the
- * zero-copy path between processes on one machine; v3 sends copies of reduced
- * snapshots over a socket to browsers, notebooks, the hub and the native app.
+ * The local live protocol (caliper/live.h, shared memory) has its own version.
+ * It is the zero-copy path between processes on one machine. This protocol sends
+ * copies of reduced snapshots over a socket to browsers, notebooks, the hub and
+ * the native app.
  *
  * ROLES
  *   producer  the training process (caliper.serve() in Python). It owns the

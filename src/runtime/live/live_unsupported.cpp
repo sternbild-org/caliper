@@ -25,6 +25,10 @@ int caliper_core_live_attach(CaliperCore* core, const char*) {
     if (core) core->fail(kUnsupported);
     return 0;
 }
+int caliper_core_live_attach_in(CaliperCore* core, const char*, const char*) {
+    if (core) core->fail(kUnsupported);
+    return 0;
+}
 int caliper_core_live_attach_url(CaliperCore* core, const char*) {
     if (core) core->fail(kUnsupported);
     return 0;
