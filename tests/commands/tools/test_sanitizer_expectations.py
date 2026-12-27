@@ -1480,7 +1480,10 @@ TEST CASE:  a demo update preserves the local piece version and the hash pin of 
                     ".github/workflows/docs.yml",
                     "docs-theme/hooks/c_reference.py",
                     "tools/docs/check_doc_references.py",
+                    "tools/docs/generate_piece_reference.py",
+                    "tests/commands/tools/test_check_api_reference.py",
                     "tests/commands/tools/test_check_doc_references.py",
+                    "tests/commands/tools/test_doc_generators.py",
                 ]
             )
         )
@@ -1492,6 +1495,8 @@ TEST CASE:  a demo update preserves the local piece version and the hash pin of 
             ".github/workflows/sanitizers.yml",
             ".github/workflows/build.yml",
             "registry/versions.toml",
+            "tools/registry/registry.py",
+            "tests/commands/tools/test_registry.py",
         ):
             self.assertTrue(se.classify_paths(["docs/development/ci.md", native_path]))
 

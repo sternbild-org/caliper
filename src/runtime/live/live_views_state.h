@@ -329,7 +329,7 @@ struct CaliperLiveViewsState {
     caliper_live_views::Look look;
     int stream = 0;
     // The grid of the view windows (layout_views): the layout's signature
-    // (area x, y, w, h and the number of views) and its generation.
+    // (area x, y, w, h and the number of windows) and its generation.
     float grid_sig[5] = {};
     uint64_t grid_gen = 0;
     // What a host draws in every view window under the header (a stream's
@@ -355,10 +355,9 @@ void set_stream_state(CaliperCore* core, int state);
 // updates, drops) under their header: CALIPER_VIEWS_DEBUG=1, or a host that
 // sets core->views_debug. Off by default.
 bool views_debug(const CaliperCore* core);
-// The grid of the view windows, before the frame draws them: every view of
-// this core gets a cell of the area (the host's work area for a hosted core,
-// else the canvas), at least kMinCell large when the area allows, in creation
-// order, laid out again whenever the area or the views change.
+// Each view with a window gets a cell in creation order. Audio has no window.
+// The grid fills the host's work area or the canvas. It gives each cell at
+// least kMinCell when space permits and updates when the area or windows change.
 // A window the person moved, resized or docked keeps its own place.
 void layout_views(CaliperCore* core);
 // Around ImGui::Begin of view `name`'s window (the typed views' own windows

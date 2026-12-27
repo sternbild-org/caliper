@@ -858,6 +858,7 @@ struct ListedRuns final : ModelRunner {
     Error stop(const std::string&, double, RunEntry*) override { return {}; }
     Error logs(const std::string&, int, std::vector<std::string>*) override { return {}; }
     RunControl* control_of(const std::string&, Error*) override { return nullptr; }
+    Error show_run(const std::string&) override { return {}; }
 };
 
 }  // namespace
@@ -1514,4 +1515,125 @@ TEST_CASE("page.snapshot reads the ink that it wrote, and refuses another form o
     }
     CHECK(refused("taken", {{"w1", 3}}).find("ink.taken.w1") != std::string::npos);
     CHECK(refused("writable", "yes").find("ink.writable") != std::string::npos);
+}
+
+namespace {
+
+// The newest value of each live source, as the live catalog serves it.
+struct LiveValues final : CatalogDataSource {
+    std::map<std::string, TensorData> newest;
+    std::int64_t step = 0;
+    std::uint64_t changes = 0;
+    std::uint64_t generation(const std::string& id) override { return newest.count(id) ? changes : 0; }
+    ServedData read(const std::string& id, const ServedRequest&) override {
+        ServedData out;
+        const auto it = newest.find(id);
+        if (it == newest.end()) {
+            out.error = Error("resolve.unavailable", "No data yet.");
+            return out;
+        }
+        out.generation = changes;
+        out.tensor = it->second;
+        out.step = step;
+        return out;
+    }
+};
+
+}  // namespace
+
+TEST_CASE("a frame goes over no kept step without new data, and over the new one at a new step") {
+    // A series with a window, and rows of a probe with a window from which a slice takes one row.
+    const std::string windows = R"toml(caliper_blueprint = 4
+[instrument]
+title = "Windows"
+[[source]]
+id = "loss"
+catalog = "live:loss"
+history = 65536
+[[source]]
+id = "loss_history"
+from = "loss"
+transform = [{ op = "window" }]
+[[source]]
+id = "probe"
+catalog = "live:probe"
+history = 65536
+[[source]]
+id = "trajectory"
+from = "probe"
+transform = [{ op = "window" }, { op = "slice", axis = 1, index = 1 }]
+)toml" + panel_text("loss_chart", "histogram", "values = \"loss_history\"") +
+        panel_text("probe_chart", "histogram", "values = \"trajectory\"");
+    for (const std::int64_t n : {1000, 65535}) {
+        CAPTURE(n);
+        Fixture f("page_read_" + std::to_string(n));
+        ok(*f.s, "blueprint.new");
+        ok(*f.s, "blueprint.set_text", {{"text", windows}});
+        const auto live = std::make_shared<LiveValues>();
+        REQUIRE(f.s->data_sources().set(CatalogKind::live, live));
+        StepHistory& history = f.s->history();
+        const auto put = [&](std::int64_t step) {
+            const float v = static_cast<float>(step);
+            live->newest["live:loss"] = f32_tensor({1}, {v});
+            live->newest["live:probe"] = f32_tensor({2, 2}, {-1, -2, v, v + 0.5f});
+            live->step = step;
+            ++live->changes;
+            for (const auto& [id, value] : live->newest) history.append_view(id, step, value);
+        };
+        // The frame, and the kept steps that the session went over to make it.
+        const auto frame = [&] {
+            const std::uint64_t before = history.visited_steps();
+            const auto page = f.s->publish_frame()->page;
+            REQUIRE(page);
+            for (const auto& panel : page->panels) REQUIRE_MESSAGE(panel->error.ok(), panel->error.message);
+            return std::make_pair(page, history.visited_steps() - before);
+        };
+        for (std::int64_t i = 0; i < n; ++i) put(i);
+        const auto first = frame().first;
+        const TensorData loss = first->panels[0]->slots.at(0).tensor;
+        const TensorData probe = first->panels[1]->slots.at(0).tensor;
+        REQUIRE(loss.shape() == std::vector<std::int64_t>{n, 1});
+        REQUIRE(probe.shape() == std::vector<std::int64_t>{n, 2});
+
+        const auto [same, idle] = frame();
+        CHECK(same == first);
+        CHECK(idle == 0);
+
+        // The list has the new step from two sources, and each window has it once. This frame also moves the rows and the
+        // list to blocks with free space.
+        put(n);
+        const auto [second, moved] = frame();
+        CHECK(moved == 4);
+        CHECK(second != first);
+        // The next step goes into that space, and the one after the largest history replaces the oldest step.
+        put(n + 1);
+        const auto [third, added] = frame();
+        CHECK(added == 4);
+        const std::int64_t kept = std::min<std::int64_t>(n + 2, 65536);
+        CHECK(third->kept_steps.size() == static_cast<std::size_t>(kept));
+        CHECK(third->kept_steps.back() == n + 1);
+        for (std::size_t i = 0; i < 2; ++i) {
+            const TensorData& before = second->panels[i]->slots.at(0).tensor;
+            const TensorData& now = third->panels[i]->slots.at(0).tensor;
+            CHECK(now.shape().front() == kept);
+            CHECK(now.element(now.numel() - 1) == static_cast<double>(n + 1) + (i ? 0.5 : 0));
+            CHECK(now.data() + now.nbytes() == before.data() + before.nbytes() + now.nbytes() / static_cast<std::uint64_t>(kept));
+            CHECK(now.storage_owner() != before.storage_owner());
+        }
+
+        // The newest step again with another loss. The read of the list and the window of the loss go over it, the list
+        // stays the same one, and the pages of before keep their rows.
+        const std::uint64_t version = third->kept_steps.version();
+        const double last = third->panels[0]->slots.at(0).tensor.element(static_cast<std::uint64_t>(kept - 1));
+        live->newest["live:loss"] = f32_tensor({1}, {-7});
+        ++live->changes;
+        history.append_view("live:loss", n + 1, live->newest["live:loss"]);
+        const auto [replaced, again] = frame();
+        CHECK(again == 3);
+        CHECK(replaced->kept_steps.version() == version);
+        CHECK(replaced->panels[0]->slots.at(0).tensor.element(static_cast<std::uint64_t>(kept - 1)) == -7);
+        CHECK(third->panels[0]->slots.at(0).tensor.element(static_cast<std::uint64_t>(kept - 1)) == last);
+        CHECK(loss.element(static_cast<std::uint64_t>(n - 1)) == static_cast<double>(n - 1));
+        CHECK(probe.element(static_cast<std::uint64_t>(2 * n - 1)) == static_cast<double>(n - 1) + 0.5);
+    }
 }

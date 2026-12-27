@@ -164,10 +164,11 @@ struct HubOptions {
     // stand-alone hub without the callback does.
     std::function<bool(const wire::Control&, const std::shared_ptr<ControlGate>&)> on_control;
     int tick_ms = 0;
-    // For an embedded server whose stream takes more than one token (Caliper
-    // API: its session token, and the tokens of the agents it serves). When
-    // set, an upgrade's token is checked with it in place of `token` (which
-    // must still be valid, and which viewer_url() gives): kRefused answers
+    // For a stream that takes more than one token (caliper serve: its control
+    // token and the watch token of its printed link. Caliper API: its session token,
+    // and the tokens of the agents it serves). When set, an upgrade's token is
+    // checked with it in place of `token` (which must still be valid, and which
+    // no line of `log` holds): kRefused answers
     // 403 as a wrong token does, kWatch opens a connection that receives
     // everything but may not control (its WELCOME sets `control` false and a
     // CONTROL is answered `forbidden`, as without allow_control) or publish
@@ -243,7 +244,6 @@ public:
     bool listen(std::string* err);
     uint16_t port() const;
     const std::string& token() const;
-    std::string viewer_url() const;    // http://127.0.0.1:<port>/?token=<token>
     std::string stream_url() const;    // ws://127.0.0.1:<port><stream_path> (no token)
 
     // On the hub thread, reply and keep the socket until its peer closes it.
@@ -273,6 +273,7 @@ private:
     struct Impl;
     std::unique_ptr<Impl> impl_;
     std::atomic<bool> stop_{false};
+    static_assert(std::atomic<bool>::is_always_lock_free, "a signal handler can call stop()");
 };
 
 // ---- the session token and the hub file (caliper serve) ----------------------------

@@ -461,6 +461,8 @@ TEST_CASE("CUDA slot route keeps no work for a full ring and a held stream does 
     caliper::ShowOptions plain;
     plain.rate_hz = 0;
     const auto ones = torch::full({2, 2}, 1.f, device), twos = torch::full({2, 2}, 2.f, device);
+    // The other streams read the tensors only after the fills complete.
+    c10::cuda::getCurrentCUDAStream(ordinal).synchronize();
     auto emit = [&](const torch::Tensor& x, const char* view) {
         auto trace = std::make_shared<Observation>();
         REQUIRE(session.show(observe(x, trace), view, plain));
@@ -639,6 +641,8 @@ TEST_CASE("a CUDA slot write that fails before its event never blocks close_loca
     caliper::ShowOptions plain;
     plain.rate_hz = 0;
     auto x = torch::full({2, 2}, 1.f, device);
+    // The writer stream reads the tensor only after the fill completes.
+    c10::cuda::getCurrentCUDAStream(ordinal).synchronize();
     auto warm = std::make_shared<Observation>();
     {
         c10::StreamGuard current(writer.unwrap());

@@ -606,6 +606,9 @@ struct StartRecorder final : caliper_builder::ModelRunner {
         *error = caliper_builder::Error(caliper_builder::kRunNotFound, "There is no run.");
         return nullptr;
     }
+    caliper_builder::Error show_run(const std::string&) override {
+        return caliper_builder::Error(caliper_builder::kRunNotFound, "There is no run.");
+    }
     size_t started() {
         std::lock_guard<std::mutex> g(mu);
         return starts.size();
