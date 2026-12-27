@@ -1,13 +1,13 @@
-"""Read UI piece declarations for the function, option and record tables."""
+"""Read public module types from the Luau declarations that define the UI API.
+
+The backend header supplies the defaults for optional area fields.
+"""
 
 import re
 from pathlib import Path
-from xml.etree import ElementTree
-
-from markdown import markdown
 
 from tools.boundaries.native_source import strip_comments
-from tools.docs.generate_piece_reference import UI_DEFS_REL, UI_VM_REL, render_call_card
+from tools.docs.generate_piece_reference import UI_DEFS_REL
 from tools.docs.readers import Table
 
 BACKEND = "src/runtime/interface_engine/ui_backend.h"
@@ -47,17 +47,18 @@ def area_options(record: str, header: str) -> Table:
     return Table(columns, rows, (UI_DEFS_REL, BACKEND), code=columns)
 
 
-def modules(text: str, colormaps: str) -> dict[str, dict[str, str]]:
-    # The call card resolves both inline declarations and named module types.
-    # Read its cells in memory with the site parser, never from a saved page.
-    card = render_call_card(text, colormaps)
-    document = ElementTree.fromstring("<div>" + markdown(card, extensions=["tables"]) + "</div>")
+def modules(text: str, records: dict[str, str]) -> dict[str, dict[str, str]]:
+    """Resolve inline and named module types before any Markdown formatting."""
     result = {}
-    for row in document.findall(".//tbody/tr"):
-        call, signature = row.findall("td/code")
-        module, field = call.text.removesuffix("()").split(".")
-        # The card escapes unions inside code spans, where Markdown keeps the backslash.
-        result.setdefault(module, {})[field] = signature.text.replace(r"\|", "|")
+    for module, declaration in re.findall(r"^declare (\w+): (\{\n.*?^\}|\w+)$", text, re.M | re.S):
+        body = records.get(declaration, declaration).strip()
+        if not body.startswith("{") or not body.endswith("}"):
+            raise ValueError(f"{UI_DEFS_REL}: missing module type {declaration!r}")
+        # A field can span several lines, including overloads and callback types.
+        fields = re.findall(r"^    (?:read )?(\w+): (.*?)(?=^    (?:read )?\w+:|\Z)", body[1:-1], re.M | re.S)
+        if not fields:
+            raise ValueError(f"{UI_DEFS_REL}: empty module {module!r}")
+        result[module] = {key: " ".join(value.strip().removesuffix(",").split()) for key, value in fields}
     return result
 
 
@@ -129,7 +130,7 @@ def read(name: str, root: Path) -> Table:
             raise ValueError(f"{UI_DEFS_REL}: no exported UI types")
         return Table(("Type Name", "Fields"), rows, (UI_DEFS_REL,), code={"Type Name", "Fields"})
 
-    declarations = modules(text, (root / UI_VM_REL).read_text(encoding="utf-8"))
+    declarations = modules(text, records)
     operation, _, span = name.partition(" ")
     rows = []
     if operation == "calls":
@@ -161,4 +162,4 @@ def read(name: str, root: Path) -> Table:
         raise ValueError(f"unknown UI table {name!r}")
     if not rows:
         raise ValueError(f"{UI_DEFS_REL}: no declarations for {name!r}")
-    return Table(columns, rows, (UI_DEFS_REL, UI_VM_REL), code=columns)
+    return Table(columns, rows, (UI_DEFS_REL,), code=columns)
