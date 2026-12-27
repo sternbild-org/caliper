@@ -23,6 +23,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "tests" / "acceptance"))
+sys.path.insert(0, str(ROOT / "tests" / "support"))
 
 from class_separation_instrument import (  # noqa: E402
     DEFAULT_DATA_DIR,
