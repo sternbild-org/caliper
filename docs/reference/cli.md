@@ -53,6 +53,7 @@ The app opens on the stream's live page. If the link does not attach, the app st
 
 Use `--url -` or `--url=-` to keep the link out of process arguments. Caliper reads the first line from a pipe or redirected standard input. For a link in a private file, enter this command:
 
+<!-- recipe -->
 ```sh
 caliper --url - < <link-file>
 ```
@@ -67,18 +68,21 @@ If standard input is a terminal, or the line is empty or invalid, Caliper exits 
 
 Start a loopback stream on the Linux host. For the MNIST example with CUDA, enter this command in a private terminal on that host.
 
+<!-- recipe -->
 ```sh
 python -m caliper.examples.mnist --mode app --device cuda
 ```
 
 Find the HTTP page link after `or open` in the Linux terminal. Keep this link private. It gives the right to watch. To control the run from the Mac, use the link in the key `stream_url` of the [stream file](../python/stream-links.md#rights-of-a-link) on the Linux host instead. In a Mac terminal, replace both instances of `8765` with the port from the link. Replace `ssh.example.invalid` with your SSH host.
 
+<!-- recipe -->
 ```sh
 ssh -N -o ExitOnForwardFailure=yes -L 127.0.0.1:8765:127.0.0.1:8765 ssh.example.invalid
 ```
 
 Keep the tunnel open. In a second Mac terminal, enter these commands in zsh or Bash.
 
+<!-- recipe -->
 ```sh
 (
   set +ax
@@ -136,6 +140,7 @@ The hidden app also accepts `CALIPER_TEST_BLUEPRINT_UI`, `CALIPER_TEST_OPEN_URL`
 
 At start-up the app prints one line to standard error. It says that the window is not shown, and gives its visibility, its focus, whether the background policy holds and the framebuffer's size:
 
+<!-- output: Caliper App at startup with --hidden. -->
 ```text
 [hidden] the window is not shown (visible 0, focused 0, background policy 1, framebuffer 2560x1600)
 ```

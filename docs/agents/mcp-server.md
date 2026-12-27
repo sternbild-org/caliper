@@ -15,6 +15,7 @@ For app calls, `caliper-mcp` reads the connection file. The client configuration
 
 ## Command Line
 
+<!-- fragment: Choose one invocation and supply the paths for the selected options. -->
 ```text
 caliper-mcp [--api-file <path>] [--docs <dir>] [--sdk <dir>] [--origin mcp|agent]
 caliper-mcp --version | --help

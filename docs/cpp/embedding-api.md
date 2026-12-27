@@ -291,6 +291,7 @@ On macOS the install name is `@rpath/libcaliper_embed.dylib`. A program built in
 
 ### Package Linking
 
+<!-- recipe -->
 ```sh
 cmake --install cmake-build-release --prefix <prefix> --component embed
 cp -R examples/embed_host <work>/embed_host
@@ -308,6 +309,7 @@ The `CMakeLists.txt` of `examples/embed_host` calls `cmake_minimum_required`, `p
 
 With `CALIPER_EMBED_OFFSCREEN=1`, `embed_host` runs without a window. `main()` takes this path before it creates an `NSApplication`, a window class or a window, so nothing appears on screen. It creates the core and attaches a `CALIPER_CANVAS_OFFSCREEN` canvas of 1280x800. It loads the instrument named on the command line and pumps frames for `CALIPER_EMBED_EXIT_AFTER` seconds (1 by default). Then it reads the last frame back with `caliper_core_read_pixels`, prints what it did, and exits 0 when the instrument drew, otherwise 1. Both modes check the version of the library first and read the instruments folder from `CALIPER_EMBED_INSTRUMENTS`.
 
+<!-- recipe -->
 ```sh
 CALIPER_EMBED_OFFSCREEN=1 CALIPER_EMBED_INSTRUMENTS=<instruments> \
     <work>/embed_host-build/embed_host ai.caliperapp.hello-world
@@ -351,6 +353,7 @@ The split matters because `libcaliper` is a static library, and its private depe
 
 `CMakePresets.json` has configure, build and test presets named `release-notorch`: binary dir `cmake-build-notorch`, `CMAKE_BUILD_TYPE=Release`, `BUILD_TESTS=ON`, `CALIPER_WITH_TORCH=OFF`, `CALIPER_WGSL_FROM_SOURCE=ON` and `USE_CUDA=OFF`. The Python extension builds against this configuration.
 
+<!-- recipe -->
 ```sh
 cmake --preset release-notorch
 cmake --build --preset release-notorch
@@ -364,6 +367,7 @@ The default `cmake --preset release` configures with torch ON and uses the cache
 
 Run these checks in the torch-free tree `cmake-build-notorch`. Each count must be 0:
 
+<!-- recipe -->
 ```text
 $ nm -gU cmake-build-notorch/libcaliper.a | grep -ci "torch\|c10::\|_ZN2at"
 $ nm -u  cmake-build-notorch/libcaliper.a | grep -ci "torch\|c10\|_ZN2at"

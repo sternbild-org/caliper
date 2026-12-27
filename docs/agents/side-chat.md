@@ -31,6 +31,7 @@ Caliper AI (`caliper-agent`), which powers ⌘K ([Caliper AI](inline-chat.md#sid
 
 You can also configure Caliper AI manually as a custom agent. It needs a Python interpreter with its dependencies and an Ollama model that supports tool calls. The command line is:
 
+<!-- recipe -->
 ```text
 /usr/bin/env PYTHONPATH=/path/to/caliper/python /path/to/python -P -m caliper.agent --preset ollama --base-url http://127.0.0.1:11434/v1 --model <model>
 ```

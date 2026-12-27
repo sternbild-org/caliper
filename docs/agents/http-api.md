@@ -25,14 +25,16 @@ Frame capture works in Metal and Linux Vulkan app windows and in windowless mode
 
 `--api` enables Caliper API for the app, `caliper dev`, and `caliper shot`. The environment variable `CALIPER_API=1` does the same. `--api-port <n>` sets the port, from 0 to 65535, and requires `--api`. Without it, the HTTP interface listens on port 7341, and 0 selects any free port. `--api-token-file <file>` gives the app your session token in a file ([Token File](#token-file)). [Caliper CLI](../reference/cli.md#caliper-api) lists the options.
 
+<!-- recipe -->
 ```sh
 caliper --api
 caliper dev build --api --api-port 0
-caliper shot --instruments build --launch com.example.my-viewer --frames 216000 --out page.png --api
+caliper shot --instruments build --launch com.example.my-viewer --out page.png --api
 ```
 
 When the HTTP interface listens, the process prints the address and **your session token**. It also tries to write the address and a token for outside agents to the **connection file** (`api.json`):
 
+<!-- output: Caliper App HTTP startup. -->
 ```text
 [api] Caliper API on http://127.0.0.1:7341/v0 with the session token <token> (agents read <API file>, whose commands are reviewed)
 [api] Instruments in a browser at http://127.0.0.1:7341/v0/blueprint?token=<viewer token>&instrument=<id>
@@ -74,6 +76,7 @@ To correct the failure, make the app-data folder writable or select another fold
 
 Without `--api-token-file`, the app makes a new session token for each run and prints it on the start line. Thus the token goes into each log that keeps the output of the app. To keep the token out of the output, give it to the app in a file with `--api-token-file <file>`. The first line of the file holds the token, which has 22 to 128 characters of `A-Z`, `a-z`, `0-9`, `_`, and `-`. On macOS and Linux, the file must not be readable or writable by other users (`chmod 600`). These are the rules of `caliper serve --token-file` ([`caliper serve`](../reference/shot-and-serve-commands.md#caliper-serve)).
 
+<!-- recipe -->
 ```sh
 (umask 077 && python3 -c "import secrets; print(secrets.token_urlsafe(16))" > api-token)
 caliper --api --api-token-file api-token
@@ -81,6 +84,7 @@ caliper --api --api-token-file api-token
 
 A relative `<file>` starts from the working folder of the command. The app reads the token at startup and never prints it. With this option, no token goes to standard output. The first line names the file by its absolute path, and the second line names the connection file, which holds the link:
 
+<!-- output: Caliper App HTTP startup with --api-token-file. -->
 ```text
 [api] Caliper API on http://127.0.0.1:7341/v0 with the session token from <file> (agents read <API file>, whose commands are reviewed)
 [api] Instruments in a browser: the link is blueprint_url in <API file>
@@ -98,6 +102,7 @@ Two features in the app start Caliper API when the app started without `--api`. 
 
 **Open in browser startup.** The button starts the HTTP interface if it is off. Then it opens the instrument link in the default browser:
 
+<!-- output: Caliper App Open in browser. -->
 ```text
 http://127.0.0.1:<port>/v0/blueprint?token=<launch code>&instrument=<id>
 ```
@@ -284,6 +289,7 @@ A capture answers 504 if no frame draws within 5 seconds.
 
 Because the stream uses the protocol path, every wire client attaches unchanged: `NetSource` in the app, `caliper-viewer --url`, the attach pane link field, and `<caliper-view>`. Clients pass the token in the URL query. Your session token, the token in `api.json`, and an agent token open the stream, while the viewer token cannot.
 
+<!-- fragment: Supply the session token from Caliper App. -->
 ```text
 ws://127.0.0.1:7341/v3/stream?token=<token>
 ```
@@ -597,6 +603,7 @@ The HTTP interface answers errors with a JSON object `{"error": "<what went wron
 
 These calls use your session token in `CALIPER_API_TOKEN`. The launch of a library waits for your card in the app. With a [token file](#token-file), read the token from that file, for example `export CALIPER_API_TOKEN="$(head -n 1 api-token)"`.
 
+<!-- recipe -->
 ```sh
 export CALIPER_API_TOKEN=<the session token from the start line>
 curl -H "Authorization: Bearer $CALIPER_API_TOKEN" http://127.0.0.1:7341/v0/info
@@ -607,6 +614,7 @@ curl -o frame.png -H "Authorization: Bearer $CALIPER_API_TOKEN" http://127.0.0.1
 
 Command layer calls with your session token:
 
+<!-- recipe -->
 ```sh
 curl -H "Authorization: Bearer $CALIPER_API_TOKEN" http://127.0.0.1:7341/v0/commands
 curl -X POST -H "Authorization: Bearer $CALIPER_API_TOKEN" -H "Content-Type: application/json" \
@@ -620,6 +628,7 @@ If the instrument already exists, the third call answers `command.needs_approval
 
 An outside agent uses the token in `api.json`. The edit runs as `mcp`. If the edit needs review, the call returns an approval ID at once. Use a [private connection](#post-v0commandsname) to read the result after review.
 
+<!-- recipe -->
 ```sh
 AGENT_TOKEN=$(python3 -c 'import json, pathlib; print(json.loads((pathlib.Path.home() / "Library/Application Support/Caliper/api.json").read_text())["token"])')
 curl -X POST -H "Authorization: Bearer $AGENT_TOKEN" -H "Content-Type: application/json" \

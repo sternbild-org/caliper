@@ -69,12 +69,14 @@ The memory limit caps DuckDB's buffer manager and reserves nothing up front. A q
 
 For each setting, the per-store variable wins, then the all-stores variable, then the computed default. An empty variable counts as unset. An invalid value falls back to the computed default, not to the other variable. A thread count outside 1 to 1024 is invalid, and so is a size that DuckDB rejects. The app prints one line on stderr, and the store still opens:
 
+<!-- output: Caliper App DuckDB thread configuration diagnostic. -->
 ```
 [duckdb] DATA: ignoring threads override "lots" (want an integer 1..1024); using 9
 ```
 
 This example caps metrics and artifacts at 1 GB and gives the data store 8 GB:
 
+<!-- recipe -->
 ```bash
 CALIPER_DUCKDB_MEMORY_LIMIT=1GB CALIPER_DUCKDB_DATA_MEMORY_LIMIT=8GB ./build/caliper
 ```

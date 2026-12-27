@@ -161,6 +161,7 @@ A value that you set shows at once with the mark `pending`. Before the first che
 
 The page logs each change to standard error, one `[live]` line each, in Caliper Viewer as well as in the app:
 
+<!-- output: Caliper App and Caliper Viewer live run diagnostics. -->
 ```text
 [live] run paused at step 165
 [live] param lr = 0.02

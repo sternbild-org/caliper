@@ -99,6 +99,7 @@ The error code depends on the message. For example, a RESOURCE message with an `
 
 The golden frame `tests/support/fixtures/wire_v3/series.bin` holds the first three values of the series `loss` for subscription 3. The values are 2.5, 1.25 and 0.75. The frame comes from a 3.0 sender, thus its minor version is 0. A 3.1 sender writes 1 there, and 3.2 golden frames in `tests/support/fixtures/wire_v3/v3_2` write 2 ([Caliper Net 3.2](wire-protocol-3-2.md#golden-frames)).
 
+<!-- output: Hex dump of the golden fixture tests/support/fixtures/wire_v3/series.bin. -->
 ```text
 0000  43 41 4c 57 03 00 00 00 31 00 00 00 a4 00 00 00
 0010  7a 00 00 00 01 00 00 00 0c 00 00 00 7b 22 73 65

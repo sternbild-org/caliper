@@ -30,6 +30,7 @@ The steps use macOS with Metal. Windows uses the same package with Vulkan
 Build the core and install the `embed` component into a prefix of your choice.
 The prefix can match the Caliper SDK prefix or use a separate folder.
 
+<!-- recipe -->
 ```sh
 cmake --preset release
 cmake --build cmake-build-release --target caliper_embed
@@ -54,6 +55,7 @@ Copy `examples/embed_host/` and run CMake in that folder. These sections select 
 --8<-- "examples/embed_host/CMakeLists.txt:frameworks"
 ```
 
+<!-- recipe -->
 ```sh
 cmake -S . -B build -DCMAKE_PREFIX_PATH=<prefix>
 cmake --build build
@@ -136,6 +138,7 @@ Caliper data folder of the operating system.
 it against the package as above. Put the `hello_world` fixture (or any instrument built
 from the same core build) in a folder, and run its offscreen mode:
 
+<!-- recipe -->
 ```sh
 cp -R examples/embed_host <work>/embed_host
 cmake -S <work>/embed_host -B <work>/embed_host-build -DCMAKE_PREFIX_PATH=<prefix>

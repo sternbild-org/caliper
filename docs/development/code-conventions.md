@@ -271,6 +271,8 @@ Put Python examples in `examples/python/`. Give each file a doctest that checks 
 
 The Docs check can validate data directly in a fence. For other examples, put one comment directly above the fence. Use `<!-- recipe -->` for commands that a person types. Use `<!-- fragment: <missing context> -->` for an excerpt and state what the reader must supply. Use `<!-- output: <source> -->` for output and name the program or command that produced it.
 
+Use `sh`, `bash`, `bat`, `text` or no language for a recipe. Keep command output in a separate fence. The check reads literal repository paths and compares Caliper CLI commands and options with the help text and command table. For `sh` and `bash`, the shell also checks syntax with `-n`. No recipe runs.
+
 Run `python tools/docs/bound_examples.py --check --base <commit>` to see the counts for each language and state. The check fails if the total number of fences without a state increases from the base commit.
 
 ## Commits and Pull Requests
