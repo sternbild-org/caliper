@@ -751,7 +751,7 @@ AgentSettingsLayout layout_in_window(const AgentSettingsLayoutInput& in, const A
         mode_row(&L.chat_label, &L.chat_modes);
         mode_row(&L.mcp_label, &L.mcp_modes);
         L.rules_label = {x0, y, m.label - m.gap, m.row};
-        const float revoke = bw("Revoke");
+        const float revoke = bw(kRevokeRule);
         const int shown = std::min(in.rules, kMaxRulesShown);
         for (int i = 0; i < shown; ++i) {
             L.rules.push_back({fx, y, std::max(0.0f, x0 + pw - fx - revoke - m.gap), m.row});
@@ -2682,10 +2682,10 @@ std::vector<std::string> AgentSettings::visible_text() const {
         out.push_back(s);
     if (has_permissions()) {
         for (const char* s :
-             {"Permissions", "Side chat", "MCP clients", "Ask", "Accept edits", "Read only", "Allow all", "Saved rules"})
+             {"Permissions", kChatAgentLabel, kMcpAgentsLabel, "Ask", "Accept edits", "Read only", "Allow all", "Saved rules"})
             out.push_back(s);
         const auto rules = permissions_.rules();
-        for (const auto& r : rules) out.push_back((r.first == "mcp" ? std::string("MCP clients") : r.first) + " " + r.second);
+        for (const auto& r : rules) out.push_back((r.first == "mcp" ? std::string(kMcpAgentsLabel) : r.first) + " " + r.second);
         if (rules.empty()) out.push_back("None");
         if (permissions_.note)
             if (const std::string note = permissions_.note(); !note.empty()) out.push_back(note);
@@ -3363,17 +3363,17 @@ void AgentSettings::draw(float x, float y, float w, float h, const BlueprintLook
                                  now == names[i], std::string("settings:") + who + ":" + names[i]))
                     permissions_.set_mode(who, names[i]);
         };
-        modes(lay.chat_label, "Side chat", lay.chat_modes, "chat");
-        modes(lay.mcp_label, "MCP clients", lay.mcp_modes, "mcp");
+        modes(lay.chat_label, kChatAgentLabel, lay.chat_modes, "chat");
+        modes(lay.mcp_label, kMcpAgentsLabel, lay.mcp_modes, "mcp");
         label(lay.rules_label, "Saved rules");
         const auto rules = permissions_.rules();
         for (size_t i = 0; i < rules.size() && i < lay.rules.size(); ++i) {
-            const std::string agent = rules[i].first == "mcp" ? "MCP clients" : rules[i].first;
+            const std::string agent = rules[i].first == "mcp" ? kMcpAgentsLabel : rules[i].first;
             text_at(dl, L.ui, L.ui_size, ImVec2(lay.rules[i].x, lay.rules[i].y + ty), L.secondary, agent);
             const float ax = lay.rules[i].x + extent(L.ui, L.ui_size, agent).x + m.gap;
             text_at(dl, L.mono, L.mono_size, ImVec2(ax, lay.rules[i].y + ty), L.text, rules[i].second);
             if (i < lay.revokes.size() && permissions_.revoke &&
-                house_button(L, dl, lay.revokes[i], ("##perm.revoke." + std::to_string(i)).c_str(), "Revoke",
+                house_button(L, dl, lay.revokes[i], ("##perm.revoke." + std::to_string(i)).c_str(), kRevokeRule,
                              true, false, "settings:revoke:" + rules[i].first + ":" + rules[i].second))
                 permissions_.revoke(rules[i].first, rules[i].second);
         }
