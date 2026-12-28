@@ -21,7 +21,7 @@ from conftest import ACCELERATORS, DEVICES, requires_cuda
 from caliper import _dataview as dv
 from caliper import _wire as w
 from net_helpers import views_entry
-from test_net import Client, run  # noqa: F401  The data view tests use run to drive a Client on the server.
+from test_net import Client, _due, run  # noqa: F401  The data view tests use run to drive a Client on the server.
 
 MPS = torch.backends.mps.is_available()
 ATTN_DIMS = ("layer", "sequence", "head", "query", "key")
@@ -47,14 +47,6 @@ def named_points_server(server, request):
 
 def arr(s):
     return s.data.array()
-
-
-def _due(ring):
-    """The next call of each view takes a snapshot, however short the time since the last one is."""
-    ring.next_due = ring.tick_next = 0.0
-    for v in ring.views.values():
-        for g in v.groups.values():
-            g.last = -math.inf
 
 
 @pytest.mark.parametrize("device", ACCELERATORS)
@@ -167,23 +159,6 @@ def test_a_cuda_snapshot_belongs_to_the_stream_of_its_call(server, cuda_hold, mo
             for p, value in ((held, 7), (free, 9)):
                 assert (p.stage.data == value).all() and p.stage.stats[:2].tolist() == [value, value]
             assert (arr(await c.expect(w.Snapshot)) == 9).all()
-    run(go())
-
-
-@pytest.mark.gpu
-@requires_cuda
-def test_a_graph_capture_stays_whole_while_the_pump_asks_for_a_copy(server, cuda_capture, held_question):
-    weights = torch.arange(6.0, device="cuda").reshape(2, 3)
-
-    async def go():
-        async with Client(server) as c:
-            caliper.show(weights, "weights", rate=0)
-            assert (await c.subscribe(1, "weights")).error is None
-            during = held_question("caliper.net")
-            _due(server.ring)
-            assert caliper.show(weights, "weights", rate=0)
-            cuda_capture(during)
-            assert (arr(await c.expect(w.Snapshot)) == weights.cpu().numpy()).all()
     run(go())
 
 
