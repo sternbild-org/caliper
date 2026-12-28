@@ -207,6 +207,12 @@ The headers in `src/runtime/interface_engine/` separate frame data from the draw
 
 `ui_canvas_library` registers the canvas functions. They draw paths, place marks and process gestures on the active surface.
 
+`ui_draw_surface` keeps the input and the last hit for the vector surface of a canvas, plot or scene.
+
+`ui_imgui_plot` sets the plot style and restores the input map after a gesture.
+
+`ui_imgui_scene` keeps the viewport and the fallback camera for a scene. It counts the bytes that the provider copies.
+
 `ui_pick_value` compares pick keys and converts pick records to and from JSON.
 
 `ui_number_format` checks the conversion type and syntax of numeric formats.
@@ -232,6 +238,20 @@ The headers in `src/runtime/interface_engine/` separate frame data from the draw
 `ui_vm` owns the Luau state and runs the draw function of one piece. Each new draw resets the frame data. A resumed slice keeps it.
 
 `ui_pick_writes` updates the key spaces of one VM and combines implicit hover writes for each space.
+
+`ui_imgui` coordinates the widgets and draw surfaces of a piece. The backend keeps the last mark until the caller reads it.
+
+`ui_imgui_flow` keeps the layout of rows and columns. The draw and the memory estimate use the same text wrap rule.
+
+`ui_imgui_field_row` keeps each open field row and the input state of the last track. Labels and values share one text layout.
+
+`ui_imgui_sliders` draws number tracks and ranges. Integer and floating-point sliders share the track layout.
+
+`ui_imgui_area` orders child windows and collects link reads and writes for each area.
+
+`ui_imgui_table` keeps the open tables of the piece. Each table restores its own style and scroll region.
+
+`ui_imgui_images` draws image buttons and identifies the texel under the pointer. The canvas uses the same draw functions.
 
 `ui_point_source` decodes coordinates, colors and sizes for point plots. `ui_theme_values` resolves the theme colors and metrics for a piece. `ui_imgui_plot3d` owns the 3-D plot context and tracks pointer presses. `ui_imgui_canvas` keeps the canvas bounds, clip rectangle and image count. `ui_text_regions` assigns text regions to windows and surfaces and tracks scroll depth. `ui_imgui_controls` draws the value controls and shares the item strip between tabs and segments.
 

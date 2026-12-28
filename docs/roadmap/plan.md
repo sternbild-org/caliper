@@ -154,35 +154,35 @@ The mark (done) identifies a complete row. The word Any in the column Thread mea
 
 The first five inputs are in the runtime layer, in the module `interface_engine`. The word Piece means the thread that draws the piece. It is the frame thread, or a worker when the piece draws in live mode.
 
-**`src/runtime/interface_engine/ui_imgui_graphics.cpp`**
+**ImGui Graphics**
 
 | Component | Files | State It Owns | Thread | Step |
 |---|---|---|---|---|
 | Plot Point Decoding | `ui_point_source` (done) | None | Any | Move |
 | Theme Values | `ui_theme_values` (done) | None | Any | Move |
 | 3-D Point Plot | `ui_imgui_plot3d` (done) | Plot context and presses | Piece | Owner First |
-| Open Draw Surface | `ui_draw_surface` | Vector surface, its kind, saved hit, canvas input and two mode flags | Piece | Owner First |
-| Plot | `ui_imgui_plot` | Open plot, its style, pan flags and saved input map. The row ends two copies of the pick report. | Piece | Owner First |
+| Open Draw Surface | `ui_draw_surface` (done) | Vector surface, its kind, saved hit, canvas input and two mode flags | Piece | Owner First |
+| Plot | `ui_imgui_plot` (done) | Open plot, its style, pan flags and saved input map. The row ends two copies of the pick report. | Piece | Owner First |
 | Canvas | `ui_imgui_canvas` (done) | Canvas rectangles and image count | Piece | Owner First |
-| Scene Viewport | `ui_imgui_scene` | Open scene, its rectangles, fallback camera and staged bytes | Piece | Owner First |
-| ImGui Backend | `ui_imgui_internal.h`, `ui_imgui.cpp`, `test_ui_imgui.cpp` | Last mark pick. The row follows Platform Conditions. | Piece | Move |
+| Scene Viewport | `ui_imgui_scene` (done) | Open scene, its rectangles, fallback camera and staged bytes | Piece | Owner First |
+| ImGui Backend | `ui_imgui_internal.h`, `ui_imgui.cpp`, `test_ui_imgui.cpp` (done) | Last mark pick | Piece | Move |
 
-The member functions of `ImGuiUiBackend` stand in `ui_imgui.cpp`, `ui_imgui_graphics.cpp` and `ui_imgui_widgets.cpp` today. The center of the class is `ui_imgui.cpp`. The row ImGui Backend is the last row of this input and of the next input. It moves the member functions that remain in both to `ui_imgui.cpp`, and both inputs end. The row follows Platform Conditions, because that item changes `ui_imgui.cpp`. The read of `ui_imgui.cpp` then confirms the name of the center.
+The graphics and widget components share one backend. The member functions of `ImGuiUiBackend` are in `src/runtime/interface_engine/ui_imgui.cpp`.
 
-**`src/runtime/interface_engine/ui_imgui_widgets.cpp`**
+**ImGui Widgets**
 
 | Component | Files | State It Owns | Thread | Step |
 |---|---|---|---|---|
-| Flow Layout | `ui_imgui_flow` | Open rows and columns, and the mark for the same line. The row ends the copies of the column and group functions. The row follows Platform Conditions. | Piece | Owner First |
+| Flow Layout | `ui_imgui_flow` (done) | Open rows and columns, and the mark for the same line. The row ends the copies of the column and group functions. | Piece | Owner First |
 | Text Regions | `ui_text_regions` (done) | Region serial, open regions and scroll depths | Piece | Owner First |
-| Field Row | `ui_imgui_field_row` | Open field rows and the last field item. The row ends two copies of the column text. The row follows Platform Conditions. | Piece | Owner First |
-| Sliders and Range | `ui_imgui_sliders` | None. It writes the last field item today. The row ends two copies of the slider body. The row follows Platform Conditions. | Piece | Owner First |
+| Field Row | `ui_imgui_field_row` (done) | Open field rows and the last field item. The row ends two copies of the column text. | Piece | Owner First |
+| Sliders and Range | `ui_imgui_sliders` (done) | None. Field Row owns the last field item. The sliders share one body. | Piece | Owner First |
 | Value Controls | `ui_imgui_controls` (done) | None | Piece | Move |
-| Area Layout | `ui_imgui_area` | Open areas, their order, their children and their links. The row follows Platform Conditions. | Piece | Owner First |
-| Table | `ui_imgui_table` | Open tables and their depth. The row follows Platform Conditions. | Piece | Owner First |
-| Image Widgets | `ui_imgui_images` | None. The row ends two copies of the image button. The row follows Platform Conditions. | Piece | Move |
+| Area Layout | `ui_imgui_area` (done) | Open areas, their order, their children and their links. | Piece | Owner First |
+| Table | `ui_imgui_table` (done) | Open tables and their depth. | Piece | Owner First |
+| Image Widgets | `ui_imgui_images` (done) | None. The row ends two copies of the image button. | Piece | Move |
 
-This input starts with Text Regions and Value Controls, because these two rows do not change `ui_imgui.cpp`. The wrap rule of Flow Layout has a second copy in that file, and the draw functions of Image Widgets stand there today. Field Row, Sliders and Range, Area Layout and Table use Flow Layout, directly or through another row. Thus all these rows follow Platform Conditions.
+Field Row, Sliders and Range, Area Layout and Table use Flow Layout, directly or through another component.
 
 **`src/runtime/interface_engine/ui_vm.cpp`**
 
@@ -248,7 +248,7 @@ This input is in the runtime layer, in the module `live`.
 | Viewport Picks | `viewport_picks` (done) | Click pick, hover pick and their requests | Frame | Owner First |
 | Key Masks | `viewport_key_masks` (done) | Masks and highlights. The row ends a build switch that changes the fields of a type. | Frame | Owner First |
 | Source Snapshot | `scene_source_snapshot` (done) | Sources and feeds of the frame, and the retained sources | Frame | Owner First |
-| Scene Host | `ui_scene_host` | Viewports, active viewport and camera drag | Frame | Center |
+| Scene Host | `ui_scene_host` (done) | Viewports, active viewport and camera drag | Frame | Center |
 
 **`src/runtime/live/live_views.cpp`**
 
@@ -344,15 +344,15 @@ This input is a module of Caliper Py. A Python component has one module and one 
 | Component | Files | State It Owns | Thread | Step |
 |---|---|---|---|---|
 | Scene Records | `_scene_records.py`, `test_scene_records.py` | Arrays and values of one record | Caller, then network | Move |
-| Scene State | `_scene_state.py`, `test_scene_state.py` | The scene mapping and the retained records, admission sets, sequence and counters of each scene | Caller and network thread | Owner First |
-| Argument Checks | `_scene_checks.py`, `test_scene_checks.py` | None | Caller | Move |
-| Transform Composition | `_scene_compose.py`, `test_scene_compose.py` | None | Caller | Move |
-| Resource Limits | `_scene_limits.py`, `test_scene_limits.py` | None | Caller | Move |
-| Scene Routes | `_scene_routes.py`, `test_scene_routes.py` | One callable type owns the route cache and the warning flag. | Caller | Move |
-| Batch Snapshot | `_scene_snapshot.py`, `test_scene_snapshot.py` | None. The caller assigns the batch sequence number at publication under `SceneState.lock`. | Caller | Owner First |
-| Scene Calls | `_scene.py`, `test_scene.py` | None | Caller | Center |
+| Scene State | `_scene_state.py`, `test_scene_state.py` (done) | The scene mapping and the retained records, admission sets, sequence and counters of each scene | Caller and network thread | Owner First |
+| Argument Checks | `_scene_checks.py`, `test_scene_checks.py` (done) | None | Caller | Move |
+| Transform Composition | `_scene_compose.py`, `test_scene_compose.py` (done) | None | Caller | Move |
+| Resource Limits | `_scene_limits.py`, `test_scene_limits.py` (done) | None | Caller | Move |
+| Scene Routes | `_scene_routes.py`, `test_scene_routes.py` (done) | One callable type owns the route cache and the warning flag. | Caller | Move |
+| Batch Snapshot | `_scene_snapshot.py`, `test_scene_snapshot.py` (done) | None. The caller assigns the batch sequence number at publication under `SceneState.lock`. | Caller | Owner First |
+| Scene Calls | `_scene.py`, `test_scene.py` (done) | None | Caller | Center |
 
-The module of each row exists. The cases of the rows are still in `test_net_scene.py`, `test_net_scene_parts.py` and `test_net_scene_pieces.py`. Each row stays open until its component has its test file.
+Each module has a test file. The network tests in `test_net_scene.py`, `test_net_scene_parts.py` and `test_net_scene_pieces.py` also cover these components.
 
 **`sdk/python/caliper/__init__.py`**
 
