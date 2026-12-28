@@ -34,6 +34,7 @@
 #include <thread>
 #include <tuple>
 #include "../../../../tests/support/gpu_skip.h"
+#include "../../../../tests/support/scoped_env.h"
 #include "../../../../tests/support/test_wait.h"
 #include "../../../../tests/support/platform/test_proc_posix.h"
 
@@ -125,11 +126,6 @@ void write_cache(const std::string& dir, const std::string& base_url, const std:
     std::ofstream(fs::path(dir) / "model-capabilities.json") << json{{"version", 1}, {"entries", {entry}}}.dump();
 }
 
-void set_env(const char* name, const char* value) {
-    if (value) setenv(name, value, 1);
-    else unsetenv(name);
-}
-
 const acp::EnvVar* find_var(const acp::SpawnOptions& s, const std::string& name) {
     for (const auto& v : s.env)
         if (v.name == name) return &v;
@@ -145,24 +141,6 @@ void settle(AgentSettings& s) {
     REQUIRE_MESSAGE(!s.busy(), "the probe did not answer within 150 s");
     s.frame();
 }
-
-// Sets variables in this process's environment and puts back what was there.
-class EnvGuard {
-public:
-    void set(const std::string& name, const char* value) {
-        if (!saved_.count(name)) {
-            const char* old = std::getenv(name.c_str());
-            saved_[name] = old ? std::optional<std::string>(old) : std::nullopt;
-        }
-        set_env(name.c_str(), value);
-    }
-    ~EnvGuard() {
-        for (const auto& [name, value] : saved_) set_env(name.c_str(), value ? value->c_str() : nullptr);
-    }
-
-private:
-    std::map<std::string, std::optional<std::string>> saved_;
-};
 
 // A store that has a key but cannot read it, as a locked keychain.
 class LockedKeyStore final : public agent::KeyStore {
@@ -507,7 +485,7 @@ TEST_CASE("agent settings: the app's agent from the settings, and its environmen
     live = false;
     acp::SpawnOptions spawn;
     spawn.env = {{"ANTHROPIC_API_KEY", "inherited-0123456789"}, {"CALIPER_MODEL_API_KEY", "inherited-0123456789"}};
-    set_env("CALIPER_AGENT_OFFLINE", "1");
+    const caliper_test::ScopedEnv offline("CALIPER_AGENT_OFFLINE", "1");
     REQUIRE(agent::place_key_in_environment(*o.keys, o.provider, &spawn).ok());
     CHECK(find_var(spawn, "ANTHROPIC_API_KEY") == nullptr);
     CHECK(find_var(spawn, "CALIPER_MODEL_API_KEY") == nullptr);
@@ -532,7 +510,6 @@ TEST_CASE("agent settings: the app's agent from the settings, and its environmen
     CHECK(find_var(claude, "CALIPER_MODEL_API_KEY") == nullptr);
     CHECK(std::count(claude.env_remove.begin(), claude.env_remove.end(), std::string("CALIPER_MODEL_API_KEY")) == 1);
     REQUIRE(keys->remove("anthropic").ok());
-    set_env("CALIPER_AGENT_OFFLINE", "1");
 }
 
 TEST_CASE("agent settings: the address's warnings") {
@@ -1124,19 +1101,18 @@ TEST_CASE("agent settings: probe_local_ollama enforces loopback-only addresses w
 }
 
 TEST_CASE("agent settings: probe timeout defaults to the progress watchdog silence limit") {
-    EnvGuard env;
-    env.set("CALIPER_PROBE_SILENCE_MS", nullptr);
-    env.set("CALIPER_WATCHDOG_SILENCE_MS", nullptr);
+    const caliper_test::ScopedEnv probe_silence("CALIPER_PROBE_SILENCE_MS", nullptr);
+    const caliper_test::ScopedEnv watchdog_silence("CALIPER_WATCHDOG_SILENCE_MS", nullptr);
     {
         AgentSettings::Options o;
         CHECK(o.probe_timeout_ms == static_cast<int>(kDefaultSilenceMs));
     }
-    env.set("CALIPER_WATCHDOG_SILENCE_MS", "45000");
+    watchdog_silence.set("45000");
     {
         AgentSettings::Options o;
         CHECK(o.probe_timeout_ms == 45000);
     }
-    env.set("CALIPER_PROBE_SILENCE_MS", "12s");
+    probe_silence.set("12s");
     {
         AgentSettings::Options o;
         CHECK(o.probe_timeout_ms == 12000);
@@ -1350,8 +1326,7 @@ TEST_CASE("agent settings: Python Features probe, layout, install success and fa
     // Missing uv binary reports Unavailable and refuses install cleanly.
     {
         fs::remove(uv);
-        EnvGuard env;
-        env.set("PATH", "");
+        const caliper_test::ScopedEnv search_path("PATH", "");
         s.refresh_features();
         REQUIRE(wait_until([&] { return !s.features_busy(); }, std::chrono::seconds(15)));
         s.frame();
@@ -2213,8 +2188,7 @@ TEST_CASE("agent settings: Demos layout, all 4 statuses, inline license prompt, 
     write_fixture_catalog(catalog, repo, commit_b);
     fs::remove(uv);
     {
-        EnvGuard env;
-        env.set("PATH", "");
+        const caliper_test::ScopedEnv search_path("PATH", "");
         s.refresh_demos();
         REQUIRE(wait_until([&] { return !s.demos_busy(); }, std::chrono::seconds(15)));
         s.frame();
@@ -2515,11 +2489,12 @@ TEST_CASE("agent settings: the probe never passes on a key or an endpoint from t
     // The app's own environment holds keys and endpoints of its own; none may
     // reach the server the person chose.
     const std::string inherited = "sk-TESTONLY-inherited-0123456789abcdef";
-    EnvGuard env;
-    for (const char* name : {"CALIPER_MODEL_API_KEY", "ANTHROPIC_API_KEY", "OPENAI_API_KEY"}) env.set(name, inherited.c_str());
-    env.set("OPENAI_BASE_URL", "http://127.0.0.1:9/v1");
-    env.set("ANTHROPIC_BASE_URL", "http://127.0.0.1:9");
-    env.set("CALIPER_AGENT_OFFLINE", "1");
+    const caliper_test::ScopedEnv model_key("CALIPER_MODEL_API_KEY", inherited.c_str());
+    const caliper_test::ScopedEnv anthropic_key("ANTHROPIC_API_KEY", inherited.c_str());
+    const caliper_test::ScopedEnv openai_key("OPENAI_API_KEY", inherited.c_str());
+    const caliper_test::ScopedEnv openai_address("OPENAI_BASE_URL", "http://127.0.0.1:9/v1");
+    const caliper_test::ScopedEnv anthropic_address("ANTHROPIC_BASE_URL", "http://127.0.0.1:9");
+    const caliper_test::ScopedEnv offline("CALIPER_AGENT_OFFLINE", "1");
     auto requests = [&] {
         std::vector<json> out;
         std::istringstream lines(read_text(record));
