@@ -2161,7 +2161,8 @@ def _retired_tree_texts(root: pathlib.Path, issues: list[str] | None = None) -> 
         for block, sources in verified:
             if all(pathlib.PurePath(source).as_posix() in scanned for source in sources):
                 for index in range(block.start - 1, block.end):
-                    lines[index] = "\n"
+                    line = lines[index]
+                    lines[index] = line.removeprefix(line.rstrip("\r\n"))
         yield path, "".join(lines)
 
 

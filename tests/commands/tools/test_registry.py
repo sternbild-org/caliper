@@ -3320,6 +3320,22 @@ copies = [{ file = "src/env_use.cpp", pattern = "CALIPER_SINGLE" }]
         self.assertIn("docs/page.md (line 7)", error)
         self.assertNotIn("differs", error)
 
+    def test_retired_block_preserves_crlf_and_rejects_a_changed_cell(self):
+        page = "docs/page.md"
+        block = self._limit_table().replace("\n", "\r\n")
+        prose = "Another live view.\r\n"
+        self._write(self.root, page, block + prose)
+        issues = []
+        scanned = dict(registry._retired_tree_texts(self.root, issues))
+        self.assertEqual(issues, [])
+        self.assertEqual(scanned[page], "\r\n" * block.count("\r\n") + prose)
+
+        changed = block.replace("| 1 |", "| 2 |") + prose
+        self._write(self.root, page, changed)
+        scanned = dict(registry._retired_tree_texts(self.root, issues))
+        self.assertIn("generated Markdown differs, run with --write", "\n".join(issues))
+        self.assertEqual(scanned[page], changed)
+
     def test_retired_block_keeps_checked_columns(self):
         self._limit_table()
         self._write(self.root, "docs/page.md",
