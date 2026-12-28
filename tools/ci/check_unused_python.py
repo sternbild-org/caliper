@@ -13,8 +13,9 @@ def main() -> int:
     paths = subprocess.check_output(["git", "ls-files", "-z", "--", "*.py"])
     scan = Vulture()
     scan.scavenge(os.fsdecode(paths).split("\0")[:-1])
-    # Callbacks and fixtures can require arguments that the body never reads.
-    # Vulture gives these arguments the same confidence as unreachable code.
+    # Check imports because F401 comments can identify uses that Vulture misses, such as pytest fixture registration.
+    # Select unreachable code by type because Vulture gives unused callback arguments the same confidence.
+    # For example, MkDocs passes page to on_post_page even when the hook ignores it.
     findings = scan.unused_imports + scan.unreachable_code
     for item in findings:
         print(item.get_report())

@@ -20,6 +20,7 @@ from caliper import _wire as w
 
 pytest.importorskip("websockets")
 from test_net_attach_order import Viewer  # noqa: E402
+# Pytest supplies these fixtures to the program tests for both senders.
 from test_net_controls import ctl, make_server, mode, server  # noqa: E402,F401
 
 PROGRAM_CAPS = [w.CAP_CONTROLS, w.CAP_SELECTION, w.CAP_PROGRAMS, w.CAP_INTERVENTIONS]
