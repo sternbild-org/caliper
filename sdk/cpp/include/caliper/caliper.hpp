@@ -298,7 +298,7 @@ struct LocalOptions {
 
 // A session has one setting for control and one for GPU programs, and it permits both at the start. `control` and
 // `programs` of ServeOptions and of ConnectOptions change them. Without a value, the session keeps its setting.
-// A new control setting counts for every connection, and a new programs setting for each later connection.
+// A new setting counts for every connection, and a viewer with an open connection learns it.
 struct ServeOptions {
     uint16_t port = 0;
     std::string token;

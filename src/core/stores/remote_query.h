@@ -1,10 +1,8 @@
 #pragma once
 
 #include <caliper/arrow_c.h>
-#include "core/stores/service_channel.h"
+#include "core/stores/store_lock.h"
 
-#include <chrono>
-#include <condition_variable>
 #include <functional>
 #include <mutex>
 
@@ -15,12 +13,10 @@ namespace caliper_host {
 class RemoteQueryCancellation {
 public:
     void cancel() {
-        {
-            std::lock_guard lock(mutex_);
-            cancelled_ = true;
-            if (interrupt_) interrupt_(connection_);
-        }
-        wake_.notify_all();
+        std::lock_guard lock(mutex_);
+        cancelled_ = true;
+        if (turn_) turn_->stop();
+        if (interrupt_) interrupt_(connection_);
     }
 
     bool cancelled() {
@@ -28,24 +24,26 @@ public:
         return cancelled_;
     }
 
-    // The local store mutex cannot wake a waiter on cancellation. Retry at an
-    // existing service refresh interval. Cancellation wakes the waiter early.
-    std::unique_lock<std::mutex> lock_store(std::mutex& store_mutex) {
-        std::unique_lock store_lock(store_mutex, std::defer_lock);
-        std::unique_lock lock(mutex_);
-        while (!cancelled_ && !store_lock.try_lock()) {
-            wake_.wait_for(lock, std::chrono::milliseconds(caliper_surface::service::kRefreshMs),
-                           [this] { return cancelled_; });
+    // Wait for the store lock. False after a cancellation, which also ends the wait. The lane has
+    // one worker, so one turn waits at a time.
+    bool wait_for(StoreLock::Turn& turn) {
+        {
+            std::lock_guard lock(mutex_);
+            if (cancelled_) return false;
+            turn_ = &turn;
         }
-        return store_lock;
+        const bool mine = turn.wait();
+        std::lock_guard lock(mutex_);
+        turn_ = nullptr;
+        return mine && !cancelled_;
     }
 
 private:
     friend class RemoteQueryScope;
 
     std::mutex mutex_;
-    std::condition_variable wake_;
     bool cancelled_ = false;
+    StoreLock::Turn* turn_ = nullptr;
     void* connection_ = nullptr;
     void (*interrupt_)(void*) = nullptr;
 };

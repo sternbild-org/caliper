@@ -7,7 +7,7 @@
 // (digest, name, run, len, ts) lives in DuckDB at <root>/artifacts.duckdb.
 //
 // Threading: every method is callable from instrument job threads. One DuckDB
-// connection guarded by one mutex — calls serialize internally (the
+// connection guarded by one lock — calls serialize internally (the
 // artifacts.v1 header promises this). Same sanctioned model as MetricsStore.
 //
 // No DuckDB type appears in this header (pimpl), so consumers of

@@ -98,7 +98,7 @@ The fields of `ServeOptions` control the direct server.
 | `script` | `std::string` | `empty` | Script label sent in session identity (default `"caliper-cpp"`) |
 | `session_id` | `std::string` | `empty` | Session identifier (auto-generated `clp-<pid>-<hex>` when empty) |
 | `control` | `std::optional<bool>` | `unset` | Allow or refuse the changes of a client with the control token. Unset keeps the setting of the session, which allows them at the start |
-| `programs` | `std::optional<bool>` | `unset` | Advertise or refuse GPU derive programs in `WELCOME`. Unset keeps the setting of the session, which advertises them at the start |
+| `programs` | `std::optional<bool>` | `unset` | Advertise or refuse GPU derive programs, also on the open connections. Unset keeps the setting of the session, which advertises them at the start |
 | `max_connections` | `int` | `64` | Limit at viewer admission (`kDefaultMaxConnections`). This option applies only when `serve()` creates the sender |
 | `series_retain` | `size_t` | `1048576` | Retained float history per series (`kSeriesNetworkRetain`, see the [series floor](network-streaming.md#security-and-limits)) |
 | `assets_dir` | `std::string` | `empty` | Optional folder of static Caliper Web files served over HTTP |
@@ -129,7 +129,7 @@ The fields of `ConnectOptions` control the hub connection.
 | `script` | `std::string` | `empty` | Script label announced to the hub |
 | `session_id` | `std::string` | `empty` | Proposed session ID (hub appends `-2`, `-3` on live collision) |
 | `control` | `std::optional<bool>` | `unset` | Accept or refuse run controls forwarded by a hub started with `--allow-control`. Unset keeps the setting of the session, which accepts them at the start |
-| `programs` | `std::optional<bool>` | `unset` | Advertise or refuse GPU derive programs to the hub. Unset keeps the setting of the session, which advertises them at the start |
+| `programs` | `std::optional<bool>` | `unset` | Advertise or refuse GPU derive programs, also on the open connections. Unset keeps the setting of the session, which advertises them at the start |
 | `series_retain` | `size_t` | `1048576` | Retained float history per series (`kSeriesNetworkRetain`, see the [series floor](network-streaming.md#security-and-limits)) |
 | `audio` | `std::optional<bool>` | `unset` | Enable or force off Wire 3.2 `audio` negotiation (reads `CALIPER_AUDIO` when unset) |
 <!-- END checked interfaces fields ConnectOptions -->

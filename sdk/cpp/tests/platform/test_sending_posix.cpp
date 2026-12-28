@@ -74,8 +74,7 @@ std::string set_x(caliper_test::TestViewer& viewer, uint32_t request_id, double 
     return reply.status == CALIPER_NET_STATUS_OK ? reply.status : reply.error.find("code")->as_string();
 }
 
-// The error code for a GPU program with a wrong checksum: "forbidden" comes before the check of the program.
-std::string set_program(caliper_test::TestViewer& viewer, uint32_t request_id) {
+wire::Program program_set(uint32_t request_id, std::string sha256) {
     wire::Program program;
     program.request_id = request_id;
     program.op = CALIPER_NET_PROGRAM_SET;
@@ -85,8 +84,13 @@ std::string set_program(caliper_test::TestViewer& viewer, uint32_t request_id) {
     std::string parse_error;
     REQUIRE(Json::parse(declaration.data(), declaration.size(), &program.declaration, &parse_error));
     program.wgsl = "@compute @workgroup_size(1) fn main() {}";
-    program.sha256 = std::string(64, '0');
-    REQUIRE(viewer.send(program));
+    program.sha256 = std::move(sha256);
+    return program;
+}
+
+// The error code for a GPU program with a wrong checksum: "forbidden" comes before the check of the program.
+std::string set_program(caliper_test::TestViewer& viewer, uint32_t request_id) {
+    REQUIRE(viewer.send(program_set(request_id, std::string(64, '0'))));
     wire::Error error;
     REQUIRE(viewer.wait_for<wire::Error>(
         &error, [&](const wire::Error& e) { return e.request_id == std::optional<uint32_t>(request_id); }));
@@ -1008,6 +1012,46 @@ TEST_CASE("run controls: a call without the programs option keeps the setting of
     REQUIRE(controller.connect(caliper::detail::control_stream_url(session)));
     CHECK(set_program(through_hub, 1) == CALIPER_NET_ERR_UNSUPPORTED);
     CHECK(set_program(controller, 1) == CALIPER_NET_ERR_UNSUPPORTED);
+}
+
+TEST_CASE("run controls: a new programs setting counts for the connections that are open") {
+    ControlHub hub;
+    Run session;
+    auto x = session.param("x", 1.0);
+    session.enable_programs(false);
+    caliper::ServeOptions serve;
+    session.serve(serve);
+    session.connect(hub.url, {});
+    caliper_test::TestViewer through_hub, controller;
+    attach_through_hub(through_hub, hub, session);
+    REQUIRE(controller.connect(caliper::detail::control_stream_url(session)));
+
+    // The hub has the change before the reply to "set", because both leave the session in this order.
+    const auto check = [&](uint32_t request_id, const std::string& answer) {
+        for (auto* viewer : {&through_hub, &controller}) {
+            REQUIRE(set_x(*viewer, request_id, 2.0) == CALIPER_NET_STATUS_OK);
+            REQUIRE(set_program(*viewer, request_id + 1) == answer);
+        }
+    };
+    check(1, CALIPER_NET_ERR_UNSUPPORTED);
+    session.enable_programs(true);
+    check(3, CALIPER_NET_ERR_BAD_REQUEST);   // the check of the checksum, thus the session takes programs
+    // The session states its programs after each start. Its end removes them.
+    const auto unrequested = [](const wire::ProgramState& s) { return !s.request_id; };
+    wire::ProgramState state;
+    REQUIRE(controller.wait_for<wire::ProgramState>(&state, unrequested));
+    CHECK(state.programs.size() == 0);
+    REQUIRE(controller.send(program_set(5, "a896fc385b468ad1df5c8ee8d8470121efa07e464a1c3049c665332cdc297912")));
+    REQUIRE(controller.wait_for<wire::ProgramState>(
+        &state, [](const wire::ProgramState& s) { return s.request_id == std::optional<uint32_t>(5); }));
+    CHECK(state.programs.size() == 1);
+    serve.programs = false;
+    session.serve(serve);
+    check(7, CALIPER_NET_ERR_UNSUPPORTED);
+    session.enable_programs(true);
+    REQUIRE(controller.wait_for<wire::ProgramState>(&state, unrequested));
+    CHECK(state.programs.size() == 0);
+    check(9, CALIPER_NET_ERR_BAD_REQUEST);
 }
 
 TEST_CASE("Scene packs all 3.2 piece primitives and clear removes state") {
