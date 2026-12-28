@@ -17,6 +17,8 @@
 # The host needs the source name for the hash and install rules. Only the
 # installed package creates the target in the consumer's build.
 set(_caliper_igfd_source ImGuiFileDialog.cpp)
+# Both builds link the UI objects into shared instrument libraries.
+set(_caliper_ui_stack_pic ON)
 
 function(_caliper_add_sdk_ui_stack)
     get_filename_component(_caliper_ui_root
@@ -50,6 +52,6 @@ function(_caliper_add_sdk_ui_stack)
     set_target_properties(caliper_sdk_ui_stack PROPERTIES
         CXX_STANDARD 17
         CXX_STANDARD_REQUIRED ON
-        POSITION_INDEPENDENT_CODE ON)
+        POSITION_INDEPENDENT_CODE ${_caliper_ui_stack_pic})
     add_library(caliper::ui_stack ALIAS caliper_sdk_ui_stack)
 endfunction()

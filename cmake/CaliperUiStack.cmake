@@ -27,11 +27,11 @@
 # to <build>/caliper-ui-stack.txt and installed as
 # share/caliper-sdk/ui_stack/ui_stack.txt.
 #
-# Inputs: THIRD_PARTY_DIR, CALIPER_IMGUI_USER_CONFIG and CALIPER_UI_STACK_DEFINITIONS.
+# Inputs: THIRD_PARTY_DIR, CALIPER_IMGUI_USER_CONFIG, CALIPER_UI_STACK_DEFINITIONS
+# and _caliper_igfd_source from the SDK file that Dependencies.cmake includes.
 # Output: CALIPER_UI_STACK_HASH.
 
 find_package(Git QUIET)
-include("${CMAKE_CURRENT_LIST_DIR}/../sdk/instrument/cmake/caliper-ui-stack.cmake")
 
 function(_caliper_ui_stack_pin name dir main_file out)
     set(pin "")
