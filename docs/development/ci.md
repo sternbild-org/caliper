@@ -10,11 +10,12 @@ The merge queue tests a commit before it reaches `main`. Interpretability, Shade
 | Workflow | File | Triggers | Scope |
 |---|---|---|---|
 | `Boundaries` | `.github/workflows/boundaries.yml` | Pull requests, merge groups and pushes to `main` | Checks [source boundaries](#source-boundaries) and [test design](testing.md#design-checks) in the checkout. |
-| `Build` | `.github/workflows/build.yml` | Pull requests, merge groups, pushes to `main` outside docs-only paths, and manual runs | Builds and tests Caliper App, Caliper Py, builder, and Caliper SDK targets on macOS and Windows. The [Linux jobs](#linux-jobs) check the isolated sender and the CPU build. The [reach job](#reach-of-checks) joins the test inventories of the jobs. |
+| `Build` | `.github/workflows/build.yml` | Pull requests, merge groups, pushes to `main` outside docs-only paths, and manual runs | Builds and tests Caliper App, Caliper Py, builder, and Caliper SDK targets on macOS and Windows. The [Linux jobs](#linux-jobs) check the isolated sender, the CPU build and Caliper Py. The [reach job](#reach-of-checks) joins the test inventories of the jobs. |
 | `Docs` | `.github/workflows/docs.yml` | Pull requests, merge groups and manual runs | Runs heading, generated-reference, stale-reference, unit-test, and strict MkDocs checks without publication. The check `docs` gives the result, also for a change that touches [no docs input](#documentation-checks). |
 | `Identity` | `.github/workflows/identity.yml` | Pull requests, merge groups and pushes to `main` | Checks commit identities, public output for contributor data and the use of retired words. |
 | `Interpretability` | `.github/workflows/interp.yml` | Pull requests, merge groups and pushes to `main` that change `sdk/python/`, `tools/interp/`, `tests/commands/interp/`, library pieces, or `pyproject.toml`, plus manual runs | Runs offline CPU interpretability fixtures on `macos-15` and `windows-latest`. |
 | `Layout` | `.github/workflows/layout.yml` | Pull requests, merge groups and pushes to `main` | Checks layer folders and test locations in the checkout. |
+| `Linux Wheel` | `.github/workflows/linux-wheel.yml` | Published releases and manual runs | Builds a Caliper Py wheel on Linux arm64. A clean container imports all three native modules and runs MNIST on the CPU. The run keeps the wheel as an artifact. |
 | `Deploy Pages` | `.github/workflows/pages.yml` | Pushes to `main` that change `site/`, `docs/`, or embedded sources, plus manual runs | Requires the static replay module and the generated pages. On `main` it deploys `site/` and `build/wiki-site/` to GitHub Pages. |
 | `Release` | `.github/workflows/release.yml` | Tag pushes matching `v*` and manual runs | Builds `Caliper.app`, `Caliper-cpp-macos-arm64.tar.gz`, the Caliper Py wheel, WebAssembly views, `install.sh`, and `SHA256SUMS` on `macos-15`, runs `tests/install/acceptance_packaged_install.py`, and creates or updates a draft release. |
 | `Sanitizers` | `.github/workflows/sanitizers.yml` | Pull requests, merge groups, pushes to `main` outside docs-only paths, and manual runs | Runs `scope` on every pull request, skips native jobs for docs-only changes, and checks headless suites on Linux and platform suites on macOS. A pull request runs the Linux suites only ([Sanitizer Workflow](#sanitizer-workflow)). |
@@ -31,7 +32,7 @@ A new revision cancels earlier checks of the same pull request except in Boundar
 
 GitHub checks identity, layout, boundaries, unused code, native scope and docs scope on every pull request. A reference page can change a boundary rule. Path filters select other workflows. A change to `site/` selects Site and the checks of Docs because links cross both sites.
 
-All pull requests share the hosted runners. On a draft, Build, Sanitizers, Caliper JS, WGSL Library and Interpretability skip native jobs on macOS and Windows. Build and Sanitizers run their Linux jobs on each draft revision. Unused Code and Docs also check each draft revision. When a draft becomes ready, the event `ready_for_review` starts the workflows on the same revision. The `linux` job then runs again, because the `reach` job compares three results of one run. A merge group checks the combined revision.
+All pull requests share the hosted runners. On a draft, Build, Sanitizers, Caliper JS, WGSL Library and Interpretability skip native jobs on macOS and Windows. Build and Sanitizers run their Linux jobs on drafts with native changes. Unused Code and Docs also check each draft revision. When a draft becomes ready, the event `ready_for_review` starts the workflows on the same revision. The `linux` job then runs again, because the `reach` job needs inventories from the same run. A merge group checks the combined revision.
 
 Build, Sanitizers and the Caliper JS workflow use the `native-scope` action for pull requests and merge groups. The push filters still select fallback jobs. Unused Code calls the same checker directly on reviews, merge groups and fallback pushes.
 
@@ -83,11 +84,36 @@ The `macos-long` job uploads the parity metrics. On failure it also uploads the 
 
 ## Reach of Checks
 
-Open the summary of the Build workflow for a native pull request. The `reach` job publishes a table of presets and tests. Each row names the job or the [local gate](testing.md#local-test-selection) that selects the item. The job log gives the result of a run.
+The [bound tables](code-conventions.md#bound-tables) show the preset and test selections. The Docs check compares each row with the declarations. A selection does not prove a pass. The Build summary gives the results for the current revision.
 
-The jobs `macos-release`, `macos-long`, `windows` and `linux` each run `tools/ci/check_reach.py record` with their build folder. Each job saves the CTest registrations, compilation units and JUnit results for the same revision. CTest supplies the executable paths, including targets that a Python driver starts. The `macos-release` job also reads the preset inheritance and the commands in the workflows. It asks pytest and Playwright to collect the tests, and it reads the unittest cases from the source. Thus a change of only docs cannot add a package to the native job. The browser check applies the workspace, project and tag filters of each job.
+### Preset Selection
 
-Download the four `inventory-*` artifacts into one folder to repeat the check. Run `python tools/ci/check_reach.py report FOLDER` at the same revision. The report checks the inventory against tracked test sources and CMake registrations. It fails if a preset or test has no job or local gate. A missing software dependency fails the native job. A hardware skip gives a local GPU row and no hosted pass.
+The reader takes the preset names from `CMakePresets.json` and the job names from the workflow files. Each command selects its own preset type. A preset also selects its parents because it uses their settings. The check fails if no job selects a preset.
+
+<!-- BEGIN generated reach presets -->
+| CMake Preset | Job, Lane or Local Gate |
+|---|---|
+| `build preset debug` | Build / macos-debug |
+| `build preset release` | Build / macos-long, Build / macos-release, Build / windows |
+| `build preset release-notorch` | Build / sender, WGSL Library / build |
+| `configure preset debug` | Build / macos-debug |
+| `configure preset native` | Build / linux, Build / macos-debug, Build / macos-long, Build / macos-release, Build / sender, Build / windows, Unused Code / sources, WGSL Library / build |
+| `configure preset release` | Build / linux, Build / macos-long, Build / macos-release, Build / sender, Build / windows, Unused Code / sources, WGSL Library / build |
+| `configure preset release-notorch` | Build / linux, Build / sender, Unused Code / sources, WGSL Library / build |
+| `test preset diagnostics` | Build / macos-long, Build / macos-release, Build / sender, Build / windows, WGSL Library / build |
+| `test preset release` | Build / macos-long, Build / macos-release, Build / windows |
+| `test preset release-notorch` | Build / sender, WGSL Library / build |
+<!-- END generated reach presets -->
+
+### Test Selection
+
+[CTest Selection](testing.md#ctest-selection) lists the registrations and the commands that update the lists. The Linux jobs compare the lists with the configured trees before the report. Each new registration needs a row. Update the list and its table in the same change.
+
+The jobs `macos-release`, `macos-long`, `windows`, `linux` and `sender` run `tools/ci/check_reach.py record` with their build folders. Each job saves the CTest registrations, compilation units and JUnit results. The report joins these inventories because the platforms register different tests. A hardware skip requires a local GPU check. A missing software dependency fails the job.
+
+The `macos-release` job asks pytest and Playwright for their cases. It reads the unittest cases without imports because some tools need packages from other jobs. It also checks the browser projects, Node inputs, WebAssembly scripts, Rust tests and commands in local actions.
+
+Download the `inventory-*` artifacts of one run into one folder. Install the [documentation dependencies](setup-and-build.md#reference-generation-and-documentation-preview). Run `python tools/ci/check_reach.py report FOLDER` at the same revision. The report lists each preset or test with no job or local gate as `Unreached` and fails.
 
 ## Time Limits
 
@@ -135,7 +161,7 @@ The `macos-release` job adds Python, builder, and interpretability checks:
 - Builds `_producer`, `_native`, and `_live` in `cmake-build-python` against `libcaliper_wgsl.a` and copies them into `sdk/python/caliper/`.
 - Runs `builder_agent_py` in its own CTest step. A skip fails the step.
 - Runs the individual acceptance suites for MNIST and programmable graphics. The action reports each missing GPU in a notice. A missing dependency or an incorrect renderer fails the step.
-- Runs the CPU tests in `sdk/python/tests/` with strict markers. Both selections exclude `gpu`, `window`, `notebook` and `timing`. The job runs cases without `serial` through pytest-xdist and then runs `serial` cases separately.
+- Runs the [Caliper Py selection](testing.md#merge-run) with the Mac extensions and Caliper Viewer.
 - Checks the canonical MNIST example with `python -m caliper.examples.mnist --mode none --steps 20`.
 - Runs `tests/commands/interp/test_native_capability.py` and `tests/commands/interp/test_command_sidecar.py` against `caliper-interpret-command-host` and Caliper MCP (`caliper-mcp`).
 
@@ -156,6 +182,8 @@ To reproduce a lane locally, run the same configure, build, and test commands. [
 The Build workflow runs `sender` before `linux` for native changes. The `sender` job checks out only `protocol` and `compute` under `src/`. It builds Caliper SDK tests, Caliper C++ and the Caliper Py extensions. CTest checks the native targets. Python imports each extension to check symbol resolution.
 
 The `linux` job uses the `release-notorch` preset on the hosted aarch64 runner (`ubuntu-24.04-arm`). It builds Caliper App and the selected test binaries. CTest runs the CLI, platform and machine budget suites because only Linux builds their setup, sensor and pressure fixtures. The offline CLI demos use the version of `uv` from `tools/package/install.sh` to create local environments. The other CPU tests cover metrics, subprocesses, wire fixtures, controls, the secret service, thread stacks and command-line errors.
+
+The required `linux` job also runs the [Caliper Py selection](testing.md#merge-run). The `test-python` action uses the Torch version from Build and a separate cache for each runner OS and architecture. The job builds `_live`, `_netio` and `_producer` with this interpreter because `sender` uses a separate checkout. The tests use the local `caliper` executable for the hub.
 
 The `wgsl` tests include the [CUDA kernels on the processor](testing.md#kernel-tests-on-the-processor). The hosted runner has no GPU. The local Linux gate checks CUDA and Vulkan.
 
@@ -321,7 +349,11 @@ The [test design check](testing.md#design-checks) runs five scans and fails when
 
 ## Documentation Checks
 
-Docs and Deploy Pages run `python tools/site/check_site.py` after both builds. The check resolves local links against the Pages project prefix. It checks files, directory indexes, fragments, stylesheets and script imports. It also checks JavaScript syntax with Node. The check makes no request to other sites.
+Docs and Deploy Pages run `python tools/site/check_site.py` after both builds. The check resolves local links against the Pages project prefix. It checks files, directory indexes and HTML fragments. The check includes form targets, preview images, shared navigation and URLs in stylesheets and inline styles. A file that the deployment removes cannot supply a link target.
+
+The check also verifies relative script imports and uses Node to check JavaScript syntax. The hosted jobs send no request to other sites because the project cannot control their availability.
+
+For the local check of external links, run `python tools/site/check_site.py --external` after both builds. Use a trusted checkout because the command contacts the sites that the pages name. It requests each external document once and checks fragment targets in the HTML response. A failed request or a missing HTML anchor fails the check. The output names the source page and target.
 
 `.github/workflows/docs.yml` starts on each pull request, in each merge group and on request. It has three jobs:
 

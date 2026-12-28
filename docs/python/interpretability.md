@@ -13,16 +13,7 @@ If you import `caliper.interp` without `caliper[interp]` installed, Python raise
 Call `load_backend()` with any `transformer-lens` model name such as `"gpt2-small"` and a compatible sparse autoencoder (`sae-lens` release plus `sae_id`) or transcoder directory. Pass `model_ref="tiny-lm"` for offline testing without downloads:
 
 ```python
-import caliper
-from caliper.interp import load_backend
-
-backend = load_backend(
-    "gpt2-small",
-    "gpt2-small-res-jb",
-    sae_id="blocks.8.hook_resid_pre",
-)
-caliper.watch(backend.model, activations=False, groups=False)
-print(backend.dictionary.metadata)
+--8<-- "tests/commands/interp/test_dictionary_example.py:setup"
 ```
 
 `backend.dictionary` returns a `DictionaryView` with uniform `metadata`, `encode(layer, x)`, and lazy `decoder_vectors(layer, ids)`. By default, `caliper.interp` selects `cuda` on Linux and other machines when CUDA is available. The backend defaults `TRANSFORMERLENS_ALLOW_MPS` to `1` and preserves an explicit value. For pretrained models it selects MPS if CUDA is unavailable and MPS is available. Otherwise it falls back to CPU if neither GPU is available. The offline fixture defaults to CPU.
@@ -33,6 +24,7 @@ print(backend.dictionary.metadata)
 
 Use `LiveFeatureIndex(backend)` to inspect feature summaries and ranked 33-token activation windows in memory with zero disk setup:
 
+<!-- fragment: Supply the backend with layer 8 and feature 42 from the dictionary. -->
 ```python
 from caliper.interp import LiveFeatureIndex
 
@@ -43,6 +35,7 @@ windows = index.examples(layer=8, feature=42, limit=8)
 
 When a prebuilt disk index exists, resolve it from the dictionary folder with `FeatureIndex.resolve()` and open a read-only memory-mapped `FeatureIndex`:
 
+<!-- fragment: Supply the backend and the path to its dictionary with a disk index. -->
 ```python
 from caliper.interp import FeatureIndex
 
@@ -64,6 +57,7 @@ Circuit attribution requires a `ReplacementModel` with transcoders. Load a compa
 
 This page follows Anthropic's *Circuit Tracing* (Ameisen et al., 2025) and *On the Biology of a Large Language Model* (Lindsey et al., 2025). These examples use the Dallas prompt from the `circuit-tracer` tutorial (`demos/circuit_tracing_tutorial.ipynb`).
 
+<!-- fragment: Supply a replacement model with transcoders and the corresponding index. -->
 ```python
 from caliper.interp import Tracer
 
@@ -84,6 +78,7 @@ Prompts accept up to 32 tokens with BOS. By default, pruning uses `node_threshol
 
 Bind the backend to the active intervention service and call `Output.compare()` to publish baseline and steered top-10 next-token probabilities into `live:output.*` for `logit_bars@1`:
 
+<!-- fragment: Supply the backend and an active intervention for the comparison. -->
 ```python
 from caliper._controls import CONTROLS
 from caliper.interp._output import Output
@@ -102,6 +97,7 @@ continuation = output.generate("Fact: the capital of the state containing Dallas
 
 Run `patch_sweep()` across all `(layer, position)` `hook_resid_pre` cells for two equal-length prompts (within the 32-token cap) to publish normalized recovery into `live:patch.grid` for `heat_grid@1`. This example uses the pair of Dallas and Oakland prompts from the same `circuit-tracer` tutorial:
 
+<!-- fragment: Supply the backend and intervention service for both prompts. -->
 ```python
 from caliper.interp import patch_sweep
 

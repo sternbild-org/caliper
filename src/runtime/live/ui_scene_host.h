@@ -1,20 +1,23 @@
+// The frame thread manages the viewports and camera gestures of one UI scene host.
+// Each viewport owns its view or borrows one from a panel for the draw.
+// The host caches source textures. A failed upload returns an empty texture.
 #pragma once
-// Shared GPU scene viewport host implementing caliper_ui::UiSceneProvider on top of
-// caliper_live_views::SceneView. Compiled into both native caliper_blueprint_runtime
-// and Caliper Web WASM (caliper_view_layer) so desktop, offscreen, and browser share
-// identical camera math, GPU batching, [draw] program hosting, and picking.
 
 #include "runtime/interface_engine/ui_imgui.h"
 #include "runtime/interface_engine/ui_render_owner.h"
 
+#include <cstddef>
 #include <cstdint>
 #include <functional>
+#include <map>
 #include <memory>
+#include <optional>
 #include <set>
 #include <string>
 #include <string_view>
 #include <tuple>
 #include <utility>
+#include <vector>
 
 namespace caliper_gfx {
 class Backend;
@@ -32,6 +35,7 @@ class SceneView;
 
 class UiSceneHost final : public caliper_ui::UiSceneProvider, public caliper_ui::UiPieceProjectionSource {
 public:
+    // The panel or live source owns the view and feed. The host checks the view again after a pause.
     struct BorrowedScene {
         SceneView* view = nullptr;
         caliper_draw::DrawFeed* feed = nullptr;
@@ -87,7 +91,6 @@ public:
     // Each live piece can suspend a viewport between renderer requests.
     std::unique_ptr<UiSceneHost> make_piece_host() const;
     void retire_piece() override;
-
 
     // Returns the SceneView for an active (panel_id, viewport_id) pair, or nullptr.
     SceneView* viewport_scene(const std::string& panel_id, const std::string& viewport_id) const;

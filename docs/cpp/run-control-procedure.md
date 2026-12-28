@@ -10,6 +10,7 @@ A C++17 program on `serve()` or `connect()` accepts live parameters, named actio
 
 Register typed parameters before the main loop starts. `Session::param()` returns a `ParamHandle<T>` for `double`, `int64_t`, `bool`, or `std::string`:
 
+<!-- fragment: Put the session and parameter declarations in a trainer or app function before its run loop. -->
 ```cpp
 #include <caliper/caliper.hpp>
 
@@ -32,6 +33,7 @@ auto clip = session.param("clip_grads", false);
 
 Read `.value()` after each `session.step()` checkpoint. The whole iteration then uses one consistent parameter set:
 
+<!-- fragment: Use this code in the training loop. Supply the session, iteration number `iter` and the parameter handles `lr` and `clip`. -->
 ```cpp
 session.step(iter);
 double current_lr = lr.value();
@@ -44,6 +46,7 @@ Call `lr.set(5e-4)` to update a parameter from C++ immediately and broadcast the
 
 Register zero-argument callables with `session.action()`. A callable may return `void` or any string-convertible status message:
 
+<!-- fragment: Supply an initialized session and a `write_checkpoint` function with access to the trainer state. Read `stop_requested` in the run loop. -->
 ```cpp
 bool stop_requested = false;
 
@@ -65,6 +68,7 @@ Call `session.step()` once per iteration on the worker thread. When a viewer cli
 
 A program can also pause itself at the next checkpoint when it detects an anomaly:
 
+<!-- fragment: Include `<cmath>` and supply the session and the loss value in the training loop. -->
 ```cpp
 if (!std::isfinite(loss)) {
     session.pause();
@@ -78,6 +82,7 @@ A route holds a pause without an elapsed limit by default. An explicit `session.
 
 Create an `ItemSpace` with `session.items()` to link selections across views. Pass the space name in `ShowOptions::items`, `PointsOptions::items`, or `SeriesOptions::items`:
 
+<!-- fragment: Supply the session, point coordinates `coords`, point labels `labels` and probabilities `probs`. Add the selection handler and supply the detail values for the selected IDs. -->
 ```cpp
 caliper::ItemSpaceOptions sp_opts;
 sp_opts.on_select = [](const std::vector<int64_t>& ids) {

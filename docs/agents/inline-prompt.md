@@ -103,9 +103,7 @@ If the store cannot supply the key, or the provider requires a key without a sto
 **`widget-agent.json`**, in the app-data folder beside `side-chat.json`, holds the chosen settings and never a key:
 
 ```json
-{"version": 1, "preset": "ollama",
- "providers": {"ollama": {"base_url": "http://localhost:11434/v1", "model": "qwen3.8:27b"},
-               "anthropic": {"model": "claude-haiku-5-5", "effort": "low"}}}
+--8<-- "examples/documentation/providers.json"
 ```
 
 A file that fails to parse counts as no choice, and the app drops an unknown preset. Probe answers and user overrides live in `model-capabilities.json` in the same folder, which the agent reads through `--cache-dir`.

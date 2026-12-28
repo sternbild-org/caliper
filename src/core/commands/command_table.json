@@ -15874,8 +15874,7 @@
         "additionalProperties": false,
         "properties": {
           "cursor": {
-            "default": 0,
-            "description": "The cursor of the previous result; 0, the default, returns the oldest events the app still keeps.",
+            "description": "The cursor of the previous result. Omit for the oldest events the app still keeps.",
             "minimum": 0,
             "type": "integer"
           },
@@ -15932,6 +15931,10 @@
             "minItems": 1,
             "type": "array"
           },
+          "session": {
+            "description": "The session of the previous result. A cursor needs it.",
+            "type": "string"
+          },
           "snapshot": {
             "description": "Return pending approvals and current job and app states at one cursor. Omit for changes after a cursor.",
             "type": "boolean"
@@ -15952,7 +15955,6 @@
       "effect": "read",
       "examples": [
         {
-          "cursor": 0,
           "kinds": [
             "pick"
           ],
@@ -16480,9 +16482,14 @@
           "more": {
             "description": "Whether more matching events wait after cursor, beyond limit.",
             "type": "boolean"
+          },
+          "session": {
+            "description": "The session that the events belong to, to pass to the next call with the cursor.",
+            "type": "string"
           }
         },
         "required": [
+          "session",
           "events",
           "cursor",
           "lost",
@@ -16490,7 +16497,7 @@
         ],
         "type": "object"
       },
-      "summary": "Returns the events that came after a cursor: picks and selections in the app's views and scene panels, changes of controls, changes of the running script (state, parameters, actions, attachment), edits of the open blueprint, approvals, the compile, refusal and stop of GPU programs, writes of state variables, cursor moves, chat changes, job states and app changes. An approval ID has a requested event and one answer, allowed, denied or cancelled. A cancelled request can name a replacement ID. It answers at once when events wait, and otherwise holds the call until one comes or timeout_s ends. Pass the cursor of each result to the next call. Each kind has its own history. The lost count counts those that were dropped before you read them. Hovers are not events. It changes nothing."
+      "summary": "Returns the events that came after a cursor: picks and selections in the app's views and scene panels, changes of controls, changes of the running script (state, parameters, actions, attachment), edits of the open blueprint, approvals, the compile, refusal and stop of GPU programs, writes of state variables, cursor moves, chat changes, job states and app changes. An approval ID has a requested event and one answer, allowed, denied or cancelled. A cancelled request can name a replacement ID. It answers at once when events wait, and otherwise holds the call until one comes or timeout_s ends. Pass the session and the cursor of each result to the next call. A cursor with a missing or different session ID gets events.other_session. The field error.session is the present session. Then read events again without a cursor. Each kind has its own history. The lost count counts those that were dropped before you read them. Hovers are not events. It changes nothing."
     },
     {
       "agents": true,

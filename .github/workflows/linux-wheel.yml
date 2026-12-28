@@ -1,0 +1,28 @@
+# A published release and a manual run each keep the tested wheel with that run.
+name: Linux Wheel
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  linux-wheel:
+    # Build and load the extensions on the native architecture of the Linux producer.
+    runs-on: ubuntu-24.04-arm
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          submodules: recursive
+      - uses: ./.github/actions/emscripten
+      # The WebAssembly build uses the Ninja generator on the runner.
+      - run: sudo apt-get update && sudo apt-get install -y ninja-build
+      - name: Build and Test Caliper Py
+        run: tools/package/linux-wheel.sh "$RUNNER_TEMP/dist"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: caliper-py-linux-arm64
+          path: ${{ runner.temp }}/dist/caliper-*.whl
+          if-no-files-found: error

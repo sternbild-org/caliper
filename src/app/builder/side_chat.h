@@ -327,8 +327,9 @@ public:
         // starts for the chat. An error fails the start with it.
         std::function<caliper_builder::Error(ChatEnvironment*)> before_start;
         // The chat's agent has ended and no other starts at once: it exited,
-        // could not start, or the person chose another agent. Not called when
-        // a restart replaces it, nor when the chat is destroyed.
+        // could not start (also with an error of before_start), or the person
+        // chose another agent. Not called when a restart replaces it, nor
+        // when the chat is destroyed.
         std::function<void()> agent_ended;
         // A live run is attached (the app's live session): the GPU note's
         // condition with the agent's local-model mark. None: no live run.

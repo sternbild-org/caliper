@@ -98,7 +98,7 @@ export const LIMITS = {
 export const CAP = {
   events: 'events', controls: 'controls', selection: 'selection', textParams: 'text_params',
   interventions: 'interventions', interpretation: 'interpretation', finishedRuns: 'finished_runs', sessionEnds: 'session_ends',
-  sessionControl: 'session_control',
+  sessionControl: 'session_control', sessionCapabilities: 'session_capabilities',
 } as const;
 
 /** 3.1 limits of controls and linked selection. */
@@ -934,7 +934,7 @@ export interface ResourceMsg {
   element?: 'u8' | 'u16';
   /** The exact count of narrow elements, with `element`. */
   elements?: number;
-  /** A part of a version in parts: the sender's counter of such versions, this part's number from 0, the number of parts (2 to MAX_PIECES), and the first element that `data` holds. */
+  /** A part of a version in parts: the sender's counter of such versions, this part's number from 0, the number of parts (2 to RESOURCE_MAX_PARTS), and the first element that `data` holds. */
   split?: ResourceSplit;
 }
 

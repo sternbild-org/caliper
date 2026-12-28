@@ -16,6 +16,8 @@ Each module has its own test executable. Use the `module` label to run the modul
 
 The build sets `DOCTEST_CONFIG_USE_STD_HEADERS` for doctest in `cmake/Dependencies.cmake`, and doctest then includes the standard stream headers on each platform. A test can thus print each operand that has a stream operator, such as a `std::string_view`. A test file includes `<ostream>` only when the test itself uses a stream.
 
+A `const char*` operand prints its text in a message and in a failed assertion, for example the result of `caliper_core_last_error`. The library prints the number 1 for such a pointer before C++23. `tests/support/include/doctest/doctest.h` adds the text for the test programs of the repository. The [SDK package](../instruments/sdk-package.md) installs the header of the library with no change, thus an instrument outside the repository gives doctest a `std::string`.
+
 ### Subjects of Tests
 
 A test proves one of five subjects. A person judges the rest at the demo.
@@ -153,6 +155,8 @@ To run standalone pytest suites without `sdk/python/tests/conftest.py`, pass `--
 
 A merge group runs the complete set of tests for a change. This set of tests is the merge run. A push to `main` repeats it only if the commit lacks a [passed merge group](ci.md#cache-transfer). A pull request runs the same tests without the wheel build and the Mac sanitizer suites, which its merge group runs ([Sanitizer Workflow](ci.md#sanitizer-workflow)). The [path filters](ci.md#workflow-selection-and-merging) leave out the workflows that a change cannot affect. No test runs on a schedule. The merge run has the behavior tests on macOS and Windows, the wire golden tests, the crash and data-loss tests, and the acceptance suites. It also has the SDK install checks, the packaged install check, the check of the minimum macOS version, the registry checks and the documentation links.
 
+The `macos-release` and `linux` jobs run `tools/ci/caliper_py_tests.py` with the test Python of each runner. Both pytest calls use strict markers and exclude cases with the `gpu`, `window`, `notebook` or `timing` marker. The first call uses pytest-xdist for Caliper Py, the acceptance tests and the model runner tests. It excludes cases with the `serial` marker. The second call runs only the `serial` cases of Caliper Py because concurrent workers can affect the benchmark. A failure in either call fails the job.
+
 The CTest label `long` marks the native tests that take many minutes. These are the tests with measured bounds, the soak runs, the saved image comparisons, and the pixel parity. The job `macos-long` runs them beside the other Mac tests. It sets `CALIPER_SLOW_TESTS=1` for the full colormap comparisons. Windows also registers some of these entries, and only the Mac runs them.
 
 A mixed doctest binary has a separate CTest entry, which selects the cases in the `long` test suite. The other behavior cases remain in the original entry. Mock clock tests and tests of product resource limits do not have the label, because they check deterministic behavior. The `macos-release` job supplies the app path to `builder_mcp_app`.
@@ -231,9 +235,280 @@ The driver does not release three allocations, which belong to one message of th
 
 `tools/sanitizer-suppressions/evidence/vulkan_driver.cpp` gives each report without Caliper. That program also destroys its Vulkan instance, and the loader then removes the driver library. This gives two more reports, which these suites do not have, because Caliper keeps the instance.
 
+## CTest Selection
+
+The [reach check](ci.md#reach-of-checks) compares the table with the lists that CTest supplies. A new test needs a row and a job, lane or local gate. After configuration, CTest lists the tests that match the name and label filters of each Linux job. The reader compares these filters with the workflow commands. It reads no CMake source.
+
+The table covers the Linux release, CPU and sender configurations. The Build summary also includes registrations unique to other platforms and tests from other runners. The native release lane uses `ctest --preset release`. The [local gates](#local-test-selection) select tests that need a device or a real model.
+
+<!-- BEGIN generated reach tests -->
+| CTest Entry | Job, Lane or Local Gate |
+|---|---|
+| `builder_acp` | Native release |
+| `builder_acp_harness` | Native release |
+| `builder_agent` | Native release |
+| `builder_agent_e2e` | Native release |
+| `builder_agent_py` | Native release |
+| `builder_agent_secret_service` | Build / linux, Native release |
+| `builder_agent_widget` | Native release |
+| `builder_blueprint` | Native release |
+| `builder_catalog` | Native release |
+| `builder_command_server` | Native release |
+| `builder_commands` | Native release |
+| `builder_former_names` | Native release |
+| `builder_loaders` | Native release |
+| `builder_loaders_python` | Native release |
+| `builder_loaders_python_host` | Native release |
+| `builder_mcp` | Native release |
+| `builder_mcp_acceptance` | Native release |
+| `builder_mcp_app` | Native release |
+| `builder_offline_switch` | Native release |
+| `builder_operators` | Native release |
+| `builder_piece_layouts` | Native release |
+| `builder_programs` | Build / sender, Native release |
+| `builder_session` | Native release |
+| `builder_subprocess` | Build / linux, Native release |
+| `builder_text` | Native release |
+| `caliper_agent_settings` | Native release |
+| `caliper_agent_settings_agent` | Native release |
+| `caliper_agent_settings_app` | Native release |
+| `caliper_agent_settings_gpu` | Native release |
+| `caliper_alive` | Native release |
+| `caliper_alive_hub_restart` | Native release |
+| `caliper_alive_run_step` | Native release |
+| `caliper_alive_shot` | Native release |
+| `caliper_api_commands` | Native release |
+| `caliper_api_tests` | Native release |
+| `caliper_app_launch_agent` | Native release |
+| `caliper_app_launch_reply` | Native release |
+| `caliper_app_live_capture` | Native release |
+| `caliper_app_live_controls` | Native release |
+| `caliper_app_live_drop` | Native release |
+| `caliper_app_live_entropy` | Native release |
+| `caliper_app_live_home_keeps` | Native release |
+| `caliper_app_live_second_stream` | Native release |
+| `caliper_app_restore` | Native release |
+| `caliper_app_route` | Native release |
+| `caliper_app_save_close` | Native release |
+| `caliper_app_save_dialog` | Native release |
+| `caliper_app_save_open` | Native release |
+| `caliper_app_session` | Native release |
+| `caliper_app_session_hidden` | Native release |
+| `caliper_approval_cards` | Native release |
+| `caliper_approval_cards_app` | Native release |
+| `caliper_artifact_service_tests` | Native release |
+| `caliper_audio_wire_tests` | Native release |
+| `caliper_audio_wire_tests_gpu` | Native release |
+| `caliper_automatic_launch_acceptance` | Local real model (Linux) |
+| `caliper_blueprint_instrument_session` | Native release |
+| `caliper_blueprint_runtime` | Native release |
+| `caliper_blueprint_runtime_gpu` | Native release |
+| `caliper_blueprint_runtime_gpu_exemplars` | Native release |
+| `caliper_blueprint_runtime_gpu_gallery` | Native release |
+| `caliper_blueprint_runtime_gpu_long` | Native release |
+| `caliper_browser_run_again_acceptance` | Local real model (Linux) |
+| `caliper_browser_session_acceptance` | Local real model (Linux) |
+| `caliper_builder_app` | Native release |
+| `caliper_builder_components` | Native release |
+| `caliper_builder_pane` | Native release |
+| `caliper_builder_pane_gpu` | Native release |
+| `caliper_catalog_providers_tests` | Native release |
+| `caliper_chart_history_acceptance` | Local real model (Linux) |
+| `caliper_chat_pane` | Native release |
+| `caliper_chat_tests` | Native release |
+| `caliper_class_separation_acceptance` | Local real model (Linux) |
+| `caliper_cli_api` | Native release |
+| `caliper_cli_api_elsewhere` | Build / linux, Native release |
+| `caliper_cli_app_hidden` | Native release |
+| `caliper_cli_app_no_renderer` | Native release |
+| `caliper_cli_app_renderer_gl` | Native release |
+| `caliper_cli_bad_option` | Build / linux, Native release |
+| `caliper_cli_build` | Native release |
+| `caliper_cli_build_instruments` | Build / linux, Native release |
+| `caliper_cli_build_operand` | Build / linux, Native release |
+| `caliper_cli_check` | Native release |
+| `caliper_cli_check_build_folder` | Native release |
+| `caliper_cli_check_missing` | Build / linux, Native release |
+| `caliper_cli_demo` | Native release |
+| `caliper_cli_demo_bad_action` | Build / linux, Native release |
+| `caliper_cli_help` | Build / linux, Native release |
+| `caliper_cli_hidden_elsewhere` | Build / linux, Native release |
+| `caliper_cli_info` | Build / linux, Native release |
+| `caliper_cli_install` | Native release |
+| `caliper_cli_install_default` | Native release |
+| `caliper_cli_instruments_needs_folder` | Build / linux, Native release |
+| `caliper_cli_list` | Native release |
+| `caliper_cli_new` | Native release |
+| `caliper_cli_new_builds` | Native release |
+| `caliper_cli_new_reserved` | Build / linux, Native release |
+| `caliper_cli_serve` | Native release |
+| `caliper_cli_serve_operand` | Build / linux, Native release |
+| `caliper_cli_serve_option_elsewhere` | Build / linux, Native release |
+| `caliper_cli_setup_remove_needs_feature` | Build / linux, Native release |
+| `caliper_cli_shot_bad_size` | Build / linux, Native release |
+| `caliper_cli_shot_data_dir` | Native release |
+| `caliper_cli_shot_needs_launch` | Build / linux, Native release |
+| `caliper_cli_shot_no_renderer` | Native release |
+| `caliper_cli_shot_option_elsewhere` | Build / linux, Native release |
+| `caliper_cli_shot_renderer_gl` | Native release |
+| `caliper_cli_shot_temp` | Native release |
+| `caliper_cli_shot_unknown_instrument` | Native release |
+| `caliper_cli_tests` | Build / linux, Native release |
+| `caliper_cli_url_stdin` | Native release |
+| `caliper_cli_workspace_elsewhere` | Build / linux, Native release |
+| `caliper_colormap_exhaustive` | Native release |
+| `caliper_colormaps_tests` | Native release |
+| `caliper_core_exit_tests` | Native release |
+| `caliper_cpp_audio_tests` | Build / sender, Native release |
+| `caliper_cpp_controls_tests` | Build / linux, Build / sender, Native release |
+| `caliper_cpp_install` | Native release |
+| `caliper_cpp_sending_tests` | Build / sender, Native release |
+| `caliper_cpp_tensor_views` | Native release |
+| `caliper_cpp_torch_tests` | DGX Spark |
+| `caliper_cpp_wire_tests` | Build / sender, Native release |
+| `caliper_crash_guard_tests` | Native release |
+| `caliper_dashboard_viewer_acceptance` | Local real model (Linux) |
+| `caliper_demo_run_again_acceptance` | Local real model (Linux) |
+| `caliper_demo_workspace_tests` | Native release |
+| `caliper_device_cuda` | Build / sender, DGX Spark |
+| `caliper_device_cuda_tests` | Build / sender, DGX Spark |
+| `caliper_device_host` | Build / sender, DGX Spark |
+| `caliper_device_names` | Native release |
+| `caliper_device_names_script` | Native release |
+| `caliper_device_refusal_tests` | Build / sender, DGX Spark |
+| `caliper_device_test_adapter` | Build / sender, DGX Spark |
+| `caliper_draw_parity_tests` | Native release |
+| `caliper_embed_tests` | Native release |
+| `caliper_embed_version_example` | Native release |
+| `caliper_export_tests` | Native release |
+| `caliper_finished_stock_acceptance` | Local real model (Linux) |
+| `caliper_finished_stock_early_acceptance` | Local real model (Linux) |
+| `caliper_gfx_cuda_tests` | Build / linux, Build / sender, Native release |
+| `caliper_gfx_draw_tests` | Native release |
+| `caliper_gfx_tests` | Native release |
+| `caliper_gfx_vulkan_tests` | DGX Spark |
+| `caliper_gpu_programs_acceptance` | Local real model (Linux) |
+| `caliper_gpu_skip_tests` | Native release |
+| `caliper_held_locks` | Native release |
+| `caliper_host_names_no_instrument` | Native release |
+| `caliper_hosted_runs_acceptance` | Local real model (Linux) |
+| `caliper_hub_tests` | Native release |
+| `caliper_hub_tests_long` | Native release |
+| `caliper_instrument_acceptance` | Local real model (Linux) |
+| `caliper_instrument_building_acceptance` | Local real model (Linux) |
+| `caliper_instrument_example` | Native release |
+| `caliper_instrument_host_tests` | Native release |
+| `caliper_instrument_process_tests` | Native release |
+| `caliper_instrument_start_tests` | DGX Spark |
+| `caliper_instrument_surface_tests` | DGX Spark |
+| `caliper_instrument_tests` | Build / sender, Native release |
+| `caliper_interp_hover_tests` | Native release |
+| `caliper_interp_piece_contracts` | Native release |
+| `caliper_intervention_limit` | Native release |
+| `caliper_job_events` | Native release |
+| `caliper_jobs_tests` | Native release |
+| `caliper_jobs_tests_long` | Native release |
+| `caliper_launch_stages_py` | Native release |
+| `caliper_layout_tests` | Native release |
+| `caliper_live_camera_tests` | Native release |
+| `caliper_live_catalog_audio_tests` | Native release |
+| `caliper_live_components_tests` | Native release |
+| `caliper_live_posix_tests` | Build / sender, DGX Spark |
+| `caliper_live_wire_tests` | Native release |
+| `caliper_loader_noblueprint` | Native release |
+| `caliper_loading_tests` | Native release |
+| `caliper_login_shell` | Native release |
+| `caliper_m17_demo_acceptance` | Local real model (Linux) |
+| `caliper_machine_budget_tests` | Build / linux, Build / sender, Native release |
+| `caliper_mnist_agent_acceptance` | Local real model (Linux) |
+| `caliper_mnist_cpp_smoke` | Native release |
+| `caliper_mnist_ui_piece_acceptance` | Local real model (Linux) |
+| `caliper_net_tests` | Build / sender, Native release |
+| `caliper_no_image_tests` | DGX Spark |
+| `caliper_node_editor` | Native release |
+| `caliper_node_editor_mnist_acceptance` | Local real model (Linux) |
+| `caliper_pages_tests` | Native release |
+| `caliper_piece_commands_tests` | Native release |
+| `caliper_piece_path_acceptance` | Local real model (Linux) |
+| `caliper_platform_tests` | Build / linux, Native release |
+| `caliper_platform_tests_gpu` | Native release |
+| `caliper_producer_tests` | Build / sender, DGX Spark |
+| `caliper_programmable_graphics_acceptance` | Local real model (Linux) |
+| `caliper_protocol_base_tests` | Native release |
+| `caliper_python_host_services` | Native release |
+| `caliper_recording_tests` | Native release |
+| `caliper_registry` | Native release |
+| `caliper_registry_script` | Native release |
+| `caliper_renderer_tests` | Native release |
+| `caliper_run_controls` | Native release |
+| `caliper_runner` | Native release |
+| `caliper_runs_panel` | Native release |
+| `caliper_runs_panel_shot` | Native release |
+| `caliper_scene_tests` | Native release |
+| `caliper_sdk_install` | Native release |
+| `caliper_sdk_mnist_install` | Native release |
+| `caliper_shell_tests` | Native release |
+| `caliper_shown_programs_tests` | Native release |
+| `caliper_side_by_side_runs` | Native release |
+| `caliper_side_chat` | Native release |
+| `caliper_side_chat_app` | Native release |
+| `caliper_side_chat_gpu` | Native release |
+| `caliper_stores_tests` | Native release |
+| `caliper_system_tests` | Build / linux, Build / sender, Native release |
+| `caliper_tensor_bridge_tests` | Native release |
+| `caliper_test_data_guard` | Native release |
+| `caliper_theme_colors` | Native release |
+| `caliper_theme_colors_script` | Native release |
+| `caliper_thread_stacks` | Build / linux, Native release |
+| `caliper_torch_tests` | DGX Spark |
+| `caliper_ui_sliced_tests` | Native release |
+| `caliper_ui_soak_tests` | Native release |
+| `caliper_ui_soak_tests_long` | Native release |
+| `caliper_ui_tests` | Native release |
+| `caliper_ui_tests_long` | Native release |
+| `caliper_ui_vector_tests` | Native release |
+| `caliper_vulkan_graphics_tests` | DGX Spark |
+| `caliper_vulkan_slot_acceptance` | DGX Spark, Local real model (Linux) |
+| `caliper_wgsl_devices` | DGX Spark |
+| `caliper_wgsl_host` | Build / linux, Native release |
+| `caliper_wgsl_tests` | Build / linux, Native release |
+| `caliper_widget_app` | Native release |
+| `caliper_widget_surface` | Native release |
+| `caliper_widget_surface_agent` | Native release |
+| `caliper_widget_surface_gpu` | Native release |
+| `test_audio_engine` | Native release |
+| `test_ui_audio` | Native release |
+<!-- END generated reach tests -->
+
+### Inventory Update
+
+Use a separate build folder for each configuration because the build options determine the test list. Install the [Linux build dependencies](setup-and-build.md#linux-training-build) and the Python build dependencies from `pyproject.toml`.
+
+Configure the CPU build in a clean checkout without a local `.venv`. CMake can use that folder for extra builder tests. Set `TEST_PYTHON` to the absolute path of the test interpreter outside the checkout. Install `nanobind` in that environment because the CPU job builds the Python modules.
+
+<!-- recipe -->
+```sh
+cmake --preset release-notorch -B build/linux \
+  -DCALIPER_BUILD_PYTHON=ON -DPython_EXECUTABLE="$TEST_PYTHON"
+cmake --preset release-notorch -DCALIPER_TOP_LAYER=compute -DCALIPER_BUILD_PYTHON=ON
+```
+
+For the release build, use the Linux configuration of the [local real-model gate](#local-real-model-gate). Add `-DCALIPER_BUILD_INSTRUMENTS=ON` and set `CALIPER_BUILDER_TEST_PYTHON` to the test interpreter. Keep the Secret Service headers available because CMake needs them for the keyring test.
+
+Run the commands below from the repository root. The inventory command reads `ctest --show-only=json-v1`. It compares the compilation databases to identify local test sources that the CPU build omits. Without `--write`, it compares the configured tree with the saved list.
+
+<!-- recipe -->
+```sh
+python tools/ci/check_reach.py inventory build/linux --profile linux --write
+python tools/ci/check_reach.py inventory cmake-build-notorch --profile sender --write
+python tools/ci/check_reach.py inventory cmake-build-release --profile release --cpu-build build/linux --write
+python tools/docs/bound_tables.py --write
+python tools/docs/bound_tables.py --check --base origin/main
+```
+
 ## Local Test Selection
 
-The [reach table](ci.md#reach-of-checks) names the local gate for each test that needs a device or a package. Use a separate data folder for each run. For a GPU skip, repeat the named CTest entry on that platform with `CALIPER_REQUIRE_GPU=1`. Check the JUnit result for a pass.
+The [CTest table](#ctest-selection) names the local gate for each test that needs a device or a package. Use a separate data folder for each run. For a GPU skip, repeat the named CTest entry on that platform with `CALIPER_REQUIRE_GPU=1`. Check the JUnit result for a pass.
 
 On the DGX Spark, enable CUDA, Vulkan and `CALIPER_TEST_VULKAN_CUDA`. Set `CALIPER_ACCEPTANCE_PYTHON` to the test Python. Run `ctest --test-dir BUILD -L '^(spark|device)$' --no-tests=error --output-on-failure`. This gate includes the live reader, producer, [kernel comparison](#kernel-comparison-on-the-gpu), instrument surface, Vulkan and [device adapter](#device-adapter-conformance) suites. With CUDA LibTorch, it also checks the instrument adapter, C++ streams and slot reader. On the Mac, set `CALIPER_PACKAGED_STAGED` to the staged app folder and use `-L '^packaged$'` for the package tests.
 
@@ -366,7 +641,7 @@ The build makes the `hello_world` instrument and `throwing_instrument` first, be
 
 The suite runs on the backend that the platform offers:
 
-- Metal runs on macOS when a Metal device is present. It also covers the device paths, built from raw `MTLBuffer` allocations: the compute path for `f32` with a lookup table, the blit path for `u8`, stream-ordered updates, and imported allocations.
+- Metal runs on macOS when a Metal device is present. It also covers the device paths, built from raw `MTLBuffer` allocations: the compute path for `f32` with a lookup table and for `u8` with 1 to 3 channels, the blit path for `u8` with 4 channels, stream-ordered updates, and imported allocations.
 - Vulkan runs on Windows and Linux with the CPU-staged path. Cases that need CUDA hardware run only when a CUDA device is present. They cover direct updates, `alloc_shared` and imported allocations on both platforms. The Windows cases add the buffer path. The Linux cases hold a CUDA stream until the test opens it, thus they prove that no call waits for the stream, and they check the copy counters.
 
 A change of the Vulkan code on Linux also needs one manual run with the Khronos validation layer. No CTest entry starts it. Set `VK_INSTANCE_LAYERS=VK_LAYER_KHRONOS_validation`, `VK_LAYER_VALIDATE_SYNC=1` and `VK_LAYER_ENABLE_MESSAGE_LIMIT=false`, because the layer otherwise hides each message after its tenth report. Then run `caliper_gfx_tests -tc="gfx/Vulkan*,gfx/Linux*"`. Compare each message with the [known false messages](platform-and-memory.md#messages-of-the-validation-layer). Each other message is a fault.
@@ -481,7 +756,8 @@ Caliper App also uses the background activation policy with `--hidden` or `CALIP
 
 `caliper_live_posix_tests` starts a separate producer and uses the shared-memory reader on macOS and Linux.
 It checks discovery, slot claims, view replacement, detach and cleanup after producer death.
-It also checks malformed layouts and Linux allocation failure. On Linux it checks that a held producer lock protects a session whose PID has no process, and that a fork child keeps no lock. On macOS the reader uses Metal without a window.
+A viewer holds a frame while the test kills the producer. The viewer then reports the loss, the bytes of the frame stay, and no segment has a name.
+It checks that a token has one producer and one viewer at a time, and that a fork child keeps no lock and no connection. It also checks malformed layouts, the limit of open files and Linux allocation failure. On macOS the reader uses Metal without a window.
 
 `caliper_live_tests` and `caliper_live_views_tests` cover live streaming on macOS only, in one process over an offscreen core. See [Live Streaming](../python/live-streaming.md). Both check the copy counters of [Rendering](../instruments/rendering.md#copy-counters-and-frame-statistics) on every route:
 
@@ -568,7 +844,7 @@ An entry that needs the renderer of the hidden app checks the startup message fo
 | `caliper_app_launch_agent, caliper_app_launch_reply` | A launch from the origin `mcp` or `agent`, through `POST /v0/instruments/{id}/launch` and `app.launch`. A launch over unsaved changes returns `PENDING_APPROVAL`. The test checks both MCP tokens and retrieves the decision with the private connection token. |
 | `caliper_widget_surface, caliper_widget_surface_gpu, caliper_widget_surface_agent, caliper_widget_app` | The inline surface of Caliper AI (`src/app/builder/inline_chat_surface.h`), headless, offscreen, with the real `caliper-agent` on a scripted model, and in the hidden app. The app checks the preview commit, key isolation and exit at the prompt or preview. It also checks the tag of each cause that keeps the agent from its start. The agent entry skips without `CALIPER_BUILDER_TEST_PYTHON`. |
 | `caliper_agent_settings_app` | A change of model revokes the agent’s access in inline chat. The next prompt starts a new agent. This entry needs `CALIPER_BUILDER_TEST_PYTHON`. |
-| `caliper_chat_tests, caliper_side_chat, caliper_side_chat_gpu, caliper_chat_pane, caliper_side_chat_app` | The chat suite checks the names of the chat states without a chat. The side chat suites check agent calls, approvals and access to the API. The hidden app checks the journal, undo, permission files and live sources while the frame thread draws. |
+| `caliper_chat_tests, caliper_side_chat, caliper_side_chat_gpu, caliper_chat_pane, caliper_side_chat_app` | The chat suite checks the names of the chat states without a chat. The side chat suites check agent calls, approvals and access to the API. The hidden app checks the journal, undo, permission files and live sources while the frame thread draws. It also checks the cause that the conversation gives when the app cannot write the API file of the agent. |
 | `caliper_builder_pane, caliper_builder_pane_gpu, caliper_builder_app` | The builder pane runs headless and offscreen with `caliper-builder-shot`. The hidden app checks project changes, browser access and API commands during draw. |
 | `caliper_approval_cards, caliper_approval_cards_app` | The approval cards (`src/app/builder/approval_cards.h`): Approve, Deny (`command.denied`), cancellation, conflict and destructive commands, then the same through the real `caliper-mcp` and `CALIPER_TEST_APPROVALS`. |
 

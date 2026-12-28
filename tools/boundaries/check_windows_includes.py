@@ -68,6 +68,7 @@ MACOS_ONLY = {
     "src/compute/live/live_client.cpp",
     "src/compute/live/discovery.cpp",
     "src/compute/live/live_run.cpp",
+    "src/compute/live/live_socket.cpp",
     "src/compute/live/tests/test_live_posix.cpp",
     "src/runtime/live/live_core.cpp",
     "src/runtime/live/live_attach.cpp",

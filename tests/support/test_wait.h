@@ -57,7 +57,7 @@ void follow_command_job(Json& response, Read read) {
         }
         if (events.empty() || events.back().at("state") == "removed")
             throw std::runtime_error("The command job left the tray before its end arrived.");
-        query = {{"job", job}, {"cursor", page.at("cursor")}, {"follow", true}};
+        query = {{"job", job}, {"cursor", page.at("cursor")}, {"session", page.at("session")}, {"follow", true}};
     }
 }
 

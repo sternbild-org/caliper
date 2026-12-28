@@ -30,6 +30,7 @@ The entry point in `src/app/main.cpp` dispatches Caliper CLI in `src/cli/` and s
 | Folder | CMake Targets | Role |
 |---|---|---|
 | `src/protocol/base/` | `caliper_app_paths`, `caliper_sha256`, `caliper_thread_role` | App paths, hashes and the thread role |
+| `src/protocol/platform/` | `caliper_app_paths`, `caliper_system` | OS implementations of the functions in `base/system_paths.h` and `base/process_info.h`, clocks and memory queries |
 | `src/protocol/net/` | `caliper_wire`, `caliper_sender`, `caliper_net` | Caliper Net codecs, WebSocket client and hub |
 | `src/compute/device/` | `caliper_device` | Device registry, external memory and `host`, `metal` and `cuda` adapters |
 | `src/compute/gfx/` | `caliper_gfx`, `caliper_view_layer` | Graphics interface and backend implementations |
@@ -39,15 +40,15 @@ The entry point in `src/app/main.cpp` dispatches Caliper CLI in `src/cli/` and s
 | `src/core/jobs/`, `src/core/stores/`, `src/core/platform/` | `caliper_jobs`, `caliper_stores`, `caliper_platform`, `caliper_crash_guard`, `caliper_signal_handler` | Jobs, data stores, crash guard and signal handlers |
 | `src/core/runner/`, `src/core/workspace/` | `caliper_runner`, `caliper_workspace_files` | Managed runs and workspace files |
 | `src/gpu/colormaps/`, `src/gpu/shaders/` | `caliper_colormaps`, `caliper_draw`, `caliper_ui_vm` | Color tables and shader programs |
-| `src/runtime/instrument_host/`, `src/runtime/embed/` | `caliper_host_lib`, `libcaliper`, `caliper_embed` | Manifest, negotiation, loader, surface session contract, host services and embedded views |
+| `src/runtime/instrument_host/`, `src/runtime/embed/` | `caliper_host_lib`, `libcaliper`, `caliper_embed` | Manifest, negotiation, loader, surface session contract, host services, embedded views and the slot image in `slot_image.h` |
 | `src/runtime/instrument_process/` | `caliper-instrument-host`, `caliper_process_services`, `caliper_surface` | Separate instrument process, shared surfaces for Metal and Vulkan, and service proxies |
 | `src/runtime/scene/`, `src/runtime/draw/` | `caliper_label_layout`, `caliper_scene`, `caliper_draw`, `caliper_draw_host` | Scene tree, cameras, the camera click rule, labels, picks and piece draws |
-| `src/runtime/renderer/` | `caliper_metal_backend`, `caliper_vulkan_backend`, `caliper_view_layer` | Metal, Vulkan and WebGPU renderers |
+| `src/runtime/renderer/` | `caliper_metal_backend`, `caliper_vulkan_backend`, `caliper_view_layer`, `caliper_tensor_extent` | Metal, Vulkan and WebGPU renderers, native backend selection in `renderer_factory.h` and tensor spans in `tensor_extent.h` |
 | `src/runtime/live/` | `libcaliper`, `caliper-viewer`, `caliper_blueprint_runtime`, `caliper_view_layer` | Live sources, views, scene viewports and Caliper Viewer |
 | `src/runtime/tensor_bridge/`, `src/runtime/audio/` | `caliper_tensor_bridge`, `caliper_audio_engine` | Tensor transfer and audio |
 | `src/runtime/catalog_providers/` | `caliper_catalog_providers` | Live views, OS feeds and metrics |
 | `src/runtime/blueprint_runtime/` | `caliper_blueprint_runtime`, `caliper-blueprint-shot` | Native blueprint pages and captures |
-| `src/runtime/interface_engine/` | `caliper_ui_vm`, `caliper_ui_vector`, `caliper_ui_imgui` | Luau pieces and draw commands |
+| `src/runtime/interface_engine/` | `caliper_ui_vm`, `caliper_ui_vector`, `caliper_ui_imgui` | Luau pieces, draw commands and the shared selection snapshot in `pick_mask.h` |
 | `src/runtime/ui/` | `caliper_sternbild_ui` | Theme, fonts, dock layout, shared marks, and the tab row, page bar and run item of a window |
 | `src/runtime/loading/` | `caliper`, `caliper_blueprint_runtime`, `caliper_page_runtime` | Load progress, run status and page covers |
 | `src/cli/` | `caliper_cli_setup`, `caliper_cli` | Command line, setup and demos |
@@ -60,9 +61,12 @@ The hub in `src/protocol/net/` separates lifecycle, flow control, producer sessi
 
 In `src/compute/producer/`, `producer_declarations.inc` checks program and piece declarations. The runtime in `producer_runtime.inc` owns device resources and runs the programs.
 
+The producer C interface and device storage share the element types and rank limit in `src/compute/device/tensor_layout.h`.
+On Windows, `src/compute/device/platform/handle_win.h` defines the owner of a shared handle. Vulkan export functions stay in `src/compute/gfx/platform/vulkan_win32.cpp`.
+
 The graphics interface in `src/compute/gfx/gfx.h` has Metal, Vulkan, CUDA, WebGPU and recording backends. The CUDA backend in `src/compute/gfx/cuda_backend.cpp` runs compute programs only. For example, `src/compute/gfx/webgpu_backend.cpp` implements the backend for the browser. The renderer that uses it is `src/runtime/renderer/webgpu_renderer.cpp`. The CUDA adapter in `src/compute/device/cuda/` owns the driver table, registered storage, image kernels and the NVRTC loader for GPU programs.
 
-The model runner in `src/core/runner/` uses child processes from `src/core/platform/`. The platform code supplies OS feeds and queries devices through the adapter registry.
+The model runner in `src/core/runner/` uses child processes from `src/core/platform/`. The platform code supplies OS feeds and queries devices through the adapter registry. The subprocess interface in `process_control.h` lets `JobControl` in `src/core/jobs/` interrupt a child process.
 
 The five interfaces under `sdk/` have separate source roots. Caliper SDK and Caliper C++ each supply a header named `caliper/caliper.hpp`. The CMake target selects the include root. The C headers for embedded views use a separate root from the instrument headers.
 
@@ -74,6 +78,9 @@ The five interfaces under `sdk/` have separate source roots. Caliper SDK and Cal
 | C interface for views | `sdk/c/` | `embed.h`, `live.h`, `live_views.h` and `live_net.h` under `sdk/c/include/caliper/` | `libcaliper`, `caliper_embed` |
 | Caliper Py | `sdk/python/` | `sdk/python/caliper/` and the native sources in `sdk/python/src/` | `_native`, `_live`, `_netio`, `_producer` |
 | Caliper JS | `sdk/js/` | `sdk/js/index.ts` and the custom elements | Browser bundles |
+
+The component `src/runtime/blueprint_runtime/blueprint_scene_shot.h` draws entity scenes for panel requests and blueprint checks.
+It keeps no state between calls. Each caller owns its canvas and result.
 
 ### Builder Pane
 
@@ -94,7 +101,11 @@ In `src/app/builder/`, `builder_port.h` defines how the pane reads the document 
 
 `builder_items.cpp` records the item rectangles for the page bar, pane and graph. Each draw pass clears its own items.
 
+`builder_inputs.cpp` keeps the command origin, history and last error. It returns each reply with its edit plan in submission order.
+
 `builder_selection.cpp` tracks the selected row, column and focus. It maps proposed names to blueprint sources after an edit.
+
+`builder_piece_list.cpp` requests a workspace scan and discards replies for older files. The result revision changes only when the rows change.
 
 `builder_pane_pieces.cpp` submits piece commands and reports a source or a workspace change to the dialog.
 
@@ -124,17 +135,21 @@ In `src/app/builder/`, `builder_port.h` defines how the pane reads the document 
 
 `builder_graph_view.cpp` owns the node editor and shares one live snapshot between the mode bar and graph.
 
+`builder_page_bar.cpp` draws the full or compact page bar. It reports each action to the pane and supplies the refusal item for the status bar.
+
 `builder_palette.cpp` draws the source and primitive lists and reports choices, presses and prompt requests to the pane.
 
 `builder_inspector.cpp` draws panel, source and blueprint properties. It owns the hooks for inline prompts and sends property edits through the pane.
 
 `builder_text_strip.cpp` draws the blueprint text and its diagnostics. The pane handles edit gestures and clears the scroll request after the strip uses it.
 
-`builder_pane_draw.cpp` owns the layout rule, chat callback and appearance of each frame. It draws the canvas, columns, text strip and overlays in order.
+`builder_pane_draw.cpp` owns the layout rule, chat callback and appearance of each frame. The view shares the frame with the pane through `builder_pane_internal.h`.
+
+`builder_pane.cpp` reads the published document and routes command replies to the components. It draws the canvas, columns, text strip and overlays in order.
 
 ### Node Editor Module
 
-In `src/app/builder/`, `builder_pane_draw.cpp` draws the pane and supplies input to the node editor. The methods in `builder_graph.cpp` apply edits and live commands.
+In `src/app/builder/`, `builder_pane.cpp` supplies input to the node editor. It applies edit plans from `builder_graph.cpp` and live commands from `builder_graph_live.cpp`.
 
 The node editor (`src/app/builder/node_editor_*.cpp`) shows the open blueprint as a graph in Build mode. It reads `OpenBlueprint` from the session and sends every change through `BuilderPort`. It never reads the internals of `src/runtime/blueprint_runtime/`, `ui_imgui.cpp` or `blueprint_page.cpp`. Its only live hook is the read-only `BuilderPort::live_snapshot()`. [Node Editor](../builder/node-editor.md) describes the feature for users.
 
@@ -195,6 +210,12 @@ The headers in `src/runtime/interface_engine/` separate frame data from the draw
 
 `ui_canvas_library` registers the canvas functions. They draw paths, place marks and process gestures on the active surface.
 
+`ui_draw_surface` keeps the input and the last hit for the vector surface of a canvas, plot or scene.
+
+`ui_imgui_plot` sets the plot style and restores the input map after a gesture.
+
+`ui_imgui_scene` keeps the viewport and the fallback camera for a scene. It counts the bytes that the provider copies.
+
 `ui_pick_value` compares pick keys and converts pick records to and from JSON.
 
 `ui_number_format` checks the conversion type and syntax of numeric formats.
@@ -220,6 +241,20 @@ The headers in `src/runtime/interface_engine/` separate frame data from the draw
 `ui_vm` owns the Luau state and runs the draw function of one piece. Each new draw resets the frame data. A resumed slice keeps it.
 
 `ui_pick_writes` updates the key spaces of one VM and combines implicit hover writes for each space.
+
+`ui_imgui` coordinates the widgets and draw surfaces of a piece. The backend keeps the last mark until the caller reads it.
+
+`ui_imgui_flow` keeps the layout of rows and columns. The draw and the memory estimate use the same text wrap rule.
+
+`ui_imgui_field_row` keeps each open field row and the input state of the last track. Labels and values share one text layout.
+
+`ui_imgui_sliders` draws number tracks and ranges. Integer and floating-point sliders share the track layout.
+
+`ui_imgui_area` orders child windows and collects link reads and writes for each area.
+
+`ui_imgui_table` keeps the open tables of the piece. Each table restores its own style and scroll region.
+
+`ui_imgui_images` draws image buttons and identifies the texel under the pointer. The canvas uses the same draw functions.
 
 `ui_point_source` decodes coordinates, colors and sizes for point plots. `ui_theme_values` resolves the theme colors and metrics for a piece. `ui_imgui_plot3d` owns the 3-D plot context and tracks pointer presses. `ui_imgui_canvas` keeps the canvas bounds, clip rectangle and image count. `ui_text_regions` assigns text regions to windows and surfaces and tracks scroll depth. `ui_imgui_controls` draws the value controls and shares the item strip between tabs and segments.
 

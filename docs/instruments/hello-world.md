@@ -19,6 +19,7 @@ flowchart LR
 
 The complete **Hello World** instrument lives in `examples/hello_world/`, installs under `share/caliper-sdk/examples/hello_world/` in Caliper SDK, and serves as the embedded template for `caliper new`:
 
+<!-- output: Annotated tree listing of examples/hello_world/. -->
 ```text
 examples/hello_world/
 ├── hello_world.caliper.toml   # manifest: identity and required host services
@@ -82,7 +83,7 @@ The button above the plot illustrates three rules of immediate-mode UI in ImGui:
 
 - **Widgets draw and report together:** `ImGui::Button(...)` draws the button and returns `true` on the single click frame with no callback or event queue:
   ```cpp
-  if (ImGui::Button(playing_ ? "Pause" : "Play")) playing_ = !playing_;
+  --8<-- "examples/hello_world/hello_world.cpp:play"
   ```
 - **Labels derive from state each frame:** One button sets its label from `playing_` and updates on the next frame after a click.
 - **State lives on the instrument class:** Store `playing_` as a member of `HelloWorldInstrument`, not as a function-local `static`.
@@ -90,13 +91,14 @@ The button above the plot illustrates three rules of immediate-mode UI in ImGui:
 Because `f.time_sec` advances continuously, Hello World keeps its own `phase_` member and adds `f.delta_sec` only while `playing_` is true:
 
 ```cpp
-if (playing_) phase_ += (float)f.delta_sec;
+--8<-- "examples/hello_world/hello_world.cpp:phase"
 ```
 
 ## Build
 
 Build C++ instruments against the installed Caliper SDK in a folder outside the Caliper repository. First build Caliper App and install the package from the checkout ([Installation](../introduction/installation.md)):
 
+<!-- recipe -->
 ```bash
 cmake --preset release
 cmake --build --preset release
@@ -106,6 +108,7 @@ CALIPER="$PWD/cmake-build-release/caliper"
 
 Next copy `examples/hello_world` to a standalone folder and build it:
 
+<!-- recipe -->
 ```bash
 mkdir -p "$HOME/caliper-instruments"
 cp -R examples/hello_world "$HOME/caliper-instruments/hello_world"
@@ -127,6 +130,7 @@ For an ML instrument that links LibTorch, see `examples/mnist/CMakeLists.txt` in
 
 Use `caliper new` to create a fresh instrument project instead of a copy of `examples/hello_world`:
 
+<!-- recipe -->
 ```bash
 # 1. Once, in the Caliper checkout: build Caliper App and install Caliper SDK
 cmake --preset release
@@ -152,6 +156,7 @@ ctest --test-dir build
 
 To skip the landing screen on each restart, set `CALIPER_AUTOLAUNCH`:
 
+<!-- recipe -->
 ```bash
 CALIPER_AUTOLAUNCH=dev.example.my-viewer "$CALIPER" dev build/instruments
 ```
@@ -164,10 +169,12 @@ Inside the Caliper repository, the core build compiles no instruments unless `CA
 
 Run `caliper check` first to validate the manifest and library without a window:
 
+<!-- recipe -->
 ```bash
 "$CALIPER" check build/instruments
 ```
 
+<!-- output: caliper check. -->
 ```text
 READY  ai.caliperapp.hello-world  0.1.0  library  <instrument folder>/build/instruments
 1 of 1 instruments pass the checks
@@ -175,6 +182,7 @@ READY  ai.caliperapp.hello-world  0.1.0  library  <instrument folder>/build/inst
 
 Then start the app with the build folder searched first:
 
+<!-- recipe -->
 ```bash
 "$CALIPER" dev build/instruments
 ```
@@ -244,10 +252,10 @@ A script that calls `caliper.show()` in Caliper Py opens a live session on macOS
 | **Script** | Script name |
 | **Pid** | Process identifier |
 | **Started** | Session start time |
-| **State** | `running`, `starting`, `closing`, `viewed by <pid>`, `protocol v<N>`, `stream`, or `attached` |
+| **State** | `running`, `viewed by <pid>`, `protocol v<N>`, `stream`, or `attached` |
 | **Views** | Names of views the script published |
 
-Only `running`, `starting`, and `stream` rows attach. Caliper App removes stale session files from killed scripts on the next listing. Attachment opens the live page while the script runs. Click **Detach** to detach while training continues. When the script exits, views retain their last frames and the bar shows `SESSION ENDED`. `CALIPER_AUTOATTACH=<pid>` and `CALIPER_HOME_AFTER=<seconds>` automate attachment and Home return for screenshots and headless tests.
+Only `running` and `stream` rows attach. Caliper App removes stale session files from killed scripts on the next listing. Attachment opens the live page while the script runs. Click **Detach** to detach while training continues. When the script exits, views retain their last frames and the bar shows `SESSION ENDED`, or `SESSION LOST` after a crash or a kill. `CALIPER_AUTOATTACH=<pid>` and `CALIPER_HOME_AFTER=<seconds>` automate attachment and Home return for screenshots and headless tests.
 
 ### Jobs and Window Layout
 

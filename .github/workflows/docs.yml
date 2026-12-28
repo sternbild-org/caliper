@@ -31,7 +31,8 @@ jobs:
       filter: >-
         site/** .github/actions/site-build/** docs/** docs-theme/** mkdocs.yml *.md registry/**
         sdk/** src/** examples/** web/** tools/** tests/commands/tools/** tests/commands/wgsl_host/**
-        pyproject.toml .gitmodules third_party/* cmake/** CMakeLists.txt
+        pyproject.toml .gitmodules third_party/* cmake/** CMakeLists.txt CMakePresets.json
+        tests/** .github/actions/**
         .github/pull_request_template.md .github/workflows/**
         .github/actions/docs-build/** .github/actions/pip-cache/**
 
@@ -52,7 +53,7 @@ jobs:
       # Fails when any generated reference page drifts from its source definitions.
       - run: python tools/docs/generate_piece_reference.py --check
       - run: python tools/registry/registry.py --check
-      - name: Check Bound Tables
+      - name: Check Bound Tables and Examples
         env:
           # Each review event names its own base commit. Manual runs use the default branch.
           BASE: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.event.repository.default_branch }}
@@ -64,6 +65,7 @@ jobs:
             BASE=$(git rev-parse FETCH_HEAD)
           fi
           python tools/docs/bound_tables.py --check --base "$BASE"
+          python tools/docs/bound_examples.py --check --base "$BASE"
       # Fails on broken links/anchors, stale repository paths, or unknown commands, CLI subcommands,
       # or Python symbols across docs, AGENTS.md, CONTRIBUTING.md and README.md.
       - run: python tools/docs/check_doc_references.py
