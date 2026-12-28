@@ -86,6 +86,7 @@ dump
 # Python package build outputs, the local venv and recordings (caliper-python)
 dist/
 .venv/
+.docs-venv/
 __pycache__/
 *.pyc
 .pytest_cache/
