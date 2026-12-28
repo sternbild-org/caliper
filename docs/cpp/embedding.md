@@ -72,12 +72,12 @@ their build folder. An installed copy needs an rpath that reaches
 
 `caliper/embed.h` carries the version of the header you compiled against.
 The loaded library reports its version through `caliper_embed_api_version()`.
-Call `check_embed_version(caliper_embed_api_version())` before you create a core.
+Call `check_embed_version()` before you create a core.
 The check prints an error to `stderr` and returns `0` for a different major
 version or an older minor version. If it returns `0`, stop initialization.
 
 ```c
---8<-- "examples/offscreen_canvas/version.c"
+--8<-- "examples/offscreen_canvas/version.c:check"
 ```
 
 The encoding and the rule are in [Versions](embedding-api.md#versions).

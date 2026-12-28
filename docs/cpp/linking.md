@@ -67,10 +67,10 @@ macOS and Windows handle shared library lookup and minimum OS versions different
 Check the loaded library version before you create a core. `CALIPER_EMBED_VERSION` encodes the header version at compile time as `(major << 16) | (minor << 8) | patch`. `caliper_embed_api_version()` returns the version that the loaded library implements. That call needs no live core and runs on any thread.
 
 ```c
---8<-- "examples/offscreen_canvas/version.c"
+--8<-- "examples/offscreen_canvas/version.c:check"
 ```
 
-Call `check_embed_version(caliper_embed_api_version())` before you create the core. Refuse any library with a different major version or a lower minor version. Every struct passed across `embed.h` starts with `struct_size`. The core rejects any smaller `struct_size` and never reads past the caller's struct.
+Call `check_embed_version()` before you create the core. Refuse any library with a different major version or a lower minor version. Every struct passed across `embed.h` starts with `struct_size`. The core rejects any smaller `struct_size` and never reads past the caller's struct.
 
 ## Torch-Free Build
 

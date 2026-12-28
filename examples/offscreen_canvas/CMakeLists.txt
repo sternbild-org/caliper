@@ -16,6 +16,7 @@ target_link_libraries(my_embedder PRIVATE caliper::embed)
 # --8<-- [end:target]
 
 add_executable(embed_version_tests tests/test_version.c version.c)
-target_link_libraries(embed_version_tests PRIVATE caliper::embed)
+# The test supplies the version function and needs only the public headers.
+target_include_directories(embed_version_tests PRIVATE "$<TARGET_PROPERTY:caliper::embed,INTERFACE_INCLUDE_DIRECTORIES>")
 add_test(NAME caliper_embed_version_example COMMAND embed_version_tests)
 set_tests_properties(caliper_embed_version_example PROPERTIES LABELS "embed" TIMEOUT 0)
