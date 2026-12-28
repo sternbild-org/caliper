@@ -13,8 +13,15 @@ from caliper._env_gen import CALIPER_NETIO
 def test_first_run_publishes_the_mean_square_of_the_displayed_weights():
     script = Path(__file__).resolve().parents[3] / "examples/python/first_run.py"
     run = runpy.run_path(str(script))["run"]
-    with patch("caliper.show", autospec=True) as show, patch("caliper.series", autospec=True) as series:
-        run(torch.tensor([[1.0, -1.0]]), [0])
+    with (
+        patch("caliper.show", autospec=True) as show,
+        patch("caliper.series", autospec=True) as series,
+        patch("caliper.spin"),
+        patch("torch.randn", return_value=torch.tensor([[1.0, -1.0]])),
+        patch.dict(run.__globals__, range=lambda count: [0]),
+        patch("time.sleep"),
+    ):
+        run()
 
     (weights,) = show.call_args.args
     show.assert_called_once_with(weights, name="weights")

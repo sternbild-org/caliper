@@ -21,7 +21,7 @@ class WebQuickstartTest(unittest.TestCase):
         run = runpy.run_path(str(script))["run"]
         server = None
 
-        def steps():
+        def steps(count):
             nonlocal server
             server = _net.current_server()
             yield 0
@@ -29,8 +29,8 @@ class WebQuickstartTest(unittest.TestCase):
 
         with tempfile.TemporaryDirectory() as data, patch.dict(
             os.environ, {CALIPER_DATA_DIR: data, CALIPER_TEST_RUN: "1", CALIPER_NETIO: "0"}
-        ), redirect_stdout(None):
-            run(steps())
+        ), redirect_stdout(None), patch.dict(run.__globals__, range=steps), patch("time.sleep"):
+            run()
 
         # Close drains the Python sender. The history now has no concurrent writer.
         self.assertIsNotNone(server)

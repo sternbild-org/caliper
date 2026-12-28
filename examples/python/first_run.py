@@ -1,43 +1,35 @@
-"""Publish the weights and their mean square from the training thread."""
+"""Publish the weights and their mean square from the training thread.
 
-import time
-
-
-def update(weights, noise):
-    """Decay the old weights and add a sample of noise.
-
-    >>> update(1.0, 0.0)
-    0.98
-    >>> update(0.0, 1.0)
-    0.05
-    """
-    return 0.98 * weights + 0.05 * noise
+>>> from unittest.mock import MagicMock, patch
+>>> sender, torch = MagicMock(), MagicMock()
+>>> with patch.dict("sys.modules", torch=torch, caliper=sender, time=MagicMock()), patch.dict(run.__globals__, range=lambda count: [0]):
+...     run()
+>>> weights = sender.show.call_args.args[0]
+>>> sender.series.assert_called_once_with(weights.pow(2).mean().detach(), name="loss")
+"""
 
 
-def run(weights, steps):
-    import torch
+def run():
+    # --8<-- [start:script]
+    import time
 
-    import caliper
-
-    for step in steps:
-        weights = update(weights, torch.randn_like(weights))
-        loss = weights.pow(2).mean()
-        caliper.show(weights, name="weights")
-        caliper.series(loss.detach(), name="loss")
-
-
-def demo_steps():
-    # Pace the updates while the reader attaches a viewer.
-    for step in range(200):
-        yield step
-        time.sleep(0.05)
-
-
-if __name__ == "__main__":
     import torch
 
     import caliper
 
     device = "mps" if torch.backends.mps.is_available() else ("cuda" if torch.cuda.is_available() else "cpu")
-    run(torch.randn(32, 32, device=device), demo_steps())
+    weights = torch.randn(32, 32, device=device)
+
+    for step in range(200):
+        weights = 0.98 * weights + 0.05 * torch.randn_like(weights)
+        loss = weights.pow(2).mean()
+        caliper.show(weights, name="weights")
+        caliper.series(loss.detach(), name="loss")
+        time.sleep(0.05)
+
     caliper.spin(3.0)
+    # --8<-- [end:script]
+
+
+if __name__ == "__main__":
+    run()
