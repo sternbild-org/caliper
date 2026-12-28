@@ -67,17 +67,10 @@ TEST_CASE("CUDA views copy on the caller thread unless a supported local session
     check({1, 2, 3, 4}, {0, 1});
     CHECK(trace->host_reads.load() == 1);
 
-    // Token-only sessions cannot admit a CUDA reader, so they keep the host route.
-    caliper::LocalOptions local;
-    local.write_session_file = false;
-    session.open_local(local);
-    REQUIRE(emit());
-    CHECK(trace->host_reads.load() == 2);
-    CHECK(trace->begins.load() == 0);
-    CHECK(trace->addresses[0] == 0);
-    check({11, 12, 13, 14}, {1, 1});
     if (auto folder = mapped_slot_folder(xy.get_device()); !folder.empty()) {
-        local.write_session_file = true;
+        // A session without a record also gives its slots to a CUDA reader.
+        caliper::LocalOptions local;
+        local.write_session_file = false;
         local.data_dir = std::move(folder);
         session.open_local(local);
         REQUIRE(emit());
@@ -85,7 +78,7 @@ TEST_CASE("CUDA views copy on the caller thread unless a supported local session
         for (auto address : trace->addresses) CHECK(address != 0);
         // Only the active subscription reads host data, after the event.
         check({11, 12, 13, 14}, {1, 1});
-        CHECK(trace->host_reads.load() == 4);
+        CHECK(trace->host_reads.load() == 3);
 
         // A generic CUDA label view stages through its own host callback.
         int label_reads = 0;
