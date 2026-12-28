@@ -17,6 +17,7 @@
 #include "compute/gfx/gfx.h"
 #include "compute/device/device_adapter.h"
 #include "compute/device/storage.h"
+#include <compute/programs/piece.h>
 
 #if defined(CALIPER_PRODUCER_HAVE_WGSL)
 #include "compute/wgsl/include/caliper/wgsl.h"

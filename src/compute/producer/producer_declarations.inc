@@ -46,11 +46,11 @@ caliper_producer_status check_desc(const caliper_producer_program_desc* d, calip
             return fail(error, CALIPER_PRODUCER_REFUSED, kOverLimits, "A pixels output is 1 to 2048 pixels on each side.");
     } else if (d->output_kind == CALIPER_PRODUCER_TENSOR) {
         if (d->tensor_ndim < 1 || !d->tensor_shape)
-            return fail(error, CALIPER_PRODUCER_REFUSED, kOverLimits, "A tensor output needs at least 1 axis.");
+            return fail(error, CALIPER_PRODUCER_REFUSED, kOverLimits, caliper_builder::blueprint::kTensorOutputNoAxis);
         uint64_t n = 1;
         for (uint32_t i = 0; i < d->tensor_ndim; ++i) {
             if (d->tensor_shape[i] < 1)
-                return fail(error, CALIPER_PRODUCER_REFUSED, kOverLimits, "Each axis of a tensor output is at least 1.");
+                return fail(error, CALIPER_PRODUCER_REFUSED, kOverLimits, caliper_builder::blueprint::kTensorOutputEmptyAxis);
             const uint64_t axis = uint64_t(d->tensor_shape[i]);
             if (axis > UINT32_MAX / n)
                 return fail(error, CALIPER_PRODUCER_REFUSED, kOverLimits,
@@ -269,7 +269,7 @@ caliper_producer_status check_derive_desc(const caliper_producer_derive_desc* d,
             // kResourceCountMax words: four u8 or two u16 elements to a word.
             const uint64_t most = uint64_t(kResourceCountMax) * narrow_per_word(r);
             if (r.count == 0 || r.count > most)
-                return refuse(kBadResource, "The buffer " + id + " has a count outside 1 to " + std::to_string(most) + ".");
+                return refuse(kBadResource, caliper_builder::blueprint::buffer_count_outside(id, most));
             if (r.format || r.texels) return refuse(kBadResource, "The buffer " + id + " has no format or texels.");
         } else if (r.kind == CALIPER_PRODUCER_RESOURCE_TEXTURE) {
             if (r.width == 0 || r.height == 0 || r.width > kTextureSideMax || r.height > kTextureSideMax || r.counted)

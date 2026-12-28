@@ -407,10 +407,10 @@ Verdict check_declaration(const blueprint::Program& p) {
 
     if (o.kind == blueprint::OutputKind::tensor) {
         if (o.shape.empty())
-            return fail(kProgramOverLimits, "A tensor output needs at least 1 axis.", "output.shape");
+            return fail(kProgramOverLimits, blueprint::kTensorOutputNoAxis, "output.shape");
         for (std::int64_t n : o.shape)
             if (n < 1)
-                return fail(kProgramOverLimits, "Each axis of a tensor output is at least 1.", "output.shape");
+                return fail(kProgramOverLimits, blueprint::kTensorOutputEmptyAxis, "output.shape");
         if (!o.panel.empty() || o.entity || o.max_count != 0 || !o.arrays.empty() || o.width != 0 || o.height != 0 ||
             !(o.style == blueprint::GeometryStyle{}))
             return fail(kProgramOutputMismatch,
