@@ -1,4 +1,3 @@
-// Checks parameter replies after consecutive edits and a disconnect.
 import { expect, test } from '@playwright/test';
 import { build } from 'esbuild';
 import { fileURLToPath } from 'node:url';
