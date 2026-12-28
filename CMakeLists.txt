@@ -464,8 +464,11 @@ if(APPLE)
 endif()
 
 # ============================================================================
-# Vulkan renderer backend (Phase 4, Windows only today)
+# Vulkan renderer backend
 # ============================================================================
+# The Windows target below and the Linux renderer use the same ImGui backend.
+set(CALIPER_IMGUI_VULKAN_SOURCE "${THIRD_PARTY_DIR}/imgui/backends/imgui_impl_vulkan.cpp")
+
 # Sibling of the Metal backend: its own static lib holding the Vulkan
 # HostRenderer + the vendored ImGui Vulkan backend (compiled against volk, so
 # no Vulkan SDK / import lib is needed — vulkan-1.dll is loaded at runtime).
@@ -498,7 +501,7 @@ if(WIN32)
 
     add_library(caliper_vulkan_backend STATIC
         src/runtime/renderer/platform/vulkan_renderer_win.cpp
-        ${THIRD_PARTY_DIR}/imgui/backends/imgui_impl_vulkan.cpp
+        ${CALIPER_IMGUI_VULKAN_SOURCE}
     )
     add_dependencies(caliper_vulkan_backend caliper_shaders)
     target_include_directories(caliper_vulkan_backend PRIVATE
@@ -538,10 +541,15 @@ set(CALIPER_LIVE_SOURCES
     src/runtime/live/live_controls.cpp
     src/runtime/live/live_programs.cpp
     src/runtime/live/stream_url.cpp)
+# The Linux renderer adds these sources from a different CMake directory.
+set(CALIPER_LIVE_ATTACH_SOURCES
+    "${CMAKE_CURRENT_SOURCE_DIR}/src/runtime/live/live_attach.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/src/runtime/live/live_core.cpp")
+set(CALIPER_LIVE_NET_SOURCE "${CMAKE_CURRENT_SOURCE_DIR}/src/runtime/live/live_net_source.mm")
 if(APPLE)
     set(CALIPER_LIVE_OBJCXX_SOURCES
         src/runtime/live/platform/live_activity_mac.mm
-        src/runtime/live/live_net_source.mm
+        ${CALIPER_LIVE_NET_SOURCE}
     )
     set_source_files_properties(${CALIPER_LIVE_OBJCXX_SOURCES}
         PROPERTIES COMPILE_OPTIONS "-fobjc-arc")
@@ -550,9 +558,7 @@ if(APPLE)
     # on the mutex annotations of a libc++ that needs it, and a newer libc++ ignores it. A source property
     # reaches only the targets of this directory, thus a source of a target in a subdirectory needs the same
     # two calls in its own CMakeLists.txt.
-    set(CALIPER_THREAD_SAFETY_SOURCES
-        src/runtime/live/live_net_source.mm
-    )
+    set(CALIPER_THREAD_SAFETY_SOURCES ${CALIPER_LIVE_NET_SOURCE})
     if(CMAKE_OBJCXX_COMPILER_ID MATCHES "Clang")
         set_property(SOURCE ${CALIPER_THREAD_SAFETY_SOURCES} APPEND PROPERTY COMPILE_OPTIONS
             "-Wthread-safety" "-Werror=thread-safety")
@@ -560,8 +566,7 @@ if(APPLE)
             "_LIBCPP_ENABLE_THREAD_SAFETY_ANNOTATIONS")
     endif()
     list(APPEND CALIPER_LIVE_SOURCES
-        src/runtime/live/live_attach.cpp
-        src/runtime/live/live_core.cpp
+        ${CALIPER_LIVE_ATTACH_SOURCES}
         src/runtime/live/platform/viewer_mac.cpp
         ${CALIPER_LIVE_OBJCXX_SOURCES}
     )
