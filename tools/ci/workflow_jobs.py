@@ -1,0 +1,85 @@
+"""Read workflow jobs, composite steps and the events that can start each job."""
+
+import re
+from fnmatch import fnmatchcase
+from pathlib import Path
+
+import yaml
+
+
+def declarations(root, sources=None):
+    """Keep the YAML key 'on' and conditions as text, including in local actions."""
+    def load(path):
+        if sources is not None:
+            sources.add(path.relative_to(root))
+        return yaml.load(path.read_text(encoding="utf-8"), Loader=yaml.BaseLoader)
+
+    def expand(steps):
+        for step in steps:
+            if step.get("if") == "false":
+                continue
+            yield step
+            action = step.get("uses", "")
+            if action.startswith("./.github/actions/"):
+                yield from expand(load(root / action / "action.yml")["runs"]["steps"])
+
+    for path in sorted((root / ".github/workflows").glob("*.y*ml")):
+        data = load(path)
+        for name, job in data["jobs"].items():
+            yield (path.relative_to(root), data.get("on", {}), f'{data["name"]} / {name}',
+                   job, list(expand(job.get("steps", []))))
+
+
+def main_push(filters):
+    """A tag-only push does not select the main branch."""
+    if not isinstance(filters, dict):
+        return True
+    if "branches" in filters:
+        selected = False
+        for pattern in filters["branches"]:
+            if fnmatchcase("main", pattern.removeprefix("!")):
+                selected = not pattern.startswith("!")
+        return selected
+    if "branches-ignore" in filters:
+        return not any(fnmatchcase("main", pattern) for pattern in filters["branches-ignore"])
+    return not {"tags", "tags-ignore"}.intersection(filters)
+
+
+def permits(condition, field, value):
+    """Apply literal comparisons in the workflow. Other conditions still depend on the run."""
+    if condition == "false":
+        return False
+    comparison = rf"""\b{re.escape(field)}\s*([!=]=)\s*['"]([^'"]+)['"]"""
+    return any(all((value == target) == (operator == "==")
+                   for operator, target in re.findall(comparison, clause))
+               for clause in condition.split("||"))
+
+
+def stages(jobs):
+    """A reusable workflow receives the event of the job that calls it."""
+    calls = {}
+    records = []
+    for path, triggers, name, job, _ in jobs:
+        if isinstance(triggers, str):
+            triggers = [triggers]
+        if not isinstance(triggers, dict):
+            triggers = dict.fromkeys(triggers)
+        condition = job.get("if", "")
+        events = {event for event in triggers if permits(condition, "github.event_name", event)}
+        if "push" in events:
+            filters = triggers["push"]
+            if isinstance(filters, dict) and "tags" in filters:
+                events.add("tags " + ", ".join(filters["tags"]))
+            if not main_push(filters):
+                events.remove("push")
+        if "uses" in job:
+            calls.setdefault(Path(job["uses"]), set()).update(events)
+        records.append((path, name, events, condition))
+
+    columns = ("pull_request", "merge_group", "push", "workflow_dispatch")
+    yield ("Workflow File", "Job", "Pull Request", "Merge Group", "Push to Main", "Manual", "Other", "Job Condition")
+    for path, name, events, condition in records:
+        if "workflow_call" in events:
+            events.update(event for event in calls.get(path, ()) if permits(condition, "github.event_name", event))
+        yield (path.as_posix(), name, *("yes" if event in events else "" for event in columns),
+               ", ".join(sorted(events.difference(columns))), " ".join(condition.splitlines()))

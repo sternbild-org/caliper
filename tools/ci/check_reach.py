@@ -33,30 +33,13 @@ def tracked(*patterns):
 
 
 def workflows(root=Path("."), sources=None):
-    import yaml
+    from tools.ci.workflow_jobs import declarations
 
-    def commands(steps):
-        for step in steps:
-            if step.get("if") == "false":
-                continue
-            if "run" in step:
-                yield step.get("working-directory", "."), step["run"].replace("\\\n", " ")
-            elif step.get("uses", "").startswith("./.github/actions/"):
-                # A composite action runs in its caller's job, including the packaged install test.
-                action = root / step["uses"] / "action.yml"
-                if sources is not None:
-                    sources.add(action.relative_to(root))
-                yield from commands(yaml.load(action.read_text(), Loader=yaml.BaseLoader)["runs"]["steps"])
-
-    for path in sorted((root / ".github/workflows").glob("*.y*ml")):
-        if sources is not None:
-            sources.add(path.relative_to(root))
-        data = yaml.load(path.read_text(), Loader=yaml.BaseLoader)
-        for job, spec in data["jobs"].items():
-            if spec.get("if") == "false":
-                continue
-            for directory, script in commands(spec.get("steps", [])):
-                yield f'{data["name"]} / {job}', directory, script
+    for _, _, job, spec, steps in declarations(root, sources):
+        if spec.get("if") != "false":
+            for step in steps:
+                if "run" in step:
+                    yield job, step.get("working-directory", "."), step["run"].replace("\\\n", " ")
 
 
 def presets(config, steps):
