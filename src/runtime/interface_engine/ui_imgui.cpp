@@ -285,7 +285,7 @@ void push_unique_capped(std::vector<std::string>& dst, std::string msg, std::siz
 
 }  // namespace
 
-void ImGuiUiBackend::record_text_item(
+void UiTextLayout::record(
     std::string_view text,
     float x0,
     float y0,
@@ -326,7 +326,7 @@ void ImGuiUiBackend::record_text_item(
     text_items_.push_back(std::move(item));
 }
 
-void ImGuiUiBackend::analyze_text_layout(
+void UiTextLayout::analyze(
     std::vector<std::string>& clipped_out,
     std::vector<std::string>& overlap_out) const {
     const float clip_tol = static_cast<float>(limits::kLintTextClipTolerancePx);
@@ -427,6 +427,27 @@ void ImGuiUiBackend::analyze_text_layout(
             }
         }
     }
+}
+
+void ImGuiUiBackend::record_text_item(
+    std::string_view text,
+    float x0,
+    float y0,
+    float x1,
+    float y1,
+    ImVec2 clip_min,
+    ImVec2 clip_max,
+    int region_id,
+    bool check_vertical_clip,
+    bool allow_outside_viewport) {
+    text_layout_.record(text, x0, y0, x1, y1, clip_min, clip_max, region_id, check_vertical_clip,
+                        allow_outside_viewport);
+}
+
+void ImGuiUiBackend::analyze_text_layout(
+    std::vector<std::string>& clipped_out,
+    std::vector<std::string>& overlap_out) const {
+    text_layout_.analyze(clipped_out, overlap_out);
 }
 
 void ImGuiUiBackend::draw_rgba_image(

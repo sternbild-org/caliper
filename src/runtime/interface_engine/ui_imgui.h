@@ -46,21 +46,6 @@ bool draw_ui_foreign_review_card(
     std::vector<UiWidgetRect>* widgets_out = nullptr,
     const std::string& panel_id = {});
 
-struct UiTextItem {
-    std::string text;
-    float x0 = 0.0f;
-    float y0 = 0.0f;
-    float x1 = 0.0f;
-    float y1 = 0.0f;
-    float clip_x0 = 0.0f;
-    float clip_y0 = 0.0f;
-    float clip_x1 = 0.0f;
-    float clip_y1 = 0.0f;
-    int region_id = 0;
-    bool check_vertical_clip = true;
-    bool allow_outside_viewport = false;
-};
-
 struct UiPlot3DView {
     std::string id;
     std::array<float, 4> rect = {};
