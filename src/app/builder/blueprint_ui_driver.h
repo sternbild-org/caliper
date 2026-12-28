@@ -101,7 +101,10 @@
 //                        callback (set_platform_button); with `steps`, in n
 //                        moves, one each frame, instead of 14 (a fraction
 //                        above 1 is points from the item's left or top edge,
-//                        so that a drag of n points moves one point a frame)
+//                        so that a drag of n points moves one point a frame).
+//                        The pointer follows the second and the third item
+//                        until the release, because the page can move them.
+//                        Thus an item that moves with the pointer is no target
 //   release [item fx fy] lets go of a held drag, optionally at a new point
 //   pen ready            waits for a live Digit Canvas replay without a cover
 //   pen live|finished|scrub|off
@@ -847,38 +850,47 @@ public:
             const size_t b = to + 1, c = then + 1;
             const bool legs2 = then < w.size();
             const bool hold = held && !right;
-            const int legs = legs2 ? 2 : 1;
-            if (drag_frame_ == 0) {
-                if (!item_point(page, w[0], fraction(0, to, 0), fraction(0, to, 1), &drag_a_[0], &drag_a_[1]) ||
-                    !item_point(page, w[b], fraction(b, then, 0), fraction(b, then, 1), &drag_b_[0], &drag_b_[1]) ||
-                    (legs2 && !item_point(page, w[c], fraction(c, w.size(), 0), fraction(c, w.size(), 1), &drag_c_[0],
-                                          &drag_c_[1])))
-                    return waits("no builder item " + w[0] + " or " + w[b] + (legs2 ? " or " + w[c] : ""));
-                if (stale) {   // the pointer last seen at the far end; the press at the first item
-                    io.AddMousePosEvent(drag_b_[0], drag_b_[1]);
-                    drag_frame_ = -1;
-                    return;
-                }
-                io.AddMousePosEvent(drag_a_[0], drag_a_[1]);
+            const int moves = steps * (legs2 ? 2 : 1);   // drag_frame_ of the last move
+            const std::string what = w[0] + " to " + w[b] + (legs2 ? " then " + w[c] : "");
+            // The page can move an item during the drag, thus each frame reads the places from the last draw. A point of
+            // the first item stays that of the press, because this item can move with the pointer.
+            const auto place = [&](size_t point, size_t item, size_t item_end) {
+                ImVec2& at = drag_[point];
+                return (drag_frame_ > 0 && w[item] == w[0]) ||
+                       item_point(page, w[item], fraction(item, item_end, 0), fraction(item, item_end, 1), &at.x, &at.y);
+            };
+            if (!place(0, 0, to) || !place(1, b, then) || (legs2 && !place(2, c, w.size()))) {
+                if (drag_frame_ > 0) return void(error_ = "drag " + what + ": target disappeared");
+                return waits("no builder item " + w[0] + " or " + w[b] + (legs2 ? " or " + w[c] : ""));
+            }
+            const ImVec2 end = drag_[legs2 ? 2 : 1];
+            if (drag_frame_ == 0 && stale) {   // the pointer last seen at the far end; the press at the first item
+                io.AddMousePosEvent(drag_[1].x, drag_[1].y);
+                drag_frame_ = -1;
+            } else if (drag_frame_ == -1) {
+                platform_button_(button, true, drag_[0].x, drag_[0].y);
+                drag_frame_ = 1;
+            } else if (drag_frame_ == 0) {
+                io.AddMousePosEvent(drag_[0].x, drag_[0].y);
                 io.AddMouseButtonEvent(button, true);
                 drag_frame_ = 1;
-            } else if (drag_frame_ == -1) {
-                platform_button_(button, true, drag_a_[0], drag_a_[1]);
-                drag_frame_ = 1;
-            } else if (drag_frame_ <= steps * legs) {
-                const bool second = drag_frame_ > steps;   // the leg from the second point to the third
-                const float* from = second ? drag_b_ : drag_a_;
-                const float* to_pt = second ? drag_c_ : drag_b_;
-                const float t = (float)(drag_frame_ - (second ? steps : 0)) / (float)steps;
-                io.AddMousePosEvent(std::round(from[0] + (to_pt[0] - from[0]) * t),
-                                    std::round(from[1] + (to_pt[1] - from[1]) * t));
+            } else if (drag_frame_ <= moves) {
+                const int leg = drag_frame_ > steps;   // 1 from the second point to the third
+                const ImVec2 from = drag_[leg], to_pt = drag_[leg + 1];
+                const float t = (float)(drag_frame_ - leg * steps) / (float)steps;
+                io.AddMousePosEvent(std::round(from.x + (to_pt.x - from.x) * t),
+                                    std::round(from.y + (to_pt.y - from.y) * t));
                 ++drag_frame_;
-            } else if (drag_frame_ == steps * legs + 1) {
+            } else if (io.MousePos.x != end.x || io.MousePos.y != end.y) {
+                waits("the target moves");
+                io.AddMousePosEvent(end.x, end.y);
+                drag_frame_ = moves + 1;
+            } else if (drag_frame_ == moves + 1) {
                 ++drag_frame_;   // one more frame at the target, so the drop's zone is read there
             } else {
                 if (!hold) io.AddMouseButtonEvent(button, false);
-                next(std::string(hold ? "dragged and held " : right ? "dragged with the right button " : "dragged ") +
-                     w[0] + " to " + w[b] + (legs2 ? " then " + w[c] : ""));
+                next(std::string(hold ? "dragged and held " : right ? "dragged with the right button " : "dragged ") + what +
+                     " at " + point_text(end));
             }
             return;
         }
@@ -1772,7 +1784,7 @@ private:
     SavePrompt* save_prompt_ = nullptr;
     std::function<void()> close_;
     std::function<void()> browser_back_;
-    float drag_a_[2] = {0, 0}, drag_b_[2] = {0, 0}, drag_c_[2] = {0, 0};
+    ImVec2 drag_[3];       // the points of a drag in progress
     int drag_frame_ = 0;   // the frame of a drag in progress, 0 before its press
     int idle_frames_ = 0;   // frames in a row without a list or a probe running
     static constexpr int kSettle = 3;   // frames after a step of input
