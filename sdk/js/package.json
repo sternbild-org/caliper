@@ -14,7 +14,7 @@
   "files": ["dist/index.js", "dist/**/*.d.ts", "dist/wasm/"],
   "scripts": {
     "prepack": "python3 ../../tools/package/wasm_views.py",
-    "build": "node build.mjs && tsc -p tsconfig.package.json && esbuild index.ts --bundle --format=esm --target=es2022 --inject:node-dom.mjs --outfile=dist/index.js",
+    "build": "node build.mjs && tsc -p tsconfig.package.json && node build-package.mjs",
     "typecheck": "tsc -p . && tsc -p tests",
     "test": "esbuild tests/*.node.ts --bundle --platform=node --format=esm --outdir=../../build/js/tests --out-extension:.js=.mjs && node --test ../../build/js/tests/*.node.mjs",
     "test:browser": "playwright test"

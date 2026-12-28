@@ -8,7 +8,7 @@ Node can import the module without a DOM. Use a browser to create the elements.
 
 Run `npm ci` at the repository root. Then run `npm run build -w sdk/js`.
 The [app build](setup-and-build.md#caliper-js-bundles) writes four bundles to `build/js/dist/`.
-The same command creates the package in `sdk/js/dist/`.
+The same command creates the `dist/` folder of the package under `sdk/js/`.
 The package uses ES2022 to match the app bundle.
 
 The archive contains `package.json`, `dist/index.js` and the TypeScript declarations for the entry point and its dependencies.
@@ -19,8 +19,14 @@ The notebook widgets and the replay shell use separate app bundles.
 The app build can run without WebAssembly. The archive requires all three files from the
 [WebAssembly build](../web/webgpu-and-renderers.md#package-bundles-and-builds).
 Before you pack the archive, run `python3 tools/package/build_wasm.py` at the repository root.
-The npm `prepack` step checks the files in `sdk/python/caliper/_web/` and copies them to `sdk/js/dist/wasm/`.
-The archive includes `caliper-views-loader.js`, `caliper-views.js` and `caliper-views.wasm` in that folder.
+The npm `prepack` step checks the files in `sdk/python/caliper/_web/`.
+It copies the loader, the JavaScript glue and the WebAssembly binary to `dist/wasm/` in the package.
+
+The package uses the [asset base](../web/browser-elements.md#attributes) from `wasm-base`, the stream origin or the recording folder, in that order.
+If none supplies a base, the element uses `./wasm/` relative to the package module.
+For example, a `ReplaySource` can take bytes with an empty source URL.
+A bundler must keep the three files together in `wasm/` beside the output module or supply an explicit `wasm-base`.
+If the selected loader fails, the element keeps its [renderer fallback](../web/webgpu-and-renderers.md#renderer-selection).
 
 ## Archive Check
 
@@ -32,4 +38,7 @@ Node runs the same file and resolves the package entry point. The script removes
 Use `node tools/package/check-js.mjs --browser` to include the browser check.
 The test in `tests/install/js-package.mjs` uses the Chromium headless shell from the [browser tests](testing.md#views-suite).
 It loads the installed module into a page and checks both element registrations.
+Then `tests/install/js-scene.spec.ts` serves only the temporary project.
+Chromium uses SwiftShader to draw a scene from the installed package without `wasm-base`.
+The test supplies a mesh through the replay frame interface and checks the WebAssembly counters after the draw.
 The `views` job in `.github/workflows/web.yml` runs this command after the workspace tests.

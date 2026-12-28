@@ -34,7 +34,18 @@ try {
   const url = execFileSync(process.execPath, ['consumer.mts'], { cwd: project, encoding: 'utf8' });
   const entry = fileURLToPath(url.trim());
   console.log('Node imported', relative(project, entry));
-  if (process.argv.includes('--browser')) await checkBrowser(entry);
+  if (process.argv.includes('--browser')) {
+    await checkBrowser(entry);
+    // The import map points the static page at the same installed file that Node resolved.
+    const path = relative(project, entry).replaceAll('\\', '/');
+    writeFileSync(join(project, 'index.html'), `<script type="importmap">
+      {"imports":{"@caliper/view":"./${path}"}}
+    </script><body></body>`);
+    execFileSync(join(root, 'node_modules/.bin/playwright'), [
+      'test', '--config', join(root, 'tests/install'), '--project=swiftshader',
+      '--output', join(project, 'results'), 'js-scene.spec.ts',
+    ], options);
+  }
 } finally {
   rmSync(project, { recursive: true, force: true });
 }
