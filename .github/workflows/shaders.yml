@@ -52,6 +52,7 @@ jobs:
             ~/.cargo/registry/index
             ~/.cargo/registry/cache
             tools/shaders/naga-driver/target
+          # The driver source glob omits the shared pack module. A formula change needs a new cache key.
           key: naga-driver-${{ runner.os }}-${{ hashFiles('tools/shaders/naga-driver/Cargo.lock', 'tools/shaders/naga-driver/Cargo.toml', 'tools/shaders/naga-driver/src/**', 'src/compute/wgsl/src/pack.rs') }}
       - name: Build the pinned Naga driver
         run: cargo build --release --locked --manifest-path tools/shaders/naga-driver/Cargo.toml
