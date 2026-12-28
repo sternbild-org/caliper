@@ -128,7 +128,9 @@ Each parameter edit receives one result. Caliper JS sends edits for one paramete
 
 ## `<caliper-replay>`
 
-Static replay shell for a recorded Caliper run (`.calrec`) with no server and no WebSocket. The bundle `web/docs-embed/caliper-replay.js` registers `<caliper-replay>` and `<caliper-view>`, and exports `CaliperReplay`, `defineReplay`, `CaliperView`, and `ReplaySource`. `<caliper-replay>` checks WebGPU availability first and loads the recording and WebAssembly views in parallel. It then renders a transport bar (Play or Pause, Reset, step slider, and step label) above a grid of `<caliper-view>` plates. If WebGPU or the WebAssembly module cannot run, the element displays a notice above the fallback screenshot. It also falls back if any plate fails to start within 30 seconds of visible time. See [Recording Replay](recording-replay.md) for setup and fallback details.
+Static replay shell for a recorded Caliper run (`.calrec`) with no server and no WebSocket. The bundle `web/docs-embed/caliper-replay.js` registers `<caliper-replay>` and `<caliper-view>`, and exports `CaliperReplay`, `defineReplay`, `CaliperView`, and `ReplaySource`. `<caliper-replay>` checks WebGPU availability first and loads the recording and WebAssembly views in parallel. It then renders a transport bar (Play or Pause, Reset, step slider, and step label) above a grid of `<caliper-view>` plates. If WebGPU or the WebAssembly module cannot run, the element displays a notice above the fallback screenshot. It also falls back if any plate fails to start within 30 seconds of visible time.
+
+A view can start before its first snapshot. The plate stays empty until the selected step reaches that snapshot. See [Recording Replay](recording-replay.md) for setup and fallback details.
 
 ### Replay Attributes
 

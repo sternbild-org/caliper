@@ -92,6 +92,7 @@ select:focus-visible, input:focus-visible, button:focus-visible { outline: 1px s
 .plate[hidden], .wasm[hidden], canvas.overlay[hidden] { display: none; }
 .wasm { position: absolute; inset: 0; }
 .wasm.is-pending { visibility: hidden; }
+.before-first-snapshot :is(canvas, .info, .tip) { visibility: hidden; }
 .tip { position: absolute; z-index: 2; pointer-events: none; background: rgba(24, 23, 21, .94); border: 1px solid ${C.rule};
   border-radius: 4px; padding: 4px 7px; font: 11.5px/1.45 ${FONT_MONO}; color: ${C.parchment}; white-space: pre; }
 .msg { position: absolute; inset: 0; z-index: 2; display: flex; align-items: center; justify-content: center; padding: 16px;
@@ -796,6 +797,8 @@ export class CaliperView extends HTMLElement {
   private syncScrubber(): void {
     const p = this.parts;
     const replay = this.client instanceof ReplaySource ? this.client : null;
+    // Before the first sample, no new snapshot replaces the previous picture.
+    p.plate.classList.toggle('before-first-snapshot', !!replay?.beforeFirstSnapshot(this.names[0]));
     const steps = replay?.steps ?? [];
     if (!replay || steps.length <= 1 || this.hasAttribute('no-scrubber')) {
       p.scrub.hidden = true;
