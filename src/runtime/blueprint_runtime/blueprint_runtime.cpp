@@ -17,6 +17,7 @@
 #include "runtime/blueprint_runtime/blueprint_shortcuts.h"
 #include "runtime/blueprint_runtime/blueprint_transport.h"
 #include "runtime/blueprint_runtime/component_kit.h"
+#include "runtime/live/live_views_draw.h"
 #include "runtime/live/live_views_scene.h"   // a scene drawn into a scene panel's rectangle
 #include "runtime/live/live_scene.h"         // the scene view of a panel's entities
 #include "runtime/live/ui_scene_host.h"      // embedded GPU scene viewports inside ui panels
@@ -55,13 +56,6 @@
 #include <cstring>
 #include <limits>
 #include <utility>
-
-// The live views' categorical palette (the scene core's, scene/scene.h) and
-// point sizes (live_views_draw.cpp), so a blueprint panel and a live view share them.
-namespace caliper_live_views {
-using caliper_scene::kPalette;
-float point_size_px(uint64_t n, float scale);
-}  // namespace caliper_live_views
 
 namespace caliper_host {
 

@@ -44,6 +44,7 @@
 // bins), a shift-click clears the selection, a click picks, and hovers go out
 // at most 30 times a second. Selected points draw over the others, which are
 // dimmed. Without a sink a selection stays in the view.
+#include "runtime/live/live_views_draw.h"
 #include "runtime/live/live_views_state.h"
 #include "runtime/live/live_panel_gesture.h"
 
