@@ -1,8 +1,9 @@
 """Exercise registry projections with declarations in a temporary tree."""
 
 import unittest
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
 from tempfile import TemporaryDirectory
+from unittest.mock import patch
 
 from tools.docs.readers import registry
 
@@ -52,6 +53,16 @@ class RegistryTables(unittest.TestCase):
         self.declare("env", "[entries]")
         with self.assertRaises(ValueError):
             registry.read("env EXAMPLE", self.root)
+
+    def test_environment_links_use_forward_slashes_with_windows_paths(self):
+        self.declare("env", """
+            [entries.EXAMPLE_DIR]
+            status = "active"
+            summary = "See [Folder](#folder)."
+        """)
+        with patch.object(registry, "Path", PureWindowsPath):
+            table = registry.read("env EXAMPLE", self.root)
+        self.assertEqual(table.rows, [("EXAMPLE_DIR", "See [Folder](../reference/folders-and-environment.md#folder).")])
 
     def test_selected_settings_keep_declaration_order_across_families(self):
         self.declare("limits", """

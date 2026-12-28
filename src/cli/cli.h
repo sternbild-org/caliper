@@ -6,29 +6,7 @@
 // starting it, so it never shows a window. `shot` draws the app's instrument page
 // into an offscreen canvas (shot.h) and opens no window either.
 //
-//   caliper [--instruments <dir>]... [--url <link|->] [--api [--api-port <n>] [--api-token-file <file>] [--allow-control]] [--hidden]
-//           [--workspace <dir>]               start the app
-//   caliper dev <folder> [--instruments <dir>]... [--url <link|->] [--api [--api-port <n>] [--api-token-file <file>] [--allow-control]]
-//               [--hidden] [--workspace <dir>] start the app, <folder> searched first
-//   caliper list [--instruments <dir>]... [--workspace <dir>]
-//                                             list the instruments in search order
-//   caliper check <folder>                    run the pre-load checks on <folder>
-//   caliper install <folder>                  check, then copy into the user folder
-//   caliper new <name> [<dir>]                create an instrument from a template
-//   caliper build <folder>                    configure and build it, then check it
-//   caliper info                              print versions and served services
-//   caliper shot [--instruments <dir>]... --launch <id> [--size <W>x<H>]
-//                [--frames <N>] --out <file.png> [--api [--api-port <n>] [--api-token-file <file>] [--allow-control]]
-//                [--workspace <dir>]          write the instrument page as a PNG
-//   caliper serve [--port <n>] [--token-file <file>] [--assets <dir>]
-//                                             run the hub of wire protocol v3
-//   caliper setup [<feature>...] [--list] [--python] [--json]
-//   caliper setup --remove <feature>...
-//                                             manage optional Python features
-//   caliper demo [list | install <id> | update [<id>] | remove <id>]
-//                [--accept-license] [--no-models] [--json]
-//                                             manage built-in and external demos
-//   caliper --help                            print the usage
+// The usage text comes from registry/cli.toml.
 //
 // `--instruments <dir>` (or `--instruments=<dir>`) adds a development folder to the
 // search, before CALIPER_INSTRUMENT_PATH and the installed folders; it may be
@@ -85,6 +63,7 @@
 // needs the renderer, so only its parsing is here and main() runs it
 // (run_shot in shot.h).
 // ============================================================================
+#include "cli/usage_gen.h"
 #include "protocol/env_gen.h"
 #include "runtime/instrument_host/instrument_loader.h"
 #include "core/names_gen.h"
@@ -138,28 +117,7 @@ struct CommandLine {
 };
 
 inline const char* usage_text() {
-    return "usage: caliper [--instruments <dir>]... [--url <link|->] [--api [--api-port <n>] [--api-token-file <file>] [--allow-control]] [--hidden]\n"
-           "               [--workspace <dir>]\n"
-           "       caliper dev <folder> [--instruments <dir>]... [--url <link|->] [--api [--api-port <n>] [--api-token-file <file>] [--allow-control]]\n"
-           "                   [--hidden] [--workspace <dir>]\n"
-           "       caliper list [--instruments <dir>]... [--workspace <dir>]\n"
-           "       caliper check <folder>\n"
-           "       caliper install <folder>\n"
-           "       caliper new <name> [<dir>]\n"
-           "       caliper build <folder>\n"
-           "       caliper info\n"
-           "       caliper shot [--instruments <dir>]... --launch <id> [--size <W>x<H>]\n"
-           "                    [--frames <N>] --out <file.png> [--api [--api-port <n>] [--api-token-file <file>] [--allow-control]]\n"
-           "                    [--workspace <dir>]\n"
-           "       caliper serve [--port <n>] [--token-file <file>] [--assets <dir>] [--allow-control]\n"
-           "       caliper setup [<feature>...] [--list] [--python] [--json]\n"
-           "       caliper setup --remove <feature>...\n"
-           "       caliper demo [list | install <id> | update [<id>] | remove <id>] [--accept-license] [--no-models] [--json]\n"
-#ifdef CALIPER_WITH_BUILDER
-           "       caliper <group> <verb> [--help] [--input-json <object>] [--async] [--api-token-file <file>]\n"
-#endif
-           "       caliper --help\n"
-           "       --url - reads one stream link from non-interactive stdin.\n";
+    return kUsageText;
 }
 
 namespace cli_detail {
