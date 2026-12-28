@@ -28,8 +28,7 @@ public:
     // adapter maps them. The stream adapter checks the caller's device when a read starts.
     StreamSource(std::unique_ptr<SessionConnection> connection, std::shared_ptr<void> control,
                  caliper::device::DeviceAdapter& streams)
-        : ShmSource(std::move(connection), std::move(control), *caliper::device::find(CALIPER_DEV_CPU), {}, true),
-          streams_(streams) {}
+        : ShmSource(std::move(connection), std::move(control), *caliper::device::find(CALIPER_DEV_CPU), {}, &streams) {}
 
     std::unique_ptr<Read> read_slot(uint64_t key, uint64_t after, void* stream,
                                     const StreamSubmit& submit, std::string* error) override {
@@ -50,10 +49,10 @@ public:
         segment.memory.owner = std::move(claim);
         segment.data = segment.host_pointer = segment.memory.handle;
         segment.bytes = slot.segment_bytes;
-        return streams_.read(segment, {{}, stream, [&](const auto& input, void* queue) {
+        return control_.streams()->read(segment, {{}, stream, [&](const auto& input, void* queue) {
             slot.device = input.index;
             return submit(slot, queue);
-        }, [admission = admission_] { return admission->held(); }}, message);
+        }, [admission = control_.admission()] { return admission->held(); }}, message);
     }
 
 private:
@@ -64,7 +63,7 @@ private:
         };
         Mapped* m = find(key);
         if (!m || m->layout.slot_count == 1) return fail("This view cannot supply a stream slot.");
-        if (!admitted()) return fail("The stream source lost its connection.");
+        if (!control_.admitted()) return fail("The stream source lost its connection.");
         auto* h = m->hdr;
         const uint32_t s = load_seqcst(&h->published_slot);
         const uint32_t old = load_seqcst(&h->viewer_reading_slot);
@@ -79,7 +78,7 @@ private:
             return fail(caliper_live::kClaimsBusy);
         if (held) return fail("The published stream slot already has a reader claim.");
 
-        std::unique_ptr<Claim> claim(new Claim{admission_, m->mapping, s});
+        std::unique_ptr<Claim> claim(new Claim{control_.admission(), m->mapping, s});
         // Writers load reading before previous. Never reverse this transfer,
         // even when a concurrent publish invalidates the provisional claim.
         if (old != CALIPER_LIVE_SLOT_NONE) store_seqcst(&h->viewer_prev_slot, old);
@@ -105,8 +104,6 @@ private:
         out->stats = {snap.stats, (size_t)snap.stats_count * sizeof(float)};
         return claim;
     }
-
-    caliper::device::DeviceAdapter& streams_;
 };
 
 }  // namespace

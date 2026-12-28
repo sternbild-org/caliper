@@ -40,13 +40,16 @@ struct Admission {
     bool held() const { return connection->held(); }
 };
 
-class ShmSource : public Source {
+// The session as one viewer sees it: the identity of the session and its producer, the
+// admission of the viewer, the mode of its reads and its heartbeat. Of the viewer, only this
+// class writes a word of the control. The reader thread makes each call.
+class ReaderControl {
 public:
-    // `stream`: the source supplies each snapshot through read_slot().
-    ShmSource(std::unique_ptr<SessionConnection> connection, std::shared_ptr<void> control,
-              caliper::device::DeviceAdapter& adapter, std::shared_ptr<void> device, bool stream)
-        : ctl_(static_cast<CaliperLiveControl*>(control.get())), adapter_(adapter), device_(std::move(device)),
-          stream_reads_(stream) {
+    // `streams`: the adapter of a source that supplies each snapshot through read_slot().
+    // Null for a source that supplies them through take().
+    ReaderControl(std::unique_ptr<SessionConnection> connection, std::shared_ptr<void> control,
+                  caliper::device::DeviceAdapter* streams)
+        : ctl_(static_cast<CaliperLiveControl*>(control.get())), streams_(streams) {
         admission_ = std::make_shared<Admission>(Admission{std::move(connection), std::move(control)});
         session_ = cstr(ctl_->session, sizeof ctl_->session);
         script_ = cstr(ctl_->script, sizeof ctl_->script);
@@ -54,43 +57,95 @@ public:
         start_ms_ = ctl_->start_unix_ms;
     }
 
+    const std::string& session() const { return session_; }
+    const std::string& script() const { return script_; }
+    uint64_t start_unix_ms() const { return start_ms_; }
+    int32_t producer_pid() const { return pid_; }
+
+    // The viewer words of the session belong to the source that has the connection.
+    // A fork child has the object but not the connection.
+    bool admitted() const { return admission_->held(); }
+    // A claim keeps the admission past the end of its source.
+    const std::shared_ptr<Admission>& admission() const { return admission_; }
+    SessionConnection& connection() { return *admission_->connection; }
+    bool ended() const { return admission_->connection->ended(); }
+    bool closed() const { return load_acquire(&ctl_->state) == CALIPER_LIVE_SESSION_CLOSED; }
+
+    bool stream_reads() const { return streams_ != nullptr; }
+    caliper::device::DeviceAdapter* streams() const { return streams_; }
+
+    void heartbeat() {
+        if (admitted()) store_release(&ctl_->viewer_heartbeat_ns, now_ns());
+    }
+    // Stop the heartbeat at once. Only an admitted viewer calls this.
+    void detach() { store_release(&ctl_->viewer_heartbeat_ns, (uint64_t)0); }
+
+    // Seqlock read of the table: equal, even generations around the copy. False when the
+    // table is the one of *seen and when it is torn. The next call reads a torn table again.
+    bool read_table(uint64_t* seen, std::vector<StreamEntry>* table) const {
+        const uint64_t g1 = load_acquire(&ctl_->generation);
+        if (g1 == *seen || (g1 & 1)) return false;
+        table->assign(ctl_->views, ctl_->views + CALIPER_LIVE_MAX_VIEWS);
+        __atomic_thread_fence(__ATOMIC_ACQUIRE);
+        if (__atomic_load_n(&ctl_->generation, __ATOMIC_RELAXED) != g1) return false;
+        *seen = g1;
+        return true;
+    }
+
+private:
+    std::shared_ptr<Admission> admission_;   // shared with pending stream reads
+    CaliperLiveControl* ctl_;
+    caliper::device::DeviceAdapter* streams_;
+    std::string session_;
+    std::string script_;
+    int32_t     pid_ = 0;
+    uint64_t    start_ms_ = 0;
+};
+
+class ShmSource : public Source {
+public:
+    // `streams`: see ReaderControl. `adapter` maps the segments of the views.
+    ShmSource(std::unique_ptr<SessionConnection> connection, std::shared_ptr<void> control,
+              caliper::device::DeviceAdapter& adapter, std::shared_ptr<void> device,
+              caliper::device::DeviceAdapter* streams)
+        : control_(std::move(connection), std::move(control), streams), adapter_(adapter),
+          device_(std::move(device)) {}
+
     ~ShmSource() override {
-        if (!admitted()) return;
+        if (!control_.admitted()) return;
         // Give the producer every slot back and stop the heartbeat at once. The claims
         // of a stream source belong to its pending reads (claim_slot).
-        if (!stream_reads_) {
+        if (!control_.stream_reads()) {
             for (auto& m : maps_) {
                 store_seqcst(&m.hdr->viewer_prev_slot, CALIPER_LIVE_SLOT_NONE);
                 store_seqcst(&m.hdr->viewer_reading_slot, CALIPER_LIVE_SLOT_NONE);
             }
         }
-        store_release(&ctl_->viewer_heartbeat_ns, (uint64_t)0);
+        control_.detach();
     }
 
-    std::string label() const override { return session_; }
-    std::string script() const override { return script_; }
-    uint64_t start_unix_ms() const override { return start_ms_; }
-    int32_t producer_pid() const override { return pid_; }
+    std::string label() const override { return control_.session(); }
+    std::string script() const override { return control_.script(); }
+    uint64_t start_unix_ms() const override { return control_.start_unix_ms(); }
+    int32_t producer_pid() const override { return control_.producer_pid(); }
 
     bool producer_alive() override {
         receive();
-        return admitted() && !admission_->connection->ended() && !closed();
+        return control_.admitted() && !control_.ended() && !control_.closed();
     }
     // The producer stores the mark before it ends the connection.
-    bool producer_lost() override { return admission_->connection->ended() && !closed(); }
+    bool producer_lost() override { return control_.ended() && !control_.closed(); }
 
-    void heartbeat() override {
-        if (admitted()) store_release(&ctl_->viewer_heartbeat_ns, now_ns());
-    }
+    void heartbeat() override { control_.heartbeat(); }
 
     bool sync(std::vector<SourceView>* views) override {
-        if (!admitted()) return false;
+        if (!control_.admitted()) return false;
         receive();
         read_table();
         for (auto& row : rows_) {
-            if (row.asked || admission_->connection->open_requests() == CALIPER_LIVE_MAX_VIEWS) continue;
+            if (row.asked || control_.connection().open_requests() == CALIPER_LIVE_MAX_VIEWS) continue;
             row.asked = true;
-            admission_->connection->request(row.entry.view_id);
+            control_.connection().request(row.entry.view_id);
         }
         if (!std::exchange(changed_, false)) return false;
         views->clear();
@@ -103,9 +158,9 @@ public:
 
     bool take(uint64_t key, uint64_t after_seq, Snapshot* out) override {
         Mapped* m = find(key);
-        if (!m || !admitted()) return false;
+        if (!m || !control_.admitted()) return false;
         // A stream source claims a snapshot slot only for a read (read_slot).
-        if (stream_reads_ && m->layout.slot_count != 1) return false;
+        if (control_.stream_reads() && m->layout.slot_count != 1) return false;
         CaliperLiveSegmentHeader* h = m->hdr;
         uint64_t seq = load_acquire(&h->seq);
         if (seq == 0 || seq == after_seq) return false;
@@ -162,21 +217,21 @@ public:
 
     void release_prev(uint64_t key) override {
         Mapped* m = find(key);
-        if (!m || m->prev == CALIPER_LIVE_SLOT_NONE || !admitted()) return;
+        if (!m || m->prev == CALIPER_LIVE_SLOT_NONE || !control_.admitted()) return;
         store_seqcst(&m->hdr->viewer_prev_slot, CALIPER_LIVE_SLOT_NONE);
         m->prev = CALIPER_LIVE_SLOT_NONE;
     }
 
     void unclaim(uint64_t key) override {
-        if (stream_reads_) return;   // each pending read releases its own claim
+        if (control_.stream_reads()) return;   // each pending read releases its own claim
         Mapped* m = find(key);
-        if (!m || m->layout.slot_count == 1 || !admitted()) return;
+        if (!m || m->layout.slot_count == 1 || !control_.admitted()) return;
         restore(*m);
     }
 
     void drew(uint64_t key, uint64_t seq, uint64_t skipped) override {
         Mapped* m = find(key);
-        if (!m || !admitted()) return;
+        if (!m || !control_.admitted()) return;
         store_release(&m->hdr->viewer_seq, seq);
         if (skipped) fetch_add(&m->hdr->skipped_viewer, skipped);
     }
@@ -187,26 +242,15 @@ public:
     }
 
 protected:
-    // The viewer words of the session belong to the source that has the connection.
-    // A fork child has the object but not the connection.
-    bool admitted() const { return admission_->held(); }
-    bool closed() const { return load_acquire(&ctl_->state) == CALIPER_LIVE_SESSION_CLOSED; }
-
     // One view of the table. Its segment arrives after the request for it.
     struct Row {
         StreamEntry entry;
         bool asked = false;
     };
 
-    // Seqlock read of the table: equal, even generations around the copy. The next call
-    // reads a torn table again.
     void read_table() {
-        const uint64_t g1 = load_acquire(&ctl_->generation);
-        if (g1 == gen_seen_ || (g1 & 1)) return;
-        std::vector<StreamEntry> table(ctl_->views, ctl_->views + CALIPER_LIVE_MAX_VIEWS);
-        __atomic_thread_fence(__ATOMIC_ACQUIRE);
-        if (__atomic_load_n(&ctl_->generation, __ATOMIC_RELAXED) != g1) return;
-        gen_seen_ = g1;
+        std::vector<StreamEntry> table;
+        if (!control_.read_table(&gen_seen_, &table)) return;
         changed_ = true;
         std::vector<Row> rows;
         std::vector<Mapped> maps;
@@ -224,7 +268,7 @@ protected:
 
     // Map each segment that has arrived. A view that left the table needs none.
     void receive() {
-        admission_->connection->receive([&](uint64_t stream_id, int file, const std::string& reason) {
+        control_.connection().receive([&](uint64_t stream_id, int file, const std::string& reason) {
             const auto row = std::find_if(rows_.begin(), rows_.end(),
                                           [&](const Row& r) { return r.entry.view_id == stream_id; });
             if (row == rows_.end() || find(stream_id)) return;
@@ -310,7 +354,7 @@ protected:
         m->mapping = {m->memory.owner, buffer->host_pointer};
         m->device = m->memory.kind == caliper::device::ExternalKind::HostMemory ? CALIPER_DEV_CPU : adapter_.kind();
         auto* h = static_cast<CaliperLiveSegmentHeader*>(m->mapping.get());
-        if (!view_segment_ok(h, e, pid_, &m->layout)) return false;
+        if (!view_segment_ok(h, e, control_.producer_pid(), &m->layout)) return false;
         m->key = e.view_id;
         m->name = e.name;
         m->kind = e.kind;
@@ -322,15 +366,9 @@ protected:
         return true;
     }
 
-    std::shared_ptr<Admission> admission_;   // shared with pending stream reads
-    CaliperLiveControl* ctl_;
+    ReaderControl       control_;   // goes last, so each mapping goes before the connection
     caliper::device::DeviceAdapter& adapter_;
     std::shared_ptr<void> device_;
-    const bool          stream_reads_;
-    std::string         session_;
-    std::string         script_;
-    int32_t             pid_ = 0;
-    uint64_t            start_ms_ = 0;
     uint64_t            gen_seen_ = UINT64_MAX;
     std::vector<Row>    rows_;      // the last table
     std::vector<Mapped> maps_;      // the views of it that have arrived
