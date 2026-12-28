@@ -10,7 +10,7 @@ inline constexpr char kUsageText[] =
     "                   [--hidden] [--workspace <dir>]\n"
     "       caliper list [--instruments <dir>]... [--workspace <dir>]\n"
     "       caliper check <folder>\n"
-    "       caliper install <folder>\n"
+    "       caliper install <folder|manifest>\n"
     "       caliper new <name> [<dir>]\n"
     "       caliper build <folder>\n"
     "       caliper info\n"

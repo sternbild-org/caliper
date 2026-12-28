@@ -32,7 +32,8 @@ note = "--url - reads one stream link from non-interactive stdin."
 --async = { default = "off" }
 
 # Each part is an option name or a positional argument. Brackets on an
-# argument mean optional. Required options omit the brackets in the output.
+# argument mean optional, and a bar separates the things that one argument
+# can name. Required options omit the brackets in the output.
 [entries.run]
 verb = ""
 parts = ["--instruments", "--url", "--api", "--hidden", "--workspace"]
@@ -53,7 +54,7 @@ parts = ["<folder>"]
 
 [entries.install]
 verb = "install"
-parts = ["<folder>"]
+parts = ["<folder|manifest>"]
 
 [entries.new]
 verb = "new"

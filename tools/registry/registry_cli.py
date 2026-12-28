@@ -34,7 +34,7 @@ def _parts(name: str, row: dict, options: dict) -> set[str]:
     for part in row["parts"]:
         if part in options:
             used.add(part)
-        elif not re.fullmatch(r"<[a-z]+>(?:\.\.\.)?|\[<[a-z]+>(?:\.\.\.)?\]", part):
+        elif not re.fullmatch(r"(\[)?<[a-z]+(?:\|[a-z]+)*>(?:\.\.\.)?(?(1)\])", part):
             raise ValueError(f"{name}: unknown option or invalid argument {part!r}")
     return used
 

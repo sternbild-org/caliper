@@ -13,7 +13,7 @@ The table shows the commands in `caliper --help` for a build with the builder. T
 | `caliper dev <folder> [--instruments <dir>]... [--url <link|->] [--api [--api-port <n>] [--api-token-file <file>] [--allow-control]] [--hidden] [--workspace <dir>]` |
 | `caliper list [--instruments <dir>]... [--workspace <dir>]` |
 | `caliper check <folder>` |
-| `caliper install <folder>` |
+| `caliper install <folder|manifest>` |
 | `caliper new <name> [<dir>]` |
 | `caliper build <folder>` |
 | `caliper info` |
