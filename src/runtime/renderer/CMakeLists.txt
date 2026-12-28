@@ -25,6 +25,7 @@ endif()
 if(NOT SKBUILD)
     add_library(caliper_vulkan_backend STATIC
         platform/linux_vulkan.cpp
+        platform/vulkan_capture_request_linux.cpp
         ../live/live_vulkan.cpp
         vulkan_display.cpp
         vulkan_tensors.cpp

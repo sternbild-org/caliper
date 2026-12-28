@@ -7,6 +7,7 @@
 #include "runtime/loading/load_ui_textures.h"
 #include "compute/device/device_adapter.h"
 #include "runtime/renderer/linux_vulkan_targets.h"
+#include "runtime/renderer/platform/vulkan_capture_request_linux.h"
 #include "runtime/renderer/vulkan_display.h"
 #include "runtime/renderer/vulkan_tensors.h"
 #include "runtime/ui/frame_textures.h"
@@ -417,54 +418,6 @@ struct Rendering {
     }
 };
 
-class VulkanCaptureRequest {
-public:
-    using State = HostRenderer::WindowCapture;
-
-    bool idle() const { return state_ == State::None; }
-    bool pending() const { return state_ == State::Pending; }
-    const std::string& failure() const { return failure_; }
-
-    void reset();
-    void begin(const std::string& renderer_failure);
-    void fail_pending(const std::string& reason);
-    State take_failure();
-    State finish(bool has_destination);
-
-private:
-    State state_ = State::None;
-    std::string failure_;
-};
-
-void VulkanCaptureRequest::reset() {
-    failure_.clear();
-    state_ = State::None;
-}
-
-void VulkanCaptureRequest::begin(const std::string& renderer_failure) {
-    failure_ = renderer_failure;
-    state_ = failure_.empty() ? State::Pending : State::Failed;
-}
-
-void VulkanCaptureRequest::fail_pending(const std::string& reason) {
-    if (!pending()) return;
-    state_ = State::Failed;
-    failure_ = reason;
-}
-
-VulkanCaptureRequest::State VulkanCaptureRequest::take_failure() {
-    return std::exchange(state_, State::None);
-}
-
-VulkanCaptureRequest::State VulkanCaptureRequest::finish(bool has_destination) {
-    state_ = State::None;
-    if (!has_destination) {
-        failure_ = "The window readback has no destination or mapped buffer.";
-        return State::Failed;
-    }
-    return State::Ready;
-}
-
 class Renderer final : public LinuxVulkanRenderer {
 public:
     ~Renderer() override { shutdown(); }
@@ -837,7 +790,7 @@ private:
     std::unique_ptr<Rendering> r_;
     FrameWaits waits_;
     PageDraw page_draw_;
-    VulkanCaptureRequest capture_;
+    linux_vk::VulkanCaptureRequest capture_;
     std::string failure_;
 
     bool paired() const { return r_ && r_->tensors; }

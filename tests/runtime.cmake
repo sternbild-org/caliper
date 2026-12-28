@@ -11,6 +11,11 @@ endfunction()
 
 caliper_module_tests(renderer SOURCES src/runtime/renderer/tests/test_tensor_extent.cpp
     LIBS caliper_tensor_extent)
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND TARGET caliper_vulkan_backend)
+    target_sources(caliper_renderer_tests PRIVATE
+        src/runtime/renderer/tests/platform/test_vulkan_capture_request_linux.cpp)
+    target_link_libraries(caliper_renderer_tests PRIVATE caliper_vulkan_backend)
+endif()
 
 caliper_module_tests(instrument_host KEEP_MAC SOURCES
     src/runtime/instrument_host/tests/platform/open_stamp_${_loader_os}.cpp
