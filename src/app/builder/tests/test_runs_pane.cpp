@@ -1433,7 +1433,7 @@ TEST_CASE("runs panel: review card escapes interpreter glyphs missing from bundl
     CHECK(runner.starts[0].reviewed_interpreter->path == raw_path);
 }
 
-TEST_CASE("runs panel: managed runs show no Fork action") {
+TEST_CASE("Runs pane: managed runs show no Fork action") {
     for (const char* state : {"running", "paused", "finished"}) {
         CAPTURE(state);
         FakeRunner runner;
