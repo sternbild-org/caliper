@@ -56,6 +56,9 @@ struct CatalogLimits {
     static constexpr double max_rate_hz = 1e9;
 };
 
+inline constexpr char kCatalogElementLimitText[] = "The shape holds more than 2^62 elements.";
+inline constexpr char kCatalogUnknownDtypeText[] = "The dtype is not a known dtype.";
+
 struct CatalogColumn {
     std::string name;
     std::string type;  // a DuckDB type name, such as "BIGINT" or "VARCHAR"

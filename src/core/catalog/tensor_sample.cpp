@@ -110,7 +110,7 @@ TensorSampleResult sample_tensor(CatalogDtype dtype, const std::vector<std::int6
     TensorSampleResult out;
     const std::size_t dsize = catalog_dtype_size(dtype);
     if (dsize == 0) {
-        out.error = Error(caliper_codes::kCatalogBadTensor, "The dtype is not a known dtype.", "dtype");
+        out.error = Error(caliper_codes::kCatalogBadTensor, kCatalogUnknownDtypeText, "dtype");
         return out;
     }
     if (shape.size() > CatalogLimits::max_rank) {
@@ -126,7 +126,7 @@ TensorSampleResult sample_tensor(CatalogDtype dtype, const std::vector<std::int6
         }
         const auto d = static_cast<std::uint64_t>(shape[i]);
         if (d != 0 && elements > static_cast<std::uint64_t>(CatalogLimits::max_elements) / d) {
-            out.error = Error(caliper_codes::kCatalogBadTensor, "The shape holds more than 2^62 elements.", "shape");
+            out.error = Error(caliper_codes::kCatalogBadTensor, kCatalogElementLimitText, "shape");
             return out;
         }
         elements *= d;
