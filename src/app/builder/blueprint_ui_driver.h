@@ -1198,6 +1198,7 @@ public:
                 waits("no frame was read back");
             }
         } else if (s.verb == "chat") {
+#if CALIPER_WITH_BUILDER
             if (!chat) return void(error_ = "chat: the app has no side chat");
             std::stringstream words(s.arg);
             std::string what, a, b, c;
@@ -1264,17 +1265,16 @@ public:
                 if (!draw_.chat_item) return waits("no chat item " + s.arg);
                 next("chat " + s.arg);
             } else if (what == "get") {
-#if CALIPER_WITH_BUILDER
                 if (draw_.chat_state == "none") return waits("the chat is not made yet");
                 if (draw_.command_jobs || !draw_.chat_read) return waits("the session is busy or not open");
                 if (!a.empty()) std::ofstream(a, std::ios::binary | std::ios::trunc) << draw_.chat_read->data << "\n";
                 next(draw_.chat_read->summary);
-#else
-                error_ = "chat get: the builder is not in this build";
-#endif
             } else {
                 error_ = "unknown chat step " + what;
             }
+#else
+            error_ = "chat: the app has no side chat";
+#endif
         } else if (s.verb == "touch" || s.verb == "append") {
             std::stringstream words(s.arg);
             std::string file, line;

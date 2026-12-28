@@ -856,6 +856,7 @@ Use `catalog <id>` to wait for a live source in the session catalog.
 An agent, a run or another process can supply the target of a step. The drivers wait for that target without a time or frame limit.
 They log each reason for the wait once per step. A missing or invalid required word stops the script before the wait.
 The blueprint driver still accepts `patience event` in older scripts. This step has no effect.
+The `chat` steps require the Builder. Without it, the driver reports that the app has no side chat.
 Each driver reads the state from the last complete draw because a command can end before the next input pass.
 Keep pointer steps such as `click`, `menu`, `drag` and `select` in interface tests of input.
 A pointer step can depend on layout because the Jobs tray can move a target between draws.
