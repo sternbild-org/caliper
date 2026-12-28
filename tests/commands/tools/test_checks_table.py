@@ -24,6 +24,27 @@ class StagesTests(unittest.TestCase):
 
 
 class SystemTableTests(unittest.TestCase):
+    def test_recorded_job_name_preserves_the_runner_condition_of_a_preset(self):
+        job = "Build / compile"
+        spec = {"runs-on": "${{ matrix.os }}", "strategy": {"matrix": {"os": ["macos-15", "ubuntu-latest"]}}}
+        step = {"if": "runner.os == 'macOS'", "run": "cmake --preset fast"}
+        jobs = [(Path("build.yml"), "push", job, spec, [step])]
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            (root / "CMakePresets.json").write_text(json.dumps({"configurePresets": [{"name": "fast"}]}))
+            ci = root / "tools/ci"
+            ci.mkdir(parents=True)
+            (ci / "ctest-release.gen.json").write_text(json.dumps({"tests": {"probe": []}}))
+            for profile in ("linux", "sender"):
+                (ci / f"ctest-{profile}.gen.json").write_text(json.dumps({"tests": ["probe"], "selections": {}}))
+            (root / "macos-release.json").write_text(json.dumps({
+                "tests": {}, "results": {}, "suites": {"configure preset fast": [job]}}))
+            table = checks_table.system_table(root, jobs, set(), root)
+            gaps = list(checks_table.gaps(table, jobs, root))
+        self.assertIn(("configure preset fast", job, "", "", ""), table.rows)
+        self.assertIn(("configure preset fast", job, "", "", "", "Linux, Windows, browser",
+                       "build.yml  if: runner.os == 'macOS'"), gaps)
+
     def test_shared_step_needs_a_matching_matrix_shard(self):
         step = {"name": "Stress suites", "if": "steps.build.outcome == 'success' && env.SHARD == 'stress'",
                 "run": "./driver"}

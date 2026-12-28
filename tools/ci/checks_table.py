@@ -126,7 +126,8 @@ def system_table(root, jobs, sources, inventories=None):
     config = Path("CMakePresets.json")
     sources.add(config)
     steps = [((job, system), command) for job, systems, command in commands for system in systems]
-    for name, selected in check_reach.presets(json.loads((root / config).read_text()), steps):
+    presets = dict(check_reach.presets(json.loads((root / config).read_text()), steps))
+    for name, selected in presets.items():
         cells = rows[name]
         for job, system in selected:
             cells[system].add(job)
@@ -145,6 +146,9 @@ def system_table(root, jobs, sources, inventories=None):
                 sources.add(path)
                 data = json.loads(path.read_text(encoding="utf-8"))
                 for name, checks in check_reach.recorded_rows(job, data).items():
+                    # The collector repeats preset job names without the step's runner conditions.
+                    if name in presets:
+                        continue
                     cells = rows[name]
                     for check in checks:
                         for system in recorded_systems(name, check, job, platforms):
@@ -156,15 +160,23 @@ def system_table(root, jobs, sources, inventories=None):
     ], sorted(sources), code={"Check"})
 
 
-def gaps(table, jobs):
+def gaps(table, jobs, root=Path(".")):
     """List each partial row once. Only an explicit system condition supplies a quote."""
     conditions = defaultdict(set)
+    commands = []
     for path, _, _, _, steps in jobs:
         for step in steps:
             condition = step.get("if", "")
             if "runner.os" in condition or "matrix.os" in condition:
+                quote = f"{path}  if: {condition}"
                 for name in step_checks(step):
-                    conditions[name].add(f"{path}  if: {condition}")
+                    conditions[name].add(quote)
+                if "--preset" in step.get("run", ""):
+                    commands.append((quote, workflow_jobs.command(step)))
+    if commands:
+        config = json.loads((root / "CMakePresets.json").read_text())
+        for name, quotes in check_reach.presets(config, commands):
+            conditions[name].update(quotes)
 
     yield (*table.columns, "Missing Systems", "Condition")
     for name, *cells in table.rows:
@@ -184,6 +196,6 @@ def write(root, folder, inventories=None):
         "An empty cell means that the declarations and supplied inventories show no selection for that system.\n\n"
         "The saved CTest inventories cover Linux. Browser checks use the browser column on all runners.\n\n"
         + bound_tables.render(table), encoding="utf-8")
-    for filename, lines in (("stages.tsv", workflow_jobs.stages(jobs)), ("gaps.tsv", gaps(table, jobs))):
+    for filename, lines in (("stages.tsv", workflow_jobs.stages(jobs)), ("gaps.tsv", gaps(table, jobs, root))):
         with (folder / filename).open("w", encoding="utf-8", newline="") as output:
             csv.writer(output, delimiter="\t", lineterminator="\n").writerows(lines)
