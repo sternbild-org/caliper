@@ -355,16 +355,21 @@ void CaliperApp::configure_workspace_session(caliper_host::AppSession::Options s
     // One of the two cases where the API starts without --api: the side
     // chat starts it for its agent's caliper-mcp, on 127.0.0.1 at a free
     // port (the server binds loopback only, and no setting chooses
-    // another address), and stops it when the chat's agent ends, unless
-    // Open in browser uses it too (api_for()).
-    chh.start_api = [this](std::string* why, std::string* started) -> std::string {
+    // another address), and stops it when the chat's agent ends or does not
+    // start, unless Open in browser uses it too (api_for()).
+    chh.start_api = [this](caliper_builder::Error* why, std::string* started) -> std::string {
         if (!api_for(ApiUser::chat, started)) {
-            *why = "see Activity";
+            *why = {caliper_codes::kChatNoApi,
+                    std::string(caliper_names::kProductHttpApiTitle) + " did not start: see Activity"};
             return {};
         }
         // The agent's own API file, with a token of the origin agent for
         // this session: never the person's token, nor the API file's.
-        return api_.issue_agent_file(why, "chat");
+        std::string reason;
+        const std::string file = api_.issue_agent_file(&reason, "chat");
+        if (file.empty())
+            *why = {caliper_codes::kChatNoApiFile, "The app cannot make the API file of the agent: " + reason};
+        return file;
     };
     chh.set_chat_turn = [this](const std::string& file, bool open) { return api_.set_chat_turn(file, open); };
     chh.end_api_file = [this](const std::string& file) { api_.revoke_agent_file(file); };
@@ -374,9 +379,9 @@ void CaliperApp::configure_workspace_session(caliper_host::AppSession::Options s
         const std::string address = api_address();
         api_.stop();
         api_started_here_ = false;
-        landing_.log("api stopped", address, "the side chat's agent ended");
+        landing_.log("api stopped", address, "the side chat runs no agent");
         caliper_host::StderrLine() << "[chat] " << caliper_names::kProductHttpApiTitle << " stopped on " << address
-                  << ": the side chat's agent ended";
+                  << ": the side chat runs no agent";
     };
     chh.show_approval = [this](const std::string& id) { approvals_->point_to(id); };
     // The header's GPU note: a live run is attached.

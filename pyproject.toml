@@ -25,6 +25,7 @@ agent = [
 ]
 site = ["playwright==1.66.1"]
 docs = [
+    "jsonschema",
     "mkdocs==1.6.1",
     "mkdocs-material==9.8.3",
     "mkdocs-awesome-nav==3.3.0",

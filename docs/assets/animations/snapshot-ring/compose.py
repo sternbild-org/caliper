@@ -409,15 +409,15 @@ def build_ring() -> None:
     # --------------------------------------------------------------------------------------------------
     # Column 2: SHARED MEMORY (nodes at x=588, w=424)
     # --------------------------------------------------------------------------------------------------
-    # n-ctl: /session-ctl
+    # n-ctl: the control segment
     add('<rect id="n-ctl" x="588" y="134" width="424" height="100" rx="5" class="blk"/>')
-    add('<text x="606" y="162" class="node-title">/session-ctl</text>')
+    add('<text x="606" y="162" class="node-title">control segment</text>')
     add('<text x="606" y="186" class="node-sub">view rows, the viewer\'s heartbeat</text>')
     add('<text id="t-ctl-hb" x="606" y="214" class="status-mono">viewer heartbeat: 0.4 ms ago · alive</text>')
 
-    # /session-v1 container
+    # the view segment
     add('<rect x="588" y="264" width="424" height="368" rx="5" class="blk"/>')
-    add('<text x="606" y="292" class="node-title">/session-v1</text>')
+    add('<text x="606" y="292" class="node-title">view segment</text>')
     add(f'<text id="t-v1-hdr" x="994" y="292" class="status-mono" text-anchor="end">pub={init_state["published_slot"]} · claimed={init_state["claimed_slot"]}</text>')
     add('<text x="606" y="315" class="node-sub">header: published, claimed</text>')
 
@@ -444,7 +444,7 @@ def build_ring() -> None:
         add(f'<text id="s{k}min" x="950" y="{sy + 48}" class="stats-val" text-anchor="middle">{snap_k["vmin"]:+.2f}</text>')
         add(f'<text id="s{k}max" x="950" y="{sy + 68}" class="stats-val" text-anchor="middle">{snap_k["vmax"]:+.2f}</text>')
 
-    # Four-state key & notes below /session-v1 (exact wording & swatches from old-streaming-figure.png)
+    # Four-state key & notes below the view segment (exact wording & swatches from old-streaming-figure.png)
     key_rows = (
         ("slot writing", "being written: the GPU copy is filling it"),
         ("slot published", "published: the newest snapshot, drawn next"),
@@ -986,7 +986,7 @@ def build_ring() -> None:
         // Column 3: Viewer Process
         nodes.shm.setAttribute("class", hbActive ? "blk ctl-teal" : "blk");
         setStatus("t-shm-status",
-          hbActive ? ("heartbeat -> /session-ctl · check pub=" + publishedSlot)
+          hbActive ? ("heartbeat -> control segment · check pub=" + publishedSlot)
                    : (DATA.vfps.toFixed(1) + " fps · claimed slot " + claimedSlot + " (seq " + viewerSeq + ")"),
           hbActive ? "teal" : "hi");
 

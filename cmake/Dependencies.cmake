@@ -485,13 +485,14 @@ if(WIN32 AND USE_CUDA AND CUDAToolkit_VERSION VERSION_GREATER_EQUAL 13
 endif()
 
 # --- ImGuiFileDialog (File open/save dialog for ImGui) ---
+include("${CMAKE_CURRENT_LIST_DIR}/../sdk/instrument/cmake/caliper-ui-stack.cmake")
 message(STATUS "  Configuring ImGuiFileDialog...")
 # Upstream ships a CMakeLists.txt that tries find_package(imgui) QUIET and skips
 # linking when not found. We use our own imgui submodule target instead.
 set(IGFD_INSTALL OFF CACHE BOOL "" FORCE)
 add_subdirectory(${THIRD_PARTY_DIR}/ImGuiFileDialog EXCLUDE_FROM_ALL)
 target_link_libraries(ImGuiFileDialog PUBLIC imgui)
-set_target_properties(ImGuiFileDialog PROPERTIES POSITION_INDEPENDENT_CODE ON)
+set_target_properties(ImGuiFileDialog PROPERTIES POSITION_INDEPENDENT_CODE ${_caliper_ui_stack_pic})
 # Caliper's words for the dialog (src/runtime/ui/file_dialog_config.h) in place of
 # the library's ImGuiFileDialogConfig.h; labels only, so the library's types and
 # the UI-stack hash stay as they are.

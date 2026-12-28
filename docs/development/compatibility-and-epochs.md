@@ -14,6 +14,7 @@ The loader does not download dependencies.
 
 Caliper App acts as a **service registry, not a struct of fields**. Instruments with a library obtain capabilities by name through a single extension point:
 
+<!-- fragment: Include `<stdint.h>` and supply the `CaliperHost` typedef before the struct in C. -->
 ```c
 struct CaliperHost {
     uint32_t    struct_size;

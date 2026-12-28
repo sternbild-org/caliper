@@ -3397,6 +3397,7 @@ bool Session::local_open() const { return impl_->local_open(); }
 bool Session::local_attached() const { return impl_->local_attached(); }
 std::string Session::local_session() const { return impl_->local_session(); }
 std::string Session::local_session_file() const { return impl_->local_session_file(); }
+std::string Session::local_data_dir() const { return impl_->local_data_dir(); }
 
 void Session::serve(const ServeOptions& opts) { impl_->serve(opts); }
 void Session::connect(const std::string& hub_url, const ConnectOptions& opts) { impl_->connect(hub_url, opts); }

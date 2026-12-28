@@ -2,8 +2,8 @@
 // native points view (right-handed lookAt, perspective with z in [0, 1]).
 
 export type Mat4 = Float32Array;
+export type V3 = [number, number, number];
 
-type V3 = [number, number, number];
 const sub = (a: V3, b: V3): V3 => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
 const cross = (a: V3, b: V3): V3 => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
 const dot = (a: V3, b: V3) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];

@@ -534,19 +534,14 @@ void SideChat::start_agent() {
         return;
     }
     retire_client(/*ending=*/false);   // a new agent follows at once
-    if (hooks_.before_start) {
-        if (Error e = hooks_.before_start(&options_.env)) {
-            state_ = ChatState::failed;
-            error_ = e;
-            notice("FAILED", e);
-            return;
-        }
-    }
     ChatLaunch launch;
-    if (Error e = build_chat_launch(*a, options_.env, &launch, options_.client)) {
+    Error refused = hooks_.before_start ? hooks_.before_start(&options_.env) : Error{};
+    if (!refused) refused = build_chat_launch(*a, options_.env, &launch, options_.client);
+    if (refused) {
+        if (hooks_.agent_ended) hooks_.agent_ended();
         state_ = ChatState::failed;
-        error_ = e;
-        notice("FAILED", e);
+        error_ = refused;
+        notice("FAILED", refused);
         return;
     }
     client_ = std::make_shared<acp::AcpClient>(launch.client);

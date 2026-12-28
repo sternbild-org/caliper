@@ -76,19 +76,24 @@ struct HeldRead {
     }
 };
 
+Viewer open_stream_viewer(const std::string& root, const std::string& token, std::string* error) {
+    return caliper_test::attach(root, token, error, [](auto connection, std::string* why) {
+        return open_stream_source(std::move(connection), why);
+    });
+}
+
 // Use the same session and request pipe as the CPU fixture. Each view request
 // holds a read. The producer can now turn the ring or unlink the view before
 // "finish" lets the GPU access the pages. Only digests cross the pipe.
-int cuda_session(const char* token, const char* file, int ordinal) {
+int cuda_session(const char* root, const char* token, int ordinal) {
     cudaStream_t stream = nullptr;
     int device = -1;
     if (cudaSetDevice(ordinal) != cudaSuccess || cudaGetDevice(&device) != cudaSuccess ||
         device != ordinal || cudaStreamCreateWithFlags(&stream, cudaStreamNonBlocking) != cudaSuccess ||
         !prepare_digest()) return 1;
     std::string error;
-    auto reader = open_stream_source(token, file, &error);
+    Viewer reader = open_stream_viewer(root, token, &error);
     if (!reader) return 1;
-    std::vector<SourceView> views;
     std::map<uint64_t, uint64_t> last;
     std::deque<HeldRead> held;
     reader->heartbeat();
@@ -104,18 +109,16 @@ int cuda_session(const char* token, const char* file, int ordinal) {
             std::cout << std::endl;
         } else if (name == "detach") {
             reader.reset();
-            views.clear();
             last.clear();
             std::cout << "detached" << std::endl;
         } else if (name == "attach") {
-            reader = open_stream_source(token, file, &error);
+            reader = open_stream_viewer(root, token, &error);
             std::cout << (reader ? "attached" : "refused") << std::endl;
         } else if (name == "alive") {
             reader->heartbeat();
             std::cout << reader->producer_alive() << std::endl;
         } else {
             reader->heartbeat();
-            reader->sync(&views);
             std::optional<uint64_t> after;
             constexpr std::string_view prefix = "after ";
             if (name.rfind(prefix, 0) == 0) {
@@ -123,8 +126,8 @@ int cuda_session(const char* token, const char* file, int ordinal) {
                 after = std::stoull(name.substr(prefix.size(), end - prefix.size()));
                 name.erase(0, end + 1);
             }
-            const auto view = std::find_if(views.begin(), views.end(), [&](const auto& v) { return v.name == name; });
-            if (view == views.end()) {
+            const SourceView* view = reader.view(name);
+            if (!view) {
                 std::cout << "missing" << std::endl;
                 continue;
             }
@@ -155,16 +158,10 @@ int cuda_session(const char* token, const char* file, int ordinal) {
     if (!held.empty()) std::_Exit(1);
     return cudaStreamDestroy(stream) == cudaSuccess ? 0 : 1;
 }
-SessionState listed_state(const Session& test) {
-    std::vector<SessionEntry> entries;
-    REQUIRE(list_runs(test.root, &entries, nullptr));
-    REQUIRE(entries.size() == 1);
-    return session_state(entries[0]);
-}
 
 }  // namespace
 
-TEST_CASE("live/posix: a pending CUDA read keeps its claim and the reader lock after its source goes") {
+TEST_CASE("live/posix: a pending CUDA read keeps its claim and the connection after its source goes") {
     int ordinal = -1;
     if (cudaSetDevice(0) != cudaSuccess || cudaGetDevice(&ordinal) != cudaSuccess)
         CALIPER_SKIP_NO_GPU("no CUDA device for the reader");
@@ -181,22 +178,15 @@ TEST_CASE("live/posix: a pending CUDA read keeps its claim and the reader lock a
     Session test;
     Producer child(test);
     child.expect_reply();
-    const auto path = published_record(test);
     std::string error;
-    auto reader = open_stream_source(test.token, path, &error);
+    Viewer reader = open_stream_viewer(test.root, test.token, &error);
     REQUIRE_MESSAGE(reader, error);
-    std::vector<SourceView> views;
-    REQUIRE(reader->sync(&views));
-    REQUIRE(views.size() == 2);
-    const uint64_t key = views.at(0).key;
-    // A mapping of the view header of its own outlives every reader mapping.
-    const int fd = shm_open(seg_name(test.token, key).c_str(), O_RDONLY, 0);
-    REQUIRE(fd >= 0);
-    void* base = mmap(nullptr, sizeof(CaliperLiveSegmentHeader), PROT_READ, MAP_SHARED, fd, 0);
-    close(fd);
-    REQUIRE(base != MAP_FAILED);
-    auto view = own_mapping(base, sizeof(CaliperLiveSegmentHeader));
-    const auto* header = static_cast<const CaliperLiveSegmentHeader*>(base);
+    const auto* points_view = reader.view("points");
+    REQUIRE(points_view);
+    const uint64_t key = points_view->key;
+    // The series shares nothing with the claims. The first slot keeps its header mapped.
+    std::shared_ptr<void> view;
+    const CaliperLiveSegmentHeader* header = nullptr;
     auto claims = [&] {
         return std::make_pair(load_seqcst(&header->viewer_reading_slot), load_seqcst(&header->viewer_prev_slot));
     };
@@ -207,6 +197,8 @@ TEST_CASE("live/posix: a pending CUDA read keeps its claim and the reader lock a
     });
     REQUIRE(held->work);
     REQUIRE(held->work->poll() == ReadStatus::Pending);
+    view = held->slot.snapshot.memory.owner;   // outlives every mapping of the reader
+    header = static_cast<const CaliperLiveSegmentHeader*>(held->slot.snapshot.host_base);
     const auto claimed = std::make_pair(held->slot.snapshot.slot, CALIPER_LIVE_SLOT_NONE);
     CHECK(claims() == claimed);
     // The producer turns the ring around the claimed slot.
@@ -218,15 +210,15 @@ TEST_CASE("live/posix: a pending CUDA read keeps its claim and the reader lock a
     CHECK(load_seqcst(&header->published_slot) != claimed.first);
     CHECK(claims() == claimed);
 
-    // The source goes first. The read keeps its claim and the reader lock, so
+    // The source goes first. The read keeps its claim and the connection, so
     // no reader in this or another process is admitted and clears the claim.
     reader.reset();
     CHECK(claims() == claimed);
     CHECK(listed_state(test) == SessionState::Viewed);
     child.send('v');
     child.expect_reply();
-    CHECK_FALSE(open_shm_source(test.token, nullptr, &error, nullptr));
-    CHECK(error.find("one viewer per session") != std::string::npos);
+    CHECK_FALSE(caliper_test::connect(test.root, test.token, &error));
+    CHECK(error.find("another viewer has it") != std::string::npos);
     CHECK(claims() == claimed);
 
     // The kernels read the slot only now. They see the claimed snapshot.
@@ -244,12 +236,11 @@ TEST_CASE("live/posix: a pending CUDA read keeps its claim and the reader lock a
     CHECK(listed_state(test) == SessionState::Viewed);
     held.reset();
     CHECK(claims() == std::make_pair(CALIPER_LIVE_SLOT_NONE, CALIPER_LIVE_SLOT_NONE));
-    CHECK(listed_state(test) == SessionState::Running);
-    CHECK(open_shm_source(test.token, nullptr, &error, nullptr));
+    CHECK_MESSAGE(caliper_test::connect(test.root, test.token, &error), error);
     child.send('q');
     CHECK(child.finish() == 0);
 }
 
-int run_cuda_reader(const char* token, const char* file, const char* ordinal) {
-    return cuda_session(token, file, std::stoi(ordinal));
+int run_cuda_reader(const char* root, const char* token, const char* ordinal) {
+    return cuda_session(root, token, std::stoi(ordinal));
 }

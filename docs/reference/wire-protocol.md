@@ -5,7 +5,7 @@ Caliper Net is the wire protocol (version 3) that carries live data from a train
 !!! note "Status"
     Version 3.1 adds [controls](run-control-messages.md#controls) and [linked selection](linked-selection-messages.md#linked-selection) to 3.0. [Caliper Net 3.2](wire-protocol-3-2.md) defines minor version 2 extensions: scenes, GPU programs, piece resources, `text_params`, `interpretation`, and all 16 shared colormaps. The stream works on loopback only with a session token. [Network Streaming](../python/network-streaming.md) explains the design behind it.
 
-Protocol v2 ([`caliper/live.h`](../development/platform-and-memory.md#versions), shared memory) is a separate zero-copy path between two processes on the same machine. Version 3 sends copies of reduced snapshots over a socket. A producer reduces each snapshot on its own device before it sends it, so the copy is small.
+The [local live protocol](../development/platform-and-memory.md#versions) (`caliper/live.h`, shared memory) is a separate zero-copy path between two processes on the same machine. Caliper Net sends copies of reduced snapshots over a socket. A producer reduces each snapshot on its own device before it sends it, so the copy is small.
 
 ## Command Events
 
@@ -18,8 +18,11 @@ Request `{"snapshot":true,"kinds":["job","app","approval"]}` when you connect.
 The reply contains each job in the tray, the current app state and every pending approval.
 The ring reads the records from their owners and copies the cursor under one lock.
 Thus a change during transfer has a later sequence number.
-Pass that cursor with the same kinds and `"follow":true` to wait for changes.
-If `lost` is positive or the workspace changes, request a new snapshot.
+
+Each workspace session numbers its events from 1.
+To follow changes, send the `session` and `cursor` from the last reply with the same kinds and `"follow":true`.
+If a cursor lacks the current session ID, the command returns `events.other_session` with the current ID in `error.session`.
+After this refusal or a positive `lost` count, request a new snapshot without `session` or `cursor`.
 
 A command that needs review returns `command.needs_approval` and `error.approval` at once.
 The registry owns the request and publishes an `approval` event with that ID and `state` set to `requested`.
@@ -36,7 +39,8 @@ The event omits the output because it can contain a large document.
 
 A [command with a `job_result` schema](mcp-commands.md) returns `{"job":id}` in its `result`.
 After approval, `approval.result` supplies this same response.
-Read the job snapshot and follow from its cursor because the job can finish before the response arrives.
+Read the job snapshot first because the job can finish before the response arrives.
+Pass the `session` and `cursor` from that snapshot with `"follow":true` to follow the job.
 Set `job` to the ID in both requests. The event names the `command`.
 Only a `done` event has a `result`, with the `job_result` schema of that command.
 A failed or cancelled command reports its `code`, `reason` and `where`.
@@ -123,7 +127,7 @@ The side that opens a connection is its **client**. The side that accepts it is 
 
 The pages use these terms with one meaning each:
 
-- A **session** is the stream of one producer process. A **session id** such as `clp-4242-a1b2c3` names it in lists. The session id is not secret. (Protocol v2 calls the same string the session token.)
+- A **session** is the stream of one producer process. A **session id** such as `clp-4242-a1b2c3` names it in lists. The session id is not secret. (The local live protocol calls the same string the session token.)
 - The **session token** is the secret of one server. A client must present it to open a connection. The server of a run has two: the **watch token** gives the right to watch, and the **control token** gives the right to watch and to control the run.
 - A **view** is one named stream of a producer, such as `fc1.weight` or `loss`, of one kind.
 - A **live view** decides how the viewer draws a view: heatmap, image, points, series or histogram. The kind of a view names its live view.
@@ -250,7 +254,7 @@ These pages define the messages:
 
 A slow viewer cannot block a producer, and a connection never blocks training. These rules apply:
 
-- A producer takes no snapshot of a view that no subscription names. With no subscription at all, a call costs one check, as in protocol v2.
+- A producer takes no snapshot of a view that no subscription names. With no subscription at all, a call costs one check, as in the local live protocol.
 - `caliper.serve()` keeps the last published snapshot for each [resolved data view](data-view-messages.md#subscribe) of a source. A new subscriber can receive it before the next training step.
 - A producer retains appended series values whether or not anyone subscribes, so a late viewer receives the whole curve as backfill. It does not synchronize with its device to do this. It retains at least 4096 values per series.
 - A sender hands one data message (SNAPSHOT or SERIES) at a time to its socket. It chooses the next message only after the previous one drains. A message that is not yet handed over is pending.
