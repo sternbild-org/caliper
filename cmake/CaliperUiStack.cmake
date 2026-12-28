@@ -31,6 +31,7 @@
 # Output: CALIPER_UI_STACK_HASH.
 
 find_package(Git QUIET)
+include("${CMAKE_CURRENT_LIST_DIR}/../sdk/instrument/cmake/caliper-ui-stack.cmake")
 
 function(_caliper_ui_stack_pin name dir main_file out)
     set(pin "")
@@ -78,7 +79,7 @@ string(REGEX REPLACE "^#define IMGUI_VERSION_NUM[ \t]+([0-9]+).*" "\\1" _ui_vers
 _caliper_ui_stack_pin(imgui "${_ui_imgui}" imgui.cpp _ui_pin_imgui)
 _caliper_ui_stack_pin(implot "${_ui_implot}" implot.cpp _ui_pin_implot)
 _caliper_ui_stack_pin(implot3d "${_ui_implot3d}" implot3d.cpp _ui_pin_implot3d)
-_caliper_ui_stack_pin(ImGuiFileDialog "${_ui_igfd}" ImGuiFileDialog.cpp _ui_pin_igfd)
+_caliper_ui_stack_pin(ImGuiFileDialog "${_ui_igfd}" "${_caliper_igfd_source}" _ui_pin_igfd)
 file(SHA256 "${_ui_imgui}/imconfig.h" _ui_imconfig)
 set(_ui_config "${CMAKE_CURRENT_LIST_DIR}/wrappers/imgui/${CALIPER_IMGUI_USER_CONFIG}")
 file(SHA256 "${_ui_config}" _ui_config_hash)
@@ -136,7 +137,7 @@ install(FILES
     "${_ui_implot3d}/LICENSE"
     DESTINATION ${_ui_dest}/implot3d COMPONENT sdk)
 install(FILES
-    "${_ui_igfd}/ImGuiFileDialog.h" "${_ui_igfd}/ImGuiFileDialog.cpp"
+    "${_ui_igfd}/ImGuiFileDialog.h" "${_ui_igfd}/${_caliper_igfd_source}"
     "${_ui_igfd}/ImGuiFileDialogConfig.h" "${_ui_igfd}/LICENSE"
     DESTINATION ${_ui_dest}/ImGuiFileDialog COMPONENT sdk)
 # dirent.h stands in for the POSIX header on Windows.
