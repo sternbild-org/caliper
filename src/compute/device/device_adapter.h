@@ -99,7 +99,7 @@ struct ReadSpec {
     void* stream;        // consumer queue, null for synchronous reads
     // Submit after the producer fence. The returned Read covers all submitted work.
     std::function<bool(const Segment&, void* stream)> submit;
-    std::function<bool()> admitted;  // process readers must still hold their reader lock
+    std::function<bool()> admitted;  // a process reader must still hold its connection
 };
 
 // The run-time compiler that the script's framework installed. Code of another
@@ -174,6 +174,9 @@ public:
         return {};
     }
     virtual std::unique_ptr<Interop> pair(const uint8_t*) { return {}; }
+    // A driver can end a graph capture of the script at a call of another thread.
+    // After this function, the calls of its thread leave each capture whole.
+    virtual void permit_captures() const {}
 };
 
 // An ABI kind can exist on a platform without its adapter.

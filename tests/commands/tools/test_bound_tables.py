@@ -78,6 +78,12 @@ class BoundTables(unittest.TestCase):
         self.run_tool(text, write=True)
         self.assertEqual(self.page.read_text(), text)
 
+    def test_check_accepts_a_checked_table_with_crlf_and_preserves_the_page(self):
+        page = block("checked", CHECKED).replace("\n", "\r\n").encode()
+        self.page.write_bytes(page)
+        self.assertEqual(bound_tables.main(["--root", str(self.root), "--check", "--base", "HEAD"]), 0)
+        self.assertEqual(self.page.read_bytes(), page)
+
     def test_registry_ownership_includes_the_page(self):
         target = next(t for h in registry.HANDLERS.values() for t in h.block_targets if t.rel.endswith(".md"))
         text = f"{target.begin}\n{PLAIN}{target.end}\n"

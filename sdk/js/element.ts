@@ -44,6 +44,12 @@ import { hasAdapter, mountWasm, resolveWasmBase, wasmKinds, type WasmHandle } fr
 import { factsInfo, type ViewFacts } from './views/info.js';
 import { C, FONT_MONO, FONT_TEXT, fmt } from './views/theme.js';
 
+const enum RendererMode {
+  Default = 'auto',
+  Wasm = 'wasm',
+  TypeScript = 'ts',
+}
+
 const STYLE = `
 :host { display: block; height: var(--caliper-view-height, 320px); min-width: 220px; color: ${C.parchment};
   font: 13px/1.4 ${FONT_TEXT}; -webkit-font-smoothing: antialiased; }
@@ -86,6 +92,7 @@ select:focus-visible, input:focus-visible, button:focus-visible { outline: 1px s
 .plate[hidden], .wasm[hidden], canvas.overlay[hidden] { display: none; }
 .wasm { position: absolute; inset: 0; }
 .wasm.is-pending { visibility: hidden; }
+.before-first-snapshot :is(canvas, .info, .tip) { visibility: hidden; }
 .tip { position: absolute; z-index: 2; pointer-events: none; background: rgba(24, 23, 21, .94); border: 1px solid ${C.rule};
   border-radius: 4px; padding: 4px 7px; font: 11.5px/1.45 ${FONT_MONO}; color: ${C.parchment}; white-space: pre; }
 .msg { position: absolute; inset: 0; z-index: 2; display: flex; align-items: center; justify-content: center; padding: 16px;
@@ -549,15 +556,16 @@ export class CaliperView extends HTMLElement {
     const kind = this.kind();
     if (this.drawer || this.deciding || !kind) return;
     this.deciding = true;
-    const mode = this.getAttribute('renderer') ?? 'auto';
+    const mode = this.getAttribute('renderer') ?? RendererMode.Default;
     const src = this.getAttribute('src');
     const replay = this.client instanceof ReplaySource ? this.client : null;
     const base = resolveWasmBase(src ?? replay?.src ?? null, this.getAttribute('wasm-base'));
     let handle: WasmHandle | null = null;
-    const allowWasm = (!this.sourceProp || replay !== null) && !!base && this.names.length === 1 && (mode === 'auto' || mode === 'wasm');
+    const allowWasm = (!this.sourceProp || replay !== null) && !!base && this.names.length === 1
+      && (mode === RendererMode.Default || mode === RendererMode.Wasm);
     if (allowWasm) {
       const kinds = await wasmKinds(base);
-      const ok = !!kinds && kinds.includes(kind) && (mode === 'wasm' || (await hasAdapter()));
+      const ok = !!kinds && kinds.includes(kind) && (mode === RendererMode.Wasm || (await hasAdapter()));
       if (ok && gen === this.generation) {
         handle = replay ? await this.mountWasmReplay(gen, replay, base, kind) : await this.mountWasm(src!, base, kind);
       }
@@ -573,7 +581,7 @@ export class CaliperView extends HTMLElement {
 
   private useElementViews(kind: Kind): void {
     this.releaseWasm();
-    this.drawer = 'ts';
+    this.drawer = RendererMode.TypeScript;
     // A scene is drawn only by the WebAssembly views on WebGPU (protocol 3.2 draft): the element's
     // own views do not draw scenes, so it subscribes to nothing and shows a notice in its place.
     if (kind !== 'scene') this.subscribe();
@@ -789,6 +797,8 @@ export class CaliperView extends HTMLElement {
   private syncScrubber(): void {
     const p = this.parts;
     const replay = this.client instanceof ReplaySource ? this.client : null;
+    // Before the first sample, no new snapshot replaces the previous picture.
+    p.plate.classList.toggle('before-first-snapshot', !!replay?.beforeFirstSnapshot(this.names[0]));
     const steps = replay?.steps ?? [];
     if (!replay || steps.length <= 1 || this.hasAttribute('no-scrubber')) {
       p.scrub.hidden = true;

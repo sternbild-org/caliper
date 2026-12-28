@@ -18,14 +18,17 @@ import sys
 import tempfile
 from pathlib import Path
 
-GENERATED = Path(__file__).resolve().parents[2] / "src" / "gpu" / "shaders" / "generated"
+if __package__:
+    from . import generate
+else:
+    import generate
 
 
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--spirv-val", default=shutil.which("spirv-val") or "spirv-val")
     args = ap.parse_args()
-    headers = sorted(GENERATED.glob("*_spv.h"))
+    headers = sorted(generate.GENERATED.glob(generate.header_name("*", "spirv")))
     if not headers:
         print("no SPIR-V headers", file=sys.stderr)
         return 1

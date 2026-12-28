@@ -9,6 +9,7 @@
 #include "runtime/ui/ui_recovery.h"
 #include "runtime/interface_engine/ui_context.h"
 #include "runtime/interface_engine/ui_imgui_internal.h"
+#include "runtime/interface_engine/ui_piece_context_scope.h"
 #include "runtime/interface_engine/ui_snapshot_filter.h"
 
 #include <algorithm>
@@ -279,8 +280,7 @@ struct LiveWorker::Generation {
             if (result.ok() && !service.stop) {
                 backend.body_capture.pause();
                 content = std::move(backend.body_capture);
-                backend.finalize_areas();
-                output.area_links = std::move(backend.area_links);
+                output.area_links = backend.finalize_areas();
                 output.plots3d = std::move(backend.plots3d);
                 backend.analyze_text_layout(output.clipped_text, output.overlapping_text);
             } else {

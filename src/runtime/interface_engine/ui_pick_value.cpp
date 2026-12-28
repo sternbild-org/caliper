@@ -1,7 +1,7 @@
 // The key kind distinguishes an item number from a text label with the same digits.
 #include "runtime/interface_engine/ui_pick_value.h"
 
-#include "runtime/draw/pick_mask.h"
+#include "runtime/interface_engine/pick_mask.h"
 #include "runtime/interface_engine/ui_limits.h"
 
 #include <nlohmann/json.hpp>

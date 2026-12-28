@@ -32,14 +32,15 @@ class Driver(AppWaits):
         if tool == "run_list":
             answer = {"runs": [dict(self.app_run)]}
         elif "kinds" in args:
-            answer = {"lost": int(args["kinds"][0] in self.lost)}
+            answer = {"session": "fixture-session", "lost": int(args["kinds"][0] in self.lost)}
         else:
             script = next(self.rounds, None)
             if script is None:
                 raise GoesOn
             self.app_run.update(script.get("run", {}))
             self.lost = script.get("lost", ())
-            answer = {"cursor": args["cursor"] + 1, "events": script.get("events", []), "lost": len(self.lost)}
+            answer = {"cursor": args.get("cursor", 0) + 1, "session": "fixture-session",
+                      "events": script.get("events", []), "lost": len(self.lost)}
         self.mcp.last_answer = tool, {"structuredContent": answer}
         return answer
 
@@ -145,3 +146,33 @@ def test_waits_after_the_exit_need_no_run():
     driver.until_exited("mnist")
     values = iter((None, None, "gone"))
     assert driver.until("no child process is left", lambda: next(values)) == "gone"
+
+
+def test_session_change_starts_a_new_event_history():
+    driver = Driver({"events": [COMPILED], "lost": ("program",)}, {}, {"events": [{**COMPILED, "seq": 1}]})
+    driver.pace()
+    driver.event_session = "previous-session"
+    driver.pace()
+    assert driver.event("bars compiled", COMPILED)["seq"] == 1
+
+
+def test_approval_wait_reads_one_snapshot_when_the_session_changes():
+    from approval import command_answer
+
+    pages = iter([
+        {"structuredContent": {"session": "first", "cursor": 1, "events": [{"approval": "a"}]}},
+        {"isError": True, "content": [{"text": '{"error":{"code":"events.other_session"}}'}]},
+        {"structuredContent": {"session": "next", "cursor": 0, "events": []}},
+    ])
+    queries = []
+
+    def request(method, params):
+        if params["name"] == "approval_result":
+            return {"result": {"structuredContent": {"response": {"ok": True, "result": {}}}}}
+        queries.append(params["arguments"])
+        return {"result": next(pages)}
+
+    reply = {"isError": True, "content": [{"text": '{"error":{"code":"command.needs_approval","approval":"a"}}'}]}
+    command_answer(request, reply, "run_start", {})
+    snapshot = {"snapshot": True, "kinds": ["approval"]}
+    assert queries == [snapshot, {"cursor": 1, "session": "first", "kinds": ["approval"], "follow": True}, snapshot]

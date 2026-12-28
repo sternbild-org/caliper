@@ -12,12 +12,12 @@ The script follows the `conv1.filters` view and captures every event and real te
 three-column streaming figure, timestamped on macOS `CLOCK_UPTIME_RAW` (`time.monotonic_ns()`):
 
 - `calls`: every `caliper.show` of `conv1.filters`, with step, rate-limit outcome, slot state, and step loss.
-- `watched`: timestamp of the `/session-ctl` attachment check (`tr.attached()`) for each `conv1.filters` call.
+- `watched`: timestamp of the attachment check in the control segment (`tr.attached()`) for each `conv1.filters` call.
 - `offers`: every rate-limit pass with slot pick, GPU copy enqueue start/end around `plan.write(slot)`, and stamp.
-- `publishes`: every completed snapshot published to `/session-v1` with slot, seq, stamp, and step.
+- `publishes`: every completed snapshot published to the view segment with slot, seq, stamp, and step.
 - `reads`: every `conv1.filters` snapshot applied by `caliper-viewer`, matched from `--latency-log`.
-- `heartbeats`: `/session-ctl` `viewer_heartbeat_ns` writes recovered from `tr._client.viewer()` at 0.5 ms polling.
-- `claim_transitions`: every change in `(published_slot, reading_slot, prev_slot)` observed on `/session-v1`.
+- `heartbeats`: `viewer_heartbeat_ns` writes in the control segment recovered from `tr._client.viewer()` at 0.5 ms polling.
+- `claim_transitions`: every change in `(published_slot, reading_slot, prev_slot)` observed on the view segment.
 - `step_losses`: exact float32 training NLL loss for all steps, read from the shared `loss` series buffer at flush.
 - `window`: a selected 80-96 ms replay window (preferring 85 ms) after step 250 with real mini-view payloads
   (`conv1.filters` 18x18 mosaic, `fc1.weight.hist` 64-bin and 20-bin counts, `embedding` 48-point 3D scatter with

@@ -6,7 +6,7 @@ The `caliper` executable starts Caliper App and also takes subcommands, which ma
 
 The table shows the commands in `caliper --help` for a build with the builder. The [demo commands](#caliper-demo) below give the options for each action.
 
-<!-- by hand: The invocations are literals in usage_text() in src/cli/cli.h. -->
+<!-- BEGIN generated cli usage -->
 | Usage |
 |---|
 | `caliper [--instruments <dir>]... [--url <link|->] [--api [--api-port <n>] [--api-token-file <file>] [--allow-control]] [--hidden] [--workspace <dir>]` |
@@ -24,6 +24,7 @@ The table shows the commands in `caliper --help` for a build with the builder. T
 | `caliper demo [list | install <id> | update [<id>] | remove <id>] [--accept-license] [--no-models] [--json]` |
 | `caliper <group> <verb> [--help] [--input-json <object>] [--async] [--api-token-file <file>]` |
 | `caliper --help` |
+<!-- END generated cli usage -->
 
 With `--url -`, Caliper reads one stream link from non-interactive standard input.
 
@@ -52,6 +53,7 @@ The app opens on the stream's live page. If the link does not attach, the app st
 
 Use `--url -` or `--url=-` to keep the link out of process arguments. Caliper reads the first line from a pipe or redirected standard input. For a link in a private file, enter this command:
 
+<!-- recipe -->
 ```sh
 caliper --url - < <link-file>
 ```
@@ -66,18 +68,21 @@ If standard input is a terminal, or the line is empty or invalid, Caliper exits 
 
 Start a loopback stream on the Linux host. For the MNIST example with CUDA, enter this command in a private terminal on that host.
 
+<!-- recipe -->
 ```sh
 python -m caliper.examples.mnist --mode app --device cuda
 ```
 
 Find the HTTP page link after `or open` in the Linux terminal. Keep this link private. It gives the right to watch. To control the run from the Mac, use the link in the key `stream_url` of the [stream file](../python/stream-links.md#rights-of-a-link) on the Linux host instead. In a Mac terminal, replace both instances of `8765` with the port from the link. Replace `ssh.example.invalid` with your SSH host.
 
+<!-- recipe -->
 ```sh
 ssh -N -o ExitOnForwardFailure=yes -L 127.0.0.1:8765:127.0.0.1:8765 ssh.example.invalid
 ```
 
 Keep the tunnel open. In a second Mac terminal, enter these commands in zsh or Bash.
 
+<!-- recipe -->
 ```sh
 (
   set +ax
@@ -97,13 +102,14 @@ Leave Caliper App and the SSH tunnel open. In the Mac browser, paste the same HT
 
 `--api` serves [Caliper API](../agents/http-api.md), the HTTP interface to the app, on 127.0.0.1 while the app runs. The option works when you start the app and with `dev` and `shot`. With any other subcommand it is a usage error. `CALIPER_API=1` turns the HTTP interface on as `--api` does.
 
-<!-- by hand: The options are literals in usage_text() in src/cli/cli.h. -->
+<!-- BEGIN generated cli api -->
 | Option | Meaning |
 |---|---|
 | `--api` | Serve Caliper API. The process prints the address, your session token (or the name of your token file), and the Caliper Web link for blueprint-based instruments. A build without Caliper Web has no such link. At startup, the process tries to write the address, a token for outside agents, and the link to `api.json` in the app-data folder with owner-only permissions. It removes the file on exit. Caliper App reviews commands from outside agents. The app writes your session token to no file ([Command Origin](../agents/http-api.md#command-origin)). |
 | `--api-port <n>` | The port, from 0 to 65535. The default is 7341, and 0 takes any free port. It needs `--api`, and you may give it once. |
 | `--api-token-file <file>` | Read your session token from the first line of `<file>`, with the rules of `caliper serve --token-file`. A relative `<file>` starts from the working folder of the command. The process then prints the absolute path of the file, the name of the connection file for the Caliper Web link, and no token ([Token File](../agents/http-api.md#token-file)). For the app, `dev`, and `shot`, it needs `--api`, and you may give it once. [Session commands](#session-commands) take this option without `--api`. |
 | `--allow-control` | The hub of the HTTP interface forwards viewer controls to the scripts, as `caliper serve --allow-control` does. It needs `--api`. It is off by default. `CALIPER_API=1` alone never turns it on. |
+<!-- END generated cli api -->
 
 `--api-port` also takes the form `--api-port=<n>`, and `--api-token-file` the form `--api-token-file=<file>`. `--api` takes no value. When the port is in use or the token file is not usable, the app starts without the HTTP interface and writes the reason to standard error and the Activity pane. In the same case `shot` exits with 1. A failed write of `api.json` stops neither of them: the process prints a warning, and outside agents cannot find the HTTP interface ([Connection File Failure](../agents/http-api.md#connection-file-failure)). With `--api`, SIGINT and SIGTERM end the frames of `shot` early, and it then writes its image as usual.
 
@@ -134,6 +140,7 @@ The hidden app also accepts `CALIPER_TEST_BLUEPRINT_UI`, `CALIPER_TEST_OPEN_URL`
 
 At start-up the app prints one line to standard error. It says that the window is not shown, and gives its visibility, its focus, whether the background policy holds and the framebuffer's size:
 
+<!-- output: Caliper App at startup with --hidden. -->
 ```text
 [hidden] the window is not shown (visible 0, focused 0, background policy 1, framebuffer 2560x1600)
 ```
@@ -166,13 +173,14 @@ Two other pages describe the subcommands:
 
 Manages optional Python features in the private Python environment of a packaged install ([Installation](../introduction/installation.md#feature-setup)). Without operands or with `--list`, `setup` probes the runtime folder, Python interpreter, `caliper`, `caliper.agent`, `uv`, and all four features, then prints their status.
 
-<!-- by hand: The options are literals in usage_text() in src/cli/cli.h. -->
+<!-- BEGIN generated cli setup -->
 | Option | Meaning |
 |---|---|
 | `--list` | Prints the status of the managed Python environment and optional features. Takes no operands and no value. |
 | `--python` | Prints the path of the managed Python executable and exits with 0, or exits with 1 when no private environment exists. Cannot combine with `--list`, `--json`, `--remove`, or feature names. |
 | `--json` | Prints the status report from `setup` or `setup --list` as a single JSON object. Takes no operands and no value. |
 | `--remove` | Uninstalls the selected feature packages from the private environment and keeps packages that other installed features still need. Needs at least one feature name and takes no value. Cannot combine with `--list`, `--python`, or `--json`. |
+<!-- END generated cli setup -->
 
 Pass feature names (`torch`, `examples`, `interp`, or `notebook`) to install optional stacks into the private environment with `uv`. Pass `caliper setup --remove <feature>...` to uninstall optional stacks from the private environment. Removal uninstalls the packages of each named feature, and it keeps packages that other installed features still need. If you remove `torch`, Caliper also removes `examples` and `interp` because both depend on PyTorch. Output from `uv` streams directly to standard output and standard error. `setup --list` and `setup --python` create nothing in the app-data folder.
 
@@ -182,22 +190,24 @@ Pass feature names (`torch`, `examples`, `interp`, or `notebook`) to install opt
 
 Lists, installs, updates, and removes Caliper demos from the command line ([Installation](../introduction/installation.md#demo-setup)). Without an action or with `list`, `demo` prints every built-in and external demo with its status.
 
-<!-- by hand: The help groups the actions and the parser has no declaration for the options of each action. -->
+<!-- BEGIN generated cli demo_actions -->
 | Command | Meaning |
 |---|---|
 | `caliper demo [list] [--json]` | Lists every built-in and external demo with its status and location. Creates nothing in the app-data folder. |
 | `caliper demo install <id> [--accept-license] [--no-models] [--json]` | Installs an external demo in `<runtime>/demos/<id>/` after you accept the license. |
 | `caliper demo remove <id> [--json]` | Deletes the external demo folder `<runtime>/demos/<id>/`. |
 | `caliper demo update [<id>] [--accept-license] [--no-models] [--json]` | Moves one installed external demo to the commit that the active Caliper version pins. Updates every installed external demo when you omit `<id>`. |
+<!-- END generated cli demo_actions -->
 
 `caliper demo` accepts three options:
 
-<!-- by hand: The options are literals in usage_text() in src/cli/cli.h. -->
+<!-- BEGIN generated cli demo_options -->
 | Option | Meaning |
 |---|---|
 | `--accept-license` | Accepts the license terms of the demo and its models without an interactive prompt. Applies to `install` and `update` and takes no value. |
 | `--no-models` | Stops after repository checkout and environment setup, before model downloads start. Applies to `install` and `update` and takes no value. |
 | `--json` | Prints the command result as a single JSON object on standard output. Takes no value. |
+<!-- END generated cli demo_options -->
 
 Caliper App includes built-in demos such as `mnist`. The `examples` feature supplies their Python dependencies (`caliper setup examples`). To find external demos such as `circuit-trace` and `stable-diffusion`, go to **Demos** on **Home**.
 
@@ -238,12 +248,13 @@ On failure, it writes the code and message to standard error and exits with 1.
 
 ## Exit Codes
 
-<!-- by hand: The commands have no shared declaration that maps each exit code to its causes. -->
+<!-- BEGIN generated cli exit_codes -->
 | Code | Meaning |
 |---|---|
 | 0 | Success. |
 | 1 | A check failed, nothing was found, or a file operation failed. The app and `dev` also exit with 1 when the renderer cannot start or `CALIPER_RENDERER=gl` is set. `build` also exits with 1 when CMake, a compiler, or Caliper SDK is absent or the build fails. `dev` exits with 1 when its folder is not a folder. `shot` exits with 1 when its instrument cannot launch, enters quarantine, cannot draw offscreen, or when Caliper API cannot listen or cannot use its token file. `serve` exits with 1 when it cannot listen or cannot use its token file or assets folder. `setup` exits with 1 when no private Python environment or `uv` binary exists or when installation or removal fails. `demo` exits with 1 when a demo action fails, when a required tool is absent, or when you decline a license prompt. On Windows, `serve`, `build`, `setup`, `demo`, `--api` and `--url` exit with 1 before anything starts ([Windows Limits](#windows-limits)). A test or hidden run that would use your own app-data folder exits with 1 too: the hidden app, and `shot` in a test run, without `CALIPER_DATA_DIR` ([App-Data Folder](folders-and-environment.md#app-data-folder)). |
 | 2 | The command line is wrong. Causes are an unknown command or option, a missing or extra operand, and `--instruments`, `--url`, `--api`, `--api-port`, `--api-token-file`, `--hidden` or `--workspace` with a subcommand that does not take it. More causes are `--url` without a link or given twice, `--workspace` without a folder or given twice, `--api-token-file` without a file or given twice, and `--api-port`, `--api-token-file` or `--allow-control` without `--api` when starting the app, `dev` or `shot`. Others are an option of `shot`, `serve`, `setup` or `demo` with another subcommand, `setup --remove` without a feature name, an unknown `setup` feature name, `--python` with `--list`, `--json` or `--remove`, operands with `setup --list`, `setup --python` or `setup --json`, an invalid `demo` action or option combination, a missing or unusable value of `--launch`, `--out`, `--size` or `--frames`, a port out of range, a URL given to `install`, and a name that `new` cannot use. For an unknown command or option and for wrong operands, the usage follows the error on standard error. |
+<!-- END generated cli exit_codes -->
 
 ## Windows Limits
 
@@ -251,7 +262,7 @@ The Windows build refuses `caliper serve`, `caliper build`, `caliper setup`, `ca
 
 ## Environment Variables
 
-<!-- by hand: The page selects variables by their use in commands and explains their effects for each command. -->
+<!-- BEGIN generated cli environment -->
 | Variable | Effect |
 |---|---|
 | `CALIPER_INSTRUMENT_PATH` | Adds development folders after the `--instruments` folders. A build folder in it stands for its `instruments/` subfolder, as [Build Folders](#build-folders) describes. Read when starting the app, and by `dev`, `list` and `shot`. |
@@ -268,5 +279,6 @@ The Windows build refuses `caliper serve`, `caliper build`, `caliper setup`, `ca
 | `CALIPER_SDK_DIR` | The prefix of the installed Caliper SDK that `build` uses when this variable is set and not empty. |
 | `CALIPER_CMAKE` | The cmake that `build` runs, when it is set and not empty. |
 | `CALIPER_LOGIN_SHELL` | Controls startup login-shell environment loading on macOS: `auto` (default, loads when `SHLVL` and `TERM` are unset), `1` to force, or `0` to skip. |
+<!-- END generated cli environment -->
 
 [Folders and Environment](folders-and-environment.md) lists every variable that Caliper App reads.

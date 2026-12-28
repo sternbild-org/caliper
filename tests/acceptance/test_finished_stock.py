@@ -12,18 +12,18 @@ from finished_stock import Fail, before_app_exit, check_digit_trace, stock_app_l
 
 def test_stock_run_waits_for_attachment_after_the_runner_connects(tmp_path):
     run = dict(id="mnist", managed=True, state="running", attached=False)
-    session = Mock(cursor=0)
+    session = Mock(cursor=0, event_session=None)
     session.runs.side_effect = [
         {}, {"mnist": run}, {"mnist": dict(run, attached=True)},
     ]
     session.call.side_effect = [
-        {"cursor": 1, "events": [{"change": "runner", "state": "running"}]},
-        {"cursor": 2, "events": [{"change": "attach", "attached": True}]},
+        {"cursor": 1, "session": "fixture-session", "events": [{"change": "runner", "state": "running"}]},
+        {"cursor": 2, "session": "fixture-session", "events": [{"change": "attach", "attached": True}]},
     ]
     assert wait_stock_run(session, tmp_path) == dict(run, attached=True)
     assert session.call.call_args_list == [
-        call("events_wait", {"cursor": 0, "kinds": ["run"]}),
-        call("events_wait", {"cursor": 1, "kinds": ["run"]}),
+        call("events_wait", {"kinds": ["run"]}),
+        call("events_wait", {"cursor": 1, "session": "fixture-session", "kinds": ["run"]}),
     ]
 
 
@@ -44,15 +44,17 @@ def test_stock_exit_takes_precedence_over_a_stale_attachment(tmp_path, state, co
 
 def test_stock_exit_event_reports_the_runner_error_before_attachment(tmp_path):
     run = dict(id="mnist", managed=True, state="starting", attached=False)
-    session = Mock(cursor=0)
+    session = Mock(cursor=0, event_session=None)
     session.runs.side_effect = [
         {"mnist": run},
         {"mnist": dict(run, state="failed", exit_code=1, error="missing script")},
     ]
-    session.call.return_value = {"cursor": 1, "events": [{"change": "runner", "state": "failed"}]}
+    session.call.return_value = {
+        "cursor": 1, "session": "fixture-session", "events": [{"change": "runner", "state": "failed"}],
+    }
     with pytest.raises(Fail, match=r"failed before start \(exit 1\): missing script"):
         wait_stock_run(session, tmp_path)
-    session.call.assert_called_once_with("events_wait", {"cursor": 0, "kinds": ["run"]})
+    session.call.assert_called_once_with("events_wait", {"kinds": ["run"]})
 
 
 def test_stock_app_exit_reports_stderr_before_the_workspace_opens(tmp_path):
@@ -75,10 +77,10 @@ def test_stock_setup_failure_stops_the_wait_while_the_app_is_open(tmp_path):
 def test_spatial_pass_ends_when_the_held_model_changes():
     from finished_stock import wait_spatial_measurements
 
-    session = Mock(cursor=0)
+    session = Mock(cursor=0, event_session=None)
     session.call.side_effect = [
         {"states": []}, {"attached": True, "state": "paused", "step": 1},
-        {"cursor": 1, "events": [{"kind": "run"}]},
+        {"cursor": 1, "session": "fixture-session", "events": [{"kind": "run"}]},
         {"states": []}, {"attached": True, "state": "running", "step": 2},
     ]
     with pytest.raises(Fail, match="lost the held model"):
