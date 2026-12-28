@@ -61,6 +61,8 @@ For `show_heatmap()` and `show_points()`, when `LiveApplyOptions::vmin` or `vmax
 
 ## Readback and Standalone PNG Export
 
+The header `<caliper/rgba_image.hpp>` defines `caliper::embed::RgbaImage`. You can include it directly or through `<caliper/embed.hpp>`. The caller can set `width`, `height` and `pixels` directly.
+
 On an offscreen canvas, `core.read_pixels()` returns an `RgbaImage` that holds the last rendered frame. `core.view_readback(name)` and `core.live_view_readback(name)` read one view texture directly without window chrome, and `core.live_view_values(name)` reads back raw float series or histogram values.
 
 `<caliper/embed.hpp>` includes a self-contained RFC 1950 / 1951 / 2083 8-bit RGBA PNG encoder with no `libpng` or `zlib` dependency. Call `core.render_png(path, settle_frames)` to pump frames, read back the offscreen canvas, and save a PNG file. Call `encode_png()` or `write_png()` directly on any RGBA buffer.

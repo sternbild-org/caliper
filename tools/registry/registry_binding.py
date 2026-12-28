@@ -67,6 +67,10 @@ _REGISTRY_META: dict[str, tuple[str, str]] = {
         "Commands",
         "Commands with their parameters, results, job use and approval need.",
     ),
+    "cli": (
+        "Caliper CLI",
+        "Invocations, options and usage text for Caliper CLI.",
+    ),
     "offerings": (
         "Offerings",
         "Caliper offerings, summaries, availability status, order, and documentation paths.",
@@ -75,6 +79,7 @@ _REGISTRY_META: dict[str, tuple[str, str]] = {
 
 _VIRTUAL_DOC_TARGETS: dict[str, tuple[tuple[str, str], ...]] = {
     "examples": (("docs/examples/index.md", "Examples"),),
+    "cli": (("docs/reference/cli.md", "Caliper CLI"),),
 }
 
 # Site pages that a build generates from a registry file, beside its documentation pages.

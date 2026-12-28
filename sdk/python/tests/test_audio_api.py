@@ -16,6 +16,7 @@ import torch
 import caliper
 from caliper import _audio
 from caliper import _wire as w
+from net_helpers import recv_non_ping
 
 ROOT = Path(__file__).resolve().parents[3]
 PKG_PARENT = ROOT / "sdk" / "python"
@@ -109,8 +110,7 @@ class _AudioClient:
         await self.ws.send(w.encode(msg))
 
     async def recv(self):
-        raw = await self.ws.recv()
-        msg = w.decode(raw)
+        msg = await recv_non_ping(self.ws)
         if isinstance(msg, w.Views):
             self.views = msg.views
         return msg
@@ -312,6 +312,7 @@ import sys
 import numpy as np
 import caliper
 from caliper import _wire as w
+from net_helpers import recv_non_ping
 from websockets.asyncio.client import connect
 
 assert "torch" not in sys.modules, "torch imported at startup"
@@ -337,26 +338,26 @@ try:
         async with connect(s.stream_url, max_size=None, compression=None, ping_interval=None,
                            open_timeout=None) as ws:
             await ws.send(w.encode(w.Hello(w.ROLE_VIEWER, [w.CAP_AUDIO, w.CAP_TIMELINES])))
-            welcome = w.decode(await ws.recv())
+            welcome = await recv_non_ping(ws)
             assert isinstance(welcome, w.Welcome) and w.CAP_AUDIO in welcome.capabilities
-            sessions = w.decode(await ws.recv())
+            sessions = await recv_non_ping(ws)
             assert isinstance(sessions, w.Sessions)
-            views = w.decode(await ws.recv())
+            views = await recv_non_ping(ws)
             assert isinstance(views, w.Views)
             by_name = {v["name"]: v for v in views.views}
             assert by_name["mono_np"]["kind"] == 9 and by_name["mono_np"]["sample_rate"] == 16000
             assert by_name["stereo_np"]["kind"] == 9 and by_name["stereo_np"]["sample_rate"] == 48000
             await ws.send(w.encode(w.Subscribe(1, "mono_np", 1)))
-            reply = w.decode(await ws.recv())
+            reply = await recv_non_ping(ws)
             assert isinstance(reply, w.ViewReply) and reply.data_view == {}
-            snap = w.decode(await ws.recv())
+            snap = await recv_non_ping(ws)
             assert isinstance(snap, w.Snapshot) and snap.kind == w.Kind.AUDIO
             assert snap.sample_rate == 16000
             np.testing.assert_array_equal(snap.data.array(), mono.reshape(-1, 1))
             await ws.send(w.encode(w.Subscribe(2, "stereo_np", 2)))
-            reply2 = w.decode(await ws.recv())
+            reply2 = await recv_non_ping(ws)
             assert isinstance(reply2, w.ViewReply) and reply2.data_view == {}
-            snap2 = w.decode(await ws.recv())
+            snap2 = await recv_non_ping(ws)
             assert isinstance(snap2, w.Snapshot) and snap2.sample_rate == 48000
             np.testing.assert_array_equal(snap2.data.array(), stereo_f64.astype(np.float32))
 
@@ -369,7 +370,7 @@ print("OK_NO_TORCH")
 """
     env = {
         **os.environ,
-        "PYTHONPATH": str(PKG_PARENT),
+        "PYTHONPATH": os.pathsep.join((str(PKG_PARENT), str(PKG_PARENT / "tests"))),
         "CALIPER_AUDIO": "1",
         "CALIPER_DATA_DIR": str(tmp_path / "sub-data"),
         "CALIPER_SESSION": "0",

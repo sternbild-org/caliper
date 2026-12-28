@@ -19,6 +19,8 @@ bool write_png(const std::string& path, const uint8_t* rgba, int width, int heig
 
 `api_version()` and `colormap_lut()` run on any thread without a live `Core`. `encode_png()` and `write_png()` encode tightly packed or strided 8-bit RGBA pixels into standard PNG bytes with zero external libraries.
 
+The header `<caliper/rgba_image.hpp>` defines `RgbaImage`. The header `<caliper/embed.hpp>` includes it.
+
 `RgbaImage` stores `int width`, `int height`, and `std::vector<uint8_t> pixels`, with helpers `empty()`, `stride_bytes()`, `pixel_count()`, `data()`, and `save_png(const std::string& path)`.
 
 ## Option Structs

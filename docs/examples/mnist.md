@@ -118,6 +118,7 @@ In `digit_inspector`, the top section shows the stitched `28x28` image, true lab
 
 With `--lr 0.1 --probe-every 2 --steps 400 --seed 1`, `mnist.py` evaluates the probe at steps `0`, `1`, and each even step through `400`. A pause can add the probe of an odd step. The snapshot cadence determines which probe steps enter `StepHistory`. The lower learning rate spreads changes across more optimizer steps.
 
+<!-- by hand: The probe results from the run of sdk/python/caliper/examples/mnist.py with the settings above supply the measurements. The stages interpret those results. -->
 | Step Range | Simplex State | Observed Milestones (`lr=0.1`, `probe_every=2`, `seed=1`) |
 |---|---|---|
 | `1..14` | Uncommitted center | `95.7%` to `100.0%` of digits stay below `max p < 0.5`, and mean centroid distance rises from `0.015` to `0.307`. Class `1` keeps `>= 80%` recall from step `10`. |
