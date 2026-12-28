@@ -96,7 +96,7 @@ Each module gets one test target, and the shared test executable `caliper_tests`
 
         The split of a file starts when no branch that waits changes that file. Thus the inputs with no such branch start now. The Luau text of `ui_host_modules.cpp`, `ui_defs.h` and `ui_audio_defs.h` went first, as the worked example of Source File Structure. It is in `.luau` files now, and `test_ui_host_modules.cpp` runs the strict check of a piece on each file. The input `ui_vector.cpp` was the first one with an owner change, and its pull request brought the thread role helper. The read of an input can start before its split, because a read and its rows change no product file.
 
-        On 24 December 2026 the list has 49 inputs. Eight inputs are done, 19 have a component table, 17 wait for a read and five stay whole. The component tables hold 201 rows.
+        On 28 December 2026 the list has 51 inputs. Twelve inputs are done, 18 have a component table, 16 wait for a read and five stay whole. The component tables hold 185 rows.
 
         Source File Structure names only tools that exist on `main`. These changes bring the other tools, and each change adds its tool to that page:
 
@@ -152,10 +152,11 @@ The read of `ui_vector.cpp` named seven components. One of them, the draw list c
 
 The mark (done) identifies a complete row. The word Any in the column Thread means that calls from different threads share no state. The word Caller means the thread that calls the component.
 
-The first five inputs are in the runtime layer, in the module `interface_engine`. The word Piece means the thread that draws the piece. It is the frame thread, or a worker when the piece draws in live mode.
+The first six inputs are in the runtime layer, in the module `interface_engine`. The word Piece means the thread that draws the piece. It is the frame thread, or a worker when the piece draws in live mode.
 
 **`src/runtime/interface_engine/ui_imgui_graphics.cpp`**
 
+<!-- by hand: The full source read identifies the components, their owners and their order. -->
 | Component | Files | State It Owns | Thread | Step |
 |---|---|---|---|---|
 | Plot Point Decoding | `ui_point_source` (done) | None | Any | Move |
@@ -165,12 +166,12 @@ The first five inputs are in the runtime layer, in the module `interface_engine`
 | Plot | `ui_imgui_plot` | Open plot, its style, pan flags and saved input map. The row ends two copies of the pick report. | Piece | Owner First |
 | Canvas | `ui_imgui_canvas` (done) | Canvas rectangles and image count | Piece | Owner First |
 | Scene Viewport | `ui_imgui_scene` | Open scene, its rectangles, fallback camera and staged bytes | Piece | Owner First |
-| ImGui Backend | `ui_imgui_internal.h`, `ui_imgui.cpp`, `test_ui_imgui.cpp` | Last mark pick. The row follows Platform Conditions. | Piece | Move |
 
-The member functions of `ImGuiUiBackend` stand in `ui_imgui.cpp`, `ui_imgui_graphics.cpp` and `ui_imgui_widgets.cpp` today. The center of the class is `ui_imgui.cpp`. The row ImGui Backend is the last row of this input and of the next input. It moves the member functions that remain in both to `ui_imgui.cpp`, and both inputs end. The row follows Platform Conditions, because that item changes `ui_imgui.cpp`. The read of `ui_imgui.cpp` then confirms the name of the center.
+The ImGui Backend row of `ui_imgui.cpp` completes this input and `ui_imgui_widgets.cpp`. The remaining member functions of `ImGuiUiBackend` move to `ui_imgui.cpp` after the graphics and widget components get their own state.
 
 **`src/runtime/interface_engine/ui_imgui_widgets.cpp`**
 
+<!-- by hand: The full source read identifies the components, their owners and their order. -->
 | Component | Files | State It Owns | Thread | Step |
 |---|---|---|---|---|
 | Flow Layout | `ui_imgui_flow` | Open rows and columns, and the mark for the same line. The row ends the copies of the column and group functions. The row follows Platform Conditions. | Piece | Owner First |
@@ -180,9 +181,38 @@ The member functions of `ImGuiUiBackend` stand in `ui_imgui.cpp`, `ui_imgui_grap
 | Value Controls | `ui_imgui_controls` (done) | None | Piece | Move |
 | Area Layout | `ui_imgui_area` | Open areas, their order, their children and their links. The row follows Platform Conditions. | Piece | Owner First |
 | Table | `ui_imgui_table` | Open tables and their depth. The row follows Platform Conditions. | Piece | Owner First |
-| Image Widgets | `ui_imgui_images` | None. The row ends two copies of the image button. The row follows Platform Conditions. | Piece | Move |
 
 This input starts with Text Regions and Value Controls, because these two rows do not change `ui_imgui.cpp`. The wrap rule of Flow Layout has a second copy in that file, and the draw functions of Image Widgets stand there today. Field Row, Sliders and Range, Area Layout and Table use Flow Layout, directly or through another row. Thus all these rows follow Platform Conditions.
+
+**`src/runtime/interface_engine/ui_imgui.cpp`**
+
+<!-- by hand: The full source read identifies the components, their owners and their order. -->
+| Component | Files | State It Owns | Thread | Step |
+|---|---|---|---|---|
+| Source Image Conversion | `ui_source_image_rgba` | None | Any | Move |
+| ImGui Look | `ui_imgui_look` | None | Caller | Move |
+| ImGui Pointer Input | `ui_imgui_pointer` | None | Piece | Move |
+| Piece Context Scope | `ui_piece_context_scope` | Saved ImGui, ImPlot and ImPlot3D bindings | Caller | Move |
+| Panel Loading Model | `ui_panel_loading` | Panel progress, stage identity, first stage time and last frame | Frame | Owner First |
+| Panel Status View | `ui_panel_status` | None. The view returns status and widget records to the panel. | Frame | Owner First |
+| Browser Panel Control | `ui_browser_panel_control` | Last control rectangle and its display frame | Frame | Owner First |
+| Image Texture Pool | `ui_image_texture_pool` | Image records, texture pins, source leases, bank, byte count and retirement queue | Frame | Owner First |
+| Piece Body | `ui_piece_body` | Window loan, vertex spans, span start and byte count | Piece | Owner First |
+| Text Layout Report | `ui_text_layout` | Text rectangles and clip regions for one draw | Piece | Owner First |
+| ImGui Key Marks | `ui_imgui_key_marks` | Last mark pick, key-space loan and mask transaction | Piece | Owner First |
+| Image Widgets | `ui_imgui_images` | None. The row ends two copies of the image button. | Piece | Move |
+| ImGui Backend | `ui_imgui.h`, `ui_imgui_internal.h`, `ui_imgui.cpp`, `test_ui_imgui.cpp` | Backend bindings, disabled style stack, widget records and frame byte accounting | Piece | Owner First |
+| Piece Frame | `ui_piece_frame` | Private frame input, source loans, backend lifetime and recovery state | Frame | Owner First |
+| Panel Publication | `ui_panel_publication` | Shown and candidate frames, their inputs and effects, staged scans and frame count | Frame | Owner First |
+| Panel Host | `ui_panel_host` | Piece identity and status, provider loan, input router, VM, contexts and browser continuation | Frame | Center |
+
+The split follows Platform Conditions. Flow Layout takes the wrap rule and the row count in item preparation. Sliders and Range replaces the direct write to the slider edit store with an operation of that store. Plot manages the plot history through the hook for the destination context and the separate map of the native worker.
+
+ImGui Key Marks owns the last mark pick. Plot and Open Draw Surface use its operations to record a pick. The Image Widgets row covers both this input and `ui_imgui_widgets.cpp`. It follows Image Texture Pool, ImGui Pointer Input and ImGui Key Marks. Open Draw Surface follows Image Widgets and keeps `canvas_image_ex` because that function writes the mark pick directly. Plot and Scene Viewport follow Open Draw Surface.
+
+ImGui Backend remains the center of the class. Its step is Owner First because Area Layout changes the panel bounds and the frame clears or takes the widget records. The backend keeps the records and the byte count for each draw.
+
+Piece Frame uses the backend and gives its result to Panel Publication. For a linked frame, `Placement::commit` now writes the frame count through a pointer. Panel Publication takes this write after promotion and before the page applies the result. Panel Host moves last. Its public declarations go to `ui_panel_host.h`, and `UiSceneProvider` stays in `ui_imgui.h`.
 
 **`src/runtime/interface_engine/ui_vm.cpp`**
 
@@ -514,9 +544,9 @@ A row names one group of cases of a test input, the component that the group tes
 
 A read describes one state of a file. Thus the full read of each input comes after the item in its row, and its result then becomes a component table. The file `blueprint_runtime.cpp` had a full read, but the read repeats because Frame Snapshot changes the file.
 
+<!-- by hand: Each prerequisite identifies the change that must precede the full read of the input. -->
 | Input | Read Follows |
 |---|---|
-| `src/runtime/interface_engine/ui_imgui.cpp` | Platform Conditions |
 | `src/compute/live/discovery.cpp` | Platform Conditions |
 | `src/compute/live/shared_source.h` | Platform Conditions |
 | `src/runtime/renderer/platform/linux_vulkan.cpp` | Platform Conditions |
