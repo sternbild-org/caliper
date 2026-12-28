@@ -82,6 +82,19 @@ jobs:
           torch-version: ${{ env.ACCEPTANCE_TORCH_VERSION }}
       - &agent-python
         uses: ./.github/actions/agent-python
+      # The sender uses the Python option. Its preset controls Torch and enables the tests.
+      - &python-options
+        name: Python Extension Options
+        run: |
+          python3 - <<'PY'
+          import os, tomllib
+
+          with open("pyproject.toml", "rb") as project:
+              defines = tomllib.load(project)["tool"]["scikit-build"]["cmake"]["define"]
+          with open(os.environ["GITHUB_ENV"], "a") as env:
+              print("WHEEL_BUILD_PYTHON=" + defines["CALIPER_BUILD_PYTHON"], file=env)
+              print("WHEEL_WITH_TORCH=" + defines["CALIPER_WITH_TORCH"], file=env)
+          PY
       # The source WGSL build uses the Cargo graph in the release build folder.
       - &release-cargo
         id: cargo
@@ -203,7 +216,7 @@ jobs:
           "$ACCEPTANCE_PYTHON" tools/package/build_netio.py
           PYTHONPATH=sdk/python "$ACCEPTANCE_PYTHON" -c "import torch, torchvision, circuit_tracer, transformer_lens, sae_lens, pydantic_ai, anthropic, openai, acp.schema, pyarrow.parquet, anywidget, yaml, xdist, caliper, caliper._netio, caliper.agent; print('Test Python ready, torch', torch.__version__)"
       # Build the Python extension modules (_producer, _native and _live) in a second folder with
-      # CALIPER_WITH_TORCH=OFF so they carry no LibTorch alongside Python's own torch. That folder
+      # the wheel's Torch setting to keep LibTorch separate from Python's own Torch. That folder
       # reuses the WGSL compiler library from cmake-build-release, keeps CALIPER_WITH_BUILDER=ON for
       # the producer sandbox, and copies all three extensions into sdk/python/caliper beside caliper._netio.
       # _native and _live allow test_import.py, test_live_run.py (CPU tests) and test_routing.py
@@ -215,11 +228,11 @@ jobs:
           set -e
           # This separate build needs optimized modules in a single output directory. BUILD_TESTS defaults to OFF.
           cmake -S . -B cmake-build-python -G Ninja -DCMAKE_BUILD_TYPE=Release \
-            -DCALIPER_WITH_TORCH=OFF \
+            -DCALIPER_WITH_TORCH="$WHEEL_WITH_TORCH" \
             -DCMAKE_C_COMPILER_LAUNCHER=sccache -DCMAKE_CXX_COMPILER_LAUNCHER=sccache \
             -DCMAKE_OBJC_COMPILER_LAUNCHER=sccache -DCMAKE_OBJCXX_COMPILER_LAUNCHER=sccache \
             -DCALIPER_WGSL_LIBRARY="$PWD/cmake-build-release/caliper-wgsl/source/lib/libcaliper_wgsl.a" \
-            -DCALIPER_BUILD_PYTHON=ON -DPython_EXECUTABLE="$ACCEPTANCE_PYTHON"
+            -DCALIPER_BUILD_PYTHON="$WHEEL_BUILD_PYTHON" -DPython_EXECUTABLE="$ACCEPTANCE_PYTHON"
           cmake --build cmake-build-python --target _producer _native _live
           for mod in _producer _native _live; do
             built=$(find cmake-build-python/sdk/python -maxdepth 2 -name "${mod}*.so" | head -n 1)
@@ -1012,12 +1025,13 @@ jobs:
               requirements = tomllib.load(project)["build-system"]["requires"]
           subprocess.check_call([sys.executable, "-m", "pip", "install", *requirements])
           PY
+      - *python-options
       - name: Protocol, Compute and SDK Tests
         run: |
           # Hosted runners have no GPU. The torch-free preset builds WGSL
           # from source and the CPU tests exercise the wire and sender.
           . .venv/bin/activate
-          cmake --preset release-notorch -DCALIPER_TOP_LAYER=compute -DCALIPER_BUILD_PYTHON=ON
+          cmake --preset release-notorch -DCALIPER_TOP_LAYER=compute -DCALIPER_BUILD_PYTHON="$WHEEL_BUILD_PYTHON"
           cmake --build --preset release-notorch
           # A layer selection that registers no tests cannot prove the sender works.
           ctest --preset release-notorch --no-tests=error
