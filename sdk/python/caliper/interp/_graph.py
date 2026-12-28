@@ -2,6 +2,8 @@
 from __future__ import annotations
 
 from .. import _device
+from .._codes_gen import INTERPRET_BAD_REQUEST, INTERPRET_NOT_FEATURE
+from .._interpret_protocol import Refused
 from .._trace_defaults_gen import (
     TRACE_BATCH_SIZE,
     TRACE_DESIRED_LOGIT_PROB,
@@ -87,6 +89,16 @@ class Graph:
     logits: list[dict] | None = field(default=None, repr=False)
     settings: dict = field(default_factory=dict)
     _memory: object = field(default=None, repr=False, compare=False)
+
+    def feature_node(self, row: int) -> dict:
+        """Return the record of the feature node at ``row``, or refuse a row without one."""
+        if not 0 <= row < len(self.nodes):
+            raise Refused(INTERPRET_BAD_REQUEST,
+                          f"The trace has no node {row}, because its {len(self.nodes)} nodes start at 0.")
+        record = self.nodes[row]
+        if record["kind"] != "feature":
+            raise Refused(INTERPRET_NOT_FEATURE, "The selected node is not a feature.")
+        return record
 
     @classmethod
     def build(cls, *, nodes, edges, tokens, layers, completeness, omitted_influence,
