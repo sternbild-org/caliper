@@ -76,6 +76,42 @@ private:
     std::map<ImGuiID, Edit> edits;
 };
 
+// The piece thread owns each mask transaction and the picks of the last mark.
+// The scene provider and key spaces belong to the frame and outlive the draw.
+class ImGuiKeyMarks {
+public:
+    explicit ImGuiKeyMarks(UiSceneProvider* provider);
+    void hover(const UiPickData& pick);
+    void click(UiPickData pick);
+    const std::map<std::string, UiKeySpaceSnapshot>* spaces() const { return key_spaces_; }
+    void set_key_space_view(const std::map<std::string, UiKeySpaceSnapshot>* spaces);
+    std::shared_ptr<const caliper_pick::MaskSnapshot> key_mask_snapshot(std::string_view space);
+    bool begin_key_mask_frame();
+    void defer_commit();
+    void commit_key_mask_frame();
+    bool release_key_mask_frame();
+    void finish_key_mask_frame(bool commit);
+    std::uint64_t key_mask_readback_bytes() const;
+    UiSourceMarkPick consume_last_mark_pick();
+    void draw_key_highlight(ImDrawList* dl, std::string_view space, const UiPickKey& key,
+                            bool just_hovered, bool just_clicked,
+                            const std::function<void(bool, bool)>& emit) const;
+    void query_key_highlight(
+        std::string_view space,
+        const UiPickKey& key,
+        bool just_hovered,
+        bool just_clicked,
+        bool* hovered_out,
+        bool* selected_out) const;
+
+private:
+    UiSceneProvider* scene_provider_;
+    const std::map<std::string, UiKeySpaceSnapshot>* key_spaces_ = nullptr;
+    UiSourceMarkPick last_mark_pick_;
+    bool key_mask_frame_active_ = false;
+    bool defer_key_mask_commit = false;
+};
+
 class ImGuiUiBackend final : public UiBackend {
 public:
     ImGuiUiBackend(
@@ -582,7 +618,7 @@ public:
     void set_key_space_view(const std::map<std::string, UiKeySpaceSnapshot>* spaces) override;
     std::shared_ptr<const caliper_pick::MaskSnapshot> key_mask_snapshot(std::string_view space) override;
     bool begin_key_mask_frame() override;
-    bool defer_key_mask_commit = false;
+    void defer_key_mask_commit();
     void commit_key_mask_frame();
     bool release_key_mask_frame();
     void finish_key_mask_frame(bool commit) override;
@@ -814,10 +850,8 @@ public:
 
     std::string panel_id_;
     UiSceneProvider* scene_provider_ = nullptr;
-    bool key_mask_frame_active_ = false;
+    ImGuiKeyMarks key_marks_;
     UiImageTexturePool* image_pool_ = nullptr;
-    const std::map<std::string, UiKeySpaceSnapshot>* key_spaces_ = nullptr;
-    UiSourceMarkPick last_mark_pick_;
     const std::function<bool(float, float, float, float)>* scene_delegate_hook_ = nullptr;
     ImGuiScene scene_;
 

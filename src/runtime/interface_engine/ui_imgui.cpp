@@ -133,6 +133,7 @@ ImGuiUiBackend::ImGuiUiBackend(
       include_overlays_(include_overlays),
       panel_id_(std::move(panel_id)),
       scene_provider_(scene_provider),
+      key_marks_(scene_provider),
       image_pool_(image_pool) {
     root_window_ = ImGui::GetCurrentContext() ? ImGui::GetCurrentWindow() : nullptr;
     root_base_bytes_ = window_draw_bytes(root_window_);
@@ -212,7 +213,7 @@ std::size_t ImGuiUiBackend::text_bytes(std::string_view content, bool mono) {
 }
 
 ImGuiUiBackend::~ImGuiUiBackend() {
-    if (key_mask_frame_active_) finish_key_mask_frame(false);
+    key_marks_.finish_key_mask_frame(false);
     scene_abort();
     canvas_unwind();
     if (plot_.active() && ImGui::GetCurrentContext() && ImGui::GetCurrentContext()->WithinFrameScope)
@@ -366,67 +367,62 @@ UiPickData ImGuiUiBackend::build_source_texel_pick(
     return pk;
 }
 
-void ImGuiUiBackend::set_key_space_view(const std::map<std::string, UiKeySpaceSnapshot>* spaces) {
+ImGuiKeyMarks::ImGuiKeyMarks(UiSceneProvider* provider) : scene_provider_(provider) {}
+
+void ImGuiKeyMarks::hover(const UiPickData& pick) {
+    last_mark_pick_.hover_pick = pick;
+}
+
+void ImGuiKeyMarks::click(UiPickData pick) {
+    last_mark_pick_.click_pick = std::move(pick);
+}
+
+void ImGuiKeyMarks::defer_commit() {
+    defer_key_mask_commit = true;
+}
+
+void ImGuiKeyMarks::set_key_space_view(const std::map<std::string, UiKeySpaceSnapshot>* spaces) {
     key_spaces_ = spaces;
     if (scene_provider_)
         scene_provider_->set_key_spaces(spaces);
 }
 
-bool ImGuiUiBackend::begin_key_mask_frame() {
+bool ImGuiKeyMarks::begin_key_mask_frame() {
     key_mask_frame_active_ = !scene_provider_ || scene_provider_->begin_key_mask_frame();
     return key_mask_frame_active_;
 }
 
-void ImGuiUiBackend::finish_key_mask_frame(bool commit) {
+void ImGuiKeyMarks::finish_key_mask_frame(bool commit) {
     if (!key_mask_frame_active_ || (commit && defer_key_mask_commit)) return;
     if (scene_provider_) scene_provider_->finish_key_mask_frame(commit);
     key_mask_frame_active_ = false;
 }
 
-void ImGuiUiBackend::commit_key_mask_frame() {
+void ImGuiKeyMarks::commit_key_mask_frame() {
     defer_key_mask_commit = false;
     finish_key_mask_frame(true);
 }
 
-bool ImGuiUiBackend::release_key_mask_frame() {
+bool ImGuiKeyMarks::release_key_mask_frame() {
     defer_key_mask_commit = false;
     return std::exchange(key_mask_frame_active_, false);
 }
 
-std::uint64_t ImGuiUiBackend::key_mask_readback_bytes() const {
+std::uint64_t ImGuiKeyMarks::key_mask_readback_bytes() const {
     return scene_provider_ ? scene_provider_->key_mask_readback_bytes() : 0;
 }
 
-UiSourceMarkPick ImGuiUiBackend::consume_last_mark_pick() {
+UiSourceMarkPick ImGuiKeyMarks::consume_last_mark_pick() {
     UiSourceMarkPick out = std::move(last_mark_pick_);
     last_mark_pick_ = UiSourceMarkPick{};
     return out;
 }
 
-void ImGuiUiBackend::mark_highlight_colors(
-    bool hovered,
-    bool selected,
-    ImU32* ring_out,
-    ImU32* halo_out) const {
-    const ImU32 accent = look_.accent ? look_.accent : sternbild::col::bronze;
-    const ImU32 focus = sternbild::col::focus;
-    if (selected && hovered) {
-        if (ring_out) *ring_out = accent;
-        if (halo_out) *halo_out = sternbild::with_alpha(accent, 150);
-    } else if (selected) {
-        if (ring_out) *ring_out = accent;
-        if (halo_out) *halo_out = sternbild::with_alpha(accent, 130);
-    } else {
-        if (ring_out) *ring_out = focus;
-        if (halo_out) *halo_out = sternbild::with_alpha(focus, 72);
-    }
-}
-
-std::shared_ptr<const caliper_pick::MaskSnapshot> ImGuiUiBackend::key_mask_snapshot(std::string_view space) {
+std::shared_ptr<const caliper_pick::MaskSnapshot> ImGuiKeyMarks::key_mask_snapshot(std::string_view space) {
     return scene_provider_ ? scene_provider_->key_mask_snapshot(space) : nullptr;
 }
 
-void ImGuiUiBackend::draw_key_highlight(
+void ImGuiKeyMarks::draw_key_highlight(
     ImDrawList* dl, std::string_view space, const UiPickKey& key, bool just_hovered, bool just_clicked,
     const std::function<void(bool, bool)>& emit) const {
     bool hovered = false, selected = false;
@@ -461,7 +457,7 @@ void ImGuiUiBackend::draw_key_highlight(
     scene_provider_->track_key_highlight(space, key, std::move(update));
 }
 
-void ImGuiUiBackend::query_key_highlight(
+void ImGuiKeyMarks::query_key_highlight(
     std::string_view space,
     const UiPickKey& key,
     bool just_hovered,
@@ -491,6 +487,77 @@ void ImGuiUiBackend::query_key_highlight(
     if (selected_out) *selected_out = is_sel;
 }
 
+void ImGuiUiBackend::set_key_space_view(const std::map<std::string, UiKeySpaceSnapshot>* spaces) {
+    key_marks_.set_key_space_view(spaces);
+}
+
+bool ImGuiUiBackend::begin_key_mask_frame() {
+    return key_marks_.begin_key_mask_frame();
+}
+
+void ImGuiUiBackend::defer_key_mask_commit() {
+    key_marks_.defer_commit();
+}
+
+void ImGuiUiBackend::finish_key_mask_frame(bool commit) {
+    key_marks_.finish_key_mask_frame(commit);
+}
+
+void ImGuiUiBackend::commit_key_mask_frame() {
+    key_marks_.commit_key_mask_frame();
+}
+
+bool ImGuiUiBackend::release_key_mask_frame() {
+    return key_marks_.release_key_mask_frame();
+}
+
+std::uint64_t ImGuiUiBackend::key_mask_readback_bytes() const {
+    return key_marks_.key_mask_readback_bytes();
+}
+
+UiSourceMarkPick ImGuiUiBackend::consume_last_mark_pick() {
+    return key_marks_.consume_last_mark_pick();
+}
+
+void ImGuiUiBackend::mark_highlight_colors(
+    bool hovered,
+    bool selected,
+    ImU32* ring_out,
+    ImU32* halo_out) const {
+    const ImU32 accent = look_.accent ? look_.accent : sternbild::col::bronze;
+    const ImU32 focus = sternbild::col::focus;
+    if (selected && hovered) {
+        if (ring_out) *ring_out = accent;
+        if (halo_out) *halo_out = sternbild::with_alpha(accent, 150);
+    } else if (selected) {
+        if (ring_out) *ring_out = accent;
+        if (halo_out) *halo_out = sternbild::with_alpha(accent, 130);
+    } else {
+        if (ring_out) *ring_out = focus;
+        if (halo_out) *halo_out = sternbild::with_alpha(focus, 72);
+    }
+}
+
+std::shared_ptr<const caliper_pick::MaskSnapshot> ImGuiUiBackend::key_mask_snapshot(std::string_view space) {
+    return key_marks_.key_mask_snapshot(space);
+}
+
+void ImGuiUiBackend::draw_key_highlight(
+    ImDrawList* dl, std::string_view space, const UiPickKey& key, bool just_hovered, bool just_clicked,
+    const std::function<void(bool, bool)>& emit) const {
+    key_marks_.draw_key_highlight(dl, space, key, just_hovered, just_clicked, emit);
+}
+
+void ImGuiUiBackend::query_key_highlight(
+    std::string_view space,
+    const UiPickKey& key,
+    bool just_hovered,
+    bool just_clicked,
+    bool* hovered_out,
+    bool* selected_out) const {
+    key_marks_.query_key_highlight(space, key, just_hovered, just_clicked, hovered_out, selected_out);
+}
+
 void ImGuiUiBackend::draw_image_rect_highlights(
     ImDrawList* dl,
     ImVec2 clip_min,
@@ -505,7 +572,7 @@ void ImGuiUiBackend::draw_image_rect_highlights(
     const std::optional<UiPickData>& just_hovered,
     const std::optional<UiPickData>& just_clicked) const {
     images::draw_image_rect_highlights(
-        *this, key_spaces_, dl, clip_min, clip_max, rmin, rmax,
+        *this, key_marks_.spaces(), dl, clip_min, clip_max, rmin, rmax,
         space, single_key, img_w, img_h, auto_highlight, just_hovered, just_clicked);
 }
 
@@ -525,7 +592,7 @@ void ImGuiUiBackend::draw_image_quad_highlights(
     const std::optional<UiPickData>& just_hovered,
     const std::optional<UiPickData>& just_clicked) const {
     images::draw_image_quad_highlights(
-        *this, key_spaces_, dl, clip_min, clip_max, p0, p1, p2, p3,
+        *this, key_marks_.spaces(), dl, clip_min, clip_max, p0, p1, p2, p3,
         space, single_key, img_w, img_h, auto_highlight, just_hovered, just_clicked);
 }
 
@@ -1227,7 +1294,7 @@ void ImGuiUiBackend::report_plot_pick(
     pk.row = static_cast<std::int64_t>(bi);
     pk.x = x;
     pk.y = y;
-    last_mark_pick_.hover_pick = pk;
+    key_marks_.hover(pk);
     just_hovered_idx = bi;
 
     const bool clicked = style.selectable &&
@@ -1235,7 +1302,7 @@ void ImGuiUiBackend::report_plot_pick(
         !ImGui::IsMouseDragging(ImGuiMouseButton_Left) &&
         !imgui_mouse_dragged_before_release(io, ImGuiMouseButton_Left);
     if (clicked) {
-        last_mark_pick_.click_pick = std::move(pk);
+        key_marks_.click(std::move(pk));
         just_clicked_idx = bi;
     }
 }
@@ -2246,9 +2313,9 @@ void ImGuiUiBackend::record_canvas_mark_hit_and_highlight(
         pk.x = static_cast<double>(input.x);
         pk.y = static_cast<double>(input.y);
         if (just_hovered)
-            last_mark_pick_.hover_pick = pk;
+            key_marks_.hover(pk);
         if (just_clicked)
-            last_mark_pick_.click_pick = std::move(pk);
+            key_marks_.click(std::move(pk));
     }
     if (auto_highlight) {
         vector_surface_.flush();
@@ -3329,11 +3396,11 @@ void ImGuiUiBackend::canvas_image_ex(
         pk.x = static_cast<double>(input.x);
         pk.y = static_cast<double>(input.y);
         if (input.hovered) {
-            last_mark_pick_.hover_pick = pk;
+            key_marks_.hover(pk);
             jh = pk;
         }
         if (input.clicked.left && opts.selectable) {
-            last_mark_pick_.click_pick = pk;
+            key_marks_.click(pk);
             jc = std::move(pk);
         }
     }
@@ -4492,7 +4559,7 @@ struct UiPanelHost::Impl::PanelFrame {
             host.scene_provider,
             &host.image_pool,
             /*include_overlays=*/true);
-        backend->defer_key_mask_commit = true;
+        backend->defer_key_mask_commit();
         backend->set_control_chrome(input->control_chrome);
         backend->set_plot_appearance_history(*plot_history, body_id);
         if (input->plot_overlay_hook)
