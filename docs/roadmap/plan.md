@@ -561,6 +561,7 @@ The connection controls setup and shutdown for both endpoints. It gives both pat
 
 **`src/cli/cli_demo.cpp`**
 
+<!-- by hand: The full source read determines the components, their owners and the order of the work. -->
 | Component | Files | State It Owns | Thread | Step |
 |---|---|---|---|---|
 | Demo Catalog | `demo_catalog` (done) | None | Caller | Move |
