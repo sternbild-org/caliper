@@ -78,8 +78,8 @@ function catchError(fn: () => unknown): unknown {
 }
 
 test('the 3.2 golden frames are there', () => {
-  // The fixture is fixed: tests/support/fixtures/wire_v3/v3_2 holds 204 frames.
-  expect(names.length).toBe(204);
+  // The fixture is fixed: tests/support/fixtures/wire_v3/v3_2 holds 205 frames.
+  expect(names.length).toBe(205);
   expect(names).toContain('scene_update_mesh');
   expect(names).toContain('scene_transforms_stamps');
   expect(typeName(0x70)).toBe('scene_update');
@@ -194,8 +194,8 @@ for (const name of names) {
 
 test('refuses every invalid 3.2 frame as expect.json says', () => {
   const expected: Record<string, { reason?: string; close_code?: number; error?: string }> = JSON.parse(fs.readFileSync(path.join(dir, 'invalid', 'expect.json'), 'utf8'));
-  // The fixture's v3_2/invalid/expect.json names 254 invalid frames.
-  expect(Object.keys(expected).length).toBe(254);
+  // The fixture's v3_2/invalid/expect.json names 255 invalid frames.
+  expect(Object.keys(expected).length).toBe(255);
   for (const [file, want] of Object.entries(expected)) {
     const buf = read('invalid', file);
     if (want.error === undefined) {
@@ -299,6 +299,8 @@ test('the 3.2 constants agree with include/caliper/live_net.h', () => {
     CALIPER_NET_MINOR_3_2: PROTOCOL_MINOR_3_2,
     CALIPER_NET_CAP_SCENES: CAP_SCENES,
     CALIPER_NET_CAP_FINISHED_RUNS: CAP.finishedRuns,
+    CALIPER_NET_CAP_SESSION_CONTROL: CAP.sessionControl,
+    CALIPER_NET_CAP_SESSION_CAPABILITIES: CAP.sessionCapabilities,
     CALIPER_NET_KIND_SCENE: KIND_SCENE,
     CALIPER_NET_DTYPE_U16: DTYPE.u16,
     CALIPER_NET_MSG_SCENE_UPDATE: MSG.scene_update,
@@ -1014,6 +1016,7 @@ test('golden values of programs and interventions', async () => {
   expect(c.interventions!.points).toHaveLength(2);
   expect(c.interventions!.points!.map((x) => x.kind)).toEqual(['module', 'head']);
   expect(c.interventions!.active[0].state).toBe('active');
+  expect([c.control, (frame32('controls_refused') as ControlsMsg).control]).toEqual([undefined, false]);
   expect((decode(new Uint8Array(fs.readFileSync(path.join(goldenFrames(), 'v3_1', 'controls.bin')))) as ControlsMsg).interventions).toBeUndefined();
 });
 

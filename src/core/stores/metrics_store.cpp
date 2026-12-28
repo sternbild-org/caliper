@@ -8,7 +8,6 @@
 #include <duckdb.hpp>
 
 #include <atomic>
-#include <mutex>
 #include <string>
 #include <unordered_set>
 
@@ -39,14 +38,14 @@ duckdb::unique_ptr<duckdb::SQLStatement> metrics_select(duckdb::Connection& conn
 }
 }  // namespace
 
-// All state (connection + prepared statements + mutex) lives here so no DuckDB
-// type escapes into the header. One connection, one mutex — every public method
+// All state (connection + prepared statements + lock) lives here so no DuckDB
+// type escapes into the header. One connection, one lock — every public method
 // takes the lock, so calls from job threads serialize (metrics.v1 contract).
 struct MetricsStore::Impl {
     std::unique_ptr<duckdb::DuckDB>     db;
     std::unique_ptr<duckdb::Connection> con;
 
-    // Prepared once at open; re-bound under the mutex on every write.
+    // Prepared once at open; re-bound under the lock on every write.
     std::unique_ptr<duckdb::PreparedStatement> ins_run;
     std::unique_ptr<duckdb::PreparedStatement> ins_scalar;
     std::unique_ptr<duckdb::PreparedStatement> ins_histogram;
@@ -54,20 +53,20 @@ struct MetricsStore::Impl {
     std::unique_ptr<duckdb::PreparedStatement> upd_end_run;
     std::unique_ptr<duckdb::PreparedStatement> upd_hparams;
 
-    std::mutex mu;
+    StoreLock lock;
     uint64_t   next_id = 1;  // monotonic id source; seeded MAX(id)+1 on open
 
     // Grows with every change of runs or scalars (revision()); written under
-    // mu, read without it.
+    // the lock, read without it.
     std::atomic<uint64_t> revision{1};
     void changed() { revision.fetch_add(1, std::memory_order_release); }
 
-    // Known run ids, kept in sync under mu. Writers probe this instead of a SQL
+    // Known run ids, kept in sync under the lock. Writers probe this instead of a SQL
     // COUNT so a hot training loop (a scalar per step) stays inert-for-unknown
     // without a round-trip per call. Seeded from disk in open().
     std::unordered_set<uint64_t> known_runs;
 
-    // Caller must hold mu.
+    // Caller must hold the lock.
     bool run_exists(uint64_t run) const {
         return known_runs.count(run) != 0;
     }
@@ -77,7 +76,7 @@ MetricsStore::MetricsStore() : impl_(std::make_unique<Impl>()) {}
 MetricsStore::~MetricsStore() = default;
 
 void MetricsStore::close() {
-    std::lock_guard<std::mutex> lk(impl_->mu);
+    const StoreLock::Hold hold(impl_->lock);
     impl_->ins_run.reset(); impl_->ins_scalar.reset();
     impl_->ins_histogram.reset(); impl_->ins_image.reset();
     impl_->upd_end_run.reset(); impl_->upd_hparams.reset();
@@ -88,7 +87,7 @@ void MetricsStore::close() {
 }
 
 bool MetricsStore::open(const std::string& path) {
-    std::lock_guard<std::mutex> lk(impl_->mu);
+    const StoreLock::Hold hold(impl_->lock);
 
     const char* target = (path == ":memory:") ? nullptr : path.c_str();
     // DuckDB throws (e.g. IOException when another Caliper instance holds the
@@ -159,7 +158,7 @@ bool MetricsStore::open(const std::string& path) {
 
 uint64_t MetricsStore::begin_run(const std::string& experiment,
                                  const std::string& name) {
-    std::lock_guard<std::mutex> lk(impl_->mu);
+    const StoreLock::Hold hold(impl_->lock);
     if (!impl_->con) return 0;
 
     uint64_t id = impl_->next_id;
@@ -178,14 +177,14 @@ uint64_t MetricsStore::begin_run(const std::string& experiment,
 }
 
 void MetricsStore::end_run(uint64_t run) {
-    std::lock_guard<std::mutex> lk(impl_->mu);
+    const StoreLock::Hold hold(impl_->lock);
     if (!impl_->con) return;
     impl_->upd_end_run->Execute(static_cast<int64_t>(run));  // no-op if id absent
 }
 
 void MetricsStore::scalar(uint64_t run, const std::string& tag,
                           int64_t step, double value) {
-    std::lock_guard<std::mutex> lk(impl_->mu);
+    const StoreLock::Hold hold(impl_->lock);
     if (!impl_->con || !impl_->run_exists(run)) return;
     duckdb::vector<duckdb::Value> args;
     args.push_back(duckdb::Value::BIGINT(static_cast<int64_t>(run)));
@@ -198,7 +197,7 @@ void MetricsStore::scalar(uint64_t run, const std::string& tag,
 
 void MetricsStore::histogram(uint64_t run, const std::string& tag, int64_t step,
                              const float* values, int64_t count) {
-    std::lock_guard<std::mutex> lk(impl_->mu);
+    const StoreLock::Hold hold(impl_->lock);
     if (!impl_->con || !impl_->run_exists(run) || count < 0) return;
     if (count > 0 && !values) return;
 
@@ -215,7 +214,7 @@ void MetricsStore::histogram(uint64_t run, const std::string& tag, int64_t step,
 
 void MetricsStore::image(uint64_t run, const std::string& tag, int64_t step,
                          const void* bytes, int32_t w, int32_t h, int32_t c) {
-    std::lock_guard<std::mutex> lk(impl_->mu);
+    const StoreLock::Hold hold(impl_->lock);
     if (!impl_->con || !impl_->run_exists(run)) return;
     if (w < 0 || h < 0 || c < 0) return;
 
@@ -236,7 +235,7 @@ void MetricsStore::image(uint64_t run, const std::string& tag, int64_t step,
 }
 
 void MetricsStore::hparams_json(uint64_t run, const std::string& json_utf8) {
-    std::lock_guard<std::mutex> lk(impl_->mu);
+    const StoreLock::Hold hold(impl_->lock);
     if (!impl_->con) return;
     duckdb::vector<duckdb::Value> args;
     args.push_back(duckdb::Value(json_utf8));            // VARCHAR, verbatim
@@ -245,7 +244,7 @@ void MetricsStore::hparams_json(uint64_t run, const std::string& json_utf8) {
 }
 
 void MetricsStore::delete_run(uint64_t run) {
-    std::lock_guard<std::mutex> lk(impl_->mu);
+    const StoreLock::Hold hold(impl_->lock);
     if (!impl_->con) return;
     const int64_t id = static_cast<int64_t>(run);
     auto del = [&](const char* sql) {
@@ -261,7 +260,7 @@ void MetricsStore::delete_run(uint64_t run) {
 }
 
 void MetricsStore::clear_all() {
-    std::lock_guard<std::mutex> lk(impl_->mu);
+    const StoreLock::Hold hold(impl_->lock);
     if (!impl_->con) return;
     for (const char* sql : {"DELETE FROM scalars", "DELETE FROM histograms",
                             "DELETE FROM images", "DELETE FROM runs"})
@@ -272,7 +271,7 @@ void MetricsStore::clear_all() {
 }
 
 std::vector<RunInfo> MetricsStore::runs() {
-    std::lock_guard<std::mutex> lk(impl_->mu);
+    const StoreLock::Hold hold(impl_->lock);
     std::vector<RunInfo> out;
     if (!impl_->con) return out;
 
@@ -296,7 +295,7 @@ std::vector<RunInfo> MetricsStore::runs() {
 }
 
 std::vector<std::string> MetricsStore::scalar_tags(uint64_t run) {
-    std::lock_guard<std::mutex> lk(impl_->mu);
+    const StoreLock::Hold hold(impl_->lock);
     std::vector<std::string> out;
     if (!impl_->con) return out;
 
@@ -316,7 +315,7 @@ std::vector<std::string> MetricsStore::scalar_tags(uint64_t run) {
 
 std::vector<std::pair<int64_t, double>> MetricsStore::scalars(
     uint64_t run, const std::string& tag) {
-    std::lock_guard<std::mutex> lk(impl_->mu);
+    const StoreLock::Hold hold(impl_->lock);
     std::vector<std::pair<int64_t, double>> out;
     if (!impl_->con) return out;
 
@@ -345,7 +344,7 @@ uint64_t MetricsStore::revision() const {
 }
 
 std::vector<ScalarSeriesInfo> MetricsStore::scalar_series() {
-    std::lock_guard<std::mutex> lk(impl_->mu);
+    const StoreLock::Hold hold(impl_->lock);
     std::vector<ScalarSeriesInfo> out;
     if (!impl_->con) return out;
     // The row ID breaks ties when more than one point has the largest step.
@@ -369,7 +368,7 @@ std::vector<ScalarSeriesInfo> MetricsStore::scalar_series() {
 
 std::vector<std::pair<int64_t, double>> MetricsStore::scalars(uint64_t run, const std::string& tag,
                                                               uint64_t last) {
-    std::lock_guard<std::mutex> lk(impl_->mu);
+    const StoreLock::Hold hold(impl_->lock);
     std::vector<std::pair<int64_t, double>> out;
     if (!impl_->con || last == 0) return out;
     auto stmt = impl_->con->Prepare(
@@ -393,7 +392,7 @@ std::vector<std::pair<int64_t, double>> MetricsStore::scalars(uint64_t run, cons
 
 bool MetricsStore::query(const std::string& sql, ArrowArrayStream* out) {
     if (!out) { t_query_error = "null output stream"; return false; }
-    std::lock_guard<std::mutex> lk(impl_->mu);
+    const StoreLock::Hold hold(impl_->lock);
     if (!impl_->con) { t_query_error = "metrics store is not open"; return false; }
 
     if (!metrics_select(*impl_->con, sql)) return false;
@@ -411,8 +410,8 @@ bool MetricsStore::query(const std::string& sql, ArrowArrayStream* out) {
 bool MetricsStore::query_remote(const std::string& sql,
                                 RemoteQueryCancellation& cancellation,
                                 const RemoteArrowConsumer& consume) {
-    auto lock = cancellation.lock_store(impl_->mu);
-    if (!lock) { t_query_error = kRemoteQueryCancelled; return false; }
+    StoreLock::Turn turn(impl_->lock);
+    if (!cancellation.wait_for(turn)) { t_query_error = kRemoteQueryCancelled; return false; }
     if (!impl_->con) { t_query_error = "metrics store is not open"; return false; }
     auto& con = *impl_->con;
     return run_remote_query(con, cancellation, &consume, t_query_error,
@@ -427,7 +426,7 @@ std::string MetricsStore::last_error() const { return t_query_error; }
 
 std::vector<HistogramInfo> MetricsStore::histograms(uint64_t run,
                                                     const std::string& tag) {
-    std::lock_guard<std::mutex> lk(impl_->mu);
+    const StoreLock::Hold hold(impl_->lock);
     std::vector<HistogramInfo> out;
     if (!impl_->con) return out;
 

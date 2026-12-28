@@ -196,8 +196,8 @@ void CaliperApp::begin_stream(const std::string& link, const std::string& manage
 
 // The landing's Attach (and CALIPER_AUTOATTACH): attach through a hosted
 // core over this window's renderer and open the live page. A refusal (the
-// session went, another viewer holds it, no Metal device) stays on the
-// landing and says why in Activity.
+// session went, no Metal device) stays on the landing and says why in
+// Activity. The script's own answer comes in a later poll (attach_refused).
 void CaliperApp::attach_session(const std::string& token) {
 #if CALIPER_WITH_BUILDER
     // Replacement owns a separate teardown. The row token stays in the local handler.
@@ -240,6 +240,24 @@ void CaliperApp::attach_session_now(const std::string& token) {
     page_ = AppPage::Live;
     set_live_title();
     note_live_events();   // "attached"
+    if (previous.attached) live_previous_ = std::make_shared<const Previous>(std::move(previous));
+}
+
+// The script refused the attach, for example because another viewer has the
+// session: the live page goes back to the landing, which says why in Activity,
+// and the session before it is attached again.
+void CaliperApp::attach_refused() {
+#if CALIPER_WITH_BUILDER
+    providers_.detach(live_);
+#endif
+    landing_.log("attach failed", live_script_, live_.refusal());
+    if (page_ == AppPage::Live) {
+        page_ = AppPage::Landing;
+        glfwSetWindowTitle(window_, app_window_title().c_str());
+    }
+    // A stream that the person asked for in the meantime goes before the stream of the last page.
+    const auto previous = std::exchange(live_previous_, nullptr);
+    if (previous && (previous->url.empty() || !live_.opening_stream())) restore_previous(*previous);
 }
 
 // --url: the stream to attach to once the app has started.
@@ -407,7 +425,7 @@ void CaliperApp::leave_live_page() {
 void CaliperApp::set_live_title() {
     std::string detail = live_script_ + " (pid " + std::to_string(live_pid_) + ")";
     if (live_.attached() && !live_.status().alive && !live_.status().pending)
-        detail += " - session ended";
+        detail += live_.status().lost ? " - session lost" : " - session ended";
     glfwSetWindowTitle(window_, app_window_title(detail).c_str());
 }
 
@@ -482,9 +500,10 @@ void CaliperApp::draw_live_page(caliper_host::PageCapture* capture) {
     std::vector<caliper_ui::StatusItem> status = host_status_items(renderer_->name());
     for (auto& item : caliper_alive::host_alive_status_items(false)) status.push_back(std::move(item));
     // The state of the session. The live diamond is filled and breathes while the script runs and is outlined once
-    // it has gone (SPEC §6.5). SESSION ENDED is in capitals, in parchment, as the jobs tray writes FAILED (bronze
-    // stays for focus and selection).
-    const char* const state = !st.alive ? "SESSION ENDED" : st.pending ? "waiting for the session to start" : "live";
+    // it has gone (SPEC §6.5). SESSION ENDED and SESSION LOST are in capitals, in parchment, as the jobs tray writes
+    // FAILED (bronze stays for focus and selection).
+    const char* const waiting = live_url_.empty() ? "waiting for the script to answer" : "waiting for the session to start";
+    const char* const state = st.lost ? "SESSION LOST" : !st.alive ? "SESSION ENDED" : st.pending ? waiting : "live";
     constexpr float kStateMark = 8.0f;
     const float state_gap = sternbild::metric::gap * 0.5f;
     ImGui::PushFont(sternbild::fonts().ui, sternbild::font_size::ui_small);
@@ -511,7 +530,9 @@ void CaliperApp::draw_live_page(caliper_host::PageCapture* capture) {
         std::snprintf(text, sizeof text, format, value);
         status.push_back({kind, text});
     };
-    if (!st.alive) status.push_back({StatusFact::measurement, "the script has exited; its last frames stay"});
+    if (!st.alive)
+        status.push_back({StatusFact::measurement, st.lost ? "The script stopped unexpectedly. Its last frames stay."
+                                                           : "The script has exited. Its last frames stay."});
     fact(StatusFact::workspace, "pid %d", live_pid_);
     fact(StatusFact::sources, st.views == 1 ? "%d view" : "%d views", st.views);
     if (st.fps > 0.0) fact(StatusFact::measurement, "%.0f fps", st.fps);
@@ -599,11 +620,12 @@ void CaliperApp::tap_live_events() {
 }
 
 // The attachment's transitions as Activity rows (and one stderr line
-// each, like [autoattach], for headless runs): attached; session ended
-// (the script exited or died, and the page keeps its last frames);
+// each, like [autoattach], for headless runs): attached; session ended or
+// session lost (the page keeps its last frames);
 // detached (Detach, another session attached, or quitting).
 void CaliperApp::note_live_events() {
     using Event = caliper_live::Attachment::Event;
+    bool refused = false;
     for (const Event ev : live_.take_events()) {
         const std::string pid = "pid " + std::to_string(live_pid_);
         const char* what = "";
@@ -613,9 +635,15 @@ void CaliperApp::note_live_events() {
                 landing_.log(what, live_script_, pid);
                 tap_live_events();
                 break;
+            case Event::Refused:
+                what = "attach failed";
+                refused = true;
+                break;
             case Event::Ended:
-                what = "session ended";
-                landing_.log(what, live_script_, pid + " exited; last frames kept");
+                what = live_.status().lost ? "session lost" : "session ended";
+                landing_.log(what, live_script_,
+                             live_.status().lost ? "The script (" + pid + ") stopped unexpectedly. Its last frames stay."
+                                                 : pid + " exited; last frames kept");
                 if (page_ == AppPage::Live) set_live_title();
                 break;
             case Event::Detached:
@@ -624,8 +652,13 @@ void CaliperApp::note_live_events() {
                 live_url_.clear();
                 break;
         }
-        caliper_host::StderrLine() << "[live] " << what << ": " << live_script_ << " (" << pid << ")";
+        if (ev == Event::Refused)
+            caliper_host::StderrLine() << "[live] " << what << ": " << live_script_ << ": " << live_.refusal();
+        else
+            caliper_host::StderrLine() << "[live] " << what << ": " << live_script_ << " (" << pid << ")";
     }
+    if (refused) attach_refused();
+    else if (!live_.attached() || !live_.status().pending) live_previous_.reset();
 }
 
 #if CALIPER_WITH_BUILDER

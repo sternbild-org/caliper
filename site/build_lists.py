@@ -599,7 +599,7 @@ def main(argv: list[str] | None = None) -> int:
     mode.add_argument(
         "--check",
         action="store_true",
-        help="Validate registries, templates, and site/index.html nav menus without writing files.",
+        help="Validate registry files, templates, and site/index.html nav menus without writing files.",
     )
     args = parser.parse_args(argv)
     _, _, issues = build_lists(

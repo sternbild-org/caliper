@@ -531,7 +531,7 @@ ORIGIN = re.compile(r"^(https?://(127\.0\.0\.1|localhost|\[::1\])(:\d+)?|vscode-
 class Producer:
     def __init__(self, run: Run, token: str, dist: Path, session_id: str, wasm: Path | None = None,
                  fixed: bool = False, controls: bool = False, read_only: bool = False, v30: bool = False,
-                 scene3: bool = False, control_token: str | None = None):
+                 scene3: bool = False, control_token: str | None = None, hub: bool = False):
         # As in caliper.serve(): with a second token, a connection with the first one only watches.
         self.control_token = control_token or token
         self.run, self.token, self.dist, self.wasm, self.fixed = run, token, dist, wasm, fixed
@@ -539,6 +539,8 @@ class Producer:
         self.scene3 = scene3 and not v30
         self.has_controls = controls and not v30
         self.read_only = read_only
+        self.hub = hub                             # the sessions "allows" and "refuses" of one script
+        self.refused: set = set()                  # the sends whose viewer is attached to "refuses"
         self.conns: dict = {}                      # send -> set of the viewer's capabilities
         self.ctl = Controls(self.broadcast_controls) if self.has_controls else None
         self.selections: dict[str, object] = {}  # space -> the latest SELECTION
@@ -602,16 +604,24 @@ class Producer:
         # 3.1 additions only for what the viewer announced and this producer implements.
         caps = set(first.capabilities) & set(self.capabilities())
         control = (ws.may_control and not self.read_only) if W.CAP_CONTROLS in caps else None
-        await send(W.Welcome(W.ROLE_PRODUCER, self.capabilities(), {"name": "mock_server", "version": "0"}, self.identity,
-                             control=control))
+        await send(W.Welcome(W.ROLE_HUB if self.hub else W.ROLE_PRODUCER, self.capabilities(),
+                             {"name": "mock_server", "version": "0"}, None if self.hub else self.identity, control=control))
         entry = dict(self.identity, state=W.SESSION_LIVE, views=len(self.views()))
         if not self.v30:
             entry["capabilities"] = self.capabilities()
-        await send(W.Sessions([entry]))
+        await send(W.Sessions([dict(entry, id=sid) for sid in ("allows", "refuses")] if self.hub else [entry]))
+        session = self.identity["id"]
+        while self.hub:                            # the viewer names its session
+            msg = W.decode(await ws.recv())
+            if isinstance(msg, W.Attach):
+                session = msg.session
+                break
+        if session == "refuses":
+            self.refused.add(send)
         scene = [SCENE3_VIEW] if self.scene3 and W.CAP_SCENES in caps else []
-        await send(W.Views(self.views(caps) + scene, self.identity["id"]))
+        await send(W.Views(self.views(caps) + scene, session))
         if W.CAP_CONTROLS in caps:
-            await send(self.ctl.message())
+            await send(self.controls_message(send))
         if W.CAP_SELECTION in caps:
             for sel in self.selections.values():
                 if sel.items:
@@ -633,6 +643,7 @@ class Producer:
             pass
         finally:
             self.conns.pop(send, None)
+            self.refused.discard(send)
             pump.cancel()
 
     def views(self, caps=frozenset()) -> list[dict]:
@@ -644,15 +655,21 @@ class Producer:
             return [W.CAP_EVENTS]
         caps = [W.CAP_EVENTS]
         if self.has_controls:
-            caps += [W.CAP_CONTROLS, W.CAP_SELECTION]
+            caps += [W.CAP_CONTROLS, W.CAP_SELECTION, W.CAP_SESSION_CONTROL]
         if self.scene3:
             caps.append(W.CAP_SCENES)
         return caps
 
+    def controls_message(self, send):
+        message = self.ctl.message()
+        if send in self.refused:
+            message.control = False
+        return message
+
     async def broadcast_controls(self):
         for send, caps in list(self.conns.items()):
             if W.CAP_CONTROLS in caps:
-                await send(self.ctl.message())
+                await send(self.controls_message(send))
 
     async def broadcast_selection(self, sel):
         for send, caps in list(self.conns.items()):
@@ -704,7 +721,7 @@ class Producer:
             if self.ctl is None or W.CAP_CONTROLS not in self.conns.get(send, set()):
                 await send(W.Error(W.ERR_UNSUPPORTED, "this producer has no controls", in_reply_to=int(W.MsgType.CONTROL)))
             else:
-                await self.ctl.handle(msg, send, ws.may_control and not self.read_only)
+                await self.ctl.handle(msg, send, ws.may_control and not self.read_only and send not in self.refused)
         elif isinstance(msg, W.Ping):
             if type(msg) is W.Ping:
                 await send(W.Pong(msg.nonce))
@@ -758,6 +775,8 @@ async def main():
     ap.add_argument("--fixed", action="store_true", help="serve the fixed data of the view tests")
     ap.add_argument("--controls", action="store_true", help="3.1: run state, parameters, an action and linked selection")
     ap.add_argument("--read-only", action="store_true", help="refuse every CONTROL")
+    ap.add_argument("--hub", action="store_true",
+                    help="as a hub that allows control, with the session allows and the session refuses")
     ap.add_argument("--control-token", default=None, metavar="TOKEN",
                     help="the token of a connection that may control the run; the printed link then only watches")
     ap.add_argument("--no-checkpoint", action="store_true", help="never call the checkpoint (run state none)")
@@ -775,7 +794,8 @@ async def main():
               flush=True)
     token = secrets.token_urlsafe(24)
     prod = Producer(run, token, Path(a.dist), "mock", Path(a.wasm) if a.wasm else None, fixed=a.fixed,
-                    controls=a.controls, read_only=a.read_only, v30=a.v30, scene3=a.scene3, control_token=a.control_token)
+                    controls=a.controls, read_only=a.read_only, v30=a.v30, scene3=a.scene3, control_token=a.control_token,
+                    hub=a.hub)
     async with serve(prod.handler, "127.0.0.1", a.port, process_request=prod.process_request,
                      compression=None, max_size=W.MAX_FRAME_BYTES) as server:
         prod.port = server.sockets[0].getsockname()[1]

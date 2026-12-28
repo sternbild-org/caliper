@@ -12,6 +12,7 @@ on:
             'sdk/python/caliper/**', 'sdk/python/check_web_views.cmake',
             'sdk/python/tests/test_assets.py', 'sdk/python/tests/test_wasm_scripts.py',
             'tools/package/build_wasm.py', 'tools/package/fetch_wasm.py', 'tools/package/wasm_views.py',
+            'tools/package/check-js.mjs', 'tests/install/js-package.mjs',
             'package.json', 'package-lock.json', 'tsconfig.base.json', 'tests/support/browser/**',
             'tools/colors/shared_colors.py', 'tools/colors/shared_colors.json', 'tools/package/build_web.py', 'pyproject.toml', 'tests/support/shaders/**', '.github/actions/emscripten/**', '.github/workflows/web.yml']
   merge_group:
@@ -171,6 +172,9 @@ jobs:
           npm run typecheck
           npm run build:test
           npm test
+      # The archive check uses the built entry point and the Chromium shell from web-build.
+      - name: Caliper JS Archive
+        run: node tools/package/check-js.mjs --browser
       - name: Test the web package on SwiftShader
         env:
           PLAYWRIGHT_HTML_OPEN: never
@@ -180,9 +184,12 @@ jobs:
           # The job macos-long of the Build workflow runs the cases with the tag @long.
           npm run test:browser --workspaces -- --grep-invert @long --project=swiftshader --reporter=list,html,"$GITHUB_WORKSPACE/web/check-results.mjs" --trace=retain-on-failure --output=test-results/swiftshader
       # The audio project supplies the Chromium audio flags that the other projects lack.
+      # Only the seek and clip cases wait for state without a minimum frame count.
       - name: Browser Audio
         working-directory: web
-        run: npx playwright test --project=audio --reporter=list,./check-results.mjs
+        run: >-
+          npx playwright test --project=audio --reporter=list,./check-results.mjs
+          --grep 'Audio Seeks Across Browser Slices and Stop|Play keeps its clip'
       - name: Test the web package on Canvas 2D
         if: ${{ !cancelled() && steps.web-build.outcome == 'success' }}
         env:

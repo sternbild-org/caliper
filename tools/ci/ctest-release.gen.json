@@ -185,6 +185,7 @@
     "caliper_cpp_controls_tests": [],
     "caliper_cpp_install": [],
     "caliper_cpp_sending_tests": [],
+    "caliper_cpp_tensor_views": [],
     "caliper_cpp_torch_tests": [
       "spark"
     ],
@@ -216,6 +217,7 @@
     ],
     "caliper_draw_parity_tests": [],
     "caliper_embed_tests": [],
+    "caliper_embed_version_example": [],
     "caliper_export_tests": [],
     "caliper_finished_stock_acceptance": [
       "acceptance"
@@ -232,6 +234,7 @@
     "caliper_gpu_programs_acceptance": [
       "acceptance"
     ],
+    "caliper_gpu_skip_tests": [],
     "caliper_held_locks": [],
     "caliper_host_names_no_instrument": [],
     "caliper_hosted_runs_acceptance": [
@@ -245,6 +248,7 @@
     "caliper_instrument_building_acceptance": [
       "acceptance"
     ],
+    "caliper_instrument_example": [],
     "caliper_instrument_host_tests": [],
     "caliper_instrument_process_tests": [],
     "caliper_instrument_start_tests": [
@@ -309,6 +313,7 @@
     "caliper_recording_tests": [],
     "caliper_registry": [],
     "caliper_registry_script": [],
+    "caliper_renderer_tests": [],
     "caliper_run_controls": [],
     "caliper_runner": [],
     "caliper_runs_panel": [],

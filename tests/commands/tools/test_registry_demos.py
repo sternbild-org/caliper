@@ -257,7 +257,7 @@ class DemosRegistryTest(unittest.TestCase):
         ):
             self.assertIn(f"{rel}: generated file is missing", stderr)
 
-        # Full --write writes all 3 generated targets plus docs/reference/registries.md.
+        # Full --write writes all 3 generated targets plus docs/reference/registry.md.
         code, stdout, stderr = self._run_main(["--root", str(self.root), "--write"])
         self.assertEqual(code, 0, stderr)
         for rel in (
@@ -307,7 +307,7 @@ class DemosRegistryTest(unittest.TestCase):
         self.assertIn("5000000000ULL,", hdr_text)
         self.assertNotIn("retired-demo", hdr_text)
 
-        # Verify registries index lists demos.toml and generated targets.
+        # Verify the registry index lists demos.toml and generated targets.
         index_text = (self.root / registry.REGISTRIES_INDEX_REL).read_text(encoding="utf-8")
         self.assertIn("`registry/demos.toml`", index_text)
         self.assertIn(f"`{registry_demos.DEMOS_HEADER_REL}`", index_text)

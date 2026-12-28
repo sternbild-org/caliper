@@ -1,6 +1,9 @@
 #pragma once
 
-#include "runtime/embed/core_lifecycle.h"
+#include "runtime/renderer/host_renderer.h"
+#include <caliper/embed.h>
+
+#include <memory>
 
 namespace caliper_host {
 

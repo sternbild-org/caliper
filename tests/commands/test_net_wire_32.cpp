@@ -193,6 +193,11 @@ TEST_CASE("net/wire 3.2 programs") {
         const Controls& c = std::get<Controls>(m);
         REQUIRE(c.interventions.is_object());
         CHECK(c.interventions.find("points")->size() == 2);
+        CHECK_FALSE(c.control.has_value());
+    }
+    {
+        const Message m = load("controls_refused");
+        CHECK(std::get<Controls>(m).control == false);
     }
     {
         const Message m = load("control_reply_intervene");

@@ -623,7 +623,7 @@ PageRead Session::Impl::read_page(PageSnapshotCache& c, const ShownDocument& sho
     }
     Mix m;
     m.str(pb.version);
-    m.str(workspace_generation);
+    m.str(events->session());
     m.str(pb.instrument);
     m.u64(d->id);
     m.u64(revision);
@@ -798,7 +798,7 @@ PageRead Session::Impl::read_page(PageSnapshotCache& c, const ShownDocument& sho
     if (c.frame && c.identity == identity.h) return {c.blueprint, c.frame, c.frame_version};
     {
         PageFrame f;
-        f.workspace_generation = workspace_generation;
+        f.workspace_generation = events->session();
         f.catalog_revision = revision;
         const auto cache_key = [&](std::uint64_t generation) {
             Mix key;

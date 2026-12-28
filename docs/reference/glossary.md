@@ -55,6 +55,8 @@ These pages use each term below with one meaning. `tools/registry/registry.py` g
 | Piece | A versioned folder of WGSL code, with an optional Luau interface script, that instruments reuse. |
 | Program | The GPU work of a blueprint: one WGSL pass, or a piece with its inputs bound. |
 | Quarantine | The state of a library instrument after a fault in one of its calls. Caliper App does not call a quarantined instrument again, and it keeps the library loaded. See [Trust Model](../instruments/trust-model.md). |
+| Registry | The set of files under `registry/` that hold the facts that code, build files and pages share. `tools/registry/registry.py` checks it and generates constants and page tables from it. A runtime object keeps a qualified name, such as the command registry. See [Registry](registry.md). |
+| Registry file | One TOML file of the registry, such as `registry/limits.toml`. Each registry file holds one set of facts. See [Registry](registry.md#registry-files). |
 | Revision | An additive version of a service, published as a new id with a suffix such as `.v1_1`. Its table starts as a copy of the previous table and adds entries. The older ids continue to work. See [Compatibility and Epochs](../development/compatibility-and-epochs.md). |
 | Run | One process of a script that streams to Caliper, whether Caliper started it or a person attached it. |
 | Service | A named, immutable C function table that Caliper App provides through `get_service("caliper.x.vN")`. The [Service Catalog](../instruments/services/service-catalog.md) lists all services. |

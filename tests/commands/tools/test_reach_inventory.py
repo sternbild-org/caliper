@@ -28,6 +28,13 @@ class ReachInventoryTests(unittest.TestCase):
         self.assertIn("web Playwright project other", rows)
         self.assertFalse(rows["web Playwright project other"])
 
+    @patch.object(check_reach, "tracked", return_value=[])
+    @patch.object(check_reach, "browser_cases", return_value=set())
+    def test_browser_selector_keeps_quoted_alternatives_before_a_pipe(self, cases, _tracked):
+        step = "npx playwright test --project=audio --grep 'first case|second case' | tee output"
+        check_reach.browser_suites([("views", step)])
+        cases.assert_called_with("web", ["--project=audio", "--grep", "first case|second case"])
+
     def test_node_files_must_match_the_workspace_test_command(self):
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder)

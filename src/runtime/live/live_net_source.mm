@@ -121,6 +121,8 @@ bool has_cap(const std::vector<std::string>& caps, const char* cap) {
     return std::find(caps.begin(), caps.end(), cap) != caps.end();
 }
 
+constexpr const char* kSessionRefusesControl = "the script does not let viewers control the run";
+
 // CONTROLS as the frame thread reads it (wire protocol 3.1, "controls").
 Controls parse_controls(const wire::Controls& c) {
     Controls out;
@@ -161,6 +163,7 @@ Controls parse_controls(const wire::Controls& c) {
         out.actions.push_back(std::move(ca));
     }
     out.interventions = c.interventions;
+    out.refuses_control = !c.control.value_or(true);
     return out;
 }
 
@@ -546,6 +549,7 @@ public:
         else if (ended_) no = "the session has ended";
         else if (!server_programs_) no = "the server takes no programs";
         else if (!welcome_control_) no = "the server does not let this viewer control (a hub needs --allow-control)";
+        else if (controls_.refuses_control) no = kSessionRefusesControl;
         else if (!has_cap(session_caps_, CALIPER_NET_CAP_PROGRAMS))
             no = "the script takes no programs (it needs caliper.watch(model, optimizer))";
         if (why) *why = no;
@@ -851,6 +855,7 @@ private:
         if (!welcome_control_)
             return {false, "the server does not let this viewer control (a hub needs --allow-control)"};
         if (!has_cap(session_caps_, CALIPER_NET_CAP_CONTROLS)) return {false, "the script takes no controls"};
+        if (controls_.refuses_control) return {false, kSessionRefusesControl};
         return {true, ""};
     }
 
@@ -1093,6 +1098,7 @@ private:
                         h.capabilities = {CALIPER_NET_CAP_SESSION_ENDS, CALIPER_NET_CAP_CONTROLS, CALIPER_NET_CAP_SELECTION, CALIPER_NET_CAP_SCENES,
                                           CALIPER_NET_CAP_PROGRAMS, CALIPER_NET_CAP_INTERVENTIONS, CALIPER_NET_CAP_INTERPRETATION, CALIPER_NET_CAP_TEXT_PARAMS,
                                           CALIPER_NET_CAP_TIMELINES, CALIPER_NET_CAP_RESOURCES, CALIPER_NET_CAP_SCENE_PIECES,
+                                          CALIPER_NET_CAP_SESSION_CONTROL,
                                           CALIPER_NET_CAP_FINISHED_RUNS};
                         if (start_ == StreamStart::WindowWithHistory) {
                             h.capabilities.push_back(CALIPER_NET_CAP_EVAL_FULL_OCCLUDE);
@@ -1479,8 +1485,10 @@ private:
         producer_caps_.clear();
         if (w.role == CALIPER_NET_ROLE_PRODUCER) producer_caps_ = w.capabilities;
         server_selection_ = has_cap(w.capabilities, CALIPER_NET_CAP_SELECTION);
-        server_programs_ = has_cap(w.capabilities, CALIPER_NET_CAP_PROGRAMS);
-        server_resources_ = has_cap(w.capabilities, CALIPER_NET_CAP_RESOURCES);
+        // A hub says whether it forwards them. A producer states its own in the session list, which can change.
+        const bool own = w.role == CALIPER_NET_ROLE_PRODUCER;
+        server_programs_ = own || has_cap(w.capabilities, CALIPER_NET_CAP_PROGRAMS);
+        server_resources_ = own || has_cap(w.capabilities, CALIPER_NET_CAP_RESOURCES);
         resource_parts_ = wire::SplitResources();   // a new connection holds no part of a version
         scene_inbox_.clear();
         program_fresh_ = true;   // a new connection: the next attachment is a new epoch
@@ -1773,7 +1781,7 @@ private:
         return nullptr;
     }
 
-    // The attached session's capabilities, from a hub's session list.
+    // The attached session's capabilities, from the last session list.
     void note_session_caps() {
         if (session_id_.empty()) return;
         auto caps = producer_caps_;

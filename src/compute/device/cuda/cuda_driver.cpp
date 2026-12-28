@@ -102,7 +102,8 @@ const DirectApi* load_direct() {
         !resolve(lib, d.cuMipmappedArrayDestroy,                 "cuMipmappedArrayDestroy") ||
         !resolve(lib, d.cuSurfObjectCreate,                      "cuSurfObjectCreate") ||
         !resolve(lib, d.cuSurfObjectDestroy,                     "cuSurfObjectDestroy") ||
-        !resolve(lib, d.cuWaitExternalSemaphoresAsync,           "cuWaitExternalSemaphoresAsync")) {
+        !resolve(lib, d.cuWaitExternalSemaphoresAsync,           "cuWaitExternalSemaphoresAsync") ||
+        !resolve(lib, d.cuThreadExchangeStreamCaptureMode,       "cuThreadExchangeStreamCaptureMode")) {
         return nullptr;
     }
     return &d;

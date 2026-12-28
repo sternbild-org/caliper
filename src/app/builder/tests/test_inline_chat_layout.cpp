@@ -95,6 +95,20 @@ TEST_CASE("widget layout: a comfortable panel holds the row, the reply, the diff
     CHECK(P.card.empty());
     CHECK(P.band == doctest::Approx(m.row + 2 * m.gap));
     check_inside(P, prompt);
+    // A line under the prompt without a tag or actions makes a card, and a
+    // panel without space for it keeps no empty card.
+    prompt.state = WidgetState::unavailable;
+    prompt.reply = true;
+    const WidgetLayout C = layout_widget_surface(prompt, m, measure());
+    CHECK_FALSE(C.card.empty());
+    CHECK_FALSE(C.reply.empty());
+    CHECK(C.band > P.band);
+    check_inside(C, prompt);
+    prompt.panel = {0, 0, 300, prompt.strip + P.band + m.min_content};
+    const WidgetLayout D = layout_widget_surface(prompt, m, measure());
+    CHECK(D.reply.empty());
+    CHECK(D.card.empty());
+    CHECK(D.band == doctest::Approx(P.band));
     // A long diff folds into "+N" past the compact lines.
     const WidgetLayout F = layout_widget_surface(preview_input({0, 0, 720, 584}, 20), m, measure());
     CHECK(F.diff_shown == m.max_diff_lines);

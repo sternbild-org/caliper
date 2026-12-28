@@ -143,8 +143,11 @@ export const CODES = {
   "catalog.provider_failed": "catalog.provider_failed",
   "chat.no_agent": "chat.no_agent",
   "chat.no_api": "chat.no_api",
+  "chat.no_api_file": "chat.no_api_file",
   "chat.no_mcp": "chat.no_mcp",
+  "chat.no_provider": "chat.no_provider",
   "chat.no_workspace": "chat.no_workspace",
+  "chat.not_set_up": "chat.not_set_up",
   "command.busy": "command.busy",
   "command.cancelled": "command.cancelled",
   "command.bad_descriptor": "command.bad_descriptor",
@@ -185,6 +188,7 @@ export const CODES = {
   "entity.not_found": "entity.not_found",
   "entity.not_scene_panel": "entity.not_scene_panel",
   "entity.shape": "entity.shape",
+  "events.other_session": "events.other_session",
   "events.too_many_waits": "events.too_many_waits",
   "history.changed": "history.changed",
   "history.conflict": "history.conflict",
@@ -713,8 +717,11 @@ export const CATALOG_NOT_FOUND = "catalog.not_found";
 export const CATALOG_PROVIDER_FAILED = "catalog.provider_failed";
 export const CHAT_NO_AGENT = "chat.no_agent";
 export const CHAT_NO_API = "chat.no_api";
+export const CHAT_NO_API_FILE = "chat.no_api_file";
 export const CHAT_NO_MCP = "chat.no_mcp";
+export const CHAT_NO_PROVIDER = "chat.no_provider";
 export const CHAT_NO_WORKSPACE = "chat.no_workspace";
+export const CHAT_NOT_SET_UP = "chat.not_set_up";
 export const COMMAND_BUSY = "command.busy";
 export const COMMAND_CANCELLED = "command.cancelled";
 export const COMMAND_BAD_DESCRIPTOR = "command.bad_descriptor";
@@ -755,6 +762,7 @@ export const ENTITY_NO_DATA = "entity.no_data";
 export const ENTITY_NOT_FOUND = "entity.not_found";
 export const ENTITY_NOT_SCENE_PANEL = "entity.not_scene_panel";
 export const ENTITY_SHAPE = "entity.shape";
+export const EVENTS_OTHER_SESSION = "events.other_session";
 export const EVENTS_TOO_MANY_WAITS = "events.too_many_waits";
 export const HISTORY_CHANGED = "history.changed";
 export const HISTORY_CONFLICT = "history.conflict";

@@ -164,7 +164,7 @@ class CodesRegistryTest(unittest.TestCase):
             self.assertEqual(code, 0, stderr)
             self.assertEqual(stderr, "")
 
-        # Full --write updates docs/reference/registries.md with the Refusal Codes link and bindings.
+        # Full --write updates docs/reference/registry.md with the Refusal Codes link and bindings.
         code, stdout, stderr = self._run_main(["--root", str(self.root), "--write"])
         self.assertEqual(code, 0, stderr)
         self.assertIn(registry.REGISTRIES_INDEX_REL, stdout)
@@ -340,7 +340,7 @@ export const CODES = {} as const satisfies Readonly<Record<string, string>>;
             )
         )
         self.assertIn("[Refusal Messages](refusal-messages.md)", doc)
-        self.assertIn("[Registries](registries.md)", doc)
+        self.assertIn("[Registry](registry.md)", doc)
 
         # Verify section ordering: Domain Prefixes -> Code Catalog -> active prefix H3s -> Retired Codes.
         headings = [
