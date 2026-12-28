@@ -1,5 +1,6 @@
 // The controls use the fonts and colors of the blueprint on the current ImGui draw list.
 #include "app/builder/builder_controls.h"
+#include "app/builder/node_editor_draw.h"
 
 #include "runtime/ui/sternbild_theme.h"
 
@@ -29,16 +30,7 @@ ImVec2 extent(ImFont* f, float size, const std::string& s) {
 }
 
 std::string fit(ImFont* f, float size, const std::string& s, float w) {
-    if (extent(f, size, s).x <= w) return s;
-    const std::string dots = "\xE2\x80\xA6";
-    if (extent(f, size, dots).x > w) return {};
-    std::string t = s;
-    while (!t.empty()) {
-        t.pop_back();
-        while (!t.empty() && ((unsigned char)t.back() & 0xC0) == 0x80) t.pop_back();
-        if (extent(f, size, t + dots).x <= w) return t + dots;
-    }
-    return dots;
+    return fit_builder_label(f, size, s, w);
 }
 
 void put(ImDrawList* dl, ImFont* f, float size, ImVec2 p, ImU32 c, const std::string& s) {
