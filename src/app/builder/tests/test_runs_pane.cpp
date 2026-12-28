@@ -423,8 +423,8 @@ TEST_CASE("runs panel: the Parameters and Arguments fields") {
     CHECK(pairs == json::parse(R"([{"name":"lr","value":0.01},{"name":"momentum","value":0.9},)"
                                R"({"name":"opt","value":"adam"},{"name":"warm","value":true},)"
                                R"({"name":"n","value":3},{"name":"note","value":"a b"}])"));
-    CHECK(caliper_host::run_params_text(pairs) == "lr=0.01 momentum=0.9 opt=adam warm=true n=3 note=\"a b\"");
-    CHECK(caliper_host::run_params_text(json{{"lr", 0.05}}) == "lr=0.05");
+    CHECK(cb::run_params_text(pairs) == "lr=0.01 momentum=0.9 opt=adam warm=true n=3 note=\"a b\"");
+    CHECK(cb::run_params_text(json{{"lr", 0.05}}) == "lr=0.05");
     REQUIRE(caliper_host::parse_run_params("", &pairs, &problem));
     CHECK(pairs.empty());
 
@@ -441,7 +441,7 @@ TEST_CASE("runs panel: the Parameters and Arguments fields") {
     CHECK_FALSE(caliper_host::split_run_args("\"open", &args, &problem));
 }
 
-// The card of a start or a fork, as the session's card and the panel's show it.
+// The command layer formats these cards independently of the panel.
 static std::string card_text(const char* name, json args, const std::string& script = {}) {
     cb::CommandInvocation inv;
     inv.name = name;
@@ -465,10 +465,7 @@ TEST_CASE("runs panel: the card text of a start and a fork") {
           "as Python code beside its parent.");
 }
 
-// The fields read every text as the card writes it: the Parameters field of
-// a fork holds the card's own text of the parent's parameters, and it reads
-// back to the same names and values; the arguments of a card read back to the
-// same arguments.
+// The Parameters and Arguments fields preserve the names and values from the card.
 TEST_CASE("runs panel: the fields read the card's quotes and escapes") {
     const json pairs = json::parse(R"([{"name":"a=b","value":"1"},{"name":"note","value":"ok\" c=2"},)"
                                    R"({"name":"path","value":"C:\\data\\new"},{"name":"lines","value":"x\ny\r\tz"},)"
@@ -477,7 +474,7 @@ TEST_CASE("runs panel: the fields read the card's quotes and escapes") {
                                    R"({"name":"eq","value":"x=y"},{"name":"mark","value":"\u202ecba"},)"
                                    R"({"name":"tag","value":"\udb40\udc41"},{"name":"cafe","value":"caf\u00e9"},)"
                                    R"({"name":"n","value":2},{"name":"lr","value":0.5},{"name":"on","value":false}])");
-    const std::string text = caliper_host::run_params_text(pairs);
+    const std::string text = cb::run_params_text(pairs);
     CHECK(text == R"("a=b"="1" note="ok\" c=2" path="C:\\data\\new" lines="x\ny\r\tz" "two words"="a b" )"
                   R"(list="a,b" empty="" truth="true" eq=x=y mark="\u202ecba" tag="\udb40\udc41" )"
                   "cafe=\"caf\xC3\xA9\" n=2 lr=0.5 on=false");
@@ -555,8 +552,7 @@ TEST_CASE("runs panel: the card's lines keep every character of its text") {
 
 // What a person types with quotes, backslashes, spaces, '=' and newlines goes
 // to the session as it is, and the one card shows it as it runs: the card's
-// text of the fields is the typed text, and the fork's field holds the card's
-// text again.
+// text of the fields is the typed text.
 TEST_CASE("runs panel: typed quotes and escapes run as the card shows them") {
     const std::string ws = fresh_dir("panel_escapes") + "/workspace";
     auto s = open_session(ws);
@@ -589,20 +585,6 @@ TEST_CASE("runs panel: typed quotes and escapes run as the card shows them") {
     const json values{{"a=b", "1"}, {"note", "ok\" c=2"}, {"path", "C:\\data\\new"}, {"lines", "x\ny"},
                       {"eq", "x=y"},  {"n", 2}};
     CHECK(runner.starts[0].params == values);
-
-    // The fork's field holds the parent's parameters as the card writes them
-    // (by name), and submitting it through run.fork refuses in the beta.
-    runner.runs[0].state = "running";
-    panel.frame(s.get(), &runner);
-    panel.begin_fork("train-1");
-    const std::string field = R"("a=b"="1" eq=x=y lines="x\ny" n=2 note="ok\" c=2" path="C:\\data\\new")";
-    CHECK(panel.params() == field);
-    REQUIRE_MESSAGE(panel.review(), panel.problem());
-    tick(*s, panel, &runner);
-    CHECK(panel.card().empty());
-    CHECK(s->registry().pending_approvals().empty());
-    CHECK(runner.forks.empty());
-    CHECK(panel.problem() == "Caliper cannot fork a run.");
 }
 
 TEST_CASE("runs panel: the suggested id and the workspace's scripts") {
@@ -633,8 +615,7 @@ TEST_CASE("runs panel: the layout at two window sizes") {
         in.area = {0, 40, size.first, size.second - 80};
         in.runs = 4;
         in.scripts = {"scripts/eval.py", "scripts/train.py"};
-        in.card = card_text("run.fork", {{"run", "train-1"}, {"params", {{{"name", "lr"}, {"value", 0.02}}}}},
-                            "scripts/train.py");
+        in.card = card_text("run.start", {{"script", "scripts/train.py"}, {"params", {{{"name", "lr"}, {"value", 0.02}}}}});
         in.problem = true;
         const caliper_host::RunsPanelLayout L = caliper_host::layout_runs_panel(in, m, measure);
         CAPTURE(size.first);
@@ -647,7 +628,7 @@ TEST_CASE("runs panel: the layout at two window sizes") {
         // Each part sits inside the window, below the one before.
         const float right = L.window.right() - m.pad;
         CHECK(L.stop.right() <= right + 0.5f);
-        CHECK(L.column_x[5] + L.column_w[5] <= L.fork.x + 0.5f);
+        CHECK(L.column_x[5] + L.column_w[5] <= L.stop.x + 0.5f);
         CHECK(L.scripts.size() == 2);
         CHECK(L.script.y > L.hosted_rows.bottom());
         CHECK(L.params.y > L.args.bottom());
@@ -678,6 +659,8 @@ TEST_CASE("runs panel: the layout at two window sizes") {
 
 TEST_CASE("runs panel: scrolling makes all 30 runs reachable") {
     FakeRunner runner;
+    auto session = open_session(fresh_dir("runs-scroll") + "/workspace");
+    session->set_model_runner(&runner);
     auto metrics = std::make_shared<caliper_host::MetricsRunSnapshot>();
     std::vector<std::string> ids;
     constexpr int run_count = 30;
@@ -693,7 +676,7 @@ TEST_CASE("runs panel: scrolling makes all 30 runs reachable") {
         metrics->rows.push_back({static_cast<std::uint64_t>(i), "metrics-" + id, "train/loss", {}});
     }
     RunsPanel panel;
-    panel.frame(nullptr, &runner, false, metrics);
+    panel.frame(session.get(), &runner, false, metrics);
     panel.set_open(true);
     const std::vector<std::string> shown = panel.visible_text();
     for (const std::string& id : ids) {
@@ -751,13 +734,15 @@ TEST_CASE("runs panel: scrolling makes all 30 runs reachable") {
     CHECK(hosted->Scroll.y == doctest::Approx(hosted->ScrollMax.y));
 
     const float last_row_y = hosted->DC.CursorStartPos.y + (run_count - 1) * m.row;
-    io.AddMousePosEvent(layout.fork.x + layout.fork.w * 0.5f, last_row_y + layout.fork.y + layout.fork.h * 0.5f);
+    io.AddMousePosEvent(layout.stop.x + layout.stop.w * 0.5f, last_row_y + layout.stop.y + layout.stop.h * 0.5f);
     ui.frame(draw);
     io.AddMouseButtonEvent(0, true);
     ui.frame(draw);
     io.AddMouseButtonEvent(0, false);
     ui.frame(draw);
-    CHECK(panel.fork_of() == ids.back());
+    tick(*session, panel, &runner);
+    REQUIRE(runner.stops.size() == 1);
+    CHECK(runner.stops.front().first == ids.back());
 }
 
 TEST_CASE("runs panel: instrument metrics show a run name, tag, step and value") {
@@ -771,7 +756,7 @@ TEST_CASE("runs panel: instrument metrics show a run name, tag, step and value")
         CHECK(std::find(shown.begin(), shown.end(), t) != shown.end());
 }
 
-TEST_CASE("runs panel: start, fork and stop go through run.start, run.fork and run.stop with the origin ui") {
+TEST_CASE("runs panel: start and stop go through run.start and run.stop with the origin ui") {
     const std::string ws = fresh_dir("panel_fake") + "/workspace";
     auto s = open_session(ws);
     write_text(fs::path(ws) / "scripts" / "train.py", "print('train')\n");
@@ -826,23 +811,10 @@ TEST_CASE("runs panel: start, fork and stop go through run.start, run.fork and r
     // The next free id follows.
     CHECK(panel.id() == "train-2");
 
-    // A starting run offers Stop and not Fork; a running one both.
-    CHECK_FALSE(RunsPanel::can_fork(panel.runs()[0]));
+    // Stop applies to a run at startup and after it starts.
     CHECK(RunsPanel::can_stop(panel.runs()[0]));
     runner.runs[0].state = "running";
     panel.frame(s.get(), &runner);
-    panel.begin_fork("train-1");
-    CHECK(panel.fork_of() == "train-1");
-    CHECK(panel.params() == "lr=0.05");
-    panel.set_params("lr=0.01");
-    REQUIRE(panel.review());
-    tick(*s, panel, &runner);
-    CHECK(panel.card().empty());
-    CHECK(s->registry().pending_approvals().empty());
-    CHECK(runner.forks.empty());
-    CHECK(panel.problem() == "Caliper cannot fork a run.");
-    panel.cancel_fork();
-    CHECK(panel.fork_of().empty());
     CHECK(panel.last_run() == "train-1");
 
     // Stop: at once, with the default limit.
@@ -906,7 +878,7 @@ TEST_CASE("runs panel: without a model runner or a workspace, Start says why") {
     CHECK(panel.problem() == "This app has no model runner.");
 }
 
-TEST_CASE("runs panel: a run and its fork over the model runner, from the start to the stop") {
+TEST_CASE("runs panel: a managed run over the model runner, from the start to the stop") {
     const std::string python = CALIPER_RUNS_PANEL_TEST_PYTHON;
     if (python.empty()) {
         MESSAGE("skipped: no Python that imports Caliper LIB (CALIPER_ACCEPTANCE_PYTHON)");
@@ -955,17 +927,6 @@ TEST_CASE("runs panel: a run and its fork over the model runner, from the start 
     CHECK(base == "stand-in-run-1");
     REQUIRE(state_is(base, "running"));
 
-    panel.frame(s.get(), &runner);
-    panel.begin_fork(base);
-    REQUIRE(panel.fork_of() == base);
-    CHECK(panel.params() == "lr=0.05");
-    panel.set_params("lr=0.01");
-    REQUIRE(panel.review());
-    tick(*s, panel, &runner);
-    CHECK(panel.card().empty());
-    CHECK(s->registry().pending_approvals().empty());
-    CHECK(panel.problem() == "Caliper cannot fork a run.");
-    panel.cancel_fork();
     panel.frame(s.get(), &runner);
     REQUIRE(panel.runs().size() == 1);
     CHECK(panel.runs()[0].id == base);
@@ -1470,4 +1431,22 @@ TEST_CASE("runs panel: review card escapes interpreter glyphs missing from bundl
     REQUIRE(runner.starts.size() == 1);
     REQUIRE(runner.starts[0].reviewed_interpreter.has_value());
     CHECK(runner.starts[0].reviewed_interpreter->path == raw_path);
+}
+
+TEST_CASE("runs panel: managed runs show no Fork action") {
+    for (const char* state : {"running", "paused", "finished"}) {
+        CAPTURE(state);
+        FakeRunner runner;
+        cb::RunEntry run;
+        run.id = "train-1";
+        run.managed = true;
+        run.state = state;
+        runner.runs.push_back(run);
+        RunsPanel panel;
+        panel.frame(nullptr, &runner);
+        panel.set_open(true);
+        const auto text = panel.visible_text();
+        REQUIRE(std::find(text.begin(), text.end(), run.id) != text.end());
+        CHECK(std::find(text.begin(), text.end(), "Fork") == text.end());
+    }
 }

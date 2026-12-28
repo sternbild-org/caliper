@@ -439,7 +439,7 @@ RunsPanelLayout layout_runs_panel(const RunsPanelLayoutInput& in, const RunsPane
     if (!in.card.empty()) L.card_lines = wrap(in.card, std::max(1.0f, iw - 2.0f * m.gap), measure);
     const float top = m.pad + m.row + 2.0f * m.gap + m.row;   // title, rule, header
     float form = 2.0f * m.gap + m.row + m.gap;                // rule, form title
-    if (!in.fork) form += (m.row + m.gap) * (in.scripts.empty() ? 2.0f : 3.0f);   // script, choices, arguments
+    form += (m.row + m.gap) * (in.scripts.empty() ? 2.0f : 3.0f);   // script, choices, arguments
     form += (m.row + m.gap) + m.row;                          // parameters, id
     if (!in.card.empty()) form += m.gap + m.gap + L.card_lines.size() * m.line + m.gap + m.row + m.gap;
     if (in.problem) form += m.gap + m.line;
@@ -465,11 +465,11 @@ RunsPanelLayout layout_runs_panel(const RunsPanelLayoutInput& in, const RunsPane
     L.title = {x0, y, std::max(0.0f, iw - close_w - m.gap), m.row};
     y += m.row + 2.0f * m.gap;
 
-    // The table: the text columns as shares, then Fork and Stop.
-    const float fork_w = button_w("Fork"), stop_w = button_w("Stop");
+    // The text columns share the space before Stop.
+    const float stop_w = button_w("Stop");
     const float hosted_w = std::max(0.0f, iw - (in.runs > hosted_fit ? m.scrollbar : 0.0f));
     const float hosted_right = x0 + hosted_w;
-    const float tw = std::max(0.0f, hosted_w - fork_w - stop_w - 2.0f * m.gap);
+    const float tw = std::max(0.0f, hosted_w - stop_w - m.gap);
     L.header = {x0, y, hosted_w, m.row};
     float cx = x0;
     for (int i = 0; i < RunsPanelLayout::kColumns; ++i) {
@@ -479,7 +479,6 @@ RunsPanelLayout layout_runs_panel(const RunsPanelLayoutInput& in, const RunsPane
     }
     y += m.row;
     L.stop = {hosted_right - stop_w, 2.0f, stop_w, m.row - 4.0f};
-    L.fork = {L.stop.x - m.gap - fork_w, 2.0f, fork_w, m.row - 4.0f};
     L.hosted_rows = {x0, y, iw, hosted_fit * m.row};
     if (in.runs == 0) {
         L.empty = {x0, y, iw, m.row};
@@ -498,34 +497,31 @@ RunsPanelLayout layout_runs_panel(const RunsPanelLayoutInput& in, const RunsPane
     y += 2.0f * m.gap;
     const float cancel_w = button_w("Cancel");
     L.form_title = {x0, y, iw, m.row};
-    if (in.fork) L.cancel_fork = {x1 - cancel_w, y, cancel_w, m.row};
     y += m.row + m.gap;
     const float fx = x0 + m.label, fw = std::max(0.0f, iw - m.label);
-    if (!in.fork) {
-        L.script_label = {x0, y, m.label, m.row};
-        L.script = {fx, y, fw, m.row};
-        y += m.row + m.gap;
-        if (!in.scripts.empty()) {
-            const float more_w = measure("+999") + m.gap;
-            float bx = fx;
-            for (std::size_t i = 0; i < in.scripts.size(); ++i) {
-                const float bw = button_w(in.scripts[i]);
-                const bool last = i + 1 == in.scripts.size();
-                if (bx + bw > x1 - (last ? 0.0f : more_w)) break;
-                L.scripts.push_back({bx, y, bw, m.row});
-                bx += bw + m.gap;
-            }
-            L.scripts_folded = (int)(in.scripts.size() - L.scripts.size());
-            y += m.row + m.gap;
+    L.script_label = {x0, y, m.label, m.row};
+    L.script = {fx, y, fw, m.row};
+    y += m.row + m.gap;
+    if (!in.scripts.empty()) {
+        const float more_w = measure("+999") + m.gap;
+        float bx = fx;
+        for (std::size_t i = 0; i < in.scripts.size(); ++i) {
+            const float bw = button_w(in.scripts[i]);
+            const bool last = i + 1 == in.scripts.size();
+            if (bx + bw > x1 - (last ? 0.0f : more_w)) break;
+            L.scripts.push_back({bx, y, bw, m.row});
+            bx += bw + m.gap;
         }
-        L.args_label = {x0, y, m.label, m.row};
-        L.args = {fx, y, fw, m.row};
+        L.scripts_folded = (int)(in.scripts.size() - L.scripts.size());
         y += m.row + m.gap;
     }
+    L.args_label = {x0, y, m.label, m.row};
+    L.args = {fx, y, fw, m.row};
+    y += m.row + m.gap;
     L.params_label = {x0, y, m.label, m.row};
     L.params = {fx, y, fw, m.row};
     y += m.row + m.gap;
-    const float go_w = std::max(button_w("Start"), button_w("Fork"));
+    const float go_w = button_w("Start");
     L.id_label = {x0, y, m.label, m.row};
     L.id = {fx, y, std::max(0.0f, fw - go_w - m.gap), m.row};
     L.go = {x1 - go_w, y, go_w, m.row};
@@ -568,12 +564,8 @@ void RunsPanel::refresh() {
         if (!id_edited_) id_.clear();
     }
     // A suggested id that a run took since gives way to the next free one.
-    const std::string base_script = fork_of_.empty() ? script_ : [&] {
-        const cb::RunEntry* p = find_run(runs_, fork_of_);
-        return p ? p->script : script_;
-    }();
-    if (!id_edited_ && !base_script.empty() && (id_.empty() || find_run(runs_, id_)))
-        id_ = suggest_run_id(base_script, runs_, workspace_);
+    if (!id_edited_ && !script_.empty() && (id_.empty() || find_run(runs_, id_)))
+        id_ = suggest_run_id(script_, runs_, workspace_);
 }
 
 void RunsPanel::frame(cb::Session* session, cb::ModelRunner* runner, bool busy,
@@ -601,10 +593,9 @@ void RunsPanel::frame(cb::Session* session, cb::ModelRunner* runner, bool busy,
             problem_ = r.error.message.empty() ? r.error.code : r.error.message;
         } else {
             problem_.clear();
-            if (pending_name_ == "run.start" || pending_name_ == "run.fork") {
+            if (pending_name_ == "run.start") {
                 if (r.result().contains("run") && r.result()["run"].contains("id") && r.result()["run"]["id"].is_string())
                     last_run_ = r.result()["run"]["id"].get<std::string>();
-                fork_of_.clear();
                 id_edited_ = false;
                 id_.clear();
             }
@@ -624,7 +615,7 @@ void RunsPanel::read_card() {
     for (const cb::PendingApproval& p : frame->approvals->list->pending) {
         if (p.approval != approval_) continue;
         const auto interpreter = cb::run_review_interpreter(p.review);
-        card_ = cb::run_card_text(p.invocation, card_script_, interpreter ? &*interpreter : nullptr);
+        card_ = cb::run_card_text(p.invocation, {}, interpreter ? &*interpreter : nullptr);
         return;
     }
 }
@@ -646,22 +637,6 @@ void RunsPanel::set_id(const std::string& id) {
     id_edited_ = !id.empty();
 }
 
-void RunsPanel::begin_fork(const std::string& run) {
-    const cb::RunEntry* e = find_run(runs_, run);
-    if (!e || !can_fork(*e)) return;
-    fork_of_ = run;
-    params_ = run_params_text(e->params);
-    id_edited_ = false;
-    id_ = suggest_run_id(e->script, runs_, workspace_);
-    problem_.clear();
-}
-
-void RunsPanel::cancel_fork() {
-    fork_of_.clear();
-    id_edited_ = false;
-    id_ = script_.empty() ? std::string() : suggest_run_id(script_, runs_, workspace_);
-}
-
 bool RunsPanel::review() {
     problem_.clear();
     if (busy()) return false;
@@ -679,30 +654,17 @@ bool RunsPanel::review() {
         problem_ = "A run id has 1 to 40 characters, each a-z, 0-9 or -.";
         return false;
     }
-    if (fork_of_.empty()) {
-        if (script_.empty()) {
-            problem_ = "No script.";
-            return false;
-        }
-        std::vector<std::string> args;
-        if (!split_run_args(args_, &args, &problem_)) return false;
-        json a{{"script", script_}};
-        if (!args.empty()) a["args"] = args;
-        if (!pairs.empty()) a["params"] = pairs;
-        if (!id_.empty()) a["id"] = id_;
-        card_script_.clear();
-        return send("run.start", std::move(a));
-    }
-    const cb::RunEntry* parent = find_run(runs_, fork_of_);
-    if (!parent || !can_fork(*parent)) {
-        problem_ = "The run " + fork_of_ + " does not run.";
+    if (script_.empty()) {
+        problem_ = "No script.";
         return false;
     }
-    json a{{"run", fork_of_}};
+    std::vector<std::string> args;
+    if (!split_run_args(args_, &args, &problem_)) return false;
+    json a{{"script", script_}};
+    if (!args.empty()) a["args"] = args;
     if (!pairs.empty()) a["params"] = pairs;
     if (!id_.empty()) a["id"] = id_;
-    card_script_ = parent->script;
-    return send("run.fork", std::move(a));
+    return send("run.start", std::move(a));
 }
 
 bool RunsPanel::decide(bool approve) {
@@ -745,10 +707,6 @@ bool RunsPanel::send(const char* name, json args) {
     return true;
 }
 
-bool RunsPanel::can_fork(const cb::RunEntry& e) {
-    return e.managed && !e.stopping && (e.state == "running" || e.state == "paused" || e.state == "finished");
-}
-
 bool RunsPanel::can_stop(const cb::RunEntry& e) {
     return e.managed && !e.stopping && (e.state == "starting" || e.state == "running" || e.state == "paused" || e.state == "finished");
 }
@@ -762,7 +720,6 @@ std::vector<std::string> RunsPanel::visible_text() const {
     for (const auto& e : runs_) {
         for (const auto& c : cells_of(e))
             if (!c.empty()) out.push_back(c);
-        if (can_fork(e)) out.push_back("Fork");
         if (can_stop(e)) out.push_back("Stop");
     }
     if (has_metrics) {
@@ -770,20 +727,15 @@ std::vector<std::string> RunsPanel::visible_text() const {
         for (const auto& row : metrics_->rows)
             for (const auto& cell : cells_of(row)) out.push_back(cell);
     }
-    if (fork_of_.empty()) {
-        out.push_back("Start");
-        for (const char* t : {"Script", "Arguments"}) out.push_back(t);
-        out.push_back(script_);
-        out.push_back(args_);
-        for (const auto& s : scripts_) out.push_back(s);
-    } else {
-        out.push_back("Fork " + fork_of_);
-        out.push_back("Cancel");
-    }
+    out.push_back("Start");
+    for (const char* t : {"Script", "Arguments"}) out.push_back(t);
+    out.push_back(script_);
+    out.push_back(args_);
+    for (const auto& s : scripts_) out.push_back(s);
     for (const char* t : {"Parameters", "Id"}) out.push_back(t);
     out.push_back(params_);
     out.push_back(id_);
-    out.push_back(fork_of_.empty() ? "Start" : "Fork");
+    out.push_back("Start");
     if (!card_.empty()) {
         out.push_back(card_);
         out.push_back("Approve");
@@ -799,7 +751,6 @@ RunsPanelLayoutInput RunsPanel::layout_input(const RunsRect& area) const {
     in.area = area;
     in.runs = (int)runs_.size();
     in.metric_rows = metrics_ ? static_cast<int>(metrics_->rows.size()) : 0;
-    in.fork = !fork_of_.empty();
     in.scripts = scripts_;
     in.card = card_;
     in.problem = !problem_.empty();
@@ -964,7 +915,7 @@ void RunsPanel::draw(float x, float y, float w, float h, const BlueprintLook& L)
     // Hosted runs.
     for (int i = 0; i < RunsPanelLayout::kColumns; ++i)
         label({lay.column_x[i], lay.header.y, lay.column_w[i], m.row}, kColumnTitles[i], L.faint);
-    std::string fork_click, stop_click;
+    std::string stop_click;
     draw_rows("##runs.hosted", lay.hosted_rows, in.runs, m.row, [&](ImDrawList* rows, int r, float row_y) {
         const cb::RunEntry& e = runs_[r];
         rows->AddLine(ImVec2(lay.header.x, row_y), ImVec2(lay.header.right(), row_y), L.rule_faint);
@@ -975,12 +926,8 @@ void RunsPanel::draw(float x, float y, float w, float h, const BlueprintLook& L)
                 text_at(rows, L.ui, L.ui_size, ImVec2(lay.column_x[i], row_y + ty), i == 5 ? L.faint : col,
                         fit(L, cells[i], lay.column_w[i] - m.gap));
         }
-        RunsRect fork = lay.fork, stop = lay.stop;
-        fork.y += row_y;
+        RunsRect stop = lay.stop;
         stop.y += row_y;
-        if (can_fork(e) && house_button(L, rows, fork, ("##runs.fork." + e.id).c_str(), "Fork", idle,
-                                        fork_of_ == e.id))
-            fork_click = e.id;
         if (can_stop(e) && house_button(L, rows, stop, ("##runs.stop." + e.id).c_str(), "Stop", idle))
             stop_click = e.id;
     });
@@ -1014,30 +961,27 @@ void RunsPanel::draw(float x, float y, float w, float h, const BlueprintLook& L)
 
     // The form.
     rule(lay.form_title.y - m.gap);
-    label(lay.form_title, fork_of_.empty() ? std::string("Start") : "Fork " + fork_of_, L.text);
-    if (!fork_of_.empty() && house_button(L, dl, lay.cancel_fork, "##runs.fork.cancel", "Cancel")) cancel_fork();
-    if (fork_of_.empty()) {
-        label(lay.script_label, "Script", L.faint);
-        script_edit_ = script_;
-        if (field(L, lay.script, "##runs.script", &script_edit_)) set_script(script_edit_);
-        for (std::size_t i = 0; i < lay.scripts.size() && i < scripts_.size(); ++i)
-            if (house_button(L, dl, lay.scripts[i], ("##runs.script." + std::to_string(i)).c_str(), scripts_[i], true,
-                             scripts_[i] == script_))
-                set_script(scripts_[i]);
-        if (lay.scripts_folded > 0 && !lay.scripts.empty())
-            text_at(dl, L.ui, L.ui_size, ImVec2(lay.scripts.back().right() + m.gap, lay.scripts.back().y + ty), L.faint,
-                    "+" + std::to_string(lay.scripts_folded));
-        label(lay.args_label, "Arguments", L.faint);
-        args_edit_ = args_;
-        if (field(L, lay.args, "##runs.args", &args_edit_)) set_args(args_edit_);
-    }
+    label(lay.form_title, "Start", L.text);
+    label(lay.script_label, "Script", L.faint);
+    script_edit_ = script_;
+    if (field(L, lay.script, "##runs.script", &script_edit_)) set_script(script_edit_);
+    for (std::size_t i = 0; i < lay.scripts.size() && i < scripts_.size(); ++i)
+        if (house_button(L, dl, lay.scripts[i], ("##runs.script." + std::to_string(i)).c_str(), scripts_[i], true,
+                         scripts_[i] == script_))
+            set_script(scripts_[i]);
+    if (lay.scripts_folded > 0 && !lay.scripts.empty())
+        text_at(dl, L.ui, L.ui_size, ImVec2(lay.scripts.back().right() + m.gap, lay.scripts.back().y + ty), L.faint,
+                "+" + std::to_string(lay.scripts_folded));
+    label(lay.args_label, "Arguments", L.faint);
+    args_edit_ = args_;
+    if (field(L, lay.args, "##runs.args", &args_edit_)) set_args(args_edit_);
     label(lay.params_label, "Parameters", L.faint);
     params_edit_ = params_;
     if (field(L, lay.params, "##runs.params", &params_edit_)) set_params(params_edit_);
     label(lay.id_label, "Id", L.faint);
     id_edit_ = id_;
     if (field(L, lay.id, "##runs.id", &id_edit_)) set_id(id_edit_);
-    if (house_button(L, dl, lay.go, "##runs.go", fork_of_.empty() ? "Start" : "Fork", idle && session_ && runner_,
+    if (house_button(L, dl, lay.go, "##runs.go", "Start", idle && session_ && runner_,
                      !card_.empty()))
         review();
 
@@ -1055,7 +999,6 @@ void RunsPanel::draw(float x, float y, float w, float h, const BlueprintLook& L)
         text_at(dl, L.ui, L.ui_size, ImVec2(lay.problem.x, lay.problem.y), L.text, fit(L, problem_, lay.problem.w));
 
     // The clicks of the rows act after the drawing, which reads runs_.
-    if (!fork_click.empty()) begin_fork(fork_click);
     if (!stop_click.empty()) stop(stop_click);
 
     if (ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows) && ImGui::IsKeyPressed(ImGuiKey_Escape, false) &&
