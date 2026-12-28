@@ -31,7 +31,8 @@ import caliper
 from caliper import _net_scene, _scene_pieces, _wire as w
 
 from test_net_scene import NATIVE, Viewer, run
-from test_net_scene import _forget_scenes  # noqa: F401  (fixture)
+# Pytest runs this fixture after each hub test to clear the scenes.
+from test_net_scene import _forget_scenes  # noqa: F401
 
 EXE = os.environ.get("CALIPER_TEST_CALIPER_EXE", "")
 pytestmark = [

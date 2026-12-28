@@ -20,6 +20,7 @@
 #include <utility>
 #include <vector>
 
+struct ImFont;
 struct ImNodesContext;
 struct ImNodesEditorContext;
 
@@ -27,6 +28,9 @@ namespace caliper_host {
 
 class BuilderItems;
 struct BlueprintLook;
+
+// Pane and node labels keep the longest complete UTF-8 prefix that fits with the ellipsis.
+std::string fit_builder_label(ImFont* font, float size, const std::string& text, float width);
 
 // BuilderGraphView owns the editor. The first graph draw creates the imnodes
 // contexts. The destructor releases them.

@@ -174,7 +174,7 @@ A server at its connection limit [closes the connection](#close-codes). Either p
 
 ### Session Choice
 
-Right after WELCOME on a viewer connection, the server sends SESSIONS, the list of the sessions it holds. It sends the list again whenever the list changes. `caliper.serve()` lists exactly one session, its own.
+Right after WELCOME on a viewer connection, the server sends SESSIONS, the list of the sessions it holds. It sends the list again whenever the list changes, also when the [capabilities of a session](connection-messages.md#capability-change) change. `caliper.serve()` lists exactly one session, its own.
 
 A viewer that has not sent ATTACH follows the default of the server. Whenever the viewer is not attached to a live session and the server holds exactly one live session, the server attaches the viewer to it. Thus a viewer of `caliper.serve()` is attached right after WELCOME, and a viewer of the hub follows a notebook kernel that restarts. A viewer that sends ATTACH chooses for itself from then on.
 
@@ -220,7 +220,7 @@ Every message is one frame, and [Wire Frames](wire-frames.md) defines the frame.
 | `0x0004` | `error` | either | none | |
 | `0x0005` | `ping` | either | none | `pong` |
 | `0x0006` | `pong` | either | none | |
-| `0x0010` | `sessions` | server to viewer | none | |
+| `0x0010` | `sessions` | server to viewer, producer to hub | none | |
 | `0x0011` | `attach` | viewer to server | none | `views` or `error` |
 | `0x0020` | `views` | producer to viewer or hub, hub to viewer | none | |
 | `0x0021` | `subscribe` | viewer to producer or hub, hub to producer | none | `view_reply` |
@@ -324,8 +324,9 @@ The major version is 3. The default wire minor version is 1 (`CALIPER_NET_PROTOC
 - A receiver that sees another major version closes with code 4001 and sends nothing else. The close reason may say which major version it speaks.
 - Within major 3, a receiver ignores message types, metadata keys, capabilities, frame flags and sections it does not know. A minor version only adds such things and never changes the meaning of existing ones.
 - A sender uses an addition only when the peer knows it. The peer announces support with its capabilities in HELLO or WELCOME. A flag that changes how a frame decodes goes out only after a capability announced it.
-- Capabilities are strings in HELLO, WELCOME and the session list. Version 3.0 defines `events` and reserves `arrow_ipc`. Version 3.1 defines `controls` and `selection`. Version 3.2 adds `scenes`, `scene_pieces`, `timelines`, `programs`, `interventions`, `resources`, `text_params`, `interpretation`, `finished_runs`, and `session_control`.
+- Capabilities are strings in HELLO, WELCOME and the session list. Version 3.0 defines `events` and reserves `arrow_ipc`. Version 3.1 defines `controls` and `selection`. Version 3.2 adds `scenes`, `scene_pieces`, `timelines`, `programs`, `interventions`, `resources`, `text_params`, `interpretation`, `finished_runs`, `session_control`, and `session_capabilities`.
 - A viewer and a hub announce what they understand. A producer and a hub announce what they implement.
+- A capability counts for a connection from its handshake. Only the capabilities `programs`, `resources` and `interventions` of a producer can start and end later, and the session list states the [change](connection-messages.md#capability-change). A peer keeps what it announced at the handshake, thus the other peer needs no new announcement from it.
 
 Version 3.1 adds two groups of features:
 

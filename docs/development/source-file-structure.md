@@ -162,10 +162,10 @@ Chromium has this form for dialogs. `ui::DialogModel` holds the data and the beh
 
 An immediate-mode interface invites the opposite form, because the draw function sees the click. Thus a draw function ends at "submit this command" or "call this model operation".
 
-Two cases show the rule in the code of `main` on 23 December 2026:
+Two examples show how Caliper App separates a decision from its view.
 
 - **Approvals.** `src/core/commands/` holds the pending requests, the decision and the lasting rules, and their tests need no window. `src/app/builder/approval_cards.cpp` holds two components. The first is the card model, which needs a session and makes no ImGui call. The second is the tray that draws the cards. The header of the model includes ImGui through `diff_card.h`. By this page the model has its own header with no ImGui include. It moves to `core` if a second client shows the same cards.
-- **Save prompt.** The state machine and the modal draw shared one header. Now `src/app/builder/save_prompt.h` gives the question to `src/app/builder/save_prompt_view.cpp` and receives an optional answer. The view hides the question while the name dialog is open. The state machine keeps the pending action. Its test must give answers and read that action without a window.
+- **Save prompt.** `src/app/builder/save_prompt.cpp` keeps the pending action and sends the question to `src/app/builder/save_prompt_view.cpp`. The view hides the question while the name dialog is open. It returns an optional answer. The headless test in `src/app/builder/tests/test_save_prompt.cpp` checks that Cancel drops only the pending action.
 
 ## Python Files
 

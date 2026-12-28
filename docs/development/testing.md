@@ -16,6 +16,8 @@ Each module has its own test executable. Use the `module` label to run the modul
 
 The build sets `DOCTEST_CONFIG_USE_STD_HEADERS` for doctest in `cmake/Dependencies.cmake`, and doctest then includes the standard stream headers on each platform. A test can thus print each operand that has a stream operator, such as a `std::string_view`. A test file includes `<ostream>` only when the test itself uses a stream.
 
+A `const char*` operand prints its text in a message and in a failed assertion, for example the result of `caliper_core_last_error`. The library prints the number 1 for such a pointer before C++23. `tests/support/include/doctest/doctest.h` adds the text for the test programs of the repository. The [SDK package](../instruments/sdk-package.md) installs the header of the library with no change, thus an instrument outside the repository gives doctest a `std::string`.
+
 ### Subjects of Tests
 
 A test proves one of five subjects. A person judges the rest at the demo.
