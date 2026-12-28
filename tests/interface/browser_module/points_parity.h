@@ -25,7 +25,6 @@ bool points_parity_start(caliper_gfx::Backend& b, const caliper_gfx::ProgramDesc
 // then one clause for each case with its counts.
 bool points_parity_poll(caliper_gfx::Backend& b, std::string* report);
 
-bool points_parity_running();
 // Releases the scenes; before the backend goes.
 void points_parity_stop();
 

@@ -447,6 +447,8 @@ They require a real pick and selection events, then compare the selected picture
 
 Before browser acceptance tests, run `python3 tools/package/build_wasm.py` from the checkout under test. The command installs the module and its JavaScript files in `sdk/python/caliper/_web/`. The app in `cmake-build-release/` serves those files to the browser by default. The `--no-copy` option leaves the previous installation in place.
 
+The browser tests that draw on the backend of the module and read its targets need the test build of the module. Run `python3 tools/package/build_wasm.py --tests` for them. The test build links the objects of the module with the sources in `tests/interface/browser_module/`, and it stays in the folder `tests` of the module's build folder. Without it, these tests skip with the reason, and in CI they fail.
+
 The WebAssembly views of Caliper JS draw through the WebGPU backend of the graphics layer. `web/test/wasm.spec.ts` checks it in headless Chromium on SwiftShader and on the machine's GPU, on a default and a compatibility-mode device.
 
 - A frame of compute dispatches, a buffer-to-texture copy, an indexed quad and instanced draws with an ID target, depth and blending goes through the layer with its draw program already released. Every target read back through its asynchronous readback equals the CPU's expectation byte for byte.
@@ -681,7 +683,7 @@ The driver waits for events and published state. The entry has the labels `progr
 
 The folder `tests/interface/draw_parity/` compares Caliper App and Caliper Web on the same frame. A fixture holds two instances, `attention_field` and `ring_arcs`, as PROGRAM frames and one RESOURCE frame for each, thus no training runs. `caliper_draw_parity_tests` checks what needs no GPU: the frames, the decode with the hash of the pin, the packed params, the refusals of the module, and an install of each program on the recording backend. `caliper_draw_parity_app` draws the fixture with the draw runtime of the app on Metal into a folder of the build. It exits with 77 and prints the reason when no Metal device exists.
 
-The browser side is `web/test/draw_parity.spec.ts`. It draws the same frames with the WebAssembly module in headless Chromium. Both sides run the same draw runtime, `caliper_draw::DrawRuntime`, on the same data. Thus each program of the browser must give the same count of draw records and the same sum of instances as the app. The app writes these counts into `app/counts.json`. If the app drew and this file is missing, the test fails.
+The browser side is `web/test/draw_parity.spec.ts`. It draws the same frames with the [test build](#webassembly-views) of the WebAssembly module in headless Chromium. Both sides run the same draw runtime, `caliper_draw::DrawRuntime`, on the same data. Thus each program of the browser must give the same count of draw records and the same sum of instances as the app. The app writes these counts into `app/counts.json`. If the app drew and this file is missing, the test fails.
 
 The test then compares the color and the ID targets with the files of the app. An interior pixel has one ID in its 3 by 3 neighborhood in both images. It must have the same ID and the same color in both images. The color rule accepts two pixels when their CIELAB difference ΔE*ab is at most 2.3 and their alpha is equal. `web/test/color.ts` converts sRGB to CIELAB with the sample code of the W3C CSS Color Module Level 4. The reference white is the D65 white of sRGB for both colors.
 

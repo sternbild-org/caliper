@@ -379,13 +379,14 @@ jobs:
 
           temp = Path(os.environ["RUNNER_TEMP"])
           stage = temp / "caliper-pr-views"
-          files = {name: (stage / name).read_bytes() for name in wasm_views.FILES}
-          if problems := wasm_views.problems(files):
-              raise SystemExit("Invalid PR views: " + ", ".join(problems))
-          checksums = {name: hashlib.sha256(data).hexdigest() for name, data in files.items()}
-          if checksums != json.loads((stage / "sha256.json").read_text(encoding="utf-8")):
-              raise SystemExit("PR views checksum mismatch")
-          wasm_views.install(files, [temp / "draw-parity-views"])
+          for source, folder in ((stage, temp / "draw-parity-views"), (stage / "tests", wasm_views.TESTS)):
+              files = {name: (source / name).read_bytes() for name in wasm_views.FILES}
+              if problems := wasm_views.problems(files):
+                  raise SystemExit("Invalid PR views: " + ", ".join(problems))
+              checksums = {name: hashlib.sha256(data).hexdigest() for name, data in files.items()}
+              if checksums != json.loads((source / "sha256.json").read_text(encoding="utf-8")):
+                  raise SystemExit("PR views checksum mismatch")
+              wasm_views.install(files, [folder])
           print("Using the exact PR views from Browser views")
           PY
       - &views-toolchain
@@ -608,6 +609,11 @@ jobs:
       - *views-toolchain
       - *views-emscripten
       - *browser-fixtures
+      # The comparisons draw in the test build of the module. The PR views hold it. Without them, this step
+      # links it with the objects that the step above compiled.
+      - name: Test Build of the Browser Module
+        if: ${{ !cancelled() && steps.fixtures.outcome == 'success' && steps.validate-pr-views.outcome != 'success' }}
+        run: python3 tools/package/build_wasm.py --tests --no-copy --build-dir "$RUNNER_TEMP/draw-parity-wasm"
       # The native renderer on Metal and the browser module on WebGPU draw the same fixture of pieces (tests/interface/draw_parity/), and
       # web/test/draw_parity.spec.ts compares the color and ID targets under the color rule of
       # web/test/color.ts.
