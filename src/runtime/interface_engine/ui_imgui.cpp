@@ -4105,7 +4105,8 @@ struct UiPanelHost::Impl {
     std::uint64_t frames = 0;
 
     UiPieceFrame::Host frame_host() {
-        return {*context, input, image_pool, scene_provider, shown_scene_sources, program_id, vm.get(), limits};
+        return {*context, input, image_pool, scene_provider, shown_scene_sources, active_scan, program_id, vm.get(),
+                limits};
     }
 };
 
@@ -4517,11 +4518,16 @@ UiPanelDrawOutput UiPanelHost::draw(
     const auto source_step = ui_cursor_step(input);
     if (!resuming)
         frame.start_sources(input, source_step, impl_->scene_provider, impl_->shown_scene_sources);
+    auto& stages = impl_->active_scan;
+    if (!resuming && stages.live_sources && !uses_stored_inputs(stages, current_snapshot)) {
+        impl_->scan_writes.clear();
+        stages.clear();
+    }
     auto check_sources = [&] {
         caliper_load::Span span{"gate.decision", input.panel_id};
-        return frame.check_sources();
+        return stages.stage_gate(frame.check_sources());
     };
-    out.source_gate = check_sources();
+    out.source_gate = !resuming && stages.live_sources ? stages.live_sources->stored : check_sources();
     out.shown_step = impl_->shown_step;
     auto mark_other_step = [&](const caliper::SourceGate& gate, std::optional<std::int64_t> drawn_step) {
         mark_ui_other_step(out, input, gate, drawn_step, {content_min, content_max}, body_clip, look, host_dl);
@@ -4693,12 +4699,13 @@ UiPanelDrawOutput UiPanelHost::draw(
             frame.use_shown_sources(out.source_gate, *source_input);
             out.source_gate = check_sources();
         }
-        if (impl_->active_scan.active() && (!impl_->active_scan.reads(ui_cursor_step(frame.script_input())) ||
-            staged_scan_stale(impl_->active_scan, make_dispatch_snapshot(input)))) {
+        if (!stages.live_sources && stages.active() &&
+            (!stages.reads(ui_cursor_step(frame.script_input())) || staged_scan_stale(stages, current_snapshot))) {
             impl_->scan_writes.clear();
-            impl_->active_scan.clear();
+            stages.clear();
         }
         frame.prepare_script(impl_->scan_writes, out.source_gate, *source_input);
+        if (stages.live_sources) frame.use_scan_sources(stages);
         impl_->context->create();
         impl_->context->prepare(parent);
         if (!impl_->context->fonts.prepare(*parent.imgui, *impl_->context->imgui)) {
@@ -4885,9 +4892,9 @@ UiPanelDrawOutput UiPanelHost::draw(
             impl_->scan_writes.clear();
             impl_->active_scan.clear();
         } else {
-            impl_->active_scan.record_stage(dispatch_snapshot,
-                                            res.state_reads, res.param_reads,
-                                            res.key_space_reads, res.state_writes);
+            stages.record_stage(dispatch_snapshot, res.state_reads, res.param_reads,
+                                res.key_space_reads, res.state_writes);
+            frame.keep_scan_sources(stages, impl_->scene_provider);
             for (const auto& write : res.state_writes) impl_->scan_writes[write.id] = write.value;
         }
         frame.draw_backend()->finish_key_mask_frame(false);
