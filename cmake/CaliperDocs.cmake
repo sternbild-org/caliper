@@ -6,12 +6,10 @@ endif()
 
 get_filename_component(_docs_root "${CMAKE_CURRENT_LIST_DIR}/.." ABSOLUTE)
 set(_mcp_docs "${CMAKE_BINARY_DIR}/generated/docs")
-# Examples can come from any source folder. Refresh the tree on each build
-# and update the stamp before the bundle copies and signs the pages.
+# Check the pages on each build because examples can come from any source
+# folder. Only a change to the served files requires a new bundle signature.
 add_custom_target(caliper-mcp-docs ALL
-    COMMAND "${CMAKE_COMMAND}" -E rm -rf "${_mcp_docs}"
     COMMAND "${Python3_EXECUTABLE}" -I -S "${_docs_root}/tools/docs/served_pages.py" "${_mcp_docs}"
-    COMMAND "${CMAKE_COMMAND}" -E touch "${_mcp_docs}.stamp"
     BYPRODUCTS "${_mcp_docs}.stamp"
     COMMENT "Expand examples in Caliper MCP documentation"
     VERBATIM)

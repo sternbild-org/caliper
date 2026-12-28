@@ -2,7 +2,6 @@
 
 import argparse
 import re
-import shutil
 import textwrap
 from pathlib import Path
 
@@ -61,20 +60,39 @@ def expand(root, page):
 
 
 def write_pages(root: Path, output: Path) -> None:
+    """Mirror the served files and mark changes for the app bundle."""
     root = root.resolve()
     docs = root / "docs"
     if not docs.is_dir():
         raise FileNotFoundError(docs)
-    for page in docs.rglob("*"):
-        if not page.is_file():
-            continue
-        target = output / page.relative_to(docs)
-        target.parent.mkdir(parents=True, exist_ok=True)
-        if page.suffix == ".md":
-            target.write_bytes(expand(root, page))
-        else:
-            # Relative links in the app bundle need the original assets and navigation files.
-            shutil.copyfile(page, target)
+    output.mkdir(parents=True, exist_ok=True)
+    stamp = output.with_name(output.name + ".stamp")
+    changed = False
+    try:
+        # Remove children before their folders, also when a file replaces a folder.
+        for target in sorted(output.rglob("*"), reverse=True):
+            source = docs / target.relative_to(output)
+            if target.is_dir():
+                if not source.is_dir():
+                    target.rmdir()
+            elif not source.is_file():
+                target.unlink()
+                changed = True
+
+        for page in docs.rglob("*"):
+            if not page.is_file():
+                continue
+            target = output / page.relative_to(docs)
+            data = expand(root, page) if page.suffix == ".md" else page.read_bytes()
+            if target.is_file() and target.read_bytes() == data:
+                continue
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_bytes(data)
+            changed = True
+    finally:
+        # A later invalid include can stop the build after a change to another page.
+        if changed or not stamp.exists():
+            stamp.touch()
 
 
 if __name__ == "__main__":

@@ -1,5 +1,6 @@
 """Check the Markdown files that Caliper MCP serves."""
 
+import os
 import unittest
 from contextlib import chdir
 from pathlib import Path
@@ -27,6 +28,35 @@ class ServedPages(unittest.TestCase):
         self.page.write_bytes(original)
         write_pages(self.root, self.output)
         self.assertEqual((self.output / "guide/page.md").read_bytes(), original)
+
+    def test_unchanged_tree_keeps_files_and_stamp(self):
+        self.page.write_text('--8<-- "example.py"\n')
+        (self.root / "example.py").write_text("show()\n")
+        self.page.with_name("icon.png").write_bytes(b"icon")
+        write_pages(self.root, self.output)
+
+        stamp = self.output.with_suffix(".stamp")
+        stamp.touch()
+        files = [self.output / "guide/page.md", self.output / "guide/icon.png", stamp]
+        # Use the epoch to detect a rewrite even on a coarse file system clock.
+        for file in files:
+            os.utime(file, (0, 0))
+        before = [file.stat().st_mtime_ns for file in files]
+        write_pages(self.root, self.output)
+        self.assertEqual([file.stat().st_mtime_ns for file in files], before)
+
+    def test_removed_page_leaves_no_stale_folder(self):
+        self.page.write_text("# Guide\n")
+        write_pages(self.root, self.output)
+        stamp = self.output.with_suffix(".stamp")
+        stamp.touch()
+        os.utime(stamp, (0, 0))
+        before = stamp.stat().st_mtime_ns
+        self.page.unlink()
+        self.page.parent.rmdir()
+        write_pages(self.root, self.output)
+        self.assertFalse((self.output / "guide").exists())
+        self.assertNotEqual(stamp.stat().st_mtime_ns, before)
 
     def test_section_replaces_only_the_include(self):
         (self.root / "example.py").write_text(
