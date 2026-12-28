@@ -417,6 +417,54 @@ struct Rendering {
     }
 };
 
+class VulkanCaptureRequest {
+public:
+    using State = HostRenderer::WindowCapture;
+
+    bool idle() const { return state_ == State::None; }
+    bool pending() const { return state_ == State::Pending; }
+    const std::string& failure() const { return failure_; }
+
+    void reset();
+    void begin(const std::string& renderer_failure);
+    void fail_pending(const std::string& reason);
+    State take_failure();
+    State finish(bool has_destination);
+
+private:
+    State state_ = State::None;
+    std::string failure_;
+};
+
+void VulkanCaptureRequest::reset() {
+    failure_.clear();
+    state_ = State::None;
+}
+
+void VulkanCaptureRequest::begin(const std::string& renderer_failure) {
+    failure_ = renderer_failure;
+    state_ = failure_.empty() ? State::Pending : State::Failed;
+}
+
+void VulkanCaptureRequest::fail_pending(const std::string& reason) {
+    if (!pending()) return;
+    state_ = State::Failed;
+    failure_ = reason;
+}
+
+VulkanCaptureRequest::State VulkanCaptureRequest::take_failure() {
+    return std::exchange(state_, State::None);
+}
+
+VulkanCaptureRequest::State VulkanCaptureRequest::finish(bool has_destination) {
+    state_ = State::None;
+    if (!has_destination) {
+        failure_ = "The window readback has no destination or mapped buffer.";
+        return State::Failed;
+    }
+    return State::Ready;
+}
+
 class Renderer final : public LinuxVulkanRenderer {
 public:
     ~Renderer() override { shutdown(); }
@@ -443,10 +491,7 @@ public:
         const auto result = d.vk.vkDeviceWaitIdle(d.device);
         Dispatch dispatch(r_->display.get());
         if (r_->window && window_display.lock() == r_->display) window_display.reset();
-        if (capture_ == WindowCapture::Pending) {
-            capture_failure_ = "The window closed before capture completed.";
-            capture_ = WindowCapture::Failed;
-        }
+        capture_.fail_pending("The window closed before capture completed.");
         if (result != VK_SUCCESS && result != VK_ERROR_DEVICE_LOST) {
             // Match VulkanSlotFrame. Unconfirmed GPU reads must keep their
             // descriptors, claims, CUDA storage and device until process exit.
@@ -666,10 +711,13 @@ public:
         if (drawable && (uint32_t(fb_w) != extent.width || uint32_t(fb_h) != extent.height))
             data->FramebufferScale = ImVec2(extent.width / data->DisplaySize.x, extent.height / data->DisplaySize.y);
         try {
-            bool copy = drawable && capture_ == WindowCapture::Pending && !r_->readback.serial;
-            if (copy && !r_->readback.prepare(r_->d, extent, capture_failure_)) {
-                capture_ = WindowCapture::Failed;
-                copy = false;
+            bool copy = drawable && capture_.pending() && !r_->readback.serial;
+            if (copy) {
+                std::string error;
+                if (!r_->readback.prepare(r_->d, extent, error)) {
+                    capture_.fail_pending(error);
+                    copy = false;
+                }
             }
             r_->submit(drawable ? data : nullptr, copy, copy && page_draw_ ? page_draw_() : nullptr);
             r_->present();
@@ -682,17 +730,16 @@ public:
     bool window_capture_supported() const override { return r_ && r_->window; }
 
     bool window_capture_request(PageDraw page) override {
-        if (!window_capture_supported() || capture_ != WindowCapture::None) return false;
+        if (!window_capture_supported() || !capture_.idle()) return false;
         page_draw_ = std::move(page);
-        capture_failure_ = failure_;
-        capture_ = failure_.empty() ? WindowCapture::Pending : WindowCapture::Failed;
+        capture_.begin(failure_);
         r_->readback.serial = 0;
         return true;
     }
 
     WindowCapture window_capture_poll(std::vector<uint8_t>* rgba, int* w, int* h) override {
-        if (capture_ == WindowCapture::None) return WindowCapture::None;
-        if (capture_ == WindowCapture::Failed) return std::exchange(capture_, WindowCapture::None);
+        if (capture_.idle()) return WindowCapture::None;
+        if (!capture_.pending()) return capture_.take_failure();
         auto& read = r_->readback;
         if (!read.serial) return WindowCapture::Armed;
         try {
@@ -701,13 +748,10 @@ public:
                 return WindowCapture::Pending;
         } catch (const std::exception& e) {
             stop(e.what());
-            return std::exchange(capture_, WindowCapture::None);
+            return capture_.take_failure();
         }
-        capture_ = WindowCapture::None;
-        if (!rgba || !w || !h || !read.bytes.mapped) {
-            capture_failure_ = "The window readback has no destination or mapped buffer.";
-            return WindowCapture::Failed;
-        }
+        const auto result = capture_.finish(rgba && w && h && read.bytes.mapped);
+        if (result == WindowCapture::Failed) return result;
         *w = int(read.size.width);
         *h = int(read.size.height);
         const auto* src = static_cast<const uint8_t*>(read.bytes.mapped);
@@ -719,10 +763,10 @@ public:
             (*rgba)[i + 2] = src[i + (bgra ? 0 : 2)];
             (*rgba)[i + 3] = 255;
         }
-        return WindowCapture::Ready;
+        return result;
     }
 
-    std::string window_capture_failure() const override { return capture_failure_; }
+    std::string window_capture_failure() const override { return capture_.failure(); }
 
     void canvas_resize(int w, int h) override {
         if (!r_ || r_->window || w <= 0 || h <= 0 || !failure_.empty()) return;
@@ -793,8 +837,8 @@ private:
     std::unique_ptr<Rendering> r_;
     FrameWaits waits_;
     PageDraw page_draw_;
-    WindowCapture capture_ = WindowCapture::None;
-    std::string failure_, capture_failure_;
+    VulkanCaptureRequest capture_;
+    std::string failure_;
 
     bool paired() const { return r_ && r_->tensors; }
 
@@ -809,8 +853,7 @@ private:
         if (!ImGui::GetCurrentContext() || ImGui::GetIO().BackendRendererUserData)
             return start_failed("Vulkan needs an ImGui context without a renderer.");
         failure_.clear();
-        capture_failure_.clear();
-        capture_ = WindowCapture::None;
+        capture_.reset();
         Dispatch dispatch;
         try {
             VkSurfaceKHR surface = VK_NULL_HANDLE;
@@ -839,10 +882,7 @@ private:
         if (!failure_.empty()) return;
         failure_ = reason;
         std::fprintf(stderr, "[vulkan] %s\n", failure_.c_str());
-        if (capture_ == WindowCapture::Pending) {
-            capture_ = WindowCapture::Failed;
-            capture_failure_ = reason;
-        }
+        capture_.fail_pending(reason);
     }
 };
 
