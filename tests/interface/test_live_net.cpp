@@ -36,6 +36,7 @@
 #include "protocol/net/sha1.h"
 #include "protocol/net/wire.h"
 #include "protocol/net/ws.h"
+#include "protocol/net/ws_client.h"
 #include "runtime/tensor_bridge/tensor_bridge.h"             // map_f32_to_rgba8 / colormap_lut (CPU reference)
 #ifdef CALIPER_WITH_BUILDER
 #include "runtime/catalog_providers/live_catalog.h"

@@ -24,6 +24,7 @@
 #include "protocol/net/peer_heartbeat.h"
 #include "protocol/net/wire.h"
 #include "protocol/net/ws.h"
+#include "protocol/net/ws_client.h"
 
 #include <algorithm>
 #include <atomic>

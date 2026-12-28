@@ -758,7 +758,7 @@ status = "active"
 class = "wait"
 value = 10000
 copies = [
-    { file = "src/protocol/net/ws.h", pattern = 'int connect_timeout_ms = (?P<value>\d+)\);' },
+    { file = "src/protocol/net/ws_client.h", pattern = 'int connect_timeout_ms = (?P<value>\d+)\);' },
     { file = "web/wasm/src/net_source.cpp", pattern = 'int kWebSocketOpenTimeoutMs = (?P<value>\d+);' },
 ]
 

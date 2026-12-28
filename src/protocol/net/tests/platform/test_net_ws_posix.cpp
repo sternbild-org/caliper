@@ -9,6 +9,7 @@
 #include "protocol/net/peer_heartbeat.h"
 #include "protocol/net/sha1.h"
 #include "protocol/net/ws.h"
+#include "protocol/net/ws_client.h"
 #include "../../../../../tests/support/scoped_env.h"
 
 #include <atomic>
