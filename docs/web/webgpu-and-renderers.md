@@ -12,7 +12,9 @@ flowchart TD
     check -->|"ts, multiple views, custom non-replay source or no asset base"| scene{"kind is scene"}
     c2d["TypeScript Canvas 2D"]
     check -->|"eligible single view in auto or wasm"| loader{"loader supports kind and adapter check passes or is skipped"}
-    loader -->|"yes and mount returns a handle"| wasm["WebAssembly Views on WebGPU"]
+    loader -->|"yes and mount returns a handle"| startup{"current handle starts"}
+    startup -->|"yes"| wasm["WebAssembly Views on WebGPU"]
+    startup -->|"no"| scene
     loader -->|"no or no handle"| scene
     scene -->|"yes"| notice["WebGPU Notice"]
     scene -->|"no"| c2d
@@ -36,9 +38,17 @@ The element reads the kind from the `kind` attribute, the stream entry or the cu
 | `ts` | Uses Canvas 2D for supported views and displays a notice for scenes. |
 <!-- END checked browser renderer -->
 
-With `renderer="ts"` or several series on one plate, the element selects the TypeScript renderer. It also selects this renderer for a custom source other than a replay or when it gets no WebAssembly handle. After the mount returns a handle, the element waits for readiness. A later failure does not trigger the same fallback.
+The element selects the TypeScript renderer for `renderer="ts"`, several series on one plate or a custom source other than a replay.
+It also selects this renderer when the WebAssembly mount returns no handle.
 
-Only the WebAssembly views draw `scene` views (Caliper Net wire protocol 3.2). When the element selects TypeScript, a `scene` plate displays a notice.
+When the mount returns a handle, the element waits for startup.
+If the current handle rejects its `ready` promise, the element releases the handle and selects the TypeScript renderer.
+The element ignores a rejection from a handle that it replaced or detached.
+A failure after startup does not cause this switch.
+
+The TypeScript renderer draws supported views with Canvas 2D.
+Only the WebAssembly views draw a `scene` (Caliper Net wire protocol 3.2).
+For a scene, the TypeScript renderer shows a notice that the view needs WebGPU and the WebAssembly views.
 
 ## WebGPU Rendering Paths
 
