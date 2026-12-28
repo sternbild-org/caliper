@@ -357,8 +357,8 @@ The file `live_views.cpp` also writes the switches and the requests of Numeric P
 <!-- by hand: The full source read proposes these owners and their order. -->
 | Component | Files | State It Owns | Thread | Step |
 |---|---|---|---|---|
-| Control Values | `live_net_control_decode` | None | Any | Move |
-| Selection Mapping | `live_net_selection_map` | None | Any | Move |
+| Control Values | `live_net_control_decode` (done) | None | Any | Move |
+| Selection Mapping | `live_net_selection_map` (done) | None | Any | Move |
 | Outbound Requests | `live_net_outbox` | Queue of outgoing requests and shared control and program request ID | Frame enqueues. Network drains. The queue has a lock and the ID is atomic. | Owner First |
 | Linked Selections | `live_net_selection_state` | Received selections, their version and the published item axes | Network and Frame, guarded | Owner First |
 | Program Mailbox | `live_net_program_mailbox` | Server program flag, attachment epoch, its renewal state and queued program answers | Network and Frame, guarded. The process epoch counter is atomic. | Owner First |

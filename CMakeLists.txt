@@ -554,7 +554,11 @@ set(CALIPER_LIVE_SOURCES
     src/runtime/live/live_programs.cpp
     src/runtime/live/stream_url.cpp)
 # The Linux renderer adds these sources from a different CMake directory.
+set(CALIPER_LIVE_VALUE_SOURCES
+    "${CMAKE_CURRENT_SOURCE_DIR}/src/runtime/live/live_net_control_decode.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/src/runtime/live/live_net_selection_map.cpp")
 set(CALIPER_LIVE_ATTACH_SOURCES
+    ${CALIPER_LIVE_VALUE_SOURCES}
     "${CMAKE_CURRENT_SOURCE_DIR}/src/runtime/live/live_attach.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/runtime/live/live_core.cpp")
 set(CALIPER_LIVE_NET_SOURCE "${CMAKE_CURRENT_SOURCE_DIR}/src/runtime/live/live_net_source.mm")
