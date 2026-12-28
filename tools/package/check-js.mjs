@@ -1,31 +1,13 @@
 // Check the archive in an empty project. Only the compiler and browser come from the workspace.
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { chromium } from 'playwright-core';
+import { checkBrowser } from '../../tests/install/js-package.mjs';
 
 const root = fileURLToPath(new URL('../../', import.meta.url));
 const project = mkdtempSync(join(tmpdir(), 'caliper-js-'));
-
-async function checkBrowser(entry) {
-  const browser = await chromium.launch();
-  try {
-    const page = await browser.newPage();
-    // Load the installed bundle without a server. Each constructor must belong to the page's registry.
-    await page.evaluate(async url => {
-      const { CaliperView, CaliperControls } = await import(url);
-      for (const Element of [CaliperView, CaliperControls]) {
-        const element = new Element();
-        if (customElements.get(element.localName) !== Element) throw new Error('Unregistered element');
-      }
-    }, `data:text/javascript;base64,${readFileSync(entry, 'base64')}`);
-    console.log('Chromium registered both installed elements.');
-  } finally {
-    await browser.close();
-  }
-}
 
 try {
   const output = execFileSync('npm', [
