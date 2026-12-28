@@ -2,6 +2,7 @@
 
 #include "runtime/interface_engine/ui_imgui_internal.h"
 #include "runtime/interface_engine/ui_fonts.h"
+#include "runtime/interface_engine/ui_piece_context_scope.h"
 
 #include <implot_internal.h>
 

@@ -175,7 +175,7 @@ def read(name: str, root: Path) -> Table:
     elif kind == "env":
         source, entries = active(root, kind)
         # Local anchors in the registry refer to its own reference page.
-        reference = Path(program.ENV_DOC_REL).relative_to("docs")
+        reference = Path(program.ENV_DOC_REL).relative_to("docs").as_posix()
         rows = [(key, row["summary"].replace("](#", f"](../{reference}#")) for key, row in select(entries, family)]
         table = Table(("Variable", "Effect"), rows, [source], {"Variable"})
     else:

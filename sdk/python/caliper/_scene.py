@@ -1045,11 +1045,10 @@ def _log(st: SceneState, path: str, spec: _Spec, static: bool, iv) -> bool:
             if not st.take_interval(key, iv, time.perf_counter(), _run_step()):
                 return False
     b = _snapshot(st, path, spec, static)
-    b.step = _run_step()
+    step = _run_step()
     _ensure_routes(st)
     with st.lock:
-        b.seq = st.next_seq()
-        b.by_pass = _programs._OUTPUT_DRAINING   # a call of the script follows its own rate instead
+        b.publish(step, st.next_seq(), _programs._OUTPUT_DRAINING)   # a call of the script follows its own rate instead
         if static:
             st.retain_batch(b)
         for sr in _watching(st, auto=False):

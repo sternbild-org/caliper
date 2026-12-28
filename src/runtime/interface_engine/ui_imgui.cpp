@@ -9,13 +9,18 @@
 #include "runtime/interface_engine/ui_imgui.h"
 #include "runtime/interface_engine/ui_imgui_controls.h"
 #include "runtime/interface_engine/ui_imgui_images.h"
+#include "runtime/interface_engine/ui_imgui_look.h"
+#include "runtime/interface_engine/ui_imgui_pointer.h"
 #include "runtime/interface_engine/ui_imgui_sliders.h"
 #include "runtime/interface_engine/ui_input.h"
 #include "runtime/interface_engine/ui_live.h"
+#include "runtime/interface_engine/ui_panel_loading.h"
+#include "runtime/interface_engine/ui_piece_context_scope.h"
 #include "runtime/interface_engine/ui_point_source.h"
 #include "runtime/interface_engine/ui_render_owner.h"
 #include "runtime/interface_engine/ui_replay.h"
 #include "runtime/interface_engine/ui_snapshot_filter.h"
+#include "runtime/interface_engine/ui_source_image_rgba.h"
 #include "runtime/interface_engine/ui_theme_values.h"
 #include "runtime/interface_engine/ui_vector_path.h"
 #include "runtime/loading/load_frame.h"
@@ -102,99 +107,6 @@ std::uint64_t source_image_request_digest(const UiSourceImageRequest& req) {
     fnv1a_mix(h, vmax);
     fnv1a_mix(h, req.col_major);
     return h;
-}
-
-std::uint8_t to_u8_channel(double v, bool is_float_dtype) {
-    if (!std::isfinite(v))
-        return 0u;
-    const double scaled = is_float_dtype ? (v * 255.0) : v;
-    return static_cast<std::uint8_t>(std::clamp(std::lround(scaled), 0l, 255l));
-}
-
-bool render_source_image_cpu_rgba(
-    const UiSourceImageRequest& req,
-    int* out_w,
-    int* out_h,
-    std::vector<std::uint8_t>* out_rgba) {
-    int width = 0;
-    int height = 0;
-    int channels = 0;
-    bool chw = false;
-    if (!parse_ui_source_image_dims(req.source, /*scalar_only=*/false, &width, &height, &channels, &chw))
-        return false;
-    const std::size_t npix = static_cast<std::size_t>(width) * static_cast<std::size_t>(height);
-    const std::size_t esz = ui_raw_dtype_size(req.source.dtype);
-    if (npix == 0 || esz == 0 || !req.source.data || npix > limits::kSourceTextureTexelsMax)
-        return false;
-    out_rgba->assign(npix * 4u, 255u);
-    std::uint8_t* dst = out_rgba->data();
-
-    if (channels == 1) {
-        double lo = req.min_val.value_or(std::numeric_limits<double>::infinity());
-        double hi = req.max_val.value_or(-std::numeric_limits<double>::infinity());
-        if (!req.min_val.has_value() || !req.max_val.has_value()) {
-            double auto_lo = std::numeric_limits<double>::infinity();
-            double auto_hi = -std::numeric_limits<double>::infinity();
-            for (std::size_t i = 0; i < npix; ++i) {
-                const double v = ui_raw_read_scalar(req.source.data + i * esz, req.source.dtype);
-                if (std::isfinite(v)) {
-                    auto_lo = std::min(auto_lo, v);
-                    auto_hi = std::max(auto_hi, v);
-                }
-            }
-            if (!req.min_val.has_value())
-                lo = auto_lo;
-            if (!req.max_val.has_value())
-                hi = auto_hi;
-        }
-        if (!std::isfinite(lo) || !std::isfinite(hi)) {
-            lo = 0.0;
-            hi = 1.0;
-        } else if (lo == hi) {
-            lo -= 0.5;
-            hi += 0.5;
-        }
-        const double inv_span = 1.0 / (hi - lo);
-        const std::uint32_t* lut = lookup_ui_colormap_lut(req.colormap.empty() ? "viridis" : req.colormap);
-        if (!lut)
-            lut = lookup_ui_colormap_lut("viridis");
-        for (int r = 0; r < height; ++r) {
-            for (int c = 0; c < width; ++c) {
-                const std::size_t src_idx = req.col_major
-                    ? (static_cast<std::size_t>(c) * static_cast<std::size_t>(height) + static_cast<std::size_t>(r))
-                    : (static_cast<std::size_t>(r) * static_cast<std::size_t>(width) + static_cast<std::size_t>(c));
-                const double v = ui_raw_read_scalar(req.source.data + src_idx * esz, req.source.dtype);
-                std::uint32_t px = lut ? lut[0] : 0xff000000u;
-                if (std::isfinite(v) && lut) {
-                    const double t = std::clamp((v - lo) * inv_span, 0.0, 1.0);
-                    const int idx = std::clamp(static_cast<int>(t * 255.0 + 0.5), 0, 255);
-                    px = lut[idx];
-                }
-                const std::size_t dst_off =
-                    (static_cast<std::size_t>(r) * static_cast<std::size_t>(width) + static_cast<std::size_t>(c)) * 4u;
-                std::memcpy(dst + dst_off, &px, 4u);
-            }
-        }
-    } else {
-        const bool is_float = ui_raw_dtype_is_float(req.source.dtype);
-        const std::size_t plane = npix;
-        for (std::size_t p = 0; p < npix; ++p) {
-            std::uint8_t rgba[4] = {0u, 0u, 0u, 255u};
-            for (int ch = 0; ch < channels; ++ch) {
-                const std::size_t elem_idx = chw
-                    ? (static_cast<std::size_t>(ch) * plane + p)
-                    : (p * static_cast<std::size_t>(channels) + static_cast<std::size_t>(ch));
-                rgba[ch] = to_u8_channel(
-                    ui_raw_read_scalar(req.source.data + elem_idx * esz, req.source.dtype),
-                    is_float);
-            }
-            std::memcpy(dst + p * 4u, rgba, 4u);
-        }
-    }
-
-    *out_w = width;
-    *out_h = height;
-    return true;
 }
 
 ImFont* font_or_current(ImFont* font) {
@@ -509,22 +421,6 @@ void UiImageTexturePool::end_frame(bool keep_existing_pins, bool pin_used) {
             ++i;
         }
     }
-}
-
-bool imgui_mouse_dragged_before_release(const ImGuiIO& io, int button) {
-    if (button < 0 || button >= IM_ARRAYSIZE(io.MouseDragMaxDistanceSqr))
-        return false;
-    const float thresh = io.MouseDragThreshold;
-    const float thresh_sq = thresh * thresh;
-    if (io.MouseDragMaxDistanceSqr[button] >= thresh_sq)
-        return true;
-    if (ImGui::IsMousePosValid(&io.MousePos) && ImGui::IsMousePosValid(&io.MouseClickedPos[button])) {
-        const float dx = io.MousePos.x - io.MouseClickedPos[button].x;
-        const float dy = io.MousePos.y - io.MouseClickedPos[button].y;
-        if (dx * dx + dy * dy >= thresh_sq)
-            return true;
-    }
-    return false;
 }
 
 ImTextureData* UiImageTexturePool::resolve(
@@ -933,108 +829,6 @@ void ImGuiUiBackend::analyze_text_layout(
             }
         }
     }
-}
-
-UiCanvasInput ImGuiUiBackend::capture_canvas_input_from_flags(
-    ImVec2 rmin,
-    ImVec2 /*rmax*/,
-    bool hovered,
-    bool active,
-    bool activated,
-    bool deactivated,
-    bool owns_wheel_y,
-    bool owns_wheel_x) const {
-    const ImGuiIO& io = ImGui::GetIO();
-    const bool valid_mouse = ImGui::IsMousePosValid(&io.MousePos);
-
-    UiCanvasInput inp;
-    inp.hovered = hovered;
-    inp.active = active;
-    inp.x = valid_mouse ? (io.MousePos.x - rmin.x) : 0.0f;
-    inp.y = valid_mouse ? (io.MousePos.y - rmin.y) : 0.0f;
-    inp.dx = (hovered || active || deactivated) ? io.MouseDelta.x : 0.0f;
-    inp.dy = (hovered || active || deactivated) ? io.MouseDelta.y : 0.0f;
-
-    if (active || deactivated) {
-        ImGuiMouseButton btn = ImGuiMouseButton_Left;
-        if (active) {
-            if (ImGui::IsMouseDown(ImGuiMouseButton_Left))
-                btn = ImGuiMouseButton_Left;
-            else if (ImGui::IsMouseDown(ImGuiMouseButton_Right))
-                btn = ImGuiMouseButton_Right;
-            else if (ImGui::IsMouseDown(ImGuiMouseButton_Middle))
-                btn = ImGuiMouseButton_Middle;
-        } else {
-            if (ImGui::IsMouseReleased(ImGuiMouseButton_Left))
-                btn = ImGuiMouseButton_Left;
-            else if (ImGui::IsMouseReleased(ImGuiMouseButton_Right))
-                btn = ImGuiMouseButton_Right;
-            else if (ImGui::IsMouseReleased(ImGuiMouseButton_Middle))
-                btn = ImGuiMouseButton_Middle;
-        }
-        if (ImGui::IsMousePosValid(&io.MouseClickedPos[btn])) {
-            inp.origin_x = io.MouseClickedPos[btn].x - rmin.x;
-            inp.origin_y = io.MouseClickedPos[btn].y - rmin.y;
-            if (valid_mouse) {
-                inp.drag_x = io.MousePos.x - io.MouseClickedPos[btn].x;
-                inp.drag_y = io.MousePos.y - io.MouseClickedPos[btn].y;
-            }
-        } else {
-            inp.origin_x = inp.x;
-            inp.origin_y = inp.y;
-        }
-    } else {
-        inp.origin_x = inp.x;
-        inp.origin_y = inp.y;
-    }
-
-    inp.wheel = (owns_wheel_y && (hovered || active)) ? io.MouseWheel : 0.0f;
-    inp.wheel_x = (owns_wheel_x && (hovered || active)) ? io.MouseWheelH : 0.0f;
-
-    inp.down.left = (hovered || active) && ImGui::IsMouseDown(ImGuiMouseButton_Left);
-    inp.down.right = (hovered || active) && ImGui::IsMouseDown(ImGuiMouseButton_Right);
-    inp.down.middle = (hovered || active) && ImGui::IsMouseDown(ImGuiMouseButton_Middle);
-
-    const bool press_focus = hovered || active || activated;
-    inp.pressed.left = press_focus && ImGui::IsMouseClicked(ImGuiMouseButton_Left);
-    inp.pressed.right = press_focus && ImGui::IsMouseClicked(ImGuiMouseButton_Right);
-    inp.pressed.middle = press_focus && ImGui::IsMouseClicked(ImGuiMouseButton_Middle);
-
-    inp.dragging = inp.down.left &&
-        (inp.active || (inp.drag_x * inp.drag_x + inp.drag_y * inp.drag_y) > 0.0f);
-
-    auto is_clicked = [&](ImGuiMouseButton btn) -> bool {
-        return deactivated && hovered && ImGui::IsMouseReleased(btn) &&
-               !imgui_mouse_dragged_before_release(io, btn);
-    };
-    inp.clicked.left = is_clicked(ImGuiMouseButton_Left);
-    inp.clicked.right = is_clicked(ImGuiMouseButton_Right);
-    inp.clicked.middle = is_clicked(ImGuiMouseButton_Middle);
-
-    inp.double_clicked.left = hovered && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left);
-    inp.double_clicked.right = hovered && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Right);
-    inp.double_clicked.middle = hovered && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Middle);
-
-    inp.released.left = (deactivated || hovered) && ImGui::IsMouseReleased(ImGuiMouseButton_Left);
-    inp.released.right = (deactivated || hovered) && ImGui::IsMouseReleased(ImGuiMouseButton_Right);
-    inp.released.middle = (deactivated || hovered) && ImGui::IsMouseReleased(ImGuiMouseButton_Middle);
-
-    inp.mods.ctrl = (io.KeyMods & ImGuiMod_Ctrl) != 0;
-    inp.mods.shift = (io.KeyMods & ImGuiMod_Shift) != 0;
-    inp.mods.alt = (io.KeyMods & ImGuiMod_Alt) != 0;
-    inp.mods.super = (io.KeyMods & ImGuiMod_Super) != 0;
-    return inp;
-}
-
-UiCanvasInput ImGuiUiBackend::capture_last_item_canvas_input(ImVec2 rmin, ImVec2 rmax) const {
-    const bool hovered = ImGui::IsItemHovered();
-    const bool active = ImGui::IsItemActive();
-    const bool activated = ImGui::IsItemActivated();
-    const bool deactivated = ImGui::IsItemDeactivated();
-    const bool owns_wheel_y = ImGui::SetItemKeyOwner(ImGuiKey_MouseWheelY);
-    const bool owns_wheel_x = ImGui::SetItemKeyOwner(ImGuiKey_MouseWheelX);
-    return capture_canvas_input_from_flags(
-        rmin, rmax, hovered, active, activated, deactivated, owns_wheel_y, owns_wheel_x);
 }
 
 void ImGuiUiBackend::draw_rgba_image(
@@ -2074,22 +1868,6 @@ void ImGuiUiBackend::plot_line_ex(
     ImPlot::PlotLine(label_str.c_str(), xs, ys, static_cast<int>(count), im);
 }
 
-bool ImGuiUiBackend::plot_is_hovered_zero_lag() const {
-    if (!plot_.active())
-        return false;
-    const ImPlotContext* gp = ImPlot::GetCurrentContext();
-    const ImPlotPlot* cur_plot = gp ? gp->CurrentPlot : nullptr;
-    const ImGuiID plot_id = cur_plot ? cur_plot->ID : 0;
-    const ImGuiContext* g = ImGui::GetCurrentContext();
-    const bool hovered = ImPlot::IsPlotHovered() || (plot_id != 0 && g && g->HoveredId == plot_id);
-    if (!hovered)
-        return false;
-    const ImGuiIO& io = ImGui::GetIO();
-    return ImGui::IsMousePosValid(&io.MousePos) &&
-           io.MousePos.x >= plot_.clip().Min.x && io.MousePos.x <= plot_.clip().Max.x &&
-           io.MousePos.y >= plot_.clip().Min.y && io.MousePos.y <= plot_.clip().Max.y;
-}
-
 void ImGuiUiBackend::plot_scatter(
     std::string_view label,
     const double* xs,
@@ -2119,7 +1897,7 @@ void ImGuiUiBackend::plot_scatter(
 
     std::optional<std::size_t> just_hovered_idx;
     std::optional<std::size_t> just_clicked_idx;
-    if (plot_is_hovered_zero_lag() && !plot_.tool_active()) {
+    if (plot_is_hovered_zero_lag(plot_) && !plot_.tool_active()) {
         const ImGuiIO& io = ImGui::GetIO();
         float best_d2 = hit_r2;
         std::optional<std::size_t> best_i;
@@ -2257,7 +2035,7 @@ void ImGuiUiBackend::plot_bars(
 
     std::optional<std::size_t> just_hovered_idx;
     std::optional<std::size_t> just_clicked_idx;
-    if (plot_is_hovered_zero_lag() && !plot_.tool_active()) {
+    if (plot_is_hovered_zero_lag(plot_) && !plot_.tool_active()) {
         const ImGuiIO& io = ImGui::GetIO();
         std::optional<std::size_t> hit_i;
         for (std::size_t i = 0; i < count; ++i) {
@@ -2500,7 +2278,7 @@ UiSourceMarkPick ImGuiUiBackend::plot_heatmap_source(
     if (magnify && pdl && pio.DrawCallback_SetSamplerLinear)
         pdl->AddCallback(pio.DrawCallback_SetSamplerLinear, nullptr);
 
-    if (img_w > 0 && img_h > 0 && plot_is_hovered_zero_lag()) {
+    if (img_w > 0 && img_h > 0 && plot_is_hovered_zero_lag(plot_)) {
         const double dx = xmax - xmin;
         const double dy = ymax - ymin;
         if (std::fabs(dx) > 1e-12 && std::fabs(dy) > 1e-12) {
@@ -2933,27 +2711,6 @@ StrokeOptions to_vector_stroke_opts(const UiCanvasStrokeOptions& opts) {
 
 }  // namespace
 
-UiCanvasInput ImGuiUiBackend::capture_plot_canvas_input(ImVec2 rmin, ImVec2 rmax) const {
-    const ImPlotContext* gp = ImPlot::GetCurrentContext();
-    const ImPlotPlot* cur_plot = gp ? gp->CurrentPlot : nullptr;
-    const ImGuiID plot_id = cur_plot ? cur_plot->ID : 0;
-    const ImGuiContext* g = ImGui::GetCurrentContext();
-    // ImPlot submits its plot rect with ImGuiButtonFlags_AllowOverlap, which defers
-    // plot.Hovered by one frame on pointer entry even after ItemHoverable passes all
-    // window/rect/occlusion checks and sets g->HoveredId = plot_id. Accepting
-    // g->HoveredId == plot_id gives canvas.* inside plot.begin zero-frame hover latency
-    // matching canvas.begin and scene.begin.
-    const bool hovered = ImPlot::IsPlotHovered() || (plot_id != 0 && g && g->HoveredId == plot_id);
-    const bool active = (plot_id != 0 && g && g->ActiveId == plot_id) || (cur_plot && cur_plot->Held);
-    const bool activated =
-        (plot_id != 0 && g && g->ActiveId == plot_id && g->ActiveIdPreviousFrame != plot_id);
-    const bool deactivated =
-        (plot_id != 0 && g && g->ActiveId != plot_id && g->ActiveIdPreviousFrame == plot_id);
-    const bool owns_wheel = hovered || active;
-    return capture_canvas_input_from_flags(
-        rmin, rmax, hovered, active, activated, deactivated, owns_wheel, owns_wheel);
-}
-
 ImDrawList* ImGuiUiBackend::active_surface_draw_list() const {
     switch (vector_surface_.kind()) {
         case ActiveSurfaceKind::Canvas:
@@ -3229,52 +2986,7 @@ bool ImGuiUiBackend::escape_pressed() const {
 }
 
 UiGesturePointer ImGuiUiBackend::gesture_pointer() const {
-    UiGesturePointer ptr;
-    if (!ImGui::GetCurrentContext())
-        return ptr;
-    const ImGuiIO& io = ImGui::GetIO();
-    const bool valid_mouse = ImGui::IsMousePosValid(&io.MousePos);
-    ptr.valid = valid_mouse;
-    const UiCanvasInput input = vector_surface_.input();
-    ptr.hovered = input.hovered;
-    ptr.surface_active = input.active;
-
-    ImVec2 origin(0.0f, 0.0f);
-    ImVec2 rmin(0.0f, 0.0f);
-    ImVec2 rmax(0.0f, 0.0f);
-    if (vector_surface_.kind() == ActiveSurfaceKind::Plot) {
-        origin = plot_.bounds().Min;
-        rmin = plot_.bounds().Min;
-        rmax = plot_.bounds().Max;
-    } else if (vector_surface_.kind() == ActiveSurfaceKind::Scene) {
-        origin = scene_.origin();
-        rmin = scene_.origin();
-        rmax = ImVec2(scene_.rect().x + scene_.rect().w, scene_.rect().y + scene_.rect().h);
-    } else {
-        const ImRect bounds = canvas_.bounds();
-        rmin = bounds.Min;
-        rmax = bounds.Max;
-        origin = vector_surface_.legacy() ? ImVec2(0.0f, 0.0f) : bounds.Min;
-    }
-
-    if (valid_mouse) {
-        ptr.screen_x = io.MousePos.x;
-        ptr.screen_y = io.MousePos.y;
-        ptr.local_x = io.MousePos.x - origin.x;
-        ptr.local_y = io.MousePos.y - origin.y;
-    }
-    if (vector_surface_.kind() != ActiveSurfaceKind::Canvas || !vector_surface_.legacy()) {
-        ptr.surface_w = std::max(0.0f, rmax.x - rmin.x);
-        ptr.surface_h = std::max(0.0f, rmax.y - rmin.y);
-    }
-    ptr.left_down = ImGui::IsMouseDown(ImGuiMouseButton_Left);
-    ptr.left_pressed = input.pressed.left;
-    ptr.left_released = ImGui::IsMouseReleased(ImGuiMouseButton_Left);
-    ptr.right_down = ImGui::IsMouseDown(ImGuiMouseButton_Right);
-    ptr.right_pressed = input.pressed.right;
-    ptr.right_released = ImGui::IsMouseReleased(ImGuiMouseButton_Right);
-    ptr.escape_pressed = ImGui::IsKeyPressed(ImGuiKey_Escape, false);
-    return ptr;
+    return imgui_gesture_pointer(vector_surface_, plot_, scene_, canvas_);
 }
 
 void ImGuiUiBackend::suppress_surface_navigation() {
@@ -4645,29 +4357,6 @@ std::uint32_t ImGuiUiBackend::theme_series_color(std::size_t index_1based) const
     return caliper_ui::theme_series_color(index_1based);
 }
 
-UiLookColors sternbild_ui_look() {
-    UiLookColors l;
-    l.ui_font = sternbild::fonts().ui;
-    l.mono_font = sternbild::fonts().mono;
-    l.ui_size = sternbild::font_size::ui;
-    l.small_size = sternbild::font_size::ui_small;
-    l.mono_size = sternbild::font_size::ui_small;
-    l.text_scale = 1.0f;
-    l.ground = sternbild::col::ground;
-    l.deep = sternbild::col::deep;
-    l.plate = sternbild::col::plate;
-    l.plate_hover = sternbild::col::plate_hover;
-    l.rule = sternbild::col::rule;
-    l.rule_faint = sternbild::col::rule_faint;
-    l.text = sternbild::col::parchment;
-    l.secondary = sternbild::col::secondary;
-    l.faint = sternbild::col::faint;
-    l.accent = sternbild::col::bronze;
-    l.line = sternbild::col::parchment;
-    l.flat_point = sternbild::col::flat_point;
-    return l;
-}
-
 void draw_ui_loading_state(ImVec2 rect_min, ImVec2 rect_max,
                            const caliper::SourceGate& gate, const UiLookColors& look,
                            const caliper::LoadStage* work, bool held) {
@@ -4707,26 +4396,22 @@ void draw_ui_loading_state(ImVec2 rect_min, ImVec2 rect_max,
     const auto fill_id = ImGui::GetID("##loading-fill");
     const int frame = ImGui::GetFrameCount();
     const auto stage = prefer_run_stage ? run_stage->stage : (work ? *work : caliper::source_load_stage(gate));
-    const int previous = store->GetInt(frame_id, -1);
-    const bool fresh = previous < frame - 1;
-    if (fresh || store->GetInt(stage_id, -1) != static_cast<int>(stage.id))
-        store->SetFloat(since_id, static_cast<float>(ImGui::GetTime()));
-    store->SetInt(frame_id, frame);
-    store->SetInt(stage_id, static_cast<int>(stage.id));
+    UiPanelLoading loading(store->GetInt(frame_id, -1), store->GetInt(stage_id, -1),
+                           store->GetFloat(since_id), store->GetFloat(fill_id));
     auto fraction = stage.fraction();
     if (!fraction && prefer_run_stage && !gate.unavailable && gate.total > 0 && gate.ready > 0)
         fraction = caliper::source_load_stage(gate).fraction();
-    const float clamped_fraction = fraction ? std::clamp(static_cast<float>(*fraction), 0.0f, 1.0f) : 0.0f;
-    const float fill = fraction
-        ? std::max(fresh ? 0.0f : store->GetFloat(fill_id), clamped_fraction)
-        : 0.0f;
-    store->SetFloat(fill_id, fill);
+    if (loading.advance(frame, stage.id, ImGui::GetTime(), fraction))
+        store->SetFloat(since_id, loading.since());
+    store->SetInt(frame_id, loading.last_frame());
+    store->SetInt(stage_id, loading.stage_id());
+    store->SetFloat(fill_id, loading.fill());
     const char* title = gate.unavailable ? "View Loading" : caliper::source_gate_title(gate);
     const std::string detail = prefer_run_stage ? caliper_host::format_panel_run_reason(*run_stage) : stage.description();
     const bool show_elapsed =
         !(prefer_run_stage && std::isfinite(run_stage->elapsed_s) && run_stage->elapsed_s >= 0.0);
     draw_load_surface(rect_min, rect_max,
-                      {title, detail, fill, ImGui::GetTime() - store->GetFloat(since_id),
+                      {title, detail, loading.fill(), ImGui::GetTime() - loading.since(),
                        !fraction || *fraction == 0, false, false, show_elapsed},
                       look);
 }
@@ -5847,14 +5532,8 @@ void UiPanelHost::Impl::discard_browser_work() {
     browser->stopped = false;
 }
 
-void UiPieceContextScope::select(const UiPanelHost& host) const {
-    host.impl_->context->select();
-}
-
-void UiPieceContextScope::restore() const {
-    ImGui::SetCurrentContext(imgui);
-    ImPlot::SetCurrentContext(implot);
-    ImPlot3D::SetCurrentContext(implot3d);
+void UiPanelHost::select_piece_context() const {
+    impl_->context->select();
 }
 
 UiPanelHost::UiPanelHost(Mode mode) : impl_(std::make_unique<Impl>()) {

@@ -4,6 +4,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from functools import cache
 import sys
+import threading
 from typing import NamedTuple
 
 from ._devices_gen import DLPACK_DEVICE_KINDS, TORCH_NAMES, DeviceKind
@@ -163,6 +164,25 @@ def buffer_probe():
         # A live session must allocate buffers on the framework's own device.
         return torch.empty(1, device=BUFFER)
     return None
+
+
+_CAPTURES = threading.local()
+
+
+def permit_captures() -> None:
+    """Let the device calls of this thread leave each graph capture of the script whole.
+
+    A driver can end the capture at a call of another thread, also at a question for an event.
+    Each thread of Caliper calls this before such a call. A script without a device pays nothing.
+    """
+    used = getattr(getattr(sys.modules.get("torch"), STREAM, None), "is_initialized", None)
+    if getattr(_CAPTURES, "permitted", False) or used is None or not used():
+        return
+    _CAPTURES.permitted = True
+    try:
+        _registry()._device_permit_captures(int(_NAMES[STREAM]))
+    except (ImportError, OSError):
+        pass  # a script without the native modules keeps the mode of the thread
 
 
 def queues_copies(device):

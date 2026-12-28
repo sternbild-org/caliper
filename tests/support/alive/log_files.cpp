@@ -1,11 +1,14 @@
-#pragma once
+// Each test creates its files in a separate directory under the test target.
+#include "support/alive/log_files.h"
+
 #include <doctest/doctest.h>
-#include <filesystem>
+
 #include <fstream>
 #include <sstream>
+#include <system_error>
 
-namespace {
-namespace fs = std::filesystem;
+namespace alive_test {
+
 fs::path fresh_test_dir(const std::string& name) {
     const fs::path dir = fs::path(CALIPER_ALIVE_TEST_TMP) / name;
     std::error_code ec;
@@ -37,4 +40,5 @@ std::string read_text(const fs::path& p) {
     ss << in.rdbuf();
     return ss.str();
 }
-}  // namespace
+
+}  // namespace alive_test

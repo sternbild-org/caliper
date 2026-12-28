@@ -2,6 +2,7 @@
 #include "runtime/interface_engine/ui_imgui_images.h"
 
 #include "runtime/interface_engine/ui_imgui_internal.h"
+#include "runtime/interface_engine/ui_imgui_pointer.h"
 #include "runtime/interface_engine/ui_raw_source.h"
 #include "runtime/ui/sternbild_theme.h"
 
@@ -30,7 +31,7 @@ UiCanvasInput image_button(ImGuiUiBackend& ui, const std::string& id, float widt
             ImGuiButtonFlags_MouseButtonMiddle);
     bounds = ImRect(ImGui::GetItemRectMin(), ImGui::GetItemRectMax());
     ui.record_rect_item("image", id, bounds.Min, bounds.Max);
-    return ui.capture_last_item_canvas_input(bounds.Min, bounds.Max);
+    return capture_last_item_canvas_input(bounds.Min, bounds.Max);
 }
 
 int texel(float position, float extent, int count) {

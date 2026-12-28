@@ -1,15 +1,18 @@
 #!/usr/bin/env python3
 """Write generated tables and check the facts and table counts in docs/."""
 
+from __future__ import annotations
+
 import argparse
 import sys
 from collections import Counter
 from importlib import import_module
 from itertools import zip_longest
 from pathlib import Path
+from typing import TYPE_CHECKING
 
-from markdown import Markdown
-from markdown.extensions.tables import TableProcessor
+if TYPE_CHECKING:
+    from markdown.extensions.tables import TableProcessor
 
 if not __package__:
     sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
@@ -70,15 +73,19 @@ def read_table(key: str, root: Path) -> Table:
         raise ValueError("a reader must supply sources and distinct column names")
     if set(table.code).difference(table.columns):
         raise ValueError("unknown code column")
+    if set(table.markup).difference(table.columns) or set(table.markup).intersection(table.code):
+        raise ValueError("markup columns must name distinct non-code columns")
     if any(len(row) != len(table.columns) for row in table.rows):
         raise ValueError("a reader must supply one cell per column")
     return table
 
 
 def formatted(table: Table):
+    formats = [registry.md_code if name in table.code else
+               registry.md_markup if name in table.markup else registry.md_cell
+               for name in table.columns]
     for row in table.rows:
-        yield [registry.md_code(value) if name in table.code else registry.md_cell(value)
-               for name, value in zip(table.columns, row)]
+        yield [format_cell(value) for format_cell, value in zip(formats, row)]
 
 
 def render(table: Table) -> str:
@@ -89,10 +96,14 @@ def render(table: Table) -> str:
             + "".join(line(row) for row in formatted(table)))
 
 
-def compare(body: str, table: Table, generated: bool, parser: TableProcessor):
+def compare(body: str, table: Table, generated: bool, parser: TableProcessor | None):
     """Compare by header and source row. Only the author can supply extra prose."""
+    # Git can check out CRLF. The renderer and the Markdown parser use LF.
+    body = body.replace("\r\n", "\n")
     if generated and body == render(table):
         return
+    if parser is None:
+        raise ValueError("generated Markdown differs, run with --write")
     lines = body.strip().splitlines()
     if not parser.test(None, body.strip()):
         raise ValueError("expected one Markdown table")
@@ -121,14 +132,24 @@ def compare(body: str, table: Table, generated: bool, parser: TableProcessor):
         raise ValueError("generated Markdown differs, run with --write")
 
 
-def process_page(root: Path, path: str, text: str, parser: TableProcessor, *, write=False, base=False):
+def process_page(root: Path, path: str, text: str, parser: TableProcessor | None = None,
+                 *, write=False, base=False, issues: list[str] | None = None):
+    """Return table counts and the generated blocks that match their sources.
+
+    The retired word scan runs before CI installs Markdown. It needs only the
+    exact comparison, without table counts or the parser for checked columns.
+    """
     lines = dict(outside_fences(text))
     spans = list(blocks(lines, {"generated", "checked"}))
-    counts = count_tables(lines, spans, parser)
+    counts = count_tables(lines, spans, parser) if parser is not None else Counter()
+    verified = []
     if base:
-        return counts
+        return counts, verified
     original = text.splitlines(keepends=True)
     for block in reversed(spans):
+        generated = block.state == "generated"
+        if parser is None and not generated:
+            continue
         begin, end = lines[block.start], lines[block.end]
         # Registry targets include the page. A copied marker elsewhere owns nothing.
         if any((path, begin, end) == (target.rel, target.begin, target.end)
@@ -138,7 +159,6 @@ def process_page(root: Path, path: str, text: str, parser: TableProcessor, *, wr
         try:
             table = read_table(block.key, root)
             context += f" ({', '.join(map(str, table.sources))})"
-            generated = block.state == "generated"
             if write and generated:
                 section = slice(block.start - 1, block.end)
                 original[section] = [registry._replace_marked_block(
@@ -146,14 +166,22 @@ def process_page(root: Path, path: str, text: str, parser: TableProcessor, *, wr
                 )]
             else:
                 compare("".join(original[block.start:block.end - 1]), table, generated, parser)
+                if generated:
+                    verified.append((block, table.sources))
         except (OSError, ValueError, KeyError) as error:
-            raise ValueError(f"{context}: {error}") from error
+            if issues is None:
+                raise ValueError(f"{context}: {error}") from error
+            # A stale block does not invalidate the other comparisons on this page.
+            issues.append(f"{path}: {context}: {error}")
     if write and "".join(original) != text:
         (root / path).write_text("".join(original), encoding="utf-8")
-    return counts
+    return counts, verified
 
 
 def main(argv=None):
+    from markdown import Markdown
+    from markdown.extensions.tables import TableProcessor
+
     args = argparse.ArgumentParser(description=__doc__)
     mode = args.add_mutually_exclusive_group(required=True)
     mode.add_argument("--check", action="store_true")
@@ -171,7 +199,8 @@ def main(argv=None):
         counts = Counter()
         for path, text in pages:
             try:
-                counts.update(process_page(root, path, text, parser, write=options.write, base=base))
+                page_counts, _ = process_page(root, path, text, parser, write=options.write, base=base)
+                counts.update(page_counts)
             except ValueError as error:
                 raise ValueError(f"{path}: {error}") from error
         return counts
