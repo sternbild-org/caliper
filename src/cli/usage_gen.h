@@ -18,7 +18,9 @@ inline constexpr char kUsageText[] =
     "                    [--frames <N>] --out <file.png> [--api [--api-port <n>] [--api-token-file <file>] [--allow-control]]\n"
     "                    [--workspace <dir>]\n"
     "       caliper serve [--port <n>] [--token-file <file>] [--assets <dir>] [--allow-control]\n"
-    "       caliper setup [<feature>...] [--list] [--python] [--json]\n"
+    "       caliper setup [--list] [--json]\n"
+    "       caliper setup <feature>...\n"
+    "       caliper setup --python\n"
     "       caliper setup --remove <feature>...\n"
     "       caliper demo [list | install <id> | update [<id>] | remove <id>] [--accept-license] [--no-models] [--json]\n"
 #ifdef CALIPER_WITH_BUILDER

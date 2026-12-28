@@ -78,9 +78,19 @@ wrap_before = ["--frames", "--workspace"]
 verb = "serve"
 parts = ["--port", "--token-file", "--assets", "--allow-control"]
 
+# The parser takes one form of setup at a time.
 [entries.setup]
 verb = "setup"
-parts = ["[<feature>...]", "--list", "--python", "--json"]
+parts = ["--list", "--json"]
+
+[entries.setup_features]
+verb = "setup"
+parts = ["<feature>..."]
+
+[entries.setup_python]
+verb = "setup"
+parts = ["--python"]
+required = ["--python"]
 
 [entries.setup_remove]
 verb = "setup"

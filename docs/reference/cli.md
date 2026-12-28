@@ -19,7 +19,9 @@ The table shows the commands in `caliper --help` for a build with the builder. T
 | `caliper info` |
 | `caliper shot [--instruments <dir>]... --launch <id> [--size <W>x<H>] [--frames <N>] --out <file.png> [--api [--api-port <n>] [--api-token-file <file>] [--allow-control]] [--workspace <dir>]` |
 | `caliper serve [--port <n>] [--token-file <file>] [--assets <dir>] [--allow-control]` |
-| `caliper setup [<feature>...] [--list] [--python] [--json]` |
+| `caliper setup [--list] [--json]` |
+| `caliper setup <feature>...` |
+| `caliper setup --python` |
 | `caliper setup --remove <feature>...` |
 | `caliper demo [list | install <id> | update [<id>] | remove <id>] [--accept-license] [--no-models] [--json]` |
 | `caliper <group> <verb> [--help] [--input-json <object>] [--async] [--api-token-file <file>]` |
