@@ -23,4 +23,7 @@ target_link_libraries(my_instrument_tests PRIVATE my_instrument caliper::sdk_tes
 set_target_properties(my_instrument_tests PROPERTIES
     RUNTIME_OUTPUT_DIRECTORY "$<1:${CMAKE_CURRENT_BINARY_DIR}/instruments>")
 add_test(NAME caliper_instrument_example COMMAND my_instrument_tests)
-set_tests_properties(caliper_instrument_example PROPERTIES LABELS "module;headless" TIMEOUT 0)
+set_tests_properties(caliper_instrument_example PROPERTIES LABELS module TIMEOUT 0)
+if(TARGET caliper_headless_tests)
+    caliper_headless_test(my_instrument_tests TESTS caliper_instrument_example)
+endif()
