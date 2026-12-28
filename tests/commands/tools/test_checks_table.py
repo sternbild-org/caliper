@@ -25,6 +25,41 @@ class StagesTests(unittest.TestCase):
 
 
 class SystemTableTests(unittest.TestCase):
+    def test_action_name_keeps_the_condition_of_its_anonymous_step(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            workflow = root / ".github/workflows/check.yml"
+            action = root / ".github/actions/headers/action.yml"
+            workflow.parent.mkdir(parents=True)
+            action.parent.mkdir(parents=True)
+            workflow.write_text("""
+name: CI
+on: push
+jobs:
+  headers:
+    strategy: {matrix: {os: [macos-15, ubuntu-latest]}}
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: ./.github/actions/headers
+""")
+            action.write_text("""
+name: Headers
+description: Check headers.
+runs:
+  using: composite
+  steps:
+    - if: runner.os == 'Linux'
+      shell: bash
+      run: ./check
+""")
+            jobs = list(workflow_jobs.declarations(root))
+        rows = defaultdict(lambda: defaultdict(set))
+        checks_table.selections(jobs, rows)
+        self.assertEqual(dict(rows["Headers"]), {"Linux": {"CI / headers"}})
+        table = checks_table.Table(("Check", *checks_table.SYSTEMS), [("Headers", "", "CI / headers", "", "")], [])
+        _, gap = checks_table.gaps(table, jobs)
+        self.assertEqual(gap[-1], ".github/actions/headers/action.yml  if: runner.os == 'Linux'")
+
     def test_direct_test_drivers_keep_their_working_directory(self):
         steps = [
             {"name": "Generator tests", "run": "python3 tests/generator.py --driver tool.py # tests/comment.py"},

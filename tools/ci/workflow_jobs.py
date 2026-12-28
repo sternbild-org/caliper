@@ -26,14 +26,17 @@ def declarations(root, sources=None):
             if step.get("if") == "false":
                 continue
             step = {**step, "source": path, "caller_conditions": callers}
+            yield step
             action = step.get("uses", "")
             if not action.startswith("./.github/actions/"):
-                yield step
                 continue
             source = Path(action) / "action.yml"
             declaration = load(root / source)
-            yield {**step, "action": declaration}
-            yield from expand(declaration["runs"]["steps"], source, tuple(step_conditions(path, step)))
+            children = declaration["runs"]["steps"]
+            # Only the single step can take the action name. Keep its own source and condition.
+            if len(children) == 1 and "suites" not in step.get("with", {}):
+                children = [{**children[0], "action": declaration}]
+            yield from expand(children, source, tuple(step_conditions(path, step)))
 
     for path in sorted((root / ".github/workflows").glob("*.y*ml")):
         data = load(path)
