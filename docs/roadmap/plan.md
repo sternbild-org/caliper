@@ -548,6 +548,28 @@ A row names one group of cases of a test input, the component that the group tes
 | Warning Details | Approval Cards | `test_approval_details.cpp` | Center |
 | Glyph Escapes | Approval Cards | `test_approval_details.cpp` | Center |
 
+**`src/runtime/draw/tests/test_draw_runtime.cpp`**
+
+<!-- by hand: Each group follows the subject that its cases prove. -->
+| Case Group | Component | Test File | Step |
+|---|---|---|---|
+| Draw State Uploads | Draw Runtime | `test_draw_passes.cpp` | Center |
+| Recorded Passes | Draw Runtime | `test_draw_passes.cpp` | Center |
+| Resource Versions | Draw Runtime | `test_draw_passes.cpp` | Center |
+| Index Versions | Draw Runtime | `test_draw_passes.cpp` | Center |
+| Draw Initialization | Draw Runtime | `test_draw_programs.cpp` | Center |
+| Draw Pace | Draw Runtime | `test_draw_completion.cpp` | Center |
+| Completion and Stop | Draw Runtime | `test_draw_completion.cpp` | Center |
+| Shown Item Data | Draw Runtime | `test_draw_selection.cpp` | Center |
+| Published Labels | `draw_text` | `test_draw_text.cpp` | Follow |
+| Draw Memory | Draw Runtime | `test_draw_programs.cpp` | Center |
+| Program Declaration | Draw Runtime | `test_draw_programs.cpp` | Center |
+| Host Feed and Events | Draw Runtime | `test_draw_runtime.cpp` | Center |
+| Host Readiness | `draw_host` | `test_draw_host.cpp` | Follow |
+| Key Mask Lifetime | `key_mask` | `test_key_mask.cpp` | Follow |
+| Runtime Selection Passes | Draw Runtime | `test_draw_selection.cpp` | Center |
+| Retained Draw Resources | Draw Runtime | `test_draw_runtime.cpp` | Center |
+
 ##### Reads That Follow an Item
 
 A read describes one state of a file. Thus the full read of each input comes after the item in its row, and its result then becomes a component table. The file `blueprint_runtime.cpp` had a full read, but the read repeats because Frame Snapshot changes the file.
