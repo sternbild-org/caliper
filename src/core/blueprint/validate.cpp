@@ -711,9 +711,9 @@ private:
             sink_.error(caliper_codes::kBlueprintTooMany,
                         "The source " + quote(s.id) + " has " + std::to_string(s.transforms.size()) +
                             " transforms; the limit is " + std::to_string(limits::kTransforms) + ".",
-                        path + ".transform");
+                        transform_path(path));
         for (std::size_t j = 0; j < s.transforms.size(); ++j)
-            transforms_ok_[i].push_back(transform_local(s.transforms[j], index_path(path + ".transform", j)));
+            transforms_ok_[i].push_back(transform_local(s.transforms[j], index_path(transform_path(path), j)));
         extension(s.x, path + ".x");
     }
 
@@ -921,7 +921,7 @@ private:
     void apply_transforms(std::size_t k, SourceInfo& info) {
         const Source& s = blueprint_.sources[k];
         for (std::size_t j = 0; j < s.transforms.size(); ++j) {
-            const std::string path = index_path(index_path("source", k) + ".transform", j);
+            const std::string path = index_path(source_transform_path(k), j);
             if (info.kind == DataKind::tabular) {
                 sink_.error(caliper_codes::kBlueprintBadTransform,
                             "Transforms apply only to tensors, and the source " + quote(s.id) + " is tabular.", path);
