@@ -29,6 +29,7 @@
 #include "app/pages/landing_screen.h"
 
 #include "app/pages/app_icon.h"
+#include "app/pages/landing_filter.h"
 #if CALIPER_WITH_BUILDER
 #include "runtime/loading/loading_run.h"
 #include "runtime/loading/workspace_loading.h"
@@ -65,6 +66,8 @@
 namespace {
 
 using caliper_host::BuiltInDemo;
+using caliper_host::matches_filter_terms;
+using caliper_host::split_filter_terms;
 using caliper_host::InstrumentEntry;
 using caliper_host::InstrumentKind;
 using caliper_host::InstrumentLoader;
@@ -108,11 +111,6 @@ int grow_string(ImGuiInputTextCallbackData* data) {
     return 0;
 }
 
-std::string lower(std::string s) {
-    for (char& c : s) c = (char)std::tolower((unsigned char)c);
-    return s;
-}
-
 std::string upper(std::string s) {
     for (char& c : s) c = (char)std::toupper((unsigned char)c);
     return s;
@@ -130,20 +128,6 @@ std::string join_strings(const std::vector<std::string>& items, const char* sep)
         out += items[i];
     }
     return out;
-}
-
-std::vector<std::string> split_filter_terms(const std::string& command) {
-    std::vector<std::string> terms;
-    const std::string needle = lower(command);
-    size_t i = 0;
-    while (i < needle.size()) {
-        while (i < needle.size() && std::isspace((unsigned char)needle[i])) ++i;
-        size_t j = i;
-        while (j < needle.size() && !std::isspace((unsigned char)needle[j])) ++j;
-        if (j > i) terms.push_back(needle.substr(i, j - i));
-        i = j;
-    }
-    return terms;
 }
 
 std::string demo_status_text(const LandingScreen::DemoEntry& entry) {
@@ -1174,12 +1158,9 @@ void LandingScreen::rebuild_rows(const Context& ctx) {
         const auto& m = loader.at(i).manifest;
         if (m.tag == "Demo" && loader.at(i).status == InstrumentStatus::Shadowed) continue;
         if (!terms.empty()) {
-            const std::string hay =
-                lower(m.name) + '\n' + lower(m.id) + '\n' + lower(m.tag) + '\n' +
-                lower(row_id(loader.at(i), saved_row(ctx, i)));
-            bool all = true;
-            for (const auto& t : terms) all = all && hay.find(t) != std::string::npos;
-            if (!all) continue;
+            const std::string fields = m.name + '\n' + m.id + '\n' + m.tag + '\n' +
+                                       row_id(loader.at(i), saved_row(ctx, i));
+            if (!matches_filter_terms(terms, fields)) continue;
         }
         rows_.push_back(i);
     }
@@ -1224,12 +1205,9 @@ void LandingScreen::rebuild_demo_rows(const Context& ctx) {
     for (size_t i = 0; i < ctx.demos.size(); ++i) {
         const BuiltInDemo& d = ctx.demos[i].demo;
         if (!terms.empty()) {
-            const std::string hay = lower(d.title) + '\n' + lower(d.id) + '\n' +
-                                    lower(d.summary) + '\n' +
-                                    lower(join_strings(d.part_names, " "));
-            bool all = true;
-            for (const auto& t : terms) all = all && hay.find(t) != std::string::npos;
-            if (!all) continue;
+            const std::string fields = d.title + '\n' + d.id + '\n' + d.summary + '\n' +
+                                       join_strings(d.part_names, " ");
+            if (!matches_filter_terms(terms, fields)) continue;
         }
         demo_rows_.push_back(i);
         demo_row_ids_.push_back(d.id);
@@ -1275,10 +1253,7 @@ void LandingScreen::rebuild_recent(const Context& ctx) {
     recent_shown_.clear();
     recent_text_.clear();
     for (size_t i = 0; i < recent_.size(); ++i) {
-        const std::string hay = lower(recent_[i].name) + '\n' + lower(recent_[i].path);
-        bool all = true;
-        for (const auto& t : terms) all = all && hay.find(t) != std::string::npos;
-        if (!all) continue;
+        if (!matches_filter_terms(terms, recent_[i].name + '\n' + recent_[i].path)) continue;
         recent_shown_.push_back(i);
         if (!recent_text_.empty()) recent_text_ += ',';
         recent_text_ += recent_[i].name;
