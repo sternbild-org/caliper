@@ -111,18 +111,52 @@ struct Sample {
     uint64_t last_use = 0;
 };
 
-struct Readback {
-    gpu::VulkanBuffer bytes;
-    VkExtent2D size{};
-    uint64_t serial = 0;
+class VulkanFrameReadback {
+public:
+    VkBuffer buffer() const { return bytes_.buffer; }
+    bool mapped() const { return bytes_.mapped != nullptr; }
+    uint64_t serial() const { return serial_; }
+    void submitted(uint64_t serial) { serial_ = serial; }
+    void invalidate() { serial_ = 0; }
+    void discard(uint64_t serial) {
+        if (serial_ == serial) invalidate();
+    }
 
     bool prepare(gpu::VulkanDevice& device, VkExtent2D extent, std::string& error) {
         const VkDeviceSize needed = VkDeviceSize(extent.width) * extent.height * 4;
-        if (bytes.size < needed &&
-            !device.allocate(bytes, needed, VK_BUFFER_USAGE_TRANSFER_DST_BIT, &error)) return false;
-        size = extent;
+        if (bytes_.size < needed &&
+            !device.allocate(bytes_, needed, VK_BUFFER_USAGE_TRANSFER_DST_BIT, &error)) return false;
+        size_ = extent;
         return true;
     }
+
+    void copy_window(VkFormat format, std::vector<uint8_t>* rgba, int* w, int* h) const {
+        *w = int(size_.width);
+        *h = int(size_.height);
+        const auto* src = static_cast<const uint8_t*>(bytes_.mapped);
+        const bool bgra = format == VK_FORMAT_B8G8R8A8_UNORM;
+        rgba->resize(size_t(*w) * *h * 4);
+        for (size_t i = 0; i < rgba->size(); i += 4) {
+            (*rgba)[i] = src[i + (bgra ? 2 : 0)];
+            (*rgba)[i + 1] = src[i + 1];
+            (*rgba)[i + 2] = src[i + (bgra ? 0 : 2)];
+            (*rgba)[i + 3] = 255;
+        }
+    }
+
+    bool copy_canvas(uint8_t* dst, int stride) const {
+        const int row = int(size_.width) * 4;
+        if (stride < row) return false;
+        const auto* src = static_cast<const uint8_t*>(bytes_.mapped);
+        for (size_t y = 0; y < size_.height; ++y)
+            std::memcpy(dst + y * stride, src + y * row, row);
+        return true;
+    }
+
+private:
+    gpu::VulkanBuffer bytes_;
+    VkExtent2D size_{};
+    uint64_t serial_ = 0;
 };
 
 struct Rendering {
@@ -144,7 +178,7 @@ struct Rendering {
     std::unordered_map<VkImageView, uint64_t> descriptors;
     std::unordered_map<uint64_t, Sample> samples;
     std::unordered_map<uint64_t, VulkanTexture> textures;
-    Readback readback;
+    VulkanFrameReadback readback;
 
     Rendering(std::shared_ptr<Display> owner, GLFWwindow* w, VkSurfaceKHR surface)
         : display(std::move(owner)), d(*display->device), targets(d), window(w) {
@@ -351,10 +385,10 @@ struct Rendering {
         if (page) {
             targets.prepare_page();
             render(targets.color, page);
-            targets.finish(cmd, targets.color, nullptr, readback.bytes.buffer);
+            targets.finish(cmd, targets.color, nullptr, readback.buffer());
         }
         render(target, data);
-        targets.finish(cmd, target, acquired, copy && !page ? readback.bytes.buffer : VK_NULL_HANDLE);
+        targets.finish(cmd, target, acquired, copy && !page ? readback.buffer() : VK_NULL_HANDLE);
         check(vk.vkEndCommandBuffer(cmd), "vkEndCommandBuffer");
         VkSubmitInfo work{VK_STRUCTURE_TYPE_SUBMIT_INFO};
         work.commandBufferCount = 1;
@@ -394,7 +428,7 @@ struct Rendering {
         check(vk.vkResetFences(d.device, 1, &frame.fence), "vkResetFences");
         check(vk.vkQueueSubmit(d.queue, 1, &work, frame.fence), "vkQueueSubmit");
         frame.serial = ++submitted;
-        if (copy) readback.serial = submitted;
+        if (copy) readback.submitted(submitted);
         if (window && data && caliper_load::file) load_frame().submitted(ImGui::GetFrameCount());
     }
 
@@ -410,8 +444,7 @@ struct Rendering {
             rebuild = true;
             // An out-of-date present never displayed this copy. Leave its
             // request armed. Swapchain replacement drains the write first.
-            if (result == VK_ERROR_OUT_OF_DATE_KHR && readback.serial == submitted)
-                readback.serial = 0;
+            if (result == VK_ERROR_OUT_OF_DATE_KHR) readback.discard(submitted);
         } else {
             check(result, "vkQueuePresentKHR");
         }
@@ -664,7 +697,7 @@ public:
         if (drawable && (uint32_t(fb_w) != extent.width || uint32_t(fb_h) != extent.height))
             data->FramebufferScale = ImVec2(extent.width / data->DisplaySize.x, extent.height / data->DisplaySize.y);
         try {
-            bool copy = drawable && capture_.pending() && !r_->readback.serial;
+            bool copy = drawable && capture_.pending() && !r_->readback.serial();
             if (copy) {
                 std::string error;
                 if (!r_->readback.prepare(r_->d, extent, error)) {
@@ -686,7 +719,7 @@ public:
         if (!window_capture_supported() || !capture_.idle()) return false;
         page_draw_ = std::move(page);
         capture_.begin(failure_);
-        r_->readback.serial = 0;
+        r_->readback.invalidate();
         return true;
     }
 
@@ -694,28 +727,18 @@ public:
         if (capture_.idle()) return WindowCapture::None;
         if (!capture_.pending()) return capture_.take_failure();
         auto& read = r_->readback;
-        if (!read.serial) return WindowCapture::Armed;
+        if (!read.serial()) return WindowCapture::Armed;
         try {
-            if (read.serial > r_->completed &&
-                !r_->retire(r_->frames[(read.serial - 1) % r_->frames.size()], false))
+            if (read.serial() > r_->completed &&
+                !r_->retire(r_->frames[(read.serial() - 1) % r_->frames.size()], false))
                 return WindowCapture::Pending;
         } catch (const std::exception& e) {
             stop(e.what());
             return capture_.take_failure();
         }
-        const auto result = capture_.finish(rgba && w && h && read.bytes.mapped);
+        const auto result = capture_.finish(rgba && w && h && read.mapped());
         if (result == WindowCapture::Failed) return result;
-        *w = int(read.size.width);
-        *h = int(read.size.height);
-        const auto* src = static_cast<const uint8_t*>(read.bytes.mapped);
-        const bool bgra = r_->targets.format == VK_FORMAT_B8G8R8A8_UNORM;
-        rgba->resize(size_t(*w) * *h * 4);
-        for (size_t i = 0; i < rgba->size(); i += 4) {
-            (*rgba)[i] = src[i + (bgra ? 2 : 0)];
-            (*rgba)[i + 1] = src[i + 1];
-            (*rgba)[i + 2] = src[i + (bgra ? 0 : 2)];
-            (*rgba)[i + 3] = 255;
-        }
+        read.copy_window(r_->targets.format, rgba, w, h);
         return result;
     }
 
@@ -725,7 +748,7 @@ public:
         if (!r_ || r_->window || w <= 0 || h <= 0 || !failure_.empty()) return;
         const auto old = r_->targets.extent;
         if (old.width == uint32_t(w) && old.height == uint32_t(h)) return;
-        r_->readback.serial = 0;
+        r_->readback.invalidate();
         try {
             Dispatch dispatch(r_->display.get());
             r_->targets.resize({uint32_t(w), uint32_t(h)});
@@ -772,14 +795,8 @@ public:
     }
 
     bool canvas_read_pixels(uint8_t* dst, int stride) override {
-        if (!r_ || r_->window || !dst || !failure_.empty() || !r_->readback.serial) return false;
-        const auto& read = r_->readback;
-        const int row = int(read.size.width) * 4;
-        if (stride < row) return false;
-        const auto* src = static_cast<const uint8_t*>(read.bytes.mapped);
-        for (size_t y = 0; y < read.size.height; ++y)
-            std::memcpy(dst + y * stride, src + y * row, row);
-        return true;
+        if (!r_ || r_->window || !dst || !failure_.empty() || !r_->readback.serial()) return false;
+        return r_->readback.copy_canvas(dst, stride);
     }
 
 private:
