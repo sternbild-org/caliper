@@ -331,6 +331,10 @@ if(CALIPER_BUILD_runtime)
     caliper_fetch_luau()
     add_subdirectory(src/runtime/interface_engine)
 endif()
+# The default build supplies the pages even when it omits the builder.
+if(CALIPER_BUILD_agent)
+    include(cmake/CaliperDocs.cmake)
+endif()
 if(CALIPER_WITH_BUILDER)
     add_subdirectory(src/core)
     # Session consumers compile the builder paths only when the session exists.
