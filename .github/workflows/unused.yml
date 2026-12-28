@@ -81,6 +81,9 @@ jobs:
         run: choco install ninja -y --no-progress
       - if: runner.os == 'macOS'
         run: brew install ninja
+      # Include the Caliper MCP test that needs the documentation tools.
+      - if: runner.os == 'macOS'
+        uses: ./.github/actions/pip-cache
       - if: runner.os == 'Linux'
         run: |
           sudo apt-get update

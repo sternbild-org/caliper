@@ -24,11 +24,19 @@ caliper-mcp --version | --help
 | Option | Argument | Meaning |
 |---|---|---|
 | `--api-file` | &lt;path&gt; | Connection file to read in place of `api.json` in the app-data folder |
-| `--docs` | &lt;dir&gt; | Folder of documentation pages served as `caliper://docs/...` resources, such as the repository `docs` folder |
+| `--docs` | &lt;dir&gt; | Folder of Markdown pages with examples for `caliper://docs/...` resources |
 | `--sdk` | &lt;dir&gt; | Folder of Caliper SDK headers served as `caliper://sdk/...` resources |
 | `--origin` | mcp or agent | The client uses the origin for connection and turn requests. The default is `mcp`. The side chat passes `agent`. The app derives the origin from the token. |
 
 Standard output carries Model Context Protocol messages only. Diagnostics go to standard error, and each line starts with `caliper-mcp:`. A usage error, or a missing `--docs` or `--sdk` folder, exits with 2.
+
+## Documentation Pages
+
+The server reads each Markdown file in the `--docs` folder as it is. The source pages in `docs/` can contain Snippets instructions in place of examples.
+
+Install the [documentation tools](../development/setup-and-build.md#reference-generation-and-documentation-preview) before you configure CMake. When you build `caliper-mcp`, the `caliper-mcp-docs` target expands the examples with the Snippets settings from `mkdocs.yml`. It writes the pages to `generated/docs` under the build folder. Each page keeps its relative path and its `caliper://docs/...` address.
+
+Without the documentation tools, CMake reports the omission and builds the server without the pages. After you install the tools, configure CMake again and rebuild `caliper-mcp`.
 
 ## Agent Configuration
 
@@ -41,7 +49,7 @@ Configure the stdio client to start `caliper-mcp`. Command-line arguments are op
   "mcpServers": {
     "caliper": {
       "command": "/absolute/path/to/caliper-mcp",
-      "args": ["--docs", "/absolute/path/to/caliper/docs"],
+      "args": ["--docs", "/absolute/path/to/caliper/cmake-build-release/generated/docs"],
       "env": {}
     }
   }
@@ -55,7 +63,7 @@ The client also accepts the same executable and arguments through its `mcp add` 
 ```toml
 [mcp_servers.caliper]
 command = "/absolute/path/to/caliper-mcp"
-args = ["--docs", "/absolute/path/to/caliper/docs"]
+args = ["--docs", "/absolute/path/to/caliper/cmake-build-release/generated/docs"]
 
 [mcp_servers.caliper.env]
 # CALIPER_DATA_DIR = "/path/to/the/app-data/folder"
