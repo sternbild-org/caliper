@@ -416,8 +416,8 @@ This input is in Caliper C++, which is a header library. Thus a component has a 
 | Component | Files | State It Owns | Thread | Step |
 |---|---|---|---|---|
 | PNG Encoder | `detail/png.hpp`, `test_png.cpp` (done) | None | Any | Move |
-| RGBA Image | `rgba_image.hpp`, `test_rgba_image.cpp` | Its size and pixels | Caller | Move |
-| Embedded Core | `embed.hpp`, `test_cpp_embed.cpp` | Core handle, attachment, canvas size and error text. The row ends the copies of the attach functions. | Frame. The log callback has any thread. | Center |
+| RGBA Image | `rgba_image.hpp`, `test_rgba_image.cpp` (done) | Its size and pixels | Caller | Move |
+| Embedded Core | `embed.hpp`, `test_cpp_embed.cpp` (done) | Core handle, attachment, canvas size and error text. The row ends the copies of the attach functions. | Frame. The log callback has any thread. | Center |
 
 **`sdk/python/src/_native.mm`**
 
