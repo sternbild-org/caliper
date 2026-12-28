@@ -4,7 +4,9 @@ Caliper uses GitHub Actions to check code, documentation and packages. The table
 
 ## Workflows
 
-The merge queue tests a commit before it reaches `main`. Interpretability, Shaders and WGSL Library also run in the queue. Each uses its push paths to select the tests of a merge group. On a push, the test jobs run only if the commit lacks a passed merge group. This page calls such a push a fallback push. [Cache Transfer](#cache-transfer) describes the work on a verified push. Deploy Pages keeps its own triggers and deployment checks.
+The merge queue tests a commit before it reaches `main`. Interpretability, Shaders and WGSL Library also run in the queue. Each uses its push paths to select the tests of a merge group. A push that lacks a passed merge group is a fallback push. Only a fallback push repeats the merge checks. [Cache Transfer](#cache-transfer) describes the work on a verified push.
+
+Build checks the disk image on each push that starts it, even after a successful merge group. Deploy Pages keeps its own triggers and deployment checks.
 
 <!-- BEGIN checked build workflows -->
 | Workflow | File | Triggers | Scope |
@@ -17,7 +19,7 @@ The merge queue tests a commit before it reaches `main`. Interpretability, Shade
 | `Layout` | `.github/workflows/layout.yml` | Pull requests, merge groups and pushes to `main` | Checks layer folders and test locations in the checkout. |
 | `Linux Wheel` | `.github/workflows/linux-wheel.yml` | Published releases and manual runs | Builds a Caliper Py wheel on Linux arm64. A clean container imports all three native modules and runs MNIST on the CPU. The run keeps the wheel as an artifact. |
 | `Deploy Pages` | `.github/workflows/pages.yml` | Pushes to `main` that change `site/`, `docs/`, or embedded sources, plus manual runs | Requires the static replay module and the generated pages. On `main` it deploys `site/` and `build/wiki-site/` to GitHub Pages. |
-| `Release` | `.github/workflows/release.yml` | Tag pushes matching `v*` and manual runs | Builds `Caliper.app`, `Caliper-cpp-macos-arm64.tar.gz`, the Caliper Py wheel, WebAssembly views, `install.sh`, and `SHA256SUMS` on `macos-15`, runs `tests/install/acceptance_packaged_install.py`, and creates or updates a draft release. |
+| `Release` | `.github/workflows/release.yml` | Tag pushes matching `v*` and manual runs | Builds the full [Mac package](#mac-package-checks) with the disk image on `macos-15`. Checks both installation routes before it creates or updates a draft release. |
 | `Sanitizers` | `.github/workflows/sanitizers.yml` | Pull requests, merge groups, pushes to `main` outside docs-only paths, and manual runs | Runs `scope` on every pull request, skips native jobs for docs-only changes, and checks headless suites on Linux and platform suites on macOS. A pull request runs the Linux suites only ([Sanitizer Workflow](#sanitizer-workflow)). |
 | `Shaders` | `.github/workflows/shaders.yml` | Pull requests, merge groups and pushes to `main` that change `src/gpu/shaders/`, `src/compute/gfx/gfx.h`, `tools/shaders/`, `src/compute/wgsl/src/pack.rs` or the generator test, plus manual runs | Uses the hosted Ubuntu toolchain and pinned Naga, runs `tools/shaders/generate.py --check`, tests the generator, validates SPIR-V, and checks C++17 headers ([Graphics and Pieces](graphics-and-pieces.md#translator)). |
 | `Site` | `.github/workflows/site.yml` | Pull requests that change `site/`, `examples/`, `registry/`, or the site check scripts, plus manual runs | Builds the examples page and opens the landing page in headless Chrome. |
@@ -72,7 +74,7 @@ The first layout check reports each missing or extra layer folder under `src/`. 
 
 ## Merge Run Workflows
 
-[Merge Run](testing.md#merge-run) in Testing gives the tests that run and the jobs that run them. A pull request, a merge group and a fallback push to `main` start the same jobs of Build. A merge group and a fallback push start each job of Sanitizers, and a pull request starts its Linux jobs only. No workflow runs tests on a schedule. The four Mac jobs of Build run at the same time: `macos-release`, `macos-debug`, `macos-long` and `macos-package`.
+[Merge Run](testing.md#merge-run) in Testing gives the tests that run and the jobs that run them. A pull request, a merge group and a fallback push to `main` use the same required checks of Build. A merge group and a fallback push start each job of Sanitizers, and a pull request starts its Linux jobs only. No workflow runs tests on a schedule. The four jobs of the required Mac check run in parallel. The [disk image job](#mac-package-checks) runs separately.
 
 [Time Limits](#time-limits) gives the rule for the time limits of jobs and steps.
 
@@ -144,13 +146,23 @@ On a pull request, `Browser Fixtures and Module` can use the three Release WebAs
 
 The [Viewer test](testing.md#dashboard-viewer-acceptance) and [Browser Session Acceptance](testing.md#browser-session-acceptance) run the MNIST example on the selected GPU. The general CTest selection excludes both entries. The acceptance action requires a pass or the no-GPU report for each entry. A nonzero CTest exit fails the step.
 
-The `macos-package` job and Release use the same Apple Silicon runner and installer check. The read-only build supplies the tested assets to a separate upload job. Only that job can update a draft. It refuses to change a published release. The `package-macos` action packages `Caliper.app`, `Caliper-cpp-macos-arm64.tar.gz`, the wheel, and `install.sh` with `tools/package/package_macos.py`, then runs the clean-prefix packaged acceptance check (`tests/install/acceptance_packaged_install.py`).
-
-The script records failures of `hdiutil create`, `xattr -cr`, `codesign --sign`, `codesign --verify` and `hdiutil verify` on the disk image. It writes the failed command and its output to the job log and `dist/disk-image.log`. Both `hdiutil` commands use `-verbose` because a second attempt cannot show the original failure. The record includes the attached images and mount points from `hdiutil info -plist`. The `lsof` report names visible processes that still hold the image file or a file on the volume open. The script returns the exit code of the failed command, and the action uploads the log as the `macos-package-image` artifact.
-
 Hosted runners do not guarantee a GPU. GPU suites (`gfx`, `embed`, `torch`, `live`) exit with code 77 and report as skipped without a Metal or Vulkan device. On Windows, Caliper has no fallback renderer, so `caliper_gfx_tests`, drawing cases of `caliper_embed_tests`, `caliper_cli_shot_temp`, `caliper_cli_shot_data_dir`, and the offscreen run of `caliper_embed_install` skip with explicit reasons. The refusal suites (`caliper_cli_app_no_renderer`, `caliper_cli_shot_no_renderer`, `caliper_cli_app_renderer_gl`, `caliper_cli_shot_renderer_gl`, and `embed/refusal`) need no GPU and pass in `macos-release` and `windows`. Set `CALIPER_REQUIRE_GPU=1` on a dedicated GPU lane to make skips fail.
 
 To reproduce a lane locally, run the same configure, build, and test commands. [Setup and Build](setup-and-build.md) covers prerequisites and toolchains.
+
+### Mac Package Checks
+
+The `package-macos` action runs `tools/package/package_macos.py` on Apple Silicon. The required job `macos-package` sets `disk-image` to `false`. The action then passes `--without-disk-image` to the package script and to `tests/install/acceptance_packaged_install.py`.
+
+The script signs and verifies the staged app and the Caliper C++ libraries. It checks the minimum macOS version and writes the app archive, C++ archive, Caliper Py wheel, installer and `SHA256SUMS`. The [installation checks](testing.md#package-and-boundary-tests) verify the checksums and test the archive in a clean prefix.
+
+The `macos-image` job runs on manual starts of Build and on pushes to `main` that start Build. It runs even when the merge group passed. Pull requests and merge groups omit this job. The required check `macos` does not wait for it.
+
+Both `macos-image` and Release use the full action. It also creates, signs and verifies `Caliper-macos-arm64.dmg`, includes its checksum and tests installation from the mounted image. Only Release supplies the tested assets to the upload job. That job can update a draft and refuses to change a published release.
+
+The script sends each line of disk image output to the job log as it arrives. This includes output from `hdiutil create`, `xattr -cr`, `codesign --sign`, `codesign --verify` and `hdiutil verify`. If a command fails, the script also records the command and its output in `dist/disk-image.log`. Both `hdiutil` commands use `-verbose` because a second attempt cannot show the original failure.
+
+The record includes the attached images and mount points from `hdiutil info -plist`. The `lsof` report names visible processes that still hold the image file or a file on the volume open. The script returns the exit code of the failed command, and the action uploads the log as the `macos-package-image` artifact.
 
 ## Linux Jobs
 
@@ -390,7 +402,7 @@ The action turns the direct mode of `sccache` off. That mode skips the preproces
 
 The build configuration defaults to the job ID. The `macos-release` job uses `macos-build` because the archives on `main` have this name. With the job ID as the name, its first builds find no archive. The `macos-long` job reads the same archives. For the same reason, the shards of `tsan-all` use the name `tsan-main`. The `linux` job uses `linux-build` because the `linux-` prefix also matches `linux-asan` and `linux-tsan`. The release build cannot reuse their instrumented objects.
 
-Build, Sanitizers and the wheel job request a save after the last successful compile step. The package action also requests a save before the installer check. A later test failure does not invalidate compiler outputs. An exact hit needs no save because GitHub Actions cannot replace an archive. Release reads the archive from `macos-package`.
+Build, Sanitizers and the wheel job request a save after the last successful compile step. Only `macos-package` requests a save of the package archive before the installer check. A later test failure does not invalidate compiler outputs. An exact hit needs no save because GitHub Actions cannot replace an archive. The `macos-image` job and Release read the same archive.
 
 The shards of `asan-all` build the same objects and read one archive, and the shards of `tsan-all` do the same. Only the shard `main` of each job requests the save, because one key can have one archive.
 
@@ -405,7 +417,7 @@ The repository keeps one archive name for each set of objects. Each native job s
 |---|---|---|
 | `macos-build` | `macos-release` | `macos-release`, `macos-long` |
 | `macos-debug` | `macos-debug` | `macos-debug` |
-| `macos-package` | `macos-package` | `macos-package`, Release |
+| `macos-package` | `macos-package` | `macos-package`, `macos-image`, Release |
 | `windows` | `windows` | `windows` |
 | `linux-build` | `linux` | `linux` |
 | `asan-all` | `asan-all (main)` | Both shards of `asan-all` |

@@ -102,7 +102,8 @@ const DirectApi* load_direct() {
         !resolve(lib, d.cuMipmappedArrayDestroy,                 "cuMipmappedArrayDestroy") ||
         !resolve(lib, d.cuSurfObjectCreate,                      "cuSurfObjectCreate") ||
         !resolve(lib, d.cuSurfObjectDestroy,                     "cuSurfObjectDestroy") ||
-        !resolve(lib, d.cuWaitExternalSemaphoresAsync,           "cuWaitExternalSemaphoresAsync")) {
+        !resolve(lib, d.cuWaitExternalSemaphoresAsync,           "cuWaitExternalSemaphoresAsync") ||
+        !resolve(lib, d.cuThreadExchangeStreamCaptureMode,       "cuThreadExchangeStreamCaptureMode")) {
         return nullptr;
     }
     return &d;
@@ -151,6 +152,7 @@ HostApi load_host() {
     resolve(lib, h.cuDeviceGetName, "cuDeviceGetName");
     resolve(lib, h.cuStreamGetCtx, "cuStreamGetCtx");
     resolve(lib, h.cuStreamIsCapturing, "cuStreamIsCapturing");
+    resolve(lib, h.cuThreadExchangeStreamCaptureMode, "cuThreadExchangeStreamCaptureMode");
     resolve(lib, h.cuStreamSynchronize, "cuStreamSynchronize");
     resolve(lib, h.cuEventCreate, "cuEventCreate");
     resolve(lib, h.cuEventRecord, "cuEventRecord");

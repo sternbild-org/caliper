@@ -500,7 +500,9 @@ struct Draw {
     std::vector<DrawPass> passes;            // 1 to kDrawPasses
     std::optional<PickMap> pick;
     std::optional<TextTable> text;
-    std::optional<double> frame_ms;          // no wish when absent: no draw_over_time warning
+    // Without frame_ms, the runtime can report program.draw_over_time when the median GPU time
+    // of the last three frames exceeds the median interval between panel frames.
+    std::optional<double> frame_ms;
     std::optional<std::uint32_t> memory_mb;  // kDrawMemoryMbDefault when absent
 };
 inline bool operator==(const Draw& a, const Draw& b) {

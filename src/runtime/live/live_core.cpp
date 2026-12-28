@@ -31,6 +31,7 @@
 #include "runtime/embed/embed_core.h"
 #include "runtime/embed/render_stats.h"   // copy counters
 #include "runtime/live/live_attach.h"   // the session-row text the picker shares with the app
+#include "runtime/live/live_auto_range.h"
 #include "runtime/live/live_controls.h"
 #include "runtime/live/platform/viewer.h"
 #include "runtime/live/live_net_source.h"
@@ -39,7 +40,7 @@
 #include "compute/live/live_source.h"
 #include "runtime/live/slot_view.h"
 #include "runtime/live/live_views_scene.h"   // scene views (kind 6) and their messages
-#include "runtime/live/live_views_state.h"   // the event sink and the payload maps of a stream's views
+#include "runtime/live/live_panel_store.h"   // the event sink and the payload maps of a stream's views
 
 #include <imgui.h>
 #include "runtime/ui/sternbild_theme.h"
@@ -113,8 +114,7 @@ struct CaliperLiveState {
         int32_t     points_dims = 0, label_count = 0, stats_count = 0;
         uint32_t    slot = CALIPER_LIVE_SLOT_NONE;
         // v1.2 path
-        float       vmin = 0.0f, vmax = 1.0f;
-        bool        have_range = false;     // last finite range (non-finite stats fallback)
+        caliper_live_views::AutoRange range;
         void*       inflight = nullptr;     // +1 handle on this view's last GPU update
         std::string error;
     };
@@ -236,24 +236,6 @@ void reconcile(CaliperCore* core, CaliperLiveState* L, const std::vector<SourceV
 
 // ---- the v1.2 path (HEATMAP / IMAGE while the switch is off) ----------------
 
-// Resolve the mapping range of a heatmap snapshot: AUTO ends from the GPU
-// aminmax, fixed ends from the publish metadata; non-finite stats keep the
-// previous finite range; a flat range widens by +-0.5 (like _convert.py).
-void resolve_range(View& v, const Snapshot& s, float* lo, float* hi) {
-    const float st0 = s.stats && s.stats_count > 0 ? s.stats[0] : 0.0f;
-    const float st1 = s.stats && s.stats_count > 1 ? s.stats[1] : 0.0f;
-    float a = (s.flags & CALIPER_LIVE_SNAP_AUTO_VMIN) ? st0 : s.vmin;
-    float b = (s.flags & CALIPER_LIVE_SNAP_AUTO_VMAX) ? st1 : s.vmax;
-    if (!std::isfinite(a) || !std::isfinite(b)) {
-        a = v.have_range ? v.vmin : 0.0f;
-        b = v.have_range ? v.vmax : 1.0f;
-    } else {
-        if (a == b) { a -= 0.5f; b += 0.5f; }
-        v.vmin = a; v.vmax = b; v.have_range = true;
-    }
-    *lo = a; *hi = b;
-}
-
 bool apply_v12(CaliperCore* core, View& v, const Snapshot& s) {
     const auto t = s.tensor();
 
@@ -265,7 +247,7 @@ bool apply_v12(CaliperCore* core, View& v, const Snapshot& s) {
     d.flags = (s.flags & CALIPER_LIVE_SNAP_RAW) ? CALIPER_VIEW_FLAG_RAW : 0;   // never WAIT_GPU
     if (s.kind == CALIPER_LIVE_KIND_HEATMAP) {
         d.colormap = s.colormap;
-        resolve_range(v, s, &d.vmin, &d.vmax);
+        v.range.resolve(s, &d.vmin, &d.vmax);
     } else {
         d.colormap = 0; d.vmin = 0.0f; d.vmax = 1.0f;
     }
@@ -335,14 +317,8 @@ bool show_slot(CaliperCore* core, const std::string& name, const Snapshot& s,
         error = "Another view already uses this live slot name.";
         return false;
     }
-    if (!live) {
-        if (!core->live_views) core->live_views = new CaliperLiveViewsState;
-        auto view = std::make_unique<caliper_live_views::View>();
-        view->name = name;
-        view->kind = s.kind;
-        live = view.get();
-        core->live_views->views.push_back(std::move(view));
-    }
+    if (!live)
+        live = &store_panel(core, std::make_unique<caliper_live_views::View>(name, int32_t(s.kind)));
     if (!image) {
         image = &core->views.emplace_back();
         image->name = name;
@@ -361,24 +337,15 @@ bool show_slot(CaliperCore* core, const std::string& name, const Snapshot& s,
     image->path = frame->path;
     ++image->creates;
     ++image->updates;
-    live->owns_v12 = true;
-    live->imported = true;
-    live->path = image->path;
-    live->tex_buf = frame.get();
-    live->tex_cpu = static_cast<const uint8_t*>(frame->payload);
-    live->vmin = low;
-    live->vmax = high;
-    live->seq = s.seq;
-    live->step = s.step;
-    live->stamp_ns = s.stamp_ns;
-    ++live->updates;
+    live->texture.adopt_slot(frame.get(), static_cast<const uint8_t*>(frame->payload));
+    live->record_slot(*image, s, low, high);
     caliper_stats::begin_update(core, name);
     return true;
 }
 
 // The one place that decides how a snapshot is drawn. *adopted is false when the view accepted the
 // snapshot and still shows the one before it. That occurs while the display is paused, because the
-// typed path then counts and drops a snapshot (caliper_core_live_apply in live_views.cpp).
+// typed path then counts and drops a snapshot (caliper_core_live_apply in live_panel_store.cpp).
 bool apply_snapshot(CaliperCore* core, View& v, const Snapshot& s, bool* adopted) {
     if (s.kind == CALIPER_LIVE_KIND_AUDIO) {
         *adopted = !caliper_core_live_paused(core);
@@ -744,7 +711,7 @@ int poll_attached(CaliperCore* core, CaliperLiveState* L) {
         bool adopted = false;
         if (local_slot && v.slot_view->image) {
             float low = 0.0f, high = 1.0f;  // normalized image range, unused for RGBA
-            if (s.kind == CALIPER_LIVE_KIND_HEATMAP) resolve_range(v, s, &low, &high);
+            if (s.kind == CALIPER_LIVE_KIND_HEATMAP) v.range.resolve(s, &low, &high);
             adopted = show_slot(core, v.name, s, v.slot_view->image, low, high, v.error);
             v.slot_view->finish(adopted);
             if (!adopted) {

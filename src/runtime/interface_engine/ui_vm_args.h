@@ -8,10 +8,8 @@
 
 namespace caliper_ui {
 
-enum class NanSource { Record, Omit };
-
-double check_finite_number(lua_State* state, int idx, const char* what, NanSource source = NanSource::Record);
-double opt_finite_number(lua_State* state, int idx, double def, const char* what, NanSource source = NanSource::Record);
+double check_finite_number(lua_State* state, int idx, const char* what);
+double opt_finite_number(lua_State* state, int idx, double def, const char* what);
 bool is_finite_float_double(double v);
 float check_finite_float(lua_State* state, int idx, const char* what);
 float opt_finite_float(lua_State* state, int idx, float def, const char* what);

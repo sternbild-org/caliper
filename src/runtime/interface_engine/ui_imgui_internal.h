@@ -4,15 +4,20 @@
 #pragma once
 
 #include "runtime/interface_engine/ui_draw_surface.h"
+#include "runtime/interface_engine/ui_image_texture_pool.h"
 #include "runtime/interface_engine/ui_imgui.h"
 #include "runtime/interface_engine/ui_imgui_area.h"
 #include "runtime/interface_engine/ui_imgui_canvas.h"
 #include "runtime/interface_engine/ui_imgui_field_row.h"
 #include "runtime/interface_engine/ui_imgui_flow.h"
+#include "runtime/interface_engine/ui_imgui_key_marks.h"
 #include "runtime/interface_engine/ui_imgui_plot.h"
 #include "runtime/interface_engine/ui_imgui_plot3d.h"
 #include "runtime/interface_engine/ui_imgui_scene.h"
 #include "runtime/interface_engine/ui_imgui_table.h"
+#include "runtime/interface_engine/ui_piece_body.h"
+#include "runtime/interface_engine/ui_piece_context_scope.h"
+#include "runtime/interface_engine/ui_text_layout.h"
 #include "runtime/interface_engine/ui_text_regions.h"
 #include "runtime/interface_engine/ui_vector.h"
 
@@ -36,76 +41,6 @@
 struct ImGuiWindow;
 
 namespace caliper_ui {
-
-// Select the piece's three contexts together and restore the caller on exit.
-class UiPieceContextScope {
-public:
-    UiPieceContextScope() = default;
-    explicit UiPieceContextScope(const UiPanelHost& host) { select(host); }
-    ~UiPieceContextScope() { restore(); }
-
-    UiPieceContextScope(const UiPieceContextScope&) = delete;
-    UiPieceContextScope& operator=(const UiPieceContextScope&) = delete;
-
-    void select(const UiPanelHost& host) const;
-    void restore() const;
-
-    ImGuiContext* const imgui = ImGui::GetCurrentContext();
-    ImPlotContext* const implot = ImPlot::GetCurrentContext();
-    ImPlot3DContext* const implot3d = ImPlot3D::GetCurrentContext();
-};
-
-// Images up to 16,384 px (e.g. 128x128 feature maps and 28x28 digits) draw via
-// crisp pixel-exact merged rects; larger images (such as 256x256 maps) upload
-// through ImTextureData so draw lists stay compact.
-inline constexpr std::size_t kTextureUploadMinPixels = 16384;
-struct UiTextureRetirement;
-
-class UiImageTexturePool {
-public:
-    UiImageTexturePool() = default;
-    virtual ~UiImageTexturePool();
-    UiImageTexturePool(const UiImageTexturePool&) = delete;
-    UiImageTexturePool& operator=(const UiImageTexturePool&) = delete;
-
-    void prepare(ImGuiContext* destination);
-    void begin_frame();
-    virtual ImTextureData* acquire(int w, int h, const std::uint32_t* rgba_pixels);
-    virtual ImTextureData* resolve(std::string_view widget_key, const UiSourceImageRequest& req, int* out_w, int* out_h);
-    void end_frame(bool keep_existing_pins = false, bool pin_used = false);
-    void unpin_all();
-    void promote_pending();
-    void discard_pending();
-    bool uploads_ready() const;
-    // Bytes of the pixel data of the textures that the current frame uses. Every place that marks a
-    // texture as used in the frame adds to it, and begin_frame resets it.
-    virtual std::size_t frame_bytes() const { return frame_bytes_; }
-    virtual unsigned int source_texture_bank() const { return source_texture_bank_; }
-    void retain_source_texture(std::shared_ptr<const void> lease);
-    void clear();
-
-private:
-    struct Entry {
-        ImTextureData* tex = nullptr;
-        int w = 0;
-        int h = 0;
-        bool used_this_frame = false;
-        bool pinned_by_cache = false;
-        bool pinned_by_pending = false;
-        int idle_frames = 0;
-        std::string source_key;
-        std::uint64_t source_digest = 0;
-    };
-    unsigned int source_texture_bank_ = 0;
-    std::vector<std::shared_ptr<const void>> used_source_textures_;
-    std::vector<std::shared_ptr<const void>> pinned_source_textures_;
-    std::vector<std::shared_ptr<const void>> pending_source_textures_;
-    void mark_used(Entry& e);
-    std::vector<Entry> live_;
-    std::vector<ImTextureData*> dying_;
-    std::size_t frame_bytes_ = 0;
-    std::shared_ptr<UiTextureRetirement> retirement_;
-};
 
 // The values that the person gave to the sliders that move the cursor, while the page waits for the reply for that
 // cursor. The script passes the value of the shown step until then, and a slider draws and returns the value of the
@@ -142,22 +77,27 @@ private:
     std::map<ImGuiID, Edit> edits;
 };
 
-// Record the vertices submitted between child decorations. Draw channels can
-// reorder indices and merge commands, but they do not move these vertices.
-class UiPieceBody {
+// A private frame owns the records until it recovers or hands them to the panel.
+// A worker can lend its output vector directly for the lifetime of a backend.
+class UiWidgetRecords {
 public:
-    void start(ImGuiWindow& root);
-    void pause();
-    void resume();
-    bool visible(const ImDrawData& data) const;
-    std::size_t bytes() const { return bytes_; }
+    class Writer {
+    public:
+        Writer(std::vector<UiWidgetRect>& output);
+        void append(UiWidgetRect record);
+        std::size_t bytes() const { return bytes_; }
+
+    private:
+        std::vector<UiWidgetRect>& output_;
+        std::size_t bytes_ = 0;
+    };
+
+    Writer writer() { return Writer(records_); }
+    void clear();
+    std::vector<UiWidgetRect> take();
 
 private:
-    struct Span { unsigned first, end; };
-    ImGuiWindow* root_ = nullptr;
-    unsigned first_ = 0;
-    std::map<const ImDrawList*, std::vector<Span>> spans_;
-    std::size_t bytes_ = 0;
+    std::vector<UiWidgetRect> records_;
 };
 
 class ImGuiUiBackend final : public UiBackend {
@@ -166,14 +106,25 @@ public:
         const UiLookColors& look,
         ImVec2 panel_min,
         ImVec2 panel_max,
-        std::vector<UiWidgetRect>& widgets,
+        UiWidgetRecords::Writer widgets,
         std::string panel_id = {},
         UiSceneProvider* scene_provider = nullptr,
         UiImageTexturePool* image_pool = nullptr,
         bool include_overlays = false);
     ~ImGuiUiBackend() override;
 
+    // The piece lends its plot store and slider edits until the draw ends.
+    void bind_piece_controls(UiPlot3DStore& store, UiSliderEdits& edits);
+    std::vector<UiPlot3DView> take_plots3d();
+    void start_body(ImGuiWindow& root);
+    UiPieceBody finish_body();
+
+private:
     UiPieceBody body_capture;
+    UiPlot3DStore* plot3d_store = nullptr;
+    std::vector<UiPlot3DView> plots3d;
+
+public:
     std::size_t frame_host_bytes(bool exact) const override;
     std::size_t quad_bytes() const override;
     std::size_t text_bytes(std::string_view content, bool mono) override;
@@ -186,6 +137,9 @@ public:
     void set_scene_delegate_hook(const std::function<bool(float, float, float, float)>* hook) {
         scene_delegate_hook_ = hook;
     }
+
+    // A standalone slider can borrow edits without a plot store.
+    UiSliderEdits* slider_edits = nullptr;
 
     // Layout and widgets
     void row_begin() override;
@@ -330,10 +284,6 @@ public:
         std::size_t count,
         const UiPlotSpec& spec) override;
     void plot_scatter3d_source(std::string_view label, const UiPlotSourcePoints& pts, const UiPlot3DOptions& opts) override;
-    // The piece lends its store to the backend until the draw ends.
-    UiPlot3DStore* plot3d_store = nullptr;
-    UiSliderEdits* slider_edits = nullptr;
-    std::vector<UiPlot3DView> plots3d;
     void plot_scatter_source(
         std::string_view label,
         const UiPlotSourcePoints& pts) override;
@@ -660,7 +610,7 @@ public:
     void set_key_space_view(const std::map<std::string, UiKeySpaceSnapshot>* spaces) override;
     std::shared_ptr<const caliper_pick::MaskSnapshot> key_mask_snapshot(std::string_view space) override;
     bool begin_key_mask_frame() override;
-    bool defer_key_mask_commit = false;
+    void defer_key_mask_commit();
     void commit_key_mask_frame();
     bool release_key_mask_frame();
     void finish_key_mask_frame(bool commit) override;
@@ -761,18 +711,6 @@ public:
     void analyze_text_layout(
         std::vector<std::string>& clipped_out,
         std::vector<std::string>& overlap_out) const;
-    UiCanvasInput capture_canvas_input_from_flags(
-        ImVec2 rmin,
-        ImVec2 rmax,
-        bool hovered,
-        bool active,
-        bool activated,
-        bool deactivated,
-        bool owns_wheel_y,
-        bool owns_wheel_x) const;
-    UiCanvasInput capture_last_item_canvas_input(ImVec2 rmin, ImVec2 rmax) const;
-    UiCanvasInput capture_plot_canvas_input(ImVec2 rmin, ImVec2 rmax) const;
-    bool plot_is_hovered_zero_lag() const;
     void mark_highlight_colors(bool hovered, bool selected, ImU32* ring_out, ImU32* halo_out) const;
     void draw_key_highlight(ImDrawList* dl, std::string_view space, const UiPickKey& key,
                             bool just_hovered, bool just_clicked,
@@ -876,7 +814,7 @@ public:
     std::vector<bool> disabled_tokens_;
     ImVec2 panel_min_;
     ImVec2 panel_max_;
-    std::vector<UiWidgetRect>& widgets_;
+    UiWidgetRecords::Writer widgets_;
     bool include_overlays_ = false;
     // The panel window that this backend draws into, and its draw data before the frame.
     ImGuiWindow* root_window_ = nullptr;
@@ -885,7 +823,6 @@ public:
     // draw bytes that a host call adds to a window it opens and closes.
     mutable std::map<const ImGuiWindow*, std::size_t> seen_draw_bytes_;
     mutable std::size_t draw_bytes_ = 0;
-    std::size_t widget_bytes_ = 0;
 
     ImGuiArea areas_;
     ImGuiFlow flow_;
@@ -904,18 +841,14 @@ public:
 
     std::string panel_id_;
     UiSceneProvider* scene_provider_ = nullptr;
-    bool key_mask_frame_active_ = false;
+    ImGuiKeyMarks key_marks_;
     UiImageTexturePool* image_pool_ = nullptr;
-    const std::map<std::string, UiKeySpaceSnapshot>* key_spaces_ = nullptr;
-    UiSourceMarkPick last_mark_pick_;
     const std::function<bool(float, float, float, float)>* scene_delegate_hook_ = nullptr;
     ImGuiScene scene_;
 
-    std::vector<UiTextItem> text_items_;
+    UiTextLayout text_layout_;
     UiTextRegions text_regions_;
 };
-
-bool imgui_mouse_dragged_before_release(const ImGuiIO& io, int button);
 
 // Marks a complete frame of another step than the step of a placed cursor, in the page and in a live panel.
 // `gate` has the sources of `input`, and `drawn_step` is the cursor step that the script of the frame read.

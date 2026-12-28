@@ -31,7 +31,8 @@ produced by tools/package/package_macos.py without touching /Applications,
      data (workspace, database, and settings) while removing all installer
      files, --uninstall --purge removes the app-data folder completely, and a
      fresh-home uninstall leaves zero files behind.
-  7. Disk-image installation route: mount Caliper-macos-arm64.dmg with
+  7. Disk-image installation route (unless --without-disk-image is set):
+     mount Caliper-macos-arm64.dmg with
      `hdiutil attach -nobrowse` at a scratch mount point, copy Caliper.app into
      a scratch Applications directory under a temporary HOME, detach the image,
      drive First-Launch Setup and Settings headlessly, verify caliper CLI and
@@ -249,17 +250,17 @@ def _sha256_file(path: Path) -> str:
     return digest.hexdigest()
 
 
-def _validate_dist_dir(dist_dir: Path) -> Path:
+def _validate_dist_dir(dist_dir: Path, *, disk_image: bool) -> Path:
     resolved = dist_dir.expanduser().resolve()
     _assert(resolved.is_dir(), f"--dist-dir does not exist: {resolved}")
-    required_files = (
-        "Caliper-macos-arm64.dmg",
+    artifacts = (
         "Caliper-macos-arm64.tar.gz",
         "Caliper-cpp-macos-arm64.tar.gz",
         "install.sh",
-        "SHA256SUMS",
     )
-    for name in required_files:
+    if disk_image:
+        artifacts = ("Caliper-macos-arm64.dmg", *artifacts)
+    for name in (*artifacts, "SHA256SUMS"):
         _assert((resolved / name).is_file(), f"--dist-dir is missing {name}: {resolved}")
     wheels = sorted(resolved.glob("caliper-*.whl"))
     _assert(len(wheels) >= 1, f"--dist-dir has no caliper-*.whl: {resolved}")
@@ -274,13 +275,7 @@ def _validate_dist_dir(dist_dir: Path) -> Path:
         name = parts[1].lstrip("*").removeprefix("./")
         sums_entries[name] = parts[0]
 
-    for expected_name in (
-        "Caliper-macos-arm64.dmg",
-        "Caliper-macos-arm64.tar.gz",
-        "Caliper-cpp-macos-arm64.tar.gz",
-        "install.sh",
-        wheels[0].name,
-    ):
+    for expected_name in (*artifacts, wheels[0].name):
         _assert(expected_name in sums_entries, f"SHA256SUMS missing entry for {expected_name}: {sums_entries}")
         actual = _sha256_file(resolved / expected_name)
         _assert(
@@ -288,10 +283,11 @@ def _validate_dist_dir(dist_dir: Path) -> Path:
             f"SHA-256 mismatch for {expected_name}: expected {sums_entries[expected_name]}, got {actual}",
         )
 
-    dmg_path = resolved / "Caliper-macos-arm64.dmg"
-    clean_env = {"PATH": CLEAN_PATH}
-    _run(["/usr/bin/codesign", "--verify", "--verbose=2", str(dmg_path)], env=clean_env)
-    _run(["/usr/bin/hdiutil", "verify", str(dmg_path)], env=clean_env)
+    if disk_image:
+        dmg_path = resolved / "Caliper-macos-arm64.dmg"
+        clean_env = {"PATH": CLEAN_PATH}
+        _run(["/usr/bin/codesign", "--verify", "--verbose=2", str(dmg_path)], env=clean_env)
+        _run(["/usr/bin/hdiutil", "verify", str(dmg_path)], env=clean_env)
     return resolved
 
 
@@ -1995,6 +1991,12 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         help="Release directory produced by tools/package/package_macos.py.",
     )
     parser.add_argument(
+        "--without-disk-image",
+        dest="disk_image",
+        action="store_false",
+        help="Check the archive installation without the disk image or its installation route.",
+    )
+    parser.add_argument(
         "--work-dir",
         type=Path,
         required=True,
@@ -2017,7 +2019,7 @@ def main(argv: list[str] | None = None) -> int:
 
     try:
         _check_clean_path()
-        dist_dir = _validate_dist_dir(args.dist_dir)
+        dist_dir = _validate_dist_dir(args.dist_dir, disk_image=args.disk_image)
         work_dir = _prepare_work_dir(args.work_dir, outer_home)
         if uv_cache_dir is None:
             fallback_uv_cache = work_dir / "uv-cache"
@@ -2088,12 +2090,13 @@ def main(argv: list[str] | None = None) -> int:
             login_agents_dir=login_agents_dir,
             uv_cache_dir=uv_cache_dir,
         )
-        _step_disk_image_route(
-            dist_dir=dist_dir,
-            work_dir=work_dir,
-            uv_cache_dir=uv_cache_dir,
-            mnist_data_dir=mnist_data_dir,
-        )
+        if args.disk_image:
+            _step_disk_image_route(
+                dist_dir=dist_dir,
+                work_dir=work_dir,
+                uv_cache_dir=uv_cache_dir,
+                mnist_data_dir=mnist_data_dir,
+            )
     except AcceptanceError as exc:
         print(f"[acceptance] FAILED: {exc}", file=sys.stderr, flush=True)
         return 1

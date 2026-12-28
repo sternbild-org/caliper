@@ -1171,7 +1171,7 @@ TEST_CASE("live_views/points: slow and batched drags move the camera immediately
     caliper_live_views::View* pv = caliper_live_views::find(c.core, "pts3");
     REQUIRE(pv != nullptr);
     while (!pv->geo_valid) c.frames(1);
-    caliper_live_views::PointsScene* sc = caliper_live_views::points_scene(c.core, *pv, nullptr);
+    caliper_live_views::PointsScene* sc = pv->buffers.points_scene(c.core, nullptr);
     REQUIRE(sc != nullptr);
     auto numbers = [&] {
         const caliper_scene::Orbit* o = std::get_if<caliper_scene::Orbit>(&sc->camera());
@@ -1472,9 +1472,11 @@ TEST_CASE("live_views/hover: a CPU payload is copied at apply, so hover reads va
     std::fill(caller.begin(), caller.end(), 99.0f);   // the caller reuses its bytes
     const caliper_live_views::View* v = caliper_live_views::find(c.core, "hov");
     REQUIRE(v != nullptr);
-    REQUIRE(v->tex_cpu != nullptr);
-    CHECK(v->tex_cpu != (const uint8_t*)caller.data());
-    CHECK(std::memcmp(v->tex_cpu, r.data(), r.size() * 4) == 0);
+    const auto* heatmap = caliper_live_views::find_v12(c.core, "hov");
+    const uint8_t* heatmap_pixels = heatmap ? v->texture.pixels(*heatmap) : nullptr;
+    REQUIRE(heatmap_pixels != nullptr);
+    CHECK(heatmap_pixels != (const uint8_t*)caller.data());
+    CHECK(std::memcmp(heatmap_pixels, r.data(), r.size() * 4) == 0);
     CHECK(std::string(info(c.core, "hov").path) == "cpu-staged");   // a native backend's path
     CHECK_FALSE(v->latency_relative);
     // A network source marks its mapped stamps; the view labels the latency.
@@ -1492,8 +1494,10 @@ TEST_CASE("live_views/hover: a CPU payload is copied at apply, so hover reads va
     std::fill(px.begin(), px.end(), 0);
     const caliper_live_views::View* vi = caliper_live_views::find(c.core, "img");
     REQUIRE(vi != nullptr);
-    REQUIRE(vi->tex_cpu != nullptr);
-    CHECK(std::memcmp(vi->tex_cpu, ref.data(), ref.size()) == 0);
+    const auto* image = caliper_live_views::find_v12(c.core, "img");
+    const uint8_t* image_pixels = image ? vi->texture.pixels(*image) : nullptr;
+    REQUIRE(image_pixels != nullptr);
+    CHECK(std::memcmp(image_pixels, ref.data(), ref.size()) == 0);
 }
 
 // ---------------------------------------------------------------------------

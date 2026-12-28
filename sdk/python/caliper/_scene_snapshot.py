@@ -63,10 +63,9 @@ def _snapshot(st: SceneState, path: str, spec: _Spec, static: bool) -> Batch:
     stats = None
     if spec.encoded is not None:                     # host bytes: no device work
         import numpy as np
-        b = Batch(st.name, path, spec.part, 0, time.monotonic_ns(), static, params,
-                  {}, None, nbytes=len(spec.encoded))
-        b.arrays = {"pixels": np.frombuffer(spec.encoded, np.uint8)}
-        return b
+        return Batch(st.name, path, spec.part, 0, time.monotonic_ns(), static, params,
+                     {}, None, nbytes=len(spec.encoded),
+                     arrays={"pixels": np.frombuffer(spec.encoded, np.uint8)})
     pos = spec.positions
     for t in (pos, spec.colors, spec.values, spec.half_sizes, spec.corners, *spec.extra.values()):
         _keep(t)

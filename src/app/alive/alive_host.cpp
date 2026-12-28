@@ -728,16 +728,16 @@ void AliveHost::sync(const AliveHostFrameInput& in) {
     if (core && core->live_views) {
         if (caliper_live::Source* src = caliper_live_stream(core)) {
             for (const auto& v : core->live_views->views) {
-                if (!v || v->kind != CALIPER_LIVE_KIND_SERIES || v->name.empty() || v->values.empty()) {
+                if (!v || v->kind != CALIPER_LIVE_KIND_SERIES || v->name.empty() || v->numeric.samples().empty()) {
                     continue;
                 }
                 std::uint64_t& last_seen_updates = series_history_updates_[v->name];
                 if (v->updates == 0 || v->updates == last_seen_updates) continue;
                 last_seen_updates = v->updates;
 
-                const std::size_t total = v->values.size();
+                const std::size_t total = v->numeric.samples().size();
                 const std::size_t want = std::min<std::size_t>(total, kVictoriaMetricsIntervalWindow + 1);
-                const std::uint64_t tail_first = v->first + static_cast<std::uint64_t>(total - want);
+                const std::uint64_t tail_first = v->numeric.start() + static_cast<std::uint64_t>(total - want);
                 std::vector<std::int64_t> tail_steps;
                 if (src->series_steps(v->name, tail_first, want, &tail_steps)) {
                     freshness_.observe_step_history("live:" + v->name, tail_steps);
