@@ -27,8 +27,9 @@
 # to <build>/caliper-ui-stack.txt and installed as
 # share/caliper-sdk/ui_stack/ui_stack.txt.
 #
-# Inputs: THIRD_PARTY_DIR, CALIPER_IMGUI_USER_CONFIG, CALIPER_UI_STACK_DEFINITIONS
-# and _caliper_igfd_source from the SDK file that Dependencies.cmake includes.
+# Inputs: THIRD_PARTY_DIR, CALIPER_IMGUI_USER_CONFIG, CALIPER_UI_STACK_DEFINITIONS,
+# CALIPER_SDK_COMPONENT and the source name _caliper_igfd_source.
+# Dependencies.cmake includes the SDK file that declares the source name.
 # Output: CALIPER_UI_STACK_HASH.
 
 find_package(Git QUIET)
@@ -116,7 +117,7 @@ set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
     "${_ui_implot3d}/implot3d.h" "${_ui_igfd}/ImGuiFileDialog.h"
     "${_ui_igfd}/ImGuiFileDialogConfig.h")
 
-# ---- The pinned sources in the SDK package (component sdk) ----
+# ---- The pinned sources in the SDK package ----
 # caliper-ui-stack.cmake in the package compiles exactly these files.
 set(_ui_dest share/caliper-sdk/ui_stack)
 install(FILES
@@ -125,22 +126,23 @@ install(FILES
     "${_ui_config}" "${CALIPER_IMGUI_DRAW}"
     "${_ui_imgui}/imgui.cpp" "${_ui_imgui}/imgui_demo.cpp" "${_ui_imgui}/imgui_draw.cpp"
     "${_ui_imgui}/imgui_tables.cpp" "${_ui_imgui}/imgui_widgets.cpp" "${_ui_imgui}/LICENSE.txt"
-    DESTINATION ${_ui_dest}/imgui COMPONENT sdk)
+    DESTINATION ${_ui_dest}/imgui COMPONENT ${CALIPER_SDK_COMPONENT})
 install(FILES
     "${_ui_implot}/implot.h" "${_ui_implot}/implot_internal.h" "${_ui_implot}/implot.cpp"
     "${_ui_implot}/implot_items.cpp" "${_ui_implot}/implot_demo.cpp" "${_ui_implot}/LICENSE"
-    DESTINATION ${_ui_dest}/implot COMPONENT sdk)
+    DESTINATION ${_ui_dest}/implot COMPONENT ${CALIPER_SDK_COMPONENT})
 install(FILES
     "${_ui_implot3d}/implot3d.h" "${_ui_implot3d}/implot3d_internal.h"
     "${_ui_implot3d}/implot3d.cpp" "${_ui_implot3d}/implot3d_items.cpp"
     "${_ui_implot3d}/implot3d_meshes.cpp" "${_ui_implot3d}/implot3d_demo.cpp"
     "${_ui_implot3d}/LICENSE"
-    DESTINATION ${_ui_dest}/implot3d COMPONENT sdk)
+    DESTINATION ${_ui_dest}/implot3d COMPONENT ${CALIPER_SDK_COMPONENT})
 install(FILES
     "${_ui_igfd}/ImGuiFileDialog.h" "${_ui_igfd}/${_caliper_igfd_source}"
     "${_ui_igfd}/ImGuiFileDialogConfig.h" "${_ui_igfd}/LICENSE"
-    DESTINATION ${_ui_dest}/ImGuiFileDialog COMPONENT sdk)
+    DESTINATION ${_ui_dest}/ImGuiFileDialog COMPONENT ${CALIPER_SDK_COMPONENT})
 # dirent.h stands in for the POSIX header on Windows.
-install(DIRECTORY "${_ui_igfd}/dirent" DESTINATION ${_ui_dest}/ImGuiFileDialog COMPONENT sdk)
+install(DIRECTORY "${_ui_igfd}/dirent"
+    DESTINATION ${_ui_dest}/ImGuiFileDialog COMPONENT ${CALIPER_SDK_COMPONENT})
 install(FILES "${CMAKE_BINARY_DIR}/caliper-ui-stack.txt"
-    DESTINATION ${_ui_dest} RENAME ui_stack.txt COMPONENT sdk)
+    DESTINATION ${_ui_dest} RENAME ui_stack.txt COMPONENT ${CALIPER_SDK_COMPONENT})
