@@ -598,7 +598,7 @@ Demo Checkout and Demo Environment each supply one operation for both installati
 | Piece Commands | `builder_pane_pieces` (done) | Request and result until the dialog takes the result | Frame | Owner First |
 | Piece Dialog | `builder_piece_dialog` (done) | Pin, action, fork name, editable files and manifest | Frame | Owner First |
 | Piece Dialog View | `builder_piece_dialog_draw` (done) | None. The view returns each action to the dialog. | Frame | Owner First |
-| File Import | `builder_import` | Reply, new sources, loader names and refusals | Frame | Owner First |
+| File Import | `builder_import` (done) | Reply, new sources, loader names and refusals | Frame | Owner First |
 | Instrument Save | `builder_save` (done) | Copy offer and pending reply for one document | Frame | Owner First |
 | Text Draft | `builder_draft` (done) | Edit flag, text, validation state, diagnostics and line to show | Frame | Owner First |
 | Panel Bindings | `builder_bindings` (done) | Choices for each panel slot and index | Frame | Owner First |
