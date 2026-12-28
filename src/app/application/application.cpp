@@ -206,6 +206,7 @@ bool CaliperApp::initialize() {
     hook.UserData = this;
     hook.Callback = [](ImGuiContext* ctx, ImGuiContextHook* hook) {
         auto& app = *static_cast<CaliperApp*>(hook->UserData);
+        app.folder_chooser_.poll();
         app.desktop_settings_.refresh();
         const ImVec2 units = app.desktop_settings_.zoom().apply(ctx->IO);
         if (!app.hidden_) app.pointer_.before_frame(*ctx, units);
