@@ -123,7 +123,7 @@ private:
         std::string why;
         if (!scene_layer_ && !canvas_) {
             canvas_ = BlueprintOffscreen::create(64, 64, 1.0f, &why);
-            if (!canvas_) return refuse("The scene cannot be drawn off screen: " + why + ".");
+            if (!canvas_) return refuse(scene_shot_refusal(SceneShotError::setup, "The scene", why));
             scene_layer_ = canvas_->scene_layer();
         }
         if (!scene_layer_) return refuse("The renderer has no offscreen scene backend.");
@@ -135,8 +135,7 @@ private:
             return host;
         };
         const auto shot = draw_entity_scene(scene_layer_, panel, data, width, height, SceneShotMode::panel, annotations, why);
-        if (shot.error == SceneShotError::setup) return refuse("The scene cannot be drawn off screen: " + why + ".");
-        if (shot.error != SceneShotError::none) return refuse("The scene could not be drawn: " + why + ".");
+        if (shot.error != SceneShotError::none) return refuse(scene_shot_refusal(shot.error, "The scene", why));
         PanelPng png;
         png.width = width;
         png.height = height;
