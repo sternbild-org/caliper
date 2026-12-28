@@ -526,6 +526,28 @@ A row names one group of cases of a test input, the component that the group tes
 | Extreme Inputs | Vector Surface | `test_ui_vector_extremes.cpp` | Center |
 | Surface Flush | Vector Surface | `test_ui_vector_recovery.cpp` | Center |
 
+**`src/app/builder/tests/test_approval_cards.cpp`**
+
+<!-- by hand: Each group follows the subject that its cases prove. -->
+| Case Group | Component | Test File | Step |
+|---|---|---|---|
+| Desktop Decisions | Approval Cards | `test_approval_decisions.cpp` | Center |
+| Permission Notices | Approval Cards | `test_approval_decisions.cpp` | Center |
+| Permission Rule Cards | Approval Cards | `test_approval_decisions.cpp` | Center |
+| Browser Card Model | `page_approval_cards` | `src/runtime/blueprint_runtime/tests/test_page_approval_cards.cpp` | Follow |
+| Refusal Dismissal | Approval Cards | `test_approval_decisions.cpp` | Center |
+| Destructive Review | Approval Cards | `test_approval_review.cpp` | Center |
+| Panel Creation Review | Approval Cards | `test_approval_review.cpp` | Center |
+| Decision File | Approval Cards | `test_approval_decisions.cpp` | Center |
+| Strip Geometry | `approval_strip` | `src/runtime/blueprint_runtime/tests/test_approval_strip.cpp` | Follow |
+| Targeted Approval Text | Approval Cards | `test_approval_review.cpp` | Center |
+| Managed Run Text | `approval_card` | `src/core/session/tests/test_approval_card.cpp` | Follow |
+| Library Launch Review | Approval Cards | `test_approval_review.cpp` | Center |
+| Interpreter Review | Approval Cards | `test_approval_review.cpp` | Center |
+| Interpreter Details | Approval Cards | `test_approval_details.cpp` | Center |
+| Warning Details | Approval Cards | `test_approval_details.cpp` | Center |
+| Glyph Escapes | Approval Cards | `test_approval_details.cpp` | Center |
+
 ##### Reads That Follow an Item
 
 A read describes one state of a file. Thus the full read of each input comes after the item in its row, and its result then becomes a component table. The file `blueprint_runtime.cpp` had a full read, but the read repeats because Frame Snapshot changes the file.
