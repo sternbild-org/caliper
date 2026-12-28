@@ -3,7 +3,7 @@
 // (caliper/live.h session files), attaches to one and draws every view.
 // A minimal host: the session list, attach/detach and the status window are
 // libcaliper's (caliper_core_live_picker / _attach / the status window's
-// Detach button), so the Caliper app's "Attach to process" can reuse them.
+// Detach button), so the Caliper app can reuse them.
 //
 //   caliper-viewer [--session <token> | --url <link|->] [--data-dir <root>]
 //                  [--exit-after <s>] [--stats] [--latency-log <file>]

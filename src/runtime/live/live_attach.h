@@ -1,4 +1,4 @@
-// live_attach.h: "Attach to process" for a host that owns its window and its
+// live_attach.h: the attach to a live session for a host that owns its window and its
 // renderer (the Caliper app's landing and live page; host-internal C++).
 //
 // Two pieces, both thin over the live core so the protocol lives in one place:
