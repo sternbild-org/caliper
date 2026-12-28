@@ -154,7 +154,7 @@ ChatPaneLayout layout_chat_pane(const ChatPaneInput& in, const ChatLayoutMetrics
         right -= w + m.gap;
     }
     // The faults chip, then the state's tag, give way when the header is too narrow for them.
-    const float fw = in.faults > 0 ? std::ceil(measure("FAULTS " + std::to_string(in.faults), ChatFont::tag) + 2.0f * m.button_pad) : 0.0f;
+    const float fw = in.faults > 0 ? std::ceil(measure(chat_faults_label(in.faults), ChatFont::tag) + 2.0f * m.button_pad) : 0.0f;
     const float tgw = in.tag.empty() ? 0.0f : std::ceil(measure(in.tag, ChatFont::tag) + m.picker_mark);
     const bool tag_fits = tgw > 0 && right - tgw >= x;
     const bool faults_fit = fw > 0 && right - fw - (tag_fits ? tgw + m.gap : 0.0f) >= x;
@@ -196,7 +196,7 @@ ChatPaneLayout layout_chat_pane(const ChatPaneInput& in, const ChatLayoutMetrics
     };
     if (in.allow_all) {
         out.banner = {P.x, top, P.w, m.row};
-        out.banner_end = row_button("End", top);
+        out.banner_end = row_button(kEndAllowAll, top);
         top = out.banner.bottom();
     }
     // The permissions file's notice: its heading row with Dismiss, then one
@@ -204,7 +204,7 @@ ChatPaneLayout layout_chat_pane(const ChatPaneInput& in, const ChatLayoutMetrics
     // into a last row, or into the heading when no line has room. With no
     // room for the heading above the input, the notice waits for the pane to grow.
     if (in.notice && !in.notice->empty() && bottom - top >= m.row) {
-        out.notice_dismiss = row_button("Dismiss", top);
+        out.notice_dismiss = row_button(kNoticeDismiss, top);
         const int room = std::max(0, (int)std::floor((bottom - top) / m.row) - 2);
         const int n = (int)in.notice->size();
         const int shown = n <= room ? n : std::max(0, room - 1);
