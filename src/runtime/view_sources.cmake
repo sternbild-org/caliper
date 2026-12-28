@@ -32,7 +32,14 @@ set(CALIPER_VIEW_SOURCES
     ${_runtime_dir}/live/live_points_box.cpp
     ${_runtime_dir}/live/live_point_pick.cpp
     ${CALIPER_SCENE_VIEW_SOURCES}
+    ${_runtime_dir}/live/live_auto_range.cpp
+    ${_runtime_dir}/live/live_panel_link.cpp
+    ${_runtime_dir}/live/live_audio_payload.cpp
+    ${_runtime_dir}/live/live_value_payload.cpp
+    ${_runtime_dir}/live/live_texture_payload.cpp
     ${_runtime_dir}/live/live_points.cpp
+    ${_runtime_dir}/live/live_points_payload.cpp
+    ${_runtime_dir}/live/live_panel_store.cpp
     ${_runtime_dir}/live/live_views.cpp
     ${_runtime_dir}/live/live_views_draw.cpp
     ${_runtime_dir}/live/live_views_scene.cpp
@@ -117,6 +124,18 @@ set(CALIPER_VECTOR_SOURCES
     ${_engine}/ui_vector_hit.cpp)
 set(CALIPER_PANEL_SOURCES
     ${_engine}/ui_imgui.cpp
+    ${_engine}/ui_imgui_look.cpp
+    ${_engine}/ui_imgui_pointer.cpp
+    ${_engine}/ui_piece_context_scope.cpp
+    ${_engine}/ui_panel_loading.cpp
+    ${_engine}/ui_piece_frame.cpp
+    ${_engine}/ui_imgui_key_marks.cpp
+    ${_engine}/ui_text_layout.cpp
+    ${_engine}/ui_piece_body.cpp
+    ${_engine}/ui_image_texture_pool.cpp
+    ${_engine}/ui_browser_panel_control.cpp
+    ${_engine}/ui_panel_status.cpp
+    ${_engine}/ui_source_image_rgba.cpp
     ${_engine}/ui_imgui_controls.cpp
     ${_engine}/ui_imgui_images.cpp
     ${_engine}/ui_imgui_table.cpp

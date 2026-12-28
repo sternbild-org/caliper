@@ -1,0 +1,314 @@
+// The panel store owns the typed live views and host settings of one core.
+// The frame thread creates, updates and removes the panel records.
+// If a core refuses a snapshot, apply returns zero and sets its last error.
+//
+// A POINTS view draws through the scene core and the graphics layer
+// (live_points.h): its payload buffers are imports of the layer, each made by one
+// import_buffer call whose route sets the view's path label, and every such
+// resource goes back to the layer by view removal or caliper_live_views_shutdown,
+// which embed_core.cpp calls while the renderer is still alive. HEATMAP and
+// IMAGE views are embed v1.2 TensorViews (core->views, same name); this file
+// only adds the typed bookkeeping around them.
+#pragma once
+
+#include "caliper/live_views.h"
+#include "compute/live/live_clock.h"
+#include "runtime/embed/embed_core.h"
+#include "compute/gfx/gfx.h"
+#include "compute/live/live_source.h"   // PayloadMap
+#include "runtime/live/live_audio_payload.h"
+#include "runtime/live/live_auto_range.h"
+#include "runtime/live/live_points_box.h"
+#include "runtime/live/live_panel_events.h"
+#include "runtime/live/live_panel_gesture.h"
+#include "runtime/live/live_panel_link.h"
+#include "runtime/live/live_point_selection.h"
+#include "runtime/live/live_value_payload.h"
+#include "runtime/live/live_points_payload.h"
+#include "runtime/live/live_texture_payload.h"
+#include "runtime/scene/camera_defaults.h"   // the 3-D views' default camera
+#include "runtime/scene/scene.h"             // kPalette
+
+#include <imgui.h>
+#include "runtime/ui/sternbild_theme.h"
+
+#include <cstdint>
+#include <functional>
+#include <map>
+#include <memory>
+#include <string>
+#include <vector>
+
+namespace caliper_live_views {
+
+// The scene view (live_views_scene.h): kind 6 of the view registry, CALIPER_NET_KIND_SCENE of
+// wire protocol 3.2, fed with decoded scene messages instead of snapshots.
+constexpr int32_t kKindScene = 6;
+constexpr int32_t kKindAudio = 9;
+struct SceneHolder;
+
+// What a scene view keeps of itself across a close and a reopen, by its name (live_scene.h,
+// SceneView::Settings): the up mode the person chose and the scale bar option.
+struct SceneSettings {
+    bool up_chosen = false;
+    uint8_t up = 0;            // caliper_scene::Axis
+    bool scale_bar = true;
+};
+
+using caliper_live::now_ns;
+
+// ---- the look of a view window's header ---------------------------------------
+// A host sets it (set_look) to draw the headers in its own type and colours;
+// the defaults read as ImGui's own. `mono` (may be null: the current font) at
+// `mono_size` writes the info string, the current font at `small_size` the
+// header's tool buttons.
+struct Look {
+    ImFont* mono = nullptr;
+    float   mono_size = 0.0f;               // 0: the current size
+    float   small_size = 0.0f;              // 0: the current size
+    ImU32   text = sternbild::col::look_text;
+    ImU32   faint = sternbild::col::look_faint;
+    ImU32   rule = sternbild::col::look_rule;
+    ImU32   accent = sternbild::col::look_accent;   // a pressed tool, the live dot
+    ImU32   plot = 0;                                // a series' line and a histogram's bars (0: ImPlot's)
+};
+
+// The 3-D points camera's default, the same in every renderer
+// (sdk/js/views/camera.ts, CAMERA) and in the scene view's orbit, from the
+// one definition in scene/camera_defaults.h: a three-quarter view from
+// azimuth kCamAz and elevation kCamEl (radians; the eye at target + dist *
+// (cos el cos az, sin el, cos el sin az)), at the distance that fits the
+// data's bounding sphere into the narrower field of view with kCamFit to
+// spare, for the box's labels. The points view's camera is the scene core's
+// orbit (live_points.h), which a fit returns to this view. The rotate tool
+// turns the azimuth at kRotateRate radians a second.
+constexpr float kCamAz = (float)caliper_scene::kDefaultAzimuth;
+constexpr float kCamEl = (float)caliper_scene::kDefaultElevation;
+constexpr float kCamFit = (float)caliper_scene::kDefaultFitMargin;
+static_assert(kCamAz == 0.95f && kCamEl == 0.42f && kCamFit == 1.15f, "the points view's camera as before");
+constexpr float kRotateRate = 0.35f;
+
+struct View {
+    View() = default;
+    View(const std::string& name, int32_t kind) : name(name), kind(kind) {}
+
+    void count_update(uint64_t sequence) { ++updates; seq = sequence; }
+    void count_target() { ++creates; }
+    void count_redraw(double elapsed_ms) { draw_cpu_ms = elapsed_ms; ++redraws; }
+    void set_target_count(uint64_t targets) { creates = targets; }
+    void set_sequence(uint64_t sequence) { seq = sequence; }
+    void set_item_count(int64_t items) { count = items; }
+
+    void record_points(uint64_t n, caliper_gfx::Route route);
+    void record_texture(const caliper_embed_views::TensorView* tv);
+    void record_slot(const caliper_embed_views::TensorView& image, const caliper_live::Snapshot& s,
+                     float low, float high);
+    void set_scene_path() { path = caliper_gfx::route_name(caliper_gfx::Route::CopiedFromHost); }
+
+    std::string name;
+    int32_t     kind = 0;
+
+    // Telemetry (caliper_core_live_view_info).
+    uint64_t    updates = 0, creates = 0, dropped = 0, seq = 0, stamp_ns = 0;
+    double      last_apply_ms = 0.0, latency_ms = 0.0;
+    bool        latency_relative = false;   // CALIPER_LIVE_APPLY_STAMP_RELATIVE
+    bool        imported = false;
+    std::string path;
+    int64_t     count = 0;
+    int64_t     step = INT64_MIN;           // the step stamp of the last apply; INT64_MIN when none
+
+    // HEATMAP / IMAGE: the v1.2 view of the same name is ours (created or
+    // adopted by an apply), and the +1 completion handles of its device
+    // updates that have not retired yet (polled, never waited on).
+    TexturePayload texture;
+    AutoRange          range;
+
+    // POINTS.
+    PointBuffers buffers;
+    bool        content_dirty = true;         // the scene's batches need setting again
+    uint64_t    content_sel = 0, content_updates = 0;   // the selection and update the batches show
+    uint32_t    ground = 0;                   // the plot's clear colour the batches were set with
+    int         tex_w = 0, tex_h = 0;
+    bool        fit_pending = true;
+    // 3-D: turning slowly about the up axis (the header's rotate tool, off
+    // until pressed; any drag stops it), and the depth cues (nearer points
+    // larger, farther points dimmer; on unless set_toggle "depth" turns them
+    // off). The data's box, for the frame around the points, per update, and
+    // the box's tick labels last frame (tests).
+    bool        auto_rotate = false;
+    bool        depth_cues = true;
+    PointsBox   points_box;
+    std::string box_labels;
+    bool        dirty = true;                 // redraw the render target this frame
+    // hover cache
+    float       hover_mx = -1e30f, hover_my = -1e30f;
+    int64_t     hover_idx = -1;
+    float       hover_sx = 0.0f, hover_sy = 0.0f;
+    bool        hover_dirty = true;
+    uint64_t    hover_stride = 1;             // >1: hover searched a sample
+    bool        draw_failed = false;          // last render-target draw was refused
+    // The CPU time of the view's last redraw of its render target (encode and submit), and how
+    // many redraws it made: the step's timing row and the benchmarks read them.
+    double      draw_cpu_ms = 0.0;
+    uint64_t    redraws = 0;
+
+    // SCENE: its scene view and the layer it draws through (live_views_scene.h).
+    std::shared_ptr<SceneHolder> scene;
+
+    // SERIES / HISTOGRAM.
+    ValuePayload        numeric;
+    std::vector<double> xs, ys;               // draw cache (series decimation / bar centres)
+    bool                draw_dirty = true;
+
+    // AUDIO: frames-first f32 PCM (frames * channels floats) and sample rate in Hz.
+    AudioPayload audio;
+
+    // Windowed layout (first placement tiles like the v1.2 views).
+    bool  placed = false;
+    float pos_x = 0.0f, pos_y = 0.0f, size_x = 0.0f, size_y = 0.0f;
+    // The grid (layout_views): this view's cell, the layout it was last set
+    // to, and whether the person moved, resized or docked its window since,
+    // which takes it off the grid for good.
+    float    cell[4] = {};                 // x, y, w, h in screen units
+    uint64_t cell_gen = 0, applied_gen = 0;
+    float    applied[4] = {};
+    bool     applied_now = false;
+    bool     off_grid = false;
+
+    // ---- events (only while the host has an event sink) ----------------------
+    caliper_live::PayloadMap map;     // of the last applied snapshot (set_payload_map)
+    PanelGesture gesture;
+    PanelEvents panel_events;
+    // HEATMAP / IMAGE: the selected payload cells [r0, r1) x [c0, c1), r1 == 0: none.
+    int64_t sel_r0 = 0, sel_r1 = 0, sel_c0 = 0, sel_c1 = 0;
+    int64_t sel_rows = 0, sel_cols = 0;   // the payload size it was made on
+    // SERIES / HISTOGRAM: the selected steps [s0, s1) or bins [b0, b1), s1 == s0: none.
+    int64_t sel_s0 = 0, sel_s1 = 0;
+    // HEATMAP / IMAGE pan and zoom: the cell at the centre of the area (cx, cy)
+    // and the screen units per cell across and down (kx, ky). fitted: follow
+    // the fit to the area.
+    bool    zoom_fitted = true;
+    double  zoom_cx = 0.0, zoom_cy = 0.0, zoom_kx = 1.0, zoom_ky = 1.0;
+    int     zoom_w = 0, zoom_h = 0;       // the payload size the zoom was made on
+    // SERIES / HISTOGRAM: follow (the axes fit the data every frame) or keep
+    // the user's pan and zoom, and a log scale for y. fit_once: fit next frame.
+    bool    follow = true, log_y = false, fit_once = false;
+    bool    log_fit_now = false;          // fit a log y axis to the positive values this frame
+    bool    pan_pending = false;          // a drag that stopped following: pan by it next frame
+    float   pan_dx = 0.0f, pan_dy = 0.0f;
+    bool    zoom_limits = false;          // set these limits (x0, x1, y0, y1) this frame
+    double  zoom_lim[4] = {};
+    float   zoom_rate_saved = 0.0f;       // ImPlot's own wheel zoom, off while the view zooms
+    // Linked selection (wire protocol 3.1): the items of an item space that the
+    // host says one axis of this view carries, sorted. Points are drawn over
+    // the dimmed rest, heatmap rows or columns are marked, series steps get
+    // markers.
+    PanelLink link;
+    // SCENE: whether the pick in flight answers a click (else a hover), when and where the pointer
+    // last asked for a hover, and the hovered item's text for the tooltip.
+    bool    scene_click = false;
+    double  scene_hover_ms = -1e9;
+    float   scene_hx = -1.0f, scene_hy = -1.0f;
+    std::string scene_hover;
+    // POINTS: draw the selected points over the dimmed rest.
+    PointSelection point_selection;
+    PointsPayload sel_draw;               // the selected points' positions and aux
+    bool        have_sel_draw = false;
+    uint64_t    sel_draw_for = 0, sel_draw_updates = 0;   // selection version and updates of the copy
+
+    // Where the view drew its data last frame, for tests and the page host:
+    // area in screen units (x, y, w, h) and the data window it shows
+    // (x0, x1, y0, y1: columns and rows for a heatmap, rows growing down).
+    bool   geo_valid = false;
+    float  geo_area[4] = {};
+    double geo_window[4] = {};
+    bool   geo_ydown = false;
+    std::string geo_text;   // more of it in words (a scene's camera), for the UI driver's `where`
+    float  geo_bar[4] = {}; // a scene's scale bar band (x0, y0, x1, y1) in screen units; zero when not drawn
+};
+
+}  // namespace caliper_live_views
+
+struct CaliperLiveViewsState {
+    std::vector<std::unique_ptr<caliper_live_views::View>> views;  // creation order
+    bool paused = false;
+    // Set by a host that sends what people do in the views to a producer (the
+    // browser's NetSource). Without it the views neither select nor report.
+    caliper_live_views::EventSink events;
+    // The headers' look (set_look), and the stream's state for each header's
+    // dot (set_stream_state): 0 no stream known (no dot), 1 live, 2 ended.
+    caliper_live_views::Look look;
+    int stream = 0;
+    // The grid of the view windows (layout_views): the layout's signature
+    // (area x, y, w, h and the number of windows) and its generation.
+    float grid_sig[5] = {};
+    uint64_t grid_gen = 0;
+    // What a host draws in every view window under the header (a stream's
+    // data view picker, live_controls.h): called with the view and the
+    // width it may take, at the cursor; returns the height it took (0: none).
+    std::function<float(caliper_live_views::View&, float width)> under_header;
+    // The settings of the scene views that closed, by name, given back when one opens again.
+    std::map<std::string, caliper_live_views::SceneSettings> scene_settings;
+};
+
+namespace caliper_live_views {
+
+// Publish a complete record. A replacement keeps its window and its place in the list.
+View& store_panel(CaliperCore* core, std::unique_ptr<View> panel);
+
+// live_panel_store.cpp
+const char* kind_name(int32_t kind);
+View* find(CaliperCore* core, const char* name);
+// The host's event sink (empty: no selections, no events). Creates the state.
+void set_event_sink(CaliperCore* core, EventSink sink);
+// The headers' look and the stream state their dots show (see the state).
+void set_look(CaliperCore* core, const Look& look);
+// What a host draws under each view's header (see the state); empty: nothing.
+void set_under_header(CaliperCore* core, std::function<float(View&, float)> fn);
+void set_stream_state(CaliperCore* core, int state);
+// Whether the views show their diagnostics (size, path, seq, latency,
+// updates, drops) under their header: CALIPER_VIEWS_DEBUG=1, or a host that
+// sets core->views_debug. Off by default.
+bool views_debug(const CaliperCore* core);
+
+// A header toggle of view `name`, set by the page: "follow" (series), "log"
+// (series, histogram) or "rotate" (points), or "depth", the depth cues of 3-D
+// points, which no header shows. False: no such view or toggle. The views report
+// their own changes of a toggle to the sink as type "toggle" with detail
+// {"name": ..., "on": ...}, which a host keeps from the producer.
+bool set_toggle(CaliperCore* core, const char* name, const char* toggle, bool on);
+// The linked selection of view `name`: the items (any order) of the item
+// space that its axis "points", "rows", "columns" or "steps" carries, or no
+// axis ("" or null) to clear it. False: no such view.
+bool set_link(CaliperCore* core, const char* name, const char* axis, std::vector<int64_t> items);
+// How the last applied snapshot of view `name` maps onto its source; the
+// host calls it right after caliper_core_live_apply. False: no such view.
+bool set_payload_map(CaliperCore* core, const char* name, const caliper_live::PayloadMap& map);
+// Source snapshots carry the allocation for both payload and labels.
+// Direct C callers supply separate tensors and no allocation descriptor.
+int apply(CaliperCore*, const CaliperLiveSnapshot*, const caliper::device::ExternalMemory*);
+// Host-internal audio snapshot apply (keeps v1.3 caliper_core_live_apply C ABI unchanged).
+bool audio_apply(CaliperCore* core, const std::string& name, const caliper_live::Snapshot& snap,
+                 std::string* why);
+void  poll_handles(CaliperCore* core, View& v);   // retire done handles (non-blocking)
+void  fit_points(View& v, float aspect);          // the scene core's fit to the scene's bounds
+
+// live_views_draw.cpp
+void draw_view(CaliperCore* core, CaliperLiveViewsState* S, View& v);
+// The text of a view's header after its name ("1,000 points  3-D  10 classes"), as the header draws it.
+std::string info_text(const CaliperCore* core, const View& v);
+// The f32 clip-from-world matrix of a points view's camera at its render target's size, as the
+// draws get it from the scene core (hover, lasso and the browser's self-check project with it).
+bool points_mvp(const View& v, float out[16]);
+// View `name` as it opened, through what its gestures do one at a time: a points camera fitted
+// again to the data's box (F or a double click) and not turning, a heatmap or image fitted to its
+// area (a double click), a plot's axes following the data (a double click) on a linear scale, a
+// scene's camera as it opened (Reset view), and no selection. Each change goes to the sink as the
+// gesture reports it. False: no such view.
+bool reset_view(CaliperCore* core, const char* name);
+// The fixed 16-colour categorical palette (r | g<<8 | b<<16 | a<<24), the scene core's.
+using caliper_scene::kPalette;
+// The side in physical pixels of the square a points view draws per point.
+float point_size_px(uint64_t n, float scale);
+
+}  // namespace caliper_live_views

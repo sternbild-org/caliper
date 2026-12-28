@@ -43,6 +43,7 @@ add_library(caliper_builder_pane STATIC
     ${_pane_dir}/builder_piece_list.cpp
     ${_pane_dir}/builder_piece_dialog.cpp
     ${_pane_dir}/builder_piece_dialog_draw.cpp
+    ${_pane_dir}/builder_import.cpp
     ${_pane_dir}/builder_save.cpp
     ${_pane_dir}/builder_draft.cpp
     ${_pane_dir}/builder_bindings.cpp
@@ -116,6 +117,7 @@ if(BUILD_TESTS AND TARGET doctest::doctest)
         ${_pane_dir}/tests/test_builder_piece_list.cpp
         ${_pane_dir}/tests/test_builder_piece_dialog.cpp
         ${_pane_dir}/tests/test_builder_piece_dialog_draw.cpp
+        ${_pane_dir}/tests/test_builder_import.cpp
         ${_pane_dir}/tests/test_builder_save.cpp
         ${_pane_dir}/tests/test_builder_draft.cpp
         ${_pane_dir}/tests/test_builder_bindings.cpp

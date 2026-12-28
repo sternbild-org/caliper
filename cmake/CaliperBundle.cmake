@@ -13,6 +13,8 @@ if(TARGET caliper-bundle)
     return()
 endif()
 
+include("${CMAKE_CURRENT_LIST_DIR}/CaliperDocs.cmake")
+
 # The release version from registry/versions.toml (cmake/caliper_versions.gen.cmake,
 # included by the top CMakeLists.txt), not the host compatibility version that
 # an instrument's min_host checks.
@@ -99,6 +101,7 @@ set(_bundle_commands
     COMMAND "${CMAKE_COMMAND}" -E copy "${_bundle_install_script}" "${_bundle_contents}/Resources/install.sh"
     COMMAND /bin/chmod 0755 "${_bundle_contents}/Resources/install.sh"
     COMMAND "${CMAKE_COMMAND}" -E copy "${_bundle_demos_json}" "${_bundle_contents}/Resources/demos.json"
+    COMMAND "${CMAKE_COMMAND}" -E copy_directory "${_mcp_docs}" "${_bundle_contents}/Resources/docs"
     COMMAND "${CMAKE_COMMAND}" -E copy ${_bundle_font_files} "${_bundle_contents}/Resources/fonts"
     # The start screen's rail shows the icon in full colour (src/app/pages/app_icon.h).
     COMMAND "${CMAKE_COMMAND}" -E copy "${_bundle_icon_256}" "${_bundle_contents}/Resources/icons"
@@ -108,16 +111,6 @@ if(TARGET caliper-mcp)
     list(APPEND _bundle_commands
         COMMAND "${CMAKE_COMMAND}" -E copy "$<TARGET_FILE:caliper-mcp>" "${_bundle_contents}/MacOS/caliper-mcp"
         COMMAND /bin/chmod 0755 "${_bundle_contents}/MacOS/caliper-mcp"
-    )
-endif()
-
-if(IS_DIRECTORY "${CMAKE_SOURCE_DIR}/docs")
-    # Relative links and navigation use the names in docs/. Track both file
-    # membership and content because either change invalidates the signed copy.
-    file(GLOB_RECURSE _bundle_doc_files CONFIGURE_DEPENDS "${CMAKE_SOURCE_DIR}/docs/*")
-    list(APPEND _bundle_commands
-        COMMAND "${CMAKE_COMMAND}" -E copy_directory
-            "${CMAKE_SOURCE_DIR}/docs" "${_bundle_contents}/Resources/docs"
     )
 endif()
 
@@ -241,7 +234,8 @@ set(_bundle_deps
     "${_bundle_icns}"
     "${_bundle_install_script}"
     "${_bundle_demos_json}"
-    ${_bundle_doc_files}
+    caliper-mcp-docs
+    "${_mcp_docs}.stamp"
     ${_bundle_font_files}
     # CONFIGURE_DEPENDS detects changes to the file list only. The stamp
     # also needs each web file because a rebuild can keep the same name.
@@ -267,19 +261,17 @@ add_custom_target(caliper-bundle ALL
 )
 
 if(BUILD_TESTS)
-    find_package(Python3 COMPONENTS Interpreter QUIET)
-    if(Python3_Interpreter_FOUND)
-        set(_bundle_test_args --bundle "${_bundle_app}")
-        if(CALIPER_PACKAGE_BUILD)
-            list(APPEND _bundle_test_args --strict-no-build-paths)
-        endif()
-        add_test(
-            NAME caliper_app_bundle
-            COMMAND "${Python3_EXECUTABLE}" "${CMAKE_SOURCE_DIR}/tests/install/test_app_bundle.py" ${_bundle_test_args}
-        )
-        set_tests_properties(caliper_app_bundle PROPERTIES LABELS "cli;packaging" TIMEOUT 0 RESOURCE_LOCK gpu)
-        unset(_bundle_test_args)
+    set(_bundle_test_args --bundle "${_bundle_app}")
+    if(CALIPER_PACKAGE_BUILD)
+        list(APPEND _bundle_test_args --strict-no-build-paths)
     endif()
+    # The help check expands the source pages with the same documentation tools.
+    add_test(
+        NAME caliper_app_bundle
+        COMMAND "${_docs_python}" "${CMAKE_SOURCE_DIR}/tests/install/test_app_bundle.py" ${_bundle_test_args}
+    )
+    set_tests_properties(caliper_app_bundle PROPERTIES LABELS "cli;packaging" TIMEOUT 0 RESOURCE_LOCK gpu)
+    unset(_bundle_test_args)
 endif()
 
 install(DIRECTORY "${CMAKE_BINARY_DIR}/Caliper.app"

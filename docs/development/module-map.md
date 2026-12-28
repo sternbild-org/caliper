@@ -75,6 +75,8 @@ In `src/runtime/live/`, `live_net_control_decode` reads run state, parameters an
 
 The hub in `src/protocol/net/` separates lifecycle, flow control, producer sessions, scene bundles and viewer subscriptions. The wire codec in the same folder handles frames, controls, programs, scenes and timelines. On macOS and Linux, `src/compute/live/live_client.cpp` and `src/compute/live/live_run.cpp` read local sessions. The views in `src/runtime/live/` consume local or network data. The app and Caliper Viewer share the view code.
 
+In `src/runtime/live/`, `live_panel_store.cpp` keeps the panel records and host settings. Separate components own the range, texture, points, numeric samples, audio and linked items. The grid in `live_views.cpp` assigns cells to panels with windows. The target `caliper_live_panels_tests` checks the panel components.
+
 In `src/compute/producer/`, `producer_declarations.inc` checks program and piece declarations. The runtime in `producer_runtime.inc` owns device resources and runs the programs.
 
 The producer C interface and device storage share the element types and rank limit in `src/compute/device/tensor_layout.h`.
@@ -128,6 +130,8 @@ In `src/app/builder/`, `builder_port.h` defines how the pane reads the document 
 `builder_piece_dialog.cpp` keeps the pin, fork name, manifest and source files for the active piece action.
 
 `builder_piece_dialog_draw.cpp` draws the menu and modal dialog. It reports the choice and confirmation before it draws the command result.
+
+`builder_import.cpp` reads file replies and maps each new source to its loader. It keeps all refusals and reports the first one to the pane.
 
 `builder_save.cpp` keeps the copy offer and the pending instrument reply. The pane checks the document before it sends the save command.
 
@@ -238,6 +242,8 @@ The headers in `src/runtime/interface_engine/` separate frame data from the draw
 
 `ui_image_raster` checks the options of source and array images. It converts array values to RGBA pixels.
 
+`ui_source_image_rgba` converts a tensor to RGBA bytes for the texture pool.
+
 `ui_params_library` gives a piece access to frame parameters and records each read.
 
 `ui_cursor_library` keeps the cursor of one VM and combines its writes across slices of one draw.
@@ -258,7 +264,29 @@ The headers in `src/runtime/interface_engine/` separate frame data from the draw
 
 `ui_pick_writes` updates the key spaces of one VM and combines implicit hover writes for each space.
 
-`ui_imgui` coordinates the widgets and draw surfaces of a piece. The backend keeps the last mark until the caller reads it.
+`ui_imgui` coordinates the widgets and draw surfaces of a piece. The backend records the widgets and counts the bytes for each draw.
+
+`ui_imgui_look` supplies the fonts, sizes and colors of a piece from the Caliper App theme.
+
+`ui_imgui_pointer` reads button, wheel and gesture input for the current item. It uses the bounds of the active surface for local coordinates.
+
+`ui_piece_context_scope` saves the three current contexts on the caller’s thread. It restores them when the caller leaves the scope.
+
+`ui_panel_loading` tracks progress and the start time of the current stage. The frame thread saves the values in the panel window.
+
+`ui_piece_frame` keeps the private input, backend and recovery marks for one draw. A suspended draw keeps its source data until the browser resumes it.
+
+`ui_imgui_key_marks` keeps the last mark picks and the key mask transaction for one piece.
+
+`ui_text_layout` checks the text rectangles of one draw for clipping and overlap within the same region.
+
+`ui_piece_body` records the vertex spans of a piece and checks which triangles remain visible after clipping.
+
+`ui_image_texture_pool` retains the images of the displayed frame and the candidate frame until the destination can release them.
+
+`ui_browser_panel_control` draws the Stop or Restart button and checks the display frame for a press. The panel controls the script.
+
+`ui_panel_status` draws panel status and returns the stage of a retained frame. The panel owns its widget records.
 
 `ui_imgui_flow` keeps the layout of rows and columns. The draw and the memory estimate use the same text wrap rule.
 
@@ -318,6 +346,8 @@ Caliper Py lives in `sdk/python/caliper/`. On Linux and macOS, `sdk/python/CMake
 In `sdk/python/src/`, `shared_buffer` exports the slot memory. `snapshot_slots` tracks which slots the core can still read. `snapshot_apply` resolves the range of each panel and submits the data. `render_owner_mac.mm` runs frame tasks and updates the optional `heartbeat_panel`. `embedded_window_mac.mm` handles attachment and events. It uses `glfw_input` for keys and `window_probes_mac.mm` for response times and visibility. `log_ring` retains the latest messages from the core.
 
 `_dataview_request.py` resolves a request against an offer and calculates the payload layout. `_dataview.py` applies the result to tensors and maintains the registry of views.
+
+The module `sdk/python/caliper/_control_calls.py` supplies the public run controls. The package exports the calls. The control state stays in `_controls.py`.
 
 Python modules in `sdk/python/caliper/` split protocol and runtime logic into focused files beside `__init__.py`, `live.py`, and `loader_host.py`. The wire codec splits across `_wire.py`, `_wire_frame.py`, `_wire_messages.py`, `_wire_controls.py`, `_wire_dataview.py`, `_wire_programs.py`, `_wire_recordings.py`, and `_wire_scenes.py`. Controls and interventions split across `_controls.py`, `_controls_types.py`, `_controls_interventions.py`, `_controls_selection.py`, `_intervention_protocol.py`, `_interpret_protocol.py`, and `_ablate.py`. GPU program management splits across `_programs.py`, `_programs_types.py`, `_programs_cadence.py`, `_step_pattern.py`, `_programs_outputs.py`, `_programs_pieces.py`, and `_programs_step.py`. Model hooks and managed runs live in `_watch.py`, `_watch_run.py`, `_managed.py`, and `_adapter.py`. Network and local routes split across `_net.py`, `_net_native.py`, `_net_ring.py`, `_net_controls.py`, `_net_dataview.py`, `_net_programs.py`, `_net_scene.py`, `_ring.py`, `_dataview.py`, `_scene.py`, `_scene_pieces.py`, `_inproc.py`, `_widget.py`, `_assets.py`, `_colors_gen.py`, and `_convert.py`.
 

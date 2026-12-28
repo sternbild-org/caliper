@@ -30,9 +30,6 @@ import re
 import sys
 import tomllib
 
-import yaml
-from markdown.extensions.toc import slugify
-
 HOOK_REL = "docs-theme/hooks/c_reference.py"
 COMMAND_TABLE_REL = "src/core/commands/command_table.json"
 CODES_REGISTRY_REL = "registry/codes.toml"
@@ -148,14 +145,13 @@ def load_c_hook(root: pathlib.Path):
     return module
 
 
-class _MkDocsSafeLoader(yaml.SafeLoader):
-    pass
-
-
-_MkDocsSafeLoader.add_multi_constructor("tag:yaml.org,2002:python/", lambda loader, suffix, node: None)
-
-
 def excluded_docs(root: pathlib.Path) -> set[str]:
+    import yaml
+
+    class _MkDocsSafeLoader(yaml.SafeLoader):
+        pass
+
+    _MkDocsSafeLoader.add_multi_constructor("tag:yaml.org,2002:python/", lambda loader, suffix, node: None)
     mkdocs_path = root / "mkdocs.yml"
     if not mkdocs_path.is_file():
         return set()
@@ -229,6 +225,8 @@ def expand_c_api(root: pathlib.Path, hook, text: str, header_cache: dict) -> str
 
 
 def markdown_anchors(raw: str) -> set[str]:
+    from markdown.extensions.toc import slugify
+
     anchors: set[str] = set()
     seen: set[str] = set()
     for _, line in outside_fences(raw):

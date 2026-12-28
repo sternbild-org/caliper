@@ -26,6 +26,7 @@ Two rules set the reach of the walk entries:
 
 The table gives the entries in the order of the work, with the state of each entry. Most entries run one after the other, and the Runs Beside column names the entries that run side by side. One Name per Concept has two groups of pull requests, and its row has the place of the second group.
 
+<!-- by hand: The plan records the state of work, dependencies and estimates for each entry in the current trajectory. -->
 | # | Entry | Status | Needs First | Runs Beside | Estimate |
 |---|---|---|---|---|---|
 | 1 | [One Reference](#one-reference) | Done, 20 December 2026 | Nothing | | 1 week |
@@ -133,6 +134,7 @@ The rows of a table stand in the order of the work. A component that uses the co
 
 The split of these inputs is complete. Each component of `ui_vector.cpp` and `loop.py` has a test file with its name. The test `test_ui_host_modules.cpp` checks the embedded Luau text. The tests of the other inputs use the same fixtures as before.
 
+<!-- by hand: The file split list records completed work and names the files that each split produced. -->
 | Input | Files Now |
 |---|---|
 | `src/runtime/interface_engine/ui_vm.h` | `ui_vm.h`, `ui_frame.h`, `ui_backend.h` |
@@ -193,20 +195,21 @@ Field Row, Sliders and Range, Area Layout and Table use Flow Layout, directly or
 <!-- by hand: The full source read identifies the components, their owners and their order. -->
 | Component | Files | State It Owns | Thread | Step |
 |---|---|---|---|---|
-| Source Image Conversion | `ui_source_image_rgba` | None | Any | Move |
-| ImGui Look | `ui_imgui_look` | None | Caller | Move |
-| ImGui Pointer Input | `ui_imgui_pointer` | None | Piece | Move |
-| Piece Context Scope | `ui_piece_context_scope` | Saved ImGui, ImPlot and ImPlot3D bindings | Caller | Move |
-| Panel Loading Model | `ui_panel_loading` | Panel progress, stage identity, first stage time and last frame | Frame | Owner First |
-| Panel Status View | `ui_panel_status` | None. The view returns status and widget records to the panel. | Frame | Owner First |
-| Browser Panel Control | `ui_browser_panel_control` | Last control rectangle and its display frame | Frame | Owner First |
-| Image Texture Pool | `ui_image_texture_pool` | Image records, texture pins, source leases, bank, byte count and retirement queue | Frame | Owner First |
-| Piece Body | `ui_piece_body` | Window loan, vertex spans, span start and byte count | Piece | Owner First |
-| Text Layout Report | `ui_text_layout` | Text rectangles and clip regions for one draw | Piece | Owner First |
-| ImGui Key Marks | `ui_imgui_key_marks` | Last mark pick, key-space loan and mask transaction | Piece | Owner First |
+| Source Image Conversion | `ui_source_image_rgba` (done) | None | Any | Move |
+| ImGui Look | `ui_imgui_look` (done) | None | Caller | Move |
+| ImGui Pointer Input | `ui_imgui_pointer` (done) | None | Piece | Move |
+| Piece Context Scope | `ui_piece_context_scope` (done) | Saved ImGui, ImPlot and ImPlot3D bindings | Caller | Move |
+| Panel Loading Model | `ui_panel_loading` (done) | Panel progress, stage identity, first stage time and last frame | Frame | Owner First |
+| Panel Status View | `ui_panel_status` (done) | None. The view returns the status to the panel. | Frame | Owner First |
+| Foreign Review Card | `ui_foreign_review_card` | None. The card returns the approval and its widget record to the panel. | Frame | Owner First |
+| Browser Panel Control | `ui_browser_panel_control` (done) | Last control rectangle and its display frame | Frame | Owner First |
+| Image Texture Pool | `ui_image_texture_pool` (done) | Image records, texture pins, source leases, bank, byte count and retirement queue | Frame | Owner First |
+| Piece Body | `ui_piece_body` (done) | Window loan, vertex spans, span start and byte count | Piece | Owner First |
+| Text Layout Report | `ui_text_layout` (done) | Text rectangles and clip regions for one draw | Piece | Owner First |
+| ImGui Key Marks | `ui_imgui_key_marks` (done) | Last mark pick, key-space loan and mask transaction | Piece | Owner First |
 | Image Widgets | `ui_imgui_images` (done) | None. The row ends two copies of the image button. | Piece | Move |
-| ImGui Backend | `ui_imgui.h`, `ui_imgui_internal.h`, `ui_imgui.cpp`, `test_ui_imgui.cpp` | Backend bindings, disabled style stack, widget records and frame byte accounting | Piece | Owner First |
-| Piece Frame | `ui_piece_frame` | Private frame input, source loans, backend lifetime and recovery state | Frame | Owner First |
+| ImGui Backend | `ui_imgui.h`, `ui_imgui_internal.h`, `ui_imgui.cpp`, `test_ui_imgui.cpp` (done) | Backend bindings, disabled style stack, widget records and frame byte accounting | Piece | Owner First |
+| Piece Frame | `ui_piece_frame` (done) | Private frame input, source loans, backend lifetime and recovery state | Frame | Owner First |
 | Panel Publication | `ui_panel_publication` | Shown and candidate frames, their inputs and effects, staged scans and frame count | Frame | Owner First |
 | Panel Host | `ui_panel_host` | Piece identity and status, provider loan, input router, VM, contexts and browser continuation | Frame | Center |
 
@@ -220,6 +223,7 @@ Piece Frame uses the backend and gives its result to Panel Publication. For a li
 
 **`src/runtime/interface_engine/ui_vm.cpp`**
 
+<!-- by hand: The review of ui_vm.cpp identifies each component, its files, its state and its thread. The rows record work order and progress. -->
 | Component | Files | State It Owns | Thread | Step |
 |---|---|---|---|---|
 | Piece Check | `ui_piece_check` (done) | Luau flags and the analysis mutex | Any, guarded | Move |
@@ -243,9 +247,10 @@ The script `tools/docs/generate_piece_reference.py` reads the colormap names fro
 
 **`src/runtime/interface_engine/ui_canvas_library.cpp`**
 
+<!-- by hand: The review of ui_canvas_library.cpp identifies each component, its files, its state and its thread. The rows record work order and progress. -->
 | Component | Files | State It Owns | Thread | Step |
 |---|---|---|---|---|
-| Checked Script Arguments | `ui_vm_args` | None | Piece | Move |
+| Checked Script Arguments | `ui_vm_args` (done) | None | Piece | Move |
 | Source Table Reader | `ui_source_table` (done) | None | Piece | Move |
 | `theme` Library | `ui_theme_library` (done) | None | Piece | Move |
 | Canvas Path Recorder | `ui_canvas_path` (done) | Recorded path, its bounds and its coordinate space | Piece | Owner First |
@@ -256,10 +261,11 @@ The script `tools/docs/generate_piece_reference.py` reads the colormap names fro
 
 The canvas library is the center of the former `ui_vm_graphics.cpp` input. The scene library uses Budget Guards from the VM.
 
-The graphics and widget libraries share the checks in `ui_vm_args.cpp`. One step of Checked Script Arguments remains. The shared check records a note about the source of a NaN value before it reports the error. Thus an argument of a widget gains the note that an argument of a plot has today. A test gives a NaN value to a widget and reads the note. The change closes [issue 390](https://github.com/sternbild-org/caliper/issues/390).
+The graphics and widget libraries share the checks in `ui_vm_args.cpp`. The shared check records the argument name before it reports a nonfinite number. The test for [issue 390](https://github.com/sternbild-org/caliper/issues/390) passes a NaN value to `ui.dummy` and checks that the source list contains `dummy width`.
 
 **`src/runtime/interface_engine/ui_widgets_library.cpp`**
 
+<!-- by hand: The review of ui_widgets_library.cpp identifies each component, its files, its state and its thread. The rows record work order and progress. -->
 | Component | Files | State It Owns | Thread | Step |
 |---|---|---|---|---|
 | Layout Scopes | `ui_layout_scope` (done) | Depths of tables, tabs, disabled blocks and areas, and the nesting count. The row ends a mutable `thread_local` variable at namespace level. | Piece | Owner First |
@@ -299,6 +305,7 @@ A Linux stream read retains its mapping, claim and admission until destruction, 
 
 This input is in the runtime layer, in the module `live`.
 
+<!-- by hand: The review of ui_scene_host.cpp identifies each component, its files, its state and its thread. The rows record work order and progress. -->
 | Component | Files | State It Owns | Thread | Step |
 |---|---|---|---|---|
 | Source Column Readers | `scene_source_columns` (done) | None | Any | Move |
@@ -316,6 +323,7 @@ This input is in the runtime layer, in the module `live`.
 
 This input is in the runtime layer, in the module `live`.
 
+<!-- by hand: The review of live_views.cpp identifies each component, its files, its state and its thread. The rows record work order and progress. -->
 | Component | Files | State It Owns | Thread | Step |
 |---|---|---|---|---|
 | Panel Grid | `live_panel_grid` | Grid of the panels and the cell of each panel. The row ends a second declaration in `embed_core.h`. | Frame | Move |
@@ -336,6 +344,7 @@ The source file `live_views.cpp` and its header `live_views_state.h` become `liv
 
 This input is in the runtime layer, in the module `live`.
 
+<!-- by hand: The review of live_views_draw.cpp identifies each component, its files, its state and its thread. The rows record work order and progress. -->
 | Component | Files | State It Owns | Thread | Step |
 |---|---|---|---|---|
 | Point Projection and Pick | `live_point_pick` (done) | None | Any | Move |
@@ -380,6 +389,7 @@ The panel payloads, Panel Link, Scene Host and Scene Panel keep their display st
 
 This input is in the runtime layer, in the module `blueprint_runtime`. In the app, the caller is the frame thread.
 
+<!-- by hand: The review of blueprint_offscreen.cpp identifies each component, its files, its state and its thread. The rows record work order and progress. -->
 | Component | Files | State It Owns | Thread | Step |
 |---|---|---|---|---|
 | Source Diagnosis | `blueprint_source_diagnosis` (done) | None | Caller | Move |
@@ -413,6 +423,7 @@ The split follows Platform Conditions. The renderer thread is the desktop frame 
 
 This input is in Caliper C++, which is a header library. Thus a component has a header and a test file, and it has no source file.
 
+<!-- by hand: The review of embed.hpp identifies each component, its files, its state and its thread. The rows record work order and progress. -->
 | Component | Files | State It Owns | Thread | Step |
 |---|---|---|---|---|
 | PNG Encoder | `detail/png.hpp`, `test_png.cpp` (done) | None | Any | Move |
@@ -423,6 +434,7 @@ This input is in Caliper C++, which is a header library. Thus a component has a 
 
 This input is the native module of Caliper Py. The tests of its components are Python tests, such as `test_shared_buffer.py`. The suffix `_mac.mm` marks a source file that calls AppKit.
 
+<!-- by hand: The review of _native.mm identifies each component, its files, its state and its thread. The rows record work order and progress. -->
 | Component | Files | State It Owns | Thread | Step |
 |---|---|---|---|---|
 | DLPack Import | `dlpack_import` (done) | None. The row ends a second copy of the tensor struct in `_producer_common.h`. | Caller | Move |
@@ -441,9 +453,10 @@ This input is the native module of Caliper Py. The tests of its components are P
 
 This input is a module of Caliper Py. A Python component has one module and one test file. The mapping lock guards changes to `SCENES`. Each scene has a `SceneState.lock` for its retained fields. The network reader in `SceneRoute.join` holds the scene lock while it copies references to retained records and registers the subscriber.
 
+<!-- by hand: The review of _scene.py identifies each component, its files, its state and its thread. The rows record work order and progress. -->
 | Component | Files | State It Owns | Thread | Step |
 |---|---|---|---|---|
-| Scene Records | `_scene_records.py`, `test_scene_records.py` | Arrays and values of one record | Caller, then network | Move |
+| Scene Records | `_scene_records.py`, `test_scene_records.py` (done) | Arrays and values of one record | Caller, then network | Move |
 | Scene State | `_scene_state.py`, `test_scene_state.py` (done) | The scene mapping and the retained records, admission sets, sequence and counters of each scene | Caller and network thread | Owner First |
 | Argument Checks | `_scene_checks.py`, `test_scene_checks.py` (done) | None | Caller | Move |
 | Transform Composition | `_scene_compose.py`, `test_scene_compose.py` (done) | None | Caller | Move |
@@ -458,9 +471,10 @@ Each module has a test file. The network tests in `test_net_scene.py`, `test_net
 
 This input is the package module of Caliper Py. After its rows it is the interface of the package and nothing else.
 
+<!-- by hand: The review of __init__.py identifies each component, its files, its state and its thread. The rows record work order and progress. -->
 | Component | Files | State It Owns | Thread | Step |
 |---|---|---|---|---|
-| Run Control Calls | `_control_calls.py`, `test_control_calls.py` | None | Caller. `step` has the training thread. | Move |
+| Run Control Calls | `_control_calls.py`, `test_control_calls.py` (done) | None | Caller. `step` has the training thread. | Move |
 | Route Registry | `_route_registry.py`, `test_route_registry.py` | Routes, window, session, network server, series tap and publisher | Any. Each write holds the lock. | Owner First |
 | Process End | `_process_end.py`, `test_process_end.py` | Handler of `SIGTERM`. It writes a flag of the network server today. | Main | Owner First |
 | Snapshot Dispatch | `_snapshot_dispatch.py`, `test_snapshot_dispatch.py` | None. It writes two records of the network ring today. The row ends two copies of the dispatch loop. | Caller | Owner First |
@@ -484,6 +498,7 @@ No new module takes a name that the package binds as a variable, such as `_route
 
 This input is in the app layer. It is a header with logic, thus its functions get a source file.
 
+<!-- by hand: The review of save_prompt.h identifies each component, its files, its state and its thread. The rows record work order and progress. -->
 | Component | Files | State It Owns | Thread | Step |
 |---|---|---|---|---|
 | Save Prompt View | `save_prompt_view` (done) | None | Frame | Move |
@@ -526,6 +541,7 @@ The screen gives the form its start folder. The form returns a request to open a
 
 **`src/protocol/net/ws.cpp`**
 
+<!-- by hand: The review of ws.cpp identifies each component, its files, its state and its thread. The rows record work order and progress. -->
 | Component | Files | State It Owns | Thread | Step |
 |---|---|---|---|---|
 | WebSocket URL | `ws_url` (done) | None | Any | Move |
@@ -565,6 +581,7 @@ Demo Checkout and Demo Environment each supply one operation for both installati
 
 **`src/app/builder/builder_graph.cpp`**
 
+<!-- by hand: The review of builder_graph.cpp identifies each component, its files, its state and its thread. The rows record work order and progress. -->
 | Component | Files | State It Owns | Thread | Step |
 |---|---|---|---|---|
 | Builder Port | `builder_port` (done) | Default version counter | Caller | Move |
@@ -582,7 +599,7 @@ Demo Checkout and Demo Environment each supply one operation for both installati
 | Piece Commands | `builder_pane_pieces` (done) | Request and result until the dialog takes the result | Frame | Owner First |
 | Piece Dialog | `builder_piece_dialog` (done) | Pin, action, fork name, editable files and manifest | Frame | Owner First |
 | Piece Dialog View | `builder_piece_dialog_draw` (done) | None. The view returns each action to the dialog. | Frame | Owner First |
-| File Import | `builder_import` | Reply, new sources, loader names and refusals | Frame | Owner First |
+| File Import | `builder_import` (done) | Reply, new sources, loader names and refusals | Frame | Owner First |
 | Instrument Save | `builder_save` (done) | Copy offer and pending reply for one document | Frame | Owner First |
 | Text Draft | `builder_draft` (done) | Edit flag, text, validation state, diagnostics and line to show | Frame | Owner First |
 | Panel Bindings | `builder_bindings` (done) | Choices for each panel slot and index | Frame | Owner First |
@@ -611,6 +628,7 @@ The split of this input waits for the Windows work. No Windows-only work is in t
 
 **`src/runtime/renderer/platform/vulkan_renderer_win.cpp`**
 
+<!-- by hand: The review of vulkan_renderer_win.cpp assigns owners and threads to the components. The status records deferred work. -->
 | Component | Files | State It Owns | Thread | Step | Status |
 |---|---|---|---|---|---|
 | Device Messages | `vulkan_messages` | Messages that the log sent | Frame | Move | Later |
@@ -642,6 +660,30 @@ A row names one group of cases of a test input, the component that the group tes
 - **Follow.** The cases test one component that has its own product file. They move to the test file of that component with no change of a case.
 - **Replace.** The cases start the app or drive the scripted interface, and a command-level test of One Command Path takes their place. They stay in the input until that pull request.
 - **Center.** The cases test the module as a whole or span components. They keep the input file or get a file with the name of their subject.
+
+**`src/app/alive/tests/test_alive.cpp`**
+
+<!-- by hand: Each group follows the subject that its cases prove. -->
+| Case Group | Component | Test File | Step |
+|---|---|---|---|
+| Run Heartbeat | Run Heartbeat | `src/runtime/ui/tests/test_run_heartbeat.cpp` | Follow |
+| Evaluation Checkpoints | Freshness Tracker | `test_freshness.cpp` | Follow |
+| View Age and Header Text | Freshness Tracker and View Header Format | `test_view_freshness.cpp` | Center |
+| Panel Freshness Integration | Freshness Tracker, Run Controls, and AliveHost | `test_alive.cpp` | Center |
+| Tab Activity | Tab Activity Tracker | `test_tab_activity.cpp` | Follow |
+| Agent Presence | Agent Presence | `test_agent_presence.cpp` | Follow |
+| Connection Pill | Connection Pill | `test_connection_pill.cpp` | Follow |
+| Launch Log | Launch Log | `test_load_log.cpp` | Follow |
+| View Load Reasons | Reason Line | `test_reason_line.cpp` | Follow |
+| Alive Widgets | Alive UI, Run Heartbeat, and Window Bars | `test_alive_widgets.cpp` | Center |
+| Header Freshness Hook | View Header Format | `src/runtime/blueprint_runtime/tests/test_view_header_format.cpp` | Follow |
+| Host Launch and Connection | AliveHost Frame Wiring | `test_alive_connection.cpp` | Center |
+| Host Attachment | AliveHost Attachment | `test_alive_connection.cpp` | Center |
+| Host Run Step | AliveHost Heartbeat and Session History | `test_alive_session.cpp` | Center |
+| Browser Panel Arrival | AliveHost and Session Window Frames | `test_alive_session.cpp` | Center |
+| Host Tab Observations | AliveHost Tab Bindings and Evaluation Scope | `test_alive_tabs.cpp` | Center |
+| Host Launch Overlay | AliveHost, Launch Log, and Alive UI | `test_alive_widgets.cpp` | Center |
+| Host Launch Ownership | AliveHost Launch Lifecycle | `test_alive_launch.cpp` | Center |
 
 **`src/runtime/interface_engine/tests/test_ui_vector.cpp`**
 
