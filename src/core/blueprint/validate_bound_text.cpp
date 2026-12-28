@@ -31,8 +31,8 @@ bool valid_field_name(const std::string& s) {
 }
 
 // The type of a state variable's value.
-std::string state_value_type(const StateVar& s) {
-    switch (s.type) {
+std::string state_value_type(StateType type) {
+    switch (type) {
         case StateType::number: return "number";
         case StateType::integer: return "integer";
         case StateType::boolean: return "boolean";
@@ -85,8 +85,8 @@ std::optional<Reference> read_place_reference(const AdditionsCheck& c, const nlo
 }
 
 // Checks the target and the field of `r` and gives the type of the value it
-// reads: "number", "integer", "boolean", "text", "pair", "list", "position",
-// "pick", or "" when the type is not known. Reports blueprint.unknown_control,
+// reads: "number", "integer", "boolean", "text", "pair", "list", "pick", or ""
+// when the type is not known. Reports blueprint.unknown_control,
 // blueprint.unknown_state, blueprint.unknown_panel, blueprint.unknown_field and, for a
 // control that holds no value, blueprint.reference_type; *ok is then false.
 std::string reference_value_type(const AdditionsCheck& c, const Reference& r, const std::string& path, bool* ok) {
@@ -127,7 +127,7 @@ std::string reference_value_type(const AdditionsCheck& c, const Reference& r, co
                                                           quote(r.target) + "; only a range state has the fields lo and hi.");
                 return "number";
             }
-            return state_value_type(*s);
+            return state_value_type(s->type);
         }
         case Reference::Kind::selection: {
             const Panel* p = c.blueprint.find_panel(r.target);
@@ -141,13 +141,9 @@ std::string reference_value_type(const AdditionsCheck& c, const Reference& r, co
             }
             if (!r.field) return "pick";
             const std::string& f = *r.field;
-            if (f == "entity" || f == "annotation") return "text";
-            if (f == "index" || f == "row_id" || f == "row" || f == "column" || f == "step") return "integer";
-            if (f == "value" || f == "x" || f == "y" || f == "z") return "number";
-            if (f == "position") return "position";
+            if (const PickField* field = find_pick_field(f)) return state_value_type(field->type);
             return fail(caliper_codes::kBlueprintUnknownField, path + " reads the pick field " + quote(f) +
-                                                  "; the fields are entity, index, row_id, row, column, x, y, z, "
-                                                  "position, value, step and annotation.");
+                                                  "; the fields are " + join(pick_field_names()) + ".");
         }
     }
     return "";
@@ -192,7 +188,7 @@ void check_bound_text(const AdditionsCheck& c, const BoundText& t, const std::st
         const std::string type = reference_value_type(c, r, ep, &ok);
         if (!ok) continue;
         if (!r.fallback.is_null() && (r.fallback.is_object() || r.fallback.is_array()) && type != "pair" &&
-            type != "list" && type != "position")
+            type != "list")
             c.sink.error(caliper_codes::kBlueprintBadReference, ep + ".default must be a number, a text or a boolean.", key_path(ep, "default"));
         types[name] = type;
     }
