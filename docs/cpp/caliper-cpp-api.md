@@ -31,6 +31,7 @@ The table lists the series and default constants from `namespace caliper` in `<c
 
 `DType` names the supported scalar formats, and `Device` tags host or accelerator storage:
 
+<!-- fragment: Use the `caliper` namespace and supply the standard declarations for `uint8_t` and `size_t`. Link the Caliper C++ definitions. -->
 ```cpp
 enum class DType : uint8_t { F32, F16, BF16, I64, I32, U8, U16, U32 };
 size_t dtype_size(DType dt) noexcept;
@@ -73,6 +74,7 @@ struct Device {
 
 Helper methods include `numel()`, `nbytes()`, `empty()`, `ndim()`, and `is_contiguous()`. Three static factories build common views:
 
+<!-- fragment: Include the Caliper C++ header. In a C++ function, supply `ptr`, `mtl_buffer`, `byte_offset`, `dt`, `shape` and `vec`. Pass optional values without the parameter names. -->
 ```cpp
 TensorView::from_cpu(ptr, dt, shape, strides = {}, owner = {});
 TensorView::from_metal(mtl_buffer, byte_offset, dt, shape, strides = {}, owner = {}, to_cpu = {});

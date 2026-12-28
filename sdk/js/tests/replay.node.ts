@@ -314,3 +314,30 @@ test('ReplaySource reports streaming byte progress via onProgress', async () => 
     g.fetch = savedFetch;
   }
 });
+
+test('replay sends no future snapshot on open or after a backward seek', async () => {
+  // Loss starts at zero and gives the timeline a step between the two weight samples.
+  const src = new ReplaySource('sample.calrec', { bytes: makeSampleRecording([5, 10]), initialStep: 'first' });
+  const client: [number, bigint][] = [];
+  const frames: [number, bigint][] = [];
+  src.listen({ onSnapshot: (m) => client.push([src.currentStep, m.stamp![0]]) });
+  src.subscribe('weights');
+  src.connect();
+  await src.ready;
+  assert.equal(src.currentStep, 0);
+  const peer = src.attachFramePeer((frame) => {
+    const m = decode(frame);
+    if (m.type === 'snapshot') frames.push([src.currentStep, m.stamp![0]]);
+  });
+  peer.receive(encode({ type: 'hello', role: 'viewer', capabilities: [] }, PROTOCOL_MINOR_3_2));
+  peer.receive(encode({ type: 'subscribe', sub: 2, view: 'weights', request_id: 1 }, PROTOCOL_MINOR_3_2));
+
+  for (const step of [5, 7, 10, 0, 5]) {
+    src.seekStep(step);
+    assert.equal(src.currentStep, step);
+  }
+  peer.detach();
+  src.close();
+  const expected = [[5, 5n], [7, 5n], [10, 10n], [5, 5n]];
+  assert.deepEqual({ client, frames }, { client: expected, frames: expected });
+});

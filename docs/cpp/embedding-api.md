@@ -18,6 +18,7 @@ An embedder drives the core with five calls and pumps frames from its own event 
 4. `caliper_core_frame` and `caliper_core_event` pump exactly one frame from your loop (a timer, a `CVDisplayLink` or a Win32 message loop) and forward your toolkit input as `CaliperInputEvent` values.
 5. `caliper_core_shutdown` tears everything down in the reverse order of create and clears the one-core-per-process lock. Call it before your process ends, also after a failed attach or load. A process that ends without it keeps the rows of the stores, but the instrument gets no cleanup call and the window layout is not saved.
 
+<!-- fragment: Include `<caliper/embed.h>` in the host program. Supply the native view, canvas width and height, and content scale. Supply a host event loop and a translated `CaliperInputEvent`. -->
 ```c
 CaliperCoreDesc desc = { .struct_size = sizeof desc };
 desc.renderer = CALIPER_RENDERER_DEFAULT;      /* Metal on Apple, Vulkan on Windows */
@@ -100,14 +101,10 @@ The call `caliper_embed_api_version` returns the version of the loaded library:
 
 <!-- c-api calls sdk/c/include/caliper/embed.h caliper_embed_api_version -->
 
-`CALIPER_EMBED_VERSION` is the version of the header that an embedder compiled against. `caliper_embed_api_version()` returns the version of the library that the process loaded, which is the `CALIPER_EMBED_VERSION` of the header the library was built from. An embedder runs on a library of the same major whose minor is at least the minor of the header:
+`CALIPER_EMBED_VERSION` is the version of the header that an embedder compiled against. The loaded library reports the `CALIPER_EMBED_VERSION` from its own header through `caliper_embed_api_version()`. Call `check_embed_version()` before you create a core. The check prints an error to `stderr` and returns `0` for a different major version or an older minor version. If it returns `0`, stop initialization.
 
 ```c
-uint32_t lib = caliper_embed_api_version();
-if ((lib >> 16) != CALIPER_EMBED_VERSION_MAJOR ||
-    ((lib >> 8) & 0xff) < CALIPER_EMBED_VERSION_MINOR) {
-    /* another major, or a library older than this header: do not embed it */
-}
+--8<-- "examples/offscreen_canvas/version.c:check"
 ```
 
 The macros are integer constant expressions, so `#if` can test them. The call needs no core and may run on any thread. `CALIPER_EMBED_HAVE_VIEWS` stays defined as 1 for code that tests for the views. The [`caliper-embed` package](#caliper-embed-package) carries the same version (`2.2.0`).
@@ -223,6 +220,7 @@ An embed host attaches to the live session of a training script with the C calls
 
 Listing sessions works from any thread. The `caliper_core_live_*` calls need an embed core with an attached canvas, and they run on its frame thread:
 
+<!-- fragment: Use a host function with a core that has an attached canvas. Supply a listed session and the producer PID. Replace the stream URL and token. Put the poll and frame calls in the host frame loop. -->
 ```c
 #include <caliper/live.h>
 
@@ -295,6 +293,7 @@ On macOS the install name is `@rpath/libcaliper_embed.dylib`. A program built in
 
 ### Package Linking
 
+<!-- recipe -->
 ```sh
 cmake --install cmake-build-release --prefix <prefix> --component embed
 cp -R examples/embed_host <work>/embed_host
@@ -305,15 +304,14 @@ cmake --build <work>/embed_host-build
 The `CMakeLists.txt` of `examples/embed_host` calls `cmake_minimum_required`, `project`, and `find_package(caliper-embed 2.0 CONFIG REQUIRED)` only when it is the top-level project, as `examples/hello_world` does with Caliper SDK. It links the same target in both builds. The frameworks serve the window code of the embedding program:
 
 ```cmake
-target_link_libraries(embed_host PRIVATE
-    caliper::embed
-    "-framework Cocoa" "-framework QuartzCore" "-framework Metal")
+--8<-- "examples/embed_host/CMakeLists.txt:frameworks"
 ```
 
 ### `embed_host` Offscreen Mode
 
 With `CALIPER_EMBED_OFFSCREEN=1`, `embed_host` runs without a window. `main()` takes this path before it creates an `NSApplication`, a window class or a window, so nothing appears on screen. It creates the core and attaches a `CALIPER_CANVAS_OFFSCREEN` canvas of 1280x800. It loads the instrument named on the command line and pumps frames for `CALIPER_EMBED_EXIT_AFTER` seconds (1 by default). Then it reads the last frame back with `caliper_core_read_pixels`, prints what it did, and exits 0 when the instrument drew, otherwise 1. Both modes check the version of the library first and read the instruments folder from `CALIPER_EMBED_INSTRUMENTS`.
 
+<!-- recipe -->
 ```sh
 CALIPER_EMBED_OFFSCREEN=1 CALIPER_EMBED_INSTRUMENTS=<instruments> \
     <work>/embed_host-build/embed_host ai.caliperapp.hello-world
@@ -363,6 +361,7 @@ The split matters because `libcaliper` is a static library, and its private depe
 
 `CMakePresets.json` has configure, build and test presets named `release-notorch`: binary dir `cmake-build-notorch`, `CMAKE_BUILD_TYPE=Release`, `BUILD_TESTS=ON`, `CALIPER_WITH_TORCH=OFF`, `CALIPER_WGSL_FROM_SOURCE=ON` and `USE_CUDA=OFF`. The Python extension builds against this configuration.
 
+<!-- recipe -->
 ```sh
 cmake --preset release-notorch
 cmake --build --preset release-notorch
@@ -376,6 +375,7 @@ The default `cmake --preset release` configures with torch ON and uses the cache
 
 Run these checks in the torch-free tree `cmake-build-notorch`. Each count must be 0:
 
+<!-- recipe -->
 ```text
 $ nm -gU cmake-build-notorch/libcaliper.a | grep -ci "torch\|c10::\|_ZN2at"
 $ nm -u  cmake-build-notorch/libcaliper.a | grep -ci "torch\|c10\|_ZN2at"
