@@ -194,7 +194,7 @@ protected:
 
     // One view of the table. Its segment arrives after the request for it.
     struct Row {
-        CaliperLiveViewEntry entry;
+        StreamEntry entry;
         bool asked = false;
     };
 
@@ -203,7 +203,7 @@ protected:
     void read_table() {
         const uint64_t g1 = load_acquire(&ctl_->generation);
         if (g1 == gen_seen_ || (g1 & 1)) return;
-        std::vector<CaliperLiveViewEntry> table(ctl_->views, ctl_->views + CALIPER_LIVE_MAX_VIEWS);
+        std::vector<StreamEntry> table(ctl_->views, ctl_->views + CALIPER_LIVE_MAX_VIEWS);
         __atomic_thread_fence(__ATOMIC_ACQUIRE);
         if (__atomic_load_n(&ctl_->generation, __ATOMIC_RELAXED) != g1) return;
         gen_seen_ = g1;
@@ -299,9 +299,9 @@ protected:
         return nullptr;
     }
 
-    bool map_view(const CaliperLiveViewEntry& e, int fd, Mapped* m) {
+    bool map_view(const StreamEntry& e, int fd, Mapped* m) {
         // Check the table before mapping and the immutable layout before use.
-        if (e.struct_size < sizeof(CaliperLiveViewEntry) || !e.view_id) return false;
+        if (e.struct_size < sizeof(StreamEntry) || !e.view_id) return false;
         const bool valid_kind =
             (e.kind >= CALIPER_LIVE_KIND_HEATMAP && e.kind <= CALIPER_LIVE_KIND_HISTOGRAM) ||
             (e.kind == CALIPER_LIVE_KIND_AUDIO && caliper_audio::enabled());

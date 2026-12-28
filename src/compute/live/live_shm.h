@@ -38,6 +38,9 @@
 
 namespace caliper_live {
 
+// A row of the table in the control segment: one stream of the session.
+using StreamEntry = CaliperLiveViewEntry;
+
 // caliper_live_last_error()'s string, one for each thread (one instance for every TU).
 class LiveError {
 public:
