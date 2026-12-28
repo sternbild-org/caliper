@@ -3102,13 +3102,16 @@ summary = """\
     open blueprint, approvals, the compile, refusal and stop of GPU programs, writes of state variables, cursor \
     moves, chat changes, job states and app changes. An approval ID has a requested event and one answer, \
     allowed, denied or cancelled. A cancelled request can name a replacement ID. It answers at once when events \
-    wait, and otherwise holds the call until one comes or timeout_s ends. Pass the cursor of each result to the \
-    next call. Each kind has its own history. The lost count counts those that were dropped before you read them. \
+    wait, and otherwise holds the call until one comes or timeout_s ends. Pass the session and the cursor of each \
+    result to the next call. A cursor with a missing or different session ID gets events.other_session. The field error.session \
+    is the present session. Then read events again without a cursor. Each kind has its own history. The lost count \
+    counts those that were dropped before you read them. \
     Hovers are not events. It changes nothing."""
 args = '''
 {"type": "object", "additionalProperties": false, "required": [],
   "properties": {
-    "cursor": {"type": "integer", "minimum": 0, "default": 0, "description": "The cursor of the previous result; 0, the default, returns the oldest events the app still keeps."},
+    "session": {"type": "string", "description": "The session of the previous result. A cursor needs it."},
+    "cursor": {"type": "integer", "minimum": 0, "description": "The cursor of the previous result. Omit for the oldest events the app still keeps."},
     "job": {"type":"integer","minimum":1,"description":"Positive ID from the command receipt. Omit for all jobs."},
     "snapshot": {"type": "boolean", "description": "Return pending approvals and current job and app states at one cursor. Omit for changes after a cursor."},
     "follow": {"type": "boolean", "description": "Wait until a matching event or session close. This takes precedence over timeout_s. A snapshot always answers immediately."},
@@ -3117,13 +3120,14 @@ args = '''
     "timeout_s": {"type": "number", "minimum": 0, "maximum": 60, "default": 10, "description": "How long to wait for a first event, in seconds, at most 60; 10 when absent, 0 to answer at once."},
     "limit": {"type": "integer", "minimum": 1, "maximum": 256, "default": 64, "description": "The most events returned; 64 when absent."}}}'''
 result = '''
-{"type": "object", "additionalProperties": false, "required": ["events", "cursor", "lost", "more"],
+{"type": "object", "additionalProperties": false, "required": ["session", "events", "cursor", "lost", "more"],
   "properties": {
+    "session": {"type": "string", "description": "The session that the events belong to, to pass to the next call with the cursor."},
     "events": {"type": "array", "items": {"$use": "event"}, "description": "Matching events in sequence order. The limit does not apply to a snapshot or to an answer with the session event, because each must be complete."},
     "cursor": {"type": "integer", "minimum": 0, "description": "The cursor to pass to the next call: past every event this call looked at, matching or not."},
     "lost": {"type": "integer", "minimum": 0, "description": "Number of discarded sequence positions after the cursor through the last eviction of a requested kind. Zero means no history loss."},
     "more": {"type": "boolean", "description": "Whether more matching events wait after cursor, beyond limit."}}}'''
-examples = ['''{"cursor": 0, "kinds": ["pick"], "panels": ["world"], "timeout_s": 30}''']
+examples = ['''{"kinds": ["pick"], "panels": ["world"], "timeout_s": 30}''']
 
 # programs (design/gpu-programs.md)
 [[commands]]

@@ -520,7 +520,7 @@ TEST_CASE("api commands: the viewer token opens the blueprint page and runs its 
             CHECK(last.at("result").at("instruments").size() == 1);
             break;
         }
-        query = {{"job", job}, {"cursor", events.at("cursor")}, {"follow", true}};
+        query = {{"job", job}, {"cursor", events.at("cursor")}, {"session", events.at("session")}, {"follow", true}};
     }
     CHECK_FALSE(as_viewer("events.wait", {{"snapshot", true}}).value().at("ok").get<bool>());
     const auto other = read_response(send_command(port, "instrument.list", json::object(), "api", "", "")).value();
@@ -1115,8 +1115,9 @@ TEST_CASE("api commands: mcp and agent receive IDs before the person decides") {
     CHECK(command(port, "instrument.list", json::object(), "mcp")["result"]["instruments"].size() == 1);
     // Approved in the app, it runs and answers.
     CHECK(app.session->queue().approve(id).get().ok);
-    const json changes = command(port, "events.wait", {{"cursor", snapshot["cursor"]}, {"kinds", {"approval"}},
-                                                        {"follow", true}}, "api")["result"];
+    const json changes = command(port, "events.wait",
+                                 {{"cursor", snapshot["cursor"]}, {"session", snapshot["session"]},
+                                  {"kinds", {"approval"}}, {"follow", true}}, "api")["result"];
     REQUIRE(changes["events"].size() == 1);
     CHECK(changes["events"][0]["approval"] == id);
     CHECK(changes["events"][0]["state"] == "allowed");
@@ -1167,7 +1168,7 @@ TEST_CASE("api commands: each connection reads and cancels only its own jobs and
     caliper_test::follow_command_job(answer, [&](const json& query) { return as(own, "events.wait", query).at("result"); });
     CHECK(answer["result"]["rows"] == json::array({json::array({42})}));
     // A replay of the ring and a snapshot of the record.
-    for (const json& query : {json{{"job", job}, {"cursor", 0}}, json{{"job", job}, {"snapshot", true}}}) {
+    for (const json& query : {json{{"job", job}}, json{{"job", job}, {"snapshot", true}}}) {
         const json mine = as(own, "events.wait", query)["result"]["events"].back();
         CHECK(mine["state"] == "done");
         CHECK(mine["result"] == answer["result"]);
