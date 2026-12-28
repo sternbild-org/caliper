@@ -609,7 +609,7 @@ static inline uint32_t caliper_net_align(uint32_t n) {
  * r8unorm. A buffer of narrow elements holds "element" ("u8" or "u16") and
  * "elements", its exact element count, with stride 4 and count the words,
  * (elements * bytes + 3) / 4. Its section holds exactly count * stride bytes.
- * A version larger than one frame travels as 2 to CALIPER_NET_MAX_PIECES
+ * A version larger than one frame travels as 2 to CALIPER_NET_RESOURCE_MAX_PARTS
  * RESOURCE parts, in order, each with the whole version's keys and the key
  * "split" ({version, part, parts, first}): the sender's counter of versions
  * in parts, this part's number from 0, the number of parts, and the first
