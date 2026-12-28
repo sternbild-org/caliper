@@ -1,3 +1,4 @@
+// Checks CUDA stream handoff and the lifetime of exportable tensor memory.
 #include "../torch_fixture.h"
 static bool cuda_ok() {
     return !caliper_test::force_no_gpu() && torch::cuda::is_available();

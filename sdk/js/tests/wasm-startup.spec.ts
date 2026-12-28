@@ -1,3 +1,4 @@
+// Checks the Canvas 2D fallback when WebGPU fails to start.
 import { expect, test } from '@playwright/test';
 import { LOADER_FILE } from '../wasm.js';
 import { second } from './pages.js';
