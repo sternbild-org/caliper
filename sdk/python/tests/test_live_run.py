@@ -888,6 +888,18 @@ def test_cuda_reader_claims_and_replacement(cuda_session, cuda_device, posix_exe
         assert t.segment("history").claims() == (-1, -1)
 
 
+@pytest.mark.gpu
+def test_a_graph_capture_stays_whole_while_the_publisher_asks_for_a_copy(
+        cuda_session, cuda_device, demand, cuda_capture, held_question):
+    import caliper
+    demand()
+    during = held_question("caliper.publish")
+    assert caliper.points(torch.arange(8.0, device=cuda_device).reshape(4, 2), rate=0)
+    cuda_capture(during)
+    wait_for_publication()
+    assert cuda_session.segment("points").published()[1] == 1
+
+
 def _cuda_producer(pipe, ordinal):
     import caliper
 

@@ -364,6 +364,7 @@ struct HostApi {
     CUresult (*cuDeviceGetName)(char*, int, CUdevice) = nullptr;
     CUresult (*cuStreamGetCtx)(CUstream, CUcontext*) = nullptr;
     CUresult (*cuStreamIsCapturing)(CUstream, int*) = nullptr;
+    CUresult (*cuThreadExchangeStreamCaptureMode)(unsigned int* mode) = nullptr;
     CUresult (*cuStreamSynchronize)(CUstream) = nullptr;
     CUresult (*cuEventCreate)(void**, unsigned) = nullptr;
     CUresult (*cuEventRecord)(void*, CUstream) = nullptr;
