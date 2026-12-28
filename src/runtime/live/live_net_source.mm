@@ -142,6 +142,89 @@ struct Outgoing {
     Json body;                 // Event: detail; ViewRequest: the data view
 };
 
+// The network thread assembles parts outside the source lock.
+// The lock guards the server flag and the complete versions for the frame.
+class NetResourceInbox {
+public:
+    class Parts {
+    public:
+        bool complete(const caliper_net::wire::Resource& part, caliper_net::wire::WholeResource* whole);
+        void reset();
+
+    private:
+        caliper_net::wire::SplitResources resource_parts_;
+        std::atomic<uint64_t> resource_parts_refused_{0};
+    };
+
+    static ReceivedResource receive(const caliper_net::wire::WholeResource& whole);
+
+    void set_available(bool available) { server_resources_ = available; }
+    bool available() const { return server_resources_; }
+    void publish(const std::string& key, ReceivedResource&& out);
+    std::vector<ReceivedResource> take();
+
+private:
+    // Each program can have the maximum number of resources at once.
+    static constexpr size_t kMaxWaitingResources = size_t(CALIPER_NET_MAX_PROGRAMS) * CALIPER_NET_MAX_RESOURCES;
+
+    bool server_resources_ = false;
+    std::map<std::string, std::pair<uint64_t, ReceivedResource>> resources_;
+    uint64_t resource_order_ = 0;
+};
+
+bool NetResourceInbox::Parts::complete(const wire::Resource& part, wire::WholeResource* whole) {
+    std::string err;
+    const wire::SplitResources::Result got = resource_parts_.add(part, whole, &err);
+    if (got != wire::SplitResources::Result::Whole) {
+        if (got == wire::SplitResources::Result::Dropped || got == wire::SplitResources::Result::Refused)
+            resource_parts_refused_.fetch_add(1);
+        return false;
+    }
+    return true;
+}
+
+void NetResourceInbox::Parts::reset() {
+    resource_parts_ = wire::SplitResources();   // a new connection holds no part of a version
+}
+
+ReceivedResource NetResourceInbox::receive(const wire::WholeResource& whole) {
+    const wire::Resource& r = whole.resource;
+    ReceivedResource out;
+    out.program = r.program;
+    out.resource = r.resource;
+    out.step = (int64_t)r.step;   // at most 2^53 - 1 on the wire
+    out.count = r.count;
+    out.stride = r.stride;
+    out.width = r.width.value_or(0);
+    out.height = r.height.value_or(0);
+    out.format = r.format.value_or(std::string());
+    out.elements = r.elements;
+    out.bytes = whole.keep ? whole.keep
+                           : std::make_shared<const std::vector<uint8_t>>(r.data.data, r.data.data + r.data.size);
+    return out;
+}
+
+void NetResourceInbox::publish(const std::string& key, ReceivedResource&& out) {
+    auto it = resources_.find(key);
+    if (it != resources_.end()) {
+        it->second.second = std::move(out);
+    } else if (resources_.size() < kMaxWaitingResources) {
+        resources_.emplace(key, std::make_pair(++resource_order_, std::move(out)));
+    }
+}
+
+std::vector<ReceivedResource> NetResourceInbox::take() {
+    std::vector<std::pair<uint64_t, ReceivedResource>> waiting;
+    waiting.reserve(resources_.size());
+    for (auto& kv : resources_) waiting.push_back(std::move(kv.second));
+    resources_.clear();
+    std::sort(waiting.begin(), waiting.end(), [](const auto& a, const auto& b) { return a.first < b.first; });
+    std::vector<ReceivedResource> out;
+    out.reserve(waiting.size());
+    for (auto& w : waiting) out.push_back(std::move(w.second));
+    return out;
+}
+
 struct SeriesDelta {
     uint64_t start = 0;
     std::vector<float> values;
@@ -536,24 +619,13 @@ public:
     bool takes_pieces() override {
         if (!programs_ready(nullptr)) return false;
         std::lock_guard<std::mutex> g(mu_);
-        return server_resources_ && has_cap(session_caps_, CALIPER_NET_CAP_RESOURCES);
+        return resource_inbox_.available() && has_cap(session_caps_, CALIPER_NET_CAP_RESOURCES);
     }
 
     std::vector<ReceivedResource> take_resources() override {
         std::lock_guard<std::mutex> g(mu_);
-        std::vector<std::pair<uint64_t, ReceivedResource>> waiting;
-        waiting.reserve(resources_.size());
-        for (auto& kv : resources_) waiting.push_back(std::move(kv.second));
-        resources_.clear();
-        std::sort(waiting.begin(), waiting.end(), [](const auto& a, const auto& b) { return a.first < b.first; });
-        std::vector<ReceivedResource> out;
-        out.reserve(waiting.size());
-        for (auto& w : waiting) out.push_back(std::move(w.second));
-        return out;
+        return resource_inbox_.take();
     }
-
-    // The resources of every program, at most: a new resource past it waits for the next take.
-    static constexpr size_t kMaxWaitingResources = size_t(CALIPER_NET_MAX_PROGRAMS) * CALIPER_NET_MAX_RESOURCES;
 
     // A RESOURCE (network thread): its valid bytes are copied out of the frame, and the newest
     // version of each resource waits for the frame thread, in the place of an older one. The parts
@@ -561,13 +633,7 @@ public:
     // version waits; a part that is dropped or refused is counted, and nothing of it is shown.
     void on_resource(const wire::Resource& part) {
         wire::WholeResource whole;
-        std::string err;
-        const wire::SplitResources::Result got = resource_parts_.add(part, &whole, &err);
-        if (got != wire::SplitResources::Result::Whole) {
-            if (got == wire::SplitResources::Result::Dropped || got == wire::SplitResources::Result::Refused)
-                resource_parts_refused_.fetch_add(1);
-            return;
-        }
+        if (!resource_parts_.complete(part, &whole)) return;
         const wire::Resource& r = whole.resource;
         // A scene program's version waits for the piece-form update that names it (network thread).
         if (wire::scene_program_id(r.program)) {
@@ -575,18 +641,7 @@ public:
                                             : std::make_shared<const std::vector<uint8_t>>(r.data.data, r.data.data + r.data.size));
             return;
         }
-        ReceivedResource out;
-        out.program = r.program;
-        out.resource = r.resource;
-        out.step = (int64_t)r.step;   // at most 2^53 - 1 on the wire
-        out.count = r.count;
-        out.stride = r.stride;
-        out.width = r.width.value_or(0);
-        out.height = r.height.value_or(0);
-        out.format = r.format.value_or(std::string());
-        out.elements = r.elements;
-        out.bytes = whole.keep ? whole.keep
-                               : std::make_shared<const std::vector<uint8_t>>(r.data.data, r.data.data + r.data.size);
+        ReceivedResource out = NetResourceInbox::receive(whole);
         if (retention_) {
             std::lock_guard<std::mutex> lock(retention_->mutex);
             if (retention_->resource) {
@@ -596,12 +651,7 @@ public:
         }
         const std::string key = r.program + "/" + r.resource;
         std::lock_guard<std::mutex> g(mu_);
-        auto it = resources_.find(key);
-        if (it != resources_.end()) {
-            it->second.second = std::move(out);
-        } else if (resources_.size() < kMaxWaitingResources) {
-            resources_.emplace(key, std::make_pair(++resource_order_, std::move(out)));
-        }
+        resource_inbox_.publish(key, std::move(out));
     }
 
     std::vector<ProgramAnswer> take_program_answers() override {
@@ -1446,8 +1496,8 @@ private:
         // A hub says whether it forwards them. A producer states its own in the session list, which can change.
         const bool own = w.role == CALIPER_NET_ROLE_PRODUCER;
         server_programs_ = own || has_cap(w.capabilities, CALIPER_NET_CAP_PROGRAMS);
-        server_resources_ = own || has_cap(w.capabilities, CALIPER_NET_CAP_RESOURCES);
-        resource_parts_ = wire::SplitResources();   // a new connection holds no part of a version
+        resource_inbox_.set_available(own || has_cap(w.capabilities, CALIPER_NET_CAP_RESOURCES));
+        resource_parts_.reset();
         scene_inbox_.clear();
         program_fresh_ = true;   // a new connection: the next attachment is a new epoch
         controls_points_fresh_ = true;   // a new connection must not inherit pre-disconnect points
@@ -2233,14 +2283,9 @@ private:
     uint64_t program_epoch_ CALIPER_GUARDED_BY(mu_) = 0;
     std::string program_session_ CALIPER_GUARDED_BY(mu_);
     std::deque<ProgramAnswer> program_answers_ CALIPER_GUARDED_BY(mu_);
-    // 3.2 draft, resources; guarded by mu_: the server announced `resources`, and the newest
-    // received version of each "<program>/<resource>" with the order in which it began to wait.
-    bool server_resources_ CALIPER_GUARDED_BY(mu_) = false;
-    std::map<std::string, std::pair<uint64_t, ReceivedResource>> resources_ CALIPER_GUARDED_BY(mu_);
-    uint64_t resource_order_ CALIPER_GUARDED_BY(mu_) = 0;
-    wire::SplitResources resource_parts_;   // versions in parts being put together (network thread)
+    NetResourceInbox resource_inbox_ CALIPER_GUARDED_BY(mu_);
+    NetResourceInbox::Parts resource_parts_;   // network thread only
     ScenePieceInbox scene_inbox_;           // scene programs' versions until their update (network thread)
-    std::atomic<uint64_t> resource_parts_refused_{0};
     Controls controls_ CALIPER_GUARDED_BY(mu_);
     struct Evaluation {
         uint64_t connection;
