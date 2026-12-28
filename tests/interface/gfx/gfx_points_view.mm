@@ -686,7 +686,7 @@ void gestures(Core& core, const char* name, Result* out) {
     const float rw = a[2] * 0.15f, rh = a[3] * 0.15f;
     drag({{cx - rw, cy - rh}, {cx, cy}, {cx + rw, cy + rh}}, CALIPER_MOD_SHIFT | CALIPER_MOD_ALT);
     drag({{cx - rw, cy}, {cx, cy - rh}, {cx + rw * 1.5f, cy}, {cx, cy + rh * 0.8f}, {cx - rw, cy}}, CALIPER_MOD_SHIFT);
-    out->sel_count = v->sel_count;
+    out->sel_count = v->point_selection.count();
     // The picture with the selection drawn.
     core.frames(2);
     if (caliper_live_views::View* kv = caliper_live_views::find(core.core, name); kv && kv->points && kv->points->scene)

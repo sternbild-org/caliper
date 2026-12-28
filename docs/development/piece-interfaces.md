@@ -1124,6 +1124,7 @@ Guest WebAssembly modules and live C++ plugins run near native speed, but both p
 
 Caliper evaluated four 2-D vector renderers on Apple M5 Max and Emscripten `6.0.13` with `-O3 -fwasm-exceptions`. Each native Metal test rendered a `1600x1200` physical RGBA8 target (`800x600` logical pixels at `2x` scale) with full GPU synchronization per frame. The benchmark scene mixed filled concave stars, stroked Bezier curves, and rotated rectangles and ellipses. Cubic curve strokes tested miter, bevel, and round joins across butt, round, and square caps. WebAssembly deltas measured compiled size above the baseline WebAssembly module.
 
+<!-- by hand: The renderer projects document their builds, backends and text support. The Metal tests and WebAssembly builds in this comparison supply the measurements. -->
 | Dimension | Extended `ImDrawList` (`caliper_ui::VectorSurface`) | ThorVG (`v1.1.4`) | NanoVG (`ce3bf745eb2d`) | Rive C++ Runtime (`9002816d0f81`) |
 |---|---|---|---|---|
 | License and build | Apache-2.0 in-tree over MIT Dear ImGui, CMake (C++17) | MIT, Meson (no CMake) | zlib, Premake4 or manual C | MIT, Premake5 and offline shaders |

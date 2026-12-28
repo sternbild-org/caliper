@@ -24,6 +24,15 @@ import numpy as np
 from caliper import _wire as w
 
 
+async def recv_non_ping(ws):
+    """Answer each PING that precedes the next message the viewer expects."""
+    while True:
+        msg = w.decode(await ws.recv())
+        if type(msg) is not w.Ping:
+            return msg
+        await ws.send(w.encode(w.Pong(msg.nonce)))
+
+
 def wait_for_pending_value(ctl, stopped):
     """Each set wakes the training thread. The caller also signals stop under the same lock."""
     with ctl.cond:
