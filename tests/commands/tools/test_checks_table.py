@@ -111,6 +111,46 @@ runs:
         checks_table.selections(jobs, rows)
         self.assertEqual(rows, {"Probe": {"macOS": {"Build / probe"}}})
 
+    def test_composite_check_needs_both_the_call_and_step_conditions(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            workflow = root / ".github/workflows/build.yml"
+            action = root / ".github/actions/probe/action.yml"
+            workflow.parent.mkdir(parents=True)
+            action.parent.mkdir(parents=True)
+            workflow.write_text("""
+name: Build
+on: push
+jobs:
+  native:
+    strategy:
+      matrix:
+        os: [macos-15, ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: ./.github/actions/probe
+        if: runner.os != 'Windows'
+""")
+            action.write_text("""
+name: Probe
+runs:
+  using: composite
+  steps:
+    - name: Check Headers
+      if: runner.os != 'Linux'
+      run: ./check
+""")
+            jobs = list(workflow_jobs.declarations(root))
+        rows = defaultdict(lambda: defaultdict(set))
+        checks_table.selections(jobs, rows)
+        self.assertEqual(dict(rows["Check Headers"]), {"macOS": {"Build / native"}})
+        table = checks_table.Table(("Check", *checks_table.SYSTEMS), [
+            ("Check Headers", "Build / native", "", "", ""),
+        ], [])
+        _, gap = checks_table.gaps(table, jobs)
+        self.assertEqual(gap[-1], ".github/actions/probe/action.yml  if: runner.os != 'Linux' | "
+                                  ".github/workflows/build.yml  if: runner.os != 'Windows'")
+
     def test_only_direct_commands_select_presets_and_ctest_labels(self):
         step = """sh -c '
 cmake --preset nested

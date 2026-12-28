@@ -136,14 +136,15 @@ def selections(jobs, rows):
     """Use runner conditions before the reach tool follows preset inheritance."""
     platforms = {}
     commands = []
-    for _, _, job, spec, steps in jobs:
+    for path, _, job, spec, steps in jobs:
         if spec.get("if") == "false":
             continue
         hosts = list(runners(spec))
         platforms[job] = {system for system, _ in hosts}
         for step in steps:
-            condition = step.get("if", "")
-            systems = {system for system, fields in hosts if workflow_jobs.permits(condition, fields)}
+            conditions = tuple(workflow_jobs.step_conditions(path, step))
+            systems = {system for system, fields in hosts
+                       if all(workflow_jobs.permits(condition, fields) for _, condition in conditions)}
             for name in step_checks(step):
                 browser = browser_check(name) or step.get("working-directory") == "web/wasm/test"
                 for system in systems:
@@ -213,9 +214,10 @@ def gaps(table, jobs, root=Path(".")):
     commands = []
     for path, _, _, _, steps in jobs:
         for step in steps:
-            condition = step.get("if", "")
-            if "runner.os" in condition or "matrix.os" in condition:
-                quote = f"{path}  if: {condition}"
+            for source, condition in workflow_jobs.step_conditions(path, step):
+                if "runner.os" not in condition and "matrix.os" not in condition:
+                    continue
+                quote = f"{source}  if: {condition}"
                 for name in step_checks(step):
                     conditions[name].add(quote)
                 if "--preset" in step.get("run", ""):

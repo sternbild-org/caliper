@@ -7,6 +7,13 @@ from pathlib import Path
 import yaml
 
 
+def step_conditions(path, step):
+    """Each composite step needs its own condition and those of its callers."""
+    yield from step.get("caller_conditions", ())
+    if condition := step.get("if"):
+        yield step.get("source", path), condition
+
+
 def declarations(root, sources=None):
     """Keep the YAML key 'on' and conditions as text, including in local actions."""
     def load(path):
@@ -14,23 +21,26 @@ def declarations(root, sources=None):
             sources.add(path.relative_to(root))
         return yaml.load(path.read_text(encoding="utf-8"), Loader=yaml.BaseLoader)
 
-    def expand(steps):
+    def expand(steps, path, callers=()):
         for step in steps:
             if step.get("if") == "false":
                 continue
+            step = {**step, "source": path, "caller_conditions": callers}
             action = step.get("uses", "")
             if not action.startswith("./.github/actions/"):
                 yield step
                 continue
-            declaration = load(root / action / "action.yml")
+            source = Path(action) / "action.yml"
+            declaration = load(root / source)
             yield {**step, "action": declaration}
-            yield from expand(declaration["runs"]["steps"])
+            yield from expand(declaration["runs"]["steps"], source, tuple(step_conditions(path, step)))
 
     for path in sorted((root / ".github/workflows").glob("*.y*ml")):
         data = load(path)
+        source = path.relative_to(root)
         for name, job in data["jobs"].items():
-            yield (path.relative_to(root), data.get("on", {}), f'{data["name"]} / {name}',
-                   job, list(expand(job.get("steps", []))))
+            yield (source, data.get("on", {}), f'{data["name"]} / {name}',
+                   job, list(expand(job.get("steps", []), source)))
 
 
 def command(step):
