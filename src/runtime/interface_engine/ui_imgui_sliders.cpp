@@ -98,7 +98,7 @@ std::pair<Value, bool> draw_value(ImGuiUiBackend& ui, ImGuiFieldRow& fields, UiS
 
     const auto draw = [&](ImGuiID track, const char* id, const char* format, ImGuiSliderFlags options) {
         return draw_slider(edits, track, current, [&] {
-            if constexpr (integer)
+            if constexpr (std::is_same_v<Value, int>)
                 return ImGui::SliderInt(id, &current, lo, hi, format, options);
             else
                 return ImGui::SliderScalar(id, ImGuiDataType_Double, &current, &lo, &hi, format, options);
