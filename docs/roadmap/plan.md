@@ -357,8 +357,8 @@ The file `live_views.cpp` also writes the switches and the requests of Numeric P
 <!-- by hand: The full source read proposes these owners and their order. -->
 | Component | Files | State It Owns | Thread | Step |
 |---|---|---|---|---|
-| Control Values | `live_net_control_decode` | None | Any | Move |
-| Selection Mapping | `live_net_selection_map` | None | Any | Move |
+| Control Values | `live_net_control_decode` (done) | None | Any | Move |
+| Selection Mapping | `live_net_selection_map` (done) | None | Any | Move |
 | Outbound Requests | `live_net_outbox` | Queue of outgoing requests and shared control and program request ID | Frame enqueues. Network drains. The queue has a lock and the ID is atomic. | Owner First |
 | Linked Selections | `live_net_selection_state` | Received selections, their version and the published item axes | Network and Frame, guarded | Owner First |
 | Program Mailbox | `live_net_program_mailbox` | Server program flag, attachment epoch, its renewal state and queued program answers | Network and Frame, guarded. The process epoch counter is atomic. | Owner First |
@@ -659,6 +659,68 @@ A row names one group of cases of a test input, the component that the group tes
 | Extreme Inputs | Vector Surface | `test_ui_vector_extremes.cpp` | Center |
 | Surface Flush | Vector Surface | `test_ui_vector_recovery.cpp` | Center |
 
+**`src/app/builder/tests/test_approval_cards.cpp`**
+
+<!-- by hand: Each group follows the subject that its cases prove. -->
+| Case Group | Component | Test File | Step |
+|---|---|---|---|
+| Desktop Decisions | Approval Cards | `test_approval_decisions.cpp` | Center |
+| Permission Notices | Approval Cards | `test_approval_decisions.cpp` | Center |
+| Permission Rule Cards | Approval Cards | `test_approval_decisions.cpp` | Center |
+| Browser Card Model | `page_approval_cards` | `src/runtime/blueprint_runtime/tests/test_page_approval_cards.cpp` | Follow |
+| Refusal Dismissal | Approval Cards | `test_approval_decisions.cpp` | Center |
+| Destructive Review | Approval Cards | `test_approval_review.cpp` | Center |
+| Panel Creation Review | Approval Cards | `test_approval_review.cpp` | Center |
+| Decision File | Approval Cards | `test_approval_decisions.cpp` | Center |
+| Strip Geometry | `approval_strip` | `src/runtime/blueprint_runtime/tests/test_approval_strip.cpp` | Follow |
+| Targeted Approval Text | Approval Cards | `test_approval_review.cpp` | Center |
+| Managed Run Text | `approval_card` | `src/core/session/tests/test_approval_card.cpp` | Follow |
+| Library Launch Review | Approval Cards | `test_approval_review.cpp` | Center |
+| Interpreter Review | Approval Cards | `test_approval_review.cpp` | Center |
+| Interpreter Details | Approval Cards | `test_approval_details.cpp` | Center |
+| Warning Details | Approval Cards | `test_approval_details.cpp` | Center |
+| Glyph Escapes | Approval Cards | `test_approval_details.cpp` | Center |
+
+**`src/runtime/draw/tests/test_draw_runtime.cpp`**
+
+<!-- by hand: Each group follows the subject that its cases prove. -->
+| Case Group | Component | Test File | Step |
+|---|---|---|---|
+| Draw State Uploads | Draw Runtime | `test_draw_passes.cpp` | Center |
+| Recorded Passes | Draw Runtime | `test_draw_passes.cpp` | Center |
+| Resource Versions | Draw Runtime | `test_draw_passes.cpp` | Center |
+| Index Versions | Draw Runtime | `test_draw_passes.cpp` | Center |
+| Draw Initialization | Draw Runtime | `test_draw_programs.cpp` | Center |
+| Draw Pace | Draw Runtime | `test_draw_completion.cpp` | Center |
+| Completion and Stop | Draw Runtime | `test_draw_completion.cpp` | Center |
+| Shown Item Data | Draw Runtime | `test_draw_selection.cpp` | Center |
+| Published Labels | `draw_text` | `test_draw_text.cpp` | Follow |
+| Draw Memory | Draw Runtime | `test_draw_programs.cpp` | Center |
+| Program Declaration | Draw Runtime | `test_draw_programs.cpp` | Center |
+| Host Feed and Events | Draw Runtime | `test_draw_runtime.cpp` | Center |
+| Host Readiness | `draw_host` | `test_draw_host.cpp` | Follow |
+| Key Mask Lifetime | `key_mask` | `test_key_mask.cpp` | Follow |
+| Runtime Selection Passes | Draw Runtime | `test_draw_selection.cpp` | Center |
+| Retained Draw Resources | Draw Runtime | `test_draw_runtime.cpp` | Center |
+
+**`src/app/builder/tests/test_node_editor.cpp`**
+
+<!-- by hand: Each group follows the subject that its cases prove. -->
+| Case Group | Component | Test File | Step |
+|---|---|---|---|
+| Editor Modes | Node Editor | `test_node_editor_navigation.cpp` | Center |
+| Graph Capture | Node Editor | `test_node_editor_navigation.cpp` | Center |
+| Projection and Layout | Node Editor | `test_node_editor_projection.cpp` | Center |
+| Graph Focus | Node Editor | `test_node_editor_navigation.cpp` | Center |
+| Layout Algorithm | `node_editor_layout` | `test_node_editor_layout.cpp` | Follow |
+| Invalid Layout Inputs | Node Editor | `test_node_editor_projection.cpp` | Center |
+| Piece Projection | `node_editor_model` | `test_node_editor_model.cpp` | Follow |
+| Piece Refresh and Canvas Drag | Node Editor | `test_node_editor_projection.cpp` | Center |
+| Edit History | Node Editor | `test_node_editor_edits.cpp` | Center |
+| Graph Editing Input | Node Editor | `test_node_editor_edits.cpp` | Center |
+| Wire Queue | Node Editor | `test_node_editor_edits.cpp` | Center |
+| Corpus Framing | Node Editor | `test_node_editor_projection.cpp` | Center |
+
 ##### Reads That Follow an Item
 
 A read describes one state of a file. Thus the full read of each input comes after the item in its row, and its result then becomes a component table. The file `blueprint_runtime.cpp` had a full read, but the read repeats because Frame Snapshot changes the file.
@@ -702,7 +764,7 @@ The initial survey on 27 December 2026 found 432 code blocks with a language mar
 
 - **A Person Can.** A contributor changes a declared value once, and each page that shows the value follows or fails its check. A reader runs an example of a guide as it stands on the page. A person reads the state of each plan item on the project board.
 - **Source.** Architecture properties 1 and 6.
-- **Done When.** A change of a declared value with no change of its page fails the Docs check, and the message names the page and the value. A broken example fails with its page and line. A pull request that changes a source file that a page names, with no change of that page and no stated reason, fails. The Docs check is a required check and passes on the merge group. Each reference page is generated, or a tool holds its tables against the source. No two source files state the same fact with no generator and no check between them. This page shows no status that a person wrote by hand.
+- **Done When.** A change of a declared value with no change of its page fails the Docs check, and the message names the page and the value. A broken example fails with its page and line. A pull request that changes a source file that a page names, with no change of that page and no stated reason, fails. The Docs check is a required check and passes on the merge group. Each reference page is generated, or a tool holds its tables against the source. The tables of the module map come from the source tree. No two source files state the same fact with no generator and no check between them. This page shows no status that a person wrote by hand.
 - **Pull Requests.** The inventory of item 8 runs beside the work on the pages.
     1. **Docs Check on Each Landing.** Done. The Docs check is mandatory for each pull request and each merge group.
     2. **Generated Reference.** The table tool and the readers for the declared facts are complete. The readers cover the nine reference pages from the initial survey and other pages with declared facts. [Bound Tables](../development/code-conventions.md#bound-tables) gives the rules for each marker and the check. Each reader uses a declaration that the product reads or ships. A reader never infers a value from program behavior.
@@ -720,6 +782,12 @@ The initial survey on 27 December 2026 found 432 code blocks with a language mar
     8. **One Declaration in Code.** Where two source files state the same fact, one of them is its declaration. The other is generated from the declaration, or a check holds it against the declaration, and its text names the declaration. An inventory of these pairs comes first. For each pair it names the two places, the place that the product reads or ships, and what holds the two together today. A pair that an item of [One Command Path](#one-command-path) removes (Generated Command Surfaces, Errors to the Caller, Checked Input) stays with that item, and the inventory only counts it. Example: the data types of a frame section and their sizes stand in `sdk/c/include/caliper/live_net.h` and again in `sdk/python/caliper/_wire_frame.py`.
 
         The inventory also covers 75 tables by hand that need a common declaration. Each reason above a table names the source of the fact. Declare build and test inputs in presets or manifests. Give command options, agent presets and limits a registry entry or a constant at file scope. Declare interface fields, message types and fixture groups in schemas or declaration files. Then bind each table to the declaration that the product uses.
+
+    9. **Generated Module Map.** A tool writes the tables of [Module Map](../development/module-map.md) from the source tree. The folder gives the layer and the module of a file, because the Layout check holds each file in the folder of its module. The files of one module that share one name form a component. The purpose of a component and its contract come from the comment at the top of its header. [Order of a File](../development/source-file-structure.md#order-of-a-file) requires that comment, with the owner of the state and the thread. The purpose of a component has its one place in that comment. Thus [Bound Tables](../development/code-conventions.md#bound-tables) gets one exception to its rule against facts from comments, in the pull request of the tool. The Docs check fails when the page differs from the output of the tool, and when a component has no purpose sentence. Text by hand stays on the page only where it explains what no source states.
+
+        The component tables of the [file split list](#file-split-list) are a second copy of the owner and the thread. When File Splits closes, each table leaves this page after a read confirms that the header comment states both facts. The tool reads no table of this page. It reads the first comment of a file by its position, and Python gives the module docstring through its `ast` module. When item 5 of [Standard Formats and Tools](#standard-formats-and-tools) selects a parser for headers, the tool takes the comment from that parser. The map does not use the CMake file API, because the answer of that interface holds for one platform and one set of options. The map of a module starts when the product rows of that module in the file split list are on `main`.
+
+        On 28 December 2026, the page had 374 lines and eight tables by hand. Of 732 product headers, 592 had a comment in their first three lines.
 
 ### One Command Path
 
@@ -749,7 +817,7 @@ When a behavior gets a command-level test, the same pull request removes its old
     14. **Checked Input.** Each value that enters the product from outside is checked one time, at the place where it enters, against the range that the registry gives for its field. Such a value comes from a manifest, a wire message, a command argument, a file or an environment variable. A value out of range gets a refusal with a registered code, and the code behind the entry point reads the value with no second check. An inventory in the first pull request lists each entry point and each field with no check. A test of each field sends a value out of range and waits for the refusal. The registry holds the fields of each wire message with their types and ranges. It states the JSON fields with the keywords of JSON Schema, in the form of the argument schemas of `registry/commands.toml`. The codecs of the app, Caliper Py and Caliper JS take the fields from it, and the tables of the message reference pages come from it. A measurement on 27 December 2026 found 31 tables of the five message reference pages with no declaration to read, because their fields stand only in these codecs. On 26 December 2026, nine open issues had this cause: [issue 185](https://github.com/sternbild-org/caliper/issues/185), [issue 265](https://github.com/sternbild-org/caliper/issues/265), [issue 279](https://github.com/sternbild-org/caliper/issues/279), [issue 286](https://github.com/sternbild-org/caliper/issues/286), [issue 318](https://github.com/sternbild-org/caliper/issues/318), [issue 414](https://github.com/sternbild-org/caliper/issues/414), [issue 508](https://github.com/sternbild-org/caliper/issues/508), [issue 524](https://github.com/sternbild-org/caliper/issues/524) and [issue 546](https://github.com/sternbild-org/caliper/issues/546).
     15. **Old Test Conversion.** Each test that the earlier pull requests did not reach takes its form under the test design. One pull request holds a group of modules, with separate commits for each module, because each pull request requires a complete hosted run and a merge queue run. Each pull request first judges each case of its modules by the subjects of [Testing](../development/testing.md#subjects-of-tests), removes the cases with no subject and the repeats, and converts the rest. A test of a behavior submits the command of the control to a session with no window. A test that stays in the app activates each control by its name and waits for a published state. Pointer steps stay only in the interface tests whose subject is the input. Each numeric bound of a test gets its source in a comment, or a check of the result itself replaces it. Each test reads its port, its scale and its paths from the product, and the waits of one kind use one helper of the support library. The limit option of the acceptance drivers, the test limit of the Playwright configuration and the wait factor `CALIPER_TEST_TIMEOUT_SCALE` go. Each pull request lowers the counts of the scans.
     16. **Zero Counts and Base Removal.** When all five scan counts reach zero, the last pull request removes the base-commit comparison and reports the new counts on this page.
-    17. **Test Files by Subject.** The [file split list](#file-split-list) gets a part for test inputs, under the same [file shape rule](../development/code-conventions.md#file-shape-unused-code-and-repeated-code) as product files. A row exists only after a full read of its input, and it gives each group of cases one of the three words of that part. A move changes no case. The case names and the assertion counts of each test target are the same before and after the move, on each platform. The test files of a module start when the product rows of that module are on `main`, and one pull request holds one test input.
+    17. **Test Files by Subject.** The [file split list](#file-split-list) gets a part for test inputs, under the same [file shape rule](../development/code-conventions.md#file-shape-unused-code-and-repeated-code) as product files. A row exists only after a full read of its input, and it gives each group of cases one of the three words of that part. A move changes no case. The case names and the assertion counts of each test target are the same before and after the move, on each platform. The test files of a module start when the product rows of that module are on `main`, and one merge commit holds one test input. A pull request holds one input or a group of inputs, because each pull request requires a complete hosted run and a merge queue run.
     18. **Test File and Test Run Counts.** This item waits for a decision of the project owner, and no check fails on either count before that decision. Two counts can show whether the test suite stays current with the code. The first is the count of product source files with no test file under [Test Files](../development/source-file-structure.md#test-files). The second is the count of product definitions that no test runs in a coverage run. When the work reaches this item, a pull request reports both counts on this page. The project owner then decides the form for each count: a check that fails when the count rises, a report with no failure, or nothing. The count of definitions holds product code only, because the diagnostic code of a test runs only when an assertion fails. The Mac coverage run of 27 December 2026 recorded no run for 6,341 of 39,776 definitions. Its table marks 3,387 of them as diagnostic code of test macros. Item 17 of [Enforced Boundaries](#enforced-boundaries) gives each definition of that run its reason first.
 
 ### Standard Formats and Tools
