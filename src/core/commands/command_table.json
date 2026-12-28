@@ -9695,7 +9695,7 @@
                 "type": "null"
               }
             ],
-            "description": "The primitive's data, null with an error, a state or unchanged. Arrays of numbers are objects of dtype (f32 or f64), shape and base64, the little-endian bytes; tables, cells and counts are JSON. series: x_index, steps and lines of binding, row, count, last, x and y. heatmap: source_rows, source_cols, stride_rows, stride_cols and values. image: source_rows, source_cols, stride, channels, float and values. points: three_d, total, stride, x, y, z, color, color_integer and size. histogram: lo, hi, total, outside and counts. table: columns, rows, total_rows and truncated. text: value. ui: series, states, step and ui_piece."
+            "description": "The primitive's data, null with an error, a state or unchanged. Arrays of numbers are objects of dtype (f32 or f64), shape and base64, the little-endian bytes; tables, cells and counts are JSON. series: x_index, x_name, steps and lines of binding, name, row, count, last, x and y. heatmap: source_rows, source_cols, stride_rows, stride_cols and values. image: source_rows, source_cols, stride, channels, float and values. points: three_d, total, stride, x, y, z, color, color_integer and size. histogram: lo, hi, total, outside and counts. table: columns, rows, total_rows and truncated. text: value and optional fields. scene: scene, programs, cursor_info and optional entities. ui: series, tensors, raw_sources, tables, ui_piece, states, step, cursor_info and optional audio_sources, programs and run_state. control: id, kind, title, bind, value, text, enabled, why and optional min and max. all panels: bound_sources and optional cursor."
           },
           "error": {
             "anyOf": [
