@@ -26,6 +26,7 @@ Two rules set the reach of the walk entries:
 
 The table gives the entries in the order of the work, with the state of each entry. Most entries run one after the other, and the Runs Beside column names the entries that run side by side. One Name per Concept has two groups of pull requests, and its row has the place of the second group.
 
+<!-- by hand: The plan records the state of work, dependencies and estimates for each entry in the current trajectory. -->
 | # | Entry | Status | Needs First | Runs Beside | Estimate |
 |---|---|---|---|---|---|
 | 1 | [One Reference](#one-reference) | Done, 20 December 2026 | Nothing | | 1 week |
@@ -133,6 +134,7 @@ The rows of a table stand in the order of the work. A component that uses the co
 
 The split of these inputs is complete. Each component of `ui_vector.cpp` and `loop.py` has a test file with its name. The test `test_ui_host_modules.cpp` checks the embedded Luau text. The tests of the other inputs use the same fixtures as before.
 
+<!-- by hand: The file split list records completed work and names the files that each split produced. -->
 | Input | Files Now |
 |---|---|
 | `src/runtime/interface_engine/ui_vm.h` | `ui_vm.h`, `ui_frame.h`, `ui_backend.h` |
@@ -220,6 +222,7 @@ Piece Frame uses the backend and gives its result to Panel Publication. For a li
 
 **`src/runtime/interface_engine/ui_vm.cpp`**
 
+<!-- by hand: The review of ui_vm.cpp identifies each component, its files, its state and its thread. The rows record work order and progress. -->
 | Component | Files | State It Owns | Thread | Step |
 |---|---|---|---|---|
 | Piece Check | `ui_piece_check` (done) | Luau flags and the analysis mutex | Any, guarded | Move |
@@ -243,6 +246,7 @@ The script `tools/docs/generate_piece_reference.py` reads the colormap names fro
 
 **`src/runtime/interface_engine/ui_canvas_library.cpp`**
 
+<!-- by hand: The review of ui_canvas_library.cpp identifies each component, its files, its state and its thread. The rows record work order and progress. -->
 | Component | Files | State It Owns | Thread | Step |
 |---|---|---|---|---|
 | Checked Script Arguments | `ui_vm_args` | None | Piece | Move |
@@ -260,6 +264,7 @@ The graphics and widget libraries share the checks in `ui_vm_args.cpp`. One step
 
 **`src/runtime/interface_engine/ui_widgets_library.cpp`**
 
+<!-- by hand: The review of ui_widgets_library.cpp identifies each component, its files, its state and its thread. The rows record work order and progress. -->
 | Component | Files | State It Owns | Thread | Step |
 |---|---|---|---|---|
 | Layout Scopes | `ui_layout_scope` (done) | Depths of tables, tabs, disabled blocks and areas, and the nesting count. The row ends a mutable `thread_local` variable at namespace level. | Piece | Owner First |
@@ -299,6 +304,7 @@ A Linux stream read retains its mapping, claim and admission until destruction, 
 
 This input is in the runtime layer, in the module `live`.
 
+<!-- by hand: The review of ui_scene_host.cpp identifies each component, its files, its state and its thread. The rows record work order and progress. -->
 | Component | Files | State It Owns | Thread | Step |
 |---|---|---|---|---|
 | Source Column Readers | `scene_source_columns` (done) | None | Any | Move |
@@ -316,6 +322,7 @@ This input is in the runtime layer, in the module `live`.
 
 This input is in the runtime layer, in the module `live`.
 
+<!-- by hand: The review of live_views.cpp identifies each component, its files, its state and its thread. The rows record work order and progress. -->
 | Component | Files | State It Owns | Thread | Step |
 |---|---|---|---|---|
 | Panel Grid | `live_panel_grid` | Grid of the panels and the cell of each panel. The row ends a second declaration in `embed_core.h`. | Frame | Move |
@@ -336,6 +343,7 @@ The source file `live_views.cpp` and its header `live_views_state.h` become `liv
 
 This input is in the runtime layer, in the module `live`.
 
+<!-- by hand: The review of live_views_draw.cpp identifies each component, its files, its state and its thread. The rows record work order and progress. -->
 | Component | Files | State It Owns | Thread | Step |
 |---|---|---|---|---|
 | Point Projection and Pick | `live_point_pick` (done) | None | Any | Move |
@@ -380,6 +388,7 @@ The panel payloads, Panel Link, Scene Host and Scene Panel keep their display st
 
 This input is in the runtime layer, in the module `blueprint_runtime`. In the app, the caller is the frame thread.
 
+<!-- by hand: The review of blueprint_offscreen.cpp identifies each component, its files, its state and its thread. The rows record work order and progress. -->
 | Component | Files | State It Owns | Thread | Step |
 |---|---|---|---|---|
 | Source Diagnosis | `blueprint_source_diagnosis` (done) | None | Caller | Move |
@@ -413,6 +422,7 @@ The split follows Platform Conditions. The renderer thread is the desktop frame 
 
 This input is in Caliper C++, which is a header library. Thus a component has a header and a test file, and it has no source file.
 
+<!-- by hand: The review of embed.hpp identifies each component, its files, its state and its thread. The rows record work order and progress. -->
 | Component | Files | State It Owns | Thread | Step |
 |---|---|---|---|---|
 | PNG Encoder | `detail/png.hpp`, `test_png.cpp` (done) | None | Any | Move |
@@ -423,6 +433,7 @@ This input is in Caliper C++, which is a header library. Thus a component has a 
 
 This input is the native module of Caliper Py. The tests of its components are Python tests, such as `test_shared_buffer.py`. The suffix `_mac.mm` marks a source file that calls AppKit.
 
+<!-- by hand: The review of _native.mm identifies each component, its files, its state and its thread. The rows record work order and progress. -->
 | Component | Files | State It Owns | Thread | Step |
 |---|---|---|---|---|
 | DLPack Import | `dlpack_import` (done) | None. The row ends a second copy of the tensor struct in `_producer_common.h`. | Caller | Move |
@@ -441,6 +452,7 @@ This input is the native module of Caliper Py. The tests of its components are P
 
 This input is a module of Caliper Py. A Python component has one module and one test file. The mapping lock guards changes to `SCENES`. Each scene has a `SceneState.lock` for its retained fields. The network reader in `SceneRoute.join` holds the scene lock while it copies references to retained records and registers the subscriber.
 
+<!-- by hand: The review of _scene.py identifies each component, its files, its state and its thread. The rows record work order and progress. -->
 | Component | Files | State It Owns | Thread | Step |
 |---|---|---|---|---|
 | Scene Records | `_scene_records.py`, `test_scene_records.py` | Arrays and values of one record | Caller, then network | Move |
@@ -458,6 +470,7 @@ Each module has a test file. The network tests in `test_net_scene.py`, `test_net
 
 This input is the package module of Caliper Py. After its rows it is the interface of the package and nothing else.
 
+<!-- by hand: The review of __init__.py identifies each component, its files, its state and its thread. The rows record work order and progress. -->
 | Component | Files | State It Owns | Thread | Step |
 |---|---|---|---|---|
 | Run Control Calls | `_control_calls.py`, `test_control_calls.py` | None | Caller. `step` has the training thread. | Move |
@@ -484,6 +497,7 @@ No new module takes a name that the package binds as a variable, such as `_route
 
 This input is in the app layer. It is a header with logic, thus its functions get a source file.
 
+<!-- by hand: The review of save_prompt.h identifies each component, its files, its state and its thread. The rows record work order and progress. -->
 | Component | Files | State It Owns | Thread | Step |
 |---|---|---|---|---|
 | Save Prompt View | `save_prompt_view` (done) | None | Frame | Move |
@@ -526,6 +540,7 @@ The screen gives the form its start folder. The form returns a request to open a
 
 **`src/protocol/net/ws.cpp`**
 
+<!-- by hand: The review of ws.cpp identifies each component, its files, its state and its thread. The rows record work order and progress. -->
 | Component | Files | State It Owns | Thread | Step |
 |---|---|---|---|---|
 | WebSocket URL | `ws_url` (done) | None | Any | Move |
@@ -565,6 +580,7 @@ Demo Checkout and Demo Environment each supply one operation for both installati
 
 **`src/app/builder/builder_graph.cpp`**
 
+<!-- by hand: The review of builder_graph.cpp identifies each component, its files, its state and its thread. The rows record work order and progress. -->
 | Component | Files | State It Owns | Thread | Step |
 |---|---|---|---|---|
 | Builder Port | `builder_port` (done) | Default version counter | Caller | Move |
@@ -611,6 +627,7 @@ The split of this input waits for the Windows work. No Windows-only work is in t
 
 **`src/runtime/renderer/platform/vulkan_renderer_win.cpp`**
 
+<!-- by hand: The review of vulkan_renderer_win.cpp assigns owners and threads to the components. The status records deferred work. -->
 | Component | Files | State It Owns | Thread | Step | Status |
 |---|---|---|---|---|---|
 | Device Messages | `vulkan_messages` | Messages that the log sent | Frame | Move | Later |

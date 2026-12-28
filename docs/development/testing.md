@@ -77,6 +77,7 @@ The headless unit and command suites run under ASan, UBSan and TSan on Linux wit
 
 The checks in the table hold the design in CI. The last column links to the Plan entry of each check. [Source Boundaries](ci.md#source-boundaries) lists the checks that run on module tests.
 
+<!-- by hand: The Layout and Boundaries workflows specify the checks. Code Conventions gives the rule for jscpd. The plan assigns each check to an entry. -->
 | Check | Fails When | Plan Entry |
 |---|---|---|
 | Test locations | A test file sits outside the folders in [Test Structure](#test-structure) | [Ordered Layers](../roadmap/plan.md#ordered-layers) |
@@ -345,6 +346,7 @@ Use `ctest --preset release -L '^module$'` for the module suites below. Add `-LE
 
 The device cases have separate entries. The CPU entries exclude the doctest suite `gpu`. The entries `caliper_platform_tests_gpu` and `caliper_audio_wire_tests_gpu` hold the GPU lock. The audio case requires the POSIX live client.
 
+<!-- by hand: This summary groups cases from the module suites, tests/commands, tests/interface and sdk/instrument/tests by subject. tests/install/abi_c_check.c checks the C headers. -->
 | Layer | Coverage |
 |---|---|
 | Manifest | The parser accepts a valid manifest, rejects a missing or malformed field, validates the instrument id and ignores unknown keys. |
@@ -831,6 +833,7 @@ The error names the step and the control. If the page does not have the control,
 
 `open_work()` in `src/app/builder/open_work.h` lists the open work. When the open work of a waiting step changes, the log names the step and the work, for example `press page:run: waits for the open of an instrument`.
 
+<!-- by hand: The function open_work in src/app/builder/open_work.h collects the conditions from AppWork, AppSession, JobsTray and the blueprint page. -->
 | Open Work | Owner |
 |---|---|
 | The job, with its label | The Jobs tray, which shows the jobs of the app and of the session |
