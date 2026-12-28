@@ -33,9 +33,9 @@ Scripts import Caliper Py to publish live tensors, scenes, and run controls. [Ca
 
 Caliper ships Caliper App, Caliper Py, Caliper Web, Caliper C++, and Caliper SDK. [Packages and Dependencies](packages-and-dependencies.md) lists each shipped deliverable, every Python extra, and every pinned external dependency.
 
-## Registries
+## Registry
 
-Caliper records shared versions, epochs, command tables, piece limits, and dependency pins in canonical registry files. [Registries](registries.md) lists each source file, its generated code or documentation targets, and the command that updates them.
+Caliper records shared versions, epochs, command tables, piece limits, and dependency pins in canonical registry files. [Registry](registry.md) lists each source file, its generated code or documentation targets, and the command that updates them.
 
 ## Caliper Net
 
