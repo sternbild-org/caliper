@@ -9,6 +9,7 @@ figure: none
 
 ## Session Lifecycle
 
+<!-- fragment: Use the `caliper` namespace and the declarations for `ConnectionEnd` and `std::optional`. Supply the omitted `Session` members and function definitions from Caliper C++. -->
 ```cpp
 class Session {
 public:

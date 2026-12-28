@@ -1,0 +1,13 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Custom Caliper Page</title>
+  <script type="module" src="http://127.0.0.1:<port>/caliper-view.js"></script>
+</head>
+<body>
+  <caliper-controls src="ws://127.0.0.1:<port>/v3/stream?token=<token>"></caliper-controls>
+  <caliper-view src="ws://127.0.0.1:<port>/v3/stream?token=<token>" view="weights" height="320"></caliper-view>
+  <caliper-view src="ws://127.0.0.1:<port>/v3/stream?token=<token>" view="loss" height="240"></caliper-view>
+</body>
+</html>

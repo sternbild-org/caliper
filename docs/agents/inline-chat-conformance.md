@@ -52,6 +52,7 @@ The suite requires an interpreter with the sidecar dependencies, passed with `--
 
 A model server on this machine, such as Ollama, runs with the offline switch of the agent, thus nothing leaves the machine:
 
+<!-- recipe -->
 ```sh
 caliper-agent-conformance --python <python> --preset ollama --model <model> \
     --server "Ollama <version>" --quantization <quantization> --out <folder>
@@ -61,6 +62,7 @@ A hosted provider costs money, and a remote server receives the fixture data. Th
 
 The key comes from the environment, as for the agent: `ANTHROPIC_API_KEY` for Claude and `CALIPER_MODEL_API_KEY` for other providers. Read it without echo:
 
+<!-- recipe -->
 ```sh
 read -s CALIPER_MODEL_API_KEY && export CALIPER_MODEL_API_KEY
 CALIPER_CONFORMANCE_REAL=1 caliper-agent-conformance --python <python> --preset openrouter --model <model> --real \

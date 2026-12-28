@@ -30,6 +30,7 @@ Caliper AI (`caliper-agent`), which powers ⌘K ([Caliper AI](inline-chat.md#sid
 
 You can also configure Caliper AI manually as a custom agent. It needs a Python interpreter with its dependencies and an Ollama model that supports tool calls. The command line is:
 
+<!-- recipe -->
 ```text
 /usr/bin/env PYTHONPATH=/path/to/caliper/python /path/to/python -P -m caliper.agent --preset ollama --base-url http://127.0.0.1:11434/v1 --model <model>
 ```
@@ -140,40 +141,19 @@ A file over 1 MiB has an error. After the app retains 4096 distinct rules, anoth
 This file lets Claude Code edit panels and lets Caliper MCP clients change one training parameter:
 
 ```json
-{
-  "version": 1,
-  "modes": {"chat": "ask", "mcp": "ask"},
-  "rules": [
-    {"agent": "claude", "command": "panel.patch"},
-    {"agent": "claude", "command": "panel.create"},
-    {"agent": "mcp", "command": "run.set_param:lr"}
-  ]
-}
+--8<-- "examples/documentation/rules/permissions.json"
 ```
 
 This file sets only the mode of the side chat. The `mcp` mode stays Ask, and no rule applies:
 
 ```json
-{"version": 1, "modes": {"chat": "accept_edits"}}
+--8<-- "examples/documentation/modes/permissions.json"
 ```
 
 This script adds one rule, with the macOS path of the app-data folder. It takes the lock that the app takes for its own saves, thus the two writes never mix. It writes a temporary file, which `mkstemp` makes with mode 0600, and then renames that file:
 
 ```python
-import fcntl, json, os, pathlib, tempfile
-
-path = pathlib.Path.home() / "Library/Application Support/Caliper/agent-permissions.json"
-rule = {"agent": "mcp", "command": "run.action:save_checkpoint"}
-with open(f"{path}.lock", "a") as lock:
-    fcntl.flock(lock, fcntl.LOCK_EX)
-    data = json.loads(path.read_text()) if path.exists() else {"version": 1}
-    rules = data.setdefault("rules", [])
-    if rule not in rules:
-        rules.append(rule)
-    fd, tmp = tempfile.mkstemp(dir=path.parent)
-    with os.fdopen(fd, "w") as f:
-        json.dump(data, f, indent=2)
-    os.replace(tmp, path)
+--8<-- "examples/python/add_rule.py:script"
 ```
 
 The rename of a save, by the app or by this script, replaces a symbolic link at the path with a regular file. Thus keep the file itself in the app-data folder, and not a link to a file in another folder.

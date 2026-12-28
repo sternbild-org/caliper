@@ -6,6 +6,7 @@ A scene panel draws entities that Caliper builds from the sources of the bluepri
 
 Each entity is a table in the array `panel.entity` of a scene panel. A panel holds at most 64 entities. A scene panel with at least one entity needs no `scene` slot. When it also binds a live scene, it draws both in one view with one camera.
 
+<!-- fragment: Supply the blueprint, its layout, and the source and output arrays for the terrain entity. -->
 ```toml
 [[panel]]
 id = "world"

@@ -69,6 +69,7 @@ The build script `web/build.mjs` also assembles two HTML pages. The viewer `inde
 
 In a source checkout, rebuild the TypeScript bundles with `tools/package/build_web.py` (requires Node.js and npm) and verify checked-in copies with `--check`:
 
+<!-- recipe -->
 ```sh
 python3 tools/package/build_web.py
 python3 tools/package/build_web.py --check --no-install
@@ -76,6 +77,7 @@ python3 tools/package/build_web.py --check --no-install
 
 Build the WebAssembly views with the pinned Emscripten release, or fetch the CI build into `sdk/python/caliper/_web/`:
 
+<!-- recipe -->
 ```sh
 python3 tools/package/build_wasm.py
 python3 tools/package/fetch_wasm.py

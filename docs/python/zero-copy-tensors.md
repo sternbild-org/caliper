@@ -93,6 +93,7 @@ A local CUDA series uses the CPU path. Caliper detaches the CUDA value, copies i
 
 The sync ladder defines when the renderer can safely read tensor bytes. Two rungs negotiate at run time when the Instrument queries bridge capabilities:
 
+<!-- fragment: Supply the instrument host, its tensor bridge and the LibTorch tensor t. -->
 ```cpp
 uint32_t caps = bridge.caps();                          // caliper.tensor_bridge.v1_1
 auto ct = caliper::adapters::stream_to_tensor(t, caps);

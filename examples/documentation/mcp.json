@@ -1,0 +1,9 @@
+{
+  "mcpServers": {
+    "caliper": {
+      "command": "/absolute/path/to/caliper-mcp",
+      "args": ["--docs", "/absolute/path/to/caliper/cmake-build-release/generated/docs"],
+      "env": {}
+    }
+  }
+}
