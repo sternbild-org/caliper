@@ -245,7 +245,7 @@ The script `tools/docs/generate_piece_reference.py` reads the colormap names fro
 
 | Component | Files | State It Owns | Thread | Step |
 |---|---|---|---|---|
-| Checked Script Arguments | `ui_vm_args` | None | Piece | Move |
+| Checked Script Arguments | `ui_vm_args` (done) | None | Piece | Move |
 | Source Table Reader | `ui_source_table` (done) | None | Piece | Move |
 | `theme` Library | `ui_theme_library` (done) | None | Piece | Move |
 | Canvas Path Recorder | `ui_canvas_path` (done) | Recorded path, its bounds and its coordinate space | Piece | Owner First |
@@ -256,7 +256,7 @@ The script `tools/docs/generate_piece_reference.py` reads the colormap names fro
 
 The canvas library is the center of the former `ui_vm_graphics.cpp` input. The scene library uses Budget Guards from the VM.
 
-The graphics and widget libraries share the checks in `ui_vm_args.cpp`. One step of Checked Script Arguments remains. The shared check records a note about the source of a NaN value before it reports the error. Thus an argument of a widget gains the note that an argument of a plot has today. A test gives a NaN value to a widget and reads the note. The change closes [issue 390](https://github.com/sternbild-org/caliper/issues/390).
+The graphics and widget libraries share the checks in `ui_vm_args.cpp`. The shared check records the argument name before it reports a nonfinite number. The test for [issue 390](https://github.com/sternbild-org/caliper/issues/390) passes a NaN value to `ui.dummy` and checks that the source list contains `dummy width`.
 
 **`src/runtime/interface_engine/ui_widgets_library.cpp`**
 
