@@ -285,7 +285,7 @@ void publish() {
     if (g.core && g.core->live_views)
         for (const auto& v : g.core->live_views->views) {
             if (!v->geo_valid) continue;
-            const double sel = v->kind == CALIPER_LIVE_KIND_POINTS ? (double)v->sel_count
+            const double sel = v->kind == CALIPER_LIVE_KIND_POINTS ? (double)v->point_selection.count()
                                : (v->kind == CALIPER_LIVE_KIND_HEATMAP || v->kind == CALIPER_LIVE_KIND_IMAGE)
                                    ? (double)((v->sel_r1 - v->sel_r0) * (v->sel_c1 - v->sel_c0))
                                    : (double)(v->sel_s1 - v->sel_s0);

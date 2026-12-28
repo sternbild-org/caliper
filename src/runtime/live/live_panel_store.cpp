@@ -357,13 +357,8 @@ bool set_toggle(CaliperCore* core, const char* name, const char* toggle, bool on
 bool set_link(CaliperCore* core, const char* name, const char* axis, std::vector<int64_t> items) {
     View* v = core ? find(core, name) : nullptr;
     if (!v) return false;
-    if (v->link.set(axis, std::move(items)) && v->sel_count) {
-        // The linked selection of the points went; a selection made here stays
-        // until it does.
-        v->selected.clear();
-        v->sel_count = 0;
-        ++v->sel_version;
-    }
+    // Clear the linked selection only when the points lose their link.
+    if (v->link.set(axis, std::move(items))) v->point_selection.clear();
     v->dirty = true;
     return true;
 }
