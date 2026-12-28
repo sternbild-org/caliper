@@ -1,7 +1,7 @@
 // test_cpp_sending.cpp: comprehensive tests for Caliper::Caliper sending
 // (framework isolation, local shm, serve, Hub connect, data views, 3.2 scenes,
 // run controls, selection, refusal, and controller reconnection).
-#define DOCTEST_CONFIG_IMPLEMENT_WITH_MAIN
+#define DOCTEST_CONFIG_IMPLEMENT
 #include "../../../tests/support/test_notice.h"
 #include "sending_support.h"
 #include "../../../tests/support/scoped_env.h"
@@ -222,4 +222,9 @@ TEST_CASE("serve() writes the control link to CALIPER_RUN_LINK_FILE atomically, 
 
     sess.close();
     fs::remove_all(scratch_dir, ec);
+}
+
+int main(int argc, char** argv) {
+    if (const auto result = run_role(argc, argv)) return *result;
+    return doctest::Context(argc, argv).run();
 }

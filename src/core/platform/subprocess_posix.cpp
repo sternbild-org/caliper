@@ -1,22 +1,21 @@
-#include "core/platform/spawn_options.h"
-#include "core/platform/spawn_posix.h"
-#include "protocol/platform/paths.h"
-
-#include "protocol/caliper_codes.gen.h"
-
-#include <chrono>
-#include <cstdlib>
-#include <mutex>
-#include <set>
-#include "core/jobs/job_control.h"
+#include "core/platform/subprocess.h"
 
 #include "core/platform/fd_io.h"
+#include "core/platform/process_control.h"
+#include "core/platform/spawn_options.h"
+#include "core/platform/spawn_posix.h"
+#include "protocol/caliper_codes.gen.h"
+#include "protocol/platform/paths.h"
 
 #include <cerrno>
+#include <chrono>
 #include <csignal>
+#include <cstdlib>
 #include <cstring>
 #include <fcntl.h>
+#include <mutex>
 #include <poll.h>
+#include <set>
 #include <spawn.h>
 #include <sys/stat.h>
 #include <sys/wait.h>
@@ -290,7 +289,7 @@ RunResult run_process(const SpawnOptions& options, const RunLimits& limits) {
     // A close of the write end wakes both poll calls, including a wait
     // after the child closed its output. Only this worker reaps the child.
     struct Interrupt {
-        JobControl* control;
+        ProcessControl* control;
         Process::Impl& im;
         int writer = -1;
 

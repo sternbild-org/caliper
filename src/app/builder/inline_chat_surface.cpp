@@ -250,7 +250,7 @@ bool WidgetSurface::open(const WidgetTarget& target) {
     reset_turn();
     conversation_.clear();
     fresh_session_ = true;
-    enter(agent_.available() ? WidgetState::prompt : WidgetState::unavailable);
+    enter(agent_.available(&error_) ? WidgetState::prompt : WidgetState::unavailable);
     return true;
 }
 
@@ -734,6 +734,11 @@ std::string WidgetSurface::tag() const {
         case WidgetState::conflict: return "CONFLICT";
         case WidgetState::failed: return error_.code == caliper_codes::kAcpAgentExited ? "STOPPED" : "FAILED";
         case WidgetState::preview: return limit_ ? "LIMIT" : (edits_ <= 0 && reply_.empty() ? "NO CHANGE" : "");
+        case WidgetState::unavailable:
+            if (error_.code == caliper_codes::kChatNoApi) return "NO CALIPER API";
+            if (error_.code == caliper_codes::kChatNoApiFile) return "NO API FILE";
+            if (error_.code == caliper_codes::kChatNotSetUp) return "NOT SET UP";
+            return "NO PROVIDER";
         default: return "";
     }
 }
@@ -852,13 +857,11 @@ WidgetLayout layout_widget_surface(const WidgetLayoutInput& in, const WidgetLayo
     L.input = {input_x, L.prompt.y, std::max(0.0f, input_w), m.row};
 
     // The card under the row: tag, reply, diff, actions.
-    const bool any_card = !in.tag.empty() || in.reply || in.diff_lines > 0 || (in.full_diff && in.full_diff_lines > 0) ||
-                          !in.card_actions.empty();
     bool reply = in.reply;
     int diff_lines = in.full_diff ? std::min(in.full_diff_lines, m.max_full_lines)
                                   : std::min(in.diff_lines, m.max_diff_lines);
     auto card_height = [&](bool with_reply, int lines, bool folded) {
-        if (!any_card) return 0.0f;
+        if (in.tag.empty() && !with_reply && lines <= 0 && in.card_actions.empty()) return 0.0f;
         float h = m.gap;
         if (!in.tag.empty()) h += m.line;
         if (with_reply) h += m.line * (float)std::max(1, in.reply_lines);
@@ -883,9 +886,9 @@ WidgetLayout layout_widget_surface(const WidgetLayoutInput& in, const WidgetLayo
     }
     L.band = std::min(band, avail);
 
-    if (any_card) {
+    if (const float card = card_height(reply, diff_lines, folded_for(diff_lines)); card > 0.0f) {
         float y = L.prompt.bottom() + m.gap;
-        L.card = {x0, y, w, card_height(reply, diff_lines, folded_for(diff_lines))};
+        L.card = {x0, y, w, card};
         y += m.gap;
         if (!in.tag.empty()) {
             L.tag = {x0 + m.pad, y, std::max(0.0f, w - 2.0f * m.pad), m.line};
@@ -960,12 +963,14 @@ WidgetLayoutInput widget_layout_input(const WidgetSurface& s, const WidgetRect& 
     in.state = s.state();
     in.refining = s.refining();
     in.status = s.state() == WidgetState::running && !s.progress().empty() ? s.progress() : s.model_label();
-    if (s.state() == WidgetState::unavailable) in.status = "NO PROVIDER";
-    in.tag = s.tag();
+    // The cause that keeps the agent from its start stands in the row.
+    if (s.state() == WidgetState::unavailable) in.status = s.tag();
+    else in.tag = s.tag();
     const bool cardful = s.state() == WidgetState::preview || s.refining() || s.state() == WidgetState::conflict ||
                          s.state() == WidgetState::declined;
     in.reply = (s.state() == WidgetState::preview || s.refining()) ? !s.reply().empty()
                : s.state() == WidgetState::handoff                ? s.handoff() && !s.handoff()->reason.empty()
+               : s.state() == WidgetState::unavailable            ? s.error().code == caliper_codes::kChatNoApiFile
                : s.state() == WidgetState::failed                 ? true
                                                                   : false;
     in.diff_lines = cardful ? (int)s.diff().size() : 0;
@@ -1054,7 +1059,7 @@ bool WidgetSurface::open_at(const std::string& anchor) const {
 
 std::string WidgetSurface::reply_body() const {
     if (state_ == WidgetState::handoff && handoff_) return handoff_->reason;
-    if (state_ == WidgetState::failed) return error_.message;
+    if (state_ == WidgetState::failed || state_ == WidgetState::unavailable) return error_.message;
     return reply_;
 }
 
@@ -1062,14 +1067,17 @@ int WidgetSurface::reply_lines(float card_width, bool row) const {
     // An answer without a change is the card's content: its reply wraps over
     // up to six lines in a panel and four under a row, elided past them, with
     // Text for the whole of it. So does the reply of a turn cut at its limit,
-    // which says that the change is not finished. Otherwise the reply is one
-    // elided line.
+    // which says that the change is not finished, and the cause that keeps
+    // the agent from its start, which holds a path. Otherwise the reply is
+    // one elided line.
     reply_overflow_ = false;
-    if (!look_ || state_ != WidgetState::preview || (edits_ > 0 && !limit_) || reply_.empty()) return 1;
+    const std::string body = reply_body();
+    const bool wraps = state_ == WidgetState::unavailable || (state_ == WidgetState::preview && (edits_ <= 0 || limit_));
+    if (!look_ || !wraps || body.empty()) return 1;
     const BlueprintLook& L = *look_;
     const float w = std::max(40.0f, card_width);
     ImFont* f = L.ui ? L.ui : ImGui::GetFont();
-    const float h = f->CalcTextSizeA(L.small_size, FLT_MAX, w, reply_.c_str(), reply_.c_str() + reply_.size()).y;
+    const float h = f->CalcTextSizeA(L.small_size, FLT_MAX, w, body.c_str(), body.c_str() + body.size()).y;
     const float lh = f->CalcTextSizeA(L.small_size, FLT_MAX, 0.0f, "Ag").y;
     const int need = std::max(1, (int)std::ceil(h / std::max(1.0f, lh) - 0.01f));
     const int most = row ? 4 : 6;
@@ -1085,17 +1093,18 @@ std::string WidgetSurface::elided_reply(float width, int lines) const {
     auto fits = [&](const std::string& t) {
         return f->CalcTextSizeA(L.small_size, FLT_MAX, width, t.c_str(), t.c_str() + t.size()).y <= lh * (float)lines + 0.5f;
     };
-    if (fits(reply_)) return reply_;
+    const std::string body = reply_body();
+    if (fits(body)) return body;
     static const std::string kDots = "\xE2\x80\xA6";
-    size_t lo = 0, hi = reply_.size();
+    size_t lo = 0, hi = body.size();
     while (lo < hi) {   // the longest prefix that fits with the ellipsis
         size_t mid = (lo + hi + 1) / 2;
-        while (mid > 0 && ((unsigned char)reply_[mid] & 0xC0) == 0x80) --mid;
+        while (mid > 0 && ((unsigned char)body[mid] & 0xC0) == 0x80) --mid;
         if (mid <= lo) break;
-        if (fits(trimmed(reply_.substr(0, mid)) + kDots)) lo = mid;
+        if (fits(trimmed(body.substr(0, mid)) + kDots)) lo = mid;
         else hi = mid - 1;
     }
-    return trimmed(reply_.substr(0, lo)) + kDots;
+    return trimmed(body.substr(0, lo)) + kDots;
 }
 
 WidgetLayout WidgetSurface::layout_in(const WidgetRect& panel, float strip, bool row) const {

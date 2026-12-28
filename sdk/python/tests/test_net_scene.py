@@ -40,7 +40,7 @@ from websockets.asyncio.client import connect  # noqa: E402
 
 DEVICES = ["cpu", *ACCELERATORS]
 try:
-    from caliper import _netio  # noqa: F401
+    from caliper import _netio  # noqa: F401  The server fixture uses this probe to select the native scene tests.
     NATIVE = True
 except ImportError:
     NATIVE = False
@@ -408,9 +408,11 @@ def test_max_rate_applies_to_each_entity_part(server, monkeypatch):
     next_item = _net_scene.SubQueue.next_item
 
     def next_at_subscription_time(q, now):
-        if q.view == "pace" and q.sub == 2:
-            now = now_slow
-        return next_item(q, now)
+        if q.view != "pace" or q.sub != 2:
+            return next_item(q, now)
+        # Only the test advances this clock, and then it wakes the sender. With a due time the
+        # network thread would wake without pause and starve the thread of the test.
+        return next_item(q, now_slow)[0], None
 
     monkeypatch.setattr(_net_scene.SubQueue, "next_item", next_at_subscription_time)
     sc = caliper.scene("pace", rate=0)
@@ -561,7 +563,8 @@ def test_remove_ends_watch_before_pump_drains(monkeypatch):
         link = Link(producer, peer="test")
         link.caps = frozenset((w.CAP_SCENES, w.CAP_SCENE_PIECES))
         producer.links.add(link)
-        link.start(producer.capabilities(allow_full_occlusion=False))
+        link.tell(producer.capabilities(allow_full_occlusion=False))
+        link.start()
         producer.pump_once()
 
         link.handle(w.encode(w.Subscribe(1, "gone", 101)))

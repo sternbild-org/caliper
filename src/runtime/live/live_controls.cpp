@@ -613,10 +613,6 @@ void RunControls::update(Source* src, uint64_t now_ns) {
         item_axes_.clear();
         return;
     }
-    const ControlAccess access = src->control_access();
-    if (access.allowed != access_.allowed || access.why != access_.why)
-        log_.push_back(access.allowed ? "controls on" : "controls off: " + access.why);
-    access_ = access;
     // Replies first: each carries the CONTROLS version it arrived after, so a
     // CONTROLS read below confirms only what came after its reply.
     for (const ControlReply& r : src->take_control_replies()) on_reply(r);
@@ -639,6 +635,11 @@ void RunControls::update(Source* src, uint64_t now_ns) {
         locals_.clear();
         log_.push_back("controls gone");
     }
+    // CONTROLS can take the right to control, thus the access is read after it.
+    const ControlAccess access = src->control_access();
+    if (access.allowed != access_.allowed || access.why != access_.why)
+        log_.push_back(access.allowed ? "controls on" : "controls off: " + access.why);
+    access_ = access;
     // A value is confirmed by a CONTROLS that arrived after its `ok`.
     for (auto it = locals_.begin(); it != locals_.end();) {
         Local& l = it->second;

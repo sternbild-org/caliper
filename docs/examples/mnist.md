@@ -139,12 +139,14 @@ Install `caliper[examples]` on [Installation](../introduction/installation.md), 
 
 1. Open **MNIST** from the start screen of Caliper App, or pass `--workspace examples/mnist` and open `Class Separation`:
 
+    <!-- recipe -->
     ```sh
     caliper --workspace examples/mnist
     ```
 
 2. Start the MNIST script with a gradual learning rate and dense probe cadence:
 
+    <!-- recipe -->
     ```sh
     python -m caliper.examples.mnist --mode app --lr 0.1 --probe-every 2 --steps 400 --seed 1
     ```
@@ -157,6 +159,7 @@ Install `caliper[examples]` on [Installation](../introduction/installation.md), 
 
 6. Run the automated acceptance test to verify both UI pieces, step controls, and frame capture:
 
+    <!-- recipe -->
     ```sh
     python tests/acceptance/class_separation_instrument.py
     ```
@@ -197,6 +200,7 @@ Open `instruments/spatial_robustness/spatial_robustness.blueprint.toml` in the M
 
 Start `sdk/python/caliper/examples/mnist.py` in `--mode app`, then open Caliper App with `--workspace examples/mnist` and attach to the run:
 
+<!-- recipe -->
 ```sh
 python -m caliper.examples.mnist --mode app
 caliper --workspace examples/mnist
@@ -244,12 +248,14 @@ Install Caliper Py with `caliper[examples]`. For a desktop viewer, install Calip
 
 Run `python -m caliper.examples.mnist` in `--mode app` to wait for Caliper App to attach:
 
+<!-- recipe -->
 ```sh
 python -m caliper.examples.mnist --mode app
 ```
 
 Start the `caliper` desktop executable, click **Attach Session**, and open the script row. Use `--mode attach` when you want the script to launch Caliper Viewer (`caliper-viewer`) automatically through `caliper.session(auto_launch=True)`. Use `--mode window` for an in-process window or `--mode none` for a headless throughput check. The default is `none` when `CALIPER_RUN_DIR` has a nonempty value and `window` otherwise.
 
+<!-- recipe -->
 ```sh
 python -m caliper.examples.mnist --mode attach --steps 200
 python -m caliper.examples.mnist --mode window
@@ -260,6 +266,7 @@ python -m caliper.examples.mnist --mode none --steps 50
 
 On macOS or Linux, start the local hub with the web assets in the repository.
 
+<!-- recipe -->
 ```sh
 caliper serve --assets sdk/python/caliper/_web
 ```
@@ -272,6 +279,7 @@ The C++ training program in `examples/mnist/train.cpp` (target `mnist_train`) ru
 
 Build `mnist_train` with the `release` preset, which enables `CALIPER_WITH_TORCH=ON`, then select an execution mode. On DGX Spark, use the Torch prefix and headless commands in [Linux Training Build](../development/setup-and-build.md#linux-training-build).
 
+<!-- recipe -->
 ```sh
 cmake --preset release
 cmake --build cmake-build-release --target mnist_train
@@ -286,6 +294,7 @@ cmake --build cmake-build-release --target mnist_train
 
 `--mode connect` sends the run to an active Caliper hub. With `--url -`, the program reads the link of the hub from the first line of standard input. Write the link `url` of the [hub file](../python/stream-links.md#hub-startup) into a private file, and pass that file:
 
+<!-- recipe -->
 ```sh
 ./cmake-build-release/examples/mnist/mnist_train --mode connect --url - < "$LINK_FILE"
 ```
@@ -302,6 +311,7 @@ Open `examples/mnist/train.ipynb` in JupyterLab after you install the `caliper[n
 
 Run `tests/acceptance/agent_instrument.py` to build a live analysis instrument and run a filter ablation through Caliper MCP (`caliper-mcp`):
 
+<!-- recipe -->
 ```sh
 python tests/acceptance/agent_instrument.py
 ```

@@ -27,7 +27,7 @@ Instruments written in C++ render only through ImGui and ImPlot and never issue 
 <!-- by hand: CMakeLists.txt, src/runtime/renderer/CMakeLists.txt and web/wasm/CMakeLists.txt select renderer sources in build rules. -->
 | Backend | Renderer Sources | Update Path | Notes |
 |---|---|---|---|
-| Metal | `metal_renderer_mac.mm` | A compute pass (`f32` with a colormap) or blit (`u8`) reads the MPS `MTLBuffer` in place. | Default on macOS, without CPU staging |
+| Metal | `metal_renderer_mac.mm` | A compute pass (`f32` with a colormap, `u8` with 1 to 3 channels) or blit (`u8` with 4 channels) reads the MPS `MTLBuffer` in place. | Default on macOS, without CPU staging |
 | Vulkan | `vulkan_renderer_win.cpp, linux_vulkan.cpp` | With CUDA interop, a CUDA kernel writes the Vulkan image directly ([Windows Update Ladder](#windows-update-ladder), [Linux Update Paths](#linux-update-paths)). | Default on Windows, and on Linux in a build with Vulkan. See [Platform and Memory](../development/platform-and-memory.md). |
 | WebGPU | `webgpu_renderer.cpp` | A WGSL compute pass applies a colormap to the CPU snapshot and writes the texture. | Caliper JS in the browser only, from `web/wasm` ([WebGPU Backend](#webgpu-backend)) |
 
@@ -113,6 +113,7 @@ Copies include host-to-GPU uploads (staged CPU textures, native or browser CPU p
 
 When `CALIPER_METAL_STATS` is set, the Metal renderer records frame intervals, GPU durations (`GPUStartTime` to `GPUEndTime`), and update counts per path. GPU durations cover texture updates, view draws (`HostRenderer::note_draw_gpu_ms`), and frame passes. Without that variable, the renderer adds no completion handlers and records zero samples. At shutdown it prints one nearest-rank percentile summary beside its copy count, in the same format as `CALIPER_VULKAN_STATS`:
 
+<!-- output: Metal renderer at shutdown. -->
 ```text
 [metal] stats: 364 frames, ms p50 20.10 p99 21.21 max 348.49; updates compute 2 compute-imported 478;
 gpu ms update p50 0.014 p99 0.114 max 0.270 (480), view draw p50 0.119 p99 0.390 max 0.528 (239),

@@ -28,11 +28,13 @@ The TypeScript views inside `sdk/js/views/` draw heatmaps, images, point clouds,
 
 The element reads the kind from the `kind` attribute, the stream entry or the current snapshot. The element supports three modes through its `renderer` attribute:
 
+<!-- BEGIN checked browser renderer -->
 | Mode | Behavior |
 |---|---|
 | `auto` (default) | Tries WebAssembly for one supported view from a URL or replay. It needs an asset base, a loader and a WebGPU adapter. |
 | `wasm` | Uses the same source, asset and view requirements as `auto` but skips the adapter check. |
 | `ts` | Uses Canvas 2D for supported views and displays a notice for scenes. |
+<!-- END checked browser renderer -->
 
 With `renderer="ts"` or several series on one plate, the element selects the TypeScript renderer. It also selects this renderer for a custom source other than a replay or when it gets no WebAssembly handle. After the mount returns a handle, the element waits for readiness. A later failure does not trigger the same fallback.
 
@@ -69,6 +71,7 @@ The build script `web/build.mjs` also assembles two HTML pages. The viewer `inde
 
 In a source checkout, rebuild the TypeScript bundles with `tools/package/build_web.py` (requires Node.js and npm) and verify checked-in copies with `--check`:
 
+<!-- recipe -->
 ```sh
 python3 tools/package/build_web.py
 python3 tools/package/build_web.py --check --no-install
@@ -76,6 +79,7 @@ python3 tools/package/build_web.py --check --no-install
 
 Build the WebAssembly views with the pinned Emscripten release, or fetch the CI build into `sdk/python/caliper/_web/`:
 
+<!-- recipe -->
 ```sh
 python3 tools/package/build_wasm.py
 python3 tools/package/fetch_wasm.py

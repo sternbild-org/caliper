@@ -150,6 +150,7 @@ class Controls(_Msg):
     actions: list = field(default_factory=list)
     stamp: Any = None                            # 3.2 draft: when the state or a value changed
     interventions: dict | None = None            # 3.2 draft: {"points", "active"}
+    control: bool | None = None                  # capability session_control: False while the session refuses control
 
     def to_meta(self):
         meta = {"run": dict(self.run), "params": list(self.params),
@@ -159,6 +160,8 @@ class Controls(_Msg):
             if "points" in iv and iv["points"] is None:
                 del iv["points"]
             meta["interventions"] = iv
+        if self.control is not None:
+            meta["control"] = self.control
         return meta
 
     def to_sections(self):
@@ -177,6 +180,7 @@ class Controls(_Msg):
         c.stamp, _ = _stamp(f, False)                                         # 3.2 draft
         c.interventions = _opt(m, "interventions", _interventions,            # 3.2 draft
                                "{points, active} of intervention points and interventions")
+        c.control = _opt(m, "control", _bool, "a boolean")
         return c
 
 

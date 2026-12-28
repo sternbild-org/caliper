@@ -104,6 +104,7 @@ struct PeerInfo {
     bool control = false;
     bool upstream = false;
     bool audio = false;
+    bool attached = false;
 };
 
 struct SessionImpl : public std::enable_shared_from_this<SessionImpl> {
@@ -120,6 +121,10 @@ struct SessionImpl : public std::enable_shared_from_this<SessionImpl> {
     bool local_attached() const;
     std::string local_session() const;
     std::string local_session_file() const;
+    std::string local_data_dir() const {
+        std::lock_guard<std::mutex> lk(mu_);
+        return local_.data_dir();
+    }
 
     void serve(const ServeOptions& opts);
     void connect(const std::string& hub_url, const ConnectOptions& opts);
@@ -262,6 +267,12 @@ private:
     std::string build_software_json() const;
     std::function<const void*(void*)> mtl_contents_fn() const;
 
+    // Takes the option of serve() or connect(). True when the setting changed.
+    bool set_control_locked(std::optional<bool> control) {
+        const bool before = allow_control_;
+        allow_control_ = control.value_or(before);
+        return allow_control_ != before;
+    }
     void ensure_net_started_locked(int listen_port, const std::string& assets_dir, int max_connections,
                                    size_t series_retain);
     static void pump_loop_entry(std::weak_ptr<SessionImpl> weak);
@@ -317,7 +328,6 @@ private:
     std::string token_;                  // of a connection that watches the run
     std::string control_token_;          // of a connection that can also control it
     bool allow_control_ = true;
-    bool programs_enabled_ = true;
     bool interventions_enabled_ = false;
     std::optional<bool> audio_override_;
     size_t series_retain_ = kSeriesNetworkRetain;

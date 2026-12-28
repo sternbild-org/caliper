@@ -57,9 +57,6 @@ NB_MODULE(_netio, m) {
     m.attr("MAX_CONTROL_FRAMES") = caliper_net::kMaxControlFrames;
     m.attr("MAX_CONTROL_BYTES") = caliper_net::max_control_bytes();
     m.attr("MAX_SCENE_BYTES") = caliper_net::kMaxSceneBytes;
-    m.def("set_watch_capabilities", [](bool on) { NetSender::set_global_watch_capabilities(on); }, nb::arg("on"),
-          "Whether a caliper.watch(model, optimizer) is on, so that a server with controls announces "
-          "programs and interventions to the peers that connect from now on.");
     using R = nb::call_guard<nb::gil_scoped_release>;
     // Bind the shared pointer as an opaque value. The native queue can release its copy
     // on the I/O thread without touching the Python object.
@@ -136,6 +133,7 @@ NB_MODULE(_netio, m) {
         .def("enable_interpretation", &NetSender::enable_interpretation, nb::arg("enabled"), R())
         .def("enable_eval_full_occlude", &NetSender::enable_eval_full_occlude, nb::arg("enabled"), R())
         .def("enable_controls", &NetSender::enable_controls, nb::arg("allow"), R())
+        .def("enable_programs", &NetSender::enable_programs, nb::arg("programs"), nb::arg("interventions"), R())
         .def("enable_audio", &NetSender::enable_audio, nb::arg("enabled"), R())
         .def("begin_data_wait", &NetSender::begin_data_wait, nb::arg("series_ends"), R())
         .def("data_pending", &NetSender::data_pending, nb::arg("ordered") = false, R())

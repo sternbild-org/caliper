@@ -3,11 +3,9 @@
 #include "mnist/attach_rule.hpp"
 #include "protocol/net/hub.h"
 #include "protocol/net/net_sender.h"
-#include <sys/stat.h>
-#include "compute/live/live_shm.h"
-#include <fcntl.h>
-#include <sys/mman.h>
-#include <unistd.h>
+#include "support/live_viewer.h"
+#include "support/other_process.h"
+#include <map>
 
 using Run = caliper::Session;
 
@@ -76,8 +74,7 @@ std::string set_x(caliper_test::TestViewer& viewer, uint32_t request_id, double 
     return reply.status == CALIPER_NET_STATUS_OK ? reply.status : reply.error.find("code")->as_string();
 }
 
-// The error code for a GPU program with a wrong checksum: "forbidden" comes before the check of the program.
-std::string set_program(caliper_test::TestViewer& viewer, uint32_t request_id) {
+wire::Program program_set(uint32_t request_id, std::string sha256) {
     wire::Program program;
     program.request_id = request_id;
     program.op = CALIPER_NET_PROGRAM_SET;
@@ -87,8 +84,13 @@ std::string set_program(caliper_test::TestViewer& viewer, uint32_t request_id) {
     std::string parse_error;
     REQUIRE(Json::parse(declaration.data(), declaration.size(), &program.declaration, &parse_error));
     program.wgsl = "@compute @workgroup_size(1) fn main() {}";
-    program.sha256 = std::string(64, '0');
-    REQUIRE(viewer.send(program));
+    program.sha256 = std::move(sha256);
+    return program;
+}
+
+// The error code for a GPU program with a wrong checksum: "forbidden" comes before the check of the program.
+std::string set_program(caliper_test::TestViewer& viewer, uint32_t request_id) {
+    REQUIRE(viewer.send(program_set(request_id, std::string(64, '0'))));
     wire::Error error;
     REQUIRE(viewer.wait_for<wire::Error>(
         &error, [&](const wire::Error& e) { return e.request_id == std::optional<uint32_t>(request_id); }));
@@ -179,24 +181,16 @@ TEST_CASE("open_local streams heatmaps, strided/typed views, images, points, ser
     hist_opts.rate_hz = 0.0;
     REQUIRE(sess.histogram(caliper::TensorView::from_vector(vals), "hist", hist_opts));
 
-    // Inspect shared memory control block & segments directly
-    const std::string ctl_name = "/" + lo.session + "-ctl";
-    int cfd = shm_open(ctl_name.c_str(), O_RDONLY, 0);
-    REQUIRE(cfd >= 0);
-    void* cp = mmap(nullptr, sizeof(CaliperLiveControl), PROT_READ, MAP_SHARED, cfd, 0);
-    ::close(cfd);
-    REQUIRE(cp != MAP_FAILED);
-    const auto* ctl = static_cast<const CaliperLiveControl*>(cp);
+    // Read the control and the segments as a viewer receives them.
+    std::string why;
+    auto memory = caliper_test::read_session(lo.data_dir, lo.session, &why);
+    REQUIRE_MESSAGE(memory, why);
+    const auto* ctl = memory.control.get();
     CHECK(ctl->magic == CALIPER_LIVE_CTL_MAGIC);
     CHECK(ctl->version == CALIPER_LIVE_PROTOCOL_VERSION);
     CHECK(ctl->client_pid == getpid());
 
-    auto find_entry = [&](const char* name) -> const CaliperLiveViewEntry* {
-        for (const auto& e : ctl->views) {
-            if (e.state == CALIPER_LIVE_ENTRY_ACTIVE && std::strcmp(e.name, name) == 0) return &e;
-        }
-        return nullptr;
-    };
+    auto find_entry = [&](const char* name) { return memory.entry(name); };
 
     const auto* e_hm = find_entry("strided_hm");
     REQUIRE(e_hm != nullptr);
@@ -205,69 +199,54 @@ TEST_CASE("open_local streams heatmaps, strided/typed views, images, points, ser
     CHECK(e_hm->shape[0] == 2);
     CHECK(e_hm->shape[1] == 3);
     {
-        int sfd = shm_open(e_hm->segment, O_RDONLY, 0);
-        REQUIRE(sfd >= 0);
-        struct stat st {};
-        REQUIRE(fstat(sfd, &st) == 0);
-        void* sp = mmap(nullptr, static_cast<size_t>(st.st_size), PROT_READ, MAP_SHARED, sfd, 0);
-        ::close(sfd);
-        REQUIRE(sp != MAP_FAILED);
-        const auto* sh = static_cast<const CaliperLiveSegmentHeader*>(sp);
+        const auto segment = memory.segment(*e_hm);
+        REQUIRE(segment);
+        const auto* sp = static_cast<const uint8_t*>(segment.get());
+        const auto* sh = reinterpret_cast<const CaliperLiveSegmentHeader*>(sp);
         CHECK(sh->magic == CALIPER_LIVE_SEG_MAGIC);
         CHECK(sh->published_slot < CALIPER_LIVE_SLOTS);
         const auto& sl = sh->slot[sh->published_slot];
         CHECK(sl.colormap == CALIPER_NET_COLORMAP_MAGMA);
         const auto* f =
-            reinterpret_cast<const float*>(static_cast<const uint8_t*>(sp) + sh->slot_offset[sh->published_slot]);
+            reinterpret_cast<const float*>(sp + sh->slot_offset[sh->published_slot]);
         CHECK(f[0] == doctest::Approx(1.0f));
         CHECK(f[1] == doctest::Approx(2.0f));
         CHECK(f[2] == doctest::Approx(3.0f));
         CHECK(f[3] == doctest::Approx(4.0f));
         CHECK(f[4] == doctest::Approx(5.0f));
         CHECK(f[5] == doctest::Approx(6.0f));
-        munmap(sp, static_cast<size_t>(st.st_size));
     }
 
     const auto* e_half = find_entry("half_hm");
     REQUIRE(e_half != nullptr);
     {
-        int sfd = shm_open(e_half->segment, O_RDONLY, 0);
-        REQUIRE(sfd >= 0);
-        struct stat st {};
-        REQUIRE(fstat(sfd, &st) == 0);
-        void* sp = mmap(nullptr, static_cast<size_t>(st.st_size), PROT_READ, MAP_SHARED, sfd, 0);
-        ::close(sfd);
-        REQUIRE(sp != MAP_FAILED);
-        const auto* sh = static_cast<const CaliperLiveSegmentHeader*>(sp);
+        const auto segment = memory.segment(*e_half);
+        REQUIRE(segment);
+        const auto* sp = static_cast<const uint8_t*>(segment.get());
+        const auto* sh = reinterpret_cast<const CaliperLiveSegmentHeader*>(sp);
         REQUIRE(sh->published_slot < CALIPER_LIVE_SLOTS);
         const auto* f =
-            reinterpret_cast<const float*>(static_cast<const uint8_t*>(sp) + sh->slot_offset[sh->published_slot]);
+            reinterpret_cast<const float*>(sp + sh->slot_offset[sh->published_slot]);
         CHECK(f[0] == doctest::Approx(1.0f));
         CHECK(f[1] == doctest::Approx(2.0f));
         CHECK(f[2] == doctest::Approx(-1.0f));
         CHECK(f[3] == doctest::Approx(0.5f));
-        munmap(sp, static_cast<size_t>(st.st_size));
     }
 
     const auto* e_ser = find_entry("loss");
     REQUIRE(e_ser != nullptr);
     CHECK(e_ser->kind == CALIPER_LIVE_KIND_SERIES);
     {
-        int sfd = shm_open(e_ser->segment, O_RDONLY, 0);
-        REQUIRE(sfd >= 0);
-        struct stat st {};
-        REQUIRE(fstat(sfd, &st) == 0);
-        void* sp = mmap(nullptr, static_cast<size_t>(st.st_size), PROT_READ, MAP_SHARED, sfd, 0);
-        ::close(sfd);
-        REQUIRE(sp != MAP_FAILED);
-        const auto* sh = static_cast<const CaliperLiveSegmentHeader*>(sp);
+        const auto segment = memory.segment(*e_ser);
+        REQUIRE(segment);
+        const auto* sp = static_cast<const uint8_t*>(segment.get());
+        const auto* sh = reinterpret_cast<const CaliperLiveSegmentHeader*>(sp);
         const auto& sl = sh->slot[0];
         CHECK(sl.series_total == 3);
-        const auto* f = reinterpret_cast<const float*>(static_cast<const uint8_t*>(sp) + sh->slot_offset[0]);
+        const auto* f = reinterpret_cast<const float*>(sp + sh->slot_offset[0]);
         CHECK(f[0] == doctest::Approx(1.5f));
         CHECK(f[1] == doctest::Approx(0.75f));
         CHECK(f[2] == doctest::Approx(0.25f));
-        munmap(sp, static_cast<size_t>(st.st_size));
     }
 
     const auto* e_hist = find_entry("hist");
@@ -284,11 +263,122 @@ TEST_CASE("open_local streams heatmaps, strided/typed views, images, points, ser
     REQUIRE(find_entry("pts"));
     CHECK(find_entry("pts")->view_id != old_id);
 
-    munmap(cp, sizeof(CaliperLiveControl));
     const std::string sfile = sess.local_session_file();
     sess.close_local();
     CHECK_FALSE(sess.local_open());
     CHECK_FALSE(fs::exists(sfile));
+    CHECK(ctl->state == CALIPER_LIVE_SESSION_CLOSED);
+}
+
+// A program that streams one view. Each command shows a second view ('s') or closes the session ('x').
+static int local_program(const char* root, const char* token) {
+    Run session;
+    caliper::LocalOptions lo;
+    lo.session = token;
+    lo.data_dir = root;
+    session.open_local(lo);
+    caliper::ShowOptions now;
+    now.rate_hz = 0.0;
+    float value = 1.5f;
+    const auto view = caliper::TensorView::from_cpu(&value, caliper::DType::F32, {1, 1});
+    if (!session.show(view, "first", now)) return 1;
+    char reply = '!', command;
+    if (!caliper_test::transfer(STDOUT_FILENO, &reply, true)) return 1;
+    while (caliper_test::transfer(STDIN_FILENO, &command, false)) {
+        value = 2.5f;
+        if (command == 's' && !session.show(view, "second", now)) return 1;
+        if (command == 'x') session.close_local();
+        if (!caliper_test::transfer(STDOUT_FILENO, &reply, true)) return 1;
+    }
+    return 0;
+}
+
+static float shown_value(const void* segment) {
+    const auto* header = static_cast<const CaliperLiveSegmentHeader*>(segment);
+    const uint32_t slot = caliper_live::load_acquire(&header->published_slot);
+    REQUIRE(slot < header->slot_count);
+    return *reinterpret_cast<const float*>(static_cast<const uint8_t*>(segment) + header->slot_offset[slot]);
+}
+
+TEST_CASE("open_local: an invalid token is an argument error and makes no file") {
+    const fs::path root = fs::path(CALIPER_CPP_TEST_SCRATCH_DIR) / "local_token_test";
+    std::error_code ec;
+    fs::remove_all(root, ec);
+    caliper::LocalOptions lo;
+    lo.data_dir = root.string();
+    Run run;
+    for (const std::string& token : {std::string("bad/name"), std::string(21, 'a'), std::string("ab\0c", 4)}) {
+        lo.session = token;
+        CHECK_THROWS_AS(run.open_local(lo), std::invalid_argument);
+        CHECK_FALSE(run.local_open());
+    }
+    CHECK_FALSE(fs::exists(root));
+}
+
+TEST_CASE("open_local: a viewer reports a killed program as lost, keeps its frame and frees its token") {
+    const fs::path root = fs::path(CALIPER_CPP_TEST_SCRATCH_DIR) / "local_loss_test";
+    std::error_code ec;
+    fs::remove_all(root, ec);
+    const std::string token = "cpp-loss-" + std::to_string(getpid());
+    const auto files = caliper_live::session_paths(caliper_live::sessions_dir(root.string()), token);
+    caliper_test::OtherProcess program("--local-program", root.string(), token);
+    program.expect_reply();
+    std::string why;
+    auto memory = caliper_test::read_session(root.string(), token, &why);
+    REQUIRE_MESSAGE(memory, why);
+    REQUIRE(memory.entry("first"));
+    const auto frame = memory.segment(*memory.entry("first"));
+    REQUIRE(frame);
+    CHECK(shown_value(frame.get()) == 1.5f);
+
+    caliper::LocalOptions lo;
+    lo.session = token;
+    lo.data_dir = root.string();
+    Run next;
+    CHECK_THROWS_AS(next.open_local(lo), std::runtime_error);
+    CHECK(next.local_session_file().empty());
+
+    // The record goes first, so no part of the report can come from it.
+    REQUIRE(fs::remove(files.record));
+    REQUIRE(kill(program.pid, SIGKILL) == 0);
+    const int status = program.finish();
+    REQUIRE(WIFSIGNALED(status));
+    memory.connection->receive([](uint64_t, int, const std::string&) {});
+    CHECK(memory.connection->ended());
+    CHECK(memory.control->state == CALIPER_LIVE_SESSION_OPEN);   // no close, thus a loss
+    CHECK(shown_value(frame.get()) == 1.5f);
+    // No list ran, and the next program gets the token.
+    REQUIRE_NOTHROW(next.open_local(lo));
+    CHECK(fs::exists(files.record));
+    CHECK(shown_value(frame.get()) == 1.5f);
+    next.close_local();
+    CHECK_FALSE(fs::exists(files.record));
+    CHECK_FALSE(fs::exists(files.token));
+}
+
+TEST_CASE("open_local: a viewer gets a later view and sees a close as a close") {
+    const fs::path root = fs::path(CALIPER_CPP_TEST_SCRATCH_DIR) / "local_close_test";
+    std::error_code ec;
+    fs::remove_all(root, ec);
+    const std::string token = "cpp-close-" + std::to_string(getpid());
+    caliper_test::OtherProcess program("--local-program", root.string(), token);
+    program.expect_reply();
+    std::string why;
+    auto memory = caliper_test::read_session(root.string(), token, &why);
+    REQUIRE_MESSAGE(memory, why);
+    CHECK_FALSE(memory.entry("second"));
+    program.send('s');
+    program.expect_reply();
+    REQUIRE(memory.entry("second"));
+    const auto frame = memory.segment(*memory.entry("second"));
+    REQUIRE(frame);
+    CHECK(shown_value(frame.get()) == 2.5f);
+    program.send('x');
+    program.expect_reply();
+    memory.connection->receive([](uint64_t, int, const std::string&) {});
+    CHECK(memory.connection->ended());
+    CHECK(memory.control->state == CALIPER_LIVE_SESSION_CLOSED);
+    CHECK(shown_value(frame.get()) == 2.5f);
 }
 
 TEST_CASE("mnist_train attach mode starts for any macOS viewer and for a Linux local reader") {
@@ -808,6 +898,69 @@ TEST_CASE("run controls: a new control setting counts for the connections that a
     check(3, !first);
 }
 
+TEST_CASE("run controls: a viewer with session_control learns the control setting of a session") {
+    bool first = false;
+    SUBCASE("a session that refuses control, then allows it") {}
+    SUBCASE("a session that allows control, then refuses it") { first = true; }
+    ControlHub hub;
+    Run session;
+    auto x = session.param("x", 1.0);
+    caliper::ConnectOptions upstream;
+    upstream.control = first;
+    session.connect(hub.url, upstream);
+    caliper::ServeOptions serve;
+    serve.control = first;
+    session.serve(serve);
+
+    const std::vector<std::string> older{CALIPER_NET_CAP_CONTROLS, CALIPER_NET_CAP_TEXT_PARAMS,
+                                         CALIPER_NET_CAP_FINISHED_RUNS};
+    std::vector<std::string> newer = older;
+    newer.push_back(CALIPER_NET_CAP_SESSION_CONTROL);
+    caliper_test::TestViewer hub_newer(newer), hub_older(older), direct_newer(newer), direct_older(older);
+    for (auto* viewer : {&hub_newer, &hub_older}) {
+        REQUIRE(viewer->connect(hub.url));
+        REQUIRE(viewer->wait_for<wire::Sessions>(nullptr, [](const wire::Sessions& s) { return !s.list.empty(); }));
+        wire::Attach attach;
+        attach.session = session.session_id();
+        REQUIRE(viewer->send(attach));
+    }
+    for (auto* viewer : {&direct_newer, &direct_older})
+        REQUIRE(viewer->connect(caliper::detail::control_stream_url(session)));
+
+    // The answer to a parameter that does not exist changes nothing in the run. It arrives after the CONTROLS of
+    // the attachment, and after those of a new setting. A viewer without the capability never gets the key.
+    const std::string answers[] = {CALIPER_NET_ERR_FORBIDDEN, CALIPER_NET_ERR_UNKNOWN_CONTROL};
+    std::map<caliper_test::TestViewer*, std::optional<bool>> key;
+    const auto check = [&](bool allowed) {
+        for (auto* viewer : {&hub_newer, &direct_newer, &hub_older, &direct_older}) {
+            INFO(std::string(allowed ? "allowed" : "refused"), viewer == &hub_newer || viewer == &hub_older ? ", hub" : ", direct link");
+            wire::Control control;
+            control.request_id = 1;
+            control.op = CALIPER_NET_OP_SET;
+            control.name = "absent";
+            control.value = Json(2.0);
+            REQUIRE(viewer->send(control));
+            for (std::optional<wire::ControlReply> reply; !reply;) {
+                caliper_test::ReceivedFrame frame;
+                REQUIRE(viewer->wait_for_any(&frame));
+                if (const auto* controls = std::get_if<wire::Controls>(&frame.msg)) key[viewer] = controls->control;
+                if (const auto* answer = std::get_if<wire::ControlReply>(&frame.msg)) {
+                    reply = *answer;
+                    REQUIRE(reply->error.find("code"));
+                    CHECK(reply->error.find("code")->as_string() == answers[allowed]);
+                }
+            }
+            const bool newer = viewer == &hub_newer || viewer == &direct_newer;
+            REQUIRE(key.count(viewer) == 1);
+            CHECK((key[viewer] == (newer && !allowed ? std::optional<bool>(false) : std::nullopt)));
+        }
+    };
+    check(first);
+    serve.control = !first;
+    session.serve(serve);
+    check(!first);
+}
+
 TEST_CASE("run controls: a call without the control option keeps the setting of the session") {
     ControlHub hub;
     Run session;
@@ -859,6 +1012,46 @@ TEST_CASE("run controls: a call without the programs option keeps the setting of
     REQUIRE(controller.connect(caliper::detail::control_stream_url(session)));
     CHECK(set_program(through_hub, 1) == CALIPER_NET_ERR_UNSUPPORTED);
     CHECK(set_program(controller, 1) == CALIPER_NET_ERR_UNSUPPORTED);
+}
+
+TEST_CASE("run controls: a new programs setting counts for the connections that are open") {
+    ControlHub hub;
+    Run session;
+    auto x = session.param("x", 1.0);
+    session.enable_programs(false);
+    caliper::ServeOptions serve;
+    session.serve(serve);
+    session.connect(hub.url, {});
+    caliper_test::TestViewer through_hub, controller;
+    attach_through_hub(through_hub, hub, session);
+    REQUIRE(controller.connect(caliper::detail::control_stream_url(session)));
+
+    // The hub has the change before the reply to "set", because both leave the session in this order.
+    const auto check = [&](uint32_t request_id, const std::string& answer) {
+        for (auto* viewer : {&through_hub, &controller}) {
+            REQUIRE(set_x(*viewer, request_id, 2.0) == CALIPER_NET_STATUS_OK);
+            REQUIRE(set_program(*viewer, request_id + 1) == answer);
+        }
+    };
+    check(1, CALIPER_NET_ERR_UNSUPPORTED);
+    session.enable_programs(true);
+    check(3, CALIPER_NET_ERR_BAD_REQUEST);   // the check of the checksum, thus the session takes programs
+    // The session states its programs after each start. Its end removes them.
+    const auto unrequested = [](const wire::ProgramState& s) { return !s.request_id; };
+    wire::ProgramState state;
+    REQUIRE(controller.wait_for<wire::ProgramState>(&state, unrequested));
+    CHECK(state.programs.size() == 0);
+    REQUIRE(controller.send(program_set(5, "a896fc385b468ad1df5c8ee8d8470121efa07e464a1c3049c665332cdc297912")));
+    REQUIRE(controller.wait_for<wire::ProgramState>(
+        &state, [](const wire::ProgramState& s) { return s.request_id == std::optional<uint32_t>(5); }));
+    CHECK(state.programs.size() == 1);
+    serve.programs = false;
+    session.serve(serve);
+    check(7, CALIPER_NET_ERR_UNSUPPORTED);
+    session.enable_programs(true);
+    REQUIRE(controller.wait_for<wire::ProgramState>(&state, unrequested));
+    CHECK(state.programs.size() == 0);
+    check(9, CALIPER_NET_ERR_BAD_REQUEST);
 }
 
 TEST_CASE("Scene packs all 3.2 piece primitives and clear removes state") {
@@ -1636,31 +1829,16 @@ TEST_CASE("regression: 0-D scalar and 1-D vector show() work over network and lo
     std::memcpy(got1, snap1.data.data, sizeof(got1));
     for (size_t i = 0; i < 5; ++i) CHECK(got1[i] == doctest::Approx(vec_vals[i]));
 
-    const std::string ctl_name = "/" + lo.session + "-ctl";
-    int cfd = shm_open(ctl_name.c_str(), O_RDONLY, 0);
-    REQUIRE(cfd >= 0);
-    void* cp = mmap(nullptr, sizeof(CaliperLiveControl), PROT_READ, MAP_SHARED, cfd, 0);
-    ::close(cfd);
-    REQUIRE(cp != MAP_FAILED);
-    const auto* ctl = static_cast<const CaliperLiveControl*>(cp);
-    bool saw0 = false, saw1 = false;
-    for (const auto& e : ctl->views) {
-        if (e.state != CALIPER_LIVE_ENTRY_ACTIVE) continue;
-        if (std::strcmp(e.name, "scalar0") == 0) {
-            CHECK(e.ndim == 2);
-            CHECK(e.shape[0] == 1);
-            CHECK(e.shape[1] == 1);
-            saw0 = true;
-        } else if (std::strcmp(e.name, "vec1") == 0) {
-            CHECK(e.ndim == 2);
-            CHECK(e.shape[0] == 1);
-            CHECK(e.shape[1] == 5);
-            saw1 = true;
-        }
-    }
-    CHECK(saw0);
-    CHECK(saw1);
-    munmap(cp, sizeof(CaliperLiveControl));
+    std::string why;
+    auto memory = caliper_test::read_session(lo.data_dir, lo.session, &why);
+    REQUIRE_MESSAGE(memory, why);
+    const auto shape = [&](const char* name) {
+        const auto* e = memory.entry(name);
+        REQUIRE(e);
+        return std::vector<int64_t>(e->shape, e->shape + e->ndim);
+    };
+    CHECK(shape("scalar0") == std::vector<int64_t>{1, 1});
+    CHECK(shape("vec1") == std::vector<int64_t>{1, 5});
     fs::remove_all(scratch_dir, ec);
 
     viewer.close();
@@ -1924,4 +2102,10 @@ TEST_CASE("regression: step() periodically broadcasts run.step and flushes trail
     CHECK(end->initiated_here);
     CHECK(end->sent);
     CHECK(end->unsent_bytes == 0);
+}
+
+std::optional<int> run_role(int argc, char** argv) {
+    caliper_test::test_program = argv[0];
+    if (argc == 4 && std::strcmp(argv[1], "--local-program") == 0) return local_program(argv[2], argv[3]);
+    return std::nullopt;
 }
