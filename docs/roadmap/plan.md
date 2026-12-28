@@ -39,7 +39,7 @@ The table gives the entries in the order of the work, with the state of each ent
 | 9 | [Ask and Approve](#ask-and-approve) | Not started | Control from Any Window | | 1 week |
 | 10 | [Keep and Reuse](#keep-and-reuse) | Not started | Ask and Approve | | 1 week for the saved instruments. The run store has no estimate before the proof of its first item. |
 | 11 | [Remote Run](#remote-run) | Not started | Enforced Boundaries. The final check also needs Control from Any Window. | One Command Path, One Name per Concept | 2 weeks |
-| 12 | [Open a Running Model](#open-a-running-model) | Not started | All other entries | | 1 week |
+| 12 | [Open a Running Model](#open-a-running-model) | In progress | All other entries | | 1 week |
 
 Each value in the Estimate column is an estimate, not a date. Ordered Layers, Enforced Boundaries, One Command Path and One Name per Concept take 17 weeks in sequence, and about 16 weeks with the overlap (estimate). Thus the trajectory takes about 23 to 24 weeks from the start (estimate). One Place per Fact runs beside these entries, and it has no estimate yet.
 
@@ -96,7 +96,7 @@ Each module gets one test target, and the shared test executable `caliper_tests`
 
         The split of a file starts when no branch that waits changes that file. Thus the inputs with no such branch start now. The Luau text of `ui_host_modules.cpp`, `ui_defs.h` and `ui_audio_defs.h` went first, as the worked example of Source File Structure. It is in `.luau` files now, and `test_ui_host_modules.cpp` runs the strict check of a piece on each file. The input `ui_vector.cpp` was the first one with an owner change, and its pull request brought the thread role helper. The read of an input can start before its split, because a read and its rows change no product file.
 
-        On 24 December 2026 the list has 49 inputs. Eight inputs are done, 19 have a component table, 17 wait for a read and five stay whole. The component tables hold 201 rows.
+        On 28 December 2026 the list has 51 inputs. Twelve inputs are done, 23 have a component table, 11 wait for a read and five stay whole. The component tables hold 234 rows.
 
         Source File Structure names only tools that exist on `main`. These changes bring the other tools, and each change adds its tool to that page:
 
@@ -152,10 +152,11 @@ The read of `ui_vector.cpp` named seven components. One of them, the draw list c
 
 The mark (done) identifies a complete row. The word Any in the column Thread means that calls from different threads share no state. The word Caller means the thread that calls the component.
 
-The first five inputs are in the runtime layer, in the module `interface_engine`. The word Piece means the thread that draws the piece. It is the frame thread, or a worker when the piece draws in live mode.
+The first six inputs are in the runtime layer, in the module `interface_engine`. The word Piece means the thread that draws the piece. It is the frame thread, or a worker when the piece draws in live mode.
 
 **ImGui Graphics**
 
+<!-- by hand: The full source read identifies the components, their owners and their order. -->
 | Component | Files | State It Owns | Thread | Step |
 |---|---|---|---|---|
 | Plot Point Decoding | `ui_point_source` (done) | None | Any | Move |
@@ -171,6 +172,7 @@ The graphics and widget components share one backend. The member functions of `I
 
 **ImGui Widgets**
 
+<!-- by hand: The full source read identifies the components, their owners and their order. -->
 | Component | Files | State It Owns | Thread | Step |
 |---|---|---|---|---|
 | Flow Layout | `ui_imgui_flow` (done) | Open rows and columns, and the mark for the same line. The row ends the copies of the column and group functions. | Piece | Owner First |
@@ -183,6 +185,36 @@ The graphics and widget components share one backend. The member functions of `I
 | Image Widgets | `ui_imgui_images` (done) | None. The row ends two copies of the image button. | Piece | Move |
 
 Field Row, Sliders and Range, Area Layout and Table use Flow Layout, directly or through another component.
+
+**`src/runtime/interface_engine/ui_imgui.cpp`**
+
+<!-- by hand: The full source read identifies the components, their owners and their order. -->
+| Component | Files | State It Owns | Thread | Step |
+|---|---|---|---|---|
+| Source Image Conversion | `ui_source_image_rgba` | None | Any | Move |
+| ImGui Look | `ui_imgui_look` | None | Caller | Move |
+| ImGui Pointer Input | `ui_imgui_pointer` | None | Piece | Move |
+| Piece Context Scope | `ui_piece_context_scope` | Saved ImGui, ImPlot and ImPlot3D bindings | Caller | Move |
+| Panel Loading Model | `ui_panel_loading` | Panel progress, stage identity, first stage time and last frame | Frame | Owner First |
+| Panel Status View | `ui_panel_status` | None. The view returns status and widget records to the panel. | Frame | Owner First |
+| Browser Panel Control | `ui_browser_panel_control` | Last control rectangle and its display frame | Frame | Owner First |
+| Image Texture Pool | `ui_image_texture_pool` | Image records, texture pins, source leases, bank, byte count and retirement queue | Frame | Owner First |
+| Piece Body | `ui_piece_body` | Window loan, vertex spans, span start and byte count | Piece | Owner First |
+| Text Layout Report | `ui_text_layout` | Text rectangles and clip regions for one draw | Piece | Owner First |
+| ImGui Key Marks | `ui_imgui_key_marks` | Last mark pick, key-space loan and mask transaction | Piece | Owner First |
+| Image Widgets | `ui_imgui_images` (done) | None. The row ends two copies of the image button. | Piece | Move |
+| ImGui Backend | `ui_imgui.h`, `ui_imgui_internal.h`, `ui_imgui.cpp`, `test_ui_imgui.cpp` | Backend bindings, disabled style stack, widget records and frame byte accounting | Piece | Owner First |
+| Piece Frame | `ui_piece_frame` | Private frame input, source loans, backend lifetime and recovery state | Frame | Owner First |
+| Panel Publication | `ui_panel_publication` | Shown and candidate frames, their inputs and effects, staged scans and frame count | Frame | Owner First |
+| Panel Host | `ui_panel_host` | Piece identity and status, provider loan, input router, VM, contexts and browser continuation | Frame | Center |
+
+The split follows Platform Conditions. Flow Layout decides when text wraps and tracks whether a row has an item. The sliders call `UiSliderEdits::draw_track` to store edits. Plot reads and writes separate histories for the destination context and the native worker.
+
+This input shares Image Widgets with ImGui Widgets. RGBA images and source images use the same button. The backend opens the draw surface for Plot and Scene Viewport.
+
+ImGui Backend remains the center of the class. It records the last mark pick for plots, canvas marks and canvas images. The split gives ImGui Key Marks ownership of that pick. The backend sets and restores the panel bounds that Area Layout returns. Its step is Owner First because the backend adds widget records to a list that the frame clears or takes. The backend counts the bytes for each draw.
+
+Piece Frame uses the backend and gives its result to Panel Publication. For a linked frame, `Placement::commit` now writes the frame count through a pointer. Panel Publication takes this write after promotion and before the page applies the result. Panel Host moves last. Its public declarations go to `ui_panel_host.h`, and `UiSceneProvider` stays in `ui_imgui.h`.
 
 **`src/runtime/interface_engine/ui_vm.cpp`**
 
@@ -232,6 +264,34 @@ The graphics and widget libraries share the checks in `ui_vm_args.cpp`. One step
 | `ui` Library | `ui_widgets_library` (done) | None. It writes the scan request of the frame today. | Piece | Center |
 
 The widget library is the center of the former `ui_vm_widgets.cpp` input. Layout Scopes uses Draw Scope.
+
+**`src/compute/live/discovery.cpp`**
+
+<!-- by hand: The full source read determines the components, their owners and the order of the work. -->
+| Component | Files | State It Owns | Thread | Step |
+|---|---|---|---|---|
+| Session Control Inspection | `live_control_inspection` | None. Each call returns its own control snapshot. | Any | Move |
+| Run Reclamation | `live_run_reclamation` | One cleanup claim and the identities for removal of session records, controls and views | Caller | Owner First |
+| Live Stream Discovery | `live_stream_discovery` | Host identity and open records for one scan. The owner operation removes stale stream records. | Caller | Owner First |
+| Run Discovery | `discovery` | One data root string per thread | Caller | Owner First |
+
+The split follows Platform Conditions. Session Control Inspection returns a snapshot for each call. The cleanup operation checks the identity of the control before removal. Live Stream Discovery removes stale stream records independently of session cleanup.
+
+The scan for runs stays in `discovery`. Its step is Owner First because the scan writes two runtime vectors and the C interface writes the shared live error. Each runtime owner takes the scan result and updates its own vector. The error owner supplies operations to set, clear and read the error. The remaining interface then forms the center.
+
+**`src/compute/live/shared_source.h`**
+
+<!-- by hand: The rows follow the reader's ownership and dependency order. -->
+| Component | Files | State It Owns | Thread | Step |
+|---|---|---|---|---|
+| View Segment Check | `live_view_segment_check` | None | Any | Move |
+| Reader Control | `live_reader_control` | Session and producer identity, control mapping, admission, mode, borrowed stream adapter, viewer PID and heartbeat | Reader | Owner First |
+| View Mapping | `live_view_mapping` | View metadata, checked layout, segment mapping, local and shared slot claims and draw counters | Reader | Owner First |
+| Shared Source | `shared_source` | Last table generation, mapped views, device handle and borrowed adapter | Reader | Center |
+
+The split follows Platform Conditions. Reader means the frame thread in the embed core or the caller thread in a standalone reader. The open operation stays in `live_run.cpp`. After admission, View Segment Check compares the table entry with the mapped header.
+
+A Linux stream read retains its mapping, claim and admission until destruction, even after the read completes or the source closes. If the drain fails, they remain until process exit. Detach clears the matching heartbeat. The last admission clears the matching viewer PID before it releases the lock.
 
 **`src/runtime/live/ui_scene_host.cpp`**
 
@@ -290,6 +350,30 @@ This input is in the runtime layer, in the module `live`.
 
 The file `live_views.cpp` also writes the switches and the requests of Numeric Plots and Points Panel today. These writes become operations of the two rows. The row Points Panel follows the row Points Payload of `live_views.cpp`, because it loads the drawn selection through that component.
 
+**`src/runtime/live/live_net_source.mm`**
+
+<!-- by hand: The full source read proposes these owners and their order. -->
+| Component | Files | State It Owns | Thread | Step |
+|---|---|---|---|---|
+| Control Values | `live_net_control_decode` | None | Any | Move |
+| Selection Mapping | `live_net_selection_map` | None | Any | Move |
+| Outbound Requests | `live_net_outbox` | Queue of outgoing requests and shared control and program request ID | Frame enqueues. Network drains. The queue has a lock and the ID is atomic. | Owner First |
+| Linked Selections | `live_net_selection_state` | Received selections, their version and the published item axes | Network and Frame, guarded | Owner First |
+| Program Mailbox | `live_net_program_mailbox` | Server program flag, attachment epoch, its renewal state and queued program answers | Network and Frame, guarded. The process epoch counter is atomic. | Owner First |
+| Resource Inbox | `live_net_resource_inbox` | Server resource flag, partial resource versions, refusal count and complete resources in first arrival order | Network for parts. Network and Frame, guarded, for complete resources. | Owner First |
+| Scene Inbox | `live_net_scene_inbox` | Split scene updates, scene program resources that await their update, and batches with reset and stop state | Network for assembly. Network and Frame, guarded, for batches. | Owner First |
+| Snapshot Slots | `live_net_snapshot_slots` | Slot storage and metadata, current and previous claims, published slot, last loss, producer sequence, drop count and network event context | Network fills and publishes. Frame claims. The handoff is guarded. | Owner First |
+| Series Inbox | `live_net_series_inbox` | Pending deltas, their end and stamp, and the value and step rings with their extent | Network queues. Frame drains and updates the rings. The handoff is guarded. | Owner First |
+| Control Exchange | `live_net_control_exchange` | Control values and version, freshness of intervention points, unanswered requests, terminal reservations and replies | Frame submits and drains. Network receives and resumes. The shared state is guarded. | Owner First |
+| Network View Publication | `live_net_publication` | View identities, offers and replies, view lists and generations, probe and cadence data, and the publication sequence of each view | Network publishes. Frame takes a copy of the list. The handoff uses the source lock. | Owner First |
+| Network Source | `live_net_source.h`, `live_net_source.mm`, `test_live_net_source.cpp` | Connection and worker lifetime, attachment, diagnostics, subscription routes and IDs, shared capabilities and dispatch order | Network owns the connection. Frame accepts or stops the source. Shared state is guarded or atomic. | Center |
+
+The split follows Metal and CUDA Adapters. Outbound Requests supplies one request ID sequence for controls and programs. Network Source keeps a separate sequence for subscription requests.
+
+Network View Publication assigns a number in the same locked operation that publishes a slot, series delta or scene message. Network Source passes complete resource versions from Resource Inbox to Scene Inbox. It keeps the subscription and sends the request for a scene reset.
+
+The panel payloads, Panel Link, Scene Host and Scene Panel keep their display state. The WebSocket components keep the transport.
+
 **`src/runtime/blueprint_runtime/blueprint_offscreen.cpp`**
 
 This input is in the runtime layer, in the module `blueprint_runtime`. In the app, the caller is the frame thread.
@@ -308,6 +392,20 @@ This input is in the runtime layer, in the module `blueprint_runtime`. In the ap
 | Offscreen Canvas | `blueprint_offscreen_canvas` (done) | UI contexts, canvas and textures. The row ends a mutable `thread_local` variable at file level. | Caller | Center |
 
 The row Entity Scene Draw follows Frame Snapshot of [One Command Path](#one-command-path), because that item changes `blueprint_page.cpp`.
+
+**`src/runtime/renderer/platform/linux_vulkan.cpp`**
+
+<!-- by hand: The source read establishes the component boundaries, state owners and order of work. -->
+| Component | Files | State It Owns | Thread | Step |
+|---|---|---|---|---|
+| Vulkan Capture Request | `vulkan_capture_request_linux` | State and failure reason of one window capture request | Frame | Owner First |
+| Vulkan Frame Readback | `vulkan_frame_readback_linux` | Mapped transfer buffer, pixel extent and serial of the copy | Renderer thread | Owner First |
+| Vulkan Display Binding | `vulkan_display_binding_linux` | Device and context pair, active and window display references, dispatch lock and scoped bindings | Renderer thread, with guarded shared dispatch | Owner First |
+| Vulkan UI Textures | `vulkan_ui_textures_linux` | Descriptor and texture maps, image claims and last-use serials, graphics, tensor and slot renderer references | Renderer thread | Owner First |
+| Vulkan Frame Submission | `vulkan_frame_submission_linux` | Targets, rebuild flag, acquired image index, frame resources and submission and completion serials | Renderer thread | Owner First |
+| Linux Vulkan Renderer | `linux_vulkan.h`, `platform/linux_vulkan.cpp`, `test_linux_vulkan.cpp` | Renderer attachment, borrowed window and ImGui context, ImGui and GLFW backend state, retained window graphics reference, frame waits, draw provider and renderer failure | Renderer thread | Center |
+
+The split follows Platform Conditions. The renderer thread is the desktop frame thread or the thread that owns the offscreen canvas. The five new components are private to `src/runtime/renderer/platform/`. Their tests use the same root names in the renderer test folder. The Linux and Windows factories stay separate.
 
 **`sdk/cpp/include/caliper/embed.hpp`**
 
@@ -390,6 +488,39 @@ This input is in the app layer. It is a header with logic, thus its functions ge
 | Save Prompt | `save_prompt` (done) | Question, answer and the action that waits. The row ends a build switch that changes the fields of a type. | Frame | Center |
 
 The test of the Save prompt gives an answer and reads the action with no window. The prompt also counts frames before it reports, and [issue 381](https://github.com/sternbild-org/caliper/issues/381) covers that count.
+
+**`src/app/pages/landing_screen.cpp`**
+
+<!-- by hand: The full read assigns component boundaries, state owners and work order. -->
+| Component | Files | State It Owns | Thread | Step |
+|---|---|---|---|---|
+| Landing Filter | `landing_filter` | None | Any | Move |
+| Demo Feature Guidance | `demo_feature_guidance` | None | Any | Move |
+| Host Status Items | `host_status_items` | Two providers for shared status facts | Frame | Move |
+| Landing Event Log | `landing_event_log` | Bounded event history and entry kinds | Frame | Move |
+| Landing Command Editor | `landing_command_editor` | Command text, focus request, active state and input ID | Frame | Owner First |
+| Landing Navigation | `landing_navigation` | Section, Enter, step and scroll requests, and requests for Sessions, Live and run actions | Frame | Owner First |
+| Landing Observations | `landing_observations` | Item rectangles, row status and inspector text for the current frame | Frame | Owner First |
+| Recent Project List | `landing_recent_model` | Recent row cache, revision, open project, matches, selection and project requests | Frame | Owner First |
+| Demo List | `landing_demo_model` | Matched rows and IDs, selection and requests to launch, update or install | Frame | Owner First |
+| Installed Instrument List | `landing_instrument_model` | Rows, project count, sort order, selection and requests to launch or restart | Frame | Owner First |
+| Session Selection and Attach | `landing_session_model` | Selected session, field text and focus, scroll request, attach requests and pending attach state | Frame | Owner First |
+| Project Form and Folder Request | `landing_project_form` | Form values and refusal, open requests, chooser mode and answer | Frame | Owner First |
+| Landing Controls | `landing_controls` | None. The resize callback writes text owned by other rows today. | Frame | Owner First |
+| Projects View | `landing_projects_view` | Width of the project buttons from the previous draw | Frame | Owner First |
+| Demo View | `landing_demo_view` | None. It writes selection, requests and frame observations today. | Frame | Owner First |
+| Installed Instruments View | `landing_instruments_view` | None. It writes sort, selection, requests and frame observations today. | Frame | Owner First |
+| Sessions View | `landing_sessions_view` | None. It writes selection, input, attach state and the request to show Live today. | Frame | Owner First |
+| Project Form View | `landing_project_form_view` | None. It writes form and chooser state and the request to open a project today. | Frame | Owner First |
+| Run Preview View | `landing_run_preview` | None. It writes activation and Enter state today. | Frame | Owner First |
+| Landing Status View | `landing_status_view` | Event Log window state, status text, measured facts width and cached physical memory | Frame | Owner First |
+| Landing Screen | `landing_screen` | Previous frame number, content bounds, live input, callbacks and action order | Frame | Center |
+
+The split follows Platform Conditions. The views report input to Landing Navigation and frame data to Landing Observations. The lists and the form take frame inputs and return values or requests.
+
+`RecentProjects` keeps its file, and `SessionList` keeps discovery. The demo workspace, feature probes and installer keep their current owners.
+
+The screen gives the form its start folder. The form returns a request to open a project, and the screen passes it to Recent Project List. Thus the form and the list stay independent. After the draw of its windows, the screen dispatches deferred requests in their current order. The views keep the calls that they make before that point.
 
 **`src/protocol/net/ws.cpp`**
 
@@ -530,14 +661,9 @@ A row names one group of cases of a test input, the component that the group tes
 
 A read describes one state of a file. Thus the full read of each input comes after the item in its row, and its result then becomes a component table. The file `blueprint_runtime.cpp` had a full read, but the read repeats because Frame Snapshot changes the file.
 
+<!-- by hand: Each prerequisite identifies the change that must precede the full read of the input. -->
 | Input | Read Follows |
 |---|---|
-| `src/runtime/interface_engine/ui_imgui.cpp` | Platform Conditions |
-| `src/compute/live/discovery.cpp` | Platform Conditions |
-| `src/compute/live/shared_source.h` | Platform Conditions |
-| `src/runtime/renderer/platform/linux_vulkan.cpp` | Platform Conditions |
-| `src/app/pages/landing_screen.cpp` | Platform Conditions |
-| `src/runtime/live/live_net_source.mm` | Metal and CUDA Adapters |
 | `src/runtime/blueprint_runtime/blueprint_runtime.cpp` | Frame Snapshot |
 | `src/app/builder/blueprint_page.cpp` | Frame Snapshot |
 | `src/app/builder/app_session.cpp` | Frame Snapshot |
@@ -550,7 +676,7 @@ A read describes one state of a file. Thus the full read of each input comes aft
 | `sdk/cpp/src/run_impl.cpp` | Whole Publication |
 | `sdk/python/caliper/_net.py` | Whole Publication |
 
-Platform Conditions and Metal and CUDA Adapters are items of this entry. [Control from Any Window](#control-from-any-window) is an entry of its own. The other items are items of [One Command Path](#one-command-path).
+[Control from Any Window](#control-from-any-window) is an entry of its own. The other items are items of [One Command Path](#one-command-path).
 
 The read of `approval_cards.cpp` also decides the layer of the card model.
 
@@ -601,7 +727,7 @@ When a behavior gets a command-level test, the same pull request removes its old
 - **A Person Can.** A person pauses or opens an instrument from any client, and every client shows the result.
 - **Source.** Architecture properties 4, 6 and 7.
 - **Done When.** The project owner pauses and opens an instrument from the browser window, and the app window follows. The time scan, the retry scan, the interface driver check and the skip check of [Testing](../development/testing.md#design-checks) run in CI and pass. Each old test that fails on and off under the sanitizers has a replacement or a rewrite under the test design. The test part of the [file split list](#file-split-list) is complete. This page reports the new counts against those of today.
-- **Pull Requests.** Each pull request that changes a behavior adds its command-level test and removes the old test of that behavior. Item 17 starts first, and it has the last number because issues name the other items by their numbers. Among the items that remove a class of fault, the work starts where the class has the most open issues. On 26 December 2026 the counts were 18 for a second path into the state (One Drain Thread, Controls as Commands, App Actions as Commands and Generated Command Surfaces), 16 for a dependence on time (Job and App Events and Registered Limits), 13 for a partial publication (Whole Publication), 9 each for a failure that does not reach the caller (Errors to the Caller), for input with no check (Checked Input) and for an object lifetime (Teardown and Stated Ends), and 3 for copied state (Frame Snapshot).
+- **Pull Requests.** Each pull request that changes a behavior adds its command-level test and removes the old test of that behavior. Item 17 starts first, and item 18 comes after item 15. Both have the last numbers because issues name the other items by their numbers. Among the items that remove a class of fault, the work starts where the class has the most open issues. On 26 December 2026 the counts were 18 for a second path into the state (One Drain Thread, Controls as Commands, App Actions as Commands and Generated Command Surfaces), 16 for a dependence on time (Job and App Events and Registered Limits), 13 for a partial publication (Whole Publication), 9 each for a failure that does not reach the caller (Errors to the Caller), for input with no check (Checked Input) and for an object lifetime (Teardown and Stated Ends), and 3 for copied state (Frame Snapshot).
     1. **Test Scans.** The time scan, the retry scan, the interface driver check, the skip check and the raw read scan run in CI. Each scan counts the cases of each form over the whole tree and fails when a count is higher than at the base commit.
     2. **Job and App Events.** The event stream gets the `job` and `app` kinds, and the job system reports on it.
     3. **Approval Answers.** A command that needs approval returns its approval id at once, and the `approval` event carries the decision. The countdown of the approval card goes, and the tool descriptions state the new form.
@@ -619,6 +745,7 @@ When a behavior gets a command-level test, the same pull request removes its old
     15. **Old Test Conversion.** Each test that the earlier pull requests did not reach takes its form under the test design. One pull request holds a group of modules, with separate commits for each module, because each pull request requires a complete hosted run and a merge queue run. Each pull request first judges each case of its modules by the subjects of [Testing](../development/testing.md#subjects-of-tests), removes the cases with no subject and the repeats, and converts the rest. A test of a behavior submits the command of the control to a session with no window. A test that stays in the app activates each control by its name and waits for a published state. Pointer steps stay only in the interface tests whose subject is the input. Each numeric bound of a test gets its source in a comment, or a check of the result itself replaces it. Each test reads its port, its scale and its paths from the product, and the waits of one kind use one helper of the support library. The limit option of the acceptance drivers, the test limit of the Playwright configuration and the wait factor `CALIPER_TEST_TIMEOUT_SCALE` go. Each pull request lowers the counts of the scans.
     16. **Zero Counts and Base Removal.** When all five scan counts reach zero, the last pull request removes the base-commit comparison and reports the new counts on this page.
     17. **Test Files by Subject.** The [file split list](#file-split-list) gets a part for test inputs, under the same [file shape rule](../development/code-conventions.md#file-shape-unused-code-and-repeated-code) as product files. A row exists only after a full read of its input, and it gives each group of cases one of the three words of that part. A move changes no case. The case names and the assertion counts of each test target are the same before and after the move, on each platform. The test files of a module start when the product rows of that module are on `main`, and one pull request holds one test input.
+    18. **Test File and Test Run Counts.** This item waits for a decision of the project owner, and no check fails on either count before that decision. Two counts can show whether the test suite stays current with the code. The first is the count of product source files with no test file under [Test Files](../development/source-file-structure.md#test-files). The second is the count of product definitions that no test runs in a coverage run. When the work reaches this item, a pull request reports both counts on this page. The project owner then decides the form for each count: a check that fails when the count rises, a report with no failure, or nothing. The count of definitions holds product code only, because the diagnostic code of a test runs only when an assertion fails. The Mac coverage run of 27 December 2026 recorded no run for 6,341 of 39,776 definitions. Its table marks 3,387 of them as diagnostic code of test macros. Item 17 of [Enforced Boundaries](#enforced-boundaries) gives each definition of that run its reason first.
 
 ### Watch
 
@@ -724,6 +851,8 @@ Today a one-command install places Caliper App on Apple Silicon macOS, and a Lin
 - **A Person Can.** A person installs Caliper on a clean Mac or a clean Linux machine with one command, opens the MNIST demo, and attaches a PyTorch script.
 - **Source.** User walk, step 1.
 - **Done When.** The Beta release installs on a clean account on a Mac and on a Linux machine, and it reaches live instruments with no source build.
+- **Pull Requests.**
+    1. **Caliper Py Wheel for Linux Arm64.** The Linux Wheel workflow builds the [wheel](../development/setup-and-build.md#linux-arm64-wheel) on a published release or a manual run. A clean container installs it without a checkout or build tools, imports the three native modules and runs MNIST with `--mode none`. The workflow keeps the wheel as a run artifact. The [Linux CUDA producer](../introduction/installation.md#linux-cuda-producer) still builds from source.
 
 ## Later Trajectories
 

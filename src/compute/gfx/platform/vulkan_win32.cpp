@@ -1,4 +1,4 @@
-// Isolated Win32 implementation for NT handle ownership and Vulkan Win32 helpers.
+// Isolated implementation of the Vulkan Win32 helpers.
 // Includes <windows.h> with WIN32_LEAN_AND_MEAN + NOMINMAX before <volk.h> so
 // _WINDOWS_ is defined and volk.h skips its Win32 type shims cleanly.
 #include <windows.h>
@@ -6,51 +6,6 @@
 #include "compute/gfx/platform/vulkan_win32.h"
 
 namespace caliper_gfx {
-
-void close_win32_handle(void* handle) noexcept {
-    if (handle == nullptr || handle == INVALID_HANDLE_VALUE) return;
-    CloseHandle(static_cast<HANDLE>(handle));
-}
-
-Win32Handle duplicate_win32_handle(void* source_handle, std::string* error) {
-    if (source_handle == nullptr || source_handle == INVALID_HANDLE_VALUE) {
-        if (error) *error = "Cannot duplicate a null or invalid Win32 handle.";
-        return {};
-    }
-    HANDLE dup = nullptr;
-    const BOOL ok = DuplicateHandle(GetCurrentProcess(), static_cast<HANDLE>(source_handle),
-                                    GetCurrentProcess(), &dup, 0, FALSE, DUPLICATE_SAME_ACCESS);
-    if (!ok) {
-        const DWORD last_error = GetLastError();
-        if (dup != nullptr && dup != INVALID_HANDLE_VALUE) {
-            CloseHandle(dup);
-        }
-        if (error) {
-            *error = "DuplicateHandle failed with Win32 error " +
-                     std::to_string(static_cast<unsigned long>(last_error)) + ".";
-        }
-        return {};
-    }
-    if (dup == nullptr || dup == INVALID_HANDLE_VALUE) {
-        if (error) {
-            *error = "DuplicateHandle returned a null or invalid Win32 handle.";
-        }
-        return {};
-    }
-    return Win32Handle(dup);
-}
-
-void* current_module_handle() noexcept {
-    return static_cast<void*>(GetModuleHandleW(nullptr));
-}
-
-bool process_handle_count(uint32_t* out_count) noexcept {
-    if (!out_count) return false;
-    DWORD count = 0;
-    if (!GetProcessHandleCount(GetCurrentProcess(), &count)) return false;
-    *out_count = static_cast<uint32_t>(count);
-    return true;
-}
 
 Win32Handle export_memory_win32_handle(const VolkDeviceTable& vk, VkDevice device,
                                        VkDeviceMemory memory,

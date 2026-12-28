@@ -3,7 +3,7 @@
 #pragma once
 
 #include "compute/device/external_memory.h"
-#include "compute/producer/caliper_producer.h"
+#include "compute/device/tensor_layout.h"
 
 #include <array>
 #include <string>

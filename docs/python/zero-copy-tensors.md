@@ -37,7 +37,7 @@ Apple Silicon uses unified memory, where CPU and GPU share one physical RAM pool
 1. Training kernels write into the tensor storage buffer.
 2. The adapter verifies that the tensor is contiguous and has `storage_offset() == 0`. Because the base contract carries no offset field, the adapter rejects unaligned views.
 3. The bridge casts the handle to `id<MTLBuffer>` with zero bytes moved.
-4. A GPU pass reads the buffer in place and writes the `MTLTexture` through a colormap compute kernel for `float32` or a blit for `uint8`.
+4. A GPU pass reads the buffer in place and writes the `MTLTexture`. A compute kernel maps `float32` through a colormap, and another one expands `uint8` with 1 to 3 channels. A blit copies `uint8` with 4 channels.
 5. The frame thread draws that texture with `ImGui::Image` in the same frame.
 
 <video autoplay muted loop playsinline width="1600" height="900" style="width: 100%; height: auto;" poster="../../assets/animations/zero-copy-handoff.png" aria-label="Measured Apple silicon Metal frame trace of zero-copy MPS tensor handoff across threads and GPU queues">
@@ -79,7 +79,7 @@ A local CUDA series uses the CPU path. Caliper detaches the CUDA value, copies i
 
 | Path | Host Copies | GPU Copies | Conversion Work |
 |---|---|---|---|
-| Metal, supported MPS tensor | 0 | 0 | Compute pass (`f32` colormap) or blit (`u8`) reads buffer in place |
+| Metal, supported MPS tensor | 0 | 0 | Compute pass (`f32` colormap, `u8` with 1 to 3 channels) or blit (`u8` with 4 channels) reads buffer in place |
 | Metal, imported allocation | 0 | 0 | Pass reads imported `MTLBuffer` at a byte offset |
 | Vulkan with CUDA, direct path | 0 | 0 | CUDA kernel reads tensor in place and writes Vulkan image |
 | Vulkan with CUDA, buffer path (Windows) | 0 | 1 | Copy into shared buffer, then Vulkan pass (fallback and offscreen canvas) |

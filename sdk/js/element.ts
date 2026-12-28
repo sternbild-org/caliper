@@ -44,6 +44,12 @@ import { hasAdapter, mountWasm, resolveWasmBase, wasmKinds, type WasmHandle } fr
 import { factsInfo, type ViewFacts } from './views/info.js';
 import { C, FONT_MONO, FONT_TEXT, fmt } from './views/theme.js';
 
+const enum RendererMode {
+  Default = 'auto',
+  Wasm = 'wasm',
+  TypeScript = 'ts',
+}
+
 const STYLE = `
 :host { display: block; height: var(--caliper-view-height, 320px); min-width: 220px; color: ${C.parchment};
   font: 13px/1.4 ${FONT_TEXT}; -webkit-font-smoothing: antialiased; }
@@ -549,15 +555,16 @@ export class CaliperView extends HTMLElement {
     const kind = this.kind();
     if (this.drawer || this.deciding || !kind) return;
     this.deciding = true;
-    const mode = this.getAttribute('renderer') ?? 'auto';
+    const mode = this.getAttribute('renderer') ?? RendererMode.Default;
     const src = this.getAttribute('src');
     const replay = this.client instanceof ReplaySource ? this.client : null;
     const base = resolveWasmBase(src ?? replay?.src ?? null, this.getAttribute('wasm-base'));
     let handle: WasmHandle | null = null;
-    const allowWasm = (!this.sourceProp || replay !== null) && !!base && this.names.length === 1 && (mode === 'auto' || mode === 'wasm');
+    const allowWasm = (!this.sourceProp || replay !== null) && !!base && this.names.length === 1
+      && (mode === RendererMode.Default || mode === RendererMode.Wasm);
     if (allowWasm) {
       const kinds = await wasmKinds(base);
-      const ok = !!kinds && kinds.includes(kind) && (mode === 'wasm' || (await hasAdapter()));
+      const ok = !!kinds && kinds.includes(kind) && (mode === RendererMode.Wasm || (await hasAdapter()));
       if (ok && gen === this.generation) {
         handle = replay ? await this.mountWasmReplay(gen, replay, base, kind) : await this.mountWasm(src!, base, kind);
       }
@@ -573,7 +580,7 @@ export class CaliperView extends HTMLElement {
 
   private useElementViews(kind: Kind): void {
     this.releaseWasm();
-    this.drawer = 'ts';
+    this.drawer = RendererMode.TypeScript;
     // A scene is drawn only by the WebAssembly views on WebGPU (protocol 3.2 draft): the element's
     // own views do not draw scenes, so it subscribes to nothing and shows a notice in its place.
     if (kind !== 'scene') this.subscribe();
