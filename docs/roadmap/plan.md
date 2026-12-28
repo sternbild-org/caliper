@@ -642,6 +642,40 @@ A row names one group of cases of a test input, the component that the group tes
 - **Replace.** The cases start the app or drive the scripted interface, and a command-level test of One Command Path takes their place. They stay in the input until that pull request.
 - **Center.** The cases test the module as a whole or span components. They keep the input file or get a file with the name of their subject.
 
+**`src/app/builder/tests/test_blueprint_page_layout.cpp`**
+
+<!-- by hand: Each group follows the subject that its cases prove. -->
+| Case Group | Component | Test File | Step |
+|---|---|---|---|
+| Window Open Record | Blueprint Page | `test_blueprint_page_open.cpp` | Center |
+| Second Connection Capture | Blueprint Page | `test_blueprint_page_capture.cpp` | Center |
+| Panel Run State | Blueprint Page | `test_blueprint_run_status.cpp` | Center |
+| Source Fault Text | `ui_imgui` | `test_ui_imgui.cpp` | Follow |
+| Capture Composition | `page_capture` | `src/app/pages/tests/test_page_capture.cpp` | Follow |
+| Named Press | Blueprint Page | `test_blueprint_page_press.cpp` | Center |
+| Press Readiness | Blueprint Page | `test_blueprint_page_press.cpp` | Center |
+| App Open Work | Blueprint Page | `test_blueprint_page_press.cpp` | Center |
+| Panel Press | Blueprint Page | `test_blueprint_page_press.cpp` | Center |
+| Run Action | Blueprint Page | `test_blueprint_page_layout.cpp` | Center |
+| Page Title | Blueprint Page | `test_blueprint_page_layout.cpp` | Center |
+| Status Items | Blueprint Page | `test_blueprint_page_layout.cpp` | Center |
+| Failed Run Publication | Blueprint Page | `test_blueprint_run_status.cpp` | Center |
+| Pen Capture Sequence | `blueprint_ui_driver` | `test_blueprint_ui_driver.cpp` | Follow |
+| Launch Refusal | `blueprint_ui_driver` | `test_blueprint_ui_driver.cpp` | Follow |
+| Command Worker State | Blueprint Page | `test_blueprint_page_jobs.cpp` | Center |
+| Save Publication | Blueprint Page | `test_blueprint_tab_save.cpp` | Center |
+| File Dialog Return | `instrument_actions` | `test_instrument_actions.cpp` | Follow |
+| Close Cancellation | `save_prompt` | `test_save_prompt.cpp` | Follow |
+| Tab Save Decisions | Blueprint Page | `test_blueprint_tab_save.cpp` | Center |
+| Unread Tabs | Blueprint Page | `test_blueprint_unread_tabs.cpp` | Center |
+| Piece Refusal | Blueprint Page | `test_blueprint_panel_frames.cpp` | Center |
+| Panel Frame Log | Blueprint Page | `test_blueprint_panel_frames.cpp` | Center |
+| Stroke Evidence in Build | Blueprint Page | `test_blueprint_stroke_input.cpp` | Center |
+| Held Cursor Input | Blueprint Page | `test_blueprint_stroke_input.cpp` | Center |
+| Field Commit Order | Blueprint Page | `test_blueprint_field_commit.cpp` | Center |
+
+Source Fault Text stays in `test_blueprint_page_layout.cpp` because the two files belong to different test targets. A move to `test_ui_imgui.cpp` would change the case lists of `caliper_builder_pane_tests` and `caliper_ui_tests`.
+
 **`src/runtime/interface_engine/tests/test_ui_vector.cpp`**
 
 <!-- by hand: Each group follows the subject that its cases prove. -->
