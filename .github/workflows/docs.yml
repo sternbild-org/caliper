@@ -76,14 +76,13 @@ jobs:
             | xargs -0 -r python -m unittest -v 2>&1 | tee "$RUNNER_TEMP/tools.log"
           grep -E '^Ran [1-9][0-9]* tests? in ' "$RUNNER_TEMP/tools.log"
 
-  # The required check of this workflow has the name docs. This job joins the results of the scope and of the
-  # check, thus a change that needs no check also gets a result.
+  # A page can name a file outside the site filter. Check every review range in the required job.
   docs:
     needs: [scope, check]
     # Never report a cancelled run. A draft runs the check, as it runs the linux job of Build, thus its result
     # is true for the ready revision and the name needs no draft form.
     if: ${{ !cancelled() }}
-    runs-on: ubuntu-latest  # This job compares statuses without the documentation tools.
+    runs-on: ubuntu-latest  # Git and the Python standard library suffice for the range check.
     steps:
       - name: Require the docs check
         env:
@@ -96,3 +95,17 @@ jobs:
             success/true/success|success/false/skipped) ;;
             *) exit 1 ;;
           esac
+      # Manual runs have no review range. Git needs the common ancestor and all commits up to the head.
+      - uses: actions/checkout@v7
+        if: github.event_name == 'pull_request' || github.event_name == 'merge_group'
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Check Documentation Changes
+        if: github.event_name == 'pull_request' || github.event_name == 'merge_group'
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.event.merge_group.head_sha }}
+        # Keep the checker from the merge tree. An older pull request head can lack the checker.
+        run: |
+          python3 tools/docs/check_doc_changes.py --base "${BASE_SHA:?}" --head "${HEAD_SHA:?}"
