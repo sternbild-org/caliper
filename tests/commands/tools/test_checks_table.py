@@ -3,6 +3,7 @@
 import json
 import tempfile
 import unittest
+from collections import defaultdict
 from pathlib import Path
 
 from tools.ci import check_reach, checks_table, workflow_jobs
@@ -24,6 +25,25 @@ class StagesTests(unittest.TestCase):
 
 
 class SystemTableTests(unittest.TestCase):
+    def test_named_suites_keep_each_direct_file_selector(self):
+        steps = [
+            {"name": "Check fixtures", "run": "python -m unittest tests/a.py tests/b.py # a & b, tests/comment.py"},
+            {"name": "Browser fixtures", "working-directory": "web",
+             "run": "npx playwright test --project=webgpu test/x.spec.ts test/y.spec.ts"},
+            {"run": "python -m pytest && echo tests/script.py"},
+        ]
+        rows = defaultdict(lambda: defaultdict(set))
+        job = "Checks / fixtures"
+        checks_table.selections([(Path("ci.yml"), "push", job, {"runs-on": "ubuntu-latest"}, steps)], rows)
+        self.assertEqual(rows, {
+            "Check fixtures": {"Linux": {job}},
+            "tests/a.py": {"Linux": {job}},
+            "tests/b.py": {"Linux": {job}},
+            "Browser fixtures": {"browser": {job}},
+            "web/test/x.spec.ts": {"browser": {job}},
+            "web/test/y.spec.ts": {"browser": {job}},
+        })
+
     def test_named_ctest_entries_keep_the_native_runner_of_a_browser_step(self):
         step = {"name": "Browser parity", "run": """
 ctest -R '^fixture$' -LE '^manual$'

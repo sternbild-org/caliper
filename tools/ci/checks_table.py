@@ -60,6 +60,20 @@ def named_ctests(command):
             yield from (match[1] or match[2]).split("|")
 
 
+def direct_arguments(step):
+    """Accept one direct invocation. A shell script can contain examples and nested commands."""
+    command = workflow_jobs.command(step).strip()
+    if not command.startswith(("python ", "python3 ", '"$CALIPER_PYTHON" ', "npx playwright test ",
+                               "sternbild-docs ", "mkdocs ")):
+        return []
+    if "\n" in command:
+        return []
+    args = shlex.split(command, comments=True)
+    if any(re.search(r"[;&|<>`]|\$\(", arg) for arg in args):
+        return []
+    return args
+
+
 def step_checks(step):
     """Use declared suite, action and step names, then direct invocations."""
     if "suites" in step.get("with", {}):
@@ -79,6 +93,14 @@ def step_checks(step):
     # A browser comparison can run native CTest fixtures before the browser cases.
     if "-R" in step["run"]:
         yield from named_ctests(workflow_jobs.command(step))
+    # Several suites can select the same file with different projects or tags.
+    args = direct_arguments(step)
+    if args[:3] == ["npx", "playwright", "test"] or args[1:3] in (["-m", "unittest"], ["-m", "pytest"]):
+        suffix = ".spec.ts" if args[0] == "npx" else ".py"
+        directory = Path(step.get("working-directory", "."))
+        for arg in args[3:]:
+            if arg.endswith(suffix) and not arg.startswith("-"):
+                yield (directory / arg).as_posix()
     name = step.get("name")
     if name:
         # Leave setup, cache transfer and result summaries out of the check list.
@@ -90,14 +112,10 @@ def step_checks(step):
         if not re.search(r"\b(summary|reports|metrics|Dependencies|Directories|Fixtures and Module|Runner Python|Build)$", name):
             yield name
         return
-    command = step["run"].strip()
-    if "\n" in command or not command.startswith(("python ", "python3 ", '"$CALIPER_PYTHON" ', "sternbild-docs ", "mkdocs ")):
+    if not args:
         return
-    args = shlex.split(command, comments=True)
     if args[0] in ("mkdocs", "sternbild-docs"):
         yield " ".join(args)
-    elif args[1:3] in (["-m", "unittest"], ["-m", "pytest"]):
-        yield from (arg for arg in args[3:] if arg.endswith(".py"))
     elif len(args) > 1 and "record" not in args:
         flags = [arg for arg in args if arg.startswith("--check")]
         if Path(args[1]).name.startswith(("check_", "smoke_")) or flags:
