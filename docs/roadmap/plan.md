@@ -207,7 +207,7 @@ Field Row, Sliders and Range, Area Layout and Table use Flow Layout, directly or
 | ImGui Key Marks | `ui_imgui_key_marks` (done) | Last mark pick, key-space loan and mask transaction | Piece | Owner First |
 | Image Widgets | `ui_imgui_images` (done) | None. The row ends two copies of the image button. | Piece | Move |
 | ImGui Backend | `ui_imgui.h`, `ui_imgui_internal.h`, `ui_imgui.cpp`, `test_ui_imgui.cpp` (done) | Backend bindings, disabled style stack, widget records and frame byte accounting | Piece | Owner First |
-| Piece Frame | `ui_piece_frame` | Private frame input, source loans, backend lifetime and recovery state | Frame | Owner First |
+| Piece Frame | `ui_piece_frame` (done) | Private frame input, source loans, backend lifetime and recovery state | Frame | Owner First |
 | Panel Publication | `ui_panel_publication` | Shown and candidate frames, their inputs and effects, staged scans and frame count | Frame | Owner First |
 | Panel Host | `ui_panel_host` | Piece identity and status, provider loan, input router, VM, contexts and browser continuation | Frame | Center |
 

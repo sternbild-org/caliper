@@ -258,6 +258,8 @@ The headers in `src/runtime/interface_engine/` separate frame data from the draw
 
 `ui_panel_loading` tracks progress and the start time of the current stage. The frame thread saves the values in the panel window.
 
+`ui_piece_frame` keeps the private input, backend and recovery marks for one draw. A suspended draw keeps its source data until the browser resumes it.
+
 `ui_imgui_key_marks` keeps the last mark picks and the key mask transaction for one piece.
 
 `ui_text_layout` checks the text rectangles of one draw for clipping and overlap within the same region.
