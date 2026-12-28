@@ -83,7 +83,7 @@ json readout_json(const RunReadout& readout, PageAudience audience) {
 }
 
 bool readout_from(Reader& r, const json& o, const std::string& path, RunReadout* readout) {
-    if (!o.is_object()) return r.fail(path, "not an object");
+    if (!o.is_object()) return r.fail(path, snapshot_internal::kNotObject);
     const auto sample = [&](const char* key, std::optional<RunSample>* out) {
         if (!o.contains(key)) return true;
         const json* value = r.object(o, key, path);
@@ -166,14 +166,14 @@ json frame_json(const PageFrame& f, PageAudience audience) {
 }
 
 bool cursor_from(Reader& r, const json& o, const std::string& path, CursorState* c) {
-    if (!o.is_object()) return r.fail(path, "not an object");
+    if (!o.is_object()) return r.fail(path, snapshot_internal::kNotObject);
     return r.integer(o, "step", path, &c->step) && r.integer(o, "first", path, &c->first) &&
            r.integer(o, "latest", path, &c->latest) && r.boolean(o, "live", path, &c->live) &&
            r.boolean(o, "playing", path, &c->playing) && r.number(o, "speed", path, &c->speed);
 }
 
 bool version_from(Reader& r, const json& o, const std::string& path, ResourceVersion* v) {
-    if (!o.is_object()) return r.fail(path, "not an object");
+    if (!o.is_object()) return r.fail(path, snapshot_internal::kNotObject);
     std::string b64;
     if (!r.integer(o, "step", path, &v->step) || !r.integer(o, "count", path, &v->count) ||
         !r.integer(o, "stride", path, &v->stride) || !r.integer(o, "width", path, &v->width) ||
@@ -182,13 +182,13 @@ bool version_from(Reader& r, const json& o, const std::string& path, ResourceVer
         !r.str(o, "base64", path, &b64))
         return false;
     auto bytes = std::make_shared<std::vector<std::uint8_t>>();
-    if (!snapshot_unbase64(b64, bytes.get())) return r.fail(path + ".base64", "the base64 does not decode");
+    if (!snapshot_unbase64(b64, bytes.get())) return r.fail(path + ".base64", snapshot_internal::kInvalidBase64);
     v->bytes = std::move(bytes);
     return true;
 }
 
 bool frame_from(Reader& r, const json& o, const std::string& path, PageFrame* f) {
-    if (!o.is_object()) return r.fail(path, "not an object");
+    if (!o.is_object()) return r.fail(path, snapshot_internal::kNotObject);
     if (!r.integer(o, "catalog_revision", path, &f->catalog_revision) || !r.str(o, "run", path, &f->run) ||
         !r.optional_str(o, "workspace_generation", path, &f->workspace_generation) ||
         !r.optional_str(o, "run_attachment", path, &f->run_attachment)) return false;
@@ -241,7 +241,7 @@ bool frame_from(Reader& r, const json& o, const std::string& path, PageFrame* f)
         const std::string rp = path + ".resources[" + std::to_string(i) + "]";
         const json& x = (*resources)[i];
         SnapshotResource res;
-        if (!x.is_object()) return r.fail(rp, "not an object");
+        if (!x.is_object()) return r.fail(rp, snapshot_internal::kNotObject);
         if (!r.str(x, "key", rp, &res.kept.key) || !r.integer(x, "first", rp, &res.kept.first) ||
             !r.integer(x, "last", rp, &res.kept.last) || !r.integer(x, "versions", rp, &res.kept.versions) ||
             !r.integer(x, "keep", rp, &res.kept.keep) || !r.integer(x, "stride", rp, &res.kept.stride) ||
@@ -252,7 +252,7 @@ bool frame_from(Reader& r, const json& o, const std::string& path, PageFrame* f)
         for (std::size_t k = 0; k < fields->size(); ++k) {
             const std::string fp = rp + ".fields[" + std::to_string(k) + "]";
             ResourceField rf;
-            if (!(*fields)[k].is_object()) return r.fail(fp, "not an object");
+            if (!(*fields)[k].is_object()) return r.fail(fp, snapshot_internal::kNotObject);
             if (!r.str((*fields)[k], "name", fp, &rf.name) || !r.str((*fields)[k], "type", fp, &rf.type) ||
                 !r.integer((*fields)[k], "offset", fp, &rf.offset))
                 return false;
@@ -270,7 +270,7 @@ bool frame_from(Reader& r, const json& o, const std::string& path, PageFrame* f)
     for (std::size_t i = 0; i < kept->size(); ++i) {
         const std::string kp = path + ".kept_values[" + std::to_string(i) + "]";
         SnapshotKeptValue k;
-        if (!(*kept)[i].is_object()) return r.fail(kp, "not an object");
+        if (!(*kept)[i].is_object()) return r.fail(kp, snapshot_internal::kNotObject);
         if (!r.str((*kept)[i], "source", kp, &k.source) || !r.integer((*kept)[i], "step", kp, &k.step) ||
             !r.tensor((*kept)[i], "tensor", kp, &k.value))
             return false;
@@ -303,7 +303,7 @@ bool frame_from(Reader& r, const json& o, const std::string& path, PageFrame* f)
         if (!readout_from(r, *readout, path + ".readout", &f->readout.emplace())) return false;
     }
     if (const auto shown = o.find("shown"); shown != o.end() && !shown->is_null()) {
-        if (!shown->is_array()) return r.fail(path + ".shown", "not an array");
+        if (!shown->is_array()) return r.fail(path + ".shown", snapshot_internal::kNotArray);
         for (std::size_t i = 0; i < shown->size(); ++i) {
             ShownPanel panel;
             std::string why;
@@ -317,18 +317,18 @@ bool frame_from(Reader& r, const json& o, const std::string& path, PageFrame* f)
     for (auto it = notices->begin(); it != notices->end(); ++it) {
         const std::string np = path + ".notices." + it.key();
         SnapshotNotice n;
-        if (!it->is_object()) return r.fail(np, "not an object");
+        if (!it->is_object()) return r.fail(np, snapshot_internal::kNotObject);
         if (!r.str(*it, "command", np, &n.command) || !r.str(*it, "code", np, &n.error.code) ||
             !r.str(*it, "message", np, &n.error.message) || !r.str(*it, "where", np, &n.error.where))
             return false;
         f->notices[it.key()] = std::move(n);
     }
     if (const auto late = o.find("late"); late != o.end()) {
-        if (!late->is_object()) return r.fail(path + ".late", "not an object");
+        if (!late->is_object()) return r.fail(path + ".late", snapshot_internal::kNotObject);
         for (const auto& [panel, entry] : late->items()) {
             const std::string lp = path + ".late." + panel;
             std::int64_t age = 0;
-            if (!entry.is_object()) return r.fail(lp, "not an object");
+            if (!entry.is_object()) return r.fail(lp, snapshot_internal::kNotObject);
             if (!r.integer(entry, "step", lp, &f->late[panel].step) || !r.integer(entry, "age_ms", lp, &age)) return false;
             f->late[panel].arrived = std::chrono::steady_clock::now() - std::chrono::milliseconds(age);
         }
@@ -338,7 +338,7 @@ bool frame_from(Reader& r, const json& o, const std::string& path, PageFrame* f)
     if (!scenes) return false;
     for (const auto& [scene, paths] : scenes->items()) {
         const std::string sp = path + ".program_entities." + scene;
-        if (!paths.is_object()) return r.fail(sp, "not an object");
+        if (!paths.is_object()) return r.fail(sp, snapshot_internal::kNotObject);
         for (const auto& [entity, own] : paths.items())
             if (!r.str(paths, entity.c_str(), sp, &f->program_entities[scene][entity])) return false;
     }
@@ -390,18 +390,18 @@ bool pick_from_snapshot_json(const json& o, PickFields* p, std::string* why) {
     auto optional_number = [&](const char* key, std::optional<double>* out) {
         const auto it = o.find(key);
         if (it == o.end() || it->is_null()) return true;
-        if (!it->is_number()) return r.fail(path + "." + key, "not a number");
+        if (!it->is_number()) return r.fail(path + "." + key, snapshot_internal::kNotNumber);
         *out = it->get<double>();
         return true;
     };
     auto optional_string = [&](const char* key, std::optional<std::string>* out) {
         const auto it = o.find(key);
         if (it == o.end() || it->is_null()) return true;
-        if (!it->is_string()) return r.fail(path + "." + key, "not a string");
+        if (!it->is_string()) return r.fail(path + "." + key, snapshot_internal::kNotString);
         *out = it->get<std::string>();
         return true;
     };
-    if (!o.is_object()) r.fail(path, "not an object");
+    if (!o.is_object()) r.fail(path, snapshot_internal::kNotObject);
     else if (r.str(o, "entity", path, &p->entity) && r.optional_integer(o, "index", path, &p->index) &&
              r.optional_integer(o, "row_id", path, &p->row_id) && r.optional_integer(o, "row", path, &p->row) &&
              r.optional_integer(o, "column", path, &p->column) && optional_number("value", &p->value) &&
@@ -464,7 +464,7 @@ bool run_state_from_snapshot_json(const json& o, RunState* s, std::string* why) 
     Reader r;
     const std::string path = "run_state";
     if (!o.is_object()) {
-        r.fail(path, "not an object");
+        r.fail(path, snapshot_internal::kNotObject);
     } else if (r.boolean(o, "attached", path, &s->attached) && r.boolean(o, "control", path, &s->control) &&
                r.str(o, "state", path, &s->state) && r.optional_integer(o, "step", path, &s->step) &&
                r.optional_integer(o, "steps_left", path, &s->steps_left) &&
@@ -475,7 +475,7 @@ bool run_state_from_snapshot_json(const json& o, RunState* s, std::string* why) 
                 const json& x = (*params)[i];
                 RunParam p;
                 if (!x.is_object()) {
-                    r.fail(pp, "not an object");
+                    r.fail(pp, snapshot_internal::kNotObject);
                     break;
                 }
                 if (!r.str(x, "name", pp, &p.name) || !r.str(x, "type", pp, &p.type) || !r.boolean(x, "log", pp, &p.log) ||
@@ -498,7 +498,7 @@ bool run_state_from_snapshot_json(const json& o, RunState* s, std::string* why) 
                     const auto it = x.find(key);
                     if (it == x.end() || it->is_null()) continue;
                     if (!it->is_number()) {
-                        r.fail(pp + "." + key, "not a number");
+                        r.fail(pp + "." + key, snapshot_internal::kNotNumber);
                         break;
                     }
                     (std::string(key) == "min" ? p.min : p.max) = it->get<double>();
@@ -511,7 +511,7 @@ bool run_state_from_snapshot_json(const json& o, RunState* s, std::string* why) 
                 const json& x = (*actions)[i];
                 RunAction a;
                 if (!x.is_object()) {
-                    r.fail(ap, "not an object");
+                    r.fail(ap, snapshot_internal::kNotObject);
                     break;
                 }
                 if (!r.str(x, "name", ap, &a.name) || !r.str(x, "help", ap, &a.help) ||
@@ -556,12 +556,12 @@ json tabs_json(const std::vector<PageTab>& tabs) {
 }
 
 bool tabs_from(Reader& r, const json& value, const std::string& path, std::vector<PageTab>* out) {
-    if (!value.is_array()) return r.fail(path, "not an array");
+    if (!value.is_array()) return r.fail(path, snapshot_internal::kNotArray);
     for (std::size_t i = 0; i < value.size(); ++i) {
         const std::string tp = path + "[" + std::to_string(i) + "]";
         const json& x = value[i];
         PageTab tab;
-        if (!x.is_object()) return r.fail(tp, "not an object");
+        if (!x.is_object()) return r.fail(tp, snapshot_internal::kNotObject);
         if (!r.str(x, "id", tp, &tab.id) || !r.str(x, "name", tp, &tab.name)) return false;
         if ((x.contains("refusal") && !r.str(x, "refusal", tp, &tab.refusal)) ||
             (x.contains("original") && !r.boolean(x, "original", tp, &tab.original)) ||
@@ -596,7 +596,7 @@ bool save_from(Reader& r, const json& value, const std::string& path, std::optio
     const std::string sp = path + ".save";
     std::string state;
     SaveQuestion q;
-    if (!it->is_object()) return r.fail(sp, "not an object");
+    if (!it->is_object()) return r.fail(sp, snapshot_internal::kNotObject);
     if (!r.str(*it, "id", sp, &q.id) || !r.str(*it, "name", sp, &q.name) || !r.str(*it, "state", sp, &state) ||
         (it->contains("copy") && !r.boolean(*it, "copy", sp, &q.copy)) ||
         (it->contains("error") && !r.str(*it, "error", sp, &q.error)))
@@ -619,7 +619,7 @@ bool status_from(Reader& r, const json& value, const char* key, const std::strin
     if (it == value.end()) return true;
     const std::string sp = path + "." + key;
     std::string tone;
-    if (!it->is_object()) return r.fail(sp, "not an object");
+    if (!it->is_object()) return r.fail(sp, snapshot_internal::kNotObject);
     if (!r.str(*it, "text", sp, &out->text) || !r.str(*it, "tone", sp, &tone) ||
         (it->contains("note") && !r.str(*it, "note", sp, &out->note)))
         return false;
@@ -638,7 +638,7 @@ json run_json(const PageRun& run) {
 bool texts_from(Reader& r, const json& value, const char* key, const std::string& path, std::vector<std::string>* out) {
     const json* texts = r.array(value, key, path);
     for (std::size_t i = 0; texts && i < texts->size(); ++i) {
-        if (!(*texts)[i].is_string()) return r.fail(path + "." + key + "[" + std::to_string(i) + "]", "not a string");
+        if (!(*texts)[i].is_string()) return r.fail(path + "." + key + "[" + std::to_string(i) + "]", snapshot_internal::kNotString);
         out->push_back((*texts)[i].get<std::string>());
     }
     return texts != nullptr;
@@ -648,7 +648,7 @@ bool run_from(Reader& r, const json& value, const std::string& path, PageRun* ou
     const auto it = value.find(cmd::PageSnapshotResult::kRun);
     if (it == value.end()) return true;
     const std::string rp = path + ".run";
-    if (!it->is_object()) return r.fail(rp, "not an object");
+    if (!it->is_object()) return r.fail(rp, snapshot_internal::kNotObject);
     return r.str(*it, cmd::PageSnapshotResult::kScript, rp, &out->script) &&
            texts_from(r, *it, cmd::PageSnapshotResult::kArgs, rp, &out->args) &&
            r.boolean(*it, cmd::PageSnapshotResult::kAgain, rp, &out->again);
@@ -683,7 +683,7 @@ bool approvals_from(Reader& r, const json& value, const std::string& path, std::
         const std::string cp = path + ".approvals[" + std::to_string(i) + "]";
         const json& x = (*cards)[i];
         PageApprovals::Card card;
-        if (!x.is_object()) return r.fail(cp, "not an object");
+        if (!x.is_object()) return r.fail(cp, snapshot_internal::kNotObject);
         if (!r.str(x, "id", cp, &card.id) || !r.str(x, "command", cp, &card.command) ||
             !r.str(x, "who", cp, &card.text.who) || !r.str(x, "what", cp, &card.text.what) ||
             (x.contains("loss") && !r.str(x, "loss", cp, &card.text.loss)) ||
@@ -697,7 +697,7 @@ bool approvals_from(Reader& r, const json& value, const std::string& path, std::
         const json& x = (*decided)[i];
         std::string id;
         CommandResult answer;
-        if (!x.is_object()) return r.fail(dp, "not an object");
+        if (!x.is_object()) return r.fail(dp, snapshot_internal::kNotObject);
         if (!r.str(x, "id", dp, &id) || !r.boolean(x, "ok", dp, &answer.ok) ||
             (x.contains("code") && !r.str(x, "code", dp, &answer.error.code)) ||
             (x.contains("message") && !r.str(x, "message", dp, &answer.error.message)) ||
@@ -712,7 +712,7 @@ bool approvals_from(Reader& r, const json& value, const std::string& path, std::
 bool stop_from(Reader& r, const json& value, const std::string& path, PageStop* out) {
     const auto it = value.find("stop");
     if (it == value.end()) return true;
-    if (!it->is_object()) return r.fail(path + ".stop", "not an object");
+    if (!it->is_object()) return r.fail(path + ".stop", snapshot_internal::kNotObject);
     return r.str(*it, "run", path + ".stop", &out->run) && r.boolean(*it, "stopping", path + ".stop", &out->stopping);
 }
 
@@ -729,7 +729,7 @@ json ink_json(const PageInk& ink) {
 }
 
 bool ink_from(Reader& r, const json& o, const std::string& path, PageInk* ink) {
-    if (!o.is_object()) return r.fail(path, "not an object");
+    if (!o.is_object()) return r.fail(path, snapshot_internal::kNotObject);
     if (!r.str(o, "panel", path, &ink->panel) || !r.boolean(o, "writable", path, &ink->writable) ||
         !r.boolean(o, "updating", path, &ink->updating) || !r.boolean(o, "missing", path, &ink->missing) ||
         !r.boolean(o, "connected", path, &ink->connected))
@@ -750,7 +750,7 @@ bool ink_from(Reader& r, const json& o, const std::string& path, PageInk* ink) {
     for (auto it = taken->begin(); it != taken->end(); ++it) {
         const std::string tp = path + ".taken." + it.key();
         auto& part = ink->taken[it.key()];
-        if (!it->is_object()) return r.fail(tp, "not an object");
+        if (!it->is_object()) return r.fail(tp, snapshot_internal::kNotObject);
         if (!r.integer(*it, cmd::PageSnapshotResult::kGesture, tp, &part.gesture) ||
             !r.integer(*it, cmd::PageSnapshotResult::kPoints, tp, &part.points) ||
             !r.boolean(*it, cmd::PageSnapshotResult::kOpen, tp, &part.open))
@@ -808,7 +808,7 @@ PageSnapshotDecode page_snapshot_from_json(const json& value) {
             const std::string bp = path + ".blueprint";
             std::string text;
             if (!b->is_object()) {
-                r.fail(bp, "not an object");
+                r.fail(bp, snapshot_internal::kNotObject);
             } else if (r.str(*b, "text", bp, &text)) {
                 s.blueprint_text = std::move(text);
                 if (const json* pieces = r.array(*b, "pieces", bp))
@@ -817,7 +817,7 @@ PageSnapshotDecode page_snapshot_from_json(const json& value) {
                         const json& x = (*pieces)[i];
                         SnapshotPiece p;
                         if (!x.is_object()) {
-                            r.fail(pp, "not an object");
+                            r.fail(pp, snapshot_internal::kNotObject);
                             break;
                         }
                         if (!r.str(x, cmd::PageSnapshotResult::kName, pp, &p.name) ||
@@ -828,7 +828,7 @@ PageSnapshotDecode page_snapshot_from_json(const json& value) {
                         if (!files) break;
                         for (auto it = files->begin(); it != files->end(); ++it) {
                             if (!it->is_string()) {
-                                r.fail(pp + ".files." + it.key(), "not a string");
+                                r.fail(pp + ".files." + it.key(), snapshot_internal::kNotString);
                                 break;
                             }
                             p.files[it.key()] = it->get<std::string>();

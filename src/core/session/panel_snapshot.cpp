@@ -114,13 +114,13 @@ struct PanelReader : snapshot_internal::Reader {
         const auto sources = panel.find("audio_sources");
         if (sources == panel.end()) return true;
         const std::string audio_path = path + ".audio_sources";
-        if (!sources->is_object()) return fail(audio_path, "not an object");
+        if (!sources->is_object()) return fail(audio_path, snapshot_internal::kNotObject);
         for (auto it = sources->begin(); it != sources->end(); ++it) {
             const auto& item = it.value();
             const std::string item_path = audio_path + "." + it.key();
             PanelAudioSource source;
             std::int64_t sample_rate = 0, channels = 0, frames = 0;
-            if (!item.is_object()) return fail(item_path, "not an object");
+            if (!item.is_object()) return fail(item_path, snapshot_internal::kNotObject);
             if (!str(item, "source", item_path, &source.source) || !str(item, "slot", item_path, &source.slot) ||
                 !integer(item, "sample_rate", item_path, &sample_rate) ||
                 !integer(item, "channels", item_path, &channels) || !integer(item, "frames", item_path, &frames) ||
@@ -142,7 +142,7 @@ struct PanelReader : snapshot_internal::Reader {
     }
 
     bool slot(const json& o, const std::string& path, SlotData* s) {
-        if (!o.is_object()) return fail(path, "not an object");
+        if (!o.is_object()) return fail(path, snapshot_internal::kNotObject);
         std::string kind;
         if (!str(o, "slot", path, &s->slot) || !integer(o, "index", path, &s->index) ||
             !str(o, "binding", path, &s->binding) || !str(o, "source", path, &s->source) ||
@@ -160,11 +160,11 @@ struct PanelReader : snapshot_internal::Reader {
         else return fail(path + ".kind", "not tensor, column or table");
         const json* columns = field(o, "columns", path);
         if (!columns) return false;
-        if (!columns->is_array()) return fail(path + ".columns", "not an array");
+        if (!columns->is_array()) return fail(path + ".columns", snapshot_internal::kNotArray);
         for (std::size_t i = 0; i < columns->size(); ++i) {
             const std::string cp = path + ".columns[" + std::to_string(i) + "]";
             ColumnInfo c;
-            if (!(*columns)[i].is_object()) return fail(cp, "not an object");
+            if (!(*columns)[i].is_object()) return fail(cp, snapshot_internal::kNotObject);
             if (!str((*columns)[i], "name", cp, &c.name) || !str((*columns)[i], "type", cp, &c.type)) return false;
             s->columns.push_back(std::move(c));
         }
@@ -172,7 +172,7 @@ struct PanelReader : snapshot_internal::Reader {
         if (!values) return false;
         s->values = *values;
         if (const auto g = o.find("geometry"); g != o.end() && !g->is_null()) {
-            if (!g->is_object()) return fail(path + ".geometry", "not an object");
+            if (!g->is_object()) return fail(path + ".geometry", snapshot_internal::kNotObject);
             for (auto it = g->begin(); it != g->end(); ++it) {
                 TensorData t;
                 std::string w;
@@ -186,7 +186,7 @@ struct PanelReader : snapshot_internal::Reader {
     bool slots(const json& o, const std::string& path, std::vector<SlotData>* out) {
         const json* list = field(o, "slots", path);
         if (!list) return false;
-        if (!list->is_array()) return fail(path + ".slots", "not an array");
+        if (!list->is_array()) return fail(path + ".slots", snapshot_internal::kNotArray);
         out->reserve(list->size());
         for (std::size_t i = 0; i < list->size(); ++i) {
             SlotData s;
@@ -262,7 +262,7 @@ json tensor_snapshot_json(const TensorData& t) {
 
 bool tensor_from_snapshot_json(const json& value, TensorData* out, std::string* why) {
     if (!value.is_object()) {
-        *why = "not an object";
+        *why = snapshot_internal::kNotObject;
         return false;
     }
     const auto dt = value.find("dtype"), sh = value.find("shape"), b64 = value.find("base64");
@@ -289,7 +289,7 @@ bool tensor_from_snapshot_json(const json& value, TensorData* out, std::string* 
     }
     std::vector<std::uint8_t> bytes;
     if (!snapshot_unbase64(b64->get_ref<const std::string&>(), &bytes)) {
-        *why = "the base64 does not decode";
+        *why = snapshot_internal::kInvalidBase64;
         return false;
     }
     const std::size_t width = dtype_size(dtype);
@@ -366,7 +366,7 @@ PanelSnapshotDecode panel_from_snapshot_json(const json& value) {
         return out;
     }
     const json* sources = r.field(value, "sources", path);
-    if (sources && !sources->is_array()) r.fail(path + ".sources", "not an array");
+    if (sources && !sources->is_array()) r.fail(path + ".sources", snapshot_internal::kNotArray);
     if (sources && sources->is_array())
         for (std::size_t i = 0; i < sources->size() && r.why.empty(); ++i) {
             const std::string sp = path + ".sources[" + std::to_string(i) + "]";
@@ -374,7 +374,7 @@ PanelSnapshotDecode panel_from_snapshot_json(const json& value) {
             caliper::BoundSource b;
             std::string state;
             if (!s.is_object()) {
-                r.fail(sp, "not an object");
+                r.fail(sp, snapshot_internal::kNotObject);
                 break;
             }
             if (!r.str(s, "source", sp, &b.source) || !r.str(s, "slot", sp, &b.slot) || !r.str(s, "state", sp, &state) ||
@@ -384,7 +384,7 @@ PanelSnapshotDecode panel_from_snapshot_json(const json& value) {
                 break;
             if (const auto nh = s.find("no_history"); nh != s.end() && !nh->is_null()) {
                 if (!nh->is_boolean()) {
-                    r.fail(sp + ".no_history", "not a boolean");
+                    r.fail(sp + ".no_history", snapshot_internal::kNotBoolean);
                     break;
                 }
                 b.no_history = nh->get<bool>();
@@ -402,14 +402,14 @@ PanelSnapshotDecode panel_from_snapshot_json(const json& value) {
     if (r.why.empty() && d.primitive == blueprint::Primitive::ui)
         r.audio_sources(value, path, &out.audio_sources);
     const json* entities = r.why.empty() ? r.field(value, "entities", path) : nullptr;
-    if (entities && !entities->is_array()) r.fail(path + ".entities", "not an array");
+    if (entities && !entities->is_array()) r.fail(path + ".entities", snapshot_internal::kNotArray);
     if (entities && entities->is_array())
         for (std::size_t i = 0; i < entities->size() && r.why.empty(); ++i) {
             const std::string ep = path + ".entities[" + std::to_string(i) + "]";
             const json& e = (*entities)[i];
             EntityData ed;
             if (!e.is_object()) {
-                r.fail(ep, "not an object");
+                r.fail(ep, snapshot_internal::kNotObject);
                 break;
             }
             if (!r.str(e, "path", ep, &ed.path) || !r.integer(e, "generation", ep, &ed.generation) ||

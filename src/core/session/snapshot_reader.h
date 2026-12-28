@@ -15,6 +15,13 @@ namespace caliper_builder::snapshot_internal {
 
 using nlohmann::json;
 
+inline constexpr char kNotObject[] = "not an object";
+inline constexpr char kNotArray[] = "not an array";
+inline constexpr char kNotString[] = "not a string";
+inline constexpr char kNotNumber[] = "not a number";
+inline constexpr char kNotBoolean[] = "not a boolean";
+inline constexpr char kInvalidBase64[] = "the base64 does not decode";
+
 struct Reader {
     std::string why;
 
@@ -33,7 +40,7 @@ struct Reader {
     bool str(const json& o, const char* key, const std::string& path, std::string* out) {
         const json* v = field(o, key, path);
         if (!v) return false;
-        if (!v->is_string()) return fail(path + "." + key, "not a string");
+        if (!v->is_string()) return fail(path + "." + key, kNotString);
         *out = v->get<std::string>();
         return true;
     }
@@ -43,21 +50,21 @@ struct Reader {
             out->clear();
             return true;
         }
-        if (!it->is_string()) return fail(path + "." + key, "not a string");
+        if (!it->is_string()) return fail(path + "." + key, kNotString);
         *out = it->get<std::string>();
         return true;
     }
     bool boolean(const json& o, const char* key, const std::string& path, bool* out) {
         const json* v = field(o, key, path);
         if (!v) return false;
-        if (!v->is_boolean()) return fail(path + "." + key, "not a boolean");
+        if (!v->is_boolean()) return fail(path + "." + key, kNotBoolean);
         *out = v->get<bool>();
         return true;
     }
     bool number(const json& o, const char* key, const std::string& path, double* out) {
         const json* v = field(o, key, path);
         if (!v) return false;
-        if (!v->is_number()) return fail(path + "." + key, "not a number");
+        if (!v->is_number()) return fail(path + "." + key, kNotNumber);
         *out = v->get<double>();
         return true;
     }
@@ -65,7 +72,7 @@ struct Reader {
     const json* object(const json& o, const char* key, const std::string& path) {
         const json* v = field(o, key, path);
         if (v && !v->is_object()) {
-            fail(path + "." + key, "not an object");
+            fail(path + "." + key, kNotObject);
             return nullptr;
         }
         return v;
@@ -73,7 +80,7 @@ struct Reader {
     const json* array(const json& o, const char* key, const std::string& path) {
         const json* v = field(o, key, path);
         if (v && !v->is_array()) {
-            fail(path + "." + key, "not an array");
+            fail(path + "." + key, kNotArray);
             return nullptr;
         }
         return v;
@@ -103,7 +110,7 @@ struct Reader {
             *out = Error();
             return true;
         }
-        if (!it->is_object()) return fail(path + ".error", "not an object");
+        if (!it->is_object()) return fail(path + ".error", kNotObject);
         Error e;
         if (!str(*it, "code", path + ".error", &e.code) || !str(*it, "message", path + ".error", &e.message) ||
             !str(*it, "where", path + ".error", &e.where))
