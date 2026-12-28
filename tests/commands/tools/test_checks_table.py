@@ -26,6 +26,22 @@ class StagesTests(unittest.TestCase):
 
 
 class SystemTableTests(unittest.TestCase):
+    def test_only_direct_calls_outside_helpers_and_inline_scripts_select_tests(self):
+        script = """helper() {
+python tests/helper.py
+}
+python - <<'END'
+python tests/body.py
+END
+python tests/direct.py # tests/comment.py
+"""
+        with patch.object(check_reach, "workflows", return_value=[("CI / test", ".", script)]), \
+                patch.object(check_reach, "python_cases", return_value=[]), \
+                patch.object(check_reach, "browser_suites", return_value={}):
+            rows = check_reach.other_suites({})
+        self.assertEqual([name for name, jobs in rows.items() if "CI / test" in jobs], ["tests/direct.py"])
+        self.assertEqual(list(checks_table.step_checks({"run": script})), ["tests/direct.py"])
+
     def test_filtered_doctest_run_selects_only_the_literal_cases(self):
         step = {"name": "CPU tests", "run": """
 check_cases() {

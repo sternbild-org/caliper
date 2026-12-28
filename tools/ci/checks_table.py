@@ -62,8 +62,7 @@ def named_ctests(command):
 
 def direct_checks(command, directory, named):
     """Keep literal file selections even when a workflow step groups several invocations."""
-    invocation = (r'(?:python3?|"\$CALIPER_PYTHON"|"[^"]*/bin/python3?"|node|npm|'
-                  r'sternbild-docs|mkdocs|check_cases)\s')
+    invocation = rf"(?:{check_reach.PYTHON}|node|npm|sternbild-docs|mkdocs|check_cases)\s"
     tools = []
     for args in check_reach.direct_commands(command, invocation):
         # The summary rejects incomplete CTest results. The runner can compute

@@ -29,6 +29,7 @@ JOBS = {"macos-release": "macos", "macos-long": "macos", "windows": "windows", "
 # This job has the native Python modules and the browser packages. Thus it collects the suites outside CTest.
 COLLECTOR = "macos-release"
 BROWSER_ROOTS = {"web": "web/test/", "sdk/js": "sdk/js/tests/"}
+PYTHON = r'(?:python3?|"\$CALIPER_PYTHON"|"[^"]*/bin/python3?")'
 
 
 def tracked(*patterns):
@@ -46,7 +47,7 @@ def workflows(root=Path("."), sources=None):
 
 
 def direct_commands(step, pattern):
-    """Read direct invocations from YAML, outside quoted scripts and here documents."""
+    """Read only direct invocations from the workflow step."""
     candidates = {i: line for i, line in enumerate(step.splitlines(), 1)
                   if re.match(pattern, line)}
     if not candidates:
@@ -55,10 +56,28 @@ def direct_commands(step, pattern):
     commands = shlex.shlex(step + "\n", posix=True)
     commands.whitespace = "\n"
     commands.whitespace_split = True
+    depth = 0
     for command in commands:
+        if "\n" in command:
+            continue
         if "<<" in command:
-            return
-        if "\n" not in command and (line := candidates.get(commands.lineno - 1)):
+            # A here document can contain arbitrary text. Resume only at a literal delimiter.
+            marker = re.search(r"<<(-?)\s*(\w+)(?:\s|$)", command)
+            if not marker or command.count("<<") != 1:
+                return
+            for line in commands.instream:
+                commands.lineno += 1
+                if marker[1]:
+                    line = line.lstrip("\t")
+                if line.rstrip("\n") == marker[2]:
+                    break
+            continue
+        # Shell helpers can contain unindented commands. Only a call selects a check.
+        if re.fullmatch(r"\s*(?:(?:function\s+)?[\w.-]+\s*\(\s*\)|function\s+[\w.-]+)?\s*\{\s*", command):
+            depth += 1
+        elif depth and command.strip() == "}":
+            depth -= 1
+        elif not depth and (line := candidates.get(commands.lineno - 1)):
             yield shlex.split(line, comments=True)
 
 
@@ -233,14 +252,14 @@ def unit_pathspecs(args):
 
 def unit_selection(line):
     """Read the file selectors without a shell and the cases without an import."""
-    command, _, args = line.partition(" -m unittest ")
-    if command.strip() in ("python", "python3"):
-        for arg in shlex.split(args):
+    args = shlex.split(line, comments=True) if isinstance(line, str) else line
+    if args[1:3] == ["-m", "unittest"] and args[0] in ("python", "python3"):
+        for arg in args[3:]:
             if arg.endswith(".py"):
                 yield arg
         return
 
-    patterns = unit_pathspecs(shlex.split(line, comments=True))
+    patterns = unit_pathspecs(args)
     if not patterns:
         raise SystemExit(f"Unknown unittest selector: {line}")
     cases = list(unit_cases(patterns))
@@ -268,34 +287,34 @@ def other_suites(sidecar):
     rows = dict(presets(json.loads(Path("CMakePresets.json").read_text()), steps))
     covered = defaultdict(set)
     roots_seen = set()
-    # Collect the shared selection once, and credit only jobs that call its script.
-    jobs = {job for job, script in steps if script.strip().endswith(" tools/ci/caliper_py_tests.py")}
-    for paths, marker, _ in SELECTIONS:
-        roots_seen.update(paths)
-        for case in python_cases([*paths, "-m", marker]):
-            covered[case].update(jobs)
+    jobs = set()
     for job, directory, script in commands:
-        for line in script.splitlines():
-            if " -m pytest " in line:
-                args = shlex.split(line.split(" -m pytest ", 1)[1])
+        for args in direct_commands(script, rf"(?:{PYTHON}|git ls-files|node|npm|cargo)\s"):
+            if args[1:] == ["tools/ci/caliper_py_tests.py"]:
+                jobs.add(job)
+            elif args[1:3] == ["-m", "pytest"]:
+                args = args[3:]
                 roots = [arg for arg in args if Path(arg).is_dir()]
                 roots_seen.update(roots)
                 roots.extend(arg for arg in args if arg.endswith(".py") and Path(arg).is_file())
                 expr = ["-m", args[args.index("-m") + 1]] if "-m" in args else []
                 for case in python_cases(roots + expr):
                     covered[case].add(job)
-            elif " -m unittest " in line:
-                for case in unit_selection(line):
+            elif args[1:3] == ["-m", "unittest"] or (args[0] == "git" and "unittest" in args):
+                for case in unit_selection(args):
                     covered[case].add(job)
-            elif line.lstrip().startswith(("python tests/", "python3 tests/", "node ")):
-                if driver := driver_path(shlex.split(line, comments=True), directory):
-                    covered[driver].add(job)
-            elif line.strip() == "npm test":
+            elif driver := driver_path(args, directory):
+                covered[driver].add(job)
+            elif args == ["npm", "test"]:
                 for path in node_files(Path(directory)):
                     covered[path].add(job)
-            elif line.strip().startswith("cargo test "):
-                args = shlex.split(line)
+            elif args[:2] == ["cargo", "test"]:
                 covered[args[args.index("--manifest-path") + 1]].add(job)
+    # Collect the shared selection once, and credit only jobs that call its script.
+    for paths, marker, _ in SELECTIONS:
+        roots_seen.update(paths)
+        for case in python_cases([*paths, "-m", marker]):
+            covered[case].update(jobs)
     for root, name in sidecar.items():
         for case in python_cases([root]):
             covered[case].add(f"Build / {COLLECTOR} ({name})")
