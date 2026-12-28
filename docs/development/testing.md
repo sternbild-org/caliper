@@ -136,7 +136,7 @@ The native CTest suites use `tests/`, `src/**/tests/`, `sdk/cpp/tests/` and `sdk
 
 With `CALIPER_WITH_BUILDER=ON`, run `ctest --test-dir cmake-build-release -R '^builder_'` for the builder suites. Their sources are in `src/core/*/tests/`, `src/compute/programs/tests/` and `src/agent/*/tests/`.
 
-For Caliper Py, run `PYTHONPATH=sdk/python pytest -q sdk/python/tests -m "not gpu and not window and not notebook and not timing" --strict-markers`. Omit the `-m` expression on a local macOS Metal host.
+For Caliper Py, run `PYTHONPATH=sdk/python pytest -q sdk/python/tests -m "not gpu and not window and not notebook and not timing" --strict-markers`. Omit the `-m` expression on a local macOS Metal host. The fixture `_random_state` in `sdk/python/tests/conftest.py` starts each test from the same state of PyTorch's random generators. Thus a test draws the same values alone and after other tests.
 
 For the interpretability fixtures, run `PYTHONPATH=sdk/python pytest -q tests/commands/interp -m "not local_model and not gpu" --strict-markers`. The 18 `test_*.py` suites cover probes, leases, the service and sidecar RPC. Run `pytest -q src/core/runner/tests/test_inference_entry.py` for the CPU subprocess checks of prompt isolation in `caliper.interp._entry`.
 

@@ -130,6 +130,16 @@ def _private_run_link(_run_link, monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def _random_state():
+    """Start each test from the same state of PyTorch's random generators. Thus the weights and the
+    inputs that a test draws depend on that test alone, and not on the tests before it in the process."""
+    # The read of a GPU generator state starts the device. Thus only the CPU state goes back.
+    with torch.random.fork_rng(devices=[]):
+        torch.manual_seed(0)
+        yield
+
+
+@pytest.fixture(autouse=True)
 def _remove_views(monkeypatch):
     """Record every view a test creates and remove it afterwards."""
     names = set()
