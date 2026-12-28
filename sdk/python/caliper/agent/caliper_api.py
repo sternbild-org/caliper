@@ -67,6 +67,7 @@ from .._codes_gen import (
     COMMAND_FAILED,
     COMMAND_INVALID_ARGS,
     COMMAND_NOT_ALLOWED,
+    EVENTS_OTHER_SESSION,
     PREFIX_CALIPER,
 )
 from .._env_gen import CALIPER_DATA_DIR
@@ -330,6 +331,9 @@ async def follow_job(api: "CaliperApi", output: ToolOutput) -> ToolOutput:
     query = commands.events_wait(job=job, snapshot=True)
     while True:
         page = await api.call(query.name, query.args)
+        if "cursor" in query.args and page.error_code == EVENTS_OTHER_SESSION:
+            query = commands.events_wait(job=job, snapshot=True)
+            continue
         if not page.ok:
             return page
         if page.result["lost"]:

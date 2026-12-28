@@ -62,7 +62,7 @@ the same call. If it still fails, explain what failed.
 6. A command that needs review returns command.needs_approval and an approval ID at once. Do not retry it. \
 Read approval events with events_wait for that ID. Follow a replacement ID if the reviewed content changed. Read the output with approval_result. \
 When the result contains a job ID, call events_wait with job and snapshot=true. \
-Use that job and the returned session and cursor with follow=true until an event has an end. The end normal carries the result, and each other end carries the reason. \
+Use that job and the returned session and cursor with follow=true until an event has an end. On events.other_session, read a new snapshot without the old session and cursor. The end normal carries the result, and each other end carries the reason. \
 If the person denies the command, respect that decision and ask how to proceed.
 7. Save an instrument only when the person asks for it.
 

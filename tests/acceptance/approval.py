@@ -18,7 +18,7 @@ def job_end(read, job):
                 return event
             if event["state"] == "removed":
                 raise RuntimeError(f"Job {job} left the tray.")
-        args = {"cursor": page["cursor"], "job": job, "follow": True}
+        args = {"cursor": page["cursor"], "session": page["session"], "job": job, "follow": True}
 
 
 def job_answer(read, response: dict) -> dict:
@@ -37,7 +37,8 @@ def wait_for_approval(read, approval):
         page = read({"snapshot": True, "kinds": ["approval"]})
         if any(card["approval"] == approval for card in page["events"]):
             while True:
-                page = read({"cursor": page["cursor"], "kinds": ["approval"], "follow": True})
+                page = read({"cursor": page["cursor"], "session": page["session"],
+                             "kinds": ["approval"], "follow": True})
                 if page["lost"] or any(event["approval"] == approval and event["state"] != "requested"
                                        for event in page["events"]):
                     break
@@ -46,9 +47,22 @@ def wait_for_approval(read, approval):
         return
 
 
-def command_answer(request, reply: dict) -> dict:
+def command_answer(request, reply: dict, tool: str, arguments: dict) -> dict:
+    def tool_result(name, args):
+        return request("tools/call", {"name": name, "arguments": args})["result"]
+
+    def event_result(args, result):
+        if "cursor" in args and result.get("isError"):
+            error = json.loads(result["content"][0]["text"])["error"]
+            if error["code"] == "events.other_session":
+                args = {key: value for key, value in args.items() if key not in ("cursor", "session")}
+                return tool_result("events_wait", args)
+        return result
+
     def read(name, args):
-        result = request("tools/call", {"name": name, "arguments": args})["result"]
+        result = tool_result(name, args)
+        if name == "events_wait":
+            result = event_result(args, result)
         if result.get("isError"):
             raise RuntimeError(result["content"][0]["text"])
         return result["structuredContent"]
@@ -56,6 +70,8 @@ def command_answer(request, reply: dict) -> dict:
     def read_job(args):
         return read("events_wait", args)
 
+    if tool == "events_wait":
+        reply = event_result(arguments, reply)
     if not reply.get("isError"):
         result = reply.get("structuredContent")
         if not isinstance(result, dict) or set(result) != {"job"}:

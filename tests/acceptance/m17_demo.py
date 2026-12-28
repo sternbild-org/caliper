@@ -161,7 +161,7 @@ class Mcp:
         res = r.get("result")
         if res is None:
             raise Fail(f"{tool}: {json.dumps(r)[:900]}")
-        self.app.last_answer = tool, command_answer(self.request, res)
+        self.app.last_answer = tool, command_answer(self.request, res, tool, arguments)
         return self.app.last_answer[1]
 
     def call(self, tool: str, arguments: dict | None = None, meta: dict | None = None, *, allow_error: bool = False):
@@ -271,7 +271,12 @@ class App(AppWaits):
         return json.loads(raw.decode() or "{}")
 
     def command(self, name: str, args: dict | None = None, *, ok: bool = True) -> dict:
-        env = self.http("POST", f"/commands/{name}", args or {})
+        path = f"/commands/{name}"
+        env = self.http("POST", path, args or {})
+        if (name == "events.wait" and args and "cursor" in args
+                and env.get("error", {}).get("code") == "events.other_session"):
+            initial = {key: value for key, value in args.items() if key not in ("cursor", "session")}
+            env = self.http("POST", path, initial)
         env = job_answer(lambda query: self.command("events.wait", query), env)
         self.last_answer = name, env
         if ok and not env.get("ok"):

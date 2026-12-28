@@ -26,6 +26,10 @@ def short(value) -> str:
     return redacted(json.dumps(value, default=str))[:2000]
 
 
+def event_position(cursor: int, session: str | None) -> dict:
+    return {} if session is None else {"cursor": cursor, "session": session}
+
+
 def wait(what: str, fact, pace, state):
     """Return the first true value of `fact`. `fact` raises when it can no longer come.
 
@@ -56,6 +60,7 @@ class AppWaits:
         self.app_log = app_log    # the AppLog of the app, which sees a stop of the UI script
         self.run = None           # the id of the run that each wait needs, until the driver stops it
         self.cursor = 0
+        self.event_session = None
         self.events: list[dict] = []
         self.gaps: dict[str, int] = {}   # event kind -> the length of `events` at its newest gap
 
@@ -68,14 +73,16 @@ class AppWaits:
 
     def pace(self, seconds: float | None = None) -> list[dict]:
         """The events after the cursor. The call returns at the first event, or empty after `seconds`."""
-        before = self.cursor
-        batch = self.read("events_wait", {"cursor": before,
-                                          "timeout_s": self.pace_s if seconds is None else seconds})
-        self.cursor = batch.get("cursor", before)
+        before = event_position(self.cursor, self.event_session)
+        batch = self.read("events_wait", {**before, "timeout_s": self.pace_s if seconds is None else seconds})
+        if batch["session"] != self.event_session:
+            # A read after a workspace switch starts at the beginning of its ring.
+            before = {}
+        self.cursor, self.event_session = batch["cursor"], batch["session"]
         if batch.get("lost"):
             # This count covers every kind, thus one more read for each kind tells which one has the gap.
             for kind in AWAITED_KINDS:
-                if self.read("events_wait", {"cursor": before, "kinds": [kind], "timeout_s": 0}).get("lost"):
+                if self.read("events_wait", {**before, "kinds": [kind], "timeout_s": 0}).get("lost"):
                     self.gaps[kind] = len(self.events)
         # A job event answers a call of the driver itself and says nothing about the app.
         fresh = [event for event in batch.get("events", []) if event.get("kind") != "job"]

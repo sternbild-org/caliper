@@ -44,6 +44,7 @@
 // taken while the turn runs; --embedded-context and --image declare those
 // prompt capabilities.
 #include <core/platform/subprocess.h>
+#include <protocol/caliper_codes.gen.h>
 
 #include "../../../../tests/support/test_wait.h"
 
@@ -189,9 +190,18 @@ public:
             const auto id = reply.at("error").at("approval");
             bool decided = false;
             while (!decided) {
-                const auto page = call("events_wait", {{"cursor", cursor_}, {"kinds", {"approval"}}, {"follow", true}});
-                if (page.contains("error")) return page;
-                cursor_ = page.at("cursor");
+                auto page = call("events_wait", approval_query_);
+                if (page.contains("error")) {
+                    const auto& error = page.at("error");
+                    if (!error.contains("code") || error.at("code") != caliper_codes::kEventsOtherSession)
+                        return page;
+                    approval_query_.erase("cursor");
+                    approval_query_.erase("session");
+                    page = call("events_wait", approval_query_);
+                    if (page.contains("error")) return page;
+                }
+                approval_query_["cursor"] = page.at("cursor");
+                approval_query_["session"] = page.at("session");
                 for (const auto& event : page.at("events"))
                     if (event.at("approval") == id && event.at("state") != "requested") decided = true;
             }
@@ -232,7 +242,7 @@ private:
         return json::object();
     }
 
-    std::uint64_t cursor_ = 0;  // include decisions before the first read
+    json approval_query_{{"kinds", {"approval"}}, {"follow", true}};
     std::unique_ptr<acp::Process> proc_;
     std::string buf_;
     int id_ = 0;

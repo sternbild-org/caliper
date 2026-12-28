@@ -32,14 +32,15 @@ class Driver(AppWaits):
         if tool == "run_list":
             answer = {"runs": [dict(self.app_run)]}
         elif "kinds" in args:
-            answer = {"lost": int(args["kinds"][0] in self.lost)}
+            answer = {"session": "fixture-session", "lost": int(args["kinds"][0] in self.lost)}
         else:
             script = next(self.rounds, None)
             if script is None:
                 raise GoesOn
             self.app_run.update(script.get("run", {}))
             self.lost = script.get("lost", ())
-            answer = {"cursor": args["cursor"] + 1, "events": script.get("events", []), "lost": len(self.lost)}
+            answer = {"cursor": args.get("cursor", 0) + 1, "session": "fixture-session",
+                      "events": script.get("events", []), "lost": len(self.lost)}
         self.mcp.last_answer = tool, {"structuredContent": answer}
         return answer
 

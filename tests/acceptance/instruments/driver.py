@@ -26,7 +26,7 @@ from platforms.desktop import AppLog, MODEL_MODULES, NoGpu, ProcessLog, check_gp
 
 sys.path.append(str(ROOT / "tests" / "support"))
 from api_start import api_args, give_link
-from app_wait import AppWaits
+from app_wait import AppWaits, event_position
 from process_end import end_processes
 SKIP = 77
 META = {"io.modelcontextprotocol/protocolVersion": "2026-07-28",
@@ -70,7 +70,7 @@ class Mcp:
         r = self.request("tools/call", {"name": tool, "arguments": arguments})
         if "result" not in r:
             raise Fail(f"{tool}: {r}")
-        self.last_answer = tool, command_answer(self.request, r["result"])
+        self.last_answer = tool, command_answer(self.request, r["result"], tool, arguments)
         return self.last_answer[1]
 
 
@@ -186,8 +186,8 @@ def run(a):
                 result["lr_step"] = int(m.group(1))
                 continue
             args = dict(s.get("arguments", {}))
-            if s["tool"] == "events_wait" and "cursor" not in args:
-                args["cursor"] = check.cursor
+            if s["tool"] == "events_wait" and not s.get("from_start") and "cursor" not in args:
+                args.update(event_position(check.cursor, check.event_session))
             if "approve" in s:
                 pass   # the decision line is already in the decisions file, read when the card waits
             r = mcp.call(s["tool"], args)

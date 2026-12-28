@@ -212,7 +212,7 @@ TEST_CASE("events: events.wait answers with the events after the cursor in the c
     s->events().push(pick);
     s->events().push(make(EventKind::control, "lr"));
 
-    json r = ok(*s, "events.wait", {{"cursor", 0}, {"timeout_s", 0}});
+    json r = ok(*s, "events.wait", {{"timeout_s", 0}});
     REQUIRE(r["events"].size() == 2);
     CHECK(r["events"][0]["entity"] == "modules");
     CHECK(r["events"][0]["panel"] == "world");
@@ -220,7 +220,7 @@ TEST_CASE("events: events.wait answers with the events after the cursor in the c
     CHECK(r["lost"] == 0);
     CHECK(r["more"] == false);
 
-    r = ok(*s, "events.wait", {{"cursor", 0}, {"kinds", {"control"}}, {"panels", {"lr"}}, {"timeout_s", 0}});
+    r = ok(*s, "events.wait", {{"kinds", {"control"}}, {"panels", {"lr"}}, {"timeout_s", 0}});
     REQUIRE(r["events"].size() == 1);
     CHECK(r["events"][0]["kind"] == "control");
 
@@ -230,7 +230,7 @@ TEST_CASE("events: events.wait answers with the events after the cursor in the c
     CHECK(r["cursor"] == 1);
 
     // The handler never waits, whatever timeout_s says.
-    r = ok(*s, "events.wait", {{"cursor", 2}, {"timeout_s", 60}});
+    r = ok(*s, "events.wait", {{"cursor", 2}, {"session", r.at("session")}, {"timeout_s", 60}});
     CHECK(r["events"].empty());
     CHECK(r["cursor"] == 2);
     CHECK(err(*s, "events.wait", {{"timeout_s", 61}}) == "command.invalid_args");
@@ -242,18 +242,19 @@ TEST_CASE("events: wait_for_events holds its caller, not the frame thread, until
     s->events().push(make(EventKind::pick, "", "model"));   // 1
 
     // A matching event waits: the answer comes at once.
-    CommandResult r = wait_for_events(s->queue(), s->events(), wait_call({{"cursor", 0}, {"follow", true}}));
+    CommandResult r = wait_for_events(s->queue(), s->events(), wait_call({{"follow", true}}));
     REQUIRE(r.ok);
     CHECK(r.result()["events"].size() == 1);
 
+    const auto session = r.result().at("session");
     // The queue owner must answer another command while the pick reader waits.
     auto held = std::async(std::launch::async, [&] {
         return wait_for_events(s->queue(), s->events(),
-                               wait_call({{"cursor", 1}, {"kinds", {"pick"}}, {"follow", true}}));
+                               wait_call({{"cursor", 1}, {"session", session}, {"kinds", {"pick"}}, {"follow", true}}));
     });
     while (s->events().waiting(EventKind::pick) == 0) std::this_thread::yield();
     s->events().push(make(EventKind::control, "lr"));
-    const auto control = s->queue().submit(wait_call({{"cursor", 1}, {"kinds", {"control"}}})).get();
+    const auto control = s->queue().submit(wait_call({{"cursor", 1}, {"session", session}, {"kinds", {"control"}}})).get();
     CHECK(control.ok);
     CHECK(s->events().waiting(EventKind::pick) == 1);
     s->events().push(make(EventKind::pick, "world", "model"));
@@ -266,7 +267,7 @@ TEST_CASE("events: wait_for_events holds its caller, not the frame thread, until
     CHECK(r.result()["cursor"] == 3);
 
     // A zero timeout requests the current page without a wait.
-    r = wait_for_events(s->queue(), s->events(), wait_call({{"cursor", 3}, {"timeout_s", 0}}));
+    r = wait_for_events(s->queue(), s->events(), wait_call({{"cursor", 3}, {"session", session}, {"timeout_s", 0}}));
     REQUIRE(r.ok);
     CHECK(r.result()["events"].empty());
     CHECK(r.result()["cursor"] == 3);
@@ -301,7 +302,7 @@ TEST_CASE("events: the ring counts the callers it holds, by the kinds their filt
 
 TEST_CASE("events: session close joins an API reader after its first empty page") {
     auto s = open_session(fresh_dir("events-close") + "/workspace");
-    auto held = s->events().read_async(s->queue(), wait_call({{"cursor", 0}, {"follow", true}}),
+    auto held = s->events().read_async(s->queue(), wait_call({{"follow", true}}),
                                        std::make_shared<std::atomic<bool>>(false));
     s->queue().wait_for_work();
     REQUIRE(s->queue().drain() == 1);
@@ -366,13 +367,13 @@ TEST_CASE("events: wait_for_events holds at most kMaxEventWaits calls and answer
     std::vector<std::future<CommandResult>> calls;
     for (std::size_t i = 0; i <= kMaxEventWaits; ++i)
         calls.push_back(std::async(std::launch::async, [&, i] {
-            auto reply = wait_for_events(s->queue(), s->events(), wait_call({{"cursor", 0}, {"follow", true}}));
+            auto reply = wait_for_events(s->queue(), s->events(), wait_call({{"follow", true}}));
             std::call_once(answered, [&] { first.set_value(i); });
             return reply;
         }));
     const auto refused = first.get_future().get();
     const auto over = calls[refused].get();
-    const auto now = wait_for_events(s->queue(), s->events(), wait_call({{"cursor", 0}, {"timeout_s", 0}}));
+    const auto now = wait_for_events(s->queue(), s->events(), wait_call({{"timeout_s", 0}}));
     CHECK(s->events().waiting() == kMaxEventWaits);
     s->events().push(make(EventKind::pick));
     for (std::size_t i = 0; i < calls.size(); ++i) {
@@ -520,7 +521,7 @@ TEST_CASE("events: an approval ID links a late snapshot to one answer and the co
         auto duplicate = s->queue().deny(id);
         s->queue().drain();
         CHECK(duplicate.get().error.code == "command.unknown_approval");
-        const json page = ok(*s, "events.wait", {{"cursor", pending["cursor"]}, {"kinds", {"approval"}}},
+        const json page = ok(*s, "events.wait", {{"cursor", pending["cursor"]}, {"session", pending["session"]}, {"kinds", {"approval"}}},
                              CommandOrigin::api);
         REQUIRE(page["events"].size() == 1);
         CHECK(page["events"][0]["state"] == state);
@@ -653,7 +654,7 @@ TEST_CASE("events: a program event that a host pushes reaches events.wait in the
     s->events().push(make(EventKind::control, "lr"));
 
     // The registry checks every result against the table's schema.
-    json r = ok(*s, "events.wait", {{"cursor", 0}, {"kinds", {"program"}}, {"timeout_s", 0}});
+    json r = ok(*s, "events.wait", {{"kinds", {"program"}}, {"timeout_s", 0}});
     REQUIRE(r["events"].size() == 2);
     const json& e = r["events"][0];
     CHECK(e["kind"] == "program");
@@ -665,7 +666,7 @@ TEST_CASE("events: a program event that a host pushes reaches events.wait in the
     CHECK(r["events"][1]["change"] == "compiled");
     CHECK(r["events"][1]["host"] == "viewer");
     CHECK_FALSE(r["events"][1].contains("code"));
-    r = ok(*s, "events.wait", {{"cursor", 0}, {"kinds", {"program"}}, {"panels", {"other"}}, {"timeout_s", 0}});
+    r = ok(*s, "events.wait", {{"kinds", {"program"}}, {"panels", {"other"}}, {"timeout_s", 0}});
     CHECK(r["events"].empty());
 }
 
