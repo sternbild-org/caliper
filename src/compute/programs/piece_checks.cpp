@@ -631,7 +631,8 @@ private:
             for (std::size_t k = 0; k < pass.reads.size(); ++k) {
                 const std::string& r = pass.reads[k];
                 if (!targets.count(r))
-                    return fail(kProgramBadPass, "The pass reads " + quote(r) + ", which is no target of the piece.",
+                    return fail(kProgramUnknownResource,
+                                "The pass reads " + quote(r) + ", which is no target of the piece.",
                                 at(where + ".reads", k));
                 if (!reads.insert(r).second)
                     return fail(kProgramBadPass, "The pass names " + quote(r) + " twice in reads.", at(where + ".reads", k));
