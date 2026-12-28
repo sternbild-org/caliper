@@ -561,7 +561,7 @@ void                caliper_live_segment_abandon(CaliperLiveSegment* s, int slot
 int                 caliper_live_segment_set_audio_rate(CaliperLiveSegment* s, int slot,
                                                         uint32_t sample_rate);
 
-/* --- session discovery (any process; src/compute/live/live_run.cpp) -------- */
+/* --- session discovery (any process; src/compute/live/discovery.cpp) ------- */
 
 /** One live session that the listing found. */
 typedef struct CaliperLiveSessionInfo {

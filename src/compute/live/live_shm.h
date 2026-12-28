@@ -1,5 +1,5 @@
 // live_shm.h: host-internal helpers shared by the live client (live_client.cpp),
-// the viewer-side shm source + session lister (live_run.cpp) and the core
+// the viewer-side shm source (shared_source.cpp), the session lister (discovery.cpp) and the core
 // glue (../../runtime/live/live_core.cpp): segment layout, the atomic accessors for the
 // shared sync words, header validation, process identity, the files of a session in
 // <data_root>/live and the small JSON reader/writer they need.

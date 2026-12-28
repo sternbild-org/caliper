@@ -74,6 +74,7 @@ MACOS_ONLY = {
     "src/compute/live/live_stream_discovery.cpp",
     "src/compute/live/live_view_mapping.cpp",
     "src/compute/live/live_view_segment_check.cpp",
+    "src/compute/live/shared_source.cpp",
     "src/compute/live/tests/test_discovery.cpp",
     "src/compute/live/tests/test_live_posix.cpp",
     "src/compute/live/tests/test_live_reader_control.cpp",
@@ -81,6 +82,7 @@ MACOS_ONLY = {
     "src/compute/live/tests/test_live_stream_discovery.cpp",
     "src/compute/live/tests/test_live_view_mapping.cpp",
     "src/compute/live/tests/test_live_view_segment_check.cpp",
+    "src/compute/live/tests/test_shared_source.cpp",
     "src/runtime/live/live_core.cpp",
     "src/runtime/live/live_attach.cpp",
     # The Windows job uses the release preset without Python bindings.

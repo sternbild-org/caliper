@@ -67,7 +67,8 @@ if(APPLE OR CMAKE_SYSTEM_NAME STREQUAL "Linux")
         src/compute/live/platform/live_socket_${_live_os}.cpp
         src/compute/live/platform/live_stream_discovery_${_live_os}.cpp
         src/compute/live/platform/process_identity_${_live_os}.cpp
-        src/compute/live/platform/publication_${_live_os}.cpp)
+        src/compute/live/platform/publication_${_live_os}.cpp
+        src/compute/live/shared_source.cpp)
     if(NOT APPLE)
         target_sources(caliper_live_posix PRIVATE src/compute/live/platform/reader_linux.cpp)
     endif()
@@ -94,6 +95,7 @@ if(BUILD_TESTS)
             src/compute/live/tests/test_live_stream_discovery.cpp
             src/compute/live/tests/test_live_view_mapping.cpp
             src/compute/live/tests/test_live_view_segment_check.cpp
+            src/compute/live/tests/test_shared_source.cpp
             tests/support/platform/stream_file_${_live_os}.cpp)
         target_include_directories(caliper_live_posix_tests PRIVATE tests)
         target_link_libraries(caliper_live_posix_tests PRIVATE
