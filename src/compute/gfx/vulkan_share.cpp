@@ -113,8 +113,9 @@ bool prepare(const VulkanDevice& d, VulkanSharedImage& image, const VulkanEvent&
     VkCommandBufferBeginInfo begin{VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO};
     begin.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
     VkCommandBuffer command = VK_NULL_HANDLE;
-    if (!check(d.vk.vkCreateCommandPool(d.device, &pool, nullptr, &image.commands), "vkCreateCommandPool", error))
-        return false;
+    const VkFenceCreateInfo fence{VK_STRUCTURE_TYPE_FENCE_CREATE_INFO};
+    if (!check(d.vk.vkCreateCommandPool(d.device, &pool, nullptr, &image.commands), "vkCreateCommandPool", error) ||
+        !check(d.vk.vkCreateFence(d.device, &fence, nullptr, &image.changed), "vkCreateFence", error)) return false;
     allocation.commandPool = image.commands;
     if (!check(d.vk.vkAllocateCommandBuffers(d.device, &allocation, &command), "vkAllocateCommandBuffers", error) ||
         !check(d.vk.vkBeginCommandBuffer(command, &begin), "vkBeginCommandBuffer", error)) return false;
@@ -142,7 +143,7 @@ bool prepare(const VulkanDevice& d, VulkanSharedImage& image, const VulkanEvent&
     submit.pCommandBuffers = &command;
     submit.signalSemaphoreCount = 1;
     submit.pSignalSemaphores = &ready.semaphore;
-    return check(d.vk.vkQueueSubmit(d.queue, 1, &submit, VK_NULL_HANDLE), "vkQueueSubmit", error);
+    return check(d.vk.vkQueueSubmit(d.queue, 1, &submit, image.changed), "vkQueueSubmit", error);
 }
 
 }  // namespace
@@ -172,9 +173,18 @@ VulkanSharedBuffer::~VulkanSharedBuffer() {
 VulkanSharedImage::~VulkanSharedImage() {
     const auto& d = *device;
     if (commands) d.vk.vkDestroyCommandPool(d.device, commands, nullptr);
-    if (view) d.vk.vkDestroyImageView(d.device, view, nullptr);
+    if (changed) d.vk.vkDestroyFence(d.device, changed, nullptr);
     if (image) d.vk.vkDestroyImage(d.device, image, nullptr);
     if (memory) d.vk.vkFreeMemory(d.device, memory, nullptr);
+}
+
+bool VulkanSharedImage::ready() const {
+    return device->vk.vkGetFenceStatus(device->device, changed) == VK_SUCCESS;
+}
+
+VulkanSharedView::~VulkanSharedView() {
+    const auto& d = *image->device;
+    if (view) d.vk.vkDestroyImageView(d.device, view, nullptr);
 }
 
 bool shares_with_devices(const VulkanDevice& d) { return d.timeline && shares_handles(d); }
@@ -244,14 +254,20 @@ std::shared_ptr<VulkanSharedImage> make_shared_image(std::shared_ptr<VulkanDevic
     dedicated.image = out->image;
     if (!allocate(d, needs, &dedicated, nullptr, needs.size, &out->memory, error) ||
         !check(d.vk.vkBindImageMemory(d.device, out->image, out->memory, 0), "Vulkan could not bind the shared image",
-               error)) return {};
-    VkImageViewCreateInfo view{VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO};
-    view.image = out->image;
-    view.viewType = VK_IMAGE_VIEW_TYPE_2D;
-    view.format = kFormat;
-    view.subresourceRange = kLevel;
-    if (!check(d.vk.vkCreateImageView(d.device, &view, nullptr, &out->view), "Vulkan could not view the shared image",
                error) || !prepare(d, *out, ready, value, error)) return {};
+    return out;
+}
+
+std::shared_ptr<VulkanSharedView> make_shared_view(std::shared_ptr<VulkanSharedImage> image, std::string* error) {
+    const auto& d = *image->device;
+    auto out = std::make_shared<VulkanSharedView>(std::move(image));
+    VkImageViewCreateInfo info{VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO};
+    info.image = out->image->image;
+    info.viewType = VK_IMAGE_VIEW_TYPE_2D;
+    info.format = kFormat;
+    info.subresourceRange = kLevel;
+    if (!check(d.vk.vkCreateImageView(d.device, &info, nullptr, &out->view), "Vulkan could not view the shared image",
+               error)) return {};
     return out;
 }
 
