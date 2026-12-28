@@ -56,65 +56,9 @@ using caliper_net::Json;
 using caliper_net::SharedBytes;
 using caliper_net::monotonic_ms;
 
-constexpr uint32_t kNone = CALIPER_LIVE_SLOT_NONE;
-constexpr size_t kStatsFloats = CALIPER_LIVE_STATS_BYTES / sizeof(float);   // 64
 constexpr int kPollMs = 50;
 constexpr int kBackoffFirstMs = 250;
 constexpr int kBackoffMaxMs = 2000;
-
-uint64_t align_up(uint64_t v, uint64_t a) { return (v + a - 1) / a * a; }
-
-// What a slot holds (written by the network thread before it publishes).
-struct SlotMeta {
-    uint32_t kind = 0;
-    int32_t  dtype = 0;
-    int32_t  ndim = 0;
-    int64_t  shape[4] = {};
-    int32_t  colormap = 0;
-    uint32_t flags = 0;
-    float    vmin = 0.0f, vmax = 1.0f;
-    int32_t  stats_count = 0;
-    int32_t  points_dims = 0;
-    int32_t  label_count = 0;
-    int64_t  aux_count = 0;
-    uint64_t aux_offset = 0;
-    uint64_t stats_offset = 0;
-    uint64_t seq = 0;        // the local publish counter
-    uint64_t stamp_ns = 0;
-    int64_t  step = INT64_MIN;   // the step stamp; INT64_MIN when none
-    uint32_t sample_rate = 0;    // audio sample rate in Hz, 0 for non-audio
-    uint64_t copied = 0;     // bytes received into the slot (Snapshot::copied_bytes)
-};
-
-struct Slot {
-    NetBuffer buf;
-    uint64_t      cap = 0;
-    SlotMeta      meta;
-    PayloadMap    map;      // the snapshot's payload axes (Snapshot::map points here while claimed)
-};
-
-
-// A snapshot's axes and tile (wire protocol v3, "Payload axes").
-PayloadMap payload_map(const Json& axes, const Json& tile) {
-    PayloadMap m;
-    if (axes.is_array())
-        for (size_t i = 0; i < axes.size(); ++i) {
-            const Json& a = axes.at(i);
-            if (!a.is_object()) continue;
-            PayloadAxis ax;
-            ax.dim = str_or(a.find("dim"), "");
-            ax.start = int_or(a.find("start"), 0);
-            ax.step = int_or(a.find("step"), 1);
-            ax.count = int_or(a.find("count"), 0);
-            ax.size = int_or(a.find("size"), 0);
-            m.axes.push_back(std::move(ax));
-        }
-    if (tile.is_object()) {
-        m.tile_rows = int_or(tile.find("rows"), 0);
-        m.tile_cols = int_or(tile.find("cols"), 0);
-    }
-    return m;
-}
 
 bool has_cap(const std::vector<std::string>& caps, const char* cap) {
     return std::find(caps.begin(), caps.end(), cap) != caps.end();
@@ -144,6 +88,269 @@ struct Outgoing {
     Json body;                 // Event: detail; ViewRequest: the data view
 };
 
+// The receiver fills a free slot outside the source lock. The frame thread
+// claims a published slot and can restore its previous claim.
+class NetSnapshotSlots {
+    // What a slot holds (written by the network thread before it publishes).
+    struct SlotMeta {
+        uint32_t kind = 0;
+        int32_t  dtype = 0;
+        int32_t  ndim = 0;
+        int64_t  shape[4] = {};
+        int32_t  colormap = 0;
+        uint32_t flags = 0;
+        float    vmin = 0.0f, vmax = 1.0f;
+        int32_t  stats_count = 0;
+        int32_t  points_dims = 0;
+        int32_t  label_count = 0;
+        int64_t  aux_count = 0;
+        uint64_t aux_offset = 0;
+        uint64_t stats_offset = 0;
+        uint64_t seq = 0;        // the local publish counter
+        uint64_t stamp_ns = 0;
+        int64_t  step = INT64_MIN;   // the step stamp; INT64_MIN when none
+        uint32_t sample_rate = 0;    // audio sample rate in Hz, 0 for non-audio
+        uint64_t copied = 0;     // bytes received into the slot (Snapshot::copied_bytes)
+    };
+
+public:
+    struct Layout {
+        SlotMeta meta;
+        uint64_t payload;
+        uint64_t aux_bytes;
+    };
+
+    // Network thread only.
+    static Layout layout(const caliper_net::wire::Snapshot& s, uint32_t kind, bool timelines_listed);
+    bool write(uint32_t index, const Layout& layout, const caliper_net::wire::Snapshot& s,
+               const NetDevice& device, uint64_t& cap);
+    void describe(uint32_t index, const Layout& layout, Snapshot& snapshot) const;
+    void show(const caliper_net::wire::Snapshot& s);
+    void describe_event(caliper_net::wire::Event& e, uint32_t sub, bool selection, uint32_t kind,
+                        const caliper_net::Json& offer) const;
+    void reset_producer() { last_producer_seq = 0; }
+
+    // The caller holds the source lock for these operations.
+    uint32_t free_slot() const;
+    void publish(uint32_t index, const Layout& layout, uint64_t producer_seq, uint64_t seq);
+    bool take(uint64_t after_seq, Snapshot* out);
+    void release_prev() { prev = CALIPER_LIVE_SLOT_NONE; }
+    void unclaim() {
+        reading = prev;
+        release_prev();
+    }
+    void lose(SnapshotLoss loss) { loss_ = loss; }
+    std::optional<SnapshotLoss> last_loss() const { return loss_; }
+    uint64_t producer_dropped() const { return dropped; }
+
+private:
+    struct Slot {
+        NetBuffer     buf;
+        uint64_t      cap = 0;
+        SlotMeta      meta;
+        PayloadMap    map;      // the snapshot's payload axes (Snapshot::map points here while claimed)
+    };
+
+    static void fill(const Slot& s, uint32_t index, Snapshot* out);
+    Slot slots[NetSource::kSlots];
+    uint32_t published = CALIPER_LIVE_SLOT_NONE;
+    uint32_t reading = CALIPER_LIVE_SLOT_NONE;
+    uint32_t prev = CALIPER_LIVE_SLOT_NONE;
+    uint64_t dropped = 0;
+    std::optional<SnapshotLoss> loss_;
+
+    uint64_t last_producer_seq = 0;
+    caliper_net::Json shown_data_view, shown_axes = caliper_net::Json::array(), shown_tile;
+};
+
+constexpr uint32_t kNone = CALIPER_LIVE_SLOT_NONE;
+constexpr size_t kStatsFloats = CALIPER_LIVE_STATS_BYTES / sizeof(float);   // 64
+
+uint64_t align_up(uint64_t v, uint64_t a) { return (v + a - 1) / a * a; }
+
+// A snapshot's axes and tile (wire protocol v3, "Payload axes").
+PayloadMap payload_map(const Json& axes, const Json& tile) {
+    PayloadMap m;
+    if (axes.is_array())
+        for (size_t i = 0; i < axes.size(); ++i) {
+            const Json& a = axes.at(i);
+            if (!a.is_object()) continue;
+            PayloadAxis ax;
+            ax.dim = str_or(a.find("dim"), "");
+            ax.start = int_or(a.find("start"), 0);
+            ax.step = int_or(a.find("step"), 1);
+            ax.count = int_or(a.find("count"), 0);
+            ax.size = int_or(a.find("size"), 0);
+            m.axes.push_back(std::move(ax));
+        }
+    if (tile.is_object()) {
+        m.tile_rows = int_or(tile.find("rows"), 0);
+        m.tile_cols = int_or(tile.find("cols"), 0);
+    }
+    return m;
+}
+
+NetSnapshotSlots::Layout NetSnapshotSlots::layout(const wire::Snapshot& s, uint32_t kind, bool timelines_listed) {
+    const auto& d = s.data;
+    // The slot layout: payload, aux, stats (64 f32).
+    SlotMeta m;
+    m.kind = kind;
+    m.colormap = (int32_t)s.colormap;
+    m.flags = (uint32_t)(s.flags & (CALIPER_LIVE_SNAP_AUTO_VMIN | CALIPER_LIVE_SNAP_AUTO_VMAX | CALIPER_LIVE_SNAP_RAW));
+    m.vmin = (float)s.vmin;
+    m.vmax = (float)s.vmax;
+    m.stamp_ns = s.stamp_ns;
+    m.sample_rate = kind == CALIPER_LIVE_KIND_AUDIO ? s.sample_rate : 0u;
+    // The step is the first value of the stamp, when VIEWS listed the sequence `step` first.
+    if (timelines_listed && s.stamp && s.stamp->is(CALIPER_NET_DTYPE_I64, 1) && s.stamp->shape[0] >= 1) {
+        int64_t step = 0;
+        std::memcpy(&step, s.stamp->data, sizeof step);
+        if (step != CALIPER_NET_STAMP_ABSENT) m.step = step;
+    }
+    uint64_t payload = d.size;
+    int64_t n_points = 0, dims = 0;
+    if (kind == CALIPER_LIVE_KIND_POINTS) {
+        n_points = d.shape[0];
+        dims = d.shape[1];
+        payload = (uint64_t)n_points * 3 * sizeof(float);
+        m.dtype = CALIPER_DT_F32;
+        m.ndim = 2;
+        m.shape[0] = n_points;
+        m.shape[1] = 3;
+        m.points_dims = (int32_t)dims;
+        m.label_count = s.aux ? (int32_t)std::min<uint64_t>(s.label_count.value_or(0), INT32_MAX) : 0;
+    } else {
+        m.dtype = kind == CALIPER_LIVE_KIND_IMAGE ? CALIPER_DT_U8 : CALIPER_DT_F32;
+        m.ndim = (int32_t)d.shape.size();
+        for (size_t i = 0; i < d.shape.size(); ++i) m.shape[i] = d.shape[i];
+    }
+    const uint64_t aux_bytes = s.aux ? s.aux->size : 0;
+    m.aux_count = s.aux ? (int64_t)(aux_bytes / sizeof(float)) : 0;
+    m.aux_offset = s.aux ? align_up(payload, 256) : 0;
+    m.stats_offset = align_up(s.aux ? m.aux_offset + aux_bytes : payload, 256);
+    m.stats_count = (int32_t)std::min<size_t>(s.stats.size(), kStatsFloats);
+    return {m, payload, aux_bytes};
+}
+
+uint32_t NetSnapshotSlots::free_slot() const {
+    for (uint32_t i = 0; i < NetSource::kSlots; ++i)
+        if (i != published && i != reading && i != prev) return i;
+    return kNone;
+}
+
+bool NetSnapshotSlots::write(uint32_t index, const Layout& layout, const wire::Snapshot& s,
+                             const NetDevice& device, uint64_t& cap) {
+    const auto& [m, payload, aux_bytes] = layout;
+    const auto& d = s.data;
+    const uint64_t need = m.stats_offset + CALIPER_LIVE_STATS_BYTES;
+    Slot& slot = slots[index];
+    if (slot.cap < need) {
+        cap = align_up(need, NetSource::kSlotGrain);
+        if (!slot.buf.allocate(device, cap)) return false;
+        slot.cap = cap;
+    }
+    uint8_t* base = (uint8_t*)slot.buf.data();
+    if (m.kind == CALIPER_LIVE_KIND_POINTS) {
+        float* dst = (float*)base;
+        if (d.shape[1] == 3) {
+            std::memcpy(dst, d.data, (size_t)payload);
+        } else {
+            for (int64_t i = 0; i < d.shape[0]; ++i) {
+                float xy[2];
+                std::memcpy(xy, d.data + (size_t)i * 8, 8);
+                dst[i * 3 + 0] = xy[0];
+                dst[i * 3 + 1] = xy[1];
+                dst[i * 3 + 2] = 0.0f;
+            }
+        }
+        if (s.aux) std::memcpy(base + m.aux_offset, s.aux->data, (size_t)aux_bytes);
+    } else {
+        std::memcpy(base, d.data, d.size);
+    }
+    float* stats = (float*)(base + m.stats_offset);
+    for (size_t i = 0; i < kStatsFloats; ++i) stats[i] = i < s.stats.size() ? (float)s.stats[i] : NAN;
+
+    slot.map = payload_map(s.axes, s.tile);
+    return true;
+}
+
+void NetSnapshotSlots::describe(uint32_t index, const Layout& layout, Snapshot& snapshot) const {
+    const Slot& slot = slots[index];
+    const SlotMeta& m = layout.meta;
+    slot.buf.describe(snapshot, slot.cap);
+    snapshot.kind = m.kind;
+    snapshot.dtype = m.dtype;
+    snapshot.ndim = m.ndim;
+    std::copy(std::begin(m.shape), std::end(m.shape), snapshot.shape);
+    snapshot.step = m.step;
+    snapshot.sample_rate = m.sample_rate;
+    snapshot.map = &slot.map;
+    snapshot.copied_bytes = layout.payload;
+}
+
+void NetSnapshotSlots::show(const wire::Snapshot& s) {
+    shown_data_view = s.data_view;
+    shown_axes = s.axes;
+    shown_tile = s.tile;
+}
+
+void NetSnapshotSlots::describe_event(wire::Event& e, uint32_t sub, bool selection, uint32_t kind,
+                                      const Json& offer) const {
+    if (selection && e.type == "select")
+        add_selection_items({kind, offer, shown_data_view, shown_axes, shown_tile}, &e.detail);
+    e.sub = sub;
+    if (last_producer_seq) e.seq = last_producer_seq;
+    if (shown_data_view.is_object()) e.data_view = shown_data_view;
+}
+
+void NetSnapshotSlots::publish(uint32_t index, const Layout& layout, uint64_t producer_seq, uint64_t seq) {
+    if (last_producer_seq && producer_seq > last_producer_seq + 1) dropped += producer_seq - last_producer_seq - 1;
+    last_producer_seq = producer_seq;
+    SlotMeta m = layout.meta;
+    m.seq = seq;
+    m.copied = layout.payload + layout.aux_bytes;
+    slots[index].meta = m;
+    published = index;
+}
+
+bool NetSnapshotSlots::take(uint64_t after_seq, Snapshot* out) {
+    if (published == kNone) return false;
+    const Slot& s = slots[published];
+    if (s.meta.seq <= after_seq) return false;
+    prev = reading;
+    reading = published;
+    fill(s, reading, out);
+    return true;
+}
+
+void NetSnapshotSlots::fill(const Slot& s, uint32_t index, Snapshot* out) {
+    const SlotMeta& m = s.meta;
+    s.buf.describe(*out, s.cap);
+    out->byte_offset = 0;
+    out->aux_offset = m.aux_offset;
+    out->aux_count = m.aux_count;
+    out->kind = m.kind;
+    out->dtype = m.dtype;
+    out->ndim = m.ndim;
+    for (int i = 0; i < 4; ++i) out->shape[i] = m.shape[i];
+    out->colormap = m.colormap;
+    out->flags = m.flags;
+    out->vmin = m.vmin;
+    out->vmax = m.vmax;
+    out->stats = (const float*)((const uint8_t*)s.buf.data() + m.stats_offset);
+    out->stats_count = m.stats_count;
+    out->series_total = 0;
+    out->points_dims = m.points_dims;
+    out->label_count = m.label_count;
+    out->slot = index;
+    out->seq = m.seq;
+    out->stamp_ns = m.stamp_ns;
+    out->step = m.step;
+    out->sample_rate = m.sample_rate;
+    out->map = s.map.axes.empty() ? nullptr : &s.map;
+    out->copied_bytes = m.copied;
+}
+
 struct SeriesDelta {
     uint64_t start = 0;
     std::vector<float> values;
@@ -163,20 +370,14 @@ struct NetView {
     uint32_t subscribe_request = 0;
     bool refused = false, broken = false;
     bool     stopped = false;      // a scene view the frame thread refused for good: never subscribed again
-    uint64_t last_producer_seq = 0;
-    Json     shown_data_view;      // the data view of the newest snapshot (events name it)
-    Json     shown_axes = Json::array(), shown_tile;   // and its payload axes (select events)
 
     // Guarded by NetSourceImpl::mu_ (3.1 and data views).
     Json     offer;                // the view's VIEWS entry
     Json     resolved;             // the data view its subscription resolved to
 
     // Guarded by NetSourceImpl::mu_.
-    Slot     slot[NetSource::kSlots];
-    uint32_t published = kNone, reading = kNone, prev = kNone;
+    NetSnapshotSlots snapshots;
     uint64_t seq = 0;        // local publishes: completed snapshots, or queued series deltas
-    uint64_t dropped = 0;    // snapshots the producer (or a hub) replaced before sending
-    std::optional<SnapshotLoss> last_loss;
     std::deque<SeriesDelta> pending;
     uint64_t pending_end = 0;   // the largest end among the queued deltas
     uint64_t series_stamp = 0;  // stamp_ns of the newest SERIES message
@@ -266,35 +467,28 @@ public:
         if (!v) return false;
         if (v->kind == CALIPER_LIVE_KIND_SERIES) return take_series(*v, after_seq, out);
         std::lock_guard<std::mutex> g(mu_);
-        if (v->published == kNone) return false;
-        const Slot& s = v->slot[v->published];
-        if (s.meta.seq <= after_seq) return false;
-        v->prev = v->reading;
-        v->reading = v->published;
-        fill(s, v->reading, out);
-        return true;
+        return v->snapshots.take(after_seq, out);
     }
 
     std::optional<SnapshotLoss> last_snapshot_loss(uint64_t key) override {
         NetView* v = find(key);
         if (!v) return std::nullopt;
         std::lock_guard<std::mutex> g(mu_);
-        return v->last_loss;
+        return v->snapshots.last_loss();
     }
 
     void release_prev(uint64_t key) override {
         NetView* v = find(key);
         if (!v) return;
         std::lock_guard<std::mutex> g(mu_);
-        v->prev = kNone;
+        v->snapshots.release_prev();
     }
 
     void unclaim(uint64_t key) override {
         NetView* v = find(key);
         if (!v || v->kind == CALIPER_LIVE_KIND_SERIES) return;
         std::lock_guard<std::mutex> g(mu_);
-        v->reading = v->prev;
-        v->prev = kNone;
+        v->snapshots.unclaim();
     }
 
     void drew(uint64_t, uint64_t, uint64_t) override {}
@@ -303,7 +497,7 @@ public:
         NetView* v = find(key);
         if (!v) return 0;
         std::lock_guard<std::mutex> g(mu_);
-        return v->dropped;
+        return v->snapshots.producer_dropped();
     }
 
     // ---- outbound and wire protocol 3.1 (frame thread) -------------------------------------
@@ -857,34 +1051,6 @@ private:
         for (auto& v : frame_views_)
             if (v->key == key) return v.get();
         return nullptr;
-    }
-
-    void fill(const Slot& s, uint32_t index, Snapshot* out) {
-        const SlotMeta& m = s.meta;
-        s.buf.describe(*out, s.cap);
-        out->byte_offset = 0;
-        out->aux_offset = m.aux_offset;
-        out->aux_count = m.aux_count;
-        out->kind = m.kind;
-        out->dtype = m.dtype;
-        out->ndim = m.ndim;
-        for (int i = 0; i < 4; ++i) out->shape[i] = m.shape[i];
-        out->colormap = m.colormap;
-        out->flags = m.flags;
-        out->vmin = m.vmin;
-        out->vmax = m.vmax;
-        out->stats = (const float*)((const uint8_t*)s.buf.data() + m.stats_offset);
-        out->stats_count = m.stats_count;
-        out->series_total = 0;
-        out->points_dims = m.points_dims;
-        out->label_count = m.label_count;
-        out->slot = index;
-        out->seq = m.seq;
-        out->stamp_ns = m.stamp_ns;
-        out->step = m.step;
-        out->sample_rate = m.sample_rate;
-        out->map = s.map.axes.empty() ? nullptr : &s.map;
-        out->copied_bytes = m.copied;
     }
 
     // Applies the queued deltas to the view's ring (frame thread only) and hands
@@ -1560,12 +1726,7 @@ private:
                     e.view = v->name;
                     e.type = o.type;
                     e.detail = std::move(o.body);
-                    if (server_selection_ && e.type == "select")
-                        add_selection_items({v->kind, v->offer, v->shown_data_view, v->shown_axes, v->shown_tile},
-                                            &e.detail);
-                    e.sub = v->sub;
-                    if (v->last_producer_seq) e.seq = v->last_producer_seq;
-                    if (v->shown_data_view.is_object()) e.data_view = v->shown_data_view;
+                    v->snapshots.describe_event(e, v->sub, server_selection_, v->kind, v->offer);
                     send(e);
                     break;
                 }
@@ -1887,7 +2048,7 @@ private:
         view->sub = next_sub_++;
         view->subscribed = true;
         view->broken = false;
-        view->last_producer_seq = 0;
+        view->snapshots.reset_producer();
         by_sub_[view->sub] = view;
         wire::Subscribe s;
         s.sub = view->sub;
@@ -1985,124 +2146,41 @@ private:
             if (x <= 0) return;   // nothing to draw
         if (d.shape.size() > 4) return;
 
-        // The slot layout: payload, aux, stats (64 f32).
-        SlotMeta m;
-        m.kind = v.kind;
-        m.colormap = (int32_t)s.colormap;
-        m.flags = (uint32_t)(s.flags & (CALIPER_LIVE_SNAP_AUTO_VMIN | CALIPER_LIVE_SNAP_AUTO_VMAX | CALIPER_LIVE_SNAP_RAW));
-        m.vmin = (float)s.vmin;
-        m.vmax = (float)s.vmax;
-        m.stamp_ns = s.stamp_ns;
-        m.sample_rate = v.kind == CALIPER_LIVE_KIND_AUDIO ? s.sample_rate : 0u;
-        // The step is the first value of the stamp, when VIEWS listed the sequence `step` first.
-        if (timelines_listed_ && s.stamp && s.stamp->is(CALIPER_NET_DTYPE_I64, 1) && s.stamp->shape[0] >= 1) {
-            int64_t step = 0;
-            std::memcpy(&step, s.stamp->data, sizeof step);
-            if (step != CALIPER_NET_STAMP_ABSENT) m.step = step;
-        }
-        uint64_t payload = d.size;
-        int64_t n_points = 0, dims = 0;
-        if (v.kind == CALIPER_LIVE_KIND_POINTS) {
-            n_points = d.shape[0];
-            dims = d.shape[1];
-            payload = (uint64_t)n_points * 3 * sizeof(float);
-            m.dtype = CALIPER_DT_F32;
-            m.ndim = 2;
-            m.shape[0] = n_points;
-            m.shape[1] = 3;
-            m.points_dims = (int32_t)dims;
-            m.label_count = s.aux ? (int32_t)std::min<uint64_t>(s.label_count.value_or(0), INT32_MAX) : 0;
-        } else {
-            m.dtype = v.kind == CALIPER_LIVE_KIND_IMAGE ? CALIPER_DT_U8 : CALIPER_DT_F32;
-            m.ndim = (int32_t)d.shape.size();
-            for (size_t i = 0; i < d.shape.size(); ++i) m.shape[i] = d.shape[i];
-        }
-        const uint64_t aux_bytes = s.aux ? s.aux->size : 0;
-        m.aux_count = s.aux ? (int64_t)(aux_bytes / sizeof(float)) : 0;
-        m.aux_offset = s.aux ? align_up(payload, 256) : 0;
-        m.stats_offset = align_up(s.aux ? m.aux_offset + aux_bytes : payload, 256);
-        const uint64_t need = m.stats_offset + CALIPER_LIVE_STATS_BYTES;
-        m.stats_count = (int32_t)std::min<size_t>(s.stats.size(), kStatsFloats);
-
-        // A slot that is neither claimed nor the newest completed one.
-        uint32_t idx = kNone;
+        const auto layout = NetSnapshotSlots::layout(s, v.kind, timelines_listed_);
+        uint32_t idx;
         std::shared_ptr<NetView> hold = it->second;   // the frame thread may drop the view meanwhile
         {
             std::lock_guard<std::mutex> g(mu_);
-            for (uint32_t i = 0; i < kSlots; ++i)
-                if (i != v.published && i != v.reading && i != v.prev) {
-                    idx = i;
-                    break;
-                }
+            idx = v.snapshots.free_slot();
         }
-        if (idx == kNone) return;   // cannot happen with kSlots = 4 (two claims, one published)
-        Slot& slot = v.slot[idx];
-        if (slot.cap < need) {
-            const uint64_t cap = align_up(need, kSlotGrain);
-            if (!slot.buf.allocate(device_, cap)) {
-                {
-                    std::lock_guard<std::mutex> g(mu_);
-                    v.last_loss = SnapshotLoss{s.sub, s.seq};
-                    problem_ = "view '" + v.name + "': no memory for a " + std::to_string(cap) + "-byte slot";
-                }
-                if (owned) evaluation_packet(v, s.seq, &s.data, nullptr);
-                return;
+        if (idx == CALIPER_LIVE_SLOT_NONE) return;   // two claims and one publication leave a fourth slot
+        uint64_t cap = 0;
+        if (!v.snapshots.write(idx, layout, s, device_, cap)) {
+            {
+                std::lock_guard<std::mutex> g(mu_);
+                v.snapshots.lose({s.sub, s.seq});
+                problem_ = "view '" + v.name + "': no memory for a " + std::to_string(cap) + "-byte slot";
             }
-            slot.cap = cap;
+            if (owned) evaluation_packet(v, s.seq, &s.data, nullptr);
+            return;
         }
-        uint8_t* base = (uint8_t*)slot.buf.data();
-        if (v.kind == CALIPER_LIVE_KIND_POINTS) {
-            float* dst = (float*)base;
-            if (dims == 3) {
-                std::memcpy(dst, d.data, (size_t)payload);
-            } else {
-                for (int64_t i = 0; i < n_points; ++i) {
-                    float xy[2];
-                    std::memcpy(xy, d.data + (size_t)i * 8, 8);
-                    dst[i * 3 + 0] = xy[0];
-                    dst[i * 3 + 1] = xy[1];
-                    dst[i * 3 + 2] = 0.0f;
-                }
-            }
-            if (s.aux) std::memcpy(base + m.aux_offset, s.aux->data, (size_t)aux_bytes);
-        } else {
-            std::memcpy(base, d.data, d.size);
-        }
-        float* stats = (float*)(base + m.stats_offset);
-        for (size_t i = 0; i < kStatsFloats; ++i) stats[i] = i < s.stats.size() ? (float)s.stats[i] : NAN;
-
-        slot.map = payload_map(s.axes, s.tile);
         Snapshot snapshot;
-        if (retention_ && (owned || m.step != INT64_MIN)) {
-            slot.buf.describe(snapshot, slot.cap);
-            snapshot.kind = m.kind;
-            snapshot.dtype = m.dtype;
-            snapshot.ndim = m.ndim;
-            std::copy(std::begin(m.shape), std::end(m.shape), snapshot.shape);
-            snapshot.step = m.step;
-            snapshot.sample_rate = m.sample_rate;
-            snapshot.map = &slot.map;
-            snapshot.copied_bytes = payload;
+        if (retention_ && (owned || layout.meta.step != INT64_MIN)) {
+            v.snapshots.describe(idx, layout, snapshot);
             if (!owned) {
                 std::lock_guard<std::mutex> lock(retention_->mutex);
                 if (retention_->snapshot) retention_->snapshot(v.name, snapshot);
             }
         }
-        v.shown_data_view = s.data_view;
-        v.shown_axes = s.axes;
-        v.shown_tile = s.tile;
+        v.snapshots.show(s);
         {
             std::lock_guard<std::mutex> g(mu_);
-            if (v.last_producer_seq && s.seq > v.last_producer_seq + 1) v.dropped += s.seq - v.last_producer_seq - 1;
-            v.last_producer_seq = s.seq;
-            m.seq = ++v.seq;
-            m.copied = payload + aux_bytes;   // received into the slot: one copy
-            slot.meta = m;
-            v.published = idx;
+            v.snapshots.publish(idx, layout, s.seq, ++v.seq);
         }
         if (owned) evaluation_packet(v, s.seq, &s.data, &snapshot);
         if (caliper_load::file)
-            caliper_load::record("source.transfer", v.name, s.stamp_ns, caliper_load::now(), m.step == INT64_MIN ? -1 : m.step);
+            caliper_load::record("source.transfer", v.name, s.stamp_ns, caliper_load::now(),
+                                 layout.meta.step == INT64_MIN ? -1 : layout.meta.step);
     }
 
     void on_series(const wire::Series& s) {
