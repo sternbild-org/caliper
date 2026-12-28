@@ -49,6 +49,7 @@ Caliper AI (`caliper-agent`) is Caliper's built-in ACP agent and runs in a separ
 
 ## Role Differences
 
+<!-- by hand: The comparison states the purpose, the cost and the data path of each agent for a reader. -->
 | Aspect | Side Chat | Caliper AI (Widget Role) |
 |---|---|---|
 | Purpose | Conversations and larger tasks: new instruments, loader scripts, project code, and explanations | One panel, selection, dropped file, or property in a few seconds |

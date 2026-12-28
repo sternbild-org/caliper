@@ -183,6 +183,7 @@ No request can name an identity, and no response shows one.
 Two connections with the same origin and client name are thus two owners.
 The identity is random because a restarted server must not repeat an earlier one.
 
+<!-- by hand: No declaration maps each kind of client to its connection identity. -->
 | Client | Connection |
 |---|---|
 | Local window of the person | None. The person reads each answer and can stop each job. |
