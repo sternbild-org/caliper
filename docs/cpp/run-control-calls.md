@@ -37,16 +37,24 @@ ParamHandle<std::string> param(const std::string& name, const char* value, const
 
 Registers up to 64 parameters per session (`1` to `63` byte names). A new call with the same name replaces the old parameter and marks old handles removed. `libcaliper_cpp` exports explicit template instantiations for `double`, `int64_t`, `bool`, and `std::string`.
 
-| Field in `ParamOptions` | Type | Default | Allowed Parameter Types |
+The fields of `ParamOptions` configure a parameter.
+
+<!-- BEGIN checked interfaces fields ParamOptions -->
+| Field | Type | Default | Allowed Parameter Types |
 |---|---|---|---|
-| `min`, `max` | `std::optional<double>` | unset | `double` and `int64_t` (integers must lie within `+-2^53`) |
+| `min` | `std::optional<double>` | `unset` | `double` and `int64_t` (integers must lie within `+-2^53`) |
+| `max` | `std::optional<double>` | `unset` | `double` and `int64_t` (integers must lie within `+-2^53`) |
 | `log` | `bool` | `false` | `double` and `int64_t` when `min > 0` and `max` is set |
-| `choices` | `std::vector<std::string>` | empty | `std::string` only (up to 64 distinct `1` to `63` byte choices) |
-| `help` | `std::string` | empty | Any type (at most 1,024 UTF-8 bytes) |
+| `choices` | `std::vector<std::string>` | `empty` | `std::string` only (up to 64 distinct `1` to `63` byte choices) |
+| `help` | `std::string` | `empty` | Any type (at most 1,024 UTF-8 bytes) |
+<!-- END checked interfaces fields ParamOptions -->
 
 `std::string` parameters without `choices` register as UTF-8 text controls up to 4,096 bytes with no NUL characters. Invalid bounds, NaN values, or initial values outside `[min, max]` or `choices` throw `std::invalid_argument`.
 
-| Method on `ParamHandle<T>` | Return Type | Purpose |
+The methods of `ParamHandle<T>` give access to the registered parameter.
+
+<!-- BEGIN checked interfaces methods ParamHandle -->
+| Method | Return Type | Purpose |
 |---|---|---|
 | `name()` | `std::string` | Registered parameter name |
 | `value()` | `T` | Current active value |
@@ -56,12 +64,15 @@ Registers up to 64 parameters per session (`1` to `63` byte names). A new call w
 | `version()` | `uint64_t` | Counter incremented on every active value update |
 | `removed()` | `bool` | `true` after removal or replacement |
 | `operator bool()` | `bool` | `true` if the handle holds an implementation, even after removal |
+<!-- END checked interfaces methods ParamHandle -->
 
 ## `action` and `ActionHandle`
 
 ```cpp
-template <typename Fn>
-ActionHandle action(const std::string& name, Fn&& fn, const ActionOptions& opts = {});
+template <typename Fn,
+          typename R = std::invoke_result_t<Fn&>,
+          typename = std::enable_if_t<std::is_void_v<R> || std::is_convertible_v<R, std::string>>>
+inline ActionHandle action(const std::string& name, Fn&& fn, const ActionOptions& opts = {});
 ActionHandle Session::register_action_impl(const std::string& name,
                                            std::function<std::string()> fn,
                                            const ActionOptions& opts = {});
@@ -69,13 +80,17 @@ ActionHandle Session::register_action_impl(const std::string& name,
 
 Registers up to 64 zero-argument actions per session (`ActionOptions` holds `std::string help`). `fn` may return `void` or any type convertible to `std::string`. Replies truncate cleanly at 1,024 UTF-8 bytes.
 
-| Method on `ActionHandle` | Return Type | Purpose |
+The methods of `ActionHandle` give access to the registered action.
+
+<!-- BEGIN checked interfaces methods ActionHandle -->
+| Method | Return Type | Purpose |
 |---|---|---|
 | `name()` | `std::string` | Registered action name |
 | `operator()()` | `std::string` | Invokes the callable directly on the caller thread and returns its text |
 | `remove()` | `bool` | Unregisters the action and sends `unknown_control` to viewers that wait |
 | `removed()` | `bool` | `true` after removal or replacement |
 | `operator bool()` | `bool` | `true` if the handle holds an implementation, even after removal |
+<!-- END checked interfaces methods ActionHandle -->
 
 ## `items` and `ItemSpace`
 
@@ -88,11 +103,15 @@ Registers or updates up to 16 named item spaces per session. `ItemSpaceOptions` 
 - `on_select` (`std::function<void(const std::vector<int64_t>&)>`): The pump thread calls it for viewer selections. For `select()` and `clear()`, it runs on the caller's thread.
 - `details_json` (`std::function<std::string(const std::vector<int64_t>&)>`): Called on a helper thread with at most 32 selected IDs. Return a JSON object with `fields` (up to 16), `items`, and `values`.
 
-| Method on `ItemSpace` | Return Type | Purpose |
+The methods of `ItemSpace` give access to the item selection.
+
+<!-- BEGIN checked interfaces methods ItemSpace -->
+| Method | Return Type | Purpose |
 |---|---|---|
 | `name()` | `std::string` | Item space name |
 | `selection()` | `std::vector<int64_t>` | Sorted, deduplicated active item IDs |
 | `truncated()` | `bool` | `true` if the active selection exceeded the wire index cap |
-| `select(const std::vector<int64_t>&)` | `std::vector<int64_t>` | Validates non-negative IDs, broadcasts selection, and returns sorted IDs |
+| `select(const std::vector<int64_t>& items)` | `std::vector<int64_t>` | Validates non-negative IDs, broadcasts selection, and returns sorted IDs |
 | `clear()` | `void` | Clears selection and broadcasts an empty set |
 | `operator bool()` | `bool` | `true` if bound to an item space |
+<!-- END checked interfaces methods ItemSpace -->

@@ -13,7 +13,9 @@ flowchart TB
 
 ## Command Line
 
-The `caliper` executable starts Caliper App and runs Caliper CLI subcommands. Every subcommand except `dev` runs without a window, and thus scripts and CI jobs can invoke them safely. [Caliper CLI](cli.md) gives the usage, startup rules, and search order for instruments. [Instrument Commands](instrument-commands.md) covers subcommands that list, check, install, create, and build instruments. [Shot and Serve Commands](shot-and-serve-commands.md) covers `caliper shot` for PNG capture and `caliper serve` for the session hub.
+The `caliper` executable starts Caliper App and runs Caliper CLI subcommands. Every subcommand except `dev` runs without a window, and thus scripts and CI jobs can invoke them safely.
+
+[Caliper CLI](cli.md) gives the usage, startup rules, and search order for instruments. It also describes `caliper setup`, `caliper demo`, and session commands. [Instrument Commands](instrument-commands.md) covers subcommands that list, check, install, create, and build instruments. It also describes the versions and services that `caliper info` reports. [Shot and Serve Commands](shot-and-serve-commands.md) covers `caliper shot` for PNG capture and `caliper serve` for the session hub.
 
 ## Agent Interface
 
@@ -21,7 +23,7 @@ Agents inspect and control a live Caliper session through Caliper MCP over the M
 
 ## Graphics
 
-Custom visualizations declare compute and draw stages as portable pieces. [Piece Format](piece-format.md) specifies the manifest keys, WGSL entry points, and resource bindings for pieces.
+Custom visualizations declare compute and draw stages as portable pieces. [Piece Format](piece-format.md) specifies the manifest keys, WGSL entry points, and resource bindings for pieces. The [Custom Interface Call Card](ui-call-card.md) lists the calls and their signatures for the Luau script of a piece.
 
 ## Python
 
@@ -31,9 +33,9 @@ Scripts import Caliper Py to publish live tensors, scenes, and run controls. [Ca
 
 Caliper ships Caliper App, Caliper Py, Caliper Web, Caliper C++, and Caliper SDK. [Packages and Dependencies](packages-and-dependencies.md) lists each shipped deliverable, every Python extra, and every pinned external dependency.
 
-## Registries
+## Registry
 
-Caliper records shared versions, epochs, command tables, piece limits, and dependency pins in canonical registry files. [Registries](registries.md) lists each source file, its generated code or documentation targets, and the command that updates them.
+Caliper records shared versions, epochs, command tables, piece limits, and dependency pins in canonical registry files. [Registry](registry.md) lists each source file, its generated code or documentation targets, and the command that updates them.
 
 ## Caliper Net
 

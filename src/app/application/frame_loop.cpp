@@ -165,6 +165,14 @@ void CaliperApp::run(const caliper_host::StopRequest& stop) {
         loader_->poll_processes();
         if (api_.running()) serve_api();
         session_->frame();
+        // Accept a replacement after the command drain. The catalog must publish the new views
+        // before a page snapshot can read the new run's history.
+        if (live_.opening_stream()) {
+#if CALIPER_WITH_BUILDER
+            if (session_->ready_for_stream())
+#endif
+                live_.poll_stream();
+        }
 #if CALIPER_WITH_BUILDER
         if (demo_run_request_.valid() && demo_run_request_.wait_for(std::chrono::seconds::zero()) == std::future_status::ready) {
             const auto result = demo_run_request_.get();
@@ -468,6 +476,7 @@ void CaliperApp::run(const caliper_host::StopRequest& stop) {
                 live_row.session = live_.status().session;
                 live_row.script = live_script_;
                 live_row.ended = !live_.status().alive && !live_.status().pending;
+                live_row.lost = live_.status().lost;
                 ctx.live = &live_row;
                 ctx.show_live = [this] { show_live_page(); };
             }

@@ -41,7 +41,7 @@ from websockets.exceptions import ConnectionClosed  # noqa: E402
 MPS = torch.backends.mps.is_available()
 
 try:
-    from caliper import _netio  # noqa: F401
+    from caliper import _netio  # noqa: F401  The sender tests use this import to select the native cases.
     NATIVE = True
 except ImportError:
     NATIVE = False
@@ -1771,7 +1771,7 @@ stop(stop_script)
     (("SIGINT", "SIGINT", "SIGINT"), -signal.SIGINT),
 ], ids=["end", "SIGTERM twice", "SIGTERM and SIGINT", "SIGINT twice after the end", "SIGINT three times"])
 def test_the_end_of_a_script_waits_for_events_in_progress(mode, tmp_path, stops, status):
-    if any(stops) and os.name != "posix":
+    if any(stops) and not posix_processes:
         pytest.skip("POSIX process signals")
     env = {
         **os.environ,
@@ -1799,10 +1799,16 @@ def test_the_end_of_a_script_waits_for_events_in_progress(mode, tmp_path, stops,
 ])
 def test_interpreter_ends_the_stream(mode, tmp_path, end, reason):
     code = """
-import caliper, contextlib, sys
+import caliper, contextlib, os, select, signal, sys
 with contextlib.redirect_stdout(sys.stderr):
     server = caliper.serve()
+# Python runs the handler of a signal between two bytecodes. A signal that arrives directly before a
+# read thus does not end that read. The signal also writes to this pipe, and that ends the wait below.
+woken, wake = os.pipe()
+os.set_blocking(wake, False)                        # set_wakeup_fd refuses a blocking descriptor
+signal.set_wakeup_fd(wake)
 print(server.port, server.token, flush=True)
+select.select([sys.stdin, woken], [], [])
 if sys.stdin.readline().strip() == "exception":
     raise RuntimeError("producer failed")
 """
@@ -3889,7 +3895,7 @@ def test_the_sender_time_of_a_pass_is_only_that_of_the_work_which_the_pass_gave(
     assert counted(lambda: ring.tap("loss", 0.5)) == 0
 
     # A resource version of a piece is an output of a pass. The status of a program is not.
-    server = types.SimpleNamespace(ring=ring, producer=producer, closed=False)
+    server = types.SimpleNamespace(ring=ring, producer=producer, closed=False, _programs_changed=lambda: None)
     port = _net_controls.ControlsPort(server, allow=True, native=native)
     sent = []
     monkeypatch.setattr(port, "_send", lambda target, frame: sent.append(frame))

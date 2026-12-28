@@ -22,8 +22,17 @@ add_library(caliper_blueprint_runtime STATIC
     ${CALIPER_PAGE_SOURCES}
     stroke_evidence.cpp
     blueprint_session_source.cpp
+    blueprint_source_diagnosis.cpp
+    blueprint_link_deps.cpp
+    blueprint_probe_data.cpp
+    blueprint_replay_source.cpp
+    blueprint_scene_shot.cpp
+    blueprint_check_result.cpp
+    blueprint_replay.cpp
+    blueprint_check.cpp
+    blueprint_offscreen_canvas.cpp
     blueprint_offscreen.cpp
-    ${CMAKE_SOURCE_DIR}/src/runtime/live/ui_scene_host.cpp)
+    ${CALIPER_UI_SCENE_SOURCES})
 target_include_directories(caliper_blueprint_runtime PUBLIC ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(caliper_blueprint_runtime
     PUBLIC caliper_builder_session libcaliper caliper_sternbild_ui caliper_ui_imgui
@@ -77,6 +86,15 @@ if(BUILD_TESTS AND TARGET doctest::doctest)
         tests/test_stroke_evidence.cpp
         tests/test_blueprint_draw.cpp
         tests/test_panel_frame_model.cpp
+        tests/test_blueprint_source_diagnosis.cpp
+        tests/test_blueprint_link_deps.cpp
+        tests/test_blueprint_probe_data.cpp
+        tests/test_blueprint_replay_source.cpp
+        tests/test_blueprint_scene_shot.cpp
+        tests/test_blueprint_check_result.cpp
+        tests/test_blueprint_replay.cpp
+        tests/test_blueprint_check.cpp
+        tests/test_blueprint_offscreen_canvas.cpp
         tests/test_panel_render.cpp
         tests/test_blueprint_shot.cpp
         tests/test_blueprint_pixels.cpp

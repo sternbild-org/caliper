@@ -59,7 +59,7 @@ void push_audio_action(lua_State* state,
                        ScopedUiAudioFrame::State* af,
                        UiAudioAction action) {
     if (af->actions.size() >= kAudioActionsPerFrameMax) {
-        self->fail_guard(
+        self->guard.fail(
             state,
             "UI piece exceeded maximum audio actions per frame (" +
                 std::to_string(kAudioActionsPerFrameMax) + ")");

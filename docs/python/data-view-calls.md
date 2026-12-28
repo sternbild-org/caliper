@@ -11,6 +11,7 @@ The data view arguments and calls let a producer and its viewers choose which pa
 
 A data view decides which data of a tensor travels. It is a slice, selection, projection or aggregation that the producer computes. [Data Views](data-views.md) explains the idea, and [Data View Messages](../reference/data-view-messages.md#data-views) defines the Caliper Net wire-protocol rules. A view offers data views when its tensors have named dimensions:
 
+<!-- fragment: Supply the omitted arguments, tensor sources and model for these call signatures. -->
 ```python
 caliper.show(t, name="tensor", ..., *, dims=None, data_view=None)
 caliper.points(z, labels=None, name="points", ..., *, dims=None, data_view=None)
@@ -64,6 +65,7 @@ The producer computes each distinct data view once per snapshot for every subscr
 
 Over a server, a view called without `dims` or `data_view` offers one source named `data` over its payload. A heatmap or image has the dimensions `row` and `col`, points have `point`, and a histogram has none. A viewer can range or pool the source, which is how it zooms in on a plain heatmap. The default is the whole payload within the budget.
 
+<!-- fragment: Supply a five-dimensional attention tensor and the widget for its view. -->
 ```python
 caliper.show(attention, "attention", dims=("layer", "sequence", "head", "query", "key"),
              data_view={"index": {"layer": 1, "sequence": 0, "head": 0}})

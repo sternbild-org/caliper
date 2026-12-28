@@ -1,6 +1,11 @@
-"""Read the fixed frame header and the section types of Caliper Net."""
+"""Read the Caliper Net frame declarations and golden fixtures.
+
+The C and Python type tables must agree until One Command Path item 14,
+Checked Input, gives them a shared declaration.
+"""
 
 import ast
+import json
 import re
 from pathlib import Path
 
@@ -8,6 +13,7 @@ from tools.docs.readers import Table
 
 HEADER = "sdk/c/include/caliper/live_net.h"
 PYTHON = "sdk/python/caliper/_wire_frame.py"
+FIXTURES = Path("tests/support/fixtures/wire_v3")
 
 
 def header_fields(header: str) -> Table:
@@ -68,10 +74,60 @@ def section_types(header: str, module: str) -> Table:
     return Table(("Id", "Name", "Item Size", "NumPy"), rows, [HEADER, PYTHON], code={"Name", "NumPy"})
 
 
+def series_example(header: str, root: Path) -> Table:
+    binary = FIXTURES / "series.bin"
+    expected = binary.with_suffix(".json")
+    frame = (root / binary).read_bytes()
+    example = json.loads((root / expected).read_text(encoding="utf-8"))
+    fields = example["header"]
+    rows = []
+    end = 0
+    for offset, size, _, name in header_fields(header).rows:
+        end = int(offset) + int(size)
+        data = frame[int(offset):end]
+        if int.from_bytes(data, "little") != fields[name]:
+            raise ValueError(f"{binary}: {name} differs from {expected}")
+        value = str(fields[name])
+        if name == "magic":
+            value = data.decode("ascii")
+        elif name == "type":
+            value = f"0x{data[::-1].hex()}, {example['type_name']}"
+        rows.append((offset, data.hex(" "), name, value))
+
+    # The fixture gives both ends of the length table and of each flat array.
+    # Each element in one of these spans has the same byte width.
+    def array(offset, length, name, values):
+        if not values or length % len(values):
+            raise ValueError(f"{expected}: cannot divide {name} into equal elements")
+        width = length // len(values)
+        for index, value in enumerate(values):
+            start = offset + index * width
+            data = frame[start:start + width]
+            rows.append((str(start), data.hex(" "), f"{name}[{index}]", str(value)))
+
+    start = example["meta_offset"]
+    array(end, start - end, "section_len", example["section_lengths"])
+    end = start + fields["meta_len"]
+    metadata = frame[start:end]
+    edges = f"{metadata[:2].hex(' ')} … {metadata[-2:].hex(' ')}"
+    rows.append((str(start), edges, "metadata", f"{len(metadata)} bytes, next offset {end}"))
+    for section in example["sections"]:
+        start = section["offset"]
+        if start > end:
+            rows.append((str(end), frame[end:start].hex(" "), "padding", f"up to offset {start}"))
+        array(start, section["length"], section["name"], section["values"])
+        end = start + section["length"]
+    if end != fields["frame_len"] or end != len(frame):
+        raise ValueError(f"{binary}: frame length differs from {expected}")
+    return Table(("Offset", "Bytes", "Field", "Value"), rows, [HEADER, binary, expected], code={"Bytes", "Field"})
+
+
 def read(name: str, root: Path) -> Table:
     header = re.sub(r"/\*.*?\*/|//[^\n]*", "", (root / HEADER).read_text(encoding="utf-8"), flags=re.S)
     if name == "header":
         return header_fields(header)
     if name == "dtypes":
         return section_types(header, (root / PYTHON).read_text(encoding="utf-8"))
+    if name == "series":
+        return series_example(header, root)
     raise ValueError(f"unknown frame table {name!r}")

@@ -107,17 +107,13 @@ fn conversions(@builtin(local_invocation_index) zero: u32) {
 // The words that WGSL defines and that Metal gets wrong. The signed dot product
 // of Naga uses the signed arithmetic of Metal, where an overflow is undefined.
 // Apple's compiler gives 0 for an empty insertion at bit 32 of a known offset.
-// The packing functions of Metal round an exact half to the even number, and
-// WGSL rounds it up. `integers` and `packs` hold forms that Metal gets right.
+// The program `integers` holds forms that Metal gets right.
 @compute @workgroup_size(1)
 fn wrong_on_metal(@builtin(local_invocation_index) zero: u32) {
     let low = bitcast<i32>(zero | 0x80000000u);
     out[0] = u32(abs(low));
     out[1] = u32(dot(vec3<i32>(low, 3, -2), vec3<i32>(2, 5, 7)));
     out[2] = insertBits(~zero, 0u, zero + 40u, 1u);
-    let half = vec4<f32>(-0.5, 0.5, 1.0, -1.0) + f32(zero);
-    out[3] = pack4x8snorm(half);
-    out[4] = pack2x16snorm(half.xy);
 }
 
 // WGSL leaves these words open. Its section Floating Point Conversion says: "If
@@ -231,6 +227,13 @@ fn packs(@builtin(local_invocation_index) zero: u32) {
     out[14] = u32(i.x + i.y * 3 + i.z * 5 + i.w * 7);
     let n = unpack4xU8(out[9]);
     out[15] = n.x + n.y * 3u + n.z * 5u + n.w * 7u;
+    // Each value is an exact half after the scale, and WGSL rounds it up. An instruction of a device
+    // can give the even number, which is another result for each value but 0.5.
+    let f = f32(zero);
+    out[16] = pack4x8snorm(vec4<f32>(0.035433073, 0.996063, -0.5, 0.5) + f);
+    out[17] = pack2x16snorm(vec2<f32>(0.007827998, -0.5) + f);
+    out[18] = pack4x8unorm(vec4<f32>(0.0019607844, 0.009803922, 0.99803925, 0.5) + f);
+    out[19] = pack2x16unorm(vec2<f32>(0.0019607844, 0.9999924) + f);
 }
 
 struct Record { v: vec3<u32>, x: u32, a: array<vec3<u32>, 2> }

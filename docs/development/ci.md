@@ -6,22 +6,25 @@ Caliper uses GitHub Actions to check code, documentation and packages. The table
 
 The merge queue tests a commit before it reaches `main`. Interpretability, Shaders and WGSL Library also run in the queue. Each uses its push paths to select the tests of a merge group. On a push, the test jobs run only if the commit lacks a passed merge group. This page calls such a push a fallback push. [Cache Transfer](#cache-transfer) describes the work on a verified push. Deploy Pages keeps its own triggers and deployment checks.
 
+<!-- BEGIN checked build workflows -->
 | Workflow | File | Triggers | Scope |
 |---|---|---|---|
-| Build | `.github/workflows/build.yml` | Pull requests, merge groups, pushes to `main` outside docs-only paths, and manual runs | Builds and tests Caliper App, Caliper Py, builder, and Caliper SDK targets on macOS and Windows. The [Linux jobs](#linux-jobs) check the isolated sender and the CPU build. The [reach job](#reach-of-checks) joins the test inventories of the jobs. |
-| Sanitizers | `.github/workflows/sanitizers.yml` | Pull requests, merge groups, pushes to `main` outside docs-only paths, and manual runs | Runs `scope` on every pull request, skips native jobs for docs-only changes, and checks headless suites on Linux and platform suites on macOS. A pull request runs the Linux suites only ([Sanitizer Workflow](#sanitizer-workflow)). |
-| Unused Code | `.github/workflows/unused.yml` | Pull requests, merge groups and pushes to `main` | Checks Python, Caliper JS and CMake target membership. |
-| Identity | `.github/workflows/identity.yml` | Pull requests, merge groups and pushes to `main` | Checks commit identities, public output for contributor data and the use of retired words. |
+| `Boundaries` | `.github/workflows/boundaries.yml` | Pull requests, merge groups and pushes to `main` | Checks [source boundaries](#source-boundaries) and [test design](testing.md#design-checks) in the checkout. |
+| `Build` | `.github/workflows/build.yml` | Pull requests, merge groups, pushes to `main` outside docs-only paths, and manual runs | Builds and tests Caliper App, Caliper Py, builder, and Caliper SDK targets on macOS and Windows. The [Linux jobs](#linux-jobs) check the isolated sender, the CPU build and Caliper Py. The [reach job](#reach-of-checks) joins the test inventories of the jobs. |
+| `Docs` | `.github/workflows/docs.yml` | Pull requests, merge groups and manual runs | Runs heading, generated-reference, stale-reference, unit-test, and strict MkDocs checks without publication. The check `docs` gives the result, also for a change that touches [no docs input](#documentation-checks). |
+| `Identity` | `.github/workflows/identity.yml` | Pull requests, merge groups and pushes to `main` | Checks commit identities, public output for contributor data and the use of retired words. |
+| `Interpretability` | `.github/workflows/interp.yml` | Pull requests, merge groups and pushes to `main` that change `sdk/python/`, `tools/interp/`, `tests/commands/interp/`, library pieces, or `pyproject.toml`, plus manual runs | Runs offline CPU interpretability fixtures on `macos-15` and `windows-latest`. |
+| `Layout` | `.github/workflows/layout.yml` | Pull requests, merge groups and pushes to `main` | Checks layer folders and test locations in the checkout. |
+| `Linux Wheel` | `.github/workflows/linux-wheel.yml` | Published releases and manual runs | Builds a Caliper Py wheel on Linux arm64. A clean container imports all three native modules and runs MNIST on the CPU. The run keeps the wheel as an artifact. |
+| `Deploy Pages` | `.github/workflows/pages.yml` | Pushes to `main` that change `site/`, `docs/`, or embedded sources, plus manual runs | Requires the static replay module and the generated pages. On `main` it deploys `site/` and `build/wiki-site/` to GitHub Pages. |
+| `Release` | `.github/workflows/release.yml` | Tag pushes matching `v*` and manual runs | Builds `Caliper.app`, `Caliper-cpp-macos-arm64.tar.gz`, the Caliper Py wheel, WebAssembly views, `install.sh`, and `SHA256SUMS` on `macos-15`, runs `tests/install/acceptance_packaged_install.py`, and creates or updates a draft release. |
+| `Sanitizers` | `.github/workflows/sanitizers.yml` | Pull requests, merge groups, pushes to `main` outside docs-only paths, and manual runs | Runs `scope` on every pull request, skips native jobs for docs-only changes, and checks headless suites on Linux and platform suites on macOS. A pull request runs the Linux suites only ([Sanitizer Workflow](#sanitizer-workflow)). |
+| `Shaders` | `.github/workflows/shaders.yml` | Pull requests, merge groups and pushes to `main` that change `src/gpu/shaders/`, `src/compute/gfx/gfx.h`, `tools/shaders/`, `src/compute/wgsl/src/pack.rs` or the generator test, plus manual runs | Uses the hosted Ubuntu toolchain and pinned Naga, runs `tools/shaders/generate.py --check`, tests the generator, validates SPIR-V, and checks C++17 headers ([Graphics and Pieces](graphics-and-pieces.md#translator)). |
+| `Site` | `.github/workflows/site.yml` | Pull requests that change `site/`, `examples/`, `registry/`, or the site check scripts, plus manual runs | Builds the examples page and opens the landing page in headless Chrome. |
+| `Unused Code` | `.github/workflows/unused.yml` | Pull requests, merge groups and pushes to `main` | Checks Python, Caliper JS and CMake target membership. |
 | `Browser views` | `.github/workflows/web.yml` | Each pull request and merge group with a change outside docs and the site, pushes to `main` that change `sdk/js/`, `web/`, WebAssembly sources, or packaging scripts, and manual runs | Builds WebAssembly views for Caliper JS at pinned Emscripten, runs Playwright suites in Chromium, uploads `caliper-views`, and builds the wheel in the queue, on a fallback push or on request. |
-| Shaders | `.github/workflows/shaders.yml` | Pull requests, merge groups and pushes to `main` that change `src/gpu/shaders/`, `src/compute/gfx/gfx.h`, `tools/shaders/` or the generator test, plus manual runs | Uses the hosted Ubuntu toolchain and pinned Naga, runs `tools/shaders/generate.py --check`, tests the generator, validates SPIR-V, and checks C++17 headers ([Graphics and Pieces](graphics-and-pieces.md#translator)). |
-| Boundaries | `.github/workflows/boundaries.yml` | Pull requests, merge groups and pushes to `main` | Checks [source boundaries](#source-boundaries) and [test design](testing.md#design-checks) in the checkout. |
-| Layout | `.github/workflows/layout.yml` | Pull requests, merge groups and pushes to `main` | Checks layer folders and test locations in the checkout. |
-| WGSL Library | `.github/workflows/wgsl.yml` | Pull requests, merge groups and pushes to `main` that change `src/compute/wgsl/`, `cmake/CaliperWgsl.cmake`, `src/compute/programs/tests/`, or generated shaders, plus manual runs | Builds prebuilt `caliper_wgsl` archives on macOS and Windows, runs Rust and C tests, uploads archives, and publishes a release when requested on `main`. |
-| Interpretability | `.github/workflows/interp.yml` | Pull requests, merge groups and pushes to `main` that change `sdk/python/`, `tools/interp/`, `tests/commands/interp/`, library pieces, or `pyproject.toml`, plus manual runs | Runs offline CPU interpretability fixtures on `macos-15` and `windows-latest`. |
-| Release | `.github/workflows/release.yml` | Tag pushes matching `v*` and manual runs | Builds `Caliper.app`, `Caliper-cpp-macos-arm64.tar.gz`, the Caliper Py wheel, WebAssembly views, `install.sh`, and `SHA256SUMS` on `macos-15`, runs `tests/install/acceptance_packaged_install.py`, and creates or updates a draft release. |
-| Docs | `.github/workflows/docs.yml` | Pull requests, merge groups and manual runs | Runs heading, generated-reference, stale-reference, unit-test, and strict MkDocs checks without publication. The check `docs` gives the result, also for a change that touches [no docs input](#documentation-checks). |
-| Site | `.github/workflows/site.yml` | Pull requests that change `site/`, `examples/`, `registry/`, or the site check scripts, plus manual runs | Builds the examples page and opens the landing page in headless Chrome. |
-| Deploy Pages | `.github/workflows/pages.yml` | Pushes to `main` that change `site/`, `docs/`, or embedded sources, plus manual runs | Requires the static replay module and the generated pages. On `main` it deploys `site/` and `build/wiki-site/` to GitHub Pages. |
+| `WGSL Library` | `.github/workflows/wgsl.yml` | Pull requests, merge groups and pushes to `main` that change `src/compute/wgsl/`, `cmake/CaliperWgsl.cmake`, `src/compute/programs/tests/`, or generated shaders, plus manual runs | Builds prebuilt `caliper_wgsl` archives on macOS and Windows, runs Rust and C tests, uploads archives, and publishes a release when requested on `main`. |
+<!-- END checked build workflows -->
 
 A new revision cancels earlier checks of the same pull request except in Boundaries and Layout. Independent manual and push runs keep separate results. Deploy Pages cancels a previous deployment when a new run starts. Release serializes uploads for each tag.
 
@@ -97,10 +100,12 @@ A person or an agent can cancel a run whose log shows no progress. A cancellatio
 
 ## Platforms
 
+<!-- by hand: This comparison explains the tools and graphics support of the build environments. -->
 | Platform | Runner | LibTorch | Graphics and GPU | Builder |
 |---|---|---|---|---|
 | macOS | `macos-15` (Apple Silicon) | Prebuilt `arm64` archive | Metal backend. MPS cases also need PyTorch MPS. | Enabled (`CALIPER_WITH_BUILDER=ON`) with C++ and Python suites |
 | Windows | `windows-latest` (MSVC) | Prebuilt CPU archive | Vulkan through `volk` with fetched `Vulkan-Headers`, and `glslang` in-tree. `USE_CUDA` turns off without a toolkit | Disabled by default (`CALIPER_WITH_BUILDER=OFF`) |
+| Linux | `ubuntu-24.04-arm` | None (`release-notorch`) | CPU tests run without GPU hardware. | Enabled (`CALIPER_WITH_BUILDER=ON`) with builder suites |
 
 The Windows job builds `caliper_agent_platform_tests` without the builder. It checks that the process, pipe and key store services return the specified errors. With the builder enabled, the ACP and agent suites run those cases.
 
@@ -131,7 +136,7 @@ The `macos-release` job adds Python, builder, and interpretability checks:
 - Builds `_producer`, `_native`, and `_live` in `cmake-build-python` against `libcaliper_wgsl.a` and copies them into `sdk/python/caliper/`.
 - Runs `builder_agent_py` in its own CTest step. A skip fails the step.
 - Runs the individual acceptance suites for MNIST and programmable graphics. The action reports each missing GPU in a notice. A missing dependency or an incorrect renderer fails the step.
-- Runs the CPU tests in `sdk/python/tests/` with strict markers. Both selections exclude `gpu`, `window`, `notebook` and `timing`. The job runs cases without `serial` through pytest-xdist and then runs `serial` cases separately.
+- Runs the [Caliper Py selection](testing.md#merge-run) with the Mac extensions and Caliper Viewer.
 - Checks the canonical MNIST example with `python -m caliper.examples.mnist --mode none --steps 20`.
 - Runs `tests/commands/interp/test_native_capability.py` and `tests/commands/interp/test_command_sidecar.py` against `caliper-interpret-command-host` and Caliper MCP (`caliper-mcp`).
 
@@ -152,6 +157,8 @@ To reproduce a lane locally, run the same configure, build, and test commands. [
 The Build workflow runs `sender` before `linux` for native changes. The `sender` job checks out only `protocol` and `compute` under `src/`. It builds Caliper SDK tests, Caliper C++ and the Caliper Py extensions. CTest checks the native targets. Python imports each extension to check symbol resolution.
 
 The `linux` job uses the `release-notorch` preset on the hosted aarch64 runner (`ubuntu-24.04-arm`). It builds Caliper App and the selected test binaries. CTest runs the CLI, platform and machine budget suites because only Linux builds their setup, sensor and pressure fixtures. The offline CLI demos use the version of `uv` from `tools/package/install.sh` to create local environments. The other CPU tests cover metrics, subprocesses, wire fixtures, controls, the secret service, thread stacks and command-line errors.
+
+The required `linux` job also runs the [Caliper Py selection](testing.md#merge-run). The `test-python` action uses the Torch version from Build and a separate cache for each runner OS and architecture. The job builds `_live`, `_netio` and `_producer` with this interpreter because `sender` uses a separate checkout. The tests use the local `caliper` executable for the hub.
 
 The `wgsl` tests include the [CUDA kernels on the processor](testing.md#kernel-tests-on-the-processor). The hosted runner has no GPU. The local Linux gate checks CUDA and Vulkan.
 
@@ -270,6 +277,7 @@ The `boundaries` job checks the [layer rules](system-architecture.md#layers) on 
 It checks the proposed tree because two changes can introduce a violation together.
 Run the commands from the repository root in a Python environment.
 
+<!-- by hand: Workflow steps run shell commands. No declaration maps each check to its local setup and command. -->
 | Check | Setup | Command |
 |---|---|---|
 | C and C++ includes | `sh tools/boundaries/includes/install.sh` | `python -m tools.boundaries.check includes` |
@@ -300,16 +308,19 @@ The import plugin supports ESLint through version 9.
 The [platform check](system-architecture.md#architecture-properties) examines preprocessor conditions in native sources and tests.
 It counts each directive once, even when a condition spans lines or names more than one platform.
 An OS suffix on a file name gives no exemption because shared folders must stay independent of the OS.
+The check reads the Python files of the same folders.
+No build step selects a Python file, thus Python reads the OS name in a platform package.
+A platform package is a folder with the name `platform`, `_platform` or `platforms`, or with a name that ends in `_platform`.
+A read of the OS name in any other Python file is a finding, in a test and in a tool too.
+In both languages the check does not read code that a string holds, such as the script of a child process.
 
 Every include and import must pass, and those checks have no exceptions.
-The platform check rejects a condition that the base does not have. No condition remains, and the last item of [Enforced Boundaries](../roadmap/plan.md#enforced-boundaries) removes the comparison with the base.
-It counts the uses of the text of each condition at the base commit and in the tree, and it fails when a count rises.
-The path is not part of the count, thus a move, a split or a removal passes with no other edit.
-The message names each new condition and the files that gained a use.
-The base is the event base in CI and the merge base with `origin/main` locally, and `--base <commit>` selects another one.
-`--list` shows the files that still hold conditions.
+The platform check has no exceptions and no base commit.
+It rejects each OS or GPU condition in a native source outside the platform folders, the device adapter folders and the graphics backend files.
+It rejects each read of the OS name in Python outside a platform package.
+The message names the file and the condition.
 
-The [test design check](testing.md#design-checks) runs five scans and fails when the count of a form in the tree is higher than at the base commit. As in the platform check, a move or a split passes. The base is the event base in CI and the merge base with `origin/main` locally, and `--base <commit>` selects another commit. Pass `--list` to list every current case by scan, file and form. Run `python -m unittest tests/commands/tools/test_boundaries.py tests/commands/tools/test_check_test_design.py` for the isolated cases.
+The [test design check](testing.md#design-checks) runs five scans and fails when the count of a form in the tree is higher than at the base commit. The path is not part of the count, thus a move or a split passes with no other edit. The base is the event base in CI and the merge base with `origin/main` locally, and `--base <commit>` selects another commit. Pass `--list` to list every current case by scan, file and form. Run `python -m unittest tests/commands/tools/test_boundaries.py tests/commands/tools/test_check_test_design.py` for the isolated cases.
 
 ## Documentation Checks
 
@@ -389,6 +400,7 @@ The `macos-release` job builds the Python modules before its save, and the `wind
 
 The repository keeps one archive name for each set of objects. Each native job supplies its archive for a save on `main`.
 
+<!-- by hand: The jobs choose cache keys and save steps. No declaration maps each archive to all its writers and readers. -->
 | Archive Name | Producer | Read By |
 |---|---|---|
 | `macos-build` | `macos-release` | `macos-release`, `macos-long` |

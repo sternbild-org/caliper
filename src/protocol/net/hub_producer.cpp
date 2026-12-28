@@ -16,6 +16,7 @@
 #include <map>
 #include <memory>
 #include <optional>
+#include <set>
 #include <string>
 #include <utility>
 #include <variant>
@@ -50,7 +51,7 @@ void Hub::Impl::on_producer_hello(Peer& p, const wire::Hello& h) {
     }
     if (s) {
         const bool was_live = s->live;
-        const bool had_full_occlusion = s->eval_full_occlude_cap;
+        const std::vector<std::string> former = s->capabilities;
         if (s->producer) {
             auto old = peers.find(s->producer);
             if (old != peers.end()) {
@@ -73,11 +74,12 @@ void Hub::Impl::on_producer_hello(Peer& p, const wire::Hello& h) {
         s->identity.script = id.script;
         set_producer_caps(*s, h.capabilities);
         forget_programs(*s);   // 3.2 draft: the producer relays its draw halves again
+        if (!s->programs_cap) forget_program_state(*s);
         p.role = Peer::Role::Producer;
         p.session = s->id;
         welcome_producer(p, *s);
         log("session " + s->id + " resumed (" + s->identity.script + ", pid " + std::to_string(id.pid) + ")");
-        if (!was_live || had_full_occlusion != s->eval_full_occlude_cap) broadcast_sessions();
+        if (!was_live || former != s->capabilities) broadcast_sessions();
         if (!was_live) reconsider_defaults();
         return;
     }
@@ -121,19 +123,24 @@ void Hub::Impl::on_producer_hello(Peer& p, const wire::Hello& h) {
     reconsider_defaults();
 }
 
-void Hub::Impl::set_producer_caps(Session& s, const std::vector<std::string>& caps) {
+// The capabilities that a producer can change while its session is open.
+void Hub::Impl::set_program_caps(Session& s, const std::vector<std::string>& caps) {
     s.capabilities = caps;
+    s.programs_cap = has_cap(caps, CALIPER_NET_CAP_PROGRAMS);
+    s.resources_cap = has_cap(caps, CALIPER_NET_CAP_RESOURCES);
+    s.interventions_cap = has_cap(caps, CALIPER_NET_CAP_INTERVENTIONS);
+}
+
+void Hub::Impl::set_producer_caps(Session& s, const std::vector<std::string>& caps) {
+    set_program_caps(s, caps);
     s.controls_cap = has_cap(caps, CALIPER_NET_CAP_CONTROLS);
     s.selection_cap = has_cap(caps, CALIPER_NET_CAP_SELECTION);
     s.events_cap = has_cap(caps, CALIPER_NET_CAP_EVENTS);
-    s.programs_cap = has_cap(caps, CALIPER_NET_CAP_PROGRAMS);
     s.audio_cap = has_cap(caps, CALIPER_NET_CAP_AUDIO);
-    s.interventions_cap = has_cap(caps, CALIPER_NET_CAP_INTERVENTIONS);
     s.interpretation_cap = has_cap(caps, CALIPER_NET_CAP_INTERPRETATION);
     s.eval_full_occlude_cap = s.controls_cap && s.interpretation_cap &&
         has_cap(caps, CALIPER_NET_CAP_EVAL_FULL_OCCLUDE);
     s.text_params_cap = has_cap(caps, CALIPER_NET_CAP_TEXT_PARAMS);
-    s.resources_cap = has_cap(caps, CALIPER_NET_CAP_RESOURCES);
     s.resource_parts = wire::SplitResources(false);   // a new producer connection starts no version
     s.resource_building.clear();
     s.scene_versions.clear();
@@ -324,8 +331,7 @@ void Hub::Impl::forget_meta(Session& s) {
     s.controls_points = Json();
     s.has_controls_points = false;
     s.controls_points_rev = 0;
-    if (s.program_state) meta_bytes -= s.program_state->size();
-    s.program_state.reset();
+    forget_program_state(s);
     forget_programs(s);   // 3.2 draft
     for (auto& kv : s.selections)
         if (kv.second.frame) meta_bytes -= kv.second.frame->size();
@@ -366,6 +372,52 @@ void Hub::Impl::forget_programs(Session& s) {
     for (const auto& kv : s.draw_halves) ids.push_back(kv.first);
     for (const auto& kv : s.kept_resources) ids.push_back(kv.first.substr(0, kv.first.find('/')));
     for (const std::string& id : ids) forget_program(s, id);
+}
+
+void Hub::Impl::forget_program_state(Session& s) {
+    if (s.program_state) meta_bytes -= s.program_state->size();
+    s.program_state.reset();
+}
+
+// The producer's session list: programs, resources and interventions started or ended in its session. The hub takes
+// `capabilities` from the entry of this session and refuses more than that. The other keys that an entry must have
+// state what the hub holds, and the number of views can be older than its list.
+void Hub::Impl::producer_session(Peer& p, Session& s, const wire::Sessions& m) {
+    const auto refuse = [&](const char* code, const char* text) {
+        wire::Error e;
+        e.code = code;
+        e.message = text;
+        e.in_reply_to = wire::Sessions::kType;
+        e.session = s.id;
+        send(p.conn, e);
+    };
+    const bool own = m.list.size() == 1 && m.list[0].identity.to_json() == s.identity.to_json() &&
+                     m.list[0].state == CALIPER_NET_RUN_LIVE;
+    const std::set<std::string> known = {"id", "script", "pid", "start_unix_ms", "state", "views", "capabilities"};
+    if (!own || std::any_of(m.sessions.at(0).members().begin(), m.sessions.at(0).members().end(),
+                            [&](const auto& member) { return !known.count(member.first); }))
+        return refuse(CALIPER_NET_ERR_BAD_REQUEST, "a producer states only the capabilities of its own session");
+    std::vector<std::string> caps;
+    const Json* list = m.sessions.at(0).find("capabilities");
+    if (!list || !list->is_array()) return refuse(CALIPER_NET_ERR_BAD_REQUEST, "'capabilities' must be a list of strings");
+    for (const Json& cap : list->items()) {
+        if (!cap.is_string()) return refuse(CALIPER_NET_ERR_BAD_REQUEST, "'capabilities' must be a list of strings");
+        caps.push_back(cap.as_string());
+    }
+    const auto fixed = [](const std::vector<std::string>& all) {
+        std::set<std::string> kept(all.begin(), all.end());
+        for (const char* cap : {CALIPER_NET_CAP_PROGRAMS, CALIPER_NET_CAP_RESOURCES, CALIPER_NET_CAP_INTERVENTIONS})
+            kept.erase(cap);
+        return kept;
+    };
+    if (fixed(caps) != fixed(s.capabilities))
+        return refuse(CALIPER_NET_ERR_UNSUPPORTED,
+                      "only programs, resources and interventions can change while a session is open");
+    if (caps == s.capabilities) return;
+    set_program_caps(s, caps);
+    if (!s.programs_cap) forget_program_state(s);
+    if (!s.resources_cap) forget_programs(s);
+    broadcast_sessions();
 }
 
 // The producer's relay of a draw half (a PROGRAM set of an instance of a piece) or of a removal.
@@ -574,7 +626,8 @@ void Hub::Impl::producer_program_state(Session& s, const wire::ProgramState& m, 
         ++c.program_states_out;
         return;
     }
-    if (s.program_state) meta_bytes -= s.program_state->size();
+    if (!s.programs_cap) return;   // sent before its producer ended the programs
+    forget_program_state(s);
     s.program_state = buf;
     meta_bytes += buf->size();
     for (ConnId v : s.viewers) {
@@ -1088,6 +1141,8 @@ void Hub::Impl::on_producer_message(Peer& p, wire::DecodeResult& r, wire::Messag
         producer_controls(s, *cs, std::move(buf));
     } else if (auto* ps = std::get_if<wire::ProgramState>(&m)) {
         producer_program_state(s, *ps, std::move(buf));   // 3.2 draft
+    } else if (auto* own = std::get_if<wire::Sessions>(&m)) {
+        producer_session(p, s, *own);
     } else if (auto* rs = std::get_if<wire::Resource>(&m)) {
         producer_resource(s, *rs, std::move(buf));        // 3.2 draft
     } else if (auto* pg = std::get_if<wire::Program>(&m)) {

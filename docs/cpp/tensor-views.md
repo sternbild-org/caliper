@@ -10,6 +10,7 @@ A C++17 program publishes live heatmaps, scalar curves, 3-D point clouds, and hi
 
 Include `<caliper/caliper.hpp>`, open a transport, and pass a `caliper::TensorView` to `caliper::show()`. Set `ShowOptions::dims` and `data_view_json` to lay out a 3-D filter bank as one tiled mosaic:
 
+<!-- fragment: Put the filter bank statements in a function. Keep the transport open for live publication. -->
 ```cpp
 #include <caliper/caliper.hpp>
 #include <vector>
@@ -33,6 +34,7 @@ A 3-D `(H, W, 3)` or `(H, W, 4)` `U8` tensor displays automatically as an RGBA i
 
 Call `caliper::series()` to append scalar metrics such as loss or throughput. Pass a single `double`, a contiguous `const float*` batch, or a `TensorView`:
 
+<!-- fragment: Include `<caliper/caliper.hpp>` and `<vector>`. Use a function with an open transport to publish the loss and accuracy series. -->
 ```cpp
 double loss = 0.42;
 caliper::series(loss, "loss");
@@ -47,6 +49,7 @@ Each series retains up to `kSeriesNetworkRetain` (`1,048,576`) recent floats in 
 
 Call `caliper::points()` with an `(N, 2)` or `(N, 3)` coordinate tensor. Pass an optional second `TensorView` for scalar colormap values or integer class labels:
 
+<!-- fragment: Include `<caliper/caliper.hpp>` and `<vector>`. Use a function with an open transport to publish the coordinates and class labels. -->
 ```cpp
 std::vector<float> xyz(1000 * 3, 0.0f);
 std::vector<int32_t> labels(1000, 0);
@@ -65,6 +68,7 @@ When you omit `PointsOptions::classes`, the second tensor maps through `popts.cm
 
 Call `caliper::histogram()` to bin values into equal-width buckets. Customize bucket count and explicit bounds through `HistogramOptions`:
 
+<!-- fragment: Include `<caliper/caliper.hpp>` and `<vector>`. Use a function with an open transport to publish the weight histogram. -->
 ```cpp
 std::vector<float> weights(4096, 0.1f);
 auto wtv = caliper::TensorView::from_vector(weights, {64, 64});
@@ -83,6 +87,7 @@ When `min` or `max` stays unset, Caliper computes finite bounds from the tensor 
 
 Wrap a Metal buffer without a host copy through `TensorView::from_metal()`. Attach an optional `to_cpu` callback for calls that read host memory. Call `caliper::publish()` to register the buffer for GPU programs as `live:<name>` without a host copy:
 
+<!-- fragment: Use a function with the Caliper C++ header. Supply the Metal buffer pointer, its byte offset, its owner and a callback that copies the buffer to CPU memory. -->
 ```cpp
 auto mtl_view = caliper::TensorView::from_metal(
     mtl_buf_ptr,

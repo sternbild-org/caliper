@@ -372,9 +372,10 @@ TEST_CASE("widget agent over ACP: no key means no provider, and the sidecar is n
     o.argv = {"/nonexistent/caliper-agent"};
     o.keys = &keys;
     AcpWidgetAgent agent(o);
-    std::string why;
+    caliper_builder::Error why;
     CHECK_FALSE(agent.available(&why));
-    CHECK_FALSE(why.empty());
+    CHECK(why.code == "chat.no_provider");
+    CHECK_FALSE(why.message.empty());
     CHECK_FALSE(agent.running());
     o.key_required = false;   // a local server needs no key
     AcpWidgetAgent local(o);

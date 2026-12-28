@@ -29,6 +29,8 @@ void map_f32_to_rgba8(const float* src, int w, int h,
 uint32_t colormap_thresholds(float vmin, float vmax, float* T);
 
 // Expand a row-major (h,w,c) u8 buffer (c in 1..4) into tightly-packed RGBA8.
+// c == 1 is gray, 2 is red and green with blue 0, 3 is RGB, and 4 is RGBA.
+// Alpha is 255 for 1 to 3 channels. The function reads only the h*w*c bytes of src.
 void expand_u8_to_rgba8(const uint8_t* src, int w, int h, int c, uint8_t* dst);
 
 }  // namespace caliper_host

@@ -2,13 +2,7 @@
 // owns the samples and checks both transports after each call returns.
 #include "sending_support.h"
 #include "test_viewer_helper.h"
-#include "compute/live/live_shm.h"
-
-#include <algorithm>
-#include <iterator>
-#include <fcntl.h>
-#include <sys/mman.h>
-#include <unistd.h>
+#include "support/live_viewer.h"
 
 namespace caliper {
 
@@ -43,20 +37,13 @@ TEST_CASE("Series and audio discard samples when the session or view changes dur
         REQUIRE_FALSE(replacement.empty());
         CHECK(run.data_view("clip") == replacement);
 
-        const auto name = caliper_live::ctl_name(local.session);
-        const int fd = shm_open(name.c_str(), O_RDONLY, 0);
-        REQUIRE(fd >= 0);
-        void* mapping = mmap(nullptr, caliper_live::ctl_bytes(), PROT_READ, MAP_SHARED, fd, 0);
-        ::close(fd);
-        REQUIRE(mapping != MAP_FAILED);
-        const auto& views = static_cast<const CaliperLiveControl*>(mapping)->views;
+        std::string why;
+        const auto memory = caliper_test::read_session(local.data_dir, local.session, &why);
+        REQUIRE_MESSAGE(memory, why);
         for (const char* stream : {"loss", "clip"}) {
             CAPTURE(stream);
-            CHECK(std::none_of(std::begin(views), std::end(views), [&](const auto& view) {
-                return view.state == CALIPER_LIVE_ENTRY_ACTIVE && std::strcmp(view.name, stream) == 0;
-            }));
+            CHECK_FALSE(memory.entry(stream));
         }
-        munmap(mapping, caliper_live::ctl_bytes());
     }
 
     SUBCASE("A subscriber receives only the samples from after removal") {

@@ -59,3 +59,30 @@ _NP_DTYPE = {DType.U8: "u1", DType.BF16: "<u2"}
 """)
         table = wire_frames.read("dtypes", self.root)
         self.assertEqual(table.rows, [("3", "u8", "1", "u1"), ("7", "bf16", "2", "<u2")])
+
+    def test_example_uses_the_declared_layout_and_the_golden_frame(self):
+        self.header.write_text("""
+#define CALIPER_NET_HEADER_BYTES 8u
+typedef struct CaliperNetFrameHeader {
+    uint16_t type;
+    uint16_t section_count;
+    uint16_t meta_len;
+    uint16_t frame_len;
+} CaliperNetFrameHeader;
+""")
+        fixtures = self.root / "tests/support/fixtures/wire_v3"
+        fixtures.mkdir(parents=True)
+        (fixtures / "series.json").write_text("""
+{
+    "header": {"type": 42, "section_count": 1, "meta_len": 2, "frame_len": 20},
+    "type_name": "sample", "section_lengths": [4], "meta_offset": 12,
+    "sections": [{"offset": 16, "length": 4, "name": "loss", "values": [1.5]}]
+}
+""")
+        (fixtures / "series.bin").write_bytes(bytes.fromhex(
+            "2a 00 01 00 02 00 14 00 04 00 00 00 7b 7d 00 00 00 00 c0 3f"
+        ))
+        table = wire_frames.read("series", self.root)
+        self.assertEqual(table.rows[0], ("0", "2a 00", "type", "0x002a, sample"))
+        self.assertEqual(table.rows[4], ("8", "04 00 00 00", "section_len[0]", "4"))
+        self.assertEqual(table.rows[-1], ("16", "00 00 c0 3f", "loss[0]", "1.5"))

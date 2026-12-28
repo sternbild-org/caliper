@@ -138,7 +138,7 @@ class RunHooks:
         self._torch = torch
         with pkg.LOCK:
             pkg._auto_tried = True      # the server carries the views, not the shared memory
-        _net_programs.enable()          # programs and interventions in the WELCOME from now on
+        _net_programs.enable()          # announces programs and interventions
         self._caps = True
         try:
             pkg.serve()

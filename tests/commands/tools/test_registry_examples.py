@@ -162,7 +162,7 @@ class ExamplesRegistryTest(unittest.TestCase):
         code, _, stderr = self._run_main(["--root", str(self.root), "--check", "examples"])
         self.assertEqual(code, 0, stderr)
 
-        # Full --write builds docs/reference/registries.md cleanly with virtual Examples link.
+        # Full --write builds docs/reference/registry.md cleanly with virtual Examples link.
         code, stdout, stderr = self._run_main(["--root", str(self.root), "--write"])
         self.assertEqual(code, 0, stderr)
         self.assertIn(registry.REGISTRIES_INDEX_REL, stdout)

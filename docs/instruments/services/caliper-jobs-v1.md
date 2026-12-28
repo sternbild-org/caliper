@@ -20,6 +20,7 @@ Service id `caliper.jobs.v1` provides background compute with progress and cance
 
 **A job that faults or throws fails.** Under Caliper App, a signal (`SIGSEGV`, `SIGBUS`, `SIGFPE`, or `SIGILL`, which includes a stack overflow) ends only that job. A C++ exception that escapes `fn` also ends only that job. Then `is_running` returns `false` and `progress_of` keeps the last reported value. The jobs tray marks the job `FAILED` with the reason and keeps it there, across Home, until you clear finished jobs. Activity logs a `job failed` row, and the app prints one line on stderr:
 
+<!-- output: Caliper App jobs service failure diagnostic. -->
 ```
 [jobs] job #3 "train" failed: SIGSEGV (invalid memory access)
 [jobs] job #4 "load" failed: C++ exception: file not found

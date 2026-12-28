@@ -226,7 +226,6 @@ void publish() {
     put("encodeMs", g.enc_sum / n);
     put("gpuMs", g.renderer ? g.renderer->gpu_ms_mean() : 0.0);
     put("textures", g.renderer ? (double)g.renderer->texture_count() : 0.0);
-    put("allocations", g.renderer ? (double)g.renderer->allocation_count() : 0.0);
     put("retiredViews", g.renderer ? (double)g.renderer->retired_view_count() : 0.0);
     put("dispatches", g.renderer ? (double)g.renderer->colormap_dispatches() : 0.0);
     put("rendererPath", g.renderer ? g.renderer->last_device_path() : "");
@@ -300,8 +299,9 @@ void publish() {
                           "\"yDown\":%s,\"selected\":%.0f,\"hover\":%lld,\"cols\":%d,\"follow\":%s,\"log\":%s",
                           geo.size() > 1 ? "," : "", v->name.c_str(), v->geo_area[0], v->geo_area[1],
                           v->geo_area[2], v->geo_area[3], v->geo_window[0], v->geo_window[1], v->geo_window[2],
-                          v->geo_window[3], v->geo_ydown ? "true" : "false", sel, (long long)v->hover_item, cols,
-                          v->follow ? "true" : "false", v->log_y ? "true" : "false");
+                          v->geo_window[3], v->geo_ydown ? "true" : "false", sel,
+                          (long long)v->panel_events.hover_item(), cols, v->follow ? "true" : "false",
+                          v->log_y ? "true" : "false");
             geo += b;
             // A points view: its camera, the rotate toggle, the depth cues and
             // the box's tick labels (digits, signs, dots, e, = and separators).

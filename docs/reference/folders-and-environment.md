@@ -6,6 +6,7 @@ Caliper App and Caliper Py each resolve a default app-data folder. It reads the 
 
 Caliper App can also write files in a workspace outside this folder.
 
+<!-- by hand: Platform code selects the default folder and its fallback without a path table. -->
 | OS | Folder |
 |---|---|
 | macOS | `~/Library/Application Support/Caliper/` |
@@ -26,6 +27,7 @@ Caliper App creates the folder on first use. When `list` or `check` reads a sche
 
 The folder holds these items:
 
+<!-- by hand: No declaration maps the files of the app to their contents, writers and environment overrides. -->
 | Path | What it holds |
 |---|---|
 | `instruments/` | The user instruments folder: library instruments and their `.caliper.toml` manifests, plus installed blueprint instruments in `<stem>/` subfolders, unless `CALIPER_USER_INSTRUMENTS_DIR` names another folder. Caliper App searches this folder after development folders and before the `instruments/` folder next to the executable. The `caliper install` subcommand copies instruments into it. See [Caliper CLI](cli.md#search-order). |
@@ -34,7 +36,7 @@ The folder holds these items:
 | `api.json` | The app and `caliper shot` try to save the [Caliper API](../agents/http-api.md) address and outside-agent token here with mode `0600`. The blueprint link is optional. The file omits the session token. A file error leaves the HTTP interface active ([Connection File Failure](../agents/http-api.md#connection-file-failure)). Without `CALIPER_DATA_DIR`, `shot` uses its temporary folder. |
 | `api-agent-<pid>-<n>.json` | The Caliper API file for a chat or widget client. It omits `mcp_connection` and uses a dedicated token for reviewed commands. On POSIX, the app requests mode 0600. See [Caliper API](../agents/http-api.md#app-startup). |
 | `agent-permissions.json` | The modes and the saved rules for agent commands (mode 0600), with the lock file `agent-permissions.json.lock` beside it. You can write it by hand or from a script, and the app reloads it when it changes. See [Permissions File](../agents/side-chat.md#permissions-file). |
-| `live/` | The viewer lists the live session records in this folder. On Linux, producers and viewers use `.lock` to coordinate record updates and cleanup. See [Caliper Viewer Attachment](../python/script-attachment.md). |
+| `live/` | Each live session has a lock file, a socket and a record in this folder, and the viewer lists the records. Producers and viewers use `.lock` to coordinate cleanup. When the path of a socket is too long for the system, the socket is in a private folder `caliper-*` of `TMPDIR`. See [Caliper Viewer Attachment](../python/script-attachment.md). |
 | `streams/` | Each server writes a private JSON file (mode `0600`) with its stream link and token. The server removes the file on close. The app lists these streams in **Attach Session**. See [Stream Links](../python/stream-links.md). |
 | `run-links/` | One link file for each managed run that lives (mode `0600`, in a folder with mode `0700`). The link has the right to control the run. Caliper App sets its path in `CALIPER_RUN_LINK_FILE`, and it removes the file when the run ends. The name starts with the process ID of the app. See [Managed Runs](../agents/managed-runs.md#logs-and-files). |
 | `imgui.ini` | The saved window layout. Delete it to return to the default layouts. |
@@ -292,6 +294,7 @@ Progress watchdogs across Caliper App, Caliper MCP, workspace database queries, 
 
 The `caliper` executable writes these to stderr and, for the renderer, to the Event Log.
 
+<!-- by hand: No declaration maps each startup message to its trigger, destination and effect. -->
 | Line | Meaning |
 |---|---|
 | `[renderer] metal` or `[renderer] vulkan` | The backend that initialized. |
@@ -300,6 +303,7 @@ The `caliper` executable writes these to stderr and, for the renderer, to the Ev
 
 On Windows the Vulkan renderer reports how each tensor update traveled. Each distinct message prints once, as `[vulkan] device path: <message>`:
 
+<!-- by hand: The renderer selects each diagnostic from the results of image creation and tensor updates. -->
 | Message | Meaning |
 |---|---|
 | `CUDA interop OK — zero-copy (kernel reads the tensor, writes the image)` | The CUDA kernel wrote the update straight into the Vulkan image. |

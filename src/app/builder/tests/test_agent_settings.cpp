@@ -454,17 +454,40 @@ TEST_CASE("agent settings: the app's agent from the settings, and its environmen
     bool live = false;
     env.live_attached = [&live] { return live; };
     AcpWidgetAgentOptions o;
-    std::string why;
+    caliper_builder::Error why;
 
     // No settings and no test script: no provider in a hidden app.
     CHECK_FALSE(app_widget_agent_options(env, &o, &why));
-    CHECK_FALSE(why.empty());
+    CHECK(why.code == "chat.no_provider");
 
     // Ollama on loopback: no key, the GPU note while a run is live.
     AgentSettingsData d;
     d.preset = "ollama";
     d.providers["ollama"] = {"http://127.0.0.1:11434/v1", "local-model", ""};
     REQUIRE(write_agent_settings(env.settings_path, d));
+    // Each part that is missing has a code of its own. The provider comes first.
+    {
+        AppWidgetEnv part = env;
+        part.python.clear();
+        CHECK_FALSE(app_widget_agent_options(part, &o, &why));
+        CHECK(why.code == "chat.not_set_up");
+        part = env;
+        part.source = dir;   // a folder without the package
+        CHECK_FALSE(app_widget_agent_options(part, &o, &why));
+        CHECK(why.code == "chat.not_set_up");
+        part = env;
+        part.api_file.clear();
+        CHECK_FALSE(app_widget_agent_options(part, &o, &why));
+        CHECK(why.code == "chat.no_api");
+        part.api_error = {"chat.no_api_file", "cannot write the file"};
+        CHECK_FALSE(app_widget_agent_options(part, &o, &why));
+        CHECK(why.code == "chat.no_api_file");
+        CHECK(why.message == "cannot write the file");
+        part.python.clear();
+        part.settings_path.clear();
+        CHECK_FALSE(app_widget_agent_options(part, &o, &why));
+        CHECK(why.code == "chat.no_provider");
+    }
     REQUIRE(app_widget_agent_options(env, &o, &why));
     CHECK(o.keys == keys);
     CHECK(o.provider == "ollama");
@@ -495,7 +518,8 @@ TEST_CASE("agent settings: the app's agent from the settings, and its environmen
     d.preset = "anthropic";
     REQUIRE(write_agent_settings(env.settings_path, d));
     CHECK_FALSE(app_widget_agent_options(env, &o, &why));
-    CHECK(why == "No key");
+    CHECK(why.code == "chat.no_provider");
+    CHECK(why.message == "No key");
     REQUIRE(keys->set("anthropic", kKey).ok());
     REQUIRE(app_widget_agent_options(env, &o, &why));
     CHECK(o.key_required);

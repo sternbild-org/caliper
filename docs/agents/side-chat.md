@@ -14,12 +14,15 @@ The app stores chat settings in `side-chat.json` in the app-data folder ([Folder
 
 The app detects four agents by checks for their commands on `PATH`. It runs no program during detection.
 
-| Agent | Launch Command | Required on `PATH` |
-|---|---|---|
-| Claude Code | `npx -y @agentclientprotocol/claude-agent-acp` | `npx` and `claude` |
-| Codex | `npx -y @agentclientprotocol/codex-acp` | `npx` and `codex` |
-| Antigravity | `agy acp` | `agy` |
-| opencode | `opencode acp` | `opencode` |
+<!-- by hand: The presets vector is local to known_agents() in src/agent/acp/agents.cpp. -->
+| Agent | Launch Command |
+|---|---|
+| Claude Code | `npx -y @agentclientprotocol/claude-agent-acp` |
+| Codex | `npx -y @agentclientprotocol/codex-acp` |
+| Antigravity | `agy acp` |
+| opencode | `opencode acp` |
+
+The first program in each command must be on `PATH`. The adapters that use `npx` also need the agent on `PATH`. Claude Code needs `claude`, and Codex needs `codex`.
 
 A custom agent has a name and one command line. The app splits the line into words as a POSIX shell does, with single quotes, double quotes, and backslashes only. It supports no variables, globbing, or redirection, and it executes the program without a shell. The chosen agent and the custom command belong to app settings, never to a workspace.
 
@@ -27,6 +30,7 @@ Caliper AI (`caliper-agent`), which powers ⌘K ([Caliper AI](inline-chat.md#sid
 
 You can also configure Caliper AI manually as a custom agent. It needs a Python interpreter with its dependencies and an Ollama model that supports tool calls. The command line is:
 
+<!-- recipe -->
 ```text
 /usr/bin/env PYTHONPATH=/path/to/caliper/python /path/to/python -P -m caliper.agent --preset ollama --base-url http://127.0.0.1:11434/v1 --model <model>
 ```
@@ -43,24 +47,43 @@ The chat agent starts when you send your first message. The app starts its comma
 - `session/new` with the workspace as `cwd` and one Model Context Protocol server entry named `caliper`. That entry launches Caliper MCP (`caliper-mcp`) from this build with the arguments `--origin agent --api-file <session connection file>`.
 - Before the first message, a block for the assistant (`annotations.audience: ["assistant"]`). The block instructs the agent to edit blueprints through `caliper` tools and not to ask before it calls one, because the app asks the person. For question-only requests, it directs the agent to `docs/agents/instrument-design.md` to choose one primary geometric visual and continuous control without a widget list. It also directs the agent to stage drafts with `staged: true` and pass `blueprint_check` offscreen before first display.
 
-`caliper-mcp` requires Caliper API. If the app started without `--api`, the side chat starts the HTTP interface on `127.0.0.1` at a free port and reports it in the conversation, the Event Log, and the status bar. It stops the HTTP interface when the chat agent exits, unless Open in browser issued a link from it ([Caliper API](http-api.md#app-startup)).
+`caliper-mcp` requires Caliper API. If the app started without `--api`, the side chat starts the HTTP interface on `127.0.0.1` at a free port and reports it in the conversation, the Event Log, and the status bar. It stops the HTTP interface when the chat agent exits or does not start, unless Open in browser issued a link from it ([Caliper API](http-api.md#app-startup)).
 
 The connection file belongs to the session and is never `api.json`. Its token belongs to the chat agent and carries the origin `agent`. The app revokes the token and removes the file when the session ends. The origin comes from the token and not from `--origin`. The app validates and reviews the commands that the agent sends through the HTTP interface, and the journal records each command that changes the workspace. The agent never receives your session token.
+
+If the app cannot write the connection file, the agent does not start. The conversation shows FAILED with the code `chat.no_api_file`, and the text under it names the API file of the agent and its path. Make the app-data folder writable, or free disk space. Then choose Restart, which sends the waiting message.
 
 ## Pane
 
 Outside build mode, the pane fills the right column, and Selection sits to its left on the live page. In build mode on the blueprint page, it sits under Properties ([Builder Pane](../builder/builder-pane.md)). The header shows CHAT, the app mode for the chat agent (see [Modes](#modes)), the agent name, and Shared GPU when it applies (see [Local Models](#local-models)). It also shows the agent version, the agent mode, and a state tag. A FAULTS chip marks dropped agent messages, and Restart appears when the agent must start again.
 
+<!-- by hand: No declaration maps side chat tags to their state conditions and available actions. -->
 | Tag | State | Action |
 |---|---|---|
 | STARTING | The agent starts and opens its session | |
 | RUNNING | A turn runs | Cancel in the input row |
-| STALLED | The agent sent no output for 30 seconds in a turn (`CALIPER_ACP_SILENCE_MS` overrides the limit) | Cancel, Restart |
+| STALLED | The agent sent no output before the silence limit expired | Cancel, Restart |
 | STOPPING | A cancel waits for the agent to end the turn | Restart |
 | LOGIN | The agent needs a login | Restart |
 | EXITED | The agent process ended. The tag shows the exit status and the last line of standard error | Restart |
-| FAILED | The agent failed to start, for example because it speaks another protocol version | Restart |
+| FAILED | The agent failed to start, for example because it speaks another protocol version or because the app cannot write its [connection file](#agent-startup) | Restart |
 | NO AGENT | No agent was found and no custom command is set | Use Ollama (when local Ollama answers), Custom command |
+
+The default silence limit applies to an active turn. Output from the agent resets the timer.
+
+<!-- BEGIN generated registry limits acp_silence -->
+| Limit | Value |
+|---|---|
+| Silence watchdog for ACP initialization, session setup, and active agent turns. | silence_watchdog (default_ms=30000, heartbeats=3, heartbeat_ms=10000) |
+<!-- END generated registry limits acp_silence -->
+
+Use this variable to change the limit.
+
+<!-- BEGIN generated registry env CALIPER_ACP_SILENCE -->
+| Variable | Effect |
+|---|---|
+| `CALIPER_ACP_SILENCE_MS` | Sets the silence limit in milliseconds or duration syntax for ACP setup requests and before the side chat marks a turn `STALLED`. |
+<!-- END generated registry env CALIPER_ACP_SILENCE -->
 
 The conversation holds your messages, the agent text, its thoughts as one line, and its plan. Each tool call appears as a row with its command name or title and its status (`pending`, `running`, `done`, `failed`, or `stopped`). The usual turn labels are DONE, STOPPED, DECLINED, LIMIT and FAILED. The app displays an unrecognized stop reason from a successful response if it has 1 to 64 bytes.
 
@@ -82,12 +105,13 @@ An edit you approve after the turn ends gets its own step. An automatic turn can
 
 The app decides which agent commands wait for your approval card, regardless of what the agent itself asks. The mode appears as the framed word after CHAT in the header, and a click opens its menu. Shift+Tab steps through the first three modes while the input has keyboard focus.
 
+<!-- by hand: AgentSettings::draw() in src/app/builder/agent_settings.cpp holds the local names and words arrays. -->
 | Mode | Behavior |
 |---|---|
 | Ask | Edits of the open blueprint and commands that delete or overwrite saved data or run a Python loader wait for your card. Commands that change a run also need approval. This is the default. |
 | Accept edits | Edits of the open blueprint apply at once. Every other command that required a card still asks. |
 | Read only | The agent can read, propose changes through dry runs of blueprint edits and through preview edits, and withdraw its own approval request. The app refuses every other change and tells the agent why. |
-| Allow all | Commands run without a card. A copy, a rename, a removal or an overwrite of a saved instrument and the replacement of a blueprint with unsaved changes still wait for your card. Run commands, managed runs, Python loaders, and the libraries of instruments run without a card. You choose it from the last menu item or in settings. The app saves it, and it stays on after a restart until you choose another mode. While it is on, a banner, ALLOW ALL with End, stays under the header, and the status bar shows `allow all for side chat`. End sets Ask. If the app cannot save the change, the banner stays with "Still saved" and settings explain why. |
+| Allow all | Commands that the agent can use run without a card. A copy, a rename, a removal or an overwrite of a saved instrument and the replacement of a blueprint with unsaved changes still wait for your card. Run commands, managed runs, Python loaders, and the libraries of instruments run without a card. You choose it from the last menu item or in settings. The app saves it, and it stays on after a restart until you choose another mode. While it is on, a banner, ALLOW ALL with End, stays under the header, and the status bar shows `allow all for side chat`. End sets Ask. If the app cannot save the change, the banner stays with "Still saved" and settings explain why. |
 
 No mode enables `run.fork`, because Caliper [cannot fork a run](managed-runs.md#fork). The permission to start a run with `run.start` does not include a fork.
 
@@ -103,6 +127,7 @@ An agent with its own file access can edit `agent-permissions.json`, thus the fi
 
 ### File Schema
 
+<!-- by hand: The parser determines the JSON fields and validation rules without a complete schema. -->
 | Field | Type | Required | Meaning |
 |---|---|---|---|
 | `version` | integer | Yes | Always `1`. |
@@ -118,40 +143,19 @@ A file over 1 MiB has an error. After the app retains 4096 distinct rules, anoth
 This file lets Claude Code edit panels and lets Caliper MCP clients change one training parameter:
 
 ```json
-{
-  "version": 1,
-  "modes": {"chat": "ask", "mcp": "ask"},
-  "rules": [
-    {"agent": "claude", "command": "panel.patch"},
-    {"agent": "claude", "command": "panel.create"},
-    {"agent": "mcp", "command": "run.set_param:lr"}
-  ]
-}
+--8<-- "examples/documentation/rules/permissions.json"
 ```
 
 This file sets only the mode of the side chat. The `mcp` mode stays Ask, and no rule applies:
 
 ```json
-{"version": 1, "modes": {"chat": "accept_edits"}}
+--8<-- "examples/documentation/modes/permissions.json"
 ```
 
 This script adds one rule, with the macOS path of the app-data folder. It takes the lock that the app takes for its own saves, thus the two writes never mix. It writes a temporary file, which `mkstemp` makes with mode 0600, and then renames that file:
 
 ```python
-import fcntl, json, os, pathlib, tempfile
-
-path = pathlib.Path.home() / "Library/Application Support/Caliper/agent-permissions.json"
-rule = {"agent": "mcp", "command": "run.action:save_checkpoint"}
-with open(f"{path}.lock", "a") as lock:
-    fcntl.flock(lock, fcntl.LOCK_EX)
-    data = json.loads(path.read_text()) if path.exists() else {"version": 1}
-    rules = data.setdefault("rules", [])
-    if rule not in rules:
-        rules.append(rule)
-    fd, tmp = tempfile.mkstemp(dir=path.parent)
-    with os.fdopen(fd, "w") as f:
-        json.dump(data, f, indent=2)
-    os.replace(tmp, path)
+--8<-- "examples/python/add_rule.py:script"
 ```
 
 The rename of a save, by the app or by this script, replaces a symbolic link at the path with a regular file. Thus keep the file itself in the app-data folder, and not a link to a file in another folder.

@@ -16,13 +16,17 @@ Scene scene(const std::string& name, bool is_3d);
 
 Both overloads exist on `Session` and as free functions on `default_session()`. A call that names a non-scene view throws `std::invalid_argument`.
 
-| Field in `SceneOptions` | Type | Default | Purpose |
+The fields of `SceneOptions` configure a scene.
+
+<!-- BEGIN checked interfaces fields SceneOptions -->
+| Field | Type | Default | Purpose |
 |---|---|---|---|
 | `is_3d` | `bool` | `true` | `true` for 3-D scenes, `false` for 2-D scenes |
-| `up` | `std::string` | empty | Up axis (`"+y"` for 3-D and `"-y"` for 2-D when empty) |
+| `up` | `std::string` | `empty` | Up axis (`"+y"` for 3-D and `"-y"` for 2-D when empty) |
 | `units` | `std::string` | `"m"` | Scale-bar unit string |
-| `rate_hz` | `std::optional<double>` | unset | Default batch rate limit in Hz (defaults to `60.0`) |
-| `view_camera_json` | `std::string` | empty | JSON object for the initial camera pose |
+| `rate_hz` | `std::optional<double>` | `unset` | Default batch rate limit in Hz (defaults to `60.0`) |
+| `view_camera_json` | `std::string` | `empty` | JSON object for the initial camera pose |
+<!-- END checked interfaces fields SceneOptions -->
 
 `Scene` provides `name()`, `is_3d()`, `watched()` (`true` while at least one viewer subscribes), and `explicit operator bool()`.
 
@@ -51,16 +55,78 @@ bool Scene::segmentation(const std::string& path, const TensorView& pixels,
 
 Static batches (`is_static = true`) bypass rate limits and persist across non-static clears. The step that ends in a hold of the run takes one batch of each part at any rate.
 
-| Option Struct | Fields and Defaults |
-|---|---|
-| `SceneBoxesOptions` | `rotations`, `colors`, `color` (`std::array<uint8_t, 4>`), `class_ids`, `labels` (`std::vector<std::string>`), `fill = false`, `width`, `is_static = false`, `rate_hz` |
-| `ScenePointsOptions` | `colors`, `values`, `class_ids`, `radii`, `color`, `radius`, `labels`, `cmap = "viridis"`, `vmin`, `vmax`, `is_static = false`, `rate_hz` |
-| `SceneLinesOptions` | `mode = "segments"`, `strip_lengths`, `indices`, `colors`, `values`, `color_per`, `color`, `width`, `cmap = "viridis"`, `vmin`, `vmax`, `is_static = false`, `rate_hz` |
-| `SceneArrowsOptions` | `colors`, `values`, `color`, `width`, `cmap = "viridis"`, `vmin`, `vmax`, `is_static = false`, `rate_hz` |
-| `SceneMeshOptions` | `indices`, `normals`, `colors`, `values`, `uvs`, `texture`, `color`, `cmap = "viridis"`, `vmin`, `vmax`, `is_static = false`, `rate_hz` |
-| `SceneImageOptions` | `opacity = 1.0`, `is_static = false`, `rate_hz` |
-| `SceneDepthOptions` | `scale`, `cloud = false`, `cmap = "viridis"`, `vmin`, `vmax`, `is_static = false`, `rate_hz` |
-| `SceneSegmentationOptions` | `opacity = 0.6`, `is_static = false`, `rate_hz` |
+<!-- BEGIN generated interfaces group SceneBoxesOptions SceneSegmentationOptions -->
+| Struct | Field | Type | Default |
+|---|---|---|---|
+| `SceneBoxesOptions` | `rotations` | `std::optional<TensorView>` | `unset` |
+| `SceneBoxesOptions` | `colors` | `std::optional<TensorView>` | `unset` |
+| `SceneBoxesOptions` | `color` | `std::optional<std::array<uint8_t, 4>>` | `unset` |
+| `SceneBoxesOptions` | `class_ids` | `std::optional<TensorView>` | `unset` |
+| `SceneBoxesOptions` | `labels` | `std::vector<std::string>` | `empty` |
+| `SceneBoxesOptions` | `fill` | `bool` | `false` |
+| `SceneBoxesOptions` | `width` | `std::optional<double>` | `unset` |
+| `SceneBoxesOptions` | `is_static` | `bool` | `false` |
+| `SceneBoxesOptions` | `rate_hz` | `std::optional<double>` | `unset` |
+| `ScenePointsOptions` | `colors` | `std::optional<TensorView>` | `unset` |
+| `ScenePointsOptions` | `values` | `std::optional<TensorView>` | `unset` |
+| `ScenePointsOptions` | `class_ids` | `std::optional<TensorView>` | `unset` |
+| `ScenePointsOptions` | `radii` | `std::optional<TensorView>` | `unset` |
+| `ScenePointsOptions` | `color` | `std::optional<std::array<uint8_t, 4>>` | `unset` |
+| `ScenePointsOptions` | `radius` | `std::optional<double>` | `unset` |
+| `ScenePointsOptions` | `labels` | `std::vector<std::string>` | `empty` |
+| `ScenePointsOptions` | `cmap` | `std::string` | `"viridis"` |
+| `ScenePointsOptions` | `vmin` | `std::optional<double>` | `unset` |
+| `ScenePointsOptions` | `vmax` | `std::optional<double>` | `unset` |
+| `ScenePointsOptions` | `is_static` | `bool` | `false` |
+| `ScenePointsOptions` | `rate_hz` | `std::optional<double>` | `unset` |
+| `SceneLinesOptions` | `mode` | `std::string` | `"segments"` |
+| `SceneLinesOptions` | `strip_lengths` | `std::optional<TensorView>` | `unset` |
+| `SceneLinesOptions` | `indices` | `std::optional<TensorView>` | `unset` |
+| `SceneLinesOptions` | `colors` | `std::optional<TensorView>` | `unset` |
+| `SceneLinesOptions` | `values` | `std::optional<TensorView>` | `unset` |
+| `SceneLinesOptions` | `color_per` | `std::string` | `empty` |
+| `SceneLinesOptions` | `color` | `std::optional<std::array<uint8_t, 4>>` | `unset` |
+| `SceneLinesOptions` | `width` | `std::optional<double>` | `unset` |
+| `SceneLinesOptions` | `cmap` | `std::string` | `"viridis"` |
+| `SceneLinesOptions` | `vmin` | `std::optional<double>` | `unset` |
+| `SceneLinesOptions` | `vmax` | `std::optional<double>` | `unset` |
+| `SceneLinesOptions` | `is_static` | `bool` | `false` |
+| `SceneLinesOptions` | `rate_hz` | `std::optional<double>` | `unset` |
+| `SceneArrowsOptions` | `colors` | `std::optional<TensorView>` | `unset` |
+| `SceneArrowsOptions` | `values` | `std::optional<TensorView>` | `unset` |
+| `SceneArrowsOptions` | `color` | `std::optional<std::array<uint8_t, 4>>` | `unset` |
+| `SceneArrowsOptions` | `width` | `std::optional<double>` | `unset` |
+| `SceneArrowsOptions` | `cmap` | `std::string` | `"viridis"` |
+| `SceneArrowsOptions` | `vmin` | `std::optional<double>` | `unset` |
+| `SceneArrowsOptions` | `vmax` | `std::optional<double>` | `unset` |
+| `SceneArrowsOptions` | `is_static` | `bool` | `false` |
+| `SceneArrowsOptions` | `rate_hz` | `std::optional<double>` | `unset` |
+| `SceneMeshOptions` | `indices` | `std::optional<TensorView>` | `unset` |
+| `SceneMeshOptions` | `normals` | `std::optional<TensorView>` | `unset` |
+| `SceneMeshOptions` | `colors` | `std::optional<TensorView>` | `unset` |
+| `SceneMeshOptions` | `values` | `std::optional<TensorView>` | `unset` |
+| `SceneMeshOptions` | `uvs` | `std::optional<TensorView>` | `unset` |
+| `SceneMeshOptions` | `texture` | `std::optional<TensorView>` | `unset` |
+| `SceneMeshOptions` | `color` | `std::optional<std::array<uint8_t, 4>>` | `unset` |
+| `SceneMeshOptions` | `cmap` | `std::string` | `"viridis"` |
+| `SceneMeshOptions` | `vmin` | `std::optional<double>` | `unset` |
+| `SceneMeshOptions` | `vmax` | `std::optional<double>` | `unset` |
+| `SceneMeshOptions` | `is_static` | `bool` | `false` |
+| `SceneMeshOptions` | `rate_hz` | `std::optional<double>` | `unset` |
+| `SceneImageOptions` | `opacity` | `double` | `1.0` |
+| `SceneImageOptions` | `is_static` | `bool` | `false` |
+| `SceneImageOptions` | `rate_hz` | `std::optional<double>` | `unset` |
+| `SceneDepthOptions` | `scale` | `std::optional<double>` | `unset` |
+| `SceneDepthOptions` | `cloud` | `bool` | `false` |
+| `SceneDepthOptions` | `cmap` | `std::string` | `"viridis"` |
+| `SceneDepthOptions` | `vmin` | `std::optional<double>` | `unset` |
+| `SceneDepthOptions` | `vmax` | `std::optional<double>` | `unset` |
+| `SceneDepthOptions` | `is_static` | `bool` | `false` |
+| `SceneDepthOptions` | `rate_hz` | `std::optional<double>` | `unset` |
+| `SceneSegmentationOptions` | `opacity` | `double` | `0.6` |
+| `SceneSegmentationOptions` | `is_static` | `bool` | `false` |
+| `SceneSegmentationOptions` | `rate_hz` | `std::optional<double>` | `unset` |
+<!-- END generated interfaces group SceneBoxesOptions SceneSegmentationOptions -->
 
 Every optional tensor field above uses `std::optional<TensorView>`, optional colors use `std::optional<std::array<uint8_t, 4>>`, and optional scalars use `std::optional<double>`.
 
@@ -79,10 +145,18 @@ bool Scene::clear(const std::string& path = "", bool recursive = true, bool is_s
 - `classes()` publishes the sorted class table (`SceneClassEntry` holds `int32_t id = 0`, `std::string label`, and `std::optional<std::array<uint8_t, 4>> color`). Entries with no explicit color pick from a 16-entry palette by `id % 16`.
 - `clear()` removes entities at `path` (and descendants when `recursive` is `true`). Static items stay unless `is_static` is `true`.
 
-| Field in `SceneCameraOptions` | Type | Default | Purpose |
+The fields of `SceneCameraOptions` configure a pinhole camera.
+
+<!-- BEGIN checked interfaces fields SceneCameraOptions -->
+| Field | Type | Default | Purpose |
 |---|---|---|---|
-| `fx`, `fy`, `cx`, `cy` | `double` | `0.0` | Pinhole focal lengths and principal point in pixels |
-| `width`, `height` | `int` | `0` | Sensor dimensions in pixels |
+| `fx` | `double` | `0.0` | Horizontal focal length in pixels |
+| `fy` | `double` | `0.0` | Vertical focal length in pixels |
+| `cx` | `double` | `0.0` | Horizontal coordinate of the principal point in pixels |
+| `cy` | `double` | `0.0` | Vertical coordinate of the principal point in pixels |
+| `width` | `int` | `0` | Sensor width in pixels |
+| `height` | `int` | `0` | Sensor height in pixels |
 | `convention` | `std::string` | `"rdf"` | Camera coordinate convention |
-| `plane_distance` | `std::optional<double>` | unset | Optional image plane distance in scene units |
+| `plane_distance` | `std::optional<double>` | `unset` | Optional image plane distance in scene units |
 | `is_static` | `bool` | `false` | Retain camera across non-static clears |
+<!-- END checked interfaces fields SceneCameraOptions -->
