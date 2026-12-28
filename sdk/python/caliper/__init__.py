@@ -1895,8 +1895,8 @@ def _before_step(step=None) -> None:
 def finish() -> None:
     """Hold a managed model at its final step until the app stops it.
 
-    Call this after the last update and before explicit watch or stream cleanup.
-    In a standalone script, return immediately.
+    Call this on the training thread, after the last update and before explicit watch or stream
+    cleanup. In a standalone script, return immediately.
     The next close sends the final data before a normal goodbye.
 
     A viewer gets the data of the final step before the finished state. A view of a value that the
