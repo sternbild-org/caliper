@@ -258,6 +258,8 @@ The headers in `src/runtime/interface_engine/` separate frame data from the draw
 
 `ui_panel_loading` tracks progress and the start time of the current stage. The frame thread saves the values in the panel window.
 
+`ui_image_texture_pool` retains the images of the displayed frame and the candidate frame until the destination can release them.
+
 `ui_browser_panel_control` draws the Stop or Restart button and checks the display frame for a press. The panel controls the script.
 
 `ui_panel_status` draws panel status and returns the stage of a retained frame. The panel owns its widget records.
