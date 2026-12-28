@@ -67,6 +67,7 @@ For a named script, the window title is `Caliper App - <script> (pid <pid>)`. A 
 
 The window title of Caliper Viewer is `Caliper Viewer: <script> (<pid>)` while attached, with ` - waiting`, ` - session ended` or ` - session lost` added when that applies. For a stream that has no session yet, the addition is ` - starting`. If the script name is empty, the title uses the session name. One window for each view shows the live data. A status window in the bottom-right corner has these lines.
 
+<!-- by hand: The draw code of the window holds the lines and their texts. -->
 | Line | Content |
 |---|---|
 | Header | Script, pid and session token |
