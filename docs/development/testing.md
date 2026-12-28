@@ -363,6 +363,7 @@ The table covers the Linux release, CPU and sender configurations. The Build sum
 | `caliper_cpp_controls_tests` | Build / linux, Build / sender, Native release |
 | `caliper_cpp_install` | Native release |
 | `caliper_cpp_sending_tests` | Build / sender, Native release |
+| `caliper_cpp_tensor_views` | Native release |
 | `caliper_cpp_torch_tests` | DGX Spark |
 | `caliper_cpp_wire_tests` | Build / sender, Native release |
 | `caliper_crash_guard_tests` | Native release |
@@ -378,6 +379,7 @@ The table covers the Linux release, CPU and sender configurations. The Build sum
 | `caliper_device_test_adapter` | Build / sender, DGX Spark |
 | `caliper_draw_parity_tests` | Native release |
 | `caliper_embed_tests` | Native release |
+| `caliper_embed_version_example` | Native release |
 | `caliper_export_tests` | Native release |
 | `caliper_finished_stock_acceptance` | Local real model (Linux) |
 | `caliper_finished_stock_early_acceptance` | Local real model (Linux) |
@@ -386,6 +388,7 @@ The table covers the Linux release, CPU and sender configurations. The Build sum
 | `caliper_gfx_tests` | Native release |
 | `caliper_gfx_vulkan_tests` | DGX Spark |
 | `caliper_gpu_programs_acceptance` | Local real model (Linux) |
+| `caliper_gpu_skip_tests` | Native release |
 | `caliper_held_locks` | Native release |
 | `caliper_host_names_no_instrument` | Native release |
 | `caliper_hosted_runs_acceptance` | Local real model (Linux) |
@@ -393,6 +396,7 @@ The table covers the Linux release, CPU and sender configurations. The Build sum
 | `caliper_hub_tests_long` | Native release |
 | `caliper_instrument_acceptance` | Local real model (Linux) |
 | `caliper_instrument_building_acceptance` | Local real model (Linux) |
+| `caliper_instrument_example` | Native release |
 | `caliper_instrument_host_tests` | Native release |
 | `caliper_instrument_process_tests` | Native release |
 | `caliper_instrument_start_tests` | DGX Spark |
@@ -435,6 +439,7 @@ The table covers the Linux release, CPU and sender configurations. The Build sum
 | `caliper_recording_tests` | Native release |
 | `caliper_registry` | Native release |
 | `caliper_registry_script` | Native release |
+| `caliper_renderer_tests` | Native release |
 | `caliper_run_controls` | Native release |
 | `caliper_runner` | Native release |
 | `caliper_runs_panel` | Native release |
@@ -477,10 +482,14 @@ The table covers the Linux release, CPU and sender configurations. The Build sum
 
 ### Inventory Update
 
-Use a separate build folder for each configuration because the build options determine the test list. Configure the CPU build in a clean checkout without a local Python environment. Configure the sender with the Python build dependencies. For both configurations, use the [Linux build dependencies](setup-and-build.md#linux-training-build).
+Use a separate build folder for each configuration because the build options determine the test list. Install the [Linux build dependencies](setup-and-build.md#linux-training-build) and the Python build dependencies from `pyproject.toml`.
 
+Configure the CPU build in a clean checkout without a local `.venv`. CMake can use that folder for extra builder tests. Set `TEST_PYTHON` to the absolute path of the test interpreter outside the checkout. Install `nanobind` in that environment because the CPU job builds the Python modules.
+
+<!-- recipe -->
 ```sh
-cmake --preset release-notorch -B build/linux
+cmake --preset release-notorch -B build/linux \
+  -DCALIPER_BUILD_PYTHON=ON -DPython_EXECUTABLE="$TEST_PYTHON"
 cmake --preset release-notorch -DCALIPER_TOP_LAYER=compute -DCALIPER_BUILD_PYTHON=ON
 ```
 
@@ -488,6 +497,7 @@ For the release build, use the Linux configuration of the [local real-model gate
 
 Run the commands below from the repository root. The inventory command reads `ctest --show-only=json-v1`. It compares the compilation databases to identify local test sources that the CPU build omits. Without `--write`, it compares the configured tree with the saved list.
 
+<!-- recipe -->
 ```sh
 python tools/ci/check_reach.py inventory build/linux --profile linux --write
 python tools/ci/check_reach.py inventory cmake-build-notorch --profile sender --write
