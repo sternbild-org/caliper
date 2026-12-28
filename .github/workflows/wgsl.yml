@@ -2,7 +2,6 @@
 name: WGSL Library
 on:
   push:
-    # Pushes to main verify the merge group and save shared caches directly on untested pushes.
     branches: [main]
     # The crate, CMake import, C fixtures and generated inputs define the archive test.
     paths: &wgsl-inputs ['src/compute/wgsl/**', 'cmake/CaliperWgsl.cmake', 'src/compute/programs/tests/**',
@@ -15,7 +14,6 @@ on:
     paths: *wgsl-inputs
   workflow_dispatch:
     inputs:
-      # A manual test build must not publish an archive unless the caller requests a release.
       publish:
         description: Publish the archives as the release caliper-wgsl-<version>
         type: boolean
@@ -63,7 +61,7 @@ jobs:
       - uses: ./.github/actions/native-sources
         with:
           mode: restore
-      # Exercise the archive script on the minimum Python version in pyproject.toml.
+      # Match the minimum Python version for the archive script and use the locked Cargo graph.
       - uses: actions/setup-python@v7
         with:
           python-version: '3.12'
@@ -74,10 +72,8 @@ jobs:
             ~/.cargo/registry/index
             ~/.cargo/registry/cache
             wgsl-out/cargo-target
-          # Separate the host binaries. Hash both manifests and the sources, including the embedded CUDA prelude.
           key: caliper-wgsl-${{ matrix.platform }}-${{ hashFiles('src/compute/wgsl/Cargo.lock', 'src/compute/wgsl/Cargo.toml', 'src/compute/wgsl/src/**') }}
       - name: Build the library
-        # The checksums and archives feed both the summary and the release upload.
         run: python src/compute/wgsl/build_library.py --out wgsl-out --archive
       - name: Run the Rust unit tests
         # Cargo also succeeds for an empty crate or an ignored suite.
@@ -88,7 +84,6 @@ jobs:
       - uses: ilammy/msvc-dev-cmd@v1
         if: runner.os == 'Windows'
       - if: runner.os == 'Windows'
-        # Accept the unattended install and omit progress updates from the job log.
         run: choco install ninja -y --no-progress
       - if: runner.os == 'macOS'
         run: brew install ninja
@@ -98,10 +93,9 @@ jobs:
           cmake --preset release-notorch -DCALIPER_WITH_BUILDER=OFF
           -DCALIPER_WGSL_LIBRARY="$PWD/wgsl-out/lib/${{ matrix.library }}"
       - name: Build and run the C test
-        # The wgsl label comes from src/gpu/CMakeLists.txt, and --no-tests=error fails on empty selections (13487897c9).
         run: |
-          cmake --build --preset release-notorch --target caliper_wgsl_tests
-          ctest --preset release-notorch -L wgsl --no-tests=error
+          cmake --build --preset release-notorch --target caliper_wgsl_tests --parallel
+          ctest --preset release-notorch -L wgsl --output-on-failure --no-tests=error
       - name: Record the hash
         run: |
           cat wgsl-out/*.sha256
@@ -112,7 +106,6 @@ jobs:
           path: |
             wgsl-out/*.tar.gz
             wgsl-out/*.sha256
-          # The default warn accepts absent archive files, but publish requires the archive and its checksum.
           if-no-files-found: error
       # main-cache requests a handoff only on a queue miss. Cargo finishes the target before this step.
       - if: steps.cargo.outputs.handoff-key != ''
@@ -141,13 +134,11 @@ jobs:
       - uses: actions/download-artifact@v8
         with:
           path: dist
-          # Flat extraction places all archive and checksum files directly in dist for the release globs below.
           merge-multiple: true
       - name: Publish the release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          # Use the same crate version as the archive names in build_library.py.
           version=$(python3 -c "import tomllib; print(tomllib.load(open('src/compute/wgsl/Cargo.toml', 'rb'))['package']['version'])")
           tag="caliper-wgsl-$version"
           cat dist/*.sha256 > dist/SHA256SUMS

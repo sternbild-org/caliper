@@ -1,5 +1,9 @@
 name: Apple Silicon package
 description: Build the distribution and verify the installer in a clean prefix.
+inputs:
+  disk-image:
+    description: Include the disk image and its installation checks. Release needs the full distribution.
+    default: 'true'
 outputs:
   folder:
     description: Name of the distribution folder under the temporary directory of each runner.
@@ -24,7 +28,6 @@ runs:
     - id: sccache
       uses: ./.github/actions/compiler-cache
       with:
-        # Release uses a different job ID but builds the same package as macos-package.
         configuration: macos-package
     # Build at the package minimum. Node 26 produced the browser bundles in run 50759850306.
     - uses: actions/setup-python@v7
@@ -46,18 +49,22 @@ runs:
         CMAKE_ARGS: >-
           -DCMAKE_C_COMPILER_LAUNCHER=sccache -DCMAKE_CXX_COMPILER_LAUNCHER=sccache
           -DCMAKE_OBJC_COMPILER_LAUNCHER=sccache -DCMAKE_OBJCXX_COMPILER_LAUNCHER=sccache
-      run: python3 tools/package/package_macos.py --out-dir "$PACKAGE_DIR" --work-dir "$RUNNER_TEMP/pkg-build"
+      run: >-
+        python3 tools/package/package_macos.py
+        --out-dir "$PACKAGE_DIR" --work-dir "$RUNNER_TEMP/pkg-build"
+        ${{ inputs.disk-image == 'false' && '--without-disk-image' || '' }}
     # A failed package never reaches the release upload. Keep only the evidence.
     - name: Upload disk image evidence
-      if: failure()
+      if: failure() && inputs.disk-image != 'false'
       uses: actions/upload-artifact@v7
       with:
-        # The CI guide names this artifact. The packager writes disk-image.log in the output directory.
         name: macos-package-image
         path: ${{ env.PACKAGE_DIR }}/disk-image.log
         # Failures before image creation have no image log.
         if-no-files-found: ignore
-    - uses: ./.github/actions/save-compiler-cache
+    # Both jobs use the same compiler key. Only the required job supplies the archive.
+    - if: inputs.disk-image == 'false'
+      uses: ./.github/actions/save-compiler-cache
       with:
         key: ${{ steps.sccache.outputs.save-key }}
     - name: Clean-prefix packaged acceptance check
@@ -66,6 +73,7 @@ runs:
         python3 tests/install/acceptance_packaged_install.py
         --dist-dir "$PACKAGE_DIR" --work-dir "$RUNNER_TEMP/accept"
         --mnist-data-dir "$HOME/.cache/caliper/mnist"
+        ${{ inputs.disk-image == 'false' && '--without-disk-image' || '' }}
     - uses: ./.github/actions/native-sources
       with:
         mode: save

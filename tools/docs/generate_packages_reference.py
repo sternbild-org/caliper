@@ -30,7 +30,6 @@ import subprocess
 import sys
 import tomllib
 
-# A direct script call needs the checkout root to import the shared Markdown formatter.
 if str(pathlib.Path(__file__).resolve().parents[2]) not in sys.path:
     sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[2]))
 from tools.registry.registry_markdown import md_cell, md_code  # noqa: E402

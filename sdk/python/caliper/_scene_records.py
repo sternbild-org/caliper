@@ -7,14 +7,19 @@ from typing import Any
 
 @dataclass(eq=False)
 class Batch:
-    """One SCENE_UPDATE: a snapshot of one primitive of one entity, or a
-    camera (no arrays). ``tensors`` holds the wire arrays in host memory
-    (pinned for a device source, written by queued copies, which end with
-    ``events``); ``stats`` the device-computed pieces of the stats array
-    ([values (2,) or None, bounds (2 * D,) or None, D], or [range (2,), None, 0]
-    for a depth image, or None); ``cast`` the numpy dtypes some arrays take on
-    the host once copied. The network thread reads them once ``ready()`` and
-    fills ``arrays``."""
+    """One SCENE_UPDATE holds one primitive of an entity or a camera.
+
+    The caller supplies ``arrays=`` for a camera or an encoded image.
+    For a primitive, the caller uses ``publish`` to set the step, sequence and pass flag.
+    The network thread checks ``ready`` before it calls ``complete`` or ``refuse``.
+    It uses ``replace_image`` for decoded pixels and ``keep_packed`` for shared resources.
+
+    ``tensors`` holds the wire arrays in host memory. Device copies use pinned
+    memory and signal their end through ``events``. The device supplies ``stats``
+    as [values (2,) or None, bounds (2 * D,) or None, D] or, for depth,
+    [range (2,), None, 0]. Without statistics, ``stats`` is None.
+    ``cast`` gives the NumPy dtypes for conversions on the host.
+    """
     scene: str
     path: str
     part: str
@@ -37,13 +42,41 @@ class Batch:
     def ready(self) -> bool:
         return all(e.query() for e in self.events)
 
+    def publish(self, step: int | None, seq: int, by_pass: bool) -> None:
+        """The caller thread sets ``step``, ``seq`` and ``by_pass`` under the scene lock."""
+        self.step = step
+        self.seq = seq
+        self.by_pass = by_pass
+
+    def refuse(self) -> None:
+        """The network thread sets ``refused`` to True."""
+        self.refused = True
+
+    def complete(self, arrays: dict, stats: list | None = None) -> None:
+        """The network thread sets ``params["stats"]`` if supplied, then sets ``arrays``."""
+        if stats is not None:
+            self.params["stats"] = stats
+        self.arrays = arrays
+
+    def replace_image(self, pixels: Any, form: str) -> None:
+        """The network thread replaces ``arrays`` and ``params`` for the decoded image."""
+        self.arrays = {"pixels": pixels}
+        self.params = {k: v for k, v in self.params.items() if k != "format"}
+        self.params["form"] = form
+
+    def keep_packed(self, packed: tuple) -> None:
+        """The network thread sets ``packed`` for reuse across links."""
+        self.packed = packed
+
 
 @dataclass(eq=False)
 class Transform:
-    """One entity transform: ``matrix`` is the 4 x 4 matrix stored
-    column-major, (16,) f32 in host memory (pinned and written by a queued
-    copy, which ends with ``events``, when it was composed on a device);
-    ``values`` the numpy copy once finished."""
+    """One entity transform holds a 4 x 4 matrix in column-major order.
+
+    ``matrix`` holds 16 f32 values in host memory. A copy from a device
+    uses pinned memory and signals its end through ``events``. The network
+    thread checks ``ready`` and calls ``complete`` to store the NumPy ``values``.
+    """
     scene: str
     path: str
     seq: int
@@ -56,10 +89,17 @@ class Transform:
     def ready(self) -> bool:
         return all(e.query() for e in self.events)
 
+    def complete(self, values: Any) -> None:
+        """The network thread sets ``values`` from the completed matrix."""
+        self.values = values
+
 
 @dataclass(eq=False)
 class Classes:
-    """A scene's class table: ``classes`` are {id, label, color}, ascending."""
+    """The constructor sets the class table in order of increasing id.
+
+    Each entry holds {id, label, color}. ``ready`` always returns True.
+    """
     scene: str
     seq: int
     stamp_ns: int
@@ -72,7 +112,11 @@ class Classes:
 
 @dataclass(eq=False)
 class Clear:
-    """A clear of entity ``path``, its subtree too with ``recursive``."""
+    """A clear applies to ``path`` and, with ``recursive``, its subtree.
+
+    ``ready`` always returns True. ``reaches`` tests the path and ``removes``
+    also checks whether the clear applies to a static part.
+    """
     scene: str
     seq: int
     stamp_ns: int
@@ -96,9 +140,12 @@ class Clear:
 
 @dataclass(eq=False)
 class _Spec:
-    """A checked primitive call: what the snapshot needs, all host metadata.
-    ``positions`` is the first array of the part (``first`` names it on the
-    wire); ``extra`` the part's other arrays."""
+    """The constructor records a checked primitive call for the snapshot.
+
+    ``positions`` holds the first array of the part and ``first`` names it
+    on the wire. ``extra`` holds the other arrays. No operation changes
+    these fields after construction.
+    """
     part: str
     positions: Any
     colors: Any

@@ -1,7 +1,6 @@
 name: Interpretability
 on:
   push:
-    # Pushes to main verify the merge group and save the shared pip cache on untested pushes.
     branches: [main]
     # The Python interface, fixture tools, tests, pieces and package constraints supply this suite.
     paths: &fixture-inputs ['sdk/python/**', 'tools/interp/**', 'tests/commands/interp/**',
@@ -69,9 +68,7 @@ jobs:
       - uses: actions/checkout@v7
       - uses: ./.github/actions/pip-cache
         with:
-          # With extra set to test, pip-cache installs runtime dependencies, pytest, pytest-xdist, and the interp packages that these fixtures use.
           extra: test
       # Offline CPU fixtures exclude tests that require a model or GPU. Fail on an unknown marker.
       - name: CPU Fixture Checks
-        # Distribute CPU fixtures across the host cores. Idle workers can take cases from longer queues.
         run: python -m pytest -q -n auto --dist worksteal tests/commands/interp -m "not local_model and not gpu" --strict-markers

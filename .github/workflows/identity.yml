@@ -41,10 +41,9 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
       - name: Verify commit identities
-        # Git --no-replace-objects disables replacement refs, thus commit checks read the real commit objects.
         run: |
           # Ignore checkout modules when Python imports the standard library.
-          python3 -I - <<'PY'
+          python3 -I -B - <<'PY'
           import os
           import re
           import subprocess
@@ -102,11 +101,11 @@ jobs:
       # pull request and merge group with the full history, thus the base commit is present. The
       # step runs before the builds below, thus it reads the checkout alone.
       - name: Check retired words
-        run: python tools/registry/registry.py --check-retired --base "$BASE_SHA"
+        run: python -B tools/registry/registry.py --check-retired --base "$BASE_SHA"
       - name: Install documentation dependencies
         # Only the verified base can select packages for the build.
         run: |
-          python -I - <<'PY'
+          python -I -B - <<'PY'
           import os
           import subprocess
           import sys

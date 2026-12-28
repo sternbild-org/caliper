@@ -30,6 +30,9 @@ inline void bind_devices(nanobind::module_& m) {
                     return nb::make_tuple(info.total_bytes, info.max_buffer_bytes, info.unified_memory);
         return nb::make_tuple(0, 0, false);  // no reported capacity
     });
+    m.def("_device_permit_captures", [](int kind) {
+        if (auto* adapter = caliper::device::find(static_cast<CaliperDeviceKind>(kind))) adapter->permit_captures();
+    });
 }
 
 // A shared buffer can also supply a host alias. Native callers may request

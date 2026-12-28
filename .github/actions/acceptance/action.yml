@@ -19,8 +19,7 @@ runs:
         for suite in ${SUITES:?}; do
           log="$RUNNER_TEMP/$suite.log"
           echo "::group::$suite"
-          # Use the release build directory. An empty selection must fail, and grep needs verbose output for each result.
-          if ! ctest --test-dir cmake-build-release --no-tests=error -V \
+          if ! ctest --test-dir cmake-build-release --no-tests=error --output-on-failure -V \
               --test-output-size-passed 0 --test-output-size-failed 0 \
               --output-junit "$RUNNER_TEMP/ctest-junit/$suite.xml" -R "^${suite}$" | tee "$log"; then
             result=1

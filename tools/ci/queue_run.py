@@ -90,7 +90,6 @@ def archives(group):
             if not artifact["name"].startswith("queue-cache-"):
                 continue
             # Each run can have several attempts. Prefer the last producer of the same immutable key.
-            # The first three separators end the platform, attempt and producer. The key can contain underscores.
             platform, attempt, owner, key = artifact["name"].removeprefix("queue-cache-").split("_", 3)
             if key not in by_key or int(attempt) > by_key[key]["attempt"]:
                 by_key[key] = dict(runner=RUNNERS[platform], attempt=int(attempt), owner=owner, key=key,

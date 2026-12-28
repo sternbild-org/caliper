@@ -6,6 +6,7 @@ A scene panel draws entities that Caliper builds from the sources of the bluepri
 
 Each entity is a table in the array `panel.entity` of a scene panel. A panel holds at most 64 entities. A scene panel with at least one entity needs no `scene` slot. When it also binds a live scene, it draws both in one view with one camera.
 
+<!-- fragment: Supply the blueprint, its layout, and the source and output arrays for the terrain entity. -->
 ```toml
 [[panel]]
 id = "world"
@@ -84,7 +85,7 @@ A pick on an entity gives a set of fields. The `pick` event carries them in its 
 
 A wide flat scene, such as a terrain of 2,048 steps by 16 rows, is a thin strip at its true proportions. A scene panel with entities thus scales its data box on each axis. The option `box` is three positive numbers, which are the proportions of the drawn box, or `auto`. With `auto`, no side of the box is more than four times another side.
 
-The scale applies to the entities of the blueprint only. A live scene from the script keeps its own units. Picks report data units. With `axes = true`, the panel draws the three back walls of the box with ticks in data units and the titles `x_label`, `y_label` and `z_label`.
+The scale applies to the entities of the blueprint only. A live scene from the script keeps its own units. Picks report data units. With `axes = true`, the panel draws grid lines on the three back walls of the box at intervals in data units.
 
 ## Camera and Saved Views
 

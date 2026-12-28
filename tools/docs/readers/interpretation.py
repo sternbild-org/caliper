@@ -24,7 +24,6 @@ def expansion_rows(expansions: dict) -> list[tuple[str, str, str]]:
 
 def read(name: str, root: Path) -> Table:
     if name == "scores reply":
-        # The run.eval argument schema declares the available score expansions and their keys.
         commands = tomllib.loads((root / SOURCE_REL).read_text(encoding="utf-8"))["commands"]
         for command in commands:
             if command["name"] == "run.eval":

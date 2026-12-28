@@ -55,12 +55,3 @@ def peak_resident_reader():
         return int(value * host().rss_unit)
 
     return peak_resident_bytes
-
-
-def watch_script(pid: int, closed: int):
-    # The live client uses a process event on macOS and a PID descriptor on Linux.
-    if sys.platform == "darwin":
-        from . import system_mac as watcher
-    else:
-        from . import system_linux as watcher
-    return watcher.watch_script(pid, closed)

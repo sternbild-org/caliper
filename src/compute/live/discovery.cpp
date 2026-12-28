@@ -1,162 +1,41 @@
+// discovery.cpp: the sessions and the streams of this host (caliper_live_list_sessions).
+//
+// Discovery reads the session files in <root>/live. The lock of a token file is the proof
+// that its producer lives. The files of a dead producer go when the list finds them.
+#include "caliper/live.h"
+#include "compute/live/live_socket.h"
+#include "compute/live/live_source.h"
 #include "compute/live/platform/discovery.h"
-#include "compute/live/platform/publication.h"
+
+#include <algorithm>
+#include <cerrno>
+#include <cstring>
+#include <string>
+#include <vector>
+
+#include <dirent.h>
+#include <fcntl.h>
+#include <sys/stat.h>
+#include <unistd.h>
 
 namespace caliper_live {
-CtlPeek peek_ctl(int fd, const struct stat& st, const std::string& session) {
-    CtlPeek r;
-    const uint64_t len = ctl_bytes();
-    const bool full = shm_size_ok(st, len);
-    if (!inspect_control(st, full)) return r;
-    const size_t map_len = full ? (size_t)len : sizeof(r.magic);
-    void* p = mmap(nullptr, map_len, PROT_READ, MAP_SHARED, fd, 0);
-    if (p == MAP_FAILED) return r;
-    const auto* c = static_cast<const CaliperLiveControl*>(p);
-    r.inspected = true;
-    r.magic = load_acquire(&c->magic);
-    // Shared structs are append-only, so a control of another protocol version
-    // with the same table shape has its PID and its rows in the same positions.
-    if (full && r.magic == CALIPER_LIVE_CTL_MAGIC &&
-        c->struct_size >= sizeof(CaliperLiveControl) && c->struct_size <= len &&
-        c->entry_size == sizeof(CaliperLiveViewEntry) &&
-        c->max_views == CALIPER_LIVE_MAX_VIEWS && c->client_pid > 0 &&
-        cstr(c->session, sizeof c->session) == session) {
-        r.any_version_pid = c->client_pid;
-        r.version = c->version;
-        r.ok = c->version == CALIPER_LIVE_PROTOCOL_VERSION;
-        r.client_pid = r.ok ? c->client_pid : 0;
-        r.start_ms = c->start_unix_ms;
-        r.state = load_acquire(&c->state);
-        r.viewer_pid = load_acquire(&c->viewer_pid);
-        const uint64_t hb = load_acquire(&c->viewer_heartbeat_ns);
-        const uint64_t now = now_ns();
-        r.heartbeat_age_ns = hb == 0 ? UINT64_MAX : (now > hb ? now - hb : 0);
-        // An interrupted add can leave the name in a free row under an odd
-        // generation. Include it for cleanup, never in the live view count.
-        const bool editing = load_acquire(&c->generation) & 1;
-        for (const auto& e : c->views) {
-            if (e.state != CALIPER_LIVE_ENTRY_ACTIVE && !editing) continue;
-            const std::string name = cstr(e.segment, sizeof e.segment);
-            if (e.view_id > 0 && e.view_id <= kMaxViewId && name == seg_name(session, e.view_id)) {
-                r.segments.push_back(name);
-                if (e.state == CALIPER_LIVE_ENTRY_ACTIVE) ++r.views;
-            }
-        }
-    }
-    munmap(p, map_len);
-    return r;
+namespace {
+
+bool ends_with(const std::string& s, const std::string& tail) {
+    return s.size() >= tail.size() && s.compare(s.size() - tail.size(), tail.size(), tail) == 0;
 }
 
-CtlPeek peek_ctl(const std::string& session) {
-    const int fd = shm_open(ctl_name(session).c_str(), kPeekFlags, 0);
-    CtlPeek result;
-    if (fd < 0) {
-        result.missing = errno == ENOENT;
-        return result;
-    }
-    struct stat st{};
-    if (fstat(fd, &st) == 0 && st.st_uid == getuid()) {
-        result = peek_ctl(fd, st, session);
-        inspect_locks(fd, st, result);
-    }
-    close(fd);
-    return result;
+// Remove the files of a producer that died. The list runs on the frame thread, so it
+// leaves them to the next call when another process has the folder lock.
+void clean_session(const SessionPaths& paths) {
+    const SessionDirectoryLock lock(paths.token, /*wait=*/false);
+    // The owner can have changed since the first look. No new owner comes under this lock.
+    if (!lock || lock_state(paths.token) != LockState::Free) return;
+    remove_session_files(paths);
+    unlink(paths.token.c_str());
 }
 
-
-bool reclaim_ended_session(const std::string& session, int32_t pid) {
-    const CtlPeek ctl = peek_ctl(session);
-    if (ctl.any_version_pid != pid) return true;
-    // The control names its producer and its views, thus no session file is necessary.
-    SessionFile ended;
-    ended.session = session;
-    ended.pid = pid;
-    ended.protocol = (int32_t)ctl.version;
-    ended.start_unix_ms = ctl.start_ms;
-    return reclaim_shm_session(session, &ended, true);
-}
-
-void reclaim(const std::string& path, const SessionFile& f, const struct stat& identity) {
-    const SessionDirectoryLock lock(path, /*wait=*/false);
-    if (!lock || !session_file_matches(path, identity)) return;
-    if (reclaim_shm_session(f.session, &f) && session_file_matches(path, identity))
-        unlink(path.c_str());
-}
-
-void remove_stale_temp(const std::string& path, const std::string& name, size_t suffix) {
-    const char* first = name.data() + suffix;
-    const char* last = name.data() + name.size();
-    int32_t writer = 0;
-    const auto parsed = std::from_chars(first, last, writer);
-    if (parsed.ec != std::errc{} || writer <= 0) return;
-    if (!stale_temp(writer, parsed.ptr, last)) return;
-    const SessionDirectoryLock lock(path, /*wait=*/false);
-    struct stat st{};
-    if (lock && lstat(path.c_str(), &st) == 0 && S_ISREG(st.st_mode) && st.st_uid == getuid() &&
-        session_file_matches(path, st))
-        unlink(path.c_str());
-}
-
-// An old record can outlive its control or name a view that another writer owns.
-// Check the view itself before unlink, including when a previous cleanup stopped.
-//
-// With a control (ctl), the caller has proof that the control's producer is
-// dead. On Linux a producer links only complete objects, and the control
-// outlives its views. An object that is not a complete view of that producer is
-// thus not its property: it stays, and it does not hold the cleanup back.
-// On Apple a name exists before its content, so an unproven object stops the
-// cleanup and the control stays for a later attempt.
-bool reclaim_view(const std::string& session, const std::string& name, int32_t pid,
-                  const CtlPeek* ctl) {
-    const bool foreign = allow_foreign_view(ctl);
-    const std::string prefix = seg_prefix(session) + "v";
-    if (name.compare(0, prefix.size(), prefix) != 0) return true;
-    uint64_t id = 0;
-    const char* end = name.data() + name.size();
-    const auto parsed = std::from_chars(name.data() + prefix.size(), end, id);
-    if (parsed.ec != std::errc{} || parsed.ptr != end || !id || id > kMaxViewId ||
-        name != seg_name(session, id)) return true;
-
-    const int fd = shm_open(name.c_str(), kPeekFlags, 0);
-    // A link, a FIFO without a writer or an object of another mode is not a view.
-    if (fd < 0)
-        return errno == ENOENT || (foreign && (errno == EACCES || errno == ELOOP || errno == ENXIO));
-    struct stat st{};
-    if (fstat(fd, &st) != 0) { close(fd); return false; }
-    if (st.st_uid != getuid() || st.st_size < (off_t)sizeof(CaliperLiveSegmentHeader) ||
-        !shm_size_ok(st, st.st_size)) {
-        close(fd);
-        return foreign;
-    }
-    void* p = mmap(nullptr, sizeof(CaliperLiveSegmentHeader), PROT_READ, MAP_SHARED, fd, 0);
-    close(fd);
-    if (p == MAP_FAILED) return false;
-    const auto* h = static_cast<const CaliperLiveSegmentHeader*>(p);
-    const bool owned = h->magic == CALIPER_LIVE_SEG_MAGIC && view_owner(h, ctl, pid, st) &&
-                       h->struct_size >= sizeof(*h) && h->segment_bytes == (uint64_t)st.st_size &&
-                       h->view_id == id && h->writer_pid > 0;
-    // A legacy Darwin record can pair an empty control with an empty view.
-    const bool empty = ctl && !ctl->magic && !h->magic && !h->writer_pid && !h->view_id;
-    auto mapping = own_mapping(p, sizeof(*h));
-    if (!owned && !empty) return foreign;
-
-    if (!ctl) {
-        const int current = shm_open(ctl_name(session).c_str(), kPeekFlags, 0);
-        if (current >= 0) { close(current); return false; }
-        if (errno != ENOENT) return false;
-    }
-    return unlink_view_mapping(name, st);
-}
-
-bool control_is_current(const std::string& session, const struct stat& identity,
-                        const CtlPeek& before) {
-    const int fd = shm_open(ctl_name(session).c_str(), kPeekFlags, 0);
-    if (fd < 0) return false;
-    struct stat current{};
-    bool matches = fstat(fd, &current) == 0 && same_file(identity, current);
-    if (matches) matches = same_control(fd, session, identity, current, before);
-    close(fd);
-    return matches;
-}
+}  // namespace
 
 bool list_runs(const std::string& root, std::vector<SessionEntry>* out, std::string* err) {
     out->clear();
@@ -170,17 +49,30 @@ bool list_runs(const std::string& root, std::vector<SessionEntry>* out, std::str
     std::vector<std::string> names;
     while (dirent* de = readdir(d)) names.emplace_back(de->d_name);
     closedir(d);
-    const SessionHost host;
+    const std::string new_token = std::string(kTokenSuffix) + kNewSuffix;
     for (const auto& n : names) {
-        const std::string path = dir + "/" + n;
-        if (n.size() < 6 || n.compare(n.size() - 5, 5, ".json") != 0) {
-            const size_t tmp = n.rfind(".json.tmp.");
-            if (tmp != std::string::npos) remove_stale_temp(path, n, tmp + 10);
+        std::string path = dir + "/" + n;
+        SessionFile f;
+        // Only version 3 makes files with this prefix and these suffixes.
+        const bool prefix = n.compare(0, std::strlen(kSessionPrefix), kSessionPrefix) == 0;
+        if (prefix && ends_with(n, new_token)) {
+            // A producer makes this file under the folder lock, so an owner that is gone left it.
+            const SessionDirectoryLock lock(path, /*wait=*/false);
+            if (lock) unlink(path.c_str());
             continue;
         }
-        SessionFile f;
-        struct stat identity{};
-        if (!read_session_file(path, &f, &identity)) continue;
+        if (prefix && ends_with(n, kTokenSuffix)) {
+            const std::string stem = path.substr(0, path.size() - std::strlen(kTokenSuffix));
+            const SessionPaths paths{path, stem + ".sock", stem + kRecordSuffix};
+            const LockState owner = lock_state(path);
+            if (owner == LockState::Free) clean_session(paths);
+            // A session can have no record, and the list then does not show it.
+            if (owner != LockState::Held || !read_session_file(paths.record, &f)) continue;
+            path = paths.record;
+        } else if (!ends_with(n, kRecordSuffix) || !read_session_file(path, &f) || f.protocol >= 3 ||
+                   !version_2_runs(path, f)) {
+            continue;
+        }
         SessionEntry e;
         e.path = path;
         e.session = f.session;
@@ -190,7 +82,8 @@ bool list_runs(const std::string& root, std::vector<SessionEntry>* out, std::str
         e.start_unix_ms = f.start_unix_ms;
         e.view_count = (int32_t)f.views.size();
         e.views = f.views;
-        if (!host.describe(path, f, identity, e)) continue;
+        e.viewed = f.viewed;
+        e.viewer_pid = f.viewer_pid;
         out->push_back(std::move(e));
     }
     std::sort(out->begin(), out->end(), [](const SessionEntry& a, const SessionEntry& b) {
@@ -200,7 +93,6 @@ bool list_runs(const std::string& root, std::vector<SessionEntry>* out, std::str
 }
 
 namespace {
-
 
 // Read an owner-only regular file. The open descriptor stays tied to the
 // record across replacement and until any cleanup finishes.
@@ -263,7 +155,6 @@ bool read_stream_file(int directory, const std::string& name, const std::string&
     e->pid = (int32_t)pid;
     e->protocol = (int32_t)CALIPER_LIVE_PROTOCOL_VERSION;
     e->start_unix_ms = start_ms;
-    e->alive = true;
     e->stream_url = url;
     const caliper_net::Json* c = j.find("control");
     e->control = c && c->is_bool() && c->as_bool();
@@ -340,7 +231,7 @@ extern "C" int caliper_live_list_sessions_in(const char* root, CaliperLiveSessio
         o = CaliperLiveSessionInfo{};
         o.struct_size = sz;
         o.pid = e.pid;
-        o.alive = e.alive ? 1 : 0;
+        o.alive = 1;
         o.view_count = e.view_count;
         o.protocol = e.protocol;
         o.start_unix_ms = e.start_unix_ms;

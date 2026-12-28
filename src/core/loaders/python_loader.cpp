@@ -1,14 +1,14 @@
-#include "protocol/platform/process.h"
 // The Python loader: its options, the interpreter and its environment, the run
 // of loader_host.py through acp::run_process, and the checks on what it writes.
 #include <core/loaders/python_loader.h>
 
-#include <core/platform/subprocess.h>
-#include <core/loaders/loader.h>
-
-#include "protocol/caliper_codes.gen.h"
-#include "core/loaders/interpreter_path.h"
+#include "core/jobs/job_control.h"
 #include "core/loaders/file_io.h"
+#include "core/loaders/interpreter_path.h"
+#include <core/loaders/loader.h>
+#include <core/platform/subprocess.h>
+#include "protocol/caliper_codes.gen.h"
+#include "protocol/platform/process.h"
 
 #include <algorithm>
 #include <cstdlib>

@@ -113,7 +113,7 @@ class Mcp:
         r = self.request("tools/call", {"name": tool, "arguments": arguments})
         if "result" not in r:
             raise Fail(f"{tool}: {r}")
-        self.last_answer = tool, command_answer(self.request, r["result"])
+        self.last_answer = tool, command_answer(self.request, r["result"], tool, arguments)
         return self.last_answer[1]
 
     def body(self, tool, arguments):

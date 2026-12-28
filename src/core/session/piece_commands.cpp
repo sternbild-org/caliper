@@ -9,6 +9,7 @@
 // hidden folder beside the version's folder and become the version with one
 // rename. The workspace lock serializes publication with demo updates.
 #include "core/jobs/job_control.h"
+#include <core/command_keys.gen.h>
 #include "protocol/caliper_codes.gen.h"
 
 #include <compute/programs/sandbox.h>
@@ -431,7 +432,9 @@ void check_half(const blueprint::Piece& piece, const cp::Resolved& resolved, cp:
         }
         if (!c.verdict.ok()) {
             messages.push_back(verdict_message(c.verdict, ""));
-            passes.push_back({{"half", half_name}, {"index", i}, {"ok", false}});
+            passes.push_back({{cmd::PieceCheckResult::kHalf, half_name},
+                              {cmd::PieceCheckResult::kIndex, i},
+                              {cmd::PieceCheckResult::kOk, false}});
             continue;
         }
         if (header->empty()) *header = header_of(c);
@@ -452,7 +455,10 @@ void check_half(const blueprint::Piece& piece, const cp::Resolved& resolved, cp:
             messages.push_back(message("error", compiled.verdict.code, compiled.verdict.message, place.part, place.line,
                                        place.column, std::string(half_name) + ".passes[" + std::to_string(i) + "]"));
             if (derive) {  // one source for all derive passes: its error once
-                for (std::size_t k = i; k < n; ++k) passes.push_back({{"half", half_name}, {"index", k}, {"ok", false}});
+                for (std::size_t k = i; k < n; ++k)
+                    passes.push_back({{cmd::PieceCheckResult::kHalf, half_name},
+                                      {cmd::PieceCheckResult::kIndex, k},
+                                      {cmd::PieceCheckResult::kOk, false}});
                 return;
             }
         } else {
@@ -466,7 +472,9 @@ void check_half(const blueprint::Piece& piece, const cp::Resolved& resolved, cp:
                 messages.push_back(verdict_message(r, ""));
             }
         }
-        passes.push_back({{"half", half_name}, {"index", i}, {"ok", ok}});
+        passes.push_back({{cmd::PieceCheckResult::kHalf, half_name},
+                          {cmd::PieceCheckResult::kIndex, i},
+                          {cmd::PieceCheckResult::kOk, ok}});
     }
 }
 
@@ -614,8 +622,9 @@ CommandOutput piece_list(const json& args, const blueprint::Blueprint& blueprint
     }
     json modules = json::array();
     for (std::string_view m : cp::lib_modules()) modules.push_back(std::string(m));
-    json result = {{"pieces", std::move(list)}, {"modules", std::move(modules)}};
-    if (usage_warning) result["usage_warning"] = usage_warning.message;
+    json result = {{cmd::PieceListResult::kPieces, std::move(list)},
+                   {cmd::PieceListResult::kModules, std::move(modules)}};
+    if (usage_warning) result[cmd::PieceListResult::kUsageWarning] = usage_warning.message;
     return CommandOutput::ok(std::move(result));
 }
 
@@ -632,10 +641,11 @@ CommandOutput piece_show(const json& args, const blueprint::Blueprint& blueprint
         if (found.error.code != cp::kPieceNotFound) break;
     }
     if (found.error) return CommandOutput::fail(found.error);
-    return CommandOutput::ok({{"piece", blueprint::to_json(found.piece)},
-                              {"from", blueprint::piece_from_name(found.from)},
-                              {"path", found.path.empty() ? json(nullptr) : json(found.path)},
-                              {"pinned_by", pinned_by(blueprint, found.piece.name, found.piece.version, found.from)}});
+    return CommandOutput::ok(
+        {{cmd::PieceShowResult::kPiece, blueprint::to_json(found.piece)},
+         {cmd::PieceShowResult::kFrom, blueprint::piece_from_name(found.from)},
+         {cmd::PieceShowResult::kPath, found.path.empty() ? json(nullptr) : json(found.path)},
+         {cmd::PieceShowResult::kPinnedBy, pinned_by(blueprint, found.piece.name, found.piece.version, found.from)}});
 }
 
 // A new workspace version inherits sample bytes only for matching sample declarations.
@@ -684,7 +694,10 @@ CommandOutput piece_copy(const LuauChecks& checks, const json& args, const bluep
     copy.hash = cp::piece_hash(copy);
     std::string path;
     if (Error e = write_workspace_piece(workspace, copy, samples, &path)) return CommandOutput::fail(e);
-    return CommandOutput::ok({{"name", copy.name}, {"version", copy.version}, {"hash", copy.hash}, {"path", path}});
+    return CommandOutput::ok({{cmd::PieceCopyResult::kName, copy.name},
+                              {cmd::PieceCopyResult::kVersion, copy.version},
+                              {cmd::PieceCopyResult::kHash, copy.hash},
+                              {cmd::PieceCopyResult::kPath, path}});
 }
 
 }  // namespace
@@ -745,11 +758,11 @@ CommandOutput update_workspace_piece(const LuauChecks& checks, const json& args,
     if (Error e = check_samples(piece, g.samples)) return CommandOutput::fail(e);
     std::string path;
     if (Error e = write_workspace_piece(workspace, piece, g.samples, &path)) return CommandOutput::fail(e);
-    return CommandOutput::ok({{"name", piece.name},
-                              {"version", piece.version},
-                              {"hash", piece.hash},
-                              {"path", path},
-                              {"messages", warnings_of(g.check)}});
+    return CommandOutput::ok({{cmd::PieceUpdateResult::kName, piece.name},
+                              {cmd::PieceUpdateResult::kVersion, piece.version},
+                              {cmd::PieceUpdateResult::kHash, piece.hash},
+                              {cmd::PieceUpdateResult::kPath, path},
+                              {cmd::PieceUpdateResult::kMessages, warnings_of(g.check)}});
 }
 
 namespace {
@@ -793,7 +806,9 @@ CommandOutput piece_remove(const json& args, const blueprint::Blueprint& bluepri
                                             " is a library piece, which never changes; only workspace pieces are removed.",
                                         "args.name"));
     if (e) return CommandOutput::fail(e);
-    return CommandOutput::ok({{"name", name}, {"version", *version}, {"removed", true}});
+    return CommandOutput::ok({{cmd::PieceRemoveResult::kName, name},
+                              {cmd::PieceRemoveResult::kVersion, *version},
+                              {cmd::PieceRemoveResult::kRemoved, true}});
 }
 
 }  // namespace
@@ -1083,13 +1098,17 @@ Error complete_instance(const PieceLibrary& library, const std::string& workspac
 json check_piece_json(const LuauChecks& checks, const json& piece_json, bool headers, blueprint::Piece* out) {
     json messages = json::array();
     json passes = json::array();
-    json result = {{"ok", false}, {"hash", nullptr}, {"messages", json::array()}, {"passes", json::array()},
-                   {"headers", {{"derive", ""}, {"draw", ""}}}};
+    json result = {
+        {cmd::PieceCheckResult::kOk, false},
+        {cmd::PieceCheckResult::kHash, nullptr},
+        {cmd::PieceCheckResult::kMessages, json::array()},
+        {cmd::PieceCheckResult::kPasses, json::array()},
+        {cmd::PieceCheckResult::kHeaders, {{cmd::PieceCheckResult::kDerive, ""}, {cmd::PieceCheckResult::kDraw, ""}}}};
     blueprint::PieceParse parsed = blueprint::piece_from_json_value(piece_json, "");
     for (const blueprint::Diagnostic& d : parsed.diagnostics)
         messages.push_back(message(d.is_error() ? "error" : "warning", d.code, d.message, "piece.toml", 0, 0, d.path));
     if (!parsed.ok()) {
-        result["messages"] = std::move(messages);
+        result[cmd::PieceCheckResult::kMessages] = std::move(messages);
         return result;
     }
     blueprint::Piece piece = std::move(parsed.piece);
@@ -1103,7 +1122,7 @@ json check_piece_json(const LuauChecks& checks, const json& piece_json, bool hea
         if (!v.ok()) messages.push_back(verdict_message(v, file));
     }
     const std::string hash = cp::piece_hash(piece);
-    result["hash"] = hash;
+    result[cmd::PieceCheckResult::kHash] = hash;
     if (!piece.hash.empty() && piece.hash != hash)
         messages.push_back(message("error", cp::kPieceHashMismatch,
                                    "The given hash differs from the piece's hash " + hash + ".", "piece.toml", 0, 0,
@@ -1116,7 +1135,9 @@ json check_piece_json(const LuauChecks& checks, const json& piece_json, bool hea
             std::string derive_header, draw_header;
             if (piece.derive) check_half(piece, resolved, cp::Half::derive, messages, passes, &derive_header);
             if (piece.draw) check_half(piece, resolved, cp::Half::draw, messages, passes, &draw_header);
-            if (headers) result["headers"] = {{"derive", derive_header}, {"draw", draw_header}};
+            if (headers)
+                result[cmd::PieceCheckResult::kHeaders] = {{cmd::PieceCheckResult::kDerive, derive_header},
+                                                           {cmd::PieceCheckResult::kDraw, draw_header}};
         }
         if (piece.ui) {
             if (auto it = piece.files.find("ui.luau"); it != piece.files.end() && !it->second.empty()) {
@@ -1129,9 +1150,9 @@ json check_piece_json(const LuauChecks& checks, const json& piece_json, bool hea
             }
         }
     }
-    result["ok"] = !has_errors(messages);
-    result["messages"] = std::move(messages);
-    result["passes"] = std::move(passes);
+    result[cmd::PieceCheckResult::kOk] = !has_errors(messages);
+    result[cmd::PieceCheckResult::kMessages] = std::move(messages);
+    result[cmd::PieceCheckResult::kPasses] = std::move(passes);
     if (out) {
         piece.hash = hash;
         *out = std::move(piece);
@@ -1190,9 +1211,10 @@ PieceSave save_inline_piece(const LuauChecks& checks, const std::string& workspa
         p.piece->hash = piece.hash;
         programs.push_back(p.id);
     }
-    out.result = {{"name", piece.name},   {"version", piece.version}, {"hash", piece.hash},
-                  {"path", path},         {"programs", programs},     {"messages", warnings_of(check)},
-                  {"applied", !dry}};
+    out.result = {{cmd::PieceSaveResult::kName, piece.name},   {cmd::PieceSaveResult::kVersion, piece.version},
+                  {cmd::PieceSaveResult::kHash, piece.hash},   {cmd::PieceSaveResult::kPath, path},
+                  {cmd::PieceSaveResult::kPrograms, programs}, {cmd::PieceSaveResult::kMessages, warnings_of(check)},
+                  {cmd::PieceSaveResult::kApplied, !dry}};
     return out;
 }
 

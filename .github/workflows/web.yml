@@ -2,7 +2,6 @@
 name: Browser views
 on:
   push:
-    # Pushes to main verify the merge group and run fallback wheel and cache saves when no group passed.
     branches: [main]
     # The module's sources (tools/package/wasm_views.py INPUTS, which fetch_wasm.py
     # relies on), the web package, the Python package's assets and the scripts
@@ -13,6 +12,7 @@ on:
             'sdk/python/caliper/**', 'sdk/python/check_web_views.cmake',
             'sdk/python/tests/test_assets.py', 'sdk/python/tests/test_wasm_scripts.py',
             'tools/package/build_wasm.py', 'tools/package/fetch_wasm.py', 'tools/package/wasm_views.py',
+            'tools/package/check-js.mjs', 'tests/install/js-package.mjs',
             'package.json', 'package-lock.json', 'tsconfig.base.json', 'tests/support/browser/**',
             'tools/colors/shared_colors.py', 'tools/colors/shared_colors.json', 'tools/package/build_web.py', 'pyproject.toml', 'tests/support/shaders/**', '.github/actions/emscripten/**', '.github/workflows/web.yml']
   merge_group:
@@ -59,7 +59,6 @@ jobs:
       # test_assets.py fails instead of skipping without the views.
       CALIPER_REQUIRE_WEB_VIEWS: '1'
     steps:
-      # Fail views when scope fails because views.if starts the job when native is not explicitly false (9a0f201f13).
       - if: needs.scope.result != 'success'
         run: exit 1
       - uses: actions/checkout@v7
@@ -68,7 +67,6 @@ jobs:
           mode: restore
       # Only the three submodules the module compiles. Their pins are on their
       # remotes, so init-submodules.sh and its fallbacks are not needed here.
-      # The WebAssembly build compiles only the pinned trees of these submodules and needs no commit history.
       - run: git submodule update --init --depth 1 third_party/imgui third_party/implot third_party/implot3d
       - run: brew install ninja
       - id: pin
@@ -105,11 +103,11 @@ jobs:
           npm ci
           npx playwright-core install chromium-headless-shell
           mkdir -p "$RUNNER_TEMP/shots"
-          # check.mjs waits for snapshot updates and checks texture and labeled points pixels.
-          # The embedding fixture checks the two-axis points path with --dims 2 (stream_server.py).
-          node check.mjs --build ../build --out "$RUNNER_TEMP/shots/views.png"
-          node check.mjs --build ../build --out "$RUNNER_TEMP/shots/edges.png" --view edges --kind heatmap
-          node check.mjs --build ../build --out "$RUNNER_TEMP/shots/points.png" --view embedding --kind points --dims 2
+          # check.mjs requires an update and checks texture and labeled points pixels. One draw suffices
+          # to prove that the module presented a frame. The embedding fixture has two axes.
+          node check.mjs --build ../build --out "$RUNNER_TEMP/shots/views.png" --frames 1
+          node check.mjs --build ../build --out "$RUNNER_TEMP/shots/edges.png" --view edges --kind heatmap --frames 1
+          node check.mjs --build ../build --out "$RUNNER_TEMP/shots/points.png" --view embedding --kind points --dims 2 --frames 1
           # Destroy the second mount and check that the first mount continues to draw.
           node multi.mjs --build ../build --out "$RUNNER_TEMP/shots/multi.png" --destroy 1
           node cross_origin.mjs --build ../build --out "$RUNNER_TEMP/shots/cross-origin.png"
@@ -117,10 +115,9 @@ jobs:
       - name: Stage the PR views
         id: stage-pr-views
         if: ${{ github.event_name == 'pull_request' }}
-        # The native job can rebuild the module with the pinned Emscripten toolchain if this transfer fails.
         continue-on-error: true
         run: |
-          PYTHONPATH=tools/package python - <<'PY'
+          PYTHONPATH=tools/package python -B - <<'PY'
           import hashlib
           import json
           import os
@@ -137,7 +134,6 @@ jobs:
           PY
       - name: Upload the PR views
         if: ${{ github.event_name == 'pull_request' && steps.stage-pr-views.outcome == 'success' }}
-        # The native job can rebuild the module with the pinned Emscripten toolchain if this transfer fails.
         continue-on-error: true
         uses: actions/upload-artifact@v7
         with:
@@ -176,6 +172,9 @@ jobs:
           npm run typecheck
           npm run build:test
           npm test
+      # The archive check uses the built entry point and the Chromium shell from web-build.
+      - name: Caliper JS Archive
+        run: node tools/package/check-js.mjs --browser
       - name: Test the web package on SwiftShader
         env:
           PLAYWRIGHT_HTML_OPEN: never
@@ -196,18 +195,16 @@ jobs:
       # after a failure but respects cancellation. --no-install requires a successful npm ci at the root.
       - if: ${{ !cancelled() && steps.web-deps.outcome == 'success' }}
         run: '"$CALIPER_PYTHON" tools/package/build_web.py --check --no-install'
-      # Load the root check for an empty result explicitly. The SDK conftest imports Torch, which this job lacks.
       - run: '"$CALIPER_PYTHON" -m pytest -p conftest --noconftest -q sdk/python/tests/test_assets.py sdk/python/tests/test_wasm_scripts.py'
         env:
           PYTHONPATH: sdk/python
       - uses: actions/upload-artifact@v7
         with:
-          name: &views-artifact caliper-views
+          name: caliper-views
           path: |
             sdk/python/caliper/_web/caliper-views-loader.js
             sdk/python/caliper/_web/caliper-views.js
             sdk/python/caliper/_web/caliper-views.wasm
-          # The default warn accepts absent WebAssembly files, but wheel and fetch_wasm.py require all three files.
           if-no-files-found: error
       # The checks' screenshots, Playwright's HTML report and the failed tests'
       # traces and screenshots (npx playwright show-trace reads a trace).
@@ -240,7 +237,6 @@ jobs:
     needs: views
     # Keep the wheel build off pull requests. The queue, a fallback push and a manual run build it after the views.
     if: ${{ !cancelled() && needs.views.result == 'success' && github.event_name != 'pull_request' }}
-    # The wheel links the Apple Silicon and Metal libraries. Run 50759850279 used this image.
     runs-on: macos-15
     steps:
       - uses: actions/checkout@v7
@@ -252,21 +248,18 @@ jobs:
         uses: ./.github/actions/compiler-cache
       - uses: actions/setup-python@v7
         with:
-          # pyproject.toml requires Python 3.12 or later, thus this job builds at that minimum.
           python-version: '3.12'
       - uses: actions/download-artifact@v8
         with:
-          name: *views-artifact
+          name: caliper-views
           path: sdk/python/caliper/_web
       - name: Build the wheel
         env:
-          # scikit-build-core docs (Environment Variables, builder.macos) derive the wheel platform tag from MACOSX_DEPLOYMENT_TARGET before the host OS version.
           MACOSX_DEPLOYMENT_TARGET: '14.0'
           # scikit-build-core passes CMAKE_ARGS to the configure.
           CMAKE_ARGS: >-
             -DCMAKE_C_COMPILER_LAUNCHER=sccache -DCMAKE_CXX_COMPILER_LAUNCHER=sccache
             -DCMAKE_OBJC_COMPILER_LAUNCHER=sccache -DCMAKE_OBJCXX_COMPILER_LAUNCHER=sccache
-        # PyPA build creates an sdist by default, and this job checks and uploads only the wheel.
         run: |
           python -m venv "$RUNNER_TEMP/py"
           "$RUNNER_TEMP/py/bin/pip" install build
@@ -280,13 +273,11 @@ jobs:
         with:
           key: ${{ steps.sccache.outputs.save-key }}
       # The wheel's tag and every extension and executable in it say macOS 14.0.
-      # Every wheel tag and bundled Mach-O binary targets macOS 14.0 for std::to_chars and pip tags (cmake/CaliperMacOSTarget.cmake).
       - run: python3 tools/ci/check_macos_min.py 14.0 "$RUNNER_TEMP"/dist/caliper-*.whl
       - uses: actions/upload-artifact@v7
         with:
           name: caliper-wheel
           path: ${{ runner.temp }}/dist/*.whl
-          # The default warn accepts an absent wheel, but this job must fail without a wheel archive.
           if-no-files-found: error
       - uses: ./.github/actions/native-sources
         with:

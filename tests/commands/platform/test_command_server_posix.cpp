@@ -379,7 +379,7 @@ TEST_CASE("the server gives the end of a job only to the MCP connection that sen
         end = page.at("events").back();
         if (end.contains("result")) break;
         REQUIRE_FALSE(end.contains("code"));
-        query = {{"job", job}, {"follow", true}, {"cursor", page.at("cursor")}};
+        query = {{"job", job}, {"follow", true}, {"cursor", page.at("cursor")}, {"session", page.at("session")}};
     }
     for (const auto& token : {other, shared}) {
         const auto seen = as(token, "events.wait", {{"job", job}, {"snapshot", true}}).at("result").at("events").back();
@@ -417,7 +417,7 @@ TEST_CASE("the server returns an approval ID for each caller origin") {
         const auto& last = page.at("events").back();
         REQUIRE_FALSE(last.contains("code"));
         if (last.at("state") == "done") break;
-        query = {{"job", job}, {"follow", true}, {"cursor", page.at("cursor")}};
+        query = {{"job", job}, {"follow", true}, {"cursor", page.at("cursor")}, {"session", page.at("session")}};
     }
 
     // api: command.needs_approval with the id, at once.

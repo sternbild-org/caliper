@@ -42,7 +42,6 @@ CONDITION = re.compile(r"^[ \t]*#[ \t]*((?:if|elif)(?:n?def)?\b[^\n]*)", re.M)
 # name that ends in _platform. The device name check keeps GPU names out
 # of Caliper Py.
 PYTHON_PACKAGES = {"platform", "_platform", "platforms"}
-# These attributes expose the OS name or version, even if a from-import binds another name.
 PYTHON_OS = {("sys", "platform"), ("os", "name"), ("platform", "system"), ("sys", "getwindowsversion")}
 
 
@@ -70,7 +69,6 @@ def conditions(source):
 
 def shared_python(name):
     path = PurePosixPath(name)
-    # The platform rule covers the same product, tool and test folders in both languages.
     if path.suffix != ".py" or path.parts[0] not in FOLDERS:
         return False
     return not any(part in PYTHON_PACKAGES or part.endswith("_platform") for part in path.parts[:-1])
@@ -81,7 +79,6 @@ def python_conditions(path, source):
     try:
         tree = ast.parse(source)
     except SyntaxError as error:
-        # A parse error leaves the whole file unchecked. Identify the input that blocked the scan.
         raise ValueError(f"{path}: {error}") from error
     for node in ast.walk(tree):
         if isinstance(node, ast.Attribute) and isinstance(node.value, ast.Name):
@@ -100,7 +97,6 @@ def scan(root):
         checked = True
         for condition in conditions(text):
             yield path, f"#{condition}"
-    # An empty source list can hide a broken path filter and report zero violations.
     if not checked:
         raise ValueError("No shared sources for platform conditions")
     for path, text in git_base.tree_texts(root, shared_python):

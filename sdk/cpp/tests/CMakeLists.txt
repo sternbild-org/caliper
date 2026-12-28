@@ -4,7 +4,7 @@ set(_cpp_test_scratch "${CMAKE_CURRENT_BINARY_DIR}/scratch")
 file(MAKE_DIRECTORY "${_cpp_test_scratch}")
 
 # The portable format tests need no canvas or embed runtime.
-add_executable(caliper_cpp_wire_tests test_cpp_wire.cpp test_cpp_program_rate.cpp test_png.cpp)
+add_executable(caliper_cpp_wire_tests test_cpp_wire.cpp test_cpp_program_rate.cpp test_png.cpp test_rgba_image.cpp)
 target_link_libraries(caliper_cpp_wire_tests PRIVATE Caliper::Caliper caliper_net caliper_test_support)
 target_include_directories(caliper_cpp_wire_tests PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}
@@ -47,8 +47,14 @@ if(UNIX)
         target_sources(caliper_cpp_sending_tests PRIVATE "${CMAKE_SOURCE_DIR}/examples/mnist/platform/attach_other.cpp")
     endif()
     target_sources(caliper_cpp_sending_tests PRIVATE "${_host_tests}/test_sending_posix.cpp"
+        "${_host_tests}/test_sending_data_views_posix.cpp"
+        "${_host_tests}/test_sending_local_views_posix.cpp"
+        "${_host_tests}/test_sending_scene_posix.cpp"
+        "${_host_tests}/test_sending_selection_posix.cpp"
         "${_host_tests}/test_call_epoch_posix.cpp"
         "${_host_tests}/test_audio_posix.cpp")
+    # The tests read a local session as a viewer does.
+    target_link_libraries(caliper_cpp_sending_tests PRIVATE caliper_live_posix)
     target_sources(caliper_cpp_wire_tests PRIVATE "${_host_tests}/test_wire_posix.cpp")
 endif()
 target_include_directories(caliper_cpp_sending_tests PRIVATE
@@ -237,7 +243,7 @@ endif()
 
 # 5. Caliper::Embed C++17 RAII wrapper tests (offscreen, PNG export, live streaming, hidden window)
 if(TARGET caliper_cpp_embed)
-    set(_cpp_embed_test_sources test_cpp_embed.cpp)
+    set(_cpp_embed_test_sources test_cpp_embed.cpp test_core_attachment.cpp)
     if(APPLE)
         list(APPEND _cpp_embed_test_sources
             test_hidden_window_mac.mm
@@ -268,6 +274,8 @@ if(TARGET caliper_cpp_embed)
     )
     target_compile_definitions(caliper_cpp_embed_tests PRIVATE
         CALIPER_CPP_TEST_SCRATCH_DIR="${_cpp_test_scratch}"
+        # Points and scenes both require the library pieces of the draw host.
+        CALIPER_CPP_TEST_HAS_DRAW_HOST=$<TARGET_EXISTS:caliper_draw_host>
     )
     if(TARGET hello_world)
         add_dependencies(caliper_cpp_embed_tests hello_world)

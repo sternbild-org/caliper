@@ -3,6 +3,8 @@
 // session_catalog.cpp, session_blueprint.cpp, session_preview.cpp, and
 // session_permissions.cpp.
 #include "protocol/caliper_codes.gen.h"
+#include <core/command_keys.gen.h>
+#include "core/events_gen.h"
 #include "core/blueprint/luau_checks.h"
 #include "core/session/session_internal.h"
 #include "core/session/piece_usage.h"
@@ -272,7 +274,7 @@ CommandOutput Session::Impl::panel_render(const CommandContext& ctx) {
         }
         s = evaluation_blueprint(std::move(s), doc->instrument_id, doc->id);
     }
-    const std::string id = str_arg(ctx.invocation.args, "id");
+    const std::string id = str_arg(ctx.invocation.args, cmd::PanelRenderArgs::kId);
     if (!s.find_panel(id))
         return fail(caliper_codes::kPanelNotFound,
                     std::string("The ") + (ctx.invocation.preview.empty() ? "open blueprint" : "preview") +
@@ -286,8 +288,8 @@ CommandOutput Session::Impl::panel_render(const CommandContext& ctx) {
     // The panel as it draws now: its option references applied.
     for (blueprint::Panel& p : s.panels)
         if (p.id == id) p = panel_with_values(p, &chain);
-    return h->render_panel(s, data, static_cast<int>(int_arg(ctx.invocation.args, "width", 800)),
-                           static_cast<int>(int_arg(ctx.invocation.args, "height", 500)));
+    return h->render_panel(s, data, static_cast<int>(int_arg(ctx.invocation.args, cmd::PanelRenderArgs::kWidth, 800)),
+                           static_cast<int>(int_arg(ctx.invocation.args, cmd::PanelRenderArgs::kHeight, 500)));
 }
 
 CommandOutput Session::Impl::run_cmd(const CommandContext& ctx) {
@@ -308,8 +310,8 @@ CommandOutput Session::Impl::run_cmd(const CommandContext& ctx) {
     e.kind = EventKind::control;
     e.origin = command_origin_name(inv.origin);
     e.panel = inv.source_panel.empty() ? bind : inv.source_panel;
-    e.fields = json{{"control", e.panel}, {"bind", bind},
-                    {"value", parameter ? out.result.at("value") : action ? json(true) : inv.args.at("op")}};
+    e.fields = json{{event_field::kControl, e.panel}, {event_field::kBind, bind},
+                    {event_field::kValue, parameter ? out.result.at("value") : action ? json(true) : inv.args.at("op")}};
     events->push(std::move(e));
     return out;
 }
@@ -441,7 +443,7 @@ private:
 // session state (interactive_commands.h). They run on a copy of the
 // blueprint, without the document's lock.
 CommandOutput Session::Impl::interactive_cmd(const CommandContext& ctx) {
-    const std::string wanted = str_arg(ctx.invocation.args, "instrument");
+    const std::string wanted = str_arg(ctx.invocation.args, cmd::AnnotationPickArgs::kInstrument);
     CommandTarget target;
     if (Error e = command_target(wanted, &target)) return CommandOutput::fail(e);
     const std::string& n = ctx.invocation.name;
@@ -910,9 +912,6 @@ Session::Open Session::open(LuauChecks checks, const std::string& workspace, Ses
         }
         im.store = std::move(opened.store);
         im.workspace = im.store->workspace();
-        // Browser credentials end with the app process. Within that process each session is distinct.
-        static std::atomic<std::uint64_t> next_workspace_generation{1};
-        im.workspace_generation = std::to_string(next_workspace_generation.fetch_add(1, std::memory_order_relaxed));
         protect_file((im.ws() / caliper_workspace::kBundledFiles).u8string());
         ec = caliper_workspace::ensure_directory(im.ws(), "instruments");
         if (!ec) ec = caliper_workspace::clean_instrument_staging(im.ws());
@@ -1012,9 +1011,11 @@ Session::Open Session::open(LuauChecks checks, const std::string& workspace, Ses
             if (!ctx.invocation.local_window())
                 return CommandOutput::fail(Error(caliper_codes::kCommandNotAllowed,
                                                  "Only the app window or the owner of the session closes it.", "origin"));
-            const bool quit = ctx.invocation.args.value("end", "normal") == "shutdown";
+            const bool quit =
+                ctx.invocation.args.value(cmd::SessionCloseArgs::kEnd, cmd::SessionCloseArgs::kEndDefault) ==
+                cmd::SessionCloseArgs::kEndShutdown;
             End end(quit ? EndReason::shutdown : EndReason::normal,
-                    ctx.invocation.args.value("reason", quit ? "The owner of the session ended."
+                    ctx.invocation.args.value(cmd::SessionCloseArgs::kReason, quit ? "The owner of the session ended."
                                                             : "The person closed the workspace."));
             return CommandOutput::ok({{"closing", raw->queue->close(*ctx.drain, std::move(end))}});
         });

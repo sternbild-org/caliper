@@ -15,7 +15,7 @@ def pack(folder, paths, roots):
         path = Path(pattern).expanduser().absolute()
         name, root = next((name, root) for name, root in roots.items() if path.is_relative_to(root))
         relative = path.relative_to(root)
-        # The artifact action omits hidden files by default and loses modes. Tar preserves both and symbolic links.
+        # GitHub artifact ZIP files lose modes and omit hidden files. Tar keeps both, including .git/modules.
         with tarfile.open(folder / f"{len(entries)}.tar", "w") as archive:
             for match in root.glob(str(relative)):
                 archive.add(match, arcname=match.relative_to(root))
@@ -40,9 +40,7 @@ def unpack(folder, roots):
 def main():
     temp = Path(os.environ["RUNNER_TEMP"])
     folder = temp / "queue-cache"
-    # Match the specific roots first. The workspace and temporary directory can both be under home.
     roots = {"temp": temp, "workspace": Path.cwd(), "home": Path.home()}
-    # The merge group packs the cache. The push job restores it under the paths of the new runner.
     if sys.argv[1] == "pack":
         pack(folder, os.environ["CACHE_PATHS"], roots)
     else:

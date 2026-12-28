@@ -18,7 +18,6 @@ def read(name: str, root: Path) -> Table:
     rows = []
     missing = groups.copy()
     for command in commands:
-        # The tool name replaces the group separator with an underscore and keeps the full action.
         group, _, action = command["name"].partition(".")
         if group in groups and command["agents"]:
             rows.append((f"{group}_{action}", command["effect"], command["brief"]))

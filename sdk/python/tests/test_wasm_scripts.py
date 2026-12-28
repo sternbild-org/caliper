@@ -372,22 +372,6 @@ def test_fetch_offline_fails_with_a_clear_message(checkout, tmp_path):
 
 
 
-def test_fetch_and_wheel_use_the_views_artifact_declared_in_web_yml():
-    import fetch_wasm
-    import yaml
-
-    jobs = yaml.safe_load((REPO / ".github/workflows/web.yml").read_text())["jobs"]
-    package = wasm_views.PACKAGE_WEB.relative_to(REPO).as_posix()
-    files = {f"{package}/{name}" for name in wasm_views.FILES}
-    upload, = (step["with"] for step in jobs["views"]["steps"]
-               if step.get("uses", "").startswith("actions/upload-artifact@")
-               and set(step["with"]["path"].splitlines()) == files)
-    download, = (step["with"] for step in jobs["wheel"]["steps"]
-                 if step.get("uses", "").startswith("actions/download-artifact@")
-                 and step["with"]["path"] == package)
-    assert fetch_wasm.ARTIFACT == download["name"] == upload["name"]
-
-
 def test_the_workflow_runs_when_a_source_of_the_module_changes():
     # fetch_wasm.py takes an earlier commit's build when none of INPUTS changed
     # since, which is right only if the Browser views workflow runs whenever

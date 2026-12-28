@@ -5,7 +5,6 @@ on:
   pull_request:
   merge_group:
   push:
-    # Pushes to main publish merge-group cache transfers and check direct pushes that bypass branch protection.
     branches: [main]
 
 permissions:

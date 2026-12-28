@@ -35,7 +35,7 @@ The store is the file `data.duckdb` in the app-data folder. DuckDB writes every 
 Build live-visualization tables as `TEMP` tables instead:
 
 ```sql
-CREATE OR REPLACE TEMP TABLE embed_points(label INT, pred INT, x REAL, y REAL, z REAL)
+--8<-- "tests/support/fixtures/embed_points.sql"
 ```
 
 A `TEMP` table lives in memory and disappears when Caliper App exits. As a result, nothing reaches the log. The service keeps one connection, so every later call from any thread sees a `TEMP` table that one call made. Use an ordinary table only for data that must outlive the session.
@@ -69,12 +69,14 @@ The memory limit caps DuckDB's buffer manager and reserves nothing up front. A q
 
 For each setting, the per-store variable wins, then the all-stores variable, then the computed default. An empty variable counts as unset. An invalid value falls back to the computed default, not to the other variable. A thread count outside 1 to 1024 is invalid, and so is a size that DuckDB rejects. The app prints one line on stderr, and the store still opens:
 
+<!-- output: Caliper App DuckDB thread configuration diagnostic. -->
 ```
 [duckdb] DATA: ignoring threads override "lots" (want an integer 1..1024); using 9
 ```
 
 This example caps metrics and artifacts at 1 GB and gives the data store 8 GB:
 
+<!-- recipe -->
 ```bash
 CALIPER_DUCKDB_MEMORY_LIMIT=1GB CALIPER_DUCKDB_DATA_MEMORY_LIMIT=8GB ./build/caliper
 ```
@@ -83,6 +85,7 @@ CALIPER_DUCKDB_MEMORY_LIMIT=1GB CALIPER_DUCKDB_DATA_MEMORY_LIMIT=8GB ./build/cal
 
 The [`caliper::Data`](../cpp-sugar.md) wrapper is falsy-inert when Caliper App does not vend the service. It exposes the raw stream interface and one helper, `drain_numeric`. This helper drains an all-numeric result into column-major `double` values **and releases the stream**, so simple consumers never touch Arrow buffers:
 
+<!-- fragment: Use an instrument callback with its host and the Caliper SDK and Arrow declarations. Insert rows into `embed_points` in the same store before the second query. -->
 ```cpp
 caliper::Data data(host);                       // falsy if the app does not vend it
 // DDL and INSERT still hand back an empty stream, so release it:

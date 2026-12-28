@@ -1,4 +1,5 @@
 #include "app/api/process_start.h"
+#include "core/command_keys.gen.h"
 #include "app/api/app_api.h"
 #include "protocol/caliper_codes.gen.h"
 #include "runtime/instrument_host/instrument_loader.h"
@@ -6,23 +7,25 @@
 
 namespace caliper_host {
 
+namespace cmd = caliper_builder::cmd;
+
 std::string launch_pending_json(const std::string& id, const std::string& version, const std::string& status,
                                 const std::string& note) {
     caliper_net::Json j = caliper_net::Json::object();
-    j.set("id", id);
-    j.set("version", version);
-    j.set("status", status);
-    j.set("already_open", false);
-    j.set("note", note);
+    j.set(cmd::AppLaunchResult::kId, id);
+    j.set(cmd::AppLaunchResult::kVersion, version);
+    j.set(cmd::AppLaunchResult::kStatus, status);
+    j.set(cmd::AppLaunchResult::kAlreadyOpen, false);
+    j.set(cmd::AppLaunchResult::kNote, note);
     return j.dump();
 }
 
 std::string launched_json(const std::string& id, const std::string& version, bool already_open) {
     caliper_net::Json j = caliper_net::Json::object();
-    j.set("id", id);
-    j.set("version", version);
-    j.set("status", "ACTIVE");
-    j.set("already_open", already_open);
+    j.set(cmd::AppLaunchResult::kId, id);
+    j.set(cmd::AppLaunchResult::kVersion, version);
+    j.set(cmd::AppLaunchResult::kStatus, "ACTIVE");
+    j.set(cmd::AppLaunchResult::kAlreadyOpen, already_open);
     return j.dump();
 }
 

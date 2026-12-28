@@ -9,7 +9,8 @@
       "project": ["tests/support/browser/*.ts"]
     },
     "sdk/js": {
-      "entry": ["index.ts", "widget.ts", "controls-widget.ts", "docs-embed.ts", "tests/*.node.ts"],
+      // The package build bundles index.ts and injects the DOM bindings without a source import.
+      "entry": ["node-dom.mjs", "widget.ts", "controls-widget.ts", "docs-embed.ts", "tests/*.node.ts"],
       "project": ["**/*.ts", "*.mjs"],
       // The registry check compares this file with devices.toml even though no web client imports it.
       "ignoreFiles": ["devices.gen.ts"]

@@ -161,7 +161,6 @@ def methods(header: str, owner: str, first: str | None = None, last: str | None 
         else:
             raise ValueError(f"{CPP}: unsupported {owner} signature {signature!r}")
     if first and last:
-        # The table covers a contiguous group of declarations, including both named methods.
         names = [signature.partition("(")[0] for signature, _ in rows]
         start = names.index(first)
         end = names.index(last, start)

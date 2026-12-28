@@ -17,7 +17,7 @@ concurrency:
   group: release-${{ inputs.tag || github.ref_name }}
 
 env:
-  # The cache key must change with the LibTorch archive in cmake/Dependencies.cmake.
+  # The distribution links the native archive from registry/versions.toml.
   LIBTORCH_VERSION: 2.5.1
 
 jobs:
@@ -48,7 +48,6 @@ jobs:
         with:
           name: caliper-macos-arm64
           path: ${{ env.PACKAGE_DIR }}/*
-          # actions/upload-artifact warns by default when files are absent, but the upload job requires this artifact.
           if-no-files-found: error
 
   upload:
@@ -63,8 +62,8 @@ jobs:
           path: &dist-dir ${{ runner.temp }}/${{ needs.macos-arm64.outputs.folder }}
       - name: Create or update draft GitHub release
         env:
-          DIST_DIR: *dist-dir
           GH_REPO: ${{ github.repository }}
+          DIST_DIR: *dist-dir
           GH_TOKEN: ${{ github.token }}
           RELEASE_TAG: ${{ inputs.tag || github.ref_name }}
           EVENT_NAME: ${{ github.event_name }}

@@ -284,7 +284,7 @@ class McpClient:
         r = self.request("tools/call", {"name": tool, "arguments": arguments})
         if "result" not in r:
             raise Fail(f"{tool}: {r}")
-        answer = command_answer(self.request, r["result"])
+        answer = command_answer(self.request, r["result"], tool, arguments)
         self.last_answer = tool, answer
         return answer
 
@@ -842,7 +842,7 @@ def drive(args) -> dict:
         if not old_sessions:
             raise Fail("the old stream's live entries name no session, so a carried entry cannot be told")
         # The demo gives its first run this ID, and the new workspace has its own event stream.
-        s.run, s.cursor = "mnist-1", 0
+        s.run, s.cursor, s.event_session = "mnist-1", 0, None
 
         def new_stream():
             entries = s.call("catalog_list", {"kind": "live"})["entries"]

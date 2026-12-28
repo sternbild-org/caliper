@@ -17,8 +17,10 @@ from collections import defaultdict
 from pathlib import Path
 
 if __package__:
+    from .caliper_py_tests import SELECTIONS
     from .ctest_summary import read_results
 else:
+    from caliper_py_tests import SELECTIONS
     from ctest_summary import read_results
 
 # The jobs of the Build workflow that run tests, each with its platform. The job ID names the inventory file.
@@ -132,7 +134,6 @@ def unit_cases(suite):
             # A class also runs the tests of its mixins.
             for owner in [cls, *(classes[base] for base in bases if base in classes)]:
                 for item in owner.body:
-                    # TestLoader.testMethodPrefix defaults to "test" for both ordinary and async methods.
                     if isinstance(item, (ast.FunctionDef, ast.AsyncFunctionDef)) and item.name.startswith("test"):
                         yield f"{path}::{name}.{item.name}"
 
@@ -163,6 +164,12 @@ def other_suites(sidecar):
     rows = dict(presets(json.loads(Path("CMakePresets.json").read_text()), steps))
     covered = defaultdict(set)
     roots_seen = set()
+    # Collect the shared selection once, and credit only jobs that call its script.
+    jobs = {job for job, script in steps if script.strip().endswith(" tools/ci/caliper_py_tests.py")}
+    for paths, marker, _ in SELECTIONS:
+        roots_seen.update(paths)
+        for case in python_cases([*paths, "-m", marker]):
+            covered[case].update(jobs)
     for job, script in steps:
         for line in script.splitlines():
             if " -m pytest " in line:

@@ -36,7 +36,7 @@ jobs:
     runs-on: ubuntu-latest  # As in Build, the hosted image supplies Git, Python and the GitHub CLI.
     outputs:
       passed: ${{ steps.group.outputs.passed }}
-      # A verified push needs no repeat. Review events use the path match when the caller supplies a filter.
+      # A push with proof needs no repeat. A merge group must match the caller's own paths.
       selected: ${{ steps.group.outputs.passed != 'true' && steps.paths.outputs.match != 'false' }}
       # Build and Sanitizers exempt jobs only on an explicit negative result from native-scope or a verified push.
       native: ${{ steps.group.outputs.passed == 'true' && 'false' || steps.decide.outputs.native }}
@@ -72,7 +72,6 @@ jobs:
         run: |
           # Ruby on the GitHub Ubuntu image reads YAML anchors. Git checks both sides of renames.
           ruby -ryaml -e '
-            # Use the direct filter for required checks. Other callers supply a workflow with push paths.
             paths = ENV.fetch("FILTER").split
             if paths.empty?
               # YAML 1.1 reads the trigger key on as true, as in test_wasm_scripts.py.
@@ -80,8 +79,7 @@ jobs:
               paths = (workflow["on"] || workflow.fetch(true)).fetch("push").fetch("paths")
             end
             # In a path filter of GitHub Actions, * stops at a slash and ** does not. The glob pathspecs of Git agree.
-            # Only a nonempty path list matters. An error must fail the check because it cannot prove an empty diff.
-            changed = IO.popen(["git", "--glob-pathspecs", "diff", "--name-only", "--no-renames", ENV.fetch("BASE"), "HEAD", "--", *paths], &:read)
+            changed = IO.popen(["git", "--glob-pathspecs", "diff", "--name-only", "-z", "--no-renames", ENV.fetch("BASE"), "HEAD", "--", *paths], &:read)
             abort "Cannot read the diff against the event base" unless $?.success?
             puts "match=#{!changed.empty?}"
           ' >> "$GITHUB_OUTPUT"
