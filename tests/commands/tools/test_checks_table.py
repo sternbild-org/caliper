@@ -41,6 +41,27 @@ class StagesTests(unittest.TestCase):
 
 
 class SystemTableTests(unittest.TestCase):
+    def test_ctest_drivers_take_only_the_gates_of_their_own_inventory(self):
+        jobs = [(Path("build.yml"), "push", f"Build / {job}", {"runs-on": runner}, [])
+                for job, runner in (("macos-release", "macos-15"), ("linux", "ubuntu-latest"))]
+        with tempfile.TemporaryDirectory() as folder, patch.object(checks_table.reach, "ctest_rows", return_value={}):
+            root = Path(folder)
+            (root / "CMakePresets.json").write_text("{}")
+            (root / "macos-release.json").write_text(json.dumps({
+                "tests": {"session": ["acceptance"]}, "results": {},
+                "scripts": {"tests/commands/hub/e2e.py": ["session"]},
+            }))
+            (root / "linux.json").write_text(json.dumps({
+                "tests": {"session": []}, "results": {"session": "passed"},
+                "scripts": {"tests/commands/session.py": ["session"]},
+            }))
+            table = checks_table.system_table(root, jobs, set(), root)
+        self.assertEqual(table.rows, [
+            ("session", "Local real model (Mac)", "Build / linux", "", ""),
+            ("tests/commands/hub/e2e.py", "Local real model (Mac)", "", "", ""),
+            ("tests/commands/session.py", "", "Build / linux", "", ""),
+        ])
+
     def test_declared_projects_match_the_collector_without_a_hosted_inventory(self):
         steps = [
             {"run": "npm run test:browser --workspaces -- --project=audio # --project=comment"},

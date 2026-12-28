@@ -512,6 +512,13 @@ def recorded_rows(job, data):
     return rows
 
 
+def add_script_checks(rows, scripts):
+    """CTest names the drivers in the inventory, including those outside the workflow commands."""
+    for script, names in scripts.items():
+        for name in names:
+            rows[script].update(rows[name])
+
+
 def report(folder):
     from tools.docs import bound_tables
     from tools.docs.readers import reach
@@ -535,9 +542,7 @@ def report(folder):
                 for gate in rows[test]:
                     if f" / {job}" in gate or f"({platform})" in gate:
                         sources[path].add(gate)
-    for script, names in scripts.items():
-        for name in names:
-            rows[script].update(rows[name])
+    add_script_checks(rows, scripts)
 
     # The hosted builds omit sources that need the local CUDA toolkit.
     # A local selection never substitutes for a hosted result of the same entry.

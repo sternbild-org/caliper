@@ -266,7 +266,10 @@ def system_table(root, jobs, sources, inventories=None):
             if path.is_file():
                 sources.add(path)
                 data = json.loads(path.read_text(encoding="utf-8"))
-                for name, checks in check_reach.recorded_rows(job, data).items():
+                recorded = check_reach.recorded_rows(job, data)
+                # The same CTest name can use different drivers on different systems.
+                check_reach.add_script_checks(recorded, data.get("scripts", {}))
+                for name, checks in recorded.items():
                     # The collector repeats preset job names without the step's runner conditions.
                     if name in presets:
                         continue
