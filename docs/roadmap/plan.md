@@ -202,7 +202,7 @@ Field Row, Sliders and Range, Area Layout and Table use Flow Layout, directly or
 | Foreign Review Card | `ui_foreign_review_card` | None. The card returns the approval and its widget record to the panel. | Frame | Owner First |
 | Browser Panel Control | `ui_browser_panel_control` (done) | Last control rectangle and its display frame | Frame | Owner First |
 | Image Texture Pool | `ui_image_texture_pool` (done) | Image records, texture pins, source leases, bank, byte count and retirement queue | Frame | Owner First |
-| Piece Body | `ui_piece_body` | Window loan, vertex spans, span start and byte count | Piece | Owner First |
+| Piece Body | `ui_piece_body` (done) | Window loan, vertex spans, span start and byte count | Piece | Owner First |
 | Text Layout Report | `ui_text_layout` | Text rectangles and clip regions for one draw | Piece | Owner First |
 | ImGui Key Marks | `ui_imgui_key_marks` | Last mark pick, key-space loan and mask transaction | Piece | Owner First |
 | Image Widgets | `ui_imgui_images` (done) | None. The row ends two copies of the image button. | Piece | Move |

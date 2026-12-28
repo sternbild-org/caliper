@@ -14,6 +14,7 @@
 #include "runtime/interface_engine/ui_imgui_plot3d.h"
 #include "runtime/interface_engine/ui_imgui_scene.h"
 #include "runtime/interface_engine/ui_imgui_table.h"
+#include "runtime/interface_engine/ui_piece_body.h"
 #include "runtime/interface_engine/ui_piece_context_scope.h"
 #include "runtime/interface_engine/ui_text_regions.h"
 #include "runtime/interface_engine/ui_vector.h"
@@ -72,24 +73,6 @@ private:
         std::optional<std::int64_t> page_step;   // the page cursor after the edit
     };
     std::map<ImGuiID, Edit> edits;
-};
-
-// Record the vertices submitted between child decorations. Draw channels can
-// reorder indices and merge commands, but they do not move these vertices.
-class UiPieceBody {
-public:
-    void start(ImGuiWindow& root);
-    void pause();
-    void resume();
-    bool visible(const ImDrawData& data) const;
-    std::size_t bytes() const { return bytes_; }
-
-private:
-    struct Span { unsigned first, end; };
-    ImGuiWindow* root_ = nullptr;
-    unsigned first_ = 0;
-    std::map<const ImDrawList*, std::vector<Span>> spans_;
-    std::size_t bytes_ = 0;
 };
 
 class ImGuiUiBackend final : public UiBackend {

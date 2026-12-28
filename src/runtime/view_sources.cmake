@@ -121,6 +121,7 @@ set(CALIPER_PANEL_SOURCES
     ${_engine}/ui_imgui_pointer.cpp
     ${_engine}/ui_piece_context_scope.cpp
     ${_engine}/ui_panel_loading.cpp
+    ${_engine}/ui_piece_body.cpp
     ${_engine}/ui_image_texture_pool.cpp
     ${_engine}/ui_browser_panel_control.cpp
     ${_engine}/ui_panel_status.cpp

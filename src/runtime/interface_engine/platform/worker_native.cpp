@@ -10,6 +10,7 @@
 #include "runtime/interface_engine/ui_context.h"
 #include "runtime/interface_engine/ui_image_texture_pool.h"
 #include "runtime/interface_engine/ui_imgui_internal.h"
+#include "runtime/interface_engine/ui_piece_body.h"
 #include "runtime/interface_engine/ui_piece_context_scope.h"
 #include "runtime/interface_engine/ui_snapshot_filter.h"
 
