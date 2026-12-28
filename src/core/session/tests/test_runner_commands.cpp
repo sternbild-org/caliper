@@ -388,7 +388,10 @@ TEST_CASE("runner commands: the run commands of M1 act on the run that their arg
     const json st = ok(*f.s, "run.state", {{"run", "train-1"}});
     CHECK(st["script"] == "scripts/train.py");
     CHECK(st["step"] == 7);
+    // A read changes nothing: the app keeps the run that it shows. A command that changes the run also shows it.
+    CHECK(f.runner.shown.empty());
     ok(*f.s, "run.action", {{"name", "caliper.stop"}, {"run", "train-1"}});
+    CHECK(f.runner.shown == std::vector<std::string>{"train-1"});
     CHECK(f.runner.control.sent == std::vector<std::string>{"run caliper.stop"});
     CHECK(err(*f.s, "run.pause", {{"op", "pause"}, {"run", "other"}}) == kRunNotFound);
     CHECK(f.runner.controls_asked == std::vector<std::string>{"train-1", "train-1", "other"});
@@ -414,7 +417,7 @@ TEST_CASE("runner commands: a runner event keeps its run, parent, exit code and 
     e.fields = {{"change", "runner"}, {"run", "base-2"}, {"state", "failed"}, {"parent", "base"},
                 {"exit_code", 1},      {"error", "The script ended with exit code 1."}};
     s->events().push(e);
-    const json r = ok(*s, "events.wait", {{"cursor", 0}, {"kinds", {"run"}}, {"timeout_s", 0}});
+    const json r = ok(*s, "events.wait", {{"kinds", {"run"}}, {"timeout_s", 0}});
     REQUIRE(r["events"].size() == 1);
     const json& got = r["events"][0];
     CHECK(got["change"] == "runner");

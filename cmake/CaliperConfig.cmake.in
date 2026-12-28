@@ -68,7 +68,7 @@ if(_caliper_embed_found)
         set_target_properties(Caliper::Embed PROPERTIES
             INTERFACE_INCLUDE_DIRECTORIES "${PACKAGE_PREFIX_DIR}/include/caliper-cpp"
             INTERFACE_LINK_LIBRARIES "Caliper::_embed_core;Caliper::Caliper"
-            INTERFACE_COMPILE_FEATURES "cxx_std_17"
+            INTERFACE_COMPILE_FEATURES "cxx_std_@CALIPER_CPP_STANDARD@"
         )
     endif()
     if(APPLE)

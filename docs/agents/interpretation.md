@@ -28,6 +28,7 @@ A feature query names either a node row in the current graph or a layer and a fe
 
 A custom script can register `InterpretationService` before it starts its control loop. Pass `"tiny-lm"` for the built-in test backend, or pass a TransformerLens model name such as `"gpt2-small"` with a dictionary:
 
+<!-- fragment: Supply the checkpoint loop that accepts requests for this service. -->
 ```python
 from caliper.interp import LiveFeatureIndex, Tracer, load_backend
 from caliper.interp._service import register_service, unregister_service
@@ -57,15 +58,17 @@ Missing resources return structured error codes such as `interpret.missing_dicti
 ## Example Panel Bindings
 
 When a viewer picks a feature node in `attribution_graph@1`, set shared state `selected_node` and call `feature.examples` with `node`.
-When `feature.examples` completes, the service publishes five tensors for `token_strip@1`:
+When `feature.examples` completes, the service publishes five tensors. Bind the inputs of `token_strip@1` to `live:examples.<input>`. For example, use `live:examples.tokens` for `tokens`. The title of each input gives its dimensions.
 
-| `token_strip@1` Input | Source | Shape |
-|---|---|---|
-| `tokens` | `live:examples.tokens` | `(16, 25)` |
-| `activations` | `live:examples.activations` | `(16, 25)` |
-| `example_ids` | `live:examples.example_ids` | `(16,)` |
-| `valid_tokens` | `live:examples.valid_tokens` | `(16,)` |
-| `label_text` | `live:examples.label_text` | `(400, 16)` |
+<!-- BEGIN generated registry inputs token_strip@1 -->
+| Input | Type | Rank | Title and Dimensions |
+|---|---|---|---|
+| `tokens` | `i32` | 2 | Token IDs (16, 25) |
+| `activations` | `f32` | 2 | Activations (16, 25) |
+| `example_ids` | `i32` | 1 | Example IDs (16) |
+| `valid_tokens` | `i32` | 1 | Valid Tokens Per Example (16) |
+| `label_text` | `u32` | 2 | Packed UTF-8 Tokens (400, 16) |
+<!-- END generated registry inputs token_strip@1 -->
 
 The strip displays eight rows of 25 tokens per page across pages `0` and `1`.
 Packed labels use 16 little-endian `uint32` words per token (at most 63 UTF-8 bytes plus a zero byte).
@@ -84,13 +87,15 @@ A closer zoom restores full node shapes once the radius reaches two pixels.
 
 ### Output Bars
 
-In a hosted inference run, bind `logit_bars@1` to the paired live comparison sources:
+In a hosted inference run, bind each input of `logit_bars@1` to `live:output.<input>`. For example, use `live:output.probs` for `probs`. The title of each input gives its dimensions.
 
-| Input | Source | Shape |
-|---|---|---|
-| `probs` | `live:output.probs` | `(2, 10)` |
-| `tokens` | `live:output.tokens` | `(10,)` |
-| `label_text` | `live:output.label_text` | `(10, 16)` |
+<!-- BEGIN generated registry inputs logit_bars@1 -->
+| Input | Type | Rank | Title and Dimensions |
+|---|---|---|---|
+| `probs` | `f32` | 2 | Baseline And Intervention Probabilities (2, 10) |
+| `tokens` | `i32` | 1 | Shared Token IDs (10) |
+| `label_text` | `u32` | 2 | Packed UTF-8 Tokens (10, 16) |
+<!-- END generated registry inputs logit_bars@1 -->
 
 Row `0` holds clean baseline probabilities and row `1` holds steered probabilities across a shared union of top tokens.
 Standalone traces without `Output` also publish baseline-only `live:trace.probs`, `live:trace.logit_tokens`, and `live:trace.logit_label_text`.

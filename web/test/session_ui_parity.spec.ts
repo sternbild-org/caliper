@@ -61,14 +61,16 @@ test("UI piece panels draw in Caliper Web with the app's own runtime as in the a
   };
   // The module reports input delivery after the draw. UiPieceInput keeps a separate batch for
   // each host draw and never merges motion across a press. Finish a suspended draw before capture.
-  const deliver = async (panel: string, event: 'inputPointer' | 'inputButtons', send: () => Promise<void>) => {
+  // The result is the number of motions at that time.
+  const deliver = async (panel: string, event: 'inputPointer' | 'inputButtons' | 'inputWheel', send: () => Promise<void>) => {
     const before = await page.evaluate(key => (globalThis as any).M.caliperStats[key], event);
     await send();
-    await page.waitForFunction(({ before, event, panel }) => {
+    const delivered = await page.waitForFunction(({ before, event, panel }) => {
       const stats = (globalThis as any).M.caliperStats;
       const ui = JSON.parse(stats.page).uiPieces[panel];
-      return stats[event] > before && ui && !ui.running;
+      return stats[event] > before && ui && !ui.running && { motions: stats.inputPointer as number };
     }, { before, event, panel });
+    return (await delivered.jsonValue() as { motions: number }).motions;
   };
   const click = async ({ x, y }: { x: number; y: number }) => {
     await move(x, y);
@@ -89,8 +91,10 @@ test("UI piece panels draw in Caliper Web with the app's own runtime as in the a
     await click(actions.pad_click);
     await waitStates(panel, { pad_x: state.pad_x, pad_y: state.pad_y, pad_clicks: state.pad_clicks, pad_shift: state.pad_shift });
     if (actions.pad_click.shift) await page.keyboard.up('Shift');
-    await move(actions.pad_wheel.x, actions.pad_wheel.y);
-    await page.mouse.wheel(0, -Math.round(actions.pad_wheel.delta * 100));
+    const motions = await deliver(panel, 'inputPointer', () => move(actions.pad_wheel.x, actions.pad_wheel.y));
+    const afterTurn = await deliver(panel, 'inputWheel', () => page.mouse.wheel(0, -Math.round(actions.pad_wheel.delta * 100)));
+    // This place has a fraction of a pixel, and the wheel event gives whole pixels. The difference is no motion.
+    expect(afterTurn, 'a wheel turn at the place of the pointer sends no motion').toBe(motions);
     await waitStates(panel, { pad_wheel: state.pad_wheel });
     await click(actions.digit_click);
     await waitStates(panel, { selected_tex: state.selected_tex });

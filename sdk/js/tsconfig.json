@@ -8,5 +8,5 @@
     "outDir": "../../build/js/types"
   },
   "include": ["**/*.ts"],
-  "exclude": ["tests", "playwright.config.ts", "node_modules"]
+  "exclude": ["tests", "playwright.config.ts", "node_modules", "dist"]
 }

@@ -35,6 +35,15 @@ runs:
           -DCMAKE_C_COMPILER_LAUNCHER=sccache -DCMAKE_CXX_COMPILER_LAUNCHER=sccache
           -DCMAKE_OBJC_COMPILER_LAUNCHER=sccache -DCMAKE_OBJCXX_COMPILER_LAUNCHER=sccache
       run: python3 tools/package/package_macos.py --out-dir "$RUNNER_TEMP/dist" --work-dir "$RUNNER_TEMP/pkg-build"
+    # A failed package never reaches the release upload. Keep only the evidence.
+    - name: Upload disk image evidence
+      if: failure()
+      uses: actions/upload-artifact@v7
+      with:
+        name: macos-package-image
+        path: ${{ runner.temp }}/dist/disk-image.log
+        # Failures before image creation have no image log.
+        if-no-files-found: ignore
     - uses: ./.github/actions/save-compiler-cache
       with:
         key: ${{ steps.sccache.outputs.save-key }}

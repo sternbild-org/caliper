@@ -64,8 +64,9 @@ struct Reader {
         for (int target : {STDIN_FILENO, STDOUT_FILENO})
             posix_spawn_file_actions_adddup2(&actions, pair[1], target);
         posix_spawn_file_actions_addclose(&actions, pair[1]);
-        auto token = session.local_session(), file = session.local_session_file(), ordinal = std::to_string(device);
-        const char* args[] = {CALIPER_CPP_CUDA_READER, "--read-cuda", token.c_str(), file.c_str(),
+        const auto root = session.local_data_dir();
+        auto token = session.local_session(), ordinal = std::to_string(device);
+        const char* args[] = {CALIPER_CPP_CUDA_READER, "--read-cuda", root.c_str(), token.c_str(),
                               ordinal.c_str(), nullptr};
         int rc = posix_spawn(&pid, args[0], &actions, nullptr, const_cast<char* const*>(args), environ);
         posix_spawn_file_actions_destroy(&actions);
@@ -461,6 +462,8 @@ TEST_CASE("CUDA slot route keeps no work for a full ring and a held stream does 
     caliper::ShowOptions plain;
     plain.rate_hz = 0;
     const auto ones = torch::full({2, 2}, 1.f, device), twos = torch::full({2, 2}, 2.f, device);
+    // The other streams read the tensors only after the fills complete.
+    c10::cuda::getCurrentCUDAStream(ordinal).synchronize();
     auto emit = [&](const torch::Tensor& x, const char* view) {
         auto trace = std::make_shared<Observation>();
         REQUIRE(session.show(observe(x, trace), view, plain));
@@ -639,6 +642,8 @@ TEST_CASE("a CUDA slot write that fails before its event never blocks close_loca
     caliper::ShowOptions plain;
     plain.rate_hz = 0;
     auto x = torch::full({2, 2}, 1.f, device);
+    // The writer stream reads the tensor only after the fill completes.
+    c10::cuda::getCurrentCUDAStream(ordinal).synchronize();
     auto warm = std::make_shared<Observation>();
     {
         c10::StreamGuard current(writer.unwrap());

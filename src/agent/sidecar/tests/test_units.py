@@ -15,7 +15,7 @@ from conftest import COMMAND_TABLE, FAKE_KEY, FakeCaliper, general_tool_count, t
 
 from caliper.agent import keyguard
 from caliper.agent.caliper_api import (ApiFileError, CaliperApi, MAX_IMAGE_BYTES, default_api_file, follow_job, output_from_envelope,
-                                       parse_api_file, png_size)
+                                       parse_api_file, png_size, read_api_file)
 from pydantic_ai.exceptions import ModelHTTPError, ModelRateLimitError, ToolFailed
 from pydantic_ai.models._anthropic_schema_limits import exceeded_limit
 from anthropic.lib._parse._transform import transform_schema
@@ -385,6 +385,19 @@ def test_the_api_file_location(monkeypatch, tmp_path):
     assert path.name == "api.json" and path.parent.name.lower() == "caliper"
 
 
+def test_an_absent_api_file_names_both_causes(tmp_path):
+    path = tmp_path / "api.json"
+    with pytest.raises(ApiFileError) as err:
+        read_api_file(path)
+    assert err.value.code == "caliper.no_api_file"
+    # The text of Caliper MCP (test_builder_app.cpp).
+    assert str(err.value) == (
+        f"No file exists at the path of the API file, {path}. Caliper API does not run, or it runs and could not write "
+        "the file. If it does not run, start the app with --api. If it runs, make the app-data folder writable or select "
+        "another folder with CALIPER_DATA_DIR, then start the app again. The program that reads the file needs the "
+        "same CALIPER_DATA_DIR.")
+
+
 def test_envelopes_and_images():
     out = output_from_envelope({"ok": True, "result": {"entries": []}})
     assert out.ok and json.loads(out.text) == {"entries": []}
@@ -573,8 +586,9 @@ def test_a_blank_string_on_an_optional_argument_is_dropped_as_the_command_layer_
     assert n == 2 and patched == {"id": "loss", "patch": {"options": {"x_label": ""}}} and validate(patched, patch) is None
 
 
+JOB_SESSION = "fixture-session"
 JOB_SNAPSHOT = {"job": 7, "snapshot": True}
-JOB_FOLLOW = {"job": 7, "cursor": 12, "follow": True}
+JOB_FOLLOW = {"job": 7, "cursor": 12, "session": JOB_SESSION, "follow": True}
 
 
 def followed_job(receipt, *reads):
@@ -586,7 +600,8 @@ def followed_job(receipt, *reads):
             expected, events, lost = left.pop(0)
             assert (name, query) == ("events.wait", expected)
             events = [{"kind": "job", "job": 7, "end": "", **event} for event in events]
-            return output_from_envelope({"ok": True, "result": {"events": events, "cursor": 12, "lost": lost, "more": False}})
+            page = {"events": events, "cursor": 12, "session": JOB_SESSION, "lost": lost, "more": False}
+            return output_from_envelope({"ok": True, "result": page})
 
     out = asyncio.run(follow_job(Reader(), output_from_envelope({"ok": True, "result": receipt})))
     assert not left
@@ -619,6 +634,24 @@ def test_a_job_that_left_the_tray_ends_the_wait_with_an_error():
     absent = followed_job({"job": 7}, (JOB_SNAPSHOT, [{"state": "started"}], 0), (JOB_FOLLOW, [], 3), (JOB_SNAPSHOT, [], 0))
     for out in (removed, absent):
         assert out.error_code == "command.failed" and json.loads(out.text)["error"]["message"] == left_tray
+
+
+def test_job_follower_reads_a_new_snapshot_once_after_a_session_change():
+    calls = []
+    started = {"events": [{"state": "started"}], "cursor": 12, "session": JOB_SESSION, "lost": 0, "more": False}
+    error = {"code": "events.other_session", "session": "current", "message": "Read without a cursor."}
+
+    class Reader:
+        async def call(self, name, query):
+            calls.append((name, query))
+            if len(calls) == 1:
+                return output_from_envelope({"ok": True, "result": started})
+            return output_from_envelope({"ok": False, "error": error})
+
+    receipt = output_from_envelope({"ok": True, "result": {"job": 7}})
+    out = asyncio.run(follow_job(Reader(), receipt))
+    assert calls == [("events.wait", args) for args in (JOB_SNAPSHOT, JOB_FOLLOW, JOB_SNAPSHOT)]
+    assert json.loads(out.text)["error"] == error
 
 
 def test_approved_command_follows_the_job_before_the_next_tool():

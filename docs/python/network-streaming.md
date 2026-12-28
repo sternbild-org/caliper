@@ -20,14 +20,15 @@ A direct server can use the Python sender when the native sender is unavailable 
 
 ## Components
 
-| Component | Role |
+<!-- BEGIN checked wire_protocol roles -->
+| Role | Description |
 |---|---|
-| Producer | The Python process that calls live views, such as a training script or notebook kernel. `caliper.serve()` starts its loopback server. |
-| Viewer | Any client that reads the stream and draws views, such as Caliper JS, a notebook widget, Caliper Viewer (`caliper-viewer`), or Caliper App. |
-| Hub | The `caliper serve` process that relays multiple producers to multiple viewers. |
-| Training Thread | The thread in the producer that executes model steps and calls `caliper` view functions. |
-| Pump | The `caliper.net` Python thread that polls GPU copy events and hands completed bytes to the sender. |
-| Native Sender | The `caliper._netio` C++ module that serves browser assets and sends wire frames without the GIL. |
+| `viewer` | Any client that reads the stream and draws views, such as Caliper JS, a notebook widget, Caliper Viewer (`caliper-viewer`), or Caliper App. |
+| `producer` | The Python process that calls live views, such as a training script or notebook kernel. `caliper.serve()` starts its loopback server. |
+| `hub` | The `caliper serve` process that relays multiple producers to multiple viewers. |
+<!-- END checked wire_protocol roles -->
+
+In the producer, the training thread executes model steps and calls `caliper` view functions. The pump runs on the `caliper.net` Python thread. It polls GPU copy events and passes the completed bytes to the sender. The native sender is the `caliper._netio` C++ module. It serves browser assets and sends wire frames without the GIL.
 
 Multiple producers can stream to one hub, and multiple viewers can watch that hub simultaneously. The hub outlives individual scripts and keeps each ended session inspectable. Any viewer built for `caliper.serve()` connects to a hub unchanged ([Roles and Terms](../reference/wire-protocol.md#roles-and-terms)). [Caliper Net](../reference/wire-protocol.md) defines every version 3 message on the wire.
 
@@ -80,11 +81,12 @@ Individual view rates and viewer `max_rate` settings throttle subscriptions down
 
 A training script on a remote Linux machine with CUDA or NVIDIA GB10 streams to macOS over an SSH tunnel. Start `caliper.serve()` inside the remote training script, or start `caliper serve` on that machine and call `caliper.connect()`. Both modes bind only to `127.0.0.1` and print a private HTTP URL with a token. Because traffic travels over SSH to local loopback, the remote server never exposes a public network port.
 
+<!-- recipe -->
 ```sh
 ssh -L <port>:127.0.0.1:<port> <user>@<host>
 ```
 
-Run that SSH command on your local machine to forward the remote loopback port to `127.0.0.1:<port>`. On macOS, attach Caliper App with [`caliper --url -`](stream-links.md#stream-attachment), or paste the URL into **Sessions** in Caliper App. You can also open the same `http://127.0.0.1:<port>/?token=<token>` URL directly in Caliper Web. Keep the token private and out of shared logs because any local client with that URL can access the stream. The URL of `caliper.serve()` gives the right to watch. To control the remote script, read the link with the right to control from its [stream file](stream-links.md#rights-of-a-link) over SSH. Pass that link through [`caliper --url -`](../reference/cli.md#ssh-stream-attachment).
+Run that SSH command on your local machine to forward the remote loopback port to `127.0.0.1:<port>`. On macOS, attach Caliper App with [`caliper --url -`](stream-links.md#stream-attachment), or paste the URL into **Sessions** in Caliper App. You can also open the same `http://127.0.0.1:<port>/?token=<token>` URL directly in Caliper Web. Keep the token private and out of shared logs because any local client with that URL can access the stream. The printed URL gives the right to watch. To control the remote script, read the link with the right to control from its [stream file](stream-links.md#rights-of-a-link) over SSH. For a hub with `--allow-control`, read the link `url` from its [hub file](stream-links.md#hub-startup). Pass that link through [`caliper --url -`](../reference/cli.md#ssh-stream-attachment).
 
 Caliper App shows the round-trip time of the stream connection in its status bar. The measurement includes application and SSH tunnel time. See [Session Timing](viewer.md#session-timing).
 
@@ -92,20 +94,29 @@ Caliper App shows the round-trip time of the stream connection in its status bar
 
 Network streaming delivers reduced snapshots over loopback on one machine or through SSH port forwarding with the following bounds.
 
+<!-- BEGIN generated registry limits py_net_max_control -->
 | Limit | Value |
 |---|---|
-| Platform | macOS and the Linux aarch64 training build |
-| Machine | The server binds to `127.0.0.1`. Remote viewers connect through SSH port forwarding. |
-| Copies | One copy of each reduced MPS or CUDA snapshot into pinned host memory. |
-| Browser Work | Browsers draw snapshots and run no model code or library Instruments. |
-| WebAssembly Heap | The WebAssembly build sets a heap limit of 2,048 MiB. |
-| Browser Copy | Browsers copy snapshots from WebAssembly memory into the browser GPU process. |
-| Canvas Input | Pointer, wheel, keyboard, and text reach a focused canvas, but clipboard, multi-touch, and screen readers do not. |
-| Browsers | Headless Chromium is tested on SwiftShader and Apple GPU at DPR 1 and 2. Without WebGPU, Canvas 2D renders. |
-| Widget Traits | Notebook `selection` and `data_view` traits sync over Jupyter messages between cells, while widget pickers work live over the stream. |
-| Stream Order | One WebSocket delivers frames in order, so a large snapshot delays frames behind it. |
-| Queued Requests | The native sender queues at most 256 viewer requests per connection and closes peers that flood unread replies with code 1008. |
-| Throughput Kept (MPS Measurement) | 95.4 to 99.0 % of a commit-matched control with one or two viewers ([Platform and Memory](../development/platform-and-memory.md#live-streaming)). |
+| Maximum unread non-coalesced control frames queued per peer before close 1008. | 65536 |
+| Maximum inbound peer messages queued for Python processing per native connection. | 256 |
+<!-- END generated registry limits py_net_max_control -->
+
+The native sender closes the connection with code 1008 if the peer floods it with requests and leaves replies unread.
+
+The server runs on macOS and the Linux aarch64 training build. It binds to `127.0.0.1`. Remote viewers connect through SSH port forwarding. The sender copies each reduced MPS or CUDA snapshot once into pinned host memory.
+
+Browsers draw snapshots and run no model code or library instruments. Browsers copy snapshots from WebAssembly memory to the browser GPU process. Tests run headless Chromium on SwiftShader and Apple GPUs at device pixel ratios of 1 and 2. Without WebGPU, the browser uses Canvas 2D.
+
+<!-- by hand: web/wasm/CMakeLists.txt passes -sMAXIMUM_MEMORY as a link option. -->
+| Setting | Declaration | Effect |
+|---|---|---|
+| `-sMAXIMUM_MEMORY` | `2048MB` | Limits the WebAssembly heap to 2,048 MiB. |
+| `data_view` | `traitlets.Dict().tag(sync=True)` | The notebook and the browser exchange data views through Jupyter messages between cells. Widget pickers use the live stream. |
+| `selection` | `traitlets.Dict().tag(sync=True)` | The browser sends the latest selection through Jupyter messages. The kernel reads it between cells. |
+
+A canvas with focus accepts pointer, wheel, keyboard and text input. It has no support for the clipboard, multi-touch or screen readers.
+
+One WebSocket delivers frames in order. A large snapshot delays subsequent frames. With one or two viewers, MPS kept 95.4 to 99.0 percent of the throughput of a control with the same commits. See [Platform and Memory](../development/platform-and-memory.md#live-streaming).
 
 ## Security
 

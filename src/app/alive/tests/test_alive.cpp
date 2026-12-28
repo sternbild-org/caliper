@@ -3,7 +3,6 @@
 #include "runtime/interface_engine/luau_checks.h"
 #include "app/alive/alive_host.h"
 #include "app/alive/alive_ui.h"
-#include "runtime/loading/view_loading.h"
 
 #include "core/session/retained_evaluation.h"
 #include "core/platform/device_query.h"
@@ -171,6 +170,14 @@ TEST_CASE("alive heartbeat: no pulse when attaching to paused or finished run, p
     snap = tracker.update(finished_in);
     CHECK(snap.run_state == "finished");
     CHECK(snap.pulse == doctest::Approx(0.0f));
+
+    // A script that goes without a close is not a finished run.
+    HeartbeatInput lost_in = finished_in;
+    lost_in.run_state = "lost";
+    lost_in.producer_alive = false;
+    snap = tracker.update(lost_in);
+    CHECK(snap.run_state == "lost");
+    CHECK(snap.summary_text.find("lost") == 0);
 
     // Reset and run with exact synthetic arrivals: 8 intervals over 200 ms.
     // Under Pure Data [bng] (250 ms hold, 50 ms break):
@@ -1900,6 +1907,13 @@ TEST_CASE("alive connection pill: starting state, GB10 live/reconnecting with ho
     caliper_host::DeviceInfo dev;
     dev.kind = CALIPER_DEV_METAL;
     dev.name = "Apple M4 Max";
+    ConnectionInput local_lost = connection_from_host_device(dev, true, false, false, false, false, true);
+    local_lost.lost = true;
+    pill = evaluate_connection_pill(local_lost);
+    CHECK(pill.state == ConnectionRouteState::ended);
+    CHECK(pill.route_short == "lost");
+    CHECK(pill.tooltip.find("local process lost") != std::string::npos);
+
     ConnectionInput local_in = connection_from_host_device(dev, true, false, true, true, false, false);
     local_in.on_apple_host = true;
     pill = evaluate_connection_pill(local_in);
@@ -2529,29 +2543,6 @@ TEST_CASE("view_header_format: freshness hook defaults to nullopt and routes cle
     CHECK(hit->is_behind);
     CHECK_FALSE(query_panel_header_freshness("other_panel").has_value());
     set_panel_header_freshness_fn(nullptr);
-}
-
-TEST_CASE("ViewLoading: live UI piece counts report real fractions and singular/plural text") {
-    caliper_host::ViewLoading loading(/*collect=*/true, /*project=*/true);
-    caliper_host::ViewLoading::note_live_ui_pieces(1, 4);
-    CHECK(loading.has_status());
-    const auto st3 = loading.stage();
-    REQUIRE(st3.has_value());
-    CHECK(st3->id == caliper::LoadStageId::ui_compile);
-    CHECK(st3->description() == "compiling 3 pieces");
-    REQUIRE(st3->fraction().has_value());
-    CHECK(*st3->fraction() == doctest::Approx(0.25));
-
-    caliper_host::ViewLoading::note_live_ui_pieces(3, 4);
-    const auto st1 = loading.stage();
-    REQUIRE(st1.has_value());
-    CHECK(st1->description() == "compiling 1 piece");
-    REQUIRE(st1->fraction().has_value());
-    CHECK(*st1->fraction() == doctest::Approx(0.75));
-
-    caliper_host::ViewLoading::note_live_ui_pieces(4, 4);
-    CHECK_FALSE(loading.has_status());
-    CHECK_FALSE(loading.stage().has_value());
 }
 
 TEST_CASE("AliveHost: launch lifecycle, reconnect endpoint, tab marks, and reset") {

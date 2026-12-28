@@ -28,23 +28,23 @@ A snapshot travels from a view call to the Caliper C++ view part through shared 
   <source src="../../assets/animations/snapshot-ring.mp4" type="video/mp4">
 </video>
 
-The animation replays 85 ms of `python -m caliper.examples.mnist --mode attach` on an Apple M5 Max at 1/200 speed. A headless Caliper Viewer attaches to the live session and writes heartbeats to `/session-ctl`. The recorder (`docs/assets/animations/snapshot-ring/record.py`) logs each `caliper.show` call on `conv1.filters`, each GPU copy, each publish, and each viewer read. Bronze highlights producer work and slot writes, while teal marks a viewer-claimed slot and the active viewer frame. Inside the 85 ms window across steps 459 to 482, the 60 Hz rate limit skips 19 of 24 calls. The producer publishes 5 snapshots across all 3 slots, and the viewer reads 4 while a newer publish replaces `seq 100`.
+The animation replays 85 ms of `python -m caliper.examples.mnist --mode attach` on an Apple M5 Max at 1/200 speed. A headless Caliper Viewer attaches to the live session and writes heartbeats to the control segment. The recorder (`docs/assets/animations/snapshot-ring/record.py`) logs each `caliper.show` call on `conv1.filters`, each GPU copy, each publish, and each viewer read. Bronze highlights producer work and slot writes, while teal marks a viewer-claimed slot and the active viewer frame. Inside the 85 ms window across steps 459 to 482, the 60 Hz rate limit skips 19 of 24 calls. The producer publishes 5 snapshots across all 3 slots, and the viewer reads 4 while a newer publish replaces `seq 100`.
 
 Across all 900 steps in 3.40 s, the rate limit skips 716 calls and 184 calls write into a free slot. Each snapshot waits a median of 2.80 ms from its call to its publish, and the drop counter stays at 0. The viewer reads 159 snapshots at 49.3 frames per second through zero-copy Metal imports with 0 copies. A newer snapshot replaces the other 25 snapshots before the viewer polls them, and all four mini-views show recorded tensors.
 
 ## Sessions and Viewers
 
-The training process acts as a producer. Its first `caliper.*` view call opens a local live session when no route is open yet, unless `CALIPER_SESSION=0` disables that automatic session. The session creates POSIX shared-memory segments and writes a session file in the `live/` folder of the data folder ([Folders and Environment](../reference/folders-and-environment.md)). The client updates that file when views change and removes it when the session closes. [Platform and Memory](../development/platform-and-memory.md#live-shared-memory-session-layout) describes the file, segments, and slots.
+The training process acts as a producer. Its first `caliper.*` view call opens a local live session when no route is open yet, unless `CALIPER_SESSION=0` disables that automatic session. The session creates POSIX shared-memory segments, and it writes a session file and makes a socket in the `live/` folder of the data folder ([Folders and Environment](../reference/folders-and-environment.md)). The client updates that file when views change and removes it when the session closes. [Platform and Memory](../development/platform-and-memory.md#live-shared-memory-session-layout) describes the files, the socket, the segments, and the slots.
 
-A viewer lists open sessions, attaches to one session, and writes a heartbeat on every poll. The producer performs one atomic load and one clock read to check whether a viewer watches the session. A heartbeat younger than 1 second requests snapshots. On Linux, the reader lock controls admission. When no viewer attaches, the view call returns immediately with no snapshot and no GPU work.
+A viewer lists open sessions, connects to the socket of one session, and receives its segments. It then writes a heartbeat on every poll. The producer performs one atomic load and one clock read to check whether a viewer watches the session. A heartbeat younger than 1 second requests snapshots. When no viewer attaches, the view call returns immediately with no snapshot and no GPU work.
 
-Viewers attach and detach freely while the script trains. Neither side waits for the other side. When a viewer detaches or crashes, its heartbeat clears or expires after 1 second. Snapshots then stop and training continues. On Linux, the next viewer can attach after the last pending CUDA read releases its claim and the reader lock.
+Viewers attach and detach freely while the script trains. Neither side waits for the other side. When a viewer detaches or crashes, its connection ends and the session clears its heartbeat. Snapshots then stop and training continues. The next viewer can attach at once, or after the last pending GPU read of a viewer that detached.
 
 ### Session End
 
-When the script closes the session, it marks the session closed, unlinks its shared-memory names, and removes the session file. The script does not wait for an attached viewer. If the script ends without a close, for example from `SIGKILL`, the viewer keeps the last frames with a session-ended banner.
+When the script closes the session, it marks the session closed, ends the connection, and removes the files of the session. The script does not wait for an attached viewer, and the viewer keeps the last frames. If the script ends without a close, for example from `SIGKILL`, the viewer keeps the last frames and says that the session was lost ([Session End](viewer.md#session-end)).
 
-Each streamed run of Caliper Py has a small helper process that owns the shared-memory names. The kernel tells the helper when the script ends, and the helper then unlinks the names that are left. The session file stays until the next viewer with access to the same shared memory lists the sessions. A frozen application has no Python interpreter to start, thus it has no helper. There, that list also removes the segments, after it checks the producer lock on Linux or the process identity on macOS.
+The shared memory has no name, and the kernel frees it when the script and the viewer have let it go. Thus a crash or a kill of the script leaves no shared memory. The session file stays until the next session list of the data folder, which removes it.
 
 ## Producer and Hub Flow
 
@@ -77,6 +77,8 @@ Each view owns 3 slots, or 1 slot for a series. The producer writes a new snapsh
 When no slot is available, the producer drops the new snapshot and increments a drop counter. The ring protects pending writes. A newer completed snapshot can replace an older one before publication.
 
 For MPS the ring records a `torch.mps.Event` after the snapshot. A CPU slot needs no event. CUDA tracks completion separately. The ring checks pending writes in order and stops at the first unfinished write. It can publish the last successful snapshot before that write. Subsequent view calls poll those events, and a background publisher thread also polls every 2 ms while snapshots wait. Thus a snapshot taken before a long training step still reaches the viewer promptly.
+
+The publisher releases its temporary reference to each ring after the poll. Thus an idle publisher cannot keep a server alive after its route closes.
 
 Caliper never blocks on the viewer's GPU reads. The duration of a viewer slot claim depends on the view kind, as [Platform and Memory](../development/platform-and-memory.md#slot-claims) records.
 
@@ -111,18 +113,20 @@ Caliper App or Caliper Viewer is the primary local mode. Because the viewer runs
 
 Local shared-memory sessions operate on macOS with Metal on Apple silicon. On Linux, Caliper Py can produce a local session, and a CUDA device that reports both pageable-memory attributes writes its slots without a host copy. On Linux, Caliper App attaches to local sessions with Vulkan and CUDA, while Linux has no standalone `caliper-viewer` executable. Windows has no shared-memory path.
 
+<!-- BEGIN generated registry limits live_shm_slots py_default_rate_hz -->
 | Limit | Value |
 |---|---|
-| Platform | macOS with Metal on Apple silicon. Linux for local sessions in Caliper Py without Vulkan or CUDA. Linux with Vulkan and CUDA for attach in Caliper App (no standalone `caliper-viewer`) |
-| Viewers per Local Session | 1 |
-| Slots per View | 3, or 1 for a series |
-| Default Rate Limit | 60 Hz |
-| Verified Torch Version | 2.15.0 |
-| Throughput Kept | 98.3 to 99.5 % in own window, 98.1 to 99.4 % in attach mode |
+| Number of snapshot ring slots per non-series view in shared memory. | 3 |
+| Default snapshot publication rate in hertz for Caliper Py views and scenes. | 60.0 |
+<!-- END generated registry limits live_shm_slots py_default_rate_hz -->
+
+A series uses one slot. On Linux, Caliper Py can start a local session without Vulkan or CUDA.
+
+Throughput stays at 98.3 to 99.5 percent in a separate window and 98.1 to 99.4 percent in attach mode.
 
 The throughput numbers compare 60 Hz live streaming against a commit-matched control on one machine ([Platform and Memory](../development/platform-and-memory.md#live-streaming)).
 
-A local session accepts one viewer at a time because slot claims track one reader. Attach refuses a second viewer while a first viewer holds the session. Use `caliper.serve()` or `caliper serve` when multiple viewers must watch one run at once.
+A local session accepts one viewer at a time because slot claims track one reader. The session refuses a second viewer while the first one is connected, also when the first one is slow. Use `caliper.serve()` or `caliper serve` when multiple viewers must watch one run at once.
 
 A heatmap, image or points view holds the claim on the slot that it shows. A points view also holds the slot before it while the viewer still draws that buffer. With 3 slots, a points ring fills more often than other kinds and updates near 50 times per second.
 
@@ -132,4 +136,4 @@ Shape and layout checks run when Caliper builds a snapshot. An invalid tensor sh
 
 ## Security
 
-POSIX shared-memory segments and session files use mode `0600`, which restricts access to the same local user. A local live session opens no network socket.
+POSIX shared-memory segments and session files use mode `0600`, which restricts access to the same local user. The local socket of a session refuses each other user. A local live session opens no network socket.

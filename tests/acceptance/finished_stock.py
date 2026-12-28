@@ -28,6 +28,7 @@ from platforms.desktop import NoGpu, check_gpu, check_renderer, stock_runtime
 from caliper._net import redact
 from class_separation_instrument import Fail as ClassHistoryFail, check_probe_history
 from api_start import api_args
+from app_wait import event_position
 from panel_values import decode_values
 from process_end import end_processes
 
@@ -321,8 +322,8 @@ def wait_spatial_measurements(s: Session, step: int) -> dict:
         if not run.get("attached") or run.get("state") not in ("paused", "finished") or run.get("step") != step:
             raise Fail(f"Spatial Robustness lost the held model at step {step}: {run.get('state')}, "
                        f"step {run.get('step')}; observed={json.dumps(states)}")
-        reply = s.call("events_wait", {"cursor": s.cursor, "kinds": ["state", "run"]})
-        s.cursor = reply["cursor"]
+        reply = s.call("events_wait", {**event_position(s.cursor, s.event_session), "kinds": ["state", "run"]})
+        s.cursor, s.event_session = reply["cursor"], reply["session"]
 
 
 def spatial_reply(data: dict, slot: str, expected_rows: int, step: int) -> np.ndarray:
@@ -825,8 +826,8 @@ def wait_stock_run(s: Session, runs_dir: Path) -> dict:
         # The runner opens its own connection before the app attaches. Follow the run events
         # from the same cursor and confirm the attachment in run.list, even after a gap in the ring.
         while True:
-            reply = s.call("events_wait", {"cursor": s.cursor, "kinds": ["run"]})
-            s.cursor = reply["cursor"]
+            reply = s.call("events_wait", {**event_position(s.cursor, s.event_session), "kinds": ["run"]})
+            s.cursor, s.event_session = reply["cursor"], reply["session"]
             if reply["events"] or reply.get("lost"):
                 break
 

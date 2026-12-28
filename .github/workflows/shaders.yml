@@ -4,7 +4,9 @@ on:
   push:
     branches: [main]
     # Translator inputs, the graphics types it targets and the generator tests.
-    paths: &shader-inputs ['src/gpu/shaders/**', 'src/compute/gfx/gfx.h', 'tools/shaders/**', 'tests/commands/tools/test_generate.py', '.github/workflows/shaders.yml']
+    paths: &shader-inputs ['src/gpu/shaders/**', 'src/compute/gfx/gfx.h', 'tools/shaders/**', 'src/compute/wgsl/src/pack.rs', 'tests/commands/tools/test_generate.py', '.github/workflows/shaders.yml']
+  # GitHub merge_group has no paths filter. The scope job applies the push paths to the combined change.
+  merge_group:
   pull_request:
     paths: *shader-inputs
   workflow_dispatch:
@@ -16,23 +18,39 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  scope:
+    # The original filters already selected pull requests. A manual request always runs the job.
+    if: github.event_name == 'merge_group' || github.event_name == 'push'
+    permissions:
+      contents: read  # Build compares both trees locally.
+      actions: read  # GitHub Actions REST requires read access to verify the merge group.
+    uses: ./.github/workflows/queue.yml
+    with:
+      paths: .github/workflows/shaders.yml
+
   # The shaders are written once in WGSL and translated by the pinned Naga at developer time;
   # the outputs under src/gpu/shaders/generated/ are committed, so the Build workflow
   # consumes the generated programs directly. This job regenerates every output with the pinned Naga
   # (tools/shaders/naga-driver, Cargo.lock) and fails when one differs from the committed
   # file or when a WGSL source does not compile, then validates the SPIR-V for Vulkan 1.1.
   regenerate:
+    needs: scope
+    # GitHub skips dependents of skipped jobs by default. Preserve the existing review and manual triggers.
+    if: >-
+      ${{ !cancelled() &&
+          (needs.scope.result == 'skipped' || needs.scope.outputs.selected == 'true') }}
     runs-on: ubuntu-latest  # The package manager supplies spirv-tools and the image includes GCC.
     steps:
       - uses: actions/checkout@v7
       # The driver and the crates it was built from, keyed on the lock file and its source.
-      - uses: ./.github/actions/main-cache
+      - id: cargo
+        uses: ./.github/actions/main-cache
         with:
           path: |
             ~/.cargo/registry/index
             ~/.cargo/registry/cache
             tools/shaders/naga-driver/target
-          key: naga-driver-${{ runner.os }}-${{ hashFiles('tools/shaders/naga-driver/Cargo.lock', 'tools/shaders/naga-driver/Cargo.toml', 'tools/shaders/naga-driver/src/**') }}
+          key: naga-driver-${{ runner.os }}-${{ hashFiles('tools/shaders/naga-driver/Cargo.lock', 'tools/shaders/naga-driver/Cargo.toml', 'tools/shaders/naga-driver/src/**', 'src/compute/wgsl/src/pack.rs') }}
       - name: Build the pinned Naga driver
         run: cargo build --release --locked --manifest-path tools/shaders/naga-driver/Cargo.toml
       - name: Regenerate and compare with the committed outputs
@@ -49,3 +67,9 @@ jobs:
         run: |
           printf '#include "gpu/shaders/generated/programs_metal.h"\n#include "gpu/shaders/generated/programs_vulkan.h"\n#include "gpu/shaders/generated/programs_webgpu.h"\nint main() { return 0; }\n' > "$RUNNER_TEMP/shaders.cpp"
           g++ -std=c++17 -fsyntax-only -Isrc -Isdk/instrument/include -Isdk/c/include "$RUNNER_TEMP/shaders.cpp"
+      # main-cache requests a handoff only on a queue miss. Cargo finishes the target before this step.
+      - if: steps.cargo.outputs.handoff-key != ''
+        uses: ./.github/actions/save-cache
+        with:
+          key: ${{ steps.cargo.outputs.handoff-key }}
+          path: ${{ steps.cargo.outputs.path }}

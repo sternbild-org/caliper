@@ -1,6 +1,5 @@
 """Unit tests for tools/registry/registry.py."""
 
-import ast
 import contextlib
 import io
 import os
@@ -19,9 +18,10 @@ sys.path.insert(0, str(HERE / "registry"))
 import registry_binding
 
 import registry
-from test_registry_codes import CodesRegistryTest  # noqa: F401
-from test_registry_env_binding import EnvBindingTest  # noqa: F401
-from test_registry_examples import ExamplesRegistryTest  # noqa: F401
+from test_registry_codes import CodesRegistryTest  # noqa: F401  unittest discovers the code tests here.
+from test_registry_env_binding import EnvBindingTest  # noqa: F401  unittest discovers the environment tests here.
+from test_registry_examples import ExamplesRegistryTest  # noqa: F401  unittest discovers the example tests here.
+# unittest discovers both test classes here.
 from test_registry_offerings import NamesInterfacesRegistryTest, OfferingsRegistryTest  # noqa: F401
 
 class DeviceRegistryTest(unittest.TestCase):
@@ -160,7 +160,7 @@ class HelpersTest(unittest.TestCase):
     def test_markdown_escaping(self):
         self.assertEqual(registry.md_cell("A | B <tag> & C\n  line2"), "A \\| B &lt;tag&gt; &amp; C line2")
         self.assertEqual(registry.md_code("0.1.0"), "`0.1.0`")
-        self.assertEqual(registry.md_code("a|b"), "`a\\|b`")
+        self.assertEqual(registry.md_code("a|b"), "`a|b`")
         self.assertEqual(registry.md_code("x`y"), "`` x`y ``")
 
     def test_replace_marked_block_valid_and_errors(self):
@@ -327,7 +327,7 @@ class DocsWorkflowTest(unittest.TestCase):
     def test_a_change_of_each_registry_output_starts_the_drift_check(self):
         workflow = (HERE.parent / ".github/workflows/docs.yml").read_text(encoding="utf-8")
         self.assertIn("- run: python tools/registry/registry.py --check\n", workflow)
-        paths = ast.literal_eval(re.search(r"^    paths: (\[.*?\])$", workflow, re.DOTALL | re.MULTILINE)[1])
+        paths = re.search(r"^      filter: >-\n((?: {8}\S.*\n)+)", workflow, re.MULTILINE)[1].split()
         # In a path filter of GitHub Actions, * stops at a slash and ** does not.
         filters = [re.compile(re.escape(p).replace(r"\*\*", ".*").replace(r"\*", "[^/]*")) for p in paths]
         outputs = {target.rel for handler in registry.HANDLERS.values()
@@ -520,7 +520,7 @@ class DriftDetectionTest(RegistryFixtureMixin, unittest.TestCase):
         code, _, stderr = self._run_main(["--root", str(self.root), "--check"])
         self.assertEqual(code, 0, stderr)
 
-        self._write(self.root, registry.REGISTRIES_INDEX_REL, "# Stale Registries\n")
+        self._write(self.root, registry.REGISTRIES_INDEX_REL, "# Stale Registry\n")
         self._assert_drift(f"{registry.REGISTRIES_INDEX_REL}: drifted from registry/")
 
         code, _, stderr = self._run_main(["--root", str(self.root), "--write"])
@@ -846,7 +846,7 @@ copies = [
                 ["versions", "synthetic"],
             )
 
-            # Before --write regenerates docs/reference/registries.md, full --check
+            # Before --write regenerates docs/reference/registry.md, full --check
             # reports index drift while targeted single-registry checks still pass.
             code, _, stderr = self._run_main(["--root", str(self.root), "--check"])
             self.assertEqual(code, 1)
@@ -854,7 +854,7 @@ copies = [
             code, _, stderr = self._run_main(["--root", str(self.root), "--check", "synthetic"])
             self.assertEqual(code, 0, stderr)
 
-            # Full --write updates docs/reference/registries.md in KNOWN_REGISTRIES order.
+            # Full --write updates docs/reference/registry.md in KNOWN_REGISTRIES order.
             code, stdout, stderr = self._run_main(["--root", str(self.root), "--write"])
             self.assertEqual(code, 0, stderr)
             self.assertIn(registry.REGISTRIES_INDEX_REL, stdout)
@@ -1339,12 +1339,12 @@ copies = [{ file = "src/protocol/base/machine_budget.h", pattern = "CALIPER_HIST
             )
 
     def test_single_registry_cli_skips_index_write_and_check(self):
-        # Targeted --write versions should not create docs/reference/registries.md.
+        # Targeted --write versions should not create docs/reference/registry.md.
         code, _, stderr = self._run_main(["--root", str(self.root), "--write", "versions"])
         self.assertEqual(code, 0, stderr)
         self.assertFalse((self.root / registry.REGISTRIES_INDEX_REL).exists())
 
-        # Targeted --check versions passes even when docs/reference/registries.md is missing.
+        # Targeted --check versions passes even when docs/reference/registry.md is missing.
         code, _, stderr = self._run_main(["--root", str(self.root), "--check", "versions"])
         self.assertEqual(code, 0, stderr)
 
@@ -1358,7 +1358,7 @@ copies = [{ file = "src/protocol/base/machine_budget.h", pattern = "CALIPER_HIST
             'const char* kBadBinding = "blueprint.bad_binding";\n',
         )
 
-        # Targeted --write codes writes generated code bindings and refusal-codes.md without touching registries.md.
+        # Targeted --write codes writes generated code bindings and refusal-codes.md without touching registry.md.
         code, _, stderr = self._run_main(["--root", str(self.root), "--write", "codes"])
         self.assertEqual(code, 0, stderr)
         for rel in (
@@ -1379,7 +1379,7 @@ copies = [{ file = "src/protocol/base/machine_budget.h", pattern = "CALIPER_HIST
         code, _, stderr = self._run_main(["--root", str(self.root), "--write", "versions"])
         self.assertEqual(code, 0, stderr)
 
-        # Full --check fails until full --write regenerates docs/reference/registries.md.
+        # Full --check fails until full --write regenerates docs/reference/registry.md.
         code, _, stderr = self._run_main(["--root", str(self.root), "--check"])
         self.assertEqual(code, 1)
         self.assertIn(f"{registry.REGISTRIES_INDEX_REL}: drifted from registry/", stderr)

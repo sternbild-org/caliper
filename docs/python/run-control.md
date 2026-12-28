@@ -81,6 +81,8 @@ Watched models expose live intervention points through `caliper._ablate.points(m
 
 Viewers and agents submit structured `intervene` controls supporting five operations: `ablate`, `add`, `scale`, `clamp`, and `patch`. Each intervention can include optional `from_step` and `until_step` bounds. At each step boundary, `Controls` activates due interventions, installs their PyTorch forward hooks, and retires expired interventions cleanly. `caliper._ablate.suspend(model)` suspends interventions for the full scope. `caliper._ablate.rows(model, indices)` limits interventions to specified batch rows.
 
+If the last controller disconnects, Caliper Py can also end pending and active interventions. [Intervention Commands](../agents/run-control-and-events.md#intervention-commands) explains the interval and the separate connection of a managed run.
+
 ## Permission Rules
 
 Control permissions depend on the transport.
@@ -88,9 +90,9 @@ Control permissions depend on the transport.
 | Route | Default Control Policy | How to Change |
 |---|---|---|
 | Local shared-memory session | No control channel (view-only) | Use `caliper.serve()` or `caliper.connect()` |
-| Direct `caliper.serve()` | Allowed for a client with the control token. Denied (`forbidden`) for a client with the printed link | [Attach with the right to control](stream-links.md#rights-of-a-link), or pass `caliper.serve(control=False)` to deny every client |
+| Direct `caliper.serve()` | Allowed for a client with the control token. Denied (`forbidden`) for a client with the printed link | [Attach with the right to control](stream-links.md#rights-of-a-link), or pass `caliper.serve(control=False)` to deny every client, also through a hub |
 | Notebook panel of `caliper.controls()` | Allowed. The kernel gives the control token to the panel, and the notebook file never holds it | Use `caliper.serve(control=False)` before the panel |
-| `caliper serve` hub | Denied (`forbidden`) for all viewers | Start hub with `caliper serve --allow-control` |
+| `caliper serve` hub | Denied (`forbidden`) for all viewers | Start hub with `caliper serve --allow-control`, and use the link `url` of the [hub file](stream-links.md#controls-and-selections). The printed link only watches |
 | Caliper App `--api` hub | Denied (`forbidden`) for all viewers | Start the app with `--api --allow-control` |
 
 Every stream connection requires a loopback host and a valid access token. When control is disabled, viewers still inspect the run state, parameter values, actions, and interventions in read-only mode, and any mutation request receives `forbidden`. Linked selection (`caliper.items`) is observational rather than mutating, so viewers can select items regardless of `--allow-control`. Wire details appear in [Run Control Messages](../reference/run-control-messages.md), and Caliper Py call details appear in [Run Control Calls](run-control-calls.md).

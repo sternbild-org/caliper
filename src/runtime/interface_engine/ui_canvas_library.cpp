@@ -1,0 +1,2844 @@
+#include "runtime/interface_engine/ui_canvas_library.h"
+
+#include "runtime/interface_engine/ui_canvas_path.h"
+#include "runtime/interface_engine/ui_draw_scope.h"
+#include "runtime/interface_engine/ui_luau_value.h"
+#include "runtime/interface_engine/ui_vm_args.h"
+#include "runtime/interface_engine/ui_vm_internal.h"
+
+#include <algorithm>
+#include <cmath>
+#include <cstddef>
+#include <cstdint>
+#include <initializer_list>
+#include <optional>
+#include <string>
+#include <string_view>
+#include <utility>
+#include <vector>
+
+namespace caliper_ui {
+
+namespace {
+
+UiMarkKey check_mark_key_at(lua_State* state, int idx, const char* what) {
+    const int abs_idx = lua_absindex(state, idx);
+    const int kt = lua_type(state, abs_idx);
+    if (kt == LUA_TNUMBER) {
+        const double v = lua_tonumber(state, abs_idx);
+        if (!std::isfinite(v))
+            luaL_error(state, "%s must be a finite number or string", what);
+        return UiMarkKey::from_number(v);
+    }
+    if (kt == LUA_TSTRING) {
+        std::size_t klen = 0;
+        const char* ks = lua_tolstring(state, abs_idx, &klen);
+        if (klen > limits::kInputTextBytesMax)
+            luaL_error(state, "%s string exceeds maximum byte length", what);
+        return UiMarkKey::from_string(std::string(ks, klen));
+    }
+    luaL_error(state, "%s must be a finite number or string", what);
+    return UiMarkKey{};
+}
+
+void read_opt_key_space_field(
+    lua_State* state,
+    int abs_idx,
+    const char* field,
+    const char* what,
+    std::optional<std::string>& out) {
+    lua_pushstring(state, field);
+    lua_rawget(state, abs_idx);
+    if (!lua_isnil(state, -1)) {
+        if (lua_type(state, -1) != LUA_TSTRING) {
+            lua_pop(state, 1);
+            luaL_error(state, "%s must be a string", what);
+        }
+        std::size_t slen = 0;
+        const char* s = lua_tolstring(state, -1, &slen);
+        if (slen > limits::kInputTextBytesMax) {
+            lua_pop(state, 1);
+            luaL_error(state, "%s exceeds maximum byte length", what);
+        }
+        out = std::string(s, slen);
+    }
+    lua_pop(state, 1);
+}
+
+void push_mark_key(lua_State* state, const UiMarkKey& key) {
+    if (key.is_string)
+        lua_pushlstring(state, key.text.data(), key.text.size());
+    else
+        lua_pushnumber(state, key.number);
+}
+
+void register_mark_local_px(
+    UiVm::Impl* self,
+    const std::optional<UiMarkKey>& key,
+    std::string_view key_space,
+    float lx,
+    float ly) {
+    if (!key.has_value() || !self || !self->draw.active() || !self->active_backend)
+        return;
+    const auto [spx, spy] = self->active_backend->canvas_to_surface_pixels(lx, ly);
+    register_mark_surface_px(self, *key, key_space, spx, spy);
+}
+
+void register_mark_local_px(
+    UiVm::Impl* self,
+    const std::optional<UiPickKey>& key,
+    std::string_view key_space,
+    float lx,
+    float ly) {
+    if (!key.has_value())
+        return;
+    const UiMarkKey mark_key = key->is_string()
+        ? UiMarkKey::from_string(key->str_value)
+        : UiMarkKey::from_number(key->num_value);
+    register_mark_local_px(self, std::optional<UiMarkKey>{mark_key}, key_space, lx, ly);
+}
+
+constexpr float kCanvasMaxDimension = 16384.0f;
+
+void require_canvas_scope_creatable(lua_State* state, UiVm::Impl* self, const char* fn_name) {
+    if (self->draw.plot_open()) {
+        luaL_error(
+            state,
+            "canvas.%s cannot be called inside plot.begin/plot.finish; the plot scope already owns the active vector surface",
+            fn_name);
+    }
+    if (self->draw.scene_open()) {
+        luaL_error(
+            state,
+            "canvas.%s cannot be called inside scene.begin/scene.finish; the scene scope already owns the active vector surface",
+            fn_name);
+    }
+}
+
+void require_canvas_open(lua_State* state, UiVm::Impl* self, const char* fn_name) {
+    self->require_frame(state);
+    if (!self->draw.active()) {
+        luaL_error(
+            state,
+            "canvas.begin or canvas.reserve (or plot.begin / scene.begin) must be called before %s",
+            fn_name);
+    }
+}
+
+void require_canvas_draw(lua_State* state, UiVm::Impl* self) {
+    self->require_frame(state);
+    if (!self->draw.active()) {
+        luaL_error(
+            state,
+            "canvas.begin or canvas.reserve must be called before drawing on canvas (or call inside plot.begin / scene.begin)");
+    }
+    self->guard.consume_canvas_primitives(state, 1);
+}
+
+const char* coord_space_name(UiCoordSpace space) {
+    switch (space) {
+        case UiCoordSpace::Plot: return "plot";
+        case UiCoordSpace::World: return "world";
+        case UiCoordSpace::Pixels:
+        default: return "pixels";
+    }
+}
+
+UiCoordSpace parse_coord_space_sv(lua_State* state, std::string_view sv, const char* what) {
+    if (sv == "pixels")
+        return UiCoordSpace::Pixels;
+    if (sv == "plot")
+        return UiCoordSpace::Plot;
+    if (sv == "world")
+        return UiCoordSpace::World;
+    const std::string bad(sv);
+    luaL_error(state, "unknown %s '%s' (expected 'pixels', 'plot', or 'world')", what, bad.c_str());
+    return UiCoordSpace::Pixels;
+}
+
+void validate_coord_space_for_scope(lua_State* state, UiVm::Impl* self, UiCoordSpace space) {
+    if (space == UiCoordSpace::Plot && !self->draw.plot_open())
+        luaL_error(state, "canvas coordinate space 'plot' requires an active plot.begin/plot.finish scope");
+    if (space == UiCoordSpace::World && !self->draw.scene_open())
+        luaL_error(state, "canvas coordinate space 'world' requires an active scene.begin/scene.finish scope");
+}
+
+UiCoordSpace resolve_effective_space(
+    lua_State* state,
+    UiVm::Impl* self,
+    std::optional<UiCoordSpace> opt_space) {
+    const UiCoordSpace space = opt_space.value_or(self->draw.space());
+    validate_coord_space_for_scope(state, self, space);
+    return space;
+}
+
+std::pair<float, float> map_point_to_local(
+    lua_State* state,
+    UiVm::Impl* self,
+    UiCoordSpace space,
+    double x,
+    double y,
+    double z,
+    const char* what) {
+    return map_canvas_point(state, *self->active_backend, space, x, y, z, what);
+}
+
+void finish_previous_canvas_if_open(UiVm::Impl* self) {
+    if (!self->draw.canvas_open())
+        return;
+    self->draw.finish_canvas(*self->active_backend, self->gestures);
+    self->path.reset();
+}
+
+void open_canvas_tracking(UiVm::Impl* self, std::string_view id, bool explicit_scope) {
+    const auto surface = explicit_scope ? UiDrawScope::Surface::Canvas : UiDrawScope::Surface::ReservedCanvas;
+    self->draw.begin(surface, id, self->gestures);
+    self->path.reset();
+}
+
+void check_canvas_backend_ok(lua_State* state, bool ok, const std::string& err, const char* fallback) {
+    if (!ok)
+        luaL_error(state, "%s", err.empty() ? fallback : err.c_str());
+}
+
+void check_allowed_opts_keys(
+    lua_State* state,
+    int abs_idx,
+    const char* opts_name,
+    std::initializer_list<std::string_view> allowed) {
+    lua_pushnil(state);
+    while (lua_next(state, abs_idx) != 0) {
+        if (lua_type(state, -2) != LUA_TSTRING) {
+            lua_pop(state, 2);
+            luaL_error(state, "canvas %s keys must be strings", opts_name);
+        }
+        std::size_t klen = 0;
+        const char* kstr = lua_tolstring(state, -2, &klen);
+        const std::string_view key(kstr, klen);
+        bool ok = false;
+        for (std::string_view a : allowed) {
+            if (key == a) {
+                ok = true;
+                break;
+            }
+        }
+        if (!ok) {
+            const std::string bad(key);
+            lua_pop(state, 2);
+            luaL_error(state, "unknown canvas %s key '%s'", opts_name, bad.c_str());
+        }
+        lua_pop(state, 1);
+    }
+}
+
+void read_opt_space_and_z(
+    lua_State* state,
+    int abs_idx,
+    const char* opts_name,
+    std::optional<UiCoordSpace>& space_out,
+    std::optional<double>& z_out) {
+    lua_pushstring(state, "space");
+    lua_rawget(state, abs_idx);
+    if (!lua_isnil(state, -1)) {
+        if (lua_type(state, -1) != LUA_TSTRING) {
+            lua_pop(state, 1);
+            luaL_error(state, "canvas %s.space must be a string ('pixels', 'plot', or 'world')", opts_name);
+        }
+        std::size_t slen = 0;
+        const char* s = lua_tolstring(state, -1, &slen);
+        const std::string sp(s, slen);
+        lua_pop(state, 1);
+        const std::string what = std::string("canvas ") + opts_name + ".space";
+        space_out = parse_coord_space_sv(state, sp, what.c_str());
+    } else {
+        lua_pop(state, 1);
+    }
+
+    lua_pushstring(state, "z");
+    lua_rawget(state, abs_idx);
+    if (!lua_isnil(state, -1)) {
+        int isnum = 0;
+        const double v = lua_tonumberx(state, -1, &isnum);
+        lua_pop(state, 1);
+        if (!isnum || !std::isfinite(v))
+            luaL_error(state, "canvas %s.z must be a finite number", opts_name);
+        z_out = v;
+    } else {
+        lua_pop(state, 1);
+    }
+}
+
+void read_opt_mark_fields(
+    lua_State* state,
+    UiVm::Impl* self,
+    int abs_idx,
+    const char* opts_name,
+    std::optional<UiPickKey>& key_out,
+    std::string& key_space_out,
+    bool& auto_highlight_out,
+    bool& selectable_out) {
+    lua_pushstring(state, "key");
+    lua_rawget(state, abs_idx);
+    if (!lua_isnil(state, -1)) {
+        const std::string ctx = std::string("canvas ") + opts_name + ".key";
+        UiPickKey pk;
+        if (!parse_lua_pick_key(state, -1, &pk, ctx.c_str())) {
+            lua_pop(state, 1);
+            luaL_error(state, "%s must be a finite number or non-empty string", ctx.c_str());
+        }
+        key_out = std::move(pk);
+    }
+    lua_pop(state, 1);
+
+    lua_pushstring(state, "key_space");
+    lua_rawget(state, abs_idx);
+    if (!lua_isnil(state, -1)) {
+        if (lua_type(state, -1) != LUA_TSTRING) {
+            lua_pop(state, 1);
+            luaL_error(state, "canvas %s.key_space must be a string", opts_name);
+        }
+        std::size_t slen = 0;
+        const char* s = lua_tolstring(state, -1, &slen);
+        key_space_out.assign(s, slen);
+    }
+    lua_pop(state, 1);
+
+    lua_pushstring(state, "auto_highlight");
+    lua_rawget(state, abs_idx);
+    if (!lua_isnil(state, -1)) {
+        if (lua_type(state, -1) != LUA_TBOOLEAN) {
+            lua_pop(state, 1);
+            luaL_error(state, "canvas %s.auto_highlight must be a boolean", opts_name);
+        }
+        auto_highlight_out = (lua_toboolean(state, -1) != 0);
+    }
+    lua_pop(state, 1);
+
+    lua_pushstring(state, "selectable");
+    lua_rawget(state, abs_idx);
+    if (!lua_isnil(state, -1)) {
+        if (lua_type(state, -1) != LUA_TBOOLEAN) {
+            lua_pop(state, 1);
+            luaL_error(state, "canvas %s.selectable must be a boolean", opts_name);
+        }
+        selectable_out = (lua_toboolean(state, -1) != 0);
+    }
+    lua_pop(state, 1);
+
+    if (key_out.has_value() || !key_space_out.empty()) {
+        key_space_out = self ? self->resolve_key_space(key_space_out, "default")
+                             : (key_space_out.empty() ? std::string("default") : key_space_out);
+    }
+}
+
+void parse_canvas_fill_opts(
+    lua_State* state,
+    int idx,
+    UiCanvasFillOptions* out,
+    bool* has_opts) {
+    *out = UiCanvasFillOptions{};
+    if (lua_isnoneornil(state, idx)) {
+        *has_opts = false;
+        return;
+    }
+    luaL_checktype(state, idx, LUA_TTABLE);
+    *has_opts = true;
+    const int abs_idx = lua_absindex(state, idx);
+    check_allowed_opts_keys(
+        state,
+        abs_idx,
+        "FillOpts",
+        {"rule", "id", "hit_padding", "space", "z", "screen_space",
+         "key", "key_space", "auto_highlight", "selectable"});
+
+    lua_pushstring(state, "rule");
+    lua_rawget(state, abs_idx);
+    if (!lua_isnil(state, -1)) {
+        if (lua_type(state, -1) != LUA_TSTRING) {
+            lua_pop(state, 1);
+            luaL_error(state, "canvas FillOpts.rule must be a string ('nonzero' or 'evenodd')");
+        }
+        std::size_t slen = 0;
+        const char* s = lua_tolstring(state, -1, &slen);
+        const std::string rule_str(s, slen);
+        lua_pop(state, 1);
+        if (rule_str == "nonzero") {
+            out->rule = UiCanvasFillRule::NonZero;
+        } else if (rule_str == "evenodd") {
+            out->rule = UiCanvasFillRule::EvenOdd;
+        } else {
+            luaL_error(state, "unknown canvas FillOpts.rule '%s' (expected 'nonzero' or 'evenodd')", rule_str.c_str());
+        }
+    } else {
+        lua_pop(state, 1);
+    }
+
+    lua_pushstring(state, "id");
+    lua_rawget(state, abs_idx);
+    if (!lua_isnil(state, -1)) {
+        if (lua_type(state, -1) != LUA_TSTRING) {
+            lua_pop(state, 1);
+            luaL_error(state, "canvas FillOpts.id must be a string");
+        }
+        std::size_t slen = 0;
+        const char* s = lua_tolstring(state, -1, &slen);
+        out->id.assign(s, slen);
+    }
+    lua_pop(state, 1);
+
+    lua_pushstring(state, "hit_padding");
+    lua_rawget(state, abs_idx);
+    if (!lua_isnil(state, -1)) {
+        int isnum = 0;
+        const double v = lua_tonumberx(state, -1, &isnum);
+        lua_pop(state, 1);
+        if (!isnum || !is_finite_float_double(v) || v < 0.0)
+            luaL_error(state, "canvas FillOpts.hit_padding must be a finite non-negative number in 32-bit float range");
+        out->hit_padding = static_cast<float>(v);
+    } else {
+        lua_pop(state, 1);
+    }
+
+    lua_pushstring(state, "screen_space");
+    lua_rawget(state, abs_idx);
+    if (!lua_isnil(state, -1)) {
+        if (lua_type(state, -1) != LUA_TBOOLEAN) {
+            lua_pop(state, 1);
+            luaL_error(state, "canvas FillOpts.screen_space must be a boolean");
+        }
+        out->screen_space = (lua_toboolean(state, -1) != 0);
+    }
+    lua_pop(state, 1);
+
+    read_opt_space_and_z(state, abs_idx, "FillOpts", out->space, out->z);
+    read_opt_mark_fields(
+        state, UiVm::Impl::from_state(state), abs_idx, "FillOpts",
+        out->key, out->key_space, out->auto_highlight, out->selectable);
+}
+
+void parse_canvas_stroke_opts(
+    lua_State* state,
+    int idx,
+    UiCanvasStrokeOptions* out,
+    bool* has_opts) {
+    *out = UiCanvasStrokeOptions{};
+    if (lua_isnoneornil(state, idx)) {
+        *has_opts = false;
+        return;
+    }
+    luaL_checktype(state, idx, LUA_TTABLE);
+    *has_opts = true;
+    const int abs_idx = lua_absindex(state, idx);
+    check_allowed_opts_keys(
+        state,
+        abs_idx,
+        "StrokeOpts",
+        {"join", "cap", "miter_limit", "screen_space", "id", "hit_padding", "space", "z",
+         "key", "key_space", "auto_highlight", "selectable"});
+
+    lua_pushstring(state, "join");
+    lua_rawget(state, abs_idx);
+    if (!lua_isnil(state, -1)) {
+        if (lua_type(state, -1) != LUA_TSTRING) {
+            lua_pop(state, 1);
+            luaL_error(state, "canvas StrokeOpts.join must be a string ('miter', 'round', or 'bevel')");
+        }
+        std::size_t slen = 0;
+        const char* s = lua_tolstring(state, -1, &slen);
+        const std::string join_str(s, slen);
+        lua_pop(state, 1);
+        if (join_str == "miter") {
+            out->join = UiCanvasLineJoin::Miter;
+        } else if (join_str == "round") {
+            out->join = UiCanvasLineJoin::Round;
+        } else if (join_str == "bevel") {
+            out->join = UiCanvasLineJoin::Bevel;
+        } else {
+            luaL_error(
+                state,
+                "unknown canvas StrokeOpts.join '%s' (expected 'miter', 'round', or 'bevel')",
+                join_str.c_str());
+        }
+    } else {
+        lua_pop(state, 1);
+    }
+
+    lua_pushstring(state, "cap");
+    lua_rawget(state, abs_idx);
+    if (!lua_isnil(state, -1)) {
+        if (lua_type(state, -1) != LUA_TSTRING) {
+            lua_pop(state, 1);
+            luaL_error(state, "canvas StrokeOpts.cap must be a string ('butt', 'round', or 'square')");
+        }
+        std::size_t slen = 0;
+        const char* s = lua_tolstring(state, -1, &slen);
+        const std::string cap_str(s, slen);
+        lua_pop(state, 1);
+        if (cap_str == "butt") {
+            out->cap = UiCanvasLineCap::Butt;
+        } else if (cap_str == "round") {
+            out->cap = UiCanvasLineCap::Round;
+        } else if (cap_str == "square") {
+            out->cap = UiCanvasLineCap::Square;
+        } else {
+            luaL_error(
+                state,
+                "unknown canvas StrokeOpts.cap '%s' (expected 'butt', 'round', or 'square')",
+                cap_str.c_str());
+        }
+    } else {
+        lua_pop(state, 1);
+    }
+
+    lua_pushstring(state, "miter_limit");
+    lua_rawget(state, abs_idx);
+    if (!lua_isnil(state, -1)) {
+        int isnum = 0;
+        const double v = lua_tonumberx(state, -1, &isnum);
+        lua_pop(state, 1);
+        if (!isnum || !is_finite_float_double(v) || v <= 0.0)
+            luaL_error(state, "canvas StrokeOpts.miter_limit must be a finite positive number in 32-bit float range");
+        out->miter_limit = static_cast<float>(v);
+    } else {
+        lua_pop(state, 1);
+    }
+
+    lua_pushstring(state, "screen_space");
+    lua_rawget(state, abs_idx);
+    if (!lua_isnil(state, -1)) {
+        if (lua_type(state, -1) != LUA_TBOOLEAN) {
+            lua_pop(state, 1);
+            luaL_error(state, "canvas StrokeOpts.screen_space must be a boolean");
+        }
+        out->screen_space = (lua_toboolean(state, -1) != 0);
+    }
+    lua_pop(state, 1);
+
+    lua_pushstring(state, "id");
+    lua_rawget(state, abs_idx);
+    if (!lua_isnil(state, -1)) {
+        if (lua_type(state, -1) != LUA_TSTRING) {
+            lua_pop(state, 1);
+            luaL_error(state, "canvas StrokeOpts.id must be a string");
+        }
+        std::size_t slen = 0;
+        const char* s = lua_tolstring(state, -1, &slen);
+        out->id.assign(s, slen);
+    }
+    lua_pop(state, 1);
+
+    lua_pushstring(state, "hit_padding");
+    lua_rawget(state, abs_idx);
+    if (!lua_isnil(state, -1)) {
+        int isnum = 0;
+        const double v = lua_tonumberx(state, -1, &isnum);
+        lua_pop(state, 1);
+        if (!isnum || !is_finite_float_double(v) || v < 0.0)
+            luaL_error(state, "canvas StrokeOpts.hit_padding must be a finite non-negative number in 32-bit float range");
+        out->hit_padding = static_cast<float>(v);
+    } else {
+        lua_pop(state, 1);
+    }
+
+    read_opt_space_and_z(state, abs_idx, "StrokeOpts", out->space, out->z);
+    read_opt_mark_fields(
+        state, UiVm::Impl::from_state(state), abs_idx, "StrokeOpts",
+        out->key, out->key_space, out->auto_highlight, out->selectable);
+}
+
+void parse_canvas_text_opts(
+    lua_State* state,
+    int idx,
+    UiCanvasTextOptions* out,
+    bool* has_table_opts) {
+    *out = UiCanvasTextOptions{};
+    *has_table_opts = false;
+    if (lua_isnoneornil(state, idx))
+        return;
+
+    const int t = lua_type(state, idx);
+    if (t == LUA_TBOOLEAN) {
+        out->mono = (lua_toboolean(state, idx) != 0);
+        return;
+    }
+    if (t != LUA_TTABLE) {
+        luaL_error(state, "canvas text options must be a boolean or CanvasTextOpts table");
+    }
+
+    *has_table_opts = true;
+    const int abs_idx = lua_absindex(state, idx);
+    check_allowed_opts_keys(
+        state,
+        abs_idx,
+        "CanvasTextOpts",
+        {"mono", "size", "align_x", "align_y", "id", "space", "z",
+         "key", "key_space", "auto_highlight", "selectable"});
+
+    lua_pushstring(state, "mono");
+    lua_rawget(state, abs_idx);
+    if (!lua_isnil(state, -1)) {
+        if (lua_type(state, -1) != LUA_TBOOLEAN) {
+            lua_pop(state, 1);
+            luaL_error(state, "canvas CanvasTextOpts.mono must be a boolean");
+        }
+        out->mono = (lua_toboolean(state, -1) != 0);
+    }
+    lua_pop(state, 1);
+
+    lua_pushstring(state, "size");
+    lua_rawget(state, abs_idx);
+    if (!lua_isnil(state, -1)) {
+        int isnum = 0;
+        const double v = lua_tonumberx(state, -1, &isnum);
+        lua_pop(state, 1);
+        if (!isnum || !is_finite_float_double(v) || v < 0.0)
+            luaL_error(state, "canvas CanvasTextOpts.size must be a finite non-negative number in 32-bit float range");
+        out->size = static_cast<float>(v);
+    } else {
+        lua_pop(state, 1);
+    }
+
+    lua_pushstring(state, "align_x");
+    lua_rawget(state, abs_idx);
+    if (!lua_isnil(state, -1)) {
+        int isnum = 0;
+        const double v = lua_tonumberx(state, -1, &isnum);
+        lua_pop(state, 1);
+        if (!isnum || !is_finite_float_double(v))
+            luaL_error(state, "canvas CanvasTextOpts.align_x must be a finite number in 32-bit float range");
+        out->align_x = static_cast<float>(v);
+    } else {
+        lua_pop(state, 1);
+    }
+
+    lua_pushstring(state, "align_y");
+    lua_rawget(state, abs_idx);
+    if (!lua_isnil(state, -1)) {
+        int isnum = 0;
+        const double v = lua_tonumberx(state, -1, &isnum);
+        lua_pop(state, 1);
+        if (!isnum || !is_finite_float_double(v))
+            luaL_error(state, "canvas CanvasTextOpts.align_y must be a finite number in 32-bit float range");
+        out->align_y = static_cast<float>(v);
+    } else {
+        lua_pop(state, 1);
+    }
+
+    lua_pushstring(state, "id");
+    lua_rawget(state, abs_idx);
+    if (!lua_isnil(state, -1)) {
+        if (lua_type(state, -1) != LUA_TSTRING) {
+            lua_pop(state, 1);
+            luaL_error(state, "canvas CanvasTextOpts.id must be a string");
+        }
+        std::size_t slen = 0;
+        const char* s = lua_tolstring(state, -1, &slen);
+        out->id.assign(s, slen);
+    }
+    lua_pop(state, 1);
+
+    read_opt_space_and_z(state, abs_idx, "CanvasTextOpts", out->space, out->z);
+    read_opt_mark_fields(
+        state, UiVm::Impl::from_state(state), abs_idx, "CanvasTextOpts",
+        out->key, out->key_space, out->auto_highlight, out->selectable);
+}
+
+struct CanvasPoint3D {
+    double x = 0.0;
+    double y = 0.0;
+    double z = 0.0;
+    bool has_z = false;
+};
+
+std::vector<CanvasPoint3D> parse_canvas_points(
+    lua_State* state,
+    int idx,
+    const char* fn_name) {
+    luaL_checktype(state, idx, LUA_TTABLE);
+    const int abs_idx = lua_absindex(state, idx);
+    const int n = lua_objlen(state, abs_idx);
+    std::vector<CanvasPoint3D> pts;
+    if (n <= 0) {
+        lua_pushnil(state);
+        if (lua_next(state, abs_idx) != 0) {
+            lua_pop(state, 2);
+            luaL_error(state, "%s points must be a table of {x, y} pairs or flat numbers", fn_name);
+        }
+        return pts;
+    }
+
+    lua_rawgeti(state, abs_idx, 1);
+    const int elem1_type = lua_type(state, -1);
+    lua_pop(state, 1);
+
+    if (elem1_type == LUA_TTABLE) {
+        const std::size_t pair_count = static_cast<std::size_t>(n);
+        pts.reserve(pair_count);
+        for (int i = 1; i <= n; ++i) {
+            lua_rawgeti(state, abs_idx, i);
+            if (!lua_istable(state, -1)) {
+                lua_pop(state, 1);
+                luaL_error(state, "%s point %d must be a {x, y} or {x, y, z} table", fn_name, i);
+            }
+            lua_rawgeti(state, -1, 1);
+            int isnum_x = 0;
+            const double x = lua_tonumberx(state, -1, &isnum_x);
+            lua_pop(state, 1);
+
+            lua_rawgeti(state, -1, 2);
+            int isnum_y = 0;
+            const double y = lua_tonumberx(state, -1, &isnum_y);
+            lua_pop(state, 1);
+
+            double z = 0.0;
+            bool has_z = false;
+            lua_rawgeti(state, -1, 3);
+            if (!lua_isnil(state, -1)) {
+                int isnum_z = 0;
+                z = lua_tonumberx(state, -1, &isnum_z);
+                lua_pop(state, 1);
+                if (!isnum_z || !std::isfinite(z)) {
+                    lua_pop(state, 1);
+                    luaL_error(state, "%s point %d z coordinate must be a finite number", fn_name, i);
+                }
+                has_z = true;
+            } else {
+                lua_pop(state, 1);
+            }
+
+            lua_pop(state, 1);
+            if (!isnum_x || !std::isfinite(x) || !isnum_y || !std::isfinite(y))
+                luaL_error(state, "%s point %d coordinates must be finite numbers", fn_name, i);
+            pts.push_back(CanvasPoint3D{x, y, z, has_z});
+        }
+    } else if (elem1_type == LUA_TNUMBER) {
+        if ((n % 2) != 0) {
+            luaL_error(
+                state,
+                "%s flat coordinate array must contain an even number of elements (got %d)",
+                fn_name,
+                n);
+        }
+        const std::size_t pair_count = static_cast<std::size_t>(n / 2);
+        pts.reserve(pair_count);
+        for (std::size_t k = 0; k < pair_count; ++k) {
+            const int ix = static_cast<int>(2 * k + 1);
+            const int iy = static_cast<int>(2 * k + 2);
+
+            lua_rawgeti(state, abs_idx, ix);
+            int isnum_x = 0;
+            const double x = lua_tonumberx(state, -1, &isnum_x);
+            lua_pop(state, 1);
+
+            lua_rawgeti(state, abs_idx, iy);
+            int isnum_y = 0;
+            const double y = lua_tonumberx(state, -1, &isnum_y);
+            lua_pop(state, 1);
+
+            if (!isnum_x || !std::isfinite(x) || !isnum_y || !std::isfinite(y))
+                luaL_error(state, "%s coordinates must be finite numbers", fn_name);
+            pts.push_back(CanvasPoint3D{x, y, 0.0, false});
+        }
+    } else {
+        luaL_error(state, "%s points must be a table of {x, y} pairs or flat numbers", fn_name);
+    }
+
+    return pts;
+}
+
+std::vector<std::pair<float, float>> map_canvas_points_to_local(
+    lua_State* state,
+    UiVm::Impl* self,
+    UiCoordSpace space,
+    const std::vector<CanvasPoint3D>& raw,
+    double default_z,
+    const char* fn_name) {
+    std::vector<std::pair<float, float>> out;
+    out.reserve(raw.size());
+    for (const CanvasPoint3D& pt : raw) {
+        const double z = pt.has_z ? pt.z : default_z;
+        out.push_back(map_point_to_local(state, self, space, pt.x, pt.y, z, fn_name));
+    }
+    return out;
+}
+
+void ensure_path_materialized(
+    lua_State* state,
+    UiVm::Impl* self,
+    std::optional<UiCoordSpace> opt_space,
+    std::optional<double> opt_z,
+    const char* fn_name) {
+    const auto target = opt_space.value_or(self->path.explicit_space().value_or(self->draw.space()));
+    validate_coord_space_for_scope(state, self, target);
+    if (!self->draw.plot_open() && !self->draw.scene_open())
+        return;
+    std::string err;
+    const bool ok = self->path.materialize(state, *self->active_backend, target, opt_z, opt_space.has_value(), &err);
+    check_canvas_backend_ok(state, ok, err, fn_name);
+}
+
+void add_path_command(lua_State* state, UiVm::Impl* self, UiCanvasPath::RecordedPathCmd cmd, const char* error) {
+    std::string err;
+    const bool ok = self->path.add(state, *self->active_backend, cmd, self->draw.space(),
+                                   self->draw.plot_open() || self->draw.scene_open(), &err);
+    check_canvas_backend_ok(state, ok, err, error);
+}
+
+int l_canvas_begin(lua_State* state) {
+    UiVm::Impl* self = UiVm::Impl::from_state(state);
+    self->require_frame(state);
+    require_canvas_scope_creatable(state, self, "begin");
+    self->guard.consume_widget(state);
+
+    std::size_t len = 0;
+    const char* id = luaL_checklstring(state, 1, &len);
+    const float w = check_finite_float(state, 2, "canvas width");
+    const float h = check_finite_float(state, 3, "canvas height");
+    if (w <= 0.0f || h <= 0.0f || w > kCanvasMaxDimension || h > kCanvasMaxDimension) {
+        luaL_error(
+            state,
+            "canvas dimensions must be in (0, %.0f] (got %.1f x %.1f)",
+            static_cast<double>(kCanvasMaxDimension),
+            static_cast<double>(w),
+            static_cast<double>(h));
+    }
+
+    finish_previous_canvas_if_open(self);
+
+    const std::string_view id_sv(id, len);
+    UiCanvasInput inp = self->active_backend->canvas_begin(id_sv, w, h);
+    open_canvas_tracking(self, id_sv, /*explicit_scope=*/true);
+    inp.hit = self->draw.hit();
+
+    push_canvas_input_table(state, inp, /*include_tex=*/false);
+    return 1;
+}
+
+int l_canvas_finish(lua_State* state) {
+    UiVm::Impl* self = UiVm::Impl::from_state(state);
+    self->require_frame(state);
+    require_canvas_scope_creatable(state, self, "finish");
+
+    if (!self->draw.canvas_open()) {
+        lua_pushnil(state);
+        return 1;
+    }
+
+    const std::string hit = self->draw.finish_canvas(*self->active_backend, self->gestures);
+    self->path.reset();
+
+    if (!hit.empty())
+        lua_pushlstring(state, hit.data(), hit.size());
+    else
+        lua_pushnil(state);
+    return 1;
+}
+
+int l_canvas_hit(lua_State* state) {
+    UiVm::Impl* self = UiVm::Impl::from_state(state);
+    require_canvas_open(state, self, "canvas.hit");
+
+    const std::string hit = self->active_backend->canvas_hit();
+    if (!hit.empty())
+        lua_pushlstring(state, hit.data(), hit.size());
+    else
+        lua_pushnil(state);
+    return 1;
+}
+
+int l_canvas_reserve(lua_State* state) {
+    UiVm::Impl* self = UiVm::Impl::from_state(state);
+    self->require_frame(state);
+    require_canvas_scope_creatable(state, self, "reserve");
+    self->guard.consume_widget(state);
+
+    std::size_t len = 0;
+    const char* id = luaL_checklstring(state, 1, &len);
+    const float w = check_finite_float(state, 2, "canvas width");
+    const float h = check_finite_float(state, 3, "canvas height");
+    if (w <= 0.0f || h <= 0.0f || w > kCanvasMaxDimension || h > kCanvasMaxDimension) {
+        luaL_error(
+            state,
+            "canvas dimensions must be in (0, %.0f] (got %.1f x %.1f)",
+            static_cast<double>(kCanvasMaxDimension),
+            static_cast<double>(w),
+            static_cast<double>(h));
+    }
+
+    finish_previous_canvas_if_open(self);
+
+    const std::string_view id_sv(id, len);
+    const UiCanvasRect r = self->active_backend->canvas_reserve(id_sv, w, h);
+    open_canvas_tracking(self, id_sv, /*explicit_scope=*/false);
+
+    lua_createtable(state, 0, 4);
+    lua_pushnumber(state, static_cast<double>(r.x));
+    lua_setfield(state, -2, "x");
+    lua_pushnumber(state, static_cast<double>(r.y));
+    lua_setfield(state, -2, "y");
+    lua_pushnumber(state, static_cast<double>(r.w));
+    lua_setfield(state, -2, "w");
+    lua_pushnumber(state, static_cast<double>(r.h));
+    lua_setfield(state, -2, "h");
+    lua_setreadonly(state, -1, 1);
+
+    UiCanvasInput inp = self->active_backend->canvas_input();
+    inp.hit = self->draw.hit();
+    push_canvas_input_table(state, inp, /*include_tex=*/false);
+    return 2;
+}
+
+int l_canvas_input(lua_State* state) {
+    UiVm::Impl* self = UiVm::Impl::from_state(state);
+    require_canvas_open(state, self, "canvas.input");
+
+    UiCanvasInput inp = self->active_backend->canvas_input();
+    inp.hit = self->draw.hit();
+    push_canvas_input_table(state, inp, /*include_tex=*/false);
+    return 1;
+}
+
+int l_canvas_local_pointer(lua_State* state) {
+    UiVm::Impl* self = UiVm::Impl::from_state(state);
+    require_canvas_open(state, self, "canvas.local_pointer");
+
+    push_canvas_local_pointer_table(state, self->active_backend->canvas_local_pointer());
+    return 1;
+}
+
+int l_canvas_set_space(lua_State* state) {
+    UiVm::Impl* self = UiVm::Impl::from_state(state);
+    require_canvas_open(state, self, "canvas.set_space");
+
+    std::size_t len = 0;
+    const char* s = luaL_checklstring(state, 1, &len);
+    const UiCoordSpace next_space =
+        parse_coord_space_sv(state, std::string_view(s, len), "canvas coordinate space");
+    validate_coord_space_for_scope(state, self, next_space);
+    self->draw.set_space(next_space);
+    return 0;
+}
+
+int l_canvas_get_space(lua_State* state) {
+    UiVm::Impl* self = UiVm::Impl::from_state(state);
+    require_canvas_open(state, self, "canvas.get_space");
+
+    lua_pushstring(state, coord_space_name(self->draw.space()));
+    return 1;
+}
+
+int l_canvas_with_space(lua_State* state) {
+    UiVm::Impl* self = UiVm::Impl::from_state(state);
+    require_canvas_open(state, self, "canvas.with_space");
+
+    std::size_t len = 0;
+    const char* s = luaL_checklstring(state, 1, &len);
+    const UiCoordSpace next_space =
+        parse_coord_space_sv(state, std::string_view(s, len), "canvas coordinate space");
+    validate_coord_space_for_scope(state, self, next_space);
+    luaL_checktype(state, 2, LUA_TFUNCTION);
+
+    struct SpaceScopeGuard {
+        UiVm::Impl* impl;
+        UiCoordSpace prev;
+        bool saved_plot;
+        bool saved_scene;
+        bool saved_canvas;
+        ~SpaceScopeGuard() {
+            if (!impl)
+                return;
+            if (impl->draw.plot_open() == saved_plot &&
+                impl->draw.scene_open() == saved_scene &&
+                impl->draw.canvas_open() == saved_canvas) {
+                impl->draw.set_space(prev);
+            } else {
+                impl->draw.set_space(UiCoordSpace::Pixels);
+            }
+        }
+    } guard{self, self->draw.space(), self->draw.plot_open(), self->draw.scene_open(), self->draw.canvas_open()};
+
+    self->draw.set_space(next_space);
+    lua_pushvalue(state, 2);
+    lua_call(state, 0, 0);
+    return 0;
+}
+
+int l_canvas_push_transform(lua_State* state) {
+    UiVm::Impl* self = UiVm::Impl::from_state(state);
+    require_canvas_open(state, self, "canvas.push_transform");
+
+    std::string err;
+    const bool ok = self->active_backend->canvas_push_transform(&err);
+    check_canvas_backend_ok(state, ok, err, "canvas.push_transform failed");
+    self->draw.push_transform();
+    return 0;
+}
+
+int l_canvas_pop_transform(lua_State* state) {
+    UiVm::Impl* self = UiVm::Impl::from_state(state);
+    require_canvas_open(state, self, "canvas.pop_transform");
+    if (!self->draw.has_transform())
+        luaL_error(state, "vector transform stack underflow");
+
+    std::string err;
+    const bool ok = self->active_backend->canvas_pop_transform(&err);
+    check_canvas_backend_ok(state, ok, err, "vector transform stack underflow");
+    self->draw.pop_transform();
+    return 0;
+}
+
+int l_canvas_reset_transform(lua_State* state) {
+    UiVm::Impl* self = UiVm::Impl::from_state(state);
+    require_canvas_open(state, self, "canvas.reset_transform");
+    self->active_backend->canvas_reset_transform();
+    return 0;
+}
+
+int l_canvas_translate(lua_State* state) {
+    UiVm::Impl* self = UiVm::Impl::from_state(state);
+    require_canvas_open(state, self, "canvas.translate");
+
+    const float dx = check_finite_float(state, 1, "canvas translate dx");
+    const float dy = check_finite_float(state, 2, "canvas translate dy");
+    std::string err;
+    const bool ok = self->active_backend->canvas_translate(dx, dy, &err);
+    check_canvas_backend_ok(state, ok, err, "canvas.translate failed");
+    return 0;
+}
+
+int l_canvas_rotate(lua_State* state) {
+    UiVm::Impl* self = UiVm::Impl::from_state(state);
+    require_canvas_open(state, self, "canvas.rotate");
+
+    const float radians = check_finite_float(state, 1, "canvas rotate radians");
+    std::string err;
+    const bool ok = self->active_backend->canvas_rotate(radians, &err);
+    check_canvas_backend_ok(state, ok, err, "canvas.rotate failed");
+    return 0;
+}
+
+int l_canvas_scale(lua_State* state) {
+    UiVm::Impl* self = UiVm::Impl::from_state(state);
+    require_canvas_open(state, self, "canvas.scale");
+
+    const float sx = check_finite_float(state, 1, "canvas scale sx");
+    const float sy = opt_finite_float(state, 2, sx, "canvas scale sy");
+    std::string err;
+    const bool ok = self->active_backend->canvas_scale(sx, sy, &err);
+    check_canvas_backend_ok(state, ok, err, "canvas.scale failed");
+    return 0;
+}
+
+int l_canvas_to_local(lua_State* state) {
+    UiVm::Impl* self = UiVm::Impl::from_state(state);
+    require_canvas_open(state, self, "canvas.to_local");
+
+    const float sx = check_finite_float(state, 1, "canvas to_local sx");
+    const float sy = check_finite_float(state, 2, "canvas to_local sy");
+    const auto [lx, ly] = self->active_backend->canvas_to_local(sx, sy);
+    lua_pushnumber(state, static_cast<double>(lx));
+    lua_pushnumber(state, static_cast<double>(ly));
+    return 2;
+}
+
+int l_canvas_to_screen(lua_State* state) {
+    UiVm::Impl* self = UiVm::Impl::from_state(state);
+    require_canvas_open(state, self, "canvas.to_screen");
+
+    const float lx = check_finite_float(state, 1, "canvas to_screen lx");
+    const float ly = check_finite_float(state, 2, "canvas to_screen ly");
+    const auto [sx, sy] = self->active_backend->canvas_to_screen(lx, ly);
+    lua_pushnumber(state, static_cast<double>(sx));
+    lua_pushnumber(state, static_cast<double>(sy));
+    return 2;
+}
+
+int l_canvas_begin_path(lua_State* state) {
+    UiVm::Impl* self = UiVm::Impl::from_state(state);
+    require_canvas_open(state, self, "canvas.begin_path");
+    self->active_backend->canvas_begin_path();
+    self->path.reset();
+    return 0;
+}
+
+int l_canvas_move_to(lua_State* state) {
+    UiVm::Impl* self = UiVm::Impl::from_state(state);
+    require_canvas_open(state, self, "canvas.move_to");
+
+    const double x = check_finite_number(state, 1, "canvas move_to x");
+    const double y = check_finite_number(state, 2, "canvas move_to y");
+    const bool has_z = !lua_isnoneornil(state, 3);
+    const double z = has_z ? check_finite_number(state, 3, "canvas move_to z") : 0.0;
+
+    UiCanvasPath::RecordedPathCmd cmd;
+    cmd.kind = UiCanvasPath::RecordedPathCmd::Kind::MoveTo;
+    cmd.x0 = x;
+    cmd.y0 = y;
+    cmd.z0 = z;
+    cmd.has_z0 = has_z;
+    add_path_command(state, self, cmd, "canvas.move_to failed");
+    return 0;
+}
+
+int l_canvas_line_to(lua_State* state) {
+    UiVm::Impl* self = UiVm::Impl::from_state(state);
+    require_canvas_open(state, self, "canvas.line_to");
+
+    const double x = check_finite_number(state, 1, "canvas line_to x");
+    const double y = check_finite_number(state, 2, "canvas line_to y");
+    const bool has_z = !lua_isnoneornil(state, 3);
+    const double z = has_z ? check_finite_number(state, 3, "canvas line_to z") : 0.0;
+
+    UiCanvasPath::RecordedPathCmd cmd;
+    cmd.kind = UiCanvasPath::RecordedPathCmd::Kind::LineTo;
+    cmd.x0 = x;
+    cmd.y0 = y;
+    cmd.z0 = z;
+    cmd.has_z0 = has_z;
+    add_path_command(state, self, cmd, "canvas.line_to failed");
+    return 0;
+}
+
+int l_canvas_quad_to(lua_State* state) {
+    UiVm::Impl* self = UiVm::Impl::from_state(state);
+    require_canvas_open(state, self, "canvas.quad_to");
+
+    const double cx = check_finite_number(state, 1, "canvas quad_to cx");
+    const double cy = check_finite_number(state, 2, "canvas quad_to cy");
+    const double x = check_finite_number(state, 3, "canvas quad_to x");
+    const double y = check_finite_number(state, 4, "canvas quad_to y");
+    const bool has_cz = !lua_isnoneornil(state, 5);
+    const double cz = has_cz ? check_finite_number(state, 5, "canvas quad_to cz") : 0.0;
+    const bool has_z_arg = !lua_isnoneornil(state, 6);
+    const double z = has_z_arg ? check_finite_number(state, 6, "canvas quad_to z") : cz;
+    const bool has_z = has_z_arg || has_cz;
+
+    UiCanvasPath::RecordedPathCmd cmd;
+    cmd.kind = UiCanvasPath::RecordedPathCmd::Kind::QuadTo;
+    cmd.x0 = cx;
+    cmd.y0 = cy;
+    cmd.z0 = cz;
+    cmd.has_z0 = has_cz;
+    cmd.x1 = x;
+    cmd.y1 = y;
+    cmd.z1 = z;
+    cmd.has_z1 = has_z;
+    add_path_command(state, self, cmd, "canvas.quad_to failed");
+    return 0;
+}
+
+int l_canvas_cubic_to(lua_State* state) {
+    UiVm::Impl* self = UiVm::Impl::from_state(state);
+    require_canvas_open(state, self, "canvas.cubic_to");
+
+    const double c1x = check_finite_number(state, 1, "canvas cubic_to c1x");
+    const double c1y = check_finite_number(state, 2, "canvas cubic_to c1y");
+    const double c2x = check_finite_number(state, 3, "canvas cubic_to c2x");
+    const double c2y = check_finite_number(state, 4, "canvas cubic_to c2y");
+    const double x = check_finite_number(state, 5, "canvas cubic_to x");
+    const double y = check_finite_number(state, 6, "canvas cubic_to y");
+    const bool has_c1z = !lua_isnoneornil(state, 7);
+    const double c1z = has_c1z ? check_finite_number(state, 7, "canvas cubic_to c1z") : 0.0;
+    const bool has_c2z_arg = !lua_isnoneornil(state, 8);
+    const double c2z = has_c2z_arg ? check_finite_number(state, 8, "canvas cubic_to c2z") : c1z;
+    const bool has_c2z = has_c2z_arg || has_c1z;
+    const bool has_z_arg = !lua_isnoneornil(state, 9);
+    const double z = has_z_arg ? check_finite_number(state, 9, "canvas cubic_to z") : c2z;
+    const bool has_z = has_z_arg || has_c2z;
+
+    UiCanvasPath::RecordedPathCmd cmd;
+    cmd.kind = UiCanvasPath::RecordedPathCmd::Kind::CubicTo;
+    cmd.x0 = c1x;
+    cmd.y0 = c1y;
+    cmd.z0 = c1z;
+    cmd.has_z0 = has_c1z;
+    cmd.x1 = c2x;
+    cmd.y1 = c2y;
+    cmd.z1 = c2z;
+    cmd.has_z1 = has_c2z;
+    cmd.x2 = x;
+    cmd.y2 = y;
+    cmd.z2 = z;
+    cmd.has_z2 = has_z;
+    add_path_command(state, self, cmd, "canvas.cubic_to failed");
+    return 0;
+}
+
+int l_canvas_arc(lua_State* state) {
+    UiVm::Impl* self = UiVm::Impl::from_state(state);
+    require_canvas_open(state, self, "canvas.arc");
+
+    const double cx = check_finite_number(state, 1, "canvas arc cx");
+    const double cy = check_finite_number(state, 2, "canvas arc cy");
+    const double r = check_finite_number(state, 3, "canvas arc r");
+    if (r < 0.0)
+        luaL_error(state, "canvas arc radius must be non-negative");
+    const double a0 = check_finite_number(state, 4, "canvas arc a0");
+    const double a1 = check_finite_number(state, 5, "canvas arc a1");
+    bool ccw = false;
+    if (!lua_isnoneornil(state, 6)) {
+        luaL_checktype(state, 6, LUA_TBOOLEAN);
+        ccw = (lua_toboolean(state, 6) != 0);
+    }
+    const bool has_z = !lua_isnoneornil(state, 7);
+    const double z = has_z ? check_finite_number(state, 7, "canvas arc z") : 0.0;
+
+    UiCanvasPath::RecordedPathCmd cmd;
+    cmd.kind = UiCanvasPath::RecordedPathCmd::Kind::Arc;
+    cmd.x0 = cx;
+    cmd.y0 = cy;
+    cmd.z0 = z;
+    cmd.has_z0 = has_z;
+    cmd.x1 = r;
+    cmd.y1 = a0;
+    cmd.z1 = a1;
+    cmd.ccw = ccw;
+    add_path_command(state, self, cmd, "canvas.arc failed");
+    return 0;
+}
+
+int l_canvas_close_path(lua_State* state) {
+    UiVm::Impl* self = UiVm::Impl::from_state(state);
+    require_canvas_open(state, self, "canvas.close_path");
+
+    UiCanvasPath::RecordedPathCmd cmd;
+    cmd.kind = UiCanvasPath::RecordedPathCmd::Kind::ClosePath;
+    add_path_command(state, self, cmd, "canvas.close_path failed");
+    return 0;
+}
+
+int l_canvas_fill(lua_State* state) {
+    UiVm::Impl* self = UiVm::Impl::from_state(state);
+    require_canvas_draw(state, self);
+
+    const std::uint32_t color = check_color_u32(state, 1);
+    UiCanvasFillOptions opts;
+    bool has_opts = false;
+    parse_canvas_fill_opts(state, 2, &opts, &has_opts);
+    ensure_path_materialized(state, self, opts.space, opts.z, "canvas.fill failed");
+
+    std::string err;
+    const bool ok = self->active_backend->canvas_fill(color, opts, &err);
+    check_canvas_backend_ok(state, ok, err, "canvas.fill failed");
+    if (opts.key.has_value()) {
+        if (const auto center = self->path.center())
+            register_mark_local_px(self, opts.key, opts.key_space, center->first, center->second);
+        self->ingest_backend_mark_pick(opts.selectable);
+    }
+    return 0;
+}
+
+int l_canvas_stroke(lua_State* state) {
+    UiVm::Impl* self = UiVm::Impl::from_state(state);
+    require_canvas_draw(state, self);
+
+    const std::uint32_t color = check_color_u32(state, 1);
+    const float thickness =
+        std::max(0.0f, opt_finite_float(state, 2, 1.0f, "canvas stroke thickness"));
+    UiCanvasStrokeOptions opts;
+    bool has_opts = false;
+    parse_canvas_stroke_opts(state, 3, &opts, &has_opts);
+    ensure_path_materialized(state, self, opts.space, opts.z, "canvas.stroke failed");
+
+    std::string err;
+    const bool ok = self->active_backend->canvas_stroke(color, thickness, opts, &err);
+    check_canvas_backend_ok(state, ok, err, "canvas.stroke failed");
+    if (opts.key.has_value()) {
+        if (const auto center = self->path.center())
+            register_mark_local_px(self, opts.key, opts.key_space, center->first, center->second);
+        self->ingest_backend_mark_pick(opts.selectable);
+    }
+    return 0;
+}
+
+int l_canvas_polygon(lua_State* state) {
+    UiVm::Impl* self = UiVm::Impl::from_state(state);
+    require_canvas_draw(state, self);
+
+    const std::vector<CanvasPoint3D> raw_pts = parse_canvas_points(state, 1, "canvas polygon");
+    const std::uint32_t color = check_color_u32(state, 2);
+    UiCanvasFillOptions opts;
+    bool has_opts = false;
+    parse_canvas_fill_opts(state, 3, &opts, &has_opts);
+
+    const UiCoordSpace space = resolve_effective_space(state, self, opts.space);
+    const std::vector<std::pair<float, float>> pts =
+        map_canvas_points_to_local(state, self, space, raw_pts, opts.z.value_or(0.0), "canvas polygon");
+
+    std::string err;
+    const bool ok = self->active_backend->canvas_polygon(pts.data(), pts.size(), color, opts, &err);
+    check_canvas_backend_ok(state, ok, err, "canvas.polygon failed");
+    if (opts.key.has_value() && !pts.empty()) {
+        float min_x = pts[0].first, max_x = pts[0].first;
+        float min_y = pts[0].second, max_y = pts[0].second;
+        for (std::size_t i = 1; i < pts.size(); ++i) {
+            min_x = std::min(min_x, pts[i].first);
+            max_x = std::max(max_x, pts[i].first);
+            min_y = std::min(min_y, pts[i].second);
+            max_y = std::max(max_y, pts[i].second);
+        }
+        register_mark_local_px(self, opts.key, opts.key_space, 0.5f * (min_x + max_x), 0.5f * (min_y + max_y));
+    }
+    if (opts.key.has_value())
+        self->ingest_backend_mark_pick(opts.selectable);
+    return 0;
+}
+
+int l_canvas_polyline(lua_State* state) {
+    UiVm::Impl* self = UiVm::Impl::from_state(state);
+    require_canvas_draw(state, self);
+
+    const std::vector<CanvasPoint3D> raw_pts = parse_canvas_points(state, 1, "canvas polyline");
+    const std::uint32_t color = check_color_u32(state, 2);
+
+    bool closed = false;
+    if (!lua_isnoneornil(state, 3)) {
+        luaL_checktype(state, 3, LUA_TBOOLEAN);
+        closed = (lua_toboolean(state, 3) != 0);
+    }
+
+    const float thickness =
+        std::max(0.0f, opt_finite_float(state, 4, 1.0f, "canvas polyline thickness"));
+    UiCanvasStrokeOptions opts;
+    bool has_opts = false;
+    parse_canvas_stroke_opts(state, 5, &opts, &has_opts);
+
+    const UiCoordSpace space = resolve_effective_space(state, self, opts.space);
+    const std::vector<std::pair<float, float>> pts =
+        map_canvas_points_to_local(state, self, space, raw_pts, opts.z.value_or(0.0), "canvas polyline");
+
+    std::string err;
+    const bool ok = self->active_backend->canvas_polyline_ex(
+        pts.data(), pts.size(), color, closed, thickness, opts, has_opts, &err);
+    check_canvas_backend_ok(state, ok, err, "canvas.polyline failed");
+    if (opts.key.has_value() && !pts.empty()) {
+        float min_x = pts[0].first, max_x = pts[0].first;
+        float min_y = pts[0].second, max_y = pts[0].second;
+        for (std::size_t i = 1; i < pts.size(); ++i) {
+            min_x = std::min(min_x, pts[i].first);
+            max_x = std::max(max_x, pts[i].first);
+            min_y = std::min(min_y, pts[i].second);
+            max_y = std::max(max_y, pts[i].second);
+        }
+        register_mark_local_px(self, opts.key, opts.key_space, 0.5f * (min_x + max_x), 0.5f * (min_y + max_y));
+    }
+    if (opts.key.has_value())
+        self->ingest_backend_mark_pick(opts.selectable);
+    return 0;
+}
+
+int l_canvas_line(lua_State* state) {
+    UiVm::Impl* self = UiVm::Impl::from_state(state);
+    require_canvas_draw(state, self);
+
+    const double x1 = check_finite_number(state, 1, "canvas line x1");
+    const double y1 = check_finite_number(state, 2, "canvas line y1");
+    const double x2 = check_finite_number(state, 3, "canvas line x2");
+    const double y2 = check_finite_number(state, 4, "canvas line y2");
+    const std::uint32_t color = check_color_u32(state, 5);
+    const float thickness =
+        std::max(0.0f, opt_finite_float(state, 6, 1.0f, "canvas line thickness"));
+    UiCanvasStrokeOptions opts;
+    bool has_opts = false;
+    parse_canvas_stroke_opts(state, 7, &opts, &has_opts);
+
+    const UiCoordSpace space = resolve_effective_space(state, self, opts.space);
+    const double z = opts.z.value_or(0.0);
+    const auto [px1, py1] = map_point_to_local(state, self, space, x1, y1, z, "canvas line p1");
+    const auto [px2, py2] = map_point_to_local(state, self, space, x2, y2, z, "canvas line p2");
+
+    std::string err;
+    const bool ok = self->active_backend->canvas_line_ex(
+        px1, py1, px2, py2, color, thickness, opts, has_opts, &err);
+    check_canvas_backend_ok(state, ok, err, "canvas.line failed");
+    register_mark_local_px(self, opts.key, opts.key_space, 0.5f * (px1 + px2), 0.5f * (py1 + py2));
+    if (opts.key.has_value())
+        self->ingest_backend_mark_pick(opts.selectable);
+    return 0;
+}
+
+int l_canvas_bezier_cubic(lua_State* state) {
+    UiVm::Impl* self = UiVm::Impl::from_state(state);
+    require_canvas_draw(state, self);
+
+    const double x0 = check_finite_number(state, 1, "canvas bezier_cubic x0");
+    const double y0 = check_finite_number(state, 2, "canvas bezier_cubic y0");
+    const double c1x = check_finite_number(state, 3, "canvas bezier_cubic c1x");
+    const double c1y = check_finite_number(state, 4, "canvas bezier_cubic c1y");
+    const double c2x = check_finite_number(state, 5, "canvas bezier_cubic c2x");
+    const double c2y = check_finite_number(state, 6, "canvas bezier_cubic c2y");
+    const double x3 = check_finite_number(state, 7, "canvas bezier_cubic x3");
+    const double y3 = check_finite_number(state, 8, "canvas bezier_cubic y3");
+    const std::uint32_t color = check_color_u32(state, 9);
+    const float thickness =
+        std::max(0.0f, opt_finite_float(state, 10, 1.0f, "canvas bezier_cubic thickness"));
+    UiCanvasStrokeOptions opts;
+    bool has_opts = false;
+    parse_canvas_stroke_opts(state, 11, &opts, &has_opts);
+
+    const UiCoordSpace space = resolve_effective_space(state, self, opts.space);
+    const double z = opts.z.value_or(0.0);
+    const auto [px0, py0] = map_point_to_local(state, self, space, x0, y0, z, "canvas bezier_cubic p0");
+    const auto [pc1x, pc1y] = map_point_to_local(state, self, space, c1x, c1y, z, "canvas bezier_cubic c1");
+    const auto [pc2x, pc2y] = map_point_to_local(state, self, space, c2x, c2y, z, "canvas bezier_cubic c2");
+    const auto [px3, py3] = map_point_to_local(state, self, space, x3, y3, z, "canvas bezier_cubic p3");
+
+    std::string err;
+    const bool ok = self->active_backend->canvas_bezier_cubic(
+        px0, py0, pc1x, pc1y, pc2x, pc2y, px3, py3, color, thickness, opts, &err);
+    check_canvas_backend_ok(state, ok, err, "canvas.bezier_cubic failed");
+    register_mark_local_px(
+        self,
+        opts.key,
+        opts.key_space,
+        0.125f * px0 + 0.375f * pc1x + 0.375f * pc2x + 0.125f * px3,
+        0.125f * py0 + 0.375f * pc1y + 0.375f * pc2y + 0.125f * py3);
+    if (opts.key.has_value())
+        self->ingest_backend_mark_pick(opts.selectable);
+    return 0;
+}
+
+int l_canvas_bezier_quad(lua_State* state) {
+    UiVm::Impl* self = UiVm::Impl::from_state(state);
+    require_canvas_draw(state, self);
+
+    const double x0 = check_finite_number(state, 1, "canvas bezier_quad x0");
+    const double y0 = check_finite_number(state, 2, "canvas bezier_quad y0");
+    const double cx = check_finite_number(state, 3, "canvas bezier_quad cx");
+    const double cy = check_finite_number(state, 4, "canvas bezier_quad cy");
+    const double x2 = check_finite_number(state, 5, "canvas bezier_quad x2");
+    const double y2 = check_finite_number(state, 6, "canvas bezier_quad y2");
+    const std::uint32_t color = check_color_u32(state, 7);
+    const float thickness =
+        std::max(0.0f, opt_finite_float(state, 8, 1.0f, "canvas bezier_quad thickness"));
+    UiCanvasStrokeOptions opts;
+    bool has_opts = false;
+    parse_canvas_stroke_opts(state, 9, &opts, &has_opts);
+
+    const UiCoordSpace space = resolve_effective_space(state, self, opts.space);
+    const double z = opts.z.value_or(0.0);
+    const auto [px0, py0] = map_point_to_local(state, self, space, x0, y0, z, "canvas bezier_quad p0");
+    const auto [pcx, pcy] = map_point_to_local(state, self, space, cx, cy, z, "canvas bezier_quad c");
+    const auto [px2, py2] = map_point_to_local(state, self, space, x2, y2, z, "canvas bezier_quad p2");
+
+    std::string err;
+    const bool ok = self->active_backend->canvas_bezier_quad(
+        px0, py0, pcx, pcy, px2, py2, color, thickness, opts, &err);
+    check_canvas_backend_ok(state, ok, err, "canvas.bezier_quad failed");
+    register_mark_local_px(
+        self,
+        opts.key,
+        opts.key_space,
+        0.25f * px0 + 0.5f * pcx + 0.25f * px2,
+        0.25f * py0 + 0.5f * pcy + 0.25f * py2);
+    if (opts.key.has_value())
+        self->ingest_backend_mark_pick(opts.selectable);
+    return 0;
+}
+
+int l_canvas_rect(lua_State* state) {
+    UiVm::Impl* self = UiVm::Impl::from_state(state);
+    require_canvas_draw(state, self);
+
+    const double x = check_finite_number(state, 1, "canvas rect x");
+    const double y = check_finite_number(state, 2, "canvas rect y");
+    const double w = check_finite_number(state, 3, "canvas rect w");
+    const double h = check_finite_number(state, 4, "canvas rect h");
+    const std::uint32_t color = check_color_u32(state, 5);
+    const float thickness =
+        std::max(0.0f, opt_finite_float(state, 6, 1.0f, "canvas rect thickness"));
+    UiCanvasStrokeOptions opts;
+    bool has_opts = false;
+    parse_canvas_stroke_opts(state, 7, &opts, &has_opts);
+
+    const UiCoordSpace space = resolve_effective_space(state, self, opts.space);
+    std::string err;
+    bool ok = true;
+    float mark_cx = 0.0f;
+    float mark_cy = 0.0f;
+    if (space == UiCoordSpace::Pixels) {
+        if (!is_finite_float_double(x) || !is_finite_float_double(y) ||
+            !is_finite_float_double(w) || !is_finite_float_double(h)) {
+            luaL_error(state, "canvas rect coordinates must be finite numbers in 32-bit float range");
+        }
+        const float fx = static_cast<float>(x);
+        const float fy = static_cast<float>(y);
+        const float fw = static_cast<float>(w);
+        const float fh = static_cast<float>(h);
+        mark_cx = fx + 0.5f * fw;
+        mark_cy = fy + 0.5f * fh;
+        ok = self->active_backend->canvas_rect_ex(
+            fx, fy, fw, fh, color, thickness, opts, has_opts, &err);
+    } else if (space == UiCoordSpace::Plot) {
+        const auto [p0x, p0y] = map_point_to_local(state, self, space, x, y, 0.0, "canvas rect p0");
+        const auto [p1x, p1y] = map_point_to_local(state, self, space, x + w, y + h, 0.0, "canvas rect p1");
+        mark_cx = 0.5f * (p0x + p1x);
+        mark_cy = 0.5f * (p0y + p1y);
+        ok = self->active_backend->canvas_rect_ex(
+            std::min(p0x, p1x),
+            std::min(p0y, p1y),
+            std::fabs(p1x - p0x),
+            std::fabs(p1y - p0y),
+            color,
+            thickness,
+            opts,
+            true,
+            &err);
+    } else {
+        const double z = opts.z.value_or(0.0);
+        const std::pair<float, float> corners[4] = {
+            map_point_to_local(state, self, space, x, y, z, "canvas rect c0"),
+            map_point_to_local(state, self, space, x + w, y, z, "canvas rect c1"),
+            map_point_to_local(state, self, space, x + w, y + h, z, "canvas rect c2"),
+            map_point_to_local(state, self, space, x, y + h, z, "canvas rect c3"),
+        };
+        mark_cx = 0.25f * (corners[0].first + corners[1].first + corners[2].first + corners[3].first);
+        mark_cy = 0.25f * (corners[0].second + corners[1].second + corners[2].second + corners[3].second);
+        const bool axis_aligned =
+            std::fabs(corners[0].second - corners[1].second) < 1e-3f &&
+            std::fabs(corners[1].first - corners[2].first) < 1e-3f &&
+            std::fabs(corners[2].second - corners[3].second) < 1e-3f &&
+            std::fabs(corners[3].first - corners[0].first) < 1e-3f;
+        if (axis_aligned) {
+            const float rx = std::min(corners[0].first, corners[2].first);
+            const float ry = std::min(corners[0].second, corners[2].second);
+            const float rw = std::fabs(corners[2].first - corners[0].first);
+            const float rh = std::fabs(corners[2].second - corners[0].second);
+            ok = self->active_backend->canvas_rect_ex(rx, ry, rw, rh, color, thickness, opts, true, &err);
+        } else {
+            ok = self->active_backend->canvas_polyline_ex(
+                corners, 4, color, /*closed=*/true, thickness, opts, true, &err);
+        }
+    }
+    check_canvas_backend_ok(state, ok, err, "canvas.rect failed");
+    register_mark_local_px(self, opts.key, opts.key_space, mark_cx, mark_cy);
+    if (opts.key.has_value())
+        self->ingest_backend_mark_pick(opts.selectable);
+    return 0;
+}
+
+int l_canvas_rect_filled(lua_State* state) {
+    UiVm::Impl* self = UiVm::Impl::from_state(state);
+    require_canvas_draw(state, self);
+
+    const double x = check_finite_number(state, 1, "canvas rect_filled x");
+    const double y = check_finite_number(state, 2, "canvas rect_filled y");
+    const double w = check_finite_number(state, 3, "canvas rect_filled w");
+    const double h = check_finite_number(state, 4, "canvas rect_filled h");
+    const std::uint32_t color = check_color_u32(state, 5);
+    UiCanvasFillOptions opts;
+    bool has_opts = false;
+    parse_canvas_fill_opts(state, 6, &opts, &has_opts);
+
+    const UiCoordSpace space = resolve_effective_space(state, self, opts.space);
+    std::string err;
+    bool ok = true;
+    float mark_cx = 0.0f;
+    float mark_cy = 0.0f;
+    if (space == UiCoordSpace::Pixels) {
+        if (!is_finite_float_double(x) || !is_finite_float_double(y) ||
+            !is_finite_float_double(w) || !is_finite_float_double(h)) {
+            luaL_error(state, "canvas rect_filled coordinates must be finite numbers in 32-bit float range");
+        }
+        const float fx = static_cast<float>(x);
+        const float fy = static_cast<float>(y);
+        const float fw = static_cast<float>(w);
+        const float fh = static_cast<float>(h);
+        mark_cx = fx + 0.5f * fw;
+        mark_cy = fy + 0.5f * fh;
+        ok = self->active_backend->canvas_rect_filled_ex(
+            fx, fy, fw, fh, color, opts, has_opts, &err);
+    } else if (space == UiCoordSpace::Plot) {
+        const auto [p0x, p0y] = map_point_to_local(state, self, space, x, y, 0.0, "canvas rect_filled p0");
+        const auto [p1x, p1y] = map_point_to_local(state, self, space, x + w, y + h, 0.0, "canvas rect_filled p1");
+        mark_cx = 0.5f * (p0x + p1x);
+        mark_cy = 0.5f * (p0y + p1y);
+        ok = self->active_backend->canvas_rect_filled_ex(
+            std::min(p0x, p1x),
+            std::min(p0y, p1y),
+            std::fabs(p1x - p0x),
+            std::fabs(p1y - p0y),
+            color,
+            opts,
+            true,
+            &err);
+    } else {
+        const double z = opts.z.value_or(0.0);
+        const std::pair<float, float> corners[4] = {
+            map_point_to_local(state, self, space, x, y, z, "canvas rect_filled c0"),
+            map_point_to_local(state, self, space, x + w, y, z, "canvas rect_filled c1"),
+            map_point_to_local(state, self, space, x + w, y + h, z, "canvas rect_filled c2"),
+            map_point_to_local(state, self, space, x, y + h, z, "canvas rect_filled c3"),
+        };
+        mark_cx = 0.25f * (corners[0].first + corners[1].first + corners[2].first + corners[3].first);
+        mark_cy = 0.25f * (corners[0].second + corners[1].second + corners[2].second + corners[3].second);
+        const bool axis_aligned =
+            std::fabs(corners[0].second - corners[1].second) < 1e-3f &&
+            std::fabs(corners[1].first - corners[2].first) < 1e-3f &&
+            std::fabs(corners[2].second - corners[3].second) < 1e-3f &&
+            std::fabs(corners[3].first - corners[0].first) < 1e-3f;
+        if (axis_aligned) {
+            const float rx = std::min(corners[0].first, corners[2].first);
+            const float ry = std::min(corners[0].second, corners[2].second);
+            const float rw = std::fabs(corners[2].first - corners[0].first);
+            const float rh = std::fabs(corners[2].second - corners[0].second);
+            ok = self->active_backend->canvas_rect_filled_ex(rx, ry, rw, rh, color, opts, true, &err);
+        } else {
+            ok = self->active_backend->canvas_polygon(corners, 4, color, opts, &err);
+        }
+    }
+    check_canvas_backend_ok(state, ok, err, "canvas.rect_filled failed");
+    register_mark_local_px(self, opts.key, opts.key_space, mark_cx, mark_cy);
+    if (opts.key.has_value())
+        self->ingest_backend_mark_pick(opts.selectable);
+    return 0;
+}
+
+int l_canvas_rounded_rect(lua_State* state) {
+    UiVm::Impl* self = UiVm::Impl::from_state(state);
+    require_canvas_draw(state, self);
+
+    const double x = check_finite_number(state, 1, "canvas rounded_rect x");
+    const double y = check_finite_number(state, 2, "canvas rounded_rect y");
+    const double w = check_finite_number(state, 3, "canvas rounded_rect w");
+    const double h = check_finite_number(state, 4, "canvas rounded_rect h");
+    const float r = check_finite_float(state, 5, "canvas rounded_rect r");
+    const std::uint32_t color = check_color_u32(state, 6);
+    const float thickness =
+        std::max(0.0f, opt_finite_float(state, 7, 1.0f, "canvas rounded_rect thickness"));
+    UiCanvasStrokeOptions opts;
+    bool has_opts = false;
+    parse_canvas_stroke_opts(state, 8, &opts, &has_opts);
+
+    const UiCoordSpace space = resolve_effective_space(state, self, opts.space);
+    float rx = 0.0f;
+    float ry = 0.0f;
+    float rw = 0.0f;
+    float rh = 0.0f;
+    if (space == UiCoordSpace::Pixels) {
+        if (!is_finite_float_double(x) || !is_finite_float_double(y) ||
+            !is_finite_float_double(w) || !is_finite_float_double(h)) {
+            luaL_error(state, "canvas rounded_rect coordinates must be finite numbers in 32-bit float range");
+        }
+        rx = static_cast<float>(x);
+        ry = static_cast<float>(y);
+        rw = static_cast<float>(w);
+        rh = static_cast<float>(h);
+    } else {
+        const double z = opts.z.value_or(0.0);
+        const auto [p0x, p0y] = map_point_to_local(state, self, space, x, y, z, "canvas rounded_rect p0");
+        const auto [p1x, p1y] = map_point_to_local(state, self, space, x + w, y + h, z, "canvas rounded_rect p1");
+        rx = std::min(p0x, p1x);
+        ry = std::min(p0y, p1y);
+        rw = std::fabs(p1x - p0x);
+        rh = std::fabs(p1y - p0y);
+    }
+
+    std::string err;
+    const bool ok = self->active_backend->canvas_rounded_rect(
+        rx, ry, rw, rh, r, color, thickness, opts, &err);
+    check_canvas_backend_ok(state, ok, err, "canvas.rounded_rect failed");
+    register_mark_local_px(self, opts.key, opts.key_space, rx + 0.5f * rw, ry + 0.5f * rh);
+    if (opts.key.has_value())
+        self->ingest_backend_mark_pick(opts.selectable);
+    return 0;
+}
+
+int l_canvas_rounded_rect_filled(lua_State* state) {
+    UiVm::Impl* self = UiVm::Impl::from_state(state);
+    require_canvas_draw(state, self);
+
+    const double x = check_finite_number(state, 1, "canvas rounded_rect_filled x");
+    const double y = check_finite_number(state, 2, "canvas rounded_rect_filled y");
+    const double w = check_finite_number(state, 3, "canvas rounded_rect_filled w");
+    const double h = check_finite_number(state, 4, "canvas rounded_rect_filled h");
+    const float r = check_finite_float(state, 5, "canvas rounded_rect_filled r");
+    const std::uint32_t color = check_color_u32(state, 6);
+    UiCanvasFillOptions opts;
+    bool has_opts = false;
+    parse_canvas_fill_opts(state, 7, &opts, &has_opts);
+
+    const UiCoordSpace space = resolve_effective_space(state, self, opts.space);
+    float rx = 0.0f;
+    float ry = 0.0f;
+    float rw = 0.0f;
+    float rh = 0.0f;
+    if (space == UiCoordSpace::Pixels) {
+        if (!is_finite_float_double(x) || !is_finite_float_double(y) ||
+            !is_finite_float_double(w) || !is_finite_float_double(h)) {
+            luaL_error(state, "canvas rounded_rect_filled coordinates must be finite numbers in 32-bit float range");
+        }
+        rx = static_cast<float>(x);
+        ry = static_cast<float>(y);
+        rw = static_cast<float>(w);
+        rh = static_cast<float>(h);
+    } else {
+        const double z = opts.z.value_or(0.0);
+        const auto [p0x, p0y] = map_point_to_local(state, self, space, x, y, z, "canvas rounded_rect_filled p0");
+        const auto [p1x, p1y] = map_point_to_local(state, self, space, x + w, y + h, z, "canvas rounded_rect_filled p1");
+        rx = std::min(p0x, p1x);
+        ry = std::min(p0y, p1y);
+        rw = std::fabs(p1x - p0x);
+        rh = std::fabs(p1y - p0y);
+    }
+
+    std::string err;
+    const bool ok = self->active_backend->canvas_rounded_rect_filled(
+        rx, ry, rw, rh, r, color, opts, &err);
+    check_canvas_backend_ok(state, ok, err, "canvas.rounded_rect_filled failed");
+    register_mark_local_px(self, opts.key, opts.key_space, rx + 0.5f * rw, ry + 0.5f * rh);
+    if (opts.key.has_value())
+        self->ingest_backend_mark_pick(opts.selectable);
+    return 0;
+}
+
+int l_canvas_circle(lua_State* state) {
+    UiVm::Impl* self = UiVm::Impl::from_state(state);
+    require_canvas_draw(state, self);
+
+    const double cx = check_finite_number(state, 1, "canvas circle cx");
+    const double cy = check_finite_number(state, 2, "canvas circle cy");
+    const double r = check_finite_number(state, 3, "canvas circle r");
+    const std::uint32_t color = check_color_u32(state, 4);
+    const float thickness =
+        std::max(0.0f, opt_finite_float(state, 5, 1.0f, "canvas circle thickness"));
+    UiCanvasStrokeOptions opts;
+    bool has_opts = false;
+    parse_canvas_stroke_opts(state, 6, &opts, &has_opts);
+
+    const UiCoordSpace space = resolve_effective_space(state, self, opts.space);
+    std::string err;
+    bool ok = true;
+    float mark_cx = 0.0f;
+    float mark_cy = 0.0f;
+    if (space == UiCoordSpace::Pixels) {
+        if (!is_finite_float_double(cx) || !is_finite_float_double(cy) || !is_finite_float_double(r))
+            luaL_error(state, "canvas circle coordinates must be finite numbers in 32-bit float range");
+        mark_cx = static_cast<float>(cx);
+        mark_cy = static_cast<float>(cy);
+        ok = self->active_backend->canvas_circle_ex(
+            mark_cx,
+            mark_cy,
+            static_cast<float>(r),
+            color,
+            thickness,
+            opts,
+            has_opts,
+            &err);
+    } else {
+        const double z = opts.z.value_or(0.0);
+        const auto [pcx, pcy] = map_point_to_local(state, self, space, cx, cy, z, "canvas circle center");
+        mark_cx = pcx;
+        mark_cy = pcy;
+        if (opts.screen_space || r <= 0.0) {
+            if (!is_finite_float_double(r))
+                luaL_error(state, "canvas circle r must be a finite number in 32-bit float range");
+            ok = self->active_backend->canvas_circle_ex(
+                pcx, pcy, static_cast<float>(r), color, thickness, opts, true, &err);
+        } else {
+            const auto [px, py] = map_point_to_local(state, self, space, cx + r, cy, z, "canvas circle rx");
+            const auto [ux, uy] = map_point_to_local(state, self, space, cx, cy + r, z, "canvas circle ry");
+            const float prx = std::hypot(px - pcx, py - pcy);
+            const float pry = std::hypot(ux - pcx, uy - pcy);
+            ok = self->active_backend->canvas_ellipse(pcx, pcy, prx, pry, color, thickness, opts, &err);
+        }
+    }
+    check_canvas_backend_ok(state, ok, err, "canvas.circle failed");
+    register_mark_local_px(self, opts.key, opts.key_space, mark_cx, mark_cy);
+    if (opts.key.has_value())
+        self->ingest_backend_mark_pick(opts.selectable);
+    return 0;
+}
+
+int l_canvas_circle_filled(lua_State* state) {
+    UiVm::Impl* self = UiVm::Impl::from_state(state);
+    require_canvas_draw(state, self);
+
+    const double cx = check_finite_number(state, 1, "canvas circle_filled cx");
+    const double cy = check_finite_number(state, 2, "canvas circle_filled cy");
+    const double r = check_finite_number(state, 3, "canvas circle_filled r");
+    const std::uint32_t color = check_color_u32(state, 4);
+    UiCanvasFillOptions opts;
+    bool has_opts = false;
+    parse_canvas_fill_opts(state, 5, &opts, &has_opts);
+
+    const UiCoordSpace space = resolve_effective_space(state, self, opts.space);
+    std::string err;
+    bool ok = true;
+    float mark_cx = 0.0f;
+    float mark_cy = 0.0f;
+    if (space == UiCoordSpace::Pixels) {
+        if (!is_finite_float_double(cx) || !is_finite_float_double(cy) || !is_finite_float_double(r))
+            luaL_error(state, "canvas circle_filled coordinates must be finite numbers in 32-bit float range");
+        mark_cx = static_cast<float>(cx);
+        mark_cy = static_cast<float>(cy);
+        ok = self->active_backend->canvas_circle_filled_ex(
+            mark_cx,
+            mark_cy,
+            static_cast<float>(r),
+            color,
+            opts,
+            has_opts,
+            &err);
+    } else {
+        const double z = opts.z.value_or(0.0);
+        const auto [pcx, pcy] = map_point_to_local(state, self, space, cx, cy, z, "canvas circle_filled center");
+        mark_cx = pcx;
+        mark_cy = pcy;
+        if (opts.screen_space || r <= 0.0) {
+            if (!is_finite_float_double(r))
+                luaL_error(state, "canvas circle_filled r must be a finite number in 32-bit float range");
+            ok = self->active_backend->canvas_circle_filled_ex(
+                pcx, pcy, static_cast<float>(r), color, opts, true, &err);
+        } else {
+            const auto [px, py] = map_point_to_local(state, self, space, cx + r, cy, z, "canvas circle_filled rx");
+            const auto [ux, uy] = map_point_to_local(state, self, space, cx, cy + r, z, "canvas circle_filled ry");
+            const float prx = std::hypot(px - pcx, py - pcy);
+            const float pry = std::hypot(ux - pcx, uy - pcy);
+            ok = self->active_backend->canvas_ellipse_filled(pcx, pcy, prx, pry, color, opts, &err);
+        }
+    }
+    check_canvas_backend_ok(state, ok, err, "canvas.circle_filled failed");
+    register_mark_local_px(self, opts.key, opts.key_space, mark_cx, mark_cy);
+    if (opts.key.has_value())
+        self->ingest_backend_mark_pick(opts.selectable);
+    return 0;
+}
+
+int l_canvas_ellipse(lua_State* state) {
+    UiVm::Impl* self = UiVm::Impl::from_state(state);
+    require_canvas_draw(state, self);
+
+    const double cx = check_finite_number(state, 1, "canvas ellipse cx");
+    const double cy = check_finite_number(state, 2, "canvas ellipse cy");
+    const double rx = check_finite_number(state, 3, "canvas ellipse rx");
+    const double ry = check_finite_number(state, 4, "canvas ellipse ry");
+    const std::uint32_t color = check_color_u32(state, 5);
+    const float thickness =
+        std::max(0.0f, opt_finite_float(state, 6, 1.0f, "canvas ellipse thickness"));
+    UiCanvasStrokeOptions opts;
+    bool has_opts = false;
+    parse_canvas_stroke_opts(state, 7, &opts, &has_opts);
+
+    const UiCoordSpace space = resolve_effective_space(state, self, opts.space);
+    float pcx = 0.0f;
+    float pcy = 0.0f;
+    float prx = 0.0f;
+    float pry = 0.0f;
+    if (space == UiCoordSpace::Pixels) {
+        if (!is_finite_float_double(cx) || !is_finite_float_double(cy) ||
+            !is_finite_float_double(rx) || !is_finite_float_double(ry)) {
+            luaL_error(state, "canvas ellipse coordinates must be finite numbers in 32-bit float range");
+        }
+        pcx = static_cast<float>(cx);
+        pcy = static_cast<float>(cy);
+        prx = static_cast<float>(rx);
+        pry = static_cast<float>(ry);
+    } else {
+        const double z = opts.z.value_or(0.0);
+        const auto c = map_point_to_local(state, self, space, cx, cy, z, "canvas ellipse center");
+        pcx = c.first;
+        pcy = c.second;
+        if (opts.screen_space) {
+            if (!is_finite_float_double(rx) || !is_finite_float_double(ry))
+                luaL_error(state, "canvas ellipse radii must be finite numbers in 32-bit float range");
+            prx = static_cast<float>(rx);
+            pry = static_cast<float>(ry);
+        } else {
+            if (rx > 0.0) {
+                const auto [px, py] = map_point_to_local(state, self, space, cx + rx, cy, z, "canvas ellipse rx");
+                prx = std::hypot(px - pcx, py - pcy);
+            } else {
+                prx = static_cast<float>(rx);
+            }
+            if (ry > 0.0) {
+                const auto [ux, uy] = map_point_to_local(state, self, space, cx, cy + ry, z, "canvas ellipse ry");
+                pry = std::hypot(ux - pcx, uy - pcy);
+            } else {
+                pry = static_cast<float>(ry);
+            }
+        }
+    }
+
+    std::string err;
+    const bool ok = self->active_backend->canvas_ellipse(
+        pcx, pcy, prx, pry, color, thickness, opts, &err);
+    check_canvas_backend_ok(state, ok, err, "canvas.ellipse failed");
+    register_mark_local_px(self, opts.key, opts.key_space, pcx, pcy);
+    if (opts.key.has_value())
+        self->ingest_backend_mark_pick(opts.selectable);
+    return 0;
+}
+
+int l_canvas_ellipse_filled(lua_State* state) {
+    UiVm::Impl* self = UiVm::Impl::from_state(state);
+    require_canvas_draw(state, self);
+
+    const double cx = check_finite_number(state, 1, "canvas ellipse_filled cx");
+    const double cy = check_finite_number(state, 2, "canvas ellipse_filled cy");
+    const double rx = check_finite_number(state, 3, "canvas ellipse_filled rx");
+    const double ry = check_finite_number(state, 4, "canvas ellipse_filled ry");
+    const std::uint32_t color = check_color_u32(state, 5);
+    UiCanvasFillOptions opts;
+    bool has_opts = false;
+    parse_canvas_fill_opts(state, 6, &opts, &has_opts);
+
+    const UiCoordSpace space = resolve_effective_space(state, self, opts.space);
+    float pcx = 0.0f;
+    float pcy = 0.0f;
+    float prx = 0.0f;
+    float pry = 0.0f;
+    if (space == UiCoordSpace::Pixels) {
+        if (!is_finite_float_double(cx) || !is_finite_float_double(cy) ||
+            !is_finite_float_double(rx) || !is_finite_float_double(ry)) {
+            luaL_error(state, "canvas ellipse_filled coordinates must be finite numbers in 32-bit float range");
+        }
+        pcx = static_cast<float>(cx);
+        pcy = static_cast<float>(cy);
+        prx = static_cast<float>(rx);
+        pry = static_cast<float>(ry);
+    } else {
+        const double z = opts.z.value_or(0.0);
+        const auto c = map_point_to_local(state, self, space, cx, cy, z, "canvas ellipse_filled center");
+        pcx = c.first;
+        pcy = c.second;
+        if (opts.screen_space) {
+            if (!is_finite_float_double(rx) || !is_finite_float_double(ry))
+                luaL_error(state, "canvas ellipse_filled radii must be finite numbers in 32-bit float range");
+            prx = static_cast<float>(rx);
+            pry = static_cast<float>(ry);
+        } else {
+            if (rx > 0.0) {
+                const auto [px, py] = map_point_to_local(state, self, space, cx + rx, cy, z, "canvas ellipse_filled rx");
+                prx = std::hypot(px - pcx, py - pcy);
+            } else {
+                prx = static_cast<float>(rx);
+            }
+            if (ry > 0.0) {
+                const auto [ux, uy] = map_point_to_local(state, self, space, cx, cy + ry, z, "canvas ellipse_filled ry");
+                pry = std::hypot(ux - pcx, uy - pcy);
+            } else {
+                pry = static_cast<float>(ry);
+            }
+        }
+    }
+
+    std::string err;
+    const bool ok = self->active_backend->canvas_ellipse_filled(
+        pcx, pcy, prx, pry, color, opts, &err);
+    check_canvas_backend_ok(state, ok, err, "canvas.ellipse_filled failed");
+    register_mark_local_px(self, opts.key, opts.key_space, pcx, pcy);
+    if (opts.key.has_value())
+        self->ingest_backend_mark_pick(opts.selectable);
+    return 0;
+}
+
+int l_canvas_text(lua_State* state) {
+    UiVm::Impl* self = UiVm::Impl::from_state(state);
+    require_canvas_draw(state, self);
+
+    const double x = check_finite_number(state, 1, "canvas text x");
+    const double y = check_finite_number(state, 2, "canvas text y");
+    std::size_t len = 0;
+    const char* text = luaL_checklstring(state, 3, &len);
+    const std::uint32_t color = check_color_u32(state, 4);
+    UiCanvasTextOptions opts;
+    bool has_table_opts = false;
+    parse_canvas_text_opts(state, 5, &opts, &has_table_opts);
+
+    const UiCoordSpace space = resolve_effective_space(state, self, opts.space);
+    const auto [px, py] = map_point_to_local(state, self, space, x, y, opts.z.value_or(0.0), "canvas text");
+
+    std::string err;
+    const bool ok = self->active_backend->canvas_text_ex(
+        px, py, std::string_view(text, len), color, opts, has_table_opts, &err);
+    check_canvas_backend_ok(state, ok, err, "canvas.text failed");
+    register_mark_local_px(self, opts.key, opts.key_space, px, py);
+    if (opts.key.has_value())
+        self->ingest_backend_mark_pick(opts.selectable);
+    return 0;
+}
+
+int l_canvas_text_size(lua_State* state) {
+    UiVm::Impl* self = UiVm::Impl::from_state(state);
+    self->require_frame(state);
+
+    std::size_t len = 0;
+    const char* text = luaL_checklstring(state, 1, &len);
+    UiCanvasTextOptions opts;
+    bool has_table_opts = false;
+    parse_canvas_text_opts(state, 2, &opts, &has_table_opts);
+
+    const auto [w, h] = self->active_backend->canvas_text_size(std::string_view(text, len), opts);
+    lua_pushnumber(state, static_cast<double>(w));
+    lua_pushnumber(state, static_cast<double>(h));
+    return 2;
+}
+
+int l_canvas_image(lua_State* state) {
+    UiVm::Impl* self = UiVm::Impl::from_state(state);
+    require_canvas_draw(state, self);
+
+    const double x = check_finite_number(state, 1, "canvas image x");
+    const double y = check_finite_number(state, 2, "canvas image y");
+    const double w = check_finite_number(state, 3, "canvas image w");
+    const double h = check_finite_number(state, 4, "canvas image h");
+
+    if (lua_type(state, 5) == LUA_TSTRING) {
+        std::size_t slot_len = 0;
+        const char* slot_raw = lua_tolstring(state, 5, &slot_len);
+        const std::string_view slot(slot_raw, slot_len);
+        const UiImageOptions opts = parse_ui_image_opts(state, 6, "canvas.image", "greys");
+
+        UiRawSource raw;
+        self->active_backend->area_link_read(UiLinkReadKind::source, slot);
+        if (!resolve_ui_raw_source(*self->active_input, slot, &raw)) {
+            self->record_missing_source(std::string(slot));
+            return 0;
+        }
+        bool has_zero = raw.shape.empty() || raw.byte_len == 0;
+        for (std::int64_t d : raw.shape) {
+            if (d <= 0)
+                has_zero = true;
+        }
+        if (has_zero) {
+            self->record_empty_source(std::string(slot));
+            return 0;
+        }
+
+        int img_w = 0;
+        int img_h = 0;
+        int channels = 1;
+        bool chw = false;
+        self->source_image_dims(state, raw, false, &img_w, &img_h, &channels, &chw, "canvas.image");
+
+        if (raw.source_id.empty())
+            raw.source_id = self->resolve_key_space(slot, slot);
+
+        UiSourceImageRequest req;
+        req.source = std::move(raw);
+        req.colormap = opts.colormap;
+        req.min_val = opts.min_val;
+        req.max_val = opts.max_val;
+        req.border = opts.border;
+        req.selectable = opts.selectable;
+        req.key = opts.key;
+        req.key_space = self->resolve_key_space(opts.key_space, req.source.source_id);
+        req.auto_highlight = opts.auto_highlight;
+
+        const UiCoordSpace space = resolve_effective_space(state, self, opts.space);
+        double rx = x;
+        double ry = y;
+        double rw = w;
+        double rh = h;
+        if (space == UiCoordSpace::Pixels) {
+            if (!is_finite_float_double(x) || !is_finite_float_double(y) ||
+                !is_finite_float_double(w) || !is_finite_float_double(h)) {
+                luaL_error(state, "canvas image coordinates must be finite numbers in 32-bit float range");
+            }
+        } else {
+            const double z = opts.z.value_or(0.0);
+            const auto [p0x, p0y] = map_point_to_local(state, self, space, x, y, z, "canvas image p0");
+            const auto [p1x, p1y] = map_point_to_local(state, self, space, x + w, y + h, z, "canvas image p1");
+            rx = static_cast<double>(std::min(p0x, p1x));
+            ry = static_cast<double>(std::min(p0y, p1y));
+            rw = static_cast<double>(std::fabs(p1x - p0x));
+            rh = static_cast<double>(std::fabs(p1y - p0y));
+        }
+
+        const UiSourceMarkPick mark_pick = self->active_backend->canvas_image_source(rx, ry, rw, rh, req);
+        self->ingest_mark_pick(mark_pick, req.selectable);
+        return 0;
+    }
+
+    DecodedUiImage img = parse_and_rasterize_ui_image(state, self, 5, "canvas.image");
+    if (img.opts.key.has_value() || !img.opts.key_space.empty())
+        img.opts.key_space = self->resolve_key_space(img.opts.key_space, "default");
+    const UiCoordSpace space = resolve_effective_space(state, self, img.opts.space);
+    float rx = 0.0f;
+    float ry = 0.0f;
+    float rw = 0.0f;
+    float rh = 0.0f;
+    if (space == UiCoordSpace::Pixels) {
+        if (!is_finite_float_double(x) || !is_finite_float_double(y) ||
+            !is_finite_float_double(w) || !is_finite_float_double(h)) {
+            luaL_error(state, "canvas image coordinates must be finite numbers in 32-bit float range");
+        }
+        rx = static_cast<float>(x);
+        ry = static_cast<float>(y);
+        rw = static_cast<float>(w);
+        rh = static_cast<float>(h);
+    } else {
+        const double z = img.opts.z.value_or(0.0);
+        const auto [p0x, p0y] = map_point_to_local(state, self, space, x, y, z, "canvas image p0");
+        const auto [p1x, p1y] = map_point_to_local(state, self, space, x + w, y + h, z, "canvas image p1");
+        rx = std::min(p0x, p1x);
+        ry = std::min(p0y, p1y);
+        rw = std::fabs(p1x - p0x);
+        rh = std::fabs(p1y - p0y);
+    }
+
+    self->active_backend->canvas_image_ex(
+        rx,
+        ry,
+        rw,
+        rh,
+        img.width,
+        img.height,
+        img.rgba.data(),
+        img.opts);
+    if (img.opts.key.has_value())
+        self->ingest_backend_mark_pick(img.opts.selectable);
+    register_mark_local_px(self, img.opts.key, img.opts.key_space, rx + 0.5f * rw, ry + 0.5f * rh);
+    return 0;
+}
+
+// ---- Host-owned gestures: canvas.mark, canvas.drag, canvas.brush, canvas.lasso
+
+void draw_brush_overlay(UiVm::Impl* self, float x0, float y0, float x1, float y1) {
+    if (!self || !self->active_backend)
+        return;
+    const float w = x1 - x0;
+    const float h = y1 - y0;
+    if (w < 1.0f && h < 1.0f)
+        return;
+
+    const UiThemeTokens tok = self->active_backend->theme_tokens();
+    const std::uint32_t fill_col = (tok.accent & 0x00ffffffu) | (36u << 24);
+    const std::uint32_t border_col = tok.accent;
+
+    std::string err;
+    bool pushed = false;
+    pushed = self->active_backend->canvas_push_transform(&err);
+    if (pushed)
+        self->active_backend->canvas_reset_transform();
+
+    UiCanvasFillOptions fill_opts;
+    self->active_backend->canvas_rect_filled_ex(x0, y0, w, h, fill_col, fill_opts, /*has_opts=*/true, &err);
+
+    UiCanvasStrokeOptions stroke_opts;
+    stroke_opts.screen_space = true;
+    self->active_backend->canvas_rect_ex(x0, y0, w, h, border_col, 1.0f, stroke_opts, /*has_opts=*/true, &err);
+
+    if (pushed)
+        self->active_backend->canvas_pop_transform(&err);
+}
+
+void draw_lasso_overlay(UiVm::Impl* self, const std::vector<std::pair<float, float>>& pts) {
+    if (!self || !self->active_backend || pts.size() < 2)
+        return;
+
+    const UiThemeTokens tok = self->active_backend->theme_tokens();
+    const std::uint32_t fill_col = (tok.accent & 0x00ffffffu) | (36u << 24);
+    const std::uint32_t halo_col = (tok.ground & 0x00ffffffu) | (216u << 24);
+    const std::uint32_t stroke_col = tok.accent;
+
+    std::string err;
+    bool pushed = false;
+    pushed = self->active_backend->canvas_push_transform(&err);
+    if (pushed)
+        self->active_backend->canvas_reset_transform();
+
+    const bool closed = pts.size() >= 3;
+    if (closed) {
+        UiCanvasFillOptions fill_opts;
+        fill_opts.rule = UiCanvasFillRule::EvenOdd;
+        self->active_backend->canvas_polygon(pts.data(), pts.size(), fill_col, fill_opts, &err);
+    }
+
+    UiCanvasStrokeOptions stroke_opts;
+    stroke_opts.join = UiCanvasLineJoin::Round;
+    stroke_opts.cap = UiCanvasLineCap::Round;
+    stroke_opts.screen_space = true;
+    self->active_backend->canvas_polyline_ex(
+        pts.data(), pts.size(), halo_col, closed, 3.5f, stroke_opts, /*has_opts=*/true, &err);
+    self->active_backend->canvas_polyline_ex(
+        pts.data(), pts.size(), stroke_col, closed, 1.5f, stroke_opts, /*has_opts=*/true, &err);
+
+    if (pushed)
+        self->active_backend->canvas_pop_transform(&err);
+}
+
+int l_canvas_mark_center(lua_State* state) {
+    UiVm::Impl* self = UiVm::Impl::from_state(state);
+    require_canvas_open(state, self, "canvas.mark");
+
+    const UiMarkKey key = check_mark_key_at(state, 1, "canvas.mark key");
+    const double x = check_finite_number(state, 2, "canvas.mark x");
+    const double y = check_finite_number(state, 3, "canvas.mark y");
+
+    std::optional<UiCoordSpace> opt_space;
+    std::optional<double> opt_z;
+    std::optional<std::string> opt_key_space;
+    if (!lua_isnoneornil(state, 4)) {
+        luaL_checktype(state, 4, LUA_TTABLE);
+        const int abs_idx = lua_absindex(state, 4);
+        check_allowed_opts_keys(state, abs_idx, "CanvasMarkOpts", {"space", "z", "key_space"});
+        read_opt_space_and_z(state, abs_idx, "CanvasMarkOpts", opt_space, opt_z);
+        read_opt_key_space_field(state, abs_idx, "key_space", "canvas CanvasMarkOpts.key_space", opt_key_space);
+    }
+
+    const UiCoordSpace space = resolve_effective_space(state, self, opt_space);
+    const auto [lx, ly] = map_point_to_local(state, self, space, x, y, opt_z.value_or(0.0), "canvas.mark");
+    register_mark_local_px(self, key, opt_key_space.value_or(std::string{}), lx, ly);
+    return 0;
+}
+
+UiDragOptions parse_drag_opts(lua_State* state, int idx) {
+    UiVm::Impl* self = UiVm::Impl::from_state(state);
+    UiDragOptions opts;
+    if (lua_isnoneornil(state, idx))
+        return opts;
+    luaL_checktype(state, idx, LUA_TTABLE);
+    const int abs_idx = lua_absindex(state, idx);
+    check_allowed_opts_keys(
+        state,
+        abs_idx,
+        "DragOpts",
+        {"space", "z", "axis", "path", "min_x", "max_x", "min_y", "max_y",
+         "snap_x", "snap_y", "snap_values", "radius", "button"});
+
+    lua_getfield(state, abs_idx, "button");
+    if (!lua_isnil(state, -1)) {
+        const std::string button(luaL_checkstring(state, -1));
+        if (button != "left" && button != "right")
+            luaL_error(state, "canvas DragOpts.button must be 'left' or 'right'");
+        opts.right_button = button == "right";
+    }
+    lua_pop(state, 1);
+
+    std::optional<double> opt_z;
+    read_opt_space_and_z(state, abs_idx, "DragOpts", opts.space, opt_z);
+    if (opt_z.has_value())
+        opts.z = *opt_z;
+
+    lua_pushstring(state, "axis");
+    lua_rawget(state, abs_idx);
+    if (!lua_isnil(state, -1)) {
+        if (lua_type(state, -1) != LUA_TSTRING) {
+            lua_pop(state, 1);
+            luaL_error(state, "canvas DragOpts.axis must be 'x' or 'y'");
+        }
+        std::size_t alen = 0;
+        const char* astr = lua_tolstring(state, -1, &alen);
+        const std::string axis_str(astr, alen);
+        lua_pop(state, 1);
+        if (axis_str == "x") {
+            opts.axis = UiDragAxis::X;
+        } else if (axis_str == "y") {
+            opts.axis = UiDragAxis::Y;
+        } else {
+            luaL_error(state, "unknown canvas DragOpts.axis '%s' (expected 'x' or 'y')", axis_str.c_str());
+        }
+    } else {
+        lua_pop(state, 1);
+    }
+
+    auto read_opt_double = [&](const char* key, std::optional<double>& target, bool must_be_pos, bool must_be_nonneg) {
+        lua_pushstring(state, key);
+        lua_rawget(state, abs_idx);
+        if (!lua_isnil(state, -1)) {
+            int isnum = 0;
+            const double v = lua_tonumberx(state, -1, &isnum);
+            lua_pop(state, 1);
+            if (!isnum || !std::isfinite(v) || (must_be_pos && v <= 0.0) || (must_be_nonneg && v < 0.0)) {
+                luaL_error(
+                    state,
+                    must_be_pos
+                        ? "canvas DragOpts.%s must be a finite positive number"
+                        : (must_be_nonneg
+                               ? "canvas DragOpts.%s must be a finite non-negative number"
+                               : "canvas DragOpts.%s must be a finite number"),
+                    key);
+            }
+            target = v;
+            return;
+        }
+        lua_pop(state, 1);
+    };
+
+    read_opt_double("min_x", opts.min_x, false, false);
+    read_opt_double("max_x", opts.max_x, false, false);
+    read_opt_double("min_y", opts.min_y, false, false);
+    read_opt_double("max_y", opts.max_y, false, false);
+    read_opt_double("snap_x", opts.snap_x, true, false);
+    read_opt_double("snap_y", opts.snap_y, true, false);
+    read_opt_double("radius", opts.radius, false, true);
+
+    lua_pushstring(state, "path");
+    lua_rawget(state, abs_idx);
+    if (!lua_isnil(state, -1)) {
+        if (!lua_istable(state, -1)) {
+            lua_pop(state, 1);
+            luaL_error(state, "canvas DragOpts.path must be an array of {x, y} points");
+        }
+        const int pidx = lua_absindex(state, -1);
+        const int pn = lua_objlen(state, pidx);
+        if (pn < 2) {
+            lua_pop(state, 1);
+            luaL_error(state, "canvas DragOpts.path must contain at least 2 {x, y} points");
+        }
+        opts.path.reserve(static_cast<std::size_t>(pn));
+        for (int i = 1; i <= pn; ++i) {
+            lua_rawgeti(state, pidx, i);
+            if (!lua_istable(state, -1)) {
+                lua_pop(state, 2);
+                luaL_error(state, "canvas DragOpts.path point %d must be a {x, y} table", i);
+            }
+            lua_rawgeti(state, -1, 1);
+            int isnum_x = 0;
+            const double px = lua_tonumberx(state, -1, &isnum_x);
+            lua_pop(state, 1);
+            lua_rawgeti(state, -1, 2);
+            int isnum_y = 0;
+            const double py = lua_tonumberx(state, -1, &isnum_y);
+            lua_pop(state, 1);
+            lua_pop(state, 1);
+            if (!isnum_x || !std::isfinite(px) || !isnum_y || !std::isfinite(py)) {
+                lua_pop(state, 1);
+                luaL_error(state, "canvas DragOpts.path point %d coordinates must be finite numbers", i);
+            }
+            opts.path.emplace_back(px, py);
+        }
+    }
+    lua_pop(state, 1);
+
+    lua_pushstring(state, "snap_values");
+    lua_rawget(state, abs_idx);
+    if (!lua_isnil(state, -1)) {
+        if (!lua_istable(state, -1)) {
+            lua_pop(state, 1);
+            luaL_error(state, "canvas DragOpts.snap_values must be an array of finite numbers");
+        }
+        const int sidx = lua_absindex(state, -1);
+        const int sn = lua_objlen(state, sidx);
+        if (sn < 0) {
+            lua_pop(state, 1);
+            luaL_error(state, "canvas DragOpts.snap_values exceeds maximum length");
+        }
+        opts.snap_values.reserve(static_cast<std::size_t>(sn));
+        for (int i = 1; i <= sn; ++i) {
+            lua_rawgeti(state, sidx, i);
+            int isnum = 0;
+            const double sv = lua_tonumberx(state, -1, &isnum);
+            lua_pop(state, 1);
+            if (!isnum || !std::isfinite(sv)) {
+                lua_pop(state, 1);
+                luaL_error(state, "canvas DragOpts.snap_values element %d must be a finite number", i);
+            }
+            opts.snap_values.push_back(sv);
+        }
+    }
+    lua_pop(state, 1);
+
+    return opts;
+}
+
+int l_canvas_drag(lua_State* state) {
+    UiVm::Impl* self = UiVm::Impl::from_state(state);
+    require_canvas_open(state, self, "canvas.drag");
+
+    std::size_t id_len = 0;
+    const char* id_raw = luaL_checklstring(state, 1, &id_len);
+    if (id_len == 0 || id_len > limits::kInputTextBytesMax)
+        luaL_error(state, "canvas.drag id must be a non-empty string within length limits");
+    const std::string_view id_sv(id_raw, id_len);
+
+    const double x = check_finite_number(state, 2, "canvas.drag x");
+    const double y = check_finite_number(state, 3, "canvas.drag y");
+    const UiDragOptions opts = parse_drag_opts(state, 4);
+
+    const UiCoordSpace space = resolve_effective_space(state, self, opts.space);
+    const std::string scope_key = self->draw.scope_key();
+    const UiGesturePointer ptr = self->active_backend->gesture_pointer();
+
+    auto compute_ptr_in_space = [&]() -> std::pair<double, double> {
+        if (!ptr.valid)
+            return {x, y};
+        if (space == UiCoordSpace::Pixels) {
+            const auto [lx, ly] = self->active_backend->canvas_to_local(ptr.screen_x, ptr.screen_y);
+            return {static_cast<double>(lx), static_cast<double>(ly)};
+        }
+        if (space == UiCoordSpace::Plot) {
+            return self->active_backend->local_pixels_to_plot(ptr.local_x, ptr.local_y);
+        }
+        const auto [wx, wy, wz] = self->active_backend->scene_pixels_to_world(ptr.local_x, ptr.local_y, opts.z);
+        (void)wz;
+        return {wx, wy};
+    };
+
+    const auto [ptr_space_x, ptr_space_y] = compute_ptr_in_space();
+    const auto [hlx, hly] = map_point_to_local(state, self, space, x, y, opts.z, "canvas.drag");
+    const auto [hsx, hsy] = self->active_backend->canvas_to_screen(hlx, hly);
+
+    const std::string live_hit = self->active_backend->canvas_hit();
+    bool id_hit = (!live_hit.empty() && live_hit == id_sv);
+    if (!id_hit && live_hit.empty() && !self->draw.hit().empty() &&
+        self->draw.hit() == id_sv) {
+        if (!self->draw.has_hit_position() || !ptr.valid) {
+            id_hit = true;
+        } else {
+            const float dxh = ptr.local_x - self->draw.hit_x();
+            const float dyh = ptr.local_y - self->draw.hit_y();
+            if (dxh * dxh + dyh * dyh <= 4.0f)
+                id_hit = true;
+        }
+    }
+
+    auto on_capture = [&](double* rx, double* ry) {
+        self->active_backend->suppress_surface_navigation();
+        const auto refreshed = compute_ptr_in_space();
+        if (rx) *rx = refreshed.first;
+        if (ry) *ry = refreshed.second;
+    };
+
+    const UiDragResult res = self->gestures.step_drag(
+        scope_key,
+        id_sv,
+        x,
+        y,
+        opts,
+        ptr,
+        ptr_space_x,
+        ptr_space_y,
+        hsx,
+        hsy,
+        id_hit,
+        on_capture);
+
+    if (res.suppress_navigation)
+        self->active_backend->suppress_surface_navigation();
+
+    lua_pushnumber(state, res.x);
+    lua_pushnumber(state, res.y);
+
+    lua_createtable(state, 0, 9);
+    lua_pushboolean(state, res.state.active ? 1 : 0);
+    lua_setfield(state, -2, "active");
+    lua_pushboolean(state, res.state.started ? 1 : 0);
+    lua_setfield(state, -2, "started");
+    lua_pushboolean(state, res.state.changed ? 1 : 0);
+    lua_setfield(state, -2, "changed");
+    lua_pushboolean(state, res.state.released ? 1 : 0);
+    lua_setfield(state, -2, "released");
+    lua_pushboolean(state, res.state.cancelled ? 1 : 0);
+    lua_setfield(state, -2, "cancelled");
+    lua_pushboolean(state, res.state.hovered ? 1 : 0);
+    lua_setfield(state, -2, "hovered");
+    lua_pushnumber(state, res.state.dx);
+    lua_setfield(state, -2, "dx");
+    lua_pushnumber(state, res.state.dy);
+    lua_setfield(state, -2, "dy");
+    if (res.state.t.has_value()) {
+        lua_pushnumber(state, *res.state.t);
+        lua_setfield(state, -2, "t");
+    }
+    lua_setreadonly(state, -1, 1);
+    return 3;
+}
+
+UiRegionOptions parse_region_opts(
+    lua_State* state,
+    UiVm::Impl* self,
+    int idx,
+    const char* opts_name) {
+    UiRegionOptions opts;
+    if (lua_isnoneornil(state, idx))
+        return opts;
+    luaL_checktype(state, idx, LUA_TTABLE);
+    const int abs_idx = lua_absindex(state, idx);
+    check_allowed_opts_keys(
+        state,
+        abs_idx,
+        opts_name,
+        {"space", "z", "key_space", "draw", "clear_on_click", "marks"});
+
+    std::optional<double> opt_z;
+    read_opt_space_and_z(state, abs_idx, opts_name, opts.space, opt_z);
+    if (opt_z.has_value())
+        opts.z = *opt_z;
+
+    const std::string key_space_what = std::string("canvas ") + opts_name + ".key_space";
+    read_opt_key_space_field(state, abs_idx, "key_space", key_space_what.c_str(), opts.key_space);
+    if (opts.key_space.has_value())
+        opts.key_space = self->resolve_key_space(*opts.key_space, "default");
+
+    auto read_opt_bool = [&](const char* key, bool& target) {
+        lua_pushstring(state, key);
+        lua_rawget(state, abs_idx);
+        if (!lua_isnil(state, -1)) {
+            if (lua_type(state, -1) != LUA_TBOOLEAN) {
+                lua_pop(state, 1);
+                luaL_error(state, "canvas %s.%s must be a boolean", opts_name, key);
+            }
+            target = (lua_toboolean(state, -1) != 0);
+        }
+        lua_pop(state, 1);
+    };
+
+    read_opt_bool("draw", opts.draw);
+    read_opt_bool("clear_on_click", opts.clear_on_click);
+
+    lua_pushstring(state, "marks");
+    lua_rawget(state, abs_idx);
+    if (!lua_isnil(state, -1)) {
+        if (!lua_istable(state, -1)) {
+            lua_pop(state, 1);
+            luaL_error(state, "canvas %s.marks must be an array of { key, x, y } tables", opts_name);
+        }
+        const int midx = lua_absindex(state, -1);
+        const int mn = lua_objlen(state, midx);
+        if (mn < 0 || static_cast<std::size_t>(mn) > limits::kCanvasPrimitivesMax) {
+            lua_pop(state, 1);
+            luaL_error(state, "canvas %s.marks exceeds maximum mark count", opts_name);
+        }
+        const UiCoordSpace space = resolve_effective_space(state, self, opts.space);
+        opts.has_explicit_marks = true;
+        opts.explicit_marks.reserve(static_cast<std::size_t>(mn));
+        for (int i = 1; i <= mn; ++i) {
+            lua_rawgeti(state, midx, i);
+            if (!lua_istable(state, -1)) {
+                lua_pop(state, 2);
+                luaL_error(state, "canvas %s.marks[%d] must be a table", opts_name, i);
+            }
+            const int item_idx = lua_absindex(state, -1);
+            lua_pushstring(state, "key");
+            lua_rawget(state, item_idx);
+            if (lua_isnil(state, -1)) {
+                lua_pop(state, 3);
+                luaL_error(state, "canvas %s.marks[%d] requires 'key'", opts_name, i);
+            }
+            const UiMarkKey mk = check_mark_key_at(state, -1, "gesture mark key");
+            lua_pop(state, 1);
+
+            lua_pushstring(state, "x");
+            lua_rawget(state, item_idx);
+            int isnum_x = 0;
+            const double mx = lua_tonumberx(state, -1, &isnum_x);
+            lua_pop(state, 1);
+
+            lua_pushstring(state, "y");
+            lua_rawget(state, item_idx);
+            int isnum_y = 0;
+            const double my = lua_tonumberx(state, -1, &isnum_y);
+            lua_pop(state, 1);
+
+            if (!isnum_x || !std::isfinite(mx) || !isnum_y || !std::isfinite(my)) {
+                lua_pop(state, 2);
+                luaL_error(state, "canvas %s.marks[%d] x and y must be finite numbers", opts_name, i);
+            }
+
+            double mz = opts.z;
+            lua_pushstring(state, "z");
+            lua_rawget(state, item_idx);
+            if (!lua_isnil(state, -1)) {
+                int isnum_z = 0;
+                mz = lua_tonumberx(state, -1, &isnum_z);
+                lua_pop(state, 1);
+                if (!isnum_z || !std::isfinite(mz)) {
+                    lua_pop(state, 2);
+                    luaL_error(state, "canvas %s.marks[%d].z must be a finite number", opts_name, i);
+                }
+            } else {
+                lua_pop(state, 1);
+            }
+
+            std::optional<std::string> mspace;
+            read_opt_key_space_field(state, item_idx, "key_space", "gesture mark key_space", mspace);
+            lua_pop(state, 1);
+
+            const auto [lx, ly] = map_point_to_local(state, self, space, mx, my, mz, "gesture mark");
+            const auto [spx, spy] = self->active_backend->canvas_to_surface_pixels(lx, ly);
+            UiRegisteredMark rm;
+            rm.key = mk;
+            rm.px = spx;
+            rm.py = spy;
+            if (mspace.has_value())
+                rm.key_space = self->resolve_key_space(*mspace, "default");
+            else
+                rm.key_space = opts.key_space.value_or("default");
+            opts.explicit_marks.push_back(std::move(rm));
+        }
+    }
+    lua_pop(state, 1);
+
+    return opts;
+}
+
+int push_region_result(lua_State* state, UiVm::Impl* self, UiRegionResult& res, bool is_lasso) {
+    self->guard.consume_elements(state, res.keys.size() + (is_lasso ? 2 * res.state.points.size() : 0), "gesture result elements");
+    if (self->draw.plot_open() && (res.state.has_selection || res.state.active)) {
+        const auto [px0, py0] = self->active_backend->local_pixels_to_plot(res.state.x0, res.state.y0);
+        const auto [px1, py1] = self->active_backend->local_pixels_to_plot(res.state.x1, res.state.y1);
+        res.state.plot_bounds = UiRegionBounds{
+            std::min(px0, px1),
+            std::min(py0, py1),
+            std::max(px0, px1),
+            std::max(py0, py1)};
+    }
+
+    lua_createtable(state, static_cast<int>(res.keys.size()), 0);
+    for (std::size_t i = 0; i < res.keys.size(); ++i) {
+        push_mark_key(state, res.keys[i]);
+        lua_rawseti(state, -2, static_cast<int>(i) + 1);
+    }
+    lua_setreadonly(state, -1, 1);
+
+    lua_createtable(state, 0, is_lasso ? 13 : 12);
+    lua_pushboolean(state, res.state.active ? 1 : 0);
+    lua_setfield(state, -2, "active");
+    lua_pushboolean(state, res.state.started ? 1 : 0);
+    lua_setfield(state, -2, "started");
+    lua_pushboolean(state, res.state.changed ? 1 : 0);
+    lua_setfield(state, -2, "changed");
+    lua_pushboolean(state, res.state.released ? 1 : 0);
+    lua_setfield(state, -2, "released");
+    lua_pushboolean(state, res.state.cancelled ? 1 : 0);
+    lua_setfield(state, -2, "cancelled");
+    lua_pushboolean(state, res.state.cleared ? 1 : 0);
+    lua_setfield(state, -2, "cleared");
+    lua_pushboolean(state, res.state.has_selection ? 1 : 0);
+    lua_setfield(state, -2, "has_selection");
+    lua_pushnumber(state, static_cast<double>(res.state.x0));
+    lua_setfield(state, -2, "x0");
+    lua_pushnumber(state, static_cast<double>(res.state.y0));
+    lua_setfield(state, -2, "y0");
+    lua_pushnumber(state, static_cast<double>(res.state.x1));
+    lua_setfield(state, -2, "x1");
+    lua_pushnumber(state, static_cast<double>(res.state.y1));
+    lua_setfield(state, -2, "y1");
+    if (res.state.plot_bounds.has_value()) {
+        lua_createtable(state, 0, 4);
+        lua_pushnumber(state, res.state.plot_bounds->x0);
+        lua_setfield(state, -2, "x0");
+        lua_pushnumber(state, res.state.plot_bounds->y0);
+        lua_setfield(state, -2, "y0");
+        lua_pushnumber(state, res.state.plot_bounds->x1);
+        lua_setfield(state, -2, "x1");
+        lua_pushnumber(state, res.state.plot_bounds->y1);
+        lua_setfield(state, -2, "y1");
+        lua_setreadonly(state, -1, 1);
+        lua_setfield(state, -2, "plot_bounds");
+    }
+    if (is_lasso) {
+        lua_createtable(state, static_cast<int>(res.state.points.size()), 0);
+        for (std::size_t i = 0; i < res.state.points.size(); ++i) {
+            lua_createtable(state, 2, 0);
+            lua_pushnumber(state, static_cast<double>(res.state.points[i].first));
+            lua_rawseti(state, -2, 1);
+            lua_pushnumber(state, static_cast<double>(res.state.points[i].second));
+            lua_rawseti(state, -2, 2);
+            lua_setreadonly(state, -1, 1);
+            lua_rawseti(state, -2, static_cast<int>(i) + 1);
+        }
+        lua_setreadonly(state, -1, 1);
+        lua_setfield(state, -2, "points");
+    }
+    lua_setreadonly(state, -1, 1);
+    return 2;
+}
+
+int l_canvas_brush(lua_State* state) {
+    UiVm::Impl* self = UiVm::Impl::from_state(state);
+    require_canvas_open(state, self, "canvas.brush");
+
+    std::size_t id_len = 0;
+    const char* id_raw = luaL_checklstring(state, 1, &id_len);
+    if (id_len == 0 || id_len > limits::kInputTextBytesMax)
+        luaL_error(state, "canvas.brush id must be a non-empty string within length limits");
+
+    const UiRegionOptions opts = parse_region_opts(state, self, 2, "BrushOpts");
+    const std::string scope_key = self->draw.scope_key();
+    const UiGesturePointer ptr = self->active_backend->gesture_pointer();
+
+    UiRegionResult res = self->gestures.step_brush(
+        scope_key,
+        std::string_view(id_raw, id_len),
+        opts,
+        ptr,
+        self->draw.scene_open());
+
+    if (res.suppress_navigation)
+        self->active_backend->suppress_surface_navigation();
+    if (res.scene_gesture.has_value())
+        self->active_backend->stage_scene_region_gesture(*res.scene_gesture);
+    if (opts.draw && (res.state.active || res.state.has_selection))
+        draw_brush_overlay(self, res.state.x0, res.state.y0, res.state.x1, res.state.y1);
+
+    return push_region_result(state, self, res, /*is_lasso=*/false);
+}
+
+int l_canvas_lasso(lua_State* state) {
+    UiVm::Impl* self = UiVm::Impl::from_state(state);
+    require_canvas_open(state, self, "canvas.lasso");
+
+    std::size_t id_len = 0;
+    const char* id_raw = luaL_checklstring(state, 1, &id_len);
+    if (id_len == 0 || id_len > limits::kInputTextBytesMax)
+        luaL_error(state, "canvas.lasso id must be a non-empty string within length limits");
+
+    const UiRegionOptions opts = parse_region_opts(state, self, 2, "LassoOpts");
+    const std::string scope_key = self->draw.scope_key();
+    const UiGesturePointer ptr = self->active_backend->gesture_pointer();
+
+    UiRegionResult res = self->gestures.step_lasso(
+        scope_key,
+        std::string_view(id_raw, id_len),
+        opts,
+        ptr,
+        self->draw.scene_open());
+
+    if (res.suppress_navigation)
+        self->active_backend->suppress_surface_navigation();
+    if (res.scene_gesture.has_value())
+        self->active_backend->stage_scene_region_gesture(*res.scene_gesture);
+    if (opts.draw && (res.state.active || res.state.has_selection))
+        draw_lasso_overlay(self, res.state.points);
+
+    return push_region_result(state, self, res, /*is_lasso=*/true);
+}
+
+int l_canvas_mark(lua_State* state) {
+    if (lua_gettop(state) < 5)
+        return l_canvas_mark_center(state);
+    UiVm::Impl* self = UiVm::Impl::from_state(state);
+    require_canvas_draw(state, self);
+
+    const double x = check_finite_number(state, 1, "canvas mark x");
+    const double y = check_finite_number(state, 2, "canvas mark y");
+    const double w = check_finite_number(state, 3, "canvas mark w");
+    const double h = check_finite_number(state, 4, "canvas mark h");
+    luaL_checktype(state, 5, LUA_TTABLE);
+    const int abs_idx = lua_absindex(state, 5);
+    check_allowed_opts_keys(
+        state,
+        abs_idx,
+        "CanvasMarkOpts",
+        {"key", "key_space", "id", "hit_padding", "space", "z", "auto_highlight", "selectable"});
+
+    UiCanvasMarkOptions opts;
+    std::optional<UiPickKey> key_opt;
+    read_opt_mark_fields(
+        state, self, abs_idx, "CanvasMarkOpts",
+        key_opt, opts.key_space, opts.auto_highlight, opts.selectable);
+    if (!key_opt.has_value())
+        luaL_error(state, "canvas.mark requires 'key'");
+    opts.key = std::move(*key_opt);
+
+    lua_pushstring(state, "id");
+    lua_rawget(state, abs_idx);
+    if (!lua_isnil(state, -1)) {
+        if (lua_type(state, -1) != LUA_TSTRING) {
+            lua_pop(state, 1);
+            luaL_error(state, "canvas CanvasMarkOpts.id must be a string");
+        }
+        std::size_t slen = 0;
+        const char* s = lua_tolstring(state, -1, &slen);
+        opts.id.assign(s, slen);
+    }
+    lua_pop(state, 1);
+
+    lua_pushstring(state, "hit_padding");
+    lua_rawget(state, abs_idx);
+    if (!lua_isnil(state, -1)) {
+        int isnum = 0;
+        const double v = lua_tonumberx(state, -1, &isnum);
+        lua_pop(state, 1);
+        if (!isnum || !is_finite_float_double(v) || v < 0.0)
+            luaL_error(state, "canvas CanvasMarkOpts.hit_padding must be a finite non-negative number in 32-bit float range");
+        opts.hit_padding = static_cast<float>(v);
+    } else {
+        lua_pop(state, 1);
+    }
+
+    read_opt_space_and_z(state, abs_idx, "CanvasMarkOpts", opts.space, opts.z);
+
+    const UiCoordSpace space = resolve_effective_space(state, self, opts.space);
+    float rx = 0.0f;
+    float ry = 0.0f;
+    float rw = 0.0f;
+    float rh = 0.0f;
+    if (space == UiCoordSpace::Pixels) {
+        if (!is_finite_float_double(x) || !is_finite_float_double(y) ||
+            !is_finite_float_double(w) || !is_finite_float_double(h)) {
+            luaL_error(state, "canvas mark coordinates must be finite numbers in 32-bit float range");
+        }
+        rx = static_cast<float>(x);
+        ry = static_cast<float>(y);
+        rw = static_cast<float>(w);
+        rh = static_cast<float>(h);
+    } else {
+        const double z = opts.z.value_or(0.0);
+        const auto [p0x, p0y] = map_point_to_local(state, self, space, x, y, z, "canvas mark p0");
+        const auto [p1x, p1y] = map_point_to_local(state, self, space, x + w, y + h, z, "canvas mark p1");
+        rx = std::min(p0x, p1x);
+        ry = std::min(p0y, p1y);
+        rw = std::fabs(p1x - p0x);
+        rh = std::fabs(p1y - p0y);
+    }
+
+    std::string err;
+    const bool hit = self->active_backend->canvas_mark(rx, ry, rw, rh, opts, &err);
+    check_canvas_backend_ok(state, err.empty(), err, "canvas.mark failed");
+    register_mark_local_px(self, opts.key, opts.key_space, rx + 0.5f * rw, ry + 0.5f * rh);
+    self->ingest_backend_mark_pick(opts.selectable);
+    lua_pushboolean(state, hit ? 1 : 0);
+    return 1;
+}
+
+}  // namespace
+
+void register_canvas_library(lua_State* L) {
+    static const luaL_Reg kCanvasFuncs[] = {
+        {"begin", &l_canvas_begin},
+        {"finish", &l_canvas_finish},
+        {"hit", &l_canvas_hit},
+        {"reserve", &l_canvas_reserve},
+        {"input", &l_canvas_input},
+        {"local_pointer", &l_canvas_local_pointer},
+        {"set_space", &l_canvas_set_space},
+        {"get_space", &l_canvas_get_space},
+        {"with_space", &l_canvas_with_space},
+        {"push_transform", &l_canvas_push_transform},
+        {"pop_transform", &l_canvas_pop_transform},
+        {"reset_transform", &l_canvas_reset_transform},
+        {"translate", &l_canvas_translate},
+        {"rotate", &l_canvas_rotate},
+        {"scale", &l_canvas_scale},
+        {"to_local", &l_canvas_to_local},
+        {"to_screen", &l_canvas_to_screen},
+        {"begin_path", &l_canvas_begin_path},
+        {"move_to", &l_canvas_move_to},
+        {"line_to", &l_canvas_line_to},
+        {"quad_to", &l_canvas_quad_to},
+        {"cubic_to", &l_canvas_cubic_to},
+        {"arc", &l_canvas_arc},
+        {"close_path", &l_canvas_close_path},
+        {"fill", &l_canvas_fill},
+        {"stroke", &l_canvas_stroke},
+        {"polygon", &l_canvas_polygon},
+        {"polyline", &l_canvas_polyline},
+        {"line", &l_canvas_line},
+        {"bezier_cubic", &l_canvas_bezier_cubic},
+        {"bezier_quad", &l_canvas_bezier_quad},
+        {"rect", &l_canvas_rect},
+        {"rect_filled", &l_canvas_rect_filled},
+        {"rounded_rect", &l_canvas_rounded_rect},
+        {"rounded_rect_filled", &l_canvas_rounded_rect_filled},
+        {"circle", &l_canvas_circle},
+        {"circle_filled", &l_canvas_circle_filled},
+        {"ellipse", &l_canvas_ellipse},
+        {"ellipse_filled", &l_canvas_ellipse_filled},
+        {"text", &l_canvas_text},
+        {"text_size", &l_canvas_text_size},
+        {"image", &l_canvas_image},
+        {"drag", &l_canvas_drag},
+        {"brush", &l_canvas_brush},
+        {"lasso", &l_canvas_lasso},
+        {"mark", &l_canvas_mark},
+        {nullptr, nullptr},
+    };
+    register_table_funcs(L, "canvas", kCanvasFuncs);
+}
+
+}  // namespace caliper_ui

@@ -24,6 +24,7 @@
 #include <chrono>
 #include <cmath>
 #include <cstring>
+#include <regex>
 #include <string>
 #include <thread>
 #include <tuple>
@@ -492,18 +493,38 @@ TEST_CASE("each derive pass binds only what its entry point uses: eleven storage
     Piece missing = wide_piece(f, false);
     missing.passes[1].entry = "c";
     CHECK(refused(f.rt, missing) == "program.entry_stage");
-    // var<workgroup>: the dispatch gives it no memory, thus it is refused.
-    Piece shared = f.piece(R"(var<workgroup> part: array<f32, 64>;
+}
+
+TEST_CASE("a derive pass keeps the values of its workgroup memory after a barrier") {
+    Fixture f;
+    if (f.device == nil) CALIPER_SKIP_NO_GPU("no Metal device");
+    // 4,096 values take the 16,384 bytes that one pass can use.
+    const std::string source = R"(var<workgroup> part: array<f32, 4096>;
 @compute @workgroup_size(64)
 fn run(@builtin(local_invocation_index) i: u32) {
-    part[i] = attn0[i];
+    part[4032u + i] = attn0[i];
     workgroupBarrier();
-    a[i] = part[63u - i];
+    a[i] = part[4095u - i];
 }
-)");
-    shared.buffer("a", "f32", 64);
-    shared.pass("run", 1, {"a"});
-    CHECK(refused(f.rt, shared) == "program.workgroup_memory");
+)";
+    Piece p = f.piece(source);
+    p.buffer("a", "f32", 64);
+    p.pass("run", 1, {"a"});
+    const caliper_producer_derive_desc d = p.desc();
+    uint32_t prog = 0;
+    caliper_producer_error e{};
+    if (!compile_or_skip(f.rt, d, &prog, &e)) { caliper_producer_error_free(&e); return; }
+    caliper_producer_frame frame{1, 0.0, 1};
+    REQUIRE(caliper_producer_run(f.rt, &prog, 1, &frame, nullptr, &e) == CALIPER_PRODUCER_OK);
+    caliper_producer_output out{};
+    std::vector<float> a = read<float>(f.rt, prog, "a", &out);
+    std::reverse(a.begin(), a.end());
+    const float* w = static_cast<const float*>([f.tensor contents]);
+    CHECK(a == std::vector<float>(w, w + 64));
+    caliper_producer_error_free(&e);
+
+    p.wgsl = std::regex_replace(source, std::regex("4096"), "4097");
+    CHECK(refused(f.rt, p) == "program.over_web_limits");
 }
 
 TEST_CASE("an optional tensor input left unbound reads as an empty array with the shape (0, 0, 0, 0)") {

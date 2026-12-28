@@ -43,7 +43,7 @@ When a network subscription or local shared-memory snapshot needs host bytes fro
 
 ## Linux CUDA Snapshots
 
-Use the [LibTorch adapter](torch-calls.md) with a [local session](live-streaming.md#local-shared-memory). On Linux, the sender checks both CUDA pageable memory attributes on the tensor device. The GPU must support pageable memory access through host page tables. Keep the discovery file enabled. A CUDA reader checks that file against the live producer. A token alone permits CPU access.
+Use the [LibTorch adapter](torch-calls.md) with a [local session](live-streaming.md#local-shared-memory). On Linux, the sender checks both CUDA pageable memory attributes on the tensor device. The GPU must support pageable memory access through host page tables.
 
 The POSIX client reserves space before it maps a segment. The CPU touches each data page once. LibTorch imports the payload, labels and statistics as CUDA tensors through DLPack. These tensors use the mapped addresses directly. The model keeps its own storage. A GPU copy into a snapshot slot can appear as a transfer to pageable memory in a trace.
 
@@ -51,17 +51,19 @@ Use plain heatmaps or named tiles that fit the data view budget. For example, th
 
 Images, indexing, reductions, adaptive pooling and histograms with one fixed bound use a transform in host memory. A series uses the single CPU ring. A CUDA series value requires a host copy. GPU programs and the embedded display have separate paths.
 
-A copy to host memory applies without a local session, on a device without either attribute and in a session without a discovery file. The caller thread makes that copy, as on other platforms. A busy ring skips the CUDA snapshot and starts no GPU work. If the session has a network transport, that call copies the tensor on the caller thread for its network data. A raw CUDA pointer supplies no stream information. Generic views and older LibTorch versions without the capture query use the existing host callback.
+A copy to host memory applies without a local session and on a device without either attribute. The caller thread makes that copy, as on other platforms. A busy ring skips the CUDA snapshot and starts no GPU work. If the session has a network transport, that call copies the tensor on the caller thread for its network data. A raw CUDA pointer supplies no stream information. Generic views and older LibTorch versions without the capture query use the existing host callback.
 
 ## LibTorch Conversion
 
 The header-only adapter `<caliper/torch.hpp>` provides `caliper::from_torch(const torch::Tensor&)`. It detaches the tensor, maps native dtypes directly, and casts unsupported dtypes (`float64` to `F32`, `bool` to `U8`, other integers to `I32`).
 
+<!-- BEGIN checked registry devices torch -->
 | Input Device | Copy at Conversion | Ownership and Host Copy |
 |---|---|---|
-| CPU | Zero bytes | Wraps `data_ptr()` and retains a `std::shared_ptr<torch::Tensor>` owner |
-| MPS (Apple Metal) | Zero bytes for a contiguous tensor with a directly supported dtype | Wraps `storage().data()` as `MTLBuffer` with byte offset `storage_offset() * dtype_size(dt)` and attaches lazy `to_cpu` |
-| CUDA | Zero host bytes | Retains the device tensor for direct Linux snapshots and provides lazy host access |
+| `cpu` | Zero bytes | Wraps `data_ptr()` and retains a `std::shared_ptr<torch::Tensor>` owner |
+| `cuda` | Zero host bytes | Retains the device tensor for direct Linux snapshots and provides lazy host access |
+| `mps` | Zero bytes for a contiguous tensor with a directly supported dtype | Wraps `storage().data()` as an Apple Metal `MTLBuffer` with byte offset `storage_offset() * dtype_size(dt)` and attaches lazy `to_cpu` |
+<!-- END checked registry devices torch -->
 
 For non-contiguous MPS tensors, `from_torch()` calls `.contiguous()` once on the GPU before it reads `storage().data()`. It never calls `.cpu()` or `.item()` during conversion.
 

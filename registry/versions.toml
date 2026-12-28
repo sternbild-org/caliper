@@ -1,4 +1,4 @@
-# Canonical registry of Caliper version numbers and protocol epochs.
+# Registry file of the Caliper version numbers and protocol epochs.
 # tools/registry/registry.py generates cmake/caliper_versions.gen.cmake,
 # src/protocol/caliper_versions.gen.h, sdk/python/caliper/_versions_gen.py,
 # sdk/js/versions.gen.ts, the table in
@@ -13,6 +13,9 @@ summary = "Semantic version of the Caliper release. The start screen, the app bu
 source = "registry/versions.toml generates CALIPER_VERSION_PRODUCT in src/protocol/caliper_versions.gen.h for the start screen and the live connection hello, and in cmake/caliper_versions.gen.cmake for the CFBundleShortVersionString and CFBundleVersion of Caliper.app."
 status = "active"
 copies = [
+    # The private Caliper JS package and its npm workspace lock entry track the product release.
+    { file = "sdk/js/package.json", pattern = '^  "version": "(?P<value>[^"]+)",$' },
+    { file = "package-lock.json", pattern = '^    "sdk/js": \{\s+"name": "[^"]+",\s+"version": "(?P<value>[^"]+)",$' },
     { file = "docs/index.md", pattern = '^This repository builds Caliper `(?P<value>[0-9]+\.[0-9]+\.[0-9]+)`\.' },
     { file = "docs/agents/http-api.md", pattern = '"version":"(?P<value>[0-9]+\.[0-9]+\.[0-9]+)"\}' },
     { file = "docs/reference/instrument-commands.md", pattern = '^version (?P<value>[0-9]+\.[0-9]+\.[0-9]+)$' },

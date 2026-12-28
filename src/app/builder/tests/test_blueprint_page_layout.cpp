@@ -11,6 +11,7 @@
 #include "app/builder/open_work.h"
 #include "app/builder/save_prompt.h"
 #include "app/builder/tests/runs_pane_fake_runner.h"
+#include "../../../../tests/support/attached_run.h"
 #include "runtime/instrument_host/instrument_loader.h"
 #include "app/pages/instrument_page.h"
 #include "runtime/live/live_attach.h"
@@ -45,6 +46,7 @@
 #include <set>
 #include <sstream>
 #include <thread>
+#include <utility>
 #include <vector>
 
 // BlueprintPage::draw_bars() asks for the items that every page shares (normally from landing_screen.cpp).
@@ -56,6 +58,7 @@ bool LandingScreen::item_rect(const std::string&, float[4]) const {
 }
 
 using namespace caliper_host;
+using caliper_test::AttachedRun;
 
 namespace {
 
@@ -159,6 +162,10 @@ struct PageSession {
         frames_until([&] { return result.wait_for(std::chrono::seconds(0)) == std::future_status::ready; });
         return result.get();
     }
+    void finish_list() {
+        app.session()->queue().drain();
+        finish_jobs();
+    }
     void scan(const std::function<void()>& sequence) {
         auto& session = *app.session();
         finish_jobs();
@@ -199,15 +206,6 @@ void write_instrument(const std::filesystem::path& ws, const std::string& id, co
         << "caliper_blueprint = 4\n[instrument]\ntitle = '" << title << "'\n";
 }
 
-struct AttachedRun final : caliper_builder::RunControl {
-    caliper_builder::RunState st;
-    AttachedRun() { st.attached = true; }
-    caliper_builder::RunState state() override { return st; }
-    caliper_builder::Error set_param(const std::string&, const nlohmann::json&) override { return {}; }
-    caliper_builder::Error run_action(const std::string&) override { return {}; }
-    caliper_builder::Error pause(caliper_builder::RunPauseOp, std::int64_t) override { return {}; }
-};
-
 void write_live_panel(const std::filesystem::path& ws, const std::string& id) {
     write_instrument(ws, "board", "Board");
     std::ofstream(ws / "instruments/board/board.blueprint.toml", std::ios::app)
@@ -234,7 +232,8 @@ TEST_CASE("blueprint page: a window open records the saved instrument and tells 
     watch.name = "events.wait";
     watch.origin = cb::CommandOrigin::api;
     watch.connection = "observer";
-    watch.args = {{"cursor", session.events().latest()}, {"kinds", {"blueprint"}}, {"follow", true}};
+    watch.args = {{"cursor", session.events().latest()}, {"session", session.events().session()},
+                  {"kinds", {"blueprint"}}, {"follow", true}};
     fixture.open("meter");
     auto read = session.queue().submit(std::move(watch));
     session.queue().drain();  // A frame has a time budget, and it can end before it reaches this command.
@@ -927,19 +926,25 @@ TEST_CASE("press driver: each kind of open work of the app holds the step") {
     }
     SUBCASE("the command script") {
         const auto script = ws / "script.jsonl";
-        std::ofstream(script) << R"({"name":"blueprint.get","args":{}})" << "\n";
+        // The capture stays in the queue until the test answers it. Thus the script is open work when it sends the
+        // command before the queue work of the first frame, and also when it sends the command after that work.
+        std::ofstream(script) << R"({"name":"capture.frame","args":{}})" << "\n";
         AppSession::Options options;
         options.workspace = std::filesystem::canonical(ws).string();
         options.script = script.string();
         options.results = (ws / "results.jsonl").string();
         AppSession::Hooks hooks;
         hooks.run_job = [](const std::string&, std::function<void()> work) { work(); return std::string(); };
+        hooks.request_capture = [](auto) {};
         test.app.start(options, std::move(hooks));
         test.app.ensure_open();
         test.app.frame();
         test.app.session()->queue().wait_for_work();
         holds(caliper_host::open_work(test.app, tray, nullptr, nullptr, {}), "a queued command, the command script");
-        while (test.app.script_running()) test.app.frame();
+        while (test.app.script_running()) {
+            test.app.frame();
+            test.app.capture_failed("The test has no renderer.");
+        }
     }
     SUBCASE("the layout of the blueprint page") {
         PageSession fixture(ws);
@@ -1303,76 +1308,6 @@ TEST_CASE("run status: the published frame gives how the run of the runner's lis
     CHECK(load.run_failed());
 }
 
-TEST_CASE("run status: a loading card states the step of the run bar") {
-    // The data of steps 56 to 64 arrived after the last control report (#445).
-    AttachedRun run;
-    run.st.state = "running";
-    run.st.step = 55;
-    caliper_builder::RunReadout readout;
-    readout.state = "running";
-    readout.step = 64;
-    const caliper::LoadStage waiting{caliper::LoadStageId::sources, "Receiving sources", caliper::LoadUnits{0, 4}};
-    std::optional<caliper_builder::RunReadout> published;
-    const auto detail = [&] {
-        LoadingRun frame(&run, {}, {}, readout);
-        frame.show_step_of(published);
-        CHECK(LoadingRun::readout()->step == LoadingRun::step());
-        ProjectLoading load;
-        return load.report(waiting, {/*session=*/true}).detail;
-    };
-    CHECK(detail() == "Receiving sources, 0 of 4, now at step 64");
-    // More data came before the frame was published.
-    published = readout;
-    published->step = 65;
-    CHECK(detail() == "Receiving sources, 0 of 4, now at step 65");
-    published.reset();
-    run.st.state = "stepping";
-    run.st.steps_left = 15;
-    CHECK(detail() == "Waiting for step 70, now at step 64");
-}
-
-TEST_CASE("run status: the rate counts the arrivals of a run that makes steps") {
-    using namespace std::chrono_literals;
-    StepRate rate;
-    // 0 stands for no value, because each rate of a run that steps is larger.
-    const auto at = [&](std::chrono::milliseconds time, std::optional<std::int64_t> step, bool stepping = true) {
-        return rate.update(stepping, step, StepRate::Clock::time_point(time)).value_or(0.0);
-    };
-    CHECK(at(0ms, 100) == 0.0);
-    CHECK(at(50ms, 102) == doctest::Approx(40.0));
-    CHECK(at(1s, 102) == doctest::Approx(40.0));   // a frame without a new step
-    // The time of a pause is no part of the rate, and the step at the pause is no arrival after it.
-    CHECK(at(2s, 103, false) == 0.0);
-    CHECK(at(60s, 103) == 0.0);
-    CHECK(at(61s, 104) == 0.0);
-    CHECK(at(62s, 106) == doctest::Approx(2.0));
-    // Another run starts again, and so does a new attachment.
-    CHECK(at(63s, 1) == 0.0);
-    CHECK(at(64s, 6) == doctest::Approx(5.0));
-    CHECK(at(65s, std::nullopt, false) == 0.0);
-    CHECK(at(66s, 7) == 0.0);
-    // A run that changes its rate shows the new one after the old arrivals are gone.
-    for (int i = 1; i <= 40; ++i) at(66s + i * 100ms, 7 + i);
-    CHECK(at(66s + 41 * 100ms, 48) == doctest::Approx(10.0));
-}
-
-TEST_CASE("run status: a panel without data waits for no run after the frame says that the run ended") {
-    AttachedRun run;
-    run.st.state = "running";   // the last state that the script sent
-    const caliper_live::Attachment attachment;
-    {
-        LoadingRun frame(&run, attachment, true, false);
-        CHECK(LoadingRun::phase() == caliper::RunPhase::live);
-    }
-    LoadingRun frame(&run, attachment, true, false, "failed", "No data folder.");
-    CHECK(LoadingRun::phase() == caliper::RunPhase::ended);
-    // The browser page reads the same end from the readout of the snapshot.
-    const std::optional<caliper_builder::RunReadout> published = *LoadingRun::readout();
-    LoadingRun page(&run, {}, {}, published);
-    CHECK(LoadingRun::phase() == caliper::RunPhase::ended);
-    CHECK(LoadingRun::failure().empty());
-}
-
 TEST_CASE("pen driver: a step after the capture does not act in a captured frame") {
     HeadlessPageUi ui;
     PageSession fixture(blueprint_test::fresh_dir("pen-off"));
@@ -1517,6 +1452,229 @@ TEST_CASE("press driver: the save publishes the tab before the dialog releases t
     CHECK_MESSAGE(driver.error().empty(), driver.error());
     CHECK(home);
     CHECK(driver.take_log() == std::vector<std::string>{"pressed page:home"});
+}
+
+namespace {
+
+// A dialog of InstrumentActions over the real queue. The worker reads the list of instruments for the dialog, thus a
+// held lock of the workspace holds that list.
+struct FileDialog {
+    std::filesystem::path ws;
+    HeadlessPageUi ui;
+    PageSession fixture;
+    SavePrompt prompt;
+    std::function<void()> menu;   // drawn before the dialog, as a page draws its menus
+
+    explicit FileDialog(const std::string& name) : ws(folder(name)), fixture(ws) { new_instrument("Run 42"); }
+    static std::filesystem::path folder(const std::string& name) {
+        const auto ws = blueprint_test::fresh_dir(name);
+        write_instrument(ws, "meter", "Meter");
+        write_instrument(ws, "board", "Board");
+        return ws;
+    }
+    AppSession& app() { return fixture.app; }
+    void new_instrument(const std::string& title) {
+        REQUIRE(fixture.page.request_new(app(), title));
+        fixture.frames_until([&] { return fixture.page.request_answered(nullptr); });
+        REQUIRE(fixture.page.take_new());
+        fixture.page.enter(app());
+    }
+    void draw() {
+        ui.frame(app(), [&] {
+            if (menu) menu();
+            prompt.instruments.draw(app());
+        });
+    }
+    void key(ImGuiKey key) { ui.key(key, [&] { draw(); }); }
+    void type(const char* text) {
+        ImGui::GetIO().AddInputCharactersUTF8(text);
+        draw();
+    }
+    // Opens the dialog and runs `sequence` while the worker waits for the list. The next draw has the list.
+    void while_list_loads(const std::function<void()>& open, const std::function<void()>& sequence) {
+        fixture.finish_jobs();
+        {
+            std::error_code ec;
+            caliper_workspace::WorkspaceLock hold(app().session()->workspace(), ec);
+            REQUIRE_FALSE(ec);
+            open();
+            draw();
+            app().session()->queue().drain();
+            draw();
+            REQUIRE(shown());
+            sequence();
+            REQUIRE(app().has_command_jobs());
+        }
+        fixture.finish_jobs();
+    }
+    bool shown() const { return ImGui::GetTopMostPopupModal(); }
+    // The command that the dialog sent and that did not start yet.
+    std::string sent() {
+        const auto next = app().session()->queue().peek();
+        return next ? next->invocation.name : "";
+    }
+    void finish() {
+        fixture.frames_until([&] {
+            draw();
+            return !shown();
+        });
+    }
+    bool saved(const std::string& id) const {
+        return std::filesystem::exists(ws / "instruments" / id / (id + ".blueprint.toml"));
+    }
+};
+
+}  // namespace
+
+TEST_CASE("file dialog: a Return while the list of instruments loads acts when the list ends") {
+    FileDialog dialog("file-dialog-return");
+    auto& actions = dialog.prompt.instruments;
+    using Action = LandingScreen::FileAction;
+    std::function<void()> open;
+    const char* text = "";
+    std::string command, made, removed;
+    SUBCASE("Save") {
+        open = [&] { actions.save_untitled(dialog.app()); };
+        text = "Named";
+        command = "instrument.save";
+        made = "named";
+    }
+    SUBCASE("Save as Copy") {
+        dialog.fixture.open("meter");
+        open = [&] { actions.save_original(dialog.app(), "meter"); };
+        text = "gauge";
+        command = "instrument.save";
+        made = "gauge";
+    }
+    SUBCASE("Rename") {
+        open = [&] { actions.act(Action::rename, "meter", dialog.prompt); };
+        text = "gauge";
+        command = "instrument.rename";
+        made = "gauge";
+        removed = "meter";
+    }
+    SUBCASE("Duplicate") {
+        open = [&] { actions.act(Action::duplicate, "meter", dialog.prompt); };
+        text = "Gauge";
+        command = "instrument.copy";
+        made = "gauge";
+    }
+    SUBCASE("Remove") {
+        open = [&] { actions.act(Action::remove, "meter", dialog.prompt); };
+        command = "instrument.remove";
+        removed = "meter";
+    }
+    dialog.while_list_loads(open, [&] {
+        if (*text) dialog.type(text);
+        dialog.key(ImGuiKey_Enter);
+        CHECK(dialog.sent().empty());
+    });
+    dialog.draw();   // no second key
+    REQUIRE(dialog.sent() == command);
+    dialog.finish();
+    if (!made.empty()) CHECK(dialog.saved(made));
+    if (!removed.empty()) CHECK_FALSE(dialog.saved(removed));
+}
+
+TEST_CASE("file dialog: Cancel and a replaced document win over a Return that waits for the list") {
+    FileDialog dialog("file-dialog-cancel");
+    bool answered = false, saved = true;
+    const auto escape = [&] { ImGui::GetIO().AddKeyEvent(ImGuiKey_Escape, true); };
+    const auto replace = [&] { dialog.new_instrument("Other"); };
+    std::function<void()> while_loading = [] {}, with_list = [] {};
+    SUBCASE("Escape before the end of the list") { while_loading = escape; }
+    SUBCASE("Escape in the frame that has the list") { with_list = escape; }
+    SUBCASE("a replaced document before the end of the list") { while_loading = replace; }
+    SUBCASE("a replaced document in the frame that has the list") { with_list = replace; }
+    dialog.while_list_loads(
+        [&] {
+            dialog.prompt.instruments.save_untitled(dialog.app(), [&](bool done) {
+                answered = true;
+                saved = done;
+            });
+        },
+        [&] {
+            dialog.key(ImGuiKey_Enter);
+            while_loading();
+            dialog.draw();
+        });
+    with_list();
+    dialog.draw();
+    CHECK(answered);
+    CHECK_FALSE(saved);
+    CHECK_FALSE(dialog.shown());
+    CHECK(dialog.sent() != "instrument.save");
+
+    // The key does not answer the next dialog.
+    ImGui::GetIO().AddKeyEvent(ImGuiKey_Escape, false);
+    dialog.prompt.instruments.save_untitled(dialog.app());
+    dialog.draw();
+    dialog.fixture.finish_list();
+    dialog.draw();
+    CHECK(dialog.shown());
+    CHECK(dialog.sent().empty());
+    CHECK_FALSE(dialog.saved("run-42"));
+    CHECK_FALSE(dialog.saved("other"));
+}
+
+TEST_CASE("file dialog: a Return that waits for the list ends at a refused ID and at a changed ID") {
+    FileDialog dialog("file-dialog-refused");
+    const auto rename = [&] {
+        dialog.prompt.instruments.act(LandingScreen::FileAction::rename, "meter", dialog.prompt);
+    };
+    SUBCASE("the list has the ID") {
+        dialog.while_list_loads(rename, [&] {
+            dialog.type("board");
+            dialog.key(ImGuiKey_Enter);
+        });
+        dialog.draw();
+        CHECK(dialog.sent().empty());
+        dialog.key(ImGuiKey_Enter);   // it goes back to the field
+        dialog.type("gauge");
+    }
+    SUBCASE("the ID changes while the list loads") {
+        dialog.while_list_loads(rename, [&] {
+            dialog.type("gaug");
+            dialog.key(ImGuiKey_Enter);
+            dialog.key(ImGuiKey_Enter);   // it goes back to the field
+            dialog.type("gauge");
+        });
+    }
+    dialog.draw();
+    CHECK(dialog.shown());
+    CHECK(dialog.sent().empty());
+    dialog.key(ImGuiKey_Enter);
+    REQUIRE(dialog.sent() == "instrument.rename");
+    dialog.finish();
+    CHECK(dialog.saved("gauge"));
+}
+
+TEST_CASE("file dialog: the Return that presses Remove in a menu does not answer the dialog") {
+    FileDialog dialog("file-dialog-menu");
+    SUBCASE("the list loads") {}
+    SUBCASE("the list is ready") {
+        while (!dialog.prompt.instruments.original(dialog.app(), "meter")) dialog.fixture.finish_list();
+    }
+    bool open_menu = true;
+    dialog.menu = [&] {
+        ImGui::Begin("page");
+        if (std::exchange(open_menu, false)) ImGui::OpenPopup("menu");
+        if (ImGui::BeginPopup("menu")) {
+            if (ImGui::MenuItem("Remove"))
+                dialog.prompt.instruments.act(caliper_ui::TabAction::remove, "meter", dialog.prompt);
+            ImGui::EndPopup();
+        }
+        ImGui::End();
+    };
+    dialog.draw();
+    dialog.key(ImGuiKey_DownArrow);   // to the first item of the menu
+    REQUIRE_FALSE(dialog.shown());
+    dialog.key(ImGuiKey_Enter);
+    REQUIRE(dialog.shown());
+    dialog.fixture.finish_list();
+    dialog.draw();
+    CHECK(dialog.sent().empty());
+    CHECK(dialog.saved("meter"));
 }
 
 TEST_CASE("press driver: the jobs tray closes and moves the table during a pending press") {

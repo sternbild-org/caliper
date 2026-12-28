@@ -11,6 +11,7 @@
 #include "protocol/caliper_codes.gen.h"
 #include "app/builder/agent_settings.h"
 #include "app/builder/builder_pane.h"
+#include "app/builder/session_builder_port.h"
 #include "app/builder/panel_renderer.h"
 #include "app/builder/save_prompt.h"
 #include "app/builder/blueprint_page_layout.h"
@@ -20,6 +21,7 @@
 #include "runtime/blueprint_runtime/blueprint_annotations.h"
 #include "runtime/blueprint_runtime/blueprint_offscreen.h"
 #include "runtime/blueprint_runtime/blueprint_runtime.h"
+#include "runtime/blueprint_runtime/blueprint_scene_shot.h"
 #include "runtime/blueprint_runtime/instrument_draw.h"
 #include "runtime/blueprint_runtime/stroke_evidence.h"
 #include "runtime/scene/camera_defaults.h"
@@ -121,34 +123,21 @@ private:
         if (!canvas_) canvas_ = BlueprintOffscreen::create(64, 64, 1.0f, &why);
         if (!canvas_) return refuse("The scene cannot be drawn off screen: " + why + ".");
         auto open = canvas_->scene_layer();
-        std::unique_ptr<caliper_gfx::Backend> owned;
-        caliper_gfx::Backend* gfx = nullptr;
-        const caliper_gfx::ProgramDesc* programs = nullptr;
         if (!open) return refuse("The renderer has no offscreen scene backend.");
-        if (!open(&owned, &gfx, &programs, &why))
-            return refuse("The scene cannot be drawn off screen: " + why + ".");
-        caliper_live_views::SceneView view(*gfx, programs);
-        if (!view.init(&why)) return refuse("The scene cannot be drawn off screen: " + why + ".");
-        view.set_box_fit(true);
-        view.set_starting(blueprint_starting_camera(panel));
-        std::vector<std::string> drawn;
-        const EntityScene scene = build_entity_scene(panel, data);
-        apply_entity_scene(view, scene, &drawn);
-        // The panel's markers and planes at the session's values; their texts need the page's
-        // overlay, which an offscreen scene does not draw.
-        BlueprintLiveHost host;
-        cb::Session* s = session_ ? session_() : nullptr;
-        host.values = s ? &s->values() : nullptr;
-        host.history = s ? &s->open_history() : nullptr;
-        std::vector<std::string> marks;
-        apply_annotation_marks(view, scene, scene_annotation_marks(panel, host), &marks);
-        std::vector<uint8_t> rgba;
-        if (!view.render(uint32_t(width), uint32_t(height), 1.0f, 0xff161616u, &why) || !view.read_pixels(&rgba, &why))
-            return refuse("The scene could not be drawn: " + why + ".");
+        auto annotations = [&] {
+            BlueprintLiveHost host;
+            cb::Session* s = session_ ? session_() : nullptr;
+            host.values = s ? &s->values() : nullptr;
+            host.history = s ? &s->open_history() : nullptr;
+            return host;
+        };
+        const auto shot = draw_entity_scene(open, panel, data, width, height, SceneShotMode::panel, annotations, why);
+        if (shot.error == SceneShotError::setup) return refuse("The scene cannot be drawn off screen: " + why + ".");
+        if (shot.error != SceneShotError::none) return refuse("The scene could not be drawn: " + why + ".");
         PanelPng png;
         png.width = width;
         png.height = height;
-        if (!export_encode_png(rgba.data(), uint32_t(width), uint32_t(height), &png.png))
+        if (!export_encode_png(shot.rgba.data(), uint32_t(width), uint32_t(height), &png.png))
             return refuse("The panel's image could not be encoded as PNG.");
         return panel_render_output(png);
     }
@@ -321,6 +310,7 @@ struct BlueprintPage::Impl {
     std::function<std::vector<std::string>(const std::string&)> dim_names;
     ApiFiles api_files;         // the sidecar's own API file
     std::string widget_api_file;
+    bool widget_ready = false;  // the agent could start when it was made
 
     // Drops the inline surface and ends its sidecar's token.
     void drop_widget() {
@@ -420,15 +410,19 @@ struct BlueprintPage::Impl {
         // Settings changed since the agent was made (set_agent_settings()
         // retires it at each change; this catches a change it did not see).
         if (widget && settings && settings->revision() != widget_revision) retire_widget();
+        // The cause that kept the agent from its start can be gone.
+        if (widget && !widget_ready) retire_widget();
         if (!widget) {
             InlineWidget::Options o;
             o.session = bound;
-            widget_api_file = api_files.issue ? api_files.issue() : std::string();
-            std::string none;
+            cb::Error refused, none;
+            widget_api_file = api_files.issue ? api_files.issue(&refused) : std::string();
             AppWidgetEnv env = app_widget_env(hidden, app.workspace(), widget_api_file);
+            env.api_error = refused;
             if (settings) env.live_attached = settings->options().live_attached;
             o.agent = make_app_widget_agent(env, &none);
-            if (!none.empty() && !widget_api_file.empty()) {   // no sidecar runs: its token ends now
+            widget_ready = none.ok();
+            if (!widget_ready && !widget_api_file.empty()) {   // no sidecar runs: its token ends now
                 if (api_files.revoke) api_files.revoke(widget_api_file);
                 widget_api_file.clear();
             }
@@ -1518,7 +1512,8 @@ bool BlueprintPage::enter_file(AppSession& session, const std::string& blueprint
 }
 
 BlueprintPage::Result BlueprintPage::draw(AppSession& session, const char* renderer_name, JobsTray* tray, bool escape,
-                                          SavePrompt* prompt, bool popup_open_prev, PageCapture* capture) {
+                                          SavePrompt* prompt, bool popup_open_prev, PageCapture* capture,
+                                          bool chromeless) {
     const bool popup_at_start = popup_open_prev || any_popup_open();
     Impl& im = *impl_;
     im.bind(session);
@@ -1533,7 +1528,7 @@ BlueprintPage::Result BlueprintPage::draw(AppSession& session, const char* rende
     if (im.builder) im.builder->clear_item_rects();
     const bool tab_names_page =
         prompt && !im.from_file && im.has_blueprint && prompt->instruments.tabs.has(im.instrument_id);
-    r.home = im.draw_bars(renderer_name, tray, tab_names_page, &clicked_command);
+    if (!chromeless) r.home = im.draw_bars(renderer_name, tray, tab_names_page, &clicked_command);
     im.clicked_tab.clear();
     im.no_instruments = prompt && prompt->instruments.tabs.empty();
     if (prompt && !im.from_file) {
@@ -2004,7 +1999,9 @@ std::string BlueprintPage::open_title(AppSession&) { return {}; }
 bool BlueprintPage::has_unsaved_blueprint(AppSession&) { return false; }
 bool BlueprintPage::importing() const { return false; }
 void BlueprintPage::enter(AppSession&) {}
-BlueprintPage::Result BlueprintPage::draw(AppSession&, const char*, JobsTray*, bool, SavePrompt*, bool, PageCapture*) { return {}; }
+BlueprintPage::Result BlueprintPage::draw(AppSession&, const char*, JobsTray*, bool, SavePrompt*, bool, PageCapture*, bool) {
+    return {};
+}
 void BlueprintPage::set_seams(Seams) {}
 bool BlueprintPage::build_mode() const { return false; }
 bool BlueprintPage::draws_panels() const { return false; }

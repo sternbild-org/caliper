@@ -138,19 +138,24 @@ GPU_SKIP_MARKERS = (
     "[caliper-tests] skipped",
 )
 
+# Only the builds and checks of the docs run the tools in tools/docs/. They are no native jobs, and the required
+# check docs reports their result.
 DOCS_ONLY_PREFIXES = (
     "site/",
     "docs-theme/",
     "docs/",
+    "tools/docs/",
 )
 
-# Only docs.yml runs the docs reference checker and its test, and docs.yml runs no native job.
+# Only docs.yml runs the three tests of the docs tools, and docs.yml runs no native job. The reach table reads the
+# names of their cases from the source and imports no test.
 DOCS_ONLY_EXACT = {
     "mkdocs.yml",
     ".github/workflows/pages.yml",
     ".github/workflows/docs.yml",
-    "tools/docs/check_doc_references.py",
+    "tests/commands/tools/test_check_api_reference.py",
     "tests/commands/tools/test_check_doc_references.py",
+    "tests/commands/tools/test_doc_generators.py",
 }
 
 REPORT_HEADER = re.compile(

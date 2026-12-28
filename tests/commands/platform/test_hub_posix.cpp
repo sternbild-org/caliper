@@ -904,7 +904,9 @@ const std::vector<std::string> kHubCaps = {CALIPER_NET_CAP_CONTROLS, CALIPER_NET
                                            CALIPER_NET_CAP_PROGRAMS, CALIPER_NET_CAP_INTERVENTIONS,
                                            CALIPER_NET_CAP_INTERPRETATION, CALIPER_NET_CAP_TEXT_PARAMS,
                                            CALIPER_NET_CAP_RESOURCES, CALIPER_NET_CAP_SCENE_PIECES,
-                                           CALIPER_NET_CAP_FINISHED_RUNS, CALIPER_NET_CAP_TIMELINES};
+                                           CALIPER_NET_CAP_FINISHED_RUNS, CALIPER_NET_CAP_SESSION_CONTROL,
+                                           CALIPER_NET_CAP_SESSION_CAPABILITIES,
+                                           CALIPER_NET_CAP_TIMELINES};
 
 bool has_items_key(const Json& views) {
     for (const Json& v : views.items()) {

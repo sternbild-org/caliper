@@ -14,6 +14,7 @@ The loader does not download dependencies.
 
 Caliper App acts as a **service registry, not a struct of fields**. Instruments with a library obtain capabilities by name through a single extension point:
 
+<!-- fragment: Include `<stdint.h>` and supply the `CaliperHost` typedef before the struct in C. -->
 ```c
 struct CaliperHost {
     uint32_t    struct_size;
@@ -32,12 +33,13 @@ New capabilities arrive as new service IDs and never change the base contract. T
 
 A library instrument is compatible with a host only when both use the same toolchain family for the platform.
 
-| Platform | Compiler and Runtime | Notes |
+<!-- by hand: cmake/CaliperMacOSTarget.cmake sets the deployment target inside a condition. -->
+| CMake Setting | Default | Toolchain Requirements |
 |---|---|---|
-| macOS arm64 | AppleClang with libc++ | macOS 14 (Sonoma) or later. The default deployment target is 14.0. A build can set a later target. |
-| Windows x64 | MSVC with the dynamic CRT (`/MD`) | Host and instruments with the same dynamic CRT share a heap. |
+| `CMAKE_OSX_DEPLOYMENT_TARGET` | `14.0` | Use AppleClang with libc++ on macOS arm64. The minimum is macOS 14 (Sonoma). A build can set a later target. |
+| `CALIPER_STATIC_CRT` | `OFF` | Use MSVC with the dynamic CRT (`/MD`) on Windows x64. Caliper App and instruments share a heap when they use the same dynamic CRT. |
 
-On Windows the dynamic CRT is the default, thus the CRT state of Caliper App and every instrument agrees: heap, locale, `FILE*`, and `errno`. The CMake option `CALIPER_STATIC_CRT=ON` selects the static runtime (`/MT`) for a build that needs it. Linux is not a supported platform.
+On Windows the dynamic CRT is the default, thus the CRT state of Caliper App and every instrument agrees: heap, locale, `FILE*`, and `errno`. The CMake option `CALIPER_STATIC_CRT=ON` selects the static runtime (`/MT`) for a build that needs it. On Linux, CMake builds Caliper App with Vulkan, `caliper-instrument-host`, library instruments (`lib<stem>.so`), and Caliper Py extensions.
 
 ## Instrument ABI Hygiene
 
@@ -50,6 +52,7 @@ Every type that crosses the boundary follows the same rules:
 
 ### Excluded Boundary Types
 
+<!-- by hand: The author explains why the ABI excludes these types and gives interchange examples. -->
 | Type | Exclusion Reason | Interchange Type |
 |---|---|---|
 | `torch::Tensor` | The LibTorch C++ binary interface differs between versions and builds, thus it would tie every instrument to one build. | `CaliperTensor`: a raw pointer with dtype, shape, strides, and device. See [Tensor Header](../instruments/tensor-and-arrow-headers.md#tensor-header). |
@@ -62,21 +65,22 @@ The UI contexts do cross, because library instruments write raw ImGui. `caliper.
 
 ## Versioning
 
-Five layers are versioned separately, so a change in one rarely forces a change in another.
+The five layers use separate version schemes. [Current Versions](#current-versions) lists the registered values.
 
+<!-- by hand: This comparison explains which version scheme each author or component controls. -->
 | Layer | Scope | Scheme | Declaration |
 |---|---|---|---|
-| [Instrument ABI Epoch and Service Revisions](#instrument-abi-epoch-and-service-revisions) | Entry points, `CaliperHost` layout, UI-stack pin, and each service table | An integer epoch, 4 now, plus a service ID with a revision suffix | `[compat].abi_epoch` and `[services]` |
-| [Caliper SDK Version](#caliper-sdk-version) | The installed `caliper-sdk` package | Semver (`0.3.0`) | `[build].sdk`, written by the build |
+| [Instrument ABI Epoch and Service Revisions](#instrument-abi-epoch-and-service-revisions) | Entry points, `CaliperHost` layout, UI-stack pin, and each service table | An integer epoch, plus a service ID with a revision suffix | `[compat].abi_epoch` and `[services]` |
+| [Caliper SDK Version](#caliper-sdk-version) | The installed `caliper-sdk` package | Semver | `[build].sdk`, written by the build |
 | [Instrument Versions and Requirements](#instrument-versions-and-requirements) | The instrument and what it requires | Semver, chosen by the instrument's author | `[instrument].version`, `[compat]` and `[services]` |
 | [Stored Data Versions](#stored-data-versions) | The instrument's data folder | An integer of at least 1, chosen by the instrument's author | `[data].schema` |
-| [Blueprint Format](../builder/blueprint-format.md#version-rules) | Blueprint documents for `kind = "blueprint"` instruments | An integer version, `4` now (versions `0` to `3` are retired) | `caliper_blueprint` |
+| [Blueprint Format](../builder/blueprint-format.md#version-rules) | Blueprint documents for `kind = "blueprint"` instruments | An integer version. See [Version Rules](../builder/blueprint-format.md#version-rules) for retired versions. | `caliper_blueprint` |
 
 Caliper App has a host compatibility version, a semver value that an instrument compares against in `[compat].min_host`. It is not the Caliper version that the start screen, the app bundle and the release show. [Manifest](../instruments/manifest.md#schema) lists the keys.
 
 ### Current Versions
 
-The file `registry/versions.toml` records each active contract epoch, package version, and protocol version in the repository. The script `tools/registry/registry.py` generates bound version files for CMake, C++, Python, and TypeScript, updates the table below, and verifies every standalone literal copy. See [Registries](../reference/registries.md) for the full list of canonical registries and generator commands.
+The file `registry/versions.toml` records each active contract epoch, package version, and protocol version in the repository. The script `tools/registry/registry.py` generates bound version files for CMake, C++, Python, and TypeScript, updates the table below, and verifies every standalone literal copy. See [Registry](../reference/registry.md) for the full list of registry files and generator commands.
 
 <!-- BEGIN generated versions -->
 <!-- Generated by tools/registry/registry.py from registry/versions.toml; do not edit by hand. -->
@@ -141,6 +145,7 @@ The build records how it built an instrument. `caliper_add_instrument()` copies 
 
 The author sets `[instrument].version` to three decimal components separated by dots. The parser accepts leading zeros and rejects suffixes. For a library instrument, the descriptor compiled into the library must carry the same string. The manifest also states what the instrument requires, and Caliper App checks each requirement before it opens the library:
 
+<!-- by hand: No manifest declaration pairs the requirement keys with the host acceptance rules. -->
 | Requirement | Key | Acceptance Condition |
 |---|---|---|
 | Instrument ABI epoch | `[compat].abi_epoch` | The value equals the epoch of the app. |
@@ -173,8 +178,8 @@ The loader compares the three version fields as signed C++ integers, from major 
 Each library instrument owns a data folder, `data/<id>/` under the app-data root, which Caliper App passes to it as `instrument_data_dir`. `[data].schema` is an integer of at least 1 that versions what the instrument stores there.
 
 - The instrument migrates its own data upward in `initialize()`. A version that finds data written under a lower schema converts it before use. The app never migrates the data.
-- For a declared schema, the app reads the stamp under a shared lock on `.caliper-data.lock` during discovery and before it opens the library. If the data folder does not exist, there is no stamp to check.
-- Another process can raise the stamp while Caliper App checks the library. Before `create()`, Caliper App compares the schemas again under an exclusive lock. It raises the stamp under the same lock if the declared schema is higher. If the stored schema is higher, Caliper App refuses the instrument. If a lock or the update fails, Caliper App reports `Failed` and does not start the instrument.
+- For a declared schema, the app reads the stamp during discovery and before it opens the library. If the data folder does not exist, there is no stamp to check. A rename publishes the whole stamp. Thus on macOS and Linux, a read opens `.caliper-data.lock` but does not wait for a process that writes the stamp. On Windows, a read takes a shared lock on that file.
+- Another process can raise the stamp while Caliper App checks the library. Before `create()`, Caliper App compares the schemas again. If the declared schema is higher, it takes an exclusive lock, compares once more and raises the stamp under the same lock. If the stored schema is higher, Caliper App refuses the instrument. If a lock or the update fails, Caliper App reports `Failed` and does not start the instrument.
 - The app records the highest schema that opened the folder in a stamp file, `.caliper-data.toml`. It raises the stamp before it calls `create()` and `initialize()`, because migration begins there. Thus data that a failed `initialize()` left half-migrated stays marked. The stamp belongs to the app, and the instrument does not write or remove it.
 - The app refuses an instrument whose declared schema is lower than the recorded one before it opens the library. With the fallback in [Several Copies of One Instrument](#several-copies-of-one-instrument), this stops an older version from opening data written under a higher schema.
 - An instrument that declares no schema is never checked and leaves the stamp unchanged. An older version without the key can open data that a newer version migrated. Thus an instrument that stores data declares a schema from its first version that does.
@@ -208,4 +213,4 @@ The checks run in order, and the first nine happen **before `dlopen`**. The firs
 10. The data-schema check runs again, then `dlopen`.
 11. The descriptor id, version and epoch agree with the manifest.
 12. The required services are available (the list in the binary).
-13. For a declared schema, Caliper App checks and updates the [stamp](#stored-data-versions) under an exclusive lock. Then `create` and `initialize` run.
+13. For a declared schema, Caliper App checks the [stamp](#stored-data-versions) again and raises a lower one under an exclusive lock. Then `create` and `initialize` run.

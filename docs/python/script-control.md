@@ -20,19 +20,13 @@ Controls travel over the same WebSocket as views, so they work inside running sc
 Call `caliper.param()` before training to register values that viewers can adjust while the MNIST `Net` trains. Read `.value` inside each step after the checkpoint:
 
 ```python
-lr = caliper.param("lr", 1.0, min=1e-3, max=10.0, log=True, help="Adadelta rate")
-clip_norm = caliper.param("clip_norm", 1.0, min=0.1, max=10.0)
-use_clip = caliper.param("clip_grads", False)
+--8<-- "sdk/python/tests/test_script_controls.py:parameters"
 ```
 
 Apply parameter values after `caliper.step()` so every batch runs under one consistent configuration:
 
 ```python
-caliper.step()
-for group in optimizer.param_groups:
-    group["lr"] = lr.value
-if use_clip.value:
-    torch.nn.utils.clip_grad_norm_(model.parameters(), clip_norm.value)
+--8<-- "sdk/python/tests/test_script_controls.py:checkpoint"
 ```
 
 The first value sets the control type: `float` or `int` makes a slider or numeric field, and `bool` makes a toggle. A `str` with `choices=` makes a menu. Call `lr.set(0.5)` to update a parameter from Python.
@@ -42,18 +36,7 @@ The first value sets the control type: `float` or `int` makes a slider or numeri
 Register zero-argument callables with `@caliper.action()` so viewers can trigger checkpoints or request a clean stop from the run bar:
 
 ```python
-stop_requested = False
-
-@caliper.action("save checkpoint", help="Save MNIST Net weights")
-def save_checkpoint():
-    torch.save(model.state_dict(), "mnist_net.pt")
-    return "saved mnist_net.pt"
-
-@caliper.action("stop run", help="Finish after the current batch")
-def request_stop():
-    global stop_requested
-    stop_requested = True
-    return "stopping after checkpoint"
+--8<-- "sdk/python/tests/test_script_controls.py:actions"
 ```
 
 At a checkpoint, the training thread applies pending parameters and updates interventions for that step before it runs queued actions. Evaluation can also precede those actions. Check `if stop_requested: break` after `caliper.step()` to exit a custom loop cleanly. In managed runs started by Caliper App (`CALIPER_RUN_DIR` set), `caliper.watch()` registers `caliper.checkpoint` and `caliper.stop` automatically. Invoking `caliper.stop` exits cleanly with `SystemExit(0)` at the next checkpoint.
@@ -67,8 +50,7 @@ Call `caliper.step()` once per batch on the training thread. A pause holds the r
 A script can also pause itself at the next checkpoint, for example when the MNIST loss becomes non-finite:
 
 ```python
-if not torch.isfinite(loss):
-    caliper.pause()
+--8<-- "sdk/python/tests/test_script_controls.py:pause"
 ```
 
 While paused inside `caliper.step()`, viewers can still change parameters and run actions before clicking **Resume**.
@@ -77,6 +59,7 @@ While paused inside `caliper.step()`, viewers can still change parameters and ru
 
 Share an item space across views with `caliper.items()` and `items=`. Selecting digits in the 3-D `fc1` embedding then highlights the same rows in a predictions heatmap and opens a details table:
 
+<!-- fragment: Supply the probe labels, hidden states, projection matrix and logits for the same digits. -->
 ```python
 eval_space = caliper.items("eval", details={"digit": probe_y})
 
@@ -86,6 +69,7 @@ caliper.show(probe_logits.softmax(1), "predictions", items="eval")
 
 To react to viewer selections in Python while training runs, read `eval_space.selection` or register a server event callback with `server.on_event()` (or `widget.on_select()` in a notebook):
 
+<!-- fragment: Supply the open server that receives viewer selections. -->
 ```python
 def on_viewer_event(event):
     if event["type"] == "select":
@@ -94,7 +78,7 @@ def on_viewer_event(event):
 server.on_event(on_viewer_event)
 ```
 
-The server dispatches event callbacks on the `caliper.events` thread. Do not change model tensors in place from a callback. For notebook layouts, display `caliper.controls()` above view widgets inside `ipywidgets.VBox`.
+The server dispatches event callbacks on the `caliper.events` thread, and a `caliper.items()` details function runs on the `caliper.details` thread. Do not change model tensors in place from either callback. When the server closes, it starts no new event callback and waits for the current event callback to end. At script exit, the package also stops new details calls and waits for the current details call. Neither wait has a time limit. A callback that never returns keeps the process alive until a stop of a managed run sends `SIGTERM` and `SIGKILL`. For notebook layouts, display `caliper.controls()` above view widgets inside `ipywidgets.VBox`.
 
 ## Control Permissions
 

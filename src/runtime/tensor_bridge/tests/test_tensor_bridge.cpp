@@ -2,7 +2,8 @@
 // the CPU staging bytes. Headless: a StubRenderer stands in for the Metal or
 // Vulkan backend so the acceptance-rule matrix and the LUT arithmetic are
 // exercised without a window; one named "staged" has no device path. The
-// windowed pixel-exact proof lives in tests/interface/gfx/gfx_tensor_bridge.cpp (caliper_gfx_tests,
+// windowed pixel-exact proof lives in gfx_tensor_bridge_mac.cpp and
+// gfx_tensor_bridge_linux_win.cpp of tests/interface/gfx/platform/ (caliper_gfx_tests,
 // ctest label "gfx").
 #include <doctest/doctest.h>
 
@@ -262,6 +263,23 @@ TEST_CASE("CPU staging bytes match the reference conversion") {
     std::vector<uint8_t> refu(4 * 4);
     expand_u8_to_rgba8(g, 2, 2, 1, refu.data());
     CHECK(staged.last_upload == refu);
+}
+
+// The vector allocates the 12 bytes of the tensor and no more, thus the address sanitizer
+// reports a read past the last pixel. No value is 0 or 255, thus a byte of the next pixel
+// cannot pass for the fixed blue or alpha.
+TEST_CASE("a byte tensor with 2 channels gives red and green, blue 0 and alpha 255") {
+    StubRenderer staged("staged");
+    TensorBridge b(staged);
+
+    const std::vector<uint8_t> rg = {10, 20,  30, 40,  50, 60,      // row 0: 3 pixels
+                                     70, 80,  90, 100, 110, 120};   // row 1
+    CaliperTensor t = u8_3d(rg.data(), 2, 3, 2);
+    REQUIRE(b.texture_from_tensor(&t, 0) != 0);
+
+    const std::vector<uint8_t> expected = {10, 20, 0, 255,  30, 40,  0, 255,  50,  60,  0, 255,
+                                           70, 80, 0, 255,  90, 100, 0, 255,  110, 120, 0, 255};
+    CHECK(staged.last_upload == expected);
 }
 
 TEST_CASE("device tensor is validated then forwarded to the device path") {

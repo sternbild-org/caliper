@@ -6,7 +6,7 @@
 #endif
 #include "compute/device/cuda/cuda_storage.h"
 
-#include <caliper/wgsl.h>
+#include "compute/wgsl/include/caliper/wgsl.h"
 
 #include <cstdint>
 #include <cstring>
@@ -49,6 +49,7 @@ fn panel_fs() -> FragmentOutput {
 class HeadlessSink final : public gfx::VulkanTextureSink {
 public:
     uint64_t sample(VkImageView, VkImageLayout, std::shared_ptr<void>) override { return 0; }
+    void release(uint64_t) override {}
 };
 
 void require(bool condition, const std::string& message) {

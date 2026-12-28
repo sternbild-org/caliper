@@ -56,7 +56,7 @@ from http import HTTPStatus
 from typing import TYPE_CHECKING, Any, Callable
 from urllib.parse import parse_qs
 
-from . import _interpret_protocol, _load_log, _wire
+from . import _interpret_protocol, _load_log, _net_programs, _wire
 from ._env_gen import (
     CALIPER_DATA_DIR,
     CALIPER_HIDDEN,
@@ -137,9 +137,7 @@ CAUSE_ABORTED = "output aborted"
 
 def _socket_error_text(error: OSError) -> str:
     """The text of the native sender for the same error (sock_error_text in ws.cpp)."""
-    if sys.platform == "win32":
-        return f"socket error {error.winerror or error.errno}"
-    return os.strerror(error.errno) if error.errno else str(error)
+    return _platform.socket_error_text(error)
 
 
 class _Fatal(Exception):
@@ -588,7 +586,7 @@ class Link:
     with the seconds until a rate-limited frame is due (None: nothing pending). ``wake`` is set when something new
     may be sendable. Network thread only."""
     caps: frozenset = frozenset()            # 3.1: "controls", "selection" if the peer announced them
-    may_control = False                      # 3.1: a CONTROL from it is accepted
+    may_control = False                      # 3.1: the right to control, which ControlsPort.allow can refuse
     scenes = None                            # 3.2 draft: its scene subscriptions (caliper._net_scene)
 
     def __init__(self, producer: "_Producer", peer: str = ""):
@@ -619,6 +617,8 @@ class Link:
         self._sending_required = False
         self.stats = collections.Counter()
         self.software: dict | None = None
+        self.announced: frozenset = frozenset()  # what the peer announced in HELLO
+        self.told: list = []                     # what this side announced last
 
     # -- queueing -------------------------------------------------------------
     def queue(self, msg) -> None:
@@ -704,11 +704,28 @@ class Link:
             self.control.append(_VIEWS)
         self.wake.set()
 
-    def start(self, capabilities: list) -> None:
-        """After WELCOME: the session list and the server's default attachment."""
+    def tell(self, capabilities: list) -> None:
+        """This side announces ``capabilities``. With what the peer announced, they decide what the link takes."""
+        self.told = capabilities
+        self.caps = (self.caps - _net_programs.CAPS) | (_net_programs.CAPS & self.announced & frozenset(capabilities))
+        if _wire.CAP_PROGRAMS not in self.caps:
+            self.caps -= {_wire.CAP_RESOURCES}
+
+    def tell_programs(self) -> None:
+        """Announce programs, resources and interventions again if they started or ended."""
+        capabilities = _net_programs.renewed(self.told)
+        if self.p.controls is None or capabilities == self.told:
+            return
+        self.tell(capabilities)
         self.queue(self.p.sessions_msg(capabilities))
+        self.p.controls.on_capabilities(self)
+
+    def start(self) -> None:
+        """After WELCOME: the session list and the server's default attachment."""
+        self.queue(self.p.sessions_msg(self.told))
         if self.follows_default:
             self.attach(self.p.identity["id"])
+        self.tell_programs()                     # a change while WELCOME went out
 
     def attach(self, session: str | None) -> None:
         if session is not None and session != self.p.identity["id"]:
@@ -1000,6 +1017,7 @@ class Link:
             return
         self.closed = True
         self.drop_all()
+        self.p.close_events(self.id)
         if self.attached:
             self.attached = False
             self.p.attached_changed(-1)
@@ -1019,7 +1037,12 @@ class _Producer:
         self.links: set[Link] = set()
         self.views_version = -1
         self.hist: dict = {}                       # SeriesState -> _History
-        self.events: collections.deque = collections.deque(maxlen=_wire.MAX_QUEUED_EVENTS)
+        self._events_lock = threading.Lock()
+        self._event_seq = 0
+        self.events: dict[int, collections.deque[tuple[int, dict]]] = {}
+        self.closed_events: collections.deque[tuple[int, dict]] = collections.deque(
+            maxlen=_wire.MAX_QUEUED_EVENTS
+        )
         self.handlers: list[Callable] = []
         self._event_q: queue.SimpleQueue | None = None
         self.counters = collections.Counter()
@@ -1037,8 +1060,6 @@ class _Producer:
                                                            _wire.CAP_TIMELINES]
         if _wire.CAP_INTERPRETATION in caps and allow_full_occlusion and eval_full_occlude_enabled():
             caps.append(_wire.CAP_EVAL_FULL_OCCLUDE)
-        if _wire.CAP_PROGRAMS in caps:               # pieces: RESOURCE and the relayed draw halves
-            caps.append(_wire.CAP_RESOURCES)
         if _audio_enabled():
             caps.append(_wire.CAP_AUDIO)
         return sorted(caps)
@@ -1199,12 +1220,29 @@ class _Producer:
               "seq": msg.seq, "data_view": msg.data_view, "connection": link.id,
               "time": time.time()}
         self.counters["events"] += 1
-        self.events.append(ev)
+        with self._events_lock:
+            conn_q = self.events.get(link.id)
+            if conn_q is None:
+                conn_q = self.events[link.id] = collections.deque(maxlen=_wire.MAX_QUEUED_EVENTS)
+            self._event_seq += 1
+            conn_q.append((self._event_seq, ev))
         q = self._event_q
         if q is not None:
             q.put(ev)
         if msg.type == _wire.EVENT_SELECT and self.controls is not None:
             self.controls.on_select(link, msg)
+
+    def close_events(self, conn_id: int) -> None:
+        with self._events_lock:
+            conn_q = self.events.pop(conn_id, None)
+            if not conn_q:
+                return
+            if not self.closed_events or conn_q[0][0] > self.closed_events[-1][0]:
+                self.closed_events.extend(conn_q)
+                return
+            merged = sorted((*self.closed_events, *conn_q), key=lambda item: item[0])
+            self.closed_events.clear()
+            self.closed_events.extend(merged)
 
     # -- the pump -----------------------------------------------------------------
     def pump_once(self) -> bool:
@@ -1643,6 +1681,7 @@ class _Listener:
                 return
             link = Link(s.producer, peer=str(ws.remote_address))
             link.software = hello.software
+            link.announced = frozenset(hello.capabilities)
             ctl = s.producer.controls
             control = None
             if ctl is not None:
@@ -1650,10 +1689,6 @@ class _Listener:
                 link.caps = peer_caps(hello.capabilities)
                 if _wire.CAP_CONTROLS in link.caps:
                     control = link.may_control = ctl.allow and ws.control_token
-                # 3.2 draft: the resources of pieces and their draw halves go to a viewer that
-                # announced "resources" beside "programs", which watch() turns on.
-                if _wire.CAP_PROGRAMS in link.caps and _wire.CAP_RESOURCES in hello.capabilities:
-                    link.caps = link.caps | {_wire.CAP_RESOURCES}
             if _wire.CAP_SCENES in hello.capabilities:            # 3.2 draft
                 link.caps = link.caps | {_wire.CAP_SCENES}
                 if _wire.CAP_SCENE_PIECES in hello.capabilities:  # the piece form of scene batches
@@ -1667,13 +1702,14 @@ class _Listener:
                 and _wire.CAP_EVAL_FULL_OCCLUDE in hello.capabilities)
             if _wire.CAP_EVAL_FULL_OCCLUDE in caps:
                 link.caps = link.caps | {_wire.CAP_EVAL_FULL_OCCLUDE}
+            link.tell(caps)
             await ws.send(_wire.encode(_wire.Welcome(
                 _wire.ROLE_PRODUCER, caps, s.software, s.identity,
                 control=control)))
             s.producer.links.add(link)
             self.conns[ws] = link
             s.counters["connections"] += 1
-            link.start(caps)
+            link.start()
             await self.run(ws, link)
         except Exception as e:                    # a closed socket mid-handshake, a bug
             from websockets.exceptions import ConnectionClosed
@@ -1985,6 +2021,8 @@ class NetServer:
         self._aborting = threading.Event()
         self._ended = threading.Event()
         self._last_close = None
+        self._events_lock = threading.Lock()
+        self._events_closed = False
 
     def _make_tokens(self) -> None:
         """Two independent tokens: a connection with the first one watches the run, and a
@@ -2074,6 +2112,16 @@ class NetServer:
             if self._ending.is_set():
                 self._complete_end()
 
+    def _programs_changed(self) -> None:
+        """A watch started or ended. Each open connection learns it on the network thread."""
+        def tell() -> None:
+            for link in list(self.producer.links):
+                link.tell_programs()
+        try:
+            self._loop.call_soon_threadsafe(tell)
+        except RuntimeError:                          # the loop has closed
+            pass
+
     async def _start(self, port: int) -> None:
         self._pump_wake = _Wake()
         await self._listener.start(port)
@@ -2142,8 +2190,12 @@ class NetServer:
         are data for Python code to read, and nothing in them runs as a command.
 
         The functions run on a thread named `caliper.events`, never on the training thread. An
-        exception in one becomes a `RuntimeWarning` and does not stop the others. The server keeps
-        at most 256 unread events for `events()` and drops the oldest.
+        exception in one becomes a `RuntimeWarning` and does not stop the others. At close or
+        script exit, the server starts no new event call and waits for the call in progress with
+        no time limit. A function that never returns keeps the process alive until a stop of a
+        managed run sends `SIGTERM` and `SIGKILL`. The server keeps at most 256 unread events per
+        open connection for `events()`. When a connection closes, its unread events move into one
+        shared queue of 256 events. A full queue drops its oldest event by arrival order.
 
         Args:
             fn (Callable[[dict], object]): The function to call with each event.
@@ -2157,12 +2209,13 @@ class NetServer:
         if not callable(fn):
             raise TypeError("on_event() takes a callable")
         p = self.producer
-        p.handlers.append(fn)
-        if self._events_thread is None:
-            p._event_q = queue.SimpleQueue()
-            self._events_thread = threading.Thread(target=self._dispatch_events,
-                                                   name="caliper.events", daemon=True)
-            self._events_thread.start()
+        with self._events_lock:
+            p.handlers.append(fn)
+            if not self._events_closed and self._events_thread is None:
+                p._event_q = queue.SimpleQueue()
+                self._events_thread = threading.Thread(target=self._dispatch_events,
+                                                       name="caliper.events", daemon=True)
+                self._events_thread.start()
         return fn
 
     def remove_event_handler(self, fn) -> bool:
@@ -2174,40 +2227,68 @@ class NetServer:
         Returns:
             bool: `True` if the function was registered.
         """
-        try:
-            self.producer.handlers.remove(fn)
-            return True
-        except ValueError:
-            return False
+        with self._events_lock:
+            try:
+                self.producer.handlers.remove(fn)
+                return True
+            except ValueError:
+                return False
 
     def _dispatch_events(self) -> None:
         q = self.producer._event_q
         while True:
             ev = q.get()
-            if ev is None:
+            if ev is None or self._events_closed:
                 return
-            for fn in list(self.producer.handlers):
+            with self._events_lock:
+                if self._events_closed:
+                    return
+                handlers = list(self.producer.handlers)
+            for fn in handlers:
+                if self._events_closed:
+                    return
                 try:
                     fn(ev)
                 except Exception as e:
                     warnings.warn(f"caliper: event handler {fn!r} raised {type(e).__name__}: {e}",
                                   RuntimeWarning, stacklevel=1)
 
-    def events(self) -> list[dict]:
-        """Return the events received since the last call, oldest first, and clear them.
+    def _stop_events(self, *, wait: bool = True) -> None:
+        q = None
+        with self._events_lock:
+            if not self._events_closed:
+                self._events_closed = True
+                q = self.producer._event_q
+            thread = self._events_thread
+        if q is not None:
+            q.put(None)
+        if wait and thread is not None and threading.current_thread() is not thread:
+            thread.join()
 
-        The call never blocks. The server keeps at most 256 unread events and drops the oldest.
+    def events(self) -> list[dict]:
+        """Return the unread events of all connections in arrival order and clear them.
+
+        The call never blocks. The server keeps at most 256 unread events per open connection. When
+        a connection closes, its unread events move into one shared queue of 256 events. A full
+        queue drops its oldest event by arrival order.
 
         Returns:
             list[dict]: The events, in the form that `on_event` describes.
         """
-        out = []
-        d = self.producer.events
-        while True:
-            try:
-                out.append(d.popleft())
-            except IndexError:
-                return out
+        p = self.producer
+        with p._events_lock:
+            if not p.events and not p.closed_events:
+                return []
+            queues = list(p.events.values())
+            if p.closed_events:
+                queues.append(list(p.closed_events))
+                p.closed_events.clear()
+            p.events.clear()
+        if len(queues) == 1:
+            return [ev for _, ev in queues[0]]
+        items = [item for conn_q in queues for item in conn_q]
+        items.sort(key=lambda item: item[0])
+        return [ev for _, ev in items]
 
     # -- inspection ----------------------------------------------------------------
     def stats(self) -> dict:
@@ -2274,7 +2355,8 @@ class NetServer:
                 self._request_abort()
             elif first:
                 self._wake_end()
-        if threading.current_thread() is not self._thread:
+        self._stop_events(wait=False)
+        if threading.current_thread() not in (self._thread, self._events_thread):
             self._ended.wait()
             self._thread.join()
             import caliper
@@ -2302,10 +2384,8 @@ class NetServer:
         try:
             self.closed = True
             self.ring.close()
+            self._stop_events(wait=False)
             _unroute(self)
-            q = self.producer._event_q
-            if q is not None:
-                q.put(None)
         finally:
             self._ended.set()
 
@@ -2368,7 +2448,7 @@ def _make_server(port: int, control: bool = True) -> NetServer:
     global _said_python_sender
     if os.environ.get(CALIPER_NETIO, "1") != "0":
         try:
-            from . import _netio  # noqa: F401
+            from . import _netio  # noqa: F401  This import tells _make_server whether it can use NativeServer.
         except ImportError:
             pass
         else:
@@ -2596,7 +2676,7 @@ def hub_file() -> str:
 
 def hub_stream_url(url: str | None = None) -> str:
     """The hub's stream URL with its token: ``url`` (a ws:// stream URL, or the
-    http:// viewer link the hub prints), else $CALIPER_HUB_URL, else the hub file."""
+    http:// link of the hub file), else $CALIPER_HUB_URL, else the hub file."""
     from urllib.parse import parse_qs, urlsplit
     src = url or os.environ.get(CALIPER_HUB_URL)
     if not src:
@@ -2605,8 +2685,10 @@ def hub_stream_url(url: str | None = None) -> str:
             with open(path, encoding="utf-8") as f:
                 info = json.load(f)
         except FileNotFoundError:
-            raise RuntimeError(f"caliper.connect(): no hub runs (no hub file {path}); start one with "
-                               "`caliper serve`, or pass its URL") from None
+            raise RuntimeError(f"caliper.connect(): no file exists at the path of the hub file, {path}. No hub runs, or "
+                               "the hub runs and could not write the file. If no hub runs, start one with `caliper serve`. "
+                               "If the hub runs, pass its URL with the token from your --token-file. If it has no "
+                               "--token-file, start it again with --token-file <file>.") from None
         except (OSError, ValueError) as e:
             raise RuntimeError(f"caliper.connect(): cannot read the hub file {path}: {e}") from None
         token, port = info.get("token"), info.get("port")
@@ -2630,7 +2712,7 @@ def connect(url: str | None = None):
     import caliper
     ws_url = hub_stream_url(url)
     try:
-        from . import _netio  # noqa: F401
+        from . import _netio  # noqa: F401  connect() checks for the native sender before it opens a stream.
     except ImportError:
         raise RuntimeError("caliper.connect() needs the native sender (caliper._netio); build it "
                            "with `python tools/package/build_netio.py`") from None
@@ -2666,11 +2748,16 @@ def _unroute(server: NetServer) -> None:
     """Forget ``server`` when it ended. Until then a second stop must still find it."""
     import caliper
     global _producer
-    ctl = server.producer.controls
-    if ctl is not None:
-        ctl.detach()                     # a paused run with no other route goes on
-    with caliper.LOCK:
-        if _producer is server:
-            _producer = None
-        if getattr(caliper, "_server", None) is server:
-            caliper._server = None
+    try:
+        ctl = server.producer.controls
+        if ctl is not None:
+            ctl.detach()                     # a paused run with no other route goes on
+    finally:
+        try:
+            server._stop_events()
+        finally:
+            with caliper.LOCK:
+                if _producer is server:
+                    _producer = None
+                if getattr(caliper, "_server", None) is server:
+                    caliper._server = None

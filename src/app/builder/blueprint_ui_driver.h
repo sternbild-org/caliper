@@ -549,7 +549,7 @@ public:
         error_ = caliper_ui::step_error(kWords, s.verb, s.arg);
         if (!error_.empty()) return;
         ++frames_;
-        if (s.verb == "widget") {
+        if (s.verb == kInlineChatStep) {
             if (!page.widget_action(s.arg)) return waits("the surface offers no " + s.arg);
             next("pressed " + s.arg);
             return;
@@ -1332,6 +1332,8 @@ private:
         std::string verb, arg;
     };
 
+    static constexpr const char* kInlineChatStep = "widget";
+
     // The words without which a step waits for nothing that exists. The other steps check their own words first.
     static inline const caliper_ui::StepWords kWords = {
         {"browser note", "<text>"}, {"catalog", "<id>"}, {"chat item", "<kind>"},
@@ -1344,7 +1346,7 @@ private:
         {"shot-event", "<name>"}, {"tab", "<id>"}, {"tab marks", "<id> <marks>"}, {"tab ready", "<id>"},
         {"tabs", "<ids>"},
         {"until", "idle|prompt|running|preview|applied|declined|handoff|unavailable|conflict|failed"},
-        {"wait", "<frames>"}, {"wait-file", "<path>"}, {"widget", "<label>"}};
+        {"wait", "<frames>"}, {"wait-file", "<path>"}, {kInlineChatStep, "<label>"}};
 
 #if CALIPER_WITH_BUILDER
     // Save the pane state before the drain. The agent can change it in the frame

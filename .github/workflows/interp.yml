@@ -6,6 +6,8 @@ on:
     paths: &fixture-inputs ['sdk/python/**', 'tools/interp/**', 'tests/commands/interp/**',
                             'src/compute/programs/library/pieces/**', 'pyproject.toml',
                             '.github/actions/pip-cache/**', '.github/workflows/interp.yml']
+  # GitHub merge_group has no paths filter. The scope job applies the push paths to the combined change.
+  merge_group:
   pull_request:
     # A draft starts no job here. The change to ready starts them on the same revision.
     types: [opened, synchronize, reopened, ready_for_review]
@@ -19,8 +21,22 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  scope:
+    # The original filters already selected pull requests. A manual request always runs the job.
+    if: github.event_name == 'merge_group' || github.event_name == 'push'
+    permissions:
+      contents: read  # Build compares both trees locally.
+      actions: read  # GitHub Actions REST requires read access to verify the merge group.
+    uses: ./.github/workflows/queue.yml
+    with:
+      paths: .github/workflows/interp.yml
+
   fixture:
-    if: github.event.pull_request.draft != true
+    needs: scope
+    # GitHub skips dependents of skipped jobs by default. Preserve the existing review and manual triggers.
+    if: >-
+      ${{ !cancelled() && github.event.pull_request.draft != true &&
+          (needs.scope.result == 'skipped' || needs.scope.outputs.selected == 'true') }}
     # Both supported desktop systems need independent results for offline CPU fixtures.
     strategy:
       fail-fast: false

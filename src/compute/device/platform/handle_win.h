@@ -1,0 +1,68 @@
+// The caller owns each NT handle until release or close and serializes access.
+// A failure returns an empty handle or false.
+#pragma once
+
+#include <cstdint>
+#include <string>
+
+namespace caliper_gfx {
+
+// Closes a Win32 NT handle. No-op on nullptr or INVALID_HANDLE_VALUE.
+void close_win32_handle(void* handle) noexcept;
+
+// Move-only owner for a Win32 NT HANDLE. Win32 imports into Vulkan or CUDA do
+// not transfer handle ownership, so every exported or duplicated handle stays
+// owned by its caller until this guard closes it.
+class Win32Handle {
+public:
+    Win32Handle() noexcept = default;
+    explicit Win32Handle(void* handle) noexcept : handle_(normalize(handle)) {}
+    Win32Handle(const Win32Handle&) = delete;
+    Win32Handle& operator=(const Win32Handle&) = delete;
+    Win32Handle(Win32Handle&& other) noexcept : handle_(other.release()) {}
+    Win32Handle& operator=(Win32Handle&& other) noexcept {
+        if (this != &other) reset(other.release());
+        return *this;
+    }
+    ~Win32Handle() {
+        close_win32_handle(handle_);
+        handle_ = nullptr;
+    }
+
+    void* get() const noexcept { return handle_; }
+    bool valid() const noexcept { return handle_ != nullptr; }
+    explicit operator bool() const noexcept { return valid(); }
+
+    void* release() noexcept {
+        void* out = handle_;
+        handle_ = nullptr;
+        return out;
+    }
+
+    void reset(void* handle = nullptr) noexcept {
+        void* normalized = normalize(handle);
+        if (handle_ != normalized) {
+            close_win32_handle(handle_);
+            handle_ = normalized;
+        }
+    }
+
+private:
+    static void* normalize(void* handle) noexcept {
+        if (handle == reinterpret_cast<void*>(static_cast<std::intptr_t>(-1))) return nullptr;
+        return handle;
+    }
+
+    void* handle_ = nullptr;
+};
+
+// Duplicates a Win32 NT handle within the current process with DUPLICATE_SAME_ACCESS.
+Win32Handle duplicate_win32_handle(void* source_handle, std::string* error = nullptr);
+
+// Returns the current module HINSTANCE (GetModuleHandleW(nullptr)) as void*.
+void* current_module_handle() noexcept;
+
+// Queries GetProcessHandleCount for the current process.
+bool process_handle_count(uint32_t* out_count) noexcept;
+
+}  // namespace caliper_gfx

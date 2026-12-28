@@ -7,6 +7,7 @@
 #include "support/builder/format_checks.h"
 #include <core/catalog/memory_provider.h>
 #include <core/blueprint/format.h>
+#include <core/session/evaluation_frame.h>
 #include <core/session/evaluation_scope.h>
 #include <core/session/page_snapshot.h>
 #include <core/session/resolve.h>
@@ -933,6 +934,123 @@ bind = { activation = "activation" }
     const auto other = snapshot({{"instrument", "morph"}});
     CHECK_FALSE(other.displayed);
     check_reply(other, 'b', 1, 2);
+}
+
+TEST_CASE("frames share the evaluations of a source until an evaluation, a pair or the live selection changes") {
+    SessionOptions options;
+    options.scope_instrument_evaluations = true;
+    auto s = open_session(fresh_dir("shared-evaluations") + "/workspace", options);
+    ok(*s, "blueprint.new");
+    const auto keep = [&](int steps) {
+        const std::string depth = "history = " + std::to_string(steps) + "\n";
+        ok(*s, "blueprint.set_text", {{"text", R"(
+caliper_blueprint = 4
+[instrument]
+title = "Shared Evaluations"
+[[source]]
+id = "input"
+catalog = "live:eval.single.input"
+)" + depth + R"(
+[[source]]
+id = "reply"
+catalog = "live:eval.reply"
+)" + depth}});
+    };
+    keep(3);
+    const auto open = s->open_blueprint();
+    REQUIRE(open);
+    const std::string full = open->blueprint.find_source("input")->evaluation_catalog;
+    const std::string scores = open->blueprint.find_source("reply")->evaluation_catalog;
+    StepHistory& history = s->history();
+    const auto evaluation = [](char id, std::int64_t step) {
+        const auto packed = packed_evaluation(id, step, 1, 2);
+        std::vector<std::uint8_t> bytes(packed.size() * sizeof(float));
+        std::memcpy(bytes.data(), packed.data(), bytes.size());
+        auto made = TensorData::from_bytes(DType::f32, {1, static_cast<std::int64_t>(packed.size())}, std::move(bytes));
+        REQUIRE(made.error.ok());
+        return made.tensor;
+    };
+
+    struct Parts {
+        std::shared_ptr<const EvaluationHistory> full, scores;
+    };
+    const auto read = [&] {
+        const auto frame = s->publish_frame();
+        REQUIRE(frame->graph->evaluations);
+        const auto& lanes = frame->graph->evaluations->lanes;
+        return Parts{lanes.at(full).history, lanes.at(scores).history};
+    };
+    Parts held = read();
+    // The first frame after a change has another part of each source that changed. The next frame has the same parts.
+    const auto frames_after = [&](const std::string& change, bool of_full, bool of_scores) {
+        CAPTURE(change);
+        const Parts now = read(), next = read();
+        CHECK((now.full != held.full) == of_full);
+        CHECK((now.scores != held.scores) == of_scores);
+        CHECK(next.full == now.full);
+        CHECK(next.scores == now.scores);
+        held = now;
+    };
+    frames_after("nothing", false, false);
+
+    history.append_view(full, 1, evaluation('a', 1));
+    frames_after("an evaluation", true, false);
+    history.append_view(scores, 1, evaluation('b', 1));
+    frames_after("a reply", false, true);
+    const Parts first = held;
+    history.append_view(full, 1, evaluation('c', 1));
+    frames_after("another evaluation at the same step", true, false);
+    CHECK(evaluation_frame_id(first.full->raw.rbegin()->second) == std::string(32, 'a'));
+    CHECK(evaluation_frame_id(held.full->raw.rbegin()->second) == std::string(32, 'c'));
+    history.append_view(full, 2, evaluation('d', 2));
+    history.append_view(full, 3, evaluation('e', 3));
+    frames_after("two evaluations", true, false);
+    keep(2);
+    frames_after("the oldest evaluation leaves", true, false);
+    CHECK(held.full->raw.size() == 2);
+
+    using Selection = AcceptedEvaluations::Selection;
+    AcceptedEvaluations lanes{{full, 2, 0}, {scores, 2, 0}, {}};
+    auto live = std::make_shared<const Selection>(Selection{full, scores, {}});
+    REQUIRE(lanes.claim(history, history.run(), live));
+    frames_after("a claim", true, true);
+    REQUIRE(held.full->accepted);
+    CHECK(held.full->accepted->records.empty());
+    const AcceptedEvaluations::Record pair{3, 1, std::string(32, 'e'), std::string(32, 'b'),
+                                           history.at(full, 3)->second, history.at(scores, 1)->second};
+    live = std::make_shared<const Selection>(Selection{full, scores, pair});
+    lanes.accept(history, history.run(), pair, live, true);
+    frames_after("an accepted pair", true, true);
+    CHECK(held.full->accepted->records.size() == 1);
+    CHECK(held.full->selected.data() == pair.full.data());
+    CHECK(held.scores->selected.data() == pair.scores.data());
+    live.reset();
+    frames_after("the end of the live selection", true, true);
+    CHECK_FALSE(held.full->selected.valid());
+    CHECK_FALSE(held.scores->selected.valid());
+
+    // A part that a frame holds never changes. Another thread reads it while the history goes on.
+    auto reader = std::async(std::launch::async, [old = held] {
+        std::vector<std::string> ids;
+        for (const auto& [step, value] : old.full->raw) ids.push_back(evaluation_frame_id(value));
+        for (const auto& record : old.scores->accepted->records) ids.push_back(record.scores_id);
+        return ids;
+    });
+    history.append_view(full, 4, evaluation('f', 4));
+    frames_after("an evaluation that leaves the pair", true, false);
+    history.append_view(full, 5, evaluation('0', 5));
+    frames_after("an evaluation that takes the step of the pair", true, true);
+    CHECK(held.full->accepted->records.empty());
+    CHECK(reader.get() == std::vector<std::string>{std::string(32, 'd'), std::string(32, 'e'), std::string(32, 'b')});
+
+    // Without a value of the source, a claim needs one of the 256 raw rings of a run.
+    history.select_run("another run");
+    frames_after("another run", true, true);
+    CHECK(held.full->raw.empty());
+    CHECK(held.full->can_claim);
+    for (int view = 0; view < 256; ++view) history.append_view("live:view" + std::to_string(view), 1, evaluation('1', 1));
+    frames_after("the last raw ring", true, true);
+    CHECK_FALSE(held.full->can_claim);
 }
 
 TEST_CASE("the session publishes one frame snapshot, and page.snapshot returns it") {

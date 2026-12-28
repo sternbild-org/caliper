@@ -14,7 +14,7 @@ There are three ways to the pane:
 
 Click **Save** or press ⌘S to save the blueprint in `instruments/<id>/`. The instrument then has a tab in the project's workspace.
 
-The first save of an instrument that was never saved opens the **Save Instrument** dialog. **Name** shows the title, and **ID** shows the id that the name gives, as `instrument.save` derives it. When the first proposal is in use, it gets `-2`, `-3`, and so on. The ID follows the name until you edit the ID. Press Return or choose **Save**. The dialog sets the title and saves the instrument under the id. Esc or **Cancel** saves nothing.
+The first save of an instrument that was never saved opens the **Save Instrument** dialog. **Name** shows the title, and **ID** shows the id that the name gives, as `instrument.save` derives it. When the first proposal is in use, it gets `-2`, `-3`, and so on. The ID follows the name until you edit the ID. Press Return or choose **Save**. The dialog sets the title and saves the instrument under the id. If you press Return while the app still reads the list of instruments, the dialog saves when the list is ready. If you change the name or the ID before that, press Return again. Esc or **Cancel** saves nothing.
 
 The Save of "Save changes to <name>?" opens the same dialog for an instrument that was never saved. Its Cancel also cancels the action that waited. **Open in browser** opens a saved instrument in a browser ([Browser Preview](#browser-preview)).
 
@@ -38,14 +38,15 @@ If another program changed the saved blueprint, the builder keeps the working co
 
 Build mode keeps the page bar, the status bar, the jobs tray and the approval cards where they are. It divides the rest of the window:
 
-| Region | Place | Size |
+<!-- by hand: The primitive list is local to pane_primitives() in src/app/builder/builder_pane_edits.cpp. -->
+| Region | Place | Default Size |
 |---|---|---|
-| Sources | Left column, upper part | Above Primitives |
-| Primitives | Left column, lower part | Its eight primitive rows (`scene` included) |
-| Canvas | Center | The rest, always the largest region |
+| Sources | Left column, above Primitives | — |
+| Primitives | Left column, lower part | 7 rows without scene |
+| Canvas | Center, in the space that remains. The canvas is the largest region. | — |
 | Blueprint text | Under the canvas, when Text is open | 30 % of the center height, at least 9 lines |
-| Properties | Right column, upper part | The whole column, or 45 % of it above the side chat |
-| Side chat | Right column, lower part, when Chat is open | 55 % of the column |
+| Properties | Above the side chat, or the whole right column when Chat is closed | 45 % of the right column with Chat open |
+| Side chat | Right column, lower part, when Chat is open | 55 % of the right column |
 
 The left column is 17 % of the width (18 % with the chat open). The right column is 21 % (28 % with the chat open). On a small window, the text strip goes first, then the right column, then the left. The canvas keeps its minimum.
 
@@ -54,6 +55,8 @@ The page bar shows **Home**, **Build** and **Lock Layout**. A new instrument has
 ## Sources
 
 Sources lists the open blueprint's own sources under Blueprint. Then it lists the workspace's catalog, grouped as Tables, Tensors, Live, Feeds, Pieces, and Metrics. Each row has the source's name and, in mono, its shape, such as `4,000 × 3` for a table or `f32 4×8×48×48` for a tensor. A blueprint source's shape is the one after its transforms. The triangle at the left of a table shows its columns and their types. The filter line narrows the list by name, id or column.
+
+The Builder pane shortens long source names to fit the row. It keeps whole UTF-8 characters before the ellipsis (…). If the ellipsis does not fit, the name stays hidden.
 
 Metrics are grouped by run, newest first. Each run is one line with its name, its number of metrics and its id. A click opens the run to its metrics, each named by its tag. Sources lists the newest five runs, and Show all lists every run. The filter searches every run by name, experiment or metric tag, and opens the runs it finds.
 
@@ -123,6 +126,8 @@ With a panel focused, Properties shows:
 With a source selected, Properties shows its id, its catalog id and its shape. For a tensor it also shows its transforms, each with its fields and the shape after it. Slice, Reduce and Normalize add a transform, and × removes one. A catalog source that the blueprint does not read yet is added by its first transform or by the first panel made from it. For a source in the open blueprint, click **Command** beside what it reads or beside its transforms. The Caliper AI prompt opens for that property ([Caliper AI](../agents/inline-chat.md)).
 
 A slice's or a reduce's axis is a choice of every axis of the step's input, each with its index range, such as `axis 1 · 0–3` for an axis of 4. Where the source carries names, the axis also has its name, as in `axis 0 layer · 0–3`. A tensor from a safetensors file has no names. While the shape is not known, as for a live view before its first snapshot, the axis is a number. A slice takes one axis. A reduce takes a list of axes, and a click on an axis adds it or takes it out. The last axis stays, because a reduce over no axis is not a reduce.
+
+When you add, change or remove a transform, Properties keeps all fields of the other transforms. These fields include state references and `x` extensions.
 
 An index outside a slice's axis range is set to the nearer end, such as `3` for a `7` typed on an axis of 4. The field then says `7 is outside 0–3` until the next change of the transforms. A negative index counts from the end, as the blueprint format says.
 

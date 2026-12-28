@@ -14,6 +14,7 @@
 #include "app/pages/workspace_restore.h"
 #include "app/shell/stderr_line.h"
 #include "cli/cli.h"
+#include "core/error.h"
 #include "core/jobs/job_system.h"
 #include "core/names_gen.h"
 #include "protocol/base/app_paths.h"
@@ -41,7 +42,6 @@
 #include "cli/cli_setup.h"
 #include "core/blueprint/blueprint.h"
 #include "core/commands/permissions.h"
-#include "core/error.h"
 #include "core/runner/model_runner.h"
 #include "core/session/piece_commands.h"
 #include "core/session/piece_library.h"
@@ -242,7 +242,6 @@ void CaliperApp::start_session(const caliper_host::CommandLine& cl) {
     if (so.chosen) remember_project(workspace_dir_);
     configure_workspace_session(std::move(so));
 #if CALIPER_WITH_BUILDER
-    builtin_demos_ = caliper_host::discover_builtin_demos(caliper::shipped_examples_dir());
     if (!builtin_demos_.empty()) refresh_demo_python_state();
 #endif
     reopen_at_launch();
@@ -356,16 +355,21 @@ void CaliperApp::configure_workspace_session(caliper_host::AppSession::Options s
     // One of the two cases where the API starts without --api: the side
     // chat starts it for its agent's caliper-mcp, on 127.0.0.1 at a free
     // port (the server binds loopback only, and no setting chooses
-    // another address), and stops it when the chat's agent ends, unless
-    // Open in browser uses it too (api_for()).
-    chh.start_api = [this](std::string* why, std::string* started) -> std::string {
+    // another address), and stops it when the chat's agent ends or does not
+    // start, unless Open in browser uses it too (api_for()).
+    chh.start_api = [this](caliper_builder::Error* why, std::string* started) -> std::string {
         if (!api_for(ApiUser::chat, started)) {
-            *why = "see Activity";
+            *why = {caliper_codes::kChatNoApi,
+                    std::string(caliper_names::kProductHttpApiTitle) + " did not start: see Activity"};
             return {};
         }
         // The agent's own API file, with a token of the origin agent for
         // this session: never the person's token, nor the API file's.
-        return api_.issue_agent_file(why, "chat");
+        std::string reason;
+        const std::string file = api_.issue_agent_file(&reason, "chat");
+        if (file.empty())
+            *why = {caliper_codes::kChatNoApiFile, "The app cannot make the API file of the agent: " + reason};
+        return file;
     };
     chh.set_chat_turn = [this](const std::string& file, bool open) { return api_.set_chat_turn(file, open); };
     chh.end_api_file = [this](const std::string& file) { api_.revoke_agent_file(file); };
@@ -375,9 +379,9 @@ void CaliperApp::configure_workspace_session(caliper_host::AppSession::Options s
         const std::string address = api_address();
         api_.stop();
         api_started_here_ = false;
-        landing_.log("api stopped", address, "the side chat's agent ended");
+        landing_.log("api stopped", address, "the side chat runs no agent");
         caliper_host::StderrLine() << "[chat] " << caliper_names::kProductHttpApiTitle << " stopped on " << address
-                  << ": the side chat's agent ended";
+                  << ": the side chat runs no agent";
     };
     chh.show_approval = [this](const std::string& id) { approvals_->point_to(id); };
     // The header's GPU note: a live run is attached.
@@ -408,9 +412,12 @@ void CaliperApp::configure_workspace_session(caliper_host::AppSession::Options s
     blueprint_page_->set_dim_names([this](const std::string& id) { return providers_.dim_names(id); });
     // ⌘K's sidecar gets an API file of its own, with an agent token.
     caliper_host::BlueprintPage::ApiFiles af;
-    af.issue = [this]() -> std::string {
-        std::string why;
-        return api_.running() ? api_.issue_agent_file(&why, "widget") : std::string();
+    af.issue = [this](caliper_builder::Error* why) -> std::string {
+        if (!api_.running()) return {};
+        std::string reason;
+        const std::string file = api_.issue_agent_file(&reason, "widget");
+        if (file.empty()) *why = {caliper_codes::kChatNoApiFile, reason};
+        return file;
     };
     af.revoke = [this](const std::string& file) { api_.revoke_agent_file(file); };
     blueprint_page_->set_api_files(std::move(af));

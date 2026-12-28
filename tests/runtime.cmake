@@ -9,9 +9,13 @@ function(caliper_instrument_fixture target instrument)
         CALIPER_TEST_DATA_ROOT="${CMAKE_BINARY_DIR}/test-data/${target}")
 endfunction()
 
+caliper_module_tests(renderer SOURCES src/runtime/renderer/tests/test_tensor_extent.cpp
+    LIBS caliper_tensor_extent)
+
 caliper_module_tests(instrument_host KEEP_MAC SOURCES
     src/runtime/instrument_host/tests/platform/open_stamp_${_loader_os}.cpp
     src/runtime/instrument_host/tests/test_manifest.cpp
+    src/runtime/instrument_host/tests/test_manifest_examples.cpp
     src/runtime/instrument_host/tests/test_negotiation.cpp
     src/runtime/instrument_host/tests/test_watchdog.cpp
     src/runtime/instrument_host/tests/test_loader.cpp
@@ -84,6 +88,36 @@ if(TARGET caliper_builder_session)
     add_test(NAME caliper_piece_commands_tests COMMAND caliper_piece_commands_tests)
     # A diagnostic result ends this test, with no CTest deadline.
     set_tests_properties(caliper_piece_commands_tests PROPERTIES TIMEOUT 0)
+endif()
+
+if(TARGET caliper_blueprint_runtime)
+    caliper_module_tests(live_components SOURCES
+        src/runtime/live/tests/test_live_panel_gesture.cpp
+        src/runtime/live/tests/test_live_panel_events.cpp
+        src/runtime/live/tests/test_live_points_box.cpp
+        src/runtime/live/tests/test_live_point_pick.cpp
+        src/runtime/live/tests/test_ui_scene_host.cpp
+        src/runtime/live/tests/test_scene_source_snapshot.cpp
+        src/runtime/live/tests/test_viewport_picks.cpp
+        src/runtime/live/tests/test_staged_marks.cpp
+        src/runtime/live/tests/test_viewport_key_masks.cpp
+        src/runtime/live/tests/test_viewport_projection.cpp
+        src/runtime/live/tests/test_viewport_overlays.cpp
+        src/runtime/live/tests/test_scene_digest.cpp
+        src/runtime/live/tests/test_scene_source_columns.cpp
+        LIBS caliper_blueprint_runtime)
+endif()
+
+# The state of a load. One case reads the attachment, which needs the whole runtime library. Thus this entry
+# is not in the headless group, and the sanitizer jobs of Linux do not build that library.
+if(TARGET caliper_blueprint_runtime)
+    add_executable(caliper_loading_tests src/runtime/loading/tests/test_loading.cpp
+        src/runtime/loading/workspace_loading.cpp)
+    target_link_libraries(caliper_loading_tests PRIVATE caliper_builder_test_main caliper_blueprint_runtime)
+    set_target_properties(caliper_loading_tests PROPERTIES CXX_STANDARD 17 CXX_STANDARD_REQUIRED ON)
+    add_test(NAME caliper_loading_tests COMMAND caliper_loading_tests)
+    set_tests_properties(caliper_loading_tests PROPERTIES LABELS module TIMEOUT 0
+        ENVIRONMENT "CALIPER_DATA_DIR=${CMAKE_CURRENT_BINARY_DIR}/app-data/caliper_loading_tests")
 endif()
 
 # ProgramSync is inline. The wire fixtures need the header and the codec,

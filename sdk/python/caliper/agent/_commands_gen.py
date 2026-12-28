@@ -546,6 +546,7 @@ class Transform(TypedDict):
     pool: NotRequired[Literal['mean', 'max', 'min']]
     columns: NotRequired[list[int]]
     max_points: NotRequired[int]
+    x: NotRequired[dict[str, Any]]
 
 
 SourceAddArgs = TypedDict("SourceAddArgs", {
@@ -1550,6 +1551,7 @@ class JobCancelResult(TypedDict):
 
 
 class EventsWaitArgs(TypedDict):
+    session: NotRequired[str]
     cursor: NotRequired[int]
     job: NotRequired[int]
     snapshot: NotRequired[bool]
@@ -1639,6 +1641,7 @@ CommandEvent = TypedDict("CommandEvent", {
 
 
 class EventsWaitResult(TypedDict):
+    session: str
     events: list[CommandEvent]
     cursor: int
     lost: int
@@ -3062,9 +3065,9 @@ def job_cancel(*, job: int) -> Request[JobCancelResult]:
     return Request("job.cancel", _args({"job": job}, {}, {}), "never", False)
 
 
-def events_wait(*, cursor: int | None = None, job: int | None = None, snapshot: bool | None = None, follow: bool | None = None, kinds: list[Literal['pick', 'select', 'control', 'run', 'blueprint', 'approval', 'program', 'state', 'cursor', 'chat', 'job', 'app', 'session', 'window']] | None = None, panels: list[str] | None = None, timeout_s: float | None = None, limit: int | None = None) -> Request[EventsWaitResult]:
+def events_wait(*, session: str | None = None, cursor: int | None = None, job: int | None = None, snapshot: bool | None = None, follow: bool | None = None, kinds: list[Literal['pick', 'select', 'control', 'run', 'blueprint', 'approval', 'program', 'state', 'cursor', 'chat', 'job', 'app', 'session', 'window']] | None = None, panels: list[str] | None = None, timeout_s: float | None = None, limit: int | None = None) -> Request[EventsWaitResult]:
     """Reads session events, pending approvals, job states and app changes."""
-    return Request("events.wait", _args({}, {"cursor": cursor, "job": job, "snapshot": snapshot, "follow": follow, "kinds": kinds, "panels": panels, "timeout_s": timeout_s, "limit": limit}, {}), "never", False)
+    return Request("events.wait", _args({}, {"session": session, "cursor": cursor, "job": job, "snapshot": snapshot, "follow": follow, "kinds": kinds, "panels": panels, "timeout_s": timeout_s, "limit": limit}, {}), "never", False)
 
 
 def program_create(*, id: str, title: str | None = None, wgsl: str | None = None, entry: str | None = None, inputs: list[ProgramInput] | None = None, output: ProgramOutput | None = None, limits: ProgramLimits | None = None, workgroups: list[int] | None = None, params: Any | None = None, dry_run: bool | None = None, piece: PiecePin | None = None, bind: Any | None = None, panel: str | None = None, inline: Piece | None = None) -> Request[ProgramCreateResult]:

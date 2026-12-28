@@ -10,6 +10,7 @@ This guide installs the `Caliper` CMake package (`0.1.0`), links an external C++
 
 Build the targets for your platform and install the `cpp` component into a prefix folder. Use `release-notorch` when you do not need LibTorch in the Caliper build itself:
 
+<!-- recipe -->
 ```sh
 cmake --preset release-notorch
 # macOS (sending, lazy Metal producer, and Embed):
@@ -24,35 +25,39 @@ cmake --install cmake-build-notorch --prefix <prefix> --component cpp
 
 Both `caliper_producer_shared` and `caliper_embed` install optionally when built, so a headless build of `caliper_cpp` alone also installs cleanly. On Apple Silicon macOS, release archives also distribute the prebuilt prefix as `Caliper-cpp-macos-arm64.tar.gz`. Extracting that archive into `<dir>` creates a top-level `caliper-cpp/` prefix folder, so pass `-DCMAKE_PREFIX_PATH=<dir>/caliper-cpp` to CMake. The `cpp` component places these files under `<prefix>`:
 
-| Installed Path | Contents |
-|---|---|
-| `<prefix>/lib/libcaliper_cpp.dylib` (macOS) | Headless C++17 sender library (`libcaliper_cpp.so` on Linux) |
-| `<prefix>/bin/caliper_cpp.dll`, `<prefix>/lib/caliper_cpp.lib` | Headless sender DLL and import library on Windows |
-| `<prefix>/lib/libcaliper_producer.dylib` (macOS) | Optional Metal producer runtime loaded via `dlopen` on demand |
-| `<prefix>/lib/libcaliper_embed.dylib` (macOS) | Optional view runtime (`caliper_embed.dll` and `.lib` on Windows) |
-| `<prefix>/include/caliper-cpp/caliper/` | Public C++17 headers (`caliper.hpp`, `torch.hpp`, `embed.hpp`) and C headers |
-| `<prefix>/lib/cmake/Caliper/` | `CaliperConfig.cmake`, `CaliperConfigVersion.cmake`, and `CaliperTargets.cmake` |
-| `<prefix>/share/caliper-cpp/` | `LICENSE` and `NOTICE` |
+<!-- by hand: The install() rules in cmake/CaliperPackage.cmake select files and target outputs. -->
+| Destination | Install Rule | Output Name or Files | Contents |
+|---|---|---|---|
+| `lib/` | `LIBRARY` | `caliper_cpp` | Headless C++17 sender, `libcaliper_cpp.dylib` on macOS or `libcaliper_cpp.so` on Linux |
+| `lib/` | `ARCHIVE` | `caliper_cpp` | Windows import library `caliper_cpp.lib` |
+| `bin/` | `RUNTIME` | `caliper_cpp` | Windows sender `caliper_cpp.dll` |
+| `lib/` | `LIBRARY OPTIONAL` | `caliper_producer` | On macOS, the sender loads `libcaliper_producer.dylib` with `dlopen` when it needs the Metal producer. |
+| `include/caliper-cpp/caliper/` | `FILES` | `caliper.hpp, torch.hpp, live_net.h` | Public C++17 headers and the C header for Caliper Net |
+| `include/caliper-cpp/caliper/detail/` | `FILES` | `torch_device.hpp, run_link.hpp` | Device and run interfaces |
+| `include/caliper-cpp/caliper/detail/` | `FILES` | `torch_tensor.hpp` | Tensor adapter |
+| `include/caliper-cpp/caliper/detail/` | `FILES` | `local_stream.hpp, torch_stream.hpp` | Linux stream headers |
+| `lib/` | `LIBRARY OPTIONAL` | `caliper_embed` | macOS view runtime `libcaliper_embed.dylib` |
+| `lib/` | `ARCHIVE OPTIONAL` | `caliper_embed` | Windows import library `caliper_embed.lib` |
+| `bin/` | `RUNTIME OPTIONAL` | `caliper_embed` | Windows view runtime `caliper_embed.dll` |
+| `include/caliper-cpp/caliper/` | `FILES` | `embed.hpp, embed.h, live.h, live_views.h, tensor.h, arrow_c.h` | C++17 wrapper and C headers when the build defines the embed target on macOS or Windows |
+| `include/caliper-cpp/caliper/services/` | `DIRECTORY` | `sdk/instrument/include/caliper/services/` | Service headers for the same target |
+| `lib/cmake/Caliper/` | `EXPORT` | `CaliperTargets.cmake` | Sender target |
+| `lib/cmake/Caliper/` | `FILES` | `CaliperConfig.cmake, CaliperConfigVersion.cmake` | Package configuration and version |
+| `share/caliper-cpp/` | `FILES` | `LICENSE, NOTICE` | License and notices |
 
 ## Headless Target Configuration
 
-Find the package with `find_package(Caliper 0.1.0 CONFIG REQUIRED)` and link `Caliper::Caliper`. This target requires C++17 and links no GPU, window, or LibTorch frameworks:
+Copy `examples/tensor_views/` and use that folder as the project root. The program checks a tensor view on the CPU. The program needs no GPU, window or LibTorch framework. Both `Caliper::Caliper` and `Caliper::Embed` set the C++17 requirement for each target that links them.
 
 ```cmake
-cmake_minimum_required(VERSION 3.18)
-project(my_trainer LANGUAGES CXX)
-
-set(CMAKE_CXX_STANDARD 17)
-set(CMAKE_CXX_STANDARD_REQUIRED ON)
-
-find_package(Caliper 0.1.0 CONFIG REQUIRED)
-
-add_executable(my_trainer main.cpp)
-target_link_libraries(my_trainer PRIVATE Caliper::Caliper)
+--8<-- "examples/tensor_views/CMakeLists.txt:project"
+--8<-- "examples/tensor_views/CMakeLists.txt:package"
+--8<-- "examples/tensor_views/CMakeLists.txt:target"
 ```
 
 Configure and build outside this repository with `CMAKE_PREFIX_PATH`:
 
+<!-- recipe -->
 ```sh
 cmake -S . -B build -DCMAKE_PREFIX_PATH=<prefix>
 cmake --build build
@@ -62,6 +67,7 @@ cmake --build build
 
 Include `<caliper/torch.hpp>` only in targets that also link LibTorch. Find `Torch` in your project. Your binary then controls the LibTorch version and ABI flags:
 
+<!-- fragment: Supply a C++ CMake project, `train.cpp` and the installed Caliper and LibTorch packages. -->
 ```cmake
 find_package(Caliper 0.1.0 CONFIG REQUIRED)
 find_package(Torch REQUIRED)
@@ -74,19 +80,12 @@ target_link_libraries(torch_trainer PRIVATE Caliper::Caliper "${TORCH_LIBRARIES}
 
 ## Embed Component Configuration
 
-Request the `Embed` component when your C++17 program draws live views in a native window or offscreen target. `Caliper::Embed` links both `Caliper::Caliper` and `libcaliper_embed` and adds `<caliper/embed.hpp>`:
+Copy `examples/offscreen_png/` for the [PNG example](embed-views.md#offscreen-canvas-and-png-export). The `Embed` component links both `Caliper::Caliper` and `libcaliper_embed` and adds `<caliper/embed.hpp>`.
 
 ```cmake
-cmake_minimum_required(VERSION 3.18)
-project(my_viewer LANGUAGES CXX)
-
-set(CMAKE_CXX_STANDARD 17)
-set(CMAKE_CXX_STANDARD_REQUIRED ON)
-
-find_package(Caliper 0.1.0 CONFIG REQUIRED COMPONENTS Embed)
-
-add_executable(my_viewer main.cpp)
-target_link_libraries(my_viewer PRIVATE Caliper::Embed)
+--8<-- "examples/offscreen_png/CMakeLists.txt:project"
+--8<-- "examples/offscreen_png/CMakeLists.txt:package"
+--8<-- "examples/offscreen_png/CMakeLists.txt:target"
 ```
 
 On macOS, add `OBJCXX` to `project(...)` if your own code opens an `NSWindow` or `NSView`. Link only the Apple frameworks your window code calls, because `libcaliper_embed.dylib` carries its own framework links.
@@ -95,20 +94,17 @@ On macOS, add `OBJCXX` to `project(...)` if your own code opens an `NSWindow` or
 
 For external projects that link only the C view library (`caliper/embed.h`, `caliper/live.h`, and `caliper/live_views.h`), install `--component embed` into a prefix folder:
 
+<!-- recipe -->
 ```sh
 cmake --install cmake-build-notorch --prefix <prefix> --component embed
 ```
 
-Then find `caliper-embed` from your external `CMakeLists.txt` and link `caliper::embed`:
+Copy `examples/offscreen_canvas/` for the [C example](windowless-mode.md#offscreen-canvas-setup). Keep `main.c` and `version.c` beside `CMakeLists.txt`. The project finds `caliper-embed` and links `caliper::embed`.
 
 ```cmake
-cmake_minimum_required(VERSION 3.18)
-project(my_embedder LANGUAGES C CXX)
-
-find_package(caliper-embed 2.0 CONFIG REQUIRED)
-
-add_executable(my_embedder main.c)
-target_link_libraries(my_embedder PRIVATE caliper::embed)
+--8<-- "examples/offscreen_canvas/CMakeLists.txt:project"
+--8<-- "examples/offscreen_canvas/CMakeLists.txt:package"
+--8<-- "examples/offscreen_canvas/CMakeLists.txt:target"
 ```
 
 Configure the external project with `-DCMAKE_PREFIX_PATH=<prefix>`. See [Package Linking](linking.md) for the full installed file tree, version checks, and torch-free install steps.
@@ -123,6 +119,7 @@ macOS, Linux, and Windows locate shared libraries through different mechanisms:
 
 When `Caliper::Embed` is available, `CaliperConfig.cmake` sets `CALIPER_EMBED_SHARED_LIB` to the installed `caliper_embed` shared library path (`caliper_embed.dll` on Windows). On Windows with CMake 3.18–3.20, use that variable to stage both DLLs without `$<TARGET_RUNTIME_DLLS:...>`:
 
+<!-- fragment: Define `my_viewer` in the CMake project. Import `Caliper::Caliper` and set `CALIPER_EMBED_SHARED_LIB` to the installed embed library path. -->
 ```cmake
 if(WIN32)
     add_custom_command(TARGET my_viewer POST_BUILD

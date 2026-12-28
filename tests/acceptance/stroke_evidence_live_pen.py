@@ -266,14 +266,15 @@ def wait_stock_run(trace, session, state, run_id=None):
         return None
 
     print(f"Waiting for the stock model in {state}", flush=True)
-    cursor = 0
+    position = {}
     while True:
         trace.drain()
         if result := current():
             return result
         if trace.app.poll() is not None:
             raise ProofError(f"the app exited before the model entered {state}")
-        cursor = session.call("events_wait", {"cursor": cursor}).get("cursor", cursor)
+        page = session.call("events_wait", position)
+        position = {"cursor": page["cursor"], "session": page["session"]}
 
 
 def control_scrub(trace, session, live_final):

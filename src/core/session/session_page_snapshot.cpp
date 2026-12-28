@@ -16,6 +16,7 @@
 #include <core/session/program_host.h>
 #include <core/session/evaluation_frame.h>
 #include <core/session/runner_commands.h>
+#include <core/session/window_rows.h>
 
 #include <algorithm>
 #include <atomic>
@@ -391,6 +392,7 @@ struct PageSnapshotCache {
     std::shared_ptr<const OpenBlueprint> editor;
     std::weak_ptr<const Preview> preview;
     std::map<std::string, std::pair<std::uint64_t, std::shared_ptr<const PanelData>>> panels;
+    std::map<std::string, WindowRows> windows;   // of the document
     // Only fields visible to the page contribute to the version. Keep the values for the next comparison.
     nlohmann::json run_fields;
     std::uint64_t run_version = 0;
@@ -486,6 +488,7 @@ void Session::Impl::select_document(PageSnapshotCache& c, const ShownDocument& s
         c.editor.reset();
         c.blueprint = std::move(b);
         c.panels.clear();
+        c.windows.clear();
         c.frame.reset();
     }
 }
@@ -595,12 +598,12 @@ PageRead Session::Impl::read_page(PageSnapshotCache& c, const ShownDocument& sho
     const InstrumentHistory* const steps = state ? shown.history : nullptr;
     CursorSteps now = steps ? steps->cursor_steps() : CursorSteps{};
     const CursorState& cursor = now.cursor;
-    std::vector<std::int64_t>& kept = now.kept;
+    const KeptSteps& kept = now.kept;
     const bool page_live = page.own && !page.step;
     std::optional<std::int64_t> page_step;
     if (page.own && page.step) page_step = kept.empty() ? *page.step : std::clamp(*page.step, cursor.first, cursor.latest);
     const ChainContext chain{values, steps, page_step.value_or(page_live ? cursor.latest : cursor.step),
-                             page_live || (!page_step && cursor.live)};
+                             page_live || (!page_step && cursor.live), &c.windows};
     const std::int64_t at_step = chain.cursor_live ? std::numeric_limits<std::int64_t>::max() : chain.cursor_step;
     // Resolve each panel against the same publication as its generation.
     const DataSources::Frame frame(sources);
@@ -620,7 +623,7 @@ PageRead Session::Impl::read_page(PageSnapshotCache& c, const ShownDocument& sho
     }
     Mix m;
     m.str(pb.version);
-    m.str(workspace_generation);
+    m.str(events->session());
     m.str(pb.instrument);
     m.u64(d->id);
     m.u64(revision);
@@ -644,7 +647,7 @@ PageRead Session::Impl::read_page(PageSnapshotCache& c, const ShownDocument& sho
     m.i64(page_step.value_or(std::numeric_limits<std::int64_t>::min()));
     m.u64(page_live);
     m.u64(kept.size());
-    for (const std::int64_t step : kept) m.i64(step);
+    m.u64(kept.version());
     m.str(run);
     std::vector<SnapshotResource> resources;
     ResourceFrames resource_frames;
@@ -795,7 +798,7 @@ PageRead Session::Impl::read_page(PageSnapshotCache& c, const ShownDocument& sho
     if (c.frame && c.identity == identity.h) return {c.blueprint, c.frame, c.frame_version};
     {
         PageFrame f;
-        f.workspace_generation = workspace_generation;
+        f.workspace_generation = events->session();
         f.catalog_revision = revision;
         const auto cache_key = [&](std::uint64_t generation) {
             Mix key;
@@ -859,7 +862,7 @@ PageRead Session::Impl::read_page(PageSnapshotCache& c, const ShownDocument& sho
         f.cursor = cursor;
         f.page_step = page_step;
         f.page_live = page_live;
-        f.kept_steps = std::move(kept);
+        f.kept_steps = kept;
         f.resources = std::move(resources);
         f.resource_frames = std::move(resource_frames);
         f.kept_values = std::move(text_values);
@@ -1092,7 +1095,7 @@ std::shared_ptr<const FrameSnapshot> Session::Impl::publish_frame() {
         staged_pages.reset();
         staged_inputs.reset();
     }
-    const auto record_steps = [&](const CursorState& cursor, const std::vector<std::int64_t>& steps) {
+    const auto record_steps = [&](const CursorState& cursor, const KeptSteps& steps) {
         graph.cursor = cursor;
         graph.kept_steps = steps.size();
         if (!steps.empty()) graph.last_step = steps.back();

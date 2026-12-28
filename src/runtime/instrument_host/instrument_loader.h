@@ -85,7 +85,7 @@ uint32_t read_data_schema_stamp(const std::string& data_dir, std::string* error 
 // Records `schema` when it is higher than the recorded one, through a
 // temporary file renamed over the stamp, so a reader never sees half a file.
 // True when the stamp holds at least `schema`. For a declared schema,
-// `recorded` receives the value under the lock, which can be higher.
+// `recorded` receives the stored value, which can be higher.
 bool raise_data_schema_stamp(const std::string& data_dir, uint32_t schema,
                              uint32_t* recorded = nullptr);
 
@@ -342,7 +342,6 @@ private:
     std::string data_root_;
     std::string workspace_dir_;           // set_workspace(); "" for none
     std::string workspace_key_;           // its instruments/ folder, made comparable
-    bool workspace_prepared_ = true;  // startup cleaned staging before the first scan
     std::vector<std::unique_ptr<InstrumentEntry>> entries_;
     std::vector<std::unique_ptr<InstrumentEntry>> closing_catalog_entries_;
     int next_rank_ = 0;                      // search position of the next scan

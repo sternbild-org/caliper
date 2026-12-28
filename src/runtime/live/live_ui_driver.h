@@ -15,6 +15,7 @@
 //   click <widget>        a click on "pause", "resume", "step", "action:<name>", "more"
 //   set <param> <text>    ctrl+click the parameter's slider or field, type <text>, Enter
 //   toggle <param>        a click on a boolean parameter's box
+//   disabled <widget>     check an expected refusal on the drawn bar and log its reason
 //   select <view>         a shift-drag across the top quarter of the view's image or plot area
 //   pick <view> <fx> <fy> a click at the fraction (fx, fy) of the view's data area (a scene's pick)
 //   hover <view> <fx> <fy> the pointer moves to that place, nothing pressed, and rests 10 frames
@@ -48,10 +49,10 @@
 //                         at (fx0, fy0) comes through the platform's callback (platform_button)
 // The app feeds the driver on the blueprint page only while the step is one of
 // these, `press`, `wait` or `leave`.
-// Except for `press`, a step waits for its target with no limit of time or frames,
-// because an agent, a script or a client in another process can bring it. The log
-// says each thing that the step waits for once: "waits: <step>: <why>". A step with
-// a missing or wrong word stops the script before it waits.
+// A step can wait for an agent, a script or another process. The driver logs each
+// reason once per step. A missing argument or a refusal stops the script.
+// A pointer action waits for an enabled control. The draw that takes the last
+// input decides the result, because access can change after the pointer aims.
 //
 // On the frame thread, call finish_draw() after the page and its overlays.
 // Call feed() before the next ImGui::NewFrame().
@@ -141,7 +142,10 @@ public:
         if (done()) return;
         const Step& s = steps_[at_];
         draw_ = {};
+        // A run state or a refusal has no answer until the bar has controls.
+        if ((s.verb == "disabled" || s.verb == "state") && (!rc || !rc->have())) return;
         draw_.complete = true;
+        draw_.refused = rc && rc->have() && !rc->access().allowed;
         if (s.verb == "press") {
             draw_.press = press_.answer(page, work);
             return;
@@ -191,7 +195,7 @@ public:
             return;
         }
         if (const std::string error = step_error(s); !error.empty()) return fail(error);
-        if (!std::exchange(draw_.complete, false)) return waits("the app does not show the page of this step");
+        if (!std::exchange(draw_.complete, false)) return;
         ImGuiIO& io = ImGui::GetIO();
         ++frames_;
         if (s.verb == "wait") {
@@ -243,13 +247,24 @@ public:
             next("bar shows '" + shown + "'");
             return;
         }
+        if (s.verb == "disabled") {
+            const std::string held = held_back(s.name());
+            const bool drawn = bar_widgets().count(s.name()) != 0;
+            if (drawn && !held.empty()) next(held);
+            else fail(drawn ? "'" + s.name() + "' is enabled" : held);
+            return;
+        }
         if (s.verb == "click" || s.verb == "toggle" || s.verb == "set") {
             // A widget's name may hold spaces (a view's): click takes the rest of the step.
             const std::string name = s.verb == "click" ? s.name() : "param:" + s.a;
+            const std::string held = held_back(name);
             if (phase_ == 0) {
-                const auto& w = bar_widgets();
-                const auto it = w.find(name);
-                if (it == w.end()) return waits("'" + name + "' is not drawn");
+                const auto it = bar_widgets().find(name);
+                if (it == bar_widgets().end()) return waits(held);
+                if (!held.empty()) {
+                    if (draw_.refused) return fail(held);
+                    return waits(held);
+                }
                 // A box is clicked at its left edge (a checkbox's square).
                 x_ = s.verb == "toggle" ? it->second.x0 + 6.0f : 0.5f * (it->second.x0 + it->second.x1);
                 y_ = 0.5f * (it->second.y0 + it->second.y1);
@@ -269,7 +284,7 @@ public:
                 case 2: io.AddMouseButtonEvent(0, true); break;
                 case 3: io.AddMouseButtonEvent(0, false); break;
                 case 4:
-                    if (!typed) next(s.verb + " " + s.a + " at " + where());
+                    if (!typed) end_input(held, s.verb + " " + s.a + " at " + where());
                     else io.AddKeyEvent(ctrl, false);
                     break;
                 // The slider's text field opens with its text selected, so typing replaces it.
@@ -277,7 +292,7 @@ public:
                 case 6: io.AddKeyEvent(ImGuiKey_Enter, true); break;
                 case 7:
                     io.AddKeyEvent(ImGuiKey_Enter, false);
-                    next("set " + s.a + " to " + s.b + " at " + where());
+                    end_input(held, "set " + s.a + " to " + s.b + " at " + where());
                     break;
             }
             return;
@@ -400,7 +415,8 @@ private:
     // What stops a step before it waits: a missing word, or an app without the blueprint page.
     std::string step_error(const Step& s) const {
         static const caliper_ui::StepWords words = {
-            {"click", "<widget>"}, {"drag_panel", "<id>"}, {"hover", "<view>"}, {"panel", "<id>"}, {"pick", "<view>"},
+            {"click", "<widget>"}, {"disabled", "<widget>"}, {"drag_panel", "<id>"}, {"hover", "<view>"},
+            {"panel", "<id>"}, {"pick", "<view>"},
             {"pick_panel", "<id> <fx> <fy>"}, {"rect", "<view>"}, {"select", "<view>"}, {"selected", "<space>"},
             {"set", "<param> <text>"}, {"state", "<run-state>"}, {"toggle", "<param>"}, {"wait", "<frames>"},
             {"where", "<view>"}};
@@ -472,6 +488,18 @@ private:
         ++phase_;
     }
 
+    // Why the bar's widget takes no input in the last draw, "" when it does.
+    static std::string held_back(const std::string& name) {
+        const auto it = bar_widgets().find(name);
+        if (it == bar_widgets().end()) return "'" + name + "' is not drawn";
+        return it->second.why_not.empty() ? "" : "'" + name + "' is disabled: " + it->second.why_not;
+    }
+    // The widget can change after the pointer aims at it. Thus the draw that took the last input decides the step.
+    void end_input(const std::string& held, const std::string& line) {
+        if (held.empty()) next(line);
+        else fail(held);
+    }
+
     std::string where() const {
         char buf[48];
         std::snprintf(buf, sizeof buf, "(%.0f, %.0f)", x_, y_);
@@ -494,7 +522,7 @@ private:
     }
 
     struct Draw {
-        bool complete = false, ready = false, no_such_kind = false;
+        bool complete = false, ready = false, no_such_kind = false, refused = false;
         caliper_ui::ControlPress::Answer press;
         float area[4]{}, scale = 0;
         double window[4]{};
