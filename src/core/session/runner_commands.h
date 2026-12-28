@@ -18,6 +18,7 @@
 // Threads: the commands are frame_thread commands, as the run commands are;
 // a ModelRunner is safe to call from any thread. Nothing here throws.
 #include "protocol/caliper_codes.gen.h"
+#include <core/command_keys.gen.h>
 
 #include <core/commands/registry.h>
 #include <core/error.h>
@@ -35,7 +36,7 @@
 namespace caliper_builder {
 
 // Both a command and workspace teardown use the run.stop default.
-inline constexpr double kRunStopAfterSeconds = 10.0;
+inline constexpr double kRunStopAfterSeconds = cmd::RunStopArgs::kKillAfterSDefault;
 
 // The id of the person's own attached script in run.list and in the argument
 // `run`: a script that the runner did not start.
@@ -192,7 +193,7 @@ std::string run_card_text(const CommandInvocation& invocation, const std::string
 
 // A start of run.start, after the handler checked it.
 struct RunStartRequest {
-    std::string kind = "script";
+    std::string kind = cmd::RunStartArgs::kKindScript;
     std::string model, dictionary, prompt;  // local inference resources and bounded text
     std::string script_path;     // absolute and canonical, a file in the workspace
     std::string script;          // the same path relative to the workspace, with '/'

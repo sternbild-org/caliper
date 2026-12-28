@@ -1,4 +1,5 @@
 #include <core/commands/history.h>
+#include <core/command_keys.gen.h>
 
 #include "protocol/caliper_versions.gen.h"
 
@@ -62,12 +63,12 @@ std::size_t HistoryStep::count() const {
 }
 
 json history_step_summary_to_json(const HistoryStepSummary& s) {
-    return json{{"id", s.id},
-                {"label", s.label},
-                {"count", s.count},
-                {"group", s.group.empty() ? json(nullptr) : json(s.group)},
-                {"origin", command_origin_name(s.origin)},
-                {"at", s.at}};
+    return json{{cmd::StepSummary::kId, s.id},
+                {cmd::StepSummary::kLabel, s.label},
+                {cmd::StepSummary::kCount, s.count},
+                {cmd::StepSummary::kGroup, s.group.empty() ? json(nullptr) : json(s.group)},
+                {cmd::StepSummary::kOrigin, command_origin_name(s.origin)},
+                {cmd::StepSummary::kAt, s.at}};
 }
 
 CommandHistory::CommandHistory(HistoryLimits limits) : limits_(limits) {

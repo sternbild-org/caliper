@@ -206,12 +206,12 @@ if(BUILD_TESTS AND TARGET doctest::doctest)
     set_tests_properties(caliper_builder_pane caliper_builder_components caliper_builder_pane_gpu PROPERTIES LABELS "builder;builder_pane" TIMEOUT 0)
     set_tests_properties(caliper_builder_pane_gpu PROPERTIES RESOURCE_LOCK gpu SKIP_RETURN_CODE 77)
     set_tests_properties(caliper_builder_pane caliper_builder_pane_gpu PROPERTIES
-        ENVIRONMENT "CALIPER_AGENT_OFFLINE=1;CALIPER_DATA_DIR=${CMAKE_CURRENT_BINARY_DIR}/app-data/caliper_builder_pane")
+        ENVIRONMENT "${CALIPER_ENV_AGENT_OFFLINE}=1;CALIPER_DATA_DIR=${CMAKE_CURRENT_BINARY_DIR}/app-data/caliper_builder_pane")
     # Workspace changes, browser access and API commands in the hidden app.
     if(TARGET caliper AND NOT WIN32)
         add_test(NAME caliper_builder_app COMMAND caliper_builder_pane_tests --test-suite=app)
         set_tests_properties(caliper_builder_app PROPERTIES LABELS "builder;builder_pane;cli" TIMEOUT 0 COST 26
-            RESOURCE_LOCK gpu ENVIRONMENT "CALIPER_AGENT_OFFLINE=1;CALIPER_TEST_CALIPER_EXE=$<TARGET_FILE:caliper>"
+            RESOURCE_LOCK gpu ENVIRONMENT "${CALIPER_ENV_AGENT_OFFLINE}=1;${CALIPER_ENV_TEST_CALIPER_EXE}=$<TARGET_FILE:caliper>"
             # gpu_skip.h reserves 77 for device skips without failures. A text match can hide a failure.
             SKIP_RETURN_CODE 77)
     endif()
@@ -241,7 +241,7 @@ if(BUILD_TESTS AND TARGET doctest::doctest)
     endif()
     add_test(NAME caliper_node_editor COMMAND caliper_node_editor_tests)
     set_tests_properties(caliper_node_editor PROPERTIES LABELS "builder;builder_pane;node_editor" TIMEOUT 0
-        ENVIRONMENT "CALIPER_AGENT_OFFLINE=1;CALIPER_DATA_DIR=${CMAKE_CURRENT_BINARY_DIR}/app-data/caliper_node_editor")
+        ENVIRONMENT "${CALIPER_ENV_AGENT_OFFLINE}=1;CALIPER_DATA_DIR=${CMAKE_CURRENT_BINARY_DIR}/app-data/caliper_node_editor")
 
     if(NOT WIN32 AND TARGET caliper AND TARGET caliper-mcp)
         set(_node_editor_python "${CALIPER_ACCEPTANCE_PYTHON}")

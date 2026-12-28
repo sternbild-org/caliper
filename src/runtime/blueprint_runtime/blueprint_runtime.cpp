@@ -2,6 +2,7 @@
 // textures, the drawing of each primitive and the runtime that lays a blueprint
 // out and keeps its panels' data.
 #include "runtime/ui/control_press.h"
+#include "core/events_gen.h"
 #include "runtime/blueprint_runtime/blueprint_runtime.h"
 #include "runtime/blueprint_runtime/platform/frame_binding.h"
 #include "runtime/interface_engine/platform/schedule.h"
@@ -60,6 +61,7 @@
 namespace caliper_host {
 
 namespace blueprint = caliper_builder::blueprint;
+namespace event_field = caliper_builder::event_field;
 using caliper_builder::PanelData;
 
 namespace {
@@ -1979,7 +1981,8 @@ bool blueprint_scene_event(const char* type, const std::string& panel_id, const 
     ev.view = scene;
     ev.origin = "ui";
     if (ev.kind == caliper_builder::EventKind::select && fields.empty())
-        fields = {{"entities", nlohmann::json::array()}, {"truncated", false}};   // the selection was cleared
+        fields = {{event_field::kEntities, nlohmann::json::array()},
+                  {event_field::kTruncated, false}};   // the selection was cleared
     ev.fields = std::move(fields);
     *out = std::move(ev);
     return true;
@@ -2178,7 +2181,7 @@ void sync_program_pick(ProgramHost& p, const std::string& panel, const caliper_b
         ev.fields = fields;
     } else {
         ev.kind = caliper_builder::EventKind::select;
-        ev.fields = {{"entities", nlohmann::json::array()}};
+        ev.fields = {{event_field::kEntities, nlohmann::json::array()}};
     }
     note_program_pick(p, panel, ev);
 }
@@ -2241,7 +2244,7 @@ bool apply_ui_pick_write(ProgramHost& ph, const std::string& panel_id, const cal
                 ev.kind = caliper_builder::EventKind::select;
                 ev.panel = pid;
                 ev.origin = "ui";
-                ev.fields = {{"entities", nlohmann::json::array()}, {"truncated", false}};
+                ev.fields = {{event_field::kEntities, nlohmann::json::array()}, {event_field::kTruncated, false}};
                 events->push(std::move(ev));
             }
             sync_program_pick(ph, pid, values);
@@ -2309,12 +2312,12 @@ bool apply_ui_cursor_writes(ProgramHost& ph, const std::vector<caliper_ui::UiCur
         caliper_builder::Event ev;
         ev.kind = caliper_builder::EventKind::cursor;
         ev.origin = "ui";
-        ev.fields = {{"change", change},
-                     {"step", after.step},
-                     {"first", after.first},
-                     {"latest", after.latest},
-                     {"playing", after.playing},
-                     {"speed", after.speed}};
+        ev.fields = {{event_field::kChange, change},
+                     {event_field::kStep, after.step},
+                     {event_field::kFirst, after.first},
+                     {event_field::kLatest, after.latest},
+                     {event_field::kPlaying, after.playing},
+                     {event_field::kSpeed, after.speed}};
         events->push(std::move(ev));
     }
     return true;

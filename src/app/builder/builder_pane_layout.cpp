@@ -1,6 +1,7 @@
 // builder_pane_layout.cpp: the builder pane's regions and the canvas's drop
 // targets as plain rectangles (builder_pane_layout.h).
 #include "app/builder/builder_pane_layout.h"
+#include "core/command_keys.gen.h"
 
 #include "app/builder/builder_pane_edits.h"
 
@@ -8,6 +9,8 @@
 #include <cmath>
 
 namespace caliper_host {
+
+namespace cmd = caliper_builder::cmd;
 
 BuilderPaneMetrics BuilderPaneMetrics::for_text_scale(float text_scale) {
     const float s = text_scale > 0.0f ? text_scale : 1.0f;
@@ -187,7 +190,10 @@ DropHit hit_drop(const BlueprintLayout& layout, const BlueprintRect& canvas, flo
         const float d = std::min({dl, dr, dt, db});
         if (d < m.root_band) {
             hit.zone = DropZone::root;
-            hit.where = d == dl ? "left" : d == dr ? "beside" : d == dt ? "above" : "below";
+            hit.where = d == dl   ? "left"
+                        : d == dr ? cmd::LayoutPlaceArgs::kWhereBeside
+                        : d == dt ? cmd::LayoutPlaceArgs::kWhereAbove
+                                  : cmd::LayoutPlaceArgs::kWhereBelow;
             return hit;
         }
     }
@@ -209,10 +215,13 @@ DropHit hit_drop(const BlueprintLayout& layout, const BlueprintRect& canvas, flo
         const float d = std::min({dl, dr, dt, db});
         if (d < 1.0f) {
             hit.zone = DropZone::edge;
-            hit.where = d == dl ? "left" : d == dr ? "beside" : d == dt ? "above" : "below";
+            hit.where = d == dl   ? "left"
+                        : d == dr ? cmd::LayoutPlaceArgs::kWhereBeside
+                        : d == dt ? cmd::LayoutPlaceArgs::kWhereAbove
+                                  : cmd::LayoutPlaceArgs::kWhereBelow;
         } else {
             hit.zone = DropZone::centre;
-            hit.where = "tabbed";
+            hit.where = cmd::LayoutPlaceArgs::kWhereTabbed;
         }
         return hit;
     }
