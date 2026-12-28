@@ -185,11 +185,7 @@ class AppBundleTest(unittest.TestCase):
             self.assertTrue(dir_path.is_dir(), f"missing bundle directory: {dir_path}")
 
     def test_help_matches_source(self) -> None:
-        from tools.docs.served_pages import write_pages
-
-        # A staged or installed app need not have a build folder beside it.
-        source = self._tmp_root / "docs"
-        write_pages(REPO_ROOT, source)
+        source = REPO_ROOT / "docs"
         help_dir = self.bundle_path / "Contents" / "Resources" / "docs"
         # Relative links need the same paths as the source pages and navigation.
         for page in source.rglob("*"):
@@ -420,6 +416,4 @@ def main(argv: list[str] | None = None) -> int:
 
 
 if __name__ == "__main__":
-    # CTest runs this script from the build folder.
-    sys.path.insert(0, str(REPO_ROOT))
     sys.exit(main())

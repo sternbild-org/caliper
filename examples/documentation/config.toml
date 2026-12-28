@@ -1,6 +1,6 @@
 [mcp_servers.caliper]
 command = "/absolute/path/to/caliper-mcp"
-args = ["--docs", "/absolute/path/to/caliper/cmake-build-release/generated/docs"]
+args = ["--docs", "/absolute/path/to/caliper/docs"]
 
 [mcp_servers.caliper.env]
 # CALIPER_DATA_DIR = "/path/to/the/app-data/folder"

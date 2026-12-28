@@ -108,6 +108,9 @@ class McpGeneratorTest(unittest.TestCase):
         for name in ("commands", "versions", "codes", "events", "limits"):
             source = HERE.parent / "registry" / f"{name}.toml"
             (folder / source.name).write_bytes(source.read_bytes())
+        schema = self.root / gen_piece.SCHEMA_REL
+        schema.parent.mkdir(parents=True)
+        schema.write_bytes((HERE.parent / gen_piece.SCHEMA_REL).read_bytes())
         registry.write_registries(self.root, ["commands"])
         self.out = self.root / registry_command_docs.REFERENCE_REL
 

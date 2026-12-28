@@ -1,4 +1,5 @@
 #include "protocol/caliper_codes.gen.h"
+#include <core/command_keys.gen.h>
 
 #include <core/session/intervene_commands.h>
 // The model runner's commands (runner_commands.h, design/hosted-runs.md).
@@ -293,14 +294,15 @@ Error script_arg(const json& args, const std::string& workspace, RunStartRequest
 
 // Inference uses a fixed installed module. Request strings remain data.
 Error start_source(const json& args, const std::string& workspace, RunStartRequest* out) {
-    if (!args.contains("kind") || str_arg(args, "kind") == "script") {
+    if (!args.contains(cmd::RunStartArgs::kKind) ||
+        str_arg(args, cmd::RunStartArgs::kKind) == cmd::RunStartArgs::kKindScript) {
         for (const char* key : {"model", "dictionary", "prompt"})
             if (args.contains(key))
                 return fail(caliper_codes::kCommandInvalidArgs, "Script runs do not take inference resource fields.",
                             std::string("args.") + key);
         return script_arg(args, workspace, out);
     }
-    if (str_arg(args, "kind") != "inference")
+    if (str_arg(args, cmd::RunStartArgs::kKind) != cmd::RunStartArgs::kKindInference)
         return fail(caliper_codes::kCommandInvalidArgs, "kind must be script or inference when present.", "args.kind");
     for (const char* key : {"script", "args", "params"})
         if (args.contains(key))
@@ -322,7 +324,7 @@ Error start_source(const json& args, const std::string& workspace, RunStartReque
         *value = canonical.u8string();
         return {};
     };
-    out->kind = "inference";
+    out->kind = cmd::RunStartArgs::kKindInference;
     out->script = "caliper.interp._hosted";
     out->model = str_arg(args, "model");
     if (out->model != "tiny-lm") {
@@ -459,8 +461,9 @@ CommandOutput stop(const json& args, ModelRunner& runner) {
                                         "stops a managed run.",
                                         "args.run"));
     double after = kRunStopAfterSeconds;
-    if (const auto it = args.find("kill_after_s"); it != args.end() && it->is_number()) after = it->get<double>();
-    if (!(after >= 0.0 && after <= 600.0))
+    if (const auto it = args.find(cmd::RunStopArgs::kKillAfterS); it != args.end() && it->is_number())
+        after = it->get<double>();
+    if (!(after >= cmd::RunStopArgs::kKillAfterSMinimum && after <= cmd::RunStopArgs::kKillAfterSMaximum))
         return CommandOutput::fail(
             fail(caliper_codes::kCommandInvalidArgs, "kill_after_s is 0 to 600 seconds.", "args.kill_after_s"));
     RunEntry entry;
@@ -475,9 +478,11 @@ CommandOutput logs(const json& args, ModelRunner& runner) {
                                         "The run user is the person's own script, and the runner keeps the output of "
                                         "managed runs only.",
                                         "args.run"));
-    int lines = 50;
-    if (const auto it = args.find("lines"); it != args.end() && it->is_number_integer())
-        lines = static_cast<int>(std::max<std::int64_t>(1, std::min<std::int64_t>(200, it->get<std::int64_t>())));
+    int lines = cmd::RunLogsArgs::kLinesDefault;
+    if (const auto it = args.find(cmd::RunLogsArgs::kLines); it != args.end() && it->is_number_integer())
+        lines = static_cast<int>(
+            std::max<std::int64_t>(cmd::RunLogsArgs::kLinesMinimum,
+                                   std::min<std::int64_t>(cmd::RunLogsArgs::kLinesMaximum, it->get<std::int64_t>())));
     std::vector<std::string> out;
     if (Error e = runner.logs(run, lines, &out)) return CommandOutput::fail(std::move(e));
     return CommandOutput::ok(json{{"run", run}, {"lines", out}});
@@ -726,7 +731,7 @@ CommandOutput runner_command(const CommandContext& context, ModelRunner* runner,
 
 CommandOutput run_command(const CommandContext& context, RunControl* control, ModelRunner* runner) {
     const json& args = context.invocation.args;
-    const auto it = args.find("run");
+    const auto it = args.find(cmd::RunPauseArgs::kRun);
     if (it == args.end() || !it->is_string()) return run_command(context, control);
     const std::string run = it->get<std::string>();
     if (!runner) {

@@ -5,6 +5,7 @@
 // stride, both bounded by the wire (2^32 elements of at most 256 bytes), and a
 // field ends inside its element.
 #include <compute/programs/pieces.h>
+#include <core/command_keys.gen.h>
 #include <compute/programs/sandbox.h>
 #include <core/session/history.h>
 #include <core/session/resource_commands.h>
@@ -87,8 +88,8 @@ const blueprint::Piece* inline_piece(const blueprint::Blueprint& s, const bluepr
 CommandOutput resource_command(const CommandContext& context, const blueprint::Blueprint& blueprint,
                                const StepHistorySource& history) {
     const json& args = context.invocation.args;
-    const std::string id = args.value("id", std::string());
-    const std::string resource = args.value("resource", std::string());
+    const std::string id = args.value(cmd::ProgramReadArgs::kId, std::string());
+    const std::string resource = args.value(cmd::ProgramReadArgs::kResource, std::string());
     const blueprint::Program* program = nullptr;
     for (const blueprint::Program& p : blueprint.programs)
         if (p.id == id) program = &p;
@@ -109,34 +110,44 @@ CommandOutput resource_command(const CommandContext& context, const blueprint::B
                                              "args.resource"));
     }
     const std::string key = id + "/" + resource;
-    const std::int64_t step = args.contains("step") ? args.at("step").get<std::int64_t>() : history.cursor().step;
-    const std::uint64_t first = args.value("first", std::uint64_t(0));
-    const std::uint64_t want = std::clamp<std::uint64_t>(args.value("count", kReadDefault), 1, kReadMax);
+    const std::int64_t step = args.contains(cmd::ProgramReadArgs::kStep)
+                                  ? args.at(cmd::ProgramReadArgs::kStep).get<std::int64_t>()
+                                  : history.cursor().step;
+    const std::uint64_t first = args.value(cmd::ProgramReadArgs::kFirst, std::uint64_t(0));
+    const std::uint64_t want =
+        std::clamp<std::uint64_t>(args.value(cmd::ProgramReadArgs::kCount, kReadDefault), 1, kReadMax);
 
-    json kept = {{"versions", 0}, {"first", nullptr}, {"last", nullptr}};
+    json kept = {{cmd::ProgramReadResult::kVersions, 0},
+                 {cmd::ProgramReadResult::kFirst, nullptr},
+                 {cmd::ProgramReadResult::kLast, nullptr}};
     std::vector<ResourceField> fields;
     for (const KeptResource& k : history.kept_resources()) {
         if (k.key != key) continue;
-        kept["versions"] = k.versions;
+        kept[cmd::ProgramReadResult::kVersions] = k.versions;
         if (k.versions > 0) {
-            kept["first"] = k.first;
-            kept["last"] = k.last;
+            kept[cmd::ProgramReadResult::kFirst] = k.first;
+            kept[cmd::ProgramReadResult::kLast] = k.last;
         }
         fields = k.fields;
     }
-    json out = {{"id", id}, {"resource", resource}, {"step", nullptr}, {"count", 0}, {"elements", json::array()},
-                {"kept", kept}};
+    json out = {{cmd::ProgramReadResult::kId, id},
+                {cmd::ProgramReadResult::kResource, resource},
+                {cmd::ProgramReadResult::kStep, nullptr},
+                {cmd::ProgramReadResult::kCount, 0},
+                {cmd::ProgramReadResult::kElements, json::array()},
+                {cmd::ProgramReadResult::kKept, kept}};
     const std::optional<ResourceVersion> version = history.resource_at(key, step);
     if (!version || !version->bytes) return CommandOutput::unchanged(std::move(out));
-    out["step"] = version->step;
-    out["count"] = version->count;
+    out[cmd::ProgramReadResult::kStep] = version->step;
+    out[cmd::ProgramReadResult::kCount] = version->count;
     const std::vector<std::uint8_t>& bytes = *version->bytes;
     const std::uint64_t stride = version->stride;
     const std::uint64_t valid = version->count;
     for (std::uint64_t i = first; stride > 0 && i < valid && i - first < want; ++i) {
         const std::uint64_t at = i * stride;   // i < 2^32 and stride <= 256: no wrap
         if (at + stride > bytes.size()) break;
-        out["elements"].push_back(read_element(bytes.data() + at, (std::uint32_t)stride, fields));
+        out[cmd::ProgramReadResult::kElements].push_back(
+            read_element(bytes.data() + at, (std::uint32_t)stride, fields));
     }
     return CommandOutput::unchanged(std::move(out));
 }

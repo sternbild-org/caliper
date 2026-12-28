@@ -270,7 +270,7 @@ void publish() {
         // A points view: the index of the point under the mouse, -1 for none.
         if (info.kind == CALIPER_LIVE_KIND_POINTS)
             if (const caliper_live_views::View* lv = caliper_live_views::find(g.core, v.name.c_str()))
-                per += ",hover=" + std::to_string(lv->hover_idx);
+                per += ",hover=" + std::to_string(lv->panel.hover().idx);
     }
     put("viewInfo", per.c_str());
     // Where each view drew its data (CSS pixels in the canvas, and the data
@@ -321,7 +321,7 @@ void publish() {
                 std::snprintf(b, sizeof b,
                               ",\"dims\":%d,\"camera\":[%.9g,%.9g,%.9g,%.9g],\"rotate\":%s,\"cues\":%s,\"box\":\"",
                               v->buffers.dimensions(), cam[0], cam[1], cam[2], cam[3],
-                              v->auto_rotate ? "true" : "false", v->depth_cues ? "true" : "false");
+                              v->panel.rotating() ? "true" : "false", v->panel.depth() ? "true" : "false");
                 geo += b;
                 if (v->buffers.dimensions() == 3) geo += v->box_labels;
                 geo += "\"";
@@ -483,7 +483,7 @@ void finish_check(Page::Check c) {
 bool start_points_check(caliper_live_views::View& v) {
     caliper_live_views::PointsScene* sc = v.buffers.holder() ? v.buffers.holder()->scene.get() : nullptr;
     if (!v.buffers.has_current() || !v.buffers.current().pos_cpu || !v.buffers.current().aux_cpu ||
-        !sc || !sc->has_target() || v.dirty) return false;
+        !sc || !sc->has_target() || v.panel.needs_redraw()) return false;
     const int W = (int)sc->width(), H = (int)sc->height();
     const uint64_t n = v.buffers.current().n;
     float M[16];   // the scene core's clip-from-world matrix, as the draw gets it
