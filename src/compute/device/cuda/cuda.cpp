@@ -81,6 +81,11 @@ public:
     CaliperDeviceKind kind() const override { return CALIPER_DEV_CUDA; }
 
     std::unique_ptr<Interop> pair(const uint8_t* uuid) override { return pair_device(uuid); }
+    void permit_captures() const override {
+        unsigned mode = cu::kCaptureModeRelaxed;
+        const auto exchange = cu::host_api().cuThreadExchangeStreamCaptureMode;
+        if (exchange) exchange(&mode);
+    }
     std::vector<Info> probe() const override {
         const auto& driver = cu::host_api();
         int count = 0;

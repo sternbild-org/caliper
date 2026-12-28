@@ -2870,10 +2870,10 @@ copies = [
 
 [entries."loader.refused"]
 summary = "The builder pane uses this fallback code when a refused `data.import` item omits `code`."
-source = "src/app/builder/builder_pane.cpp"
+source = "src/app/builder/builder_import.cpp"
 status = "active"
 copies = [
-    { file = "src/app/builder/builder_pane.cpp", pattern = '\bcaliper_codes::kLoaderRefused\b' },
+    { file = "src/app/builder/builder_import.cpp", pattern = '\bcaliper_codes::kLoaderRefused\b' },
 ]
 
 [entries."loader.source_exists"]

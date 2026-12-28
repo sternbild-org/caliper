@@ -118,6 +118,7 @@ Caliper App requests cancellation and joins the worker before it calls `on_clean
 
 `on_frame` takes one mutex snapshot per frame, uploads updated textures on the frame thread, and docks three windows through `caliper::ui::dock_hint` ([`caliper.ui.v1_1`](services/caliper-ui-v1-1.md)). These windows render the same live views as `sdk/python/caliper/examples/mnist.py`:
 
+<!-- by hand: In examples/mnist/mnist.cpp, on_frame assigns the windows, dock roles and views. The functions publish_step and publish_probe supply the updates. -->
 | Window | Dock Role | Views | Update Source |
 |---|---|---|---|
 | **MNIST: Training** | `CALIPER_DOCK_SIDE_TOP` | Device label, `Play`/`Pause`, `Restart`, progress bar, `loss` and `accuracy` curves (ImPlot) | Every step (`loss`, `batch` accuracy) and each epoch (`test` accuracy) |

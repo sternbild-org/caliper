@@ -82,7 +82,7 @@ def finish(item) -> bool:
     if isinstance(item, Transform):
         if item.values is None:
             m = item.matrix
-            item.values = m.numpy().astype("<f4") if hasattr(m, "numpy") else m
+            item.complete(m.numpy().astype("<f4") if hasattr(m, "numpy") else m)
         return True
     if not isinstance(item, Batch):
         return True
@@ -97,15 +97,16 @@ def finish(item) -> bool:
     sl = arrays.get("strip_lengths")
     if sl is not None and ((sl.size and int(sl.min()) < 1) or
                            int(sl.sum(dtype="int64")) != arrays["positions"].shape[0]):
-        b.refused = True
+        b.refuse()
         warnings.warn(f"caliper: scene {b.scene!r}: the strip lengths of the lines at "
                       f"{b.path or 'the root'!r} do not add up to their vertices, or one is "
                       "below 1; such a batch is dropped", stacklevel=2)
         return False
+    stats = None
     if b.stats is not None:
         vrange, bounds, dims = b.stats
         if dims == 0:                                 # a depth image: its range in scene units
-            b.params["stats"] = vrange.tolist() if vrange is not None else [math.nan, math.nan]
+            stats = vrange.tolist() if vrange is not None else [math.nan, math.nan]
         else:
             stats = vrange.tolist() if vrange is not None else [0.0, 0.0]
             if bounds is not None:
@@ -114,8 +115,7 @@ def finish(item) -> bool:
                     stats += [0.0, 0.0]
             else:
                 stats += [math.nan] * 6
-            b.params["stats"] = stats
-    b.arrays = arrays
+    b.complete(arrays, stats)
     return True
 
 

@@ -119,6 +119,7 @@ A device adapter is one folder, `src/compute/device/<name>/`. It implements one 
 | Synchronization | Reports when a write of the producer is complete. A reader thus never sees a partial snapshot |
 | Registered Storage | Allocates pages that the processor and the device address, and checks that the device maps each byte of a tensor |
 | Kernels | Compiles and runs the compute kernels of the vendor on device memory, as an optional part |
+| Graph Captures | Lets the calls of a Caliper thread leave a graph capture of the script whole, as an optional part |
 | Capabilities | States which of these parts work in place and which need a copy |
 
 The `host` adapter wraps CPU tensors in place. A view copies the data at upload. This adapter supports machines without a GPU and views from Caliper Net. Caliper Web uses the WebGPU backend with the `host` adapter.
