@@ -599,7 +599,8 @@ TEST_CASE("app session: Live Home and page selection keep the session and notify
         const auto cursor = session.events().latest();
         app.request_page(next, [&, next] { page = next; });
         CHECK(page != next);
-        auto watch = inv("events.wait", {{"cursor", cursor}, {"kinds", {"window"}}, {"follow", true}}, cb::CommandOrigin::api);
+        auto watch = inv("events.wait", {{"cursor", cursor}, {"session", session.events().session()},
+                                         {"kinds", {"window"}}, {"follow", true}}, cb::CommandOrigin::api);
         watch.connection = "observer";
         auto read = session.queue().submit(watch);
         session.queue().drain();
@@ -633,7 +634,8 @@ TEST_CASE("app session: only the local attachment receives the complete link") {
         return cb::Error{};
     }, link);
     CHECK(received.empty());
-    auto watch = inv("events.wait", {{"cursor", cursor}, {"kinds", {"window"}}, {"follow", true}}, cb::CommandOrigin::api);
+    auto watch = inv("events.wait", {{"cursor", cursor}, {"session", session.events().session()},
+                                     {"kinds", {"window"}}, {"follow", true}}, cb::CommandOrigin::api);
     watch.connection = "observer";
     auto read = session.queue().submit(watch);
     session.queue().drain();
@@ -677,8 +679,8 @@ TEST_CASE("app session: a pending stream waits for the command job end on the dr
         queue.wait_for_work();
         app.frame();
     }
-    auto watch = inv("events.wait", {{"cursor", cursor}, {"job", accepted.result().at("job")}, {"follow", true}},
-                     cb::CommandOrigin::api);
+    auto watch = inv("events.wait", {{"cursor", cursor}, {"session", s.events().session()},
+                                     {"job", accepted.result().at("job")}, {"follow", true}}, cb::CommandOrigin::api);
     watch.connection = "observer";
     auto read = queue.submit(std::move(watch));
     app.frame();
@@ -717,7 +719,8 @@ TEST_CASE("app session: a window launch reaches Caliper App on the drain and the
     REQUIRE(shown == "dev.example.one");
     s.events().publish_frame({cb::AppPage::Instrument, s.workspace(), shown, false, {}, {}});
 
-    auto watch = inv("events.wait", {{"cursor", cursor}, {"kinds", {"app"}}, {"follow", true}}, cb::CommandOrigin::api);
+    auto watch = inv("events.wait", {{"cursor", cursor}, {"session", s.events().session()},
+                                     {"kinds", {"app"}}, {"follow", true}}, cb::CommandOrigin::api);
     watch.connection = "observer";
     auto read = s.queue().submit(std::move(watch));
     app.frame();

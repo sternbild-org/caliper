@@ -3,7 +3,6 @@
 #pragma once
 
 #include "core/source_gate.h"
-#include "runtime/draw/pick_mask.h"
 #include "runtime/interface_engine/ui_limits.h"
 #include "runtime/interface_engine/ui_pick_value.h"
 #include "runtime/interface_engine/ui_raw_source.h"
