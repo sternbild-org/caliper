@@ -93,7 +93,8 @@ else
 fi
 # The native suites set their own window and test variables. CALIPER_TEST_NO_WINDOW would leak
 # into the data guard test, which expects no CALIPER_TEST_* variable from outside.
-export CALIPER_HIDDEN=1 CALIPER_AGENT_OFFLINE=1
+source "$W/tools/sanitizers/env.gen.zsh"
+export CALIPER_HIDDEN=1 "${CALIPER_ENV_AGENT_OFFLINE}=1"
 GPU_LABELS='^(gpu|gfx|export|embed|torch|live|blueprint_runtime|ui_parity|wgsl|shot|surface_match|image_match|depth_match|segmentation_match|boxes_match|mesh_match)$'
 # The blueprint_runtime label is one of GPU_LABELS. Its suites run one at a time and take most of the tsan GPU time.
 BLUEPRINT_LABEL='^blueprint_runtime$'

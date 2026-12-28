@@ -113,6 +113,6 @@ if(BUILD_TESTS)
         # The app it starts passes its environment on to any caliper-agent.
         set_tests_properties(builder_mcp_app PROPERTIES
             SKIP_REGULAR_EXPRESSION "caliper-mcp end-to-end test skipped"
-            RESOURCE_LOCK gpu ENVIRONMENT "CALIPER_AGENT_OFFLINE=1")
+            RESOURCE_LOCK gpu ENVIRONMENT "${CALIPER_ENV_AGENT_OFFLINE}=1")
     endif()
 endif()

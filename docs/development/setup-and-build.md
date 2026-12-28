@@ -78,10 +78,6 @@ The `--compile-bytecode` option makes `uv` compile `.pyc` files at install, as `
 
 The root `pyproject.toml` defines the [optional extras](../introduction/installation.md#optional-extras), including `[site]` for browser checks. Keep `[docs]` in a separate virtual environment (`.docs-venv`) to isolate documentation checks from PyTorch and C++ builds.
 
-Install the [documentation tools](#reference-generation-and-documentation-preview) before you configure the default Mac build. The `caliper-bundle` target copies the [expanded pages](../agents/mcp-server.md#documentation-pages) and their assets from `generated/docs` into `Caliper.app/Contents/Resources/docs`.
-
-Without these tools, the default Mac build stops at `caliper-mcp-docs`. Install the `[docs]` extra and configure CMake again. With `CALIPER_PACKAGE_BUILD=ON` on macOS, CMake stops at configuration. On Linux and Windows, CMake reports the omission and builds the server without the pages.
-
 ## CMake Presets and Options
 
 The table lists the public configure presets in `CMakePresets.json` and includes their inherited settings. Each build directory is relative to the repository root. The Build Type column shows `CMAKE_BUILD_TYPE` separately from the other cache settings.
