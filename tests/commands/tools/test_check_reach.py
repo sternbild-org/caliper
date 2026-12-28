@@ -64,6 +64,19 @@ class ReachTests(unittest.TestCase):
         cases.assert_any_call("sdk/js", ["--grep-invert", "@long", "--project=canvas2d"])
         cases.assert_any_call("web", ["--project=webgpu", "--grep", "@long", "test/view.spec.ts"])
 
+    @patch.object(check_reach, "tracked", return_value=[])
+    @patch.object(check_reach, "browser_cases", return_value=["js-scene.spec.ts:1:1", "js-scene.spec.ts:2:1"])
+    def test_only_the_browser_archive_check_reaches_the_installed_scene(self, cases, _tracked):
+        command = "node tools/package/check-js.mjs"
+        rows = check_reach.browser_suites([
+            ("archive", command),
+            ("views", command + " --browser"),
+            ("other", "node other.mjs --browser"),
+        ])
+        for case in cases.return_value:
+            self.assertEqual(rows["tests/install/" + case], {"views"})
+        cases.assert_any_call("tests/install", ["--project=swiftshader", "js-scene.spec.ts"])
+
     def test_only_the_selected_kind_and_its_parents_have_a_job(self):
         config = {
             "configurePresets": [{"name": "base", "hidden": True}, {"name": "app", "inherits": "base"}],
