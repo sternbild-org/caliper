@@ -1,4 +1,5 @@
 #include <core/commands/registry.h>
+#include <core/command_keys.gen.h>
 #include <core/commands/command_table.h>
 #include <core/commands/queue.h>
 #include <core/commands/schema.h>
@@ -1091,9 +1092,9 @@ JobLeg CommandRegistry::advance_move(Move& m, JobControl* control, const Error& 
                 return end(CommandResult::failure(
                     m.inv.id, Error(undo ? caliper_codes::kHistoryNothingToUndo : caliper_codes::kHistoryNothingToRedo,
                                     undo ? "There is nothing to undo." : "There is nothing to redo.", "")), false);
-            return end(CommandResult::success(m.inv.id, json{{"steps", m.summaries},
-                                                             {"can_undo", history_.can_undo()},
-                                                             {"can_redo", history_.can_redo()}}), true);
+            return end(CommandResult::success(m.inv.id, json{{cmd::HistoryUndoResult::kSteps, m.summaries},
+                                                             {cmd::HistoryUndoResult::kCanUndo, history_.can_undo()},
+                                                             {cmd::HistoryUndoResult::kCanRedo, history_.can_redo()}}), true);
         }
         if (!m.rollback && m.at == step->records.size()) {
             // The whole step moved. Only now does the history move.
@@ -1240,10 +1241,10 @@ CommandResult CommandRegistry::run_history_list(const CommandInvocation& inv) {
     json redo = json::array();
     for (const auto& s : history_.undo_summaries(limit)) undo.push_back(history_step_summary_to_json(s));
     for (const auto& s : history_.redo_summaries(limit)) redo.push_back(history_step_summary_to_json(s));
-    return CommandResult::success(inv.id, json{{"undo", undo},
-                                               {"redo", redo},
-                                               {"can_undo", history_.can_undo()},
-                                               {"can_redo", history_.can_redo()}});
+    return CommandResult::success(inv.id, json{{cmd::HistoryListResult::kUndo, undo},
+                                               {cmd::HistoryListResult::kRedo, redo},
+                                               {cmd::HistoryListResult::kCanUndo, history_.can_undo()},
+                                               {cmd::HistoryListResult::kCanRedo, history_.can_redo()}});
 }
 
 }  // namespace caliper_builder
