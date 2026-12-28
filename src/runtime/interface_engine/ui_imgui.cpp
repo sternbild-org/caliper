@@ -171,8 +171,13 @@ bool limits_equal(const UiFrameLimits& a, const UiFrameLimits& b) {
 
 // The context keeps retired user textures registered until the renderer destroys them.
 struct UiTextureRetirement {
-    ImGuiContext* context = nullptr;
-    std::vector<ImTextureData*> textures;
+    explicit UiTextureRetirement(ImGuiContext* destination) : context(destination) {}
+    ImGuiContext* destination() const { return context; }
+
+    void retire(ImTextureData* texture) {
+        texture->WantDestroyNextFrame = true;
+        textures.push_back(texture);
+    }
 
     void collect(bool shutdown) {
         for (auto it = textures.begin(); it != textures.end();) {
@@ -184,7 +189,12 @@ struct UiTextureRetirement {
                 it = textures.erase(it);
             } else ++it;
         }
+        if (shutdown) context = nullptr;
     }
+
+private:
+    ImGuiContext* context;
+    std::vector<ImTextureData*> textures;
 };
 
 namespace {
@@ -193,10 +203,7 @@ void collect_retired_textures(ImGuiContext*, ImGuiContextHook* hook) {
     auto* owner = static_cast<RetirementOwner*>(hook->UserData);
     const bool shutdown = hook->Type == ImGuiContextHookType_Shutdown;
     (*owner)->collect(shutdown);
-    if (shutdown) {
-        (*owner)->context = nullptr;
-        delete owner;
-    }
+    if (shutdown) delete owner;
 }
 
 RetirementOwner texture_retirement() {
@@ -204,8 +211,7 @@ RetirementOwner texture_retirement() {
     for (const auto& hook : context->Hooks)
         if (hook.Type == ImGuiContextHookType_NewFramePre && hook.Callback == collect_retired_textures)
             return *static_cast<RetirementOwner*>(hook.UserData);
-    auto state = std::make_shared<UiTextureRetirement>();
-    state->context = context;
+    auto state = std::make_shared<UiTextureRetirement>(context);
     auto* owner = new RetirementOwner(state);
     ImGuiContextHook hook;
     hook.Type = ImGuiContextHookType_NewFramePre;
@@ -229,9 +235,8 @@ void UiImageTexturePool::clear() {
     discard_pending();
     auto retire = [&](ImTextureData* texture) {
         if (!texture) return;
-        if (retirement_ && retirement_->context) {
-            texture->WantDestroyNextFrame = true;
-            retirement_->textures.push_back(texture);
+        if (retirement_ && retirement_->destination()) {
+            retirement_->retire(texture);
         } else {
             // Context teardown follows renderer shutdown, which releases GPU objects.
             IM_DELETE(texture);
@@ -245,7 +250,7 @@ void UiImageTexturePool::clear() {
 }
 
 void UiImageTexturePool::prepare(ImGuiContext* destination) {
-    if (retirement_ && retirement_->context != destination)
+    if (retirement_ && retirement_->destination() != destination)
         clear();
 }
 
