@@ -101,10 +101,10 @@ The call `caliper_embed_api_version` returns the version of the loaded library:
 
 <!-- c-api calls sdk/c/include/caliper/embed.h caliper_embed_api_version -->
 
-`CALIPER_EMBED_VERSION` is the version of the header that an embedder compiled against. The loaded library reports the `CALIPER_EMBED_VERSION` from its own header through `caliper_embed_api_version()`. Call `check_embed_version(caliper_embed_api_version())` before you create a core. The check prints an error to `stderr` and returns `0` for a different major version or an older minor version. If it returns `0`, stop initialization.
+`CALIPER_EMBED_VERSION` is the version of the header that an embedder compiled against. The loaded library reports the `CALIPER_EMBED_VERSION` from its own header through `caliper_embed_api_version()`. Call `check_embed_version()` before you create a core. The check prints an error to `stderr` and returns `0` for a different major version or an older minor version. If it returns `0`, stop initialization.
 
 ```c
---8<-- "examples/offscreen_canvas/version.c"
+--8<-- "examples/offscreen_canvas/version.c:check"
 ```
 
 The macros are integer constant expressions, so `#if` can test them. The call needs no core and may run on any thread. `CALIPER_EMBED_HAVE_VIEWS` stays defined as 1 for code that tests for the views. The [`caliper-embed` package](#caliper-embed-package) carries the same version (`2.2.0`).

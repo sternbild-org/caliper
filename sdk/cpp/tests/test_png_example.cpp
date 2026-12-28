@@ -13,6 +13,7 @@ TEST_CASE("embed/offscreen: the example exports the ramp to a PNG file") {
     char* args[] = {name, path.data(), nullptr};
     const int status = my_viewer_example(2, args);
     if (status == 2) {
+        CHECK_FALSE(fs::exists(path));
         handle_no_gpu("the example could not attach an offscreen canvas");
         return;
     }

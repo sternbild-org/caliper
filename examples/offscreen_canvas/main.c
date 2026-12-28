@@ -6,10 +6,10 @@
 #include <stdio.h>
 #include <stdlib.h>
 
-int check_embed_version(uint32_t lib);
+int check_embed_version(void);
 
 int main(void) {
-    if (!check_embed_version(caliper_embed_api_version())) return 1;
+    if (!check_embed_version()) return 1;
     const int width = 640;
     const int height = 400;
 

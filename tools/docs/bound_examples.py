@@ -195,7 +195,9 @@ def scan(root, pages, checks, *, base=False):
                 elif fence.state == "recipe" and fence.language not in shell.LANGUAGES:
                     # A data validator can parse the body but cannot check commands.
                     raise ValueError("this language has no recipe validator")
-                elif fence.language in checks and fence.state in {"no marker", "recipe"}:
+                elif fence.language in checks and (
+                    fence.state in {"no marker", "recipe"} or fence.language in {"json", "toml"}
+                ):
                     try:
                         checked = checks[fence.language](fence, root)
                     except ValueError:
@@ -205,7 +207,7 @@ def scan(root, pages, checks, *, base=False):
                         checked = False
                     if fence.state == "recipe":
                         fence = replace(fence, unchecked_cli=not checked)
-                    elif checked:
+                    elif checked and fence.state == "no marker":
                         fence = replace(fence, state="checked")
             except (OSError, ValueError) as error:
                 raise ValueError(f"{fence.location()}: {error}") from error

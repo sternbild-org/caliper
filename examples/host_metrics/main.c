@@ -1,5 +1,4 @@
-/* The caller owns the core and waits for the job before it releases the run.
- * Return an error if the reader cannot recover all the loss samples. */
+/* The core joins the worker before it closes the stores. */
 // --8<-- [start:example]
 #include <caliper/embed.h>
 #include <caliper/services/jobs_v1.h>
@@ -9,20 +8,6 @@
 
 /* One value per step of the example run. */
 enum { steps = 10 };
-
-typedef struct WorkCtx {
-    const CaliperMetricsV1* metrics;
-    uint64_t run;
-} WorkCtx;
-
-static void log_job(void* user, const CaliperJobControl* ctl) {
-    const WorkCtx* ctx = user;
-    for (int i = 0; i < steps; ++i) {
-        if (ctl->cancelled(ctl)) return;
-        ctx->metrics->scalar(ctx->run, "train/loss", i, 1.0 / (i + 1));
-        ctl->progress(ctl, (float)(i + 1) / steps, "log loss");
-    }
-}
 
 static int read_count(const CaliperMetricsV1_1* reader, uint64_t run) {
     /* The decimal form of a uint64_t needs at most 20 digits. */
@@ -53,6 +38,26 @@ static int read_count(const CaliperMetricsV1_1* reader, uint64_t run) {
     return ok && count == steps;
 }
 
+typedef struct WorkCtx {
+    const CaliperMetricsV1* metrics;
+    const CaliperMetricsV1_1* reader;
+    int ok;
+} WorkCtx;
+
+static void log_job(void* user, const CaliperJobControl* ctl) {
+    WorkCtx* ctx = user;
+    uint64_t run = ctx->metrics->begin_run("embed-demo", "run-1");
+    if (!run) return;
+
+    /* Shutdown requests cancellation. Finish this one short batch as a unit. */
+    for (int i = 0; i < steps; ++i) {
+        ctx->metrics->scalar(run, "train/loss", i, 1.0 / (i + 1));
+        ctl->progress(ctl, (float)(i + 1) / steps, "log loss");
+    }
+    ctx->metrics->end_run(run);
+    ctx->ok = read_count(ctx->reader, run);
+}
+
 int main(void) {
     CaliperCoreDesc desc = { .struct_size = sizeof desc };
     desc.data_dir = getenv("CALIPER_DATA_DIR");
@@ -60,21 +65,16 @@ int main(void) {
     CaliperCore* core = caliper_core_create(&desc);
     if (!core) return 1;
 
-    const CaliperMetricsV1* metrics = caliper_core_get_service(core, CALIPER_METRICS_V1);
-    const CaliperMetricsV1_1* reader = caliper_core_get_service(core, CALIPER_METRICS_V1_1);
+    WorkCtx ctx = {
+        .metrics = caliper_core_get_service(core, CALIPER_METRICS_V1),
+        .reader = caliper_core_get_service(core, CALIPER_METRICS_V1_1),
+    };
     const CaliperJobsV1* jobs = caliper_core_get_service(core, CALIPER_JOBS_V1);
-    int ok = 0;
-    if (metrics && reader && jobs) {
-        uint64_t run = metrics->begin_run("embed-demo", "run-1");
-        if (run) {
-            WorkCtx ctx = { metrics, run };
-            uint64_t job = jobs->submit("log-scalars", log_job, &ctx);
-            while (job && jobs->is_running(job)) { }
-            metrics->end_run(run);
-            ok = job && read_count(reader, run);
-        }
+    if (ctx.metrics && ctx.reader && jobs) {
+        jobs->submit("log-scalars", log_job, &ctx);
     }
+    /* Wait for the worker to finish the query before reading its result. */
     caliper_core_shutdown(core);
-    return ok ? 0 : 1;
+    return ctx.ok ? 0 : 1;
 }
 // --8<-- [end:example]

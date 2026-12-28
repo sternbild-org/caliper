@@ -36,7 +36,7 @@ Do not call SQL or DuckDB store methods on the frame thread, because store I/O c
 
 The project in `examples/host_metrics/` links to `caliper::embed`. It checks that the query returns one scalar for each step.
 
-Combine `caliper.jobs.v1`, `caliper.metrics.v1`, and `caliper.metrics.v1_1` to produce metrics on a core worker thread. Your own thread then queries them through Arrow C streams. This pattern requires no attached canvas and works in headless processes.
+The worker writes one batch, ends the run and reads the samples through an Arrow C stream. The caller waits for the worker with `caliper_core_shutdown()` before it reads the result. This call requests cancellation and joins the workers before it closes the stores. The example completes its short batch as one unit. For longer jobs, check for cancellation between batches.
 
 ```c
 --8<-- "examples/host_metrics/main.c:example"
