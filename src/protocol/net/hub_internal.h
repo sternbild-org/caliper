@@ -596,6 +596,7 @@ struct Hub::Impl {
     // ---- producers & retention (hub_producer.cpp) ----------------------------------
     void on_producer_hello(hub_detail::Peer& p, const wire::Hello& h);
     static void set_producer_caps(hub_detail::Session& s, const std::vector<std::string>& caps);
+    static void set_program_caps(hub_detail::Session& s, const std::vector<std::string>& caps);
     void welcome_producer(hub_detail::Peer& p, hub_detail::Session& s);
     void drop_upstream(hub_detail::Session& s);
     void retire_paired_views(hub_detail::Session& s);
@@ -607,6 +608,8 @@ struct Hub::Impl {
     void forget_meta(hub_detail::Session& s);
     void forget_program(hub_detail::Session& s, const std::string& id);
     void forget_programs(hub_detail::Session& s);
+    void forget_program_state(hub_detail::Session& s);
+    void producer_session(hub_detail::Peer& p, hub_detail::Session& s, const wire::Sessions& m);
     void producer_program(hub_detail::Session& s, const wire::Program& m, SharedBytes buf);
     void producer_resource(hub_detail::Session& s, const wire::Resource& m, SharedBytes buf);
     void producer_control_reply(hub_detail::Session& s, const wire::ControlReply& m);

@@ -563,7 +563,8 @@ def test_remove_ends_watch_before_pump_drains(monkeypatch):
         link = Link(producer, peer="test")
         link.caps = frozenset((w.CAP_SCENES, w.CAP_SCENE_PIECES))
         producer.links.add(link)
-        link.start(producer.capabilities(allow_full_occlusion=False))
+        link.tell(producer.capabilities(allow_full_occlusion=False))
+        link.start()
         producer.pump_once()
 
         link.handle(w.encode(w.Subscribe(1, "gone", 101)))

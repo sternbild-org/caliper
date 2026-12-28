@@ -375,6 +375,16 @@ if(CMAKE_CXX_COMPILER_ID MATCHES "Clang" AND NOT MSVC)
         PASS_REGULAR_EXPRESSION "requires holding thread role 'thread_'")
 endif()
 
+# The message of a skip for each form of its reason (support/gpu_skip.h): headless, no GPU.
+add_executable(caliper_gpu_skip_tests support/test_main.cpp commands/test_gpu_skip.cpp)
+target_include_directories(caliper_gpu_skip_tests PRIVATE ${CMAKE_SOURCE_DIR}/src ${CMAKE_SOURCE_DIR}/tests)
+target_link_libraries(caliper_gpu_skip_tests PRIVATE caliper_test_support)
+set_target_properties(caliper_gpu_skip_tests PROPERTIES CXX_STANDARD 17 CXX_STANDARD_REQUIRED ON)
+add_test(NAME caliper_gpu_skip_tests COMMAND caliper_gpu_skip_tests)
+# The skips of the test have no device, also on a lane that requires one.
+set_tests_properties(caliper_gpu_skip_tests PROPERTIES TIMEOUT 0 ENVIRONMENT "CALIPER_REQUIRE_GPU=0")
+caliper_headless_test(caliper_gpu_skip_tests)
+
 # Login-shell environment loader at startup (src/app/platform/login_shell_env.h):
 # tests Finder-like minimal env, shell banner filtering, caller precedence, and hang guard.
 add_executable(caliper_login_shell_tests support/test_main.cpp
