@@ -11,8 +11,8 @@ import caliper
 from caliper import _programs as P
 # Pytest supplies ctl and timers to held_state_announcements, which uses Fake and control.
 from test_controls import Fake, control, ctl, timers  # noqa: F401
-# The MPS cases use the run fixture and call _train to advance the model.
-from test_programs import MPS, _train, run  # noqa: F401
+# The run fixture selects the device. Each call to _train advances the model.
+from test_programs import _train, needs_device, run  # noqa: F401
 
 try:
     from caliper import _producer
@@ -20,9 +20,12 @@ try:
 except ImportError:
     ABI = 0
 
-pytestmark = pytest.mark.skipif(
-    not (MPS and ABI >= 2),
-    reason="needs the MPS device and caliper._producer with ABI version 2 (tensor output and params)")
+pytestmark = [
+    needs_device,
+    pytest.mark.skipif(
+        ABI < 2,
+        reason="tensor output and params need caliper._producer with ABI version 2 or later"),
+]
 
 # Four numbers of the weight, scaled and shifted by the uniform params.
 AFFINE = """struct Params { scale: f32, bias: f32 }
