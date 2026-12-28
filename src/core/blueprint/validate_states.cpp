@@ -191,7 +191,7 @@ void check_select(const AdditionsCheck& c, std::size_t i) {
     } else if (s && !pick_writes(type, s->type)) {
         c.sink.error(caliper_codes::kBlueprintReferenceType,
                      "The pick field " + quote(w.field) + " gives " +
-                         (type == 'i' ? "an integer" : type == 'n' ? "a number" : "a text") +
+                         (type == 'i' ? kIntegerLabel : type == 'n' ? kNumberLabel : kTextLabel) +
                          ", which does not fit the " + state_type_name(s->type) + " state " + quote(s->id) + ".",
                      path + ".field");
     }

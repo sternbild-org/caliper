@@ -48,10 +48,10 @@ enum class VT {
 const char* vt_name(VT t) {
     switch (t) {
         case VT::none: return "no value";
-        case VT::integer: return "an integer";
-        case VT::number: return "a number";
+        case VT::integer: return kIntegerLabel;
+        case VT::number: return kNumberLabel;
         case VT::boolean: return "true or false";
-        case VT::text: return "a text";
+        case VT::text: return kTextLabel;
         case VT::pair: return "a pair [lo, hi]";
         case VT::list: return "a list";
         case VT::pick: return "a pick";
