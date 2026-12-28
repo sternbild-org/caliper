@@ -269,8 +269,7 @@ struct LiveWorker::Generation {
             ImGuiUiBackend backend(look, min, max, output.widgets, input.panel_id,
                                    has_scene ? &service : nullptr, &service, true);
             backend.set_plot_appearance_history(plots, body->ID);
-            backend.plot3d_store = &context->plots3d;
-            backend.slider_edits = &context->slider_edits;
+            backend.bind_piece_controls(context->plots3d, context->slider_edits);
             context->slider_edits.next_frame(input.page_cursor ? ui_page_step(input) : std::nullopt);
             backend.set_table_font(table_font ? table_font : ImGui::GetFont());
             backend.start_body(*body);
@@ -282,7 +281,7 @@ struct LiveWorker::Generation {
             if (result.ok() && !service.stop) {
                 content = backend.finish_body();
                 output.area_links = backend.finalize_areas();
-                output.plots3d = std::move(backend.plots3d);
+                output.plots3d = backend.take_plots3d();
                 backend.analyze_text_layout(output.clipped_text, output.overlapping_text);
             } else {
                 backend.scene_abort();

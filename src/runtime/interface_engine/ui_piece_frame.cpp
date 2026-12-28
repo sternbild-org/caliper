@@ -422,8 +422,7 @@ void UiPieceFrame::make_backend(Host host) {
         backend->set_plot_overlay_hook(&input->plot_overlay_hook);
     if (input->scene_delegate_hook)
         backend->set_scene_delegate_hook(&input->scene_delegate_hook);
-    backend->plot3d_store = &host.context.plots3d;
-    backend->slider_edits = &host.context.slider_edits;
+    backend->bind_piece_controls(host.context.plots3d, host.context.slider_edits);
     host.context.slider_edits.next_frame(input->page_cursor ? ui_page_step(*input) : std::nullopt);
     backend->set_table_font(table_font ? table_font : ImGui::GetFont());
     if (host.scene_provider) {

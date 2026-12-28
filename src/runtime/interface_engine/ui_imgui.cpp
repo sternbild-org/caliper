@@ -127,6 +127,15 @@ std::vector<UiWidgetRect> UiWidgetRecords::take() {
     return std::move(records_);
 }
 
+void ImGuiUiBackend::bind_piece_controls(UiPlot3DStore& store, UiSliderEdits& edits) {
+    plot3d_store = &store;
+    slider_edits = &edits;
+}
+
+std::vector<UiPlot3DView> ImGuiUiBackend::take_plots3d() {
+    return std::move(plots3d);
+}
+
 void ImGuiUiBackend::start_body(ImGuiWindow& root) {
     body_capture.start(root);
 }
@@ -4891,7 +4900,7 @@ UiPanelDrawOutput UiPanelHost::draw(
         out.commands_queued = out.commands.size();
         return out;
     }
-    out.plots3d = std::move(frame.draw_backend()->plots3d);
+    out.plots3d = frame.draw_backend()->take_plots3d();
     struct PendingMaskGuard {
         UiSceneProvider* provider = nullptr;
         bool active = false;

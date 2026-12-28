@@ -113,11 +113,16 @@ public:
         bool include_overlays = false);
     ~ImGuiUiBackend() override;
 
+    // The piece lends its plot store and slider edits until the draw ends.
+    void bind_piece_controls(UiPlot3DStore& store, UiSliderEdits& edits);
+    std::vector<UiPlot3DView> take_plots3d();
     void start_body(ImGuiWindow& root);
     UiPieceBody finish_body();
 
 private:
     UiPieceBody body_capture;
+    UiPlot3DStore* plot3d_store = nullptr;
+    std::vector<UiPlot3DView> plots3d;
 
 public:
     std::size_t frame_host_bytes(bool exact) const override;
@@ -132,6 +137,9 @@ public:
     void set_scene_delegate_hook(const std::function<bool(float, float, float, float)>* hook) {
         scene_delegate_hook_ = hook;
     }
+
+    // A standalone slider can borrow edits without a plot store.
+    UiSliderEdits* slider_edits = nullptr;
 
     // Layout and widgets
     void row_begin() override;
@@ -276,10 +284,6 @@ public:
         std::size_t count,
         const UiPlotSpec& spec) override;
     void plot_scatter3d_source(std::string_view label, const UiPlotSourcePoints& pts, const UiPlot3DOptions& opts) override;
-    // The piece lends its store to the backend until the draw ends.
-    UiPlot3DStore* plot3d_store = nullptr;
-    UiSliderEdits* slider_edits = nullptr;
-    std::vector<UiPlot3DView> plots3d;
     void plot_scatter_source(
         std::string_view label,
         const UiPlotSourcePoints& pts) override;
