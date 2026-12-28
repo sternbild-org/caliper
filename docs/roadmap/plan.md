@@ -278,28 +278,27 @@ The widget library is the center of the former `ui_vm_widgets.cpp` input. Layout
 <!-- by hand: The full source read determines the components, their owners and the order of the work. -->
 | Component | Files | State It Owns | Thread | Step |
 |---|---|---|---|---|
-| Session Control Inspection | `live_control_inspection` | None. Each call returns its own control snapshot. | Any | Move |
-| Run Reclamation | `live_run_reclamation` | One cleanup claim and the identities for removal of session records, controls and views | Caller | Owner First |
-| Live Stream Discovery | `live_stream_discovery` | Host identity and open records for one scan. The owner operation removes stale stream records. | Caller | Owner First |
-| Run Discovery | `discovery` | One data root string per thread | Caller | Owner First |
+| Run Reclamation | `live_run_reclamation` (done) | One claim on the session folder for each call. It removes the token, socket and record files of a dead session. | Caller | Owner First |
+| Live Stream Discovery | `live_stream_discovery` (done) | Host identity and open records for one scan. The owner operation removes stale stream records. | Caller | Owner First |
+| Run Discovery | `discovery` (done) | One data root string per thread | Caller | Owner First |
 
-The split follows Platform Conditions. Session Control Inspection returns a snapshot for each call. The cleanup operation checks the identity of the control before removal. Live Stream Discovery removes stale stream records independently of session cleanup.
+The split follows Platform Conditions. The cleanup operation reads the lock of the token file again under the folder lock before removal. Live Stream Discovery removes stale stream records independently of session cleanup.
 
-The scan for runs stays in `discovery`. Its step is Owner First because the scan writes two runtime vectors and the C interface writes the shared live error. Each runtime owner takes the scan result and updates its own vector. The error owner supplies operations to set, clear and read the error. The remaining interface then forms the center.
+The scan for runs stays in `discovery`. Each runtime owner takes the scan result and updates its own vector. The owner of the live error supplies operations to set, clear and read the error, and the C interface uses them.
 
 **`src/compute/live/shared_source.h`**
 
 <!-- by hand: The rows follow the reader's ownership and dependency order. -->
 | Component | Files | State It Owns | Thread | Step |
 |---|---|---|---|---|
-| View Segment Check | `live_view_segment_check` | None | Any | Move |
-| Reader Control | `live_reader_control` | Session and producer identity, control mapping, admission, mode, borrowed stream adapter, viewer PID and heartbeat | Reader | Owner First |
-| View Mapping | `live_view_mapping` | View metadata, checked layout, segment mapping, local and shared slot claims and draw counters | Reader | Owner First |
-| Shared Source | `shared_source` | Last table generation, mapped views, device handle and borrowed adapter | Reader | Center |
+| View Segment Check | `live_view_segment_check` (done) | None | Any | Move |
+| Reader Control | `live_reader_control` (done) | Session and producer identity, control mapping, admission, mode, borrowed stream adapter and heartbeat | Reader | Owner First |
+| View Mapping | `live_view_mapping` (done) | View metadata, checked layout, segment mapping, local and shared slot claims and draw counters | Reader | Owner First |
+| Shared Source | `shared_source` (done) | Last table generation, mapped views, device handle and borrowed adapter | Reader | Center |
 
 The split follows Platform Conditions. Reader means the frame thread in the embed core or the caller thread in a standalone reader. The open operation stays in `live_run.cpp`. After admission, View Segment Check compares the table entry with the mapped header.
 
-A Linux stream read retains its mapping, claim and admission until destruction, even after the read completes or the source closes. If the drain fails, they remain until process exit. Detach clears the matching heartbeat. The last admission clears the matching viewer PID before it releases the lock.
+A Linux stream read retains its mapping, claim and admission until destruction, even after the read completes or the source closes. If the drain fails, they remain until process exit. Detach clears the heartbeat of an admitted viewer. The end of the last admission ends the connection, and the producer then clears the claims and the viewer PID.
 
 **`src/runtime/live/ui_scene_host.cpp`**
 
