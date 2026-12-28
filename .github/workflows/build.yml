@@ -982,6 +982,7 @@ jobs:
             tests/support
             tests/install
             examples/mnist
+            tools/package
             tools/registry
             tools/shaders
             third_party/imgui
@@ -1013,7 +1014,13 @@ jobs:
           ctest --preset release-notorch --no-tests=error
           # Import the extension files directly to detect unresolved symbols
           # without the optional training packages.
-          PYTHONPATH=cmake-build-notorch/sdk/python python -c 'import _live, _netio, _producer'
+          PYTHONPATH=cmake-build-notorch/sdk/python python - <<'PY'
+          import importlib
+          from tools.package.package_linux import linux_wheel_modules
+
+          for module in sorted(linux_wheel_modules()):
+              importlib.import_module(module)
+          PY
 
   linux:
     needs: [scope, sender]
