@@ -880,6 +880,14 @@ def watching(monkeypatch):
     NP.disable()
 
 
+async def _recv_frame(ws):
+    frame = w.decode_frame(await ws.recv())
+    if frame.type == w.MsgType.PING:
+        ping = w.Ping.from_frame(frame)
+        await ws.send(w.encode(w.Pong(ping.nonce)))
+    return frame
+
+
 async def _collect(url, caps, until, frames, attached):
     """A viewer that announces ``caps`` and keeps each frame in ``frames`` until ``until(frames)`` or a
     cancellation. It then aborts the connection, because no check reads the reply to a close."""
@@ -889,13 +897,28 @@ async def _collect(url, caps, until, frames, attached):
     try:
         await ws.send(w.encode(w.Hello("viewer", list(caps), {"name": "test", "version": "0"})))
         while not until(frames):
-            frames.append(w.decode_frame(await ws.recv()))
+            frames.append(await _recv_frame(ws))
             if frames[-1].type == w.MsgType.PROGRAM_STATE:
                 attached()
     finally:
         ws.transport.abort()
         await ws.wait_closed()
     return frames
+
+
+def test_piece_viewer_stays_connected_after_a_ping(make_server, watching, monkeypatch):
+    # Use the short interval of the native heartbeat tests. Both senders wait for
+    # the matching PONG before they send the next PING on the same connection.
+    monkeypatch.setattr(w, "PING_INTERVAL_MS", 100)
+    server = make_server()
+
+    def next_ping(frames):
+        return sum(f.type == w.MsgType.PING for f in frames) == 2
+
+    frames = asyncio.run(_collect(server.stream_url, [w.CAP_PROGRAMS, w.CAP_RESOURCES],
+                                  next_ping, [], lambda: None))
+    first, second = (w.Ping.from_frame(f) for f in frames if f.type == w.MsgType.PING)
+    assert second.nonce != first.nonce
 
 
 @pytest.mark.gpu
@@ -1016,7 +1039,7 @@ class _Reader(threading.Thread):
                 self.loop = asyncio.get_running_loop()
                 self.ws = ws
                 while True:
-                    f = w.decode_frame(await ws.recv())
+                    f = await _recv_frame(ws)
                     if f.type == w.MsgType.PROGRAM_STATE:
                         self.ready = True
                     if f.type == w.MsgType.PROGRAM:

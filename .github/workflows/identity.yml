@@ -98,11 +98,6 @@ jobs:
       - uses: actions/setup-python@v7
         with:
           python-version: '3.12'
-      # A retired word must not gain uses against the event base. This required job runs on each
-      # pull request and merge group with the full history, thus the base commit is present. The
-      # step runs before the builds below, thus it reads the checkout alone.
-      - name: Check retired words
-        run: python tools/registry/registry.py --check-retired --base "$BASE_SHA"
       - name: Install documentation dependencies
         # Only the verified base can select packages for the build.
         run: |
@@ -125,6 +120,11 @@ jobs:
           except (KeyError, OSError, ValueError, TypeError, subprocess.CalledProcessError):
               sys.exit("::error::Cannot install the documentation dependencies.")
           PY
+      # A retired word must not gain uses against the event base. This required job runs on each
+      # pull request and merge group with the full history, thus the base commit is present.
+      # The Reach tables need PyYAML from MkDocs. Check the source tree before either build.
+      - name: Check retired words
+        run: python tools/registry/registry.py --check-retired --base "$BASE_SHA"
       - name: Check public output
         # Bash pipefail covers a failed history read. Pair each full ID with its raw message and
         # keep the runner environment and workflow commands out of the build.

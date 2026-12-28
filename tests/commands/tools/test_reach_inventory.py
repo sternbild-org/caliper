@@ -28,6 +28,13 @@ class ReachInventoryTests(unittest.TestCase):
         self.assertIn("web Playwright project other", rows)
         self.assertFalse(rows["web Playwright project other"])
 
+    @patch.object(check_reach, "tracked", return_value=[])
+    @patch.object(check_reach, "browser_cases", return_value=set())
+    def test_browser_selector_keeps_quoted_alternatives_before_a_pipe(self, cases, _tracked):
+        step = "npx playwright test --project=audio --grep 'first case|second case' | tee output"
+        check_reach.browser_suites([("views", step)])
+        cases.assert_called_with("web", ["--project=audio", "--grep", "first case|second case"])
+
     def test_node_files_must_match_the_workspace_test_command(self):
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder)
@@ -70,6 +77,22 @@ class ReachInventoryTests(unittest.TestCase):
             {"name": "WORKING_DIRECTORY", "value": "build"},
         ]}]}
         self.assertEqual(check_reach.registrations(listing), {"probe": ["device", "spark"]})
+
+    def test_release_inventory_maps_a_driver_argument_to_its_registration(self):
+        build = Path("release").resolve()
+        listing = json.dumps({"tests": [
+            {"name": "wrapped", "command": ["python", "driver.py", str(build / "reader")]},
+            {"name": "direct"},
+        ]})
+        units = [("tests/reader.cpp", "reader"), ("tests/direct.cpp", "direct")]
+        with (patch.object(check_reach.subprocess, "check_output", return_value=listing),
+              patch.object(check_reach, "compilation_units", side_effect=[units, []]),
+              patch.object(check_reach, "tracked", return_value=[src for src, _ in units]),
+              patch.object(Path, "write_text") as save):
+            check_reach.inventory(build, "release", True, Path("cpu"))
+        self.assertEqual(json.loads(save.call_args.args[0])["native"], {
+            "tests/reader.cpp": ["wrapped"], "tests/direct.cpp": ["direct"],
+        })
 
     def test_a_disabled_test_cannot_have_a_lane(self):
         test = {"name": "absent", "properties": [{"name": "DISABLED", "value": True}]}

@@ -39,6 +39,12 @@
     "src/compute/producer/tests/test_producer_cuda.cpp": [
       "caliper_producer_tests"
     ],
+    "tests/acceptance/gfx/vulkan_slot.cpp": [
+      "caliper_vulkan_slot_acceptance"
+    ],
+    "tests/commands/wgsl_host/devices.cpp": [
+      "caliper_wgsl_devices"
+    ],
     "tests/interface/gfx/platform/test_vulkan_tensors_linux.cpp": [
       "caliper_gfx_tests"
     ],
@@ -269,6 +275,7 @@
     "caliper_live_camera_tests": [],
     "caliper_live_catalog_audio_tests": [],
     "caliper_live_components_tests": [],
+    "caliper_live_net_values_tests": [],
     "caliper_live_posix_tests": [
       "spark"
     ],

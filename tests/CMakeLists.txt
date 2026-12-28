@@ -291,6 +291,11 @@ add_executable(caliper_ui_tests
     ../src/runtime/interface_engine/tests/test_ui_furniture.cpp
     ../src/runtime/interface_engine/tests/test_ui_host_modules.cpp
     ../src/runtime/interface_engine/tests/test_ui_imgui.cpp
+    ../src/runtime/interface_engine/tests/test_ui_imgui_look.cpp
+    ../src/runtime/interface_engine/tests/test_ui_imgui_pointer.cpp
+    ../src/runtime/interface_engine/tests/test_ui_piece_context_scope.cpp
+    ../src/runtime/interface_engine/tests/test_ui_panel_loading.cpp
+    ../src/runtime/interface_engine/tests/test_ui_source_image_rgba.cpp
     ../src/runtime/interface_engine/tests/test_ui_imgui_controls.cpp
     ../src/runtime/interface_engine/tests/test_ui_imgui_images.cpp
     ../src/runtime/interface_engine/tests/test_ui_imgui_table.cpp
@@ -1198,6 +1203,14 @@ if(NOT WIN32 AND CALIPER_WITH_BUILDER)
         set_tests_properties(caliper_instrument_acceptance PROPERTIES LABELS "instruments;acceptance" TIMEOUT 0
             SKIP_RETURN_CODE 77 RESOURCE_LOCK "gpu;mnist")
     endif()
+endif()
+
+# The hub driver trains two models and attaches the native viewer to each session.
+# The viewer uses Metal even in headless mode.
+if(TARGET caliper-viewer AND _acceptance_python)
+    add_test(NAME caliper_hub_acceptance COMMAND "${_acceptance_python}"
+        "${CMAKE_CURRENT_SOURCE_DIR}/commands/hub/e2e.py" --build "$<TARGET_FILE_DIR:caliper>")
+    set_tests_properties(caliper_hub_acceptance PROPERTIES LABELS "hub;acceptance" TIMEOUT 0 RESOURCE_LOCK gpu)
 endif()
 
 # The release job runs CTest before it builds the Python extensions. This

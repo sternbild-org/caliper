@@ -7,7 +7,6 @@ update(), and the default data view set from Python. No view call waits for
 the device. MPS and CUDA cases skip without the device."""
 from __future__ import annotations
 
-import math
 import os
 
 import numpy as np
@@ -21,7 +20,7 @@ from conftest import ACCELERATORS, DEVICES, requires_cuda
 from caliper import _dataview as dv
 from caliper import _wire as w
 from net_helpers import views_entry
-from test_net import Client, run  # noqa: F401  The data view tests use run to drive a Client on the server.
+from test_net import Client, _due, run  # noqa: F401  The data view tests use run to drive a Client on the server.
 
 MPS = torch.backends.mps.is_available()
 ATTN_DIMS = ("layer", "sequence", "head", "query", "key")
@@ -47,14 +46,6 @@ def named_points_server(server, request):
 
 def arr(s):
     return s.data.array()
-
-
-def _due(ring):
-    """The next call of each view takes a snapshot, however short the time since the last one is."""
-    ring.next_due = ring.tick_next = 0.0
-    for v in ring.views.values():
-        for g in v.groups.values():
-            g.last = -math.inf
 
 
 @pytest.mark.parametrize("device", ACCELERATORS)

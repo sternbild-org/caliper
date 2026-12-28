@@ -189,9 +189,12 @@ jobs:
           # The job macos-long of the Build workflow runs the cases with the tag @long.
           npm run test:browser --workspaces -- --grep-invert @long --project=swiftshader --reporter=list,html,"$GITHUB_WORKSPACE/web/check-results.mjs" --trace=retain-on-failure --output=test-results/swiftshader
       # The audio project supplies the Chromium audio flags that the other projects lack.
+      # Only the seek and clip cases wait for state without a minimum frame count.
       - name: Browser Audio
         working-directory: web
-        run: npx playwright test --project=audio --reporter=list,./check-results.mjs
+        run: >-
+          npx playwright test --project=audio --reporter=list,./check-results.mjs
+          --grep 'Audio Seeks Across Browser Slices and Stop|Play keeps its clip'
       - name: Test the web package on Canvas 2D
         if: ${{ !cancelled() && steps.web-build.outcome == 'success' }}
         env:

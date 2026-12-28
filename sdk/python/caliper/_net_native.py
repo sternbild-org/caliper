@@ -34,7 +34,7 @@ import time
 import weakref
 from typing import TYPE_CHECKING
 
-from . import _net_programs, _wire
+from . import _device, _net_programs, _wire
 from ._net import (MAX_CONNECTIONS, SERIES_RETAIN, Link, NetServer, NetTransport, Sub, _Producer,
                    _DeliveryRing, _audio_enabled, _script_name)
 from ._net_ring import Group, Pending
@@ -254,6 +254,7 @@ class _NativeProducer(_Producer):
                 sf.views(views)
 
     def pump_once(self) -> bool:
+        _device.permit_captures()
         ring = self.ring
         self.publish_views()
         with ring.lock:

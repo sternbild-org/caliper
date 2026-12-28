@@ -8,8 +8,6 @@ import re
 import tomllib
 from pathlib import Path
 
-import yaml
-
 from tools.docs import check_api_reference
 from tools.docs import generate_packages_reference as packages
 from tools.docs.readers import Table
@@ -93,6 +91,8 @@ def presets(root: Path) -> Table:
 
 
 def workflows(root: Path) -> Table:
+    import yaml
+
     sources, rows = [], []
     for path in sorted((root / ".github/workflows").iterdir()):
         if path.suffix not in {".yml", ".yaml"}:

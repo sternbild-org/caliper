@@ -23,6 +23,7 @@ import pathlib
 import re
 import subprocess
 import sys
+import tempfile
 import tomllib
 from collections import Counter
 from collections.abc import Callable, Iterable, Iterator
@@ -141,6 +142,11 @@ else:
     )
 
 if __package__:
+    from .registry_cli import CLI_HEADER_REL, render_cli_header, validate_cli
+else:
+    from registry_cli import CLI_HEADER_REL, render_cli_header, validate_cli
+
+if __package__:
     from .registry_offerings import (
         INTERFACE_SITE_KEYS,
         validate_names_interface_paths,
@@ -179,6 +185,7 @@ KNOWN_REGISTRIES: tuple[str, ...] = (
     "devices",
     "events",
     "commands",
+    "cli",
 )
 
 ALLOWED_CAPTURE_GROUPS: frozenset[str] = frozenset({"value", "major", "minor", "patch"})
@@ -2127,9 +2134,36 @@ def _retired_scan_reads(skip_rel: frozenset[str]) -> Callable[[str], bool]:
     return reads
 
 
-def _retired_tree_texts(root: pathlib.Path) -> Iterator[tuple[str, str]]:
-    """Yield (relative path, text) of each file that the retired scan reads in the working tree."""
-    return git_base.tree_texts(root, _retired_scan_reads(_retired_skip_rel()))
+def _retired_tree_texts(root: pathlib.Path, issues: list[str] | None = None) -> Iterator[tuple[str, str]]:
+    """Count a verified copy only at its source. Keep line numbers for diagnostics."""
+    from tools.docs import bound_tables
+
+    if issues is None:
+        issues = []
+    scanned = set()
+    pages = []
+    for path, text in git_base.tree_texts(root, _retired_scan_reads(_retired_skip_rel())):
+        scanned.add(path)
+        if path.startswith("docs/") and path.endswith(".md"):
+            pages.append((path, text))
+        else:
+            yield path, text
+
+    # A reader can name several files, including files the scan skips.
+    for path, text in pages:
+        try:
+            _, verified = bound_tables.process_page(root, path, text, issues=issues)
+        except ValueError as error:
+            issues.append(f"{path}: {error}")
+            yield path, text
+            continue
+        lines = text.splitlines(keepends=True)
+        for block, sources in verified:
+            if all(pathlib.PurePath(source).as_posix() in scanned for source in sources):
+                for index in range(block.start - 1, block.end):
+                    line = lines[index]
+                    lines[index] = line.removeprefix(line.rstrip("\r\n"))
+        yield path, "".join(lines)
 
 
 def _markdown_prose_lines(text: str) -> list[tuple[int, str]]:
@@ -2282,8 +2316,8 @@ def _scan_retired_texts(
 def check_retired_names(root: pathlib.Path, retired: dict[str, Any]) -> list[str]:
     """Fail on a use of a retired word outside its allowed paths, for an entry with no rename."""
     final = {entry_id: entry for entry_id, entry in retired.items() if not entry.get("renaming")}
-    uses = _scan_retired_texts(_retired_tree_texts(root), final)
     issues: list[str] = []
+    uses = _scan_retired_texts(_retired_tree_texts(root, issues), final)
     for entry_id, entry in final.items():
         for rel_file, hit in sorted(uses[entry_id].items()):
             if not _path_is_allowed(rel_file, entry.get("allowed_paths", [])):
@@ -2309,10 +2343,19 @@ def check_retired_against_base(root: pathlib.Path, retired: dict[str, Any], base
     The check counts uses, not files, thus a move, a split or a removal of a use passes.
     """
     renaming = {entry_id: entry for entry_id, entry in retired.items() if entry.get("renaming")}
-    reads = _retired_scan_reads(_retired_skip_rel())
-    now = _scan_retired_texts(_retired_tree_texts(root), renaming)
-    then = _scan_retired_texts(git_base.base_texts(root, base_sha, reads), renaming)
     issues: list[str] = []
+    now = _scan_retired_texts(_retired_tree_texts(root, issues), renaming)
+    # Readers resolve paths and globs under one root. They need the declarations
+    # of the base commit, even when the working tree no longer has those files.
+    with tempfile.TemporaryDirectory() as folder:
+        base_root = pathlib.Path(folder)
+        for name, data in git_base.base_blobs(root, base_sha, lambda _: True):
+            path = base_root / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(data)
+        base_issues: list[str] = []
+        then = _scan_retired_texts(_retired_tree_texts(base_root, base_issues), renaming)
+        issues.extend(f"base {base_sha[:12]}: {error}" for error in base_issues)
     for entry_id, entry in renaming.items():
         allowed = entry.get("allowed_paths", [])
         for key, current, base, paths in git_base.growth(
@@ -3204,6 +3247,11 @@ HANDLERS: dict[str, RegistryHandler] = {
             FullTarget(rel=registry_command_bindings.TYPESCRIPT_REL,
                        render=registry_command_bindings.render_typescript),
         ),
+    ),
+    "cli": RegistryHandler(
+        name="cli",
+        validate=validate_cli,
+        full_targets=(FullTarget(rel=CLI_HEADER_REL, render=render_cli_header),),
     ),
     "offerings": RegistryHandler(
         name="offerings",
