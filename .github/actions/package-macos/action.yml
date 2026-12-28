@@ -1,8 +1,19 @@
 name: Apple Silicon package
 description: Build the distribution and verify the installer in a clean prefix.
+outputs:
+  folder:
+    description: Name of the distribution folder under the temporary directory of each runner.
+    value: ${{ steps.stage.outputs.folder }}
 runs:
   using: composite
   steps:
+    # The release job downloads the files on a different runner. Only the folder name travels.
+    - id: stage
+      shell: bash
+      run: |
+        folder=dist
+        echo "folder=$folder" >> "$GITHUB_OUTPUT"
+        echo "PACKAGE_DIR=$RUNNER_TEMP/$folder" >> "$GITHUB_ENV"
     # The distribution includes LibTorch, WebAssembly and the Python wheel.
     - uses: ./.github/actions/native-sources
       with:
@@ -35,7 +46,7 @@ runs:
         CMAKE_ARGS: >-
           -DCMAKE_C_COMPILER_LAUNCHER=sccache -DCMAKE_CXX_COMPILER_LAUNCHER=sccache
           -DCMAKE_OBJC_COMPILER_LAUNCHER=sccache -DCMAKE_OBJCXX_COMPILER_LAUNCHER=sccache
-      run: python3 tools/package/package_macos.py --out-dir "$RUNNER_TEMP/dist" --work-dir "$RUNNER_TEMP/pkg-build"
+      run: python3 tools/package/package_macos.py --out-dir "$PACKAGE_DIR" --work-dir "$RUNNER_TEMP/pkg-build"
     # A failed package never reaches the release upload. Keep only the evidence.
     - name: Upload disk image evidence
       if: failure()
@@ -43,7 +54,7 @@ runs:
       with:
         # The CI guide names this artifact. The packager writes disk-image.log in the output directory.
         name: macos-package-image
-        path: ${{ runner.temp }}/dist/disk-image.log
+        path: ${{ env.PACKAGE_DIR }}/disk-image.log
         # Failures before image creation have no image log.
         if-no-files-found: ignore
     - uses: ./.github/actions/save-compiler-cache
@@ -53,7 +64,7 @@ runs:
       shell: bash
       run: >-
         python3 tests/install/acceptance_packaged_install.py
-        --dist-dir "$RUNNER_TEMP/dist" --work-dir "$RUNNER_TEMP/accept"
+        --dist-dir "$PACKAGE_DIR" --work-dir "$RUNNER_TEMP/accept"
         --mnist-data-dir "$HOME/.cache/caliper/mnist"
     - uses: ./.github/actions/native-sources
       with:

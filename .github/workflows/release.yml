@@ -23,6 +23,8 @@ env:
 jobs:
   macos-arm64:
     runs-on: macos-15  # The package needs Apple Silicon and Metal for installation acceptance.
+    outputs:
+      folder: ${{ steps.package.outputs.folder }}
     steps:
       - uses: actions/checkout@v7
       # Call main-cache directly because nested post-job saves lose the path.
@@ -39,12 +41,13 @@ jobs:
         with:
           path: ~/emsdk
           key: emsdk-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('web/wasm/emscripten-version.txt') }}
-      - uses: ./.github/actions/package-macos
+      - id: package
+        uses: ./.github/actions/package-macos
       # Keep an inspectable copy even if GitHub refuses the release tag.
       - uses: actions/upload-artifact@v7
         with:
           name: caliper-macos-arm64
-          path: ${{ runner.temp }}/dist/*
+          path: ${{ env.PACKAGE_DIR }}/*
           # actions/upload-artifact warns by default when files are absent, but the upload job requires this artifact.
           if-no-files-found: error
 
@@ -57,9 +60,10 @@ jobs:
       - uses: actions/download-artifact@v8
         with:
           name: caliper-macos-arm64
-          path: ${{ runner.temp }}/dist
+          path: &dist-dir ${{ runner.temp }}/${{ needs.macos-arm64.outputs.folder }}
       - name: Create or update draft GitHub release
         env:
+          DIST_DIR: *dist-dir
           GH_REPO: ${{ github.repository }}
           GH_TOKEN: ${{ github.token }}
           RELEASE_TAG: ${{ inputs.tag || github.ref_name }}
@@ -74,7 +78,6 @@ jobs:
             exit 1
           fi
 
-          DIST_DIR="$RUNNER_TEMP/dist"
           WHEELS=("$DIST_DIR"/caliper-*.whl)
           if [ "${#WHEELS[@]}" -eq 0 ]; then
             echo "::error::No caliper-*.whl found in $DIST_DIR"
