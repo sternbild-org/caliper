@@ -1118,14 +1118,26 @@ if(APPLE)
     set_source_files_properties(interface/test_live.cpp PROPERTIES
         COMPILE_OPTIONS "-x;objective-c++;-fobjc-arc")
 endif()
-# The network part (interface/test_live_net.cpp): a fake wire protocol v3 producer on
-# loopback (net/ws_server.h server, net/wire.h encoder) streams every kind to a core
-# attached by URL (caliper_core_live_attach_url, live_net_source.h).
-target_sources(caliper_live_tests PRIVATE interface/test_live_net.cpp)
+# The network part (interface/test_live_net*.cpp): a fake wire protocol v3 producer on
+# loopback (support/live_net_producer.h) streams every kind to a core attached by URL
+# (caliper_core_live_attach_url, live_net_source.h). The module tests need no network.
+target_sources(caliper_live_tests PRIVATE
+    interface/test_live_net.cpp
+    interface/test_live_net_controls.cpp
+    interface/test_live_net_input.cpp
+    interface/test_live_net_scene.cpp
+    interface/test_live_net_views.cpp
+    interface/test_live_run_bar.cpp
+    ../src/runtime/live/tests/test_live_controls.cpp
+    ../src/runtime/live/tests/test_live_controls_requests.cpp
+    ../src/runtime/live/tests/test_live_programs.cpp
+    ../src/runtime/live/tests/test_scene_piece_form.cpp
+    ../src/runtime/live/tests/test_scene_queue.cpp
+    ../src/runtime/live/tests/test_stream_url.cpp)
 # The app's program host over the builder session (AppProgramHost in
 # live_programs.h): the status items of program.status and the `program`
 # events. Only this file sees the builder half of the header. The live catalog
-# is for the step history case of interface/test_live_net.cpp.
+# is for the step history case of interface/test_live_net_views.cpp.
 if(CALIPER_WITH_BUILDER)
     target_sources(caliper_live_tests PRIVATE ../src/runtime/live/tests/test_live_programs_host.cpp)
     target_link_libraries(caliper_live_tests PRIVATE caliper_builder_session caliper_catalog_providers)

@@ -897,6 +897,46 @@ Source Fault Text stays in `test_blueprint_page_layout.cpp` because the two file
 | Limits Registry | Registry | `test_registry_limits.py` | Center |
 | Trace Defaults Ownership | Registry | `test_registry_trace_defaults.py` | Center |
 
+**`tests/interface/test_live_net.cpp`**
+
+<!-- by hand: Each group follows the subject that its cases prove. -->
+| Case Group | Component | Test File | Step |
+|---|---|---|---|
+| Hub Restart | AliveHost and Network Source | `src/app/alive/tests/test_alive_network.cpp` | Center |
+| Newest Step in the Bars | AliveHost and Run Bar | `src/app/alive/tests/test_alive_network.cpp` | Center |
+| Stream Links | `stream_url` | `src/runtime/live/tests/test_stream_url.cpp` | Follow |
+| Paused Scene Queue | `scene_queue` | `src/runtime/live/tests/test_scene_queue.cpp` | Follow |
+| Scene Pieces | `scene_piece_form` | `src/runtime/live/tests/test_scene_piece_form.cpp` | Follow |
+| Program Synchronization | `live_programs` | `src/runtime/live/tests/test_live_programs.cpp` | Follow |
+| Run State and Actions | `live_controls` | `src/runtime/live/tests/test_live_controls.cpp` | Follow |
+| Parameter Values | `live_controls` | `src/runtime/live/tests/test_live_controls.cpp` | Follow |
+| Action Names | Run Bar | `test_live_run_bar.cpp` | Center |
+| Scripted Driver | Run Bar | `test_live_run_bar.cpp` | Center |
+| Text Drafts | Run Bar | `test_live_run_bar.cpp` | Center |
+| Interpretation Replies | `live_controls` | `src/runtime/live/tests/test_live_controls_requests.cpp` | Follow |
+| Evaluation Lanes | `live_controls` | `src/runtime/live/tests/test_live_controls_requests.cpp` | Follow |
+| Attachment and Refusals | Network Source | `test_live_net.cpp` | Center |
+| Log Privacy | Network Source | `test_live_net.cpp` | Center |
+| Round Trip Time | Network Source | `test_live_net.cpp` | Center |
+| Run End and Reconnection | Network Source | `test_live_net.cpp` | Center |
+| Malformed Frames | Network Source | `test_live_net.cpp` | Center |
+| Hosted Attachment | Attachment | `test_live_net.cpp` | Center |
+| Scene Messages | Network Source and Scene View | `test_live_net_scene.cpp` | Center |
+| View Payloads | Network Source and Panel Store | `test_live_net_views.cpp` | Center |
+| Snapshot Reads | Network Source and Panel Store | `test_live_net_views.cpp` | Center |
+| Steps and Cadence | Network Source and Panel Store | `test_live_net_views.cpp` | Center |
+| Probe History | Network Source and Panel Store | `test_live_net_views.cpp` | Center |
+| Data View Requests | Network Source | `test_live_net_views.cpp` | Center |
+| Run Controls on a Stream | Network Source and Run Controls | `test_live_net_controls.cpp` | Center |
+| Owned Evaluation Delivery | Network Source and Run Controls | `test_live_net_controls.cpp` | Center |
+| Compact Controls | Network Source and Network Sender | `test_live_net_controls.cpp` | Center |
+| Item Selection | Network Source | `test_live_net_input.cpp` | Center |
+| Run Bar Input | Attachment and Run Bar | `test_live_net_input.cpp` | Center |
+| Scene Pointer Input | Attachment and Scene View | `test_live_net_input.cpp` | Center |
+| Data View Picker | Attachment and Run Bar | `test_live_net_input.cpp` | Center |
+
+The first two groups run in `caliper_alive_tests`, and all other groups run in `caliper_live_tests`. Each group stays in its target. Thus the source files have no build condition for a second target. The cases of the run bar stay in `tests/interface`, because they send ImGui input and use the scripted driver.
+
 ##### Reads That Follow an Item
 
 A read describes one state of a file. Thus the full read of each input comes after the item in its row, and its result then becomes a component table. The file `blueprint_runtime.cpp` had a full read, but the read repeats because Frame Snapshot changes the file.

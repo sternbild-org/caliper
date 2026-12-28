@@ -13,7 +13,7 @@ entity, primitive, index, row id and a world position on its disc) and a
 selection of that point alone.
 
 Caliper LIB refuses ``items=`` on points, so the linked selections of a scene
-are covered by the native test in tests/interface/test_live_net.cpp only.
+are covered by the native test in tests/interface/test_live_net_input.cpp only.
 
 It needs the app (``CALIPER_TEST_CALIPER_EXE``) and Metal; it skips without
 either."""

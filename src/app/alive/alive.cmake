@@ -79,9 +79,8 @@ if(BUILD_TESTS AND TARGET doctest::doctest)
     set(_alive_test_args)
     if(APPLE OR (CMAKE_SYSTEM_NAME STREQUAL "Linux" AND TARGET caliper_vulkan_backend))
         target_sources(caliper_alive_tests PRIVATE
-            ${CMAKE_SOURCE_DIR}/tests/interface/test_live_net.cpp
+            ${_alive_dir}/tests/test_alive_network.cpp
             ${CMAKE_SOURCE_DIR}/src/runtime/loading/workspace_loading.cpp)
-        target_compile_definitions(caliper_alive_tests PRIVATE CALIPER_TEST_ALIVE_NETWORK=1)
         target_link_libraries(caliper_alive_tests PRIVATE libcaliper caliper_net)
         # Keep the normal Alive suite headless without a renderer requirement.
         set(_alive_test_args "--test-case-exclude=live/net:*")
