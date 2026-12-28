@@ -133,7 +133,8 @@ endif()
 # Definitions that change how ImGui, ImPlot or ImPlot3D are compiled. The
 # host's imgui target and every instrument's caliper::ui_stack get the same list,
 # and it is an input of the UI-stack hash (cmake/CaliperUiStack.cmake).
-set(CALIPER_UI_STACK_DEFINITIONS "IMGUI_USER_CONFIG=<caliper_imgui_config.h>")
+set(CALIPER_IMGUI_USER_CONFIG caliper_imgui_config.h)
+set(CALIPER_UI_STACK_DEFINITIONS "IMGUI_USER_CONFIG=<${CALIPER_IMGUI_USER_CONFIG}>")
 
 # This file handles all third-party dependencies
 # A normal build produces the app. A lower ceiling omits every target

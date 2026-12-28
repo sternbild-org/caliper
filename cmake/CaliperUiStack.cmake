@@ -27,7 +27,7 @@
 # to <build>/caliper-ui-stack.txt and installed as
 # share/caliper-sdk/ui_stack/ui_stack.txt.
 #
-# Inputs: THIRD_PARTY_DIR and CALIPER_UI_STACK_DEFINITIONS.
+# Inputs: THIRD_PARTY_DIR, CALIPER_IMGUI_USER_CONFIG and CALIPER_UI_STACK_DEFINITIONS.
 # Output: CALIPER_UI_STACK_HASH.
 
 find_package(Git QUIET)
@@ -80,7 +80,7 @@ _caliper_ui_stack_pin(implot "${_ui_implot}" implot.cpp _ui_pin_implot)
 _caliper_ui_stack_pin(implot3d "${_ui_implot3d}" implot3d.cpp _ui_pin_implot3d)
 _caliper_ui_stack_pin(ImGuiFileDialog "${_ui_igfd}" ImGuiFileDialog.cpp _ui_pin_igfd)
 file(SHA256 "${_ui_imgui}/imconfig.h" _ui_imconfig)
-set(_ui_config "${CMAKE_CURRENT_LIST_DIR}/wrappers/imgui/caliper_imgui_config.h")
+set(_ui_config "${CMAKE_CURRENT_LIST_DIR}/wrappers/imgui/${CALIPER_IMGUI_USER_CONFIG}")
 file(SHA256 "${_ui_config}" _ui_config_hash)
 file(SHA256 "${CALIPER_IMGUI_DRAW}" _ui_draw_hash)
 set(_ui_definitions ${CALIPER_UI_STACK_DEFINITIONS})
