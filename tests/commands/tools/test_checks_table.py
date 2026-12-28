@@ -11,6 +11,21 @@ from tools.ci import check_reach, checks_table, workflow_jobs
 
 
 class StagesTests(unittest.TestCase):
+    def test_required_output_needs_an_event_that_can_run_its_step(self):
+        scope = {
+            "outputs": {"files": "${{ steps.list.outputs.files }}"},
+            "steps": [{"id": "list", "if": "github.event_name == 'push'"}],
+        }
+        jobs = [
+            (Path("ci.yml"), ["pull_request", "push", "workflow_dispatch"], "CI / call", {"uses": "./job.yml"}, []),
+            (Path("job.yml"), "workflow_call", "Job / scope", scope, []),
+            (Path("job.yml"), "workflow_call", "Job / save",
+             {"needs": "scope", "if": "needs.scope.outputs.files != '' && needs.scope.outputs.files != '[]'"}, []),
+        ]
+        _, _, source, save = workflow_jobs.stages(jobs)
+        self.assertEqual(source[2:6], ("yes", "", "yes", "yes"))
+        self.assertEqual(save[2:6], ("", "", "yes", ""))
+
     def test_reusable_job_receives_only_its_callers_events(self):
         jobs = [
             (Path("build.yml"), {"push": {"branches": ["main"]}, "pull_request": "",
