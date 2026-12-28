@@ -136,7 +136,7 @@ CAUSE_ABORTED = "output aborted"
 
 
 def _socket_error_text(error: OSError) -> str:
-    """The text of the native sender for the same error (sock_error_text in ws.cpp)."""
+    """The text of the native sender for the same error (sock_error_text in src/protocol/net/platform)."""
     return _platform.socket_error_text(error)
 
 
