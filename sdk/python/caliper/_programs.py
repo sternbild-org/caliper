@@ -761,7 +761,7 @@ def remove(program_id: str) -> None:
 def status() -> list:
     """Return one status item for each installed program, in the order of installation."""
     with _LOCK:
-        return [p.item() for p in _PROGS.values()] + [p.item() for p in _DRAWN.values()]
+        return [p.item() for p in sorted([*_PROGS.values(), *_DRAWN.values()], key=lambda p: p.install)]
 
 
 def loaded() -> bool:
