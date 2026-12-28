@@ -1,15 +1,5 @@
-// Process paths and environment for the data guard and the install search.
-// Paths are values. A missing optional location gives an empty path.
-// Read the borrowed environment before any thread changes it.
+// Child launchers use both the process environment and the OS install paths.
 #pragma once
 
-#include <filesystem>
-
-namespace caliper::platform {
-std::filesystem::path app_data_dir();
-char** environment();
-std::filesystem::path plugins(const std::filesystem::path& executable_dir);
-std::filesystem::path installed_runtime();
-std::filesystem::path bundle_runtime(const std::filesystem::path& executable_dir);
-std::filesystem::path venv_python();
-}  // namespace caliper::platform
+#include "protocol/base/process_info.h"  // IWYU pragma: export
+#include "protocol/base/system_paths.h"  // IWYU pragma: export

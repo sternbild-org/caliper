@@ -9,6 +9,7 @@ import caliper
 
 def _session_available() -> bool:
     try:
+        # The routing tests use this probe to select the expected session behavior.
         from caliper.live import SessionTransport  # noqa: F401
         return True
     except ImportError:

@@ -43,6 +43,11 @@ public:
     void set_callbacks(ProgramCallbacks cbs);
     void set_pre_sync(std::function<void()> fn);
 
+    // Whether the session takes programs. Off removes the installed ones, because no viewer can remove them then.
+    // The callbacks run in the call.
+    void enable(bool on);
+    bool enabled() const;
+
     // Register / remove named live:<name> tensor publications.
     void publish_tensor(const std::string& name, const TensorView& tensor);
     void unpublish_tensor(const std::string& name);

@@ -40,7 +40,7 @@ from websockets.asyncio.client import connect  # noqa: E402
 
 DEVICES = ["cpu", *ACCELERATORS]
 try:
-    from caliper import _netio  # noqa: F401
+    from caliper import _netio  # noqa: F401  The server fixture uses this probe to select the native scene tests.
     NATIVE = True
 except ImportError:
     NATIVE = False
@@ -563,7 +563,8 @@ def test_remove_ends_watch_before_pump_drains(monkeypatch):
         link = Link(producer, peer="test")
         link.caps = frozenset((w.CAP_SCENES, w.CAP_SCENE_PIECES))
         producer.links.add(link)
-        link.start(producer.capabilities(allow_full_occlusion=False))
+        link.tell(producer.capabilities(allow_full_occlusion=False))
+        link.start()
         producer.pump_once()
 
         link.handle(w.encode(w.Subscribe(1, "gone", 101)))
