@@ -385,6 +385,7 @@ Codes under `events.*` originate from `src/core/session/events.h`.
 
 | Code | Source | Summary |
 |---|---|---|
+| `events.other_session` | `src/core/session/event_ring.cpp` | An `events.wait` cursor lacks the current session ID. `error.session` gives that ID. |
 | `events.too_many_waits` | `src/core/session/events.h` | Too many concurrent `events.wait` calls already wait on the session event ring. |
 
 ### Undo and Redo History

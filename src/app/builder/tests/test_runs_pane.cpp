@@ -109,7 +109,8 @@ TEST_CASE("demo launch: the run control starts on the drain and another client o
     watch.name = "events.wait";
     watch.origin = cb::CommandOrigin::api;
     watch.connection = "observer";
-    watch.args = {{"cursor", cursor}, {"kinds", {"window"}}, {"follow", true}};
+    watch.args = {{"cursor", cursor}, {"session", session->events().session()},
+                  {"kinds", {"window"}}, {"follow", true}};
     auto seen = session->queue().submit(watch);
     session->queue().drain();
     REQUIRE(run.get().ok);

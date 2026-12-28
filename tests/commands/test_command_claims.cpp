@@ -490,11 +490,11 @@ TEST_CASE("a reader gets the job end and the session end of a close in one answe
     OpenClose bench("close-reader");
     // The first call waits before the close, and the second call arrives in
     // it. The limit does not cut the answer with the session end.
-    bench.follow({{"cursor", bench.cursor}, {"limit", 1}});
+    bench.follow({{"cursor", bench.cursor}, {"session", bench.ring->session()}, {"limit", 1}});
     bench.session->queue().wait_for_work();
     REQUIRE(bench.session->queue().drain(1) == 1);
     bench.start();
-    bench.follow({{"cursor", bench.cursor}, {"limit", 1}});
+    bench.follow({{"cursor", bench.cursor}, {"session", bench.ring->session()}, {"limit", 1}});
     // The end of the query is in the ring. Both readers wait for the session
     // end alone, and none of them answers before it.
     bench.hold_readers(EventKind::session, EventKind::job);
@@ -510,7 +510,8 @@ TEST_CASE("a reader gets the job end and the session end of a close in one answe
         CHECK(events.back().at("kind") == "session");
         CHECK(events.back().at("end") == "normal");
         // The cursor is at the session event, and no event follows it.
-        const auto after = bench.read({{"cursor", page.result().at("cursor")}, {"follow", true}});
+        const auto after = bench.read({{"cursor", page.result().at("cursor")},
+                                       {"session", page.result().at("session")}, {"follow", true}});
         CHECK(after.error.code == "command.shutdown");
     }
 }
@@ -519,17 +520,17 @@ TEST_CASE("each form of an event read has an answer from the start of the close"
     OpenClose bench("close-reads");
     bench.start();
     // A bounded read has the events of this moment, which can be none.
-    auto read = bench.read({{"cursor", bench.cursor}, {"timeout_s", 0}});
+    auto read = bench.read({{"cursor", bench.cursor}, {"session", bench.ring->session()}, {"timeout_s", 0}});
     REQUIRE_MESSAGE(read.ok, read.error.message);
     REQUIRE(read.result().at("events").size() == 1);
     CHECK(read.result().at("events").front().at("job") == bench.query);
     const auto latest = read.result().at("cursor");
-    read = bench.read({{"cursor", latest}, {"timeout_s", 0}});
+    read = bench.read({{"cursor", latest}, {"session", read.result().at("session")}, {"timeout_s", 0}});
     REQUIRE_MESSAGE(read.ok, read.error.message);
     CHECK(read.result().at("events").empty());
     CHECK(read.result().at("cursor") == latest);
     // A reader of one job gets its end while another job is open.
-    read = bench.read({{"cursor", bench.cursor}, {"job", bench.query}, {"follow", true}});
+    read = bench.read({{"cursor", bench.cursor}, {"session", bench.ring->session()}, {"job", bench.query}, {"follow", true}});
     REQUIRE_MESSAGE(read.ok, read.error.message);
     CHECK(read.result().at("events").back().at("end") == "shutdown");
     // The arguments have the same check as before the close.
@@ -545,7 +546,8 @@ TEST_CASE("each form of an event read has an answer from the start of the close"
     REQUIRE_MESSAGE(snapshot.ok, snapshot.error.message);
     REQUIRE(snapshot.result().at("events").size() == 1);
     CHECK(snapshot.result().at("events").front().at("end") == "shutdown");
-    read = bench.read({{"cursor", snapshot.result().at("cursor")}, {"follow", true}});
+    read = bench.read({{"cursor", snapshot.result().at("cursor")},
+                       {"session", snapshot.result().at("session")}, {"follow", true}});
     REQUIRE_MESSAGE(read.ok, read.error.message);
     REQUIRE(read.result().at("events").size() == 1);
     CHECK(read.result().at("events").front().at("kind") == "session");
