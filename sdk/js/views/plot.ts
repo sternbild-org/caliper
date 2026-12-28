@@ -4,7 +4,7 @@
 
 import { C, FONT_MONO, fmt } from './theme.js';
 
-interface Rect { x: number; y: number; w: number; h: number }
+export interface Rect { x: number; y: number; w: number; h: number }
 
 interface Range { lo: number; hi: number }
 

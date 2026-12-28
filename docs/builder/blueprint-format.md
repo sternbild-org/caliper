@@ -78,7 +78,6 @@ options = { up = "+z", axes = true }
 | `box` | `auto` or three positive numbers | `auto` | The proportions of the data box of the entities |
 | `views` | At most 16 tables | None | The saved views of the camera |
 | `select` | `{ state, field }` with optional `entity` | None | The state that a pick writes |
-| `x_label`, `y_label`, `z_label` | Text | None | The titles of the axes of the data box |
 | `x` | Table | — | Extensions |
 
 An orbit table has the keys `target`, `distance`, `azimuth` and `elevation`. In a pattern, `*` matches one path segment and `**` matches any number of segments. A scene that the script does not send shows "Source offline", and the validator warns with `blueprint.unresolved_source`, because a live scene can come later.

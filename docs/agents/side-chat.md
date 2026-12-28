@@ -47,9 +47,11 @@ The chat agent starts when you send your first message. The app starts its comma
 - `session/new` with the workspace as `cwd` and one Model Context Protocol server entry named `caliper`. That entry launches Caliper MCP (`caliper-mcp`) from this build with the arguments `--origin agent --api-file <session connection file>`.
 - Before the first message, a block for the assistant (`annotations.audience: ["assistant"]`). The block instructs the agent to edit blueprints through `caliper` tools and not to ask before it calls one, because the app asks the person. For question-only requests, it directs the agent to `docs/agents/instrument-design.md` to choose one primary geometric visual and continuous control without a widget list. It also directs the agent to stage drafts with `staged: true` and pass `blueprint_check` offscreen before first display.
 
-`caliper-mcp` requires Caliper API. If the app started without `--api`, the side chat starts the HTTP interface on `127.0.0.1` at a free port and reports it in the conversation, the Event Log, and the status bar. It stops the HTTP interface when the chat agent exits, unless Open in browser issued a link from it ([Caliper API](http-api.md#app-startup)).
+`caliper-mcp` requires Caliper API. If the app started without `--api`, the side chat starts the HTTP interface on `127.0.0.1` at a free port and reports it in the conversation, the Event Log, and the status bar. It stops the HTTP interface when the chat agent exits or does not start, unless Open in browser issued a link from it ([Caliper API](http-api.md#app-startup)).
 
 The connection file belongs to the session and is never `api.json`. Its token belongs to the chat agent and carries the origin `agent`. The app revokes the token and removes the file when the session ends. The origin comes from the token and not from `--origin`. The app validates and reviews the commands that the agent sends through the HTTP interface, and the journal records each command that changes the workspace. The agent never receives your session token.
+
+If the app cannot write the connection file, the agent does not start. The conversation shows FAILED with the code `chat.no_api_file`, and the text under it names the API file of the agent and its path. Make the app-data folder writable, or free disk space. Then choose Restart, which sends the waiting message.
 
 ## Pane
 
@@ -64,7 +66,7 @@ Outside build mode, the pane fills the right column, and Selection sits to its l
 | STOPPING | A cancel waits for the agent to end the turn | Restart |
 | LOGIN | The agent needs a login | Restart |
 | EXITED | The agent process ended. The tag shows the exit status and the last line of standard error | Restart |
-| FAILED | The agent failed to start, for example because it speaks another protocol version | Restart |
+| FAILED | The agent failed to start, for example because it speaks another protocol version or because the app cannot write its [connection file](#agent-startup) | Restart |
 | NO AGENT | No agent was found and no custom command is set | Use Ollama (when local Ollama answers), Custom command |
 
 The default silence limit applies to an active turn. Output from the agent resets the timer.

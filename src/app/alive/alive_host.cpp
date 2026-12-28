@@ -74,7 +74,7 @@ bool is_loopback_endpoint(std::string_view url) {
 }
 
 bool is_ended_run_state(std::string_view state) {
-    return state == "finished" || state == "exited" || state == "failed" || state == "stopped";
+    return state == "finished" || state == "exited" || state == "failed" || state == "stopped" || state == "lost";
 }
 
 bool is_active_run_state(std::string_view state) {
@@ -370,7 +370,7 @@ void AliveHost::sync(const AliveHostFrameInput& in) {
             run_state = "running";
         } else if (in.live && !is_network) {
             if (pending_attachment) run_state = "starting";
-            else if (!producer_alive) run_state = "finished";
+            else if (!producer_alive) run_state = in.live->status().lost ? "lost" : "finished";
         }
     }
 
@@ -645,6 +645,7 @@ void AliveHost::sync(const AliveHostFrameInput& in) {
         ci.endpoint = in.live_url;
         ci.problem = in.net_problem;
     }
+    ci.lost = conn_ended && in.live && in.live->status().lost;
     connection_pill_ = evaluate_connection_pill(ci);
 
     // 4. Tab bindings, live view stamps, freshness, and #351 snapshot loss.

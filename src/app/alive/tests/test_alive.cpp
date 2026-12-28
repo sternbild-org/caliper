@@ -171,6 +171,14 @@ TEST_CASE("alive heartbeat: no pulse when attaching to paused or finished run, p
     CHECK(snap.run_state == "finished");
     CHECK(snap.pulse == doctest::Approx(0.0f));
 
+    // A script that goes without a close is not a finished run.
+    HeartbeatInput lost_in = finished_in;
+    lost_in.run_state = "lost";
+    lost_in.producer_alive = false;
+    snap = tracker.update(lost_in);
+    CHECK(snap.run_state == "lost");
+    CHECK(snap.summary_text.find("lost") == 0);
+
     // Reset and run with exact synthetic arrivals: 8 intervals over 200 ms.
     // Under Pure Data [bng] (250 ms hold, 50 ms break):
     //   0 ms: 1.0, 25 ms: 0.9, 50 ms: break (0.0), 75 ms: dark (0.0),
@@ -1899,6 +1907,13 @@ TEST_CASE("alive connection pill: starting state, GB10 live/reconnecting with ho
     caliper_host::DeviceInfo dev;
     dev.kind = CALIPER_DEV_METAL;
     dev.name = "Apple M4 Max";
+    ConnectionInput local_lost = connection_from_host_device(dev, true, false, false, false, false, true);
+    local_lost.lost = true;
+    pill = evaluate_connection_pill(local_lost);
+    CHECK(pill.state == ConnectionRouteState::ended);
+    CHECK(pill.route_short == "lost");
+    CHECK(pill.tooltip.find("local process lost") != std::string::npos);
+
     ConnectionInput local_in = connection_from_host_device(dev, true, false, true, true, false, false);
     local_in.on_apple_host = true;
     pill = evaluate_connection_pill(local_in);

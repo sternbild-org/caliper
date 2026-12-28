@@ -19,6 +19,7 @@
 #include "compute/gfx/gfx.h"
 #include "compute/live/live_source.h"   // PayloadMap
 #include "runtime/live/live_points_box.h"
+#include "runtime/live/live_panel_events.h"
 #include "runtime/live/live_panel_gesture.h"
 #include "runtime/scene/camera_defaults.h"   // the 3-D views' default camera
 #include "runtime/scene/scene.h"             // kPalette
@@ -105,17 +106,6 @@ struct PointsHolder {
     std::string notice;
     ~PointsHolder();
 };
-
-// What a person did in a view, for the host's event sink (set_event_sink):
-// `type` is "select", "pick" or "hover" and `detail` a JSON object in source
-// indices, exactly as wire protocol v3 ("Events") and the browser element's
-// own views report it. A select with detail "{}" clears the selection.
-struct LiveEvent {
-    std::string view;
-    const char* type = "select";
-    std::string detail;
-};
-using EventSink = std::function<void(const LiveEvent&)>;
 
 // The 3-D points camera's default, the same in every renderer
 // (sdk/js/views/camera.ts, CAMERA) and in the scene view's orbit, from the
@@ -227,8 +217,7 @@ struct View {
     // ---- events (only while the host has an event sink) ----------------------
     caliper_live::PayloadMap map;     // of the last applied snapshot (set_payload_map)
     PanelGesture gesture;
-    double  last_hover_ms = -1e9;     // hovers reach the sink at most 30 times a second
-    int64_t hover_sent = -2;          // the last hovered item reported (-1: none)
+    PanelEvents panel_events;
     // HEATMAP / IMAGE: the selected payload cells [r0, r1) x [c0, c1), r1 == 0: none.
     int64_t sel_r0 = 0, sel_r1 = 0, sel_c0 = 0, sel_c1 = 0;
     int64_t sel_rows = 0, sel_cols = 0;   // the payload size it was made on
@@ -256,9 +245,6 @@ struct View {
     int     link_axis = 0;
     std::vector<int64_t> link_items;
     uint64_t link_version = 0, link_for_version = 0, link_for_updates = 0;
-    // The item last hovered, for tests: a point's index, a series step, a
-    // histogram bin, or a cell row * columns + column; -1 for none.
-    int64_t hover_item = -1;
     // SCENE: whether the pick in flight answers a click (else a hover), when and where the pointer
     // last asked for a hover, and the hovered item's text for the tooltip.
     bool    scene_click = false;

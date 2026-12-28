@@ -90,8 +90,10 @@ endif()
 if(TARGET caliper_blueprint_runtime)
     caliper_module_tests(live_components SOURCES
         src/runtime/live/tests/test_live_panel_gesture.cpp
+        src/runtime/live/tests/test_live_panel_events.cpp
         src/runtime/live/tests/test_live_points_box.cpp
         src/runtime/live/tests/test_live_point_pick.cpp
+        src/runtime/live/tests/test_ui_scene_host.cpp
         src/runtime/live/tests/test_scene_source_snapshot.cpp
         src/runtime/live/tests/test_viewport_picks.cpp
         src/runtime/live/tests/test_staged_marks.cpp

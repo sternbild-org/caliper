@@ -11,25 +11,6 @@ from .system_posix import parent_pid, private_folder
 rss_unit = 1  # Darwin reports ru_maxrss in bytes.
 
 
-def watch_script(pid: int, closed: int):
-    """Watch the parent and its close pipe on one kernel queue."""
-    import select
-
-    queue = select.kqueue()
-    queue.control([
-        select.kevent(pid, select.KQ_FILTER_PROC, select.KQ_EV_ADD, select.KQ_NOTE_EXIT),
-        select.kevent(closed, select.KQ_FILTER_READ, select.KQ_EV_ADD),
-    ], 0)
-
-    def ready():
-        return {event.ident for event in queue.control(None, 1)}
-
-    def forget_close():
-        queue.control([select.kevent(closed, select.KQ_FILTER_READ, select.KQ_EV_DELETE)], 0)
-
-    return ready, forget_close
-
-
 def app_folder(home, env, fallback):
     return os.path.join(home, "Library", "Application Support", "Caliper")
 

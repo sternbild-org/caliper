@@ -1,8 +1,9 @@
 // The pixel-exact tests of the tensor bridge on Metal: the CPU tensor cases of
 // support/gfx/tensor_matrix.h, the device paths and the imports. The test allocates the raw
 // MTLBuffer of a device tensor, because the data of a Metal tensor is a bridged id<MTLBuffer>.
-// Then f32 with a lookup table takes the compute path, and u8 takes the blit path. The test
-// thread owns the Metal fixture. A missing device reports a GPU skip.
+// Then f32 with a lookup table and u8 with 1 to 3 channels take the compute path, and u8 with
+// 4 channels takes the blit path. The test thread owns the Metal fixture. A missing device
+// reports a GPU skip.
 #include "support/gfx/tensor_matrix.h"
 #import <Metal/Metal.h>
 #include <backends/imgui_impl_metal.h>
@@ -71,6 +72,26 @@ id<MTLBuffer> device_buffer(const void* src, size_t bytes) {
                                                      options:MTLResourceStorageModeShared];
     if (src) std::memcpy(b.contents, src, bytes);
     return b;
+}
+
+// u8 images whose width is no multiple of the 16x16 threadgroup and whose rows are no multiple
+// of 4 bytes. A gray image already holds each byte value, because i * 37 + seed runs through
+// all 256 values in 256 steps.
+constexpr int kByteW = 37, kByteH = 9;
+std::vector<uint8_t> byte_image(int channels, int seed) {
+    std::vector<uint8_t> out((size_t)kByteW * kByteH * channels);
+    for (size_t i = 0; i < out.size(); ++i) out[i] = (uint8_t)(i * 37 + seed);
+    return out;
+}
+
+// The pixels that the CPU path gives for the same image.
+std::vector<uint8_t> cpu_path_pixels(Backend& bk, const std::vector<uint8_t>& image, int channels) {
+    CaliperTensor t = u8_3d(image.data(), kByteH, kByteW, channels);
+    const CaliperTextureId tex = bk.bridge->texture_from_tensor(&t, 0);
+    REQUIRE(tex != 0);
+    std::vector<uint8_t> px = bk.readback(tex, kByteW, kByteH);
+    bk.bridge->release_texture(tex);
+    return px;
 }
 
 }  // namespace
@@ -204,6 +225,36 @@ TEST_CASE("gfx/Metal: device u8 HWC takes the blit path, byte-exact") {
     expand_u8_to_rgba8(data.data(), w, h, 4, ref.data());
     CHECK(bk.readback(id, w, h) == ref);
     bk.bridge->release_texture(id);
+}
+
+TEST_CASE("gfx/Metal: device u8 with 1 to 3 channels gives the pixels of the CPU path with no copy") {
+    if (!metal_env().ok) CALIPER_SKIP_NO_GPU("no Metal device");
+    Backend bk = metal_backend();
+
+    int c = 0;
+    SUBCASE("1 channel") { c = 1; }
+    SUBCASE("2 channels") { c = 2; }
+    SUBCASE("3 channels") { c = 3; }
+    const std::vector<uint8_t> first = byte_image(c, 11), second = byte_image(c, 90);
+    const std::vector<uint8_t> want_first = cpu_path_pixels(bk, first, c);
+    const std::vector<uint8_t> want_second = cpu_path_pixels(bk, second, c);
+    const uint64_t copies = bk.renderer->copy_count().copies;
+
+    CaliperTensor t = u8_3d(nullptr, kByteH, kByteW, c);
+    t.device = CALIPER_DEV_METAL;
+    id<MTLBuffer> buf = device_buffer(first.data(), first.size());
+    t.data = (__bridge void*)buf;
+    CaliperTextureId tex = bk.bridge->texture_from_tensor(&t, 0);
+    REQUIRE(tex != 0);
+    CHECK(std::string(bk.renderer->last_device_path()) == "compute");
+    CHECK(bk.readback(tex, kByteW, kByteH) == want_first);
+
+    id<MTLBuffer> next = device_buffer(second.data(), second.size());
+    t.data = (__bridge void*)next;
+    REQUIRE(bk.bridge->update_texture(tex, &t));
+    CHECK(bk.readback(tex, kByteW, kByteH) == want_second);
+    CHECK(bk.renderer->copy_count().copies == copies);
+    bk.bridge->release_texture(tex);
 }
 
 // A deliberately-short MTLBuffer (half the declared f32 extent) must be REJECTED
@@ -462,6 +513,39 @@ TEST_CASE("gfx/Metal: import in-process MTLBuffer, colormap from a nonzero offse
 
     bk.bridge->release_allocation(alloc);
     CHECK_FALSE(bk.bridge->update_texture_from_alloc(tex, alloc, off, &d));  // released → refuses
+    bk.bridge->release_texture(tex);
+}
+
+// An image of a batch starts at a multiple of its own size, which is no multiple of 4 bytes for
+// 1 to 3 channels. The second image of a batch of two has such an offset here.
+TEST_CASE("gfx/Metal: imported u8 with 1 to 3 channels gives the pixels of the CPU path with no copy") {
+    if (!metal_env().ok) CALIPER_SKIP_NO_GPU("no Metal device");
+    Backend bk = metal_backend();
+
+    int c = 0;
+    SUBCASE("1 channel") { c = 1; }
+    SUBCASE("2 channels") { c = 2; }
+    SUBCASE("3 channels") { c = 3; }
+    const std::vector<uint8_t> first = byte_image(c, 11), second = byte_image(c, 90);
+    const std::vector<uint8_t> want = cpu_path_pixels(bk, second, c);
+    std::vector<uint8_t> batch = first;
+    batch.insert(batch.end(), second.begin(), second.end());
+    id<MTLBuffer> buf = device_buffer(batch.data(), batch.size());
+    CaliperAllocId alloc = bk.bridge->import_allocation(
+        (__bridge void*)buf, batch.size(), CALIPER_ALLOC_HANDLE_MTLBUFFER);
+    REQUIRE(alloc != 0);
+    CaliperTensor seed = u8_3d(first.data(), kByteH, kByteW, c);
+    CaliperTextureId tex = bk.bridge->texture_from_tensor(&seed, 0);
+    REQUIRE(tex != 0);
+    const uint64_t copies = bk.renderer->copy_count().copies;
+
+    CaliperTensor d = u8_3d(nullptr, kByteH, kByteW, c);
+    d.device = CALIPER_DEV_METAL;    // data stays null: alloc+offset IS the address
+    REQUIRE(bk.bridge->update_texture_from_alloc(tex, alloc, first.size(), &d));
+    CHECK(std::string(bk.renderer->last_device_path()) == "compute-imported");
+    CHECK(bk.readback(tex, kByteW, kByteH) == want);
+    CHECK(bk.renderer->copy_count().copies == copies);
+    bk.bridge->release_allocation(alloc);
     bk.bridge->release_texture(tex);
 }
 
