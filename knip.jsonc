@@ -1,5 +1,7 @@
 {
+  // The registry exports the full set of names and types, but each Caliper JS client uses only a subset.
   "ignoreIssues": { "sdk/js/*.gen.ts": ["exports", "types"] },
+  // The shell expands these test patterns into file names for esbuild in both packages.
   "ignoreUnresolved": ["^tests?/\\*\\.node\\.ts$"],
   "workspaces": {
     ".": {
@@ -9,9 +11,11 @@
     "sdk/js": {
       "entry": ["index.ts", "widget.ts", "controls-widget.ts", "docs-embed.ts", "tests/*.node.ts"],
       "project": ["**/*.ts", "*.mjs"],
+      // The registry check compares this file with devices.toml even though no web client imports it.
       "ignoreFiles": ["devices.gen.ts"]
     },
     "web": {
+      // web/build.mjs copies the bundles of @caliper/view directly from the build directory.
       "ignoreDependencies": ["@caliper/view"],
       "entry": ["src/page/main.ts", "src/blueprint/main.ts", "test/*.node.ts", "wasm/test/*.mjs", "check-results.mjs"],
       "project": ["src/**/*.ts", "test/**/*.ts", "wasm/test/*.mjs", "*.mjs", "*.ts"]
