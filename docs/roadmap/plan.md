@@ -658,6 +658,25 @@ A row names one group of cases of a test input, the component that the group tes
 | Extreme Inputs | Vector Surface | `test_ui_vector_extremes.cpp` | Center |
 | Surface Flush | Vector Surface | `test_ui_vector_recovery.cpp` | Center |
 
+**`sdk/cpp/tests/platform/test_sending_posix.cpp`**
+
+<!-- by hand: Each group follows the subject that its cases prove. -->
+| Case Group | Component | Test File | Step |
+|---|---|---|---|
+| Local Tensor Shapes and Values | Caliper C++ Sender | `test_sending_local_views_posix.cpp` | Center |
+| Local Session Lifetime | Caliper C++ Sender | `test_sending_posix.cpp` | Center |
+| Viewer Attachment | Caliper C++ Sender | `test_sending_posix.cpp` | Center |
+| Source and Tile Selection | Caliper C++ Sender | `test_sending_data_views_posix.cpp` | Center |
+| Publication Through a Hub | Caliper C++ Sender | `test_sending_posix.cpp` | Center |
+| Pause and Data Delivery | Caliper C++ Sender | `test_sending_posix.cpp` | Center |
+| Session Settings | Caliper C++ Sender | `test_sending_posix.cpp` | Center |
+| Scene Updates and Removal | Caliper C++ Sender | `test_sending_scene_posix.cpp` | Center |
+| Parameters and Run Controls | Caliper C++ Sender | `test_sending_posix.cpp` | Center |
+| Selection Callbacks | Caliper C++ Sender | `test_sending_selection_posix.cpp` | Center |
+| Image Layout and Slices | Caliper C++ Sender | `test_sending_data_views_posix.cpp` | Center |
+| Shape Changes | Caliper C++ Sender | `test_sending_data_views_posix.cpp` | Center |
+| Step Reports | Caliper C++ Sender | `test_sending_posix.cpp` | Center |
+
 ##### Reads That Follow an Item
 
 A read describes one state of a file. Thus the full read of each input comes after the item in its row, and its result then becomes a component table. The file `blueprint_runtime.cpp` had a full read, but the read repeats because Frame Snapshot changes the file.
