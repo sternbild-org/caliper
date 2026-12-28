@@ -57,6 +57,14 @@ The entry point in `src/app/main.cpp` dispatches Caliper CLI in `src/cli/` and s
 | `src/app/chat/` | `caliper_side_chat` | Conversation data and agent presence input |
 | `src/app/builder/` | `caliper_builder_pane`, `caliper_side_chat`, `caliper_widget_surface`, `caliper_agent_settings`, `caliper_runs_panel` | Builder session, document actions, demo publication, side chat and approvals |
 
+**`src/app/chat/`**
+
+<!-- BEGIN generated module_map src/app/chat -->
+| Component | Purpose | Files | Contract |
+|---|---|---|---|
+| `chat_conversation` | ============================================================================ chat\_conversation.h: the side chat's conversation as data (side\_chat.h). | `src/app/chat/chat_conversation.h`, `src/app/chat/chat_conversation.cpp`, `src/app/chat/tests/test_chat_conversation.cpp` | ChatItem is one item of the conversation as SideChat keeps it, ChatHeader is what the pane's header shows, and ChatSnapshot holds both as plain values that a second window can keep. The JSON forms here are those of the command chat.get (registry/commands.toml), and chat\_page() cuts one page of chat.get from a conversation. WidgetDiffLine is one line of the compact diff that a permission item keeps (runtime/blueprint\_runtime/diff\_line.h). Change stamps. Each change of the conversation takes the next number of one counter, and the item that changed keeps that number (ChatItem::stamp). A reader keeps the stamp of its last read and asks for the items with a newer one. When the conversation drops its oldest items, the drop takes a stamp too (the trim stamp), and every item that stays takes a newer one. A reader whose stamp is older than the trim gets the whole conversation again, marked reset, because it cannot know which items went. A change of the header takes a stamp of its own, which no item keeps. Not in the data: the state of one window's view (a thought or a diff shown in full, the scroll, the menus, the input's text and its draft), and what only the agent's client needs (the permission request's id, the tool call's raw input and output, the journal seq of an APPLIED row, the turn's history id). Plain values and functions, with no thread of their own. This file uses the value types of acp\_client.h, and calls no AcpClient and no ImGui code, so that the browser module can compile it. Nothing throws: the readers return false with the reason for a value of the wrong form. ============================================================================ |
+<!-- END generated module_map src/app/chat -->
+
 In `src/runtime/live/`, `live_net_control_decode` reads run state, parameters and actions before the network thread publishes them to the frame thread.
 
 `live_net_selection_map` uses the axes of the displayed snapshot to add item IDs to a selection.
