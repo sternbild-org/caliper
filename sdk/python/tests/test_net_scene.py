@@ -40,7 +40,7 @@ from websockets.asyncio.client import connect  # noqa: E402
 
 DEVICES = ["cpu", *ACCELERATORS]
 try:
-    from caliper import _netio  # noqa: F401
+    from caliper import _netio  # noqa: F401  The server fixture uses this probe to select the native scene tests.
     NATIVE = True
 except ImportError:
     NATIVE = False

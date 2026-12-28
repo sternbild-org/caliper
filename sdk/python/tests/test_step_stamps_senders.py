@@ -12,7 +12,7 @@ pytest.importorskip("websockets")
 
 import caliper  # noqa: E402
 from caliper import _wire as w  # noqa: E402
-# The fixtures of the two senders and the controls, and the viewer and loop of the controls tests.
+# Pytest resolves make_server, mode and ctl by name for the server fixture.
 from test_net_controls import CAPS, Loop, Viewer, ctl, make_server, mode, run, server  # noqa: E402,F401
 
 
