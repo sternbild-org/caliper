@@ -222,6 +222,8 @@ The headers in `src/runtime/interface_engine/` separate frame data from the draw
 
 `ui_image_raster` checks the options of source and array images. It converts array values to RGBA pixels.
 
+`ui_source_image_rgba` converts a tensor to RGBA bytes for the texture pool.
+
 `ui_params_library` gives a piece access to frame parameters and records each read.
 
 `ui_cursor_library` keeps the cursor of one VM and combines its writes across slices of one draw.
