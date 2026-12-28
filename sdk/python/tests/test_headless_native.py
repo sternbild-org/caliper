@@ -1,6 +1,7 @@
 """Check canvas selection on the main thread without a native window or a GPU."""
 
 import os
+from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import Mock
 
@@ -39,3 +40,15 @@ def test_test_run_opens_no_core_in_the_app_data_folder_of_the_person(monkeypatch
     with pytest.raises(_net.AppDataRefused, match="was given a data folder inside your app-data folder"):
         _inproc.Window(offscreen=True, sync=True)
     native.Core.assert_not_called()
+
+
+def test_empty_data_folder_variable_gives_the_core_a_temporary_folder(monkeypatch, tmp_path):
+    core = Mock(spec_set=["open_offscreen", "close"])
+    native = SimpleNamespace(Core=Mock(return_value=core))
+    monkeypatch.setattr(caliper, "_native", native, raising=False)
+    monkeypatch.setattr(_inproc.tempfile, "tempdir", str(tmp_path))
+    monkeypatch.setenv("CALIPER_DATA_DIR", "")
+    with _inproc.Window(offscreen=True, sync=True):
+        folder = Path(native.Core.call_args.args[0])
+        assert folder.is_dir() and folder.parent == tmp_path
+    assert not folder.exists()
