@@ -551,9 +551,9 @@ The screen gives the form its start folder. The form returns a request to open a
 | WebSocket Output | `ws_output` (done) | Output buffers, fragment position, byte and message counts, discarded bytes and send receipts | Caller | Owner First |
 | HTTP Exchange | `ws_exchange` (done) | Partial header and body, request, key, status and excess bytes | Caller | Owner First |
 | WebSocket Reader | `ws_reader` (done) | Partial frame, mask position, control payload and message fragments | Caller | Owner First |
-| WebSocket Connection | `ws_connection` | Socket, phase, deadlines, input receipt, close record and event order | Caller | Owner First |
-| WebSocket Client | `ws_client` | One connection, options, poll object and pending events | Caller. Another thread can call `wake`. | Owner First |
-| WebSocket Server | `ws_server` | Listener, connections, next ID, options, poll object, shutdown request and pending events | Caller. Another thread can call `wake` or `abort_shutdown`. | Center |
+| WebSocket Connection | `ws_connection` (done) | Socket, phase, deadlines, input receipt, close record and event order | Caller | Owner First |
+| WebSocket Client | `ws_client` (done) | One connection, options, poll object and pending events | Caller. Another thread can call `wake`. | Owner First |
+| WebSocket Server | `ws_server` (done) | Listener, connections, next ID, options, poll object, shutdown request and pending events | Caller. Another thread can call `wake` or `abort_shutdown`. | Center |
 
 The client and server each have a header. Callers include the header of each endpoint that they use. Both headers include `ws.h`, which keeps the common values, options and events.
 
