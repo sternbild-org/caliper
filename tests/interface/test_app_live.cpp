@@ -1294,12 +1294,11 @@ TEST_CASE("app launch: the answer to an outside agent's launch over unsaved work
             args["kinds"] = {"approval"};
             return json::parse(http(a.port, "POST", "/v0/commands/events.wait", a.token, args.dump()).body).at("result");
         };
-        auto cursor = approvals({{"snapshot", true}}).at("cursor");
+        auto page = approvals({{"snapshot", true}});
         std::ofstream(decisions, std::ios::app) << "deny instrument.open mcp\n";
         bool denied = false;
         while (!denied) {
-            const auto page = approvals({{"cursor", cursor}, {"follow", true}});
-            cursor = page.at("cursor");
+            page = approvals({{"cursor", page.at("cursor")}, {"session", page.at("session")}, {"follow", true}});
             for (const auto& event : page.at("events"))
                 if (event.at("approval") == id2) {
                     REQUIRE(event.at("state") == "denied");
