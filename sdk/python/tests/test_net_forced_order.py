@@ -15,10 +15,14 @@ every time here, and a test that waits for the condition it needs passes every t
   (docs/reference/wire-protocol.md, Session Choice).
 * T4: an action runs on the thread that calls caliper.step() and warns there, possibly before
   the viewer reads the "queued" reply of its request.
-* T5: a broadcast still waits in the controls port when a new viewer receives a newer snapshot."""
+* T5: a broadcast still waits in the controls port when a new viewer receives a newer snapshot.
+* T6: a CONTROLS leaves out the intervention points while they stay the same, and it can arrive
+  between the CONTROLS that has them and the answer to a program
+  (docs/reference/run-control-messages.md)."""
 from __future__ import annotations
 
 import asyncio
+import queue
 import threading
 
 import pytest
@@ -27,11 +31,12 @@ from websockets.asyncio.client import ClientConnection
 import caliper
 from caliper import _controls as C
 from caliper import _dataview as dv
-from caliper import _net, _scene
+from caliper import _net, _net_programs, _scene
 from caliper import _wire as w
 
 import test_net_controls
 import test_net_dataview
+import test_net_programs
 import test_net_scene
 # Pytest resolves make_server, mode and ctl by name for the server fixture.
 from test_net_controls import ctl, make_server, mode, server  # noqa: F401
@@ -237,3 +242,40 @@ def test_attach_snapshot_supersedes_pending_controls(server, ctl, monkeypatch):
                     assert update.run["step"] == 2
                     assert update.params[0]["name"] == "lr"
     test_net_controls.run(check())
+
+
+# ---------------------------------------------------------------------------
+# T6: a CONTROLS without the points before the answer to a program
+# ---------------------------------------------------------------------------
+def test_controls_without_points_before_the_answer_of_a_program(server, ctl, monkeypatch):
+    """The install of a program publishes the controls again and waits until the viewer has decoded
+    a CONTROLS that leaves out the points. A publication can replace one that is still in the queue,
+    and it then has the points itself. Thus the install publishes until one leaves them out. The
+    test of the first and the last watch then runs."""
+    decoded = queue.SimpleQueue()
+    forced = []
+    real = w.decode
+
+    def decode(buf):
+        m = real(buf)
+        if isinstance(m, w.Controls):
+            decoded.put(m.interventions)
+        return m
+
+    class Facade(test_net_programs.FakeFacade):
+        def install(self, program_id, *args, **kwargs):
+            while not decoded.empty():          # what came before this program
+                decoded.get()
+            while True:
+                ctl._publish()
+                interventions = decoded.get()
+                if interventions is not None and "points" not in interventions:
+                    break
+            forced.append(program_id)
+            return super().install(program_id, *args, **kwargs)
+
+    monkeypatch.setattr(w, "decode", decode)
+    facade = Facade()
+    monkeypatch.setattr(_net_programs, "_facade", lambda: facade)
+    test_net_programs.test_an_open_connection_follows_the_first_and_the_last_watch(monkeypatch, None, facade, server)
+    assert forced == ["img"] * 3

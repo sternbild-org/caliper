@@ -22,8 +22,12 @@ has_viewer = sys.platform == "darwin"
 has_cuda_slots = sys.platform == "linux"
 # CMake builds the embed module caliper._native only on macOS.
 has_embed_module = sys.platform == "darwin"
-has_producer_lock = sys.platform == "linux"
 # The harness uses POSIX process groups, signals, waitpid, symlinks and shell scripts.
 posix_processes = os.name == "posix"
 # Chromium uses Metal on macOS and the software WebGPU adapter on Linux.
 chromium_webgpu = "metal" if sys.platform == "darwin" else "swiftshader"
+
+
+def shared_memory_names():
+    """The names of the shared memory objects. macOS has no list of its objects."""
+    return os.listdir("/dev/shm") if sys.platform == "linux" else []

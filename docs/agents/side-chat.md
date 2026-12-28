@@ -30,6 +30,7 @@ Caliper AI (`caliper-agent`), which powers ⌘K ([Caliper AI](inline-chat.md#sid
 
 You can also configure Caliper AI manually as a custom agent. It needs a Python interpreter with its dependencies and an Ollama model that supports tool calls. The command line is:
 
+<!-- recipe -->
 ```text
 /usr/bin/env PYTHONPATH=/path/to/caliper/python /path/to/python -P -m caliper.agent --preset ollama --base-url http://127.0.0.1:11434/v1 --model <model>
 ```
@@ -46,9 +47,11 @@ The chat agent starts when you send your first message. The app starts its comma
 - `session/new` with the workspace as `cwd` and one Model Context Protocol server entry named `caliper`. That entry launches Caliper MCP (`caliper-mcp`) from this build with the arguments `--origin agent --api-file <session connection file>`.
 - Before the first message, a block for the assistant (`annotations.audience: ["assistant"]`). The block instructs the agent to edit blueprints through `caliper` tools and not to ask before it calls one, because the app asks the person. For question-only requests, it directs the agent to `docs/agents/instrument-design.md` to choose one primary geometric visual and continuous control without a widget list. It also directs the agent to stage drafts with `staged: true` and pass `blueprint_check` offscreen before first display.
 
-`caliper-mcp` requires Caliper API. If the app started without `--api`, the side chat starts the HTTP interface on `127.0.0.1` at a free port and reports it in the conversation, the Event Log, and the status bar. It stops the HTTP interface when the chat agent exits, unless Open in browser issued a link from it ([Caliper API](http-api.md#app-startup)).
+`caliper-mcp` requires Caliper API. If the app started without `--api`, the side chat starts the HTTP interface on `127.0.0.1` at a free port and reports it in the conversation, the Event Log, and the status bar. It stops the HTTP interface when the chat agent exits or does not start, unless Open in browser issued a link from it ([Caliper API](http-api.md#app-startup)).
 
 The connection file belongs to the session and is never `api.json`. Its token belongs to the chat agent and carries the origin `agent`. The app revokes the token and removes the file when the session ends. The origin comes from the token and not from `--origin`. The app validates and reviews the commands that the agent sends through the HTTP interface, and the journal records each command that changes the workspace. The agent never receives your session token.
+
+If the app cannot write the connection file, the agent does not start. The conversation shows FAILED with the code `chat.no_api_file`, and the text under it names the API file of the agent and its path. Make the app-data folder writable, or free disk space. Then choose Restart, which sends the waiting message.
 
 ## Pane
 
@@ -63,7 +66,7 @@ Outside build mode, the pane fills the right column, and Selection sits to its l
 | STOPPING | A cancel waits for the agent to end the turn | Restart |
 | LOGIN | The agent needs a login | Restart |
 | EXITED | The agent process ended. The tag shows the exit status and the last line of standard error | Restart |
-| FAILED | The agent failed to start, for example because it speaks another protocol version | Restart |
+| FAILED | The agent failed to start, for example because it speaks another protocol version or because the app cannot write its [connection file](#agent-startup) | Restart |
 | NO AGENT | No agent was found and no custom command is set | Use Ollama (when local Ollama answers), Custom command |
 
 The default silence limit applies to an active turn. Output from the agent resets the timer.
@@ -140,40 +143,19 @@ A file over 1 MiB has an error. After the app retains 4096 distinct rules, anoth
 This file lets Claude Code edit panels and lets Caliper MCP clients change one training parameter:
 
 ```json
-{
-  "version": 1,
-  "modes": {"chat": "ask", "mcp": "ask"},
-  "rules": [
-    {"agent": "claude", "command": "panel.patch"},
-    {"agent": "claude", "command": "panel.create"},
-    {"agent": "mcp", "command": "run.set_param:lr"}
-  ]
-}
+--8<-- "examples/documentation/rules/permissions.json"
 ```
 
 This file sets only the mode of the side chat. The `mcp` mode stays Ask, and no rule applies:
 
 ```json
-{"version": 1, "modes": {"chat": "accept_edits"}}
+--8<-- "examples/documentation/modes/permissions.json"
 ```
 
 This script adds one rule, with the macOS path of the app-data folder. It takes the lock that the app takes for its own saves, thus the two writes never mix. It writes a temporary file, which `mkstemp` makes with mode 0600, and then renames that file:
 
 ```python
-import fcntl, json, os, pathlib, tempfile
-
-path = pathlib.Path.home() / "Library/Application Support/Caliper/agent-permissions.json"
-rule = {"agent": "mcp", "command": "run.action:save_checkpoint"}
-with open(f"{path}.lock", "a") as lock:
-    fcntl.flock(lock, fcntl.LOCK_EX)
-    data = json.loads(path.read_text()) if path.exists() else {"version": 1}
-    rules = data.setdefault("rules", [])
-    if rule not in rules:
-        rules.append(rule)
-    fd, tmp = tempfile.mkstemp(dir=path.parent)
-    with os.fdopen(fd, "w") as f:
-        json.dump(data, f, indent=2)
-    os.replace(tmp, path)
+--8<-- "examples/python/add_rule.py:script"
 ```
 
 The rename of a save, by the app or by this script, replaces a symbolic link at the path with a regular file. Thus keep the file itself in the app-data folder, and not a link to a file in another folder.

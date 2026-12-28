@@ -10,6 +10,11 @@
 // stream for the last frame that drew its image. No update waits on the CPU.
 // A second image lets a kernel write while a frame still reads the first.
 //
+// CUDA waits for each stream of its context when it frees a shared object. Thus a released
+// texture keeps its objects, and the next texture of the same size takes them. All textures and
+// the unused objects together keep at most the memory that the textures needed at one time.
+// Above that, and after an allocation that failed, unused objects go, and that release can wait.
+//
 // All calls run on the thread of the renderer. A refused update leaves the
 // texture as it was, and the reason goes to stderr once.
 #pragma once
@@ -58,8 +63,10 @@ public:
 
     // A host upload wrote the texture of the graphics layer, thus frames draw that one again.
     void show_layer(const VulkanTexture& target);
-    // The objects go when both sides finished their last use.
+    // The next texture of this size can take the objects when both sides finished their last use.
     void retire(const VulkanTexture& target);
+    // The fences of all frames up to `frame` are signaled.
+    void frames_ended(uint64_t frame) { ended_ = frame; }
 
     const char* last_path() const { return last_path_; }
     void wait_last_update();
@@ -72,15 +79,13 @@ public:
     // The events that the next frame waits for. The frame then signals its number on frames().
     std::vector<std::pair<VkSemaphore, uint64_t>> take_waits();
     VkSemaphore frames() const { return frames_->semaphore; }
-    // Frees the retired textures. CUDA waits here for the queued work of each stream of the
-    // context, and a second thread would not help, because its launches wait too.
-    void collect(uint64_t completed);
 
 private:
     struct Image {
         std::shared_ptr<caliper_gfx::VulkanSharedImage> shared;
         std::shared_ptr<caliper::device::SharedImage> writer;
-        uint64_t descriptor = 0;
+        std::shared_ptr<caliper_gfx::VulkanSharedView> view;
+        uint64_t descriptor = 0;  // of the view
         uint64_t frame = 0;  // the last frame that drew it since its last write
     };
     struct State {
@@ -94,6 +99,8 @@ private:
         std::shared_ptr<caliper::device::SharedBuffer> memory;
         uint64_t frame = 0;
         caliper_gfx::Serial serial = 0;
+
+        uint64_t bytes() const;
     };
     struct Program {
         caliper_gfx::Program program;
@@ -113,6 +120,14 @@ private:
     bool refuse(const std::string& reason);
     State* state(const VulkanTexture& target);
     bool prepare(State& s, Image& image);
+    // True when neither side uses the objects of a released texture any more.
+    bool unused(const State& s) const;
+    void drop(size_t released);
+    // Runs `make`. After a failure it frees the unused objects and runs `make` once more, as the
+    // CUDA allocator of PyTorch does with its cached blocks.
+    template <class Make> bool allocate_with(Make make);
+    // Frees the oldest unused objects above the memory that the textures needed at one time.
+    void trim();
     Program* program(bool colormap);
     void show(State& s, int front);
 
@@ -124,7 +139,9 @@ private:
     std::shared_ptr<caliper::device::SharedEvent> device_frames_;
     std::unordered_map<uint64_t, std::unique_ptr<State>> states_;  // by the layer's texture
     std::unordered_map<uint64_t, State*> drawn_;                   // by each descriptor of a texture
-    std::vector<std::unique_ptr<State>> retired_;
+    std::vector<std::unique_ptr<State>> released_;                 // the oldest first
+    uint64_t most_bytes_ = 0;                                      // that textures used at one time
+    uint64_t ended_ = 0;                                           // the last frame with a signaled fence
     std::unordered_map<VkSemaphore, uint64_t> waits_;
     std::unordered_map<uint64_t, Allocation> allocations_;
     uint64_t last_allocation_ = 0;

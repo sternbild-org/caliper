@@ -2,7 +2,7 @@
 // Callers on any thread own the values. Invalid keys become empty. The VM queues writes separately.
 #pragma once
 
-#include "runtime/draw/pick_mask.h"
+#include "runtime/interface_engine/pick_mask.h"
 
 #include <nlohmann/json.hpp>
 

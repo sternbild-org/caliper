@@ -51,7 +51,8 @@ struct VkEnv {
     }
 };
 
-VkEnv& vk_env() { static VkEnv e; return e; }
+std::unique_ptr<VkEnv>& vk_slot() { static auto env = std::make_unique<VkEnv>(); return env; }
+VkEnv& vk_env() { return *vk_slot(); }
 
 }  // namespace
 
@@ -65,6 +66,13 @@ Backend vk_backend() {
     b.readback = [r](CaliperTextureId id, int w, int h) {
         return r->debug_readback_rgba8(id, w, h);   // renderer copies the VkImage out
     };
+    return b;
+}
+Backend new_vk_backend() {
+    vk_slot().reset();
+    vk_slot() = std::make_unique<VkEnv>();
+    Backend b = vk_backend();
+    if (vk_env().ok) vk_draw_frame(b.renderer, 0);
     return b;
 }
 

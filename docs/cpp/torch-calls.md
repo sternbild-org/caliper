@@ -68,11 +68,11 @@ WatchHandle watch(torch::nn::Module& model, const WatchOptions& opts = {});
 WatchHandle watch(torch::nn::Module& model, torch::optim::Optimizer& optimizer,
                   const WatchOptions& opts = {});
 
-template <typename ModuleT>
-WatchHandle watch(const std::shared_ptr<ModuleT>& model, const WatchOptions& opts = {});
-template <typename ModuleT>
-WatchHandle watch(const std::shared_ptr<ModuleT>& model, torch::optim::Optimizer& optimizer,
-                  const WatchOptions& opts = {});
+template <typename ModuleT, typename = std::enable_if_t<std::is_base_of_v<torch::nn::Module, ModuleT>>>
+inline WatchHandle watch(const std::shared_ptr<ModuleT>& model, const WatchOptions& opts = {});
+template <typename ModuleT, typename = std::enable_if_t<std::is_base_of_v<torch::nn::Module, ModuleT>>>
+inline WatchHandle watch(const std::shared_ptr<ModuleT>& model, torch::optim::Optimizer& optimizer,
+                         const WatchOptions& opts = {});
 ```
 
 Throws `std::invalid_argument` if `opts.every < 1` or if a `std::shared_ptr` model is null.

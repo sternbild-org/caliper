@@ -10,6 +10,7 @@ kind: procedure
 
 Include `<caliper/torch.hpp>` and pass both your model and optimizer to `caliper::watch()` before the loop starts. Keep the returned `caliper::WatchHandle` alive until the run ends:
 
+<!-- fragment: Place the training loop in a trainer function. Supply the `Net` model class, target device, input batch `batch_x` and target batch `batch_y`. -->
 ```cpp
 #include <caliper/torch.hpp>
 #include <torch/torch.h>
@@ -43,6 +44,7 @@ An optimizer argument activates five behaviors automatically:
 
 When you run inference or manage checkpoints without an optimizer, omit the optimizer argument. Call `caliper::step()` once per batch. A number names the step that begins, thus the call comes before the forward pass:
 
+<!-- fragment: Use an inference function with the Caliper Torch header. Supply the model, input batch `batch_x` and the code that ends the transport. -->
 ```cpp
 caliper::serve();
 
@@ -73,6 +75,7 @@ By default, `WatchOptions` sets `activations = true`, `gradients = false`, `grou
 
 `<caliper/torch.hpp>` also provides `torch::Tensor` overloads for `show()`, `points()`, `series()`, `histogram()`, and `publish()`. Each overload converts CPU, MPS, and CUDA tensors through `caliper::from_torch()` with no host copy on conversion:
 
+<!-- fragment: Use a function with the Caliper Torch header. Supply the activation tensor `conv1_act`, the loss tensor `loss` and a model with an initialized `fc1` layer. -->
 ```cpp
 caliper::show(conv1_act, "conv1.act");
 caliper::series(loss, "loss");

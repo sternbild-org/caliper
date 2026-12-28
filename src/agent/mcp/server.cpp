@@ -78,7 +78,8 @@ std::string instructions_text(const ToolTable& builtin) {
         "command layer: they read the data catalog, make loaders and build instruments written as blueprints. An app "
         "without a command layer answers them with the error mcp.no_command_layer. A command that needs review returns "
         "command.needs_approval and the approval ID at once. Read the decision with events_wait and the output with approval_result. "
-        "For a job ID, call events_wait with job and snapshot=true. Follow that cursor with job and follow=true. "
+        "For a job ID, call events_wait with job and snapshot=true. Follow with job, the returned session and cursor, and follow=true. "
+        "On events.other_session, read a new snapshot without the old session and cursor. "
         "The job is over when an event has an end. The end normal carries the result, and each other end carries the reason. "
         "The resources hold the "
         "Caliper documentation, " +

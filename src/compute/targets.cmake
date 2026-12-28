@@ -26,13 +26,13 @@ if(APPLE)
     set_target_properties(caliper_gfx PROPERTIES OBJCXX_STANDARD 17 OBJCXX_STANDARD_REQUIRED ON)
     target_link_libraries(caliper_gfx PUBLIC "-framework Metal" "-framework Foundation")
 elseif(WIN32)
-    # Isolated Win32 NT handle RAII and Vulkan Win32 helpers (<windows.h> confined here).
+    # The Vulkan Win32 implementation keeps <windows.h> out of the graphics header.
     target_sources(caliper_gfx PRIVATE src/compute/gfx/platform/vulkan_win32.cpp)
     # Volk supplies the entry points. The platform header needs native handle types.
     set_source_files_properties(src/compute/gfx/platform/vulkan_win32.cpp PROPERTIES
         COMPILE_DEFINITIONS "VK_USE_PLATFORM_WIN32_KHR;WIN32_LEAN_AND_MEAN;NOMINMAX")
     target_compile_definitions(caliper_gfx PUBLIC VK_NO_PROTOTYPES)
-    target_link_libraries(caliper_gfx PUBLIC Vulkan::Headers PRIVATE volk::volk)
+    target_link_libraries(caliper_gfx PUBLIC Vulkan::Headers PRIVATE volk::volk caliper_device)
 elseif(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     # The compute backend of the producer. It reaches CUDA through the device adapter only.
     target_sources(caliper_gfx PRIVATE src/compute/gfx/cuda_backend.cpp)
@@ -53,23 +53,20 @@ if(APPLE OR CMAKE_SYSTEM_NAME STREQUAL "Linux")
     else()
         set(_live_os linux)
     endif()
-    # The C++ sender needs session ownership without the reader or the Metal wrapper.
-    add_library(caliper_live_ownership STATIC src/compute/live/platform/ownership_${_live_os}.cpp)
-    target_include_directories(caliper_live_ownership PUBLIC ${CMAKE_SOURCE_DIR}/sdk/c/include)
-    target_link_libraries(caliper_live_ownership PUBLIC caliper::sdk caliper_app_paths)
-    # Both the sender and the Python module embed this private implementation.
-    set_target_properties(caliper_live_ownership PROPERTIES
-        CXX_STANDARD 17 CXX_STANDARD_REQUIRED ON POSITION_INDEPENDENT_CODE ON
-        CXX_VISIBILITY_PRESET hidden VISIBILITY_INLINES_HIDDEN ON)
     add_library(caliper_live_posix OBJECT
         src/compute/live/discovery.cpp
-        src/compute/live/platform/discovery_${_live_os}.cpp
-        src/compute/live/platform/reader_${_live_os}.cpp
-        src/compute/live/platform/publication_posix.cpp
-        src/compute/live/platform/publication_${_live_os}.cpp
         src/compute/live/live_client.cpp
-        src/compute/live/live_run.cpp)
-    target_link_libraries(caliper_live_posix PUBLIC caliper_live_ownership caliper_net caliper_audio_config caliper_device)
+        src/compute/live/live_run.cpp
+        src/compute/live/live_socket.cpp
+        src/compute/live/platform/discovery_${_live_os}.cpp
+        src/compute/live/platform/live_socket_${_live_os}.cpp
+        src/compute/live/platform/process_identity_${_live_os}.cpp
+        src/compute/live/platform/publication_${_live_os}.cpp)
+    if(NOT APPLE)
+        target_sources(caliper_live_posix PRIVATE src/compute/live/platform/reader_linux.cpp)
+    endif()
+    target_link_libraries(caliper_live_posix PUBLIC
+        caliper::sdk caliper_app_paths caliper_net caliper_audio_config caliper_device)
     set_target_properties(caliper_live_posix PROPERTIES
         CXX_STANDARD 17 CXX_STANDARD_REQUIRED ON POSITION_INDEPENDENT_CODE ON)
 endif()
