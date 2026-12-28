@@ -86,6 +86,7 @@ jobs:
           npm ci --prefix tools/boundaries/web --ignore-scripts
           python -m tools.boundaries.check web
       - name: Check Platform Conditions
+        # Every shared source must pass the platform check, regardless of the event base.
         run: python -m tools.boundaries.check platform
       - name: Check Test Design
         run: |
