@@ -40,10 +40,10 @@ using linux_vk::Target;
 // ImGui stores a single Vulkan texture on a shared font atlas. A canvas on
 // the display thread borrows that device and queue, with its own gfx backend,
 // render pass, draw buffers and ImGui descriptor pool.
-struct Display {
-    // Release the graphics device before the primary context leaves this thread.
-    std::unique_ptr<caliper::device::Context> context;
-    std::shared_ptr<gpu::VulkanDevice> device;
+class Display {
+public:
+    const std::shared_ptr<gpu::VulkanDevice>& device() const { return device_; }
+    caliper::device::Context& context() const { return *context_; }
 
     void start(GLFWwindow* window, VkSurfaceKHR* surface) {
         std::string error;
@@ -51,32 +51,30 @@ struct Display {
         if (!adapter) throw std::runtime_error(error);
         if (!adapter->capabilities(0).registered_storage)
             throw std::runtime_error("The display requires registered shared storage.");
-        context = adapter->activate(0, error);  // the display uses the framework default
-        if (!context) throw std::runtime_error(error);
-        device = make_vulkan_display(window, context->uuid, surface, &error);
-        if (!device) throw std::runtime_error(error);
+        context_ = adapter->activate(0, error);  // the display uses the framework default
+        if (!context_) throw std::runtime_error(error);
+        device_ = make_vulkan_display(window, context_->uuid, surface, &error);
+        if (!device_) throw std::runtime_error(error);
         // Reload even if a previous device had the same handle value.
-        volkLoadDevice(device->device);
+        volkLoadDevice(device_->device);
     }
 
     void bind() const {
-        if (volkGetLoadedInstance() != device->instance) volkLoadInstanceOnly(device->instance);
-        if (volkGetLoadedDevice() != device->device) volkLoadDevice(device->device);
+        if (volkGetLoadedInstance() != device_->instance) volkLoadInstanceOnly(device_->instance);
+        if (volkGetLoadedDevice() != device_->device) volkLoadDevice(device_->device);
     }
-};
 
-thread_local std::weak_ptr<Display> active_display;
+private:
+    // Release the graphics device before the primary context leaves this thread.
+    std::unique_ptr<caliper::device::Context> context_;
+    std::shared_ptr<gpu::VulkanDevice> device_;
+};
 
 // ImGui uses volk globals even though each graphics backend has a device
 // table. Serialize their use across UI threads, including an independent
 // canvas's device creation. Draw callbacks can reenter the texture bridge.
-std::recursive_mutex dispatch_mutex;
-std::weak_ptr<Display> window_display;
-
-struct Dispatch {
-    std::lock_guard<std::recursive_mutex> lock{dispatch_mutex};
-    static inline thread_local const Display* current = nullptr;
-    const Display* previous = current;
+class Dispatch {
+public:
     explicit Dispatch(const Display* display = nullptr) {
         current = display;
         if (display) display->bind();
@@ -86,14 +84,43 @@ struct Dispatch {
         if (previous) previous->bind();
         else if (auto window = window_display.lock()) window->bind();
     }
+
+    std::shared_ptr<Display> active() const { return active_display.lock(); }
+
+    void publish(const std::shared_ptr<Display>& display, bool window) {
+        active_display = display;
+        if (window) window_display = display;
+    }
+
+    void forget_window(const std::shared_ptr<Display>& display) {
+        if (window_display.lock() == display) window_display.reset();
+    }
+
+    void forget_active() { active_display.reset(); }
+
+private:
+    static thread_local std::weak_ptr<Display> active_display;
+    static std::recursive_mutex dispatch_mutex;
+    static std::weak_ptr<Display> window_display;
+    static thread_local const Display* current;
+    std::lock_guard<std::recursive_mutex> lock{dispatch_mutex};
+    const Display* previous = current;
 };
+
+thread_local std::weak_ptr<Display> Dispatch::active_display;
+std::recursive_mutex Dispatch::dispatch_mutex;
+std::weak_ptr<Display> Dispatch::window_display;
+thread_local const Display* Dispatch::current = nullptr;
 
 // Private UI pieces can request a descriptor while their own ImGui context
 // is current. Allocate it from the renderer that will replay the commands.
-struct Context {
-    ImGuiContext* saved = ImGui::GetCurrentContext();
+class Context {
+public:
     explicit Context(ImGuiContext* next) { ImGui::SetCurrentContext(next); }
     ~Context() { ImGui::SetCurrentContext(saved); }
+
+private:
+    ImGuiContext* saved = ImGui::GetCurrentContext();
 };
 
 struct Frame {
@@ -133,7 +160,7 @@ struct Rendering {
     linux_vk::VulkanFrameReadback readback;
 
     Rendering(std::shared_ptr<Display> owner, GLFWwindow* w, VkSurfaceKHR surface)
-        : display(std::move(owner)), d(*display->device), targets(d), window(w) {
+        : display(std::move(owner)), d(*display->device()), targets(d), window(w) {
         targets.surface = surface;
     }
 
@@ -163,10 +190,10 @@ struct Rendering {
                        !d.vk.vkAcquireNextImageKHR || !d.vk.vkQueuePresentKHR || !d.vk.vkDestroySwapchainKHR))
             throw std::runtime_error("The Vulkan window needs a surface and VK_KHR_swapchain.");
         std::string error;
-        graphics = gpu::make_vulkan_graphics(display->device, sink, &error);
+        graphics = gpu::make_vulkan_graphics(display->device(), sink, &error);
         if (!graphics) throw std::runtime_error(error);
         std::string reason;
-        tensors = VulkanTensors::create(display->device, *graphics, sink, reason);
+        tensors = VulkanTensors::create(display->device(), *graphics, sink, reason);
         if (!tensors) std::fprintf(stderr, "[vulkan] Tensors copy through host memory. %s\n", reason.c_str());
         targets.init();
         if (window) glfwGetFramebufferSize(window, &w, &h);
@@ -428,7 +455,7 @@ public:
         const auto& d = r_->d;
         const auto result = d.vk.vkDeviceWaitIdle(d.device);
         Dispatch dispatch(r_->display.get());
-        if (r_->window && window_display.lock() == r_->display) window_display.reset();
+        if (r_->window) dispatch.forget_window(r_->display);
         capture_.fail_pending("The window closed before capture completed.");
         if (result != VK_SUCCESS && result != VK_ERROR_DEVICE_LOST) {
             // Match VulkanSlotFrame. Unconfirmed GPU reads must keep their
@@ -442,7 +469,7 @@ public:
             ImGui::GetMainViewport()->RendererUserData = nullptr;
             ImGui::GetIO().BackendRendererUserData = nullptr;
             if (r_->platform) ImGui_ImplGlfw_Shutdown();
-            active_display.reset();
+            dispatch.forget_active();
             r_.release();
             return;
         }
@@ -457,7 +484,7 @@ public:
     const gpu::ProgramDesc* scene_programs() const override { return gpu::shaders::kVulkanPrograms; }
     gpu::Backend* gfx() override { return r_ ? r_->graphics.get() : nullptr; }
 
-    std::shared_ptr<gpu::VulkanDevice> device() const override { return r_ ? r_->display->device : nullptr; }
+    std::shared_ptr<gpu::VulkanDevice> device() const override { return r_ ? r_->display->device() : nullptr; }
 
     VulkanSlotRenderer* slots(std::string& error) override {
         error.clear();
@@ -466,7 +493,7 @@ public:
             return nullptr;
         }
         if (!r_->slots)
-            r_->slots = VulkanSlotRenderer::create(r_->display->device, *r_->display->context, error);
+            r_->slots = VulkanSlotRenderer::create(r_->display->device(), r_->display->context(), error);
         return r_->slots.get();
     }
 
@@ -779,7 +806,7 @@ private:
         Dispatch dispatch;
         try {
             VkSurfaceKHR surface = VK_NULL_HANDLE;
-            auto display = active_display.lock();
+            auto display = dispatch.active();
             if (window || !display) {
                 display = std::make_shared<Display>();
                 display->start(window, &surface);
@@ -787,15 +814,12 @@ private:
             display->bind();
             r_ = std::make_unique<Rendering>(display, window, surface);
             r_->init(*this, w, h);
-            active_display = display;
-            if (window) {
-                window_display = display;
-                window_graphics_ = r_->graphics;
-            }
+            dispatch.publish(display, window != nullptr);
+            if (window) window_graphics_ = r_->graphics;
             return true;
         } catch (const std::exception& e) {
             shutdown();
-            if (auto active = active_display.lock()) active->bind();
+            if (auto active = dispatch.active()) active->bind();
             return start_failed(e.what());
         }
     }
