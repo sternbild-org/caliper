@@ -62,6 +62,7 @@ REPO_PREFIXES = (
 ROOT_FILES = frozenset(
     {
         ".clangd",
+        # The syntax search instructions name this file outside the source folders.
         "sgconfig.yml",
         "CMakeLists.txt",
         "CMakePresets.json",

@@ -16,7 +16,7 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
   check:
-    runs-on: ubuntu-latest  # The image provides Chrome and Node for the script checks.
+    runs-on: ubuntu-latest  # The smoke check needs the Chrome installation on this image.
     steps:
       - uses: actions/checkout@v7
       # The runner provides Chrome. Only the Python driver needs installation.

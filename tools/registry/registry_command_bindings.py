@@ -161,6 +161,7 @@ def render_probes(data: dict[str, Any]) -> str:
 
 def render_trace_defaults(data: dict[str, Any]) -> str:
     """Default pruning thresholds of the attribution trace command for the model process."""
+    # The generated module exports one pair of defaults. Both must come from the same trace command.
     matches = [
         row
         for row in registry_commands.build(data)
@@ -179,6 +180,7 @@ def render_trace_defaults(data: dict[str, Any]) -> str:
         prop = props.get(key)
         if not isinstance(prop, dict) or "default" not in prop:
             raise ValueError(f"registry/commands.toml: {command.name} args.{key} must define a default")
+        # The schema requires a number from zero through one. Python also treats booleans as integers.
         raw = prop["default"]
         if (
             isinstance(raw, bool)

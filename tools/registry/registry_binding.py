@@ -305,6 +305,7 @@ def render_versions_ts(data: Mapping[str, Any]) -> str:
 
 
 def _github_link(rel: str) -> str:
+    # Quote characters inside each path component but keep the slashes between them.
     return f"[{md_code(rel)}]({REPO_BLOB_URL}/{quote(rel)})"
 
 
