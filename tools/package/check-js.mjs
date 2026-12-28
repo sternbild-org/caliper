@@ -11,7 +11,7 @@ const project = mkdtempSync(join(tmpdir(), 'caliper-js-'));
 
 try {
   const output = execFileSync('npm', [
-    'pack', '-w', 'sdk/js', '--pack-destination', project, '--json', '--offline', '--ignore-scripts',
+    'pack', '-w', 'sdk/js', '--pack-destination', project, '--json', '--offline',
   ], { cwd: root, encoding: 'utf8' });
   const [archive] = JSON.parse(output);
   console.log(archive.id, archive.files.map(file => file.path));

@@ -16,8 +16,11 @@ The `types` condition selects `dist/index.d.ts`. The `import` condition selects 
 The registry checks the manifest and the workspace entry in `package-lock.json` against `entries.product` in `registry/versions.toml`.
 
 The notebook widgets and the replay shell use separate app bundles.
-The [WebAssembly views](../web/webgpu-and-renderers.md#package-bundles-and-builds) also have a separate build.
-The archive contains no WebAssembly assets. The element uses the [asset base](../web/browser-elements.md#attributes) at run time.
+The app build can run without WebAssembly. The archive requires all three files from the
+[WebAssembly build](../web/webgpu-and-renderers.md#package-bundles-and-builds).
+Before you pack the archive, run `python3 tools/package/build_wasm.py` at the repository root.
+The npm `prepack` step checks the files in `sdk/python/caliper/_web/` and copies them to `sdk/js/dist/wasm/`.
+The archive includes `caliper-views-loader.js`, `caliper-views.js` and `caliper-views.wasm` in that folder.
 
 ## Archive Check
 
