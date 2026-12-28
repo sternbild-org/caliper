@@ -25,6 +25,8 @@ class BoundExamples(unittest.TestCase):
         self.addCleanup(folder.cleanup)
         self.root = Path(folder.name)
         self.page = self.write("docs/sample.md", PLAIN)
+        self.write(".github/workflows/docs.yml", "jobs: {scope: {with: {filter: 'tests/** examples/**'}}}")
+        self.write(".github/workflows/pages.yml", "on: {push: {paths: ['tests/**', 'examples/**']}}")
         subprocess.run(["git", "init", "-q"], cwd=self.root, check=True)
         subprocess.run(["git", "add", "docs"], cwd=self.root, check=True)
         subprocess.run(
@@ -103,6 +105,21 @@ class BoundExamples(unittest.TestCase):
                 self.assertIn(name, report)
         self.write("tests/commands/tools/test_python_examples.py", 'EXAMPLES = "examples/python/**/*.py"\n')
         self.check('```python\n--8<-- "examples/python/sample.py"\n```\n')
+
+    def test_both_workflows_must_select_each_include(self):
+        self.write("tests/support/test_model.py", "x = 1\n")
+        fence = '```python\n--8<-- "tests/support/test_model.py"\n```\n'
+        self.check(fence)
+        for name in ("docs.yml", "pages.yml"):
+            with self.subTest(workflow=name):
+                path = self.root / ".github/workflows" / name
+                original = path.read_text()
+                path.write_text(original.replace("tests/**", "tests/*"))
+                report = self.check(fence, 1)
+                self.assertIn("docs/sample.md:1", report)
+                self.assertIn("tests/support/test_model.py", report)
+                self.assertIn(name, report)
+                path.write_text(original)
 
     def test_a_move_is_free_but_growth_names_the_new_fence(self):
         self.page.rename(self.root / "docs/moved.md")

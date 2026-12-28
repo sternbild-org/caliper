@@ -13,6 +13,7 @@ from collections import Counter
 from dataclasses import replace
 from pathlib import Path
 
+import yaml
 from markdown import Markdown
 from pymdownx.snippets import SnippetMissingError
 
@@ -138,12 +139,33 @@ def collect_test_sources(root):
     return sources
 
 
+def workflow_sources(root):
+    """Use Git glob pathspecs, as the scope job in queue.yml does."""
+    for name in ("docs.yml", "pages.yml"):
+        path = root / ".github/workflows" / name
+        # BaseLoader keeps the workflow key "on" as text.
+        workflow = yaml.load(path.read_text(encoding="utf-8"), Loader=yaml.BaseLoader)
+        try:
+            if name == "docs.yml":
+                patterns = workflow["jobs"]["scope"]["with"]["filter"].split()
+            else:
+                patterns = workflow["on"]["push"]["paths"]
+        except (KeyError, TypeError, AttributeError) as error:
+            raise ValueError(f"{name}: missing workflow path filter") from error
+        if not patterns or not isinstance(patterns, list):
+            raise ValueError(f"{name}: expected a list of workflow paths")
+        paths = git_base.git(root, "--glob-pathspecs", "ls-files", "-z", "--cached", "--others",
+                             "--exclude-standard", "--", *patterns)
+        yield name, set(paths.decode().split("\0"))
+
+
 def scan(root, pages, checks, *, base=False):
     snippets = Markdown(
         extensions=["pymdownx.snippets"],
         extension_configs={"pymdownx.snippets": {"base_path": [str(root)], "check_paths": True}},
     ).preprocessors["snippet"]
     tests = set() if base else collect_test_sources(root)
+    workflows = None
     for page, text in pages:
         try:
             examples = fences(page, text)
@@ -165,6 +187,11 @@ def scan(root, pages, checks, *, base=False):
                             snippets.run(fence.body.splitlines())
                         except SnippetMissingError as error:
                             raise ValueError(f"{source}: {error}") from error
+                        if workflows is None:
+                            workflows = dict(workflow_sources(root))
+                        for name, paths in workflows.items():
+                            if source.as_posix() not in paths:
+                                raise ValueError(f"{source} does not match the paths in {name}")
                 elif fence.state == "recipe" and fence.language not in shell.LANGUAGES:
                     # A data validator can parse the body but cannot check commands.
                     raise ValueError("this language has no recipe validator")
