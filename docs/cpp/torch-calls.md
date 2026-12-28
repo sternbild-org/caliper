@@ -15,6 +15,7 @@ TensorView from_torch(const torch::Tensor& input);
 
 Detaches `input` and wraps its storage with zero host copy on CPU, MPS, and CUDA. Throws `std::invalid_argument` if `input.defined()` is `false`.
 
+<!-- by hand: The branches of from_torch in sdk/cpp/include/caliper/detail/torch_tensor.hpp select the destination type and decide when to convert the tensor. -->
 | LibTorch Scalar Type | Mapped `caliper::DType` | Conversion |
 |---|---|---|
 | `Float`, `Half`, `BFloat16` | `F32`, `F16`, `BF16` | Direct zero-copy map |
