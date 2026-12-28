@@ -40,15 +40,15 @@ The entry point in `src/app/main.cpp` dispatches Caliper CLI in `src/cli/` and s
 | `src/core/jobs/`, `src/core/stores/`, `src/core/platform/` | `caliper_jobs`, `caliper_stores`, `caliper_platform`, `caliper_crash_guard`, `caliper_signal_handler` | Jobs, data stores, crash guard and signal handlers |
 | `src/core/runner/`, `src/core/workspace/` | `caliper_runner`, `caliper_workspace_files` | Managed runs and workspace files |
 | `src/gpu/colormaps/`, `src/gpu/shaders/` | `caliper_colormaps`, `caliper_draw`, `caliper_ui_vm` | Color tables and shader programs |
-| `src/runtime/instrument_host/`, `src/runtime/embed/` | `caliper_host_lib`, `libcaliper`, `caliper_embed` | Manifest, negotiation, loader, surface session contract, host services and embedded views |
+| `src/runtime/instrument_host/`, `src/runtime/embed/` | `caliper_host_lib`, `libcaliper`, `caliper_embed` | Manifest, negotiation, loader, surface session contract, host services, embedded views and the slot image in `slot_image.h` |
 | `src/runtime/instrument_process/` | `caliper-instrument-host`, `caliper_process_services`, `caliper_surface` | Separate instrument process, shared surfaces for Metal and Vulkan, and service proxies |
 | `src/runtime/scene/`, `src/runtime/draw/` | `caliper_label_layout`, `caliper_scene`, `caliper_draw`, `caliper_draw_host` | Scene tree, cameras, the camera click rule, labels, picks and piece draws |
-| `src/runtime/renderer/` | `caliper_metal_backend`, `caliper_vulkan_backend`, `caliper_view_layer` | Metal, Vulkan and WebGPU renderers |
+| `src/runtime/renderer/` | `caliper_metal_backend`, `caliper_vulkan_backend`, `caliper_view_layer`, `caliper_tensor_extent` | Metal, Vulkan and WebGPU renderers, native backend selection in `renderer_factory.h` and tensor spans in `tensor_extent.h` |
 | `src/runtime/live/` | `libcaliper`, `caliper-viewer`, `caliper_blueprint_runtime`, `caliper_view_layer` | Live sources, views, scene viewports and Caliper Viewer |
 | `src/runtime/tensor_bridge/`, `src/runtime/audio/` | `caliper_tensor_bridge`, `caliper_audio_engine` | Tensor transfer and audio |
 | `src/runtime/catalog_providers/` | `caliper_catalog_providers` | Live views, OS feeds and metrics |
 | `src/runtime/blueprint_runtime/` | `caliper_blueprint_runtime`, `caliper-blueprint-shot` | Native blueprint pages and captures |
-| `src/runtime/interface_engine/` | `caliper_ui_vm`, `caliper_ui_vector`, `caliper_ui_imgui` | Luau pieces and draw commands |
+| `src/runtime/interface_engine/` | `caliper_ui_vm`, `caliper_ui_vector`, `caliper_ui_imgui` | Luau pieces, draw commands and the shared selection snapshot in `pick_mask.h` |
 | `src/runtime/ui/` | `caliper_sternbild_ui` | Theme, fonts, dock layout, shared marks, and the tab row, page bar and run item of a window |
 | `src/runtime/loading/` | `caliper`, `caliper_blueprint_runtime`, `caliper_page_runtime` | Load progress, run status and page covers |
 | `src/cli/` | `caliper_cli_setup`, `caliper_cli` | Command line, setup and demos |
@@ -56,6 +56,10 @@ The entry point in `src/app/main.cpp` dispatches Caliper CLI in `src/cli/` and s
 | `src/app/alive/`, `src/app/api/` | `caliper_alive`, `caliper_api`, `caliper_api_session` | Connection state, tokens, commands and snapshots |
 | `src/app/chat/` | `caliper_side_chat` | Conversation data and agent presence input |
 | `src/app/builder/` | `caliper_builder_pane`, `caliper_side_chat`, `caliper_widget_surface`, `caliper_agent_settings`, `caliper_runs_panel` | Builder session, document actions, demo publication, side chat and approvals |
+
+In `src/runtime/live/`, `live_net_control_decode` reads run state, parameters and actions before the network thread publishes them to the frame thread.
+
+`live_net_selection_map` uses the axes of the displayed snapshot to add item IDs to a selection.
 
 The hub in `src/protocol/net/` separates lifecycle, flow control, producer sessions, scene bundles and viewer subscriptions. The wire codec in the same folder handles frames, controls, programs, scenes and timelines. On macOS and Linux, `src/compute/live/live_client.cpp` and `src/compute/live/live_run.cpp` read local sessions. The views in `src/runtime/live/` consume local or network data. The app and Caliper Viewer share the view code.
 
@@ -74,7 +78,7 @@ The five interfaces under `sdk/` have separate source roots. Caliper SDK and Cal
 | Interface | Source Root | Public Files | Targets |
 |---|---|---|---|
 | Caliper SDK | `sdk/instrument/` | `sdk/instrument/include/caliper/abi.h`, service tables, adapters and `sdk/instrument/testing/caliper/fixture_host.h` | `caliper::sdk`, `caliper::ui_stack`, `caliper::sdk_testing` |
-| Caliper C++ | `sdk/cpp/` | `sdk/cpp/include/caliper/caliper.hpp`, `embed.hpp` and `torch.hpp` | `Caliper::Caliper`, `Caliper::Embed` |
+| Caliper C++ | `sdk/cpp/` | `sdk/cpp/include/caliper/caliper.hpp`, `embed.hpp`, `rgba_image.hpp` and `torch.hpp` | `Caliper::Caliper`, `Caliper::Embed` |
 | C interface for views | `sdk/c/` | `embed.h`, `live.h`, `live_views.h` and `live_net.h` under `sdk/c/include/caliper/` | `libcaliper`, `caliper_embed` |
 | Caliper Py | `sdk/python/` | `sdk/python/caliper/` and the native sources in `sdk/python/src/` | `_native`, `_live`, `_netio`, `_producer` |
 | Caliper JS | `sdk/js/` | `sdk/js/index.ts` and the custom elements | Browser bundles |
@@ -112,6 +116,8 @@ In `src/app/builder/`, `builder_port.h` defines how the pane reads the document 
 `builder_piece_dialog.cpp` keeps the pin, fork name, manifest and source files for the active piece action.
 
 `builder_piece_dialog_draw.cpp` draws the menu and modal dialog. It reports the choice and confirmation before it draws the command result.
+
+`builder_import.cpp` reads file replies and maps each new source to its loader. It keeps all refusals and reports the first one to the pane.
 
 `builder_save.cpp` keeps the copy offer and the pending instrument reply. The pane checks the document before it sends the save command.
 
@@ -222,6 +228,8 @@ The headers in `src/runtime/interface_engine/` separate frame data from the draw
 
 `ui_image_raster` checks the options of source and array images. It converts array values to RGBA pixels.
 
+`ui_source_image_rgba` converts a tensor to RGBA bytes for the texture pool.
+
 `ui_params_library` gives a piece access to frame parameters and records each read.
 
 `ui_cursor_library` keeps the cursor of one VM and combines its writes across slices of one draw.
@@ -243,6 +251,14 @@ The headers in `src/runtime/interface_engine/` separate frame data from the draw
 `ui_pick_writes` updates the key spaces of one VM and combines implicit hover writes for each space.
 
 `ui_imgui` coordinates the widgets and draw surfaces of a piece. The backend keeps the last mark until the caller reads it.
+
+`ui_imgui_look` supplies the fonts, sizes and colors of a piece from the Caliper App theme.
+
+`ui_imgui_pointer` reads button, wheel and gesture input for the current item. It uses the bounds of the active surface for local coordinates.
+
+`ui_piece_context_scope` saves the three current contexts on the caller’s thread. It restores them when the caller leaves the scope.
+
+`ui_panel_loading` tracks progress and the start time of the current stage. The frame thread saves the values in the panel window.
 
 `ui_imgui_flow` keeps the layout of rows and columns. The draw and the memory estimate use the same text wrap rule.
 

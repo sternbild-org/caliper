@@ -429,10 +429,17 @@ if(NOT MSVC)
 endif()
 
 # ============================================================================
+# Renderers validate the span of an imported tensor without the upload service.
+add_library(caliper_tensor_extent STATIC src/runtime/renderer/tensor_extent.cpp)
+target_include_directories(caliper_tensor_extent PUBLIC ${CMAKE_SOURCE_DIR}/src)
+target_link_libraries(caliper_tensor_extent PUBLIC caliper::sdk)
+target_compile_features(caliper_tensor_extent PUBLIC cxx_std_17)
+set_target_properties(caliper_tensor_extent PROPERTIES POSITION_INDEPENDENT_CODE ON)
+
 # The tensor bridge uploads the pixels from the shared CPU conversions.
 add_library(caliper_tensor_bridge STATIC src/runtime/tensor_bridge/tensor_bridge.cpp)
 target_include_directories(caliper_tensor_bridge PUBLIC ${CMAKE_SOURCE_DIR}/src)
-target_link_libraries(caliper_tensor_bridge PUBLIC caliper_colormaps caliper_device)
+target_link_libraries(caliper_tensor_bridge PUBLIC caliper_colormaps caliper_device PRIVATE caliper_tensor_extent)
 set_target_properties(caliper_tensor_bridge PROPERTIES
     CXX_STANDARD 17 CXX_STANDARD_REQUIRED ON POSITION_INDEPENDENT_CODE ON)
 
@@ -452,10 +459,11 @@ if(APPLE)
     target_include_directories(caliper_metal_backend PRIVATE
         ${CMAKE_SOURCE_DIR}/src)
     target_link_libraries(caliper_metal_backend
-        PUBLIC caliper::sdk caliper_tensor_bridge
+        PUBLIC caliper::sdk
                "-framework Metal" "-framework QuartzCore"
                "-framework Foundation" "-framework Cocoa"
-        PRIVATE caliper::ui_stack imgui_backends glfw caliper_gfx caliper_mouse_latency)
+        PRIVATE caliper::ui_stack imgui_backends glfw caliper_gfx caliper_mouse_latency
+                caliper_tensor_extent caliper_colormaps caliper_device)
     target_compile_definitions(caliper_metal_backend PUBLIC CALIPER_HAVE_METAL=1)
     set_source_files_properties(
         src/runtime/renderer/platform/metal_renderer_mac.mm
@@ -516,8 +524,9 @@ if(WIN32)
         PRIVATE IMGUI_IMPL_VULKAN_USE_VOLK
                 VK_USE_PLATFORM_WIN32_KHR)
     target_link_libraries(caliper_vulkan_backend
-        PUBLIC caliper::sdk caliper_tensor_bridge
-        PRIVATE caliper_device caliper_gfx volk::volk caliper::ui_stack imgui_backends glfw)
+        PUBLIC caliper::sdk
+        PRIVATE caliper_device caliper_gfx volk::volk caliper::ui_stack imgui_backends glfw
+                caliper_tensor_extent caliper_colormaps)
     set_target_properties(caliper_vulkan_backend PROPERTIES
         CXX_STANDARD 17 CXX_STANDARD_REQUIRED ON
         POSITION_INDEPENDENT_CODE ON)
@@ -545,7 +554,11 @@ set(CALIPER_LIVE_SOURCES
     src/runtime/live/live_programs.cpp
     src/runtime/live/stream_url.cpp)
 # The Linux renderer adds these sources from a different CMake directory.
+set(CALIPER_LIVE_VALUE_SOURCES
+    "${CMAKE_CURRENT_SOURCE_DIR}/src/runtime/live/live_net_control_decode.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/src/runtime/live/live_net_selection_map.cpp")
 set(CALIPER_LIVE_ATTACH_SOURCES
+    ${CALIPER_LIVE_VALUE_SOURCES}
     "${CMAKE_CURRENT_SOURCE_DIR}/src/runtime/live/live_attach.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/runtime/live/live_core.cpp")
 set(CALIPER_LIVE_NET_SOURCE "${CMAKE_CURRENT_SOURCE_DIR}/src/runtime/live/live_net_source.mm")
@@ -703,7 +716,17 @@ if(CALIPER_WITH_BUILDER)
         CXX_STANDARD 17 CXX_STANDARD_REQUIRED ON POSITION_INDEPENDENT_CODE ON)
     target_link_libraries(libcaliper PUBLIC caliper_draw_host)
     if(BUILD_TESTS)
-        add_executable(caliper_gfx_draw_tests src/runtime/draw/tests/test_draw_runtime.cpp)
+        add_executable(caliper_gfx_draw_tests
+            src/runtime/draw/tests/test_draw_runtime.cpp
+            src/runtime/draw/tests/test_draw_passes.cpp
+            src/runtime/draw/tests/test_draw_programs.cpp
+            src/runtime/draw/tests/test_draw_completion.cpp
+            src/runtime/draw/tests/test_draw_selection.cpp
+            src/runtime/draw/tests/test_draw_text.cpp
+            src/runtime/draw/tests/test_draw_host.cpp
+            src/runtime/draw/tests/test_key_mask.cpp
+        )
+        target_include_directories(caliper_gfx_draw_tests PRIVATE ${CMAKE_SOURCE_DIR}/tests)
         target_link_libraries(caliper_gfx_draw_tests PRIVATE caliper_draw_host caliper_test_support)
         add_test(NAME caliper_gfx_draw_tests COMMAND caliper_gfx_draw_tests)
         set_tests_properties(caliper_gfx_draw_tests PROPERTIES LABELS "gfx" TIMEOUT 0)

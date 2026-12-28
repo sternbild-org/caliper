@@ -51,7 +51,7 @@ struct Host {
             }
             if (end.contains("code"))
                 return {{"ok", false}, {"error", {{"code", end.at("code")}, {"message", end.at("reason")}}}};
-            args = {{"job", id}, {"cursor", page.at("cursor")}, {"follow", true}};
+            args = {{"job", id}, {"cursor", page.at("cursor")}, {"session", page.at("session")}, {"follow", true}};
         }
     }
 
@@ -79,7 +79,8 @@ struct Host {
         const auto snapshot = ok_call("events.wait", {{"snapshot", true}, {"kinds", {"approval"}}});
         const std::string text = decision + " " + announced["approval"].get<std::string>() + "\n";
         CHECK(process->write_stdin_all(text.data(), text.size(), -1) == acp::IoStatus::ok);
-        const auto page = ok_call("events.wait", {{"cursor", snapshot["cursor"]}, {"kinds", {"approval"}}, {"follow", true}});
+        const auto page = ok_call("events.wait", {{"cursor", snapshot["cursor"]}, {"session", snapshot["session"]},
+                                                  {"kinds", {"approval"}}, {"follow", true}});
         REQUIRE(page["events"].size() == 1);
         CHECK(page["events"][0]["approval"] == announced["approval"]);
         return follow(ok_call("approval.result", {{"approval", announced["approval"]}}).at("response"));
@@ -87,6 +88,26 @@ struct Host {
 };
 
 }  // namespace
+
+TEST_CASE("events.wait distinguishes two host processes for the same workspace") {
+    const auto root = fresh_dir("event-sessions");
+    const auto ws = root + "/workspace";
+    json page;
+    {
+        Host first(ws, root + "/first");
+        page = first.ok_call("events.wait", {{"snapshot", true}});
+        REQUIRE(caliper_test::end_process(*first.process).success());
+    }
+    Host second(ws, root + "/second");
+    const auto reply = second.call("events.wait", {{"session", page.at("session")}, {"cursor", page.at("cursor")},
+                                                  {"timeout_s", 0}});
+    REQUIRE_FALSE(reply.at("ok").get<bool>());
+    CHECK(reply.at("error").at("code") == "events.other_session");
+    const auto current = second.ok_call("events.wait", {{"snapshot", true}});
+    CHECK(current.at("session") != page.at("session"));
+    CHECK(reply.at("error").at("session") == current.at("session"));
+    REQUIRE(caliper_test::end_process(*second.process).success());
+}
 
 TEST_CASE("a host killed during a checkpoint restores the last complete document and step") {
     const std::string root = fresh_dir("checkpoint-kill");

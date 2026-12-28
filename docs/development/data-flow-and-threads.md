@@ -344,6 +344,7 @@ With the Python sender, the pump shares an event loop with each connection's rea
 
 Additional daemon threads handle shared-memory publication (`caliper.publish`), control heartbeats (`caliper.controls`), selection detail queries (`caliper.details`), program relays (`caliper.programs`), and POSIX parent-process watch (`sdk/python/caliper/_managed.py`). Neither model computation nor WGSL shader compilation (`caliper._producer.prepare`, which releases the GIL) ever holds `_programs._LOCK`. Python acquires `_programs._LOCK` only for brief metadata updates, watch lease checks, and atomic tensor swaps. As a result, the run thread never stalls on network handlers or shader compilation. At the end of the stream, `caliper.net` waits for the program thread, and thus the script ends after the compile in progress. Ctrl-C does not end this wait, because Python also runs a signal handler only after a native call returns ([Execution of Python signal handlers](https://docs.python.org/3/library/signal.html#execution-of-python-signal-handlers)). The script then keeps the exit status that Python gives it.
 
+<!-- by hand: The owners and modules in each row assign work and synchronize their threads. Caliper Web also uses the browser event loop. -->
 | Thread | Owner | Responsibility | Synchronization |
 |---|---|---|---|
 | Desktop frame thread | `CaliperApp` (`src/app/application/application.h`) | Window events, ImGui, `BlueprintRuntime`, `SceneView`, `DrawRuntime`, `caliper_gfx::Backend`, 4 ms drain | Sole owner of changes to the session |

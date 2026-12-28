@@ -281,6 +281,7 @@ using CUarray          = void*;
 using CUmipmappedArray = void*;
 using CUsurfObject     = unsigned long long;
 
+constexpr unsigned kCaptureModeRelaxed     = 2;     // CU_STREAM_CAPTURE_MODE_RELAXED
 constexpr unsigned kExtMemDedicated        = 0x1;   // CUDA_EXTERNAL_MEMORY_DEDICATED
 constexpr unsigned kArrayFormatUnsignedInt8 = 0x01; // CU_AD_FORMAT_UNSIGNED_INT8
 constexpr unsigned kArray3dSurfaceLdst     = 0x02;  // CUDA_ARRAY3D_SURFACE_LDST
@@ -343,6 +344,7 @@ struct DirectApi {
     CUresult (*cuWaitExternalSemaphoresAsync)(
         const CUexternalSemaphore* sems, const ExternalSemaphoreWaitParams* params,
         unsigned int count, CUstream stream);
+    CUresult (*cuThreadExchangeStreamCaptureMode)(unsigned int* mode);
 };
 
 // Resolves the optional table on first call; cached. nullptr when the driver
@@ -362,6 +364,7 @@ struct HostApi {
     CUresult (*cuDeviceGetName)(char*, int, CUdevice) = nullptr;
     CUresult (*cuStreamGetCtx)(CUstream, CUcontext*) = nullptr;
     CUresult (*cuStreamIsCapturing)(CUstream, int*) = nullptr;
+    CUresult (*cuThreadExchangeStreamCaptureMode)(unsigned int* mode) = nullptr;
     CUresult (*cuStreamSynchronize)(CUstream) = nullptr;
     CUresult (*cuEventCreate)(void**, unsigned) = nullptr;
     CUresult (*cuEventRecord)(void*, CUstream) = nullptr;

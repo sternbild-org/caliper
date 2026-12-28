@@ -18,8 +18,11 @@ Request `{"snapshot":true,"kinds":["job","app","approval"]}` when you connect.
 The reply contains each job in the tray, the current app state and every pending approval.
 The ring reads the records from their owners and copies the cursor under one lock.
 Thus a change during transfer has a later sequence number.
-Pass that cursor with the same kinds and `"follow":true` to wait for changes.
-If `lost` is positive or the workspace changes, request a new snapshot.
+
+Each workspace session numbers its events from 1.
+To follow changes, send the `session` and `cursor` from the last reply with the same kinds and `"follow":true`.
+If a cursor lacks the current session ID, the command returns `events.other_session` with the current ID in `error.session`.
+After this refusal or a positive `lost` count, request a new snapshot without `session` or `cursor`.
 
 A command that needs review returns `command.needs_approval` and `error.approval` at once.
 The registry owns the request and publishes an `approval` event with that ID and `state` set to `requested`.
@@ -36,7 +39,8 @@ The event omits the output because it can contain a large document.
 
 A [command with a `job_result` schema](mcp-commands.md) returns `{"job":id}` in its `result`.
 After approval, `approval.result` supplies this same response.
-Read the job snapshot and follow from its cursor because the job can finish before the response arrives.
+Read the job snapshot first because the job can finish before the response arrives.
+Pass the `session` and `cursor` from that snapshot with `"follow":true` to follow the job.
 Set `job` to the ID in both requests. The event names the `command`.
 Only a `done` event has a `result`, with the `job_result` schema of that command.
 A failed or cancelled command reports its `code`, `reason` and `where`.
@@ -113,6 +117,7 @@ The workspace name excludes the local path because every command client can read
 
 The side that opens a connection is its **client**. The side that accepts it is its **server**. A connection has one of three kinds:
 
+<!-- by hand: The role constants in sdk/c/include/caliper/live_net.h name the participants. The connection paths in live_net_source.mm, caliper.serve and hub.cpp determine which side opens each connection. -->
 | Connection | Client | Server |
 |---|---|---|
 | Viewer to producer | A viewer | `caliper.serve()` |
@@ -369,6 +374,7 @@ It also adds the error codes `forbidden`, `unknown_control`, `bad_value`, `timeo
 
 Every 3.0 message keeps its meaning and its encoding. As a result, a 3.0 peer and a 3.1 peer work together in both directions without the additions:
 
+<!-- by hand: The Versioning rules for HELLO and WELCOME determine these examples. The capability names come from sdk/c/include/caliper/live_net.h. -->
 | Viewer | Server | What happens |
 |---|---|---|
 | 3.0 | `caliper.serve()` of 3.1 | The viewer announces neither capability, so it receives no CONTROLS or SELECTION and no `items` in VIEWS |
@@ -450,6 +456,7 @@ Caliper JS checks the same BYE and close pairs as the native viewer. A protocol 
 
 The table pairs each Caliper Net close code with its [header](#header-listing) name because both peers must use the same value. RFC 6455 section 7.4.1 defines codes 1002 and 1008, which have no Caliper Net name. A fatal ERROR can precede a close without BYE. If a peer already started an error close, shutdown preserves that code.
 
+<!-- by hand: RFC 6455 and sdk/c/include/caliper/live_net.h define the codes. The close paths in _net.py, net_sender.cpp, hub.cpp, ws.cpp and live_net_source.mm determine the reason and response for each event. -->
 | Event | Owner | BYE Reason | Close Code | Native Viewer Response |
 |---|---|---|---|---|
 | Orderly close or interpreter exit | Producer | `normal` | 1000 `CALIPER_NET_CLOSE_NORMAL` | Keeps the last frames. Does not reconnect. |

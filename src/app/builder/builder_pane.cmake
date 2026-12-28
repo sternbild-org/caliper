@@ -43,6 +43,7 @@ add_library(caliper_builder_pane STATIC
     ${_pane_dir}/builder_piece_list.cpp
     ${_pane_dir}/builder_piece_dialog.cpp
     ${_pane_dir}/builder_piece_dialog_draw.cpp
+    ${_pane_dir}/builder_import.cpp
     ${_pane_dir}/builder_save.cpp
     ${_pane_dir}/builder_draft.cpp
     ${_pane_dir}/builder_bindings.cpp
@@ -116,6 +117,7 @@ if(BUILD_TESTS AND TARGET doctest::doctest)
         ${_pane_dir}/tests/test_builder_piece_list.cpp
         ${_pane_dir}/tests/test_builder_piece_dialog.cpp
         ${_pane_dir}/tests/test_builder_piece_dialog_draw.cpp
+        ${_pane_dir}/tests/test_builder_import.cpp
         ${_pane_dir}/tests/test_builder_save.cpp
         ${_pane_dir}/tests/test_builder_draft.cpp
         ${_pane_dir}/tests/test_builder_bindings.cpp
@@ -203,6 +205,11 @@ if(BUILD_TESTS AND TARGET doctest::doctest)
         ${_pane_dir}/tests/test_main.cpp
         ${_pane_dir}/tests/test_node_editor.cpp
         ${_pane_dir}/tests/test_builder_labels.cpp
+        ${_pane_dir}/tests/test_node_editor_navigation.cpp
+        ${_pane_dir}/tests/test_node_editor_projection.cpp
+        ${_pane_dir}/tests/test_node_editor_edits.cpp
+        ${_pane_dir}/tests/test_node_editor_layout.cpp
+        ${_pane_dir}/tests/test_node_editor_model.cpp
         ${_pane_dir}/tests/test_node_editor_live.cpp)
     target_link_libraries(caliper_node_editor_tests PRIVATE caliper_builder_pane caliper_imnodes caliper_test_support
         caliper_builder_duckdb)

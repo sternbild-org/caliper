@@ -33,6 +33,7 @@ The session sequence is the thread that drains the command queue: the frame thre
 
 A worker is a thread that an object starts for its own work. The table gives each start site in product code.
 
+<!-- by hand: The start and stop paths of the owners in each row determine how their workers end. The last column records the work that remains under Teardown and Stated Ends. -->
 | Worker | Owner | End Request and Observation | End From a Loss or From Time |
 |---|---|---|---|
 | Command worker | `CommandJobs` | A stop flag under the job list mutex after the last job end, then a join of the idle thread | None |
@@ -80,6 +81,7 @@ A worker is a thread that an object starts for its own work. The table gives eac
 
 ## Streams
 
+<!-- by hand: Stream lists, the control table in shared memory, StreamFile, app.detach and session events signal stream changes. The last column records the remaining work. -->
 | Thing | Owner | End Statement Today | End From a Loss or From Time |
 |---|---|---|---|
 | Stream of a run on Caliper Net | The run | A stream list without that stream, or the end of the run | The end of the run, as the table Runs gives it |
@@ -90,6 +92,7 @@ A worker is a thread that an object starts for its own work. The table gives eac
 
 ## Connections
 
+<!-- by hand: Each peer, server or client in the Owner column handles its own close events. The last column tracks progress on Teardown and Stated Ends. -->
 | Thing | Owner | End Statement Today | End From a Loss or From Time |
 |---|---|---|---|
 | Caliper Net connection | Each peer owns its side (`src/protocol/net/ws.cpp`) | BYE with a reason, then a close frame with a code | A close with no frame is reported as code 1006, which no peer sends. A handshake with no answer for 10 s closes with 4003. A PING with no PONG for 20 s closes with 4004. The viewer treats both as a loss and connects again. Blocked output with no progress for 60 s and a close frame with no answer for 10 s end the socket. |
@@ -105,6 +108,7 @@ A worker is a thread that an object starts for its own work. The table gives eac
 
 Each sender reports the end of the last connection in `stats()["last_close"]`, with the same fields. The C++ package gives the same facts in `ConnectionEnd`.
 
+<!-- by hand: The stats methods in sdk/python/caliper/_net.py and sdk/python/caliper/_net_native.py report last_close. The C++ fields in ConnectionEnd use different names. -->
 | Field | Content |
 |---|---|
 | `id` | The connection number |
@@ -137,6 +141,7 @@ The Python sender examines blocked output one time for each write interval. It t
 
 At a workspace change and at quit, the frame thread submits `session.close`. It draws frames and drains replies until the session ends. The table gives the subsequent calls.
 
+<!-- by hand: The cleanup calls in src/app/application, api_stand_in_posix.cpp, src/app/shot.cpp and embed_core.cpp determine the order and waits for each host. -->
 | Path | Order Today | Waits on the Frame Thread |
 |---|---|---|
 | Quit (`cleanup` in `src/app/application/application.cpp`) | Chat, probes, Caliper API, providers, model runner, session, host jobs, instruments, live sources, blueprint page, services, renderer, window | The agent stop, the join of each probe, the joins of Caliper API, the join of each network source |
@@ -172,6 +177,7 @@ The column Orderly End says if the release runs only in a destructor, in an exit
 
 ### Objects in One Process
 
+<!-- by hand: The owners in each row and the platform drivers control resource release. The last column tracks remaining work after a process dies. -->
 | Object | Owner | Release | Orderly End | Left by a Killed Process |
 |---|---|---|---|---|
 | Window renderer on Metal: device, command queue, layer, textures, shared events, capture buffers (`src/runtime/renderer/platform/metal_renderer_mac.mm`) | The frame thread | The renderer releases textures after the draw. Metal retains them until the command buffer completes. Shutdown waits for the last submission. | Yes | Each object and each command buffer in flight goes to the driver. |
@@ -180,7 +186,7 @@ The column Orderly End says if the release runs only in a destructor, in an exit
 | Instrument surface textures in the app | `MetalSession` or `VulkanSession` | The destructor, with no wait on Metal | Yes | The same |
 | Producer runtime in a script: device, queue, backend, and a retained Metal buffer of each imported tensor (`src/compute/producer/`) | The script process | `caliper_producer_destroy`. Its objects go to a completed handler and not to a wait. | Yes | The same. A script is the process that tests kill most often. |
 | Shared Metal buffer of Caliper Py (`sdk/python/src/shared_buffer.cpp`) | The script process | The capsule deleter. The device stays for the life of the process. | Yes | The same |
-| Window renderer on Vulkan for Linux (`src/runtime/renderer/platform/linux_vulkan.cpp`) | The frame thread | `vkDeviceWaitIdle` at shutdown, and a release list by completed serial | Yes | The same. On a failed wait the code keeps the objects until process exit. |
+| Window renderer on Vulkan for Linux (`src/runtime/renderer/platform/linux_vulkan.cpp`) | The frame thread | `vkDeviceWaitIdle` at shutdown, and a release list by completed serial. The next texture of the same size takes the [objects that CUDA shares](platform-and-memory.md#memory-of-released-textures). | Yes | The same. On a failed wait the code keeps the objects until process exit. |
 | Vulkan instance on Linux (`src/compute/gfx/vulkan_device.cpp`) | The process | None. The next device uses the instance again. | No. The instance stays until the process ends. | The same |
 | Window renderer on Vulkan for Windows (`src/runtime/renderer/platform/vulkan_renderer_win.cpp`) | The frame thread | The renderer releases textures after the fence of the last frame or the wait for an idle device. | Yes | The same |
 | CUDA host storage of a script (`src/compute/device/cuda/cuda_storage.cpp`) | The script process | A retire queue that the next allocation or the close empties. A failed dispose keeps the pages. | Yes | The driver frees the registered memory of the dead process. |

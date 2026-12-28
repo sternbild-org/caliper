@@ -55,6 +55,7 @@ With `groups=True`, Caliper also registers grouped `weights`, `activations`, and
 
 With an optimizer, `watch` enables the `interventions` and `programs` announcements for each connection, also for an open one. Caliper automatically discovers intervention points on `Net`:
 
+<!-- by hand: The points function in sdk/python/caliper/_ablate.py discovers points on the Net model in sdk/python/caliper/examples/mnist.py. The channel limit comes from py_ablate_max_channels in registry/limits.toml. -->
 | Point Pattern | Scope on `Net` | Example Point |
 |---|---|---|
 | `<module>` | Any named module output | `conv1`, `conv2`, `fc1`, `fc2` |

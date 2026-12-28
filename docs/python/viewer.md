@@ -51,6 +51,7 @@ The app shows `attached` for a session that it already uses. Press Enter to open
 
 The live page of Caliper App has four parts.
 
+<!-- by hand: CaliperApp::draw_live_page in src/app/application/live.cpp combines the bars, controls from live_controls.cpp and views from live_views.cpp and live_views_draw.cpp. -->
 | Part | Shows |
 |---|---|
 | Page bar | **Home**, **Detach** and the script name |
@@ -113,6 +114,7 @@ The hover value of a heatmap comes from the shared slot. As a result, it can com
 
 A scene of `caliper.scene` ([Scene Calls](scene-calls.md)) reaches the app and Caliper Viewer on a stream, never through a shared-memory session. The viewer announces the `scenes` capability of [Caliper Net 3.2](../reference/wire-protocol-3-2.md), so the script lists its scenes and sends their messages. The window of a scene shows the scene drawn on the GPU: its batches of points, lines and meshes, with depth, under an orbit camera about the up axis of the scene. The camera frames the scene once, when the scene first has bounds. The entity transforms and the class table of a scene are not drawn, and the window lists each in its notes.
 
+<!-- by hand: The scene handlers in live_views_scene.cpp and ui_scene_host.cpp use camera_input.h and camera_drag.h to interpret keys and pointer gestures. -->
 | Input | Effect |
 |---|---|
 | Drag | Rotates an orbit camera or pans a planar view |
@@ -142,6 +144,7 @@ A script on Caliper Net wire protocol version 3.1 can take controls from its vie
 
 The run bar is under the page bar and above the views.
 
+<!-- by hand: The functions draw_run_bar, run_state_text, draw_param and draw_action in src/runtime/live/live_controls.cpp determine the controls, states and messages. -->
 | Part | Shows and does |
 |---|---|
 | Run state | `running`, `Waiting for data before pause.`, `paused at step N`, `stepping, N left`, `finished at step N` or `no checkpoint yet` |

@@ -242,6 +242,7 @@ inline constexpr char kEntityNoData[] = "entity.no_data";
 inline constexpr char kEntityNotFound[] = "entity.not_found";
 inline constexpr char kEntityNotScenePanel[] = "entity.not_scene_panel";
 inline constexpr char kEntityShape[] = "entity.shape";
+inline constexpr char kEventsOtherSession[] = "events.other_session";
 inline constexpr char kEventsTooManyWaits[] = "events.too_many_waits";
 inline constexpr char kHistoryChanged[] = "history.changed";
 inline constexpr char kHistoryConflict[] = "history.conflict";

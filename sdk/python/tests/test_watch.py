@@ -468,7 +468,9 @@ with connect(sys.argv[1], max_size=None, compression=None) as ws:
     print("subscribed", flush=True)
     try:
         while True:
-            ws.recv()
+            msg = w.decode(ws.recv())
+            if type(msg) is w.Ping:
+                ws.send(w.encode(w.Pong(msg.nonce)))
     except Exception:
         pass
 """

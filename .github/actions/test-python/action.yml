@@ -21,10 +21,10 @@ runs:
       uses: actions/cache/restore@v6
       with:
         path: ~/.cache/uv
-        key: uv-acceptance-macos-arm64-interp-agent-torch${{ inputs.torch-version }}-${{ hashFiles('pyproject.toml') }}
+        key: uv-acceptance-${{ runner.os }}-${{ runner.arch }}-interp-agent-torch${{ inputs.torch-version }}-${{ hashFiles('pyproject.toml') }}
         restore-keys: |
-          uv-acceptance-macos-arm64-interp-agent-torch${{ inputs.torch-version }}-
-          uv-acceptance-macos-arm64-interp-
+          uv-acceptance-${{ runner.os }}-${{ runner.arch }}-interp-agent-torch${{ inputs.torch-version }}-
+          uv-acceptance-${{ runner.os }}-${{ runner.arch }}-interp-
     # Read the dependency ranges directly. The test extra needs a native sender
     # from this checkout, so install dependencies without a second Caliper wheel.
     - name: Make the test Python
