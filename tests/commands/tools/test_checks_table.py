@@ -25,6 +25,18 @@ class StagesTests(unittest.TestCase):
 
 
 class SystemTableTests(unittest.TestCase):
+    def test_direct_test_drivers_keep_their_working_directory(self):
+        steps = [
+            {"name": "Generator tests", "run": "python3 tests/generator.py --driver tool.py # tests/comment.py"},
+            {"name": "Browser scene", "working-directory": "web/wasm/test", "run": "node scene.mjs --out shot.png"},
+            {"run": "node -e 'import \"./example.mjs\"'"},
+            {"run": "python tests/$DRIVER.py"},
+            {"run": "node example.mjs && echo done"},
+        ]
+        self.assertEqual([name for step in steps for name in checks_table.step_checks(step)], [
+            "tests/generator.py", "Generator tests", "web/wasm/test/scene.mjs", "Browser scene",
+        ])
+
     def test_named_suites_keep_each_direct_file_selector(self):
         steps = [
             {"name": "Check fixtures", "run": "python -m unittest tests/a.py tests/b.py # a & b, tests/comment.py"},

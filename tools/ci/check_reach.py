@@ -225,6 +225,18 @@ def unit_selection(line):
     yield from cases
 
 
+def driver_path(args, directory):
+    """Use the literal script operand, independent of its output and fixture arguments."""
+    if len(args) < 2 or not re.fullmatch(r"[\w./-]+", args[1]):
+        return None
+    path = Path(directory) / args[1]
+    if args[0] in ("python", "python3") and path.is_relative_to("tests") and path.suffix == ".py":
+        return path.as_posix()
+    if args[0] == "node" and path.suffix == ".mjs":
+        return path.as_posix()
+    return None
+
+
 def other_suites(sidecar):
     """Collect in the Mac environment after the native Python modules and browser packages exist."""
     commands = list(workflows())
@@ -245,15 +257,12 @@ def other_suites(sidecar):
             elif " -m unittest " in line:
                 for case in unit_selection(line):
                     covered[case].add(job)
-            elif line.strip().startswith(("python tests/", "python3 tests/")):
-                covered[shlex.split(line)[1]].add(job)
+            elif line.lstrip().startswith(("python tests/", "python3 tests/", "node ")):
+                if driver := driver_path(shlex.split(line, comments=True), directory):
+                    covered[driver].add(job)
             elif line.strip() == "npm test":
                 for path in node_files(Path(directory)):
                     covered[path].add(job)
-            elif line.strip().startswith("node "):
-                script_path = shlex.split(line)[1]
-                if script_path.endswith(".mjs"):
-                    covered[(Path(directory) / script_path).as_posix()].add(job)
             elif line.strip().startswith("cargo test "):
                 args = shlex.split(line)
                 covered[args[args.index("--manifest-path") + 1]].add(job)

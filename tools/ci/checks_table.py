@@ -63,7 +63,7 @@ def named_ctests(command):
 def direct_arguments(step):
     """Accept one direct invocation. A shell script can contain examples and nested commands."""
     command = workflow_jobs.command(step).strip()
-    if not command.startswith(("python ", "python3 ", '"$CALIPER_PYTHON" ', "npx playwright test ",
+    if not command.startswith(("python ", "python3 ", '"$CALIPER_PYTHON" ', "node ", "npx playwright test ",
                                "sternbild-docs ", "mkdocs ")):
         return []
     if "\n" in command:
@@ -95,9 +95,12 @@ def step_checks(step):
         yield from named_ctests(workflow_jobs.command(step))
     # Several suites can select the same file with different projects or tags.
     args = direct_arguments(step)
-    if args[:3] == ["npx", "playwright", "test"] or args[1:3] in (["-m", "unittest"], ["-m", "pytest"]):
+    directory = Path(step.get("working-directory", "."))
+    driver = check_reach.driver_path(args, directory)
+    if driver:
+        yield driver
+    elif args[:3] == ["npx", "playwright", "test"] or args[1:3] in (["-m", "unittest"], ["-m", "pytest"]):
         suffix = ".spec.ts" if args[0] == "npx" else ".py"
-        directory = Path(step.get("working-directory", "."))
         for arg in args[3:]:
             if arg.endswith(suffix) and not arg.startswith("-"):
                 yield (directory / arg).as_posix()
@@ -112,7 +115,7 @@ def step_checks(step):
         if not re.search(r"\b(summary|reports|metrics|Dependencies|Directories|Fixtures and Module|Runner Python|Build)$", name):
             yield name
         return
-    if not args:
+    if driver or not args:
         return
     if args[0] in ("mkdocs", "sternbild-docs"):
         yield " ".join(args)
