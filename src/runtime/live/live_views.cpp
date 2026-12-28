@@ -45,17 +45,11 @@
 #include <cstdlib>
 #include <cstring>
 #include <string>
-#include <thread>
 
 using caliper_embed_views::TensorView;
 using caliper_host::HostRenderer;
 
 namespace caliper_live_views {
-PointsHolder::~PointsHolder() {
-    scene.reset();   // its targets and resources go back to the layer before the layer goes
-    gfx.reset();
-}
-
 namespace {
 
 constexpr uint32_t kKnownFlags = CALIPER_LIVE_APPLY_RAW | CALIPER_LIVE_APPLY_AUTO_VMIN |
@@ -121,35 +115,12 @@ CaliperLiveViewsState* state(CaliperCore* core) {
 }
 
 // ---- releases ------------------------------------------------------------
-void unref_import(CaliperCore*, View& v, Import* im) {
-    if (!im || --im->refs > 0) return;
-    if (v.points && v.points->scene && im->buffer) v.points->scene->gfx().release(im->buffer);
-    v.imports.erase(std::remove_if(v.imports.begin(), v.imports.end(),
-                                   [&](const std::unique_ptr<Import>& p) { return p.get() == im; }),
-                    v.imports.end());
-}
-
-void release_payload(CaliperCore* core, View& v, PointsPayload& p) {
-    unref_import(core, v, p.pos);
-    unref_import(core, v, p.aux);
-    p = PointsPayload{};
-}
-
 // Every GPU resource and handle of a view (telemetry and placement stay).
 void release_typed(CaliperCore* core, View& v) {
     if (v.scene) scene_remember(core, v);   // its up mode and scale bar option, for when it opens again
     v.scene.reset();   // a scene view's buffers and targets go back to its layer, then the layer
     v.texture.release_handles(core->renderer.get());
-    if (v.have_cur) release_payload(core, v, v.cur);
-    v.have_cur = false;
-    if (v.have_sel_draw) release_payload(core, v, v.sel_draw);
-    v.have_sel_draw = false;
-    for (auto& p : v.retired) release_payload(core, v, p);
-    v.retired.clear();
-    for (auto& im : v.imports)   // empty unless a payload leaked a ref
-        if (v.points && v.points->scene && im->buffer) v.points->scene->gfx().release(im->buffer);
-    v.imports.clear();
-    v.points.reset();   // the scene's targets go back to the layer, then the layer
+    v.buffers.release(v);
     v.tex_w = v.tex_h = 0;
     v.texture.remove(core, v.name);
     v.values.clear();
@@ -165,168 +136,6 @@ void erase_view(CaliperCore* core, CaliperLiveViewsState* S, View* v) {
 }
 
 // ---- per-kind apply ------------------------------------------------------
-// The path label of a points payload from the route its import took: "points-imported" in place,
-// "points-cpu-staged" for a copy of host memory, as the old view named them.
-const char* points_path(caliper_gfx::Route r) {
-    switch (r) {
-        case caliper_gfx::Route::InPlace: return "points-imported";
-        case caliper_gfx::Route::CopiedFromHost: return "points-cpu-staged";
-        case caliper_gfx::Route::CopiedOnGpu: return "points-gpu-copied";
-        case caliper_gfx::Route::Refused: break;
-    }
-    return "points-refused";
-}
-
-// Positions and labels share one source allocation. Retain one native
-// import up to the last byte in use. Copy only the requested host window.
-bool bind_buffer(CaliperCore* core, View& v, const CaliperTensor& t, uint64_t off,
-                 uint64_t bytes, const char* what, Import** out, uint64_t* out_off,
-                 const uint8_t** out_cpu, std::string* why,
-                 const caliper::device::ExternalMemory* source = nullptr) {
-    PointsScene* sc = points_scene(core, v, why);
-    if (!sc) return false;
-    caliper_gfx::Backend& g = sc->gfx();
-    using namespace caliper::device;
-    ExternalMemory e;
-    if (source) {
-        e = *source;
-        if (off > e.size || bytes > e.size - off) {
-            *why = std::string(what) + " exceeds the snapshot allocation";
-            return false;
-        }
-    } else {
-        // The C service lends a tensor without an allocation descriptor.
-        auto view = wrap(t, off, bytes, *why);
-        if (!view) return false;
-        e = std::move(view->memory);
-        off = view->offset;  // a host view already points at the requested byte
-    }
-    const bool cacheable = e.kind != ExternalKind::HostMemory && !e.transient;
-    const uint64_t end = cacheable ? off + bytes : bytes;
-    if (cacheable) {
-        for (auto& p : v.imports)
-            if (p->key == e.handle && p->bytes >= end) {
-                ++p->refs;
-                *out = p.get();
-                *out_off = off;
-                *out_cpu = p->cpu ? p->cpu + off : nullptr;
-                return true;
-            }
-    } else {
-        e.handle = static_cast<uint8_t*>(e.handle) + off;
-        e.transient = true;  // the producer can reuse the slot after release
-    }
-    e.size = end;
-    // kCopySrc: the points view copies a payload that the CPU cannot read into textures and reads it
-    // back for points@1's resource (live_points.h).
-    e.usage = caliper_gfx::kVertex | caliper_gfx::kCopySrc;
-    e.label = what;
-    const caliper_gfx::ImportResult r = g.import_buffer(e);
-    if (!r.buffer) {
-        *why = std::string(what) + ": window [" + std::to_string(off) + ", " + std::to_string(off + bytes) + ") of the " +
-               (cacheable ? "buffer" : "host memory") + " cannot be imported: " + r.reason;
-        return false;
-    }
-    if (r.bytes_copied) caliper_stats::note_copy(core, v.name, r.bytes_copied);   // the layer's copy of host bytes
-    auto p = std::make_unique<Import>();
-    p->key = cacheable ? e.handle : nullptr;
-    p->buffer = r.buffer;
-    p->bytes = end;
-    p->route = r.route;
-    p->refs = 1;
-    p->cpu = static_cast<const uint8_t*>(g.mapped(r.buffer));
-    if (!p->cpu && !cacheable) {   // the layer maps nothing here (a browser): our own copy for hover
-        p->host.assign(static_cast<const uint8_t*>(e.handle), static_cast<const uint8_t*>(e.handle) + bytes);
-        p->cpu = p->host.data();
-    }
-    *out = p.get();
-    *out_off = cacheable ? off : 0;
-    *out_cpu = p->cpu ? p->cpu + *out_off : nullptr;
-    v.imports.push_back(std::move(p));
-    return true;
-}
-
-bool apply_points(CaliperCore* core, View& v, const CaliperLiveSnapshot& s,
-                  const caliper::device::ExternalMemory* source, std::string* why) {
-    const CaliperTensor& d = *s.data;
-    const uint64_t n = (uint64_t)d.shape[0];
-    const bool has_aux = s.aux != nullptr;
-    const bool categorical = has_aux && s.label_count > 0;
-
-    // Mapping first (pure validation), so a refusal acquires nothing.
-    float lo = 0.0f, hi = 255.0f;
-    if (has_aux && !categorical && !v.range.resolve(s, &lo, &hi, why)) return false;
-
-    PointsPayload p;
-    p.n = n;
-    if (!bind_buffer(core, v, d, s.data_offset, n * 12u, "positions", &p.pos, &p.pos_off,
-                     &p.pos_cpu, why, source)) {
-        return false;
-    }
-    if (has_aux && !bind_buffer(core, v, *s.aux, s.aux_offset, n * 4u, "aux", &p.aux,
-                                &p.aux_off, &p.aux_cpu, why, source)) {
-        release_payload(core, v, p);
-        return false;
-    }
-
-    // Commit: the current payload becomes superseded (still claimed until the
-    // last frame that drew it retires); the new one is drawn from the next frame.
-    if (v.have_cur) v.retired.push_back(v.cur);
-    const bool first = !v.have_cur;
-    v.cur = p;
-    v.have_cur = true;
-    if (v.dims != s.points_dims) v.fit_pending = true;   // 2-D <-> 3-D: new camera model
-    if (!v.selected.empty() && v.selected.size() != n) {
-        // Another sample size: the indices no longer name the same points.
-        v.selected.clear();
-        v.sel_count = 0;
-        ++v.sel_version;
-    }
-    v.dims = s.points_dims;
-    v.label_count = has_aux ? s.label_count : 0;
-    v.colormap = s.colormap;
-    if (categorical) {
-        // Label L (an integer 0..255 stored as f32) maps through the shader's
-        // idx = (uint)(clamp((L - 0) / (255 - 0), 0, 1) * 255 + 0.5) == L
-        // exactly (the f32 error of L/255*255 is far below 0.5), and LUT entry
-        // L holds palette colour L mod 16. Labels above 255 clamp to entry 255.
-        for (int i = 0; i < 256; ++i) v.lut[i] = kPalette[i % 16];
-        v.pvmin = 0.0f;
-        v.pvmax = 255.0f;
-    } else if (has_aux) {
-        std::memcpy(v.lut, caliper_host::colormap_lut(s.colormap), sizeof v.lut);
-        v.pvmin = lo;
-        v.pvmax = hi;
-    }
-    if (s.stats && s.stats_count >= 8) {
-        bool fin = true;
-        for (int i = 0; i < 6; ++i) fin = fin && std::isfinite(s.stats[2 + i]);
-        if (fin) {
-            std::memcpy(v.bbox, s.stats + 2, sizeof v.bbox);
-            if (!v.has_bbox) v.fit_pending = true;   // first bbox seen: fit to it
-            v.has_bbox = true;
-        }
-    }
-    if (first) v.fit_pending = true;
-    v.dirty = true;
-    v.hover_dirty = true;
-    v.count = (int64_t)n;
-    // The label and the flag come from the route the layer took, never from the tensor's device.
-    v.imported = p.pos->route == caliper_gfx::Route::InPlace;
-    v.path = points_path(p.pos->route);
-    v.content_dirty = true;
-
-    poll_handles(core, v);   // a superseded payload that was never drawn retires now
-    if (s.flags & CALIPER_LIVE_APPLY_WAIT_GPU) {
-        // WAIT_GPU promises retirement of every earlier draw, regardless of GPU load.
-        while (!v.retired.empty()) {
-            std::this_thread::yield();
-            poll_handles(core, v);
-        }
-    }
-    return true;
-}
-
 // CPU pointer to `bytes` of a SERIES/HISTOGRAM payload, or NULL with *why.
 const uint8_t* cpu_view(const CaliperTensor& t, uint64_t off, uint64_t bytes,
                         int32_t kind, std::string* why) {
@@ -488,27 +297,6 @@ double ms_since(std::chrono::steady_clock::time_point t0) {
 }  // namespace
 
 // ---- shared with live_views_draw.cpp -----------------------------------
-PointsScene* points_scene(CaliperCore* core, View& v, std::string* why) {
-    if (!v.points) {
-        auto h = std::make_shared<PointsHolder>();
-        caliper_gfx::Backend* g = nullptr;
-        const caliper_gfx::ProgramDesc* programs = nullptr;
-        if (open_layer(core, "points", &h->gfx, &g, &programs, &h->notice)) {
-            h->scene = std::make_unique<PointsScene>(*g, programs);
-            std::string err;
-            if (!h->scene->init(&err)) {
-                h->scene.reset();
-                h->gfx.reset();
-                h->notice = "the points view could not start: " + err;
-            }
-        }
-        v.points = std::move(h);
-    }
-    if (!v.points->scene && why) *why = "points: " + v.points->notice;
-    return v.points->scene.get();
-}
-
-
 View& store_panel(CaliperCore* core, std::unique_ptr<View> panel) {
     auto& views = state(core)->views;
     for (auto& old : views) {
@@ -760,38 +548,18 @@ bool audio_apply(CaliperCore* core, const std::string& name, const caliper_live:
     return true;
 }
 
-bool stage_host(CaliperCore* core, View& v, const void* bytes, uint64_t len, Import** out,
-                const uint8_t** cpu, std::string* why) {
-    CaliperTensor t{};
-    t.struct_size = sizeof t;
-    t.device = CALIPER_DEV_CPU;
-    t.data = const_cast<void*>(bytes);
-    uint64_t off = 0;
-    return bind_buffer(core, v, t, 0, len, "selection", out, &off, cpu, why);
-}
-
-void drop_payload(CaliperCore* core, View& v, PointsPayload& p) { release_payload(core, v, p); }
-
 void poll_handles(CaliperCore* core, View& v) {
     HostRenderer* r = core->renderer.get();
     if (!r) return;
     v.texture.poll(*r);
-    caliper_gfx::Backend* g = v.points && v.points->scene ? &v.points->scene->gfx() : nullptr;
-    for (size_t i = 0; i < v.retired.size();) {
-        if (v.retired[i].last_draw == 0 || !g || g->completed(v.retired[i].last_draw)) {   // never drawn = done
-            PointsPayload p = v.retired[i];
-            v.retired.erase(v.retired.begin() + (std::ptrdiff_t)i);
-            release_payload(core, v, p);
-        } else {
-            ++i;
-        }
-    }
+    v.buffers.poll();
 }
 
 void fit_points(View& v, float aspect) {
     // The scene core's fit to the scene's bounds, at the default three-quarter view in 3-D, as every
     // renderer fits.
-    if (v.points && v.points->scene) v.points->scene->fit(aspect > 0.0f ? double(aspect) : 1.0);
+    const auto& holder = v.buffers.holder();
+    if (holder && holder->scene) holder->scene->fit(aspect > 0.0f ? double(aspect) : 1.0);
     v.fit_pending = false;
     v.dirty = true;
     v.hover_dirty = true;
@@ -867,7 +635,7 @@ int caliper_live_views::apply(CaliperCore* core, const CaliperLiveSnapshot* snap
     switch (s.kind) {
         case CALIPER_LIVE_KIND_HEATMAP:
         case CALIPER_LIVE_KIND_IMAGE:     ok = target->texture.apply(core, *target, s, &why); break;
-        case CALIPER_LIVE_KIND_POINTS:    ok = apply_points(core, *target, s, source, &why); break;
+        case CALIPER_LIVE_KIND_POINTS:    ok = target->buffers.apply(core, *target, s, source, &why); break;
         case CALIPER_LIVE_KIND_SERIES:    ok = apply_series(*target, s, &why); break;
         case CALIPER_LIVE_KIND_HISTOGRAM: ok = apply_histogram(*target, s, &why); break;
     }
@@ -937,7 +705,7 @@ extern "C" int caliper_core_live_view_info(CaliperCore* core, const char* name,
     out->last_apply_ms = v->last_apply_ms;
     out->latency_ms = v->latency_ms;
     out->imported = v->imported ? 1 : 0;
-    out->read_done = (v->texture.read_done() && v->retired.empty()) ? 1 : 0;
+    out->read_done = (v->texture.read_done() && v->buffers.read_done()) ? 1 : 0;
     out->count = v->count;
     out->step = v->step;
     if (texture_kind(v->kind)) {
@@ -965,7 +733,7 @@ extern "C" int caliper_core_live_view_read_done(CaliperCore* core, const char* n
     View* v = find(core, name);
     if (!v) return 1;
     poll_handles(core, *v);
-    return (v->texture.read_done() && v->retired.empty()) ? 1 : 0;
+    return (v->texture.read_done() && v->buffers.read_done()) ? 1 : 0;
 }
 
 extern "C" int caliper_core_live_view_readback(CaliperCore* core, const char* name, void* buf,
@@ -1010,7 +778,8 @@ extern "C" int caliper_core_live_view_readback(CaliperCore* core, const char* na
         core->fail(std::string("live_view_readback('") + name + "'): " + why);
         return 0;
     }
-    PointsScene* ps = v->points ? v->points->scene.get() : nullptr;
+    const auto& holder = v->buffers.holder();
+    PointsScene* ps = holder ? holder->scene.get() : nullptr;
     if (!ps || !ps->has_target()) {
         core->fail(std::string("live_view_readback('") + name +
                    "'): no render target yet (run a frame after the first apply)");

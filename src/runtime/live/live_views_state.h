@@ -21,6 +21,7 @@
 #include "runtime/live/live_auto_range.h"
 #include "runtime/live/live_points_box.h"
 #include "runtime/live/live_panel_gesture.h"
+#include "runtime/live/live_points_payload.h"
 #include "runtime/live/live_texture_payload.h"
 #include "runtime/scene/camera_defaults.h"   // the 3-D views' default camera
 #include "runtime/scene/scene.h"             // kPalette
@@ -67,45 +68,6 @@ struct Look {
     ImU32   rule = sternbild::col::look_rule;
     ImU32   accent = sternbild::col::look_accent;   // a pressed tool, the live dot
     ImU32   plot = 0;                                // a series' line and a histogram's bars (0: ImPlot's)
-};
-
-// ---- points --------------------------------------------------------------
-// One import of the graphics layer. An MTLBuffer is imported in place and shared
-// by every payload of the view that lives in the same buffer up to the end of
-// its window (a shm segment holds all slots of a view in one buffer; the window
-// transport may use one buffer per slot); host memory is copied. Refcounted by
-// the payloads that use it; released to the layer when the last one retires,
-// and the layer frees it once the last frame that read it completed.
-struct Import {
-    void*    key = nullptr;       // the MTLBuffer of an in-place import (cache key); null for a copy
-    caliper_gfx::Buffer buffer;   // the layer's buffer
-    uint64_t bytes = 0;           // imported length, from byte 0 of the handle
-    caliper_gfx::Route route = caliper_gfx::Route::Refused;
-    const uint8_t* cpu = nullptr; // its CPU view at byte 0 (the layer's mapping), or null
-    int      refs = 0;
-    // A copy the layer maps nothing for (a browser): our own copy of the bytes, the CPU view hover reads.
-    std::vector<uint8_t> host;
-};
-
-struct PointsPayload {
-    Import*        pos = nullptr;
-    uint64_t       pos_off = 0;
-    Import*        aux = nullptr;
-    uint64_t       aux_off = 0;
-    const uint8_t* pos_cpu = nullptr;   // CPU view of the positions (NULL: no hover)
-    const uint8_t* aux_cpu = nullptr;   // CPU view of aux (NULL: hover shows no value)
-    uint64_t       n = 0;
-    caliper_gfx::Serial last_draw = 0;  // the layer's submit of the last frame that drew it (0: none)
-};
-
-class PointsScene;
-// What a points view draws through: the layer's backend, owned or the renderer's, and the scene.
-// Without a backend the view shows `notice` instead.
-struct PointsHolder {
-    std::unique_ptr<caliper_gfx::Backend> gfx;   // owned; null when the view borrows the renderer's
-    std::unique_ptr<PointsScene> scene;
-    std::string notice;
-    ~PointsHolder();
 };
 
 // What a person did in a view, for the host's event sink (set_event_sink):
@@ -159,20 +121,11 @@ struct View {
     AutoRange          range;
 
     // POINTS.
-    std::shared_ptr<PointsHolder> points;     // its scene and the layer it draws through
+    PointBuffers buffers;
     bool        content_dirty = true;         // the scene's batches need setting again
     uint64_t    content_sel = 0, content_updates = 0;   // the selection and update the batches show
     uint32_t    ground = 0;                   // the plot's clear colour the batches were set with
     int         tex_w = 0, tex_h = 0;
-    std::vector<std::unique_ptr<Import>> imports;
-    PointsPayload cur;
-    bool        have_cur = false;
-    std::vector<PointsPayload> retired;       // superseded, last frame still in flight
-    int32_t     dims = 3, label_count = 0, colormap = 0;
-    float       pvmin = 0.0f, pvmax = 1.0f;
-    uint32_t    lut[256] = {};
-    bool        has_bbox = false;
-    float       bbox[6] = {};                 // xmin,xmax,ymin,ymax,zmin,zmax (stats)
     bool        fit_pending = true;
     // 3-D: turning slowly about the up axis (the header's rotate tool, off
     // until pressed; any drag stops it), and the depth cues (nearer points
@@ -362,14 +315,6 @@ int apply(CaliperCore*, const CaliperLiveSnapshot*, const caliper::device::Exter
 // Host-internal audio snapshot apply (keeps v1.3 caliper_core_live_apply C ABI unchanged).
 bool audio_apply(CaliperCore* core, const std::string& name, const caliper_live::Snapshot& snap,
                  std::string* why);
-// A copy of `len` host bytes as a renderer allocation of view v, as a CPU
-// payload is staged (released with drop_import).
-bool stage_host(CaliperCore* core, View& v, const void* bytes, uint64_t len, Import** out,
-                const uint8_t** cpu, std::string* why);
-void drop_payload(CaliperCore* core, View& v, PointsPayload& p);
-// The points view's scene and the layer it draws through, made on first use; null with *why (may
-// be null) where no backend of the layer can start, and the view's notice says why.
-PointsScene* points_scene(CaliperCore* core, View& v, std::string* why);
 void  poll_handles(CaliperCore* core, View& v);   // retire done handles (non-blocking)
 void  fit_points(View& v, float aspect);          // the scene core's fit to the scene's bounds
 

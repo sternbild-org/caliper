@@ -207,11 +207,11 @@ LiveCatalog::ViewFrame frame_shape_of(CaliperCore* core, const caliper_live_view
             return f;
         }
         case CALIPER_LIVE_KIND_POINTS: {
-            f.has_payload = v.have_cur;
+            f.has_payload = v.buffers.has_current();
             f.dtype = DType::f32;
-            f.shape = {static_cast<std::int64_t>(v.cur.n), 3};
-            f.data = v.have_cur ? v.cur.pos_cpu : nullptr;
-            f.payload_bytes = v.cur.n * 12u;
+            f.shape = {static_cast<std::int64_t>(v.buffers.current().n), 3};
+            f.data = v.buffers.has_current() ? v.buffers.current().pos_cpu : nullptr;
+            f.payload_bytes = v.buffers.current().n * 12u;
             return f;
         }
         case CALIPER_LIVE_KIND_SERIES:
