@@ -570,6 +570,24 @@ A row names one group of cases of a test input, the component that the group tes
 | Runtime Selection Passes | Draw Runtime | `test_draw_selection.cpp` | Center |
 | Retained Draw Resources | Draw Runtime | `test_draw_runtime.cpp` | Center |
 
+**`src/app/builder/tests/test_node_editor.cpp`**
+
+<!-- by hand: Each group follows the subject that its cases prove. -->
+| Case Group | Component | Test File | Step |
+|---|---|---|---|
+| Editor Modes | Node Editor | `test_node_editor_navigation.cpp` | Center |
+| Graph Capture | Node Editor | `test_node_editor_navigation.cpp` | Center |
+| Projection and Layout | Node Editor | `test_node_editor_projection.cpp` | Center |
+| Graph Focus | Node Editor | `test_node_editor_navigation.cpp` | Center |
+| Layout Algorithm | `node_editor_layout` | `test_node_editor_layout.cpp` | Follow |
+| Invalid Layout Inputs | Node Editor | `test_node_editor_projection.cpp` | Center |
+| Piece Projection | `node_editor_model` | `test_node_editor_model.cpp` | Follow |
+| Piece Refresh and Canvas Drag | Node Editor | `test_node_editor_projection.cpp` | Center |
+| Edit History | Node Editor | `test_node_editor_edits.cpp` | Center |
+| Graph Editing Input | Node Editor | `test_node_editor_edits.cpp` | Center |
+| Wire Queue | Node Editor | `test_node_editor_edits.cpp` | Center |
+| Corpus Framing | Node Editor | `test_node_editor_projection.cpp` | Center |
+
 ##### Reads That Follow an Item
 
 A read describes one state of a file. Thus the full read of each input comes after the item in its row, and its result then becomes a component table. The file `blueprint_runtime.cpp` had a full read, but the read repeats because Frame Snapshot changes the file.
