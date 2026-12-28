@@ -1202,7 +1202,8 @@ result = '''
     "dirty": {"type": "boolean", "description": "Whether it has changes that are not saved."},
     "open_in_app": {"type": "boolean", "description": "With instrument: whether the app has that instrument open, so that its live sources, values and kept steps reach panel.data; a saved instrument that is not open shows no live data."},
     "text": {"type": "string", "description": "The blueprint as TOML text, in canonical form."},
-    "json": {"type": "object", "additionalProperties": true, "description": "The blueprint's canonical JSON form: the TOML tables as JSON objects, as the blueprint format's JSON Schema describes them."}}}'''
+    "json": {"type": "object", "additionalProperties": true, "description": "The blueprint's canonical JSON form: the TOML tables as JSON objects, as the blueprint format's JSON Schema describes them."},
+    "progress": {"type": "object", "additionalProperties": true, "description": "With instrument, while the app has that instrument open: the progress of the attached or starting run, with its state, stage, label, done, total, started_at, elapsed_s, error and panels, or the object that the run gives in its parameter output.progress. Absent when no run gives progress."}}}'''
 examples = ['''{}''']
 
 [[commands]]

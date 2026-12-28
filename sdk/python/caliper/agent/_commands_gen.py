@@ -354,6 +354,7 @@ class BlueprintGetResult(TypedDict):
     open_in_app: NotRequired[bool]
     text: NotRequired[str]
     json: NotRequired[dict[str, Any]]
+    progress: NotRequired[dict[str, Any]]
 
 
 class BlueprintSetTextArgs(TypedDict):

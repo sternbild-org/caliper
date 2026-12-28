@@ -2299,6 +2299,11 @@
             ],
             "description": "Its file, relative to the workspace, or null when it was never saved."
           },
+          "progress": {
+            "additionalProperties": true,
+            "description": "With instrument, while the app has that instrument open: the progress of the attached or starting run, with its state, stage, label, done, total, started_at, elapsed_s, error and panels, or the object that the run gives in its parameter output.progress. Absent when no run gives progress.",
+            "type": "object"
+          },
           "text": {
             "description": "The blueprint as TOML text, in canonical form.",
             "type": "string"

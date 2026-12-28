@@ -807,6 +807,7 @@ The reply supplies the result directly.
 | `$.open_in_app` | Optional | boolean | With instrument: whether the app has that instrument open, so that its live sources, values and kept steps reach panel.data; a saved instrument that is not open shows no live data. |
 | `$.text` | Optional | string | The blueprint as TOML text, in canonical form. |
 | `$.json` | Optional | object | The blueprint's canonical JSON form: the TOML tables as JSON objects, as the blueprint format's JSON Schema describes them. |
+| `$.progress` | Optional | object | With instrument, while the app has that instrument open: the progress of the attached or starting run, with its state, stage, label, done, total, started_at, elapsed_s, error and panels, or the object that the run gives in its parameter output.progress. Absent when no run gives progress. |
 
 ### `blueprint.set_text`
 

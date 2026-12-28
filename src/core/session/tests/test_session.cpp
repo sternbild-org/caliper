@@ -606,6 +606,39 @@ TEST_CASE("instruments are saved atomically, listed, opened, and overwritten onl
     CHECK(err(*f.s, "blueprint.open", {{"path", "big.blueprint.toml"}}) == "blueprint.too_large");
 }
 
+TEST_CASE("blueprint.get gives the progress of the run with the instrument on display") {
+    struct ReportingRun final : RunControl {
+        json progress;
+        RunState state() override { return {}; }
+        json progress_state() override { return progress; }
+        Error set_param(const std::string&, const json&) override { return {}; }
+        Error run_action(const std::string&) override { return {}; }
+        Error pause(RunPauseOp, std::int64_t) override { return {}; }
+    } run;
+    Fixture f("blueprint-progress");
+    ok(*f.s, "blueprint.new");
+    ok(*f.s, "instrument.save", {{"id", "shown"}});
+    f.s->set_run_control(&run);
+    const json schema = find_command_descriptor("blueprint.get")->result;
+    const json quiet = ok(*f.s, "blueprint.get", {{"instrument", "shown"}});
+    CHECK(quiet["open_in_app"] == true);
+    CHECK_FALSE(quiet.contains("progress"));
+    CHECK(validate_command_value(schema, quiet, "result").ok());
+
+    run.progress = {{"state", "tracing"}, {"stage", "attribution"}, {"label", "Tracing"}, {"done", 3}, {"total", 8},
+                    {"started_at", nullptr}, {"elapsed_s", 1.5}, {"error", nullptr}, {"panels", json::object()}};
+    const CommandResult answer = invoke(*f.s, "blueprint.get", {{"instrument", "shown"}});
+    CHECK_MESSAGE(answer.ok, answer.error.message);
+    if (answer.ok) {
+        CHECK(answer.result()["progress"] == run.progress);
+        CHECK(validate_command_value(schema, answer.result(), "result").ok());
+    }
+    // Another open blueprint takes the run, thus the saved instrument gives no progress.
+    ok(*f.s, "blueprint.new");
+    CHECK_FALSE(ok(*f.s, "blueprint.get", {{"instrument", "shown"}}).contains("progress"));
+    f.s->set_run_control(nullptr);
+}
+
 TEST_CASE("a named first save changes the draft only after its files are written") {
     Fixture f("named-save-failure");
     ok(*f.s, "blueprint.new", {{"title", "Draft"}});
