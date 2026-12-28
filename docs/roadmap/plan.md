@@ -343,7 +343,7 @@ This input is a module of Caliper Py. A Python component has one module and one 
 
 | Component | Files | State It Owns | Thread | Step |
 |---|---|---|---|---|
-| Scene Records | `_scene_records.py`, `test_scene_records.py` | Arrays and values of one record | Caller, then network | Move |
+| Scene Records | `_scene_records.py`, `test_scene_records.py` (done) | Arrays and values of one record | Caller, then network | Move |
 | Scene State | `_scene_state.py`, `test_scene_state.py` | The scene mapping and the retained records, admission sets, sequence and counters of each scene | Caller and network thread | Owner First |
 | Argument Checks | `_scene_checks.py`, `test_scene_checks.py` | None | Caller | Move |
 | Transform Composition | `_scene_compose.py`, `test_scene_compose.py` | None | Caller | Move |
