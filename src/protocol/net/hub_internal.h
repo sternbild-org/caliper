@@ -380,6 +380,7 @@ struct Peer {
     bool cap_controls = false, cap_selection = false;
     bool cap_session_ends = false;
     bool cap_finished_runs = false;
+    bool cap_session_control = false;
     bool cap_scenes = false;         // 3.2 draft: the viewer announced "scenes"
     bool cap_programs = false;       // 3.2 draft: the viewer announced "programs"
     bool cap_text_params = false;

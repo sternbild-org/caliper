@@ -49,9 +49,7 @@
 // a stub that never opens, so the app builds and behaves as before.
 // ============================================================================
 #include "app/api/command_gateway.h"
-#if CALIPER_WITH_BUILDER
 #include <core/error.h>
-#endif
 #include <core/session/page_tab.h>
 
 #include <core/session/page_ink.h>
@@ -203,10 +201,11 @@ public:
     void set_chat(ChatPane* chat);
     // The widget agent's sidecar reaches the session's commands through an API
     // file of its own: issue() gives one with a token of the origin agent
-    // (AppApi::issue_agent_file(); "" when the API is not running), and
-    // revoke() ends it when the inline surface goes.
+    // (AppApi::issue_agent_file()), or "" when the API is not running or, with
+    // `why`, when the app cannot make the file. revoke() ends it when the
+    // inline surface goes.
     struct ApiFiles {
-        std::function<std::string()> issue;
+        std::function<std::string(caliper_builder::Error* why)> issue;
         std::function<void(const std::string& file)> revoke;
     };
     void set_api_files(ApiFiles files);

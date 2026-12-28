@@ -57,7 +57,8 @@ if(BUILD_TESTS AND TARGET doctest::doctest)
         ${_widget_dir}/tests/test_inline_chat_shot.cpp)
     if(UNIX)
         target_sources(caliper_widget_surface_tests PRIVATE
-            ${_widget_dir}/tests/test_inline_chat_acp.cpp ${_widget_dir}/tests/test_inline_chat_app.cpp)
+            ${_widget_dir}/tests/test_inline_chat_acp.cpp ${_widget_dir}/tests/test_inline_chat_app.cpp
+            ${CMAKE_SOURCE_DIR}/tests/interface/test_inline_prompt.cpp)
     endif()
     target_link_libraries(caliper_widget_surface_tests PRIVATE caliper_widget_surface caliper_test_support
         caliper_builder_duckdb caliper_builder_session_host)
@@ -89,7 +90,8 @@ if(BUILD_TESTS AND TARGET doctest::doctest)
     # switch, caliper-agent refuses to build a real provider client.
     set_tests_properties(caliper_widget_surface caliper_widget_surface_gpu caliper_widget_surface_agent
         PROPERTIES ENVIRONMENT "CALIPER_AGENT_OFFLINE=1")
-    # ⌘K in the hidden app with the real sidecar on a test script (POSIX).
+    # ⌘K in the hidden app with the real sidecar on a test script, and the
+    # causes that keep the sidecar from its start (POSIX).
     if(TARGET caliper AND NOT WIN32)
         add_test(NAME caliper_widget_app COMMAND caliper_widget_surface_tests --test-suite=app)
         set_tests_properties(caliper_widget_app PROPERTIES LABELS "builder;widget;cli" TIMEOUT 0 COST 36

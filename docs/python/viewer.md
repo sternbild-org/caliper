@@ -188,6 +188,7 @@ The run bar shows the run state, the parameters and the actions to all viewers. 
 
 - The server lets this viewer control. The `caliper.serve()` of a script does, unless it refuses controls. A hub does only when it starts with `--allow-control`, either as `caliper serve --allow-control` or as the `--api` stream of the app with `--allow-control`. The viewer also needs a link with the [right to control](stream-links.md#rights-of-a-link).
 - The script takes controls, because it announced them.
+- The script does not refuse controls. `caliper.serve(control=False)` refuses them, also through a hub that allows control. The other scripts of that hub keep their own setting.
 - The session is live. The controls of an ended session stay visible and are off.
 
 Before the first checkpoint of the script, Pause, Step and the actions are off with `the script has called no checkpoint yet`. A parameter can already change, and the script reads it at once. The stream also carries view data, events and program requests.

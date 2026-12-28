@@ -6,7 +6,7 @@ The checks run in this fixed order: **Instrument ABI epoch → minimum host vers
 
 ## Registered Codes
 
-A refusal code identifies a problem. The [Refusal Codes](refusal-codes.md) registry gives a summary for each code. The message templates in the next sections use braces for values that Caliper supplies at run time.
+A refusal code identifies a problem. The [Refusal Codes](refusal-codes.md) page gives a summary for each code. The message templates in the next sections use braces for values that Caliper supplies at run time.
 
 For example, the missing service message can start with a code and end with a service ID. In a blueprint diagnostic, `{code}` identifies the error and `{message}` gives the details.
 

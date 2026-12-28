@@ -106,6 +106,7 @@ bool RunConnection::open(const std::string& link, std::string* error) {
     timelines_listed_ = false;
     session_.clear();
     controls_ = json();
+    session_refuses_control_ = false;
     interpretation_replies_.clear();
     subscribed_.clear();
     sub_views_.clear();
@@ -151,7 +152,8 @@ bool RunConnection::poll(int timeout_ms) {
                 hello.role = CALIPER_NET_ROLE_VIEWER;
                 hello.capabilities = {CALIPER_NET_CAP_CONTROLS, CALIPER_NET_CAP_INTERVENTIONS,
                                       CALIPER_NET_CAP_INTERPRETATION, CALIPER_NET_CAP_TEXT_PARAMS,
-                                      CALIPER_NET_CAP_TIMELINES, CALIPER_NET_CAP_FINISHED_RUNS};
+                                      CALIPER_NET_CAP_TIMELINES, CALIPER_NET_CAP_FINISHED_RUNS,
+                                      CALIPER_NET_CAP_SESSION_CONTROL};
                 Json software = Json::object();
                 software.set("name", "caliper-runner");
                 software.set("version", "1");
@@ -226,7 +228,10 @@ void RunConnection::on_message(const std::vector<std::uint8_t>& bytes) {
         if (const Json* id = w->session.find("id"); id && id->is_string()) session_ = id->as_string();
     } else if (const auto* v = std::get_if<wire::Views>(&msg)) {
         const std::string next_session = v->session.value_or("");
-        if (!v->session || next_session != session_) controls_ = json();
+        if (!v->session || next_session != session_) {
+            controls_ = json();
+            session_refuses_control_ = false;
+        }
         session_ = next_session;
         const Json* first = v->timelines.is_array() && !v->timelines.items().empty() ? &v->timelines.items().front() : nullptr;
         const Json* kind = first && first->is_object() ? first->find("kind") : nullptr;
@@ -378,6 +383,7 @@ void RunConnection::on_message(const std::vector<std::uint8_t>& bytes) {
             prev_points = controls_["interventions"]["points"];
         }
         controls_ = json{{"run", from_net(c->run)}, {"params", from_net(c->params)}, {"actions", from_net(c->actions)}};
+        session_refuses_control_ = !c->control.value_or(true);
         if (!c->interventions.is_null()) {
             json iv = from_net(c->interventions);
             if (iv.is_object() && !iv.contains("points"))
@@ -514,7 +520,7 @@ json RunConnection::interpret(const std::string& method, const json& params, std
     if (!interpretation_) return error(caliper_codes::kInterpretUnsupported, "The producer did not announce interpretation.");
     const bool read = method.rfind("feature.",0) == 0 || method == "trace.read" ||
         method == "trace.status" || method == "run.eval";
-    if (!read && !control_allowed_) return error(caliper_codes::kRunControlNotAllowed, "The connection cannot change the run.");
+    if (!read && !control_allowed()) return error(caliper_codes::kRunControlNotAllowed, "The connection cannot change the run.");
     if (!request) {
         if (interpretation_replies_.size() >= 64) {
             auto it = std::find_if(interpretation_replies_.begin(), interpretation_replies_.end(), [](const auto& x) {
