@@ -39,7 +39,7 @@ The table gives the entries in the order of the work, with the state of each ent
 | 9 | [Ask and Approve](#ask-and-approve) | Not started | Control from Any Window | | 1 week |
 | 10 | [Keep and Reuse](#keep-and-reuse) | Not started | Ask and Approve | | 1 week for the saved instruments. The run store has no estimate before the proof of its first item. |
 | 11 | [Remote Run](#remote-run) | Not started | Enforced Boundaries. The final check also needs Control from Any Window. | One Command Path, One Name per Concept | 2 weeks |
-| 12 | [Open a Running Model](#open-a-running-model) | Not started | All other entries | | 1 week |
+| 12 | [Open a Running Model](#open-a-running-model) | In progress | All other entries | | 1 week |
 
 Each value in the Estimate column is an estimate, not a date. Ordered Layers, Enforced Boundaries, One Command Path and One Name per Concept take 17 weeks in sequence, and about 16 weeks with the overlap (estimate). Thus the trajectory takes about 23 to 24 weeks from the start (estimate). One Place per Fact runs beside these entries, and it has no estimate yet.
 
@@ -708,6 +708,8 @@ Today a one-command install places Caliper App on Apple Silicon macOS, and a Lin
 - **A Person Can.** A person installs Caliper on a clean Mac or a clean Linux machine with one command, opens the MNIST demo, and attaches a PyTorch script.
 - **Source.** User walk, step 1.
 - **Done When.** The Beta release installs on a clean account on a Mac and on a Linux machine, and it reaches live instruments with no source build.
+- **Pull Requests.**
+    1. **Caliper Py Wheel for Linux Arm64.** The Linux Wheel workflow builds the [wheel](../development/setup-and-build.md#linux-arm64-wheel) on a published release or a manual run. A clean container installs it without a checkout or build tools, imports the three native modules and runs MNIST with `--mode none`. The workflow keeps the wheel as a run artifact. The [Linux CUDA producer](../introduction/installation.md#linux-cuda-producer) still builds from source.
 
 ## Later Trajectories
 
