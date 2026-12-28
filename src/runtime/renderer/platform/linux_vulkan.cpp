@@ -249,22 +249,23 @@ struct Rendering {
         return true;
     }
 
+    auto remove(std::unordered_map<uint64_t, Sample>::iterator sample) {
+        Dispatch dispatch(display.get());
+        ImGui_ImplVulkan_RemoveTexture(reinterpret_cast<VkDescriptorSet>(sample->first));
+        descriptors.erase(sample->second.view);
+        return samples.erase(sample);
+    }
+
     void collect() {
         graphics->poll();
         if (gpu::vulkan_device_lost(*graphics)) check(VK_ERROR_DEVICE_LOST, "Vulkan graphics");
-        if (tensors) tensors->collect(completed);
-        Dispatch dispatch(display.get());
+        if (tensors) tensors->frames_ended(completed);
         // A scene or held replay may keep an ID long after its first sample.
         // Keep one owner here until both the client and the final UI read end.
         for (auto it = samples.begin(); it != samples.end();) {
             const auto& sample = it->second;
-            if (sample.last_use <= completed && sample.owner.use_count() == 1) {
-                ImGui_ImplVulkan_RemoveTexture(reinterpret_cast<VkDescriptorSet>(it->first));
-                descriptors.erase(sample.view);
-                it = samples.erase(it);
-            } else {
-                ++it;
-            }
+            if (sample.last_use <= completed && sample.owner.use_count() == 1) it = remove(it);
+            else ++it;
         }
     }
 
@@ -506,6 +507,14 @@ public:
             stop(e.what());
             return 0;
         }
+    }
+
+    void release(uint64_t descriptor) override {
+        if (!r_) return;
+        const auto found = r_->samples.find(descriptor);
+        if (found == r_->samples.end()) return;
+        Context current(r_->context);
+        r_->remove(found);
     }
 
     uint64_t tex_create_rgba8(int w, int h) override {

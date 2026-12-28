@@ -119,11 +119,20 @@ Each texture has one timeline semaphore, and the renderer has one for its frames
 3. Run the kernel.
 4. Signal the next value of the texture.
 
-The next frame waits on the GPU for the last value of each image that it draws. For an imported allocation with a stream, the stream signals the value and the Vulkan program waits for it. A released texture keeps its objects until its last value and its last frame are complete.
-
-After the release of a texture, a frame can hold until the queued work of the model ends. The renderer frees the objects of the texture at the start of a later frame, and CUDA then waits for each stream of its context. The model cannot start new work in this time. An instrument that keeps its textures does not meet this wait, and an update never has it.
+The next frame waits on the GPU for the last value of each image that it draws. For an imported allocation with a stream, the stream signals the value and the Vulkan program waits for it. The objects of a released texture stay in use until its last value and its last frame are complete.
 
 If the stream of a texture stops before its signal, the frames that draw this texture do not finish. The Windows path has the same property.
+
+### Memory of Released Textures
+
+CUDA waits for each stream of its context when it frees a shared event, image or buffer, and the model cannot start new work in this time. Thus the renderer does not free the objects of a released texture at once. The next texture of the same width and height takes them, with a new descriptor. An instrument that makes a texture of the same size for each result never waits at a release.
+
+Two rules bound the memory of the unused objects:
+
+- **Highest use:** the textures in use and the unused objects together keep at most the memory that the textures needed at one time. When a texture gets a new image or shared memory and the sum is above this value, the renderer frees the oldest unused objects.
+- **Failed allocation:** when Vulkan or CUDA cannot allocate a shared object, the renderer frees all unused objects and tries once more. The CUDA allocator of PyTorch does the same with its cached blocks.
+
+Under each rule, the release waits for the queued work of the model. An instrument that changes the size of its textures can meet this wait. An update of a texture that already has its two images never does.
 
 ### Linux Device Tests
 
