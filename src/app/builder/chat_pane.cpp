@@ -289,10 +289,10 @@ struct ChatPane::Impl final : caliper_builder::ChatControl {
             end_agent_file();   // a restart's agent gets a new token; the old one ends
             // The saved rules that apply are this agent's.
             if (session && chat) session->set_chat_agent(chat->settings().agent);
-            std::string why, started;
+            caliper_builder::Error why;
+            std::string started;
             const std::string file = hooks.start_api(&why, &started);
-            if (file.empty())
-                return {caliper_codes::kChatNoApi, std::string(caliper_names::kProductHttpApiTitle) + " did not start: " + why};
+            if (file.empty()) return why;
             env->api_file = file;
             agent_file = file;
             if (!started.empty() && chat)

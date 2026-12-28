@@ -6,7 +6,7 @@
 #include <doctest/doctest.h>
 
 #include "compute/device/cuda/cuda_storage.h"
-#include "compute/gfx/platform/vulkan_win32.h"
+#include "compute/device/platform/handle_win.h"
 #include "compute/device/cuda/cuda_driver.h"
 
 #include <cstdint>
