@@ -188,7 +188,7 @@ inline constexpr const char* k14_examples[] = {
     R"json([{"id":"run42-metrics"}])json",
 };
 inline constexpr const char* k15_args[] = {
-    R"json({"additionalProperties":false,"properties":{"id":{"description":"The loader's id, from loader.list.","maxLength":64,"minLength":1,"pattern":"^[a-z][a-z0-9_-]{0,63}$","type":"string"},"keep_outputs":{"default":false,"description":"Whether to keep the sources it made; false when absent.","type":"boolean"}},"required":["id"],"type":"object"})json",
+    R"json({"additionalProperties":false,"properties":{"id":{"description":"The loader's id, from loader.list.","maxLength":64,"minLength":1,"pattern":"^[a-z][a-z0-9_-]{0,63}$","type":"string"},"keep_outputs":{"default":false,"description":"Not available: true gives loader.unsupported and deletes nothing. When false or absent, the sources go with the loader.","type":"boolean"}},"required":["id"],"type":"object"})json",
 };
 inline constexpr const char* k15_result[] = {
     R"json({"additionalProperties":false,"properties":{"job":{"description":"Positive ID of the accepted job. Use this ID to follow its events.","minimum":1,"type":"integer"}},"required":["job"],"type":"object"})json",
@@ -1268,8 +1268,8 @@ inline constexpr CommandRow kCommandRows[] = {
      {k14_args, 1}, {k14_result, 1}, {k14_job_result, 1}, {k14_examples, 1},
      true, true, false, true, true, false, CommandEffect::change, JobUse::always, ResourceClaims{}.with(Resource::store_writer, ClaimMode::exclusive)},
     {"loader.delete",
-     "Deletes a saved data loader and optional outputs or returns an approval ID at once.",
-     "If review is necessary, command.needs_approval returns the approval ID at once. Read the decision with events.wait and the output with approval.result. Returns a job ID. Follow job events with events.wait for the result or failure. Deletes a saved loader and, unless keep_outputs is true, the catalog sources it made. An agent's call needs the person's approval. Undo restores the recipe; its outputs come back when it runs again. The id comes from loader.list.",
+     "Deletes a saved data loader and its outputs or returns an approval ID at once.",
+     "If review is necessary, command.needs_approval returns the approval ID at once. Read the decision with events.wait and the output with approval.result. Returns a job ID. Follow job events with events.wait for the result or failure. Deletes a saved loader and the catalog sources it made. An agent's call needs the person's approval. Undo restores the recipe; its outputs come back when it runs again. The sources cannot stay without the loader: keep_outputs true gives loader.unsupported and deletes nothing. The id comes from loader.list.",
      {k15_args, 1}, {k15_result, 1}, {k15_job_result, 1}, {k15_examples, 1},
      true, true, false, true, true, false, CommandEffect::change, JobUse::always, ResourceClaims{}.with(Resource::store_writer, ClaimMode::exclusive)},
     {"blueprint.new",

@@ -2747,7 +2747,7 @@ def loader_run(*, id: str) -> Request[Job[LoaderRunResult]]:
 
 
 def loader_delete(*, id: str, keep_outputs: bool | None = None) -> Request[Job[LoaderDeleteResult]]:
-    """Deletes a saved data loader and optional outputs or returns an approval ID at once."""
+    """Deletes a saved data loader and its outputs or returns an approval ID at once."""
     return Request("loader.delete", _args({"id": id}, {"keep_outputs": keep_outputs}, {}), "always", True)
 
 

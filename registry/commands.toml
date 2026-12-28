@@ -1107,16 +1107,16 @@ frame_thread = false
 job = "always"
 # A loader write holds the one writer of the loader store.
 claims = { store_writer = "exclusive" }
-brief = "Deletes a saved data loader and optional outputs."
+brief = "Deletes a saved data loader and its outputs."
 summary = """\
-    Deletes a saved loader and, unless keep_outputs is true, the catalog sources it made. An agent's call needs \
-    the person's approval. Undo restores the recipe; its outputs come back when it runs again. The id comes from \
-    loader.list."""
+    Deletes a saved loader and the catalog sources it made. An agent's call needs the person's approval. Undo \
+    restores the recipe; its outputs come back when it runs again. The sources cannot stay without the loader: \
+    keep_outputs true gives loader.unsupported and deletes nothing. The id comes from loader.list."""
 args = '''
 {"type": "object", "additionalProperties": false, "required": ["id"],
   "properties": {
     "id": {"$use": "id", "description": "The loader's id, from loader.list."},
-    "keep_outputs": {"type": "boolean", "default": false, "description": "Whether to keep the sources it made; false when absent."}}}'''
+    "keep_outputs": {"type": "boolean", "default": false, "description": "Not available: true gives loader.unsupported and deletes nothing. When false or absent, the sources go with the loader."}}}'''
 result = '''
 {"type": "object", "additionalProperties": false, "required": ["id", "removed"],
   "properties": {

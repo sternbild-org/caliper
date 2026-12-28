@@ -673,7 +673,7 @@ The command can require approval. Use `approval.result` after the decision.
 
 ### `loader.delete`
 
-Deletes a saved data loader and optional outputs or returns an approval ID at once. The MCP tool is `loader_delete`.
+Deletes a saved data loader and its outputs or returns an approval ID at once. The MCP tool is `loader_delete`.
 
 **Effect** `change`
 
@@ -683,14 +683,18 @@ Deletes a saved data loader and optional outputs or returns an approval ID at on
 
 **Summary**
 
-If review is necessary, command.needs_approval returns the approval ID at once. Read the decision with events.wait and the output with approval.result. Returns a job ID. Follow job events with events.wait for the result or failure. Deletes a saved loader and, unless keep_outputs is true, the catalog sources it made. An agent's call needs the person's approval. Undo restores the recipe; its outputs come back when it runs again. The id comes from loader.list.
+If review is necessary, command.needs_approval returns the approval ID at once. Read the decision with events.wait and the output with approval.result. Returns a job ID. Follow job events with events.wait for the result or failure. Deletes a saved loader and the catalog sources it made. An agent's call needs the person's approval. Undo restores the recipe; its outputs come back when it runs again. The sources cannot stay without the loader: keep_outputs true gives loader.unsupported and deletes nothing. The id comes from loader.list.
+
+#### Codes in the Command Summary
+
+`loader.unsupported`
 
 **Parameters**
 
 | Key | Presence | Type and Limits | Description |
 |---|---|---|---|
 | `$.id` | Required | string, minLength `1`, maxLength `64`, pattern `"^[a-z][a-z0-9_-]{0,63}$"` | The loader's id, from loader.list. |
-| `$.keep_outputs` | Optional | boolean, default `false` | Whether to keep the sources it made; false when absent. |
+| `$.keep_outputs` | Optional | boolean, default `false` | Not available: true gives loader.unsupported and deletes nothing. When false or absent, the sources go with the loader. |
 
 **Result**
 

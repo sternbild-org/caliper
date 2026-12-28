@@ -281,7 +281,18 @@ TEST_CASE("the loader commands save, run, update and delete loaders with exact u
     CHECK(ok(*f.s, "catalog.describe", {{"id", "table:m"}})["entry"]["columns"].size() == 2);
     CHECK(err(*f.s, "loader.run", {{"id", "zz"}}) == "loader.not_found");
 
-    CHECK(err(*f.s, "loader.delete", {{"id", "m"}, {"keep_outputs", true}}) == "loader.unsupported");
+    // The help states the refusal, and that a call without the option deletes the outputs.
+    const std::string refusal = err(*f.s, "loader.delete", {{"id", "m"}, {"keep_outputs", true}});
+    CHECK(refusal == "loader.unsupported");
+    CHECK(ok(*f.s, "loader.list")["loaders"].size() == 1);
+    const CommandDescriptor& deletion = *find_command_descriptor("loader.delete");
+    const std::string option = deletion.args["properties"]["keep_outputs"]["description"];
+    for (const std::string& help : {deletion.summary, option}) {
+        CHECK_MESSAGE(help.find(refusal) != std::string::npos, help);
+        CHECK_MESSAGE(help.find("unless keep_outputs") == std::string::npos, help);
+    }
+    CHECK_MESSAGE(option.find("absent") != std::string::npos, option);
+    CHECK(deletion.brief.find("optional") == std::string::npos);
     CHECK(ok(*f.s, "loader.delete", {{"id", "m"}})["removed"] == json{"table:m"});
     CHECK(ok(*f.s, "loader.list")["loaders"].empty());
     ok(*f.s, "history.undo");
