@@ -34,7 +34,7 @@ import threading
 import time
 import weakref
 
-from . import _wire
+from . import _device, _wire
 from ._codes_gen import PROGRAM_UNAVAILABLE
 from ._limits_gen import PY_PROGRAMS_LINGER_S as LINGER_S
 from ._programs_types import _ProgramsFull
@@ -188,12 +188,16 @@ class ProgramsPort:
     def _run(self) -> None:
         while True:
             try:
-                link, msg = self._jobs.get(timeout=_PERIOD_S if self._installed or self._held else 5.0)
+                job = self._jobs.get(timeout=_PERIOD_S if self._installed or self._held else 5.0)
             except queue.Empty:
+                job = None
+            _device.permit_captures()                # the removal of a program unloads its kernel
+            if job is None:
                 self._take_held()
                 if self._installed or self._local:
                     self._tick()
                 continue
+            link, msg = job
             if self.closed:                          # the installs that still wait compile nothing
                 self._remove_all()
                 return

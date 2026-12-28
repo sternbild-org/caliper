@@ -6,6 +6,7 @@ import math
 import numbers
 import threading
 
+from . import _device
 from ._controls_types import (
     DETAIL_TEXT_MAX,
     MAX_DETAIL_FIELDS,
@@ -224,6 +225,7 @@ class _DetailsWorker:
                     self._jobs.clear()
                     return
                 _, fn = self._jobs.popitem(last=False)
+            _device.permit_captures()
             try:
                 fn()
             except Exception:

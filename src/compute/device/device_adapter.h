@@ -174,6 +174,9 @@ public:
         return {};
     }
     virtual std::unique_ptr<Interop> pair(const uint8_t*) { return {}; }
+    // A driver can end a graph capture of the script at a call of another thread.
+    // After this function, the calls of its thread leave each capture whole.
+    virtual void permit_captures() const {}
 };
 
 // An ABI kind can exist on a platform without its adapter.
