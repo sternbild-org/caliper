@@ -897,6 +897,30 @@ Source Fault Text stays in `test_blueprint_page_layout.cpp` because the two file
 | Limits Registry | Registry | `test_registry_limits.py` | Center |
 | Trace Defaults Ownership | Registry | `test_registry_trace_defaults.py` | Center |
 
+**`src/runtime/interface_engine/tests/test_ui_limits_recovery.cpp`**
+
+<!-- by hand: Each group follows the subject that its cases prove. -->
+| Case Group | Component | Test File | Step |
+|---|---|---|---|
+| Guard Recovery | Interface Engine | `test_ui_limits_recovery.cpp` | Center |
+| Live Step Bound | Interface Engine | `test_ui_limits_recovery.cpp` | Center |
+| Cumulative Guards | Interface Engine | `test_ui_limits_recovery.cpp` | Center |
+| Large Script Scenes | Interface Engine | `test_ui_limits_recovery.cpp` | Center |
+| Area Order of the Last Good Frame | Interface Engine | `test_ui_limits_recovery.cpp` | Center |
+| Control Style Recovery | Interface Engine | `test_ui_limits_recovery.cpp` | Center |
+| Frame Host Memory | Interface Engine | `test_ui_frame_host_memory.cpp` | Center |
+| Atlas of a Kept Frame | `ui_replay` | `test_ui_replay.cpp` | Follow |
+| Texture Leases | `ui_image_texture_pool` | `test_ui_image_texture_pool.cpp` | Follow |
+| Command Buffers | `ui_cmd_library` | `test_ui_cmd_library.cpp` | Follow |
+| Heap Shrink | `ui_vm` | `test_ui_vm.cpp` | Follow |
+| Frame Read Sets | `ui_vm` | `test_ui_vm.cpp` | Follow |
+| Source Gate | `ui_panel_publication` | `test_ui_panel_publication.cpp` | Follow |
+| Upload Publication | `ui_panel_publication` | `test_ui_panel_publication.cpp` | Follow |
+| Step Marks | `ui_panel_publication` | `test_ui_panel_publication.cpp` | Follow |
+| Scan Progress | `ui_panel_publication` | `test_ui_panel_publication.cpp` | Follow |
+
+The four groups of `ui_panel_publication` stay in `test_ui_limits_recovery.cpp` until the row Panel Publication of the component table above is done.
+
 ##### Reads That Follow an Item
 
 A read describes one state of a file. Thus the full read of each input comes after the item in its row, and its result then becomes a component table. The file `blueprint_runtime.cpp` had a full read, but the read repeats because Frame Snapshot changes the file.
