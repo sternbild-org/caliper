@@ -34,6 +34,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from xml.parsers.expat import ExpatError
 
@@ -504,12 +505,26 @@ def _create_and_sign_dmg(staged_app: Path, work_dir: Path, out_dir: Path) -> Pat
 
     hdiutil = _find_tool("hdiutil", fallback="/usr/bin/hdiutil")
 
+    def log_output(reader: int) -> bytes:
+        output = bytearray()
+        with os.fdopen(reader, "rb") as stream:
+            for line in stream:
+                print(line.decode(errors="replace"), end="", flush=True)
+                output.extend(line)
+        return bytes(output)
+
     def run_image_command(*args: str) -> None:
         # A second attempt cannot show which operation failed on the first one.
         cmd = [*args, str(dmg_out)]
         print("+", shlex.join(cmd), flush=True)
         try:
-            result = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+            # Drain the shared pipe while the command runs, even if it never exits.
+            with ThreadPoolExecutor(max_workers=1) as logger:
+                reader, writer = os.pipe()
+                with os.fdopen(writer, "wb") as sink:
+                    output = logger.submit(log_output, reader)
+                    result = subprocess.run(cmd, stdout=sink, stderr=subprocess.STDOUT)
+                result.stdout = output.result()
         except OSError as exc:
             raise PackageError(f"failed to execute {cmd[0]}: {exc}") from exc
         if result.returncode:
