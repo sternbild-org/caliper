@@ -170,6 +170,23 @@ def test_a_cuda_snapshot_belongs_to_the_stream_of_its_call(server, cuda_hold, mo
     run(go())
 
 
+@pytest.mark.gpu
+@requires_cuda
+def test_a_graph_capture_stays_whole_while_the_pump_asks_for_a_copy(server, cuda_capture, held_question):
+    weights = torch.arange(6.0, device="cuda").reshape(2, 3)
+
+    async def go():
+        async with Client(server) as c:
+            caliper.show(weights, "weights", rate=0)
+            assert (await c.subscribe(1, "weights")).error is None
+            during = held_question("caliper.net")
+            _due(server.ring)
+            assert caliper.show(weights, "weights", rate=0)
+            cuda_capture(during)
+            assert (arr(await c.expect(w.Snapshot)) == weights.cpu().numpy()).all()
+    run(go())
+
+
 @pytest.mark.parametrize("device", DEVICES)
 def test_offer_one_head_reduce_and_tile(server, device):
     attn = torch.randn(2, 3, 4, 24, 40, device=device)
