@@ -897,6 +897,37 @@ Source Fault Text stays in `test_blueprint_page_layout.cpp` because the two file
 | Limits Registry | Registry | `test_registry_limits.py` | Center |
 | Trace Defaults Ownership | Registry | `test_registry_trace_defaults.py` | Center |
 
+**`src/app/builder/tests/test_agent_settings.cpp`**
+
+<!-- by hand: Each group follows the subject that its cases prove. -->
+| Case Group | Component | Test File | Step |
+|---|---|---|---|
+| Provider Presets | Agent Settings | `test_agent_choices.cpp` | Center |
+| Key Entry | Agent Settings | `test_agent_choices.cpp` | Center |
+| Agent Choice File | Agent Settings | `test_agent_choices.cpp` | Center |
+| Sidecar Launch Policy | Agent Settings | `test_agent_choices.cpp` | Center |
+| Inline Agent Startup | Agent Settings | `test_agent_choices.cpp` | Center |
+| Provider Warnings | Agent Settings | `test_agent_choices.cpp` | Center |
+| Capability Cache | Agent Settings | `test_agent_choices.cpp` | Center |
+| Settings Layout | Agent Settings | `test_agent_settings.cpp` | Center |
+| Framebuffer Zoom | `sternbild_theme` | `src/runtime/ui/tests/test_sternbild_theme.cpp` | Follow |
+| Zoom Input | Agent Settings | `test_agent_settings.cpp` | Center |
+| Desktop Settings File | `desktop_settings` | `src/app/shell/tests/test_desktop_settings.cpp` | Follow |
+| Local Ollama Offer | Agent Settings | `test_agent_probes.cpp` | Center |
+| Probe Watchdog | Agent Settings | `test_agent_probes.cpp` | Center |
+| First Launch Setup | Agent Settings | `test_agent_setup.cpp` | Center |
+| Python Feature Lifecycle | Agent Settings | `test_agent_setup.cpp` | Center |
+| Feature Install Shutdown | Agent Settings | `test_agent_setup.cpp` | Center |
+| Demo Lifecycle | Agent Settings | `test_agent_demos.cpp` | Center |
+| Demo Install Shutdown | Agent Settings | `test_agent_demos.cpp` | Center |
+| Feature and Demo Input | Agent Settings | `test_agent_demos.cpp` | Center |
+| Probe Result Publication | Agent Settings | `test_agent_probes.cpp` | Center |
+| Probe Environment | Agent Settings | `test_agent_probes.cpp` | Center |
+| Probe Child Shutdown | Agent Settings | `test_agent_probes.cpp` | Center |
+| Offscreen Settings Tool | `agent_settings_shot_main` | `test_agent_settings_shot.cpp` | Follow |
+
+The two files under `src/app/shell/` and `src/runtime/ui/` stay in the target `caliper_agent_settings_tests`. The targets `caliper_shell_tests` and `caliper_layout_tests` also build on Windows, where these cases do not run now.
+
 ##### Reads That Follow an Item
 
 A read describes one state of a file. Thus the full read of each input comes after the item in its row, and its result then becomes a component table. The file `blueprint_runtime.cpp` had a full read, but the read repeats because Frame Snapshot changes the file.
@@ -929,6 +960,7 @@ These inputs are one component each, and no row divides them:
 - **`src/compute/live/live_run.cpp`.** One operation checks the shared memory control, claims a reader and transfers the mapping to it.
 - **`src/core/commands/command_table.cpp`.** One immutable table supplies the command names, schemas and JSON form.
 - **`src/core/session/cursor.cpp`.** One value type holds the time cursor and its operations on the retained steps.
+- **`tests/install/acceptance_packaged_install.py`.** One driver proves one release folder, from the checksums to the uninstall. The installation steps share the prefix, the home folder and the app data, and a failed step ends the run.
 
 ### One Place per Fact
 

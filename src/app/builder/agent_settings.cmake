@@ -46,11 +46,18 @@ if(BUILD_TESTS AND TARGET doctest::doctest AND NOT WIN32)
     add_executable(caliper_agent_settings_tests
         ${_settings_dir}/tests/test_main.cpp
         ${_settings_dir}/tests/test_settings_examples.cpp
-        ${_settings_dir}/tests/test_agent_settings.cpp)
+        ${_settings_dir}/tests/test_agent_choices.cpp
+        ${_settings_dir}/tests/test_agent_demos.cpp
+        ${_settings_dir}/tests/test_agent_probes.cpp
+        ${_settings_dir}/tests/test_agent_settings.cpp
+        ${_settings_dir}/tests/test_agent_settings_shot.cpp
+        ${_settings_dir}/tests/test_agent_setup.cpp
+        ${CMAKE_SOURCE_DIR}/src/app/shell/tests/test_desktop_settings.cpp
+        ${CMAKE_SOURCE_DIR}/src/runtime/ui/tests/test_sternbild_theme.cpp)
     target_link_libraries(caliper_agent_settings_tests PRIVATE caliper_widget_surface caliper_test_support
         caliper_builder_duckdb)
     target_include_directories(caliper_agent_settings_tests PRIVATE ${THIRD_PARTY_DIR}/stb
-        ${CMAKE_SOURCE_DIR}/src/runtime/blueprint_runtime/tests)
+        ${CMAKE_SOURCE_DIR}/src/runtime/blueprint_runtime/tests ${CMAKE_SOURCE_DIR}/tests)
     target_compile_definitions(caliper_agent_settings_tests PRIVATE
         CALIPER_BLUEPRINT_TEST_TMP="${CMAKE_CURRENT_BINARY_DIR}/agent-settings-test-tmp"
         CALIPER_BLUEPRINT_FIXTURES="${CMAKE_SOURCE_DIR}/src/core/blueprint/tests/fixtures"
@@ -74,7 +81,6 @@ if(BUILD_TESTS AND TARGET doctest::doctest AND NOT WIN32)
         PROPERTIES ENVIRONMENT "${CALIPER_ENV_AGENT_OFFLINE}=1")
     if(TARGET caliper)
         target_sources(caliper_agent_settings_tests PRIVATE ${_settings_dir}/tests/test_agent_settings_app.cpp)
-        target_include_directories(caliper_agent_settings_tests PRIVATE ${CMAKE_SOURCE_DIR}/tests)
         add_dependencies(caliper_agent_settings_tests caliper)
         add_test(NAME caliper_agent_settings_app COMMAND caliper_agent_settings_tests --test-suite=app)
         set_tests_properties(caliper_agent_settings_app PROPERTIES LABELS "builder;widget;cli" TIMEOUT 0 COST 106
