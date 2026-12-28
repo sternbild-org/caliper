@@ -549,7 +549,7 @@ Codes under `loader.*` originate from `src/core/loaders/loader.cpp`.
 | `loader.python_not_available` | `src/core/loaders/python_loader.cpp` | Caliper App finds no runnable Python interpreter for the Python loader. |
 | `loader.python_timeout` | `src/core/loaders/python_loader.cpp` | Caliper App terminates the Python loader after the execution timeout elapses. |
 | `loader.reader_mismatch` | `src/core/loaders/inference.cpp` | The file magic bytes disagree with the filename extension or configured reader. |
-| `loader.refused` | `src/app/builder/builder_pane.cpp` | The builder pane uses this fallback code when a refused `data.import` item omits `code`. |
+| `loader.refused` | `src/app/builder/builder_import.cpp` | The builder pane uses this fallback code when a refused `data.import` item omits `code`. |
 | `loader.source_exists` | `src/core/loaders/store.cpp` | A DuckDB table or view with that output name already belongs to another loader. |
 | `loader.sql` | `src/core/loaders/db.cpp` | DuckDB fails to execute an internal SQL statement in the loader store. |
 | `loader.sql_not_select` | `src/core/loaders/db.cpp` | A read-only query in the DuckDB loader store is not a single `SELECT` statement. |

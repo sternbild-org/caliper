@@ -113,6 +113,8 @@ In `src/app/builder/`, `builder_port.h` defines how the pane reads the document 
 
 `builder_piece_dialog_draw.cpp` draws the menu and modal dialog. It reports the choice and confirmation before it draws the command result.
 
+`builder_import.cpp` reads file replies and maps each new source to its loader. It keeps all refusals and reports the first one to the pane.
+
 `builder_save.cpp` keeps the copy offer and the pending instrument reply. The pane checks the document before it sends the save command.
 
 `builder_draft.cpp` keeps the blueprint text, validation errors and the line that the text strip must show.
