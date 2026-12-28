@@ -250,7 +250,7 @@ FoundPiece read_workspace_piece(const fs::path& root, const std::string& name, s
     }
     if (!fs::is_directory(fs::symlink_status(folder, ec))) {
         f.error = fail(cp::kPieceNotFound,
-                       "The workspace has no piece " + name + " version " + std::to_string(version) + ".");
+                       missing_workspace_piece(name, version));
         return f;
     }
     if (Error e = no_links(folder)) {
@@ -360,7 +360,7 @@ Error remove_workspace_piece(const std::string& workspace, const std::string& na
                                            std::string(caliper_names::kProductAppTitle) +
                                            " refuses links in the pieces folder.");
     if (!fs::is_directory(fs::symlink_status(folder, ec)))
-        return fail(cp::kPieceNotFound, "The workspace has no piece " + name + " version " + std::to_string(version) + ".");
+        return fail(cp::kPieceNotFound, missing_workspace_piece(name, version));
     const fs::path staging = fresh_piece_staging(root, version);
     if (staging.empty()) return fail(cp::kPieceBadPath, "Cannot create a staging folder for removal.");
     fs::rename(folder, staging / "removed", ec);

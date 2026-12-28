@@ -150,8 +150,7 @@ FoundPiece MemoryWorkspacePieces::find(std::string_view name_view, std::optional
     if (it != pieces_.end()) return it->second;
     FoundPiece f;
     f.from = blueprint::PieceFrom::workspace;
-    f.error = fail(cp::kPieceNotFound, "The workspace has no piece " + name +
-                                           (version ? " version " + std::to_string(*version) : std::string()) + ".");
+    f.error = fail(cp::kPieceNotFound, missing_workspace_piece(name, version));
     return f;
 }
 
