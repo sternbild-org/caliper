@@ -60,6 +60,9 @@ import warnings
 from collections import OrderedDict
 
 from . import _device
+from ._convert import (
+    Plan, _as_tensor, _given_on, _image_plan, _range_flags, check_labels_device, plan_histogram, plan_points, plan_show,
+)
 from ._dataview_request import (
     KINDS, MAX_DIMS, MAX_SOURCES, NAME_MAX, POOL_OPS, REDUCE_OPS,
     DataViewError, Offer, SourceSpec,
@@ -178,7 +181,6 @@ def apply(tensor, program: Program):
     payload tensor: (H, W) for a heatmap, (H, W, C) for an image, (N, D) for
     points, any shape for a histogram. Raises DataViewError when the tensor
     does not have the source's shape."""
-    from ._convert import _as_tensor
     return _apply(_as_tensor(tensor), program)
 
 
@@ -344,14 +346,13 @@ def _segments(count: int, size: int, device):
     return make() if _device.uses_stream(device) else _cached(("segments", count, size, device), make)
 
 
-def take_rows(t, program: Program, *, stream=False):
+def take_rows(t, program: Program):
     """The values of a per-point tensor ``t`` ((n,) labels, aligned with the
     kept dim of a points data view) that the payload's points carry: the
     dim's range, then the same stride sample. On t's device."""
-    from ._convert import _as_tensor
     if program.row_size is None:
         raise DataViewError("take_rows() needs a points data view")
-    x = _as_tensor(t, stream=stream).reshape(-1)
+    x = _as_tensor(t).reshape(-1)
     if x.shape[0] != program.row_size:
         raise DataViewError(f"{x.shape[0]} values for a point dim of {program.row_size}")
     if program.row_slice is not None:
@@ -386,46 +387,28 @@ def _detached(t):
     return t.detach() if getattr(t, "requires_grad", False) else t
 
 
-def _source_metadata(value):
-    """A tensor with the shape and dtype that route conversion supplies."""
-    import torch
-    from ._convert import _as_tensor
-    if isinstance(value, torch.Tensor) and _device.tensor(value).capabilities.stream_ordered:
-        # Complex magnitudes have the corresponding real dtype.
-        return value.real if value.is_complex() else value
-    return _as_tensor(value)
-
-
 _UNREAD = object()
 
 
 class DataCall:
-    """One source observation and its route-specific tensor representations."""
-    __slots__ = ("entry", "source", "x", "opts", "_raw", "_stream", "_labels")
+    """One source observation and the tensor that each route reads."""
+    __slots__ = ("entry", "source", "x", "opts", "_raw", "_labels")
 
     def __init__(self, entry, source: str, x, opts: dict):
         self.entry, self.source, self.opts = entry, source, opts
         self._raw = _UNREAD if x is None else _detached(x)
-        self.x, self._stream, self._labels = _UNREAD, _UNREAD, _UNREAD
+        self.x, self._labels = _UNREAD, _UNREAD
 
     def original(self):
         if self._raw is _UNREAD:
             src = self.entry.sources.get(self.source)
             self._raw = None if src is None else _detached(src.fetch())
             if self._raw is not None:
-                meta = _source_metadata(self._raw)
-                REGISTRY._observe(self.entry.kind, src, meta)
-                if not _device.uses_stream(meta.device):
-                    self.x = meta
+                self.x = _as_tensor(self._raw)
+                REGISTRY._observe(self.entry.kind, src, self.x)
         return self._raw
 
-    def tensor(self, *, stream=False):
-        from ._convert import _as_tensor
-        if stream:
-            if self._stream is _UNREAD:
-                raw = self.original()
-                self._stream = None if raw is None else _as_tensor(raw, stream=True)
-            return self._stream
+    def tensor(self):
         if self.x is _UNREAD:
             raw = self.original()
             if self.x is _UNREAD:
@@ -443,42 +426,35 @@ class DVWrite:
     """The ``write`` of a data view's snapshot plan. It computes the payload on
     the device only when a route writes a slot; the network route finds the
     view call here (``call``) and computes each subscription's data view."""
-    __slots__ = ("call", "program", "stream")
+    __slots__ = ("call", "program")
 
-    def __init__(self, call: DataCall, program, stream=False):
-        self.call, self.program, self.stream = call, program, stream
+    def __init__(self, call: DataCall, program):
+        self.call, self.program = call, program
 
     def __call__(self, slot) -> None:
         p = self.program
-        y, pre = _apply(self.call.tensor(stream=self.stream), p, pre=True)
-        plan = payload_plan(p, y, self.call, stream=self.stream)
-        if self.stream:
+        y, pre = _apply(self.call.tensor(), p, pre=True)
+        plan = payload_plan(p, y, self.call)
+        if slot.stream_inputs is not None:
             slot.stream_inputs.extend((pre, plan))
         finish(slot, p, pre, plan)
 
 
-def payload_plan(p: Program, y, call: DataCall, *, stream=False):
+def payload_plan(p: Program, y, call: DataCall):
     """The caliper._convert plan that writes payload ``y`` of data view ``p``."""
-    from ._convert import _image_plan, plan_histogram, plan_points, plan_show
     o = call.opts
     if p.kind == "heatmap":
-        return plan_show(y, o.get("cmap", 0), o.get("vmin"), o.get("vmax"), o.get("raw", False), stream=stream)
+        return plan_show(y, o.get("cmap", 0), o.get("vmin"), o.get("vmax"), o.get("raw", False))
     if p.kind == "image":
         return _image_plan(y, o.get("raw", False))
     if p.kind == "points":
-        import torch
-
         lab = call.labels()
         if lab is not None:
             # Check the original tensor device before take_rows converts or copies labels.
-            source_device = call.original().device if stream else o.get("source_device")
-            if (source_device is not None and isinstance(lab, torch.Tensor)
-                    and not _device.of(lab.device).host and lab.device != source_device):
-                raise ValueError(f"points: labels on {lab.device} but points on {source_device}")
-            lab = take_rows(lab, p, stream=stream)
-        return plan_points(y, lab, o.get("classes"), o.get("cmap", 0), o.get("vmin"), o.get("vmax"),
-                           stream=stream)
-    return plan_histogram(y, int(o.get("bins", 64)), stream=stream)
+            check_labels_device(lab, o.get("source_device") or _given_on(call.original()))
+            lab = take_rows(lab, p)
+        return plan_points(y, lab, o.get("classes"), o.get("cmap", 0), o.get("vmin"), o.get("vmax"))
+    return plan_histogram(y, int(o.get("bins", 64)))
 
 
 def finish(slot, p: Program, pre, plan) -> None:
@@ -495,18 +471,17 @@ def finish(slot, p: Program, pre, plan) -> None:
     slot.data_view, slot.axes, slot.tile = p.resolved, p.axes, p.tile
 
 
-def lazy_plan(call: DataCall, p: Program, *, stream=False):
+def lazy_plan(call: DataCall, p: Program):
     """The snapshot plan of the view's default data view ``p`` for the routes
     that draw it (window, session): the layout of the caliper._convert plan the
     payload will have, with a write that computes it. Building it queues
     nothing on the device."""
     import torch
-    from ._convert import Plan, _range_flags
     from ._ring import (FLAG_AUTO_VMAX, FLAG_AUTO_VMIN, FLAG_RAW, KIND_HEATMAP, KIND_HISTOGRAM,
                         KIND_IMAGE, KIND_POINTS, STATS_FLOATS)
-    x, o = call.tensor(stream=stream), call.opts
+    x, o = call.tensor(), call.opts
     dev = x.device
-    write = DVWrite(call, p, stream)
+    write = DVWrite(call, p)
     raw = FLAG_RAW if o.get("raw") else 0
     if p.kind == "heatmap":
         flags, lo, hi = _range_flags(o.get("vmin"), o.get("vmax"))
@@ -545,7 +520,6 @@ def lazy_plan(call: DataCall, p: Program, *, stream=False):
 def net_plan(call: DataCall):
     """A plan that only carries ``call`` to the network route (a source that
     only a subscription selects): no layout, no device work."""
-    from ._convert import Plan
     kind = KINDS[call.entry.kind]
     return Plan(kind, (), None, None, (kind, "dv-net"), DVWrite(call, None))
 
@@ -761,7 +735,7 @@ class Registry:
             src.live = callable(v)
             t = src.fetch()
             if t is not None:
-                self._observe(kind, src, _source_metadata(t))
+                self._observe(kind, src, _as_tensor(t))
             out.append(src)
         return self.register(name, kind, out, default=default, rate=rate, options=options)
 
@@ -771,8 +745,7 @@ class Registry:
         the default or the kind change. Returns (entry, value as a detached
         torch tensor)."""
         import torch
-        x = _source_metadata(value)
-        original = value if _device.tensor(x).capabilities.stream_ordered else x
+        x = _as_tensor(value)
         if call == "show":
             n = x.ndim if dims is None else len(dims)
             kind = "heatmap" if n == x.ndim else "image"
@@ -781,7 +754,7 @@ class Registry:
         e = self._views.get(name)
         if e is not None and e.call is not None and e.kind == kind and e.call[0] == dims \
                 and (e.call[1] is data_view or e.call[1] == data_view):
-            return e, original
+            return e, x
         u8 = x.dtype == torch.uint8
         sizes = dim_sizes(kind, x.shape, u8)
         if sizes is None:
@@ -791,7 +764,7 @@ class Registry:
                              f"{tuple(x.shape)}; {kind} needs {want}")
         d = _auto_dims(len(sizes)) if dims is None else _check_dims(dims, len(sizes))
         src = Source(name, d, sizes, dtype_name(x.dtype))
-        return self.register(name, kind, [src], default=data_view, call=(dims, data_view)), original
+        return self.register(name, kind, [src], default=data_view, call=(dims, data_view)), x
 
     def remove(self, name, entry=None) -> bool:
         """Drop view ``name`` (only if it is still ``entry``, when given)."""
@@ -984,16 +957,16 @@ class Registry:
             c = entry.cache = (key, rv, compile_view(Offer(entry.kind, specs), rv))
         return c[2]
 
-    def default_plan(self, call: DataCall, *, stream=False):
+    def default_plan(self, call: DataCall):
         """The lazy snapshot plan of the view's default data view for ``call``
         (see :func:`lazy_plan`), or None when there is no tensor."""
         if call.source != call.entry.state[2]:
             return None
-        x = call.tensor(stream=stream)
+        x = call.tensor()
         if x is None:
             return None
         p = self.default_program(call.entry, x)
-        return None if p is None else lazy_plan(call, p, stream=stream)
+        return None if p is None else lazy_plan(call, p)
 
     def prepare(self, entry: _Entry, tensor=None):
         """Apply the view's default data view to its selected source: ``tensor``
@@ -1006,7 +979,6 @@ class Registry:
             tensor = src.fetch()
             if tensor is None:
                 return None, None
-        from ._convert import _as_tensor
         x = _as_tensor(tensor)
         p = self.default_program(entry, x)
         return (None, None) if p is None else (_apply(x, p), p)

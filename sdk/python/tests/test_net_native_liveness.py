@@ -372,3 +372,68 @@ if __name__ == "__main__" and sys.argv[1:] == ["--gil-probe"]:
     asyncio.run(gil_probe_hub())
 elif __name__ == "__main__" and sys.argv[1:2] == ["--gil-probe-viewer"]:
     asyncio.run(gil_probe_viewer(sys.argv[2]))
+
+
+@pytest.mark.parametrize("order", ["allowed", "refused", "refused-later"])
+def test_the_control_setting_of_serve_counts_on_the_hub_link(monkeypatch, order):
+    """A hub forwards a parameter change and a GPU program with a wrong checksum. ``caliper.serve(control=False)``
+    answers both with forbidden, also when the connection to the hub was open before."""
+    import caliper
+    from caliper import _net_programs
+
+    monkeypatch.setenv("CALIPER_NETIO", "1")
+    owner = _controls.Controls()
+    monkeypatch.setattr(_controls, "CONTROLS", owner)
+    monkeypatch.setattr(caliper, "_CTL", owner)
+    monkeypatch.setattr(_net_programs, "_watches", 0)
+    lr = caliper.param("lr", 0.1)
+    declaration = {"inputs": [{"var": "w", "source": "live:w"}], "output": {"kind": "pixels", "width": 8, "height": 8}}
+    ok, forbidden = ("ok", w.ERR_BAD_REQUEST), (w.ERR_FORBIDDEN, w.ERR_FORBIDDEN)
+
+    async def ask(ws, rid, value):
+        await ws.send(w.encode(w.Control(rid, w.OP_SET, name="lr", value=value)))
+        reply = await receive(ws, w.ControlReply, lambda m: m.request_id == rid)
+        await ws.send(w.encode(w.Program(rid + 1, w.PROGRAM_SET, "p", declaration, "@compute fn main() {}", "0" * 64)))
+        error = await receive(ws, w.Error, lambda m: m.request_id == rid + 1)
+        return (reply.error["code"] if reply.error else reply.status, error.code)
+
+    async def check():
+        done = asyncio.get_running_loop().create_future()
+
+        async def hub(ws):
+            try:
+                hello = w.decode(await ws.recv())
+                assert w.CAP_PROGRAMS in hello.capabilities
+                await ws.send(w.encode(w.Welcome("hub", [*CAPS, w.CAP_PROGRAMS, w.CAP_SESSION_CONTROL], session=IDENTITY,
+                                                 control=True)))
+                first = await receive(ws, w.Controls)
+                assert first.control is (False if order == "refused" else None)
+                assert await ask(ws, 1, 0.5) == (forbidden if order == "refused" else ok)
+                assert lr.value == (0.1 if order == "refused" else 0.5)
+                if order == "refused-later":
+                    await asyncio.to_thread(caliper.serve, control=False)
+                    await receive(ws, w.Controls, lambda m: m.control is False)
+                    assert await ask(ws, 3, 0.7) == forbidden
+                    assert lr.value == 0.5
+                done.set_result(None)
+                await receive(ws, w.Bye)
+            except Exception as exc:
+                if done.done():
+                    raise
+                done.set_exception(exc)
+
+        async with serve(hub, "127.0.0.1", 0, ping_interval=None, open_timeout=None) as server:
+            if order != "refused-later":
+                caliper.serve(control=order == "allowed")
+            url = f"ws://127.0.0.1:{server.sockets[0].getsockname()[1]}{w.PATH}?{w.TOKEN_PARAM}=token-of-a-control-hub"
+            caliper.connect(url)
+            try:
+                await done
+            finally:
+                await asyncio.to_thread(caliper.close)
+
+    _net_programs.enable()
+    try:
+        asyncio.run(check())
+    finally:
+        _net_programs.disable()

@@ -24,7 +24,7 @@ from pathlib import Path
 
 import numpy as np
 import pytest
-from _platform import records
+from _platform import posix_processes, records
 import torch
 import torch.nn.functional as F
 
@@ -1318,19 +1318,497 @@ def test_event_queue_is_bounded(server, viewer_closed):
     assert len(evs) == w.MAX_QUEUED_EVENTS and evs[-1]["detail"] == {"step": w.MAX_QUEUED_EVENTS + 49}
 
 
+class _EventArrival:
+    """Wait for event markers after the producer queues them."""
+
+    def __init__(self, server):
+        self._lock = threading.Lock()
+        self._seen: set[tuple[str, int]] = set()
+        self._waiting: dict[tuple[str, int], tuple[asyncio.AbstractEventLoop, asyncio.Event]] = {}
+        self._server = server
+        server.on_event(self._record)
+
+    def _record(self, ev: dict) -> None:
+        detail = ev["detail"]
+        key = (detail["who"], detail["step"])
+        with self._lock:
+            self._seen.add(key)
+            waiter = self._waiting.pop(key, None)
+        if waiter is not None:
+            loop, ready = waiter
+            loop.call_soon_threadsafe(ready.set)
+
+    async def wait(self, who: str, step: int) -> None:
+        key = (who, step)
+        ready = asyncio.Event()
+        loop = asyncio.get_running_loop()
+        with self._lock:
+            if key in self._seen:
+                return
+            self._waiting[key] = (loop, ready)
+        await ready.wait()
+
+    def close(self) -> None:
+        self._server.remove_event_handler(self._record)
+
+
+async def _send_events(client: Client, arrival: _EventArrival, who: str, start: int, stop: int) -> None:
+    chunk = w.MAX_QUEUED_EVENTS // 2
+    for begin in range(start, stop, chunk):
+        end = min(begin + chunk, stop)
+        for step in range(begin, end):
+            await client.send(w.Event("v", "hover", {"who": who, "step": step}))
+        await arrival.wait(who, end - 1)
+
+
+@pytest.mark.parametrize("quiet_count, busy_count", [
+    (2, w.MAX_QUEUED_EVENTS - 1),
+    (1, w.MAX_QUEUED_EVENTS),
+    (1, w.MAX_QUEUED_EVENTS + 1),
+])
+def test_event_limit_per_connection(server, quiet_count, busy_count):
+    arrival = _EventArrival(server)
+
+    async def go():
+        async with Client(server) as quiet, Client(server) as busy:
+            await quiet.expect(w.Views)
+            await busy.expect(w.Views)
+            await _send_events(quiet, arrival, "quiet", 0, quiet_count)
+            await _send_events(busy, arrival, "busy", 0, busy_count)
+            evs = server.events()
+            quiet_evs = [e for e in evs if e["detail"]["who"] == "quiet"]
+            busy_evs = [e for e in evs if e["detail"]["who"] == "busy"]
+            assert [e["detail"]["step"] for e in quiet_evs] == list(range(quiet_count))
+            busy_kept = min(busy_count, w.MAX_QUEUED_EVENTS)
+            assert [e["detail"]["step"] for e in busy_evs] == list(range(busy_count - busy_kept, busy_count))
+            assert len({e["connection"] for e in quiet_evs}) == 1
+            assert len({e["connection"] for e in busy_evs}) == 1
+            assert quiet_evs[0]["connection"] != busy_evs[0]["connection"]
+            assert server.events() == []
+    try:
+        run(go())
+    finally:
+        arrival.close()
+
+
+def test_events_keep_arrival_order_across_connections(server):
+    arrival = _EventArrival(server)
+
+    async def go():
+        async with Client(server) as a, Client(server) as b:
+            await a.expect(w.Views)
+            await b.expect(w.Views)
+            interleaved = [("a", 0), ("b", 0), ("a", 1), ("b", 1), ("a", 2), ("b", 2)]
+            for who, step in interleaved:
+                client = a if who == "a" else b
+                await client.send(w.Event("v", "hover", {"who": who, "step": step}))
+                await arrival.wait(who, step)
+            first = server.events()
+            assert [(e["detail"]["who"], e["detail"]["step"]) for e in first] == interleaved
+
+            await a.send(w.Event("v", "hover", {"who": "a", "step": 10}))
+            await arrival.wait("a", 10)
+            await b.send(w.Event("v", "hover", {"who": "b", "step": 10}))
+            await arrival.wait("b", 10)
+            await a.send(w.Event("v", "hover", {"who": "a", "step": 11}))
+            await arrival.wait("a", 11)
+            await _send_events(b, arrival, "b", 11, 11 + w.MAX_QUEUED_EVENTS)
+            await a.send(w.Event("v", "hover", {"who": "a", "step": 12}))
+            await arrival.wait("a", 12)
+            second = server.events()
+            expected = (
+                [("a", 10), ("a", 11)]
+                + [("b", i) for i in range(11, 11 + w.MAX_QUEUED_EVENTS)]
+                + [("a", 12)]
+            )
+            assert [(e["detail"]["who"], e["detail"]["step"]) for e in second] == expected
+    try:
+        run(go())
+    finally:
+        arrival.close()
+
+
+def test_closed_connection_events_stay_until_read(server, monkeypatch):
+    arrival = _EventArrival(server)
+
+    async def go():
+        loop = asyncio.get_running_loop()
+        a_closed = asyncio.Event()
+        orig_close = _net.Link.close
+
+        def record_close(link):
+            orig_close(link)
+            if link.p is server.producer:
+                loop.call_soon_threadsafe(a_closed.set)
+
+        monkeypatch.setattr(_net.Link, "close", record_close)
+        async with Client(server) as b:
+            await b.expect(w.Views)
+            async with Client(server) as a:
+                await a.expect(w.Views)
+                await _send_events(a, arrival, "a", 0, 2)
+            await a_closed.wait()
+            assert len(server.producer.links) == 1
+            await _send_events(b, arrival, "b", 0, w.MAX_QUEUED_EVENTS + 1)
+            evs = server.events()
+            expected = [("a", 0), ("a", 1)] + [("b", i) for i in range(1, w.MAX_QUEUED_EVENTS + 1)]
+            assert [(e["detail"]["who"], e["detail"]["step"]) for e in evs] == expected
+            assert server.events() == []
+            assert not server.producer.events
+    try:
+        run(go())
+    finally:
+        arrival.close()
+
+
+class _CloseCounter:
+    """Wait for producer connections to finish closing."""
+
+    def __init__(self, server, monkeypatch):
+        self._lock = threading.Lock()
+        self._closed = 0
+        self._waiters: list[tuple[int, asyncio.AbstractEventLoop, asyncio.Event]] = []
+        orig_close = _net.Link.close
+
+        def record_close(link):
+            orig_close(link)
+            if link.p is not server.producer:
+                return
+            with self._lock:
+                self._closed += 1
+                ready = [waiter for waiter in self._waiters if self._closed >= waiter[0]]
+                self._waiters = [waiter for waiter in self._waiters if self._closed < waiter[0]]
+            for _, loop, ev in ready:
+                loop.call_soon_threadsafe(ev.set)
+
+        monkeypatch.setattr(_net.Link, "close", record_close)
+
+    async def wait(self, count: int) -> None:
+        ready = asyncio.Event()
+        loop = asyncio.get_running_loop()
+        with self._lock:
+            if self._closed >= count:
+                return
+            self._waiters.append((count, loop, ready))
+        await ready.wait()
+
+
+def test_closed_connection_events_capped_at_one_queue(server, monkeypatch):
+    arrival = _EventArrival(server)
+    closes = _CloseCounter(server, monkeypatch)
+    limit = w.MAX_QUEUED_EVENTS
+
+    async def go():
+        per_conn = limit // 4
+        conn_count = 8
+        sent = []
+        for idx in range(conn_count):
+            who = f"c{idx}"
+            async with Client(server) as client:
+                await client.expect(w.Views)
+                await _send_events(client, arrival, who, 0, per_conn)
+            await closes.wait(idx + 1)
+            sent.extend((who, step) for step in range(per_conn))
+        assert not server.producer.links
+        evs = server.events()
+        assert len(evs) == limit
+        assert [(e["detail"]["who"], e["detail"]["step"]) for e in evs] == sent[-limit:]
+        assert server.events() == []
+        assert not server.producer.events
+
+        # Out-of-arrival-order close still drops the oldest events by arrival order.
+        batch = (limit * 3) // 8
+        async with Client(server) as early:
+            await early.expect(w.Views)
+            async with Client(server) as late:
+                await late.expect(w.Views)
+                await _send_events(early, arrival, "early", 0, batch)
+                await _send_events(late, arrival, "late", 0, batch)
+                await _send_events(early, arrival, "early", batch, 2 * batch)
+                await _send_events(late, arrival, "late", batch, 2 * batch)
+            await closes.wait(conn_count + 1)
+        await closes.wait(conn_count + 2)
+        assert not server.producer.links
+        out_of_order = (
+            [("early", step) for step in range(batch)]
+            + [("late", step) for step in range(batch)]
+            + [("early", step) for step in range(batch, 2 * batch)]
+            + [("late", step) for step in range(batch, 2 * batch)]
+        )
+        evs = server.events()
+        assert len(evs) == limit
+        assert [(e["detail"]["who"], e["detail"]["step"]) for e in evs] == out_of_order[-limit:]
+        assert server.events() == []
+        assert not server.producer.events
+    try:
+        run(go())
+    finally:
+        arrival.close()
+
+
+def test_closed_connection_events_interleave_with_open_connections(server, monkeypatch):
+    arrival = _EventArrival(server)
+    closes = _CloseCounter(server, monkeypatch)
+    limit = w.MAX_QUEUED_EVENTS
+
+    async def go():
+        c1_count = (limit * 3) // 4
+        c2_count = limit // 2
+        async with Client(server) as open_c:
+            await open_c.expect(w.Views)
+            await open_c.send(w.Event("v", "hover", {"who": "open", "step": 0}))
+            await arrival.wait("open", 0)
+
+            async with Client(server) as c1:
+                await c1.expect(w.Views)
+                await _send_events(c1, arrival, "c1", 0, c1_count)
+            await closes.wait(count=1)
+
+            await open_c.send(w.Event("v", "hover", {"who": "open", "step": 1}))
+            await arrival.wait("open", 1)
+
+            async with Client(server) as c2:
+                await c2.expect(w.Views)
+                await _send_events(c2, arrival, "c2", 0, c2_count)
+            await closes.wait(count=2)
+
+            await open_c.send(w.Event("v", "hover", {"who": "open", "step": 2}))
+            await arrival.wait("open", 2)
+
+            assert len(server.producer.links) == 1
+            evs = server.events()
+            dropped = c1_count + c2_count - limit
+            expected = (
+                [("open", 0)]
+                + [("c1", step) for step in range(dropped, c1_count)]
+                + [("open", 1)]
+                + [("c2", step) for step in range(c2_count)]
+                + [("open", 2)]
+            )
+            assert [(e["detail"]["who"], e["detail"]["step"]) for e in evs] == expected
+            assert server.events() == []
+        await closes.wait(count=3)
+        assert not server.producer.links
+        assert not server.producer.events
+    try:
+        run(go())
+    finally:
+        arrival.close()
+
+
+def test_close_waits_for_event_handler_in_progress_and_skips_queued_work(server, mode):
+    inside = threading.Event()
+    release = threading.Event()
+    finished = threading.Event()
+    in_complete = threading.Event()
+    seen_first, seen_second = [], []
+
+    @server.on_event
+    def first(ev):
+        seen_first.append(ev["detail"]["step"])
+        inside.set()
+        release.wait()
+        finished.set()
+
+    @server.on_event
+    def second(ev):
+        seen_second.append(ev["detail"]["step"])
+
+    orig_complete = server._complete_end
+
+    def hooked_complete():
+        in_complete.set()
+        orig_complete()
+
+    server._complete_end = hooked_complete
+
+    async def send_two():
+        async with Client(server) as c:
+            await c.expect(w.Views)
+            await c.send(w.Event("v", "hover", {"step": 0}))
+            await c.send(w.Event("v", "hover", {"step": 1}))
+            await c.send(w.Ping(1))
+            await c.expect(w.Pong)
+
+    run(send_two())
+    inside.wait()
+
+    finished_before_close = []
+
+    def run_close():
+        server.close()
+        finished_before_close.append(finished.is_set())
+
+    closer = threading.Thread(target=run_close)
+    try:
+        closer.start()
+        in_complete.wait()
+    finally:
+        release.set()
+        closer.join()
+    assert finished_before_close == [True]
+    assert seen_first == [0]
+    assert seen_second == []
+    thread = server._events_thread
+    assert thread is not None and not thread.is_alive()
+    server.on_event(lambda ev: None)
+    assert server._events_thread is thread and not thread.is_alive()
+
+    fresh = caliper.serve(port=0)
+    fresh.close()
+    fresh.on_event(lambda ev: None)
+    assert fresh._events_thread is None
+
+
+def test_event_handler_calling_close_does_not_deadlock(server):
+    closed_from_handler = threading.Event()
+
+    @server.on_event
+    def close_on_event(ev):
+        server.close()
+        closed_from_handler.set()
+
+    server.producer.event(types.SimpleNamespace(id=1), w.Event("v", "hover", {"step": 0}))
+    closed_from_handler.wait()
+    server._ended.wait()
+    server._thread.join()
+    assert server.closed
+    assert server._events_thread is not None and not server._events_thread.is_alive()
+
+
+# Two events queue on caliper.events with two handlers. The first handler runs a CPU tensor matmul
+# while interpreter exit starts. Neither the second handler nor the queued event may start after
+# close begins.
+EXIT_DURING_EVENTS = r"""
+import atexit, contextlib, io, os, signal, sys, threading
+from types import SimpleNamespace
+
+inside, closing, in_op = threading.Event(), threading.Event(), threading.Event()
+waiting, signalled = threading.Event(), threading.Event()
+started, complete = [], []
+
+@atexit.register                                    # before the import, thus after the hooks of caliper
+def threads():
+    left = [t.name for t in threading.enumerate() if t.name in ("caliper.net", "caliper.events")]
+    os.write(1, b"threads left: %d\n" % len(left))
+    if left:
+        closing.set()
+        in_op.wait()
+
+import torch, caliper
+from caliper import _wire
+
+torch.set_num_threads(1)
+a = torch.ones((1536, 1536), dtype=torch.float32)
+b = torch.ones((1536, 1536), dtype=torch.float32)
+expect_native, stop_script, stop_close, stop_wait = sys.argv[1:]
+with contextlib.redirect_stdout(io.StringIO()):     # the link has a token
+    server = caliper.serve()
+assert (type(server).__name__ == "NativeServer") == (expect_native == "1")
+
+def stop(name):
+    if name:
+        os.kill(os.getpid(), getattr(signal, name))
+
+def first(ev):
+    started.append(("first", ev["detail"]["step"]))
+    inside.set()
+    closing.wait()
+    in_op.set()
+    out = torch.matmul(a, b)                        # releases and reacquires the GIL in C++
+    complete.append(float(out[0, 0]))
+
+def second(ev):
+    started.append(("second", ev["detail"]["step"]))
+
+server.on_event(first)
+server.on_event(second)
+
+def complete_end(first_fn=server._complete_end):
+    if stop_close:
+        waiting.wait()
+    if not stop_wait:
+        closing.set()
+        in_op.wait()
+    stop(stop_close)
+    signalled.set()
+    first_fn()
+
+def ended(wait=server._ended.wait):
+    waiting.set()
+    if stop_wait and not closing.is_set():
+        # A signal can reach a worker and leave the main thread asleep. Wake it after the signal
+        # even if Python has not yet raised KeyboardInterrupt and entered this wait again.
+        signalled.wait()
+        closing.set()
+        in_op.wait()
+        stop(stop_wait)
+    wait()
+
+class Last:
+    # Python deletes this object after its exit began. A thread that wants the GIL then ends. On
+    # Linux it ends inside a C++ destructor, and that ends the process.
+    def __del__(self, os=os, sys=sys, started=started, complete=complete, lock=threading.Lock()):
+        os.write(1, b"%d of %d events complete\n" % (len(complete), len(started)))
+        if len(complete) < len(started) and sys.platform == "linux":
+            lock.acquire(); lock.acquire()
+
+server._complete_end, server._ended.wait = complete_end, ended
+caliper.last = Last()
+link = SimpleNamespace(id=1)
+server.producer.event(link, _wire.Event("v", "hover", {"step": 0}))
+server.producer.event(link, _wire.Event("v", "hover", {"step": 1}))
+inside.wait()
+stop(stop_script)
+"""
+
+
+@pytest.mark.parametrize("stops, status", [
+    (("", "", ""), 0),
+    (("SIGTERM", "SIGTERM", ""), 128 + signal.SIGTERM),
+    (("SIGTERM", "SIGINT", ""), 128 + signal.SIGTERM),
+    (("", "SIGINT", "SIGINT"), 0),                  # Python: the script itself had ended
+    (("SIGINT", "SIGINT", "SIGINT"), -signal.SIGINT),
+], ids=["end", "SIGTERM twice", "SIGTERM and SIGINT", "SIGINT twice after the end", "SIGINT three times"])
+def test_the_end_of_a_script_waits_for_events_in_progress(mode, tmp_path, stops, status):
+    if any(stops) and not posix_processes:
+        pytest.skip("POSIX process signals")
+    env = {
+        **os.environ,
+        "CALIPER_DATA_DIR": str(tmp_path),
+        "CALIPER_TEST_RUN": "1",
+        "OMP_NUM_THREADS": "1",
+        "PYTHONPATH": str(PKG.parent),
+    }
+    out = subprocess.run(
+        [sys.executable, "-c", EXIT_DURING_EVENTS, "1" if mode == "native" else "0", *stops],
+        text=True, capture_output=True, env=env,
+    )
+    assert "terminate called" not in out.stderr
+    assert out.stdout == "threads left: 0\n1 of 1 events complete\n", out.stderr
+    assert out.returncode == status, out.stderr
+    assert ("KeyboardInterrupt" in out.stderr) == ("SIGINT" in stops), out.stderr
+
+
 # ---------------------------------------------------------------------------
 # shutdown
 # ---------------------------------------------------------------------------
-@pytest.mark.skipif(os.name != "posix", reason="POSIX process signals")
+@pytest.mark.skipif(not posix_processes, reason="POSIX process signals")
 @pytest.mark.parametrize("end, reason", [
     ("sigterm", w.BYE_CANCELLED), ("exception", w.BYE_ERROR), ("exit", w.BYE_NORMAL),
 ])
 def test_interpreter_ends_the_stream(mode, tmp_path, end, reason):
     code = """
-import caliper, contextlib, sys
+import caliper, contextlib, os, select, signal, sys
 with contextlib.redirect_stdout(sys.stderr):
     server = caliper.serve()
+# Python runs the handler of a signal between two bytecodes. A signal that arrives directly before a
+# read thus does not end that read. The signal also writes to this pipe, and that ends the wait below.
+woken, wake = os.pipe()
+os.set_blocking(wake, False)                        # set_wakeup_fd refuses a blocking descriptor
+signal.set_wakeup_fd(wake)
 print(server.port, server.token, flush=True)
+select.select([sys.stdin, woken], [], [])
 if sys.stdin.readline().strip() == "exception":
     raise RuntimeError("producer failed")
 """
@@ -1355,7 +1833,7 @@ if sys.stdin.readline().strip() == "exception":
     assert not list((tmp_path / "streams").glob("*.json"))
 
 
-@pytest.mark.skipif(os.name != "posix", reason="POSIX process signals")
+@pytest.mark.skipif(not posix_processes, reason="POSIX process signals")
 def test_a_script_keeps_its_own_sigterm_handler(mode):
     previous = signal.signal(signal.SIGTERM, signal.SIG_IGN)
     try:
@@ -2139,7 +2617,7 @@ def test_connect_finds_the_hub(hub, monkeypatch, tmp_path):
     hub.wait_for(lambda m: isinstance(m, w.Views))
     assert conn.connected
     monkeypatch.setenv("CALIPER_HUB_FILE", str(tmp_path / "missing.json"))
-    with pytest.raises(RuntimeError, match="no hub runs"):
+    with pytest.raises(RuntimeError, match="no file exists at the path of the hub file"):
         _net.hub_stream_url()
     with pytest.raises(ValueError):
         _net.hub_stream_url("ws://example.com:7340/v3/stream?token=abc")
@@ -3355,23 +3833,96 @@ def test_native_listen_after_close_fails_at_once():
     assert out == ["listen: the server is closed"]
 
 
-def test_the_python_sender_counts_its_time_for_the_cadence(monkeypatch):
-    # The shared cadence counts the sender thread's time between two passes as part of a pass
-    # (ring.publish_s); the Python sender adds its pump's thread time as the native one does.
-    from caliper._net_ring import NetRing
-    ring = NetRing()
-    calls = []
+@pytest.mark.parametrize("native", [False, True])
+def test_the_sender_time_of_a_pass_is_only_that_of_the_work_which_the_pass_gave(monkeypatch, request, native):
+    # Each read of this thread clock is one second later than the last one, thus each item that
+    # counts for the shared cadence adds one second to ring.publish_s.
+    from caliper import _net_controls, _net_native, _net_scene, _scene
+    from caliper._convert import plan_show
+    clock = iter(range(1000))
+    monkeypatch.setattr(time, "thread_time", lambda: next(clock))
+    ring = _net._DeliveryRing(None, wake=lambda: None)
+    request.addfinalizer(ring.close)        # else the shared cadence gates the passes of later tests for its views
+    transport = _net.NetTransport()
+    if native:
+        nio = types.SimpleNamespace(
+            _copy_snapshot=lambda *a: object(), _publish_snapshot=lambda *a: True, series_append=lambda *a: None,
+            series_drop=lambda *a: None, set_views=lambda *a: None, sub_open=lambda *a: True,
+            queued=lambda conn: 0, send=lambda *a: True)
+        producer = _net_native._NativeProducer(ring, {"id": "test-session"}, transport, nio)
+        link = _net_native._NativeLink(producer, 1)
+    else:
+        producer = _net._Producer(ring, {"id": "test-session"}, transport)
+        link = _net.Link(producer)
+    transport.producer = producer
+    link.caps = frozenset((w.CAP_RESOURCES, w.CAP_PROGRAMS, w.CAP_SCENES, w.CAP_SCENE_PIECES))
+    link.attached = True
+    producer.links.add(link)
 
-    def pump_once():
-        calls.append(1)
-        if len(calls) > 1:
-            raise asyncio.CancelledError
-        return True
+    def counted(work, step=None):
+        """The seconds that count for ``work``, in the pass of ``step`` or outside a pass."""
+        before = ring.publish_s
+        if step is not None:
+            ring.open_pass(step)
+        work()
+        if step is not None:
+            ring.close_pass(step, time.perf_counter())
+        while producer.pump_once():
+            pass
+        return ring.publish_s - before
 
-    # Supply the thread clock at the start and end of the first pass and the start of the next.
-    monkeypatch.setattr(time, "thread_time", iter([0, 1, 1]).__next__)
-    srv = types.SimpleNamespace(producer=types.SimpleNamespace(pump_once=pump_once), ring=ring,
-                                counters={"pump_errors": 0}, _ending=threading.Event())
-    with pytest.raises(asyncio.CancelledError):
-        asyncio.run(_net.NetServer._pump(srv))
-    assert ring.publish_s == 1 and srv.counters["pump_errors"] == 0
+    image = torch.ones(4, 4)
+
+    def show():
+        return ring.take_call("w", plan_show(image, 0), time.perf_counter(), (image, 0))
+
+    def publish_now():
+        with ring.immediate_publish(step=1):
+            assert show()
+
+    show()                                                     # the offer of the view
+    link.subscribe(w.Subscribe(1, "w", 101))
+    assert counted(show, step=1) == 1
+    assert counted(publish_now) == 0
+    assert counted(publish_now, step=2) == 0                   # also while a pass is open
+
+    # The values of a series that a pass moves in one chunk count. A number of the script does not.
+    ring.tap("loss", torch.ones(1))
+    link.subscribe(w.Subscribe(2, "loss", 102))
+    ring.flush(timeout=0)
+    producer.pump_once()
+    assert counted(lambda: ring.tap("loss", torch.ones(1)), step=3) == 1
+    assert counted(lambda: ring.tap("loss", 0.5)) == 0
+
+    # A resource version of a piece is an output of a pass. The status of a program is not.
+    server = types.SimpleNamespace(ring=ring, producer=producer, closed=False)
+    port = _net_controls.ControlsPort(server, allow=True, native=native)
+    sent = []
+    monkeypatch.setattr(port, "_send", lambda target, frame: sent.append(frame))
+    monkeypatch.setattr(port, "_kick", lambda: None)
+    try:
+        for cap, seconds in ((w.CAP_RESOURCES, 1), (w.CAP_PROGRAMS, 0)):
+            before = ring.publish_s
+            port.post(link, b"frame", cap)
+            port.flush()
+            assert ring.publish_s - before == seconds
+        assert len(sent) == 2
+    finally:
+        port.detach()               # else its link stays a viewer of the programs of later tests
+
+    # A batch that a program logs counts. A call of the script follows its own rate.
+    route = _net_scene.route_of(ring)
+    monkeypatch.setattr(route, "_active_view_id", lambda name, locked=False: (True, None))
+    state = _scene.SceneState("s", "3d", "+y", None, 60.0)
+    monkeypatch.setitem(_scene.SCENES, "s", state)
+    link.scenes = _net_scene.LinkScenes()
+    link.scenes.subs[3] = _net_scene.SubQueue(3, "s", 0.0, piece_form=True)
+    route.subs["s"] = {(link, 3): link.scenes.subs[3]}
+
+    def log(by_pass):
+        batch = state.cameras["p"] = _scene.Batch("s", "p", w.PART_CAMERA, state.next_seq(), 0, False, {}, {},
+                                                  None, arrays={}, by_pass=by_pass)
+        route.queue(batch)
+    # The pump of the native sender also makes and sends the frame of the batch.
+    assert counted(lambda: log(True)) == (2 if native else 1)
+    assert counted(lambda: log(False)) == 0

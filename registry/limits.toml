@@ -1,4 +1,4 @@
-# Canonical registry of Caliper product limits.
+# Registry file of the Caliper product limits.
 # tools/registry/registry.py validates every entry, checks code copies, and generates
 # docs/reference/limits.md.
 
@@ -3295,6 +3295,17 @@ copies = [
     { file = "src/compute/programs/piece_reflection.cpp", pattern = 'kInterStageMax = (?P<value>\d+);' },
 ]
 
+[limit.wgsl_workgroup_bytes_max]
+summary = "Maximum bytes of `var<workgroup>` variables that one compute pass of a piece uses."
+source = "Matches WebGPU standard default maxComputeWorkgroupStorageSize of 16384."
+status = "active"
+class = "input_safety"
+value = 16384
+copies = [
+    { file = "src/compute/programs/piece_reflection.cpp", pattern = 'kWorkgroupBytesMax = (?P<value>\d+);' },
+    { file = "src/compute/producer/producer_runtime.inc", pattern = 'kPassWorkgroupBytesMax = (?P<value>\d+);' },
+]
+
 [limit.wgsl_stage_storage_buffers_max]
 summary = "Maximum storage buffers bound in a single WGSL shader stage."
 source = "Matches WebGPU standard default maxStorageBuffersPerShaderStage of 8."
@@ -3422,7 +3433,7 @@ copies = [
 
 [limit.piece_ui_plot_points_max]
 summary = "Maximum rows that one plot call copies from a bound source into native vectors, and maximum length of a state.set array, in a UI piece."
-source = "Guards a real failure: one plot call copies the rows of a bound source into native vectors outside the Luau heap (src/runtime/interface_engine/ui_vm_graphics.cpp), and state.set copies an array into native JSON (src/runtime/interface_engine/ui_vm.cpp); larger copies can exhaust the 2,048 MiB wasm32 heap. The value is carried over from an earlier calibration."
+source = "Guards a real failure: one plot call copies the rows of a bound source into native vectors outside the Luau heap (src/runtime/interface_engine/ui_plot_library.cpp), and state.set copies an array into native JSON (src/runtime/interface_engine/ui_state_library.cpp); larger copies can exhaust the 2,048 MiB wasm32 heap. The value is carried over from an earlier calibration."
 status = "active"
 class = "input_safety"
 value = 1048576
@@ -3433,7 +3444,7 @@ copies = [
 
 [limit.piece_ui_canvas_primitives_max]
 summary = "Maximum marks that one gesture scope retains in a frame, and maximum entries of a canvas region opts.marks array, in a UI piece."
-source = "Guards a real failure: retained marks live in native memory outside the Luau heap (src/runtime/interface_engine/ui_gestures.cpp, src/runtime/interface_engine/ui_vm_graphics.cpp). The value is carried over from an earlier calibration."
+source = "Guards a real failure: retained marks live in native memory outside the Luau heap (src/runtime/interface_engine/ui_gestures.cpp, src/runtime/interface_engine/ui_canvas_library.cpp). The value is carried over from an earlier calibration."
 status = "active"
 class = "input_safety"
 value = 200000
@@ -3503,7 +3514,7 @@ copies = [
 
 [limit.piece_ui_resource_elements_max]
 summary = "Maximum cumulative resource elements, pick keys, and gesture result coordinates exposed during one UI piece panel frame."
-source = "Guards a real failure: the runtime copies up to this many resource elements and cursor steps outside the Luau heap (src/runtime/blueprint_runtime/blueprint_runtime.cpp, src/runtime/interface_engine/ui_vm.cpp, web/wasm/src/web_interface_engine.cpp), and larger copies can exhaust the 2,048 MiB wasm32 heap. The value is carried over from an earlier calibration."
+source = "Guards a real failure: the runtime copies up to this many resource elements and cursor steps outside the Luau heap (src/runtime/blueprint_runtime/blueprint_runtime.cpp, src/runtime/interface_engine/ui_sources_library.cpp, web/wasm/src/web_interface_engine.cpp), and larger copies can exhaust the 2,048 MiB wasm32 heap. The value is carried over from an earlier calibration."
 status = "active"
 class = "input_safety"
 value = 131072
@@ -3523,7 +3534,7 @@ copies = [
 
 [limit.piece_ui_cmd_array_values_max]
 summary = "Maximum total numeric elements in flat array arguments passed to cmd.run during one UI panel frame."
-source = "Guards a real failure: cmd.run expands numeric array arguments into native JSON outside the Luau heap (src/runtime/interface_engine/ui_vm.cpp), and larger expansions can exhaust the 2,048 MiB wasm32 heap. The value is carried over from an earlier calibration."
+source = "Guards a real failure: cmd.run expands numeric array arguments into native JSON outside the Luau heap (src/runtime/interface_engine/ui_cmd_library.cpp), and larger expansions can exhaust the 2,048 MiB wasm32 heap. The value is carried over from an earlier calibration."
 status = "active"
 class = "input_safety"
 value = 262144
@@ -3563,7 +3574,7 @@ copies = [
 
 [limit.piece_ui_area_depth_max]
 summary = "Maximum nested ui.area regions permitted during one UI panel frame."
-source = "Equals kMaxLayoutDepth (32) in src/runtime/interface_engine/ui_vm_widgets.cpp. Each nested area is a nested lua_call, and Luau 0.748 limits nested C calls to LUAI_MAXCCALLS (200) in VM/include/luaconf.h."
+source = "Equals kMaxLayoutDepth (32) in src/runtime/interface_engine/ui_layout_scope.cpp. Each nested area is a nested lua_call, and Luau 0.748 limits nested C calls to LUAI_MAXCCALLS (200) in VM/include/luaconf.h."
 status = "active"
 class = "input_safety"
 value = 32
@@ -3603,12 +3614,12 @@ copies = [
 
 [limit.piece_ui_vector_batch_triangles_max]
 summary = "Maximum triangles submitted in one ImDrawList::PrimReserve call from a 2-D vector surface."
-source = "16,384 triangles (at most 49,152 vertices) in src/runtime/interface_engine/ui_vector.h stays safely below the 16-bit ImDrawIdx 65,535 ceiling while AllowVtxOffset splits batches."
+source = "16,384 triangles (at most 49,152 vertices) in src/runtime/interface_engine/ui_vector_batch.cpp stays safely below the 16-bit ImDrawIdx 65,535 ceiling while AllowVtxOffset splits batches."
 status = "active"
 class = "input_safety"
 value = 16384
 copies = [
-    { file = "src/runtime/interface_engine/ui_vector.h", pattern = 'kVectorBatchTrianglesMax = (?P<value>\d+);' },
+    { file = "src/runtime/interface_engine/ui_vector_batch.cpp", pattern = 'kVectorBatchTrianglesMax = (?P<value>\d+);' },
 ]
 
 [limit.line_diff_max_cells]
@@ -4963,22 +4974,22 @@ copies = [
 
 [limit.live_view_hover_budget]
 summary = "Maximum points tested directly per frame during live view hover hit-testing."
-source = "262,144-point scan budget in src/runtime/live/live_views_draw.cpp before strided sampling."
+source = "262,144-point scan budget in src/runtime/live/live_point_pick.cpp before strided sampling."
 status = "active"
 class = "tuning"
 value = 262144
 copies = [
-    { file = "src/runtime/live/live_views_draw.cpp", pattern = 'constexpr uint64_t kHoverBudget = 1u << 18;' },
+    { file = "src/runtime/live/live_point_pick.cpp", pattern = 'constexpr uint64_t kHoverBudget = 1u << 18;' },
 ]
 
 [limit.live_view_click_slop_px]
 summary = "Maximum pointer movement in pixels allowed during a live view selection click."
-source = "3.0-pixel drag threshold in src/runtime/live/live_views_draw.cpp."
+source = "3.0-pixel drag threshold in src/runtime/live/live_panel_gesture.cpp."
 status = "active"
 class = "tuning"
 value = 3.0
 copies = [
-    { file = "src/runtime/live/live_views_draw.cpp", pattern = 'kClickSlop = (?P<value>\d+\.\d+)f;' },
+    { file = "src/runtime/live/live_panel_gesture.cpp", pattern = 'kClickSlop = (?P<value>\d+\.\d+)f;' },
 ]
 
 [limit.live_program_max_sends]
@@ -5533,13 +5544,13 @@ class = "wait"
 copies = []
 
 [limit.py_programs_linger_s]
-summary = "Seconds that installed GPU programs stay active after the last viewer disconnects."
-source = "Matches `docs/reference/wire-protocol-3-2.md` and `docs/agents/gpu-programs.md` so a viewer reload keeps active programs."
+summary = "Seconds before Caliper Py removes GPU programs without a program viewer or ends interventions without a controller."
+source = "The interval lets a viewer or controller reconnect after a reload. Its duration is an estimate."
 status = "active"
 class = "wait"
 value = 5.0
 copies = [
-    { file = "sdk/python/caliper/_net_programs.py", pattern = '^LINGER_S = (?P<value>[0-9.]+)\b' },
+    { file = "sdk/python/caliper/_limits_gen.py", pattern = '^PY_PROGRAMS_LINGER_S = (?P<value>[0-9.]+)\b' },
 ]
 
 [limit.py_programs_idle_poll_s]
@@ -6465,7 +6476,7 @@ class = "tuning"
 value = 60.0
 copies = [
     { file = "sdk/python/caliper/_ring.py", pattern = '^DEFAULT_RATE_HZ = (?P<value>[0-9.]+)$' },
-    { file = "sdk/python/caliper/_scene.py", pattern = '^DEFAULT_RATE_HZ = (?P<value>[0-9.]+)$' },
+    { file = "sdk/python/caliper/_scene_state.py", pattern = '^DEFAULT_RATE_HZ = (?P<value>[0-9.]+)$' },
     { file = "sdk/python/caliper/_inproc.py", pattern = '^_FRAME_INTERVAL = 1\.0 / 60\.0$' },
     { file = "sdk/cpp/include/caliper/caliper.hpp", pattern = '^constexpr double kDefaultRateHz = (?P<value>[0-9.]+);$' },
 ]
@@ -6520,6 +6531,26 @@ copies = [
     { file = "sdk/python/caliper/_programs.py", pattern = '^COST_SAMPLES = (?P<value>\d+)\b' },
     { file = "sdk/python/caliper/_programs.py", pattern = '^RATE_PASSES = (?P<value>\d+)\b' },
     { file = "sdk/python/caliper/_programs.py", pattern = '^VIEW_SAMPLES = (?P<value>\d+)\b' },
+]
+
+[limit.py_cadence_pattern_steps]
+summary = "Most recent steps without a pass in which the cadence looks for a repeated pattern of the step times."
+source = "Five steps for each phase of the longest period, because phase dispersion minimization loses accuracy with more bins (Stellingwerf 1978, section II f)."
+status = "active"
+class = "tuning"
+value = 500
+copies = [
+    { file = "sdk/python/caliper/_programs.py", pattern = '^PATTERN_STEPS = (?P<value>\d+)\b' },
+]
+
+[limit.py_cadence_pattern_period_max]
+summary = "Longest period in steps that the cadence looks for in the step times."
+source = "Many training loops report the loss at each 100th step, as the quickstart tutorial of PyTorch does."
+status = "active"
+class = "tuning"
+value = 100
+copies = [
+    { file = "sdk/python/caliper/_step_pattern.py", pattern = '^PATTERN_PERIOD_MAX = (?P<value>\d+)\b' },
 ]
 
 [limit.py_cadence_change_band]

@@ -15,7 +15,7 @@ public:
     bool open_dataset(const std::string& name, const RemoteArrowConsumer& consume);
 
 private:
-    bool connect();  // The caller holds the store mutex.
+    bool connect();  // The caller holds the store lock.
 
     struct Impl;
     DataStore& store_;

@@ -7,7 +7,7 @@
 // (digest, name, run, len, ts) lives in DuckDB at <root>/artifacts.duckdb.
 //
 // Threading: every method is callable from instrument job threads. One DuckDB
-// connection guarded by one mutex — calls serialize internally (the
+// connection guarded by one lock — calls serialize internally (the
 // artifacts.v1 header promises this). Same sanctioned model as MetricsStore.
 //
 // No DuckDB type appears in this header (pimpl), so consumers of
@@ -32,8 +32,8 @@ public:
     // other methods are inert on an unopened store.
     bool open(const std::string& root_dir);
 
-    // Deterministic teardown before main returns (see MetricsStore::close()
-    // — static-destructor DuckDB teardown aborts). Idempotent.
+    // Deterministic teardown before main returns, as MetricsStore::close().
+    // Idempotent.
     void close();
 
     // --- mirrors the caliper.artifacts.v1 vtable ---

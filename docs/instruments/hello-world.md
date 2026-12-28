@@ -30,15 +30,19 @@ examples/hello_world/
 
 ## Library Sources
 
-Install platform toolchains and build Caliper App first, as [Installation](../introduction/installation.md) describes. CMake links each C++ instrument dependency from a fixed source:
+Install platform toolchains and build Caliper App first, as [Installation](../introduction/installation.md) describes. The `caliper_add_instrument` function links the following targets from the installed `caliper-sdk` package. Paths start at the installation prefix.
 
-| Library | Source | Link Target | Notes |
-|---|---|---|---|
-| Caliper SDK headers | Installed `caliper-sdk` package (`sdk/instrument/include/`) | `caliper::sdk` | Header-only INTERFACE target for Instrument ABI, services, sugar, and adapters. |
-| ImGui, ImPlot, ImPlot3D, FileDialog | Pinned sources inside `caliper-sdk` | `caliper::ui_stack` | Compiled in the instrument build without a graphics backend. Do not supply another copy because the pin is part of Instrument ABI ([Compatibility and Epochs](../development/compatibility-and-epochs.md)). |
-| LibTorch | Prebuilt archive named by Caliper SDK | `caliper_add_instrument(... TORCH)` | Links the LibTorch version of Caliper App and records it in the manifest. `caliper` and `libcaliper` do not link LibTorch ([Architecture](../introduction/architecture.md#design-decisions)). |
-| curl, zlib | Platform system libraries | `CURL::libcurl`, `ZLIB::ZLIB` | Optional for instruments that download or decompress data. |
-| DuckDB | Host-internal | Not exposed | No DuckDB type crosses Instrument ABI. Use `caliper.metrics.v1`, `caliper.artifacts.v1`, and `caliper.data.v1` instead. |
+<!-- by hand: caliper_add_instrument() in sdk/instrument/cmake/CaliperAddInstrument.cmake selects the link targets. -->
+| Installed Source | Link Target | Contents |
+|---|---|---|
+| `include/` | `caliper::sdk` | This header-only interface supplies Instrument ABI, services, sugar, and adapters from `sdk/instrument/include/`. |
+| `share/caliper-sdk/ui_stack/` | `caliper::ui_stack` | The instrument build compiles the pinned ImGui, ImPlot, ImPlot3D and ImGuiFileDialog sources without a graphics backend. Do not supply another copy because the pin is part of Instrument ABI ([Compatibility and Epochs](../development/compatibility-and-epochs.md)). |
+
+For LibTorch, pass `TORCH` to `caliper_add_instrument`. This option links the prebuilt LibTorch version that Caliper SDK specifies and records it in the manifest. Neither `caliper` nor `libcaliper` links LibTorch ([Architecture](../introduction/architecture.md#design-decisions)).
+
+An instrument can use `CURL::libcurl` to download data and `ZLIB::ZLIB` to decompress it. The platform can supply these libraries. The Windows build uses archives from `cmake/Dependencies.cmake`.
+
+Caliper App keeps DuckDB private. No DuckDB type crosses Instrument ABI. Use `caliper.metrics.v1`, `caliper.artifacts.v1`, and `caliper.data.v1` instead.
 
 [Caliper SDK Package](sdk-package.md) describes the installed package layout in full.
 
@@ -193,12 +197,14 @@ Click the left of the status bar, which shows the newest event or the words Even
 
 The rail shows the Caliper icon, the CALIPER wordmark, and the version. Below them are four sections. Click a section to show it in the content area.
 
+<!-- BEGIN checked native_tables sections -->
 | Section | Contents |
 |---|---|
-| **Projects** | The recent projects, with `New Project`, **Open Project**, and **Attach Session**. |
-| **Demos** | The built-in demos with their parts and status, and the inspector of the selected demo with its **Launch** button. |
-| **Instruments** | Every installed instrument with name, id, version, tag, and status (`READY`, `ACTIVE`, `CLOSING`, `REFUSED`, `FAILED`, `QUARANTINED`, or `SHADOWED`). Only `READY` rows launch. Click a header to sort. The Inspector shows the selected manifest and **Launch**, or the refusal reason beside a disabled button. The instruments of the open project are in its workspace, not in this list. |
-| **Sessions** | The live sessions and streams on this machine ([Training Script Attachment](#training-script-attachment)). |
+| Projects | The recent projects, with `New Project`, **Open Project**, and **Attach Session**. |
+| Demos | The built-in demos with their parts and status, and the inspector of the selected demo with its **Launch** button. |
+| Instruments | Every installed instrument with name, id, version, tag, and status (`READY`, `ACTIVE`, `CLOSING`, `REFUSED`, `FAILED`, `QUARANTINED`, or `SHADOWED`). Only `READY` rows launch. Click a header to sort. The Inspector shows the selected manifest and **Launch**, or the refusal reason beside a disabled button. The instruments of the open project are in its workspace, not in this list. |
+| Sessions | The live sessions and streams on this machine ([Training Script Attachment](#training-script-attachment)). |
+<!-- END checked native_tables sections -->
 
 ### Projects
 

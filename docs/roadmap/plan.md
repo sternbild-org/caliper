@@ -31,16 +31,17 @@ The table gives the entries in the order of the work, with the state of each ent
 | 1 | [One Reference](#one-reference) | Done, 20 December 2026 | Nothing | | 1 week |
 | 2 | [Ordered Layers](#ordered-layers) | Done, 24 December 2026 | One Reference | | 2 weeks |
 | 3 | [Enforced Boundaries](#enforced-boundaries) | In progress | Ordered Layers | One Command Path | 7 weeks |
-| 4 | [One Command Path](#one-command-path) | In progress | Enforced Boundaries. The work starts after the split of the main application file. | The rest of Enforced Boundaries, Remote Run | 5 weeks |
-| 5 | [Watch](#watch) | In progress | One Command Path and the first group of One Name per Concept | Control from Any Window | 2 weeks |
-| 6 | [Control from Any Window](#control-from-any-window) | In progress | One Command Path and the first group of One Name per Concept | Watch | 3 weeks |
-| 7 | [One Name per Concept](#one-name-per-concept) | In progress | One Command Path. The second group starts after Control from Any Window. | Remote Run | 3 weeks |
-| 8 | [Ask and Approve](#ask-and-approve) | Not started | Control from Any Window | | 1 week |
-| 9 | [Keep and Reuse](#keep-and-reuse) | Not started | Ask and Approve | | 1 week for the saved instruments. The run store has no estimate before the proof of its first item. |
-| 10 | [Remote Run](#remote-run) | Not started | Enforced Boundaries. The final check also needs Control from Any Window. | One Command Path, One Name per Concept | 2 weeks |
-| 11 | [Open a Running Model](#open-a-running-model) | Not started | All other entries | | 1 week |
+| 4 | [One Place per Fact](#one-place-per-fact) | In progress | One Reference | The rest of Enforced Boundaries, One Command Path | No estimate before its first item lands. |
+| 5 | [One Command Path](#one-command-path) | In progress | Enforced Boundaries. The work starts after the split of the main application file. | The rest of Enforced Boundaries, Remote Run | 5 weeks |
+| 6 | [Watch](#watch) | In progress | One Command Path and the first group of One Name per Concept | Control from Any Window | 2 weeks |
+| 7 | [Control from Any Window](#control-from-any-window) | In progress | One Command Path and the first group of One Name per Concept | Watch | 3 weeks |
+| 8 | [One Name per Concept](#one-name-per-concept) | In progress | One Command Path. The second group starts after Control from Any Window. | Remote Run | 3 weeks |
+| 9 | [Ask and Approve](#ask-and-approve) | Not started | Control from Any Window | | 1 week |
+| 10 | [Keep and Reuse](#keep-and-reuse) | Not started | Ask and Approve | | 1 week for the saved instruments. The run store has no estimate before the proof of its first item. |
+| 11 | [Remote Run](#remote-run) | Not started | Enforced Boundaries. The final check also needs Control from Any Window. | One Command Path, One Name per Concept | 2 weeks |
+| 12 | [Open a Running Model](#open-a-running-model) | Not started | All other entries | | 1 week |
 
-Each value in the Estimate column is an estimate, not a date. Ordered Layers, Enforced Boundaries, One Command Path and One Name per Concept take 17 weeks in sequence, and about 16 weeks with the overlap (estimate). Thus the trajectory takes about 23 to 24 weeks from the start (estimate).
+Each value in the Estimate column is an estimate, not a date. Ordered Layers, Enforced Boundaries, One Command Path and One Name per Concept take 17 weeks in sequence, and about 16 weeks with the overlap (estimate). Thus the trajectory takes about 23 to 24 weeks from the start (estimate). One Place per Fact runs beside these entries, and it has no estimate yet.
 
 ### One Reference
 
@@ -67,7 +68,7 @@ The source tree moves into the eight layer folders of [System Architecture](../d
 
 The tools that [System Architecture](../development/system-architecture.md#layers) names check every include, import and link, and they replace the boundary check scripts of the project. The build fails on a dependency against the layer order. [Source Boundaries](../development/ci.md#source-boundaries) checks the direction of each include and import. CMake checks some links.
 
-Each file holds a cohesive area that a maintainer works on as a unit. The main application file went first because it combined independent areas, such as workspace selection and the live session. These areas now have separate files in `src/app/application/`. A count on 19 December 2026 found 28 product files and 23 test files with more than 2,000 lines. This count sets no limit and has no effect on the split list.
+[Source File Structure](../development/source-file-structure.md) states what one file is. A file holds one component, such as a type with its operations, an interface, an algorithm, a table or a script library. The main application file went first, because it combined independent areas, such as workspace selection and the live session. These areas now have separate files in `src/app/application/`. A count on 19 December 2026 found 28 product files and 23 test files with more than 2,000 lines. This count sets no limit and has no effect on the split list.
 
 GPU code for one vendor moves behind the device adapter interface of [System Architecture](../development/system-architecture.md#device-adapters). The live client, the producer, the renderer and Caliper Py use the Metal and CUDA adapters for tensor memory. The public header `sdk/instrument/include/caliper/adapters/exportable_pool.hpp` still makes its own CUDA memory calls. The [platform check](../development/ci.md#source-boundaries) identifies shared files with conditions on an OS or a GPU. Each condition moves into a platform file, a backend file or an adapter folder.
 
@@ -75,7 +76,7 @@ Each module gets one test target, and the shared test executable `caliper_tests`
 
 - **A Person Can.** A contributor sees a change with a wrong include, import or link fail in CI before a review. A contributor adds a GPU with one adapter folder and one registry row, and edits no shared file.
 - **Source.** Architecture properties 3, 8 and 9.
-- **Done When.** A change with a wrong include fails CI, and the boundary checks pass on every test target. The split list is complete. For each listed file, a reviewer confirms that the code for its area stays together and that independent areas have separate files. The headless builder builds and passes its tests with no window. The unit suites run under the sanitizers on Linux, and the Mac sanitizer job covers the Mac platform files and the Metal backend. The three unused-code checks of [Code Conventions](../development/code-conventions.md#file-shape-unused-code-and-repeated-code) run in CI and pass. The platform check runs in CI and finds no OS or GPU conditions in shared code on `main`. The device adapter suite passes for the `metal` and `host` adapters in CI and for the `cuda` adapter on the DGX Spark. A test adapter that exists only in the tests folder registers and passes the suite with no edit to a shared file.
+- **Done When.** A change with a wrong include fails CI, and the boundary checks pass on every test target. Each row of the product part of the split list is on `main` with its test file. For each row, a lookup of its state finds no writer outside the component. The comment at the top of each new header, or the docstring of each new Python module, states one purpose. The headless builder builds and passes its tests with no window. The unit suites run under the sanitizers on Linux, and the Mac sanitizer job covers the Mac platform files and the Metal backend. The three unused-code checks of [Code Conventions](../development/code-conventions.md#file-shape-unused-code-and-repeated-code) run in CI and pass. The platform check runs in CI and finds no OS or GPU conditions in shared code on `main`. The device adapter suite passes for the `metal` and `host` adapters in CI and for the `cuda` adapter on the DGX Spark. A test adapter that exists only in the tests folder registers and passes the suite with no edit to a shared file.
 - **Pull Requests.**
     1. **Application File Split.** A script splits `src/app/main.cpp` into a class header and a small set of source files by area. For example, one file holds the workspace methods and another holds the live session methods. The frame order stays the same, and a second script run on the base gives the same tree.
     2. **Boundary Checks.** Each layer folder gets a `DEPS` file, and `checkdeps`, `import-linter`, the ESLint rule and the platform condition check run in CI. The platform check covers OS and GPU conditions outside platform folders, device adapter folders and graphics backend files. The include and import checks have no exceptions. The platform condition check fails when a condition has more uses than at the base commit. The repository stores no list of the present conditions, because each branch that moves a listed file would edit it.
@@ -87,9 +88,25 @@ Each module gets one test target, and the shared test executable `caliper_tests`
     8. **Device Kinds in Caliper Py.** One Python module maps a tensor to its device kind through the DLPack protocol and asks the native registry for the capabilities. The other modules of Caliper Py and Caliper C++ name no device kind, and a lint rule holds this.
     9. **GPU Programs as CUDA Kernels.** On Linux with CUDA, a GPU program runs as a CUDA kernel in the CUDA context of the script. The WGSL library writes the CUDA text of each program, the adapter compiles it at run time, and the kernel reads each tensor at its own address with no copy. The Vulkan pool of the producer and the hand copies of the MNIST example go. The work has two pull requests: the CUDA output of the WGSL library with its test in host form, and then the kernels part of the CUDA adapter with the producer on it. The piece path, GPU programs and instrument building acceptance suites pass on Linux with CUDA, and a training with a program in each step gives the same weights, bit for bit, as the same training without a program.
     10. **Platform Conditions.** Each shared file loses its conditions on an OS. The code for one OS moves to a file with the OS in its name in a platform folder, and CMake selects the file. One pull request holds one module, and these pull requests run side by side.
-    11. **File Splits.** The [file split list](#file-split-list) names each input and the files for its areas. The first pull request includes the list and the first group. Each commit splits one input without a change to behavior. The reviewer checks each group against the [file shape rule](../development/code-conventions.md#file-shape-unused-code-and-repeated-code).
+    11. **File Splits.** Each component of the [file split list](#file-split-list) gets its own files and its own test file, as [Source File Structure](../development/source-file-structure.md) states. Three facts prove a row. The test of the component passes, the tests that exist keep their results, and a lookup of its state finds no writer outside the component. The comment at the top of each new header states the purpose of its component in one sentence. In a Python module, the docstring states it. The input under Deferred is outside this item.
+
+        The work in one input has a fixed order. First, the components move that own their state already or have no state. Then each set of fields with more than one writer becomes a type with operations, and its component moves. Last, the center that remains divides over the new types. No commit moves a function to another file while the function still writes the fields of its former class.
+
+        One commit moves one component or gives one state its owner. No commit changes behavior, except where a row states the change and its test. A move also changes each path that names the file, such as a path in a registry file, a CMake file or a reference page. These changes are in the same pull request.
+
+        The split of a file starts when no branch that waits changes that file. Thus the inputs with no such branch start now. The Luau text of `ui_host_modules.cpp`, `ui_defs.h` and `ui_audio_defs.h` went first, as the worked example of Source File Structure. It is in `.luau` files now, and `test_ui_host_modules.cpp` runs the strict check of a piece on each file. The input `ui_vector.cpp` was the first one with an owner change, and its pull request brought the thread role helper. The read of an input can start before its split, because a read and its rows change no product file.
+
+        On 24 December 2026 the list has 49 inputs. Eight inputs are done, 19 have a component table, 17 wait for a read and five stay whole. The component tables hold 201 rows.
+
+        Source File Structure names only tools that exist on `main`. These changes bring the other tools, and each change adds its tool to that page:
+
+        - **Thread Role.** The helper exists in `src/protocol/base/thread_role.h`. It binds an object to the thread of its first call. In the Clang builds, Clang Thread Safety Analysis checks at compile time that the caller holds the role, and the helper refuses a later call from another thread at run time. The vector surface is its first owner. A surface runs on the frame thread or on a worker.
+        - **Include Check.** A style file in `tools/` lets clang-format sort the include lines and change no other line. The check reads each added file from its first day. It reads all other files after one commit that sorts their includes, and that commit lands when no branch waits.
+        - **Include Rules of clang-tidy.** A run on `main` measures the findings of `misc-include-cleaner`, `misc-header-include-cycle`, `google-build-namespaces` and `misc-use-internal-linkage`. The four checks run in CI after that measurement.
+        - **Import Rules of Ruff.** The first Python row adds the import rules of Ruff. They also read each added file first, and all other files after one sort commit.
+
     12. **Python and Web Boundaries.** The import cycle between `caliper` and `caliper.interp` goes. `web/src` splits, and its public part, Caliper JS, moves into `sdk/`.
-    13. **Tools Folders.** `tools/` splits into folders by purpose.
+    13. **Tools Folders.** Each file in `tools/` sits in a purpose folder, with no loose file at the root of `tools/`. [Module Map](../development/module-map.md#caliper-py-interpretability-and-tools) lists these folders. `tools/docs/check_doc_references.py` checks each tool path in the docs, and the suites in `tests/commands/tools/` test the scripts in CI.
     14. **Workflow and Build Values.** Each number, condition and option in the workflows, the composite actions, the CMake presets and the tools gets its reason beside it, or it goes. Examples are cache sizes, worker counts, path filters and runner versions. One pull request covers the full set because each separate review requires a complete hosted run and a merge queue run. Separate commits group the workflows and tools. The pull request lists the removed values and the reasons for the other values. Hosted checks verify the result.
     15. **Sanitizers on Linux.** The unit suites of the headless layers run under ASan and TSan on Linux runners, and the required checks `asan` and `tsan` include their results. The Mac sanitizer job keeps the Mac platform files and the Metal backend.
     16. **Reach of Checks.** A generated table lists each CMake preset and each test with the CI job, the lane or the local gate that reaches it, and a CI check fails on a preset or a test with no row. The site and docs links resolve in a check. Each preset, test and link that no check reaches today gets a check or goes, as [Code Conventions](../development/code-conventions.md#file-shape-unused-code-and-repeated-code) states.
@@ -98,21 +115,21 @@ Each module gets one test target, and the shared test executable `caliper_tests`
 
 #### File Split List
 
-Each row of a component table names one component of an input file. The [file shape rule](../development/code-conventions.md#file-shape-unused-code-and-repeated-code) defines the unit of work. A row exists only after a full read of its input. The file names are proposals of that read. A split pull request can change a name, and it then changes the row.
+Each row of a component table names one component of an input file. [Source File Structure](../development/source-file-structure.md) states what a component is. A row exists only after a full read of its input. The file names are proposals of that read. A split pull request can change a name, and it then changes the row.
 
 The column Files gives the root name of the files. For example, `ui_affine` means the header `ui_affine.h`, the source file `ui_affine.cpp` and the test file `test_ui_affine.cpp`. A row gives the full names where the files differ from this form. New files go into the folder of the input, and new tests go into the test folder of its module.
 
 The column State It Owns gives the state after the work of the row. The column Step has one of three words:
 
-- **Move.** Only this component writes its state, or it has no state. A value that the component only reads becomes an argument.
-- **Owner First.** Other code also writes the state, or the component writes the state of another row. Give the state a type with operations before the move.
+- **Move.** Only this component writes its state, or it has no state. One commit moves the component. A value that the component only reads becomes an argument.
+- **Owner First.** Other code also writes the state, or the component writes the state of another row. One commit turns the state into a type with operations, and a later commit moves the component.
 - **Center.** This component remains after the other rows. It keeps the input file or gets a file with its own name.
 
 The rows of a table stand in the order of the work. A component that uses the component of another row follows that row. A row that waits for another item does not stop a later row that does not use it.
 
 ##### Done
 
-The files below contain the complete splits. The table for `loop.py` also gives the state of each part of a turn. The test `test_ui_host_modules.cpp` checks the embedded Luau text.
+The split of these inputs is complete. Each component of `ui_vector.cpp` and `loop.py` has a test file with its name. The test `test_ui_host_modules.cpp` checks the embedded Luau text. The tests of the other inputs use the same fixtures as before.
 
 | Input | Files Now |
 |---|---|
@@ -126,10 +143,10 @@ The files below contain the complete splits. The table for `loop.py` also gives 
 | `src/runtime/interface_engine/ui_host_modules.cpp` | `ui_host_modules.cpp`, `ui_host_modules_internal.h` and the six Luau modules in `host_modules/` |
 | `src/runtime/interface_engine/ui_defs.h` | `ui_defs.h`, `ui_defs.d.luau` |
 | `src/runtime/interface_engine/ui_audio_defs.h` | `ui_audio_defs.h`, `ui_audio_defs.d.luau` |
+| `src/runtime/interface_engine/ui_vector.cpp` | `ui_plane_geometry`, `ui_affine`, `ui_triangulation`, `ui_vector_path.h`, `ui_vector_hit`, `ui_vector_batch`, `ui_tessellation`, `ui_vector` |
+| `sdk/python/caliper/agent/loop.py` | `_context_estimate.py`, `_provider_errors.py`, `_turn_history.py`, `_turn_usage.py`, `_session_state.py`, `_request_context.py`, `_pane_events.py`, `_model_request.py`, `_tool_result.py`, `_tool_review.py`, `_inline_turn.py`, `_agent_graph.py`, `loop.py` |
 
-##### Vector Surface
-
-The split of `src/runtime/interface_engine/ui_vector.cpp` remains open. The proposed files are `ui_plane_geometry`, `ui_affine`, `ui_triangulation`, `ui_vector_path.h`, `ui_vector_hit`, `ui_vector_batch`, `ui_tessellation` and `ui_vector`.
+The read of `ui_vector.cpp` named seven components. One of them, the draw list cursor, had no user in the product, and its pull request removed it. The split has two more files. `ui_plane_geometry` holds the operations on points that six components use. `ui_vector_path.h` holds the types of a path that the hit tests, the tessellation and the surface share. A name with no suffix means a header, a source file and a test file.
 
 ##### Components
 
@@ -141,12 +158,12 @@ The first five inputs are in the runtime layer, in the module `interface_engine`
 
 | Component | Files | State It Owns | Thread | Step |
 |---|---|---|---|---|
-| Plot Point Decoding | `ui_point_source` | None | Any | Move |
-| Theme Values | `ui_theme_values` | None | Any | Move |
-| 3-D Point Plot | `ui_imgui_plot3d` | Plot context and presses | Piece | Owner First |
+| Plot Point Decoding | `ui_point_source` (done) | None | Any | Move |
+| Theme Values | `ui_theme_values` (done) | None | Any | Move |
+| 3-D Point Plot | `ui_imgui_plot3d` (done) | Plot context and presses | Piece | Owner First |
 | Open Draw Surface | `ui_draw_surface` | Vector surface, its kind, saved hit, canvas input and two mode flags | Piece | Owner First |
 | Plot | `ui_imgui_plot` | Open plot, its style, pan flags and saved input map. The row ends two copies of the pick report. | Piece | Owner First |
-| Canvas | `ui_imgui_canvas` | Canvas rectangles and image count | Piece | Owner First |
+| Canvas | `ui_imgui_canvas` (done) | Canvas rectangles and image count | Piece | Owner First |
 | Scene Viewport | `ui_imgui_scene` | Open scene, its rectangles, fallback camera and staged bytes | Piece | Owner First |
 | ImGui Backend | `ui_imgui_internal.h`, `ui_imgui.cpp`, `test_ui_imgui.cpp` | Last mark pick. The row follows Platform Conditions. | Piece | Move |
 
@@ -157,10 +174,10 @@ The member functions of `ImGuiUiBackend` stand in `ui_imgui.cpp`, `ui_imgui_grap
 | Component | Files | State It Owns | Thread | Step |
 |---|---|---|---|---|
 | Flow Layout | `ui_imgui_flow` | Open rows and columns, and the mark for the same line. The row ends the copies of the column and group functions. The row follows Platform Conditions. | Piece | Owner First |
-| Text Regions | `ui_text_regions` | Region serial, open regions and scroll depths | Piece | Owner First |
+| Text Regions | `ui_text_regions` (done) | Region serial, open regions and scroll depths | Piece | Owner First |
 | Field Row | `ui_imgui_field_row` | Open field rows and the last field item. The row ends two copies of the column text. The row follows Platform Conditions. | Piece | Owner First |
 | Sliders and Range | `ui_imgui_sliders` | None. It writes the last field item today. The row ends two copies of the slider body. The row follows Platform Conditions. | Piece | Owner First |
-| Value Controls | `ui_imgui_controls` | None | Piece | Move |
+| Value Controls | `ui_imgui_controls` (done) | None | Piece | Move |
 | Area Layout | `ui_imgui_area` | Open areas, their order, their children and their links. The row follows Platform Conditions. | Piece | Owner First |
 | Table | `ui_imgui_table` | Open tables and their depth. The row follows Platform Conditions. | Piece | Owner First |
 | Image Widgets | `ui_imgui_images` | None. The row ends two copies of the image button. The row follows Platform Conditions. | Piece | Move |
@@ -171,50 +188,50 @@ This input starts with Text Regions and Value Controls, because these two rows d
 
 | Component | Files | State It Owns | Thread | Step |
 |---|---|---|---|---|
-| Piece Check | `ui_piece_check` | Luau flags and the analysis mutex | Any, guarded | Move |
-| Colormaps and Series Colors | `ui_colormap`, and `ui_backend.cpp` for the theme defaults | None. It holds constant tables. | Any | Move |
-| Raw Source Decode | `ui_raw_source` | None | Any | Move |
-| Pick Values | `ui_pick_value` | None | Any | Move |
-| Number Format Checks | `ui_number_format` | None. The row ends two copies of the format check. | Any | Move |
-| Image Options and Rasterizer | `ui_image_raster` | None. The row ends two copies of the option parser. | Piece | Move |
-| `params` Library | `ui_params_library` | None | Piece | Move |
-| Budget Guards | `ui_frame_guard` | Limit flags, frame counters and peaks | Piece | Owner First |
-| Luau Value Conversion | `ui_luau_value` | None. It writes a guard counter today. | Piece | Owner First |
-| `state` Library | `ui_state_library` | Working states and state writes. It writes a guard counter today. | Piece | Owner First |
-| `sources` Library | `ui_sources_library` | None. It writes guard counters today. | Piece | Owner First |
-| Pick Writes | `ui_pick_writes` | Working picks, hover runs and pending writes | Piece | Owner First |
-| `picks` Library | `ui_picks_library` | None. It writes a guard counter today. | Piece | Owner First |
-| `cmd` Library | `ui_cmd_library` | Command queue of the frame. It writes guard flags and counters today. | Piece | Owner First |
-| `cursor` Library | `ui_cursor_library` | Cursor of the frame. The row ends a mutable `thread_local` variable at namespace level. | Piece | Owner First |
-| UI VM | `ui_vm` | Luau handles, borrowed input and borrowed backend. The row ends two lists that reset each field by hand. | Piece | Center |
+| Piece Check | `ui_piece_check` (done) | Luau flags and the analysis mutex | Any, guarded | Move |
+| Colormaps and Series Colors | `ui_colormap`, and `ui_backend.cpp` for the theme defaults (done) | None. It holds constant tables. | Any | Move |
+| Raw Source Decode | `ui_raw_source` (done) | None | Any | Move |
+| Pick Values | `ui_pick_value` (done) | None | Any | Move |
+| Number Format Checks | `ui_number_format` (done) | None. The row ends two copies of the format check. | Any | Move |
+| Image Options and Rasterizer | `ui_image_raster` (done) | None. The row ends two copies of the option parser. | Piece | Move |
+| `params` Library | `ui_params_library` (done) | None | Piece | Move |
+| Budget Guards | `ui_frame_guard` (done) | Limit flags, frame counters and peaks | Piece | Owner First |
+| Luau Value Conversion | `ui_luau_value` (done) | None. It writes a guard counter today. | Piece | Owner First |
+| `state` Library | `ui_state_library` (done) | Working states and state writes. It writes a guard counter today. | Piece | Owner First |
+| `sources` Library | `ui_sources_library` (done) | None. It writes guard counters today. | Piece | Owner First |
+| Pick Writes | `ui_pick_writes` (done) | Working picks, hover runs and pending writes | Piece | Owner First |
+| `picks` Library | `ui_picks_library` (done) | None. It writes a guard counter today. | Piece | Owner First |
+| `cmd` Library | `ui_cmd_library` (done) | Command queue of the frame. It writes guard flags and counters today. | Piece | Owner First |
+| `cursor` Library | `ui_cursor_library` (done) | Cursor of the frame. The row ends a mutable `thread_local` variable at namespace level. | Piece | Owner First |
+| UI VM | `ui_vm` (done) | Luau handles, borrowed input and borrowed backend. The row ends two lists that reset each field by hand. | Piece | Center |
 
-The colormap split also moves the input of `tools/docs/generate_piece_reference.py` from `ui_vm.cpp` to `ui_colormap.cpp`.
+The script `tools/docs/generate_piece_reference.py` reads the colormap names from `ui_colormap.cpp`.
 
-**`src/runtime/interface_engine/ui_vm_graphics.cpp`**
+**`src/runtime/interface_engine/ui_canvas_library.cpp`**
 
 | Component | Files | State It Owns | Thread | Step |
 |---|---|---|---|---|
 | Checked Script Arguments | `ui_vm_args` | None | Piece | Move |
-| Source Table Reader | `ui_source_table` | None | Piece | Move |
-| `theme` Library | `ui_theme_library` | None | Piece | Move |
-| Canvas Path Recorder | `ui_canvas_path` | Recorded path, its bounds and its coordinate space | Piece | Owner First |
-| Draw Scope | `ui_draw_scope` | Open plot, canvas or scene, its hits and its transform depth. The row ends three copies of the hit load. | Piece | Owner First |
-| `plot` Library | `ui_plot_library` | None. It writes the draw scope today. | Piece | Owner First |
-| `scene` Library | `ui_scene_library` | None. It writes the draw scope and a guard counter today. The row ends two copies of the source options. | Piece | Owner First |
-| `canvas` Library | `ui_canvas_library` | None. It includes the gestures. | Piece | Center |
+| Source Table Reader | `ui_source_table` (done) | None | Piece | Move |
+| `theme` Library | `ui_theme_library` (done) | None | Piece | Move |
+| Canvas Path Recorder | `ui_canvas_path` (done) | Recorded path, its bounds and its coordinate space | Piece | Owner First |
+| Draw Scope | `ui_draw_scope` (done) | Open plot, canvas or scene, its hits and its transform depth. The row ends three copies of the hit load. | Piece | Owner First |
+| `plot` Library | `ui_plot_library` (done) | None. It writes the draw scope today. | Piece | Owner First |
+| `scene` Library | `ui_scene_library` (done) | None. It writes the draw scope and a guard counter today. The row ends two copies of the source options. | Piece | Owner First |
+| `canvas` Library | `ui_canvas_library` (done) | None. It includes the gestures. | Piece | Center |
 
-The row `scene` Library follows the row Budget Guards of `ui_vm.cpp`. The name `ui_vm_graphics.cpp` names no component, thus the file goes with the last row.
+The canvas library is the center of the former `ui_vm_graphics.cpp` input. The scene library uses Budget Guards from the VM.
 
-The row Checked Script Arguments also takes the copies of its functions in `ui_vm_widgets.cpp`, and it changes one behavior. The shared check records a note about the source of a NaN value before it reports the error. Thus an argument of a widget gains the note that an argument of a plot has today. A test gives a NaN value to a widget and reads the note. The change closes [issue 390](https://github.com/sternbild-org/caliper/issues/390).
+The graphics and widget libraries share the checks in `ui_vm_args.cpp`. One step of Checked Script Arguments remains. The shared check records a note about the source of a NaN value before it reports the error. Thus an argument of a widget gains the note that an argument of a plot has today. A test gives a NaN value to a widget and reads the note. The change closes [issue 390](https://github.com/sternbild-org/caliper/issues/390).
 
-**`src/runtime/interface_engine/ui_vm_widgets.cpp`**
+**`src/runtime/interface_engine/ui_widgets_library.cpp`**
 
 | Component | Files | State It Owns | Thread | Step |
 |---|---|---|---|---|
-| Layout Scopes | `ui_layout_scope` | Depths of tables, tabs, disabled blocks and areas, and the nesting count. The row ends a mutable `thread_local` variable at namespace level. | Piece | Owner First |
-| `ui` Library | `ui_widgets_library` | None. It writes the scan request of the frame today. | Piece | Center |
+| Layout Scopes | `ui_layout_scope` (done) | Depths of tables, tabs, disabled blocks and areas, and the nesting count. The row ends a mutable `thread_local` variable at namespace level. | Piece | Owner First |
+| `ui` Library | `ui_widgets_library` (done) | None. It writes the scan request of the frame today. | Piece | Center |
 
-The row Layout Scopes follows the row Draw Scope of `ui_vm_graphics.cpp`. The name `ui_vm_widgets.cpp` goes with the last row.
+The widget library is the center of the former `ui_vm_widgets.cpp` input. Layout Scopes uses Draw Scope.
 
 **`src/runtime/live/ui_scene_host.cpp`**
 
@@ -222,15 +239,15 @@ This input is in the runtime layer, in the module `live`.
 
 | Component | Files | State It Owns | Thread | Step |
 |---|---|---|---|---|
-| Source Column Readers | `scene_source_columns` | None | Any | Move |
-| Content Digest | `scene_digest` | None | Any | Move |
-| Viewport Overlays | `viewport_overlays` | None | Frame | Move |
-| Viewport Projection | `viewport_projection` | None | Any | Move |
+| Source Column Readers | `scene_source_columns` (done) | None | Any | Move |
+| Content Digest | `scene_digest` (done) | None | Any | Move |
+| Viewport Overlays | `viewport_overlays` (done) | None | Frame | Move |
+| Viewport Projection | `viewport_projection` (done) | None | Any | Move |
 | Source Texture Cache | `source_texture_cache` | Textures, retired textures, byte budget and colormap pipeline | Frame | Owner First |
-| Staged Marks | `staged_marks` | Marks of a viewport with their digests and paths. The row ends two copies of the source digest and the bounds. | Frame | Owner First |
-| Viewport Picks | `viewport_picks` | Click pick, hover pick and their requests | Frame | Owner First |
-| Key Masks | `viewport_key_masks` | Masks and highlights. The row ends a build switch that changes the fields of a type. | Frame | Owner First |
-| Source Snapshot | `scene_source_snapshot` | Sources and feeds of the frame, and the retained sources | Frame | Owner First |
+| Staged Marks | `staged_marks` (done) | Marks of a viewport with their digests and paths. The row ends two copies of the source digest and the bounds. | Frame | Owner First |
+| Viewport Picks | `viewport_picks` (done) | Click pick, hover pick and their requests | Frame | Owner First |
+| Key Masks | `viewport_key_masks` (done) | Masks and highlights. The row ends a build switch that changes the fields of a type. | Frame | Owner First |
+| Source Snapshot | `scene_source_snapshot` (done) | Sources and feeds of the frame, and the retained sources | Frame | Owner First |
 | Scene Host | `ui_scene_host` | Viewports, active viewport and camera drag | Frame | Center |
 
 **`src/runtime/live/live_views.cpp`**
@@ -249,7 +266,7 @@ This input is in the runtime layer, in the module `live`.
 | Panel Link | `live_panel_link` | Link axis, linked items and link version | Frame | Owner First |
 | Panel Store | `live_panel_store` | List of the panels, host settings, pause flag, and the identity and counters of each panel | Frame | Center |
 
-The files `live_views_scene.cpp` and `live_core.cpp` also create panel records and write their fields. The step Center of this table starts after the two Move rows. The next step gives Panel Store one operation that creates or replaces a record and one operation that counts an update. Both files change to these operations in that commit, and the Owner First rows follow.
+The files `live_views_scene.cpp` and `live_core.cpp` also create panel records and write their fields. The step Center of this table starts after the two Move rows. One commit then gives Panel Store one operation that creates or replaces a record and one operation that counts an update. Both files change to these operations in that commit, and the Owner First rows follow.
 
 The source file `live_views.cpp` and its header `live_views_state.h` become `live_panel_store`, because the interface test has the name of this input. The interface test `tests/interface/test_live_views.cpp` stays whole, because it drives the panels through the public C functions and proves no single component.
 
@@ -259,11 +276,11 @@ This input is in the runtime layer, in the module `live`.
 
 | Component | Files | State It Owns | Thread | Step |
 |---|---|---|---|---|
-| Point Projection and Pick | `live_point_pick` | None | Any | Move |
-| Points Box | `live_points_box` | Box of the points and its key | Frame | Move |
+| Point Projection and Pick | `live_point_pick` (done) | None | Any | Move |
+| Points Box | `live_points_box` (done) | Box of the points and its key | Frame | Move |
 | Event Details | `live_panel_events` | Item under the pointer, last hover report and its time. The panels also write them today. | Frame | Owner First |
 | Point Selection | `live_point_selection` | Selected points and their version. The row ends the copies of the clear code, two of them in `live_views.cpp`. | Frame | Owner First |
-| Panel Gesture | `live_panel_gesture` | Open gesture. The row ends two copies of the lasso step. | Frame | Owner First |
+| Panel Gesture | `live_panel_gesture` (done) | Open gesture. The row ends two copies of the lasso step. | Frame | Owner First |
 | Panel Chrome | `live_panel_chrome` | Placement and geometry report. The row ends the repeated transfer of the placement in `live_views.cpp` and a second copy of the tile rules in `embed_views.cpp`. | Frame | Owner First |
 | Numeric Plots | `live_plots` | Plot buffers, pan, zoom, follow and log switches, draw request, and the step and bin selection | Frame | Owner First |
 | Image and Heatmap Panel | `live_images` | Image zoom and cell selection | Frame | Owner First |
@@ -279,14 +296,14 @@ This input is in the runtime layer, in the module `blueprint_runtime`. In the ap
 
 | Component | Files | State It Owns | Thread | Step |
 |---|---|---|---|---|
-| Source Diagnosis | `blueprint_source_diagnosis` | None | Caller | Move |
-| Link Dependencies | `blueprint_link_deps` | None | Caller | Move |
-| Bad Data Fixtures | `blueprint_probe_data` | None | Caller | Move |
-| Replay Panel Source | `blueprint_replay_source` | Borrowed values, history and sources | Caller | Move |
+| Source Diagnosis | `blueprint_source_diagnosis` (done) | None | Caller | Move |
+| Link Dependencies | `blueprint_link_deps` (done) | None | Caller | Move |
+| Bad Data Fixtures | `blueprint_probe_data` (done) | None | Caller | Move |
+| Replay Panel Source | `blueprint_replay_source` (done) | Borrowed values, history and sources | Caller | Move |
 | Entity Scene Draw | `blueprint_scene_shot` | None. The row ends a second copy in `src/app/builder/blueprint_page.cpp`. | Caller | Move |
-| Check Result | `blueprint_check_result` | Result record and its merge. The row ends two copies of the text findings. | Caller | Owner First |
-| Gesture Replay | `blueprint_replay` | Values, runtime and pointer of the replay | Caller | Owner First |
-| Panel and Control Check | `blueprint_check` | Placed rectangles and slow frame times | Caller | Owner First |
+| Check Result | `blueprint_check_result` (done) | Result record and its merge. The row ends two copies of the text findings. | Caller | Owner First |
+| Gesture Replay | `blueprint_replay` (done) | Values, runtime and pointer of the replay | Caller | Owner First |
+| Panel and Control Check | `blueprint_check` (done) | Placed rectangles and slow frame times | Caller | Owner First |
 | Panel Renderer | `offscreen_panel_renderer` | Inputs of the renderer. `base64_encode` of `src/protocol/net/sha1.h` replaces a second encoder. | Caller | Move |
 | Offscreen Canvas | `blueprint_offscreen` | UI contexts, canvas and textures. The row ends a mutable `thread_local` variable at file level. | Caller | Center |
 
@@ -298,7 +315,7 @@ This input is in Caliper C++, which is a header library. Thus a component has a 
 
 | Component | Files | State It Owns | Thread | Step |
 |---|---|---|---|---|
-| PNG Encoder | `png.hpp`, `test_png.cpp` | None | Any | Move |
+| PNG Encoder | `detail/png.hpp`, `test_png.cpp` (done) | None | Any | Move |
 | RGBA Image | `rgba_image.hpp`, `test_rgba_image.cpp` | Its size and pixels | Caller | Move |
 | Embedded Core | `embed.hpp`, `test_cpp_embed.cpp` | Core handle, attachment, canvas size and error text. The row ends the copies of the attach functions. | Frame. The log callback has any thread. | Center |
 
@@ -308,32 +325,34 @@ This input is the native module of Caliper Py. The tests of its components are P
 
 | Component | Files | State It Owns | Thread | Step |
 |---|---|---|---|---|
-| DLPack Import | `dlpack_import` | None. The row ends a second copy of the tensor struct in `_producer_common.h`. | Caller | Move |
-| Shared Buffer | `shared_buffer` | Its buffer and its size | Caller | Move |
-| Log Ring | `log_ring` | Last lines of the log | Any, guarded | Move |
-| Input Translation | `glfw_input` | None | Main | Move |
-| Heartbeat Panel | `heartbeat_panel` | Pixels of the panel | Render | Move |
-| Window Probes | `window_probes`, source file `window_probes_mac.mm` | Open probes, their results and the occlusion log | Any, guarded | Owner First |
-| Snapshot Slots | `snapshot_slots` | Snapshots that wait, slots in use and their counts | Any, guarded | Owner First |
-| Snapshot Apply | `snapshot_apply` | Last value range of each panel and two fault counts | Any, guarded | Owner First |
-| Render Owner | `render_owner`, source file `render_owner_mac.mm` | Render thread, its tasks, its input queue and its statistics | Any, guarded | Owner First |
-| Embedded Window | `embedded_window`, source file `embedded_window_mac.mm`, test `test_window_real.py` | Window, its size, its scale and the loop flag | Main | Owner First |
-| Native Core | `_native.mm`, tests `test_kinds_offscreen.py` and `test_show_cpu.py` | Core handle and UI contexts. The row ends two copies of the readback. | Render or main | Center |
+| DLPack Import | `dlpack_import` (done) | None. The row ends a second copy of the tensor struct in `_producer_common.h`. | Caller | Move |
+| Shared Buffer | `shared_buffer` (done) | Its buffer and its size | Caller | Move |
+| Log Ring | `log_ring`, test `test_log_ring.cpp` (done) | Last lines of the log | Any, guarded | Move |
+| Input Translation | `glfw_input`, test `test_glfw_input.cpp` (done) | None | Main | Move |
+| Heartbeat Panel | `heartbeat_panel`, test `test_heartbeat_panel.py` (done) | Pixels of the panel | Render | Move |
+| Window Probes | `window_probes`, source file `window_probes_mac.mm`, test `test_window_probes.py` (done) | Open probes, their results and the occlusion log | Any, guarded | Owner First |
+| Snapshot Slots | `snapshot_slots`, test `test_snapshot_slots.py` (done) | Snapshots that wait, slots in use and their counts | Any, guarded | Owner First |
+| Snapshot Apply | `snapshot_apply`, test `test_snapshot_apply.py` (done) | Last value range of each panel and two fault counts | Any, guarded | Owner First |
+| Render Owner | `render_owner`, source file `render_owner_mac.mm`, test `test_render_owner.py` (done) | Render thread, its tasks, its input queue and its statistics | Any, guarded | Owner First |
+| Embedded Window | `embedded_window`, source file `embedded_window_mac.mm`, tests `test_embedded_window.py` and `test_window_real.py` (done) | Window, its size, its scale and the loop flag | Main | Owner First |
+| Native Core | `_native.mm`, tests `test_native_core.py`, `test_kinds_offscreen.py` and `test_show_cpu.py` (done) | Core handle and UI contexts. The row ends two copies of the readback. | Render or main | Center |
 
 **`sdk/python/caliper/_scene.py`**
 
-This input is a module of Caliper Py. A Python component has one module and one test file. The network thread reads the state of a scene while the caller changes it, and only the list of all scenes has a lock. Thus the change of the row Scene State also states the thread form of each field.
+This input is a module of Caliper Py. A Python component has one module and one test file. The mapping lock guards changes to `SCENES`. Each scene has a `SceneState.lock` for its retained fields. The network reader in `SceneRoute.join` holds the scene lock while it copies references to retained records and registers the subscriber.
 
 | Component | Files | State It Owns | Thread | Step |
 |---|---|---|---|---|
 | Scene Records | `_scene_records.py`, `test_scene_records.py` | Arrays and values of one record | Caller, then network | Move |
-| Scene State | `_scene_state.py`, `test_scene_state.py` | All scenes, and the retained parts and counts of each scene | Caller, with reads on the network thread | Owner First |
+| Scene State | `_scene_state.py`, `test_scene_state.py` | The scene mapping and the retained records, admission sets, sequence and counters of each scene | Caller and network thread | Owner First |
 | Argument Checks | `_scene_checks.py`, `test_scene_checks.py` | None | Caller | Move |
 | Transform Composition | `_scene_compose.py`, `test_scene_compose.py` | None | Caller | Move |
 | Resource Limits | `_scene_limits.py`, `test_scene_limits.py` | None | Caller | Move |
-| Scene Routes | `_scene_routes.py`, `test_scene_routes.py` | Route cache and warning flag, as one type in place of two module variables | Caller | Move |
-| Batch Snapshot | `_scene_snapshot.py`, `test_scene_snapshot.py` | None. It writes the scene sequence today. | Caller | Owner First |
+| Scene Routes | `_scene_routes.py`, `test_scene_routes.py` | One callable type owns the route cache and the warning flag. | Caller | Move |
+| Batch Snapshot | `_scene_snapshot.py`, `test_scene_snapshot.py` | None. The caller assigns the batch sequence number at publication under `SceneState.lock`. | Caller | Owner First |
 | Scene Calls | `_scene.py`, `test_scene.py` | None | Caller | Center |
+
+The module of each row exists. The cases of the rows are still in `test_net_scene.py`, `test_net_scene_parts.py` and `test_net_scene_pieces.py`. Each row stays open until its component has its test file.
 
 **`sdk/python/caliper/__init__.py`**
 
@@ -367,7 +386,7 @@ This input is in the app layer. It is a header with logic, thus its functions ge
 
 | Component | Files | State It Owns | Thread | Step |
 |---|---|---|---|---|
-| Save Prompt View | `save_prompt_view` | None | Frame | Move |
+| Save Prompt View | `save_prompt_view` (done) | None | Frame | Move |
 | Save Prompt | `save_prompt` | Question, answer and the action that waits. The row ends a build switch that changes the fields of a type. | Frame | Center |
 
 The test of the Save prompt gives an answer and reads the action with no window. The prompt also counts frames before it reports, and [issue 381](https://github.com/sternbild-org/caliper/issues/381) covers that count.
@@ -376,13 +395,13 @@ The test of the Save prompt gives an answer and reads the action with no window.
 
 | Component | Files | State It Owns | Thread | Step |
 |---|---|---|---|---|
-| WebSocket URL | `ws_url` | None | Any | Move |
-| HTTP Upgrade Codec | `ws_handshake` | None | Any | Move |
-| WebSocket Frame Codec | `ws_frame` | None | Any | Move |
-| Socket Poll | `ws_poll` | Wake socket | Caller. Another thread can signal the socket. | Move |
-| WebSocket Output | `ws_output` | Output buffers, fragment position, byte and message counts, discarded bytes and send receipts | Caller | Owner First |
-| HTTP Exchange | `ws_exchange` | Partial header and body, request, key, status and excess bytes | Caller | Owner First |
-| WebSocket Reader | `ws_reader` | Partial frame, mask position, control payload and message fragments | Caller | Owner First |
+| WebSocket URL | `ws_url` (done) | None | Any | Move |
+| HTTP Upgrade Codec | `ws_handshake` (done) | None | Any | Move |
+| WebSocket Frame Codec | `ws_frame` (done) | None | Any | Move |
+| Socket Poll | `ws_poll` (done) | Wake socket | Caller. Another thread can signal the socket. | Move |
+| WebSocket Output | `ws_output` (done) | Output buffers, fragment position, byte and message counts, discarded bytes and send receipts | Caller | Owner First |
+| HTTP Exchange | `ws_exchange` (done) | Partial header and body, request, key, status and excess bytes | Caller | Owner First |
+| WebSocket Reader | `ws_reader` (done) | Partial frame, mask position, control payload and message fragments | Caller | Owner First |
 | WebSocket Connection | `ws_connection` | Socket, phase, deadlines, input receipt, close record and event order | Caller | Owner First |
 | WebSocket Client | `ws_client` | One connection, options, poll object and pending events | Caller. Another thread can call `wake`. | Owner First |
 | WebSocket Server | `ws_server` | Listener, connections, next ID, options, poll object, shutdown request and pending events | Caller. Another thread can call `wake` or `abort_shutdown`. | Center |
@@ -395,15 +414,15 @@ The connection controls setup and shutdown for both endpoints. It gives both pat
 
 | Component | Files | State It Owns | Thread | Step |
 |---|---|---|---|---|
-| Demo Catalog | `demo_catalog` | None | Caller | Move |
-| Demo Requirements | `demo_requirements` | None | Caller | Move |
+| Demo Catalog | `demo_catalog` (done) | None | Caller | Move |
+| Demo Requirements | `demo_requirements` (done) | None | Caller | Move |
 | Demo Folder | `demo_folder` | Install paths, permission to remove the tree and rollback of a new installation | Caller | Owner First |
-| Demo Receipt | `demo_receipt` | Installed revision, accepted terms, download record and paths in both receipt files | Caller | Owner First |
-| Demo Checkout | `demo_checkout` | Repository and verified revision | Caller | Owner First |
-| Demo Environment | `demo_environment` | Interpreter and packages of one demo | Caller | Owner First |
-| Demo Downloads | `demo_downloads`, `demo_download.py` | Model files and result of each transfer | Caller and child process | Owner First |
-| Demo Status | `demo_status` | None | Caller | Move |
-| Demo Report | `demo_report` | None | Caller | Move |
+| Demo Receipt | `demo_receipt` (done) | Installed revision, accepted terms, download record and paths in both receipt files | Caller | Owner First |
+| Demo Checkout | `demo_checkout` (done) | Repository and verified revision | Caller | Owner First |
+| Demo Environment | `demo_environment` (done) | Interpreter and packages of one demo | Caller | Owner First |
+| Demo Downloads | `demo_downloads`, `demo_download.py` (done) | Model files and result of each transfer | Caller and child process | Owner First |
+| Demo Status | `demo_status` (done) | None | Caller | Move |
+| Demo Report | `demo_report` (done) | None | Caller | Move |
 | Demo Installation | `demo_install` | Sequence of operations and result for each demo | Caller | Owner First |
 | Demo Command | `cli_demo` | Options for one call | Caliper CLI | Center |
 
@@ -411,27 +430,51 @@ Caliper CLI and Caliper App use one decoder for the receipt. Caliper App checks 
 
 Demo Checkout and Demo Environment each supply one operation for both installation and update. The build embeds `demo_download.py`. The Settings worker calls Demo Installation directly.
 
-**`sdk/python/caliper/agent/loop.py`**
+**`src/app/builder/builder_graph.cpp`**
 
 | Component | Files | State It Owns | Thread | Step |
 |---|---|---|---|---|
-| Context Estimate | `_context_estimate.py`, `test_context_estimate.py` (done) | Immutable request size | Any | Move |
-| Provider Errors | `_provider_errors.py`, `test_provider_errors.py` (done) | None | Any | Move |
-| Turn History | `_turn_history.py`, `test_turn_history.py` (done) | None | Any | Move |
-| Turn Usage | `_turn_usage.py`, `test_turn_usage.py` (done) | Request counts, token totals and entries for each request | Event loop | Owner First |
-| Session State | `_session_state.py`, `test_session_state.py` (done) | Settings, history, turn number, review mode, strict mode and inline chat options | Event loop | Owner First |
-| Request Context | `_request_context.py`, `test_request_context.py` (done) | Pending size and last measured prompt | Event loop | Owner First |
-| Pane Events | `_pane_events.py`, `test_pane_events.py` (done) | Reported and open calls, request visibility and reply text flag | Event loop | Owner First |
-| Model Request | `_model_request.py`, `test_model_request.py` (done) | Decision for each attempt. The request borrows the session and provider. | Event loop | Owner First |
-| Tool Result | `_tool_result.py`, `test_tool_result.py` (done) | None. The pane closes each call. | Event loop | Move |
-| Tool Review | `_tool_review.py`, `test_tool_review.py` (done) | Review reply and original text for each approval | Event loop | Owner First |
-| Inline Chat Turn | `_inline_turn.py`, `test_inline_turn.py` (done) | Edit names, transfer to side chat and limit result | Event loop | Owner First |
-| Agent Graph | `_agent_graph.py`, `test_agent_graph.py` (done) | None. The sidecar keeps the graph cache and banner setting. | Caller | Move |
-| Prompt Turn | `loop.py`, `test_loop.py` (done) | Active task, graph run, cancellation request and command group | Event loop | Center |
+| Builder Port | `builder_port` (done) | Default version counter | Caller | Move |
+| Session Builder Port | `session_builder_port` (done) | Session reference and callbacks for availability, version and dimension names | Frame | Move |
+| Source List | `builder_sources` (done) | Rows, filter, expanded keys, run limit switch and visible items | Frame | Move |
+| Edit Simulation | `builder_plan` (done) | None. The simulation uses a copy of the blueprint. | Caller | Move |
+| Option Value | `builder_option_value` (done) | None | Any | Move |
+| Pane Controls | `builder_controls` (done) | None | Frame | Move |
+| Text Fields | `builder_fields` (done) | Text buffer for each field with focus | Frame | Move |
+| Gesture | `builder_gesture` (done) | Group prefix, count, current group and merge name | Frame | Move |
+| Item Rectangles | `builder_items` (done) | Rectangles of the bar, pane and graph for one frame | Frame | Owner First |
+| Edit Replies | `builder_inputs` | Pending edits, commands sent, their origin and last error | Frame | Owner First |
+| Pane Selection | `builder_selection` (done) | Row, column, panel and source focus, last page focus and proposed source names | Frame | Owner First |
+| Piece List | `builder_piece_list` | Scan request, last result and revisions of the files and result | Frame | Owner First |
+| Piece Commands | `builder_pane_pieces` (done) | Request and result until the dialog takes the result | Frame | Owner First |
+| Piece Dialog | `builder_piece_dialog` (done) | Pin, action, fork name, editable files and manifest | Frame | Owner First |
+| Piece Dialog View | `builder_piece_dialog_draw` (done) | None. The view returns each action to the dialog. | Frame | Owner First |
+| File Import | `builder_import` | Reply, new sources, loader names and refusals | Frame | Owner First |
+| Instrument Save | `builder_save` (done) | Copy offer and pending reply for one document | Frame | Owner First |
+| Text Draft | `builder_draft` (done) | Edit flag, text, validation state, diagnostics and line to show | Frame | Owner First |
+| Panel Bindings | `builder_bindings` (done) | Choices for each panel slot and index | Frame | Owner First |
+| Source Transforms | `builder_transforms` (done) | Intermediate shapes and note for the step that the editor clamps | Frame | Owner First |
+| Drop Planner | `builder_drop` (done) | Plans for Add, each primitive and each drop target | Frame | Owner First |
+| Property Edits | `builder_properties` (done) | Edit plan and request for a change of focus | Frame | Owner First |
+| Graph Selection | `node_editor_selection` (done) | Selected keys, last node, focus link and next selection | Frame | Owner First |
+| Graph Edits | `builder_graph` (done) | One pane edit with a selection or view request | Frame | Owner First |
+| Live Graph Commands | `builder_graph_live` (done) | One live command from a control or state and a frame snapshot | Frame | Owner First |
+| Canvas Input | `builder_canvas_input` (done) | Claims, press, drag, drop hit and divider gesture | Frame | Owner First |
+| Graph View | `builder_graph_view` (done) | Node editor instance and live snapshot for one frame | Frame | Owner First |
+| Page Bar | `builder_page_bar` | None. The bar returns actions to the pane. | Frame | Owner First |
+| Palette | `builder_palette` (done) | None. The palette returns the choice and pointer input. | Frame | Owner First |
+| Property Inspector | `builder_inspector` (done) | Prompt hooks | Frame | Owner First |
+| Text Strip | `builder_text_strip` (done) | None. The strip reports edits and scroll requests. | Frame | Owner First |
+| Pane View | `builder_pane_draw` (done) | Metrics, look, layout rule and chat callback | Frame | Owner First |
+| Builder Pane | `builder_pane` | Port, options, modes, open blueprint, catalog, source shapes and last edit version | Frame | Center |
 
-Package code and tests import each internal name directly from its module. Each name in the documentation or in a public import stays available from its present module. `TurnRunner` stays in `loop.py`.
+This table also covers `builder_pane.h`, `builder_pane.cpp`, `builder_pane_draw.cpp` and `builder_pane_pieces.cpp`. The graph takes selection values and returns requests for changes to the selection or view. Thus a headless pane can edit the graph without an ImGui context. Its caller takes the place of the frame thread.
 
-The agent keeps the sessions and graph cache in `agent.py`. The graph takes the turn as an argument and needs no import from the runner. The tests stay in `src/agent/sidecar/tests/`.
+The node editor keeps its contexts and camera. The pane sends each reply to the owner of the affected state. The center keeps all remaining member functions of `BuilderPane`.
+
+##### Deferred
+
+The split of this input waits for the Windows work. No Windows-only work is in this entry. The rows stay as the record of the read.
 
 **`src/runtime/renderer/platform/vulkan_renderer_win.cpp`**
 
@@ -457,47 +500,15 @@ The agent keeps the sessions and graph cache in `agent.py`. The graph takes the 
 
 The suffix `_win` applies to the source file. The common headers omit the suffix and contain no Win32 types. Operations that need no OS interface go in `src/runtime/renderer/`. The Windows and Linux renderers have separate factories.
 
-**`src/app/builder/builder_graph.cpp`**
+##### Test Inputs
 
-| Component | Files | State It Owns | Thread | Step |
-|---|---|---|---|---|
-| Builder Port | `builder_port` | Default version counter | Caller | Move |
-| Session Builder Port | `session_builder_port` | Session reference and callbacks for availability, version and dimension names | Frame | Move |
-| Source List | `builder_sources` | Rows, filter, expanded keys, run limit switch and visible items | Frame | Move |
-| Edit Simulation | `builder_plan` | None. The simulation uses a copy of the blueprint. | Caller | Move |
-| Option Value | `builder_option_value` | None | Any | Move |
-| Pane Controls | `builder_controls` | None | Frame | Move |
-| Text Fields | `builder_fields` | Text buffer for each field with focus | Frame | Move |
-| Gesture | `builder_gesture` | Group prefix, count, current group and merge name | Frame | Move |
-| Item Rectangles | `builder_items` | Rectangles of the bar, pane and graph for one frame | Frame | Owner First |
-| Edit Replies | `builder_inputs` | Pending edits, commands sent, their origin and last error | Frame | Owner First |
-| Pane Selection | `builder_selection` | Row, column, panel and source focus, last page focus and proposed source names | Frame | Owner First |
-| Piece List | `builder_piece_list` | Scan request, last result and revisions of the files and result | Frame | Owner First |
-| Piece Commands | `builder_pane_pieces` | Request and result until the dialog takes the result | Frame | Owner First |
-| Piece Dialog | `builder_piece_dialog` | Pin, action, fork name, editable files and manifest | Frame | Owner First |
-| Piece Dialog View | `builder_piece_dialog_draw` | None. The view returns each action to the dialog. | Frame | Owner First |
-| File Import | `builder_import` | Reply, new sources, loader names and refusals | Frame | Owner First |
-| Instrument Save | `builder_save` | Copy offer and pending reply for one document | Frame | Owner First |
-| Text Draft | `builder_draft` | Edit flag, text, validation state, diagnostics and line to show | Frame | Owner First |
-| Panel Bindings | `builder_bindings` | Choices for each panel slot and index | Frame | Owner First |
-| Source Transforms | `builder_transforms` | Intermediate shapes and note for the step that the editor clamps | Frame | Owner First |
-| Drop Planner | `builder_drop` | Plans for Add, each primitive and each drop target | Frame | Owner First |
-| Property Edits | `builder_properties` | Edit plan and request for a change of focus | Frame | Owner First |
-| Graph Selection | `node_editor_selection` | Selected keys, last node, focus link and next selection | Frame | Owner First |
-| Graph Edits | `builder_graph` | One pane edit with a selection or view request | Frame | Owner First |
-| Live Graph Commands | `builder_graph_live` | One live command from a control or state and a frame snapshot | Frame | Owner First |
-| Canvas Input | `builder_canvas_input` | Claims, press, drag, drop hit and divider gesture | Frame | Owner First |
-| Graph View | `builder_graph_view` | Node editor instance and live snapshot for one frame | Frame | Owner First |
-| Page Bar | `builder_page_bar` | None. The bar returns actions to the pane. | Frame | Owner First |
-| Palette | `builder_palette` | None. The palette returns the choice and pointer input. | Frame | Owner First |
-| Property Inspector | `builder_inspector` | Prompt hooks | Frame | Owner First |
-| Text Strip | `builder_text_strip` | None. The strip reports edits and scroll requests. | Frame | Owner First |
-| Pane View | `builder_pane_draw` | Metrics, look, layout rule and chat callback | Frame | Owner First |
-| Builder Pane | `builder_pane` | Port, options, modes, open blueprint, catalog, source shapes and last edit version | Frame | Center |
+Test files enter this list under the same rule, because the file shape rule applies to product code and tests alike. A count on 27 December 2026 found 23 test files with more than 2,000 lines, and 14 of them belong to modules that have a component table above. This count sets no limit and has no effect on the list. Item 17 of [One Command Path](#one-command-path) does the work of this part.
 
-This table also covers `builder_pane.h`, `builder_pane.cpp`, `builder_pane_draw.cpp` and `builder_pane_pieces.cpp`. The graph takes selection values and returns requests for changes to the selection or view. Thus a headless pane can edit the graph without an ImGui context. Its caller takes the place of the frame thread.
+A row names one group of cases of a test input, the component that the group tests and the test file that gets the group. A row exists only after a full read of its input. The column Step has one of three words:
 
-The node editor keeps its contexts and camera. The pane sends each reply to the owner of the affected state. The center keeps all remaining member functions of `BuilderPane`.
+- **Follow.** The cases test one component that has its own product file. They move to the test file of that component with no change of a case.
+- **Replace.** The cases start the app or drive the scripted interface, and a command-level test of One Command Path takes their place. They stay in the input until that pull request.
+- **Center.** The cases test the module as a whole or span components. They keep the input file or get a file with the name of their subject.
 
 ##### Reads That Follow an Item
 
@@ -537,6 +548,32 @@ These inputs are one component each, and no row divides them:
 - **`src/core/commands/command_table.cpp`.** One immutable table supplies the command names, schemas and JSON form.
 - **`src/core/session/cursor.cpp`.** One value type holds the time cursor and its operations on the retained steps.
 
+### One Place per Fact
+
+Each fact has one place. A reference value lives in its declaration, an example lives in a file that a test runs, and the state of work lives on the project board. Each other copy is generated from that place, or a check holds it against that place. Thus a docs page cannot fall behind the code, and a docs correction rides in the pull request that causes it. No pull request exists only to bring pages up to date. The same holds inside the code: where two source files state one fact, one of them is its declaration.
+
+The strict docs build checks links, repository paths, command names and public Python and C symbols. On 27 December 2026, the [table tool](../development/code-conventions.md#bound-tables) counted 404 generated tables, 114 checked tables and 191 tables by hand. Of the 72 tables without a marker, 50 need a declaration and 22 describe the state of work.
+
+The initial survey on 27 December 2026 found 432 code blocks with a language mark. Only 18 lines included code from a file. Of the last 60 changes to `main` at that time, 46 changed a source file that a page names. Of these, 13 changed none of the pages that name the file.
+
+- **A Person Can.** A contributor changes a declared value once, and each page that shows the value follows or fails its check. A reader runs an example of a guide as it stands on the page. A person reads the state of each plan item on the project board.
+- **Source.** Architecture properties 1 and 6.
+- **Done When.** A change of a declared value with no change of its page fails the Docs check, and the message names the page and the value. A broken example fails with its page and line. A pull request that changes a source file that a page names, with no change of that page and no stated reason, fails. The Docs check is a required check and passes on the merge group. Each reference page is generated, or a tool holds its tables against the source. No two source files state the same fact with no generator and no check between them. This page shows no status that a person wrote by hand.
+- **Pull Requests.** The inventory of item 8 runs beside the work on the pages.
+    1. **Docs Check on Each Landing.** Done. The Docs check is mandatory for each pull request and each merge group.
+    2. **Generated Reference.** The table tool and the readers for the declared facts are complete. The readers cover the nine reference pages from the initial survey and other pages with declared facts. [Bound Tables](../development/code-conventions.md#bound-tables) gives the rules for each marker and the check. Each reader uses a declaration that the product reads or ships. A reader never infers a value from program behavior.
+
+        Declare each remaining value before you bind its table. If two implementations declare the same fact, item 8 identifies the common declaration. Each reader must use that declaration.
+
+    3. **Examples That Run.** Each code block of a guide comes from a file that a test runs, or the Docs check runs it. A block that shows output or a fragment carries a mark that says so, and the check reports the count of these marks. A block of commands that a person types carries the mark of a recipe, and the check holds each call of Caliper CLI in it against the declared commands and options.
+    4. **Change Bound to Its Page.** The Docs check reads which pages name each changed source file. A pull request that changes such a file and none of these pages gives the reason in a commit, with the trailer `Docs-Unchanged: <reason>`. The check keeps no second map, because each page already names its sources. The addition guides of `docs/development` are the first pages that the check binds, because new work starts from them: each guide names the source file of each of its steps, and the catch-up of item 7 confirms each step against the code.
+    5. **State on the Board.** Each plan item names one issue, and the project board holds the state of that issue. The status column and the state sentences leave this page, and the Plan Rules change in the same pull request. A Migration State section of a development page stays, because it states a fact of the code that a check holds.
+    6. **Board by Events.** Each pull request names the issues that it closes. The settings of the project board then move an item when its issue or its pull request closes, and the project owner turns these settings on.
+    7. **One Catch-Up.** The corrections for the tables of item 2 are complete for each bound source. Item 3 corrects the examples that fail its checks. Each later change to a source includes the corrections that its checks require.
+    8. **One Declaration in Code.** Where two source files state the same fact, one of them is its declaration. The other is generated from the declaration, or a check holds it against the declaration, and its text names the declaration. An inventory of these pairs comes first. For each pair it names the two places, the place that the product reads or ships, and what holds the two together today. A pair that an item of [One Command Path](#one-command-path) removes (Generated Command Surfaces, Errors to the Caller, Checked Input) stays with that item, and the inventory only counts it. Example: the data types of a frame section and their sizes stand in `sdk/c/include/caliper/live_net.h` and again in `sdk/python/caliper/_wire_frame.py`.
+
+        The inventory also covers 75 tables by hand that need a common declaration. Each reason above a table names the source of the fact. Declare build and test inputs in presets or manifests. Give command options, agent presets and limits a registry entry or a constant at file scope. Declare interface fields, message types and fixture groups in schemas or declaration files. Then bind each table to the declaration that the product uses.
+
 ### One Command Path
 
 Every state change becomes a command in `CommandQueue`, and one thread drains the queue. The actions that the app window still runs outside the queue become commands. These are the actions that item 7 names as direct, the Luau run controls and the run bar. Slow commands become jobs that report through one event stream, and Caliper Web reads the same snapshot as Caliper App. Today Caliper API, Caliper MCP, Caliper AI and Caliper Web already submit commands to the queue.
@@ -547,8 +584,8 @@ When a behavior gets a command-level test, the same pull request removes its old
 
 - **A Person Can.** A person pauses or opens an instrument from any client, and every client shows the result.
 - **Source.** Architecture properties 4, 6 and 7.
-- **Done When.** The project owner pauses and opens an instrument from the browser window, and the app window follows. The time scan, the retry scan, the interface driver check and the skip check of [Testing](../development/testing.md#design-checks) run in CI and pass. Each old test that fails on and off under the sanitizers has a replacement or a rewrite under the test design. This page reports the new counts against those of today.
-- **Pull Requests.** Each pull request that changes a behavior adds its command-level test and removes the old test of that behavior. Among the items that remove a class of fault, the work starts where the class has the most open issues. On 26 December 2026 the counts were 18 for a second path into the state (One Drain Thread, Controls as Commands, App Actions as Commands and Generated Command Surfaces), 16 for a dependence on time (Job and App Events and Registered Limits), 13 for a partial publication (Whole Publication), 9 each for a failure that does not reach the caller (Errors to the Caller), for input with no check (Checked Input) and for an object lifetime (Teardown and Stated Ends), and 3 for copied state (Frame Snapshot).
+- **Done When.** The project owner pauses and opens an instrument from the browser window, and the app window follows. The time scan, the retry scan, the interface driver check and the skip check of [Testing](../development/testing.md#design-checks) run in CI and pass. Each old test that fails on and off under the sanitizers has a replacement or a rewrite under the test design. The test part of the [file split list](#file-split-list) is complete. This page reports the new counts against those of today.
+- **Pull Requests.** Each pull request that changes a behavior adds its command-level test and removes the old test of that behavior. Item 17 starts first, and it has the last number because issues name the other items by their numbers. Among the items that remove a class of fault, the work starts where the class has the most open issues. On 26 December 2026 the counts were 18 for a second path into the state (One Drain Thread, Controls as Commands, App Actions as Commands and Generated Command Surfaces), 16 for a dependence on time (Job and App Events and Registered Limits), 13 for a partial publication (Whole Publication), 9 each for a failure that does not reach the caller (Errors to the Caller), for input with no check (Checked Input) and for an object lifetime (Teardown and Stated Ends), and 3 for copied state (Frame Snapshot).
     1. **Test Scans.** The time scan, the retry scan, the interface driver check, the skip check and the raw read scan run in CI. Each scan counts the cases of each form over the whole tree and fails when a count is higher than at the base commit.
     2. **Job and App Events.** The event stream gets the `job` and `app` kinds, and the job system reports on it.
     3. **Approval Answers.** A command that needs approval returns its approval id at once, and the `approval` event carries the decision. The countdown of the approval card goes, and the tool descriptions state the new form.
@@ -559,12 +596,13 @@ When a behavior gets a command-level test, the same pull request removes its old
     8. **Teardown and Stated Ends.** Teardown becomes commands with job cancellation, and the GPU release waits for the frame boundary. Each run, stream, connection, worker and job gets one owner and one stated end, as [State Changes and Threads](../development/code-conventions.md#state-changes-and-threads) requires. An inventory in the first pull request lists each of them with its owner, its end message and the place where a side still concludes an end from a loss.
     9. **Whole Publication.** One helper in C++ and one in Python write a file for a second process through a new file and a rename, and every such file uses it. Each object enters a shared list at the end of its construction. A scripted driver activates a control by its name after the enabled state of the control arrives as an event. An inventory in the first pull request lists the files, the shared lists and the driver actions.
     10. **Frame Snapshot.** The frame thread publishes one snapshot, and `page.snapshot` reads it. The draw then moves to the snapshot, with one page or panel kind per pull request.
-    11. **Generated Command Surfaces.** `registry/commands.toml` holds one row for each command. `tools/registry/registry.py` generates the descriptors, the [command reference](../reference/mcp-commands.md) with the callers of Caliper API, and the bindings of Caliper Py and Caliper JS. Caliper MCP and Caliper CLI build their tools and verbs from the descriptors. `tools/registry/registry.py --check` compares each generated file in CI.
-    12. **Registered Limits.** Each duration and each size limit in product code moves to `registry/limits.toml` with its source, or it goes. An inventory on 26 December 2026 found 290 fixed times in product code, and 220 of them name no source. Of the 290, 82 only pace work and 208 decide an outcome. Of the 208, a person or a caller sets 52, a named standard gives 24, 68 end a wait for another party, and 64 stand in for the product's own code. The 64 are of four kinds, and each kind has its rule. A wait for something that the product does itself becomes a wait for that event. A time that judges the speed of a GPU program decides no outcome, and the product shows the measured time as a number. A notice goes away by itself only where a named product does the same, and a notice with an error or an action stays until a person closes it. A rule that removes an entry after a time becomes a state: the entry stays until a person removes it or a stated condition holds. Three groups of rows wait for a decision of the project owner, because their change takes something from a person: the own rate of a GPU program with its warnings, the kept time of the hub list, and the kept time of an opened recording. A CI check then fails on a literal duration outside the generated tables.
-    13. **Errors to the Caller.** Each failure of a command, a load or a file operation reaches its caller as an error result or an error event with a registered code. No path reports success, keeps an old value or stays silent after a failure. An inventory in the first pull request lists each place that drops a failure, with the caller that does not learn of it. A test of each place gives the failing input to a session with no window and waits for the error. On 26 December 2026, nine open issues had this cause: [issue 253](https://github.com/sternbild-org/caliper/issues/253), [issue 255](https://github.com/sternbild-org/caliper/issues/255), [issue 258](https://github.com/sternbild-org/caliper/issues/258), [issue 288](https://github.com/sternbild-org/caliper/issues/288), [issue 319](https://github.com/sternbild-org/caliper/issues/319), [issue 325](https://github.com/sternbild-org/caliper/issues/325), [issue 408](https://github.com/sternbild-org/caliper/issues/408), [issue 509](https://github.com/sternbild-org/caliper/issues/509) and [issue 540](https://github.com/sternbild-org/caliper/issues/540).
-    14. **Checked Input.** Each value that enters the product from outside is checked one time, at the place where it enters, against the range that the registry gives for its field. Such a value comes from a manifest, a wire message, a command argument, a file or an environment variable. A value out of range gets a refusal with a registered code, and the code behind the entry point reads the value with no second check. An inventory in the first pull request lists each entry point and each field with no check. A test of each field sends a value out of range and waits for the refusal. On 26 December 2026, nine open issues had this cause: [issue 185](https://github.com/sternbild-org/caliper/issues/185), [issue 265](https://github.com/sternbild-org/caliper/issues/265), [issue 279](https://github.com/sternbild-org/caliper/issues/279), [issue 286](https://github.com/sternbild-org/caliper/issues/286), [issue 318](https://github.com/sternbild-org/caliper/issues/318), [issue 414](https://github.com/sternbild-org/caliper/issues/414), [issue 508](https://github.com/sternbild-org/caliper/issues/508), [issue 524](https://github.com/sternbild-org/caliper/issues/524) and [issue 546](https://github.com/sternbild-org/caliper/issues/546).
+    11. **Generated Command Surfaces.** `registry/commands.toml` holds one row for each command. `tools/registry/registry.py` generates the descriptors, the [command reference](../reference/mcp-commands.md) with the callers of Caliper API, and the bindings of Caliper Py and Caliper JS. Caliper MCP and Caliper CLI build their tools and verbs from the descriptors. `tools/registry/registry.py --check` compares each generated file in CI. The invocations of Caliper CLI, with their options and the usage text, come from the registry in the same way. Until then the CLI tables stay by hand because the help text is inside `usage_text()`.
+    12. **Registered Limits.** Each duration and each size limit in product code moves to `registry/limits.toml` with its source, or it goes. An inventory on 26 December 2026 found 290 fixed times in product code, and 220 of them name no source. Of the 290, 82 only pace work and 208 decide an outcome. Of the 208, a person or a caller sets 52, a named standard gives 24, 68 end a wait for another party, and 64 stand in for the product's own code. The 64 are of four kinds, and each kind has its rule. A wait for something that the product does itself becomes a wait for that event. A time that judges the speed of a GPU program decides no outcome, and the product shows the measured time as a number. A notice goes away by itself only where a named product does the same, and a notice with an error or an action stays until a person closes it. A rule that removes an entry after a time becomes a state: the entry stays until a person removes it or a stated condition holds. The project owner decided the rows whose change takes something from a person. A GPU program keeps its own rate where its author stated a time. A program with no stated time runs on each step and shows its cost as a number. The default time, the Slow badge, the warnings and the refusal of a stated time out of range go. A manifest or a message with the field still loads. A caller that checks a blueprint reads the measured time as a number, thus an agent keeps the signal. The hub list keeps its ended sessions up to the registered count, and no session leaves the list by the clock. An opened recording with no viewer still closes after a registered time, because that releases a resource that nobody uses. An error notice in a panel of a web page stays until the person closes it or the next action replaces it. The same rule holds for an error notice at the run controls. The stop of a GPU program that never ends stays as it is, with the GPU watchdog of Chromium as its registered source. The rows that change the wire protocol or the manifest format follow the version rules of the protocol. A CI check then fails on a literal duration outside the generated tables.
+    13. **Errors to the Caller.** Each failure of a command, a load or a file operation reaches its caller as an error result or an error event with a registered code. No path reports success, keeps an old value or stays silent after a failure. An inventory in the first pull request lists each place that drops a failure, with the caller that does not learn of it. A test of each place gives the failing input to a session with no window and waits for the error. A message template that a reference page shows stands with its code in `registry/codes.toml`, and the code that refuses formats its text from that template. On 26 December 2026, nine open issues had this cause: [issue 253](https://github.com/sternbild-org/caliper/issues/253), [issue 255](https://github.com/sternbild-org/caliper/issues/255), [issue 258](https://github.com/sternbild-org/caliper/issues/258), [issue 288](https://github.com/sternbild-org/caliper/issues/288), [issue 319](https://github.com/sternbild-org/caliper/issues/319), [issue 325](https://github.com/sternbild-org/caliper/issues/325), [issue 408](https://github.com/sternbild-org/caliper/issues/408), [issue 509](https://github.com/sternbild-org/caliper/issues/509) and [issue 540](https://github.com/sternbild-org/caliper/issues/540).
+    14. **Checked Input.** Each value that enters the product from outside is checked one time, at the place where it enters, against the range that the registry gives for its field. Such a value comes from a manifest, a wire message, a command argument, a file or an environment variable. A value out of range gets a refusal with a registered code, and the code behind the entry point reads the value with no second check. An inventory in the first pull request lists each entry point and each field with no check. A test of each field sends a value out of range and waits for the refusal. The registry holds the fields of each wire message with their types and ranges. The codecs of the app, Caliper Py and Caliper JS take the fields from it, and the tables of the message reference pages come from it. A measurement on 27 December 2026 found 31 tables of the five message reference pages with no declaration to read, because their fields stand only in these codecs. On 26 December 2026, nine open issues had this cause: [issue 185](https://github.com/sternbild-org/caliper/issues/185), [issue 265](https://github.com/sternbild-org/caliper/issues/265), [issue 279](https://github.com/sternbild-org/caliper/issues/279), [issue 286](https://github.com/sternbild-org/caliper/issues/286), [issue 318](https://github.com/sternbild-org/caliper/issues/318), [issue 414](https://github.com/sternbild-org/caliper/issues/414), [issue 508](https://github.com/sternbild-org/caliper/issues/508), [issue 524](https://github.com/sternbild-org/caliper/issues/524) and [issue 546](https://github.com/sternbild-org/caliper/issues/546).
     15. **Old Test Conversion.** Each test that the earlier pull requests did not reach takes its form under the test design. One pull request holds a group of modules, with separate commits for each module, because each pull request requires a complete hosted run and a merge queue run. Each pull request first judges each case of its modules by the subjects of [Testing](../development/testing.md#subjects-of-tests), removes the cases with no subject and the repeats, and converts the rest. A test of a behavior submits the command of the control to a session with no window. A test that stays in the app activates each control by its name and waits for a published state. Pointer steps stay only in the interface tests whose subject is the input. Each numeric bound of a test gets its source in a comment, or a check of the result itself replaces it. Each test reads its port, its scale and its paths from the product, and the waits of one kind use one helper of the support library. The limit option of the acceptance drivers, the test limit of the Playwright configuration and the wait factor `CALIPER_TEST_TIMEOUT_SCALE` go. Each pull request lowers the counts of the scans.
     16. **Zero Counts and Base Removal.** When all five scan counts reach zero, the last pull request removes the base-commit comparison and reports the new counts on this page.
+    17. **Test Files by Subject.** The [file split list](#file-split-list) gets a part for test inputs, under the same [file shape rule](../development/code-conventions.md#file-shape-unused-code-and-repeated-code) as product files. A row exists only after a full read of its input, and it gives each group of cases one of the three words of that part. A move changes no case. The case names and the assertion counts of each test target are the same before and after the move, on each platform. The test files of a module start when the product rows of that module are on `main`, and one pull request holds one test input.
 
 ### Watch
 

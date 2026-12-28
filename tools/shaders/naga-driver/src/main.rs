@@ -19,6 +19,9 @@
 //! generator turns into C++. A parse or validation error is printed with its source location
 //! and the exit status is 1. The output is a function of the input and the pinned Naga only.
 
+#[path = "../../../../src/compute/wgsl/src/pack.rs"]
+mod pack;
+
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
 use std::process::ExitCode;
@@ -240,6 +243,9 @@ fn main() -> ExitCode {
         return fail("override declarations are not supported: Naga's MSL writer cannot declare them");
     }
     naga::compact::compact(&mut module, naga::compact::KeepUnused::No);
+    if let Some(packed) = pack::with_formulas(&module) {
+        module = packed;
+    }
     let info: ModuleInfo = match validator.validate(&module) {
         Ok(i) => i,
         Err(e) => {
@@ -372,7 +378,7 @@ fn main() -> ExitCode {
             if let Some(rb) = var.binding {
                 binding_map.insert(
                     rb,
-                    spv::BindingInfo { descriptor_set: rb.group, binding: rb.binding, binding_array_size: None },
+                    spv::BindingInfo { descriptor_set: rb.group, binding: rb.binding, ..Default::default() },
                 );
             }
         }
@@ -464,5 +470,5 @@ fn main() -> ExitCode {
 
 // The pinned version, as Cargo.toml requires it exactly.
 fn naga_version() -> &'static str {
-    "30.0.2"
+    "31.0.1"
 }

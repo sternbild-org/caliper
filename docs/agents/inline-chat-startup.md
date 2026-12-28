@@ -14,16 +14,32 @@ The app starts `caliper-agent` as a child process and speaks ACP version 1 on it
 <python> -P -m caliper.agent [--api-file <path>] [--command-table <path>] [--widget-scopes <path>] [options]
 ```
 
+<!-- by hand: The startup parser has no declaration for option groups, arguments or effects. -->
 | Option | Meaning |
 |---|---|
 | `--api-file <path>` | Connection file for Caliper API, which gives the loopback address and a token. The app gives its sidecar a dedicated file with origin `agent`. A session whose `session/new` passes Caliper MCP uses that server's file instead ([Side Chat Use](inline-chat.md#side-chat-use)) |
 | `--command-table <path>` | The command table as JSON |
+| `--tools <list>` | Limit tools to a comma-separated list of command names and groups |
 | `--widget-scopes <path>` | The [scope rule](inline-chat.md#tool-scope). The default file is `widget_scopes.json` beside the command table in the package, or `src/core/commands/inline_chat_scopes.json` in the source tree. Without a rule, the agent refuses widget sessions. |
 | `--preset <id>` | A provider preset, which sets the provider and base URL ([Presets](#presets)) |
-| `--provider claude\|openai-compatible`, `--base-url <url>`, `--model <id>`, `--effort <level>` | Model endpoint, plus the model and effort for new sessions |
+| `--provider claude|openai-compatible`, `--base-url <url>`, `--model <id>`, `--effort <level>` | Model endpoint, plus the model and effort for new sessions |
 | `--cache-dir <path>` | Folder for the capability cache that `caliper-agent probe` writes. The agent reads the cached answer for the model at startup |
-| `--model-tools yes\|no`, `--model-vision yes\|no`, `--context-length <tokens>` | Explicit model capabilities when the app knows them. Each option overrides the cache |
-| `--widget-requests <n>` | Maximum model requests per widget prompt, from 1 to 20. The default is 6 (see Limits in [Answers](inline-chat-protocol.md#answers)) |
+| `--model-tools yes|no`, `--model-vision yes|no`, `--context-length <tokens>` | Explicit model capabilities when the app knows them. Each option overrides the cache |
+| `--widget-requests <n>` | Maximum model requests per widget prompt, from 1 to 20. The table below gives the default. See [Answers](inline-chat-protocol.md#answers). |
+| `--no-compaction` | Disable compaction on the server |
+| `--usage-log <path>` | Append the token counts for each request to a JSON Lines file |
+| `--version` | Print the version and exit |
+
+The widget limits model requests and tool calls per prompt. It sets the output token limit on each model request.
+The registry gives these defaults.
+
+<!-- BEGIN generated registry settings agent_widget_turn -->
+| Setting | Value |
+|---|---|
+| Requests | 6 |
+| Tool calls | 8 |
+| Tokens | 8000 |
+<!-- END generated registry settings agent_widget_turn -->
 
 The Claude key reaches the agent in `ANTHROPIC_API_KEY`. The key for an OpenAI-compatible server reaches it in `CALIPER_MODEL_API_KEY`. A key never appears in command-line arguments. The `-P` flag keeps the workspace folder off the Python import path.
 
@@ -31,18 +47,23 @@ The Claude key reaches the agent in `ANTHROPIC_API_KEY`. The key for an OpenAI-c
 
 Caliper AI and the key store share one preset table:
 
-| Id | Preset | Base URL | Key |
-|---|---|---|---|
-| `anthropic` | Claude | `https://api.anthropic.com`, fixed | Required, in `ANTHROPIC_API_KEY` |
-| `openai` | OpenAI | `https://api.openai.com/v1` | Required, in `CALIPER_MODEL_API_KEY` |
-| `gemini` | Gemini | `https://generativelanguage.googleapis.com/v1beta/openai/` | Required, in `CALIPER_MODEL_API_KEY` |
-| `openrouter` | OpenRouter | `https://openrouter.ai/api/v1` | Required, in `CALIPER_MODEL_API_KEY` |
-| `ollama` | Ollama | `http://localhost:11434/v1`, or another host with `--base-url` | None |
-| `lmstudio` | LM Studio | `http://localhost:1234/v1`, or another host with `--base-url` | None |
-| `custom` | Custom | `--base-url`, required | Optional, in `CALIPER_MODEL_API_KEY` |
+<!-- BEGIN generated schemas presets -->
+| Id | Preset | Base URL | Key | Environment Variable |
+|---|---|---|---|---|
+| `anthropic` | Claude | `https://api.anthropic.com` | Required | `ANTHROPIC_API_KEY` |
+| `openai` | OpenAI | `https://api.openai.com/v1` | Required | `CALIPER_MODEL_API_KEY` |
+| `gemini` | Gemini | `https://generativelanguage.googleapis.com/v1beta/openai/` | Required | `CALIPER_MODEL_API_KEY` |
+| `openrouter` | OpenRouter | `https://openrouter.ai/api/v1` | Required | `CALIPER_MODEL_API_KEY` |
+| `ollama` | Ollama | `http://localhost:11434/v1` | None | `None` |
+| `lmstudio` | LM Studio | `http://localhost:1234/v1` | None | `None` |
+| `custom` | Custom | `None` | Optional | `CALIPER_MODEL_API_KEY` |
+<!-- END generated schemas presets -->
+
+Custom requires `--base-url`. Use `--base-url` to change the default address for Ollama or LM Studio.
 
 Every base URL came from the documentation of its service or project on 15 November 2026. The table includes built-in presets and services that use the Custom preset. None of them ran live tests for this page.
 
+<!-- by hand: The comparison includes third-party servers and example addresses for Custom. -->
 | Service or Server | Base URL | Preset | Source |
 |---|---|---|---|
 | OpenAI | `https://api.openai.com/v1` | OpenAI | [openai-python README](https://github.com/openai/openai-python/blob/main/README.md) |
@@ -85,19 +106,32 @@ For a server on this machine, the probe also queries Ollama `POST /api/show` for
 
 For the Ollama preset, both test requests go to the Ollama chat endpoint with the preset context length, as agent requests do (see [Ollama Chat Endpoint](#ollama-chat-endpoint)). That context length becomes the answer with source `preset`. For Claude, the probe reads the Anthropic models endpoint and spends no tokens. The key comes from the environment, as for the agent.
 
+<!-- by hand: The probe parser has no declaration for option groups, arguments or effects. -->
 | Option | Meaning |
 |---|---|
 | `--preset <id>`, `--provider`, `--base-url` | The provider configuration, as for the agent |
-| `--cache-dir <path>` | Cache answers in `model-capabilities.json` in this folder, and reuse fresh answers (30 days) |
+| `--model <id>` | The model to check. The probe requires this option even with `--list-models`. |
+| `--cache-dir <path>` | Cache answers in `model-capabilities.json` in this folder, and reuse fresh answers within the limits below |
 | `--refresh` | Probe again even when a fresh cache entry exists |
 | `--list-models` | List server models only, with no test requests |
 | `--no-vision-probe` | Skip the image request |
-| `--set tools=yes\|no\|auto`, `--set vision=yes\|no\|auto`, `--set context_length=<tokens>\|auto` | User override stored in the cache until set to `auto`. Sends no network request |
+| `--set tools=yes|no|auto`, `--set vision=yes|no|auto`, `--set context_length=<tokens>|auto` | User override stored in the cache until set to `auto`. Sends no network request |
 
+The capability cache has these limits.
+
+<!-- BEGIN generated registry limits agent_capability_cache -->
+| Limit | Value |
+|---|---|
+| Expiry age for cached model capability probe results in Caliper AI. | 30 days |
+| Maximum model entries stored in the capability cache file of Caliper AI. | 256 |
+| Maximum byte size of `model-capabilities.json` loaded by Caliper AI. | 1 MiB |
+<!-- END generated registry limits agent_capability_cache -->
+
+<!-- by hand: The probe response lacks a schema for its fields, nested values, and presence rules. -->
 | Field | Meaning |
 |---|---|
 | `models` | Server model list, or `null` when unavailable or served from cache |
-| `capabilities` | `tools`, `vision`, and `context_length`, each `{"value", "source", "detail"}`, with `source` in `probe`, `server`, `known`, `preset`, `override`, `default`, or `unknown` |
+| `capabilities` | `tools`, `vision`, and `context_length`, each with `value`, `source` and an optional `detail`. The source is one of `probe`, `server`, `known`, `preset`, `override`, `default`, or `unknown` |
 | `can_drive_caliper` | `false` when the model lacks tool support |
 | `probe`, `overrides`, `quirks` | Cached probe answers, user overrides, and server quirks (`strict`, `max_tokens_field`, `reasoning_field`, `streamed_arguments`, and `kv_bytes_per_token`) |
 | `probed_at`, `from_cache`, `stale` | Probe timestamp and cache status |
@@ -122,10 +156,12 @@ A model without vision receives no image and no `panel.render`. For a chosen or 
 
 The OpenAI-compatible endpoint of Ollama accepts no context length. It ignores `options.num_ctx`, thus Ollama loads the model at its own default length. For a model with a large context window, the context cache alone can consume significant memory. The Ollama preset thus sends chat requests to the native Ollama `/api/chat` endpoint. Each request sets `options.num_ctx` and a `keep_alive` of 60 seconds. As a result, the model loads with that context length and unloads a minute after its last request. Model discovery still uses `/v1/models`. LM Studio, Custom and the other compatible presets use the OpenAI-compatible endpoint. The Anthropic preset uses its native API.
 
-| Role | Context Length (`num_ctx`) | Setting |
+<!-- BEGIN checked schemas context ollama -->
+| Role | Tokens | Setting |
 |---|---|---|
-| Caliper AI in its widget role (⌘K) | 32,768 tokens | Context length in Caliper AI settings (a cache override), or `--context-length` |
-| Caliper AI in its general role (side chat) | 81,920 tokens | `--context-length` on its command line |
+| `widget` | 32,768 | Caliper AI in its widget role (⌘K). Context length in Caliper AI settings (a cache override), or `--context-length` |
+| `general` | 81,920 | Caliper AI in its general role (side chat). `--context-length` on its command line |
+<!-- END checked schemas context ollama -->
 
 These defaults fit the first request of each role. The general role exposes the commands that pass the tool filter. Each tool result adds context.
 

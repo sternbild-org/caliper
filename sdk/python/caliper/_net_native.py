@@ -253,7 +253,8 @@ class _NativeProducer(_Producer):
             busy = len(ring.pending) > 0
         self._send_replay_failures()
         for p in ready:
-            self.deliver(p)
+            with ring.sending(p.by_pass):
+                self.deliver(p)
         sc = ring.__dict__.get("scenes")                            # 3.2 draft: scene messages
         if sc is not None:
             if sc.pump():
@@ -284,14 +285,15 @@ class _NativeProducer(_Producer):
                 if not item.ready():
                     busy = True
                     break
-                c_stamps = array.array("q")
-                for cnt, step, wall in item.stamps:
-                    if cnt == 1:
-                        c_stamps.extend((step, wall))
-                    else:
-                        c_stamps.extend((step, wall) * cnt)
-                s_ptr = c_stamps.buffer_info()[0] if c_stamps else 0
-                self.nio.series_append(st.name, item.buf.data_ptr(), item.n, item.stamp_ns, s_ptr)
+                with self.ring.sending(item.by_pass):
+                    c_stamps = array.array("q")
+                    for cnt, step, wall in item.stamps:
+                        if cnt == 1:
+                            c_stamps.extend((step, wall))
+                        else:
+                            c_stamps.extend((step, wall) * cnt)
+                    s_ptr = c_stamps.buffer_info()[0] if c_stamps else 0
+                    self.nio.series_append(st.name, item.buf.data_ptr(), item.n, item.stamp_ns, s_ptr)
                 if len(st.pool) < 4:
                     st.pool.append(item.buf)              # copied: the training thread may reuse it
             q.popleft()
@@ -410,8 +412,8 @@ class NativeServer(NetServer):
 
     def listen(self, port: int = 0, control: bool = True) -> None:
         """Start listening for viewers (a producer that connect() started)."""
-        self.producer.controls.allow = bool(control)
         self.nio.enable_controls(bool(control))
+        self.producer.controls.set_allow(control)
         if hasattr(self.nio, "enable_audio"):
             self.nio.enable_audio(_audio_enabled())
         from ._controls import CONTROLS
@@ -454,14 +456,12 @@ class NativeServer(NetServer):
                 msgs = nio.control(wait)
                 ending = self._ending.is_set()
                 self._idle = False
-                t0 = time.thread_time()
                 for kind, conn, frame in msgs:
                     self._on_control(kind, conn, frame)
                 try:
                     busy = p.pump_once()
                 finally:
                     p.controls.flush()
-                self.ring.publish_s += time.thread_time() - t0   # the pump's share of the cadence
             except Exception:                         # a bug: count it, keep serving
                 self.counters["pump_errors"] += 1
                 busy = False
@@ -492,6 +492,7 @@ class NativeServer(NetServer):
                                                   _wire.CAP_SCENES, _wire.CAP_PROGRAMS,
                                                   _wire.CAP_INTERVENTIONS, _wire.CAP_INTERPRETATION, _wire.CAP_TEXT_PARAMS, _wire.CAP_RESOURCES,
                                                   _wire.CAP_SCENE_PIECES, _wire.CAP_FINISHED_RUNS, _wire.CAP_AUDIO,
+                                                  _wire.CAP_SESSION_CONTROL,
                                                   _wire.CAP_EVAL_FULL_OCCLUDE)
                                       if info.get(c))
                 link.may_control = bool(info.get("control"))

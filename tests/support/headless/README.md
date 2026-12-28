@@ -2,7 +2,7 @@
 
 These tools check browser pages and notebook widgets without ever showing a window. A page with live views is opened in headless Chromium, and a notebook is run either with nbclient or in a real JupyterLab server that headless Chromium drives. Every check that something was drawn works on screenshots.
 
-The harness runs on macOS and Linux. It needs nothing from the rest of the repository.
+The harness runs on macOS and Linux. From the rest of the repository it needs only `process_end.py` and `support_platform/` of `tests/support`.
 
 ## Setup
 

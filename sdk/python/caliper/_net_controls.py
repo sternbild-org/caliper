@@ -57,7 +57,7 @@ __all__ = ["ControlsPort", "capabilities"]
 
 _CAPS = frozenset((_wire.CAP_CONTROLS, _wire.CAP_SELECTION, _wire.CAP_PROGRAMS,
                    _wire.CAP_INTERVENTIONS, _wire.CAP_INTERPRETATION, _wire.CAP_TEXT_PARAMS,
-                   _wire.CAP_FINISHED_RUNS))
+                   _wire.CAP_FINISHED_RUNS, _wire.CAP_SESSION_CONTROL))
 RECHECK_S = 0.002                            # how often a held run state looks again
 
 
@@ -69,7 +69,7 @@ def capabilities(controls: bool) -> list:
     has_interpretation = (_controls.CONTROLS.interpretation_service is not None
                           or _controls.CONTROLS.eval_service is not None)
     return sorted([_wire.CAP_CONTROLS, _wire.CAP_EVENTS, _wire.CAP_SELECTION, _wire.CAP_TEXT_PARAMS,
-                   _wire.CAP_FINISHED_RUNS]
+                   _wire.CAP_FINISHED_RUNS, _wire.CAP_SESSION_CONTROL]
                   + _net_programs.capabilities()
                   + ([_wire.CAP_INTERPRETATION] if has_interpretation else []))
 
@@ -84,9 +84,12 @@ def eval_full_occlude_enabled() -> bool:
     return bool(getattr(service, "supports_full_occlusion", False))
 
 
-def _for_peer(meta: dict, link, include_points: bool = True) -> dict:
-    """A CONTROLS meta limited to the capabilities that ``link`` announced."""
+def _for_peer(meta: dict, link, include_points: bool = True, allow: bool = True) -> dict:
+    """A CONTROLS meta limited to the capabilities that ``link`` announced. ``allow`` is the control
+    setting of the session, and a peer that reads it learns a refusal."""
     out = meta
+    if not allow and _wire.CAP_SESSION_CONTROL in link.caps:
+        out = {**out, "control": False}
     if "interventions" in meta:
         if _wire.CAP_INTERVENTIONS not in link.caps:
             out = {k: v for k, v in out.items() if k != "interventions"}
@@ -112,12 +115,13 @@ class _EvaluationCommand:
 
 class ControlsPort:
     """The transport of caliper._controls for one server (see the module
-    docstring). ``allow``: whether viewers may control. ``native``: the
-    server is caliper._net_native.NativeServer."""
+    docstring). ``allow``: whether viewers may control, at this server and
+    through a hub. ``native``: the server is
+    caliper._net_native.NativeServer."""
 
     def __init__(self, server, allow: bool, native: bool):
         self.server = server
-        self.allow = bool(allow)
+        self.allow = bool(allow)              # set_allow() changes it
         self.native = native
         self._lock = threading.Lock()
         self._controls = None                     # the newest CONTROLS not sent yet
@@ -140,6 +144,13 @@ class ControlsPort:
         self.programs = _net_programs.ProgramsPort(self)
         _controls.CONTROLS.wait_hooks.append(self._before_wait)
         _net_programs._register(self)
+
+    def set_allow(self, allow: bool) -> None:
+        """Take a new control setting. A change goes to the open connections in a new CONTROLS."""
+        allow = bool(allow)
+        if allow != self.allow:
+            self.allow = allow
+            self.route.ctl._publish()
 
     # -- what caliper._controls calls (any thread) ---------------------------------------
     def broadcast_controls(self, meta, after_data: bool = False, points_rev=None) -> None:
@@ -203,11 +214,10 @@ class ControlsPort:
     def may_control(self, conn) -> bool:
         if isinstance(conn, _EvaluationCommand):
             conn = conn.link
-        return bool(getattr(conn, "may_control", False)) and not getattr(conn, "closed", True)
+        return self.allow and bool(getattr(conn, "may_control", False)) and not getattr(conn, "closed", True)
 
     def controllers(self) -> int:
-        return sum(1 for ln in list(self.server.producer.links)
-                   if getattr(ln, "may_control", False) and not ln.closed)
+        return sum(1 for ln in list(self.server.producer.links) if self.may_control(ln))
 
     def _route_available(self) -> bool:
         if self.server.closed:
@@ -374,7 +384,7 @@ class ControlsPort:
             cap = _wire.CAP_CONTROLS if type_ == _wire.MsgType.CONTROLS else _wire.CAP_SELECTION
             if cap in link.caps:
                 if type_ == _wire.MsgType.CONTROLS:
-                    frame = _wire.encode_frame(type_, _for_peer(meta, link, include_points=True))
+                    frame = _wire.encode_frame(type_, _for_peer(meta, link, allow=self.allow))
                 else:
                     frame = _wire.encode_frame(type_, meta)
                 if self.native:
@@ -431,6 +441,7 @@ class ControlsPort:
         if controls is not None:
             controls_meta, points_rev, revision = controls
             has_iv = "interventions" in controls_meta
+            allow = self.allow
             frames = {}                               # by peer capabilities and whether points go out
             controls_key = (int(_wire.MsgType.CONTROLS),)
             for ln in links:
@@ -453,11 +464,11 @@ class ControlsPort:
                 else:
                     need_points = False
                 key = (has_iv_cap, need_points, _wire.CAP_TEXT_PARAMS in ln.caps,
-                       _wire.CAP_FINISHED_RUNS in ln.caps)
+                       _wire.CAP_FINISHED_RUNS in ln.caps, _wire.CAP_SESSION_CONTROL in ln.caps)
                 if key not in frames:
                     frames[key] = _wire.encode_frame(
                         _wire.MsgType.CONTROLS,
-                        _for_peer(controls_meta, ln, include_points=need_points),
+                        _for_peer(controls_meta, ln, include_points=need_points, allow=allow),
                     )
                 frame = frames[key]
                 self._send(ln, frame)
@@ -484,9 +495,11 @@ class ControlsPort:
                 self._send(requester, _wire.encode_frame(_wire.MsgType.CONTROL_REPLY, meta))
         try:
             for ln, frame, cap in posts:
-                for target in ([ln] if ln is not None else links):
-                    if not target.closed and cap in target.caps:
-                        self._send(target, frame)
+                # A resource version of a piece is an output of a pass.
+                with self.server.ring.sending(cap == _wire.CAP_RESOURCES):
+                    for target in ([ln] if ln is not None else links):
+                        if not target.closed and cap in target.caps:
+                            self._send(target, frame)
         finally:
             if posts:                                 # now in the links' queues, or dropped
                 with self._lock:

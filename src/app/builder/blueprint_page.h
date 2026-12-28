@@ -49,9 +49,7 @@
 // a stub that never opens, so the app builds and behaves as before.
 // ============================================================================
 #include "app/api/command_gateway.h"
-#if CALIPER_WITH_BUILDER
 #include <core/error.h>
-#endif
 #include <core/session/page_tab.h>
 
 #include <core/session/page_ink.h>
@@ -173,8 +171,10 @@ public:
     // One frame of the page, inside an ImGui frame the caller opened.
     // `escape`: Escape was pressed and nothing else of the app takes it.
     // ImGui can close a popup before draw(), so include the previous frame's state.
+    // A chromeless shot gives the instrument the full canvas, including the space of an open Jobs tray.
     Result draw(AppSession& session, const char* renderer_name, JobsTray* tray, bool escape = false,
-                SavePrompt* prompt = nullptr, bool popup_open_prev = false, PageCapture* capture = nullptr);
+                SavePrompt* prompt = nullptr, bool popup_open_prev = false, PageCapture* capture = nullptr,
+                bool chromeless = false);
 
     // After all page and overlay inputs have taken focus, apply a tab click.
     void finish_tab_input(AppSession& session, SavePrompt& prompt);
@@ -201,10 +201,11 @@ public:
     void set_chat(ChatPane* chat);
     // The widget agent's sidecar reaches the session's commands through an API
     // file of its own: issue() gives one with a token of the origin agent
-    // (AppApi::issue_agent_file(); "" when the API is not running), and
-    // revoke() ends it when the inline surface goes.
+    // (AppApi::issue_agent_file()), or "" when the API is not running or, with
+    // `why`, when the app cannot make the file. revoke() ends it when the
+    // inline surface goes.
     struct ApiFiles {
-        std::function<std::string()> issue;
+        std::function<std::string(caliper_builder::Error* why)> issue;
         std::function<void(const std::string& file)> revoke;
     };
     void set_api_files(ApiFiles files);

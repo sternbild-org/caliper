@@ -23,9 +23,9 @@
 // or goes (a deleted run, clear_all), not when points arrive.
 //
 // THE READS. sample() and read() query the store: the newest `limit + 1`
-// points by step, one prepared statement under the store's mutex, so a call
-// waits for a write or a query that holds it (a scalar insert is
-// microseconds; the summary's GROUP BY is the longest, a few milliseconds for
+// points by step, one prepared statement under the store's lock, so a call
+// waits for the write or query that holds it and for the calls that came
+// before it (a scalar insert is microseconds; the summary's GROUP BY is the longest, a few milliseconds for
 // a million points). sample() reads at most 1001 points; read() at most the
 // request's max_rows (100,000 by default), which costs milliseconds and
 // should not run on the frame thread every frame: the blueprint runtime reads

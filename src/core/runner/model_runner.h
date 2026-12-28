@@ -82,6 +82,7 @@ public:
     caliper_builder::Error stop(const std::string& run, double kill_after_s, caliper_builder::RunEntry* out) override;
     caliper_builder::Error logs(const std::string& run, int lines, std::vector<std::string>* out) override;
     caliper_builder::RunControl* control_of(const std::string& run, caliper_builder::Error* error) override;
+    caliper_builder::Error show_run(const std::string& run) override;
     std::vector<caliper_builder::InterventionPoint> intervention_points(const std::string& run) override;
     caliper_builder::RunInterpreter interpreter(bool shipped) override;
 
@@ -95,6 +96,8 @@ public:
     std::string run_for_stream(const std::string& link) const;
     // A check of the process of run `id`: true while the process runs. Any thread can call it, also after the runner.
     std::function<bool()> process_check(const std::string& id) const;
+    // Whether run.stop asked run `id` to stop.
+    bool stopping(const std::string& id) const;
     // The app's own run control, which acts on the attached script (null to
     // take it back). Frame thread.
     void set_app_control(caliper_builder::RunControl* control);

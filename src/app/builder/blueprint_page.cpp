@@ -11,6 +11,7 @@
 #include "protocol/caliper_codes.gen.h"
 #include "app/builder/agent_settings.h"
 #include "app/builder/builder_pane.h"
+#include "app/builder/session_builder_port.h"
 #include "app/builder/panel_renderer.h"
 #include "app/builder/save_prompt.h"
 #include "app/builder/blueprint_page_layout.h"
@@ -321,6 +322,7 @@ struct BlueprintPage::Impl {
     std::function<std::vector<std::string>(const std::string&)> dim_names;
     ApiFiles api_files;         // the sidecar's own API file
     std::string widget_api_file;
+    bool widget_ready = false;  // the agent could start when it was made
 
     // Drops the inline surface and ends its sidecar's token.
     void drop_widget() {
@@ -420,15 +422,19 @@ struct BlueprintPage::Impl {
         // Settings changed since the agent was made (set_agent_settings()
         // retires it at each change; this catches a change it did not see).
         if (widget && settings && settings->revision() != widget_revision) retire_widget();
+        // The cause that kept the agent from its start can be gone.
+        if (widget && !widget_ready) retire_widget();
         if (!widget) {
             InlineWidget::Options o;
             o.session = bound;
-            widget_api_file = api_files.issue ? api_files.issue() : std::string();
-            std::string none;
+            cb::Error refused, none;
+            widget_api_file = api_files.issue ? api_files.issue(&refused) : std::string();
             AppWidgetEnv env = app_widget_env(hidden, app.workspace(), widget_api_file);
+            env.api_error = refused;
             if (settings) env.live_attached = settings->options().live_attached;
             o.agent = make_app_widget_agent(env, &none);
-            if (!none.empty() && !widget_api_file.empty()) {   // no sidecar runs: its token ends now
+            widget_ready = none.ok();
+            if (!widget_ready && !widget_api_file.empty()) {   // no sidecar runs: its token ends now
                 if (api_files.revoke) api_files.revoke(widget_api_file);
                 widget_api_file.clear();
             }
@@ -1057,7 +1063,7 @@ struct BlueprintPage::Impl {
             const auto snapshot = from_file ? nullptr : frame;
             const auto* page = from_file && frame ? frame->file.frame.get() : snapshot ? snapshot->page.get() : nullptr;
             const std::optional<cb::RunState> no_run;
-            LoadingRun loading_run(page ? page->run_state : no_run);
+            LoadingRun loading_run(page ? page->run_state : no_run, page ? page->load_state : std::string());
             if (from_file && frame) runtime->set_frame_snapshot(frame->file.blueprint, frame->file.frame);
             else if (snapshot && building()) runtime->set_frame_snapshot(snapshot->editor.blueprint, snapshot->editor.page);
             else runtime->set_frame_snapshot(snapshot ? snapshot->blueprint : nullptr, snapshot ? snapshot->page : nullptr);
@@ -1518,7 +1524,8 @@ bool BlueprintPage::enter_file(AppSession& session, const std::string& blueprint
 }
 
 BlueprintPage::Result BlueprintPage::draw(AppSession& session, const char* renderer_name, JobsTray* tray, bool escape,
-                                          SavePrompt* prompt, bool popup_open_prev, PageCapture* capture) {
+                                          SavePrompt* prompt, bool popup_open_prev, PageCapture* capture,
+                                          bool chromeless) {
     const bool popup_at_start = popup_open_prev || any_popup_open();
     Impl& im = *impl_;
     im.bind(session);
@@ -1533,7 +1540,7 @@ BlueprintPage::Result BlueprintPage::draw(AppSession& session, const char* rende
     if (im.builder) im.builder->clear_item_rects();
     const bool tab_names_page =
         prompt && !im.from_file && im.has_blueprint && prompt->instruments.tabs.has(im.instrument_id);
-    r.home = im.draw_bars(renderer_name, tray, tab_names_page, &clicked_command);
+    if (!chromeless) r.home = im.draw_bars(renderer_name, tray, tab_names_page, &clicked_command);
     im.clicked_tab.clear();
     im.no_instruments = prompt && prompt->instruments.tabs.empty();
     if (prompt && !im.from_file) {
@@ -2004,7 +2011,9 @@ std::string BlueprintPage::open_title(AppSession&) { return {}; }
 bool BlueprintPage::has_unsaved_blueprint(AppSession&) { return false; }
 bool BlueprintPage::importing() const { return false; }
 void BlueprintPage::enter(AppSession&) {}
-BlueprintPage::Result BlueprintPage::draw(AppSession&, const char*, JobsTray*, bool, SavePrompt*, bool, PageCapture*) { return {}; }
+BlueprintPage::Result BlueprintPage::draw(AppSession&, const char*, JobsTray*, bool, SavePrompt*, bool, PageCapture*, bool) {
+    return {};
+}
 void BlueprintPage::set_seams(Seams) {}
 bool BlueprintPage::build_mode() const { return false; }
 bool BlueprintPage::draws_panels() const { return false; }

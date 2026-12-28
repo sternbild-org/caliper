@@ -37,6 +37,7 @@ The app can reuse one `caliper-agent` process for several ⌘K prompts. With a u
 
 **States and actions.** Each state shows a tag and its actions:
 
+<!-- by hand: No inline surface declaration maps states to display, actions, and keyboard behavior. -->
 | State | Display | Actions |
 |---|---|---|
 | Prompt | The input, plus the model and effort that the session reports | Enter, Ask in chat, Escape |
@@ -47,24 +48,51 @@ The app can reuse one `caliper-agent` process for several ⌘K prompts. With a u
 | CONFLICT | The open blueprint changed and the edit no longer applies | Refine (a new preview from the current blueprint), Reject (Esc), Diff |
 | STOPPED, FAILED | The error code | Retry, Close (Esc), Ask in chat if the prompt row has space |
 | NO PROVIDER | The input. No agent starts | Use Ollama (when local Ollama answers), Setup, Ask in chat (Enter) |
+| NO CALIPER API, NOT SET UP | The input. No agent starts | Setup, Ask in chat (Enter) |
+| NO API FILE | The input, and the reason with the path of the file. No agent starts | Setup, Ask in chat (Enter) |
 
 Ask in chat hands the request, target, conversation so far, and preview diff to the side chat, and it closes the prompt. The diff carries a not-applied mark.
+
+**Prompt without an agent.** When a part that the agent needs is missing, a tag in the prompt row names the cause. The app checks the causes in the order of this table and shows the first one. Correct the cause, then press Esc and open the prompt again. The app then looks for the parts again.
+
+<!-- by hand: the inline surface holds the tags as literals, and no source declares a tag with its cause and its correction -->
+| Tag | Cause | Correction |
+|---|---|---|
+| NO PROVIDER | The settings hold no usable provider. [App Settings](#app-settings) lists the cases | Click **Setup** and complete the provider settings |
+| NOT SET UP | The app finds no Python environment for Caliper AI, or the source tree does not hold its package | Click **Setup**, then **Set Up** for the private Python environment. In a source build, set `CALIPER_AGENT_PYTHON` ([Caliper AI Setup](inline-chat-setup.md)) |
+| NO CALIPER API | [Caliper API](http-api.md) does not run in this app. The prompt does not start it | Start the app with `--api`, or send a message in the side chat, which starts Caliper API |
+| NO API FILE | Caliper API runs, but the app cannot make the `api-agent-<pid>-<n>.json` file, which gives the agent its address and token | Read the reason under the prompt row. Make the app-data folder writable, or free disk space |
 
 **Layout.** The prompt row, diff, and action row sit inside the panel. As the panel gets smaller, the reply line goes first. Then the diff folds lines after the first into "+N" and the model label goes. Below the minimum height, the surface fills the panel.
 
 ## App Settings
 
-Click **Agent** on the landing screen to open the Caliper AI settings. On any page, press **⌘,** on macOS or **Ctrl+,** on other platforms. In the inline prompt, click **Setup** when there is no provider or **Model** after a refusal. Click **Close** or press Esc to close the popup.
+Click **Agent** on the landing screen to open the Caliper AI settings. On any page, press **⌘,** on macOS or **Ctrl+,** on other platforms. In the inline prompt, click **Setup** when no agent can start or **Model** after a refusal. Click **Close** or press Esc to close the popup.
 
+<!-- by hand: No declaration defines the display and actions in settings. -->
 | Row | Content |
 |---|---|
 | Provider | The presets, one chosen. Shows Ollama detected and Use Ollama when local Ollama answers with no provider set up |
-| Base URL | Fixed text for Claude, OpenAI, Gemini, and OpenRouter. An editable field for Ollama, LM Studio, and Custom, with the tags Remote address, Unencrypted, and Invalid address |
+| Base URL | Fixed text or an editable field, with the tags Remote address, Unencrypted, and Invalid address |
 | Model | A text field, plus choices for the four Claude models or the server list after **List** (`caliper-agent probe --list-models`) |
 | Effort | Claude only: low, medium, high, xhigh, and max, supported by each of the four models |
 | Key | Set or Not set. A password field with Save, or Replace and Remove. Absent for Ollama and LM Studio, and for Custom before its address is valid |
 | Capabilities | Tool support, vision, and context length, each with its source (probe, server, known, preset, override, assumed). Yes, No, and Auto for user overrides (`caliper-agent probe --set`), and **Probe** (`--refresh`). Shows Context cache about N GB when a local server would allocate 4 GB or more |
 | Note | Shared GPU, while a live run attaches and the base URL is a loopback address |
+
+You can change the base URL for a local preset or Custom. The other presets use a fixed address.
+
+<!-- BEGIN generated schemas addresses -->
+| Preset | Local | Base URL |
+|---|---|---|
+| Claude | No | `https://api.anthropic.com` |
+| OpenAI | No | `https://api.openai.com/v1` |
+| Gemini | No | `https://generativelanguage.googleapis.com/v1beta/openai/` |
+| OpenRouter | No | `https://openrouter.ai/api/v1` |
+| Ollama | Yes | `http://localhost:11434/v1` |
+| LM Studio | Yes | `http://localhost:1234/v1` |
+| Custom | No | `None` |
+<!-- END generated schemas addresses -->
 
 The settings never display a key or read one back. They save and remove keys through the key store, and they clear the field text when you save or cancel. A hidden app uses an in-memory key store, thus it never touches the Keychain.
 
@@ -86,7 +114,7 @@ A file that fails to parse counts as no choice, and the app drops an unknown pre
 
 The app starts `caliper-agent` with `--preset`, `--base-url` (Ollama, LM Studio, and Custom), `--model`, `--effort` (Claude), and `--cache-dir`. It places the provider key in the agent environment: in `ANTHROPIC_API_KEY` for Claude, in `CALIPER_MODEL_API_KEY` for the others, and none for a local server.
 
-⌘K shows no provider, and offers Setup and Ask in chat, in these cases:
+⌘K shows NO PROVIDER, and offers Setup and Ask in chat, in these cases:
 
 - No preset is chosen.
 - The address is invalid.

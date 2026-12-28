@@ -1073,6 +1073,26 @@ TEST_CASE("net/hub 3.2: PROGRAM and PROGRAM_STATE are forwarded with the viewers
     CHECK(late_none->all<wire::ProgramState>().empty());
 }
 
+TEST_CASE("net/hub 3.2: the refusal of a PROGRAM reaches its viewer with the viewer's own request id") {
+    Runner h(size_t(1) << 30, true);
+    World32 w;
+    auto p = cap_producer(w, h, kProgramCaps);
+    auto a = scene_viewer(w, h, kProgramCaps);
+    auto b = scene_viewer(w, h, kProgramCaps);
+    a->send(program_remove(7));
+    REQUIRE(w.until([&] { return p->programs.size() == 1; }));
+    wire::Error refusal;
+    refusal.code = CALIPER_NET_ERR_FORBIDDEN;
+    refusal.message = "this server does not allow control";
+    refusal.in_reply_to = CALIPER_NET_MSG_PROGRAM;
+    refusal.request_id = p->programs[0].request_id;
+    p->send(refusal);
+    REQUIRE(w.until([&] { return error_for(*a, CALIPER_NET_MSG_PROGRAM, 7) != nullptr; }));
+    CHECK(error_for(*a, CALIPER_NET_MSG_PROGRAM, 7)->code == CALIPER_NET_ERR_FORBIDDEN);
+    CHECK(error_for(*a, CALIPER_NET_MSG_PROGRAM, 7)->message == refusal.message);
+    CHECK(b->last<wire::Error>() == nullptr);
+}
+
 TEST_CASE("net/hub 3.2: a viewer without programs gets ERROR unsupported for PROGRAM") {
     Runner h(size_t(1) << 30, true);
     World32 w;
@@ -1132,6 +1152,34 @@ TEST_CASE("net/hub 3.2: CONTROLS loses the key interventions for a viewer that d
     REQUIRE(w.until([&] { return c->last<wire::Controls>() && d->last<wire::Controls>(); }));
     CHECK(c->last<wire::Controls>()->interventions.is_object());
     CHECK(d->last<wire::Controls>()->interventions.is_null());
+}
+
+TEST_CASE("net/hub 3.2: CONTROLS keeps the key control for each viewer that announced session_control") {
+    Runner h(size_t(1) << 30, true);
+    World32 w;
+    const std::vector<std::string> all = {CALIPER_NET_CAP_CONTROLS, CALIPER_NET_CAP_INTERVENTIONS,
+                                          CALIPER_NET_CAP_TEXT_PARAMS, CALIPER_NET_CAP_FINISHED_RUNS,
+                                          CALIPER_NET_CAP_SESSION_CONTROL};
+    auto p = cap_producer(w, h, all);
+    wire::Controls refused = std::get<wire::Controls>(golden32("controls_interventions"));
+    refused.control = false;
+    p->send(refused);
+    // The hub keeps this compact message for a late viewer with the points of the first one.
+    refused.interventions.erase("points");
+    p->send(refused);
+    sync(w, *p);
+    std::vector<std::unique_ptr<Client>> viewers;
+    // Each viewer but the last one lacks one capability. CONTROLS needs the first one.
+    for (size_t left = 1; left <= all.size(); ++left) {
+        std::vector<std::string> caps = all;
+        if (left < all.size()) caps.erase(caps.begin() + std::ptrdiff_t(left));
+        INFO("without " << (left < all.size() ? all[left] : "none"));
+        viewers.push_back(scene_viewer(w, h, caps));
+        const Client& v = *viewers.back();
+        REQUIRE(w.until([&] { return v.last<wire::Controls>() != nullptr; }));
+        const bool told = left == all.size() || all[left] != CALIPER_NET_CAP_SESSION_CONTROL;
+        CHECK(v.last<wire::Controls>()->control == (told ? std::optional<bool>(false) : std::nullopt));
+    }
 }
 
 TEST_CASE("net/hub 3.2: CONTROL intervene to a producer without interventions gets CONTROL_REPLY unsupported") {

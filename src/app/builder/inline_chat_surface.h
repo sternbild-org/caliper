@@ -40,9 +40,11 @@
 //
 // Labels are nouns, as the UI principles ask: Accept, Reject, Refine, Diff,
 // Ask in chat, Retry, Rephrase, Model, Setup, Cancel, Close; states are tags:
-// PREVIEW, DECLINED, CONFLICT, LIMIT, STOPPED, NO PROVIDER. The surface writes
-// no sentences of its own; the agent's one-sentence reply and its handoff
-// reason are the agent's content.
+// PREVIEW, DECLINED, CONFLICT, LIMIT, STOPPED, and the cause that keeps the
+// agent from its start: NO PROVIDER, NO CALIPER API, NO API FILE, NOT SET UP.
+// The surface writes no sentences of its own; the agent's one-sentence reply
+// and its handoff reason are the agent's content, and the line of NO API FILE
+// is the reason of the file's writer.
 //
 // Built only with CALIPER_WITH_BUILDER.
 // ============================================================================
@@ -195,13 +197,13 @@ public:
     void set_preview_sink(WidgetPreviewSink* sink) { sink_ = sink; }
 
     // ---- input events
-    // ⌘K on a target: the prompt, or with no provider the prompt that offers
+    // ⌘K on a target: the prompt, or without an agent the prompt that offers
     // only Ask in chat. Whatever was open on another target is closed first.
     // False when the target is not in the open blueprint.
     bool open(const WidgetTarget& target);
     void set_text(std::string text);
     // Enter in the prompt: begins the preview on the first prompt, then
-    // prompts the agent. With no provider it is Ask in chat.
+    // prompts the agent. Without an agent it is Ask in chat.
     void submit();
     void accept();           // preview: preview.commit from the ui origin
     void reject();           // preview, conflict: preview.discard
@@ -252,7 +254,8 @@ public:
     const std::vector<std::string>& bundle_cuts() const { return bundle_cuts_; }
     const caliper_builder::Error& bundle_error() const { return bundle_error_; }
     std::string model_label() const;
-    // The tag of the state's card ("DECLINED", ...) or "".
+    // The tag of the state's card ("DECLINED", ...), the one of the prompt
+    // row when no agent can start, or "".
     std::string tag() const;
     // The actions of the action row, and of the prompt row's right end.
     std::vector<WidgetAction> card_actions() const;

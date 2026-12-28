@@ -144,6 +144,9 @@ At a workspace change and at quit, the frame thread submits `session.close`. It 
 | Home or replacement of a library instrument (`leave_instrument_page`) | The jobs of this instance, then the instance | The app draws frames until the last callback returns. Other owners can still start jobs. An open that waits for cleanup reports `PENDING`. |
 | Stand-in host at a signal | Queue, server, session | None. The main thread submits the close as a queue item and waits for the drain thread, which draws no frame. |
 | Shot mode | Caliper API, session, blueprint page, host jobs, instruments, services, renderer | The joins of Caliper API when enabled, the session, and host jobs. Shot mode has no chat agent, probes, or network sources. |
+| Embed host (`caliper_core_shutdown` in `src/runtime/embed/embed_core.cpp`) | Host jobs, instruments, live sources, views, services, renderer, UI contexts | The join of each host job |
+
+The step for the services closes the three DuckDB stores of the process, for metrics, artifacts and data. It is their only end. The store objects have no static destructor, because the DuckDB close reads `thread_local` objects, and at exit the runtime destroys them first. A process that ends without this step leaves the write-ahead log of each database. The next open applies it.
 
 At quit the app also draws frames until the instrument processes end and the worker for recent workspaces completes its updates.
 
@@ -176,8 +179,9 @@ The column Orderly End says if the release runs only in a destructor, in an exit
 | Scene backend on Metal (`src/compute/gfx/metal_backend.mm`) | The frame thread | A release list by completed serial. The destructor waits for the last command buffer. | Yes | The same |
 | Instrument surface textures in the app | `MetalSession` or `VulkanSession` | The destructor, with no wait on Metal | Yes | The same |
 | Producer runtime in a script: device, queue, backend, and a retained Metal buffer of each imported tensor (`src/compute/producer/`) | The script process | `caliper_producer_destroy`. Its objects go to a completed handler and not to a wait. | Yes | The same. A script is the process that tests kill most often. |
-| Shared Metal buffer of Caliper Py (`sdk/python/src/_native.mm`) | The script process | The capsule deleter. The device stays for the life of the process. | Yes | The same |
+| Shared Metal buffer of Caliper Py (`sdk/python/src/shared_buffer.cpp`) | The script process | The capsule deleter. The device stays for the life of the process. | Yes | The same |
 | Window renderer on Vulkan for Linux (`src/runtime/renderer/platform/linux_vulkan.cpp`) | The frame thread | `vkDeviceWaitIdle` at shutdown, and a release list by completed serial | Yes | The same. On a failed wait the code keeps the objects until process exit. |
+| Vulkan instance on Linux (`src/compute/gfx/vulkan_device.cpp`) | The process | None. The next device uses the instance again. | No. The instance stays until the process ends. | The same |
 | Window renderer on Vulkan for Windows (`src/runtime/renderer/platform/vulkan_renderer_win.cpp`) | The frame thread | The renderer releases textures after the fence of the last frame or the wait for an idle device. | Yes | The same |
 | CUDA host storage of a script (`src/compute/device/cuda/cuda_storage.cpp`) | The script process | A retire queue that the next allocation or the close empties. A failed dispose keeps the pages. | Yes | The driver frees the registered memory of the dead process. |
 | CUDA kernels of a script: compiled code, stream and events (`src/compute/device/cuda/cuda_kernels.cpp`) | The script process | The compiled code stays until the process ends. The runtime unloads its kernels and destroys its stream and events. | Yes | The driver frees the context of the dead process. |
@@ -200,6 +204,14 @@ A process that gets SIGKILL as the first step runs no release of its own. The ta
 | Agent process | The close of its input, then SIGTERM, then SIGKILL | Outside this repository |
 | Settings, login shell and CLI probes, feature and demo installers | The worker sends SIGTERM to the process group and collects the exit status. | The owner uses the subprocess grace period before it forces a stop. |
 | Processes in acceptance tests | The driver sends SIGTERM to a child and waits for its exit. For a surviving descendant, it registers a kernel exit watch first. | The quarantine test sends SIGKILL to cause the crash that it checks. A hidden app still has a window and a layer. |
+
+### Signal Handlers
+
+`set_signal_handler` in `src/core/platform/signal_handler.h` installs each stop handler of the product: `caliper serve`, the frame loops of Caliper App and `caliper shot --api`, the headless mode of `caliper-viewer`, and `caliper-acp-harness`. New code installs a handler function through it and not with `std::signal`. The signal then has the same action as after `std::signal` on macOS and on Linux with glibc. The function returns the complete earlier action, and `restore_signal_action` puts that action back. Code that needs other flags calls `sigaction` itself, as the crash guard does (`src/core/platform/crash_guard_posix.cpp`).
+
+The reason is ThreadSanitizer on macOS. Its runtime holds a signal back while the thread is inside the runtime, but only for a handler that `sigaction` installs. A handler that `std::signal` installs runs at once, also when its thread holds a lock of the runtime. An atomic operation in the handler then waits for that lock on the same thread, and the process does not end. A build without ThreadSanitizer does not have this lock.
+
+A handler function does only work that is safe in a signal handler. Each atomic object that it uses has a `static_assert` that the object is always lock-free. A handler that calls a function which can change `errno` puts the earlier value back.
 
 ### Autorelease Pools
 

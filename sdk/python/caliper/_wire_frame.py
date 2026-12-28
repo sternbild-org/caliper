@@ -163,6 +163,7 @@ CAP_ARROW_IPC = "arrow_ipc"
 CAP_CONTROLS = "controls"                  # 3.1
 CAP_SELECTION = "selection"                # 3.1
 CAP_FINISHED_RUNS = "finished_runs"        # 3.2: CONTROLS run state "finished"
+CAP_SESSION_CONTROL = "session_control"    # 3.2: CONTROLS "control", the setting of the session
 CAP_EVAL_FULL_OCCLUDE = "eval_full_occlude"  # owned run.eval with full occlusion
 CAP_AUDIO = "audio"                        # 3.2 draft: kind audio (9)
 AUDIO_MIN_RATE_HZ = 8000
@@ -433,7 +434,9 @@ def decode_frame(buf) -> Frame:
             if not isinstance(d, dict):
                 raise WireError("malformed", "section descriptor is not an object")
             name, dt, shape = d.get("name"), d.get("dtype"), d.get("shape")
-            enc = d.get("encoding", 0)
+            enc = d.get("encoding")
+            if enc is None:   # a null optional key means the same as an absent one
+                enc = Encoding.RAW
             if (not isinstance(name, str) or not _is_int(dt) or not _is_int(enc)
                     or not isinstance(shape, list)
                     or not all(_is_int(x) and x >= 0 for x in shape)):

@@ -45,7 +45,7 @@ constexpr double kLimitRate = CALIPER_NET_LIMIT_RATE_HZ;
 constexpr double kBurst = 2.0;
 constexpr size_t kSeriesKeep = CALIPER_NET_SERIES_RETAIN_MIN;   // a history never shrinks below this
 constexpr size_t kEventQueueLimit = size_t(1) << 20;            // producer send queue that drops events
-constexpr size_t kWsFrameOverhead = 14;                         // max RFC 6455 frame header bytes (ws.cpp)
+constexpr size_t kWsFrameOverhead = 14;                         // max RFC 6455 frame header bytes (ws_reader.h)
 constexpr uint16_t kCloseOverflow = 1008;                        // RFC 6455 policy violation
 
 enum class SendStatus { Sent, Backpressured, Failed };
@@ -380,6 +380,7 @@ struct Peer {
     bool cap_controls = false, cap_selection = false;
     bool cap_session_ends = false;
     bool cap_finished_runs = false;
+    bool cap_session_control = false;
     bool cap_scenes = false;         // 3.2 draft: the viewer announced "scenes"
     bool cap_programs = false;       // 3.2 draft: the viewer announced "programs"
     bool cap_text_params = false;

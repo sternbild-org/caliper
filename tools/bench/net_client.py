@@ -2,12 +2,14 @@
 snapshot stream, subscribes to named views, decodes every frame and records
 when it arrived and how many bytes it carried. It never opens a window.
 
-    .venv/bin/python tools/bench/net_client.py --url ws://127.0.0.1:PORT/v3/stream?token=T \\
-        --views W,loss [--codec wire|standin] [--out FILE] [--seconds N] [--wire-py FILE]
+    .venv/bin/python tools/bench/net_client.py --views W,loss [--codec wire|standin] \\
+        [--out FILE] [--seconds N] [--wire-py FILE] < LINK_FILE
 
-It prints READY on stdout once every view is subscribed. On SIGTERM, SIGINT,
-the end of the stream or after --seconds it writes its records as JSON to --out
-(or stdout) and exits:
+It reads the link of the stream, ws://127.0.0.1:PORT/v3/stream?token=T, from the
+first line of standard input, because each user of the computer can read the
+arguments of a process. It prints READY on stdout once every view is subscribed.
+On SIGTERM, SIGINT, the end of the stream or after --seconds it writes its
+records as JSON to --out (or stdout) and exits:
 
     {"views": [...], "recv_ns": [...], "view": [...], "type": [...], "nbytes": [...],
      "stamp_ns": [...], "seq": [...], "decode_ns": [...], "errors": n, ...}
@@ -242,7 +244,6 @@ async def run(url: str, views: list, codec_name: str, seconds: float | None, wir
 
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
-    ap.add_argument("--url", required=True, help="ws://127.0.0.1:PORT/v3/stream?token=T")
     ap.add_argument("--views", required=True, help="comma-separated view names to subscribe to")
     ap.add_argument("--codec", choices=("wire", "standin"), default="wire")
     ap.add_argument("--wire-py", help="load the v3 codec from this copy of caliper/_wire.py")
@@ -251,8 +252,11 @@ def main() -> int:
     # can request an explicit observation interval.
     ap.add_argument("--seconds", type=float, help="record this many seconds of the stream")
     args = ap.parse_args()
+    url = sys.stdin.readline().strip()
+    if not url:
+        ap.error("standard input holds no stream link")
     views = [v for v in args.views.split(",") if v]
-    res = asyncio.run(run(args.url, views, args.codec, args.seconds, args.wire_py))
+    res = asyncio.run(run(url, views, args.codec, args.seconds, args.wire_py))
     text = json.dumps(res, separators=(",", ":"))
     if args.out:
         tmp = args.out + ".part"

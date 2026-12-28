@@ -18,8 +18,8 @@
 #include "runtime/embed/embed_core.h"
 #include "compute/gfx/gfx.h"
 #include "compute/live/live_source.h"   // PayloadMap
-#include "runtime/live/camera_drag.h"        // CameraPress
-#include "runtime/scene/camera.h"            // ViewCamera, which a press keeps
+#include "runtime/live/live_points_box.h"
+#include "runtime/live/live_panel_gesture.h"
 #include "runtime/scene/camera_defaults.h"   // the 3-D views' default camera
 #include "runtime/scene/scene.h"             // kPalette
 
@@ -117,35 +117,6 @@ struct LiveEvent {
 };
 using EventSink = std::function<void(const LiveEvent&)>;
 
-// The pointer gesture on a view while a host listens for events: the browser
-// element's rule (sdk/js/views/interact.ts), except for the camera presses
-// below, which the browser element does not follow yet. A shift-drag selects; a drag
-// without shift pans or orbits; a press and release that moved at most
-// kClickSlop pixels is a click (a pick), and with shift it also clears the
-// selection. In a view with a camera (a scene, points), a press without shift
-// moves the camera from its first point of motion, and it is a click when the
-// pointer stayed within kCameraClickTolerance points of the press all along
-// (camera_drag.h): the camera then goes back to the camera of the press.
-// What a camera press keeps (camera_drag.h): the view's camera and its moved() (a scene view's;
-// false for the points view, which has none).
-struct SceneCameraState {
-    caliper_scene::ViewCamera camera;
-    bool moved = false;
-};
-
-struct Gesture {
-    bool down = false, moved = false, selecting = false;
-    bool pressed = false;            // the press came in this frame
-    bool shift = false, alt = false, ctrl = false;
-    int button = 0;                  // ImGuiMouseButton of the press
-    float x0 = 0.0f, y0 = 0.0f;      // press position (screen)
-    float lx = 0.0f, ly = 0.0f;      // the pointer when the drag last moved the view
-    CameraPress<SceneCameraState> press;   // a camera press (a scene's, the points view's)
-    double d0x = 0.0, d0y = 0.0, d1x = 0.0, d1y = 0.0;   // drag ends in data coordinates
-    std::vector<float> lasso;        // points: the lasso (x, y pairs, screen)
-    bool rect = false;               // points: shift + alt selects a rectangle
-};
-
 // The 3-D points camera's default, the same in every renderer
 // (sdk/js/views/camera.ts, CAMERA) and in the scene view's orbit, from the
 // one definition in scene/camera_defaults.h: a three-quarter view from
@@ -210,9 +181,7 @@ struct View {
     // the box's tick labels last frame (tests).
     bool        auto_rotate = false;
     bool        depth_cues = true;
-    float       box[6] = {};
-    bool        have_box = false;
-    uint64_t    box_for = ~0ull;
+    PointsBox   points_box;
     std::string box_labels;
     bool        dirty = true;                 // redraw the render target this frame
     // hover cache
@@ -257,7 +226,7 @@ struct View {
 
     // ---- events (only while the host has an event sink) ----------------------
     caliper_live::PayloadMap map;     // of the last applied snapshot (set_payload_map)
-    Gesture gesture;
+    PanelGesture gesture;
     double  last_hover_ms = -1e9;     // hovers reach the sink at most 30 times a second
     int64_t hover_sent = -2;          // the last hovered item reported (-1: none)
     // HEATMAP / IMAGE: the selected payload cells [r0, r1) x [c0, c1), r1 == 0: none.
@@ -329,7 +298,7 @@ struct CaliperLiveViewsState {
     caliper_live_views::Look look;
     int stream = 0;
     // The grid of the view windows (layout_views): the layout's signature
-    // (area x, y, w, h and the number of views) and its generation.
+    // (area x, y, w, h and the number of windows) and its generation.
     float grid_sig[5] = {};
     uint64_t grid_gen = 0;
     // What a host draws in every view window under the header (a stream's
@@ -355,10 +324,9 @@ void set_stream_state(CaliperCore* core, int state);
 // updates, drops) under their header: CALIPER_VIEWS_DEBUG=1, or a host that
 // sets core->views_debug. Off by default.
 bool views_debug(const CaliperCore* core);
-// The grid of the view windows, before the frame draws them: every view of
-// this core gets a cell of the area (the host's work area for a hosted core,
-// else the canvas), at least kMinCell large when the area allows, in creation
-// order, laid out again whenever the area or the views change.
+// Each view with a window gets a cell in creation order. Audio has no window.
+// The grid fills the host's work area or the canvas. It gives each cell at
+// least kMinCell when space permits and updates when the area or windows change.
 // A window the person moved, resized or docked keeps its own place.
 void layout_views(CaliperCore* core);
 // Around ImGui::Begin of view `name`'s window (the typed views' own windows

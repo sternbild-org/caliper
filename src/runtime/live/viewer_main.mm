@@ -62,6 +62,7 @@
 #include <caliper/live.h>
 #include <caliper/live_views.h>
 
+#include "core/platform/signal_handler.h"
 #include "runtime/embed/embed_core.h"      // the attached stream and its round-trip time
 #include "runtime/embed/render_stats.h"   // copy counters and frame statistics (host-internal)
 #include "protocol/base/process_alive_posix.h"
@@ -69,6 +70,7 @@
 #include "protocol/net/json.h"
 #include "protocol/net/ws.h"
 #include "runtime/live/live_activity.h"
+#include "runtime/live/live_controls.h"
 #include "runtime/live/live_net_source.h"
 #include "runtime/live/stream_url.h"
 #include "core/names_gen.h"
@@ -81,6 +83,7 @@
 #include <time.h>
 #include <unistd.h>
 
+#include <atomic>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -173,6 +176,16 @@ static std::string shown_text(const char* chosen, const char* fallback = "") {
     return net && !text.empty() ? net->display_text(text, fallback) : text;
 }
 static constexpr const char* kPrivateText = "(private)";   // in place of the name or the error of a view
+
+// Poll updates the controls. Both Viewer modes report the changes before the frame draws them.
+static void viewer_frame() {
+    caliper_core_live_poll(g_core);
+    if (auto* controls = caliper_live_controls(g_core)) {
+        for (const auto& line : controls->take_log())
+            std::fprintf(stderr, "[live] %s\n", shown_text(line.c_str(), "control update (private)").c_str());
+    }
+    caliper_core_frame(g_core);
+}
 
 static void print_stats(double t) {
     // Per-view counters first: the overall status call below resets the window.
@@ -589,8 +602,7 @@ static void mouse_xy(NSView* v, NSEvent* e, float* x, float* y) {
 - (void)tick:(NSTimer*)t {
     if (!g_core) return;
     @autoreleasepool {
-        caliper_core_live_poll(g_core);
-        caliper_core_frame(g_core);
+        viewer_frame();
         [self updateTitle];
         dump_views();
     }
@@ -633,7 +645,11 @@ static void mouse_xy(NSView* v, NSEvent* e, float* x, float* y) {
     _dataDir = make_private_root();
 
     g_core = make_core(_dataDir);
-    if (!g_core) { std::fprintf(stderr, "[caliper-viewer] core create failed\n"); std::exit(3); }
+    if (!g_core) {
+        std::fprintf(stderr, "[caliper-viewer] core create failed\n");
+        [self end];
+        std::exit(3);
+    }
 
     const CGFloat scale = self.window.backingScaleFactor;
     CaliperCanvasDesc canvas{};
@@ -644,14 +660,14 @@ static void mouse_xy(NSView* v, NSEvent* e, float* x, float* y) {
     canvas.content_scale = (float)scale;
     if (!caliper_core_attach_canvas(g_core, (__bridge void*)self.view, &canvas)) {
         std::fprintf(stderr, "[caliper-viewer] attach_canvas failed: %s\n", caliper_core_last_error(g_core));
+        [self end];
         std::exit(3);
     }
     // The session list is always there to come back to (Detach returns to it).
     caliper_core_live_picker(g_core, 1, g_opt.data_root.c_str());
     if ((!g_opt.session.empty() || !g_opt.url.empty()) && !attach_requested()) {
         std::fprintf(stderr, "[caliper-viewer] %s\n", caliper_core_last_error(g_core));
-        caliper_core_shutdown(g_core);
-        g_core = nullptr;
+        [self end];
         std::exit(2);
     }
     [self updateTitle];
@@ -672,32 +688,39 @@ static void mouse_xy(NSView* v, NSEvent* e, float* x, float* y) {
 
 - (BOOL)applicationShouldTerminateAfterLastWindowClosed:(NSApplication*)a { return YES; }
 
-- (void)windowWillClose:(NSNotification*)n {
+// The one end of the window mode. The window can close first, the application can end with the
+// window open (Quit in the Dock, a log out), or the start can fail. A second call does nothing.
+- (void)end {
     [self.pump invalidate];
-    self.pump = nil;
     if (g_core) {
-        if (g_opt.stats) print_stats(CACurrentMediaTime() - self.t0);
+        if (self.pump && g_opt.stats) print_stats(CACurrentMediaTime() - self.t0);
         caliper_core_shutdown(g_core);   // detaches the live session (unmaps, never unlinks)
         g_core = nullptr;
     }
+    self.pump = nil;
     if (!_dataDir.empty()) {
         std::error_code ec;
         std::filesystem::remove_all(_dataDir, ec);
+        _dataDir.clear();
     }
-    caliper_live::end_viewer_activity(self.activity);
+    if (self.activity) caliper_live::end_viewer_activity(self.activity);
     self.activity = nullptr;
 }
+- (void)windowWillClose:(NSNotification*)n { [self end]; }
+- (void)applicationWillTerminate:(NSNotification*)n { [self end]; }
 @end
 
 // ---------------------------------------------------------------------------
 // headless mode
 // ---------------------------------------------------------------------------
-static volatile sig_atomic_t g_stop = 0;
-static void on_stop(int) { g_stop = 1; }
+static std::atomic<bool> g_stop{false};
+static_assert(decltype(g_stop)::is_always_lock_free);
+static void on_stop(int) { g_stop.store(true, std::memory_order_relaxed); }
+static bool stop_requested() { return g_stop.load(std::memory_order_relaxed); }
 
 static int run_headless() {
-    signal(SIGTERM, on_stop);
-    signal(SIGINT, on_stop);
+    caliper::platform::set_signal_handler(SIGTERM, on_stop);
+    caliper::platform::set_signal_handler(SIGINT, on_stop);
     const std::string dir = make_private_root();
     g_core = make_core(dir);
     if (!g_core) { std::fprintf(stderr, "[caliper-viewer] core create failed\n"); return 3; }
@@ -719,10 +742,9 @@ static int run_headless() {
                      !g_opt.url.empty() ? url_display(g_opt.url).c_str() : g_opt.session.c_str());
         const double t0 = CACurrentMediaTime();
         double last_stats = t0;
-        while (!g_stop) {
+        while (!stop_requested()) {
             @autoreleasepool {
-                caliper_core_live_poll(g_core);
-                caliper_core_frame(g_core);
+                viewer_frame();
                 dump_views();
             }
             const double now = CACurrentMediaTime();

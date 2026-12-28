@@ -170,7 +170,7 @@ bind = { eval_result = "eval_result", eval_reply = "eval_reply", eval_reply_lega
 [[program]]
 id = "draw_pad_ui"
 title = "Digit Canvas"
-piece = { from = "workspace", hash = "sha256:2b938ed1ffc59578bc168938fd25f19d5b26d01e3d07404b5e2dffffdd88927e", name = "digit_draw_pad", version = 9 }
+piece = { from = "workspace", hash = "sha256:c1b93f65dc8c964542a238fd03781b4afb67e425213ef69ba95c7dba9b2d5f50", name = "digit_draw_pad", version = 10 }
 panel = "draw_pad"
 
 [[program]]

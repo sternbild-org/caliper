@@ -2,7 +2,7 @@
 // src/gpu/shaders/manifest.json and run the generator again.
 //
 // The programs of the graphics layer: their ids, entries, bindings, vertex inputs and checked pairs.
-// Translated with Naga 30.0.2.
+// Translated with Naga 31.0.1.
 
 #pragma once
 

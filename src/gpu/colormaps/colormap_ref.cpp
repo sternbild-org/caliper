@@ -174,12 +174,11 @@ void expand_u8_to_rgba8(const uint8_t* src, int w, int h, int c, uint8_t* dst) {
     for (int i = 0; i < n; ++i) {
         const uint8_t* s = src + (size_t)i * c;
         uint8_t* d = dst + (size_t)i * 4;
-        if (c == 1) {
-            d[0] = d[1] = d[2] = s[0]; d[3] = 255;
-        } else if (c == 3) {
-            d[0] = s[0]; d[1] = s[1]; d[2] = s[2]; d[3] = 255;
-        } else {  // c == 4
-            d[0] = s[0]; d[1] = s[1]; d[2] = s[2]; d[3] = s[3];
+        switch (c) {
+            case 1: d[0] = d[1] = d[2] = s[0]; d[3] = 255; break;
+            case 2: d[0] = s[0]; d[1] = s[1]; d[2] = 0; d[3] = 255; break;
+            case 3: d[0] = s[0]; d[1] = s[1]; d[2] = s[2]; d[3] = 255; break;
+            case 4: d[0] = s[0]; d[1] = s[1]; d[2] = s[2]; d[3] = s[3]; break;
         }
     }
 }

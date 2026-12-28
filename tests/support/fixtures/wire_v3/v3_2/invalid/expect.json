@@ -77,6 +77,9 @@
   "control_intervene_two.bin": {
     "error": "bad_request"
   },
+  "controls_control_kind.bin": {
+    "error": "bad_request"
+  },
   "controls_interventions_active.bin": {
     "error": "bad_request"
   },
@@ -625,6 +628,9 @@
     "error": "bad_request"
   },
   "scene_update_piece_arrays.bin": {
+    "error": "bad_request"
+  },
+  "scene_update_piece_boolean_hash.bin": {
     "error": "bad_request"
   },
   "scene_update_piece_section.bin": {
