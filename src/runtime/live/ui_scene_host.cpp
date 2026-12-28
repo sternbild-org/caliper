@@ -1,30 +1,31 @@
-#include "protocol/base/load_log.h"
+// The scene host restores the borrowed view on both normal completion and abort.
 #include "runtime/live/ui_scene_host.h"
-#include "runtime/live/scene_source_snapshot.h"
-#include "runtime/live/viewport_picks.h"
-#include "runtime/live/staged_marks.h"
 
 #include "caliper/live_net.h"
+#include "compute/gfx/gfx.h"
 #include "gpu/colormaps/colormap_keys.h"
 #include "gpu/colormaps/colormap_tables.h"
-#include "compute/gfx/gfx.h"
 #include "gpu/shaders/generated/programs.h"
+#include "protocol/base/load_log.h"
+#include "protocol/net/wire.h"
+#include "runtime/interface_engine/ui_limits.h"
+#include "runtime/interface_engine/ui_render_owner.h"
 #include "runtime/live/camera_drag.h"
 #include "runtime/live/camera_input.h"
 #include "runtime/live/live_scene.h"
 #include "runtime/live/live_views_scene.h"
 #include "runtime/live/scene_digest.h"
 #include "runtime/live/scene_source_columns.h"
+#include "runtime/live/scene_source_snapshot.h"
+#include "runtime/live/staged_marks.h"
 #include "runtime/live/viewport_key_masks.h"
 #include "runtime/live/viewport_overlays.h"
+#include "runtime/live/viewport_picks.h"
 #include "runtime/live/viewport_projection.h"
-#include "protocol/net/wire.h"
 #include "runtime/scene/camera.h"
 #include "runtime/scene/pick.h"
 #include "runtime/scene/scene_palette.h"
 #include "runtime/ui/sternbild_theme.h"
-#include "runtime/interface_engine/ui_limits.h"
-#include "runtime/interface_engine/ui_render_owner.h"
 
 #if defined(CALIPER_HAVE_DRAW)
 #include "runtime/draw/draw_host.h"
@@ -492,6 +493,13 @@ struct UiSceneHost::Impl {
             if (piece) active.view->set_key_masks(active.prev_key_masks);
         }
         active.saved_borrowed_state = false;
+    }
+
+    void close_viewport() {
+        restore_borrowed_view();
+        active.open = false;
+        active.entry = nullptr;
+        active.view = nullptr;
     }
 
     SceneView* active_view() {
@@ -1857,10 +1865,7 @@ caliper_ui::UiSceneInput UiSceneHost::finish_viewport(ImDrawList* dl) {
         dl->AddRect(p0, p1, rule, 0.0f, 1.0f, ImDrawFlags_None);
     }
 
-    impl_->restore_borrowed_view();
-    impl_->active.open = false;
-    impl_->active.entry = nullptr;
-    impl_->active.view = nullptr;
+    impl_->close_viewport();
     return out;
 }
 
@@ -1873,10 +1878,7 @@ void UiSceneHost::abort_viewport() {
         vp.marks.release_sources();
     }
     impl_->next_suppress_left_drag = false;
-    impl_->restore_borrowed_view();
-    impl_->active.open = false;
-    impl_->active.entry = nullptr;
-    impl_->active.view = nullptr;
+    impl_->close_viewport();
 }
 
 }  // namespace caliper_live_views

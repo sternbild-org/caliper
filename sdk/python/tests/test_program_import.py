@@ -38,6 +38,7 @@ def test_missing_native_modules_report_the_producer_import_error(monkeypatch, wi
         monkeypatch.delattr(caliper, module, raising=False)
         monkeypatch.setitem(sys.modules, f"caliper.{module}", None)
     with pytest.raises(ImportError) as missing:
+        # The test compares this ImportError with the error from the program installer.
         from caliper import _producer  # noqa: F401
 
     # Only the device metadata is needed. No accelerator allocation takes place.

@@ -113,11 +113,18 @@ set(CALIPER_VECTOR_SOURCES
     ${_engine}/ui_vector_hit.cpp)
 set(CALIPER_PANEL_SOURCES
     ${_engine}/ui_imgui.cpp
-    ${_engine}/ui_imgui_widgets.cpp
-    ${_engine}/ui_imgui_graphics.cpp
     ${_engine}/ui_imgui_controls.cpp
+    ${_engine}/ui_imgui_images.cpp
+    ${_engine}/ui_imgui_table.cpp
+    ${_engine}/ui_imgui_area.cpp
+    ${_engine}/ui_imgui_sliders.cpp
+    ${_engine}/ui_imgui_field_row.cpp
+    ${_engine}/ui_imgui_flow.cpp
     ${_engine}/ui_text_regions.cpp
     ${_engine}/ui_imgui_canvas.cpp
+    ${_engine}/ui_draw_surface.cpp
+    ${_engine}/ui_imgui_plot.cpp
+    ${_engine}/ui_imgui_scene.cpp
     ${_engine}/ui_imgui_plot3d.cpp
     ${_engine}/ui_theme_values.cpp
     ${_engine}/ui_point_source.cpp

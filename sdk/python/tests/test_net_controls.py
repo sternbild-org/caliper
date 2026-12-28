@@ -27,7 +27,7 @@ websockets = pytest.importorskip("websockets")
 from websockets.asyncio.client import connect  # noqa: E402
 
 try:
-    from caliper import _netio  # noqa: F401
+    from caliper import _netio  # noqa: F401  The mode fixture uses this probe to select the native controls tests.
     NATIVE = True
 except ImportError:
     NATIVE = False

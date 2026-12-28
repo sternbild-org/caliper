@@ -54,7 +54,8 @@ from .._env_gen import CALIPER_MODEL_API_KEY
 from .keyguard import Secret
 from .offline import check_provider, trust_env
 from .ollama_native import DEFAULT_KEEP_ALIVE, OllamaNativeTransport
-from .presets import MAX_BASE_URL, BaseUrlError, check_base_url  # noqa: F401  (re-exported)
+# This module re-exports the preset limit, exception and validator for clients of openai_compat.
+from .presets import MAX_BASE_URL, BaseUrlError, check_base_url  # noqa: F401
 from .provider import Capabilities, ModelInfo, Settings
 
 KEY_ENV = CALIPER_MODEL_API_KEY
