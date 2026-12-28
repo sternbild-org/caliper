@@ -28,7 +28,7 @@ if(NOT SKBUILD)
         ../live/live_vulkan.cpp
         vulkan_display.cpp
         vulkan_tensors.cpp
-        ${THIRD_PARTY_DIR}/imgui/backends/imgui_impl_vulkan.cpp)
+        ${CALIPER_IMGUI_VULKAN_SOURCE})
     target_compile_definitions(caliper_vulkan_backend
         PUBLIC CALIPER_HAVE_VULKAN=1
         PRIVATE IMGUI_IMPL_VULKAN_USE_VOLK)
@@ -39,14 +39,13 @@ if(NOT SKBUILD)
     set_target_properties(caliper_vulkan_backend PROPERTIES POSITION_INDEPENDENT_CODE ON)
 
     # Only the Metal storage implementation needs Objective-C++.
-    set_source_files_properties("${CMAKE_CURRENT_SOURCE_DIR}/../live/live_net_source.mm"
+    set_source_files_properties("${CALIPER_LIVE_NET_SOURCE}"
         TARGET_DIRECTORY libcaliper PROPERTIES LANGUAGE CXX)
     target_sources(libcaliper PRIVATE
         platform/backend_linux.cpp
-        ../live/live_attach.cpp
-        ../live/live_core.cpp
+        ${CALIPER_LIVE_ATTACH_SOURCES}
         ../live/platform/viewer_linux.cpp
-        ../live/live_net_source.mm)
+        ${CALIPER_LIVE_NET_SOURCE})
     target_link_libraries(libcaliper PUBLIC caliper_vulkan_backend)
 endif()
 
