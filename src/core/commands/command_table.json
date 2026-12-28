@@ -923,7 +923,7 @@
         "additionalProperties": false,
         "properties": {
           "count": {
-            "description": "For a tensor-shaped source, the box's size on each axis, one per axis, each at most 64 and at most 4096 values in all; as many as fit when absent.",
+            "description": "For a tensor-shaped source, the box's size on each axis, one per axis, each at most 64 and at most 4096 values in all. When absent, every axis gets the same limit, the largest size that keeps the full box within these bounds, such as 16 for 3 axes, or fewer values when the axis ends first.",
             "items": {
               "maximum": 64,
               "minimum": 0,

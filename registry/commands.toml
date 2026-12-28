@@ -868,7 +868,7 @@ brief = "Reads sample rows or tensor slice values and summary statistics from a 
 summary = """\
     Shows a little of a source's data, to learn what it holds before binding it. A table, feed or metric gives up \
     to limit rows (20 by default). A tensor or live view gives its statistics (min, max, mean, standard deviation \
-    and the count of non-finite values) and a box of its values, at most 64 per axis and 4096 in all, placed with \
+    and the count of non-finite values) and a box of its values, at most 64 per axis and ${limits.catalog_max_slice_values} in all, placed with \
     start and count. The id comes from catalog.list. It changes nothing."""
 args = '''
 {"type": "object", "additionalProperties": false, "required": ["id"],
@@ -876,7 +876,7 @@ args = '''
     "id": {"$use": "catalog_id", "description": "The source id, <kind>:<name>, from catalog.list."},
     "limit": {"type": "integer", "minimum": 1, "maximum": 1000, "default": 20, "description": "For a tabular source, the most rows to give, from 1 to 1000; 20 when absent."},
     "start": {"type": "array", "maxItems": 8, "items": {"type": "integer", "minimum": 0}, "description": "For a tensor-shaped source, the box's first index on each axis, one per axis; zeros when absent."},
-    "count": {"type": "array", "maxItems": 8, "items": {"type": "integer", "minimum": 0, "maximum": 64}, "description": "For a tensor-shaped source, the box's size on each axis, one per axis, each at most 64 and at most 4096 values in all; as many as fit when absent."}}}'''
+    "count": {"type": "array", "maxItems": 8, "items": {"type": "integer", "minimum": 0, "maximum": 64}, "description": "For a tensor-shaped source, the box's size on each axis, one per axis, each at most 64 and at most ${limits.catalog_max_slice_values} values in all. When absent, every axis gets the same limit, the largest size that keeps the full box within these bounds, such as 16 for 3 axes, or fewer values when the axis ends first."}}}'''
 result = '''{"$use": "catalog_sample"}'''
 examples = ['''{"id": "tensor:attn_weights", "start": [0, 0, 0, 0], "count": [1, 1, 8, 8]}''']
 

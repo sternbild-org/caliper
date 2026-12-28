@@ -375,7 +375,7 @@ Returns a job ID. Follow job events with events.wait for the result or failure. 
 | `$.limit` | Optional | integer, minimum `1`, maximum `1000`, default `20` | For a tabular source, the most rows to give, from 1 to 1000; 20 when absent. |
 | `$.start` | Optional | list of integer, maxItems `8` | For a tensor-shaped source, the box's first index on each axis, one per axis; zeros when absent. |
 | `$.start[*]` | Each item | integer, minimum `0` |  |
-| `$.count` | Optional | list of integer, maxItems `8` | For a tensor-shaped source, the box's size on each axis, one per axis, each at most 64 and at most 4096 values in all; as many as fit when absent. |
+| `$.count` | Optional | list of integer, maxItems `8` | For a tensor-shaped source, the box's size on each axis, one per axis, each at most 64 and at most 4096 values in all. When absent, every axis gets the same limit, the largest size that keeps the full box within these bounds, such as 16 for 3 axes, or fewer values when the axis ends first. |
 | `$.count[*]` | Each item | integer, minimum `0`, maximum `64` |  |
 
 **Result**
