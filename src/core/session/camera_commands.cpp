@@ -4,6 +4,7 @@
 // it, as in a replay of the journal with no app, the edit is refused with
 // camera.no_orbit. The validator refuses a 17th view.
 #include "protocol/caliper_codes.gen.h"
+#include <core/command_keys.gen.h>
 
 #include <core/session/interactive_commands.h>
 
@@ -30,9 +31,9 @@ double number_member(const json& object, const char* key, double fallback) {
 // camera.save: writes the view into the panel's saved views, replacing a view
 // of the same name in place or appending it.
 BlueprintEdit camera_save(const LuauChecks& checks, const blueprint::Blueprint& s, const json& args, const blueprint::SourceResolver& resolver) {
-    const auto pit = args.find("panel");
+    const auto pit = args.find(cmd::CameraSaveArgs::kPanel);
     const std::string id = pit != args.end() && pit->is_string() ? pit->get<std::string>() : std::string();
-    const auto nit = args.find("name");
+    const auto nit = args.find(cmd::CameraSaveArgs::kName);
     const std::string view_name = nit != args.end() && nit->is_string() ? nit->get<std::string>() : std::string();
     const blueprint::Panel* found = s.find_panel(id);
     if (!found)

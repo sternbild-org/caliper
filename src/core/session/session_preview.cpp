@@ -1,6 +1,7 @@
 // session_preview.cpp: blueprint-edit review and stacked preview command handlers
 // of Session::Impl (session_internal.h).
 #include "protocol/caliper_codes.gen.h"
+#include <core/command_keys.gen.h>
 #include "core/session/session_internal.h"
 
 #include <algorithm>
@@ -331,9 +332,10 @@ CommandOutput Session::Impl::preview_edit(const CommandContext& ctx, bool dry) {
     if (e.error) return quiet(CommandOutput::fail(e.error));
     const std::string label = blueprint_label();
     json result = std::move(e.result);
-    result["warnings"] = warnings_json(e.warnings);
-    result["diff"] = unified_line_diff(blueprint::to_toml(p->shadow), blueprint::to_toml(e.blueprint), "a/" + label, "b/" + label);
-    result["applied"] = !dry;
+    result[cmd::BlueprintEditResult::kWarnings] = warnings_json(e.warnings);
+    result[cmd::BlueprintEditResult::kDiff] =
+        unified_line_diff(blueprint::to_toml(p->shadow), blueprint::to_toml(e.blueprint), "a/" + label, "b/" + label);
+    result[cmd::BlueprintEditResult::kApplied] = !dry;
     if (dry || e.blueprint == p->shadow) return CommandOutput::unchanged(std::move(result));
     CommandInvocation kept;
     kept.id = ctx.invocation.id;
@@ -411,7 +413,9 @@ CommandOutput Session::Impl::preview_begin(const CommandContext& ctx) {
     p.source = source;
     previews.emplace(id, PreviewEntry{std::make_shared<const Preview>(std::move(p)), preview_now(), {}});
     state_changed();
-    return CommandOutput::ok({{"id", id}, {"panel", scope_json(panel)}, {"source", scope_json(source)}});
+    return CommandOutput::ok({{cmd::PreviewBeginResult::kId, id},
+                              {cmd::PreviewBeginResult::kPanel, scope_json(panel)},
+                              {cmd::PreviewBeginResult::kSource, scope_json(source)}});
 }
 
 CommandOutput Session::Impl::preview_diff(const CommandContext& ctx) {
@@ -428,12 +432,13 @@ CommandOutput Session::Impl::preview_diff(const CommandContext& ctx) {
             diags.push_back(std::move(d));
     }
     return CommandOutput::ok(
-        {{"id", p->id},
-         {"edits", p->stack.size()},
-         {"diff", unified_line_diff(blueprint::to_toml(doc->blueprint), blueprint::to_toml(p->shadow), "a/" + label, "b/" + label)},
-         {"warnings", warnings_json(diags)},
-         {"panel", scope_json(p->panel)},
-         {"source", scope_json(p->source)}});
+        {{cmd::PreviewDiffResult::kId, p->id},
+         {cmd::PreviewDiffResult::kEdits, p->stack.size()},
+         {cmd::PreviewDiffResult::kDiff, unified_line_diff(blueprint::to_toml(doc->blueprint),
+                                                           blueprint::to_toml(p->shadow), "a/" + label, "b/" + label)},
+         {cmd::PreviewDiffResult::kWarnings, warnings_json(diags)},
+         {cmd::PreviewDiffResult::kPanel, scope_json(p->panel)},
+         {cmd::PreviewDiffResult::kSource, scope_json(p->source)}});
 }
 
 // Accept: the person's act, so only ui and builder commit. The edits run
@@ -457,10 +462,11 @@ CommandOutput Session::Impl::preview_commit(const CommandContext& ctx) {
             diags.push_back(std::move(d));
     }
     json result{
-        {"id", p->id},
-        {"edits", p->stack.size()},
-        {"diff", unified_line_diff(blueprint::to_toml(doc->blueprint), blueprint::to_toml(p->shadow), "a/" + label, "b/" + label)},
-        {"warnings", warnings_json(diags)}};
+        {cmd::PreviewCommitResult::kId, p->id},
+        {cmd::PreviewCommitResult::kEdits, p->stack.size()},
+        {cmd::PreviewCommitResult::kDiff, unified_line_diff(blueprint::to_toml(doc->blueprint),
+                                                            blueprint::to_toml(p->shadow), "a/" + label, "b/" + label)},
+        {cmd::PreviewCommitResult::kWarnings, warnings_json(diags)}};
     std::vector<CommandInvocation> edits = p->stack;
     const std::string group = p->id;
     previews.erase(group);
@@ -483,7 +489,7 @@ CommandOutput Session::Impl::preview_discard(const CommandContext& ctx) {
     if (Error e = find_preview(str_arg(ctx.invocation.args, "id"), "args.id", &entry)) return CommandOutput::fail(e);
     const Preview* p = entry->version.get();
     const std::string id = p->id;
-    json result{{"id", id}, {"edits", p->stack.size()}};
+    json result{{cmd::PreviewDiscardResult::kId, id}, {cmd::PreviewDiscardResult::kEdits, p->stack.size()}};
     previews.erase(id);
     state_changed();
     return CommandOutput::ok(std::move(result));

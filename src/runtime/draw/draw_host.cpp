@@ -1,5 +1,6 @@
 // The app's host of the draw halves of a blueprint's programs (draw_host.h).
 #include "runtime/draw/draw_host.h"
+#include "core/events_gen.h"
 
 #include <compute/programs/pieces.h>
 #include <compute/programs/sandbox.h>
@@ -87,15 +88,15 @@ caliper_builder::Event draw_event(const std::string& program, const std::string&
     e.kind = caliper_builder::EventKind::program;
     e.panel = panel;
     e.origin = "ui";
-    e.fields = {{"program", program}, {"change", change}, {"host", "viewer"}, {"half", "draw"},
-                {"pass", s.pass >= 0 ? nlohmann::json(s.pass) : nlohmann::json(nullptr)}};
+    e.fields = {{caliper_builder::event_field::kProgram, program}, {caliper_builder::event_field::kChange, change}, {caliper_builder::event_field::kHost, "viewer"}, {caliper_builder::event_field::kHalf, "draw"},
+                {caliper_builder::event_field::kPass, s.pass >= 0 ? nlohmann::json(s.pass) : nlohmann::json(nullptr)}};
     const Verdict& v = !s.error.ok() ? s.error : s.warning;
     if (!v.ok()) {
-        e.fields["code"] = v.code;
-        e.fields["message"] = v.message;
-        e.fields["where"] = v.where;
-        e.fields["line"] = v.line;
-        e.fields["column"] = v.column;
+        e.fields[caliper_builder::event_field::kCode] = v.code;
+        e.fields[caliper_builder::event_field::kMessage] = v.message;
+        e.fields[caliper_builder::event_field::kWhere] = v.where;
+        e.fields[caliper_builder::event_field::kLine] = v.line;
+        e.fields[caliper_builder::event_field::kColumn] = v.column;
         if (!s.entry.empty()) e.fields["entry"] = s.entry;
     }
     return e;

@@ -1,6 +1,7 @@
 // session_catalog.cpp: catalog, data query/import, and loader command handlers
 // of Session::Impl (session_internal.h).
 #include "protocol/caliper_codes.gen.h"
+#include <core/command_keys.gen.h>
 #include "core/session/session_internal.h"
 
 #include <algorithm>
@@ -161,14 +162,17 @@ RunResult Session::Impl::LoaderWork::run_loader(const std::string& id, bool allo
 CommandOutput Session::Impl::catalog_list(const CommandContext& ctx) {
     const json& a = ctx.invocation.args;
     CatalogFilter f;
-    if (a.contains("kind")) f.kind = catalog_kind_from_name(str_arg(a, "kind"));
-    f.prefix = str_arg(a, "prefix");
-    f.limit = static_cast<std::size_t>(int_arg(a, "limit", 100));
+    if (a.contains(cmd::CatalogListArgs::kKind))
+        f.kind = catalog_kind_from_name(str_arg(a, cmd::CatalogListArgs::kKind));
+    f.prefix = str_arg(a, cmd::CatalogListArgs::kPrefix);
+    f.limit = static_cast<std::size_t>(int_arg(a, cmd::CatalogListArgs::kLimit, cmd::CatalogListArgs::kLimitDefault));
     CatalogMergedList r = catalog->list(f);
     if (r.error) return CommandOutput::fail(r.error);
     json entries = json::array();
     for (const auto& e : r.entries) entries.push_back(catalog_entry_to_json(e));
-    return CommandOutput::ok({{"entries", std::move(entries)}, {"truncated", r.truncated}, {"warnings", r.warnings}});
+    return CommandOutput::ok({{cmd::CatalogListResult::kEntries, std::move(entries)},
+                              {cmd::CatalogListResult::kTruncated, r.truncated},
+                              {cmd::CatalogListResult::kWarnings, r.warnings}});
 }
 
 CommandOutput Session::Impl::catalog_describe(const CommandContext& ctx) {
@@ -185,11 +189,12 @@ CommandOutput Session::Impl::catalog_sample(const CommandContext& ctx) {
     auto gather = [](const DrainToken&, Impl& owner, const CommandContext& request) {
         const json& a = request.invocation.args;
         CatalogSampleRequest sample;
-        sample.limit = static_cast<std::size_t>(int_arg(a, "limit", 20));
-        sample.start = int_list_arg(a, "start");
-        sample.count = int_list_arg(a, "count");
-        return std::make_tuple(std::shared_ptr<const Catalog>(owner.catalog), str_arg(a, "id"), std::move(sample),
-                               owner.provider->snapshot());
+        sample.limit =
+            static_cast<std::size_t>(int_arg(a, cmd::CatalogSampleArgs::kLimit, cmd::CatalogSampleArgs::kLimitDefault));
+        sample.start = int_list_arg(a, cmd::CatalogSampleArgs::kStart);
+        sample.count = int_list_arg(a, cmd::CatalogSampleArgs::kCount);
+        return std::make_tuple(std::shared_ptr<const Catalog>(owner.catalog), str_arg(a, cmd::CatalogSampleArgs::kId),
+                               std::move(sample), owner.provider->snapshot());
     };
     return jobs->prepare(*ctx.drain, ctx, gather, [](auto values, JobControl&) -> CommandJobs::Reply {
         auto [catalog, id, request, inputs] = std::move(values);
@@ -208,16 +213,20 @@ CommandOutput Session::Impl::catalog_sample(const CommandContext& ctx) {
 
 CommandOutput Session::Impl::data_query(const CommandContext& ctx) {
     const json& a = ctx.invocation.args;
-    const std::uint64_t cursor = static_cast<std::uint64_t>(std::max<std::int64_t>(0, int_arg(a, "cursor", 0)));
-    const std::uint64_t limit = static_cast<std::uint64_t>(std::max<std::int64_t>(1, int_arg(a, "limit", 1000)));
+    const std::uint64_t cursor =
+        static_cast<std::uint64_t>(std::max<std::int64_t>(0, int_arg(a, cmd::DataQueryArgs::kCursor, 0)));
+    const std::uint64_t limit =
+        static_cast<std::uint64_t>(std::max<std::int64_t>(1, int_arg(a, cmd::DataQueryArgs::kLimit, 1000)));
     const std::uint32_t timeout_ms =
-        a.contains("timeout_ms")
+        a.contains(cmd::DataQueryArgs::kTimeoutMs)
             ? static_cast<std::uint32_t>(std::clamp<std::int64_t>(
-                  int_arg(a, "timeout_ms", 0), 0,
+                  int_arg(a, cmd::DataQueryArgs::kTimeoutMs, 0), 0,
                   static_cast<std::int64_t>(std::numeric_limits<std::uint32_t>::max())))
             : default_query_silence_ms();
-    auto gather = [](const DrainToken&, Impl& owner, const CommandContext& request, auto limit, auto timeout, auto cursor) {
-        return std::make_tuple(owner.store->read_handle(), str_arg(request.invocation.args, "sql"), limit, timeout, cursor);
+    auto gather = [](const DrainToken&, Impl& owner, const CommandContext& request, auto limit, auto timeout,
+                     auto cursor) {
+        return std::make_tuple(owner.store->read_handle(), str_arg(request.invocation.args, cmd::DataQueryArgs::kSql),
+                               limit, timeout, cursor);
     };
     return jobs->prepare(*ctx.drain, ctx, gather, [](auto values, JobControl& control) -> CommandJobs::Reply {
         auto [source, sql, count, timeout, cursor] = std::move(values);
@@ -270,12 +279,12 @@ CommandOutput Session::Impl::data_import(const CommandContext& ctx) {
 
 CommandOutput Session::Impl::LoaderWork::data_import(const CommandInvocation& inv) {
     const json& a = inv.args;
-    const bool run = bool_arg(a, "run", true);
+    const bool run = bool_arg(a, cmd::DataImportArgs::kRun, true);
     const bool user = user_origin(inv.origin);
     json refused = json::array();
     std::vector<std::string> accepted;
     std::vector<std::string> given;
-    for (const auto& item : a["paths"]) {
+    for (const auto& item : a[cmd::DataImportArgs::kPaths]) {
         if (control->cancelled()) return {};
         const std::string p = item.get<std::string>();
         fs::path path = fs::u8path(p);
@@ -283,14 +292,15 @@ CommandOutput Session::Impl::LoaderWork::data_import(const CommandInvocation& in
         std::error_code ec;
         const fs::path canonical = fs::canonical(path, ec);
         if (ec || !fs::is_regular_file(canonical, ec)) {
-            refused.push_back(
-                {{"path", p}, {"code", caliper_codes::kLoaderIo}, {"message", "The path is not a readable file."}});
+            refused.push_back({{cmd::DataImportResult::kPath, p},
+                               {cmd::DataImportResult::kCode, caliper_codes::kLoaderIo},
+                               {cmd::DataImportResult::kMessage, "The path is not a readable file."}});
             continue;
         }
         if (!user && !path_within(canonical.u8string(), workspace)) {
-            refused.push_back({{"path", p},
-                               {"code", caliper_codes::kLoaderPathRefused},
-                               {"message",
+            refused.push_back({{cmd::DataImportResult::kPath, p},
+                               {cmd::DataImportResult::kCode, caliper_codes::kLoaderPathRefused},
+                               {cmd::DataImportResult::kMessage,
                                 "Only the person can import a file from outside the workspace, by dropping it on "
                                 "Caliper or picking it in a file dialog; an agent imports files inside the workspace."}});
             continue;
@@ -306,8 +316,9 @@ CommandOutput Session::Impl::LoaderWork::data_import(const CommandInvocation& in
     for (std::size_t i = 0; i < items.size(); ++i) {
         const auto& item = items[i];
         if (item.error) {
-            refused.push_back(
-                {{"path", given[i]}, {"code", loader_save_error(item.error).code}, {"message", item.error.message}});
+            refused.push_back({{cmd::DataImportResult::kPath, given[i]},
+                               {cmd::DataImportResult::kCode, loader_save_error(item.error).code},
+                               {cmd::DataImportResult::kMessage, item.error.message}});
             continue;
         }
         StoreWriter::LoaderGet got = store->get(item.loader_id);
@@ -319,14 +330,15 @@ CommandOutput Session::Impl::LoaderWork::data_import(const CommandInvocation& in
             m.ran = !r.error;
             outputs = run_outputs(r);
         }
-        loaders.push_back({{"id", item.loader_id},
-                           {"path", got.loader.path},
-                           {"reader", reader_text(got.loader)},
-                           {"outputs", std::move(outputs)},
-                           {"ran", m.ran}});
+        loaders.push_back({{cmd::DataImportResult::kId, item.loader_id},
+                           {cmd::DataImportResult::kPath, got.loader.path},
+                           {cmd::DataImportResult::kReader, reader_text(got.loader)},
+                           {cmd::DataImportResult::kOutputs, std::move(outputs)},
+                           {cmd::DataImportResult::kRan, m.ran}});
         made.push_back(std::move(m));
     }
-    json result{{"loaders", std::move(loaders)}, {"refused", std::move(refused)}};
+    json result{{cmd::DataImportResult::kLoaders, std::move(loaders)},
+                {cmd::DataImportResult::kRefused, std::move(refused)}};
     if (made.empty()) return CommandOutput::ok(std::move(result));
     return CommandOutput::ok(std::move(result), made_loaders_undo(std::move(made)));
 }
@@ -382,7 +394,7 @@ CommandOutput Session::Impl::loader_create(const CommandContext& ctx) {
 
 CommandOutput Session::Impl::LoaderWork::loader_create(const CommandInvocation& inv) {
     const json& a = inv.args;
-    LoaderParse parsed = parse_loader(str_arg(a, "text"));
+    LoaderParse parsed = parse_loader(str_arg(a, cmd::LoaderCreateArgs::kText));
     if (parsed.error)
         return fail(caliper_codes::kLoaderInvalid, parsed.error.message + " (" + parsed.error.code + ")",
                     parsed.error.where.empty() ? "args.text" : "args.text " + parsed.error.where);
@@ -395,7 +407,7 @@ CommandOutput Session::Impl::LoaderWork::loader_create(const CommandInvocation& 
     if (Error e = store->save(l)) return CommandOutput::fail(loader_save_error(e));
     MadeLoader m{l.id, store->get(l.id).record.recipe, false};
     json outputs = json::array();
-    if (bool_arg(a, "run", false)) {
+    if (bool_arg(a, cmd::LoaderCreateArgs::kRun, false)) {
         RunResult r = run_loader(l.id, allow_python);
         if (r.error) {
             // A loader that fails its first run is not kept, so a failed
@@ -415,12 +427,12 @@ CommandOutput Session::Impl::loader_update(const CommandContext& ctx) {
 
 CommandOutput Session::Impl::LoaderWork::loader_update(const CommandInvocation& inv) {
     const json& a = inv.args;
-    const std::string id = str_arg(a, "id");
+    const std::string id = str_arg(a, cmd::LoaderUpdateArgs::kId);
     LoaderStore::LoaderGet before = store->get(id);
     if (before.error.code == caliper_codes::kLoaderNotFound)
         return fail(caliper_codes::kLoaderNotFound, "There is no saved loader " + id + "; loader.list shows them.",
                     "args.id");
-    LoaderParse parsed = parse_loader(str_arg(a, "text"));
+    LoaderParse parsed = parse_loader(str_arg(a, cmd::LoaderUpdateArgs::kText));
     if (parsed.error)
         return fail(caliper_codes::kLoaderInvalid, parsed.error.message + " (" + parsed.error.code + ")",
                     parsed.error.where.empty() ? "args.text" : "args.text " + parsed.error.where);
@@ -432,7 +444,7 @@ CommandOutput Session::Impl::LoaderWork::loader_update(const CommandInvocation& 
     const std::string previous = before.record.recipe;
     if (Error e = store->save(parsed.loader)) return CommandOutput::fail(loader_save_error(e));
     const std::string now = store->get(id).record.recipe;
-    const bool run = bool_arg(a, "run", false);
+    const bool run = bool_arg(a, cmd::LoaderUpdateArgs::kRun, false);
     json outputs = json::array();
     if (run) {
         RunResult r = run_loader(id, allow_python);

@@ -4,6 +4,7 @@
 // WebAssembly views and shows each control with its state, and nothing here
 // changes the session.
 #include "protocol/caliper_codes.gen.h"
+#include <core/command_keys.gen.h>
 
 #include <core/session/panel_data.h>
 
@@ -583,14 +584,14 @@ json control_data_result(const blueprint::Blueprint& blueprint, const blueprint:
     }
     if (c.options.min) d["min"] = *c.options.min;
     if (c.options.max) d["max"] = *c.options.max;
-    return {{"panel", c.id},
-            {"primitive", "control"},
-            {"version", version},
-            {"unchanged", false},
-            {"error", nullptr},
-            {"state", nullptr},
-            {"bounds", json::array()},
-            {"data", std::move(d)}};
+    return {{cmd::PanelDataResult::kPanel, c.id},
+            {cmd::PanelDataResult::kPrimitive, "control"},
+            {cmd::PanelDataResult::kVersion, version},
+            {cmd::PanelDataResult::kUnchanged, false},
+            {cmd::PanelDataResult::kError, nullptr},
+            {cmd::PanelDataResult::kState, nullptr},
+            {cmd::PanelDataResult::kBounds, json::array()},
+            {cmd::PanelDataResult::kData, std::move(d)}};
 }
 
 }  // namespace caliper_builder

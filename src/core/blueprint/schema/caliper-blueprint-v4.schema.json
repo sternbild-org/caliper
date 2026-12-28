@@ -20,6 +20,9 @@
     "x": { "$ref": "#/$defs/extension" }
   },
   "$defs": {
+    "piece_derive_writes": {"type": "array", "maxItems": 8, "items": {"type": "string", "pattern": "^[a-z][a-z0-9_]{0,31}$"}},
+    "piece_draw_writes": {"type": "array", "maxItems": 4, "items": {"type": "string", "pattern": "^[a-z][a-z0-9_]{0,31}$"}},
+    "piece_draw_reads": {"type": "array", "maxItems": 4, "items": {"type": "string", "pattern": "^[a-z][a-z0-9_]{0,31}$"}},
     "id": { "type": "string", "pattern": "^[a-z][a-z0-9_-]{0,63}$" },
     "title": { "type": "string", "minLength": 1, "maxLength": 256 },
     "label": { "type": "string", "maxLength": 256 },
@@ -1217,7 +1220,7 @@
                 "maxItems": 3,
                 "items": {"type": "integer", "minimum": 1, "maximum": 65535}
               },
-              "writes": {"type": "array", "maxItems": 8, "items": {"type": "string", "pattern": "^[a-z][a-z0-9_]{0,31}$"}}
+              "writes": {"$ref": "#/$defs/piece_derive_writes"}
             }
           }
         },
@@ -1332,11 +1335,11 @@
         "kind": {"type": "string", "enum": ["compute", "render"]},
         "entry": {"type": "string", "pattern": "^[A-Za-z_][A-Za-z0-9_]{0,62}$"},
         "workgroups": {"type": "array", "minItems": 3, "maxItems": 3, "items": {"type": "integer", "minimum": 1, "maximum": 65535}},
-        "writes": {"type": "array", "maxItems": 4, "items": {"type": "string", "pattern": "^[a-z][a-z0-9_]{0,31}$"}},
+        "writes": {"$ref": "#/$defs/piece_draw_writes"},
         "vertex": {"type": "string", "pattern": "^[A-Za-z_][A-Za-z0-9_]{0,62}$"},
         "fragment": {"type": "string", "pattern": "^[A-Za-z_][A-Za-z0-9_]{0,62}$"},
         "target": {"type": "string", "pattern": "^[a-z][a-z0-9_]{0,31}$"},
-        "reads": {"type": "array", "maxItems": 4, "items": {"type": "string", "pattern": "^[a-z][a-z0-9_]{0,31}$"}},
+        "reads": {"$ref": "#/$defs/piece_draw_reads"},
         "instances": {"type": ["integer", "string"]},
         "vertices": {"type": "integer", "minimum": 1, "maximum": 65536},
         "indices": {"type": "string", "pattern": "^[a-z][a-z0-9_]{0,31}$"},

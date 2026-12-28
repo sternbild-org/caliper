@@ -1,6 +1,6 @@
 // live_series_ring.h: how a viewer applies wire protocol v3 SERIES deltas to
 // the ring a SERIES live view reads (host-internal, header-only, portable).
-// Shared by the native NetSource (live_net_source.mm) and the browser's
+// Shared by the native NetSeriesInbox (live_net_series_inbox.cpp) and the browser's
 // (web/wasm/src/net_source.cpp).
 //
 // The ring holds M values; absolute value index i lives at ring[i % M], and

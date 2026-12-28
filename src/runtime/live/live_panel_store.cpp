@@ -344,10 +344,9 @@ bool set_toggle(CaliperCore* core, const char* name, const char* toggle, bool on
         v->log_y = on;
         v->fit_once = true;   // a new scale: fit y once, as the browser views do
     } else if (std::strcmp(toggle, "rotate") == 0 && v->kind == CALIPER_LIVE_KIND_POINTS) {
-        v->auto_rotate = on;
+        v->panel.set_rotation(on);
     } else if (std::strcmp(toggle, "depth") == 0 && v->kind == CALIPER_LIVE_KIND_POINTS) {
-        v->depth_cues = on;
-        v->dirty = true;
+        v->panel.set_depth(on);
     } else {
         return false;
     }
@@ -359,7 +358,7 @@ bool set_link(CaliperCore* core, const char* name, const char* axis, std::vector
     if (!v) return false;
     // Clear the linked selection only when the points lose their link.
     if (v->link.set(axis, std::move(items))) v->point_selection.clear();
-    v->dirty = true;
+    v->panel.redraw();
     return true;
 }
 
@@ -420,16 +419,6 @@ void poll_handles(CaliperCore* core, View& v) {
     if (!r) return;
     v.texture.poll(*r);
     v.buffers.poll();
-}
-
-void fit_points(View& v, float aspect) {
-    // The scene core's fit to the scene's bounds, at the default three-quarter view in 3-D, as every
-    // renderer fits.
-    const auto& holder = v.buffers.holder();
-    if (holder && holder->scene) holder->scene->fit(aspect > 0.0f ? double(aspect) : 1.0);
-    v.fit_pending = false;
-    v.dirty = true;
-    v.hover_dirty = true;
 }
 
 }  // namespace caliper_live_views
