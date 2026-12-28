@@ -23,5 +23,10 @@ class ExampleProjects(unittest.TestCase):
         sources = collect_test_sources(root)
         self.assertIn(Path("examples/host.cpp"), sources)
         self.assertNotIn(Path("examples/other.cpp"), sources)
+        source.unlink()
+        with self.assertRaisesRegex(ValueError, "examples/host.cpp"):
+            collect_test_sources(root)
+        source.touch()
         owner.unlink()
-        self.assertNotIn(Path("examples/host.cpp"), collect_test_sources(root))
+        with self.assertRaisesRegex(ValueError, "tests/commands/test_host.cpp"):
+            collect_test_sources(root)

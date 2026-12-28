@@ -129,8 +129,10 @@ def collect_test_sources(root):
     if manifest.is_file():
         with manifest.open("rb") as stream:
             for owner, inputs in tomllib.load(stream).items():
-                if owner in files and (root / owner).is_file():
-                    sources.update(map(Path, inputs))
+                for name in (owner, *inputs):
+                    if name not in files or not (root / name).is_file():
+                        raise ValueError(f"{manifest.relative_to(root)}: missing file {name}")
+                sources.update(map(Path, inputs))
     return sources
 
 
