@@ -32,9 +32,13 @@ void PointBuffers::unref_import(Import* im) {
                     imports.end());
 }
 
-void PointBuffers::drop_payload(PointsPayload& p) {
+void PointBuffers::release_imports(const PointsPayload& p) {
     unref_import(p.pos);
     unref_import(p.aux);
+}
+
+void PointBuffers::drop_payload(PointsPayload& p) {
+    release_imports(p);
     p = PointsPayload{};
 }
 
@@ -156,7 +160,7 @@ bool PointBuffers::apply(CaliperCore* core, View& v, const CaliperLiveSnapshot& 
     const bool first = !have_cur;
     cur = p;
     have_cur = true;
-    if (dims != s.points_dims) v.fit_pending = true;   // 2-D <-> 3-D: new camera model
+    if (dims != s.points_dims) v.panel.request_fit();   // 2-D <-> 3-D: new camera model
     if (!v.selected.empty() && v.selected.size() != n) {
         // Another sample size: the indices no longer name the same points.
         v.selected.clear();
@@ -184,15 +188,13 @@ bool PointBuffers::apply(CaliperCore* core, View& v, const CaliperLiveSnapshot& 
         for (int i = 0; i < 6; ++i) fin = fin && std::isfinite(s.stats[2 + i]);
         if (fin) {
             std::memcpy(bbox, s.stats + 2, sizeof bbox);
-            if (!has_bbox) v.fit_pending = true;   // first bbox seen: fit to it
+            if (!has_bbox) v.panel.request_fit();   // first bbox seen: fit to it
             has_bbox = true;
         }
     }
-    if (first) v.fit_pending = true;
-    v.dirty = true;
-    v.hover_dirty = true;
+    if (first) v.panel.request_fit();
+    v.panel.payload_changed();
     v.record_points(n, p.pos->route);
-    v.content_dirty = true;
 
     poll_handles(core, v);   // a superseded payload that was never drawn retires now
     if (s.flags & CALIPER_LIVE_APPLY_WAIT_GPU) {
@@ -231,8 +233,7 @@ void PointBuffers::poll() {
 void PointBuffers::release(View& v) {
     if (have_cur) drop_payload(cur);
     have_cur = false;
-    if (v.have_sel_draw) drop_payload(v.sel_draw);
-    v.have_sel_draw = false;
+    v.panel.release_selection(*this);
     for (auto& p : retired) drop_payload(p);
     retired.clear();
     for (auto& im : imports)   // empty unless a payload leaked a ref

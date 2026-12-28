@@ -77,6 +77,7 @@ public:
     // Copy host bytes into a renderer allocation. Drop the payload to release the import.
     bool stage_host(CaliperCore* core, const std::string& name, const void* bytes, uint64_t len,
                     Import** out, const uint8_t** cpu, std::string* why);
+    void release_imports(const PointsPayload& p);
     void drop_payload(PointsPayload& p);
     void poll();
     // Return the view's claims and scene before the renderer shuts down.
