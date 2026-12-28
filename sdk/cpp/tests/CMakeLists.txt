@@ -49,6 +49,8 @@ if(UNIX)
     target_sources(caliper_cpp_sending_tests PRIVATE "${_host_tests}/test_sending_posix.cpp"
         "${_host_tests}/test_call_epoch_posix.cpp"
         "${_host_tests}/test_audio_posix.cpp")
+    # The tests read a local session as a viewer does.
+    target_link_libraries(caliper_cpp_sending_tests PRIVATE caliper_live_posix)
     target_sources(caliper_cpp_wire_tests PRIVATE "${_host_tests}/test_wire_posix.cpp")
 endif()
 target_include_directories(caliper_cpp_sending_tests PRIVATE

@@ -86,7 +86,7 @@ For the base kinds, SNAPSHOT has a `data` section with the payload for the kind.
 | `CALIPER_NET_SNAP_RAW` | 4 | Tests draw a heatmap or image at the origin with one texel per pixel. |
 <!-- END checked messages flags -->
 
-A viewer draws a range end from `stats` when its flag is set. As in protocol v2, a non-finite range from `stats` keeps the last finite one, a flat range widens by 0.5 on each side, and a NaN value draws as colormap index 0. Categorical labels draw with the fixed 16-color palette, with label L in color L mod 16. Unlike protocol v2, 2-D points travel as `(N, 2)` and not as `(N, 3)` with padding.
+A viewer draws a range end from `stats` when its flag is set. As in the local live protocol, a non-finite range from `stats` keeps the last finite one, a flat range widens by 0.5 on each side, and a NaN value draws as colormap index 0. Categorical labels draw with the fixed 16-color palette, with label L in color L mod 16. Unlike in that protocol, 2-D points travel as `(N, 2)` and not as `(N, 3)` with padding.
 
 ## `series`
 
