@@ -790,18 +790,30 @@ jobs:
       - uses: actions/checkout@v7
       # Call main-cache directly because nested post-job saves lose the path.
       # The dataset is platform independent. The toolchain and LibTorch archives are not.
-      - uses: ./.github/actions/main-cache
-        with:
-          path: ~/.cache/caliper/libtorch
-          key: libtorch-cache-macos-arm64-cpu-${{ env.LIBTORCH_VERSION }}
-      - uses: ./.github/actions/main-cache
+      - *mac-libtorch
+      - &package-mnist
+        uses: ./.github/actions/main-cache
         with:
           path: ~/.cache/caliper/mnist
           key: mnist-dataset
-      - uses: ./.github/actions/main-cache
+      - &package-emsdk
+        uses: ./.github/actions/main-cache
         with:
           path: ~/emsdk
           key: emsdk-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('web/wasm/emscripten-version.txt') }}
+      - uses: ./.github/actions/package-macos
+        with:
+          disk-image: 'false'
+
+  # The merge group checks the archives. A verified push still needs the first image check.
+  macos-image:
+    if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
+    runs-on: macos-15  # The disk image needs hdiutil and the Apple Silicon package.
+    steps:
+      - uses: actions/checkout@v7
+      - *mac-libtorch
+      - *package-mnist
+      - *package-emsdk
       - uses: ./.github/actions/package-macos
 
   # The ruleset of main requires the check macos. This job joins the results of the four Mac jobs, thus the

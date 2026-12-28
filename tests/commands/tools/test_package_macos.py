@@ -1,4 +1,4 @@
-"""Progress from the disk image tools must reach the job log before exit."""
+"""Disk image output and the Mac package manifest."""
 
 import io
 import subprocess
@@ -10,6 +10,7 @@ from pathlib import Path
 from threading import Event
 from unittest.mock import patch
 
+from tests.install import acceptance_packaged_install
 from tools.package import package_macos
 
 
@@ -50,3 +51,19 @@ class DiskImageOutput(unittest.TestCase):
                 redirect_stdout(log),
             ):
                 package_macos._create_and_sign_dmg(root / "Caliper.app", root, root)
+
+
+class PackageManifest(unittest.TestCase):
+    def test_archive_package_passes_only_the_check_without_a_disk_image(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            (root / "Caliper.app").mkdir()
+            (root / "caliper-cpp").mkdir()
+            wheel = root / "caliper-test.whl"
+            wheel.touch()
+            dist = root / "dist"
+            package_macos._emit_release_artifacts(root, root, root, wheel, dist, disk_image=False)
+
+            acceptance_packaged_install._validate_dist_dir(dist, disk_image=False)
+            with self.assertRaisesRegex(acceptance_packaged_install.AcceptanceError, package_macos.DMG_NAME):
+                acceptance_packaged_install._validate_dist_dir(dist, disk_image=True)
