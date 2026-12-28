@@ -893,7 +893,7 @@ The frame host memory guard counts the native memory of each frame: the draw lis
 
 Animation telemetry reports retained channels against the LRU capacity. Area and source-view refusals use guard recovery and report the attempted size. `UiPanelHost` retains the highest use across both attempts in a frame.
 
-The last good frame includes child windows from `ui.area`, scroll regions, and tables. The CPU fallback for source images shares the large-image texture pool. The pool pins textures until a replacement frame succeeds. GPU source textures use two cache banks to preserve the last good frame during a failed attempt.
+The last good frame includes child windows from `ui.area`, scroll regions, and tables. The CPU fallback for source images shares the large-image texture pool. The pool pins textures until a replacement frame succeeds. The frame also holds a lease of the texture of a stock heatmap or image. Thus new panel data does not free a texture that the last good frame draws. GPU source textures use two cache banks to preserve the last good frame during a failed attempt.
 
 Scene views also retain separate color targets for tentative frames. Texture leases keep cached targets alive after viewport eviction. A persistent error clears the saved frame before texture release. The texture retirement owner survives panel closure until the renderer releases uploaded textures.
 

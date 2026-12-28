@@ -197,7 +197,6 @@ struct HeadlessDrawUi {
         ImGui::SetCurrentContext(ctx);
         ImPlot::SetCurrentContext(plot);
         ImPlot3D::SetCurrentContext(plot3d);
-        textures->collect();
         ImGui::NewFrame();
         const ImVec2 sz = ImGui::GetIO().DisplaySize;
         ImGui::SetNextWindowPos(ImVec2(0.0f, 0.0f));
@@ -1916,7 +1915,7 @@ TEST_CASE("draw: textures are released and freed once the backend has destroyed 
     CHECK(view.texture->Status == ImTextureStatus_OK);
     c->with_context([&] { c->textures().release(view.texture); });
     CHECK(c->textures().live() == before);
-    // Two frames: the backend destroys it, and collect() frees it.
+    // Two frames: the backend destroys it, and its retirement frees it.
     render(320, 200, [&](const ImRect&) {}, 2);
 }
 
