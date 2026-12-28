@@ -164,8 +164,12 @@ def excluded_docs(root: pathlib.Path) -> set[str]:
     }
 
 
-def outside_fences(text: str) -> list[tuple[int, str]]:
-    """Return [(line_no, line)] outside frontmatter and fenced code blocks."""
+def is_page(path: str) -> bool:
+    return path.startswith("docs/") and path.endswith(".md")
+
+
+def split_page(text: str):
+    """Separate prose from physical fences. Keep original line numbers for diagnostics."""
     lines = text.splitlines()
     start = 0
     if lines and lines[0].strip() == "---":
@@ -173,21 +177,35 @@ def outside_fences(text: str) -> list[tuple[int, str]]:
             if lines[idx].strip() in ("---", "..."):
                 start = idx + 1
                 break
-    out: list[tuple[int, str]] = []
-    fence = None
-    for idx in range(start, len(lines)):
-        line = lines[idx]
-        m = FENCE_RE.match(line)
-        if m:
-            marker = m.group(1)[0] * len(m.group(1))
-            if fence is None:
-                fence = marker[0]
-            elif line.lstrip().startswith(fence * 3):
-                fence = None
+    outside = {}
+    fences = []
+    numbered = iter(enumerate(lines[start:], start + 1))
+    for number, line in numbered:
+        # SuperFences accepts fences nested in lists and admonitions.
+        content = line.lstrip()
+        opening = FENCE_RE.match(content)
+        if not opening:
+            outside[number] = line
             continue
-        if fence is None:
-            out.append((idx + 1, line))
-    return out
+        delimiter = opening[1]
+        indent = line[:len(line) - len(content)]
+        info = content[opening.end():].split()
+        language = info[0] if info else "none"
+        for end, body_line in numbered:
+            closing = FENCE_RE.fullmatch(body_line.strip())
+            if closing and closing[1].startswith(delimiter):
+                fences.append((number, indent, language, lines[number:end - 1]))
+                break
+        else:
+            # An unclosed fence hides the rest of the page. The example check reports it.
+            fences.append((number, indent, language, None))
+    return outside, fences
+
+
+def outside_fences(text: str) -> list[tuple[int, str]]:
+    """Return [(line_no, line)] outside frontmatter and fenced code blocks."""
+    outside, _ = split_page(text)
+    return list(outside.items())
 
 
 def strip_inline_code(line: str) -> str:
@@ -415,8 +433,8 @@ def load_python_symbols(root: pathlib.Path) -> tuple[dict[str, set[str]], set[st
     return modules, service_ids
 
 
-def check_repo_path(root: pathlib.Path, token: str) -> str | None:
-    cand = token.strip()
+def inline_path(cand: str) -> str | None:
+    """Return the repository path that needs an existence check, even if the file is gone."""
     if " " in cand or "\t" in cand:
         return None
     cand = re.split(r"[:#]", cand, maxsplit=1)[0]
@@ -430,9 +448,21 @@ def check_repo_path(root: pathlib.Path, token: str) -> str | None:
         return None
     if "/target/" in cand or "/.venv" in cand or cand.endswith("-captures"):
         return None
-    if not (root / cand).exists():
-        return "stale path `%s` does not exist" % cand
+    return cand
+
+
+def check_repo_path(root: pathlib.Path, token: str) -> str | None:
+    path = inline_path(token.strip())
+    if path is not None and not (root / path).exists():
+        return f"stale path `{path}` does not exist"
     return None
+
+
+def page_references(text: str):
+    """Keep the original line and each inline code span for both documentation checks."""
+    for number, line in outside_fences(text):
+        codes = (m[1].strip() for m in INLINE_CODE_RE.finditer(line))
+        yield number, line, (code for code in codes if code)
 
 
 def check(root: pathlib.Path) -> list[str]:
@@ -471,9 +501,9 @@ def check(root: pathlib.Path) -> list[str]:
 
     for md_path in md_files:
         rel_file = md_path.relative_to(root).as_posix()
-        lines = outside_fences(md_path.read_text(encoding="utf-8"))
+        lines = page_references(md_path.read_text(encoding="utf-8"))
 
-        for line_no, line in lines:
+        for line_no, line, codes in lines:
             # 1. Check relative Markdown links outside inline code.
             prose_line = strip_inline_code(line)
             for lm in LINK_RE.finditer(prose_line):
@@ -507,11 +537,7 @@ def check(root: pathlib.Path) -> list[str]:
                         )
 
             # 2-5. Check inline code spans.
-            for cm in INLINE_CODE_RE.finditer(line):
-                code = cm.group(1).strip()
-                if not code:
-                    continue
-
+            for code in codes:
                 # 2. Repository file/folder paths.
                 path_err = check_repo_path(root, code)
                 if path_err:

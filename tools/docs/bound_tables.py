@@ -19,7 +19,7 @@ if not __package__:
 
 from tools.boundaries import git_base
 from tools.docs.check_api_reference import DIRECTIVE
-from tools.docs.check_doc_references import outside_fences
+from tools.docs.check_doc_references import is_page, outside_fences
 from tools.docs.markers import blocks, single
 from tools.docs.readers import Table
 from tools.registry import registry
@@ -192,9 +192,6 @@ def main(argv=None):
     root = options.root.resolve()
     parser = TableProcessor(Markdown().parser, {})
 
-    def page(path):
-        return path.startswith("docs/") and path.endswith(".md")
-
     def scan(pages, base=False):
         counts = Counter()
         for path, text in pages:
@@ -206,11 +203,11 @@ def main(argv=None):
         return counts
 
     try:
-        current = scan(git_base.tree_texts(root, page))
+        current = scan(git_base.tree_texts(root, is_page))
         if options.check:
             print(", ".join(f"{state}: {current[state]}" for state in ("generated", "checked", "by hand", "no marker")))
             commit = git_base.resolve(root, options.base, "--check")
-            before = scan(git_base.base_texts(root, commit, page), base=True)
+            before = scan(git_base.base_texts(root, commit, is_page), base=True)
             if current["no marker"] > before["no marker"]:
                 raise ValueError(f"no marker: {before['no marker']} at {commit}, {current['no marker']} in docs/")
     except (ValueError, OSError) as error:
