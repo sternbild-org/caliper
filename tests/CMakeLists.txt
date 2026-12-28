@@ -292,6 +292,7 @@ add_executable(caliper_ui_tests
     ../src/runtime/interface_engine/tests/test_ui_host_modules.cpp
     ../src/runtime/interface_engine/tests/test_ui_imgui.cpp
     ../src/runtime/interface_engine/tests/test_ui_imgui_look.cpp
+    ../src/runtime/interface_engine/tests/test_ui_imgui_pointer.cpp
     ../src/runtime/interface_engine/tests/test_ui_source_image_rgba.cpp
     ../src/runtime/interface_engine/tests/test_ui_imgui_controls.cpp
     ../src/runtime/interface_engine/tests/test_ui_imgui_images.cpp
