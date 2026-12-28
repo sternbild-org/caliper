@@ -350,6 +350,12 @@ The command layer reports command errors inside the same envelope:
 
 Request-level faults keep their HTTP status codes ([Errors](#errors)).
 
+For [`events.wait`](run-control-and-events.md#events), omit `session` and `cursor` on the first request.
+On each subsequent request, send `result.session` and `result.cursor` as `session` and `cursor`.
+Every cursor needs the matching session ID, even if the cursor is zero.
+If the ID is absent or different, the command returns `events.other_session` with the current ID in `error.session`.
+Start a new read without the old pair.
+
 **Approval.** When a command needs review, every origin gets HTTP 200 with `command.needs_approval` and `error.approval` at once.
 The command waits for the person to decide.
 The request releases its connection.
