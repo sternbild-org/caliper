@@ -74,7 +74,7 @@ The five interfaces under `sdk/` have separate source roots. Caliper SDK and Cal
 | Interface | Source Root | Public Files | Targets |
 |---|---|---|---|
 | Caliper SDK | `sdk/instrument/` | `sdk/instrument/include/caliper/abi.h`, service tables, adapters and `sdk/instrument/testing/caliper/fixture_host.h` | `caliper::sdk`, `caliper::ui_stack`, `caliper::sdk_testing` |
-| Caliper C++ | `sdk/cpp/` | `sdk/cpp/include/caliper/caliper.hpp`, `embed.hpp` and `torch.hpp` | `Caliper::Caliper`, `Caliper::Embed` |
+| Caliper C++ | `sdk/cpp/` | `sdk/cpp/include/caliper/caliper.hpp`, `embed.hpp`, `rgba_image.hpp` and `torch.hpp` | `Caliper::Caliper`, `Caliper::Embed` |
 | C interface for views | `sdk/c/` | `embed.h`, `live.h`, `live_views.h` and `live_net.h` under `sdk/c/include/caliper/` | `libcaliper`, `caliper_embed` |
 | Caliper Py | `sdk/python/` | `sdk/python/caliper/` and the native sources in `sdk/python/src/` | `_native`, `_live`, `_netio`, `_producer` |
 | Caliper JS | `sdk/js/` | `sdk/js/index.ts` and the custom elements | Browser bundles |

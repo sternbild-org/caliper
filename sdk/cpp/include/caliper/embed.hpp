@@ -11,10 +11,10 @@
 // - All Core calls run on the frame thread except api_version(),
 //   colormap_lut(), and any-thread service tables from get_service().
 #include <caliper/caliper.hpp>
-#include <caliper/detail/png.hpp>
 #include <caliper/embed.h>
 #include <caliper/live.h>
 #include <caliper/live_views.h>
+#include <caliper/rgba_image.hpp>
 #include <caliper/tensor.h>
 
 #include <algorithm>
@@ -65,19 +65,6 @@ inline bool to_caliper_device(caliper::DeviceType dev, CaliperDeviceKind* out) n
         // END generated device cases
         default:                         return false;
     }
-}
-
-inline bool checked_rgba_bytes(int width, int height, size_t* out_bytes, int* out_stride = nullptr) noexcept {
-    if (width <= 0 || height <= 0) return false;
-    const uint64_t w64 = static_cast<uint64_t>(width);
-    const uint64_t h64 = static_cast<uint64_t>(height);
-    if (w64 > static_cast<uint64_t>((std::numeric_limits<int>::max)()) / 4ull) return false;
-    const uint64_t row64 = w64 * 4ull;
-    const uint64_t max_sz = static_cast<uint64_t>((std::numeric_limits<size_t>::max)());
-    if (h64 > max_sz / row64) return false;
-    *out_bytes = static_cast<size_t>(h64 * row64);
-    if (out_stride != nullptr) *out_stride = static_cast<int>(row64);
-    return true;
 }
 
 inline bool to_caliper_tensor(const caliper::TensorView& tv, CaliperTensor* out, uint64_t* out_offset,
@@ -167,39 +154,6 @@ inline bool compute_cpu_f32_minmax(const caliper::TensorView& tv, float* out_min
 }
 
 }  // namespace detail
-
-// ---- RGBA8 image container --------------------------------------------------
-
-struct RgbaImage {
-    int width = 0;
-    int height = 0;
-    std::vector<uint8_t> pixels;
-
-    bool empty() const noexcept {
-        size_t need = 0;
-        if (!detail::checked_rgba_bytes(width, height, &need)) return true;
-        return pixels.size() < need;
-    }
-
-    int stride_bytes() const noexcept {
-        size_t need = 0;
-        int stride = 0;
-        return detail::checked_rgba_bytes(width, height, &need, &stride) ? stride : 0;
-    }
-
-    size_t pixel_count() const noexcept {
-        size_t need = 0;
-        return detail::checked_rgba_bytes(width, height, &need) ? (need / 4u) : 0u;
-    }
-
-    const uint8_t* data() const noexcept { return pixels.data(); }
-    uint8_t* data() noexcept { return pixels.data(); }
-
-    bool save_png(const std::string& path) const {
-        if (empty()) return false;
-        return write_png(path, pixels.data(), width, height, stride_bytes());
-    }
-};
 
 // ---- Core & view option structs ---------------------------------------------
 
