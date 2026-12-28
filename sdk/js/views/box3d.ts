@@ -11,7 +11,7 @@
 
 import { TOKENS } from '../colors/palette.gen.js';
 import type { Mat4, V3 } from './camera.js';
-import { fmtTick, ticks, type Rect as Area } from './plot.js';
+import { fmtTick, ticks, type Rect as FrameArea } from './plot.js';
 import { C, FONT_MONO } from './theme.js';
 
 interface Clip { x: number; y: number; z: number; w: number }
@@ -37,12 +37,12 @@ function clipOf(m: Mat4, p: V3): Clip {
   };
 }
 
-function screenOf(c: Clip, a: Area): { x: number; y: number } {
+function screenOf(c: Clip, a: FrameArea): { x: number; y: number } {
   return { x: a.x + ((c.x / c.w) * 0.5 + 0.5) * a.w, y: a.y + (0.5 - (c.y / c.w) * 0.5) * a.h };
 }
 
 /** A segment's part in front of the near plane (clip z >= 0), on screen, or null. */
-function clipSegment(p: Clip, q: Clip, a: Area): [{ x: number; y: number }, { x: number; y: number }] | null {
+function clipSegment(p: Clip, q: Clip, a: FrameArea): [{ x: number; y: number }, { x: number; y: number }] | null {
   if (p.z < 0 && q.z < 0) return null;
   const lerp = (u: Clip, v: Clip, t: number): Clip => ({
     x: u.x + (v.x - u.x) * t, y: u.y + (v.y - u.y) * t, z: u.z + (v.z - u.z) * t, w: u.w + (v.w - u.w) * t,
@@ -79,7 +79,7 @@ export class BoxFrame {
   private readonly centre: { x: number; y: number };
 
   /** b: the box [x0, x1, y0, y1, z0, z1]; eye: the camera; m: the view-projection; a: the area in CSS pixels. */
-  constructor(private readonly b: number[], eye: V3, private readonly m: Mat4, private readonly a: Area) {
+  constructor(private readonly b: number[], eye: V3, private readonly m: Mat4, private readonly a: FrameArea) {
     for (let i = 0; i < 8; i++) this.corner.push(clipOf(m, [b[i & 1 ? 1 : 0], b[i & 2 ? 3 : 2], b[i & 4 ? 5 : 4]]));
     for (let ax = 0; ax < 3; ax++) this.front.push([eye[ax] < b[2 * ax], eye[ax] > b[2 * ax + 1]]);
     // The floor: the low face across the up axis, or the high one when the
