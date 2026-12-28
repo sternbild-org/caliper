@@ -75,8 +75,6 @@ jobs:
       - uses: ./.github/actions/test-python
         with:
           torch-version: ${{ env.ACCEPTANCE_TORCH_VERSION }}
-      # Each Mac shard builds the default targets, including the bundle and its help pages.
-      - uses: ./.github/actions/pip-cache
       # Each build directory has its own Cargo target. The lock file fixes the crate set.
       - id: cargo
         uses: ./.github/actions/main-cache
