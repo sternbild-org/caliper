@@ -22,6 +22,7 @@
 #include "runtime/live/live_panel_events.h"
 #include "runtime/live/live_panel_gesture.h"
 #include "runtime/live/live_panel_link.h"
+#include "runtime/live/live_point_selection.h"
 #include "runtime/live/live_value_payload.h"
 #include "runtime/live/live_points_payload.h"
 #include "runtime/live/live_points_panel.h"
@@ -193,10 +194,7 @@ struct View {
     double  scene_hover_ms = -1e9;
     float   scene_hx = -1.0f, scene_hy = -1.0f;
     std::string scene_hover;
-    // POINTS: one flag per point of the current sample (empty: no selection).
-    std::vector<uint8_t> selected;
-    uint64_t    sel_count = 0;
-    uint64_t    sel_version = 0;          // grows with every change of the selection
+    PointSelection point_selection;
 
     // Where the view drew its data last frame, for tests and the page host:
     // area in screen units (x, y, w, h) and the data window it shows

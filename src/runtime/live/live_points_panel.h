@@ -59,7 +59,7 @@ private:
     uint32_t    ground = 0;                   // the plot's clear colour the batches were set with
     PointsPayload sel_draw;               // the selected points' positions and aux
     bool        have_sel_draw = false;
-    uint64_t    sel_draw_for = 0, sel_draw_updates = 0;   // sel_version and updates it was built for
+    uint64_t    sel_draw_for = 0, sel_draw_updates = 0;   // selection version and updates of the copy
 };
 
 }  // namespace caliper_live_views

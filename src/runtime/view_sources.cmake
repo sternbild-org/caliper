@@ -28,6 +28,7 @@ set(CALIPER_UI_SCENE_SOURCES
 set(CALIPER_VIEW_SOURCES
     ${_runtime_dir}/live/live_panel_gesture.cpp
     ${_runtime_dir}/live/live_panel_events.cpp
+    ${_runtime_dir}/live/live_point_selection.cpp
     ${_runtime_dir}/live/live_points_box.cpp
     ${_runtime_dir}/live/live_point_pick.cpp
     ${CALIPER_SCENE_VIEW_SOURCES}

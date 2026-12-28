@@ -17,22 +17,24 @@ namespace caliper_live_views {
 // when the selection or the payload changed. The one it replaces retires like
 // a superseded payload.
 bool PointsPanel::stage_selection(CaliperCore* core, View& v) {
-    if (have_sel_draw && sel_draw_for == v.sel_version && sel_draw_updates == v.updates) return true;
+    if (have_sel_draw && sel_draw_for == v.point_selection.version() && sel_draw_updates == v.updates)
+        return true;
     if (have_sel_draw) v.buffers.retire(sel_draw);
     have_sel_draw = false;
     sel_draw = PointsPayload{};
-    if (!v.buffers.current().pos_cpu || v.selected.size() != v.buffers.current().n || !v.sel_count) return false;
+    if (!v.buffers.current().pos_cpu || v.point_selection.flags().size() != v.buffers.current().n ||
+        !v.point_selection.count()) return false;
     std::vector<float> pos, aux;
-    pos.reserve(3 * v.sel_count);
+    pos.reserve(3 * v.point_selection.count());
     const float* P = (const float*)v.buffers.current().pos_cpu;
     const float* A = (const float*)v.buffers.current().aux_cpu;
     for (uint64_t i = 0; i < v.buffers.current().n; ++i) {
-        if (!v.selected[i]) continue;
+        if (!v.point_selection.flags()[i]) continue;
         pos.insert(pos.end(), P + 3 * i, P + 3 * i + 3);
         if (v.buffers.current().aux && A) aux.push_back(A[i]);
     }
     PointsPayload p;
-    p.n = v.sel_count;
+    p.n = v.point_selection.count();
     std::string why;
     if (!v.buffers.stage_host(core, v.name, pos.data(), pos.size() * 4, &p.pos, &p.pos_cpu, &why)) return false;
     if (!aux.empty() && !v.buffers.stage_host(core, v.name, aux.data(), aux.size() * 4, &p.aux, &p.aux_cpu, &why)) {
@@ -41,7 +43,7 @@ bool PointsPanel::stage_selection(CaliperCore* core, View& v) {
     }
     sel_draw = p;
     have_sel_draw = true;
-    sel_draw_for = v.sel_version;
+    sel_draw_for = v.point_selection.version();
     sel_draw_updates = v.updates;
     return true;
 }
@@ -49,13 +51,13 @@ bool PointsPanel::stage_selection(CaliperCore* core, View& v) {
 // The scene's batches: the view's points, and the selected points over the dimmed rest.
 void PointsPanel::set_content(CaliperCore* core, View& v, PointsScene* sc, uint32_t clear) {
     if (!v.buffers.has_current()) return;
-    const bool sel = v.sel_count && stage_selection(core, v) && have_sel_draw;
+    const bool sel = v.point_selection.count() && stage_selection(core, v) && have_sel_draw;
     const PointsArrays all = PointBuffers::arrays(v.buffers.current());
     const PointsArrays chosen = sel ? PointBuffers::arrays(sel_draw) : PointsArrays{};
     std::string why;
     if (!sc->set(all, sel ? &chosen : nullptr, v.buffers.look(clear), &why))
         core->log(1, "live: points '" + v.name + "': " + why);
-    content_sel = sel ? v.sel_version * 2 + 1 : 0;
+    content_sel = sel ? v.point_selection.version() * 2 + 1 : 0;
     content_updates = v.updates;
     content_dirty = false;
     dirty = true;
@@ -73,7 +75,7 @@ void PointsPanel::prepare(CaliperCore* core, View& v, PointsScene* sc, float asp
 
 bool PointsPanel::render(CaliperCore* core, View& v, PointsScene* sc, uint32_t clear) {
     // A selection that changed changes the scene's batches.
-    const uint64_t sel_key = v.sel_count ? v.sel_version * 2 + 1 : 0;
+    const uint64_t sel_key = v.point_selection.count() ? v.point_selection.version() * 2 + 1 : 0;
     if (v.buffers.has_current() && (sel_key != content_sel || content_updates != v.updates)) set_content(core, v, sc, clear);
 
     // ---- GPU: compile and submit when something changed

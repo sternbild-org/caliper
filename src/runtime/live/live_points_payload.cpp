@@ -161,12 +161,8 @@ bool PointBuffers::apply(CaliperCore* core, View& v, const CaliperLiveSnapshot& 
     cur = p;
     have_cur = true;
     if (dims != s.points_dims) v.panel.request_fit();   // 2-D <-> 3-D: new camera model
-    if (!v.selected.empty() && v.selected.size() != n) {
-        // Another sample size: the indices no longer name the same points.
-        v.selected.clear();
-        v.sel_count = 0;
-        ++v.sel_version;
-    }
+    // Another sample size means the indices no longer name the same points.
+    if (v.point_selection.flags().size() != n) v.point_selection.clear();
     dims = s.points_dims;
     label_count = has_aux ? s.label_count : 0;
     colormap = s.colormap;

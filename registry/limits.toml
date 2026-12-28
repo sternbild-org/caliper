@@ -1254,7 +1254,7 @@ copies = [
 
 [limit.wire_max_event_indices]
 summary = "Maximum item indices carried in one viewer EVENT selection list."
-source = "Caliper Net wire protocol v3 event bound in sdk/c/include/caliper/live_net.h and live_views_draw.cpp."
+source = "Caliper Net wire protocol v3 event bound in sdk/c/include/caliper/live_net.h and live_point_selection.cpp."
 status = "active"
 class = "input_safety"
 value = 32768
@@ -1262,7 +1262,7 @@ copies = [
     { file = "sdk/c/include/caliper/live_net.h", pattern = '#define CALIPER_NET_MAX_EVENT_INDICES\s+(?P<value>\d+)u' },
     { file = "sdk/python/caliper/_wire_frame.py", pattern = '^MAX_EVENT_INDICES = (?P<value>\d+)$' },
     { file = "sdk/js/protocol/messages.ts", pattern = 'maxEventIndices:\s*(?P<value>\d+),' },
-    { file = "src/runtime/live/live_views_draw.cpp", pattern = 'kMaxEventIndices = (?P<value>\d+);' },
+    { file = "src/runtime/live/live_point_selection.cpp", pattern = 'kMaxEventIndices = (?P<value>\d+);' },
 ]
 
 [limit.wire_default_rate_hz]

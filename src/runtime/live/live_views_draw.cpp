@@ -48,6 +48,7 @@
 #include "runtime/live/live_views_state.h"
 #include "runtime/live/live_panel_events.h"
 #include "runtime/live/live_panel_gesture.h"
+#include "runtime/live/live_point_selection.h"
 
 #include "runtime/live/live_points.h"
 #include "runtime/live/live_point_pick.h"
@@ -74,6 +75,7 @@
 #include <cstring>
 #include <functional>
 #include <string>
+#include <utility>
 #include <vector>
 
 using caliper_embed_views::TensorView;
@@ -90,7 +92,6 @@ constexpr size_t   kSeriesRawMax = 8192;
 std::string window_label(const View& v) { return v.name + "###caliper.view." + v.name; }
 
 // ---- events ------------------------------------------------------------------
-constexpr size_t kMaxEventIndices = 32768;       // wire protocol v3, Events
 const ImU32 kSelLine = sternbild::col::bronze;   // as the browser views
 const ImU32 kSelFill = sternbild::with_alpha(sternbild::col::bronze, 41);
 const ImU32 kSelText = kSelLine;
@@ -410,50 +411,6 @@ void telemetry(char* buf, size_t cap, const CaliperLiveViewsState* S, const View
 }
 
 // ---- points --------------------------------------------------------------
-// The browser element's selection of points (sdk/js/views/points.ts): the
-// points whose screen position is inside the polygon (even-odd rule), reported
-// as indices into the sample and their source rows, at most 32,768 of each.
-void select_polygon(CaliperLiveViewsState* S, View& v, const float mvp[16], ImVec2 p0, ImVec2 sz,
-                    const std::vector<float>& poly) {
-    std::vector<float> pr;
-    project_points(v.buffers.current(), mvp, p0, sz, &pr);
-    const size_t m = poly.size() / 2;
-    float xmin = INFINITY, xmax = -INFINITY, ymin = INFINITY, ymax = -INFINITY;
-    for (size_t k = 0; k < m; ++k) {
-        xmin = std::min(xmin, poly[2 * k]); xmax = std::max(xmax, poly[2 * k]);
-        ymin = std::min(ymin, poly[2 * k + 1]); ymax = std::max(ymax, poly[2 * k + 1]);
-    }
-    const uint64_t n = v.buffers.current().n;
-    std::vector<uint8_t> sel(n, 0);
-    std::vector<int64_t> idx;
-    for (uint64_t i = 0; i < n; ++i) {
-        const float px = pr[2 * i], py = pr[2 * i + 1];
-        if (!(px >= xmin && px <= xmax && py >= ymin && py <= ymax)) continue;
-        bool inside = false;
-        for (size_t a = 0, b = m - 1; a < m; b = a++) {
-            const float ax = poly[2 * a], ay = poly[2 * a + 1], bx = poly[2 * b], by = poly[2 * b + 1];
-            if ((ay > py) != (by > py) && px < ((bx - ax) * (py - ay)) / (by - ay) + ax) inside = !inside;
-        }
-        if (inside) {
-            sel[i] = 1;
-            idx.push_back((int64_t)i);
-        }
-    }
-    v.selected = idx.empty() ? std::vector<uint8_t>() : std::move(sel);
-    v.sel_count = idx.size();
-    ++v.sel_version;
-    v.panel.redraw();
-    const bool cut = idx.size() > kMaxEventIndices;
-    if (cut) idx.resize(kMaxEventIndices);
-    const caliper_live::PayloadAxis* ax = v.map.axes.empty() ? nullptr : &v.map.axes.back();
-    std::vector<int64_t> rows(idx.size());
-    for (size_t k = 0; k < idx.size(); ++k) rows[k] = source_index(ax, idx[k]);
-    Detail d;
-    d.ints("indices", idx).ints("row_ids", rows);
-    if (cut) d.flag("truncated", true);
-    emit(S->events, v.name, "select", d.str());
-}
-
 std::string point_detail(const View& v, int64_t i) {
     const caliper_live::PayloadAxis* ax = v.map.axes.empty() ? nullptr : &v.map.axes.back();
     return Detail().integer("index", i).integer("row_id", source_index(ax, i)).str();
@@ -559,14 +516,17 @@ void draw_points(CaliperCore* core, CaliperLiveViewsState* S, View& v) {
     // ---- a finished gesture: a selection, a cleared selection or a pick
     if (released && v.buffers.has_current() && v.buffers.current().pos_cpu) {
         if (g.selecting && g.moved && g.lasso.size() >= 4) {
-            select_polygon(S, v, mvp, p0, avail, v.gesture.polygon());
+            std::vector<float> projected;
+            project_points(v.buffers.current(), mvp, p0, avail, &projected);
+            const caliper_live::PayloadAxis* ax = v.map.axes.empty() ? nullptr : &v.map.axes.back();
+            auto detail = v.point_selection.select_polygon(projected, v.gesture.polygon(), ax);
+            v.panel.redraw();
+            emit(S->events, v.name, "select", std::move(detail));
         } else {
             if (g.selecting) {
                 // A shift-click clears the selection, which an empty detail reports.
-                if (v.sel_count) emit(S->events, v.name, "select", "{}");
-                if (!v.selected.empty()) ++v.sel_version;
-                v.selected.clear();
-                v.sel_count = 0;
+                if (v.point_selection.count()) emit(S->events, v.name, "select", "{}");
+                v.point_selection.clear();
                 v.panel.redraw();
             }
             if (!g.moved) {   // the point under the press, with the camera of the press
@@ -583,21 +543,9 @@ void draw_points(CaliperCore* core, CaliperLiveViewsState* S, View& v) {
     // ---- a linked selection: the points whose source row is a selected item,
     // recomputed for every new link and every new sample.
     if (ev && v.buffers.has_current() && v.link.refresh_points(v.updates)) {
-        {
-            const caliper_live::PayloadAxis* ax = v.map.axes.empty() ? nullptr : &v.map.axes.back();
-            std::vector<uint8_t> sel(v.buffers.current().n, 0);
-            uint64_t count = 0;
-            const auto& items = v.link.items();
-            for (uint64_t i = 0; i < v.buffers.current().n; ++i)
-                if (std::binary_search(items.begin(), items.end(), source_index(ax, (int64_t)i))) {
-                    sel[i] = 1;
-                    ++count;
-                }
-            v.selected = count ? std::move(sel) : std::vector<uint8_t>();
-            v.sel_count = count;
-            ++v.sel_version;
-            v.panel.redraw();
-        }
+        const caliper_live::PayloadAxis* ax = v.map.axes.empty() ? nullptr : &v.map.axes.back();
+        v.point_selection.select_linked(v.buffers.current().n, v.link.items(), ax);
+        v.panel.redraw();
     }
     if (!v.panel.render(core, v, sc, clear)) ImGui::TextUnformatted("points draw refused by the graphics layer (see log)");
     ImDrawList* dl = ImGui::GetWindowDrawList();
@@ -670,9 +618,9 @@ void draw_points(CaliperCore* core, CaliperLiveViewsState* S, View& v) {
         }
         dl->PopClipRect();
     }
-    if (ev && v.sel_count) {
+    if (ev && v.point_selection.count()) {
         char t[48];
-        std::snprintf(t, sizeof t, "%llu selected", (unsigned long long)v.sel_count);
+        std::snprintf(t, sizeof t, "%llu selected", (unsigned long long)v.point_selection.count());
         const ImVec2 ts = ImGui::CalcTextSize(t);
         dl->AddText(ImVec2(p0.x + avail.x - ts.x - 10.0f, p0.y + 8.0f), kSelText, t);
     }
@@ -1879,10 +1827,8 @@ bool reset_view(CaliperCore* core, const char* name) {
                 v.panel.set_rotation(false);
                 emit(S->events, v.name, "toggle", Detail().text("name", "rotate").flag("on", false).str());
             }
-            if (v.sel_count) emit(S->events, v.name, "select", "{}");
-            if (!v.selected.empty()) ++v.sel_version;
-            v.selected.clear();
-            v.sel_count = 0;
+            if (v.point_selection.count()) emit(S->events, v.name, "select", "{}");
+            v.point_selection.clear();
             v.panel.camera_changed();
             break;
         case CALIPER_LIVE_KIND_SERIES:
