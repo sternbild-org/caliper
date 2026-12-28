@@ -1,19 +1,19 @@
 // live_net_source.mm: the wire protocol v3 Source of live_net_source.h. The
 // network thread speaks the protocol and fills slots; the frame thread claims
 // them through the Source methods. See the header for the rules.
-#include "runtime/live/live_net_buffer.h"
+#include "runtime/live/live_net_source.h"
 
+#include "runtime/live/live_net_buffer.h"
 #include "protocol/base/thread_safety.h"
 #include "protocol/base/load_log.h"
 #include "runtime/live/live_net_control_decode.h"
+#include "runtime/live/live_net_publication.h"
 #include "runtime/live/live_net_resource_inbox.h"
 #include "runtime/live/live_net_scene_inbox.h"
 #include "runtime/live/live_net_selection_state.h"
 #include "runtime/live/live_net_series_inbox.h"
 #include "runtime/live/live_net_snapshot_slots.h"
-#include "runtime/live/live_net_source.h"
 #include "runtime/live/live_net_source_internal.h"
-#include "core/runner/probe_history_series.h"
 #include "runtime/live/scene_piece_form.h"
 #include "runtime/live/scene_queue.h"
 
@@ -87,226 +87,6 @@ struct Outgoing {
     std::string type;          // Event
     Json body;                 // Event: detail; ViewRequest: the data view
 };
-
-struct NetView;
-
-// The receiver fixes the identity at creation. The source lock guards the
-// offer, reply and sequence. Only the receiver writes the offer.
-class NetPublishedView {
-public:
-    NetPublishedView(uint64_t key, const caliper_net::wire::ViewInfo& info);
-    const caliper_net::Json& offer() const { return offer_; }
-    void set_offer(const caliper_net::Json& offer) { offer_ = offer; }
-    void resolve(const caliper_net::Json& reply) { resolved_ = reply; }
-    void data_view(caliper_net::Json* resolved, caliper_net::Json* offer) const;
-    uint64_t sequence() const { return seq_; }
-    uint64_t advance();
-
-    const uint64_t key;
-    const std::string name;
-    const uint32_t kind;
-    const uint64_t view_id;
-
-private:
-    caliper_net::Json offer_, resolved_;
-    uint64_t seq_ = 0;
-};
-
-// The source lock guards the published list, generation, probe rows and cadences.
-class NetPublication {
-public:
-    // Both threads retain a view until the frame releases its last buffers.
-    using Views = std::vector<std::shared_ptr<NetView>>;
-    using Ids = std::map<std::string, uint64_t>;
-    using Cadences = std::map<std::string, std::string>;
-
-    struct Probes {
-        std::optional<std::size_t> rows;
-        Ids series_ids;
-        Ids ids;
-    };
-
-    // Only the network thread changes the session and assigns view keys.
-    class Receiver {
-    public:
-        void note_timelines(const caliper_net::wire::Views& v);
-        bool timelines_listed() const { return timelines_listed_; }
-        bool same_session(const std::string& session) const { return views_session_ == session; }
-        bool session_changed(const std::string& session) const;
-        void set_session(const std::string& session) { views_session_ = session; }
-        Probes probes(const caliper_net::wire::Views& v) const;
-        bool probes_changed(const Probes& probes) const;
-        bool is_probe(const std::string& name) const;
-        void set_probes(Ids ids);
-        std::shared_ptr<NetView> create(const caliper_net::wire::ViewInfo& info);
-
-    private:
-        bool timelines_listed_ = false;
-        std::string views_session_;   // kept across reconnects
-        Ids probe_offer_ids_;
-        uint64_t next_key_ = 1;
-    };
-
-    // Only the frame thread reads its copy. A loan ends at the next sync.
-    class Frame {
-    public:
-        NetView* find(uint64_t key) const;
-        NetView* find(const std::string& name) const;
-
-    private:
-        friend class NetPublication;
-        uint64_t seen_gen_ = UINT64_MAX;
-        Views frame_views_;
-    };
-
-    static std::shared_ptr<NetView> match(const Views& old, const caliper_net::wire::ViewInfo& vi);
-    static void set_offers(const Views& next, const caliper_net::wire::Views& v);
-    void publish(const Views& next, std::optional<std::size_t> probe_rows, Receiver& receiver,
-                 const std::string& session);
-    Views snapshot() const { return views_; }
-    std::shared_ptr<NetView> find(uint64_t key) const;
-    bool sync(Frame& frame, std::vector<SourceView>* views) const;
-    void set_cadence(const std::string& name, const caliper_net::Json& cadence);
-    void clear_cadences();
-    Cadences cadences() const { return cadences_; }
-
-private:
-    Views views_;
-    uint64_t views_gen_ = 0;
-    std::optional<std::size_t> probe_offer_rows_;
-    Cadences cadences_;
-};
-
-// The source owns each subscription on the network thread. The network and
-// frame lists share the view until both release the last frame and its buffers.
-struct NetView : NetPublishedView {
-    using NetPublishedView::NetPublishedView;
-
-    // Network thread only.
-    uint32_t sub = 0;
-    bool     subscribed = false;
-    uint32_t subscribe_request = 0;
-    bool refused = false, broken = false;
-    bool     stopped = false;      // a scene view the frame thread refused for good: never subscribed again
-
-    NetSnapshotSlots snapshots;
-    NetSeriesInbox series;
-    NetSceneInbox scene;
-};
-
-NetPublishedView::NetPublishedView(uint64_t key, const wire::ViewInfo& info)
-    : key(key), name(info.name), kind((uint32_t)info.kind), view_id(info.id) {}
-
-void NetPublishedView::data_view(Json* resolved, Json* offer) const {
-    if (resolved) *resolved = resolved_;
-    if (offer) *offer = offer_;
-}
-
-uint64_t NetPublishedView::advance() {
-    return ++seq_;
-}
-
-void NetPublication::Receiver::note_timelines(const wire::Views& v) {
-    // The step is the first value of a stamp only when the first timeline
-    // is the sequence `step`; the codec refuses other VIEWS, and this
-    // reads nothing as the step when a timeline of another kind is first.
-    const Json* first = v.timelines.is_array() && !v.timelines.items().empty() ? &v.timelines.items().front() : nullptr;
-    const Json* kind = first && first->is_object() ? first->find("kind") : nullptr;
-    const Json* name = first && first->is_object() ? first->find("name") : nullptr;
-    timelines_listed_ = kind && kind->is_string() && kind->as_string() == CALIPER_NET_TIMELINE_SEQUENCE && name &&
-                        name->is_string() && name->as_string() == "step";
-}
-
-bool NetPublication::Receiver::session_changed(const std::string& session) const {
-    return !views_session_.empty() && !same_session(session);
-}
-
-NetPublication::Probes NetPublication::Receiver::probes(const wire::Views& v) const {
-    const auto probe_rows = probe_history_offer_rows(v, timelines_listed_);
-    std::map<std::string, std::uint64_t> series_ids;
-    for (const auto& view : v.list)
-        if (view.kind == CALIPER_NET_KIND_SERIES) series_ids.emplace(view.name, view.id);
-    auto probe_ids = probe_history_offer_ids(series_ids, probe_rows);
-    return {probe_rows, std::move(series_ids), std::move(probe_ids)};
-}
-
-bool NetPublication::Receiver::probes_changed(const Probes& probes) const {
-    return probes.ids != probe_offer_ids_;
-}
-
-bool NetPublication::Receiver::is_probe(const std::string& name) const {
-    return probe_offer_ids_.count(name) != 0;
-}
-
-void NetPublication::Receiver::set_probes(Ids ids) {
-    probe_offer_ids_ = std::move(ids);
-}
-
-std::shared_ptr<NetView> NetPublication::Receiver::create(const wire::ViewInfo& info) {
-    auto view = std::make_shared<NetView>(next_key_, info);
-    ++next_key_;
-    return view;
-}
-
-NetView* NetPublication::Frame::find(uint64_t key) const {
-    for (const auto& v : frame_views_)
-        if (v->key == key) return v.get();
-    return nullptr;
-}
-
-NetView* NetPublication::Frame::find(const std::string& name) const {
-    for (const auto& v : frame_views_)
-        if (v->name == name) return v.get();
-    return nullptr;
-}
-
-std::shared_ptr<NetView> NetPublication::match(const Views& old, const wire::ViewInfo& vi) {
-    std::shared_ptr<NetView> keep;
-    for (const auto& o : old)
-        if (o->name == vi.name && o->view_id == vi.id && o->kind == (uint32_t)vi.kind) keep = o;
-    return keep;
-}
-
-void NetPublication::set_offers(const Views& next, const wire::Views& v) {
-    for (const auto& view : next)
-        for (size_t i = 0; i < v.list.size() && i < v.views.size(); ++i)
-            if (v.list[i].name == view->name) view->set_offer(v.views.at(i));
-}
-
-void NetPublication::publish(const Views& next, std::optional<std::size_t> probe_rows, Receiver& receiver,
-                             const std::string& session) {
-    views_ = next;
-    probe_offer_rows_ = probe_rows;
-    receiver.set_session(session);
-    ++views_gen_;
-}
-
-std::shared_ptr<NetView> NetPublication::find(uint64_t key) const {
-    for (const auto& v : views_)
-        if (v->key == key) return v;
-    return nullptr;
-}
-
-bool NetPublication::sync(Frame& frame, std::vector<SourceView>* views) const {
-    if (views_gen_ == frame.seen_gen_) return false;
-    frame.seen_gen_ = views_gen_;
-    frame.frame_views_ = views_;
-    views->clear();
-    for (const auto& v : frame.frame_views_) {
-        if (v->kind == CALIPER_LIVE_KIND_SERIES && is_probe_history_series(v->name, probe_offer_rows_))
-            continue;
-        views->push_back({v->key, v->name, v->kind});
-    }
-    return true;
-}
-
-void NetPublication::set_cadence(const std::string& name, const Json& cadence) {
-    cadences_[name] = cadence.dump();
-}
-
-void NetPublication::clear_cadences() {
-    cadences_.clear();
-}
 
 bool single_evaluation(const std::string& name) {
     return name.rfind("eval.own1.", 0) == 0;
