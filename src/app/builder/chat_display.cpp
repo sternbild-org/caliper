@@ -13,6 +13,7 @@
 #include "runtime/ui/sternbild_theme.h"
 
 #include <core/commands/command.h>
+#include <core/commands/permissions.h>
 
 #include <imgui.h>
 #include <imgui_internal.h>
@@ -30,6 +31,9 @@
 
 namespace caliper_host {
 
+using caliper_builder::agent_mode_label;
+using caliper_builder::agent_mode_name;
+using caliper_builder::AgentMode;
 using side_chat_detail::split_lines;
 using side_chat_detail::trimmed;
 using side_chat_detail::upper;
@@ -305,9 +309,10 @@ void ChatView::draw(const ImRect& pane_rect, const BlueprintLook& L, const ChatV
                     mode_menu_open_ = true;
                 hov = ImGui::IsItemHovered();
             }
-            const bool loose = in.permission == "Allow all" || in.permission == "Accept edits";
+            const bool allow_all = in.permission == agent_mode_label(AgentMode::allow_all);
+            const bool loose = allow_all || in.permission == agent_mode_label(AgentMode::accept_edits);
             if (hov) dl->AddRectFilled(pr.Min, pr.Max, L.plate_hover);
-            dl->AddRect(pr.Min, pr.Max, in.permission == "Allow all" ? L.accent : L.rule, 0.0f, 0, 1.0f);
+            dl->AddRect(pr.Min, pr.Max, allow_all ? L.accent : L.rule, 0.0f, 0, 1.0f);
             draw_str(dl, L.ui, L.ui_size, v2(pr.Min.x + m.button_pad, pr.Min.y + (pr.GetHeight() - ui_h) * 0.5f),
                      loose ? L.accent : L.text, in.permission);
             if (parts_.modes) {
@@ -992,16 +997,15 @@ void ChatView::draw(const ImRect& pane_rect, const BlueprintLook& L, const ChatV
         ImGui::PushFont(L.ui, L.ui_size);
         const float cw = std::round(240.0f * s), lh = std::round(22.0f * s);
         const std::string now = src.header().caliper_mode;
-        const char* names[] = {"ask", "accept_edits", "read_only"};
-        const char* words[] = {"Ask", "Accept edits", "Read only"};
-        for (int i = 0; i < 3; ++i) {
+        for (const AgentMode mode : {AgentMode::ask, AgentMode::accept_edits, AgentMode::read_only}) {
+            const std::string name = agent_mode_name(mode), word = agent_mode_label(mode);
             const ImVec2 p = ImGui::GetCursorScreenPos();
-            const auto label = std::string("##mode.") + names[i];
-            if (caliper_ui::ControlPress::item(std::string("chat:mode:") + names[i], label.c_str(),
-                    [&](auto id) { return ImGui::Selectable(id, now == words[i], 0, v2(cw, lh)); }))
-                actions.set_permission_mode(names[i]);
+            const std::string label = "##mode." + name;
+            if (caliper_ui::ControlPress::item("chat:mode:" + name, label.c_str(),
+                    [&](auto id) { return ImGui::Selectable(id, now == word, 0, v2(cw, lh)); }))
+                actions.set_permission_mode(name);
             draw_str(ImGui::GetWindowDrawList(), L.ui, L.ui_size, v2(p.x + std::round(4.0f * s), p.y + (lh - ui_h) * 0.5f),
-                     now == words[i] ? L.accent : L.text, words[i]);
+                     now == word ? L.accent : L.text, word);
         }
         ImGui::Dummy(v2(1.0f, std::round(4.0f * s)));
         const ImVec2 r = ImGui::GetCursorScreenPos();
@@ -1009,12 +1013,13 @@ void ChatView::draw(const ImRect& pane_rect, const BlueprintLook& L, const ChatV
         ImGui::Dummy(v2(1.0f, std::round(4.0f * s)));
         {
             const ImVec2 p = ImGui::GetCursorScreenPos();
-            const bool on = now == "Allow all";
+            const std::string word = agent_mode_label(AgentMode::allow_all);
+            const bool on = now == word;
             if (caliper_ui::ControlPress::item("chat:mode:allow_all", "##mode.allow_all",
                     [&](auto id) { return ImGui::Selectable(id, on, 0, v2(cw, lh)); }))
                 actions.set_allow_all(!on);
             draw_str(ImGui::GetWindowDrawList(), L.ui, L.ui_size, v2(p.x + std::round(4.0f * s), p.y + (lh - ui_h) * 0.5f),
-                     L.accent, on ? "End Allow all" : "Allow all");
+                     L.accent, on ? "End " + word : word);
         }
         ImGui::PopFont();
         ImGui::EndPopup();

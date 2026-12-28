@@ -4,6 +4,8 @@
 #include "app/builder/side_chat_internal.h"
 #include "runtime/blueprint_runtime/layout_rect.h"
 
+#include <core/commands/permissions.h>
+
 #include <algorithm>
 #include <cmath>
 #include <cstddef>
@@ -234,7 +236,8 @@ ChatPaneInput chat_pane_input(const ChatViewSource& source, const ChatHeader& he
     in.version = header.version;
     in.mode = header.agent_mode;
     in.permission = header.caliper_mode;
-    in.allow_all = in.permission == "Allow all" || (parts.modes && !source.permission_note().empty());
+    in.allow_all = in.permission == caliper_builder::agent_mode_label(caliper_builder::AgentMode::allow_all) ||
+                   (parts.modes && !source.permission_note().empty());
     if (parts.modes) in.notice = source.permission_notice();
     in.tag = header.tag;
     in.note = header.note;

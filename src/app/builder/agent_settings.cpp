@@ -9,6 +9,8 @@
 #include "runtime/ui/control_press.h"
 #include "runtime/ui/sternbild_theme.h"
 
+#include <core/commands/permissions.h>
+
 #include <agent/sidecar/key_store.h>
 #include <agent/mcp/loopback_http.h>
 
@@ -24,6 +26,7 @@
 #include <cstdio>
 #include <filesystem>
 #include <fstream>
+#include <iterator>
 #include <mutex>
 #include <sstream>
 #include <string>
@@ -733,7 +736,9 @@ AgentSettingsLayout layout_in_window(const AgentSettingsLayoutInput& in, const A
             L.perm_note = {x0, y, pw, lines * m.line};
             y += lines * m.line + m.gap;
         }
-        const std::vector<std::string> modes = {"Ask", "Accept edits", "Read only", "Allow all"};
+        std::vector<std::string> modes;
+        for (const caliper_builder::AgentMode mode : caliper_builder::kAgentModes)
+            modes.push_back(caliper_builder::agent_mode_label(mode));
         auto mode_row = [&](WidgetRect* label, std::vector<WidgetRect>* buttons) {
             *label = {x0, y, m.label - m.gap, m.row};
             float x = fx;
@@ -2681,9 +2686,10 @@ std::vector<std::string> AgentSettings::visible_text() const {
     for (const char* s : {"Capabilities", "Tool calling", "Vision", "Context length", "Yes", "No", "Auto", "Probe"})
         out.push_back(s);
     if (has_permissions()) {
-        for (const char* s :
-             {"Permissions", kChatAgentLabel, kMcpAgentsLabel, "Ask", "Accept edits", "Read only", "Allow all", "Saved rules"})
-            out.push_back(s);
+        for (const char* s : {"Permissions", kChatAgentLabel, kMcpAgentsLabel}) out.push_back(s);
+        for (const caliper_builder::AgentMode mode : caliper_builder::kAgentModes)
+            out.push_back(caliper_builder::agent_mode_label(mode));
+        out.push_back("Saved rules");
         const auto rules = permissions_.rules();
         for (const auto& r : rules) out.push_back((r.first == "mcp" ? std::string(kMcpAgentsLabel) : r.first) + " " + r.second);
         if (rules.empty()) out.push_back("None");
@@ -3353,15 +3359,17 @@ void AgentSettings::draw(float x, float y, float w, float h, const BlueprintLook
                         note.c_str(), nullptr, lay.perm_note.w);
             dl->PopClipRect();
         }
-        const char* names[] = {"ask", "accept_edits", "read_only", "allow_all"};
-        const char* words[] = {"Ask", "Accept edits", "Read only", "Allow all"};
         auto modes = [&](const WidgetRect& lr, const char* text, const std::vector<WidgetRect>& buttons, const char* who) {
             label(lr, text);
             const std::string now = permissions_.mode(who);
-            for (size_t i = 0; i < 4 && i < buttons.size(); ++i)
-                if (house_button(L, dl, buttons[i], (std::string("##perm.") + who + "." + names[i]).c_str(), words[i], true,
-                                 now == names[i], std::string("settings:") + who + ":" + names[i]))
-                    permissions_.set_mode(who, names[i]);
+            for (size_t i = 0; i < std::size(caliper_builder::kAgentModes) && i < buttons.size(); ++i) {
+                const caliper_builder::AgentMode mode = caliper_builder::kAgentModes[i];
+                const std::string name = caliper_builder::agent_mode_name(mode);
+                if (house_button(L, dl, buttons[i], (std::string("##perm.") + who + "." + name).c_str(),
+                                 caliper_builder::agent_mode_label(mode), true, now == name,
+                                 std::string("settings:") + who + ":" + name))
+                    permissions_.set_mode(who, name);
+            }
         };
         modes(lay.chat_label, kChatAgentLabel, lay.chat_modes, "chat");
         modes(lay.mcp_label, kMcpAgentsLabel, lay.mcp_modes, "mcp");
