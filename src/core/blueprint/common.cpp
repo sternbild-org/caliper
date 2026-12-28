@@ -348,12 +348,12 @@ bool check_values(const json& v, const std::string& path, int depth, std::size_t
         case json::value_t::string: {
             const auto& s = v.get_ref<const std::string&>();
             if (!valid_utf8(s)) {
-                sink.error(caliper_codes::kBlueprintBadValue, where + " is not valid UTF-8.", path);
+                sink.error(caliper_codes::kBlueprintBadValue, where + kInvalidUtf8, path);
                 return false;
             }
             if (s.size() > limits::kStringChars && code_points(s) > limits::kStringChars) {
                 sink.error(caliper_codes::kBlueprintStringTooLong,
-                           where + " is longer than " + std::to_string(limits::kStringChars) + " characters.", path);
+                           text_too_long(where, limits::kStringChars), path);
                 return false;
             }
             return true;
@@ -379,7 +379,7 @@ bool check_values(const json& v, const std::string& path, int depth, std::size_t
                 const std::string& key = it.key();
                 const std::string child = key_path(path, key);
                 if (!valid_utf8(key)) {
-                    sink.error(caliper_codes::kBlueprintBadValue, "A key in " + where + " is not valid UTF-8.", path);
+                    sink.error(caliper_codes::kBlueprintBadValue, "A key in " + where + kInvalidUtf8, path);
                     ok = false;
                     continue;
                 }

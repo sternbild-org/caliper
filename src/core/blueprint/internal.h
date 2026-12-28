@@ -82,6 +82,12 @@ inline std::string too_many_values(std::size_t limit) {
     return "The document holds more than " + std::to_string(limit) + " values.";
 }
 
+inline constexpr char kInvalidUtf8[] = " is not valid UTF-8.";
+
+inline std::string text_too_long(const std::string& where, std::size_t limit) {
+    return where + " is longer than " + std::to_string(limit) + " characters.";
+}
+
 class Sink {
 public:
     explicit Sink(std::vector<Diagnostic>& out) : out_(out) {}

@@ -164,12 +164,12 @@ private:
 
     void text(const std::string& s, const std::string& path, std::size_t limit, TextKind kind, bool allow_empty) {
         if (!valid_utf8(s)) {
-            sink_.error(caliper_codes::kBlueprintBadValue, path + " is not valid UTF-8.", path);
+            sink_.error(caliper_codes::kBlueprintBadValue, path + kInvalidUtf8, path);
             return;
         }
         if (code_points(s) > limit) {
             sink_.error(caliper_codes::kBlueprintStringTooLong,
-                        path + " is longer than " + std::to_string(limit) + " characters.", path);
+                        text_too_long(path, limit), path);
             return;
         }
         if (has_control(s, kind)) {
