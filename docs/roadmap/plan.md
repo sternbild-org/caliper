@@ -98,7 +98,7 @@ Each module gets one test target, and the shared test executable `caliper_tests`
 
         The split of a file starts when no branch that waits changes that file. Thus the inputs with no such branch start now. The Luau text of `ui_host_modules.cpp`, `ui_defs.h` and `ui_audio_defs.h` went first, as the worked example of Source File Structure. It is in `.luau` files now, and `test_ui_host_modules.cpp` runs the strict check of a piece on each file. The input `ui_vector.cpp` was the first one with an owner change, and its pull request brought the thread role helper. The read of an input can start before its split, because a read and its rows change no product file.
 
-        On 28 December 2026 the list has 51 inputs. Twelve inputs are done, 23 have a component table, 11 wait for a read and five stay whole. The component tables hold 234 rows.
+        On 28 December 2026 the list has 51 inputs. Twelve inputs are done, 23 have a component table, 11 wait for a read and five stay whole. The component tables hold 235 rows.
 
         Source File Structure names only tools that exist on `main`. These changes bring the other tools, and each change adds its tool to that page:
 
@@ -319,26 +319,26 @@ This input is in the runtime layer, in the module `live`.
 | Source Snapshot | `scene_source_snapshot` (done) | Sources and feeds of the frame, and the retained sources | Frame | Owner First |
 | Scene Host | `ui_scene_host` (done) | Viewports, active viewport and camera drag | Frame | Center |
 
-**`src/runtime/live/live_views.cpp`**
+**`src/runtime/live/live_panel_store.cpp`**
 
-This input is in the runtime layer, in the module `live`.
+This input is in the runtime layer, in the module `live`. The panel store is the center of the former `live_views.cpp`.
 
 <!-- by hand: The review of live_views.cpp identifies each component, its files, its state and its thread. The rows record work order and progress. -->
 | Component | Files | State It Owns | Thread | Step |
 |---|---|---|---|---|
-| Panel Grid | `live_panel_grid` | Grid of the panels and the cell of each panel. The row ends a second declaration in `embed_core.h`. | Frame | Move |
-| Snapshot Check | `live_snapshot_check` | None | Frame | Move |
-| Auto Range | `live_auto_range` | Value range of a panel. The row ends a second copy of the range rule in `live_core.cpp`. | Frame | Owner First |
-| Texture Payload | `live_texture_payload` | Texture claim, its source buffers and the GPU work that waits | Frame | Owner First |
-| Points Payload | `live_points_payload` | Points of a panel, their imports, their retired buffers and their color range | Frame | Owner First |
-| Value Payload | `live_value_payload` | Values of a series or a histogram, and their limits | Frame | Owner First |
-| Audio Payload | `live_audio_payload` | Audio samples and their format | Frame | Owner First |
-| Panel Link | `live_panel_link` | Link axis, linked items and link version | Frame | Owner First |
-| Panel Store | `live_panel_store` | List of the panels, host settings, pause flag, and the identity and counters of each panel | Frame | Center |
+| Panel Grid | `live_panel_grid` (done) | Grid of the panels and the cell of each panel. The row ends a second declaration in `embed_core.h`. | Frame | Move |
+| Snapshot Check | `live_snapshot_check` (done) | None | Frame | Move |
+| Auto Range | `live_auto_range` (done) | Value range of a panel. The row ends a second copy of the range rule in `live_core.cpp`. | Frame | Owner First |
+| Texture Payload | `live_texture_payload` (done) | Texture claim, its source buffers and the GPU work that waits | Frame | Owner First |
+| Points Payload | `live_points_payload` (done) | Points of a panel, their imports, their retired buffers and their color range | Frame | Owner First |
+| Value Payload | `live_value_payload` (done) | Values of a series or a histogram, and their limits | Frame | Owner First |
+| Audio Payload | `live_audio_payload` (done) | Audio samples and their format | Frame | Owner First |
+| Panel Link | `live_panel_link` (done) | Link axis, linked items and link version | Frame | Owner First |
+| Panel Store | `live_panel_store` (done) | List of the panels, host settings, pause flag, and the identity and counters of each panel | Frame | Center |
 
-The files `live_views_scene.cpp` and `live_core.cpp` also create panel records and write their fields. The step Center of this table starts after the two Move rows. One commit then gives Panel Store one operation that creates or replaces a record and one operation that counts an update. Both files change to these operations in that commit, and the Owner First rows follow.
+The panel store creates and replaces records for the live core and scene views. Each record counts its own updates. The embed interface declares the window operations for both kinds of view. The grid supplies the implementation.
 
-The source file `live_views.cpp` and its header `live_views_state.h` become `live_panel_store`, because the interface test has the name of this input. The interface test `tests/interface/test_live_views.cpp` stays whole, because it drives the panels through the public C functions and proves no single component.
+The interface test `tests/interface/test_live_views.cpp` stays whole, because it drives the panels through the public C functions and proves no single component.
 
 **`src/runtime/live/live_views_draw.cpp`**
 
@@ -352,14 +352,14 @@ This input is in the runtime layer, in the module `live`.
 | Event Details | `live_panel_events` (done) | Item under the pointer, last hover report and its time. The panels also write them today. | Frame | Owner First |
 | Point Selection | `live_point_selection` (done) | Selected points and their version. The row ends the copies of the clear code, two of them in `live_views.cpp`. | Frame | Owner First |
 | Panel Gesture | `live_panel_gesture` (done) | Open gesture. The row ends two copies of the lasso step. | Frame | Owner First |
-| Panel Chrome | `live_panel_chrome` | Placement and geometry report. The row ends the repeated transfer of the placement in `live_views.cpp` and a second copy of the tile rules in `embed_views.cpp`. | Frame | Owner First |
+| Panel Chrome | `live_panel_chrome` | Placement and geometry report. The row ends the repeated transfer of the placement in `live_panel_store.cpp` and a second copy of the tile rules in `embed_views.cpp`. | Frame | Owner First |
 | Numeric Plots | `live_plots` | Plot buffers, pan, zoom, follow and log switches, draw request, and the step and bin selection | Frame | Owner First |
 | Image and Heatmap Panel | `live_images` | Image zoom and cell selection | Frame | Owner First |
 | Scene Panel | `live_scene_panel` | Click and hover of the scene. It writes the gesture today. | Frame | Owner First |
-| Points Panel | `live_points_panel` | Hover cache, drawn selection, rotation and depth switches, and the requests for a fit and a redraw | Frame | Owner First |
-| Panel Dispatch | `live_views_draw`, with a new header | None. The header ends a second declaration in `blueprint_runtime.cpp`. | Frame | Center |
+| Points Panel | `live_points_panel` (done) | Hover cache, drawn selection, rotation and depth switches, and the requests for a fit and a redraw | Frame | Owner First |
+| Panel Dispatch | `live_views_draw`, with a new header (done) | None. The header ends a second declaration in `blueprint_runtime.cpp`. | Frame | Center |
 
-The file `live_views.cpp` also writes the switches and the requests of Numeric Plots and Points Panel today. These writes become operations of the two rows. The row Points Panel follows the row Points Payload of `live_views.cpp`, because it loads the drawn selection through that component.
+The file `live_panel_store.cpp` also writes the switches and requests of Numeric Plots. These writes become operations of that component. The row Points Panel follows the row Points Payload of `live_views.cpp`, because it loads the drawn selection through that component.
 
 **`src/runtime/live/live_net_source.mm`**
 
@@ -561,6 +561,7 @@ The connection controls setup and shutdown for both endpoints. It gives both pat
 
 **`src/cli/cli_demo.cpp`**
 
+<!-- by hand: The full source read determines the components, their owners and the order of the work. -->
 | Component | Files | State It Owns | Thread | Step |
 |---|---|---|---|---|
 | Demo Catalog | `demo_catalog` (done) | None | Caller | Move |
