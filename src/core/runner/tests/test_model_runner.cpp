@@ -22,6 +22,7 @@
 #include "core/runner/run_connection.h"
 #include "protocol/net/wire.h"
 #include "protocol/net/ws.h"
+#include "protocol/net/ws_server.h"
 #include "../../../../tests/support/probe_metadata.h"
 #include "../../../../tests/support/intervention_metadata.h"
 

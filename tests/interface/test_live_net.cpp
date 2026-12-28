@@ -1,7 +1,7 @@
 #include "protocol/base/load_log.h"
 // caliper_live_tests, network part: the native viewer of wire protocol v3
 // (src/runtime/live/live_net_source.h, caliper_core_live_attach_url) end to end in
-// ONE process. A fake producer (the WebSocket server of net/ws.h and the
+// ONE process. A fake producer (the WebSocket server of net/ws_server.h and the
 // encoder of net/wire.h, on its own thread, behaving as caliper.serve() does)
 // streams a heatmap, an image, a points view, a series and a histogram; an
 // OFFSCREEN embed core attaches by URL and the caliper_core_live_view_* probes
@@ -37,6 +37,7 @@
 #include "protocol/net/wire.h"
 #include "protocol/net/ws.h"
 #include "protocol/net/ws_client.h"
+#include "protocol/net/ws_server.h"
 #include "runtime/tensor_bridge/tensor_bridge.h"             // map_f32_to_rgba8 / colormap_lut (CPU reference)
 #ifdef CALIPER_WITH_BUILDER
 #include "runtime/catalog_providers/live_catalog.h"

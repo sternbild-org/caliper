@@ -34,6 +34,7 @@ if(BUILD_TESTS)
             net/tests/test_ws_url.cpp
             net/tests/test_ws_connection.cpp
             net/tests/test_ws_client.cpp
+            net/tests/test_ws_server.cpp
         LIBS caliper_net)
     # The connection test uses the socket types that CMake selects for the transport.
     target_include_directories(caliper_net_tests PRIVATE ${CMAKE_CURRENT_BINARY_DIR}/net)

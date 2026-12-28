@@ -1119,7 +1119,7 @@ if(APPLE)
         COMPILE_OPTIONS "-x;objective-c++;-fobjc-arc")
 endif()
 # The network part (interface/test_live_net.cpp): a fake wire protocol v3 producer on
-# loopback (net/ws.h server, net/wire.h encoder) streams every kind to a core
+# loopback (net/ws_server.h server, net/wire.h encoder) streams every kind to a core
 # attached by URL (caliper_core_live_attach_url, live_net_source.h).
 target_sources(caliper_live_tests PRIVATE interface/test_live_net.cpp)
 # The app's program host over the builder session (AppProgramHost in
