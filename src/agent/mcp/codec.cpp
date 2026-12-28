@@ -121,7 +121,7 @@ bool read_small_file(const std::string& path, std::size_t max_bytes, std::string
         return false;
     }
     if (!std::filesystem::is_regular_file(status)) {
-        *why = "it is not a regular file";
+        *why = kNotRegularFile;
         return false;
     }
     const auto size = std::filesystem::file_size(path, ec);

@@ -23,6 +23,8 @@ bool png_size(std::string_view bytes, std::uint32_t* width, std::uint32_t* heigh
 // text is JSON; the parser does that after.
 bool json_depth_ok(std::string_view text, int max_depth);
 
+inline constexpr char kNotRegularFile[] = "it is not a regular file";
+
 // Reads a whole file of at most `max_bytes`. False with `why` when it cannot
 // be opened, is not a regular file or is larger.
 bool read_small_file(const std::string& path, std::size_t max_bytes, std::string* out, std::string* why);

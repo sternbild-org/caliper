@@ -237,7 +237,7 @@ ResourceContent ResourceStore::read_file(const std::string& root, const std::str
     const fs::path real = fs::canonical(root_path / fs::path(rel), ec);
     if (ec) return not_found("the file does not exist");
     if (!is_inside(root_path, real)) return not_found("the path leads outside its folder");
-    if (!fs::is_regular_file(real, ec)) return not_found("it is not a regular file");
+    if (!fs::is_regular_file(real, ec)) return not_found(detail::kNotRegularFile);
     if (!has_extension(real.filename().string(), extensions)) return not_found("the file it links to has another extension");
     std::string why;
     if (!detail::read_small_file(real.string(), options_.max_file_bytes, &out.text, &why)) {
