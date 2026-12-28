@@ -244,22 +244,6 @@ jobs:
         uses: actions/setup-node@v7
         with:
           node-version: '26'
-      # Run all sdk/python/tests/ suites (rather than an allowlist, so newly added suites run automatically).
-      # Every marker excluded below names the suites/cases in sdk/python/tests/conftest.py that cannot run
-      # on a GPU-less hosted macos-15 runner:
-      #   - gpu: offscreen Metal canvas suites (test_image_rgba.py, test_kinds_offscreen.py,
-      #     test_ramp_reference.py, test_show_cpu.py, test_show_mps.py, test_window_transport.py),
-      #     hidden-app suites (test_scene_app.py, test_scene_events.py, test_scene_pieces_app.py,
-      #     test_stream_list_app.py, which the CTest entries caliper_scene_*_py and caliper_stream_list_app_py
-      #     run), and the 3 offscreen-canvas cases in test_watch.py. Caliper has
-      #     no fallback renderer, so offscreen Metal and hidden-app drawing fail without a Metal device.
-      #   - window: test_window_real.py (opens a real GLFW/AppKit window; needs window server + Metal).
-      #   - notebook: test_widget.py::test_widget_draws_in_jupyterlab
-      #     (requires JupyterLab, ipykernel, Python Playwright Chromium, and WebGPU Metal mode; browser
-      #     views and WebAssembly rendering are covered on SwiftShader and Canvas 2D in web.yml).
-      # Within the remaining 35 suites, individual MPS device cases, the 3 Metal viewer cases of
-      # test_live_run.py, test_assets.py::test_the_package_ships_the_wasm_views (enforced in web.yml),
-      # and the CALIPER_WATCH_TIMING benchmark in test_watch.py skip with explicit reasons on a GPU-less runner.
       - if: *python-ready
         name: Python tests of Caliper Py
         env:
@@ -271,13 +255,7 @@ jobs:
           # xdist assigns one worker per CPU. A BLAS pool per worker would oversubscribe it.
           OMP_NUM_THREADS: '1'
           VECLIB_MAXIMUM_THREADS: '1'
-        run: |
-          set -euo pipefail
-          "$RUNNER_TEMP/acceptance-py/bin/python" -m pytest -q -rs -p no:cacheprovider \
-            -n auto --dist worksteal \
-            sdk/python/tests tests/acceptance src/core/runner/tests -m "not gpu and not window and not notebook and not timing and not serial" --strict-markers
-          "$RUNNER_TEMP/acceptance-py/bin/python" -m pytest -q -rs -p no:cacheprovider \
-            sdk/python/tests -m "serial and not gpu and not window and not notebook and not timing" --strict-markers
+        run: &caliper-py-tests '"$RUNNER_TEMP/acceptance-py/bin/python" tools/ci/caliper_py_tests.py'
       # Two default probe intervals (10 steps each) exercise an initial update and its successor.
       # The seeded ten-class example must produce finite losses and
       # improves over 10-class uniform random chance (loss < ln(10), accuracy > 10%).
