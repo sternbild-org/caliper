@@ -109,11 +109,6 @@
 //   selection <path>     writes the page's selection as JSON to <path>
 //                        (BlueprintPage::selection_json()), once there is one
 //   wait-file <path>     wait until <path> exists (a file a test writes)
-//   select <panel> <fx0> <fx1> [<fy0> <fy1>]
-//                        a shift-drag across a shown panel from the fractions
-//                        (fx0, fy0) to (fx1, fy1) of its rectangle (fy 0.5
-//                        when not given): a range on a series panel, a
-//                        rectangle of points on a points panel
 //   drop <path> ...      files dropped on the window, through the app's drop
 //                        callback's own function (a hidden window receives no
 //                        real drop)
@@ -887,40 +882,6 @@ public:
             }
             return;
         }
-        if (s.verb == "select") {
-            std::stringstream words(s.arg);
-            std::string panel;
-            float fx0 = 0.3f, fx1 = 0.6f, fy0 = 0.5f, fy1 = 0.5f;
-            words >> panel >> fx0 >> fx1;
-            if (!(words >> fy0 >> fy1)) fy0 = fy1 = 0.5f;
-            constexpr int kSteps = 12;
-            if (drag_frame_ == 0) {
-                float r[4];
-                if (!page.panel_rect(panel, r)) return waits("panel " + panel + " is not shown");
-                drag_a_[0] = std::round(r[0] + r[2] * fx0);
-                drag_a_[1] = std::round(r[1] + r[3] * fy0);
-                drag_b_[0] = std::round(r[0] + r[2] * fx1);
-                drag_b_[1] = std::round(r[1] + r[3] * fy1);
-                io.AddKeyEvent(ImGuiMod_Shift, true);
-                io.AddMousePosEvent(drag_a_[0], drag_a_[1]);
-                drag_frame_ = 1;
-            } else if (drag_frame_ == 1) {
-                io.AddMouseButtonEvent(0, true);
-                drag_frame_ = 2;
-            } else if (drag_frame_ < kSteps + 2) {
-                const float t = (float)(drag_frame_ - 1) / (float)kSteps;
-                io.AddMousePosEvent(std::round(drag_a_[0] + (drag_b_[0] - drag_a_[0]) * t),
-                                    std::round(drag_a_[1] + (drag_b_[1] - drag_a_[1]) * t));
-                ++drag_frame_;
-            } else if (drag_frame_ == kSteps + 2) {
-                io.AddMouseButtonEvent(0, false);
-                ++drag_frame_;
-            } else {
-                io.AddKeyEvent(ImGuiMod_Shift, false);
-                next("selected on " + panel);
-            }
-            return;
-        }
         if (s.verb == "selection") {
             const std::string& sel = draw_.selection;
             if (sel.empty()) return waits("no selection");
@@ -1342,7 +1303,7 @@ private:
         {"landing", "selected|status|actions|section|recent|choose <word>"}, {"landing actions", "none|available"},
         {"landing section", "projects|demos|instruments|sessions"}, {"landing status", "<id> <text>"},
         {"menu", "<item>"}, {"page", "landing|blueprint|live|instrument"}, {"pane", "source|focus <id>"},
-        {"save", "until|save|dont-save|cancel"}, {"select", "<panel>"}, {"selection", "<path>"}, {"shot", "<name>"},
+        {"save", "until|save|dont-save|cancel"}, {"selection", "<path>"}, {"shot", "<name>"},
         {"shot-event", "<name>"}, {"tab", "<id>"}, {"tab marks", "<id> <marks>"}, {"tab ready", "<id>"},
         {"tabs", "<ids>"},
         {"until", "idle|prompt|running|preview|applied|declined|handoff|unavailable|conflict|failed"},
@@ -1416,7 +1377,7 @@ private:
     void next(const std::string& what) {
         const std::string& verb = steps_[at_].verb;
         if (verb == "key" || verb == "type" || verb == "drag" || verb == "release" ||
-            verb == "drop" || verb == "select")
+            verb == "drop")
             settle_ = at_ + 1 < steps_.size() && steps_[at_ + 1].verb == "press" ? 0 : kSettle;
         log_.push_back(what);
         ++at_;
