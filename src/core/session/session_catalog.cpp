@@ -89,7 +89,7 @@ struct Session::Impl::LoaderWork {
     Error replay_update(const json& fields, bool undo);
     Error replay_delete(const json& fields, bool undo);
     Error commit() {
-        return control->commit() ? Error{} : Error(caliper_codes::kCommandCancelled, "The job was cancelled.");
+        return control->commit() ? Error{} : Error(caliper_codes::kCommandCancelled, kJobCancelledText);
     }
 };
 
