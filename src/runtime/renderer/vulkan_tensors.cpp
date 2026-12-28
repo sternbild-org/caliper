@@ -3,7 +3,7 @@
 #include "compute/device/device_adapter.h"
 #include "gpu/colormaps/colormap_keys.h"
 #include "gpu/shaders/generated/programs_vulkan.h"
-#include "runtime/tensor_bridge/tensor_bridge.h"
+#include "runtime/renderer/tensor_extent.h"
 
 #include <algorithm>
 #include <cstdio>
