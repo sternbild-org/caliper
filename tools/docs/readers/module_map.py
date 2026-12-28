@@ -2,7 +2,7 @@
 
 import ast
 import re
-from collections import defaultdict
+from collections import Counter, defaultdict
 from pathlib import Path
 
 from tools.boundaries import check_layout, git_base
@@ -60,6 +60,14 @@ def component(file: Path, stems: set[str]) -> str:
 def components(module: Path, root: Path):
     files = list(module_files(module, root))
     stems = {file.stem for file in files if not is_test(file)}
+    # Some operations have only OS implementations. A lone suffix has no
+    # matching file and stays part of the name.
+    platforms = Counter()
+    for stem in stems:
+        base, _, suffix = stem.rpartition("_")
+        if base and suffix in OS_SUFFIXES:
+            platforms[base] += 1
+    stems.update(base for base, count in platforms.items() if count > 1)
     groups = defaultdict(list)
     for file in files:
         groups[component(file, stems)].append(file)

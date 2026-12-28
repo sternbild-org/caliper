@@ -54,6 +54,17 @@ class ModuleMapReader(unittest.TestCase):
             ("test_exit", "Check the exit code.", "`src/cli/tests/test_exit.cpp`", ""),
         ])
 
+    def test_platform_sources_can_share_a_root_without_a_header(self):
+        self.write("src/core/platform/time_posix.cpp", "// Convert the time. Use the local zone.")
+        self.write("src/core/platform/time_win.cpp", "// Convert the time.")
+        self.write("src/core/platform/tests/test_time.cpp", "")
+        self.write("src/core/platform/other_linux.cpp", "// Run on Linux.")
+        self.assertEqual(module_map.read("src/core/platform", self.root).rows, [
+            ("other_linux", "Run on Linux.", "`src/core/platform/other_linux.cpp`", ""),
+            ("time", "Convert the time.", "`src/core/platform/time_posix.cpp`, `src/core/platform/time_win.cpp`, "
+             "`src/core/platform/tests/test_time.cpp`", "Use the local zone."),
+        ])
+
     def test_python_uses_the_module_docstring_without_an_import(self):
         self.write("sdk/python/caliper/_sample.py", '# A different sentence.\n"""Read a sample.\n\n'
                                                     'The caller owns it."""\nraise RuntimeError()')
