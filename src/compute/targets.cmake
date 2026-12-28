@@ -57,6 +57,7 @@ if(APPLE OR CMAKE_SYSTEM_NAME STREQUAL "Linux")
         src/compute/live/discovery.cpp
         src/compute/live/live_client.cpp
         src/compute/live/live_run.cpp
+        src/compute/live/live_run_reclamation.cpp
         src/compute/live/live_socket.cpp
         src/compute/live/platform/discovery_${_live_os}.cpp
         src/compute/live/platform/live_socket_${_live_os}.cpp
@@ -80,7 +81,9 @@ add_subdirectory(src/compute/producer)
 
 if(BUILD_TESTS)
     if(TARGET caliper_live_posix)
-        add_executable(caliper_live_posix_tests src/compute/live/tests/test_live_posix.cpp)
+        add_executable(caliper_live_posix_tests
+            src/compute/live/tests/test_live_posix.cpp
+            src/compute/live/tests/test_live_run_reclamation.cpp)
         target_link_libraries(caliper_live_posix_tests PRIVATE
             caliper_live_posix caliper_test_support)
         set_target_properties(caliper_live_posix_tests PROPERTIES CXX_STANDARD 17 CXX_STANDARD_REQUIRED ON)
