@@ -291,7 +291,8 @@ class Writer:
         if self._pyarrow is None:
             try:
                 import pyarrow
-                import pyarrow.parquet  # noqa: F401  (pyarrow.parquet is used through pyarrow)
+                # Writer.table calls pyarrow.parquet.write_table through the parent module.
+                import pyarrow.parquet  # noqa: F401
             except ImportError:
                 if self._parquet:
                     raise
