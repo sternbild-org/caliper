@@ -99,7 +99,7 @@ struct ChatApp {
             std::string(caliper_env::kTestApprovals) + "=" + decisions.string(),
             std::string(caliper_env::kAgentOffline) + "=1", std::string(caliper_env::kApi) + "=",
             "ANTHROPIC_API_KEY=", "OPENAI_API_KEY="};
-        std::string script = "patience event; ";
+        std::string script;
         if (extra.empty()) {
             dashboard();
             env.push_back(std::string(caliper_env::kCommandScript) + "=" + (root / "build.jsonl").string());

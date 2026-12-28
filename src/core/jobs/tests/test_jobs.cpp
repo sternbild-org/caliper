@@ -1,3 +1,4 @@
+// These tests check job progress, cancellation, shutdown and fault reports.
 #include <doctest/doctest.h>
 #include "core/jobs/job_system.h"
 #include <atomic>
