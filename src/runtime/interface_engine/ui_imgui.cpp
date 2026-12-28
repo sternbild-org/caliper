@@ -4356,6 +4356,43 @@ std::uint32_t ImGuiUiBackend::theme_series_color(std::size_t index_1based) const
     return caliper_ui::theme_series_color(index_1based);
 }
 
+namespace {
+
+class UiPanelLoading {
+public:
+    UiPanelLoading(int last_frame, int stage_id, float since, float fill);
+
+    // Return true when the panel must save a new start time for this stage.
+    bool advance(int frame, caliper::LoadStageId stage, double now, std::optional<double> fraction);
+    int last_frame() const { return last_frame_; }
+    int stage_id() const { return stage_id_; }
+    float since() const { return since_; }
+    float fill() const { return fill_; }
+
+private:
+    int last_frame_;
+    int stage_id_;
+    float since_;
+    float fill_;
+};
+
+UiPanelLoading::UiPanelLoading(int last_frame, int stage_id, float since, float fill)
+    : last_frame_(last_frame), stage_id_(stage_id), since_(since), fill_(fill) {}
+
+bool UiPanelLoading::advance(int frame, caliper::LoadStageId stage, double now, std::optional<double> fraction) {
+    const bool fresh = last_frame_ < frame - 1;
+    const bool restart = fresh || stage_id_ != static_cast<int>(stage);
+    if (restart)
+        since_ = static_cast<float>(now);
+    last_frame_ = frame;
+    stage_id_ = static_cast<int>(stage);
+    const float clamped_fraction = fraction ? std::clamp(static_cast<float>(*fraction), 0.0f, 1.0f) : 0.0f;
+    fill_ = fraction ? std::max(fresh ? 0.0f : fill_, clamped_fraction) : 0.0f;
+    return restart;
+}
+
+}  // namespace
+
 void draw_ui_loading_state(ImVec2 rect_min, ImVec2 rect_max,
                            const caliper::SourceGate& gate, const UiLookColors& look,
                            const caliper::LoadStage* work, bool held) {
@@ -4395,26 +4432,22 @@ void draw_ui_loading_state(ImVec2 rect_min, ImVec2 rect_max,
     const auto fill_id = ImGui::GetID("##loading-fill");
     const int frame = ImGui::GetFrameCount();
     const auto stage = prefer_run_stage ? run_stage->stage : (work ? *work : caliper::source_load_stage(gate));
-    const int previous = store->GetInt(frame_id, -1);
-    const bool fresh = previous < frame - 1;
-    if (fresh || store->GetInt(stage_id, -1) != static_cast<int>(stage.id))
-        store->SetFloat(since_id, static_cast<float>(ImGui::GetTime()));
-    store->SetInt(frame_id, frame);
-    store->SetInt(stage_id, static_cast<int>(stage.id));
+    UiPanelLoading loading(store->GetInt(frame_id, -1), store->GetInt(stage_id, -1),
+                           store->GetFloat(since_id), store->GetFloat(fill_id));
     auto fraction = stage.fraction();
     if (!fraction && prefer_run_stage && !gate.unavailable && gate.total > 0 && gate.ready > 0)
         fraction = caliper::source_load_stage(gate).fraction();
-    const float clamped_fraction = fraction ? std::clamp(static_cast<float>(*fraction), 0.0f, 1.0f) : 0.0f;
-    const float fill = fraction
-        ? std::max(fresh ? 0.0f : store->GetFloat(fill_id), clamped_fraction)
-        : 0.0f;
-    store->SetFloat(fill_id, fill);
+    if (loading.advance(frame, stage.id, ImGui::GetTime(), fraction))
+        store->SetFloat(since_id, loading.since());
+    store->SetInt(frame_id, loading.last_frame());
+    store->SetInt(stage_id, loading.stage_id());
+    store->SetFloat(fill_id, loading.fill());
     const char* title = gate.unavailable ? "View Loading" : caliper::source_gate_title(gate);
     const std::string detail = prefer_run_stage ? caliper_host::format_panel_run_reason(*run_stage) : stage.description();
     const bool show_elapsed =
         !(prefer_run_stage && std::isfinite(run_stage->elapsed_s) && run_stage->elapsed_s >= 0.0);
     draw_load_surface(rect_min, rect_max,
-                      {title, detail, fill, ImGui::GetTime() - store->GetFloat(since_id),
+                      {title, detail, loading.fill(), ImGui::GetTime() - loading.since(),
                        !fraction || *fraction == 0, false, false, show_elapsed},
                       look);
 }
