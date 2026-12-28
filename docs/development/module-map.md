@@ -61,6 +61,18 @@ In `src/runtime/live/`, `live_net_control_decode` reads run state, parameters an
 
 `live_net_selection_map` uses the axes of the displayed snapshot to add item IDs to a selection.
 
+`live_net_selection_state` keeps the latest selection for each item space and the axes that use it.
+
+`live_net_resource_inbox` assembles resource versions and keeps the first arrival order when a new version replaces an old one.
+
+`live_net_scene_inbox` assembles split scene updates for each view and passes complete batches to the frame thread.
+
+`live_net_snapshot_slots` stores the snapshots of one view. Its slot claims protect the current and previous frames during a new publication.
+
+`live_net_series_inbox` queues series deltas for the frame thread and applies them to the value and step rings.
+
+`live_net_publication` publishes view identities, offers, replies and sequence numbers. The frame keeps its list until the next update.
+
 The hub in `src/protocol/net/` separates lifecycle, flow control, producer sessions, scene bundles and viewer subscriptions. The wire codec in the same folder handles frames, controls, programs, scenes and timelines. On macOS and Linux, `src/compute/live/live_client.cpp` and `src/compute/live/live_run.cpp` read local sessions. The views in `src/runtime/live/` consume local or network data. The app and Caliper Viewer share the view code.
 
 In `src/runtime/live/`, `live_panel_store.cpp` keeps the panel records and host settings. Separate components own the range, texture, points, numeric samples, audio and linked items. The grid in `live_views.cpp` assigns cells to panels with windows. The target `caliper_live_panels_tests` checks the panel components.
