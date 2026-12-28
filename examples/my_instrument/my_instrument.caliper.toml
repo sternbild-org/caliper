@@ -1,0 +1,10 @@
+[instrument]
+id = "ai.caliperapp.my-instrument"
+name = "My Instrument"
+version = "0.1.0"
+
+[compat]
+abi_epoch = 4
+
+[services]
+required = ["caliper.log.v1"]

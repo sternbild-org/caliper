@@ -40,15 +40,15 @@ The entry point in `src/app/main.cpp` dispatches Caliper CLI in `src/cli/` and s
 | `src/core/jobs/`, `src/core/stores/`, `src/core/platform/` | `caliper_jobs`, `caliper_stores`, `caliper_platform`, `caliper_crash_guard`, `caliper_signal_handler` | Jobs, data stores, crash guard and signal handlers |
 | `src/core/runner/`, `src/core/workspace/` | `caliper_runner`, `caliper_workspace_files` | Managed runs and workspace files |
 | `src/gpu/colormaps/`, `src/gpu/shaders/` | `caliper_colormaps`, `caliper_draw`, `caliper_ui_vm` | Color tables and shader programs |
-| `src/runtime/instrument_host/`, `src/runtime/embed/` | `caliper_host_lib`, `libcaliper`, `caliper_embed` | Manifest, negotiation, loader, surface session contract, host services and embedded views |
+| `src/runtime/instrument_host/`, `src/runtime/embed/` | `caliper_host_lib`, `libcaliper`, `caliper_embed` | Manifest, negotiation, loader, surface session contract, host services, embedded views and the slot image in `slot_image.h` |
 | `src/runtime/instrument_process/` | `caliper-instrument-host`, `caliper_process_services`, `caliper_surface` | Separate instrument process, shared surfaces for Metal and Vulkan, and service proxies |
 | `src/runtime/scene/`, `src/runtime/draw/` | `caliper_label_layout`, `caliper_scene`, `caliper_draw`, `caliper_draw_host` | Scene tree, cameras, the camera click rule, labels, picks and piece draws |
-| `src/runtime/renderer/` | `caliper_metal_backend`, `caliper_vulkan_backend`, `caliper_view_layer` | Metal, Vulkan and WebGPU renderers |
+| `src/runtime/renderer/` | `caliper_metal_backend`, `caliper_vulkan_backend`, `caliper_view_layer`, `caliper_tensor_extent` | Metal, Vulkan and WebGPU renderers, native backend selection in `renderer_factory.h` and tensor spans in `tensor_extent.h` |
 | `src/runtime/live/` | `libcaliper`, `caliper-viewer`, `caliper_blueprint_runtime`, `caliper_view_layer` | Live sources, views, scene viewports and Caliper Viewer |
 | `src/runtime/tensor_bridge/`, `src/runtime/audio/` | `caliper_tensor_bridge`, `caliper_audio_engine` | Tensor transfer and audio |
 | `src/runtime/catalog_providers/` | `caliper_catalog_providers` | Live views, OS feeds and metrics |
 | `src/runtime/blueprint_runtime/` | `caliper_blueprint_runtime`, `caliper-blueprint-shot` | Native blueprint pages and captures |
-| `src/runtime/interface_engine/` | `caliper_ui_vm`, `caliper_ui_vector`, `caliper_ui_imgui` | Luau pieces and draw commands |
+| `src/runtime/interface_engine/` | `caliper_ui_vm`, `caliper_ui_vector`, `caliper_ui_imgui` | Luau pieces, draw commands and the shared selection snapshot in `pick_mask.h` |
 | `src/runtime/ui/` | `caliper_sternbild_ui` | Theme, fonts, dock layout, shared marks, and the tab row, page bar and run item of a window |
 | `src/runtime/loading/` | `caliper`, `caliper_blueprint_runtime`, `caliper_page_runtime` | Load progress, run status and page covers |
 | `src/cli/` | `caliper_cli_setup`, `caliper_cli` | Command line, setup and demos |
@@ -61,9 +61,12 @@ The hub in `src/protocol/net/` separates lifecycle, flow control, producer sessi
 
 In `src/compute/producer/`, `producer_declarations.inc` checks program and piece declarations. The runtime in `producer_runtime.inc` owns device resources and runs the programs.
 
+The producer C interface and device storage share the element types and rank limit in `src/compute/device/tensor_layout.h`.
+On Windows, `src/compute/device/platform/handle_win.h` defines the owner of a shared handle. Vulkan export functions stay in `src/compute/gfx/platform/vulkan_win32.cpp`.
+
 The graphics interface in `src/compute/gfx/gfx.h` has Metal, Vulkan, CUDA, WebGPU and recording backends. The CUDA backend in `src/compute/gfx/cuda_backend.cpp` runs compute programs only. For example, `src/compute/gfx/webgpu_backend.cpp` implements the backend for the browser. The renderer that uses it is `src/runtime/renderer/webgpu_renderer.cpp`. The CUDA adapter in `src/compute/device/cuda/` owns the driver table, registered storage, image kernels and the NVRTC loader for GPU programs.
 
-The model runner in `src/core/runner/` uses child processes from `src/core/platform/`. The platform code supplies OS feeds and queries devices through the adapter registry.
+The model runner in `src/core/runner/` uses child processes from `src/core/platform/`. The platform code supplies OS feeds and queries devices through the adapter registry. The subprocess interface in `process_control.h` lets `JobControl` in `src/core/jobs/` interrupt a child process.
 
 The five interfaces under `sdk/` have separate source roots. Caliper SDK and Caliper C++ each supply a header named `caliper/caliper.hpp`. The CMake target selects the include root. The C headers for embedded views use a separate root from the instrument headers.
 

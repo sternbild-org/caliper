@@ -454,7 +454,8 @@ export class CaliperReplay extends HTMLElement {
         this.showFallback('wasm-mount-failed');
         return;
       }
-      if (st.wasmReady) readyCount++;
+      // A view with no snapshot at this step draws no first frame and stays empty.
+      if (st.wasmReady || this.replay?.subscribedBeforeFirstSnapshot(String(st.view))) readyCount++;
     }
     this.platesReady = readyCount;
     const allReady = this.plates.length > 0 && readyCount === this.plates.length;

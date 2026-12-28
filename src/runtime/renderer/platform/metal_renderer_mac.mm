@@ -14,7 +14,8 @@
 #include "runtime/loading/load_frame.h"
 #include "runtime/loading/load_ui_textures.h"
 #include "runtime/renderer/host_renderer.h"
-#include "runtime/tensor_bridge/tensor_bridge.h"
+#include "runtime/renderer/tensor_extent.h"
+#include "gpu/colormaps/colormap_ref.h"
 #include "protocol/env_gen.h"
 #include "compute/gfx/gfx.h"
 #include "compute/device/device_adapter.h"
@@ -51,13 +52,6 @@
 
 namespace caliper_host {
 
-// Resolve a colormap id to its 256-entry RGBA8 LUT (tensor_bridge.cpp, present
-// in every exe/test link scope that pulls this backend). Unlike
-// tex_update_from_device — where the bridge hands the renderer a resolved
-// lut256 — the v1.2 imported path receives the raw colormap id (the texture's
-// pinned mapping), so the renderer resolves it here.
-const uint32_t* colormap_lut(int32_t colormap);
-
 namespace {
 
 // Cross-backend determinism contract (§16): the compute colormap must produce
@@ -65,7 +59,7 @@ namespace {
 //   idx = clamp((v - vmin)/(vmax - vmin), 0, 1) * 255 + 0.5  (floor)
 // to the staged path. LUT is 256 RGBA8 entries packed little-endian as
 // r | g<<8 | b<<16 | a<<24; RGBA8Unorm store rounds byte/255 back to byte.
-static const char* kColormapShaderSrc = R"metal(
+static const char* kTensorShaderSrc = R"metal(
 #include <metal_stdlib>
 using namespace metal;
 
@@ -97,11 +91,39 @@ kernel void cmap_f32(device const float*  src  [[buffer(0)]],
                       float((packed >> 24) & 0xffu)) / 255.0f;
     dst.write(c, gid);
 }
+
+struct ExpandParams {
+    uint  w;
+    uint  h;
+    uint  sx;    // byte stride along x
+    uint  sy;    // byte stride along y
+    uint  sc;    // byte stride along the channels
+    uint  channels;
+};
+
+// Bytes with 1 to 3 channels to the bytes of expand_u8_to_rgba8: one channel is gray, a missing
+// blue is 0 and alpha is 255.
+kernel void expand_u8(device const uchar*    src  [[buffer(0)]],
+                      constant ExpandParams& p    [[buffer(2)]],
+                      texture2d<float, access::write> dst [[texture(0)]],
+                      uint2 gid [[thread_position_in_grid]])
+{
+    if (gid.x >= p.w || gid.y >= p.h) return;
+    device const uchar* px = src + gid.y * p.sy + gid.x * p.sx;
+    uint r = px[0];
+    uint g = p.channels > 1 ? px[p.sc] : r;
+    uint b = p.channels > 2 ? px[2 * p.sc] : p.channels > 1 ? 0 : r;
+    dst.write(float4(float(r), float(g), float(b), 255.0f) / 255.0f, gid);
+}
 )metal";
 
 struct CmapParams {
     uint32_t w, h, sx, sy;
     float    vmin, vmax;
+};
+
+struct ExpandParams {
+    uint32_t w, h, sx, sy, sc, channels;
 };
 
 class MetalRenderer final : public HostRenderer {
@@ -333,6 +355,7 @@ public:
         imported_.clear();
         last_update_cb_ = nil;
         cmap_pipeline_ = nil;
+        expand_pipeline_ = nil;
         pass_desc_ = nil;
         canvas_tex_ = nil;
         canvas_layer_ = nil;
@@ -719,6 +742,7 @@ public:
         frame_cmd_ = nil;
         drawable_ = nil;
         cmap_pipeline_ = nil;
+        expand_pipeline_ = nil;
         pass_desc_ = nil;
         queue_ = nil;
         layer_ = nil;
@@ -787,7 +811,7 @@ public:
             return colormap_compute_from(tex, dst, src, 0, t, lut256, vmin, vmax,
                                          /*imported=*/false);
         if (t.dtype == CALIPER_DT_U8)
-            return blit_u8_from(tex, dst, src, 0, t, /*imported=*/false);
+            return image_from(tex, dst, src, 0, t, /*imported=*/false);
         return false;
     }
 
@@ -854,23 +878,24 @@ public:
     }
     // Colormap/blit a texture FROM an imported buffer at a byte offset, with NO
     // data copy (the instrument's kernels already wrote the bytes). Guards mirror
-    // tex_update_from_device; the byte offset rides setBuffer:offset: (f32) or
-    // sourceOffset: (u8). Colormap/vmin/vmax are the texture's pinned mapping.
+    // tex_update_from_device; the byte offset rides setBuffer:offset: (a compute
+    // pass) or sourceOffset: (a blit). Colormap/vmin/vmax are the texture's pinned
+    // mapping.
     bool tex_update_from_imported(uint64_t tex, uint64_t alloc, uint64_t offset_bytes,
                                   const CaliperTensor& desc, int32_t colormap,
                                   float vmin, float vmax) override {
         id<MTLTexture> dst = lookup(tex);
         id<MTLBuffer>  src = lookup_import(alloc);
         if (dst == nil || src == nil) return false;
-        if (offset_bytes % 4 != 0) return false;
         if (desc.dtype == CALIPER_DT_F32) {
+            if (offset_bytes % sizeof(float) != 0) return false;
             const uint32_t* lut = colormap_lut(colormap);
             if (lut == nullptr) return false;
             return colormap_compute_from(tex, dst, src, offset_bytes, desc,
                                          lut, vmin, vmax, /*imported=*/true);
         }
         if (desc.dtype == CALIPER_DT_U8)
-            return blit_u8_from(tex, dst, src, offset_bytes, desc, /*imported=*/true);
+            return image_from(tex, dst, src, offset_bytes, desc, /*imported=*/true);
         return false;
     }
 
@@ -1151,18 +1176,19 @@ private:
         return it == imported_.end() ? nil : it->second;
     }
 
-    bool ensure_pipeline() {
-        if (cmap_pipeline_ != nil) return true;
+    // Make the pipeline of one kernel of kTensorShaderSrc at its first use.
+    bool ensure_pipeline(id<MTLComputePipelineState> __strong& pipeline, NSString* kernel) {
+        if (pipeline != nil) return true;
         NSError* err = nil;
         id<MTLLibrary> lib =
-            [device_ newLibraryWithSource:[NSString stringWithUTF8String:kColormapShaderSrc]
+            [device_ newLibraryWithSource:[NSString stringWithUTF8String:kTensorShaderSrc]
                                   options:nil
                                     error:&err];
         if (lib == nil) return false;
-        id<MTLFunction> fn = [lib newFunctionWithName:@"cmap_f32"];
+        id<MTLFunction> fn = [lib newFunctionWithName:kernel];
         if (fn == nil) return false;
-        cmap_pipeline_ = [device_ newComputePipelineStateWithFunction:fn error:&err];
-        return cmap_pipeline_ != nil;
+        pipeline = [device_ newComputePipelineStateWithFunction:fn error:&err];
+        return pipeline != nil;
     }
 
     // M2b (spec §4): GPU-order this texture's update after the producer
@@ -1198,7 +1224,7 @@ private:
                                uint64_t src_offset, const CaliperTensor& t,
                                const uint32_t* lut256, float vmin, float vmax,
                                bool imported) {
-        if (!ensure_pipeline()) return false;
+        if (!ensure_pipeline(cmap_pipeline_, @"cmap_f32")) return false;
 
         CmapParams p{};
         p.w = (uint32_t)dst.width;
@@ -1217,44 +1243,68 @@ private:
         id<MTLCommandBuffer> cb = [queue_ commandBuffer];
         if (t.stream != nullptr) order_after_producer(tex, cb, t.stream);
         id<MTLComputeCommandEncoder> enc = [cb computeCommandEncoder];
-        [enc setComputePipelineState:cmap_pipeline_];
-        [enc setBuffer:src offset:(NSUInteger)src_offset atIndex:0];
         [enc setBuffer:lutbuf offset:0 atIndex:1];
         [enc setBytes:&p length:sizeof(p) atIndex:2];
-        [enc setTexture:dst atIndex:0];
-
-        MTLSize tg = MTLSizeMake(16, 16, 1);
-        MTLSize groups = MTLSizeMake((p.w + 15) / 16, (p.h + 15) / 16, 1);
-        [enc dispatchThreadgroups:groups threadsPerThreadgroup:tg];
-        [enc endEncoding];
-        // No CPU wait: the frame's command buffer commits AFTER this
-        // one on the same queue_, so draw ordering is free by commit order; cb
-        // retains src, lutbuf, and dst until the GPU retires it (default,
-        // non-`unretained` encoding), so lifetime is free too. Test readbacks
-        // retire the queue themselves (debug_readback_rgba8).
-        stats_gpu_time(cb, kGpuUpdate);
-        [cb commit];
-        last_update_cb_ = cb;   // device_update_wait() target (never waited here)
-
-        last_device_path_ = imported ? "compute-imported" : "compute";
-        stats_update(last_device_path_);
+        run_kernel(enc, cmap_pipeline_, src, src_offset, dst);
+        commit_update(cb, imported ? "compute-imported" : "compute");
         return true;
     }
 
-    // u8 HWC (RGBA8) -> blit straight into the texture. Sources from src at
-    // src_offset bytes (0 on the direct path). Records "blit" (direct) or
-    // "blit-imported" (v1.2 imported path).
-    bool blit_u8_from(uint64_t tex, id<MTLTexture> dst, id<MTLBuffer> src,
-                      uint64_t src_offset, const CaliperTensor& t, bool imported) {
-        if (t.ndim < 2) return false;
+    // Dispatch a kernel over every texel of dst and end the pass. The kernel reads
+    // src in place from src_offset bytes.
+    void run_kernel(id<MTLComputeCommandEncoder> enc, id<MTLComputePipelineState> pipeline,
+                    id<MTLBuffer> src, uint64_t src_offset, id<MTLTexture> dst) {
+        [enc setComputePipelineState:pipeline];
+        [enc setBuffer:src offset:(NSUInteger)src_offset atIndex:0];
+        [enc setTexture:dst atIndex:0];
+        MTLSize tg = MTLSizeMake(16, 16, 1);
+        MTLSize groups = MTLSizeMake((dst.width + 15) / 16, (dst.height + 15) / 16, 1);
+        [enc dispatchThreadgroups:groups threadsPerThreadgroup:tg];
+        [enc endEncoding];
+    }
+
+    // Commit the command buffer of a texture update and record its path. No CPU
+    // wait: the frame's command buffer commits AFTER this one on the same queue_,
+    // so draw ordering is free by commit order; cb retains the buffers and the
+    // texture until the GPU retires it (default, non-`unretained` encoding), so
+    // lifetime is free too. Test readbacks retire the queue themselves
+    // (debug_readback_rgba8).
+    void commit_update(id<MTLCommandBuffer> cb, const char* path) {
+        stats_gpu_time(cb, kGpuUpdate);
+        [cb commit];
+        last_update_cb_ = cb;   // device_update_wait() target (never waited here)
+        last_device_path_ = path;
+        stats_update(path);
+    }
+
+    // u8 HWC with 1 to 4 channels. Four channels are the bytes of the texture, and
+    // a blit copies them ("blit", "blit-imported"). Fewer channels go through the
+    // expand_u8 kernel ("compute", "compute-imported"). Sources from src at
+    // src_offset bytes (0 on the direct path).
+    bool image_from(uint64_t tex, id<MTLTexture> dst, id<MTLBuffer> src,
+                    uint64_t src_offset, const CaliperTensor& t, bool imported) {
+        if (t.ndim != 3) return false;
         NSUInteger h = (NSUInteger)t.shape[0];
         NSUInteger w = (NSUInteger)t.shape[1];
-        NSUInteger c = (t.ndim >= 3) ? (NSUInteger)t.shape[2] : 1;
-        if (c != 4 || w != dst.width || h != dst.height) return false;  // RGBA8 only
+        NSUInteger c = (NSUInteger)t.shape[2];
+        if (c < 1 || c > 4 || w != dst.width || h != dst.height) return false;
 
-        NSUInteger bytesPerRow = w * 4;
+        const bool texels = c == 4;
+        // A blit starts at a whole texel, and the kernel can start at any byte.
+        if (texels ? src_offset % 4 != 0 : !ensure_pipeline(expand_pipeline_, @"expand_u8")) return false;
+
         id<MTLCommandBuffer> cb = [queue_ commandBuffer];
         if (t.stream != nullptr) order_after_producer(tex, cb, t.stream);
+        if (!texels) {
+            const ExpandParams p{(uint32_t)w, (uint32_t)h, (uint32_t)t.strides[1],
+                                 (uint32_t)t.strides[0], (uint32_t)t.strides[2], (uint32_t)c};
+            id<MTLComputeCommandEncoder> enc = [cb computeCommandEncoder];
+            [enc setBytes:&p length:sizeof(p) atIndex:2];
+            run_kernel(enc, expand_pipeline_, src, src_offset, dst);
+            commit_update(cb, imported ? "compute-imported" : "compute");
+            return true;
+        }
+        NSUInteger bytesPerRow = w * 4;
         id<MTLBlitCommandEncoder> blit = [cb blitCommandEncoder];
         [blit copyFromBuffer:src
                 sourceOffset:(NSUInteger)src_offset
@@ -1266,12 +1316,7 @@ private:
             destinationLevel:0
            destinationOrigin:MTLOriginMake(0, 0, 0)];
         [blit endEncoding];
-        stats_gpu_time(cb, kGpuUpdate);
-        [cb commit];   // no CPU wait: same-queue commit order + retention
-        last_update_cb_ = cb;   // device_update_wait() target (never waited here)
-
-        last_device_path_ = imported ? "blit-imported" : "blit";
-        stats_update(last_device_path_);
+        commit_update(cb, imported ? "blit-imported" : "blit");
         return true;
     }
 
@@ -1288,7 +1333,8 @@ private:
     id<MTLTexture>              offscreen_tex_ = nil;   // the frames of a hidden or occluded window
     id<MTLTexture>              frame_tex_ = nil;       // the target of the current frame
     MTLRenderPassDescriptor*    pass_desc_ = nil;
-    id<MTLComputePipelineState> cmap_pipeline_ = nil;
+    id<MTLComputePipelineState> cmap_pipeline_ = nil;     // cmap_f32
+    id<MTLComputePipelineState> expand_pipeline_ = nil;   // expand_u8
 
     // Window capture (window_capture_*). The state is shared with the copy's
     // completion handler, which may run after a frame and on another thread:

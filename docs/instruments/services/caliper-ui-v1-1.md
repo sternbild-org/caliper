@@ -27,6 +27,7 @@ Service id `caliper.ui.v1_1` is an additive revision of [`caliper.ui.v1`](calipe
 
 ## Worked Example
 
+<!-- fragment: Use an instrument callback with its host and an active ImGui context. Replace both ellipses with the window contents. -->
 ```cpp
 caliper::ui::dock_hint(host, "Viewer: Scene", CALIPER_DOCK_CENTRAL);
 ImGui::Begin("Viewer: Scene");
