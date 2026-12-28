@@ -176,47 +176,6 @@ void erase_view(CaliperCore* core, CaliperLiveViewsState* S, View* v) {
                    S->views.end());
 }
 
-// ---- mapping range -------------------------------------------------------
-// AUTO ends from stats[0..1] (the producer's GPU aminmax), fixed ends from the
-// snapshot. A non-finite AUTO range (an all-NaN tensor) keeps the previous
-// finite one; a flat AUTO range widens by +-0.5 (like _convert.py).
-bool resolve_range(View& v, const CaliperLiveSnapshot& s, float* lo, float* hi,
-                   std::string* why) {
-    const bool amin = (s.flags & CALIPER_LIVE_APPLY_AUTO_VMIN) != 0;
-    const bool amax = (s.flags & CALIPER_LIVE_APPLY_AUTO_VMAX) != 0;
-    float a = s.vmin, b = s.vmax;
-    if (amin) {
-        if (!s.stats || s.stats_count < 1) {
-            *why = "AUTO_VMIN needs stats[0] (stats is NULL or stats_count < 1)";
-            return false;
-        }
-        a = s.stats[0];
-    }
-    if (amax) {
-        if (!s.stats || s.stats_count < 2) {
-            *why = "AUTO_VMAX needs stats[1] (stats is NULL or stats_count < 2)";
-            return false;
-        }
-        b = s.stats[1];
-    }
-    if (!amin && !std::isfinite(a)) { *why = "vmin must be finite"; return false; }
-    if (!amax && !std::isfinite(b)) { *why = "vmax must be finite"; return false; }
-    if (amin || amax) {
-        if (!std::isfinite(a) || !std::isfinite(b)) {
-            a = v.have_range ? v.vmin : 0.0f;
-            b = v.have_range ? v.vmax : 1.0f;
-        } else {
-            if (a == b) { a -= 0.5f; b += 0.5f; }
-            v.vmin = a;
-            v.vmax = b;
-            v.have_range = true;
-        }
-    }
-    *lo = a;
-    *hi = b;
-    return true;
-}
-
 // ---- per-kind apply ------------------------------------------------------
 bool apply_texture(CaliperCore* core, View& v, const CaliperLiveSnapshot& s,
                    std::string* why) {
@@ -235,7 +194,7 @@ bool apply_texture(CaliperCore* core, View& v, const CaliperLiveSnapshot& s,
               ((s.flags & CALIPER_LIVE_APPLY_WAIT_GPU) ? CALIPER_VIEW_FLAG_WAIT_GPU : 0u);
     if (s.kind == CALIPER_LIVE_KIND_HEATMAP) {
         d.colormap = s.colormap;
-        if (!resolve_range(v, s, &d.vmin, &d.vmax, why)) return false;
+        if (!v.range.resolve(s, &d.vmin, &d.vmax, why)) return false;
     } else {
         d.colormap = 0;
         d.vmin = 0.0f;
@@ -374,7 +333,7 @@ bool apply_points(CaliperCore* core, View& v, const CaliperLiveSnapshot& s,
 
     // Mapping first (pure validation), so a refusal acquires nothing.
     float lo = 0.0f, hi = 255.0f;
-    if (has_aux && !categorical && !resolve_range(v, s, &lo, &hi, why)) return false;
+    if (has_aux && !categorical && !v.range.resolve(s, &lo, &hi, why)) return false;
 
     PointsPayload p;
     p.n = n;
@@ -628,6 +587,25 @@ PointsScene* points_scene(CaliperCore* core, View& v, std::string* why) {
 }
 
 
+View& store_panel(CaliperCore* core, std::unique_ptr<View> panel) {
+    auto& views = state(core)->views;
+    for (auto& old : views) {
+        if (old->name != panel->name) continue;
+        panel->placed = old->placed;
+        panel->pos_x = old->pos_x;
+        panel->pos_y = old->pos_y;
+        panel->size_x = old->size_x;
+        panel->size_y = old->size_y;
+        // A successful texture apply already owns the tensor view of this name.
+        if (panel->owns_v12) old->owns_v12 = false;
+        release_typed(core, *old);
+        old = std::move(panel);
+        return *old;
+    }
+    views.push_back(std::move(panel));
+    return *views.back();
+}
+
 View* find(CaliperCore* core, const char* name) {
     if (!core->live_views || !name) return nullptr;
     for (auto& v : core->live_views->views)
@@ -823,13 +801,7 @@ bool audio_apply(CaliperCore* core, const std::string& name, const caliper_live:
     CaliperLiveViewsState* S = state(core);
     View* v = find(core, name.c_str());
     if (S->paused) {
-        if (!v) {
-            auto nv = std::make_unique<View>();
-            nv->name = name;
-            nv->kind = kKindAudio;
-            v = nv.get();
-            S->views.push_back(std::move(nv));
-        }
+        if (!v) v = &store_panel(core, std::make_unique<View>(name, kKindAudio));
         ++v->dropped;
         return true;
     }
@@ -837,16 +809,7 @@ bool audio_apply(CaliperCore* core, const std::string& name, const caliper_live:
     std::unique_ptr<View> fresh;
     View* target = v;
     if (!v || v->kind != kKindAudio) {
-        fresh = std::make_unique<View>();
-        fresh->name = name;
-        fresh->kind = kKindAudio;
-        if (v) {
-            fresh->placed = v->placed;
-            fresh->pos_x = v->pos_x;
-            fresh->pos_y = v->pos_y;
-            fresh->size_x = v->size_x;
-            fresh->size_y = v->size_y;
-        }
+        fresh = std::make_unique<View>(name, kKindAudio);
         target = fresh.get();
     }
 
@@ -864,22 +827,9 @@ bool audio_apply(CaliperCore* core, const std::string& name, const caliper_live:
     caliper_stats::begin_update(core, name);
     caliper_stats::note_copy(core, name, static_cast<uint64_t>(total_floats) * sizeof(float));
 
-    if (fresh) {
-        if (v) {
-            release_typed(core, *v);
-            for (auto& p : S->views)
-                if (p.get() == v) {
-                    p = std::move(fresh);
-                    break;
-                }
-        } else {
-            S->views.push_back(std::move(fresh));
-        }
-    }
-    View& t = *find(core, name.c_str());
+    View& t = fresh ? store_panel(core, std::move(fresh)) : *v;
     if (t.creates == 0) t.creates = 1;
-    ++t.updates;
-    t.seq = snap.seq;
+    t.count_update(snap.seq);
     t.stamp_ns = snap.stamp_ns;
     t.step = snap.step;
     const uint64_t now = now_ns();
@@ -977,13 +927,7 @@ int caliper_live_views::apply(CaliperCore* core, const CaliperLiveSnapshot* snap
     if (S->paused) {
         // Display frozen: accept, count, drop. The view keeps what it shows, and an attached session
         // (live_core.cpp) keeps the claim on it.
-        if (!v) {
-            auto nv = std::make_unique<View>();
-            nv->name = name;
-            nv->kind = s.kind;
-            v = nv.get();
-            S->views.push_back(std::move(nv));
-        }
+        if (!v) v = &store_panel(core, std::make_unique<View>(name, s.kind));
         ++v->dropped;
         return 1;
     }
@@ -995,14 +939,7 @@ int caliper_live_views::apply(CaliperCore* core, const CaliperLiveSnapshot* snap
     std::unique_ptr<View> fresh;
     View* target = v;
     if (!v || (v->kind != s.kind && !(texture_kind(v->kind) && texture_kind(s.kind)))) {
-        fresh = std::make_unique<View>();
-        fresh->name = name;
-        fresh->kind = s.kind;
-        if (v) {   // keep the window where the user put it
-            fresh->placed = v->placed;
-            fresh->pos_x = v->pos_x; fresh->pos_y = v->pos_y;
-            fresh->size_x = v->size_x; fresh->size_y = v->size_y;
-        }
+        fresh = std::make_unique<View>(name, s.kind);
         target = fresh.get();
     } else if (v->kind != s.kind) {
         v->kind = s.kind;   // heatmap <-> image
@@ -1032,22 +969,9 @@ int caliper_live_views::apply(CaliperCore* core, const CaliperLiveSnapshot* snap
         return lfail(why);
     }
 
-    if (fresh) {
-        if (v) {
-            // Old kind out: when the new kind is a texture kind it now owns the
-            // v1.2 view of this name, so the old record must not remove it.
-            if (texture_kind(s.kind)) v->owns_v12 = false;
-            release_typed(core, *v);
-            for (auto& p : S->views)
-                if (p.get() == v) { p = std::move(fresh); break; }
-        } else {
-            S->views.push_back(std::move(fresh));
-        }
-    }
-    View& t = *find(core, name.c_str());
+    View& t = fresh ? store_panel(core, std::move(fresh)) : *v;
     if (!texture_kind(t.kind) && t.creates == 0 && t.kind != CALIPER_LIVE_KIND_POINTS) t.creates = 1;
-    ++t.updates;
-    t.seq = s.seq;
+    t.count_update(s.seq);
     t.stamp_ns = s.stamp_ns;
     t.step = (s.flags & CALIPER_LIVE_APPLY_HAS_STEP) ? s.step : INT64_MIN;
     const uint64_t now = now_ns();

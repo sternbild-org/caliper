@@ -54,6 +54,9 @@ endif()
 
 caliper_module_tests(tensor_bridge SOURCES src/runtime/tensor_bridge/tests/test_tensor_bridge.cpp
     LIBS caliper_tensor_bridge)
+caliper_module_tests(live_panels SOURCES
+    src/runtime/live/tests/test_live_auto_range.cpp
+    LIBS libcaliper caliper_test_run_marker)
 caliper_module_tests(live_camera SOURCES src/runtime/live/tests/test_camera_press.cpp
     LIBS caliper_scene)
 caliper_module_tests(layout SOURCES src/runtime/ui/tests/test_dock_layout.cpp

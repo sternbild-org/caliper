@@ -18,6 +18,7 @@
 #include "runtime/embed/embed_core.h"
 #include "compute/gfx/gfx.h"
 #include "compute/live/live_source.h"   // PayloadMap
+#include "runtime/live/live_auto_range.h"
 #include "runtime/live/live_points_box.h"
 #include "runtime/live/live_panel_gesture.h"
 #include "runtime/scene/camera_defaults.h"   // the 3-D views' default camera
@@ -133,6 +134,11 @@ static_assert(kCamAz == 0.95f && kCamEl == 0.42f && kCamFit == 1.15f, "the point
 constexpr float kRotateRate = 0.35f;
 
 struct View {
+    View() = default;
+    View(const std::string& name, int32_t kind) : name(name), kind(kind) {}
+
+    void count_update(uint64_t sequence) { ++updates; seq = sequence; }
+
     std::string name;
     int32_t     kind = 0;
 
@@ -150,8 +156,7 @@ struct View {
     // updates that have not retired yet (polled, never waited on).
     bool               owns_v12 = false;
     std::vector<void*> pending;
-    float              vmin = 0.0f, vmax = 1.0f;
-    bool               have_range = false;    // last finite AUTO range
+    AutoRange          range;
     void*              tex_buf = nullptr;     // last native buffer
     const uint8_t*     tex_cpu = nullptr;     // its CPU view at data_offset (hover)
     // CPU payloads: a copy of the last one's bytes (the caller may free its own
@@ -310,6 +315,9 @@ struct CaliperLiveViewsState {
 };
 
 namespace caliper_live_views {
+
+// Publish a complete record. A replacement keeps its window and its place in the list.
+View& store_panel(CaliperCore* core, std::unique_ptr<View> panel);
 
 // live_views.cpp
 View* find(CaliperCore* core, const char* name);
