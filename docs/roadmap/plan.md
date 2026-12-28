@@ -692,6 +692,33 @@ Source Fault Text stays in `test_blueprint_page_layout.cpp` because the two file
 | Extreme Inputs | Vector Surface | `test_ui_vector_extremes.cpp` | Center |
 | Surface Flush | Vector Surface | `test_ui_vector_recovery.cpp` | Center |
 
+**`tests/commands/test_app_session.cpp`**
+
+<!-- by hand: Each group follows the subject that its cases prove. -->
+| Case Group | Component | Test File | Step |
+|---|---|---|---|
+| Frame Command Order | App Session | `test_session_jobs.cpp` | Center |
+| Stream Attach Intent | `stream_attach` | `src/app/shell/tests/test_stream_attach.cpp` | Follow |
+| Save Job Isolation | App Session | `test_session_jobs.cpp` | Center |
+| Workspace Adoption | App Session | `test_session_jobs.cpp` | Center |
+| Capture Barrier | App Session | `test_session_jobs.cpp` | Center |
+| Session End | App Session | `test_session_jobs.cpp` | Center |
+| Window Navigation | App Session | `test_session_navigation.cpp` | Center |
+| Stream Job Gate | App Session | `test_session_navigation.cpp` | Center |
+| Launch Publication | App Session | `test_session_navigation.cpp` | Center |
+| Host Command Binding | App Session | `test_session_navigation.cpp` | Center |
+| Activity Routing | App Session | `test_session_navigation.cpp` | Center |
+| Command Script Format | App Session | `test_session_navigation.cpp` | Center |
+| Approval Publication | App Session | `test_session_navigation.cpp` | Center |
+| Document Notifications | App Session | `test_session_documents.cpp` | Center |
+| Staged Documents | App Session | `test_session_documents.cpp` | Center |
+| Gateway Lifetime | App Session | `test_session_jobs.cpp` | Center |
+| Detach Authorization | App Session | `test_session_attached_runs.cpp` | Center |
+| Attached Run Approval | App Session | `test_session_attached_runs.cpp` | Center |
+| Run Bar Dispatch | App Session | `test_session_attached_runs.cpp` | Center |
+| Attached Intervention Commands | App Session | `test_session_attached_runs.cpp` | Center |
+| Permission State and Actions | App Session | `test_session_permissions.cpp` | Center |
+
 ##### Reads That Follow an Item
 
 A read describes one state of a file. Thus the full read of each input comes after the item in its row, and its result then becomes a component table. The file `blueprint_runtime.cpp` had a full read, but the read repeats because Frame Snapshot changes the file.
