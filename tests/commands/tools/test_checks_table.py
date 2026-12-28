@@ -5,6 +5,7 @@ import tempfile
 import unittest
 from collections import defaultdict
 from pathlib import Path
+from unittest.mock import patch
 
 from tools.ci import check_reach, checks_table, workflow_jobs
 
@@ -25,6 +26,20 @@ class StagesTests(unittest.TestCase):
 
 
 class SystemTableTests(unittest.TestCase):
+    def test_unittest_pipeline_uses_the_declared_git_pathspecs(self):
+        step = {"run": r"""
+set -o pipefail
+# git ls-files -z -- comment.py | xargs -0 -r python -m unittest -v
+sh -c '
+git ls-files -z -- nested.py | xargs -0 -r python -m unittest -v
+'
+git ls-files -z -- 'tests/test_*.py' ':!tests/test_special.py' \
+  | xargs -0 -r python -m unittest -v 2>&1 | tee results.log
+"""}
+        with patch.object(check_reach, "tracked", return_value=["tests/test_docs.py"]) as tracked:
+            self.assertEqual(list(checks_table.step_checks(step)), ["tests/test_docs.py"])
+        tracked.assert_called_once_with("tests/test_*.py", ":!tests/test_special.py")
+
     def test_action_name_keeps_the_condition_of_its_anonymous_step(self):
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder)

@@ -42,10 +42,10 @@ def workflows(root=Path("."), sources=None):
                     yield job, step.get("working-directory", "."), command(step)
 
 
-def cmake_commands(step):
-    """Read direct CMake invocations from YAML, outside quoted scripts and here documents."""
+def direct_commands(step, pattern):
+    """Read direct invocations from YAML, outside quoted scripts and here documents."""
     candidates = {i: line for i, line in enumerate(step.splitlines(), 1)
-                  if re.match(r"^(cmake|ctest|cpack)(?:\s|$)", line)}
+                  if re.match(pattern, line)}
     if not candidates:
         return
     # Split on unquoted newlines first. The lexer then points at the next line.
@@ -57,6 +57,10 @@ def cmake_commands(step):
             return
         if "\n" not in command and (line := candidates.get(commands.lineno - 1)):
             yield shlex.split(line, comments=True)
+
+
+def cmake_commands(step):
+    yield from direct_commands(step, r"(cmake|ctest|cpack)(?:\s|$)")
 
 
 def presets(config, steps):
@@ -205,6 +209,16 @@ def unit_cases(suite):
                         yield f"{path}::{name}.{item.name}"
 
 
+def unit_pathspecs(args):
+    """Git applies the same inclusion and exclusion patterns for both reports."""
+    if args[:4] == ["git", "ls-files", "-z", "--"] and "|" in args:
+        pipe = args.index("|")
+        runner = ["|", "xargs", "-0", "-r", "python", "-m", "unittest"]
+        if args[pipe:pipe + len(runner)] == runner:
+            return args[4:pipe]
+    return []
+
+
 def unit_selection(line):
     """Read the file selectors without a shell and the cases without an import."""
     command, _, args = line.partition(" -m unittest ")
@@ -214,14 +228,12 @@ def unit_selection(line):
                 yield arg
         return
 
-    files, _, runner = command.partition("|")
-    selector = shlex.split(files)
-    if (selector[:4] != ["git", "ls-files", "-z", "--"]
-            or shlex.split(runner) != ["xargs", "-0", "-r", "python"]):
+    patterns = unit_pathspecs(shlex.split(line, comments=True))
+    if not patterns:
         raise SystemExit(f"Unknown unittest selector: {line}")
-    cases = list(unit_cases(selector[4:]))
+    cases = list(unit_cases(patterns))
     if not cases:
-        raise SystemExit(f"No tests for {files}")
+        raise SystemExit(f"No tests for {line}")
     yield from cases
 
 

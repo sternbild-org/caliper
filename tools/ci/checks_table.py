@@ -91,9 +91,14 @@ def step_checks(step):
 
 
 def run_checks(step):
+    command = workflow_jobs.command(step)
     # A browser comparison can run native CTest fixtures before the browser cases.
-    if "-R" in step["run"]:
-        yield from named_ctests(workflow_jobs.command(step))
+    if "-R" in command:
+        yield from named_ctests(command)
+    # The table needs the selected file names. Only the Build collector reads individual cases.
+    for args in check_reach.direct_commands(command, r"git\s+ls-files\s"):
+        if patterns := check_reach.unit_pathspecs(args):
+            yield from check_reach.tracked(*patterns)
     # Several suites can select the same file with different projects or tags.
     args = direct_arguments(step)
     directory = Path(step.get("working-directory", "."))
