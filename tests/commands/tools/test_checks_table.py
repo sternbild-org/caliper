@@ -26,6 +26,27 @@ class StagesTests(unittest.TestCase):
 
 
 class SystemTableTests(unittest.TestCase):
+    def test_browser_pipeline_keeps_only_the_playwright_file_arguments(self):
+        step = {"run": r"""
+# npx playwright test test/comment.spec.ts
+sh -c '
+npx playwright test test/nested.spec.ts
+'
+FIXTURE="$out" DATA="$dir" \
+  npx playwright test --grep @long test/first.spec.ts test/second.spec.ts | tee log.spec.ts
+"""}
+        self.assertEqual(list(checks_table.step_checks(step)), [
+            "web/test/first.spec.ts", "web/test/second.spec.ts",
+        ])
+
+    def test_import_pipeline_keeps_the_ruff_selection_separate_from_the_step(self):
+        step = {"name": "Check Imports", "run": """
+python -m tools.boundaries.check python
+git diff --name-only -z HEAD -- '*.py' | xargs -0 -r ruff check --select I --
+# git diff -z | xargs -0 -r ruff check --select F --
+"""}
+        self.assertEqual(list(checks_table.step_checks(step)), ["ruff check --select I", "Check Imports"])
+
     def test_package_step_names_each_explicit_check(self):
         step = {"name": "Web tests", "run": """
 npm ci

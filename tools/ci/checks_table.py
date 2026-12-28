@@ -62,17 +62,16 @@ def named_ctests(command):
 def direct_checks(command, directory, named):
     """Keep literal file selections even when a workflow step groups several invocations."""
     invocation = (r'(?:python3?|"\$CALIPER_PYTHON"|"[^"]*/bin/python3?"|node|npm|'
-                  r'npx playwright test|sternbild-docs|mkdocs)\s')
+                  r'sternbild-docs|mkdocs)\s')
     tools = []
     for args in check_reach.direct_commands(command, invocation):
         if any(re.search(r"[;&|<>`]|\$\(", arg) for arg in args):
             continue
         if driver := check_reach.driver_path(args, directory):
             yield driver
-        elif args[:3] == ["npx", "playwright", "test"] or args[1:3] in (["-m", "unittest"], ["-m", "pytest"]):
-            suffix = ".spec.ts" if args[0] == "npx" else ".py"
+        elif args[1:3] in (["-m", "unittest"], ["-m", "pytest"]):
             for arg in args[3:]:
-                if arg.endswith(suffix) and not arg.startswith("-") and re.fullmatch(r"[\w./-]+", arg):
+                if not arg.startswith("-") and re.fullmatch(r"[\w./-]+\.py", arg):
                     yield (directory / arg).as_posix()
         elif args[1:3] == ["tools/ci/check_reach.py", "inventory"]:
             # A write refreshes the list. Only a comparison checks the saved profile.
@@ -113,9 +112,18 @@ def run_checks(step):
     if "-R" in command:
         yield from named_ctests(command)
     # The table needs the selected file names. Only the Build collector reads individual cases.
-    for args in check_reach.direct_commands(command, r"git\s+ls-files\s"):
+    for args in check_reach.direct_commands(command, r"git\s+(?:ls-files|diff)\s"):
         if patterns := check_reach.unit_pathspecs(args):
             yield from check_reach.tracked(*patterns)
+        elif args[:2] == ["git", "diff"] and "|" in args:
+            # The import check passes the added files to Ruff through xargs.
+            match args[args.index("|") + 1:]:
+                case ["xargs", "-0", "-r", "ruff", "check", "--select", rules, "--"]:
+                    yield f"ruff check --select {rules}"
+    for workspace, args in check_reach.browser_selections(command, step.get("working-directory")):
+        for arg in args:
+            if not arg.startswith("-") and re.fullmatch(r"[\w./-]+\.spec\.ts", arg):
+                yield (Path(workspace) / arg).as_posix()
     name = step.get("name")
     yield from direct_checks(command, Path(step.get("working-directory", ".")), name)
     if name:

@@ -26,6 +26,7 @@ else:
 JOBS = {"macos-release": "macos", "macos-long": "macos", "windows": "windows", "linux": "linux", "sender": "linux"}
 # This job has the native Python modules and the browser packages. Thus it collects the suites outside CTest.
 COLLECTOR = "macos-release"
+BROWSER_ROOTS = {"web": "web/test/", "sdk/js": "sdk/js/tests/"}
 
 
 def tracked(*patterns):
@@ -122,9 +123,30 @@ def browser_cases(workspace, args):
     return cases
 
 
+def browser_selections(script, directory=None):
+    """Share the direct Playwright selectors between case collection and the file table."""
+    # The parity steps supply fixture paths before npx and send the output to tee.
+    invocation = r"(?:\w+=\S+\s+)*(?:npx playwright test|npm run test:browser)\s"
+    for args in direct_commands(script, invocation):
+        while args and re.match(r"\w+=", args[0]):
+            args.pop(0)
+        if "|" in args:
+            args = args[:args.index("|")]
+        if any(re.search(r"[;&<>`]|\$\(", arg) for arg in args):
+            continue
+        match args:
+            case ["npx", "playwright", "test", *selection]:
+                # Native jobs launch Playwright in web with their own fixtures.
+                yield directory or "web", selection
+            case ["npm", "run", "test:browser", "--workspaces", "--", *selection]:
+                for workspace in BROWSER_ROOTS:
+                    yield workspace, selection
+            case ["npm", "run", "test:browser", "--workspace", workspace, "--", *selection]:
+                yield workspace, selection
+
+
 def browser_suites(steps):
     """Apply the workspace and tag selectors without running workflow commands."""
-    roots = {"web": "web/test/", "sdk/js": "sdk/js/tests/"}
     covered = defaultdict(set)
 
     def collect(workspace, args, jobs):
@@ -134,32 +156,20 @@ def browser_suites(steps):
             project, case = browser_entry(entry)
             if project and workspace == "web":
                 covered[f"web Playwright project {project}"].update(jobs)
-            covered[roots[workspace] + case].update(jobs)
+            covered[BROWSER_ROOTS[workspace] + case].update(jobs)
 
-    for workspace in roots:
+    for workspace in BROWSER_ROOTS:
         collect(workspace, [], ())
 
-    # The browser workflow selects both packages. The native jobs run Playwright directly in web with their own
-    # fixtures.
     for job, script in steps:
-        for line in script.splitlines():
-            if "npm run test:browser " not in line and "npx playwright test " not in line:
-                continue
-            command = line.split("|")[0]
-            if "npm run test:browser " in command:
-                flags, args = command.split("npm run test:browser ", 1)[1].split(" -- ", 1)
-                packages = list(roots) if flags == "--workspaces" else [flags.removeprefix("--workspace ")]
-            else:
-                packages = ["web"]
-                args = command.split("npx playwright test ", 1)[1]
-            selection = [arg for arg in shlex.split(args) if not arg.startswith(("--reporter=", "--output=", "--trace="))]
-            for workspace in packages:
-                collect(workspace, selection, [job])
+        for workspace, args in browser_selections(script):
+            selection = [arg for arg in args if not arg.startswith(("--reporter=", "--output=", "--trace="))]
+            collect(workspace, selection, [job])
 
     # A spec can import a suite from outside testDir. Its cases carry the
     # locations of their definitions. Ask Playwright which ones the spec owns.
     listed = {case.partition(":")[0] for case in covered}
-    for workspace, root in roots.items():
+    for workspace, root in BROWSER_ROOTS.items():
         for path in set(tracked(root + "*.spec.ts")) - listed:
             for entry in browser_cases(workspace, [Path(path).name]):
                 _, case = browser_entry(entry)
