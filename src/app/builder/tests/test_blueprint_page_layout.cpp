@@ -27,10 +27,8 @@
 #include <imgui_internal.h>
 
 #include <filesystem>
-#include <functional>
 #include <initializer_list>
 #include <string>
-#include <utility>
 #include <vector>
 
 // BlueprintPage::draw_bars() asks for the items that every page shares (normally from landing_screen.cpp).
@@ -243,28 +241,4 @@ TEST_CASE("status bar: a note of the app shows its title, and the tooltip holds 
     fixture.page.set_status_note({}, {});
     draw();
     CHECK_FALSE(fixture.page.item_rect("status:note", rect));
-}
-
-TEST_CASE("the save prompt offers Cancel as soon as the workspace check must wait") {
-    AppSession app;
-    AppSession::Options options;
-    options.workspace = blueprint_test::fresh_dir("save-wait");
-    AppSession::Hooks hooks;
-    std::function<void()> open;
-    hooks.run_job = [&](const auto&, auto work) { open = std::move(work); return std::string(); };
-    app.start(options, std::move(hooks));
-    app.ensure_open();
-
-    SavePrompt prompt;
-    bool closed = false;
-    CHECK(prompt.hold_close(app, [&] { closed = true; }));
-    CHECK(prompt.waiting_for_worker());
-    prompt.frame(app);
-    CHECK(prompt.waiting_for_worker());
-    CHECK(prompt.answer("cancel"));
-    open();
-    app.frame();
-    prompt.frame(app);
-    CHECK_FALSE(prompt.waiting());
-    CHECK_FALSE(closed);
 }

@@ -542,7 +542,7 @@ A row names one group of cases of a test input, the component that the group tes
 | Held Cursor Input | Blueprint Page | `test_blueprint_stroke_input.cpp` | Center |
 | Field Commit Order | Blueprint Page | `test_blueprint_field_commit.cpp` | Center |
 
-Source Fault Text and Close Cancellation stay in the input until the ImGui Backend and Save Prompt components have their tests.
+Source Fault Text stays in the input until the ImGui Backend has its own test file.
 
 ##### Reads That Follow an Item
 
