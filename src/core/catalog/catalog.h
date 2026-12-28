@@ -1,9 +1,8 @@
 #pragma once
-// The catalog: the providers that each origin implements, and Catalog, which
-// merges them (design/catalog.md).
+// Catalog merges the sources that each provider offers.
 //
 // A CatalogProvider lists, describes and samples the sources of one origin
-// (loader outputs, live views, feed channels, metrics, or an in-memory set for
+// (loader outputs, streams, feed channels, metrics, or an in-memory set for
 // tests). Catalog holds up to 32 providers, each with a unique name and a
 // priority, and asks them on every call; it keeps no cache. It checks every
 // entry a provider gives with the strict rules of catalog_entry.h and drops a
