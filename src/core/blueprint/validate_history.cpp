@@ -91,7 +91,7 @@ void validate_history(const AdditionsCheck& c) {
         for (std::size_t j = 0; j < src.transforms.size(); ++j) {
             const Transform& t = src.transforms[j];
             if (t.op != TransformOp::window) continue;
-            const std::string tp = index_path(path + ".transform", j);
+            const std::string tp = index_path(transform_path(path), j);
             if (j != 0) {
                 c.sink.error(caliper_codes::kBlueprintBadTransform, kWindowFirst, tp);
                 continue;
