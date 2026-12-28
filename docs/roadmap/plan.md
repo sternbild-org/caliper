@@ -198,7 +198,8 @@ Field Row, Sliders and Range, Area Layout and Table use Flow Layout, directly or
 | ImGui Pointer Input | `ui_imgui_pointer` (done) | None | Piece | Move |
 | Piece Context Scope | `ui_piece_context_scope` (done) | Saved ImGui, ImPlot and ImPlot3D bindings | Caller | Move |
 | Panel Loading Model | `ui_panel_loading` (done) | Panel progress, stage identity, first stage time and last frame | Frame | Owner First |
-| Panel Status View | `ui_panel_status` | None. The view returns status and widget records to the panel. | Frame | Owner First |
+| Panel Status View | `ui_panel_status` (done) | None. The view returns the status to the panel. | Frame | Owner First |
+| Foreign Review Card | `ui_foreign_review_card` | None. The card returns the approval and its widget record to the panel. | Frame | Owner First |
 | Browser Panel Control | `ui_browser_panel_control` | Last control rectangle and its display frame | Frame | Owner First |
 | Image Texture Pool | `ui_image_texture_pool` | Image records, texture pins, source leases, bank, byte count and retirement queue | Frame | Owner First |
 | Piece Body | `ui_piece_body` | Window loan, vertex spans, span start and byte count | Piece | Owner First |
