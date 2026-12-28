@@ -1,5 +1,3 @@
-// Dispatches instrument requests to the store and status services in Caliper App.
-// The server owns a worker for each lane. Each worker owns its data session.
 #include "runtime/instrument_process/service_proxy.h"
 #include "runtime/instrument_process/arrow_stream.h"
 #include "runtime/instrument_process/feed_proxy.h"
