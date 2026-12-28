@@ -694,7 +694,17 @@ if(CALIPER_WITH_BUILDER)
         CXX_STANDARD 17 CXX_STANDARD_REQUIRED ON POSITION_INDEPENDENT_CODE ON)
     target_link_libraries(libcaliper PUBLIC caliper_draw_host)
     if(BUILD_TESTS)
-        add_executable(caliper_gfx_draw_tests src/runtime/draw/tests/test_draw_runtime.cpp)
+        add_executable(caliper_gfx_draw_tests
+            src/runtime/draw/tests/test_draw_runtime.cpp
+            src/runtime/draw/tests/test_draw_passes.cpp
+            src/runtime/draw/tests/test_draw_programs.cpp
+            src/runtime/draw/tests/test_draw_completion.cpp
+            src/runtime/draw/tests/test_draw_selection.cpp
+            src/runtime/draw/tests/test_draw_text.cpp
+            src/runtime/draw/tests/test_draw_host.cpp
+            src/runtime/draw/tests/test_key_mask.cpp
+        )
+        target_include_directories(caliper_gfx_draw_tests PRIVATE ${CMAKE_SOURCE_DIR}/tests)
         target_link_libraries(caliper_gfx_draw_tests PRIVATE caliper_draw_host caliper_test_support)
         add_test(NAME caliper_gfx_draw_tests COMMAND caliper_gfx_draw_tests)
         set_tests_properties(caliper_gfx_draw_tests PROPERTIES LABELS "gfx" TIMEOUT 0)
