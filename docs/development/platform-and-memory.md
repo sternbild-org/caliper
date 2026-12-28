@@ -109,6 +109,10 @@ A CUDA kernel reads the tensor in place and writes an `RGBA8` image in memory of
 
 Each texture has at most two such images beside the texture of the graphics layer. When a frame drew the front image after its last write, the next update writes the other image and brings it to the front. The `ImTextureID` stays the same, and the draw replaces it with the descriptor of the front image. A CPU upload or an imported update brings the texture of the graphics layer to the front again.
 
+### Graph Captures of the Model
+
+`torch.cuda.graph` captures in the CUDA mode global by default. In this mode, CUDA refuses each call of another thread that it counts as unsafe, and the capture of the model is then invalid. Each import and each release of a shared object is such a call, and so is the load of the kernels. The CUDA side sets its thread to the mode relaxed for these calls and then restores the mode of the thread. The other calls of an update do not end a capture on another stream. The Windows adapter does not set this mode.
+
 ### Event Order
 
 Each texture has one timeline semaphore, and the renderer has one for its frames. An update adds these steps to the stream of the producer, and the frame thread waits for none of them:
