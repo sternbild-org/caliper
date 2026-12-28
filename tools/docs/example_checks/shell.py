@@ -166,7 +166,7 @@ def validate(fence, root):
     body = re.sub(r"<[A-Za-z][\w .-]*>", "placeholder", fence.body)
     if fence.language in {"sh", "bash"}:
         # Read syntax only. Do not inherit startup files such as BASH_ENV.
-        result = subprocess.run([fence.language, "-n"], env={}, input=body + "\n",
+        result = subprocess.run([fence.language, "-n"], check=False, env={}, input=body + "\n",
                                 text=True, capture_output=True)
         if result.returncode:
             raise ValueError(result.stderr.strip())
