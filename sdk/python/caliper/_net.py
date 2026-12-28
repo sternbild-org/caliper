@@ -1246,7 +1246,8 @@ class _Producer:
 
     # -- the pump -----------------------------------------------------------------
     def pump_once(self) -> bool:
-        """Publish what completed. Returns True while work is still in flight."""
+        """Publish what completed. Returns True while work is still in flight. The pump thread runs it."""
+        _device.permit_captures()
         ring = self.ring
         if ring.views_version != self.views_version:
             with ring.lock:

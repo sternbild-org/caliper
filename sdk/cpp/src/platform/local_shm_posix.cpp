@@ -247,6 +247,10 @@ struct LocalShmClient::Impl {
     }
 };
 
+void LocalShmClient::permit_captures(Device device) {
+    if (auto* adapter = caliper::device::find(static_cast<CaliperDeviceKind>(device.type))) adapter->permit_captures();
+}
+
 bool LocalShmClient::stream_ready(Device device) const {
     std::lock_guard<std::mutex> lock(impl_->mu);
     return impl_->stream_ready(device);
@@ -271,7 +275,11 @@ StreamTicket LocalShmClient::reserve(const std::string& name, const StreamPlan& 
     ring.pending.emplace_back();
     try {
         if (!ring.listed) impl_->busy.push_back(v->ring);
-        if (!impl_->worker.joinable()) impl_->worker = std::thread([impl = impl_.get()] { impl->complete(); });
+        if (!impl_->worker.joinable())
+            impl_->worker = std::thread([impl = impl_.get(), device] {
+                permit_captures(device);
+                impl->complete();
+            });
     } catch (...) {
         ring.pending.pop_back();
         if (!ring.listed && !impl_->busy.empty() && impl_->busy.back() == v->ring) impl_->busy.pop_back();
