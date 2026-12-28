@@ -29,3 +29,4 @@ Node runs the same file and resolves the package entry point. The script removes
 Use `node tools/package/check-js.mjs --browser` to include the browser check.
 This check uses the Chromium headless shell from the [browser tests](testing.md#views-suite).
 It loads the installed module into a page and checks both element registrations.
+The `views` job in `.github/workflows/web.yml` runs this command after the workspace tests.
