@@ -152,7 +152,7 @@ The `macos-debug` job builds the full `debug` preset because the default Arrow c
 
 The `macos-long` job runs the CTest entries with the label `long` and the browser cases with the tag `@long`. It has the configure step and the release build of `macos-release`. Thus it reads the same compiler archive, and it saves none. One CTest step runs the entries with `-L '^long$'`. The pixel comparison step then runs `caliper_draw_parity_dashboard_app` and `caliper_ui_parity_app`, because the browser cases read their output. Two more steps run the browser cases that need only the module. The first step uses SwiftShader, and the second step uses the GPU of the machine.
 
-Each Playwright command fails if no case ran successfully (`web/check-results.mjs`). The job `views` runs the cases without the tag, and both of its projects have such cases. Each command of `macos-long` names files with a tagged case, and earlier steps of the same job supply the inputs of that case. Thus no command has a selection in which each case skips.
+Each Playwright command fails if no case ran successfully (`web/check-results.mjs`). The job `views` runs cases without the tag in each of its three projects. Each command of `macos-long` names files with a tagged case, and earlier steps of the same job supply the inputs of that case. Thus no command has a selection in which each case skips.
 
 The required check `macos` runs no build. It reads the results of `macos-release`, `macos-debug`, `macos-long` and `macos-package`, and it passes if the four jobs pass. It also passes if the scope job excludes the change and the four jobs skip. A canceled run gives no result.
 
@@ -393,11 +393,13 @@ The module check requires a draw, a snapshot update and a pixel comparison for e
 
 The browser job checks the types and runs the Node tests of Caliper JS and Caliper Web separately.
 
-These checks also cover independent mounts and access from another origin. The Playwright tests run in two steps on a hosted macOS runner without a GPU.
+These checks also cover independent mounts and access from another origin. The Playwright tests run in three steps on a hosted macOS runner without a GPU.
 
 The first step runs the `swiftshader` project on the SwiftShader WebGPU software adapter, one test at a time. It excludes the `codec`, `controls` and `e2e` specifications in CI. The other specifications cover WebAssembly views, renderer selection, fallback, 3-D points, colormap shaders, linked selection and pixel readback.
 
-The second step runs the `canvas2d` project with WebGPU off and two workers. It includes the protocol tests. The job also checks the committed bundles and runs the Python asset and WebAssembly script tests.
+The second step runs the seek and clip cases in the `audio` project. These cases wait for changes to the player or the cursor. The other audio cases require a minimum frame count.
+
+The third step runs the `canvas2d` project with WebGPU off and two workers. It includes the protocol tests. The job also checks the committed bundles and runs the Python asset and WebAssembly script tests.
 
 `tests/support/browser/playwright.ts` applies this split when `CI` is set. Outside CI the SwiftShader exclusions do not apply. The `webgpu` project uses the local GPU. The `macos-long` job selects it for the WebAssembly memory test and the fixed heatmaps. The `audio` project selects only the audio specification. Failed runs upload Playwright HTML reports, screenshots, and traces in `browser-views-report`.
 
@@ -464,7 +466,7 @@ The archives `tsan-blueprint` of an older job have no reader. A restore takes on
 
 **Cost in the merge queue.** On a miss, the producer packs and uploads the objects after its last compile. Later tests in that job wait for the transfer. The debug measurement above gives an estimate of one set of objects before compression. The local cache limit includes space for restored objects. To measure the cost, compare the full duration of the same job and its pack and upload times across runs.
 
-**Size and eviction.** Before a save, `save-compiler-cache` removes each object that the job did not use. Without this step, each archive keeps the objects of old commits until it reaches the limit. The step prints the count and the size of the objects that stay. The repository can keep 20 GB of caches. GitHub evicts the entries with the oldest use when the caches exceed this limit.
+**Size and eviction.** Before a save, `save-compiler-cache` removes each object that the job did not use. Without this step, each archive keeps the objects of old commits until it reaches the limit. The step prints the count and the size of the objects that stay. The repository can keep 40 GB of caches (the cache limit of the repository settings on 28 December 2026). GitHub evicts the entries with the oldest use when the caches exceed this limit.
 
 **Cache invalidation causes:**
 
