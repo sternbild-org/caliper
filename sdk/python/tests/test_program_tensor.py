@@ -77,7 +77,6 @@ def test_a_tensor_program_publishes_its_array_and_reads_new_params_at_the_next_p
 
 
 def test_finish_preserves_a_parameter_bound_programs_step_value(run, monkeypatch):
-    import threading
     import types
 
     net, opt, _, shown = run
@@ -88,37 +87,28 @@ def test_finish_preserves_a_parameter_bound_programs_step_value(run, monkeypatch
     before = before.clone()
     P.set_params("t", {"scale": -1.0})
 
-    called = threading.Event()
+    finished = types.SimpleNamespace(stopping=False)
     service = P.PausedPrograms.service
     def serviced(*args, **kwargs):
         try:
             return service(*args, **kwargs)
         finally:
-            called.set()
+            finished.stopping = True              # one service, then the wait ends
     monkeypatch.setattr(P.PausedPrograms, "service", serviced)
-    finished = types.SimpleNamespace(stopping=False)
     ctl = caliper._CTL
     ctl.n = 0
     monkeypatch.setattr(ctl, "can_run_paused", lambda: True)
     monkeypatch.setattr(ctl, "wait_paused_fence", lambda fence: True)
-    thread = threading.Thread(target=ctl._wait, kwargs={"finished_run": finished})
-    try:
-        thread.start()
-        called.wait()
-        assert P.status()[0]["runs"] == 1
-        assert len(shown) == 1
-        torch.testing.assert_close(shown[-1][1], before)
-    finally:
-        finished.stopping = True
-        with ctl.lock:
-            ctl.cond.notify_all()
-        thread.join()
+    ctl._wait(finished_run=finished)              # on the model thread, as caliper.finish()
+    assert finished.stopping
+    assert P.status()[0]["runs"] == 1
+    assert len(shown) == 1
+    torch.testing.assert_close(shown[-1][1], before)
 
 
 def test_finish_runs_the_held_steps_programs_before_the_finished_state(run, monkeypatch):
     """Rule G2: a program that did not run at the run's last step takes its pass there before the
     run announces its finished state, so that the finished state follows the program's output."""
-    import threading
     import types
     from caliper import _controls
 
@@ -129,31 +119,22 @@ def test_finish_runs_the_held_steps_programs_before_the_finished_state(run, monk
     ctl = caliper._CTL
     ctl.n = 5                                     # the last step, at which the program did not run
     announced = []
-    published_finish = threading.Event()
+    finished = types.SimpleNamespace(stopping=False)
 
     def publish(after_data=False):
         state = ctl._run_obj()["state"]
         announced.append((state, len(shown)))
         if state == _controls.RUN_FINISHED:
-            published_finish.set()
+            finished.stopping = True              # the announcement ends the wait
 
     monkeypatch.setattr(ctl, "_publish", publish)
     monkeypatch.setattr(ctl, "can_run_paused", lambda: True)
     monkeypatch.setattr(ctl, "wait_paused_fence", lambda fence: True)
-    finished = types.SimpleNamespace(stopping=False)
-    thread = threading.Thread(target=ctl._wait, kwargs={"finished_run": finished})
     published = len(shown)
-    try:
-        thread.start()
-        published_finish.wait()
-        first = next(n for s, n in announced if s == _controls.RUN_FINISHED)
-        assert first == published + 1              # the held step's output came first
-        assert P.status()[0]["runs"] == ran + 1
-    finally:
-        finished.stopping = True
-        with ctl.lock:
-            ctl.cond.notify_all()
-        thread.join()
+    ctl._wait(finished_run=finished)              # on the model thread, as caliper.finish()
+    first = next(n for s, n in announced if s == _controls.RUN_FINISHED)
+    assert first == published + 1                 # the held step's output came first
+    assert P.status()[0]["runs"] == ran + 1
 
 
 @pytest.fixture
@@ -320,10 +301,9 @@ def test_a_program_that_raises_at_every_try_does_not_hold_the_pause(held_state_a
 
 
 def _finish_announcements(run, monkeypatch, before=None):
-    """The wait of a finish on a thread, with a program that did not run at the last step 5: the
+    """The wait of a finish, with a program that did not run at the last step 5: the
     outputs published before, the outputs published when the finished state was first announced,
     the program's new runs and the tries of the held step's programs before the announcement."""
-    import threading
     import types
     from caliper import _controls, _programs_step
 
@@ -338,33 +318,24 @@ def _finish_announcements(run, monkeypatch, before=None):
     service = _programs_step.PausedPrograms.service
     monkeypatch.setattr(_programs_step.PausedPrograms, "service",
                         lambda self, controls: (tries.append(1), service(self, controls)))
-    published_finish = threading.Event()
+    finished = types.SimpleNamespace(stopping=False)
 
     def publish(after_data=False):
         state = ctl._run_obj()["state"]
         announced.append((state, len(shown), len(tries)))
         if state == _controls.RUN_FINISHED:
-            published_finish.set()
+            finished.stopping = True              # the announcement ends the wait
 
     monkeypatch.setattr(ctl, "_publish", publish)
     monkeypatch.setattr(ctl, "can_run_paused", lambda: True)
     if before is not None:
         before()
-    finished = types.SimpleNamespace(stopping=False)
     with ctl.lock:
         ctl.state = _controls.RUN_FINISHED
-    thread = threading.Thread(target=ctl._wait, kwargs={"finished_run": finished})
     published = len(shown)
-    try:
-        thread.start()
-        published_finish.wait()
-        _, first, before_announce = next(a for a in announced if a[0] == _controls.RUN_FINISHED)
-        return published, first, P.status()[0]["runs"] - ran, before_announce
-    finally:
-        finished.stopping = True
-        with ctl.lock:
-            ctl.cond.notify_all()
-        thread.join()
+    ctl._wait(finished_run=finished)              # on the model thread, as caliper.finish()
+    _, first, before_announce = next(a for a in announced if a[0] == _controls.RUN_FINISHED)
+    return published, first, P.status()[0]["runs"] - ran, before_announce
 
 
 def test_a_finish_with_a_program_whose_input_waits_announces(run, monkeypatch):
