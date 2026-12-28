@@ -141,8 +141,7 @@ struct PointsPress {
     }
 };
 
-// First placement, tiled with the v1.2 views' cursor (core->tile_*): the same
-// wrap rules as place_view in embed_views.cpp, for a content area `content`.
+// The first placement uses the same cursor as the tensor windows.
 void place(CaliperCore* core, View& v, ImVec2 content) {
     const float lw = (float)core->canvas_w / core->scale;
     const float lh = (float)core->canvas_h / core->scale;
@@ -152,23 +151,11 @@ void place(CaliperCore* core, View& v, ImVec2 content) {
                            ImGui::GetFrameHeightWithSpacing();
     const float ww = std::max(200.0f, std::min(content.x + chrome_w, lw * 0.9f));
     const float wh = std::max(120.0f, std::min(content.y + chrome_h, lh * 0.9f));
-    const float gap = 8.0f;
-    if (core->tile_x > gap && core->tile_x + ww > lw) {
-        core->tile_x = gap;
-        core->tile_y += core->tile_row_h + gap;
-        core->tile_row_h = 0.0f;
-    }
-    if (core->tile_y > gap && core->tile_y + wh > lh) {
-        core->tile_x = gap;
-        core->tile_y = gap;
-        core->tile_row_h = 0.0f;
-    }
-    v.pos_x = core->area_x + core->tile_x;   // a hosted core tiles into the host's work area
-    v.pos_y = core->area_y + core->tile_y;
+    const ImVec2 position = core->tiles.next(*core, ww, wh);
+    v.pos_x = position.x;
+    v.pos_y = position.y;
     v.size_x = ww;
     v.size_y = wh;
-    core->tile_x += ww + gap;
-    core->tile_row_h = std::max(core->tile_row_h, wh);
     v.placed = true;
 }
 
