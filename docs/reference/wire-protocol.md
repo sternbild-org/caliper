@@ -456,7 +456,7 @@ Caliper JS checks the same BYE and close pairs as the native viewer. A protocol 
 
 The table pairs each Caliper Net close code with its [header](#header-listing) name because both peers must use the same value. RFC 6455 section 7.4.1 defines codes 1002 and 1008, which have no Caliper Net name. A fatal ERROR can precede a close without BYE. If a peer already started an error close, shutdown preserves that code.
 
-<!-- by hand: RFC 6455 and sdk/c/include/caliper/live_net.h define the codes. The close paths in _net.py, net_sender.cpp, hub.cpp, ws.cpp and live_net_source.mm determine the reason and response for each event. -->
+<!-- by hand: RFC 6455 and sdk/c/include/caliper/live_net.h define the codes. The close paths in _net.py, net_sender.cpp, hub.cpp, ws_connection.cpp and live_net_source.mm determine the reason and response for each event. -->
 | Event | Owner | BYE Reason | Close Code | Native Viewer Response |
 |---|---|---|---|---|
 | Orderly close or interpreter exit | Producer | `normal` | 1000 `CALIPER_NET_CLOSE_NORMAL` | Keeps the last frames. Does not reconnect. |

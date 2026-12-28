@@ -1323,7 +1323,7 @@ TEST_CASE("runner: a fork starts when its parent exits in the pass of its checkp
     // socket, whose system answers with the reset; a later write fails once
     // the runner's socket took it. The reply is still unread, so the runner
     // starts the fork only if it reads what is left after its write failed
-    // (src/protocol/net/ws.cpp).
+    // (src/protocol/net/ws_connection.cpp).
     {
         const std::string link = read_file(link_file_of(t.w.ws, "base").string());
         const std::size_t colon = link.find("127.0.0.1:");

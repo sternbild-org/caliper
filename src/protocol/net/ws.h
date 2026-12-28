@@ -215,7 +215,7 @@ struct Event {
     size_t unsent_bytes = 0;
 };
 
-class Conn;   // ws.cpp
+class Conn;   // ws_connection.h
 class Waker;  // ws_poll.h
 
 // The server side: listens, accepts many connections, answers HTTP requests,
