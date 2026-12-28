@@ -96,6 +96,22 @@ class ModuleMapReader(unittest.TestCase):
              "`sdk/js/client/view.ts`, `sdk/js/tests/view.node.ts`, `sdk/js/tests/view.spec.ts`", ""),
         ])
 
+    def test_shared_test_folder_keeps_unmatched_and_ambiguous_tests(self):
+        self.write("sdk/js/view.ts", "// Draw the view.")
+        self.write("sdk/js/client/view.ts", "// Draw the client view.")
+        self.write("sdk/js/client/data.ts", "// Read the data.")
+        self.write("sdk/js/tests/data.node.ts", "")
+        self.write("sdk/js/tests/view.spec.ts", "// Check both views.")
+        self.write("sdk/js/tests/start.node.ts", "// Check startup.")
+        self.assertEqual(module_map.read("sdk/js", self.root).sources, [Path("sdk/js/view.ts")])
+        self.assertEqual(module_map.read("sdk/js/client", self.root).sources, [
+            Path("sdk/js/client/data.ts"), Path("sdk/js/tests/data.node.ts"), Path("sdk/js/client/view.ts"),
+        ])
+        self.assertEqual(module_map.read("sdk/js/tests", self.root).rows, [
+            ("start.node", "Check startup.", "`sdk/js/tests/start.node.ts`", ""),
+            ("view.spec", "Check both views.", "`sdk/js/tests/view.spec.ts`", ""),
+        ])
+
     def test_header_without_a_purpose_cannot_borrow_one(self):
         self.write("src/core/example/item.cpp", "// Source sentence.\n")
         for text in ("#include <array>\n// Type comment.\n", "// Fragment\nint i; // Variable.\n"):

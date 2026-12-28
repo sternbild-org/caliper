@@ -3,6 +3,7 @@
 import ast
 import re
 from collections import Counter, defaultdict
+from collections.abc import Collection
 from pathlib import Path
 
 from tools.boundaries import check_layout, git_base
@@ -25,11 +26,6 @@ def module_files(module: Path, root: Path):
             continue
         if module == Path("src/compute/device") and any(folder in file.parents for folder in check_layout.ADAPTERS):
             continue
-        # The JS subfolders and the Python packages have tables of their own.
-        if module == Path("sdk/js") and file.parent != module:
-            continue
-        if module == Path("sdk/python/caliper") and file.parts[3] in {"agent", "interp", "_web"}:
-            continue
         yield file
 
 
@@ -37,7 +33,7 @@ def is_test(file: Path) -> bool:
     return "tests" in file.parts or "test" in file.parts
 
 
-def component(file: Path, stems: set[str]) -> str:
+def component(file: Path, stems: Collection[str]) -> str:
     """Use the root names in Platform Files and Test Files. Keep an unmatched test intact."""
     name = file.stem
     if file.name.endswith((".d.luau", ".d.ts")):
@@ -61,8 +57,7 @@ def component(file: Path, stems: set[str]) -> str:
     return file.stem
 
 
-def components(module: Path, root: Path):
-    files = list(module_files(module, root))
+def group_files(files: list[Path]):
     stems = {file.stem for file in files}
     # Some operations have only OS implementations. A lone suffix has no
     # matching file and stays part of the name.
@@ -75,15 +70,47 @@ def components(module: Path, root: Path):
     groups = defaultdict(list)
     for file in files:
         groups[component(file, stems)].append(file)
+    return groups
 
-    # Test Structure places these tests at the package root, beside the source folders.
-    package = module.parts[:2]
-    if package in {("sdk", "python"), ("sdk", "js"), ("web", "src")} and not is_test(module):
-        tests = Path("web/test") if package == ("web", "src") else Path(*package, "tests")
-        for file in module_files(tests, root):
-            key = component(file, stems)
-            if key in groups and file not in groups[key]:
-                groups[key].append(file)
+
+def package_groups(module: Path, tests: Path, root: Path):
+    """A name in a shared test folder identifies a component only if it has one match."""
+    folders = defaultdict(list)
+    for file in module_files(tests.parent, root):
+        if tests in file.parents:
+            folders[tests].append(file)
+            continue
+        # Module Map names the source folders of each package. The WebAssembly
+        # project has its own tests and _web holds copies of the browser bundles.
+        if file.parts[0] == "web" and file.parts[1] != "src":
+            continue
+        folder = Path(*file.parent.parts[:3])
+        if folder == Path("sdk/python/caliper"):
+            if file.parts[3] == "_web":
+                continue
+            if file.parts[3] in {"agent", "interp"}:
+                folder /= file.parts[3]
+        folders[folder].append(file)
+
+    shared = folders.pop(tests, [])
+    sources = {folder: group_files(files) for folder, files in folders.items()}
+    standalone = []
+    for file in shared:
+        matches = [groups[key] for groups in sources.values() if (key := component(file, groups)) in groups]
+        if len(matches) == 1:
+            matches[0].append(file)
+        else:
+            standalone.append(file)
+    return group_files(standalone) if module == tests else sources.get(module, {})
+
+
+def components(module: Path, root: Path):
+    if module.parts[:2] in {("sdk", "python"), ("sdk", "js")}:
+        groups = package_groups(module, Path(*module.parts[:2], "tests"), root)
+    elif module.parts[:2] in {("web", "src"), ("web", "test")}:
+        groups = package_groups(module, Path("web/test"), root)
+    else:
+        groups = group_files(list(module_files(module, root)))
     for key, members in sorted(groups.items()):
         # The shared header supplies the contract even if an implementation sorts first.
         members.sort(key=lambda f: (is_test(f), f.suffix not in CPP_HEADERS, f.stem != key, f))
