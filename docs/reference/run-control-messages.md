@@ -164,7 +164,7 @@ CONTROL has no section.
 | Key | Type | Meaning |
 |---|---|---|
 | `request_id` | integer (uint32) | Chosen by the viewer, echoed by CONTROL_REPLY |
-| `op` | string | `pause`, `resume`, `step`, `set`, `run` or `intervene` |
+| `op` | string | `pause`, `resume`, `step`, `set`, `run`, `intervene` or `interpret` |
 | `name` | string | `set`: the name of the parameter. `run`: the name of the action. Matched exactly, byte for byte |
 | `value` | number, boolean or string | `set` only: the new value |
 | `count` | integer (uint32), optional | `step` only: how many steps the loop runs before it pauses, at least 1. Default 1 |

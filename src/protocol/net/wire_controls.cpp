@@ -571,7 +571,7 @@ Control decode_control(const Frame& f) {
     const Json& m = f.meta;
     Control c;
     c.request_id = u32(req(m, "request_id", is_u32, "a uint32"));
-    c.op = req(m, "op", is_op, "pause, resume, step, set, run or intervene").as_string();
+    c.op = req(m, "op", is_op, "pause, resume, step, set, run, intervene or interpret").as_string();
     const Json* name = opt(m, "name", is_name, "a parameter or action name");
     const bool is_named = c.op == CALIPER_NET_OP_SET || c.op == CALIPER_NET_OP_RUN;
     if (is_named && !name) bad("'" + c.op + "' needs 'name'");
@@ -621,7 +621,7 @@ ControlReply decode_control_reply(const Frame& f) {
     if ((err == nullptr) == (r.status == CALIPER_NET_STATUS_ERROR))
         bad("a control_reply carries 'error' exactly when its status is 'error'");
     if (r.status == CALIPER_NET_STATUS_QUEUED && r.op != CALIPER_NET_OP_RUN && r.op != CALIPER_NET_OP_INTERPRET)
-        bad("only 'run' is queued");
+        bad("only 'run' or 'interpret' is queued");
     r.request_id = u32(req(m, "request_id", is_u32, "a uint32"));
     if (const Json* v = opt(m, "name", is_name, "a parameter or action name")) r.name = v->as_string();
     if (const Json* v = opt(m, "value", is_set_value, "a number, a boolean or a choice")) r.value = *v;

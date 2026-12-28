@@ -325,7 +325,7 @@ struct Controls {   // the run state, parameters and actions of a script
     Json interventions;                    // 3.2 draft: {"points", "active"} as given; null when absent
     std::optional<bool> control;           // capability session_control: false while the session refuses control
 };
-struct Control {    // pause, resume, step, set, run, intervene (3.2 draft)
+struct Control {    // pause, resume, step, set, run, intervene (3.2 draft), interpret (capability interpretation)
     static constexpr uint16_t kType = CALIPER_NET_MSG_CONTROL;
     uint32_t request_id = 0;
     std::string op;
