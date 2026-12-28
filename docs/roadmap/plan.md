@@ -740,6 +740,37 @@ Source Fault Text stays in `test_blueprint_page_layout.cpp` because the two file
 | Shape Changes | Caliper C++ Sender | `test_sending_data_views_posix.cpp` | Center |
 | Step Reports | Caliper C++ Sender | `test_sending_posix.cpp` | Center |
 
+**`sdk/python/tests/test_net.py`**
+
+<!-- by hand: The cases and their shared fixtures determine the subject of each file. -->
+| Case Group | Component | Test File | Step |
+|---|---|---|---|
+| CUDA Graph Capture | Caliper Net | `test_net.py` | Center |
+| Snapshot Admission | Caliper Net | `test_net_snapshots.py` | Center |
+| Server Lifetime | Caliper Net | `test_net.py` | Center |
+| Stream Discovery | Caliper Net | `test_net.py` | Center |
+| HTTP Admission | Caliper Net | `test_net.py` | Center |
+| Session Handshake | Caliper Net | `test_net.py` | Center |
+| Static Assets | Caliper Net | `test_net.py` | Center |
+| Tensor Payloads | Caliper Net | `test_net_snapshots.py` | Center |
+| Series Publication | Caliper Net | `test_net_series.py` | Center |
+| CUDA Series Copy | `_net_ring` | `test_net_ring.py` | Follow |
+| Subscription Lifecycle | Caliper Net | `test_net_snapshots.py` | Center |
+| Snapshot Backpressure | Caliper Net | `test_net_backpressure.py` | Center |
+| Viewer Events | Caliper Net | `test_net_events.py` | Center |
+| Event Worker Exit | Caliper Net | `test_net_events.py` | Center |
+| Interpreter Stream End | Caliper Net | `test_net.py` | Center |
+| Queued Shutdown | Caliper Net | `test_net_close.py` | Center |
+| Control Flood | Caliper Net | `test_net.py` | Center |
+| Upstream Connection | Caliper Net | `test_net.py` | Center |
+| Hub And Local Listener | Caliper Net | `test_net.py` | Center |
+| Tick Cadence | Caliper Net | `test_net_cadence.py` | Center |
+| Close Records | Caliper Net | `test_net_close.py` | Center |
+| State Coalescing | Caliper Net | `test_net.py` | Center |
+| Frame Limits | Caliper Net | `test_net_frame_limits.py` | Center |
+| Token Redaction | Caliper Net | `test_net.py` | Center |
+| Python Pump Accounting | Caliper Net | `test_net.py` | Center |
+
 **`src/app/alive/tests/test_alive.cpp`**
 
 <!-- by hand: Each group follows the subject that its cases prove. -->
