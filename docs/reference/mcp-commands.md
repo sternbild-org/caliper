@@ -4122,7 +4122,7 @@ The reply supplies the result directly.
 | `$.events[*].index` | Optional | integer or list of integer | Batch index or tensor indices from the item map. A missing coordinate has the sentinel -1. |
 | `$.events[*].item` | Optional | integer, minimum `0` | pick of a piece's item: the element index in the item map's resource. |
 | `$.events[*].row_id` | Optional | integer or null | pick: the item's row in the script's source tensor, or null when the scene does not say. |
-| `$.events[*].position` | Optional | list of number, minItems `3`, maxItems `3` or null | pick: the point hit, in scene coordinates, or null without depth. |
+| `$.events[*].position` | Optional | list of number, minItems `2`, maxItems `3` or null | pick: the point hit. A scene gives x, y and z in scene coordinates, or null without depth. An annotation of a plot gives x and y in plot coordinates. |
 | `$.events[*].pixel` | Optional | list of integer, minItems `2`, maxItems `2` | pick on an image: the pixel, x then y. |
 | `$.events[*].truncated` | Optional | boolean | True if the selection exceeded the item limit. |
 | `$.events[*].fields` | Optional | any value | Pick fields or item map values by name. |

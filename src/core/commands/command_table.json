@@ -16329,14 +16329,14 @@
                         "type": "number"
                       },
                       "maxItems": 3,
-                      "minItems": 3,
+                      "minItems": 2,
                       "type": "array"
                     },
                     {
                       "type": "null"
                     }
                   ],
-                  "description": "pick: the point hit, in scene coordinates, or null without depth."
+                  "description": "pick: the point hit. A scene gives x, y and z in scene coordinates, or null without depth. An annotation of a plot gives x and y in plot coordinates."
                 },
                 "previous": {
                   "description": "state: the value before the change."
