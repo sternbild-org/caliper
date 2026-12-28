@@ -58,6 +58,8 @@ std::string index_path(const std::string& base, std::size_t index);
 
 // ---- diagnostics ----------------------------------------------------------
 
+inline constexpr char kInvalidBinding[] = " is not a binding; a binding is <source> or <source>.<column>.";
+
 class Sink {
 public:
     explicit Sink(std::vector<Diagnostic>& out) : out_(out) {}
