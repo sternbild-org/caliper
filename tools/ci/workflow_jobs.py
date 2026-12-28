@@ -18,10 +18,13 @@ def declarations(root, sources=None):
         for step in steps:
             if step.get("if") == "false":
                 continue
-            yield step
             action = step.get("uses", "")
-            if action.startswith("./.github/actions/"):
-                yield from expand(load(root / action / "action.yml")["runs"]["steps"])
+            if not action.startswith("./.github/actions/"):
+                yield step
+                continue
+            declaration = load(root / action / "action.yml")
+            yield {**step, "action": declaration}
+            yield from expand(declaration["runs"]["steps"])
 
     for path in sorted((root / ".github/workflows").glob("*.y*ml")):
         data = load(path)

@@ -47,9 +47,18 @@ def runners(job):
 
 
 def step_checks(step):
-    """Use declared suite and step names. Only a direct invocation can name an anonymous check."""
+    """Use declared suite, action and step names, then direct invocations."""
     if "suites" in step.get("with", {}):
         yield from step["with"]["suites"].split()
+        return
+    if action := step.get("action"):
+        # A composite can declare one test in its metadata and leave the shell step unnamed.
+        # Use the call site for its runner condition. Setup actions also mention test tools.
+        steps = action["runs"]["steps"]
+        if (len(steps) == 1 and "run" in steps[0] and "name" not in steps[0]
+                and steps[0].get("if") != "false" and not any(step_checks(steps[0]))
+                and re.search(r"(?:^|\band )(?:check|test|verify|validate)\b", action.get("description", ""), re.I)):
+            yield action["name"]
         return
     if "run" not in step:
         return

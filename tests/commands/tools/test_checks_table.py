@@ -24,6 +24,42 @@ class StagesTests(unittest.TestCase):
 
 
 class SystemTableTests(unittest.TestCase):
+    def test_single_anonymous_check_takes_its_action_name_and_callers_condition(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            workflows = root / ".github/workflows"
+            workflows.mkdir(parents=True)
+            (workflows / "build.yml").write_text("""
+name: Build
+on: push
+jobs:
+  probe:
+    strategy:
+      matrix:
+        os: [macos-15, ubuntu-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: ./.github/actions/setup
+      - uses: ./.github/actions/probe
+        if: runner.os == 'macOS'
+""")
+            for action, purpose in [("setup", "Install the test tools."), ("probe", "Build and test a starter.")]:
+                path = root / ".github/actions" / action
+                path.mkdir(parents=True)
+                (path / "action.yml").write_text(f"""
+name: {action.title()}
+description: {purpose}
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      run: ./driver
+""")
+            jobs = list(workflow_jobs.declarations(root))
+        rows = {"Probe": {"macOS": set()}}
+        checks_table.selections(jobs, rows)
+        self.assertEqual(rows, {"Probe": {"macOS": {"Build / probe"}}})
+
     def test_only_direct_commands_select_presets_and_ctest_labels(self):
         step = """sh -c '
 cmake --preset nested
