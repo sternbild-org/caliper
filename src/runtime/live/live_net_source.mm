@@ -143,6 +143,62 @@ struct Outgoing {
     Json body;                 // Event: detail; ViewRequest: the data view
 };
 
+// The network thread assembles split messages for one view.
+// The source mutex guards the queue and stop state on both threads.
+class NetSceneInbox {
+public:
+    using Message = std::variant<caliper_net::wire::SceneUpdate, caliper_net::wire::SceneClear,
+                                 caliper_net::wire::SceneTransforms, caliper_net::wire::SceneClasses>;
+
+    static void receive(ScenePieceInbox& resources, const caliper_net::wire::WholeResource& whole);
+    caliper_net::wire::SplitUpdates::Result add_piece(const caliper_net::wire::SceneUpdate& piece,
+                                                     caliper_net::wire::WholeUpdate* whole, std::string* error);
+    // A true result from either operation requests a new scene from the source.
+    bool push(const std::shared_ptr<const void>& keep, Message&& msg, const std::string& ignored);
+    bool note(const std::string& text);
+    bool take(SceneQueue::Batch* batch);
+    void stop();
+
+private:
+    SceneQueue queue_;
+    caliper_net::wire::SplitUpdates splits_;
+};
+
+void NetSceneInbox::receive(ScenePieceInbox& resources, const wire::WholeResource& whole) {
+    const auto& r = whole.resource;
+    resources.take(r, whole.keep ? whole.keep
+                                 : std::make_shared<const std::vector<uint8_t>>(r.data.data, r.data.data + r.data.size));
+}
+
+wire::SplitUpdates::Result NetSceneInbox::add_piece(const wire::SceneUpdate& piece, wire::WholeUpdate* whole,
+                                                   std::string* error) {
+    return splits_.add(piece, whole, error);
+}
+
+bool NetSceneInbox::push(const std::shared_ptr<const void>& keep, Message&& msg, const std::string& ignored) {
+    bool again = false;
+    if (!ignored.empty()) again = note(ignored);
+    SceneItem item;
+    item.keep = keep;
+    std::visit([&](auto& x) { item.msg = std::move(x); }, msg);
+    return scene_queue_push(queue_, std::move(item)) || again;
+}
+
+bool NetSceneInbox::note(const std::string& text) {
+    return scene_queue_push(queue_, SceneItem{nullptr, text});
+}
+
+bool NetSceneInbox::take(SceneQueue::Batch* batch) {
+    if (queue_.items().empty()) return false;
+    *batch = queue_.take_items();
+    return true;
+}
+
+void NetSceneInbox::stop() {
+    queue_.clear_items();
+    queue_.stopped = true;
+}
+
 struct SeriesDelta {
     uint64_t start = 0;
     std::vector<float> values;
@@ -179,8 +235,7 @@ struct NetView {
     std::deque<SeriesDelta> pending;
     uint64_t pending_end = 0;   // the largest end among the queued deltas
     uint64_t series_stamp = 0;  // stamp_ns of the newest SERIES message
-    SceneQueue scene;              // a scene view's messages, for take_scene (scene_queue.h)
-    caliper_net::wire::SplitUpdates splits;   // a scene view's split updates being put together (network thread)
+    NetSceneInbox scene;
 
     // Frame thread only (series).
     NetBuffer ring;
@@ -555,8 +610,7 @@ public:
         const wire::Resource& r = whole.resource;
         // A scene program's version waits for the piece-form update that names it (network thread).
         if (wire::scene_program_id(r.program)) {
-            scene_inbox_.take(r, whole.keep ? whole.keep
-                                            : std::make_shared<const std::vector<uint8_t>>(r.data.data, r.data.data + r.data.size));
+            NetSceneInbox::receive(scene_inbox_, whole);
             return;
         }
         ReceivedResource out = NetResourceInbox::receive(whole);
@@ -644,8 +698,7 @@ public:
         SceneQueue::Batch got;
         {
             std::lock_guard<std::mutex> g(mu_);
-            if (v->scene.items().empty()) return false;
-            got = v->scene.take_items();
+            if (!v->scene.take(&got)) return false;
         }
         for (auto& it : got.items) out->push_back(std::move(it));
         return true;
@@ -656,8 +709,7 @@ public:
         if (!v || v->kind != CALIPER_NET_KIND_SCENE) return;
         {
             std::lock_guard<std::mutex> g(mu_);
-            v->scene.clear_items();
-            v->scene.stopped = true;
+            v->scene.stop();
         }
         Outgoing o;
         o.kind = Outgoing::Kind::Unsubscribe;
@@ -1308,7 +1360,7 @@ private:
     // A scene message goes to its view's queue as it arrived, with the frame its sections
     // point into; the frame thread applies it (take_scene).
     void on_scene(const std::shared_ptr<const void>& keep, const std::vector<wire::Section>& sections,
-                  std::variant<wire::SceneUpdate, wire::SceneClear, wire::SceneTransforms, wire::SceneClasses> msg) {
+                  NetSceneInbox::Message msg) {
         const uint32_t sub = std::visit([](const auto& x) { return x.sub; }, msg);
         const auto it = by_sub_.find(sub);
         if (it == by_sub_.end() || it->second->kind != CALIPER_NET_KIND_SCENE) return;
@@ -1318,11 +1370,7 @@ private:
         bool again = false;
         {
             std::lock_guard<std::mutex> g(mu_);
-            if (!ignored.empty()) again = scene_queue_push(v.scene, SceneItem{nullptr, ignored});
-            SceneItem item;
-            item.keep = keep;
-            std::visit([&](auto& x) { item.msg = std::move(x); }, msg);
-            again = scene_queue_push(v.scene, std::move(item)) || again;
+            again = v.scene.push(keep, std::move(msg), ignored);
             ++v.seq;
         }
         if (again) resubscribe(v);
@@ -1346,7 +1394,7 @@ private:
         if (it == by_sub_.end() || it->second->kind != CALIPER_NET_KIND_SCENE) return;
         wire::WholeUpdate whole;
         std::string err;
-        switch (it->second->splits.add(piece, &whole, &err)) {
+        switch (it->second->scene.add_piece(piece, &whole, &err)) {
             case wire::SplitUpdates::Result::Pending: return;
             case wire::SplitUpdates::Result::Dropped:
                 scene_note(meta, "ignored: a piece of a split update whose first piece is not held");
@@ -1394,7 +1442,7 @@ private:
         bool again = false;
         {
             std::lock_guard<std::mutex> g(mu_);
-            again = scene_queue_push(it->second->scene, SceneItem{nullptr, text});
+            again = it->second->scene.note(text);
         }
         if (again) resubscribe(*it->second);
     }
