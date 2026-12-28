@@ -186,6 +186,15 @@ bool UiPieceBody::visible(const ImDrawData& data) const {
     return false;
 }
 
+void ImGuiUiBackend::start_body(ImGuiWindow& root) {
+    body_capture.start(root);
+}
+
+UiPieceBody ImGuiUiBackend::finish_body() {
+    body_capture.pause();
+    return std::move(body_capture);
+}
+
 ImGuiUiBackend::ImGuiUiBackend(
     const UiLookColors& look,
     ImVec2 panel_min,
@@ -4744,7 +4753,7 @@ struct UiPanelHost::Impl::PanelFrame {
             host.scene_provider->set_source_texture_budget(limit - std::min<std::uint64_t>(heap, limit));
         }
         // A retry gets a new backend. A resumed draw keeps its original vertex spans.
-        backend->body_capture.start(*child_win);
+        backend->start_body(*child_win);
     }
 
     void unwind(bool keep_popup_dismissal = false) {
@@ -4792,8 +4801,7 @@ struct UiPanelHost::Impl::PanelFrame {
     bool finish(ImGuiContext* destination, UiPieceReplay* frame = nullptr) {
         UiPieceBody content;
         if (frame) {
-            backend->body_capture.pause();
-            content = std::move(backend->body_capture);
+            content = backend->finish_body();
             backend.reset();
         }
         if (child_win->DC.IsSetPos) {

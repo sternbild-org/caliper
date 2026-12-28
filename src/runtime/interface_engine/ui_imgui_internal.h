@@ -105,7 +105,13 @@ public:
         bool include_overlays = false);
     ~ImGuiUiBackend() override;
 
+    void start_body(ImGuiWindow& root);
+    UiPieceBody finish_body();
+
+private:
     UiPieceBody body_capture;
+
+public:
     std::size_t frame_host_bytes(bool exact) const override;
     std::size_t quad_bytes() const override;
     std::size_t text_bytes(std::string_view content, bool mono) override;

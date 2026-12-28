@@ -272,15 +272,14 @@ struct LiveWorker::Generation {
             backend.slider_edits = &context->slider_edits;
             context->slider_edits.next_frame(input.page_cursor ? ui_page_step(input) : std::nullopt);
             backend.set_table_font(table_font ? table_font : ImGui::GetFont());
-            backend.body_capture.start(*body);
+            backend.start_body(*body);
             ControlPress press;
             if (!activation.name.empty()) press.offer(activation.name);
             result = vm.frame(input, backend);
             press.finish(activation);
             if (!result.cursor_writes.empty()) context->slider_edits.publish();
             if (result.ok() && !service.stop) {
-                backend.body_capture.pause();
-                content = std::move(backend.body_capture);
+                content = backend.finish_body();
                 output.area_links = backend.finalize_areas();
                 output.plots3d = std::move(backend.plots3d);
                 backend.analyze_text_layout(output.clipped_text, output.overlapping_text);
