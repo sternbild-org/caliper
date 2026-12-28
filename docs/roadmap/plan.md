@@ -17,7 +17,7 @@ These rules give the plan one fixed form:
 
 ## Current Trajectory
 
-The current trajectory is MNIST Bench on Mac and Linux. It takes the user walk to a feature set that works on the MNIST demo, in Caliper App and Caliper Web, on Mac and Linux. Its end is the Beta. One Reference, Ordered Layers, Enforced Boundaries, One Command Path and One Name per Concept come from the architecture properties. The other six entries complete the user walk on that structure.
+The current trajectory is MNIST Bench on Mac and Linux. It takes the user walk to a feature set that works on the MNIST demo, in Caliper App and Caliper Web, on Mac and Linux. Its end is the Beta. One Reference, Ordered Layers, Enforced Boundaries, One Place per Fact, One Command Path, Standard Formats and Tools and One Name per Concept come from the architecture properties. The other six entries complete the user walk on that structure.
 
 Two rules set the reach of the walk entries:
 
@@ -26,6 +26,7 @@ Two rules set the reach of the walk entries:
 
 The table gives the entries in the order of the work, with the state of each entry. Most entries run one after the other, and the Runs Beside column names the entries that run side by side. One Name per Concept has two groups of pull requests, and its row has the place of the second group.
 
+<!-- by hand: The plan records the state of work, dependencies and estimates for each entry in the current trajectory. -->
 | # | Entry | Status | Needs First | Runs Beside | Estimate |
 |---|---|---|---|---|---|
 | 1 | [One Reference](#one-reference) | Done, 20 December 2026 | Nothing | | 1 week |
@@ -33,15 +34,16 @@ The table gives the entries in the order of the work, with the state of each ent
 | 3 | [Enforced Boundaries](#enforced-boundaries) | In progress | Ordered Layers | One Command Path | 7 weeks |
 | 4 | [One Place per Fact](#one-place-per-fact) | In progress | One Reference | The rest of Enforced Boundaries, One Command Path | No estimate before its first item lands. |
 | 5 | [One Command Path](#one-command-path) | In progress | Enforced Boundaries. The work starts after the split of the main application file. | The rest of Enforced Boundaries, Remote Run | 5 weeks |
-| 6 | [Watch](#watch) | In progress | One Command Path and the first group of One Name per Concept | Control from Any Window | 2 weeks |
-| 7 | [Control from Any Window](#control-from-any-window) | In progress | One Command Path and the first group of One Name per Concept | Watch | 3 weeks |
-| 8 | [One Name per Concept](#one-name-per-concept) | In progress | One Command Path. The second group starts after Control from Any Window. | Remote Run | 3 weeks |
-| 9 | [Ask and Approve](#ask-and-approve) | Not started | Control from Any Window | | 1 week |
-| 10 | [Keep and Reuse](#keep-and-reuse) | Not started | Ask and Approve | | 1 week for the saved instruments. The run store has no estimate before the proof of its first item. |
-| 11 | [Remote Run](#remote-run) | Not started | Enforced Boundaries. The final check also needs Control from Any Window. | One Command Path, One Name per Concept | 2 weeks |
-| 12 | [Open a Running Model](#open-a-running-model) | In progress | All other entries | | 1 week |
+| 6 | [Standard Formats and Tools](#standard-formats-and-tools) | Not started | One Place per Fact. Of One Command Path, the items Generated Command Surfaces, Registered Limits, Errors to the Caller and Checked Input. | Watch, Control from Any Window | No estimate before its inventory lands. |
+| 7 | [Watch](#watch) | In progress | One Command Path and the first group of One Name per Concept | Control from Any Window | 2 weeks |
+| 8 | [Control from Any Window](#control-from-any-window) | In progress | One Command Path and the first group of One Name per Concept | Watch | 3 weeks |
+| 9 | [One Name per Concept](#one-name-per-concept) | In progress | One Command Path. The second group starts after Control from Any Window. | Remote Run | 3 weeks |
+| 10 | [Ask and Approve](#ask-and-approve) | Not started | Control from Any Window | | 1 week |
+| 11 | [Keep and Reuse](#keep-and-reuse) | Not started | Ask and Approve | | 1 week for the saved instruments. The run store has no estimate before the proof of its first item. |
+| 12 | [Remote Run](#remote-run) | Not started | Enforced Boundaries. The final check also needs Control from Any Window. | One Command Path, One Name per Concept | 2 weeks |
+| 13 | [Open a Running Model](#open-a-running-model) | In progress | All other entries | | 1 week |
 
-Each value in the Estimate column is an estimate, not a date. Ordered Layers, Enforced Boundaries, One Command Path and One Name per Concept take 17 weeks in sequence, and about 16 weeks with the overlap (estimate). Thus the trajectory takes about 23 to 24 weeks from the start (estimate). One Place per Fact runs beside these entries, and it has no estimate yet.
+Each value in the Estimate column is an estimate, not a date. Ordered Layers, Enforced Boundaries, One Command Path and One Name per Concept take 17 weeks in sequence, and about 16 weeks with the overlap (estimate). Thus the trajectory takes about 23 to 24 weeks from the start (estimate). One Place per Fact runs beside these entries, and it has no estimate yet. Standard Formats and Tools has no estimate before its inventory.
 
 ### One Reference
 
@@ -132,6 +134,7 @@ The rows of a table stand in the order of the work. A component that uses the co
 
 The split of these inputs is complete. Each component of `ui_vector.cpp` and `loop.py` has a test file with its name. The test `test_ui_host_modules.cpp` checks the embedded Luau text. The tests of the other inputs use the same fixtures as before.
 
+<!-- by hand: The file split list records completed work and names the files that each split produced. -->
 | Input | Files Now |
 |---|---|
 | `src/runtime/interface_engine/ui_vm.h` | `ui_vm.h`, `ui_frame.h`, `ui_backend.h` |
@@ -192,11 +195,11 @@ Field Row, Sliders and Range, Area Layout and Table use Flow Layout, directly or
 <!-- by hand: The full source read identifies the components, their owners and their order. -->
 | Component | Files | State It Owns | Thread | Step |
 |---|---|---|---|---|
-| Source Image Conversion | `ui_source_image_rgba` | None | Any | Move |
-| ImGui Look | `ui_imgui_look` | None | Caller | Move |
-| ImGui Pointer Input | `ui_imgui_pointer` | None | Piece | Move |
-| Piece Context Scope | `ui_piece_context_scope` | Saved ImGui, ImPlot and ImPlot3D bindings | Caller | Move |
-| Panel Loading Model | `ui_panel_loading` | Panel progress, stage identity, first stage time and last frame | Frame | Owner First |
+| Source Image Conversion | `ui_source_image_rgba` (done) | None | Any | Move |
+| ImGui Look | `ui_imgui_look` (done) | None | Caller | Move |
+| ImGui Pointer Input | `ui_imgui_pointer` (done) | None | Piece | Move |
+| Piece Context Scope | `ui_piece_context_scope` (done) | Saved ImGui, ImPlot and ImPlot3D bindings | Caller | Move |
+| Panel Loading Model | `ui_panel_loading` (done) | Panel progress, stage identity, first stage time and last frame | Frame | Owner First |
 | Panel Status View | `ui_panel_status` | None. The view returns status and widget records to the panel. | Frame | Owner First |
 | Browser Panel Control | `ui_browser_panel_control` | Last control rectangle and its display frame | Frame | Owner First |
 | Image Texture Pool | `ui_image_texture_pool` | Image records, texture pins, source leases, bank, byte count and retirement queue | Frame | Owner First |
@@ -219,6 +222,7 @@ Piece Frame uses the backend and gives its result to Panel Publication. For a li
 
 **`src/runtime/interface_engine/ui_vm.cpp`**
 
+<!-- by hand: The review of ui_vm.cpp identifies each component, its files, its state and its thread. The rows record work order and progress. -->
 | Component | Files | State It Owns | Thread | Step |
 |---|---|---|---|---|
 | Piece Check | `ui_piece_check` (done) | Luau flags and the analysis mutex | Any, guarded | Move |
@@ -242,6 +246,7 @@ The script `tools/docs/generate_piece_reference.py` reads the colormap names fro
 
 **`src/runtime/interface_engine/ui_canvas_library.cpp`**
 
+<!-- by hand: The review of ui_canvas_library.cpp identifies each component, its files, its state and its thread. The rows record work order and progress. -->
 | Component | Files | State It Owns | Thread | Step |
 |---|---|---|---|---|
 | Checked Script Arguments | `ui_vm_args` | None | Piece | Move |
@@ -259,6 +264,7 @@ The graphics and widget libraries share the checks in `ui_vm_args.cpp`. One step
 
 **`src/runtime/interface_engine/ui_widgets_library.cpp`**
 
+<!-- by hand: The review of ui_widgets_library.cpp identifies each component, its files, its state and its thread. The rows record work order and progress. -->
 | Component | Files | State It Owns | Thread | Step |
 |---|---|---|---|---|
 | Layout Scopes | `ui_layout_scope` (done) | Depths of tables, tabs, disabled blocks and areas, and the nesting count. The row ends a mutable `thread_local` variable at namespace level. | Piece | Owner First |
@@ -298,6 +304,7 @@ A Linux stream read retains its mapping, claim and admission until destruction, 
 
 This input is in the runtime layer, in the module `live`.
 
+<!-- by hand: The review of ui_scene_host.cpp identifies each component, its files, its state and its thread. The rows record work order and progress. -->
 | Component | Files | State It Owns | Thread | Step |
 |---|---|---|---|---|
 | Source Column Readers | `scene_source_columns` (done) | None | Any | Move |
@@ -315,6 +322,7 @@ This input is in the runtime layer, in the module `live`.
 
 This input is in the runtime layer, in the module `live`.
 
+<!-- by hand: The review of live_views.cpp identifies each component, its files, its state and its thread. The rows record work order and progress. -->
 | Component | Files | State It Owns | Thread | Step |
 |---|---|---|---|---|
 | Panel Grid | `live_panel_grid` | Grid of the panels and the cell of each panel. The row ends a second declaration in `embed_core.h`. | Frame | Move |
@@ -335,12 +343,13 @@ The source file `live_views.cpp` and its header `live_views_state.h` become `liv
 
 This input is in the runtime layer, in the module `live`.
 
+<!-- by hand: The review of live_views_draw.cpp identifies each component, its files, its state and its thread. The rows record work order and progress. -->
 | Component | Files | State It Owns | Thread | Step |
 |---|---|---|---|---|
 | Point Projection and Pick | `live_point_pick` (done) | None | Any | Move |
 | Points Box | `live_points_box` (done) | Box of the points and its key | Frame | Move |
 | Event Details | `live_panel_events` (done) | Item under the pointer, last hover report and its time. The panels also write them today. | Frame | Owner First |
-| Point Selection | `live_point_selection` | Selected points and their version. The row ends the copies of the clear code, two of them in `live_views.cpp`. | Frame | Owner First |
+| Point Selection | `live_point_selection` (done) | Selected points and their version. The row ends the copies of the clear code, two of them in `live_views.cpp`. | Frame | Owner First |
 | Panel Gesture | `live_panel_gesture` (done) | Open gesture. The row ends two copies of the lasso step. | Frame | Owner First |
 | Panel Chrome | `live_panel_chrome` | Placement and geometry report. The row ends the repeated transfer of the placement in `live_views.cpp` and a second copy of the tile rules in `embed_views.cpp`. | Frame | Owner First |
 | Numeric Plots | `live_plots` | Plot buffers, pan, zoom, follow and log switches, draw request, and the step and bin selection | Frame | Owner First |
@@ -356,8 +365,8 @@ The file `live_views.cpp` also writes the switches and the requests of Numeric P
 <!-- by hand: The full source read proposes these owners and their order. -->
 | Component | Files | State It Owns | Thread | Step |
 |---|---|---|---|---|
-| Control Values | `live_net_control_decode` | None | Any | Move |
-| Selection Mapping | `live_net_selection_map` | None | Any | Move |
+| Control Values | `live_net_control_decode` (done) | None | Any | Move |
+| Selection Mapping | `live_net_selection_map` (done) | None | Any | Move |
 | Outbound Requests | `live_net_outbox` | Queue of outgoing requests and shared control and program request ID | Frame enqueues. Network drains. The queue has a lock and the ID is atomic. | Owner First |
 | Linked Selections | `live_net_selection_state` | Received selections, their version and the published item axes | Network and Frame, guarded | Owner First |
 | Program Mailbox | `live_net_program_mailbox` | Server program flag, attachment epoch, its renewal state and queued program answers | Network and Frame, guarded. The process epoch counter is atomic. | Owner First |
@@ -379,6 +388,7 @@ The panel payloads, Panel Link, Scene Host and Scene Panel keep their display st
 
 This input is in the runtime layer, in the module `blueprint_runtime`. In the app, the caller is the frame thread.
 
+<!-- by hand: The review of blueprint_offscreen.cpp identifies each component, its files, its state and its thread. The rows record work order and progress. -->
 | Component | Files | State It Owns | Thread | Step |
 |---|---|---|---|---|
 | Source Diagnosis | `blueprint_source_diagnosis` (done) | None | Caller | Move |
@@ -412,16 +422,18 @@ The split follows Platform Conditions. The renderer thread is the desktop frame 
 
 This input is in Caliper C++, which is a header library. Thus a component has a header and a test file, and it has no source file.
 
+<!-- by hand: The review of embed.hpp identifies each component, its files, its state and its thread. The rows record work order and progress. -->
 | Component | Files | State It Owns | Thread | Step |
 |---|---|---|---|---|
 | PNG Encoder | `detail/png.hpp`, `test_png.cpp` (done) | None | Any | Move |
-| RGBA Image | `rgba_image.hpp`, `test_rgba_image.cpp` | Its size and pixels | Caller | Move |
-| Embedded Core | `embed.hpp`, `test_cpp_embed.cpp` | Core handle, attachment, canvas size and error text. The row ends the copies of the attach functions. | Frame. The log callback has any thread. | Center |
+| RGBA Image | `rgba_image.hpp`, `test_rgba_image.cpp` (done) | Its size and pixels | Caller | Move |
+| Embedded Core | `embed.hpp`, `test_cpp_embed.cpp` (done) | Core handle, attachment, canvas size and error text. The row ends the copies of the attach functions. | Frame. The log callback has any thread. | Center |
 
 **`sdk/python/src/_native.mm`**
 
 This input is the native module of Caliper Py. The tests of its components are Python tests, such as `test_shared_buffer.py`. The suffix `_mac.mm` marks a source file that calls AppKit.
 
+<!-- by hand: The review of _native.mm identifies each component, its files, its state and its thread. The rows record work order and progress. -->
 | Component | Files | State It Owns | Thread | Step |
 |---|---|---|---|---|
 | DLPack Import | `dlpack_import` (done) | None. The row ends a second copy of the tensor struct in `_producer_common.h`. | Caller | Move |
@@ -440,6 +452,7 @@ This input is the native module of Caliper Py. The tests of its components are P
 
 This input is a module of Caliper Py. A Python component has one module and one test file. The mapping lock guards changes to `SCENES`. Each scene has a `SceneState.lock` for its retained fields. The network reader in `SceneRoute.join` holds the scene lock while it copies references to retained records and registers the subscriber.
 
+<!-- by hand: The review of _scene.py identifies each component, its files, its state and its thread. The rows record work order and progress. -->
 | Component | Files | State It Owns | Thread | Step |
 |---|---|---|---|---|
 | Scene Records | `_scene_records.py`, `test_scene_records.py` | Arrays and values of one record | Caller, then network | Move |
@@ -457,6 +470,7 @@ Each module has a test file. The network tests in `test_net_scene.py`, `test_net
 
 This input is the package module of Caliper Py. After its rows it is the interface of the package and nothing else.
 
+<!-- by hand: The review of __init__.py identifies each component, its files, its state and its thread. The rows record work order and progress. -->
 | Component | Files | State It Owns | Thread | Step |
 |---|---|---|---|---|
 | Run Control Calls | `_control_calls.py`, `test_control_calls.py` | None | Caller. `step` has the training thread. | Move |
@@ -483,6 +497,7 @@ No new module takes a name that the package binds as a variable, such as `_route
 
 This input is in the app layer. It is a header with logic, thus its functions get a source file.
 
+<!-- by hand: The review of save_prompt.h identifies each component, its files, its state and its thread. The rows record work order and progress. -->
 | Component | Files | State It Owns | Thread | Step |
 |---|---|---|---|---|
 | Save Prompt View | `save_prompt_view` (done) | None | Frame | Move |
@@ -525,6 +540,7 @@ The screen gives the form its start folder. The form returns a request to open a
 
 **`src/protocol/net/ws.cpp`**
 
+<!-- by hand: The review of ws.cpp identifies each component, its files, its state and its thread. The rows record work order and progress. -->
 | Component | Files | State It Owns | Thread | Step |
 |---|---|---|---|---|
 | WebSocket URL | `ws_url` (done) | None | Any | Move |
@@ -564,6 +580,7 @@ Demo Checkout and Demo Environment each supply one operation for both installati
 
 **`src/app/builder/builder_graph.cpp`**
 
+<!-- by hand: The review of builder_graph.cpp identifies each component, its files, its state and its thread. The rows record work order and progress. -->
 | Component | Files | State It Owns | Thread | Step |
 |---|---|---|---|---|
 | Builder Port | `builder_port` (done) | Default version counter | Caller | Move |
@@ -610,6 +627,7 @@ The split of this input waits for the Windows work. No Windows-only work is in t
 
 **`src/runtime/renderer/platform/vulkan_renderer_win.cpp`**
 
+<!-- by hand: The review of vulkan_renderer_win.cpp assigns owners and threads to the components. The status records deferred work. -->
 | Component | Files | State It Owns | Thread | Step | Status |
 |---|---|---|---|---|---|
 | Device Messages | `vulkan_messages` | Messages that the log sent | Frame | Move | Later |
@@ -658,6 +676,68 @@ A row names one group of cases of a test input, the component that the group tes
 | Extreme Inputs | Vector Surface | `test_ui_vector_extremes.cpp` | Center |
 | Surface Flush | Vector Surface | `test_ui_vector_recovery.cpp` | Center |
 
+**`src/app/builder/tests/test_approval_cards.cpp`**
+
+<!-- by hand: Each group follows the subject that its cases prove. -->
+| Case Group | Component | Test File | Step |
+|---|---|---|---|
+| Desktop Decisions | Approval Cards | `test_approval_decisions.cpp` | Center |
+| Permission Notices | Approval Cards | `test_approval_decisions.cpp` | Center |
+| Permission Rule Cards | Approval Cards | `test_approval_decisions.cpp` | Center |
+| Browser Card Model | `page_approval_cards` | `src/runtime/blueprint_runtime/tests/test_page_approval_cards.cpp` | Follow |
+| Refusal Dismissal | Approval Cards | `test_approval_decisions.cpp` | Center |
+| Destructive Review | Approval Cards | `test_approval_review.cpp` | Center |
+| Panel Creation Review | Approval Cards | `test_approval_review.cpp` | Center |
+| Decision File | Approval Cards | `test_approval_decisions.cpp` | Center |
+| Strip Geometry | `approval_strip` | `src/runtime/blueprint_runtime/tests/test_approval_strip.cpp` | Follow |
+| Targeted Approval Text | Approval Cards | `test_approval_review.cpp` | Center |
+| Managed Run Text | `approval_card` | `src/core/session/tests/test_approval_card.cpp` | Follow |
+| Library Launch Review | Approval Cards | `test_approval_review.cpp` | Center |
+| Interpreter Review | Approval Cards | `test_approval_review.cpp` | Center |
+| Interpreter Details | Approval Cards | `test_approval_details.cpp` | Center |
+| Warning Details | Approval Cards | `test_approval_details.cpp` | Center |
+| Glyph Escapes | Approval Cards | `test_approval_details.cpp` | Center |
+
+**`src/runtime/draw/tests/test_draw_runtime.cpp`**
+
+<!-- by hand: Each group follows the subject that its cases prove. -->
+| Case Group | Component | Test File | Step |
+|---|---|---|---|
+| Draw State Uploads | Draw Runtime | `test_draw_passes.cpp` | Center |
+| Recorded Passes | Draw Runtime | `test_draw_passes.cpp` | Center |
+| Resource Versions | Draw Runtime | `test_draw_passes.cpp` | Center |
+| Index Versions | Draw Runtime | `test_draw_passes.cpp` | Center |
+| Draw Initialization | Draw Runtime | `test_draw_programs.cpp` | Center |
+| Draw Pace | Draw Runtime | `test_draw_completion.cpp` | Center |
+| Completion and Stop | Draw Runtime | `test_draw_completion.cpp` | Center |
+| Shown Item Data | Draw Runtime | `test_draw_selection.cpp` | Center |
+| Published Labels | `draw_text` | `test_draw_text.cpp` | Follow |
+| Draw Memory | Draw Runtime | `test_draw_programs.cpp` | Center |
+| Program Declaration | Draw Runtime | `test_draw_programs.cpp` | Center |
+| Host Feed and Events | Draw Runtime | `test_draw_runtime.cpp` | Center |
+| Host Readiness | `draw_host` | `test_draw_host.cpp` | Follow |
+| Key Mask Lifetime | `key_mask` | `test_key_mask.cpp` | Follow |
+| Runtime Selection Passes | Draw Runtime | `test_draw_selection.cpp` | Center |
+| Retained Draw Resources | Draw Runtime | `test_draw_runtime.cpp` | Center |
+
+**`src/app/builder/tests/test_node_editor.cpp`**
+
+<!-- by hand: Each group follows the subject that its cases prove. -->
+| Case Group | Component | Test File | Step |
+|---|---|---|---|
+| Editor Modes | Node Editor | `test_node_editor_navigation.cpp` | Center |
+| Graph Capture | Node Editor | `test_node_editor_navigation.cpp` | Center |
+| Projection and Layout | Node Editor | `test_node_editor_projection.cpp` | Center |
+| Graph Focus | Node Editor | `test_node_editor_navigation.cpp` | Center |
+| Layout Algorithm | `node_editor_layout` | `test_node_editor_layout.cpp` | Follow |
+| Invalid Layout Inputs | Node Editor | `test_node_editor_projection.cpp` | Center |
+| Piece Projection | `node_editor_model` | `test_node_editor_model.cpp` | Follow |
+| Piece Refresh and Canvas Drag | Node Editor | `test_node_editor_projection.cpp` | Center |
+| Edit History | Node Editor | `test_node_editor_edits.cpp` | Center |
+| Graph Editing Input | Node Editor | `test_node_editor_edits.cpp` | Center |
+| Wire Queue | Node Editor | `test_node_editor_edits.cpp` | Center |
+| Corpus Framing | Node Editor | `test_node_editor_projection.cpp` | Center |
+
 ##### Reads That Follow an Item
 
 A read describes one state of a file. Thus the full read of each input comes after the item in its row, and its result then becomes a component table. The file `blueprint_runtime.cpp` had a full read, but the read repeats because Frame Snapshot changes the file.
@@ -701,7 +781,7 @@ The initial survey on 27 December 2026 found 432 code blocks with a language mar
 
 - **A Person Can.** A contributor changes a declared value once, and each page that shows the value follows or fails its check. A reader runs an example of a guide as it stands on the page. A person reads the state of each plan item on the project board.
 - **Source.** Architecture properties 1 and 6.
-- **Done When.** A change of a declared value with no change of its page fails the Docs check, and the message names the page and the value. A broken example fails with its page and line. A pull request that changes a source file that a page names, with no change of that page and no stated reason, fails. The Docs check is a required check and passes on the merge group. Each reference page is generated, or a tool holds its tables against the source. No two source files state the same fact with no generator and no check between them. This page shows no status that a person wrote by hand.
+- **Done When.** A change of a declared value with no change of its page fails the Docs check, and the message names the page and the value. A broken example fails with its page and line. A pull request that changes a source file that a page names, with no change of that page and no stated reason, fails. The Docs check is a required check and passes on the merge group. Each reference page is generated, or a tool holds its tables against the source. The tables of the module map come from the source tree. No two source files state the same fact with no generator and no check between them. This page shows no status that a person wrote by hand.
 - **Pull Requests.** The inventory of item 8 runs beside the work on the pages.
     1. **Docs Check on Each Landing.** Done. The Docs check is mandatory for each pull request and each merge group.
     2. **Generated Reference.** The table tool and the readers for the declared facts are complete. The readers cover the nine reference pages from the initial survey and other pages with declared facts. [Bound Tables](../development/code-conventions.md#bound-tables) gives the rules for each marker and the check. Each reader uses a declaration that the product reads or ships. A reader never infers a value from program behavior.
@@ -719,6 +799,12 @@ The initial survey on 27 December 2026 found 432 code blocks with a language mar
     8. **One Declaration in Code.** Where two source files state the same fact, one of them is its declaration. The other is generated from the declaration, or a check holds it against the declaration, and its text names the declaration. An inventory of these pairs comes first. For each pair it names the two places, the place that the product reads or ships, and what holds the two together today. A pair that an item of [One Command Path](#one-command-path) removes (Generated Command Surfaces, Errors to the Caller, Checked Input) stays with that item, and the inventory only counts it. Example: the data types of a frame section and their sizes stand in `sdk/c/include/caliper/live_net.h` and again in `sdk/python/caliper/_wire_frame.py`.
 
         The inventory also covers 75 tables by hand that need a common declaration. Each reason above a table names the source of the fact. Declare build and test inputs in presets or manifests. Give command options, agent presets and limits a registry entry or a constant at file scope. Declare interface fields, message types and fixture groups in schemas or declaration files. Then bind each table to the declaration that the product uses.
+
+    9. **Generated Module Map.** A tool writes the tables of [Module Map](../development/module-map.md) from the source tree. The folder gives the layer and the module of a file, because the Layout check holds each file in the folder of its module. The files of one module that share one name form a component. The purpose of a component and its contract come from the comment at the top of its header. [Order of a File](../development/source-file-structure.md#order-of-a-file) requires that comment, with the owner of the state and the thread. The purpose of a component has its one place in that comment. Thus [Bound Tables](../development/code-conventions.md#bound-tables) gets one exception to its rule against facts from comments, in the pull request of the tool. The Docs check fails when the page differs from the output of the tool, and when a component has no purpose sentence. Text by hand stays on the page only where it explains what no source states.
+
+        The component tables of the [file split list](#file-split-list) are a second copy of the owner and the thread. When File Splits closes, each table leaves this page after a read confirms that the header comment states both facts. The tool reads no table of this page. It reads the first comment of a file by its position, and Python gives the module docstring through its `ast` module. When item 5 of [Standard Formats and Tools](#standard-formats-and-tools) selects a parser for headers, the tool takes the comment from that parser. The map does not use the CMake file API, because the answer of that interface holds for one platform and one set of options. The map of a module starts when the product rows of that module in the file split list are on `main`.
+
+        On 28 December 2026, the page had 374 lines and eight tables by hand. Of 732 product headers, 592 had a comment in their first three lines.
 
 ### One Command Path
 
@@ -745,11 +831,36 @@ When a behavior gets a command-level test, the same pull request removes its old
     11. **Generated Command Surfaces.** `registry/commands.toml` holds one row for each command. `tools/registry/registry.py` generates the descriptors, the [command reference](../reference/mcp-commands.md) with the callers of Caliper API, and the bindings of Caliper Py and Caliper JS. Caliper MCP and Caliper CLI build their tools and verbs from the descriptors. `tools/registry/registry.py --check` compares each generated file in CI. The invocations of Caliper CLI, with their options and the usage text, come from the registry in the same way. Until then the CLI tables stay by hand because the help text is inside `usage_text()`.
     12. **Registered Limits.** Each duration and each size limit in product code moves to `registry/limits.toml` with its source, or it goes. An inventory on 26 December 2026 found 290 fixed times in product code, and 220 of them name no source. Of the 290, 82 only pace work and 208 decide an outcome. Of the 208, a person or a caller sets 52, a named standard gives 24, 68 end a wait for another party, and 64 stand in for the product's own code. The 64 are of four kinds, and each kind has its rule. A wait for something that the product does itself becomes a wait for that event. A time that judges the speed of a GPU program decides no outcome, and the product shows the measured time as a number. A notice goes away by itself only where a named product does the same, and a notice with an error or an action stays until a person closes it. A rule that removes an entry after a time becomes a state: the entry stays until a person removes it or a stated condition holds. The project owner decided the rows whose change takes something from a person. A GPU program keeps its own rate where its author stated a time. A program with no stated time runs on each step and shows its cost as a number. The default time, the Slow badge, the warnings and the refusal of a stated time out of range go. A manifest or a message with the field still loads. A caller that checks a blueprint reads the measured time as a number, thus an agent keeps the signal. The hub list keeps its ended sessions up to the registered count, and no session leaves the list by the clock. An opened recording with no viewer still closes after a registered time, because that releases a resource that nobody uses. An error notice in a panel of a web page stays until the person closes it or the next action replaces it. The same rule holds for an error notice at the run controls. The stop of a GPU program that never ends stays as it is, with the GPU watchdog of Chromium as its registered source. The rows that change the wire protocol or the manifest format follow the version rules of the protocol. A CI check then fails on a literal duration outside the generated tables.
     13. **Errors to the Caller.** Each failure of a command, a load or a file operation reaches its caller as an error result or an error event with a registered code. No path reports success, keeps an old value or stays silent after a failure. An inventory in the first pull request lists each place that drops a failure, with the caller that does not learn of it. A test of each place gives the failing input to a session with no window and waits for the error. A message template that a reference page shows stands with its code in `registry/codes.toml`, and the code that refuses formats its text from that template. On 26 December 2026, nine open issues had this cause: [issue 253](https://github.com/sternbild-org/caliper/issues/253), [issue 255](https://github.com/sternbild-org/caliper/issues/255), [issue 258](https://github.com/sternbild-org/caliper/issues/258), [issue 288](https://github.com/sternbild-org/caliper/issues/288), [issue 319](https://github.com/sternbild-org/caliper/issues/319), [issue 325](https://github.com/sternbild-org/caliper/issues/325), [issue 408](https://github.com/sternbild-org/caliper/issues/408), [issue 509](https://github.com/sternbild-org/caliper/issues/509) and [issue 540](https://github.com/sternbild-org/caliper/issues/540).
-    14. **Checked Input.** Each value that enters the product from outside is checked one time, at the place where it enters, against the range that the registry gives for its field. Such a value comes from a manifest, a wire message, a command argument, a file or an environment variable. A value out of range gets a refusal with a registered code, and the code behind the entry point reads the value with no second check. An inventory in the first pull request lists each entry point and each field with no check. A test of each field sends a value out of range and waits for the refusal. The registry holds the fields of each wire message with their types and ranges. The codecs of the app, Caliper Py and Caliper JS take the fields from it, and the tables of the message reference pages come from it. A measurement on 27 December 2026 found 31 tables of the five message reference pages with no declaration to read, because their fields stand only in these codecs. On 26 December 2026, nine open issues had this cause: [issue 185](https://github.com/sternbild-org/caliper/issues/185), [issue 265](https://github.com/sternbild-org/caliper/issues/265), [issue 279](https://github.com/sternbild-org/caliper/issues/279), [issue 286](https://github.com/sternbild-org/caliper/issues/286), [issue 318](https://github.com/sternbild-org/caliper/issues/318), [issue 414](https://github.com/sternbild-org/caliper/issues/414), [issue 508](https://github.com/sternbild-org/caliper/issues/508), [issue 524](https://github.com/sternbild-org/caliper/issues/524) and [issue 546](https://github.com/sternbild-org/caliper/issues/546).
+    14. **Checked Input.** Each value that enters the product from outside is checked one time, at the place where it enters, against the range that the registry gives for its field. Such a value comes from a manifest, a wire message, a command argument, a file or an environment variable. A value out of range gets a refusal with a registered code, and the code behind the entry point reads the value with no second check. An inventory in the first pull request lists each entry point and each field with no check. A test of each field sends a value out of range and waits for the refusal. The registry holds the fields of each wire message with their types and ranges. It states the JSON fields with the keywords of JSON Schema, in the form of the argument schemas of `registry/commands.toml`. The codecs of the app, Caliper Py and Caliper JS take the fields from it, and the tables of the message reference pages come from it. A measurement on 27 December 2026 found 31 tables of the five message reference pages with no declaration to read, because their fields stand only in these codecs. On 26 December 2026, nine open issues had this cause: [issue 185](https://github.com/sternbild-org/caliper/issues/185), [issue 265](https://github.com/sternbild-org/caliper/issues/265), [issue 279](https://github.com/sternbild-org/caliper/issues/279), [issue 286](https://github.com/sternbild-org/caliper/issues/286), [issue 318](https://github.com/sternbild-org/caliper/issues/318), [issue 414](https://github.com/sternbild-org/caliper/issues/414), [issue 508](https://github.com/sternbild-org/caliper/issues/508), [issue 524](https://github.com/sternbild-org/caliper/issues/524) and [issue 546](https://github.com/sternbild-org/caliper/issues/546).
     15. **Old Test Conversion.** Each test that the earlier pull requests did not reach takes its form under the test design. One pull request holds a group of modules, with separate commits for each module, because each pull request requires a complete hosted run and a merge queue run. Each pull request first judges each case of its modules by the subjects of [Testing](../development/testing.md#subjects-of-tests), removes the cases with no subject and the repeats, and converts the rest. A test of a behavior submits the command of the control to a session with no window. A test that stays in the app activates each control by its name and waits for a published state. Pointer steps stay only in the interface tests whose subject is the input. Each numeric bound of a test gets its source in a comment, or a check of the result itself replaces it. Each test reads its port, its scale and its paths from the product, and the waits of one kind use one helper of the support library. The limit option of the acceptance drivers, the test limit of the Playwright configuration and the wait factor `CALIPER_TEST_TIMEOUT_SCALE` go. Each pull request lowers the counts of the scans.
     16. **Zero Counts and Base Removal.** When all five scan counts reach zero, the last pull request removes the base-commit comparison and reports the new counts on this page.
-    17. **Test Files by Subject.** The [file split list](#file-split-list) gets a part for test inputs, under the same [file shape rule](../development/code-conventions.md#file-shape-unused-code-and-repeated-code) as product files. A row exists only after a full read of its input, and it gives each group of cases one of the three words of that part. A move changes no case. The case names and the assertion counts of each test target are the same before and after the move, on each platform. The test files of a module start when the product rows of that module are on `main`, and one pull request holds one test input.
+    17. **Test Files by Subject.** The [file split list](#file-split-list) gets a part for test inputs, under the same [file shape rule](../development/code-conventions.md#file-shape-unused-code-and-repeated-code) as product files. A row exists only after a full read of its input, and it gives each group of cases one of the three words of that part. A move changes no case. The case names and the assertion counts of each test target are the same before and after the move, on each platform. The test files of a module start when the product rows of that module are on `main`, and one merge commit holds one test input. A pull request holds one input or a group of inputs, because each pull request requires a complete hosted run and a merge queue run.
     18. **Test File and Test Run Counts.** This item waits for a decision of the project owner, and no check fails on either count before that decision. Two counts can show whether the test suite stays current with the code. The first is the count of product source files with no test file under [Test Files](../development/source-file-structure.md#test-files). The second is the count of product definitions that no test runs in a coverage run. When the work reaches this item, a pull request reports both counts on this page. The project owner then decides the form for each count: a check that fails when the count rises, a report with no failure, or nothing. The count of definitions holds product code only, because the diagnostic code of a test runs only when an assertion fails. The Mac coverage run of 27 December 2026 recorded no run for 6,341 of 39,776 definitions. Its table marks 3,387 of them as diagnostic code of test macros. Item 17 of [Enforced Boundaries](#enforced-boundaries) gives each definition of that run its reason first.
+
+### Standard Formats and Tools
+
+Where an established format, library or tool does a job, the project uses it and removes its own code for that job. This entry follows the entries that give each fact one declaration. The change is then a change of format and of tool, and no meaning changes. A format or a tool of the project stays only where no established one does the job. The inventory of item 1 then states the reason.
+
+On 28 December 2026, the folder `tools/` held 7,996 lines of Python for the registry generators and 6,472 lines for the docs checks and readers. The boundary checks had 1,598 lines. These counts omit test files. The project already used established formats and tools at that time. The argument schemas of `registry/commands.toml` use the keywords of JSON Schema. The build settings are CMake presets. The pages include tested files with the Snippets directive, and mkdocstrings writes the Python reference. Ruff, Pyright, Vulture and Knip check the Python and JavaScript code, and Dependabot updates three kinds of pins.
+
+Two parts of the project keep their own form:
+
+- **The tensor path.** The local live protocol shares memory between two processes with no copy, and the frames of Caliper Net carry tensor bytes after a binary header. Both layouts are fixed in C headers. A general message format, such as Protocol Buffers, FlatBuffers or Cap'n Proto, replaces the encoding on the wire. That is a new protocol version for each client, and the JSON fields of a message gain nothing from it.
+- **The layer and boundary checks.** The layer order holds for C++ includes, Python imports, web imports and link lists. Each established tool checks one language, and each would hold its own copy of the layer order.
+
+The fields of this entry are:
+
+- **A Person Can.** A contributor who knows JSON Schema, OpenAPI, CMake presets and MkDocs needs no page about a project tool. That contributor changes a command, a message field or a build setting with the standard tools. A person loads the description of Caliper API into a standard API tool.
+- **Source.** Architecture property 10.
+- **Done When.** Each folder of `tools/` has a row in the inventory, with the established tool that replaced its code or the reason that it stays. The registry check accepts a schema only as a valid JSON Schema document, and it fails on a keyword of the project. The validator of the app passes the official test suite of JSON Schema for each keyword that the registry uses. The OpenAPI document of Caliper API passes a standard validator. No reader of `tools/docs` reads a C or C++ header with patterns. For each replaced tool, each fault that the project tool caught fails under the established tool.
+- **Pull Requests.** One pull request replaces one tool, and it removes the project code for that job in the same change. Each replacement first proves the established tool on the faults that the project tool catches. One input with each such fault fails under both tools. A trial that shows a loss changes the row of the inventory to Keep, with the loss as the reason.
+    1. **Inventory of Project Tools.** A table on a development page lists each folder of `tools/` and each format of the project. Each row gives the job, the line count, the established format or tool for that job, and one of three words. Replace means that the established tool takes the job. Format means that the declaration takes the established format and the project generator stays. Keep means that no established tool does the job, and the row states what is missing.
+    2. **Command Schemas as JSON Schema Documents.** The argument schemas of `registry/commands.toml` become valid documents of JSON Schema draft 2020-12. The project keyword `$use`, with 355 uses on 28 December 2026, becomes `$ref` with `$defs`. The registry check validates each schema against the meta-schema of that draft. The validator of the app in `src/core/commands/schema.cpp` stays, because it returns the registered refusal codes. The official test suite of JSON Schema runs against it for each keyword that the registry uses, and the registry check rejects each other keyword.
+    3. **Caliper API as an OpenAPI Document.** The registry generator writes an OpenAPI 3.1 document for Caliper API, with one path for each command and the argument schema as its request body. OpenAPI 3.1 takes a JSON Schema document as it stands. A standard validator checks the document in CI. The generators of the Caliper MCP tools, the Caliper CLI verbs and the bindings stay, because they form the public surface of each interface. The app serves the document only after a decision of the project owner.
+    4. **Message Fields in the Same Schema Language.** Item 14 of [One Command Path](#one-command-path) declares the JSON fields of each wire message with the keywords of JSON Schema from its start. This item makes these declarations documents of the same form as item 2, with the same check. The binary header and the frame sections keep their declaration in the C header.
+    5. **Docs Readers on a Standard Parser.** Some readers of `tools/docs` read C and C++ headers with patterns. They take their declarations from a standard parser instead, such as libclang or the XML output of Doxygen. The first pull request compares the two on the headers of the SDK. The tables that a tool writes into a page stay, because the app bundle and the repository show a page as text. A table that only the site build renders is absent there. The states of the code fences stay with the example check. A tool that runs the blocks of a page does not classify a block that no program can run.
+    6. **Product Text and Term Rules.** Product text stays in the code that shows it. A message catalog, such as gettext or Fluent, serves translation, and translation has no line in the user walk. The scan for retired terms on pages moves to a prose linter, such as Vale, if its trial reports each fault of the present scan. The scan of text in code stays, because a prose linter reads only the comments of a source file.
+    7. **Pins and Build Settings.** Each configure, build and test setting of a workflow or of a recipe is a CMake preset. The workflow or the recipe names the preset. Each pinned version gets a row in the inventory with the tool that updates it. Dependabot stays for its three kinds of pins. A pin of an archive with a hash stays manual until an updater can write the hash, and its row says so.
 
 ### Watch
 

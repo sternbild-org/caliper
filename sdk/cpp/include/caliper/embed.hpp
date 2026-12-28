@@ -1,20 +1,14 @@
+// Core owns the one live CaliperCore in a process and its canvas and stream attachments.
+// The C interface owns the last error. Image storage belongs to RgbaImage.
+// Use Core on the frame thread. The log callback, api_version(), colormap_lut()
+// and services that permit access from any thread can run on other threads.
 #pragma once
-// caliper/embed.hpp: thin, header-only C++17 RAII helpers for Caliper::Embed.
-//
-// Wraps the C ABI of caliper/embed.h, caliper/live.h, and caliper/live_views.h
-// alongside Caliper::Caliper (caliper/caliper.hpp) so a C++ host can render
-// live views into its own native window or offscreen (including PNG export)
-// without linking ImGui, renderer internals, or any image-encoding library.
-//
-// Ownership and threading follow the underlying C ABI:
-// - One live CaliperCore per process at a time (Core is move-only RAII).
-// - All Core calls run on the frame thread except api_version(),
-//   colormap_lut(), and any-thread service tables from get_service().
+
 #include <caliper/caliper.hpp>
-#include <caliper/detail/png.hpp>
 #include <caliper/embed.h>
 #include <caliper/live.h>
 #include <caliper/live_views.h>
+#include <caliper/rgba_image.hpp>
 #include <caliper/tensor.h>
 
 #include <algorithm>
@@ -65,19 +59,6 @@ inline bool to_caliper_device(caliper::DeviceType dev, CaliperDeviceKind* out) n
         // END generated device cases
         default:                         return false;
     }
-}
-
-inline bool checked_rgba_bytes(int width, int height, size_t* out_bytes, int* out_stride = nullptr) noexcept {
-    if (width <= 0 || height <= 0) return false;
-    const uint64_t w64 = static_cast<uint64_t>(width);
-    const uint64_t h64 = static_cast<uint64_t>(height);
-    if (w64 > static_cast<uint64_t>((std::numeric_limits<int>::max)()) / 4ull) return false;
-    const uint64_t row64 = w64 * 4ull;
-    const uint64_t max_sz = static_cast<uint64_t>((std::numeric_limits<size_t>::max)());
-    if (h64 > max_sz / row64) return false;
-    *out_bytes = static_cast<size_t>(h64 * row64);
-    if (out_stride != nullptr) *out_stride = static_cast<int>(row64);
-    return true;
 }
 
 inline bool to_caliper_tensor(const caliper::TensorView& tv, CaliperTensor* out, uint64_t* out_offset,
@@ -167,39 +148,6 @@ inline bool compute_cpu_f32_minmax(const caliper::TensorView& tv, float* out_min
 }
 
 }  // namespace detail
-
-// ---- RGBA8 image container --------------------------------------------------
-
-struct RgbaImage {
-    int width = 0;
-    int height = 0;
-    std::vector<uint8_t> pixels;
-
-    bool empty() const noexcept {
-        size_t need = 0;
-        if (!detail::checked_rgba_bytes(width, height, &need)) return true;
-        return pixels.size() < need;
-    }
-
-    int stride_bytes() const noexcept {
-        size_t need = 0;
-        int stride = 0;
-        return detail::checked_rgba_bytes(width, height, &need, &stride) ? stride : 0;
-    }
-
-    size_t pixel_count() const noexcept {
-        size_t need = 0;
-        return detail::checked_rgba_bytes(width, height, &need) ? (need / 4u) : 0u;
-    }
-
-    const uint8_t* data() const noexcept { return pixels.data(); }
-    uint8_t* data() noexcept { return pixels.data(); }
-
-    bool save_png(const std::string& path) const {
-        if (empty()) return false;
-        return write_png(path, pixels.data(), width, height, stride_bytes());
-    }
-};
 
 // ---- Core & view option structs ---------------------------------------------
 
@@ -385,45 +333,11 @@ public:
     // ---- Canvas attachment --------------------------------------------------
 
     bool attach_window(void* native_view, int width, int height, float content_scale = 1.0f) {
-        if (core_ == nullptr) return false;
-        CaliperCanvasDesc desc{};
-        desc.struct_size = static_cast<uint32_t>(sizeof(CaliperCanvasDesc));
-        desc.mode = CALIPER_CANVAS_WINDOW;
-        desc.width = width;
-        desc.height = height;
-        desc.content_scale = content_scale;
-        if (caliper_core_attach_canvas(core_, native_view, &desc) != 1) {
-            return false;
-        }
-        canvas_attached_ = true;
-        canvas_offscreen_ = false;
-        canvas_width_ = width;
-        canvas_height_ = height;
-        rendered_width_ = 0;
-        rendered_height_ = 0;
-        content_scale_ = content_scale > 0.0f ? content_scale : 1.0f;
-        return true;
+        return attach_canvas(CALIPER_CANVAS_WINDOW, native_view, width, height, content_scale);
     }
 
     bool attach_offscreen(int width, int height, float content_scale = 1.0f) {
-        if (core_ == nullptr) return false;
-        CaliperCanvasDesc desc{};
-        desc.struct_size = static_cast<uint32_t>(sizeof(CaliperCanvasDesc));
-        desc.mode = CALIPER_CANVAS_OFFSCREEN;
-        desc.width = width;
-        desc.height = height;
-        desc.content_scale = content_scale;
-        if (caliper_core_attach_canvas(core_, nullptr, &desc) != 1) {
-            return false;
-        }
-        canvas_attached_ = true;
-        canvas_offscreen_ = true;
-        canvas_width_ = width;
-        canvas_height_ = height;
-        rendered_width_ = 0;
-        rendered_height_ = 0;
-        content_scale_ = content_scale > 0.0f ? content_scale : 1.0f;
-        return true;
+        return attach_canvas(CALIPER_CANVAS_OFFSCREEN, nullptr, width, height, content_scale);
     }
 
     bool canvas_attached() const noexcept { return canvas_attached_; }
@@ -559,32 +473,17 @@ public:
 
     // data_root is the data folder of the session. Empty takes the default one.
     bool attach_session(const std::string& session_name, const std::string& data_root = "") {
-        if (core_ == nullptr) return false;
         const char* root = data_root.empty() ? nullptr : data_root.c_str();
-        if (caliper_core_live_attach_in(core_, session_name.c_str(), root) != 1) {
-            return false;
-        }
-        live_attached_ = true;
-        return true;
+        return attach_live(caliper_core_live_attach_in, session_name.c_str(), root);
     }
 
     bool attach_pid(int32_t pid, const std::string& data_root = "") {
-        if (core_ == nullptr) return false;
         const char* root = data_root.empty() ? nullptr : data_root.c_str();
-        if (caliper_core_live_attach_pid(core_, pid, root) != 1) {
-            return false;
-        }
-        live_attached_ = true;
-        return true;
+        return attach_live(caliper_core_live_attach_pid, pid, root);
     }
 
     bool attach_url(const std::string& url) {
-        if (core_ == nullptr) return false;
-        if (caliper_core_live_attach_url(core_, url.c_str()) != 1) {
-            return false;
-        }
-        live_attached_ = true;
-        return true;
+        return attach_live(caliper_core_live_attach_url, url.c_str());
     }
 
     bool attach(const caliper::Session& session) {
@@ -925,6 +824,35 @@ public:
 private:
     Core(CaliperCore* raw_core, std::unique_ptr<detail::CoreCallbackState> callbacks) noexcept
         : core_(raw_core), callbacks_(std::move(callbacks)) {}
+
+    bool attach_canvas(CaliperCanvasMode mode, void* native_view, int width, int height, float content_scale) {
+        if (core_ == nullptr) return false;
+        CaliperCanvasDesc desc{};
+        desc.struct_size = static_cast<uint32_t>(sizeof(CaliperCanvasDesc));
+        desc.mode = mode;
+        desc.width = width;
+        desc.height = height;
+        desc.content_scale = content_scale;
+        if (caliper_core_attach_canvas(core_, native_view, &desc) != 1) return false;
+
+        // A refusal leaves the previous canvas and its last frame intact.
+        canvas_attached_ = true;
+        canvas_offscreen_ = mode == CALIPER_CANVAS_OFFSCREEN;
+        canvas_width_ = width;
+        canvas_height_ = height;
+        rendered_width_ = 0;
+        rendered_height_ = 0;
+        // CaliperCanvasDesc defines a nonpositive scale as one pixel per point.
+        content_scale_ = content_scale > 0.0f ? content_scale : 1.0f;
+        return true;
+    }
+
+    template <typename Attach, typename... Args>
+    bool attach_live(Attach connect, Args... args) {
+        if (core_ == nullptr || connect(core_, args...) != 1) return false;
+        live_attached_ = true;
+        return true;
+    }
 
     void set_error(const char* message) const noexcept {
         if (core_ != nullptr) {

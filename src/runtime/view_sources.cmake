@@ -28,6 +28,7 @@ set(CALIPER_UI_SCENE_SOURCES
 set(CALIPER_VIEW_SOURCES
     ${_runtime_dir}/live/live_panel_gesture.cpp
     ${_runtime_dir}/live/live_panel_events.cpp
+    ${_runtime_dir}/live/live_point_selection.cpp
     ${_runtime_dir}/live/live_points_box.cpp
     ${_runtime_dir}/live/live_point_pick.cpp
     ${CALIPER_SCENE_VIEW_SOURCES}
@@ -47,6 +48,8 @@ else()
     list(APPEND CALIPER_DRAW_SOURCES ${_runtime_dir}/draw/platform/region_program_inline.cpp)
 endif()
 if(EMSCRIPTEN)
+    # The browser compiles the bridge directly. Native targets link caliper_tensor_extent.
+    list(APPEND CALIPER_VIEW_SOURCES ${_runtime_dir}/renderer/tensor_extent.cpp)
     list(APPEND CALIPER_DRAW_SOURCES ${_runtime_dir}/draw/platform/poll_web.cpp)
 else()
     list(APPEND CALIPER_DRAW_SOURCES ${_runtime_dir}/draw/platform/poll_native.cpp)
@@ -114,6 +117,11 @@ set(CALIPER_VECTOR_SOURCES
     ${_engine}/ui_vector_hit.cpp)
 set(CALIPER_PANEL_SOURCES
     ${_engine}/ui_imgui.cpp
+    ${_engine}/ui_imgui_look.cpp
+    ${_engine}/ui_imgui_pointer.cpp
+    ${_engine}/ui_piece_context_scope.cpp
+    ${_engine}/ui_panel_loading.cpp
+    ${_engine}/ui_source_image_rgba.cpp
     ${_engine}/ui_imgui_controls.cpp
     ${_engine}/ui_imgui_images.cpp
     ${_engine}/ui_imgui_table.cpp

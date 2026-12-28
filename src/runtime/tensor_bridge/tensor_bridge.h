@@ -25,9 +25,6 @@ namespace caliper_host {
 
 class HostRenderer;
 
-// A zero extent rejects an invalid shape, stride or element type.
-uint64_t tensor_extent_bytes(const CaliperTensor& t);
-
 // ---- Built-in 256-entry RGBA8 colormap LUTs & CPU reference conversions ----
 // Declared in ../../gpu/colormaps/colormap_ref.h (included above) so gfx headers depend
 // downward on gfx/ rather than pulling tensor_bridge.h back up.
