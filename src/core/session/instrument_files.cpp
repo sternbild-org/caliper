@@ -345,7 +345,7 @@ Error check_manifest_id(const fs::path& root, const std::string& manifest_id,
         if (info.id == manifest_id)
             return Error(caliper_codes::kInstrumentExists, "The instrument " + other + " already has the manifest id " + manifest_id + ".", argument);
     }
-    if (ec) return Error(caliper_codes::kSessionIo, "The instrument folders could not be listed.");
+    if (ec) return Error(caliper_codes::kSessionIo, kFolderListFailed);
     return {};
 }
 

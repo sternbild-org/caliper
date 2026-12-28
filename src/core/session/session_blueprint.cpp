@@ -1085,7 +1085,7 @@ CommandOutput Session::Impl::instrument_list(const CommandContext& ctx) {
                  {"dirty", dirty == id},
                  {"updated_at", updated ? json(*updated) : json(nullptr)}});
         }
-        if (ec) return fail(caliper_codes::kSessionIo, "The instrument folders could not be listed.");
+        if (ec) return fail(caliper_codes::kSessionIo, session_detail::kFolderListFailed);
         std::sort(found.begin(), found.end(), [](const json& x, const json& y) { return x["id"] < y["id"]; });
         json result{{"instruments", std::move(found)}};
         if (include_occupied) result["occupied_ids"] = occupied;
