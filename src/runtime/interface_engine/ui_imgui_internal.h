@@ -83,11 +83,13 @@ class UiWidgetRecords {
 public:
     class Writer {
     public:
-        Writer(std::vector<UiWidgetRect>& output) : output_(output) {}
-        const UiWidgetRect& append(UiWidgetRect record);
+        Writer(std::vector<UiWidgetRect>& output);
+        void append(UiWidgetRect record);
+        std::size_t bytes() const { return bytes_; }
 
     private:
         std::vector<UiWidgetRect>& output_;
+        std::size_t bytes_ = 0;
     };
 
     Writer writer() { return Writer(records_); }
@@ -817,7 +819,6 @@ public:
     // draw bytes that a host call adds to a window it opens and closes.
     mutable std::map<const ImGuiWindow*, std::size_t> seen_draw_bytes_;
     mutable std::size_t draw_bytes_ = 0;
-    std::size_t widget_bytes_ = 0;
 
     ImGuiArea areas_;
     ImGuiFlow flow_;

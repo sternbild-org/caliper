@@ -248,7 +248,7 @@ The headers in `src/runtime/interface_engine/` separate frame data from the draw
 
 `ui_pick_writes` updates the key spaces of one VM and combines implicit hover writes for each space.
 
-`ui_imgui` coordinates the widgets and draw surfaces of a piece. The backend keeps the last mark until the caller reads it.
+`ui_imgui` coordinates the widgets and draw surfaces of a piece. The backend records the widgets and counts the bytes for each draw.
 
 `ui_imgui_look` supplies the fonts, sizes and colors of a piece from the Caliper App theme.
 

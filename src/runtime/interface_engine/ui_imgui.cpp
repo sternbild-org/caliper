@@ -109,9 +109,13 @@ bool limits_equal(const UiFrameLimits& a, const UiFrameLimits& b) {
 
 }  // namespace
 
-const UiWidgetRect& UiWidgetRecords::Writer::append(UiWidgetRect record) {
+UiWidgetRecords::Writer::Writer(std::vector<UiWidgetRect>& output) : output_(output) {}
+
+void UiWidgetRecords::Writer::append(UiWidgetRect record) {
     output_.push_back(std::move(record));
-    return output_.back();
+    const UiWidgetRect& w = output_.back();
+    // Each record keeps a full copy of its label, also for an item out of view that draws nothing.
+    bytes_ += sizeof(UiWidgetRect) + w.kind.capacity() + w.label.capacity();
 }
 
 void UiWidgetRecords::clear() {
@@ -172,7 +176,7 @@ std::size_t ImGuiUiBackend::frame_host_bytes(bool exact) const {
         draw_bytes_ = draw_bytes_ - it->second + now;
         it->second = now;
     }
-    std::size_t bytes = draw_bytes_ + widget_bytes_ + scene_.staged_bytes() + body_capture.bytes();
+    std::size_t bytes = draw_bytes_ + widgets_.bytes() + scene_.staged_bytes() + body_capture.bytes();
     bytes += vector_surface_.frame_bytes();
     if (image_pool_)
         bytes += image_pool_->frame_bytes();
@@ -248,13 +252,11 @@ void ImGuiUiBackend::record_last_item(const char* kind, const std::string& label
 }
 
 void ImGuiUiBackend::record_rect_item(const char* kind, const std::string& label, ImVec2 rmin, ImVec2 rmax) {
-    const UiWidgetRect& w = widgets_.append(UiWidgetRect{
+    widgets_.append(UiWidgetRect{
         kind,
         label,
         {rmin.x, rmin.y, rmax.x - rmin.x, rmax.y - rmin.y},
     });
-    // Each record keeps a full copy of its label, also for an item out of view that draws nothing.
-    widget_bytes_ += sizeof(UiWidgetRect) + w.kind.capacity() + w.label.capacity();
 }
 
 void ImGuiUiBackend::record_text_item(
