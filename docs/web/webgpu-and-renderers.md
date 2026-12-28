@@ -28,11 +28,13 @@ The TypeScript views inside `sdk/js/views/` draw heatmaps, images, point clouds,
 
 The element reads the kind from the `kind` attribute, the stream entry or the current snapshot. The element supports three modes through its `renderer` attribute:
 
+<!-- BEGIN checked browser renderer -->
 | Mode | Behavior |
 |---|---|
 | `auto` (default) | Tries WebAssembly for one supported view from a URL or replay. It needs an asset base, a loader and a WebGPU adapter. |
 | `wasm` | Uses the same source, asset and view requirements as `auto` but skips the adapter check. |
 | `ts` | Uses Canvas 2D for supported views and displays a notice for scenes. |
+<!-- END checked browser renderer -->
 
 With `renderer="ts"` or several series on one plate, the element selects the TypeScript renderer. It also selects this renderer for a custom source other than a replay or when it gets no WebAssembly handle. After the mount returns a handle, the element waits for readiness. A later failure does not trigger the same fallback.
 
