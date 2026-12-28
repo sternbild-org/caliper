@@ -50,16 +50,20 @@ def component(file: Path, stems: set[str]) -> str:
                 return "_" + name
         if file.suffix in check_layout.WEB:
             name = name.removesuffix(".spec").removesuffix(".node").removesuffix(".test")
-    base, _, suffix = name.rpartition("_")
-    if suffix in OS_SUFFIXES or (suffix == "internal" and file.suffix in CPP_HEADERS):
-        if base in stems:
+    # A test first belongs to its product component. A standalone test can
+    # have its own platform files, in which case the root keeps test_.
+    for stem in (name, file.stem):
+        base, _, suffix = stem.rpartition("_")
+        if base in stems and (suffix in OS_SUFFIXES or (suffix == "internal" and file.suffix in CPP_HEADERS)):
             return base
-    return name if name in stems else file.stem
+        if stem in stems:
+            return stem
+    return file.stem
 
 
 def components(module: Path, root: Path):
     files = list(module_files(module, root))
-    stems = {file.stem for file in files if not is_test(file)}
+    stems = {file.stem for file in files}
     # Some operations have only OS implementations. A lone suffix has no
     # matching file and stays part of the name.
     platforms = Counter()

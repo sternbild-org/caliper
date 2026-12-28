@@ -65,6 +65,18 @@ class ModuleMapReader(unittest.TestCase):
              "`src/core/platform/tests/test_time.cpp`", "Use the local zone."),
         ])
 
+    def test_standalone_tests_keep_their_platform_files(self):
+        self.write("src/core/example/tests/test_preview.cpp", "// Check the preview.")
+        self.write("src/core/example/tests/platform/test_preview_posix.cpp", "")
+        self.write("src/core/example/tests/platform/test_draw_linux.cpp", "// Check drawing.")
+        self.write("src/core/example/tests/platform/test_draw_mac.mm", "")
+        self.assertEqual(module_map.read("src/core/example", self.root).rows, [
+            ("test_draw", "Check drawing.", "`src/core/example/tests/platform/test_draw_linux.cpp`, "
+             "`src/core/example/tests/platform/test_draw_mac.mm`", ""),
+            ("test_preview", "Check the preview.", "`src/core/example/tests/test_preview.cpp`, "
+             "`src/core/example/tests/platform/test_preview_posix.cpp`", ""),
+        ])
+
     def test_python_uses_the_module_docstring_without_an_import(self):
         self.write("sdk/python/caliper/_sample.py", '# A different sentence.\n"""Read a sample.\n\n'
                                                     'The caller owns it."""\nraise RuntimeError()')
