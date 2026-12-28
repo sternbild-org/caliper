@@ -1,11 +1,14 @@
 // chat_conversation.cpp: the side chat's conversation as data
 // (chat_conversation.h): the JSON forms of chat.get and its pages.
 #include "app/chat/chat_conversation.h"
+#include "core/command_keys.gen.h"
 
 #include <algorithm>
 #include <utility>
 
 namespace caliper_host {
+
+namespace cmd = caliper_builder::cmd;
 
 using nlohmann::json;
 namespace acp = caliper_builder::acp;
@@ -163,7 +166,9 @@ json chat_item_to_json(const ChatItem& item) {
     if (!item.plan.empty()) {
         json entries = json::array();
         for (const acp::PlanEntry& e : item.plan)
-            entries.push_back({{"content", e.content}, {"priority", e.priority}, {"status", e.status}});
+            entries.push_back({{cmd::ChatPlanEntry::kContent, e.content},
+                               {cmd::ChatPlanEntry::kPriority, e.priority},
+                               {cmd::ChatPlanEntry::kStatus, e.status}});
         j["plan"] = std::move(entries);
     }
     if (!item.options.empty()) {
@@ -211,9 +216,9 @@ bool chat_item_from_json(const json& j, ChatItem* out, std::string* why) {
                                      }) &&
         read_objects<acp::PlanEntry>(j, "plan", &it.plan, why,
                                      [](const json& v, acp::PlanEntry* e) {
-                                         return read_string(v, "content", &e->content, nullptr) &&
-                                                read_string(v, "priority", &e->priority, nullptr) &&
-                                                read_string(v, "status", &e->status, nullptr);
+                                         return read_string(v, cmd::ChatPlanEntry::kContent, &e->content, nullptr) &&
+                                                read_string(v, cmd::ChatPlanEntry::kPriority, &e->priority, nullptr) &&
+                                                read_string(v, cmd::ChatPlanEntry::kStatus, &e->status, nullptr);
                                      }) &&
         read_objects<acp::PermissionOption>(j, "options", &it.options, why,
                                             [](const json& v, acp::PermissionOption* o) {
@@ -297,12 +302,12 @@ json chat_page(const ChatHeader& header, const std::vector<ChatItem>& items, std
         }
         out.push_back(std::move(one));
     }
-    return {{"header", chat_header_to_json(header)},
-            {"stamp", stamp},
-            {"trim_stamp", trimmed},
-            {"items", std::move(out)},
-            {"more", more},
-            {"reset", reset}};
+    return {{cmd::ChatGetResult::kHeader, chat_header_to_json(header)},
+            {cmd::ChatGetResult::kStamp, stamp},
+            {cmd::ChatGetResult::kTrimStamp, trimmed},
+            {cmd::ChatGetResult::kItems, std::move(out)},
+            {cmd::ChatGetResult::kMore, more},
+            {cmd::ChatGetResult::kReset, reset}};
 }
 
 }  // namespace caliper_host

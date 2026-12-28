@@ -173,6 +173,9 @@ Run `python3 tools/registry/registry.py --write` to update registry outputs. Run
 | `registry/env.toml` | `src/protocol/env_gen.h` |
 | `registry/env.toml` | `sdk/python/caliper/_env_gen.py` |
 | `registry/env.toml` | `sdk/js/env.gen.ts` |
+| `registry/env.toml` | `cmake/caliper_env.gen.cmake` |
+| `registry/env.toml` | `tools/registry/env_gen.py` |
+| `registry/env.toml` | `tools/sanitizers/env.gen.zsh` |
 | `registry/env.toml` | `docs/reference/folders-and-environment.md` |
 | `registry/names.toml` | `src/core/names_gen.h` |
 | `registry/names.toml` | `sdk/python/caliper/_names_gen.py` |
@@ -202,6 +205,8 @@ Run `python3 tools/registry/registry.py --write` to update registry outputs. Run
 | `registry/events.toml` | `docs/reference/wire-protocol.md` |
 | `registry/commands.toml` | `src/core/commands/command_table.json` |
 | `registry/commands.toml` | `src/core/commands/command_rows.gen.h` |
+| `registry/commands.toml` | `src/core/command_keys.gen.h` |
+| `registry/commands.toml` | Pass lists in `src/core/blueprint/schema/caliper-blueprint-v4.schema.json` |
 | `registry/commands.toml` | `src/core/commands/former_names.gen.h` |
 | `registry/commands.toml` | `src/app/api/command_callers.gen.h` |
 | `registry/commands.toml` | `docs/reference/mcp-commands.md` |
@@ -253,7 +258,7 @@ In a C or C++ header, read declarations at file, namespace or class scope. Use e
 
 In Python and TypeScript, use module declarations for literal assignments, signatures and class fields. Use the syntax tree for Python. In CMake, read only top-level `option()` and cache variable declarations. Exclude computed values and commands inside conditions, functions and loops.
 
-Never take a fact from a comment, a docstring or the body of a function, method or getter. This rule includes return values, local constants and help text. It also applies to temporary checks.
+Never take a fact from a comment, a docstring or the body of a function, method or getter. This rule includes return values, local constants and help text. It also applies to temporary checks. The [Module Map](module-map.md) reader alone uses the top comment or the module docstring as the only source of the purpose and the contract of a component.
 
 Use a generated block when the source supplies all cells. Use a checked block when you must add prose. Put each marker on a separate line with the table between the two markers.
 
@@ -300,7 +305,9 @@ The check also parses JSON and TOML fragments and output. It accepts separate JS
 
 A recipe accepts only `sh`, `bash`, `bat`, `text` or no language. The check rejects other recipe languages. Keep command output in a separate fence. The check verifies literal repository paths. For `sh` and `bash`, the shell also checks syntax with `-n`. No recipe runs.
 
-For a session group in `registry/commands.toml`, the check compares the verb and its options with the command schema. The registry does not declare top-level Caliper CLI calls. The report counts each recipe with one or more unchecked calls once.
+For a session group in `registry/commands.toml`, the check compares the verb and its options with the command schema. For other Caliper CLI calls, it checks the command, action, operands and options against `registry/cli.toml`. An option can declare a set of values with `enum` or integer bounds with `minimum` and `maximum`. The check uses only these declarations for value constraints.
+
+An unknown command or option fails the check. If a shell variable supplies the command name, the check cannot resolve the call. The report counts each recipe with one or more unchecked calls once.
 
 If you change an included source, check the selected text and the instructions around it. Run its test and correct the page in the same pull request. If no page needs an edit, give the reason in the commit trailer `Docs-Unchanged: <reason>`.
 

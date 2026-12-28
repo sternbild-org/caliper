@@ -4745,7 +4745,7 @@ value = 16384
 copies = [
     { file = "src/runtime/embed/embed_views.cpp", pattern = 'constexpr int64_t kMaxViewDim = (?P<value>\d+);' },
     { file = "src/cli/cli.h", pattern = 'constexpr int kShotMaxSide = (?P<value>\d+);' },
-    { file = "src/runtime/live/live_views.cpp", pattern = 'constexpr int64_t kMaxTexDim = (?P<value>\d+);' },
+    { file = "src/runtime/live/live_snapshot_check.cpp", pattern = 'constexpr int64_t kMaxTexDim = (?P<value>\d+);' },
 ]
 
 [limit.gfx_max_bind_groups]

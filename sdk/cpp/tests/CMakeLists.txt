@@ -47,6 +47,10 @@ if(UNIX)
         target_sources(caliper_cpp_sending_tests PRIVATE "${CMAKE_SOURCE_DIR}/examples/mnist/platform/attach_other.cpp")
     endif()
     target_sources(caliper_cpp_sending_tests PRIVATE "${_host_tests}/test_sending_posix.cpp"
+        "${_host_tests}/test_sending_data_views_posix.cpp"
+        "${_host_tests}/test_sending_local_views_posix.cpp"
+        "${_host_tests}/test_sending_scene_posix.cpp"
+        "${_host_tests}/test_sending_selection_posix.cpp"
         "${_host_tests}/test_call_epoch_posix.cpp"
         "${_host_tests}/test_audio_posix.cpp")
     # The tests read a local session as a viewer does.

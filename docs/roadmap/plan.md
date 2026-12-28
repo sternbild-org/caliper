@@ -98,7 +98,7 @@ Each module gets one test target, and the shared test executable `caliper_tests`
 
         The split of a file starts when no branch that waits changes that file. Thus the inputs with no such branch start now. The Luau text of `ui_host_modules.cpp`, `ui_defs.h` and `ui_audio_defs.h` went first, as the worked example of Source File Structure. It is in `.luau` files now, and `test_ui_host_modules.cpp` runs the strict check of a piece on each file. The input `ui_vector.cpp` was the first one with an owner change, and its pull request brought the thread role helper. The read of an input can start before its split, because a read and its rows change no product file.
 
-        On 28 December 2026 the list has 51 inputs. Twelve inputs are done, 23 have a component table, 11 wait for a read and five stay whole. The component tables hold 234 rows.
+        On 28 December 2026 the list has 51 inputs. Twelve inputs are done, 23 have a component table, 11 wait for a read and five stay whole. The component tables hold 235 rows.
 
         Source File Structure names only tools that exist on `main`. These changes bring the other tools, and each change adds its tool to that page:
 
@@ -200,15 +200,16 @@ Field Row, Sliders and Range, Area Layout and Table use Flow Layout, directly or
 | ImGui Pointer Input | `ui_imgui_pointer` (done) | None | Piece | Move |
 | Piece Context Scope | `ui_piece_context_scope` (done) | Saved ImGui, ImPlot and ImPlot3D bindings | Caller | Move |
 | Panel Loading Model | `ui_panel_loading` (done) | Panel progress, stage identity, first stage time and last frame | Frame | Owner First |
-| Panel Status View | `ui_panel_status` | None. The view returns status and widget records to the panel. | Frame | Owner First |
-| Browser Panel Control | `ui_browser_panel_control` | Last control rectangle and its display frame | Frame | Owner First |
-| Image Texture Pool | `ui_image_texture_pool` | Image records, texture pins, source leases, bank, byte count and retirement queue | Frame | Owner First |
-| Piece Body | `ui_piece_body` | Window loan, vertex spans, span start and byte count | Piece | Owner First |
-| Text Layout Report | `ui_text_layout` | Text rectangles and clip regions for one draw | Piece | Owner First |
-| ImGui Key Marks | `ui_imgui_key_marks` | Last mark pick, key-space loan and mask transaction | Piece | Owner First |
+| Panel Status View | `ui_panel_status` (done) | None. The view returns the status to the panel. | Frame | Owner First |
+| Foreign Review Card | `ui_foreign_review_card` | None. The card returns the approval and its widget record to the panel. | Frame | Owner First |
+| Browser Panel Control | `ui_browser_panel_control` (done) | Last control rectangle and its display frame | Frame | Owner First |
+| Image Texture Pool | `ui_image_texture_pool` (done) | Image records, texture pins, source leases, bank, byte count and retirement queue | Frame | Owner First |
+| Piece Body | `ui_piece_body` (done) | Window loan, vertex spans, span start and byte count | Piece | Owner First |
+| Text Layout Report | `ui_text_layout` (done) | Text rectangles and clip regions for one draw | Piece | Owner First |
+| ImGui Key Marks | `ui_imgui_key_marks` (done) | Last mark pick, key-space loan and mask transaction | Piece | Owner First |
 | Image Widgets | `ui_imgui_images` (done) | None. The row ends two copies of the image button. | Piece | Move |
-| ImGui Backend | `ui_imgui.h`, `ui_imgui_internal.h`, `ui_imgui.cpp`, `test_ui_imgui.cpp` | Backend bindings, disabled style stack, widget records and frame byte accounting | Piece | Owner First |
-| Piece Frame | `ui_piece_frame` | Private frame input, source loans, backend lifetime and recovery state | Frame | Owner First |
+| ImGui Backend | `ui_imgui.h`, `ui_imgui_internal.h`, `ui_imgui.cpp`, `test_ui_imgui.cpp` (done) | Backend bindings, disabled style stack, widget records and frame byte accounting | Piece | Owner First |
+| Piece Frame | `ui_piece_frame` (done) | Private frame input, source loans, backend lifetime and recovery state | Frame | Owner First |
 | Panel Publication | `ui_panel_publication` | Shown and candidate frames, their inputs and effects, staged scans and frame count | Frame | Owner First |
 | Panel Host | `ui_panel_host` | Piece identity and status, provider loan, input router, VM, contexts and browser continuation | Frame | Center |
 
@@ -249,7 +250,7 @@ The script `tools/docs/generate_piece_reference.py` reads the colormap names fro
 <!-- by hand: The review of ui_canvas_library.cpp identifies each component, its files, its state and its thread. The rows record work order and progress. -->
 | Component | Files | State It Owns | Thread | Step |
 |---|---|---|---|---|
-| Checked Script Arguments | `ui_vm_args` | None | Piece | Move |
+| Checked Script Arguments | `ui_vm_args` (done) | None | Piece | Move |
 | Source Table Reader | `ui_source_table` (done) | None | Piece | Move |
 | `theme` Library | `ui_theme_library` (done) | None | Piece | Move |
 | Canvas Path Recorder | `ui_canvas_path` (done) | Recorded path, its bounds and its coordinate space | Piece | Owner First |
@@ -260,7 +261,7 @@ The script `tools/docs/generate_piece_reference.py` reads the colormap names fro
 
 The canvas library is the center of the former `ui_vm_graphics.cpp` input. The scene library uses Budget Guards from the VM.
 
-The graphics and widget libraries share the checks in `ui_vm_args.cpp`. One step of Checked Script Arguments remains. The shared check records a note about the source of a NaN value before it reports the error. Thus an argument of a widget gains the note that an argument of a plot has today. A test gives a NaN value to a widget and reads the note. The change closes [issue 390](https://github.com/sternbild-org/caliper/issues/390).
+The graphics and widget libraries share the checks in `ui_vm_args.cpp`. The shared check records the argument name before it reports a nonfinite number. The test for [issue 390](https://github.com/sternbild-org/caliper/issues/390) passes a NaN value to `ui.dummy` and checks that the source list contains `dummy width`.
 
 **`src/runtime/interface_engine/ui_widgets_library.cpp`**
 
@@ -318,26 +319,26 @@ This input is in the runtime layer, in the module `live`.
 | Source Snapshot | `scene_source_snapshot` (done) | Sources and feeds of the frame, and the retained sources | Frame | Owner First |
 | Scene Host | `ui_scene_host` (done) | Viewports, active viewport and camera drag | Frame | Center |
 
-**`src/runtime/live/live_views.cpp`**
+**`src/runtime/live/live_panel_store.cpp`**
 
-This input is in the runtime layer, in the module `live`.
+This input is in the runtime layer, in the module `live`. The panel store is the center of the former `live_views.cpp`.
 
 <!-- by hand: The review of live_views.cpp identifies each component, its files, its state and its thread. The rows record work order and progress. -->
 | Component | Files | State It Owns | Thread | Step |
 |---|---|---|---|---|
-| Panel Grid | `live_panel_grid` | Grid of the panels and the cell of each panel. The row ends a second declaration in `embed_core.h`. | Frame | Move |
-| Snapshot Check | `live_snapshot_check` | None | Frame | Move |
-| Auto Range | `live_auto_range` | Value range of a panel. The row ends a second copy of the range rule in `live_core.cpp`. | Frame | Owner First |
-| Texture Payload | `live_texture_payload` | Texture claim, its source buffers and the GPU work that waits | Frame | Owner First |
-| Points Payload | `live_points_payload` | Points of a panel, their imports, their retired buffers and their color range | Frame | Owner First |
-| Value Payload | `live_value_payload` | Values of a series or a histogram, and their limits | Frame | Owner First |
-| Audio Payload | `live_audio_payload` | Audio samples and their format | Frame | Owner First |
-| Panel Link | `live_panel_link` | Link axis, linked items and link version | Frame | Owner First |
-| Panel Store | `live_panel_store` | List of the panels, host settings, pause flag, and the identity and counters of each panel | Frame | Center |
+| Panel Grid | `live_panel_grid` (done) | Grid of the panels and the cell of each panel. The row ends a second declaration in `embed_core.h`. | Frame | Move |
+| Snapshot Check | `live_snapshot_check` (done) | None | Frame | Move |
+| Auto Range | `live_auto_range` (done) | Value range of a panel. The row ends a second copy of the range rule in `live_core.cpp`. | Frame | Owner First |
+| Texture Payload | `live_texture_payload` (done) | Texture claim, its source buffers and the GPU work that waits | Frame | Owner First |
+| Points Payload | `live_points_payload` (done) | Points of a panel, their imports, their retired buffers and their color range | Frame | Owner First |
+| Value Payload | `live_value_payload` (done) | Values of a series or a histogram, and their limits | Frame | Owner First |
+| Audio Payload | `live_audio_payload` (done) | Audio samples and their format | Frame | Owner First |
+| Panel Link | `live_panel_link` (done) | Link axis, linked items and link version | Frame | Owner First |
+| Panel Store | `live_panel_store` (done) | List of the panels, host settings, pause flag, and the identity and counters of each panel | Frame | Center |
 
-The files `live_views_scene.cpp` and `live_core.cpp` also create panel records and write their fields. The step Center of this table starts after the two Move rows. One commit then gives Panel Store one operation that creates or replaces a record and one operation that counts an update. Both files change to these operations in that commit, and the Owner First rows follow.
+The panel store creates and replaces records for the live core and scene views. Each record counts its own updates. The embed interface declares the window operations for both kinds of view. The grid supplies the implementation.
 
-The source file `live_views.cpp` and its header `live_views_state.h` become `live_panel_store`, because the interface test has the name of this input. The interface test `tests/interface/test_live_views.cpp` stays whole, because it drives the panels through the public C functions and proves no single component.
+The interface test `tests/interface/test_live_views.cpp` stays whole, because it drives the panels through the public C functions and proves no single component.
 
 **`src/runtime/live/live_views_draw.cpp`**
 
@@ -351,14 +352,14 @@ This input is in the runtime layer, in the module `live`.
 | Event Details | `live_panel_events` (done) | Item under the pointer, last hover report and its time. The panels also write them today. | Frame | Owner First |
 | Point Selection | `live_point_selection` (done) | Selected points and their version. The row ends the copies of the clear code, two of them in `live_views.cpp`. | Frame | Owner First |
 | Panel Gesture | `live_panel_gesture` (done) | Open gesture. The row ends two copies of the lasso step. | Frame | Owner First |
-| Panel Chrome | `live_panel_chrome` | Placement and geometry report. The row ends the repeated transfer of the placement in `live_views.cpp` and a second copy of the tile rules in `embed_views.cpp`. | Frame | Owner First |
+| Panel Chrome | `live_panel_chrome` | Placement and geometry report. The row ends the repeated transfer of the placement in `live_panel_store.cpp` and a second copy of the tile rules in `embed_views.cpp`. | Frame | Owner First |
 | Numeric Plots | `live_plots` | Plot buffers, pan, zoom, follow and log switches, draw request, and the step and bin selection | Frame | Owner First |
 | Image and Heatmap Panel | `live_images` | Image zoom and cell selection | Frame | Owner First |
 | Scene Panel | `live_scene_panel` | Click and hover of the scene. It writes the gesture today. | Frame | Owner First |
-| Points Panel | `live_points_panel` | Hover cache, drawn selection, rotation and depth switches, and the requests for a fit and a redraw | Frame | Owner First |
-| Panel Dispatch | `live_views_draw`, with a new header | None. The header ends a second declaration in `blueprint_runtime.cpp`. | Frame | Center |
+| Points Panel | `live_points_panel` (done) | Hover cache, drawn selection, rotation and depth switches, and the requests for a fit and a redraw | Frame | Owner First |
+| Panel Dispatch | `live_views_draw`, with a new header (done) | None. The header ends a second declaration in `blueprint_runtime.cpp`. | Frame | Center |
 
-The file `live_views.cpp` also writes the switches and the requests of Numeric Plots and Points Panel today. These writes become operations of the two rows. The row Points Panel follows the row Points Payload of `live_views.cpp`, because it loads the drawn selection through that component.
+The file `live_panel_store.cpp` also writes the switches and requests of Numeric Plots. These writes become operations of that component. The row Points Panel follows the row Points Payload of `live_views.cpp`, because it loads the drawn selection through that component.
 
 **`src/runtime/live/live_net_source.mm`**
 
@@ -368,14 +369,14 @@ The file `live_views.cpp` also writes the switches and the requests of Numeric P
 | Control Values | `live_net_control_decode` (done) | None | Any | Move |
 | Selection Mapping | `live_net_selection_map` (done) | None | Any | Move |
 | Outbound Requests | `live_net_outbox` | Queue of outgoing requests and shared control and program request ID | Frame enqueues. Network drains. The queue has a lock and the ID is atomic. | Owner First |
-| Linked Selections | `live_net_selection_state` | Received selections, their version and the published item axes | Network and Frame, guarded | Owner First |
+| Linked Selections | `live_net_selection_state` (done) | Received selections, their version and the published item axes | Network and Frame, guarded | Owner First |
 | Program Mailbox | `live_net_program_mailbox` | Server program flag, attachment epoch, its renewal state and queued program answers | Network and Frame, guarded. The process epoch counter is atomic. | Owner First |
-| Resource Inbox | `live_net_resource_inbox` | Server resource flag, partial resource versions, refusal count and complete resources in first arrival order | Network for parts. Network and Frame, guarded, for complete resources. | Owner First |
-| Scene Inbox | `live_net_scene_inbox` | Split scene updates, scene program resources that await their update, and batches with reset and stop state | Network for assembly. Network and Frame, guarded, for batches. | Owner First |
-| Snapshot Slots | `live_net_snapshot_slots` | Slot storage and metadata, current and previous claims, published slot, last loss, producer sequence, drop count and network event context | Network fills and publishes. Frame claims. The handoff is guarded. | Owner First |
-| Series Inbox | `live_net_series_inbox` | Pending deltas, their end and stamp, and the value and step rings with their extent | Network queues. Frame drains and updates the rings. The handoff is guarded. | Owner First |
+| Resource Inbox | `live_net_resource_inbox` (done) | Server resource flag, partial resource versions, refusal count and complete resources in first arrival order | Network for parts. Network and Frame, guarded, for complete resources. | Owner First |
+| Scene Inbox | `live_net_scene_inbox` (done) | Split scene updates, scene program resources that await their update, and batches with reset and stop state | Network for assembly. Network and Frame, guarded, for batches. | Owner First |
+| Snapshot Slots | `live_net_snapshot_slots` (done) | Slot storage and metadata, current and previous claims, published slot, last loss, producer sequence, drop count and network event context | Network fills and publishes. Frame claims. The handoff is guarded. | Owner First |
+| Series Inbox | `live_net_series_inbox` (done) | Pending deltas, their end and stamp, and the value and step rings with their extent | Network queues. Frame drains and updates the rings. The handoff is guarded. | Owner First |
 | Control Exchange | `live_net_control_exchange` | Control values and version, freshness of intervention points, unanswered requests, terminal reservations and replies | Frame submits and drains. Network receives and resumes. The shared state is guarded. | Owner First |
-| Network View Publication | `live_net_publication` | View identities, offers and replies, view lists and generations, probe and cadence data, and the publication sequence of each view | Network publishes. Frame takes a copy of the list. The handoff uses the source lock. | Owner First |
+| Network View Publication | `live_net_publication` (done) | View identities, offers and replies, view lists and generations, probe and cadence data, and the publication sequence of each view | Network publishes. Frame takes a copy of the list. The handoff uses the source lock. | Owner First |
 | Network Source | `live_net_source.h`, `live_net_source.mm`, `test_live_net_source.cpp` | Connection and worker lifetime, attachment, diagnostics, subscription routes and IDs, shared capabilities and dispatch order | Network owns the connection. Frame accepts or stops the source. Shared state is guarded or atomic. | Center |
 
 The split follows Metal and CUDA Adapters. Outbound Requests supplies one request ID sequence for controls and programs. Network Source keeps a separate sequence for subscription requests.
@@ -473,7 +474,7 @@ This input is the package module of Caliper Py. After its rows it is the interfa
 <!-- by hand: The review of __init__.py identifies each component, its files, its state and its thread. The rows record work order and progress. -->
 | Component | Files | State It Owns | Thread | Step |
 |---|---|---|---|---|
-| Run Control Calls | `_control_calls.py`, `test_control_calls.py` | None | Caller. `step` has the training thread. | Move |
+| Run Control Calls | `_control_calls.py`, `test_control_calls.py` (done) | None | Caller. `step` has the training thread. | Move |
 | Route Registry | `_route_registry.py`, `test_route_registry.py` | Routes, window, session, network server, series tap and publisher | Any. Each write holds the lock. | Owner First |
 | Process End | `_process_end.py`, `test_process_end.py` | Handler of `SIGTERM`. It writes a flag of the network server today. | Main | Owner First |
 | Snapshot Dispatch | `_snapshot_dispatch.py`, `test_snapshot_dispatch.py` | None. It writes two records of the network ring today. The row ends two copies of the dispatch loop. | Caller | Owner First |
@@ -660,6 +661,117 @@ A row names one group of cases of a test input, the component that the group tes
 - **Replace.** The cases start the app or drive the scripted interface, and a command-level test of One Command Path takes their place. They stay in the input until that pull request.
 - **Center.** The cases test the module as a whole or span components. They keep the input file or get a file with the name of their subject.
 
+**`src/app/builder/tests/test_blueprint_page_layout.cpp`**
+
+<!-- by hand: Each group follows the subject that its cases prove. -->
+| Case Group | Component | Test File | Step |
+|---|---|---|---|
+| Window Open Record | Blueprint Page | `test_blueprint_page_open.cpp` | Center |
+| Second Connection Capture | Blueprint Page | `test_blueprint_page_capture.cpp` | Center |
+| Panel Run State | Blueprint Page | `test_blueprint_run_status.cpp` | Center |
+| Source Fault Text | `ui_imgui` | `test_ui_imgui.cpp` | Follow |
+| Capture Composition | `page_capture` | `src/app/pages/tests/test_page_capture.cpp` | Follow |
+| Named Press | Blueprint Page | `test_blueprint_page_press.cpp` | Center |
+| Press Readiness | Blueprint Page | `test_blueprint_page_press.cpp` | Center |
+| App Open Work | Blueprint Page | `test_blueprint_page_press.cpp` | Center |
+| Panel Press | Blueprint Page | `test_blueprint_page_press.cpp` | Center |
+| Run Action | Blueprint Page | `test_blueprint_page_layout.cpp` | Center |
+| Page Title | Blueprint Page | `test_blueprint_page_layout.cpp` | Center |
+| Status Items | Blueprint Page | `test_blueprint_page_layout.cpp` | Center |
+| Failed Run Publication | Blueprint Page | `test_blueprint_run_status.cpp` | Center |
+| Pen Capture Sequence | `blueprint_ui_driver` | `test_blueprint_ui_driver.cpp` | Follow |
+| Launch Refusal | `blueprint_ui_driver` | `test_blueprint_ui_driver.cpp` | Follow |
+| Command Worker State | Blueprint Page | `test_blueprint_page_jobs.cpp` | Center |
+| Save Publication | Blueprint Page | `test_blueprint_tab_save.cpp` | Center |
+| File Dialog Return | `instrument_actions` | `test_instrument_actions.cpp` | Follow |
+| Close Cancellation | `save_prompt` | `test_save_prompt.cpp` | Follow |
+| Tab Save Decisions | Blueprint Page | `test_blueprint_tab_save.cpp` | Center |
+| Unread Tabs | Blueprint Page | `test_blueprint_unread_tabs.cpp` | Center |
+| Piece Refusal | Blueprint Page | `test_blueprint_panel_frames.cpp` | Center |
+| Panel Frame Log | Blueprint Page | `test_blueprint_panel_frames.cpp` | Center |
+| Stroke Evidence in Build | Blueprint Page | `test_blueprint_stroke_input.cpp` | Center |
+| Held Cursor Input | Blueprint Page | `test_blueprint_stroke_input.cpp` | Center |
+| Field Commit Order | Blueprint Page | `test_blueprint_field_commit.cpp` | Center |
+
+Source Fault Text stays in `test_blueprint_page_layout.cpp` because the two files belong to different test targets. A move to `test_ui_imgui.cpp` would change the case lists of `caliper_builder_pane_tests` and `caliper_ui_tests`.
+
+**`tests/commands/test_app_session.cpp`**
+
+<!-- by hand: Each group follows the subject that its cases prove. -->
+| Case Group | Component | Test File | Step |
+|---|---|---|---|
+| Frame Command Order | App Session | `test_session_jobs.cpp` | Center |
+| Stream Attach Intent | `stream_attach` | `src/app/shell/tests/test_stream_attach.cpp` | Follow |
+| Save Job Isolation | App Session | `test_session_jobs.cpp` | Center |
+| Workspace Adoption | App Session | `test_session_jobs.cpp` | Center |
+| Capture Barrier | App Session | `test_session_jobs.cpp` | Center |
+| Session End | App Session | `test_session_jobs.cpp` | Center |
+| Window Navigation | App Session | `test_session_navigation.cpp` | Center |
+| Stream Job Gate | App Session | `test_session_navigation.cpp` | Center |
+| Launch Publication | App Session | `test_session_navigation.cpp` | Center |
+| Host Command Binding | App Session | `test_session_navigation.cpp` | Center |
+| Activity Routing | App Session | `test_session_navigation.cpp` | Center |
+| Command Script Format | App Session | `test_session_navigation.cpp` | Center |
+| Approval Publication | App Session | `test_session_navigation.cpp` | Center |
+| Document Notifications | App Session | `test_session_documents.cpp` | Center |
+| Staged Documents | App Session | `test_session_documents.cpp` | Center |
+| Gateway Lifetime | App Session | `test_session_jobs.cpp` | Center |
+| Detach Authorization | App Session | `test_session_attached_runs.cpp` | Center |
+| Attached Run Approval | App Session | `test_session_attached_runs.cpp` | Center |
+| Run Bar Dispatch | App Session | `test_session_attached_runs.cpp` | Center |
+| Attached Intervention Commands | App Session | `test_session_attached_runs.cpp` | Center |
+| Permission State and Actions | App Session | `test_session_permissions.cpp` | Center |
+
+**`sdk/cpp/tests/platform/test_sending_posix.cpp`**
+
+<!-- by hand: Each group follows the subject that its cases prove. -->
+| Case Group | Component | Test File | Step |
+|---|---|---|---|
+| Local Tensor Shapes and Values | Caliper C++ Sender | `test_sending_local_views_posix.cpp` | Center |
+| Local Session Lifetime | Caliper C++ Sender | `test_sending_posix.cpp` | Center |
+| Viewer Attachment | Caliper C++ Sender | `test_sending_posix.cpp` | Center |
+| Source and Tile Selection | Caliper C++ Sender | `test_sending_data_views_posix.cpp` | Center |
+| Publication Through a Hub | Caliper C++ Sender | `test_sending_posix.cpp` | Center |
+| Pause and Data Delivery | Caliper C++ Sender | `test_sending_posix.cpp` | Center |
+| Session Settings | Caliper C++ Sender | `test_sending_posix.cpp` | Center |
+| Scene Updates and Removal | Caliper C++ Sender | `test_sending_scene_posix.cpp` | Center |
+| Parameters and Run Controls | Caliper C++ Sender | `test_sending_posix.cpp` | Center |
+| Selection Callbacks | Caliper C++ Sender | `test_sending_selection_posix.cpp` | Center |
+| Image Layout and Slices | Caliper C++ Sender | `test_sending_data_views_posix.cpp` | Center |
+| Shape Changes | Caliper C++ Sender | `test_sending_data_views_posix.cpp` | Center |
+| Step Reports | Caliper C++ Sender | `test_sending_posix.cpp` | Center |
+
+**`sdk/python/tests/test_net.py`**
+
+<!-- by hand: The cases and their shared fixtures determine the subject of each file. -->
+| Case Group | Component | Test File | Step |
+|---|---|---|---|
+| CUDA Graph Capture | Caliper Net | `test_net.py` | Center |
+| Snapshot Admission | Caliper Net | `test_net_snapshots.py` | Center |
+| Server Lifetime | Caliper Net | `test_net.py` | Center |
+| Stream Discovery | Caliper Net | `test_net.py` | Center |
+| HTTP Admission | Caliper Net | `test_net.py` | Center |
+| Session Handshake | Caliper Net | `test_net.py` | Center |
+| Static Assets | Caliper Net | `test_net.py` | Center |
+| Tensor Payloads | Caliper Net | `test_net_snapshots.py` | Center |
+| Series Publication | Caliper Net | `test_net_series.py` | Center |
+| CUDA Series Copy | `_net_ring` | `test_net_ring.py` | Follow |
+| Subscription Lifecycle | Caliper Net | `test_net_snapshots.py` | Center |
+| Snapshot Backpressure | Caliper Net | `test_net_backpressure.py` | Center |
+| Viewer Events | Caliper Net | `test_net_events.py` | Center |
+| Event Worker Exit | Caliper Net | `test_net_events.py` | Center |
+| Interpreter Stream End | Caliper Net | `test_net.py` | Center |
+| Queued Shutdown | Caliper Net | `test_net_close.py` | Center |
+| Control Flood | Caliper Net | `test_net.py` | Center |
+| Upstream Connection | Caliper Net | `test_net.py` | Center |
+| Hub And Local Listener | Caliper Net | `test_net.py` | Center |
+| Tick Cadence | Caliper Net | `test_net_cadence.py` | Center |
+| Close Records | Caliper Net | `test_net_close.py` | Center |
+| State Coalescing | Caliper Net | `test_net.py` | Center |
+| Frame Limits | Caliper Net | `test_net_frame_limits.py` | Center |
+| Token Redaction | Caliper Net | `test_net.py` | Center |
+| Python Pump Accounting | Caliper Net | `test_net.py` | Center |
+
 **`src/app/alive/tests/test_alive.cpp`**
 
 <!-- by hand: Each group follows the subject that its cases prove. -->
@@ -762,6 +874,29 @@ A row names one group of cases of a test input, the component that the group tes
 | Wire Queue | Node Editor | `test_node_editor_edits.cpp` | Center |
 | Corpus Framing | Node Editor | `test_node_editor_projection.cpp` | Center |
 
+**`tests/commands/tools/test_registry.py`**
+
+<!-- by hand: The cases and their shared fixtures determine the subject of each file. -->
+| Case Group | Component | Test File | Step |
+|---|---|---|---|
+| Device Registry Validation | `registry_devices` | `test_registry_devices.py` | Follow |
+| Registry Text Formatting | Registry | `test_registry.py` | Center |
+| Managed Blocks | Registry | `test_registry.py` | Center |
+| Manual Registry Copies | Registry | `test_registry.py` | Center |
+| Registry Invocation | Registry | `test_registry.py` | Center |
+| Version Records | Registry | `test_registry.py` | Center |
+| Docs Workflow Scope | Registry | `test_registry_workflow.py` | Center |
+| Generated Files | Registry | `test_registry.py` | Center |
+| Registries Index | Registry | `test_registry.py` | Center |
+| Registry Discovery and Loading | Registry | `test_registry.py` | Center |
+| Generic Registry Handler | Registry | `test_registry.py` | Center |
+| Environment Registry | Registry | `test_registry.py` | Center |
+| Names Registry | Registry | `test_registry.py` | Center |
+| Naming Audits | Registry | `test_registry.py` | Center |
+| Retired Names | Registry | `test_registry.py` | Center |
+| Limits Registry | Registry | `test_registry_limits.py` | Center |
+| Trace Defaults Ownership | Registry | `test_registry_trace_defaults.py` | Center |
+
 ##### Reads That Follow an Item
 
 A read describes one state of a file. Thus the full read of each input comes after the item in its row, and its result then becomes a component table. The file `blueprint_runtime.cpp` had a full read, but the read repeats because Frame Snapshot changes the file.
@@ -814,7 +949,7 @@ The initial survey on 27 December 2026 found 432 code blocks with a language mar
 
     3. **Examples That Run.** Each code block of a guide comes from a file that a test runs, or the Docs check runs it. A block that shows output or a fragment carries a mark that says so, and the check reports the count of these marks. A block of commands that a person types carries the mark of a recipe, and the check holds each call of Caliper CLI in it against the declared commands and options.
 
-        On 28 December 2026, the [example check](../development/code-conventions.md#bound-examples) found 69 blocks from tested files and checked 33 blocks on the page. It counted 95 recipes, 77 fragments, 52 output blocks and 125 blocks without a marker. It checks session commands against the registry. Top-level Caliper CLI calls in 31 recipes still need the declarations from [Generated Command Surfaces](#one-command-path).
+        On 28 December 2026, the [example check](../development/code-conventions.md#bound-examples) found 69 blocks from tested files and checked 33 blocks on the page. It counted 95 recipes, 77 fragments, 52 output blocks and 126 blocks without a marker. It checks session commands against the registry. All 51 top-level Caliper CLI calls in 31 recipes matched the declarations from [Generated Command Surfaces](#one-command-path). No recipe had an unchecked call.
 
     4. **Change Bound to Its Page.** The Docs check reads which pages name each changed source file. A pull request that changes such a file and none of these pages gives the reason in a commit, with the trailer `Docs-Unchanged: <reason>`. The check keeps no second map, because each page already names its sources. The addition guides of `docs/development` are the first pages that the check binds, because new work starts from them: each guide names the source file of each of its steps, and the catch-up of item 7 confirms each step against the code.
     5. **State on the Board.** Each plan item names one issue, and the project board holds the state of that issue. The status column and the state sentences leave this page, and the Plan Rules change in the same pull request. A Migration State section of a development page stays, because it states a fact of the code that a check holds.

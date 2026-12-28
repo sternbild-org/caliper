@@ -295,6 +295,13 @@ add_executable(caliper_ui_tests
     ../src/runtime/interface_engine/tests/test_ui_imgui_pointer.cpp
     ../src/runtime/interface_engine/tests/test_ui_piece_context_scope.cpp
     ../src/runtime/interface_engine/tests/test_ui_panel_loading.cpp
+    ../src/runtime/interface_engine/tests/test_ui_piece_frame.cpp
+    ../src/runtime/interface_engine/tests/test_ui_imgui_key_marks.cpp
+    ../src/runtime/interface_engine/tests/test_ui_text_layout.cpp
+    ../src/runtime/interface_engine/tests/test_ui_piece_body.cpp
+    ../src/runtime/interface_engine/tests/test_ui_image_texture_pool.cpp
+    ../src/runtime/interface_engine/tests/test_ui_browser_panel_control.cpp
+    ../src/runtime/interface_engine/tests/test_ui_panel_status.cpp
     ../src/runtime/interface_engine/tests/test_ui_source_image_rgba.cpp
     ../src/runtime/interface_engine/tests/test_ui_imgui_controls.cpp
     ../src/runtime/interface_engine/tests/test_ui_imgui_images.cpp

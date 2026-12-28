@@ -26,19 +26,15 @@
 //                        "cmd+shift+equals" for Command plus
 //   type <text>          the text as the keyboard's characters; "\n" is a
 //                        line break
-//   until <state> [<seconds>]
-//                        wait until the inline surface's state is <state>
-//                        (prompt, running, preview, applied, ...), for at
-//                        most that many seconds of wall time when given (a
-//                        real model's turn), else kPatience frames; a state
+//   until <state>        wait until the inline surface's state is <state>
+//                        (prompt, running, preview, applied, ...); a state
 //                        that does not change by itself (failed, declined,
 //                        handoff, conflict, unavailable) stops the script at
-//                        once when it is not the one waited for, and the stop
-//                        says "a state that does not change by itself", which
-//                        a wait that ran out does not. The log line adds what
-//                        the surface shows (BlueprintPage::widget_facts())
+//                        once when it is not the one waited for. The log line
+//                        adds what the surface shows
+//                        (BlueprintPage::widget_facts())
 //   shot <name>          read the next frame back into <name>.png
-//   shot-event <name>    use the read-back result to finish the capture
+//   shot-event <name>    the same step as shot
 //   chat open|close      the side chat's toggle (chat_pane.h)
 //   chat focus           puts the keyboard into the chat's input
 //   chat until <state>   wait until the chat's state is <state> (ready,
@@ -183,14 +179,13 @@
 //   settings rules <n>   wait until Permissions lists n saved rules
 //   settings revoke <agent> <command>
 //                        Revoke of that saved rule, as its button does
-//   settings until open | ollama | note <text>|none | state <text>|none | done [<seconds>]
+//   settings until open | ollama | note <text>|none | state <text>|none | done
 //                        wait until the settings are open, detect a local
 //                        Ollama server on first run, show that GPU note,
-//                        or that plain state, or until no list or probe runs
-//                        (for at most that many seconds of wall time when
-//                        given); `done` logs the capabilities the settings show
+//                        or that plain state, or until no list or probe runs;
+//                        `done` logs the capabilities the settings show
 //   settings use-ollama  accepts the first-run local Ollama offer in settings
-//   setup until offered|done [<seconds>]
+//   setup until offered|done
 //                        wait until First-Launch Setup is offered, or until no
 //                        setup probe/install runs (failing on feature_note)
 //   setup skip cli|python
@@ -200,8 +195,7 @@
 //   setup remove feature <id>
 //                        starts removing that optional Python feature
 //   setup dismiss        dismisses First-Launch Setup for this session
-//   demo until done [<seconds>]
-//                        wait until no demo or setup action runs (failing on demo_note)
+//   demo until done      wait until no demo or setup action runs (failing on demo_note)
 //   demo request <id>    opens the inline license prompt for that external demo
 //   demo accept|cancel   confirms or cancels the inline demo license prompt
 //   demo install|update|remove <id>
@@ -211,11 +205,6 @@
 //                        names begin with <prefix> (the API's agent files)
 //   touch <path>         creates an empty file (a stub agent's gate)
 //   append <path> <line> appends a line to a file (a test's approval decision)
-//   patience event       waits for the target event without a step deadline
-//   patience <seconds>   the steps after it wait for their target up to that
-//                        many seconds instead of kPatience frames, such as a
-//                        real agent's turn on a local model; 0 goes back to
-//                        kPatience
 //   save until           wait until "Save changes to <name>?" is open
 //                        (save_prompt.h)
 //   save save|dont-save|cancel
@@ -226,9 +215,10 @@
 //                        and ⌘Q make, which asks first when the open blueprint
 //                        has unsaved changes
 //   quit                 close the app
-// Except for press and event waits, a missing target waits up to kPatience frames
-// (or the seconds of the last `patience`), then the script stops with an
-// error.
+// Except for `press`, a step waits for its target with no limit of time or
+// frames, because an agent, a run or a test in another process can bring it. The
+// log says each thing that the step waits for once: "waits: <step>: <why>". A step
+// with a missing or wrong word stops the script before it waits.
 //
 // On the frame thread, call finish_draw() after the page and its overlays.
 // Call feed() before the next ImGui::NewFrame().
@@ -241,6 +231,7 @@
 #include "app/builder/blueprint_page.h"
 #include "core/stores/export_service.h"
 #include "runtime/ui/control_press.h"
+#include "runtime/ui/script_step.h"
 
 #include <imgui.h>
 #include <imgui_internal.h>
@@ -261,6 +252,7 @@
 #include <future>
 #include <map>
 #include <optional>
+#include <set>
 
 #include <cfloat>
 #include <cstdio>
@@ -277,7 +269,6 @@ namespace caliper_host {
 
 class BlueprintUiDriver {
 public:
-    static constexpr int kPatience = 1800;   // frames a step waits (30 s at 60 Hz)
     static constexpr uint64_t kShotTicket = ~uint64_t(0) - 1;   // beside AppSession::kCaptureTicket
 
     BlueprintUiDriver(const std::string& script, std::string shots) : shots_(std::move(shots)) {
@@ -555,9 +546,11 @@ public:
             return;
         }
         const Step& s = steps_[at_];
+        error_ = caliper_ui::step_error(kWords, s.verb, s.arg);
+        if (!error_.empty()) return;
         ++frames_;
-        if (s.verb == "widget") {
-            if (!page.widget_action(s.arg)) return patience("the surface offers no " + s.arg);
+        if (s.verb == kInlineChatStep) {
+            if (!page.widget_action(s.arg)) return waits("the surface offers no " + s.arg);
             next("pressed " + s.arg);
             return;
         }
@@ -581,47 +574,46 @@ public:
                 settings_->set_model(which);
                 next("settings model " + which);
             } else if (what == "list" || what == "probe") {
-                if (draw_.settings_busy) return patience("a list or a probe runs");
+                if (draw_.settings_busy) return waits("a list or a probe runs");
                 if (what == "list") settings_->list_models();
                 else settings_->probe(true);
                 next("settings " + what);
             } else if (what == "until" && which == "done") {
-                if (!started_) started_ = std::chrono::steady_clock::now();
                 // A few frames without a list or a probe running, so the
                 // settings have taken the last answer (AgentSettings::frame()).
                 idle_frames_ = draw_.settings_busy ? 0 : idle_frames_ + 1;
-                if (idle_frames_ < 3) return patience_for(rest, "a list or a probe runs");
+                if (idle_frames_ < 3) return waits("a list or a probe runs");
                 next("the settings are done: " + draw_.settings_facts);
             } else if (what == "until" && which == "open") {
-                if (!draw_.settings_open) return patience("the settings are closed");
+                if (!draw_.settings_open) return waits("the settings are closed");
                 next("the settings are open");
             } else if (what == "until" && which == "ollama") {
-                if (!draw_.settings_offer) return patience("no local Ollama offer yet");
+                if (!draw_.settings_offer) return waits("no local Ollama offer yet");
                 next("the settings detected local Ollama");
             } else if (what == "use-ollama") {
-                if (!draw_.settings_offer) return patience("no local Ollama offer yet");
+                if (!draw_.settings_offer) return waits("no local Ollama offer yet");
                 settings_->accept_ollama_offer();
                 next("settings use-ollama");
             } else if (what == "until" && which == "note") {
-                if (draw_.gpu_note != want) return patience("the settings' note is " + shown(draw_.gpu_note));
+                if (draw_.gpu_note != want) return waits("the settings' note is " + shown(draw_.gpu_note));
                 next("the settings' note is " + shown(want));
             } else if (what == "until" && which == "state") {
-                if (draw_.settings_state != want) return patience("the settings' state is " + shown(draw_.settings_state));
+                if (draw_.settings_state != want) return waits("the settings' state is " + shown(draw_.settings_state));
                 next("the settings' state is " + shown(want));
             } else if (what == "perm" && (which == "chat" || which == "mcp") && !rest.empty()) {
-                if (!draw_.has_permissions) return patience("the settings have no Permissions yet");
+                if (!draw_.has_permissions) return waits("the settings have no Permissions yet");
                 settings_->set_permission_mode(which, rest);
                 if (settings_->permission_mode(which) != rest)
                     return void(error_ = "settings perm: the mode of " + which + " is " + settings_->permission_mode(which));
                 next("settings perm " + which + " " + rest);
-            } else if (what == "rules" && !which.empty()) {
+            } else if (what == "rules" && !which.empty() && which.find_first_not_of("0123456789") == which.npos) {
                 const size_t n = draw_.rules.size();
-                if (std::to_string(n) != which) return patience("the settings list " + std::to_string(n) + " saved rules");
+                if (std::to_string(n) != which) return waits("the settings list " + std::to_string(n) + " saved rules");
                 next("the settings list " + which + " saved rules");
             } else if (what == "revoke" && !which.empty() && !rest.empty()) {
                 const auto& rules = draw_.rules;
                 if (std::find(rules.begin(), rules.end(), std::make_pair(which, rest)) == rules.end())
-                    return patience("no saved rule " + which + " " + rest);
+                    return waits("no saved rule " + which + " " + rest);
                 settings_->revoke_rule(which, rest);
                 next("settings revoke " + which + " " + rest);
             } else {
@@ -642,14 +634,11 @@ public:
             std::getline(words, rest);
             while (!rest.empty() && rest.front() == ' ') rest.erase(rest.begin());
             if (what == "until" && which == "offered") {
-                if (!started_) started_ = std::chrono::steady_clock::now();
-                if (!draw_.setup_offer)
-                    return patience_for(rest, "first-launch setup is not offered");
+                if (!draw_.setup_offer) return waits("first-launch setup is not offered");
                 next("first-launch setup offered");
             } else if (what == "until" && which == "done") {
-                if (!started_) started_ = std::chrono::steady_clock::now();
                 idle_frames_ = draw_.features_busy ? 0 : idle_frames_ + 1;
-                if (idle_frames_ < 3) return patience_for(rest, "setup is still running");
+                if (idle_frames_ < 3) return waits("setup is still running");
                 if (!draw_.feature_note.empty())
                     return void(error_ = "setup failed: " + draw_.feature_note);
                 next("setup done");
@@ -700,9 +689,8 @@ public:
             std::getline(words, rest);
             while (!rest.empty() && rest.front() == ' ') rest.erase(rest.begin());
             if (what == "until" && which == "done") {
-                if (!started_) started_ = std::chrono::steady_clock::now();
                 idle_frames_ = (draw_.demos_busy || draw_.features_busy) ? 0 : idle_frames_ + 1;
-                if (idle_frames_ < 3) return patience_for(rest, "demo action is still running");
+                if (idle_frames_ < 3) return waits("demo action is still running");
                 if (!draw_.demo_note.empty())
                     return void(error_ = "demo failed: " + draw_.demo_note);
                 next("demo done");
@@ -759,13 +747,13 @@ public:
             // A different page after the move is a lost target, even if it has the same item.
             if (click_hovered_ && page_ != click_.page)
                 return void(error_ = "click " + name + ": page changed after the move");
-            if (!click_layout_ready()) return;
+            if (!click_layout_ready()) return waits("the layout of the page changes");
             float x = 0, y = 0;
             ImRect rect;
             const bool found = item_point(page, name, fx, fy, &x, &y, &rect);
             if (found && !rect.Contains({x, y})) return void(error_ = "click " + name + ": point outside target");
             if (!click_hovered_) {
-                if (!found) return patience("no builder item " + name);
+                if (!found) return waits("no builder item " + name);
                 click_.name = name;
                 click_.page = page_;
                 click_.point = {x, y};
@@ -831,7 +819,7 @@ public:
                 if (shown) return void(error_ = "item " + name + " absent: the item is present");
                 return next("item " + name + " is absent");
             }
-            if (!shown) return patience("item " + name + " is absent");
+            if (!shown) return waits("item " + name + " is absent");
             next("item " + name + " is present");
             return;
         }
@@ -870,7 +858,7 @@ public:
                     !item_point(page, w[b], fraction(b, then, 0), fraction(b, then, 1), &drag_b_[0], &drag_b_[1]) ||
                     (legs2 && !item_point(page, w[c], fraction(c, w.size(), 0), fraction(c, w.size(), 1), &drag_c_[0],
                                           &drag_c_[1])))
-                    return patience("no builder item " + w[0] + " or " + w[b] + (legs2 ? " or " + w[c] : ""));
+                    return waits("no builder item " + w[0] + " or " + w[b] + (legs2 ? " or " + w[c] : ""));
                 if (stale) {   // the pointer last seen at the far end; the press at the first item
                     io.AddMousePosEvent(drag_b_[0], drag_b_[1]);
                     drag_frame_ = -1;
@@ -908,7 +896,7 @@ public:
             constexpr int kSteps = 12;
             if (drag_frame_ == 0) {
                 float r[4];
-                if (!page.panel_rect(panel, r)) return patience("panel " + panel + " is not shown");
+                if (!page.panel_rect(panel, r)) return waits("panel " + panel + " is not shown");
                 drag_a_[0] = std::round(r[0] + r[2] * fx0);
                 drag_a_[1] = std::round(r[1] + r[3] * fy0);
                 drag_b_[0] = std::round(r[0] + r[2] * fx1);
@@ -935,7 +923,7 @@ public:
         }
         if (s.verb == "selection") {
             const std::string& sel = draw_.selection;
-            if (sel.empty()) return patience("no selection");
+            if (sel.empty()) return waits("no selection");
             std::ofstream(s.arg) << sel << "\n";
             next("wrote the selection to " + std::filesystem::path(s.arg).filename().string());
             return;
@@ -951,13 +939,13 @@ public:
             for (std::filesystem::directory_iterator it(folder, ec), end; !ec && it != end; it.increment(ec))
                 if (it->path().filename().string().rfind(prefix, 0) == 0) ++n;
             const std::string what = std::to_string(n) + (n == 1 ? " file " : " files ") + prefix + "*";
-            if (n != want) return patience(what);
+            if (n != want) return waits(what);
             next(what);
             return;
         }
         if (s.verb == "wait-file") {
             std::error_code ec;
-            if (!std::filesystem::exists(s.arg, ec)) return patience("no file " + s.arg);
+            if (!std::filesystem::exists(s.arg, ec)) return waits("no file " + s.arg);
             next("found " + std::filesystem::path(s.arg).filename().string());
             return;
         }
@@ -965,7 +953,7 @@ public:
             if (s.arg == "ready") {
 #if CALIPER_WITH_BUILDER
                 if (draw_.pad_ready) return next("pen ready");
-                return patience("no live pad canvas");
+                return waits("no live pad canvas");
 #else
                 return void(error_ = "pen needs the builder");
 #endif
@@ -993,7 +981,7 @@ public:
                 std::string name;
                 float fx, fy, x, y;
                 if (!(words >> name >> fx >> fy)) return void(error_ = "release takes an item and two fractions");
-                if (!item_point(page, name, fx, fy, &x, &y)) return patience("no builder item " + name);
+                if (!item_point(page, name, fx, fy, &x, &y)) return waits("no builder item " + name);
                 io.AddMousePosEvent(x, y);
             }
             io.AddMouseButtonEvent(0, false);
@@ -1011,7 +999,7 @@ public:
         }
         if (s.verb == "tab" && s.arg.rfind("ready ", 0) == 0) {
             const std::string id = s.arg.substr(6);
-            if (page_ != "blueprint" || !draw_.tab_ready) return patience("the tab " + id + " does not open yet");
+            if (page_ != "blueprint" || !draw_.tab_ready) return waits("the tab " + id + " does not open yet");
             next("the tab " + id + " opens");
             return;
         }
@@ -1021,10 +1009,10 @@ public:
             words >> id;
             std::getline(words >> std::ws, want);
             if (want == "none") want.clear();
-            if (!draw_.tab_marks) return patience("there is no tab " + id);
+            if (!draw_.tab_marks) return waits("there is no tab " + id);
             const auto& now = *draw_.tab_marks;
             if (page_ != "blueprint" || now != want)
-                return patience("the tab " + id + " shows " + (now.empty() ? std::string("no marks") : now));
+                return waits("the tab " + id + " shows " + (now.empty() ? std::string("no marks") : now));
             next("the tab " + id + " shows " + (want.empty() ? std::string("no marks") : want));
             return;
         }
@@ -1040,25 +1028,25 @@ public:
             }
             if (!item_point(page, held, 0.5f, 0.5f, &x, &y))
                 return void(error_ = "hold: a frame showed neither " + held + " nor " + target);
-            return patience("the page holds " + held);
+            return waits("the page holds " + held);
         }
         if (s.verb == "tabs") {
             const auto& now = draw_.tab_ids;
             const std::string want = s.arg == "none" ? std::string() : s.arg;
             if (page_ != "blueprint" || now != want)
-                return patience("the project tabs are " + (now.empty() ? std::string("none") : now));
+                return waits("the project tabs are " + (now.empty() ? std::string("none") : now));
             next("the project tabs are " + s.arg);
             return;
         }
         if (s.verb == "tab") {
             float rect[4];
             if (page_ != "blueprint" || !page.item_rect("selected-tab:" + s.arg, rect))
-                return patience("the selected project tab is not " + s.arg);
+                return waits("the selected project tab is not " + s.arg);
             next("selected project tab " + s.arg);
             return;
         }
         if (s.verb == "page") {
-            if (page_ != s.arg) return patience("the app shows " + page_ + ", not " + s.arg);
+            if (page_ != s.arg) return waits("the app shows " + page_ + ", not " + s.arg);
             next("page " + s.arg);
             return;
         }
@@ -1077,21 +1065,23 @@ public:
             if (what != "note") return void(error_ = "browser takes note <text>|none, or back");
             const std::string want = rest == "none" ? std::string() : rest;
             const std::string& now = draw_.browser_note;
-            if (now != want) return patience("the browser note is " + (now.empty() ? std::string("none") : "\"" + now + "\""));
+            if (now != want) return waits("the browser note is " + (now.empty() ? std::string("none") : "\"" + now + "\""));
             next("the browser note is " + (want.empty() ? std::string("none") : "\"" + want + "\""));
             return;
         }
         if (s.verb == "dialog") {
             const ImGuiWindow* modal = ImGui::GetTopMostPopupModal();
             if (!modal || modal->Hidden || s.arg != modal->Name || ImGui::GetCurrentContext()->NavWindow != modal)
-                return patience("waiting for " + s.arg);
+                return waits("the dialog does not have the keyboard");
             next("dialog " + s.arg);
             return;
         }
         if (s.verb == "command-line") {
             const std::string want = s.arg == "none" ? std::string() : s.arg;
-            if (command_line_ != want)
-                return patience("the command line holds " + (command_line_.empty() ? std::string("nothing") : "\"" + command_line_ + "\""));
+            if (command_line_ != want) {
+                const std::string now = command_line_.substr(0, command_line_.find('?'));   // as in `type`
+                return waits("the command line holds " + (now.empty() ? std::string("nothing") : "\"" + now + "\""));
+            }
             next("the command line holds " + (want.empty() ? std::string("nothing") : "\"" + want + "\""));
             return;
         }
@@ -1101,23 +1091,24 @@ public:
             words >> what >> want;
             auto shown = [](const std::string& t) { return t.empty() ? std::string("none") : t; };
             if (what == "selected") {
-                if (landing_selected_ != want) return patience("the landing's selection is " + shown(landing_selected_));
+                if (landing_selected_ != want) return waits("the landing's selection is " + shown(landing_selected_));
                 next("the landing's selection is " + want);
             } else if (what == "status") {
                 std::string expected;
                 std::getline(words >> std::ws, expected);
                 const auto status = landing_ ? landing_->row_status_text(want) : "";
                 if (page_ != "landing" || status != expected)
-                    return patience(want + " shows " + shown(status));
+                    return waits(want + " shows " + shown(status));
                 next(want + " shows " + status);
             } else if (what == "actions") {
                 float rect[4];
                 const bool visible = landing_ && landing_->item_rect("instrument-actions", rect);
-                if (page_ != "landing" || visible != (want == "available")) return patience("waiting for landing actions " + want);
+                if (page_ != "landing" || visible != (want == "available"))
+                    return waits(std::string("the landing ") + (visible ? "shows" : "hides") + " the file actions");
                 next("landing actions " + want);
             } else if (what == "section") {
                 const auto& now = draw_.section;
-                if (page_ != "landing" || now != want) return patience("the landing shows " + shown(now));
+                if (page_ != "landing" || now != want) return waits("the landing shows " + shown(now));
                 next("the landing shows " + want);
             } else if (what == "recent") {
                 std::string rest = want;
@@ -1125,7 +1116,7 @@ public:
                 std::getline(words, more);
                 rest += more;
                 const std::string listed = landing_ ? landing_->recent_rows() : "";
-                if (page_ != "landing" || shown(listed) != rest) return patience("Projects lists recent " + shown(listed));
+                if (page_ != "landing" || shown(listed) != rest) return waits("Projects lists recent " + shown(listed));
                 next("Projects lists recent " + rest);
             } else if (what == "choose") {
                 std::string folder = want;
@@ -1133,7 +1124,7 @@ public:
                 std::getline(words, more);
                 folder += more;
                 if (!choose_folder_) return void(error_ = "landing choose: the app gave no folder request");
-                if (page_ != "landing" || !choose_folder_(folder)) return patience("no folder request waits");
+                if (page_ != "landing" || !choose_folder_(folder)) return waits("no folder request waits");
                 next("chose " + folder);
             } else {
                 error_ = "landing takes selected, actions, status, section, recent or choose";
@@ -1143,22 +1134,20 @@ public:
         if (s.verb == "pane" || s.verb == "catalog") {
 #if CALIPER_WITH_BUILDER
             if (s.verb == "catalog") {
-                if (!draw_.listed) return patience("the catalog has no " + s.arg);
+                if (!draw_.listed) return waits("the catalog has no " + s.arg);
                 return next("catalog " + s.arg);
             }
             std::stringstream words(s.arg);
             std::string what, arg;
             words >> what >> arg;
-            if (!draw_.pane_focus) return patience("no builder pane");
+            if (!draw_.pane_focus) return waits("no builder pane");
             if (what == "source") {
-                if (!draw_.listed) return patience("the builder does not list " + arg);
+                if (!draw_.listed) return waits("the builder does not list " + arg);
                 next("the builder lists " + arg);
-            } else if (what == "focus") {
-                if (*draw_.pane_focus != arg)
-                    return patience("the builder's focus is " + *draw_.pane_focus + " (" + draw_.pane_error + ")");
-                next("the builder's focus is " + arg);
             } else {
-                error_ = "unknown pane step " + what;
+                if (*draw_.pane_focus != arg)
+                    return waits("the builder's focus is " + *draw_.pane_focus + " (" + draw_.pane_error + ")");
+                next("the builder's focus is " + arg);
             }
 #else
             error_ = s.verb + ": the builder is not in this build";
@@ -1186,21 +1175,18 @@ public:
             io.AddInputCharactersUTF8(text.c_str());
             next("typed " + s.arg.substr(0, s.arg.find('?')));   // the query of a stream link holds its token
         } else if (s.verb == "until") {
-            std::stringstream words(s.arg);
-            std::string want, seconds;
-            words >> want >> seconds;
-            if (!started_) started_ = std::chrono::steady_clock::now();
+            std::string want;
+            std::istringstream(s.arg) >> want;
             const auto& now = draw_.surface;
             const auto& facts = draw_.surface_facts;
             if (now != want) {
-                const std::string why = "the surface is " + now + ", not " + want + (facts.empty() ? "" : " (" + facts + ")");
                 // A state that does not change by itself ends the wait.
                 if (now == "failed" || now == "declined" || now == "handoff" || now == "conflict" ||
                     now == "unavailable")
                     return void(error_ = "until " + s.arg + ": the surface is " + now + ", not " + want +
                                          ", a state that does not change by itself" +
                                          (facts.empty() ? "" : " (" + facts + ")"));
-                return patience_for(seconds, why);
+                return waits("the surface is " + now + ", not " + want);
             }
             next("the surface is " + want + (facts.empty() ? "" : " (" + facts + ")"));
         } else if (s.verb == "shot" || s.verb == "shot-event") {
@@ -1208,10 +1194,11 @@ public:
                 facts_ = draw_.shot_facts;
                 shot_requested_ = true;
                 armed_ = true;
-            } else if (s.verb == "shot" && patience_s_ >= 0.0 && frames_ > kPatience) {
-                error_ = "shot " + s.arg + ": no frame was read back";
+            } else {
+                waits("no frame was read back");
             }
         } else if (s.verb == "chat") {
+#if CALIPER_WITH_BUILDER
             if (!chat) return void(error_ = "chat: the app has no side chat");
             std::stringstream words(s.arg);
             std::string what, a, b, c;
@@ -1220,37 +1207,39 @@ public:
                 chat->set_open(what == "open");
                 next("chat " + what);
             } else if (what == "focus") {
-                if (draw_.chat_state == "none") return patience("the chat is not made yet");
+                if (draw_.chat_state == "none") return waits("the chat is not made yet");
                 chat->focus_input();
                 next("chat focus");
             } else if (what == "until") {
                 if (a == "ollama") {
-                    if (!draw_.chat_offer) return patience("the chat has no Ollama offer yet");
+                    if (!draw_.chat_offer) return waits("the chat has no Ollama offer yet");
                     next("the chat offers Ollama");
                 } else {
-                    if (draw_.chat_state != a) return patience("the chat is " + draw_.chat_state + ", not " + a);
+                    if (ChatState known; !chat_state_from_name(a, &known))
+                        return void(error_ = "chat until: the chat has no state " + a);
+                    if (draw_.chat_state != a) return waits("the chat is " + draw_.chat_state + ", not " + a);
                     next("the chat is " + a);
                 }
             } else if (what == "use-ollama") {
-                if (!draw_.chat_offer) return patience("the chat has no Ollama offer yet");
+                if (!draw_.chat_offer) return waits("the chat has no Ollama offer yet");
                 if (!chat->use_ollama()) return void(error_ = "chat use-ollama: failed");
                 next("chat use-ollama");
             } else if (what == "draft") {
-                if (draw_.draft_chips == 0) return patience("the chat has no draft");
+                if (draw_.draft_chips == 0) return waits("the chat has no draft");
                 next("chat draft of " + std::to_string(draw_.draft_chips) + " blocks");
             } else if (what == "local" && (a == "on" || a == "off")) {
-                if (draw_.chat_state == "none") return patience("the chat is not made yet");
+                if (draw_.chat_state == "none") return waits("the chat is not made yet");
                 if (!chat->set_local_model(a == "on")) return void(error_ = "chat local: the chat has no agent");
                 next("chat local " + a);
             } else if (what == "picker") {
-                if (draw_.chat_state == "none") return patience("the chat is not made yet");
+                if (draw_.chat_state == "none") return waits("the chat is not made yet");
                 chat->open_picker();
                 next("chat picker");
             } else if (what == "note") {
                 std::string want = s.arg.substr(std::min(s.arg.size(), std::string("note ").size()));
                 if (want == "none") want.clear();
                 const std::string shown = draw_.chat_note.empty() ? std::string("none") : draw_.chat_note;
-                if (draw_.chat_note != want) return patience("the chat's note is " + shown);
+                if (draw_.chat_note != want) return waits("the chat's note is " + shown);
                 next("the chat's note is " + shown);
             } else if (what == "mode" && !a.empty()) {
                 const std::string word = a == "ask"            ? "Ask"
@@ -1258,33 +1247,34 @@ public:
                                          : a == "read_only"    ? "Read only"
                                          : a == "allow_all"    ? "Allow all"
                                                                : a;
-                if (draw_.chat_mode != word) return patience("the chat's mode is " + draw_.chat_mode);
+                if (draw_.chat_mode != word) return waits("the chat's mode is " + draw_.chat_mode);
                 next("the chat's mode is " + word);
             } else if (what == "allow-all" && (a == "on" || a == "off")) {
-                if (draw_.chat_state == "none") return patience("the chat is not made yet");
+                if (draw_.chat_state == "none") return waits("the chat is not made yet");
                 chat->set_allow_all(a == "on");
                 next("chat allow-all " + a);
             } else if (what == "undo" && !a.empty()) {
-                if (!chat->undo_applied(a)) return patience("no APPLIED " + a + " to undo");
+                if (!chat->undo_applied(a)) return waits("no APPLIED " + a + " to undo");
                 next("chat undo " + a);
             } else if (what == "permissions" && (a == "allow" || a == "deny" || a == "manual")) {
                 chat_permission_policy_ = a == "manual" ? std::string() : a;
                 next("chat permissions " + a);
             } else if (what == "item") {
-                if (!draw_.chat_item) return patience("no chat item " + s.arg);
+                if (ChatItem::Kind known; !chat_item_kind_from_name(a, &known))
+                    return void(error_ = "chat item: the chat has no items of the kind " + a);
+                if (!draw_.chat_item) return waits("no chat item " + s.arg);
                 next("chat " + s.arg);
             } else if (what == "get") {
-#if CALIPER_WITH_BUILDER
-                if (draw_.chat_state == "none") return patience("the chat is not made yet");
-                if (draw_.command_jobs || !draw_.chat_read) return patience("the session is busy or not open");
+                if (draw_.chat_state == "none") return waits("the chat is not made yet");
+                if (draw_.command_jobs || !draw_.chat_read) return waits("the session is busy or not open");
                 if (!a.empty()) std::ofstream(a, std::ios::binary | std::ios::trunc) << draw_.chat_read->data << "\n";
                 next(draw_.chat_read->summary);
-#else
-                error_ = "chat get: the builder is not in this build";
-#endif
             } else {
                 error_ = "unknown chat step " + what;
             }
+#else
+            error_ = "chat: the app has no side chat";
+#endif
         } else if (s.verb == "touch" || s.verb == "append") {
             std::stringstream words(s.arg);
             std::string file, line;
@@ -1305,32 +1295,25 @@ public:
                 if (shown > 0) return void(error_ = "cards 0: the approval strip shows " + std::to_string(shown) + " waiting cards");
                 return next("the approval strip shows no waiting card");
             }
-            if (shown < want) return patience("the approval strip shows " + std::to_string(shown) + " waiting cards");
+            if (shown < want) return waits("the approval strip shows " + std::to_string(shown) + " waiting cards");
             next("the approval strip shows " + std::to_string(shown) + (shown == 1 ? " waiting card" : " waiting cards"));
         } else if (s.verb == "patience") {
-            if (s.arg == "event") {
-                patience_s_ = -1;
-                return next("patience event");
-            }
-            char* end = nullptr;
-            const double seconds = std::strtod(s.arg.c_str(), &end);
-            if (s.arg.empty() || !end || *end != '\0' || !(seconds >= 0.0) || seconds > 86400.0)
-                return void(error_ = "patience takes a number of seconds from 0 to 86400");
-            patience_s_ = seconds;
-            next(seconds > 0.0 ? "patience " + s.arg + " s" : "patience " + std::to_string(kPatience) + " frames");
+            // Without effect, for the scripts that still start with it (issue 474). It goes when those scripts change.
+            if (s.arg != "event") return void(error_ = "patience takes event");
+            next("patience event");
         } else if (s.verb == "save") {
             if (!save_prompt_) return void(error_ = "save: the app gave no save prompt");
-            if (!draw_.save_name) return patience("no Save changes question is open");
+            if (!draw_.save_name) return waits("no Save changes question is open");
             if (s.arg == "until") {
                 next("Save changes to " + *draw_.save_name + "? is open");
             } else if (save_prompt_->answer(s.arg)) {
                 next("answered " + s.arg);
             } else {
-                error_ = "save takes until, save, dont-save or cancel";
+                error_ = "save " + s.arg + ": the question did not take the answer";
             }
         } else if (s.verb == "worker") {
             if (s.arg != "busy" && s.arg != "idle") return void(error_ = "worker takes busy or idle");
-            if (draw_.command_jobs != (s.arg == "busy")) return patience("the worker is not " + s.arg);
+            if (draw_.command_jobs != (s.arg == "busy")) return waits("the worker is not " + s.arg);
             next("the worker is " + s.arg);
         } else if (s.verb == "close") {
             if (!close_) return void(error_ = "close: the app gave no close request");
@@ -1348,6 +1331,22 @@ private:
     struct Step {
         std::string verb, arg;
     };
+
+    static constexpr const char* kInlineChatStep = "widget";
+
+    // The words without which a step waits for nothing that exists. The other steps check their own words first.
+    static inline const caliper_ui::StepWords kWords = {
+        {"browser note", "<text>"}, {"catalog", "<id>"}, {"chat item", "<kind>"},
+        {"chat mode", "ask|accept_edits|read_only|allow_all"}, {"chat note", "<text>"}, {"chat until", "<state>"},
+        {"click", "<item>"}, {"command-line", "<text>"}, {"dialog", "<title>"}, {"focus", "<panel>"},
+        {"landing", "selected|status|actions|section|recent|choose <word>"}, {"landing actions", "none|available"},
+        {"landing section", "projects|demos|instruments|sessions"}, {"landing status", "<id> <text>"},
+        {"menu", "<item>"}, {"page", "landing|blueprint|live|instrument"}, {"pane", "source|focus <id>"},
+        {"save", "until|save|dont-save|cancel"}, {"select", "<panel>"}, {"selection", "<path>"}, {"shot", "<name>"},
+        {"shot-event", "<name>"}, {"tab", "<id>"}, {"tab marks", "<id> <marks>"}, {"tab ready", "<id>"},
+        {"tabs", "<ids>"},
+        {"until", "idle|prompt|running|preview|applied|declined|handoff|unavailable|conflict|failed"},
+        {"wait", "<frames>"}, {"wait-file", "<path>"}, {kInlineChatStep, "<label>"}};
 
 #if CALIPER_WITH_BUILDER
     // Save the pane state before the drain. The agent can change it in the frame
@@ -1423,34 +1422,17 @@ private:
         ++at_;
         frames_ = 0;
         idle_frames_ = 0;
-        started_.reset();
+        said_.clear();
         armed_ = false;
         waiting_for_worker_ = false;
         click_hovered_ = false;
         click_ = {};
         drag_frame_ = 0;
-        step_start_ = std::chrono::steady_clock::now();
     }
 
-    // The step's error once it has waited its patience, with how long it
-    // waited in frames and in seconds, so that a log says which limit stopped it.
-    void patience(const std::string& why) {
-        if (patience_s_ < 0) return;
-        const double seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - step_start_).count();
-        const bool over = patience_s_ > 0.0 ? seconds > patience_s_ : frames_ > kPatience;
-        if (!over) return;
-        char spent[64];
-        std::snprintf(spent, sizeof spent, " (after %d frames, %.1f s)", frames_, seconds);
-        error_ = steps_[at_].verb + " " + steps_[at_].arg + ": " + why + spent;
-    }
-
-    // As patience(), for at most `seconds` of wall time since the step began
-    // when it is a number, else kPatience frames.
-    void patience_for(const std::string& seconds, const std::string& why) {
-        const double limit = seconds.empty() ? 0.0 : std::atof(seconds.c_str());
-        if (limit <= 0.0) return patience(why);
-        const double spent = std::chrono::duration<double>(std::chrono::steady_clock::now() - *started_).count();
-        if (spent > limit) error_ = steps_[at_].verb + " " + steps_[at_].arg + ": " + why;
+    // The step has no target yet. The log says so once for each reason.
+    void waits(const std::string& why) {
+        if (said_.insert(why).second) log_.push_back("waits: " + steps_[at_].verb + " " + steps_[at_].arg + ": " + why);
     }
 
 #if CALIPER_WITH_BUILDER
@@ -1805,9 +1787,6 @@ private:
     std::string shots_, pen_phase_;
     size_t at_ = 0;
     int frames_ = 0;
-    // When the current step began, and the seconds a step may wait (0: kPatience frames).
-    std::chrono::steady_clock::time_point step_start_ = std::chrono::steady_clock::now();
-    double patience_s_ = 0.0;
     bool armed_ = false, shot_requested_ = false, quit_ = false, mouse_down_ = false, right_down_ = false;
     struct MnistClick {
         MnistLaunch action;
@@ -1816,6 +1795,7 @@ private:
     std::optional<MnistClick> mnist_click_;
     std::vector<ImGuiKey> held_keys_;
     std::vector<std::string> log_;
+    std::set<std::string> said_;   // what the current step already said that it waits for
     std::string error_, facts_;
 #if CALIPER_WITH_BUILDER
     AgentSettings* settings_ = nullptr;
@@ -1833,7 +1813,6 @@ private:
     std::function<void()> browser_back_;
     float drag_a_[2] = {0, 0}, drag_b_[2] = {0, 0}, drag_c_[2] = {0, 0};
     int drag_frame_ = 0;   // the frame of a drag in progress, 0 before its press
-    std::optional<std::chrono::steady_clock::time_point> started_;   // a step's first frame, for a wait in seconds
     int idle_frames_ = 0;   // frames in a row without a list or a probe running
     static constexpr int kSettle = 3;   // frames after a step of input
     int settle_ = 0;
