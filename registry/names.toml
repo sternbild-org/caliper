@@ -88,7 +88,7 @@ menu_summary = "Write instruments for Caliper App"
 site_doc = "docs/instruments/sdk-package.md"
 copies = [
     { file = "sdk/instrument/cmake/caliper-sdk-config.cmake", pattern = '^# (?P<value>caliper-sdk) CMake package\.' },
-    { file = "CMakeLists.txt", pattern = 'DESTINATION lib/cmake/(?P<value>caliper-sdk) COMPONENT sdk' },
+    { file = "CMakeLists.txt", pattern = 'DESTINATION lib/cmake/(?P<value>caliper-sdk) COMPONENT \$\{CALIPER_SDK_COMPONENT\}' },
 ]
 
 [products.instrument_abi]
