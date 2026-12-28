@@ -26,6 +26,18 @@ class StagesTests(unittest.TestCase):
 
 
 class SystemTableTests(unittest.TestCase):
+    def test_playwright_result_check_has_one_row_for_both_workspace_paths(self):
+        commands = {
+            "native": "npx playwright test --reporter=list,./check-results.mjs",
+            "views": 'npm run test:browser --workspaces -- --reporter=html,"$GITHUB_WORKSPACE/web/check-results.mjs"',
+            "other": "npx playwright test --reporter=list,$REPORTER.mjs # --reporter=./comment.mjs",
+        }
+        jobs = [(Path("ci.yml"), "push", job, {"runs-on": "macos-15"}, [{"run": command}])
+                for job, command in commands.items()]
+        rows = defaultdict(lambda: defaultdict(set))
+        checks_table.selections(jobs, rows)
+        self.assertEqual(rows, {"Playwright reporter web/check-results.mjs": {"browser": {"native", "views"}}})
+
     def test_ctest_result_checks_keep_their_jobs_across_different_step_names(self):
         steps = [
             ("summary", "CTest summary", 'python tools/ci/ctest_summary.py "$(cygpath -m "$OUT")/ctest-junit"'),

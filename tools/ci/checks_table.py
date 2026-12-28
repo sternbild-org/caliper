@@ -132,6 +132,15 @@ def run_checks(step):
         for arg in args:
             if not arg.startswith("-") and re.fullmatch(r"[\w./-]+\.spec\.ts", arg):
                 yield (Path(workspace) / arg).as_posix()
+            elif arg.startswith("--reporter="):
+                # Playwright loads the result check from the package or the checkout root.
+                for reporter in arg.removeprefix("--reporter=").split(","):
+                    if reporter.startswith("$GITHUB_WORKSPACE/"):
+                        reporter = reporter.removeprefix("$GITHUB_WORKSPACE/")
+                    else:
+                        reporter = (Path(workspace) / reporter).as_posix()
+                    if re.fullmatch(r"[\w./-]+\.mjs", reporter):
+                        yield f"Playwright reporter {reporter}"
     name = step.get("name")
     yield from direct_checks(command, Path(step.get("working-directory", ".")), name)
     if name:
