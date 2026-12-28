@@ -7,7 +7,6 @@ update(), and the default data view set from Python. No view call waits for
 the device. MPS and CUDA cases skip without the device."""
 from __future__ import annotations
 
-import math
 import os
 
 import numpy as np
