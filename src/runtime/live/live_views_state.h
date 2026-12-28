@@ -21,6 +21,7 @@
 #include "runtime/live/live_points_box.h"
 #include "runtime/live/live_panel_events.h"
 #include "runtime/live/live_panel_gesture.h"
+#include "runtime/live/live_point_selection.h"
 #include "runtime/scene/camera_defaults.h"   // the 3-D views' default camera
 #include "runtime/scene/scene.h"             // kPalette
 
@@ -251,14 +252,11 @@ struct View {
     double  scene_hover_ms = -1e9;
     float   scene_hx = -1.0f, scene_hy = -1.0f;
     std::string scene_hover;
-    // POINTS: one flag per point of the current sample (empty: no selection),
-    // and the selected points' copy that is drawn over the dimmed rest.
-    std::vector<uint8_t> selected;
-    uint64_t    sel_count = 0;
-    uint64_t    sel_version = 0;          // grows with every change of the selection
+    // POINTS: draw the selected points over the dimmed rest.
+    PointSelection point_selection;
     PointsPayload sel_draw;               // the selected points' positions and aux
     bool        have_sel_draw = false;
-    uint64_t    sel_draw_for = 0, sel_draw_updates = 0;   // sel_version and updates it was built for
+    uint64_t    sel_draw_for = 0, sel_draw_updates = 0;   // selection version and updates of the copy
 
     // Where the view drew its data last frame, for tests and the page host:
     // area in screen units (x, y, w, h) and the data window it shows
