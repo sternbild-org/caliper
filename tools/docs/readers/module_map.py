@@ -1,0 +1,136 @@
+"""Read one Module Map table from the source folder named in its marker."""
+
+import ast
+import re
+from collections import defaultdict
+from pathlib import Path
+
+from tools.boundaries import check_layout, git_base
+from tools.docs.readers import Table
+from tools.navigation.code_lookup import CPP_HEADERS
+from tools.registry.registry_markdown import md_code
+
+# Layout also checks CMake drivers. The map describes source components only.
+SOURCES = (check_layout.SOURCES - {".cmake"}) | {".wgsl", ".luau", ".html", ".comp"}
+OS_SUFFIXES = {"mac", "win", "linux", "posix", "web"}
+
+
+def module_files(module: Path, root: Path):
+    """Keep the tests and platform implementations with their module."""
+    for name in git_base.tree_files(root):
+        if not name.startswith(module.as_posix() + "/"):
+            continue
+        file = Path(name)
+        if file.suffix not in SOURCES or not (root / file).is_file() or (root / file).is_symlink():
+            continue
+        if module == Path("src/compute/device") and any(folder in file.parents for folder in check_layout.ADAPTERS):
+            continue
+        # The JS subfolders and the Python packages have tables of their own.
+        if module == Path("sdk/js") and file.parent != module:
+            continue
+        if module == Path("sdk/python/caliper") and file.parts[3] in {"agent", "interp", "_web"}:
+            continue
+        yield file
+
+
+def is_test(file: Path) -> bool:
+    return "tests" in file.parts or "test" in file.parts
+
+
+def component(file: Path, stems: set[str]) -> str:
+    """Use the root names in Platform Files and Test Files. Keep an unmatched test intact."""
+    name = file.stem
+    if file.name.endswith((".d.luau", ".d.ts")):
+        name = name.removesuffix(".d")
+    if is_test(file):
+        name = name.removeprefix("test_")
+        if file.suffix == ".py":
+            name = name.removesuffix("_test")
+            if name not in stems and "_" + name in stems:
+                return "_" + name
+        if file.suffix in check_layout.WEB:
+            name = name.removesuffix(".spec").removesuffix(".node").removesuffix(".test")
+    base, _, suffix = name.rpartition("_")
+    if suffix in OS_SUFFIXES or (suffix == "internal" and file.suffix in CPP_HEADERS):
+        if base in stems:
+            return base
+    return name if name in stems else file.stem
+
+
+def components(module: Path, root: Path):
+    files = list(module_files(module, root))
+    stems = {file.stem for file in files if not is_test(file)}
+    groups = defaultdict(list)
+    for file in files:
+        groups[component(file, stems)].append(file)
+
+    # Test Structure places these tests at the package root, beside the source folders.
+    package = module.parts[:2]
+    if package in {("sdk", "python"), ("sdk", "js"), ("web", "src")} and not is_test(module):
+        tests = Path("web/test") if package == ("web", "src") else Path(*package, "tests")
+        for file in module_files(tests, root):
+            key = component(file, stems)
+            if key in groups and file not in groups[key]:
+                groups[key].append(file)
+    for key, members in sorted(groups.items()):
+        # The shared header supplies the contract even if an implementation sorts first.
+        members.sort(key=lambda f: (is_test(f), f.suffix not in CPP_HEADERS, f.stem != key, f))
+        yield key, members
+
+
+def top_comment(file: Path, text: str) -> str:
+    if file.suffix == ".py":
+        try:
+            return ast.get_docstring(ast.parse(text, filename=str(file))) or ""
+        except SyntaxError as error:
+            raise ValueError(f"{file}:{error.lineno}: {error.msg}") from error
+
+    text = text.lstrip()
+    # Older headers put the file comment just after the include guard.
+    first, _, rest = text.partition("\n")
+    if ((file.suffix in CPP_HEADERS and first.strip() == "#pragma once")
+            or (file.suffix == ".luau" and first.strip() == "--!strict")):
+        text = rest.lstrip()
+    if text.startswith("/*"):
+        body, end, _ = text[2:].partition("*/")
+        if not end:
+            raise ValueError(f"{file}: unclosed file comment")
+        return " ".join(line.lstrip().removeprefix("*") for line in body.splitlines())
+    if file.suffix == ".html" and text.startswith("<!--"):
+        return text[4:].partition("-->")[0]
+    prefix = {".luau": "--", ".sh": "#"}.get(file.suffix, "//")
+    if text.startswith(("///", "//!")):
+        prefix = text[:3]
+    lines = []
+    for line in text.splitlines():
+        line = line.lstrip()
+        if not line.startswith(prefix):
+            break
+        lines.append(line.removeprefix(prefix))
+    return " ".join(lines)
+
+
+def description(source: Path, root: Path) -> tuple[str, str]:
+    text = (root / source).read_text(encoding="utf-8-sig")
+    comment = " ".join(top_comment(source, text).split())
+    # A period inside a file name or a qualified name does not end the sentence.
+    end = re.search(r"\S[.!?](?= |$)", comment)
+    if not end:
+        raise ValueError(f"{source}: missing purpose sentence in the file comment")
+    return comment[:end.end()], comment[end.end():].strip()
+
+
+def read(name: str, root: Path) -> Table:
+    module = Path(name)
+    if not module.parts or module.parts[0] not in {"src", "sdk", "web"} or ".." in module.parts:
+        raise ValueError(f"unknown module folder {name!r}")
+    rows = []
+    sources = []
+    for key, members in components(module, root):
+        purpose, contract = description(members[0], root)
+        paths = [file.relative_to(module) if module in file.parents else file for file in members]
+        rows.append((key, purpose, ", ".join(md_code(file.as_posix()) for file in paths), contract))
+        sources.extend(members)
+    if not rows:
+        raise ValueError(f"{module}: no source files")
+    return Table(("Component", "Purpose", "Files", "Contract"), rows, sources, code={"Component"})

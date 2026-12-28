@@ -1,0 +1,89 @@
+"""Check the component names and file comments that supply the Module Map."""
+
+import io
+import unittest
+from contextlib import redirect_stderr
+from pathlib import Path
+from tempfile import TemporaryDirectory
+
+from tools.docs import bound_tables
+from tools.docs.readers import module_map
+
+
+class ModuleMapReader(unittest.TestCase):
+    def setUp(self):
+        folder = TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.root = Path(folder.name)
+
+    def write(self, name, text):
+        file = self.root / name
+        file.parent.mkdir(parents=True, exist_ok=True)
+        file.write_text(text, encoding="utf-8")
+        return file
+
+    def test_header_supplies_the_contract_for_all_implementations_and_the_test(self):
+        self.write("src/core/example/count.h", "// Count the entries in a .csv file.\n// The caller owns the result.\n"
+                                              "#pragma once\n// Another comment.\n")
+        for file in ("count.cpp", "platform/count_mac.mm", "platform/count_posix.cpp",
+                     "platform/count_linux.cpp", "platform/count_web.cpp", "platform/count_win.cpp",
+                     "tests/test_count.cpp"):
+            self.write("src/core/example/" + file, "// Implementation.\n")
+        self.write("src/app/example/count.h", "// Another layer.\n")
+        table = module_map.read("src/core/example", self.root)
+        self.assertEqual(table.columns, ("Component", "Purpose", "Files", "Contract"))
+        self.assertEqual(table.rows, [(
+            "count", "Count the entries in a .csv file.",
+            "`count.h`, `count.cpp`, `platform/count_linux.cpp`, `platform/count_mac.mm`, "
+            "`platform/count_posix.cpp`, `platform/count_web.cpp`, `platform/count_win.cpp`, `tests/test_count.cpp`",
+            "The caller owns the result.",
+        )])
+
+    def test_standalone_files_keep_their_own_names(self):
+        self.write("src/cli/driver.cpp", "/* Start the driver.\n * Errors stop the run. */\nint main();")
+        self.write("src/cli/driver_draw.h", "#pragma once\n// Draw one view.\n")
+        self.write("src/cli/tests/test_exit.cpp", "// Check the exit code.\n")
+        self.assertEqual(module_map.read("src/cli", self.root).rows, [
+            ("driver", "Start the driver.", "`driver.cpp`", "Errors stop the run."),
+            ("driver_draw", "Draw one view.", "`driver_draw.h`", ""),
+            ("test_exit", "Check the exit code.", "`tests/test_exit.cpp`", ""),
+        ])
+
+    def test_python_uses_the_module_docstring_without_an_import(self):
+        self.write("sdk/python/caliper/_sample.py", '# A different sentence.\n"""Read a sample.\n\n'
+                                                    'The caller owns it."""\nraise RuntimeError()')
+        self.write("sdk/python/tests/test_sample.py", "")
+        self.assertEqual(module_map.read("sdk/python/caliper", self.root).rows, [
+            ("_sample", "Read a sample.", "`_sample.py`, `sdk/python/tests/test_sample.py`", "The caller owns it."),
+        ])
+
+    def test_browser_and_node_tests_share_the_module_name(self):
+        self.write("sdk/js/client/view.ts", "// Draw the view.")
+        self.write("sdk/js/tests/view.spec.ts", "")
+        self.write("sdk/js/tests/view.node.ts", "")
+        self.write("sdk/js/tests/other.node.ts", "")
+        self.assertEqual(module_map.read("sdk/js/client", self.root).rows, [
+            ("view", "Draw the view.", "`view.ts`, `sdk/js/tests/view.node.ts`, `sdk/js/tests/view.spec.ts`", ""),
+        ])
+
+    def test_header_without_a_purpose_cannot_borrow_one(self):
+        self.write("src/core/example/item.cpp", "// Source sentence.\n")
+        for text in ("#include <array>\n// Type comment.\n", "// Fragment\nint i; // Variable.\n"):
+            with self.subTest(text=text):
+                self.write("src/core/example/item.h", text)
+                with self.assertRaisesRegex(ValueError, r"src/core/example/item\.h.*purpose"):
+                    module_map.read("src/core/example", self.root)
+
+    def test_changed_purpose_fails_the_page_check(self):
+        page = "docs/development/module-map.md"
+        self.write(page, "<!-- BEGIN generated module_map web/src/page -->\n"
+                         "<!-- END generated module_map web/src/page -->\n")
+        source = self.write("web/src/page/view.ts", "// Draw the page.\n")
+        args = ["--root", str(self.root)]
+        self.assertEqual(bound_tables.main([*args, "--write"]), 0)
+        source.write_text("// Draw the panel.\n", encoding="utf-8")
+        report = io.StringIO()
+        with redirect_stderr(report):
+            self.assertEqual(bound_tables.main([*args, "--check"]), 1)
+        self.assertIn(page, report.getvalue())
+        self.assertIn("column Purpose", report.getvalue())
