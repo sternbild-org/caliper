@@ -111,7 +111,9 @@ Each texture has at most two such images beside the texture of the graphics laye
 
 ### Graph Captures of the Model
 
-`torch.cuda.graph` captures in the CUDA mode global by default. In this mode, CUDA refuses each call of another thread that it counts as unsafe, and the capture of the model is then invalid. Each import and each release of a shared object is such a call, and so is the load of the kernels. The CUDA side sets its thread to the mode relaxed for these calls and then restores the mode of the thread. The other calls of an update do not end a capture on another stream. The Windows adapter does not set this mode.
+`torch.cuda.graph` captures in the CUDA mode global by default. In this mode, CUDA refuses each call of another thread that it counts as unsafe, and the capture of the model is then invalid. Each import and each release of a shared object is such a call, and so is the load of the kernels. The CUDA side sets its thread to the mode relaxed for these calls and then restores the mode of the thread. The Windows adapter does not set this mode.
+
+The other calls of an update need no mode, because PyTorch captures on a non-blocking stream. A producer that captures on a blocking stream must give its tensors a stream of their own. Without one, an update runs on the default stream of CUDA. CUDA orders this stream with each blocking stream, and it ends the capture.
 
 ### Event Order
 

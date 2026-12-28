@@ -295,7 +295,8 @@ TEST_CASE("gfx/Linux tensors: a graph capture of the model stays whole while tex
     std::thread model([&] {
         cudaStream_t stream = nullptr;
         cudaGraph_t graph = nullptr;
-        auto started = cudaStreamCreate(&stream);
+        // PyTorch makes each stream with this flag. The default stream of an update has no order with it.
+        auto started = cudaStreamCreateWithFlags(&stream, cudaStreamNonBlocking);
         if (!started) started = cudaStreamBeginCapture(stream, cudaStreamCaptureModeGlobal);
         if (!started) started = cudaMemsetAsync(reinterpret_cast<void*>(captured.buf), 0, captured.bytes, stream);
         begun.set_value(started);
