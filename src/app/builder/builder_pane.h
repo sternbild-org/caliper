@@ -124,6 +124,8 @@ struct NodeEditPlan;
 
 // ---- what the pane shows ----------------------------------------------------------------
 
+class BuilderImport;
+
 class BuilderPane {
 public:
     struct Options {
@@ -199,7 +201,7 @@ public:
     bool new_piece_version(const nlohmann::json& pin, nlohmann::json piece);
     bool remove_piece(const nlohmann::json& pin);
     // The rows the last file drop made.
-    const std::vector<std::string>& fresh() const { return fresh_; }
+    const std::vector<std::string>& fresh() const;
     // The loader that made a row of the last drop ("" for none).
     std::string fresh_loader(const std::string& catalog) const;
 
@@ -337,14 +339,14 @@ public:
     // which the app runs on its worker with their loaders; the sources they
     // make are selected in the palette once it answers.
     bool drop_files(const std::vector<std::string>& paths);
-    bool importing() const { return import_.has_value(); }
+    bool importing() const;
     // The files the last import refused, each with its path, the loader
     // store's code (loader.pickle_refused, loader.no_reader, ...) and its
     // reason; the Sources palette lists them until the next drop.
     struct Refused {
         std::string path, code, message;
     };
-    const std::vector<Refused>& refused() const { return refused_; }
+    const std::vector<Refused>& refused() const;
 
     // The last gesture's error: refused before anything was sent, or the
     // command's own; empty after one that succeeded.
@@ -432,8 +434,6 @@ private:
     BuilderPieceCommands piece_commands_;
     BuilderSources sources_;
     BuilderSelection selection_;
-    std::vector<std::string> fresh_;
-    std::map<std::string, std::string> fresh_loaders_;   // catalog id -> the loader the drop made
     BuilderInspector inspector_;
     bool move_history(const char* name);
     bool submit_input(caliper_builder::CommandInvocation inv, bool changes_document = false);
@@ -444,10 +444,9 @@ private:
 
     BuilderDraft draft_;
 
-    std::optional<std::future<caliper_builder::CommandResult>> import_;
+    std::unique_ptr<BuilderImport> import_;
     BuilderSave save_;
     BuilderInputs inputs_;
-    std::vector<Refused> refused_;
 
     // Caches, dropped whenever the open blueprint, the catalog or the selection change.
     BuilderDrop drop_;
@@ -457,6 +456,31 @@ private:
 
     BuilderCanvasInput canvas_input_;
     std::unique_ptr<Draw> draw_;
+};
+
+// The frame thread owns the pending file request and the last reply.
+class BuilderImport {
+public:
+    struct Reply {
+        bool ok;
+        caliper_builder::Error error;
+    };
+
+    void clear_refusals() { refused_.clear(); }
+    void start(std::future<caliper_builder::CommandResult> reply);
+    bool pending() const { return request_.has_value(); }
+    std::optional<Reply> finish();
+
+    const std::vector<std::string>& fresh() const { return fresh_; }
+    const std::vector<BuilderPane::Refused>& refused() const { return refused_; }
+    std::string loader(const std::string& catalog) const;
+    std::vector<std::string> catalog(const std::string& loader) const;
+
+private:
+    std::optional<std::future<caliper_builder::CommandResult>> request_;
+    std::vector<std::string> fresh_;
+    std::map<std::string, std::string> loaders_;
+    std::vector<BuilderPane::Refused> refused_;
 };
 
 }  // namespace caliper_host

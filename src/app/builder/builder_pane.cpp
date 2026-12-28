@@ -43,7 +43,6 @@ namespace cb = caliper_builder;
 namespace blueprint = caliper_builder::blueprint;
 using cb::CommandInvocation;
 using cb::CommandOrigin;
-using cb::CommandResult;
 using cb::Error;
 using nlohmann::json;
 using blueprint::Primitive;
@@ -68,7 +67,8 @@ struct BuilderPane::Draw {
 };
 
 BuilderPane::BuilderPane(std::unique_ptr<BuilderPort> port, Options options)
-    : port_(std::move(port)), options_(std::move(options)), gesture_(options_.group_prefix) {
+    : port_(std::move(port)), options_(std::move(options)), gesture_(options_.group_prefix),
+      import_(std::make_unique<BuilderImport>()) {
     update();
 }
 
@@ -148,28 +148,9 @@ void BuilderPane::update() {
         if (!result->ok) inputs_.set_error(result->error);
         else { inputs_.set_error({}); reread(); }
     }
-    // The import's answer: the sources it made are selected.
-    if (import_ && import_->wait_for(std::chrono::seconds(0)) == std::future_status::ready) {
-        const CommandResult r = import_->get();
-        import_.reset();
-        if (!r.ok) {
-            inputs_.set_error(r.error);
-        } else {
-            fresh_.clear();
-            fresh_loaders_.clear();
-            for (const auto& l : r.result().value("loaders", json::array()))
-                for (const auto& o : l.value("outputs", json::array()))
-                    if (o.is_string()) {
-                        fresh_.push_back(o.get<std::string>());
-                        fresh_loaders_[o.get<std::string>()] = l.value("id", std::string());
-                    }
-            refused_.clear();
-            for (const auto& f : r.result().value("refused", json::array()))
-                refused_.push_back({f.value("path", ""), f.value("code", caliper_codes::kLoaderRefused), f.value("message", "")});
-            if (!refused_.empty()) inputs_.set_error(Error(refused_[0].code, refused_[0].message, refused_[0].path));
-            else inputs_.set_error({});
-            if (!fresh_.empty()) select(fresh_.front());
-        }
+    if (auto reply = import_->finish()) {
+        inputs_.set_error(std::move(reply->error));
+        if (reply->ok && !fresh().empty()) select(fresh().front());
     }
     finish_piece_command();
     if (auto catalog = port_->catalog(); catalog != catalog_) {
@@ -177,7 +158,7 @@ void BuilderPane::update() {
         invalidate_caches();
         if (open_) blueprint_shapes_ = pane_source_shapes(open_->blueprint, port_->resolver());
         rebuild_rows();
-        if (!fresh_.empty() && selection_.row().empty()) select(fresh_.front());
+        if (!fresh().empty() && selection_.row().empty()) select(fresh().front());
     }
     const uint64_t v = port_->version();
     if (v != seen_version_) {
@@ -193,19 +174,67 @@ void BuilderPane::update() {
     }
 }
 
+void BuilderImport::start(std::future<caliper_builder::CommandResult> reply) {
+    request_ = std::move(reply);
+}
+
+std::optional<BuilderImport::Reply> BuilderImport::finish() {
+    if (!request_ || request_->wait_for(std::chrono::seconds(0)) != std::future_status::ready) return std::nullopt;
+    auto result = request_->get();
+    request_.reset();
+    if (!result.ok) return Reply{false, std::move(result.error)};
+
+    fresh_.clear();
+    loaders_.clear();
+    for (const auto& loader : result.result().value("loaders", nlohmann::json::array())) {
+        for (const auto& output : loader.value("outputs", nlohmann::json::array())) {
+            if (!output.is_string()) continue;
+            fresh_.push_back(output.get<std::string>());
+            loaders_[fresh_.back()] = loader.value("id", std::string());
+        }
+    }
+    refused_.clear();
+    for (const auto& file : result.result().value("refused", nlohmann::json::array()))
+        refused_.push_back({file.value("path", ""), file.value("code", caliper_codes::kLoaderRefused),
+                            file.value("message", "")});
+    if (refused_.empty()) return Reply{true, {}};
+    const auto& first = refused_.front();
+    return Reply{true, caliper_builder::Error(first.code, first.message, first.path)};
+}
+
+std::string BuilderImport::loader(const std::string& catalog) const {
+    const auto it = loaders_.find(catalog);
+    return it == loaders_.end() ? std::string() : it->second;
+}
+
+std::vector<std::string> BuilderImport::catalog(const std::string& loader) const {
+    std::vector<std::string> ids;
+    for (const auto& [id, name] : loaders_)
+        if (name == loader) ids.push_back(id);
+    return ids;
+}
+
+bool BuilderPane::importing() const {
+    return import_->pending();
+}
+
+const std::vector<BuilderPane::Refused>& BuilderPane::refused() const {
+    return import_->refused();
+}
+
+const std::vector<std::string>& BuilderPane::fresh() const {
+    return import_->fresh();
+}
+
 std::string BuilderPane::fresh_loader(const std::string& catalog) const {
-    const auto it = fresh_loaders_.find(catalog);
-    return it == fresh_loaders_.end() ? std::string() : it->second;
+    return import_->loader(catalog);
 }
 
 bool BuilderPane::open_file_prompt() {
     if (!inspector_.hooks().open_file || !selection_.column().empty()) return false;
     const std::string loader = fresh_loader(selection_.row());
     if (loader.empty()) return false;
-    std::vector<std::string> catalog;
-    for (const auto& [c, l] : fresh_loaders_)
-        if (l == loader) catalog.push_back(c);
-    inspector_.hooks().open_file(loader, catalog, "source:" + selection_.row());
+    inspector_.hooks().open_file(loader, import_->catalog(loader), "source:" + selection_.row());
     return true;
 }
 
@@ -772,13 +801,13 @@ bool BuilderPane::save_current() {
 
 bool BuilderPane::drop_files(const std::vector<std::string>& paths) {
     if (paths.empty()) return refuse(Error(caliper_codes::kBuilderNothing, "No files.", ""));
-    if (import_) return refuse(Error(caliper_codes::kBuilderBusy, "An import is running.", ""));
+    if (importing()) return refuse(Error(caliper_codes::kBuilderBusy, "An import is running.", ""));
     CommandInvocation inv = invocation("data.import", {{"paths", paths}, {"run", true}});
     inv.origin = CommandOrigin::ui;  // The person chose the files in the window.
     inv.group = next_group();
-    refused_.clear();
+    import_->clear_refusals();
     inputs_.record_sent(inv);
-    import_ = port_->submit(std::move(inv));
+    import_->start(port_->submit(std::move(inv)));
     inputs_.set_error({});
     return true;
 }
