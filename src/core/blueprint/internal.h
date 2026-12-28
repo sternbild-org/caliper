@@ -64,6 +64,18 @@ inline constexpr char kInvalidReference[] =
     " is not a binding reference; it needs one of control, selection and state with a text "
     "value, and may add field, entity and default.";
 
+inline constexpr char kInvalidSlotId[] = " is not a valid slot id of a ui panel.";
+
+inline std::string unknown_panel_option(const std::string& key, const std::string& kind,
+                                        const std::vector<std::string>& allowed) {
+    return quote(key) + " is not an option of a " + kind +
+           (allowed.empty() ? "; it takes no options." : "; its options are " + join(allowed) + ".");
+}
+
+inline std::string unknown_key(const std::string& key, const std::string& owner) {
+    return quote(key) + " is not a key of " + owner + ".";
+}
+
 class Sink {
 public:
     explicit Sink(std::vector<Diagnostic>& out) : out_(out) {}

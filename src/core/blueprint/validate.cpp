@@ -723,7 +723,7 @@ private:
         const std::string owner = std::string("a ") + to_string(t.op) + " transform";
         auto field = [&](bool set, const char* key) {
             if (set && !contains(allowed, key))
-                sink_.error(caliper_codes::kBlueprintUnknownKey, quote(key) + " is not a key of " + owner + ".", path + "." + key);
+                sink_.error(caliper_codes::kBlueprintUnknownKey, unknown_key(key, owner), path + "." + key);
         };
         field(!t.axis.empty(), "axis");
         field(t.index.has_value(), "index");
@@ -1179,7 +1179,7 @@ private:
             if (p.primitive == Primitive::ui) {
                 if (!valid_id(slot)) {
                     sink_.error(caliper_codes::kBlueprintUnknownSlot,
-                                quote(slot) + " is not a valid slot id of a ui panel.", sp);
+                                quote(slot) + kInvalidSlotId, sp);
                     continue;
                 }
             } else if (!contains(slots_of(p.primitive), slot)) {
@@ -1395,9 +1395,7 @@ private:
         for (const std::string& name : o.set_names())
             if (!contains(allowed, name))
                 sink_.error(caliper_codes::kBlueprintUnknownOption,
-                            quote(name) + " is not an option of a " + to_string(p.primitive) +
-                                (allowed.empty() ? std::string("; it takes no options.")
-                                                 : "; its options are " + join(allowed) + "."),
+                            unknown_panel_option(name, to_string(p.primitive), allowed),
                             op + "." + name);
         using Label = std::pair<const char*, const std::optional<std::string>*>;
         const Label labels[] = {{"x_label", &o.x_label}, {"y_label", &o.y_label}, {"z_label", &o.z_label}};
