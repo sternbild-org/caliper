@@ -12,89 +12,34 @@ An embedding program accesses the same host-neutral services that instruments re
 
 The `caliper-embed` package installs all service headers under `include/caliper-embed/caliper/services/`, beside `caliper/tensor.h` and `caliper/arrow_c.h`. Include the header for each service you use and cast the returned pointer to its struct type.
 
-| Service ID | Header and Struct | Thread Rule | Purpose |
-|---|---|---|---|
-| `caliper.metrics.v1` | `services/metrics_v1.h` (`CaliperMetricsV1`) | Any thread | Write runs, scalars, histograms, images, and hyperparameters to `metrics.duckdb`. |
-| `caliper.metrics.v1_1` | `services/metrics_v1_1.h` (`CaliperMetricsV1_1`) | Non-frame threads | Extends `metrics.v1` with read-only SQL `query()` returning `ArrowArrayStream`. |
-| `caliper.jobs.v1` | `services/jobs_v1.h` (`CaliperJobsV1`) | Any thread | Submit background worker jobs with progress reporting and cooperative cancel. |
-| `caliper.artifacts.v1` | `services/artifacts_v1.h` (`CaliperArtifactsV1`) | Any thread | Store content-addressed blobs by SHA-256 and resolve paths (`path_of` uses a thread-local buffer). |
-| `caliper.data.v1` | `services/data_v1.h` (`CaliperDataV1`) | Any thread | Run SQL over `data.duckdb`, register CSV or Parquet datasets, and stream Arrow results. |
-| `caliper.device.v1` | `services/device_v1.h` (`CaliperDeviceV1`) | Any thread | Query the negotiated compute device kind, ordinal, name, and free-memory hint. |
-| `caliper.log.v1` | `services/log_v1.h` (`CaliperLogV1`) | Any thread | Emit reentrant log lines (routed to `CaliperCoreDesc.log_fn` with `[instrument] ` prefix). |
-| `caliper.feed.v1` | `services/feed_v1.h` (`CaliperFeedV1`) | Any thread | Read platform hardware telemetry channels sampled at 10 Hz on macOS and Windows. |
-| `caliper.tensor_bridge.v1`, `v1_1`, `v1_2` | `services/tensor_bridge_v1*.h` | Frame thread only | Upload tensors to GPU textures or import `MTLBuffer` and CUDA allocations. |
-| `caliper.ui.v1`, `v1_1` | `services/ui_v1*.h` | Frame thread only | Expose ImGui and ImPlot contexts for instruments. |
+<!-- BEGIN checked interfaces services -->
+| Service ID | Header | Struct | Thread Rule | Purpose |
+|---|---|---|---|---|
+| `caliper.artifacts.v1` | `services/artifacts_v1.h` | `CaliperArtifactsV1` | Any thread | Store content-addressed blobs by SHA-256 and resolve paths (`path_of` uses a thread-local buffer). |
+| `caliper.data.v1` | `services/data_v1.h` | `CaliperDataV1` | Any thread | Run SQL over `data.duckdb`, register CSV or Parquet datasets, and stream Arrow results. |
+| `caliper.device.v1` | `services/device_v1.h` | `CaliperDeviceV1` | Any thread | Query the negotiated compute device kind, ordinal, name, and free-memory hint. |
+| `caliper.feed.v1` | `services/feed_v1.h` | `CaliperFeedV1` | Any thread | Read platform hardware telemetry channels sampled at 10 Hz on macOS and Windows. |
+| `caliper.jobs.v1` | `services/jobs_v1.h` | `CaliperJobsV1` | Any thread | Submit background worker jobs with progress reporting and cooperative cancel. |
+| `caliper.log.v1` | `services/log_v1.h` | `CaliperLogV1` | Any thread | Emit reentrant log lines (routed to `CaliperCoreDesc.log_fn` with `[instrument] ` prefix). |
+| `caliper.metrics.v1` | `services/metrics_v1.h` | `CaliperMetricsV1` | Any thread | Write runs, scalars, histograms, images, and hyperparameters to `metrics.duckdb`. |
+| `caliper.metrics.v1_1` | `services/metrics_v1_1.h` | `CaliperMetricsV1_1` | Non-frame threads | Adds `query()` for read-only SQL with an `ArrowArrayStream` result and `last_error()` for the cause of a refusal. |
+| `caliper.tensor_bridge.v1` | `services/tensor_bridge_v1.h` | `CaliperTensorBridgeV1` | Frame thread only | Upload tensors to GPU textures. |
+| `caliper.tensor_bridge.v1_1` | `services/tensor_bridge_v1_1.h` | `CaliperTensorBridgeV1_1` | Frame thread only | Adds `caps()` and stream-ordered handoff. |
+| `caliper.tensor_bridge.v1_2` | `services/tensor_bridge_v1_2.h` | `CaliperTensorBridgeV1_2` | Frame thread only | Adds imports of `MTLBuffer` and CUDA device allocations. |
+| `caliper.ui.v1` | `services/ui_v1.h` | `CaliperUiV1` | Frame thread only | Expose the ImGui, ImPlot and ImPlot3D contexts and the allocator pair of Caliper App. |
+| `caliper.ui.v1_1` | `services/ui_v1_1.h` | `CaliperUiV1_1` | Frame thread only | Adds `dock_hint` for window roles in the docked layout. |
+<!-- END checked interfaces services -->
 
 Do not call SQL or DuckDB store methods on the frame thread, because store I/O can stall UI frames. Call `metrics`, `data`, and `artifacts` services from worker or background UI threads. See the [Service Catalog](../instruments/services/service-catalog.md) for every function signature.
 
 ## Background Jobs and Live Metrics
 
-Combine `caliper.jobs.v1`, `caliper.metrics.v1`, and `caliper.metrics.v1_1` to produce metrics on a core worker thread. Your own thread then queries them through Arrow C streams. This pattern requires no attached canvas and works in headless processes.
+The project in `examples/host_metrics/` links to `caliper::embed`. It checks that the query returns one scalar for each step.
+
+The worker writes one batch, ends the run and reads the samples through an Arrow C stream. The caller waits for the worker with `caliper_core_shutdown()` before it reads the result. This call requests cancellation and joins the workers before it closes the stores. The example completes its short batch as one unit. For longer jobs, check for cancellation between batches.
 
 ```c
-#include <caliper/embed.h>
-#include <caliper/arrow_c.h>
-#include <caliper/services/jobs_v1.h>
-#include <caliper/services/metrics_v1.h>
-#include <caliper/services/metrics_v1_1.h>
-#include <stdio.h>
-
-typedef struct WorkCtx {
-    const CaliperMetricsV1* metrics;
-    uint64_t run;
-} WorkCtx;
-
-static void log_job(void* user, const CaliperJobControl* ctl) {
-    WorkCtx* ctx = (WorkCtx*)user;
-    for (int i = 0; i < 10; ++i) {
-        if (ctl->cancelled(ctl)) return;
-        ctx->metrics->scalar(ctx->run, "train/loss", i, 1.0 / (double)(i + 1));
-        ctl->progress(ctl, (float)(i + 1) / 10.0f, "logging");
-    }
-}
-
-int main(void) {
-    CaliperCoreDesc desc = { .struct_size = sizeof desc };
-    desc.renderer = CALIPER_RENDERER_DEFAULT;
-    desc.data_dir = "./embed-service-data";
-    CaliperCore* core = caliper_core_create(&desc);
-    if (!core) return 1;
-
-    const CaliperMetricsV1* metrics =
-        (const CaliperMetricsV1*)caliper_core_get_service(core, CALIPER_METRICS_V1);
-    const CaliperMetricsV1_1* reader =
-        (const CaliperMetricsV1_1*)caliper_core_get_service(core, CALIPER_METRICS_V1_1);
-    const CaliperJobsV1* jobs =
-        (const CaliperJobsV1*)caliper_core_get_service(core, CALIPER_JOBS_V1);
-
-    uint64_t run = metrics->begin_run("embed-demo", "run-1");
-    WorkCtx ctx = { metrics, run };
-    uint64_t job = jobs->submit("log-scalars", log_job, &ctx);
-    while (jobs->is_running(job)) { }
-    metrics->end_run(run);
-
-    char sql[128];
-    snprintf(sql, sizeof sql, "SELECT COUNT(*) FROM scalars WHERE run = %llu",
-             (unsigned long long)run);
-    struct ArrowArrayStream stream = {0};
-    if (reader->query(sql, &stream)) {
-        struct ArrowSchema schema = {0};
-        if (stream.get_schema(&stream, &schema) == 0 && schema.release) {
-            schema.release(&schema);
-        }
-        struct ArrowArray batch = {0};
-        while (stream.get_next(&stream, &batch) == 0 && batch.release) {
-            const struct ArrowArray* col = batch.children[0];
-            const int64_t* vals = (const int64_t*)col->buffers[1];
-            printf("logged scalars: %lld\n", (long long)vals[col->offset]);
-            batch.release(&batch);
-        }
-        stream.release(&stream);
-    }
-
-    caliper_core_shutdown(core);
-    return 0;
-}
+--8<-- "examples/host_metrics/main.c:example"
 ```
 
 `caliper.metrics.v1_1` enforces read-only SQL and rejects statements other than one `SELECT` (or read-only DuckDB introspection `PRAGMA`). On refusal, `query()` returns `false`, leaves `*out` untouched, and records the reason in `reader->last_error()`.

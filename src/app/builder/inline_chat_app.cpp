@@ -6,6 +6,7 @@
 #include "app/builder/inline_chat_acp.h"
 
 #include "protocol/base/app_paths.h"
+#include "protocol/caliper_codes.gen.h"
 #include "protocol/env_gen.h"
 #include "core/names_gen.h"
 
@@ -29,11 +30,11 @@ namespace caliper_host {
 
 namespace {
 
-// No provider: the prompt offers only Ask in chat, and nothing starts.
+// No agent can start: the prompt names the cause and offers only Ask in chat.
 class NoWidgetAgent final : public WidgetAgent {
 public:
-    explicit NoWidgetAgent(std::string why) : why_(std::move(why)) {}
-    bool available(std::string* why) const override {
+    explicit NoWidgetAgent(caliper_builder::Error why) : why_(std::move(why)) {}
+    bool available(caliper_builder::Error* why) const override {
         if (why) *why = why_;
         return false;
     }
@@ -44,7 +45,7 @@ public:
     bool poll(WidgetAgentEvent*) override { return false; }
 
 private:
-    std::string why_;
+    caliper_builder::Error why_;
 };
 
 std::string env_text(const char* name) {
@@ -78,21 +79,40 @@ AppWidgetEnv app_widget_env(bool hidden, const std::string& workspace, const std
     return e;
 }
 
-bool app_widget_agent_options(const AppWidgetEnv& env, AcpWidgetAgentOptions* o, std::string* why) {
-    auto none = [why](const std::string& reason) {
-        if (why) *why = reason;
+bool app_widget_agent_options(const AppWidgetEnv& env, AcpWidgetAgentOptions* o, caliper_builder::Error* why) {
+    auto none = [why](caliper_builder::Error cause) {
+        if (why) *why = std::move(cause);
         return false;
     };
     namespace fs = std::filesystem;
     std::error_code ec;
-    if (env.python.empty()) return none(std::string("caliper-agent is not set up (") + caliper_env::kAgentPython + ")");
+    AgentSettingsData settings;
+    if (!env.settings_path.empty()) read_agent_settings(env.settings_path, &settings);
+    // A test: the sidecar inherits the script switch, the test's fake key
+    // and CALIPER_AGENT_OFFLINE from this process's environment, and no
+    // key store is touched.
+    const bool scripted = env.hidden && settings.preset.empty() && !env.test_script.empty();
+    // The chosen provider, from the settings, with the app's key store: the
+    // system's for a normal run, an in-memory one for a hidden app. It is the
+    // person's first step, thus its cause comes before the others.
+    caliper_builder::agent::KeyStore* keys = scripted ? nullptr : app_key_store(env.hidden);
+    AgentLaunch launch;
+    if (!scripted) {
+        const double now =
+            (double)std::chrono::duration_cast<std::chrono::seconds>(std::chrono::system_clock::now().time_since_epoch()).count();
+        launch = agent_launch(settings, keys, env.cache_dir, now);
+        if (!launch.usable) return none({caliper_codes::kChatNoProvider, launch.why});
+    }
+    if (env.python.empty())
+        return none({caliper_codes::kChatNotSetUp, std::string("caliper-agent is not set up (") + caliper_env::kAgentPython + ")"});
     const bool has_source = !env.source.empty();
     const fs::path source(env.source);
     if (has_source && !fs::is_directory(source / "sdk" / "python" / "caliper" / "agent", ec))
-        return none("caliper-agent's package is not found");
-    if (env.api_file.empty()) return none(std::string(caliper_names::kProductHttpApiTitle) + " is not running (--api)");
-    AgentSettingsData settings;
-    if (!env.settings_path.empty()) read_agent_settings(env.settings_path, &settings);
+        return none({caliper_codes::kChatNotSetUp, "caliper-agent's package is not found", env.source});
+    if (env.api_file.empty())
+        return none(env.api_error ? env.api_error
+                                  : caliper_builder::Error(caliper_codes::kChatNoApi,
+                                                           std::string(caliper_names::kProductHttpApiTitle) + " is not running"));
 
     *o = AcpWidgetAgentOptions{};
     if (has_source) {
@@ -104,24 +124,13 @@ bool app_widget_agent_options(const AppWidgetEnv& env, AcpWidgetAgentOptions* o,
         o->env = {{"PYTHONDONTWRITEBYTECODE", "1"}};
     }
     o->cwd = env.workspace;
-    if (env.hidden && settings.preset.empty()) {
-        if (env.test_script.empty()) return none("no provider in a hidden app without a test script");
-        // A test: the sidecar inherits the script switch, the test's fake key
-        // and CALIPER_AGENT_OFFLINE from this process's environment, and no
-        // key store is touched.
+    if (why) *why = {};
+    if (scripted) {
         o->keys = nullptr;
         o->key_required = false;
         o->label = "Scripted";
-        if (why) why->clear();
         return true;
     }
-    // The chosen provider, from the settings, with the app's key store: the
-    // system's for a normal run, an in-memory one for a hidden app.
-    caliper_builder::agent::KeyStore* keys = app_key_store(env.hidden);
-    const double now =
-        (double)std::chrono::duration_cast<std::chrono::seconds>(std::chrono::system_clock::now().time_since_epoch()).count();
-    const AgentLaunch launch = agent_launch(settings, keys, env.cache_dir, now);
-    if (!launch.usable) return none(launch.why);
     o->argv.insert(o->argv.end(), launch.args.begin(), launch.args.end());
     o->keys = keys;
     o->provider = launch.account;
@@ -131,18 +140,15 @@ bool app_widget_agent_options(const AppWidgetEnv& env, AcpWidgetAgentOptions* o,
         std::function<bool()> live = env.live_attached;
         o->note = [live] { return live() ? std::string("Shared GPU") : std::string(); };
     }
-    if (why) why->clear();
     return true;
 }
 
-std::unique_ptr<WidgetAgent> make_app_widget_agent(const AppWidgetEnv& env, std::string* why) {
+std::unique_ptr<WidgetAgent> make_app_widget_agent(const AppWidgetEnv& env, caliper_builder::Error* why) {
     AcpWidgetAgentOptions o;
-    std::string reason;
-    if (!app_widget_agent_options(env, &o, &reason)) {
-        if (why) *why = reason;
-        return std::make_unique<NoWidgetAgent>(reason);
-    }
-    if (why) why->clear();
+    caliper_builder::Error cause;
+    const bool ready = app_widget_agent_options(env, &o, &cause);
+    if (why) *why = cause;
+    if (!ready) return std::make_unique<NoWidgetAgent>(std::move(cause));
     return std::make_unique<AcpWidgetAgent>(std::move(o));
 }
 

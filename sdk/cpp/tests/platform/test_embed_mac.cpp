@@ -4,11 +4,15 @@
 #include <unistd.h>
 
 namespace embed_test {
-bool has_points() { return true; }
+bool has_points() { return CALIPER_CPP_TEST_HAS_POINTS != 0; }
 void set_unsupported_renderer(caliper::embed::CoreOptions& options) { options.renderer = CALIPER_RENDERER_VULKAN; }
 void verify_points(caliper::embed::Core& core, int n_pts) {
-    // Points render target exists after frames and reads back non-empty
     auto pts_info = core.live_view_info("pts");
+    if (!has_points()) {
+        CHECK_FALSE(pts_info.has_value());
+        return;
+    }
+    // Points render target exists after frames and reads back non-empty
     REQUIRE(pts_info.has_value());
     CHECK(pts_info->width > 0);
     CHECK(pts_info->height > 0);

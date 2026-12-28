@@ -1,7 +1,6 @@
 // JSON merge patches of one panel or source: RFC 7386 itself, what is applied,
 // what is refused and the revalidation.
 #include "support/builder/format_checks.h"
-#include <ostream>
 #include <string>
 
 #include <doctest/doctest.h>

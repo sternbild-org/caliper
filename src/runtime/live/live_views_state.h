@@ -18,8 +18,9 @@
 #include "runtime/embed/embed_core.h"
 #include "compute/gfx/gfx.h"
 #include "compute/live/live_source.h"   // PayloadMap
-#include "runtime/live/camera_drag.h"        // CameraPress
-#include "runtime/scene/camera.h"            // ViewCamera, which a press keeps
+#include "runtime/live/live_points_box.h"
+#include "runtime/live/live_panel_events.h"
+#include "runtime/live/live_panel_gesture.h"
 #include "runtime/scene/camera_defaults.h"   // the 3-D views' default camera
 #include "runtime/scene/scene.h"             // kPalette
 
@@ -106,46 +107,6 @@ struct PointsHolder {
     ~PointsHolder();
 };
 
-// What a person did in a view, for the host's event sink (set_event_sink):
-// `type` is "select", "pick" or "hover" and `detail` a JSON object in source
-// indices, exactly as wire protocol v3 ("Events") and the browser element's
-// own views report it. A select with detail "{}" clears the selection.
-struct LiveEvent {
-    std::string view;
-    const char* type = "select";
-    std::string detail;
-};
-using EventSink = std::function<void(const LiveEvent&)>;
-
-// The pointer gesture on a view while a host listens for events: the browser
-// element's rule (sdk/js/views/interact.ts), except for the camera presses
-// below, which the browser element does not follow yet. A shift-drag selects; a drag
-// without shift pans or orbits; a press and release that moved at most
-// kClickSlop pixels is a click (a pick), and with shift it also clears the
-// selection. In a view with a camera (a scene, points), a press without shift
-// moves the camera from its first point of motion, and it is a click when the
-// pointer stayed within kCameraClickTolerance points of the press all along
-// (camera_drag.h): the camera then goes back to the camera of the press.
-// What a camera press keeps (camera_drag.h): the view's camera and its moved() (a scene view's;
-// false for the points view, which has none).
-struct SceneCameraState {
-    caliper_scene::ViewCamera camera;
-    bool moved = false;
-};
-
-struct Gesture {
-    bool down = false, moved = false, selecting = false;
-    bool pressed = false;            // the press came in this frame
-    bool shift = false, alt = false, ctrl = false;
-    int button = 0;                  // ImGuiMouseButton of the press
-    float x0 = 0.0f, y0 = 0.0f;      // press position (screen)
-    float lx = 0.0f, ly = 0.0f;      // the pointer when the drag last moved the view
-    CameraPress<SceneCameraState> press;   // a camera press (a scene's, the points view's)
-    double d0x = 0.0, d0y = 0.0, d1x = 0.0, d1y = 0.0;   // drag ends in data coordinates
-    std::vector<float> lasso;        // points: the lasso (x, y pairs, screen)
-    bool rect = false;               // points: shift + alt selects a rectangle
-};
-
 // The 3-D points camera's default, the same in every renderer
 // (sdk/js/views/camera.ts, CAMERA) and in the scene view's orbit, from the
 // one definition in scene/camera_defaults.h: a three-quarter view from
@@ -210,9 +171,7 @@ struct View {
     // the box's tick labels last frame (tests).
     bool        auto_rotate = false;
     bool        depth_cues = true;
-    float       box[6] = {};
-    bool        have_box = false;
-    uint64_t    box_for = ~0ull;
+    PointsBox   points_box;
     std::string box_labels;
     bool        dirty = true;                 // redraw the render target this frame
     // hover cache
@@ -257,9 +216,8 @@ struct View {
 
     // ---- events (only while the host has an event sink) ----------------------
     caliper_live::PayloadMap map;     // of the last applied snapshot (set_payload_map)
-    Gesture gesture;
-    double  last_hover_ms = -1e9;     // hovers reach the sink at most 30 times a second
-    int64_t hover_sent = -2;          // the last hovered item reported (-1: none)
+    PanelGesture gesture;
+    PanelEvents panel_events;
     // HEATMAP / IMAGE: the selected payload cells [r0, r1) x [c0, c1), r1 == 0: none.
     int64_t sel_r0 = 0, sel_r1 = 0, sel_c0 = 0, sel_c1 = 0;
     int64_t sel_rows = 0, sel_cols = 0;   // the payload size it was made on
@@ -287,9 +245,6 @@ struct View {
     int     link_axis = 0;
     std::vector<int64_t> link_items;
     uint64_t link_version = 0, link_for_version = 0, link_for_updates = 0;
-    // The item last hovered, for tests: a point's index, a series step, a
-    // histogram bin, or a cell row * columns + column; -1 for none.
-    int64_t hover_item = -1;
     // SCENE: whether the pick in flight answers a click (else a hover), when and where the pointer
     // last asked for a hover, and the hovered item's text for the tooltip.
     bool    scene_click = false;

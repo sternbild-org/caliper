@@ -34,17 +34,19 @@ On macOS, start LLDB in wait mode before you open the instrument. The `-w` optio
 
 **LLDB (command line)**
 
+<!-- recipe -->
 ```bash
 cmake --preset debug && cmake --build --preset debug      # in the Caliper checkout
 ./cmake-build-debug/caliper dev <instrument folder>/build/instruments &
 lldb -w -n caliper-instrument-host
 ```
 
-At the `(lldb)` prompt, set a breakpoint by symbol or by file and line, then continue. Open the instrument after LLDB starts waiting. This order catches `on_init`.
+At the `(lldb)` prompt, set breakpoints by function name, then continue. Open the instrument after LLDB starts waiting. This order catches `on_init`.
 
+<!-- recipe -->
 ```
+(lldb) breakpoint set --name HelloWorldInstrument::on_init
 (lldb) breakpoint set --name HelloWorldInstrument::on_frame
-(lldb) breakpoint set --file hello_world.cpp --line 39
 (lldb) continue
 ```
 
@@ -56,6 +58,7 @@ On macOS, use **Run ▸ Attach to Process…**, filter for `caliper-instrument-h
 
 Do **not** use `printf` or `std::cout` for diagnostics. Log through the `caliper.log.v1` service, which the sugar layer exposes on your `Host`:
 
+<!-- fragment: Use this override in the instrument class. Replace the ellipsis with the initialization code and return its result to the host. -->
 ```cpp
 bool on_init(caliper::Host& host) override {
     host.log_info("hello_world.on_init");           // caliper.log.v1

@@ -445,9 +445,9 @@ def render_codes_doc(data: dict[str, Any]) -> str:
         "",
         (
             "The file `registry/codes.toml` stores every domain prefix and refusal code. "
-            "The script `tools/registry/registry.py` validates that registry, checks code copies, "
+            "The script `tools/registry/registry.py` validates that file, checks code copies, "
             "and generates this page. "
-            "See [Registries](registries.md) for the full list of canonical registries "
+            "See [Registry](registry.md) for the full list of registry files "
             "and their update commands."
         ),
         "",

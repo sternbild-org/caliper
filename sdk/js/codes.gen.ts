@@ -143,8 +143,11 @@ export const CODES = {
   "catalog.provider_failed": "catalog.provider_failed",
   "chat.no_agent": "chat.no_agent",
   "chat.no_api": "chat.no_api",
+  "chat.no_api_file": "chat.no_api_file",
   "chat.no_mcp": "chat.no_mcp",
+  "chat.no_provider": "chat.no_provider",
   "chat.no_workspace": "chat.no_workspace",
+  "chat.not_set_up": "chat.not_set_up",
   "command.busy": "command.busy",
   "command.cancelled": "command.cancelled",
   "command.bad_descriptor": "command.bad_descriptor",
@@ -503,6 +506,7 @@ export const CODES = {
   "tensor.shape": "tensor.shape",
   "tensor.size": "tensor.size",
   "tensor.too_large": "tensor.too_large",
+  "thread.not_owner": "thread.not_owner",
   "transform.axis_out_of_range": "transform.axis_out_of_range",
   "transform.bad_record": "transform.bad_record",
   "transform.bad_value": "transform.bad_value",
@@ -567,6 +571,7 @@ export const PREFIX_SESSION = "session.";
 export const PREFIX_SOURCE = "source.";
 export const PREFIX_STATE = "state.";
 export const PREFIX_TENSOR = "tensor.";
+export const PREFIX_THREAD = "thread.";
 export const PREFIX_TRANSFORM = "transform.";
 
 export const ACP_AGENT_EXITED = "acp.agent_exited";
@@ -711,8 +716,11 @@ export const CATALOG_NOT_FOUND = "catalog.not_found";
 export const CATALOG_PROVIDER_FAILED = "catalog.provider_failed";
 export const CHAT_NO_AGENT = "chat.no_agent";
 export const CHAT_NO_API = "chat.no_api";
+export const CHAT_NO_API_FILE = "chat.no_api_file";
 export const CHAT_NO_MCP = "chat.no_mcp";
+export const CHAT_NO_PROVIDER = "chat.no_provider";
 export const CHAT_NO_WORKSPACE = "chat.no_workspace";
+export const CHAT_NOT_SET_UP = "chat.not_set_up";
 export const COMMAND_BUSY = "command.busy";
 export const COMMAND_CANCELLED = "command.cancelled";
 export const COMMAND_BAD_DESCRIPTOR = "command.bad_descriptor";
@@ -1071,6 +1079,7 @@ export const TENSOR_RANK = "tensor.rank";
 export const TENSOR_SHAPE = "tensor.shape";
 export const TENSOR_SIZE = "tensor.size";
 export const TENSOR_TOO_LARGE = "tensor.too_large";
+export const THREAD_NOT_OWNER = "thread.not_owner";
 export const TRANSFORM_AXIS_OUT_OF_RANGE = "transform.axis_out_of_range";
 export const TRANSFORM_BAD_RECORD = "transform.bad_record";
 export const TRANSFORM_BAD_VALUE = "transform.bad_value";

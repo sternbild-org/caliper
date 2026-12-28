@@ -150,6 +150,13 @@ function(caliper_fetch_doctest)
             URL_HASH SHA256=${CALIPER_DOCTEST_SHA256}
             DOWNLOAD_EXTRACT_TIMESTAMP TRUE)
         FetchContent_MakeAvailable(doctest)
+        # doctest takes the standard stream headers by itself only with libc++.
+        # The switch gives each platform the same form, so a test that prints
+        # an operand with a stream operator compiles on each of them.
+        target_compile_definitions(doctest INTERFACE DOCTEST_CONFIG_USE_STD_HEADERS)
+        # The header here includes the one of the library and prints the text of a char pointer.
+        get_filename_component(_doctest_front "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/../tests/support/include" ABSOLUTE)
+        target_include_directories(doctest BEFORE INTERFACE "$<BUILD_INTERFACE:${_doctest_front}>")
     endif()
     FetchContent_GetProperties(doctest SOURCE_DIR _doctest_src BINARY_DIR _doctest_bin)
     if(_doctest_src)
@@ -478,13 +485,14 @@ if(WIN32 AND USE_CUDA AND CUDAToolkit_VERSION VERSION_GREATER_EQUAL 13
 endif()
 
 # --- ImGuiFileDialog (File open/save dialog for ImGui) ---
+include("${CMAKE_CURRENT_LIST_DIR}/../sdk/instrument/cmake/caliper-ui-stack.cmake")
 message(STATUS "  Configuring ImGuiFileDialog...")
 # Upstream ships a CMakeLists.txt that tries find_package(imgui) QUIET and skips
 # linking when not found. We use our own imgui submodule target instead.
 set(IGFD_INSTALL OFF CACHE BOOL "" FORCE)
 add_subdirectory(${THIRD_PARTY_DIR}/ImGuiFileDialog EXCLUDE_FROM_ALL)
 target_link_libraries(ImGuiFileDialog PUBLIC imgui)
-set_target_properties(ImGuiFileDialog PROPERTIES POSITION_INDEPENDENT_CODE ON)
+set_target_properties(ImGuiFileDialog PROPERTIES POSITION_INDEPENDENT_CODE ${_caliper_ui_stack_pic})
 # Caliper's words for the dialog (src/runtime/ui/file_dialog_config.h) in place of
 # the library's ImGuiFileDialogConfig.h; labels only, so the library's types and
 # the UI-stack hash stay as they are.

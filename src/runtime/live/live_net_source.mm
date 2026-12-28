@@ -121,6 +121,8 @@ bool has_cap(const std::vector<std::string>& caps, const char* cap) {
     return std::find(caps.begin(), caps.end(), cap) != caps.end();
 }
 
+constexpr const char* kSessionRefusesControl = "the script does not let viewers control the run";
+
 // CONTROLS as the frame thread reads it (wire protocol 3.1, "controls").
 Controls parse_controls(const wire::Controls& c) {
     Controls out;
@@ -161,6 +163,7 @@ Controls parse_controls(const wire::Controls& c) {
         out.actions.push_back(std::move(ca));
     }
     out.interventions = c.interventions;
+    out.refuses_control = !c.control.value_or(true);
     return out;
 }
 
@@ -232,9 +235,9 @@ bool single_evaluation(const std::string& name) {
 class NetSourceImpl final : public NetSource {
 public:
     NetSourceImpl(StreamUrl url, NetDevice device, std::shared_ptr<Retention> retention,
-                  std::function<bool()> producer_runs)
+                  std::function<bool()> producer_runs, StreamStart start)
         : url_(std::move(url)), retention_(std::move(retention)), producer_runs_(std::move(producer_runs)),
-          device_(device) {
+          start_(start), device_(device) {
         label_ = url_.display;
         client_ = std::make_unique<Client>();
         thread_ = std::thread([this] { run(); });
@@ -247,7 +250,11 @@ public:
     }
 
     ~NetSourceImpl() override {
-        stop_ = true;
+        {
+            std::lock_guard<std::mutex> g(mu_);
+            stop_ = true;
+        }
+        cv_.notify_all();
         client_->wake();
         if (thread_.joinable()) thread_.join();
     }
@@ -424,12 +431,14 @@ public:
         std::shared_ptr<const std::vector<uint8_t>> section_bytes,
         std::string* err) override {
         Outgoing o;
+        bool evaluation = false;
         {
             std::lock_guard<std::mutex> g(mu_);
             const ControlAccess a = access_locked();
             const Json* method = op == CALIPER_NET_OP_INTERPRET ? value.find("method") : nullptr;
             o.connection = connection_;
             const auto* params = method && method->as_string() == "run.eval" ? value.find("params") : nullptr;
+            evaluation = params != nullptr;
             if (params && full_occlusion(*params)) {
                 const auto* id = params->find("eval_id");
                 const auto* key = params->find("key");
@@ -516,6 +525,17 @@ public:
             reservations_.emplace(id, Reservation{o.connection, o.eval_id, watch});
             if (enqueue(std::move(o))) return id;
             reservations_.erase(id);
+        } else if (evaluation) {
+            // The encoded frame owns the tag, evaluation ID and any binary input.
+            // Publish it with the queue entry before the receiver can read a reply.
+            std::lock_guard<std::mutex> g(mu_);
+            if (!attached_ || connection_ != o.connection) {
+                if (err) *err = "The run connection closed.";
+                return 0;
+            }
+            evaluations_.emplace(id, Evaluation{o.connection, o.encoded_control});
+            if (enqueue(std::move(o))) return id;
+            evaluations_.erase(id);
         } else if (enqueue(std::move(o))) return id;
         if (err) *err = "too many controls wait to be sent";
         return 0;
@@ -529,6 +549,7 @@ public:
         else if (ended_) no = "the session has ended";
         else if (!server_programs_) no = "the server takes no programs";
         else if (!welcome_control_) no = "the server does not let this viewer control (a hub needs --allow-control)";
+        else if (controls_.refuses_control) no = kSessionRefusesControl;
         else if (!has_cap(session_caps_, CALIPER_NET_CAP_PROGRAMS))
             no = "the script takes no programs (it needs caliper.watch(model, optimizer))";
         if (why) *why = no;
@@ -732,9 +753,21 @@ public:
         return Ready::Pending;
     }
 
+    void accept_stream(std::shared_ptr<Retention> retention) override {
+        std::lock_guard<std::mutex> g(mu_);
+        retention_ = std::move(retention);
+        accepted_ = true;
+        cv_.notify_all();
+    }
+
     bool pending() const override {
         std::lock_guard<std::mutex> g(mu_);
         return !ever_attached_ && !failed_;
+    }
+
+    bool answered() const override {
+        std::lock_guard<std::mutex> g(mu_);
+        return ever_attached_ || failed_ || no_session_;
     }
 
     AttachmentState attachment_state() const override {
@@ -795,12 +828,13 @@ private:
 
     // Network thread. No lookup or subscription state can cross an attachment,
     // even when the next connection advertises identical session metadata.
-    void retire_connection() {
+    void retire_connection(bool reconnect = false) {
         {
             std::lock_guard<std::mutex> g(mu_);
             attached_ = false;
+            resume_evaluations_ = reconnect && !evaluations_.empty();
         }
-        end_controls();
+        end_controls(reconnect);
         {
             std::lock_guard<std::mutex> g(mu_);
             connection_ = 0;
@@ -821,6 +855,7 @@ private:
         if (!welcome_control_)
             return {false, "the server does not let this viewer control (a hub needs --allow-control)"};
         if (!has_cap(session_caps_, CALIPER_NET_CAP_CONTROLS)) return {false, "the script takes no controls"};
+        if (controls_.refuses_control) return {false, kSessionRefusesControl};
         return {true, ""};
     }
 
@@ -832,6 +867,12 @@ private:
             std::lock_guard<std::mutex> g(mu_);
             if (!r.connection) r.connection = connection_;
             r.controls_version = controls_.version;
+            if (const auto eval = evaluations_.find(r.request_id); eval != evaluations_.end()) {
+                if (r.connection != eval->second.connection) return;
+                if (r.status != CALIPER_NET_STATUS_QUEUED) evaluations_.erase(eval);
+            } else if (!r.request_id && r.op == CALIPER_NET_OP_INTERPRET && r.status == CALIPER_NET_STATUS_ERROR) {
+                evaluations_.clear();
+            }
             const auto it = reservations_.find(r.request_id);
             if (it != reservations_.end()) {
                 auto& slot = it->second;
@@ -864,7 +905,7 @@ private:
         if (watch) watch->finish(success, message);
     }
 
-    void end_controls() {
+    void end_controls(bool reconnect = false) {
         ControlReply closed;
         closed.op = CALIPER_NET_OP_INTERPRET;
         closed.status = CALIPER_NET_STATUS_ERROR;
@@ -882,6 +923,8 @@ private:
             closed.request_id = id;
             push_reply(closed);
         }
+        // A watched evaluation belongs to its socket. A scan belongs to the run.
+        if (reconnect) return;
         closed.request_id = 0;
         push_reply(std::move(closed));
     }
@@ -1008,7 +1051,7 @@ private:
             }
             bool attached_this_time = false;
             const bool final = run_connection(&attached_this_time);
-            retire_connection();
+            retire_connection(!final && !stop_);
             if (stop_ || final) break;
             if (attached_this_time) backoff = kBackoffFirstMs;
             // Wait before the next attempt; wake() (the destructor) ends the wait.
@@ -1031,7 +1074,9 @@ private:
         session_id_.clear();
         sessions_.clear();
         sessions_json_ = Json::array();
-        if (!client_->connect(url_.ws_url, &err)) return fail_final("cannot connect to " + url_.display + ": " + err);
+        const bool connected = start_ == StreamStart::Immediate ? client_->connect(url_.ws_url, &err)
+                                                               : client_->connect(url_.ws_url, &err, {}, {}, -1);
+        if (!connected) return fail_final("cannot connect to " + url_.display + ": " + err);
         bool open = false;
         const char* local_failure = nullptr;
         auto close_on_timeout = [&](uint16_t code, const char* reason) {
@@ -1053,8 +1098,11 @@ private:
                         h.capabilities = {CALIPER_NET_CAP_SESSION_ENDS, CALIPER_NET_CAP_CONTROLS, CALIPER_NET_CAP_SELECTION, CALIPER_NET_CAP_SCENES,
                                           CALIPER_NET_CAP_PROGRAMS, CALIPER_NET_CAP_INTERVENTIONS, CALIPER_NET_CAP_INTERPRETATION, CALIPER_NET_CAP_TEXT_PARAMS,
                                           CALIPER_NET_CAP_TIMELINES, CALIPER_NET_CAP_RESOURCES, CALIPER_NET_CAP_SCENE_PIECES,
+                                          CALIPER_NET_CAP_SESSION_CONTROL,
                                           CALIPER_NET_CAP_FINISHED_RUNS};
-                        if (retention_) {
+                        if (start_ == StreamStart::WindowWithHistory) {
+                            h.capabilities.push_back(CALIPER_NET_CAP_EVAL_FULL_OCCLUDE);
+                        } else if (retention_) {
                             std::lock_guard<std::mutex> lock(retention_->mutex);
                             if (retention_->evaluation && retention_->evaluation_control)
                                 h.capabilities.push_back(CALIPER_NET_CAP_EVAL_FULL_OCCLUDE);
@@ -1093,7 +1141,9 @@ private:
                 }
             }
             drain_outbox();
-            if (client_->state() != Client::State::Open) continue;
+            // The window owns the first attempt. Normal heartbeat and reconnect rules
+            // apply once the window accepts the stream.
+            if (start_ != StreamStart::Immediate || client_->state() != Client::State::Open) continue;
             const uint64_t now = monotonic_ms();
             if (!welcomed_) {
                 const auto sent = hello_sent->sent_ms();
@@ -1435,8 +1485,10 @@ private:
         producer_caps_.clear();
         if (w.role == CALIPER_NET_ROLE_PRODUCER) producer_caps_ = w.capabilities;
         server_selection_ = has_cap(w.capabilities, CALIPER_NET_CAP_SELECTION);
-        server_programs_ = has_cap(w.capabilities, CALIPER_NET_CAP_PROGRAMS);
-        server_resources_ = has_cap(w.capabilities, CALIPER_NET_CAP_RESOURCES);
+        // A hub says whether it forwards them. A producer states its own in the session list, which can change.
+        const bool own = w.role == CALIPER_NET_ROLE_PRODUCER;
+        server_programs_ = own || has_cap(w.capabilities, CALIPER_NET_CAP_PROGRAMS);
+        server_resources_ = own || has_cap(w.capabilities, CALIPER_NET_CAP_RESOURCES);
         resource_parts_ = wire::SplitResources();   // a new connection holds no part of a version
         scene_inbox_.clear();
         program_fresh_ = true;   // a new connection: the next attachment is a new epoch
@@ -1519,11 +1571,33 @@ private:
             out.swap(outbox_);
         }
         const bool ready = welcomed_ && !session_id_.empty() && client_->state() == Client::State::Open;
+        if (ready && resume_evaluations_) {
+            std::lock_guard<std::mutex> g(mu_);
+            if (attached_ && !ended_ && has_cap(session_caps_, CALIPER_NET_CAP_INTERPRETATION)) {
+                resume_evaluations_ = false;
+                // Each new socket gets each unanswered evaluation once, ahead of
+                // later controls. The same wire ID still names its reply.
+                for (auto it = evaluations_.rbegin(); it != evaluations_.rend(); ++it) {
+                    auto& eval = it->second;
+                    if (eval.connection == connection_) continue;
+                    eval.connection = connection_;
+                    auto& next = out.emplace_front();
+                    next.connection = connection_;
+                    next.control.request_id = it->first;
+                    next.control.op = CALIPER_NET_OP_INTERPRET;
+                    next.encoded_control = eval.bytes;
+                }
+            }
+        }
         for (Outgoing& o : out) {
             switch (o.kind) {
                 case Outgoing::Kind::Control: {
                     const auto watch = o.watch.lock();
                     const bool current = ready && o.connection == control_connection();
+                    if (!current) {
+                        std::lock_guard<std::mutex> g(mu_);
+                        if (evaluations_.count(o.control.request_id)) break;   // queued on the previous socket
+                    }
                     const bool supported = o.eval_id.empty() || supports_full_occlusion();
                     bool issue = current && supported;
                     if (issue && !o.eval_id.empty()) {
@@ -1707,7 +1781,7 @@ private:
         return nullptr;
     }
 
-    // The attached session's capabilities, from a hub's session list.
+    // The attached session's capabilities, from the last session list.
     void note_session_caps() {
         if (session_id_.empty()) return;
         auto caps = producer_caps_;
@@ -1728,6 +1802,7 @@ private:
 
     void remember_identity(const wire::Identity& id) {
         std::lock_guard<std::mutex> g(mu_);
+        if (label_ != id.id || pid_ != (int32_t)id.pid || start_ms_ != id.start_unix_ms) evaluations_.clear();
         label_ = id.id;
         script_ = id.script;
         pid_ = (int32_t)id.pid;
@@ -1781,6 +1856,7 @@ private:
                 set_problem("the server reported " + e.code);
             else
                 set_problem("the server reported a stream error");
+            if (e.in_reply_to == CALIPER_NET_MSG_ATTACH) wait_for_session();
             return;
         }
         set_problem("the server reported " + e.code + (e.message.empty() ? "" : ": " + e.message));
@@ -1795,6 +1871,7 @@ private:
                                          [&](const wire::SessionInfo& x) { return x.identity.id == want; });
             if (it == sessions_.end()) {
                 set_problem("the server does not have the requested session");
+                wait_for_session();
             } else if (session_id_ != want && !attach_sent_) {
                 attach_sent_ = true;
                 send(wire::Attach{want});
@@ -1806,6 +1883,7 @@ private:
             else if (live > 1)
                 set_problem("the server holds " + std::to_string(live) +
                             " live sessions; name one with session=<id> in the link");
+            if (live != 1) wait_for_session();
         }
         // The attached session's state, identity and capabilities.
         for (const auto& x : sessions_) {
@@ -1824,6 +1902,7 @@ private:
     // session or none (wire protocol 3.1).
     void forget_session_state() {
         std::lock_guard<std::mutex> g(mu_);
+        evaluations_.clear();
         cadences_.clear();
         have_controls_ = false;
         const uint64_t version = controls_.version + 1;
@@ -1832,6 +1911,25 @@ private:
         if (!selections_.empty()) ++sel_version_;
         selections_.clear();
         item_axes_.clear();
+    }
+
+    // The receiver can pause here without a socket or history lock. Cancel wakes
+    // the same wait as acceptance. The analysis does not follow unique_lock.
+    bool await_window() CALIPER_NO_THREAD_SAFETY_ANALYSIS {
+        std::unique_lock<std::mutex> g(mu_);
+        cv_.wait(g, [&]() CALIPER_REQUIRES(mu_) { return accepted_ || stop_; });
+        start_ = StreamStart::Immediate;
+        return !stop_;
+    }
+
+    // The server has no session for the link yet. The window takes the stream, which shows the reason until one starts.
+    void wait_for_session() {
+        if (start_ == StreamStart::Immediate) return;
+        {
+            std::lock_guard<std::mutex> g(mu_);
+            no_session_ = true;
+        }
+        await_window();
     }
 
     void on_views(const wire::Views& v) {
@@ -1862,10 +1960,12 @@ private:
             if (view.kind == CALIPER_NET_KIND_SERIES) series_ids.emplace(view.name, view.id);
         auto probe_ids = probe_history_offer_ids(series_ids, probe_rows);
         // Retention needs the series identities before the frame or subscription can use them.
-        if (retention_) {
+        const auto select_history = [&] {
+            if (!retention_) return;
             std::lock_guard<std::mutex> lock(retention_->mutex);
             if (retention_->session) retention_->session(session_id_, probe_rows, series_ids);
-        }
+        };
+        if (start_ == StreamStart::Immediate) select_history();
         note_session_caps();
         session_seen_on_connection_ = true;
         bool live = true, lost = false;
@@ -1946,6 +2046,10 @@ private:
             lost_ = lost;
             problem_.clear();
             cv_.notify_all();
+        }
+        if (start_ != StreamStart::Immediate) {
+            if (!await_window()) return;
+            select_history();
         }
         publish_connection();
         for (const auto& view : next) {
@@ -2241,6 +2345,7 @@ private:
     const StreamUrl url_;
     std::shared_ptr<Retention> retention_;
     const std::function<bool()> producer_runs_;   // set before the network thread starts
+    StreamStart start_;   // network thread only
     NetDevice device_{};
     std::unique_ptr<Client> client_;   // the network thread's; wake() from any thread
     std::thread thread_;
@@ -2250,6 +2355,8 @@ private:
 
     mutable std::mutex mu_;
     std::condition_variable cv_;
+    bool accepted_ CALIPER_GUARDED_BY(mu_) = false;
+    bool no_session_ CALIPER_GUARDED_BY(mu_) = false;   // the first answer to a window
     // Guarded by mu_.
     std::vector<std::shared_ptr<NetView>> views_ CALIPER_GUARDED_BY(mu_);
     uint64_t views_gen_ CALIPER_GUARDED_BY(mu_) = 0;
@@ -2284,6 +2391,11 @@ private:
     ScenePieceInbox scene_inbox_;           // scene programs' versions until their update (network thread)
     std::atomic<uint64_t> resource_parts_refused_{0};
     Controls controls_ CALIPER_GUARDED_BY(mu_);
+    struct Evaluation {
+        uint64_t connection;
+        SharedBytes bytes;
+    };
+    std::map<uint32_t, Evaluation> evaluations_ CALIPER_GUARDED_BY(mu_);
     struct Reservation {
         uint64_t connection;
         std::string id;
@@ -2312,6 +2424,7 @@ private:
     Json sessions_json_ = Json::array();   // the same list as sent, for the capabilities
     std::string session_id_;        // attached on this connection ("" = not attached)
     std::string bye_reason_;
+    bool resume_evaluations_ = false;
     bool welcomed_ = false, attach_sent_ = false, session_seen_on_connection_ = false;
     uint32_t next_sub_ = 1, next_request_ = 1;
     caliper_net::PeerHeartbeat heartbeat_;
@@ -2321,7 +2434,8 @@ private:
 }  // namespace
 
 std::unique_ptr<NetSource> open_net_source(const std::string& url, void* device, std::string* err,
-                                            std::shared_ptr<Retention> retention, std::function<bool()> producer_runs) {
+                                            std::shared_ptr<Retention> retention, std::function<bool()> producer_runs,
+                                            StreamStart start) {
     StreamUrl u;
     if (!parse_stream_url(url, &u, err)) return nullptr;
     if (!device) {
@@ -2335,7 +2449,7 @@ std::unique_ptr<NetSource> open_net_source(const std::string& url, void* device,
         if (err) *err = native.adapter ? "invalid renderer device" : reason;
         return nullptr;
     }
-    return std::make_unique<NetSourceImpl>(u, std::move(native), std::move(retention), std::move(producer_runs));
+    return std::make_unique<NetSourceImpl>(u, std::move(native), std::move(retention), std::move(producer_runs), start);
 }
 
 }  // namespace caliper_live

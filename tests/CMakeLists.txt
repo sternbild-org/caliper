@@ -251,6 +251,34 @@ caliper_headless_test(caliper_scene_tests)
 add_executable(caliper_ui_tests
     support/test_main.cpp
     ../src/runtime/interface_engine/tests/test_interface_engine.cpp
+    ../src/runtime/interface_engine/tests/test_ui_examples.cpp
+    ../src/runtime/interface_engine/tests/test_ui_piece_check.cpp
+    ../src/runtime/interface_engine/tests/test_ui_colormap.cpp
+    ../src/runtime/interface_engine/tests/test_ui_backend.cpp
+    ../src/runtime/interface_engine/tests/test_ui_raw_source.cpp
+    ../src/runtime/interface_engine/tests/test_ui_source_table.cpp
+    ../src/runtime/interface_engine/tests/test_ui_vm_args.cpp
+    ../src/runtime/interface_engine/tests/test_ui_theme_library.cpp
+    ../src/runtime/interface_engine/tests/test_ui_canvas_path.cpp
+    ../src/runtime/interface_engine/tests/test_ui_draw_scope.cpp
+    ../src/runtime/interface_engine/tests/test_ui_plot_library.cpp
+    ../src/runtime/interface_engine/tests/test_ui_scene_library.cpp
+    ../src/runtime/interface_engine/tests/test_ui_layout_scope.cpp
+    ../src/runtime/interface_engine/tests/test_ui_widgets_library.cpp
+    ../src/runtime/interface_engine/tests/test_ui_canvas_library.cpp
+    ../src/runtime/interface_engine/tests/test_ui_pick_value.cpp
+    ../src/runtime/interface_engine/tests/test_ui_number_format.cpp
+    ../src/runtime/interface_engine/tests/test_ui_image_raster.cpp
+    ../src/runtime/interface_engine/tests/test_ui_params_library.cpp
+    ../src/runtime/interface_engine/tests/test_ui_cursor_library.cpp
+    ../src/runtime/interface_engine/tests/test_ui_frame_guard.cpp
+    ../src/runtime/interface_engine/tests/test_ui_luau_value.cpp
+    ../src/runtime/interface_engine/tests/test_ui_state_library.cpp
+    ../src/runtime/interface_engine/tests/test_ui_sources_library.cpp
+    ../src/runtime/interface_engine/tests/test_ui_picks_library.cpp
+    ../src/runtime/interface_engine/tests/test_ui_cmd_library.cpp
+    ../src/runtime/interface_engine/tests/test_ui_vm.cpp
+    ../src/runtime/interface_engine/tests/test_ui_pick_writes.cpp
     ../src/runtime/interface_engine/tests/test_ui_audio.cpp
     ../src/runtime/interface_engine/tests/test_ui_limits_recovery.cpp
     ../src/runtime/interface_engine/tests/test_ui_display_frame_budget.cpp
@@ -262,6 +290,22 @@ add_executable(caliper_ui_tests
     ../src/runtime/interface_engine/tests/test_ui_gestures.cpp
     ../src/runtime/interface_engine/tests/test_ui_furniture.cpp
     ../src/runtime/interface_engine/tests/test_ui_host_modules.cpp
+    ../src/runtime/interface_engine/tests/test_ui_imgui.cpp
+    ../src/runtime/interface_engine/tests/test_ui_imgui_controls.cpp
+    ../src/runtime/interface_engine/tests/test_ui_imgui_images.cpp
+    ../src/runtime/interface_engine/tests/test_ui_imgui_table.cpp
+    ../src/runtime/interface_engine/tests/test_ui_imgui_area.cpp
+    ../src/runtime/interface_engine/tests/test_ui_imgui_sliders.cpp
+    ../src/runtime/interface_engine/tests/test_ui_imgui_field_row.cpp
+    ../src/runtime/interface_engine/tests/test_ui_imgui_flow.cpp
+    ../src/runtime/interface_engine/tests/test_ui_text_regions.cpp
+    ../src/runtime/interface_engine/tests/test_ui_imgui_canvas.cpp
+    ../src/runtime/interface_engine/tests/test_ui_draw_surface.cpp
+    ../src/runtime/interface_engine/tests/test_ui_imgui_plot.cpp
+    ../src/runtime/interface_engine/tests/test_ui_imgui_scene.cpp
+    ../src/runtime/interface_engine/tests/test_ui_imgui_plot3d.cpp
+    ../src/runtime/interface_engine/tests/test_ui_theme_values.cpp
+    ../src/runtime/interface_engine/tests/test_ui_point_source.cpp
     ../src/runtime/interface_engine/tests/test_ui_linked_picks.cpp
     interface/interface_engine/test_probe_scan.cpp
     interface/interface_engine/test_spatial_robustness.cpp
@@ -298,14 +342,66 @@ set_target_properties(caliper_ui_soak_tests PROPERTIES CXX_STANDARD 17 CXX_STAND
 add_test(NAME caliper_ui_soak_tests COMMAND caliper_ui_soak_tests --test-suite-exclude=long)
 set_tests_properties(caliper_ui_soak_tests PROPERTIES LABELS "ui;soak" TIMEOUT 0)
 
-# Standalone C++17 2-D vector surface core tests (src/runtime/interface_engine/ui_vector.*):
+# Standalone C++17 tests of the 2-D vector surface (src/runtime/interface_engine/ui_vector.h) and its components:
 # headless, no GPU, runs on macOS and Windows even when CALIPER_WITH_BUILDER=OFF.
-add_executable(caliper_ui_vector_tests support/test_main.cpp ../src/runtime/interface_engine/tests/test_ui_vector.cpp)
+add_executable(caliper_ui_vector_tests support/test_main.cpp
+    ../src/runtime/interface_engine/tests/test_ui_affine.cpp
+    ../src/runtime/interface_engine/tests/test_ui_plane_geometry.cpp
+    ../src/runtime/interface_engine/tests/test_ui_tessellation.cpp
+    ../src/runtime/interface_engine/tests/test_ui_triangulation.cpp
+    ../src/runtime/interface_engine/tests/test_ui_vector.cpp
+    ../src/runtime/interface_engine/tests/test_ui_vector_batch.cpp
+    ../src/runtime/interface_engine/tests/test_ui_vector_hit.cpp
+    ../src/runtime/interface_engine/tests/test_ui_vector_extremes.cpp
+    ../src/runtime/interface_engine/tests/test_ui_vector_fills.cpp
+    ../src/runtime/interface_engine/tests/test_ui_vector_interaction.cpp
+    ../src/runtime/interface_engine/tests/test_ui_vector_recovery.cpp
+    ../src/runtime/interface_engine/tests/test_ui_vector_strokes.cpp
+    ../src/runtime/interface_engine/tests/test_ui_vector_text.cpp
+    support/interface_engine/vector_surface.cpp)
+target_include_directories(caliper_ui_vector_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
 target_link_libraries(caliper_ui_vector_tests PRIVATE caliper_ui_vector caliper_test_support)
 set_target_properties(caliper_ui_vector_tests PROPERTIES CXX_STANDARD 17 CXX_STANDARD_REQUIRED ON)
 add_test(NAME caliper_ui_vector_tests COMMAND caliper_ui_vector_tests)
 set_tests_properties(caliper_ui_vector_tests PROPERTIES LABELS "ui;ui_parity" TIMEOUT 0)
 caliper_headless_test(caliper_ui_vector_tests)
+
+# The base module of the protocol layer (src/protocol/base): headless, no GPU.
+add_executable(caliper_protocol_base_tests support/test_main.cpp ../src/protocol/base/tests/test_thread_role.cpp)
+target_link_libraries(caliper_protocol_base_tests PRIVATE caliper_thread_role caliper_test_support)
+set_target_properties(caliper_protocol_base_tests PROPERTIES CXX_STANDARD 17 CXX_STANDARD_REQUIRED ON)
+add_test(NAME caliper_protocol_base_tests COMMAND caliper_protocol_base_tests)
+set_tests_properties(caliper_protocol_base_tests PROPERTIES TIMEOUT 0)
+caliper_headless_test(caliper_protocol_base_tests)
+if(CMAKE_CXX_COMPILER_ID MATCHES "Clang" AND NOT MSVC)
+    # The build proves that the test file has no report of Clang Thread Safety Analysis. The second test compiles the
+    # file with one function that uses a guarded field with no check, and it reads the refusal of the compiler.
+    target_compile_options(caliper_protocol_base_tests PRIVATE -Wthread-safety -Werror=thread-safety)
+    set(_thread_role_sysroot)
+    if(CMAKE_OSX_SYSROOT)
+        set(_thread_role_sysroot -isysroot ${CMAKE_OSX_SYSROOT})
+    endif()
+    add_test(NAME caliper_thread_role_use_without_check
+        COMMAND ${CMAKE_CXX_COMPILER} -std=c++17 -fsyntax-only -Wthread-safety -Werror=thread-safety
+            -DCALIPER_THREAD_ROLE_USE_WITHOUT_CHECK
+            ${_thread_role_sysroot}
+            "-I${CMAKE_SOURCE_DIR}/src"
+            "-I$<JOIN:$<TARGET_PROPERTY:doctest::doctest,INTERFACE_INCLUDE_DIRECTORIES>,;-I>"
+            "${CMAKE_SOURCE_DIR}/src/protocol/base/tests/test_thread_role.cpp"
+        COMMAND_EXPAND_LISTS)
+    set_tests_properties(caliper_thread_role_use_without_check PROPERTIES TIMEOUT 0
+        PASS_REGULAR_EXPRESSION "requires holding thread role 'thread_'")
+endif()
+
+# The message of a skip for each form of its reason (support/gpu_skip.h): headless, no GPU.
+add_executable(caliper_gpu_skip_tests support/test_main.cpp commands/test_gpu_skip.cpp)
+target_include_directories(caliper_gpu_skip_tests PRIVATE ${CMAKE_SOURCE_DIR}/src ${CMAKE_SOURCE_DIR}/tests)
+target_link_libraries(caliper_gpu_skip_tests PRIVATE caliper_test_support)
+set_target_properties(caliper_gpu_skip_tests PROPERTIES CXX_STANDARD 17 CXX_STANDARD_REQUIRED ON)
+add_test(NAME caliper_gpu_skip_tests COMMAND caliper_gpu_skip_tests)
+# The skips of the test have no device, also on a lane that requires one.
+set_tests_properties(caliper_gpu_skip_tests PROPERTIES TIMEOUT 0 ENVIRONMENT "CALIPER_REQUIRE_GPU=0")
+caliper_headless_test(caliper_gpu_skip_tests)
 
 caliper_module_tests(desktop_menu SOURCES ../src/app/platform/tests/test_desktop_menu.cpp
     LIBS caliper_shortcuts)
@@ -352,6 +448,20 @@ if(APPLE)
 endif()
 
 if(APPLE)
+    # The native Python binding keeps its callbacks private. Exercise them
+    # directly without a Python test hook or a window.
+    add_executable(caliper_python_native_tests
+        ${CMAKE_SOURCE_DIR}/sdk/python/src/glfw_input.cpp
+        ${CMAKE_SOURCE_DIR}/sdk/python/tests/test_glfw_input.cpp
+        ${CMAKE_SOURCE_DIR}/sdk/python/src/log_ring.cpp
+        ${CMAKE_SOURCE_DIR}/sdk/python/tests/test_log_ring.cpp)
+    target_include_directories(caliper_python_native_tests PRIVATE
+        ${CMAKE_SOURCE_DIR}/src ${CMAKE_SOURCE_DIR}/sdk/python/src ${CMAKE_SOURCE_DIR}/sdk/c/include)
+    target_link_libraries(caliper_python_native_tests PRIVATE
+        caliper_test_support caliper_test_run_marker caliper::sdk glfw imgui)
+    add_test(NAME caliper_python_native_tests COMMAND caliper_python_native_tests)
+    caliper_headless_test(caliper_python_native_tests)
+
     add_executable(caliper_mouse_latency_tests interface/test_mouse_latency_mac.mm)
     target_link_libraries(caliper_mouse_latency_tests PRIVATE caliper_background caliper_mouse_latency libcaliper imgui_backends glfw)
     set_source_files_properties(interface/test_mouse_latency_mac.mm PROPERTIES COMPILE_OPTIONS "-fobjc-arc")
@@ -954,6 +1064,8 @@ add_test(NAME caliper_embed_tests COMMAND caliper_embed_tests)
 set_tests_properties(caliper_embed_tests PROPERTIES ENVIRONMENT
     "CALIPER_DATA_DIR=${CMAKE_CURRENT_BINARY_DIR}/app-data/caliper_embed_tests")
 set_tests_properties(caliper_embed_tests PROPERTIES TIMEOUT 0 SKIP_RETURN_CODE 77 RESOURCE_LOCK gpu)
+
+include(commands/native_examples.cmake)
 
 # The proxies of an instrument process exchange the child protocol and a real Arrow stream with the
 # services of an embed core. The core selects a renderer, thus the entry holds the GPU lock.

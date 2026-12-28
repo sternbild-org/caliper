@@ -16,19 +16,22 @@ The reference pages cover every public call and option struct:
 
 The table lists the series and default constants from `namespace caliper` in `<caliper/caliper.hpp>`.
 
+<!-- BEGIN checked interfaces constants -->
 | Constant | Value | Purpose |
 |---|---|---|
 | `kSeriesLocalCapacity` | `4096` | Ring capacity in floats for one local shared-memory series |
-| `kSeriesNetworkRetain` | `1048576` (`1 << 20`) | Default retained float history per series on network streams |
+| `kSeriesNetworkRetain` | `size_t(1) << 20` | Default retained float history per series on network streams |
 | `kDefaultRateHz` | `60.0` | Default per-view snapshot rate limit in Hz |
 | `kDefaultMaxConnections` | `64` | Default concurrent WebSocket limit for `serve()` |
 | `kDefaultHistogramBins` | `64` | Default bucket count for `histogram()` |
 | `kDefaultWaitConnectedMs` | `10000` | Default timeout in milliseconds for `Session::wait_connected()` |
+<!-- END checked interfaces constants -->
 
 ## Element Types and Devices
 
 `DType` names the supported scalar formats, and `Device` tags host or accelerator storage:
 
+<!-- fragment: Use the `caliper` namespace and supply the standard declarations for `uint8_t` and `size_t`. Link the Caliper C++ definitions. -->
 ```cpp
 enum class DType : uint8_t { F32, F16, BF16, I64, I32, U8, U16, U32 };
 size_t dtype_size(DType dt) noexcept;
@@ -55,6 +58,7 @@ struct Device {
 
 `caliper::TensorView` describes any host or GPU tensor without a copy:
 
+<!-- BEGIN checked interfaces members TensorView -->
 | Member | Type | Purpose |
 |---|---|---|
 | `data` | `const void*` | Host pointer for CPU tensors |
@@ -66,9 +70,11 @@ struct Device {
 | `device` | `Device` | Storage device (default `Device::cpu()`) |
 | `owner` | `std::shared_ptr<const void>` | Optional shared owner that keeps tensor memory alive |
 | `to_cpu` | `std::function<TensorView()>` | Optional lazy CPU copy callback for device tensors |
+<!-- END checked interfaces members TensorView -->
 
 Helper methods include `numel()`, `nbytes()`, `empty()`, `ndim()`, and `is_contiguous()`. Three static factories build common views:
 
+<!-- fragment: Include the Caliper C++ header. In a C++ function, supply `ptr`, `mtl_buffer`, `byte_offset`, `dt`, `shape` and `vec`. Pass optional values without the parameter names. -->
 ```cpp
 TensorView::from_cpu(ptr, dt, shape, strides = {}, owner = {});
 TensorView::from_metal(mtl_buffer, byte_offset, dt, shape, strides = {}, owner = {}, to_cpu = {});

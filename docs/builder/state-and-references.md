@@ -6,6 +6,7 @@ A state variable is a named value of the blueprint. Controls and picks write it,
 
 The declaration of a state variable is part of the blueprint, and the blueprint saves it. The current value belongs to the session, and the blueprint never saves it. Each instrument has its own values. A value starts at the default when you open the instrument for the first time in the open project. It stays when you open another instrument and return, when you rename the instrument, and when you save a draft for the first time. It ends when you remove the instrument, close the project or quit Caliper App. Controls bound to `value` and picks follow the same rule. The kept results of an evaluation source also stay with their instrument when no window shows it, but the memory budget removes these results first ([Step History](time-cursor.md#step-history)).
 
+<!-- fragment: Supply the blueprint for these state tables. -->
 ```toml
 [[state]]
 id = "token"
@@ -22,15 +23,20 @@ default = "raw"
 choices = ["raw", "zscore"]
 ```
 
+<!-- BEGIN checked schemas fields state_var -->
 | Key | Type | Required | Meaning |
 |---|---|---|---|
-| `id` | Id | Yes | The id is unique among state variables. The id `cursor` is reserved. |
-| `title` | Text | No | The label that a control or a legend shows. The default is the id. |
-| `type` | `number`, `integer`, `boolean`, `text`, `range` or `list` | Yes | The type of the value. A `list` holds texts. |
-| `default` | Value of the type | No | The default is 0, `false`, the first choice, an empty text, `[min, max]` or an empty list. |
-| `min`, `max` | Number | No | The bounds of a number, an integer or a range |
-| `choices` | 1 to 1,024 values | No | The allowed values of a text or an integer, or the items of a list |
-| `x` | Table | No | Extensions |
+| `id` | `String` | Yes | The id is unique among state variables. The id `cursor` is reserved. |
+| `title` | `String (1 to 256)` | No | The label that a control or a legend shows. |
+| `type` | `number, integer, boolean, text, range, list` | Yes | The type of the value. A `list` holds texts. |
+| `default` | `Any` | No | The initial value. It must match the state type. |
+| `min` | `Number` | No | The lower bound of a number, an integer or a range. |
+| `max` | `Number` | No | The upper bound of a number, an integer or a range. |
+| `choices` | `Array (1 to 1,024) of String (up to 1,024) or Number` | No | The allowed values of a text or an integer, or the items of a list. |
+| `x` | `extension` | No | Extensions |
+<!-- END checked schemas fields state_var -->
+
+The title defaults to the id. If you omit `default`, Caliper uses 0, `false`, the first choice, an empty text, `[min, max]` or an empty list, as applicable.
 
 A blueprint holds at most 64 state variables. A text value has at most 1,024 bytes and a list has at most 256 items. A default outside the bounds or the choices is `blueprint.out_of_range`. Two state variables with one id are `blueprint.duplicate_id`, and more than 64 are `blueprint.too_many`.
 
@@ -56,10 +62,7 @@ A reader names the state variable in a reference. These are the four uses:
 - **Retarget.** A slot reads a text state whose choices are source ids, and the panel shows the chosen source.
 
 ```toml
-[[panel]]
-id = "detail"
-primitive = "heatmap"
-bind = { values = { state = "measure" } }
+--8<-- "src/core/blueprint/tests/test_codec_interactive.cpp:retarget"
 ```
 
 A retarget state whose choices are not all source ids is `blueprint.reference_type`.
@@ -68,17 +71,20 @@ A retarget state whose choices are not all source ids is `blueprint.reference_ty
 
 Exactly one of the keys `control`, `selection` and `state` names the input.
 
+<!-- fragment: Choose one input form and supply its IDs from the blueprint. -->
 ```text
 { control = "<control id>" [, default = <literal>] }
 { selection = "<panel id>" [, field = "<pick field>"] [, entity = "<entity path>"] [, default = <literal>] }
 { state = "<state id>" [, field = "<field>"] [, default = <literal>] }
 ```
 
+<!-- BEGIN checked schemas forms -->
 | Form | Reads |
 |---|---|
 | `control` | The current value of a control. For a parameter control, the session reads the last value from the script. A blueprint annotation uses the pending value first if one exists. |
 | `selection` | One field of the last pick in the panel, as [Pick Fields](scene-entities.md#pick-fields) lists them. With `entity`, only a pick on that entity counts. |
 | `state` | The current value of a state variable. A range state takes `field` with `lo` or `hi`. The built-in state `cursor` takes the fields of the [time cursor](time-cursor.md#cursor). |
+<!-- END checked schemas forms -->
 
 A reference without a value, such as a selection before the first pick, gives its `default`. Without a `default`, a step waits and its panel shows "Waiting for input". An option keeps its own default, and a bound text shows a dash. A `default` is a literal of the type that the place takes, and a reference never holds another reference.
 
@@ -86,18 +92,39 @@ A reference without a value, such as a selection before the first pick, gives it
 
 A reference stands only where its value changes data and never changes the shape of the blueprint. Thus the validator checks the blueprint once, and a new value never makes a blueprint invalid.
 
-| Place | Keys | Type |
-|---|---|---|
-| `slice` step | `index`, `start`, `stop`, `step` | Integer |
-| `window` step | `start`, `stop`, `steps` | Integer |
-| Panel options | `range`, `x_range`, `y_range` | A pair, or a range reference |
-| Panel and entity options | `colormap` | Text, from a state whose choices are colormap names |
-| Entity options | `vmin`, `vmax`, `highlight`, `visible` | Number, item or boolean |
-| Slot binding | Any slot | Text, from a state whose choices are source ids |
-| Annotation | `value`, `range`, `at` | Number, pair or position |
-| Bound text | Each entry of `fields` | Any |
-| Control options | `min`, `max` of a slider | Number |
-| Program | Each entry of `params` | Number |
+Each path starts at the named JSON Schema record. An asterisk means any entry of a map. The suffix `[]` means an array element.
+
+<!-- BEGIN generated schemas places -->
+| Schema Record | Reference Paths |
+|---|---|
+| `bound_fields` | `*` |
+| `transform_slice` | `index, start, stop, step` |
+| `transform_window` | `start, stop, steps` |
+| `panel_series` | `bind.x, bind.y, options.x_range, options.y_range` |
+| `panel_heatmap` | `bind.values, options.colormap, options.range` |
+| `panel_points` | `bind.x, bind.y, bind.z, bind.positions, bind.color, bind.size, options.colormap` |
+| `panel_histogram` | `bind.values, options.range` |
+| `panel_table` | `bind.rows` |
+| `panel_image` | `bind.values, options.colormap, options.range` |
+| `panel_text` | `bind.value` |
+| `panel_scene` | `bind.scene` |
+| `panel_ui` | `bind.*` |
+| `control` | `options.min, options.max` |
+| `annotation` | `value, range[], range, at[], at.index, at` |
+| `entity` | `bind.*` |
+| `entity_options` | `colormap, vmin, vmax, highlight, visible` |
+| `params` | `*` |
+<!-- END generated schemas places -->
+
+The `slice` and `window` steps take integers. A panel range takes a pair or a reference to a range.
+A colormap reference reads a state whose choices are colormap names.
+A slot reference reads a state whose choices are source IDs.
+The slot names depend on the panel primitive. A UI panel or an entity can use a map of slots.
+
+Entity options take numbers for `vmin` and `vmax`, an item for `highlight` and a Boolean for `visible`.
+An annotation can refer to a number, a range or a position. It can also refer to one endpoint, coordinate or entity index.
+Each entry of `fields` in bound text or an annotation can refer to a value of any type.
+The slider options `min` and `max` and each entry of program `params` take numbers.
 
 Every other key takes a literal: ids, kinds, `from`, `catalog`, the axes of a step, the parameters of an operator, `history`, poses and the layout. A reference there is `blueprint.reference_not_allowed`.
 
@@ -109,16 +136,18 @@ A changed program parameter goes to the script in the message `PROGRAM` with the
 
 ## Reference Errors
 
+<!-- BEGIN checked registry cases src/core/blueprint/validate_references.cpp -->
 | Code | Meaning |
 |---|---|
 | `blueprint.bad_reference` | No input key or two of them, an unknown key, a nested reference, or a `default` of the wrong type |
-| `blueprint.reference_not_allowed` | A reference at a key that takes only a literal |
-| `blueprint.unknown_control` | The control id is not a control of the blueprint |
-| `blueprint.unknown_state` | The state id is not a state variable of the blueprint and not `cursor` |
-| `blueprint.unknown_panel` | The panel of a selection is not a panel of the blueprint |
-| `blueprint.unknown_field` | The field does not exist for that control kind, state type or pick |
-| `blueprint.reference_type` | The type of the value does not fit the place |
 | `blueprint.reference_cycle` | The options of a control read, directly or through state, the value that the control writes |
-| `blueprint.reference_in_history` | A `window` reads a source whose own steps read a reference |
+| `blueprint.reference_not_allowed` | A reference at a key that takes only a literal |
+| `blueprint.reference_type` | The type of the value does not fit the place |
+| `blueprint.unknown_control` | The control id is not a control of the blueprint |
+| `blueprint.unknown_field` | The field does not exist for that control kind, state type or pick |
+| `blueprint.unknown_state` | The state id is not a state variable of the blueprint and not `cursor` |
+<!-- END checked registry cases src/core/blueprint/validate_references.cpp -->
+
+A selection that names a panel outside the blueprint gives `blueprint.unknown_panel`. A `window` that reads a source whose steps use a reference gives `blueprint.reference_in_history`.
 
 A cycle through a control whose bounds read its own value is `blueprint.reference_cycle`, and its message names each item on the cycle. A pick writes state only on a person's input or a command, never during evaluation.

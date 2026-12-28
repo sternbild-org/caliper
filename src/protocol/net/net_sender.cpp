@@ -20,7 +20,6 @@ namespace caliper_net {
 
 namespace {
 
-std::atomic<bool> g_watch_caps{false};
 std::atomic<uint64_t> g_encode_failed{0};
 
 uint64_t now_ns() {
@@ -35,7 +34,6 @@ const char* kNotBuilt =
 
 }  // namespace
 
-void NetSender::set_global_watch_capabilities(bool on) { g_watch_caps.store(on); }
 uint64_t NetSender::encode_failed_count() { return g_encode_failed.load(std::memory_order_relaxed); }
 
 SharedBytes NetSender::encode_message(const wire::Message& m) {
@@ -349,12 +347,13 @@ bool NetSender::send_after_views_bytes(ConnId c, const uint8_t* data, size_t siz
 }
 
 bool NetSender::send_after_views_message(ConnId c, const wire::Message& m) {
-    SharedBytes b = encode_message(m);
-    if (!b) return false;
     std::lock_guard<std::mutex> g(mu_);
     auto it = links_.find(c);
     if (it == links_.end()) return false;
     Link& l = it->second;
+    const auto* controls = std::get_if<wire::Controls>(&m);
+    SharedBytes b = encode_message(controls ? wire::Message(controls_for(l, *controls)) : m);
+    if (!b) return false;
     const bool ok = push_control(l, std::move(b), l.views_pending);
     wake_all();
     return ok;
@@ -401,6 +400,7 @@ bool NetSender::link_has_cap(const Link& l, const std::string& cap) {
     if (cap.empty()) return true;
     if (cap == CALIPER_NET_CAP_CONTROLS) return l.cap_controls;
     if (cap == CALIPER_NET_CAP_FINISHED_RUNS) return l.cap_finished_runs;
+    if (cap == CALIPER_NET_CAP_SESSION_CONTROL) return l.cap_session_control;
     if (cap == CALIPER_NET_CAP_SELECTION) return l.cap_selection;
     if (cap == CALIPER_NET_CAP_SCENES) return l.cap_scenes;
     if (cap == CALIPER_NET_CAP_SCENE_PIECES) return l.cap_scene_pieces;
@@ -429,25 +429,30 @@ void NetSender::broadcast_bytes(const uint8_t* data, size_t size, const std::str
 
 void NetSender::broadcast_message(const wire::Message& m, const std::string& required_cap,
                                   bool after_views, bool scene) {
-    SharedBytes b = encode_message(m);
-    if (!b) return;
     const auto* controls = std::get_if<wire::Controls>(&m);
-    const Json* state = controls ? controls->run.find("state") : nullptr;
-    const bool finished = state && state->is_string() && state->as_string() == CALIPER_NET_RUN_FINISHED;
-    SharedBytes paused;
-    if (finished) {
-        wire::Controls held = *controls;
-        held.run.set("state", CALIPER_NET_RUN_PAUSED);
-        paused = encode_message(std::move(held));
-    }
+    SharedBytes b = controls ? nullptr : encode_message(m);
+    if (!controls && !b) return;
+    std::map<std::pair<bool, bool>, SharedBytes> frames;   // CONTROLS, by what controls_for() reads of a link
     std::lock_guard<std::mutex> g(mu_);
     for (auto& [id, l] : links_) {
         if (!l.attached || l.closing) continue;
         if (!link_has_cap(l, required_cap)) continue;
-        const SharedBytes& frame = finished && !l.cap_finished_runs ? paused : b;
-        if (frame) push_control(l, frame, after_views && l.views_pending, scene);
+        if (controls) {
+            SharedBytes& frame = frames[{l.cap_finished_runs, l.cap_session_control}];
+            if (!frame) frame = encode_message(controls_for(l, *controls));
+            b = frame;
+        }
+        if (b) push_control(l, b, after_views && l.views_pending, scene);
     }
     wake_all();
+}
+
+wire::Controls NetSender::controls_for(const Link& l, wire::Controls m) const {
+    const Json* state = m.run.find("state");
+    if (!l.cap_finished_runs && state && state->is_string() && state->as_string() == CALIPER_NET_RUN_FINISHED)
+        m.run.set("state", CALIPER_NET_RUN_PAUSED);
+    if (l.cap_session_control && !allow_control_) m.control = false;
+    return m;
 }
 
 size_t NetSender::queued(ConnId c) {
@@ -578,14 +583,12 @@ void NetSender::enable_controls(bool allow) {
     allow_control_ = allow;
 }
 
-void NetSender::enable_programs(bool enabled) {
+void NetSender::enable_programs(bool programs, bool interventions) {
     std::lock_guard<std::mutex> g(mu_);
-    programs_ = enabled;
-}
-
-void NetSender::enable_interventions(bool enabled) {
-    std::lock_guard<std::mutex> g(mu_);
-    interventions_ = enabled;
+    programs_ = programs;
+    interventions_ = interventions;
+    for (auto& [id, l] : links_) tell_program_caps(l);
+    wake_all();
 }
 
 void NetSender::enable_audio(bool enabled) {
@@ -1105,8 +1108,20 @@ bool NetSender::push_control(Link& l, SharedBytes b, bool after_views, bool scen
     return true;
 }
 
-bool NetSender::programs_enabled() const { return programs_ || g_watch_caps.load(); }
-bool NetSender::interventions_enabled() const { return interventions_ || g_watch_caps.load(); }
+std::vector<std::string> NetSender::with_program_caps(std::vector<std::string> caps) const {
+    caps.erase(std::remove_if(caps.begin(), caps.end(),
+                              [](const std::string& c) {
+                                  return c == CALIPER_NET_CAP_INTERVENTIONS || c == CALIPER_NET_CAP_PROGRAMS ||
+                                         c == CALIPER_NET_CAP_RESOURCES;
+                              }),
+               caps.end());
+    if (controls_ && interventions_) caps.push_back(CALIPER_NET_CAP_INTERVENTIONS);
+    if (controls_ && programs_) {
+        caps.push_back(CALIPER_NET_CAP_PROGRAMS);
+        caps.push_back(CALIPER_NET_CAP_RESOURCES);
+    }
+    return caps;
+}
 
 std::vector<std::string> NetSender::capabilities(bool allow_full_occlusion) const {
     std::vector<std::string> caps = {CALIPER_NET_CAP_EVENTS, CALIPER_NET_CAP_SCENE_PIECES,
@@ -1116,17 +1131,44 @@ std::vector<std::string> NetSender::capabilities(bool allow_full_occlusion) cons
         caps.push_back(CALIPER_NET_CAP_TEXT_PARAMS);
         caps.push_back(CALIPER_NET_CAP_CONTROLS);
         caps.push_back(CALIPER_NET_CAP_FINISHED_RUNS);
+        caps.push_back(CALIPER_NET_CAP_SESSION_CONTROL);
         caps.push_back(CALIPER_NET_CAP_SELECTION);
         if (interpretation_) caps.push_back(CALIPER_NET_CAP_INTERPRETATION);
         if (interpretation_ && eval_full_occlude_ && allow_full_occlusion)
             caps.push_back(CALIPER_NET_CAP_EVAL_FULL_OCCLUDE);
-        if (interventions_enabled()) caps.push_back(CALIPER_NET_CAP_INTERVENTIONS);
-        if (programs_enabled()) {
-            caps.push_back(CALIPER_NET_CAP_PROGRAMS);
-            caps.push_back(CALIPER_NET_CAP_RESOURCES);
-        }
     }
-    return caps;
+    return with_program_caps(std::move(caps));
+}
+
+// What this side announced last decides, also for an older hub, which cannot learn a change.
+void NetSender::set_program_caps(Link& l) {
+    const auto both = [&](const char* cap) { return announces(l.told_caps, cap) && announces(l.peer_caps, cap); };
+    l.cap_programs = both(CALIPER_NET_CAP_PROGRAMS);
+    l.cap_resources = l.cap_programs && both(CALIPER_NET_CAP_RESOURCES);
+    l.cap_interventions = both(CALIPER_NET_CAP_INTERVENTIONS);
+}
+
+void NetSender::queue_session(Link& l) {
+    Json entry = l.session;
+    entry.set("state", CALIPER_NET_SESSION_LIVE);
+    entry.set("views", (uint64_t)views_.size());
+    Json caps = Json::array();
+    for (const auto& c : l.told_caps) caps.push(c);
+    entry.set("capabilities", caps);
+    wire::Sessions s;
+    s.sessions.push(entry);
+    queue(l, s);
+}
+
+void NetSender::tell_program_caps(Link& l) {
+    if (!l.helloed || l.closing) return;
+    if (l.upstream && !announces(l.peer_caps, CALIPER_NET_CAP_SESSION_CAPABILITIES)) return;
+    std::vector<std::string> caps = with_program_caps(l.told_caps);
+    if (caps == l.told_caps) return;
+    l.told_caps = std::move(caps);
+    set_program_caps(l);
+    queue_session(l);
+    push_ctl("capabilities", l.id, link_info(l));
 }
 
 const Json& NetSender::timelines() {
@@ -1149,6 +1191,7 @@ std::vector<uint8_t> NetSender::link_info(const Link& l) {
     Json o = Json::object();
     o.set("controls", l.cap_controls);
     o.set("finished_runs", l.cap_finished_runs);
+    o.set("session_control", l.cap_session_control);
     o.set("selection", l.cap_selection);
     o.set("scenes", l.cap_scenes);
     o.set("programs", l.cap_programs);
@@ -1362,32 +1405,25 @@ void NetSender::on_message(Link& l, Event& e) {
         l.cap_eval_full_occlude = l.cap_controls && l.cap_interpretation && eval_full_occlude_ &&
                                   announces(h->capabilities, CALIPER_NET_CAP_EVAL_FULL_OCCLUDE);
         l.cap_finished_runs = controls_ && announces(h->capabilities, CALIPER_NET_CAP_FINISHED_RUNS);
+        l.cap_session_control = controls_ && announces(h->capabilities, CALIPER_NET_CAP_SESSION_CONTROL);
         l.cap_selection = controls_ && announces(h->capabilities, CALIPER_NET_CAP_SELECTION);
         l.cap_scenes = announces(h->capabilities, CALIPER_NET_CAP_SCENES);
         l.cap_scene_pieces = l.cap_scenes && announces(h->capabilities, CALIPER_NET_CAP_SCENE_PIECES);
         l.cap_timelines = announces(h->capabilities, CALIPER_NET_CAP_TIMELINES);
-        l.cap_programs = controls_ && programs_enabled() && announces(h->capabilities, CALIPER_NET_CAP_PROGRAMS);
-        l.cap_resources = l.cap_programs && announces(h->capabilities, CALIPER_NET_CAP_RESOURCES);
-        l.cap_interventions =
-            controls_ && interventions_enabled() && announces(h->capabilities, CALIPER_NET_CAP_INTERVENTIONS);
         l.cap_audio = audio_ && announces(h->capabilities, CALIPER_NET_CAP_AUDIO);
         l.control_right = l.cap_controls && l.control_token;
+        l.peer_caps = h->capabilities;
+        l.told_caps = capabilities(l.cap_eval_full_occlude);
+        l.session = identity_;
+        set_program_caps(l);
         wire::Welcome w;
         w.role = CALIPER_NET_ROLE_PRODUCER;
-        w.capabilities = capabilities(l.cap_eval_full_occlude);
+        w.capabilities = l.told_caps;
         w.software = software_;
         w.session = identity_;
         if (l.cap_controls) w.control = may_control(l);
         queue(l, w);
-        wire::Sessions s;
-        Json entry = identity_;
-        entry.set("state", CALIPER_NET_SESSION_LIVE);
-        entry.set("views", (uint64_t)views_.size());
-        Json caps = Json::array();
-        for (const auto& c : w.capabilities) caps.push(c);
-        entry.set("capabilities", caps);
-        s.sessions.push(entry);
-        queue(l, s);
+        queue_session(l);
         push_ctl("opened", l.id, link_info(l));
         attach(l, ident_.id);
         return;
@@ -1475,7 +1511,9 @@ void NetSender::on_message(Link& l, Event& e) {
         } else {
             wire::Error err;
             err.code = CALIPER_NET_ERR_UNSUPPORTED;
-            err.message = "a PROGRAM needs the capability programs in HELLO";
+            err.message = announces(l.peer_caps, CALIPER_NET_CAP_PROGRAMS)
+                              ? "the session takes no programs now"
+                              : "a PROGRAM needs the capability programs in HELLO";
             err.in_reply_to = CALIPER_NET_MSG_PROGRAM;
             err.request_id = pg->request_id;
             queue(l, err);
@@ -1783,7 +1821,7 @@ void NetSender::up_loop() {
         const ConnId cid = next_up_id_++;
         auto hello_sent = std::make_shared<SendReceipt>();
         bool helloed = false, closed = !ok;
-        bool announced_full_occlusion = false;
+        std::vector<std::string> told_caps;   // in HELLO
         while (ok && !closed && !up_stop_.load()) {
             int timeout = kMaxPollMs;
             std::vector<Event> evs = client_->poll(timeout);
@@ -1793,8 +1831,7 @@ void NetSender::up_loop() {
                 if (e.type == T::Open) {
                     wire::Hello h;
                     h.role = CALIPER_NET_ROLE_PRODUCER;
-                    h.capabilities = capabilities(true);
-                    announced_full_occlusion = announces(h.capabilities, CALIPER_NET_CAP_EVAL_FULL_OCCLUDE);
+                    h.capabilities = told_caps = capabilities(true);
                     h.software = software_;
                     h.session = hello_id;
                     const SharedBytes frame = encode_message(h);
@@ -1827,25 +1864,27 @@ void NetSender::up_loop() {
                     l.cap_interpretation =
                         interpretation_ && announces(w->capabilities, CALIPER_NET_CAP_INTERPRETATION);
                     l.cap_controls = controls_ && announces(w->capabilities, CALIPER_NET_CAP_CONTROLS);
-                    l.cap_eval_full_occlude = l.cap_controls && l.cap_interpretation && announced_full_occlusion &&
+                    l.cap_eval_full_occlude = l.cap_controls && l.cap_interpretation &&
+                                              announces(told_caps, CALIPER_NET_CAP_EVAL_FULL_OCCLUDE) &&
                                               announces(w->capabilities, CALIPER_NET_CAP_EVAL_FULL_OCCLUDE);
                     l.cap_finished_runs = controls_ && announces(w->capabilities, CALIPER_NET_CAP_FINISHED_RUNS);
+                    l.cap_session_control = controls_ && announces(w->capabilities, CALIPER_NET_CAP_SESSION_CONTROL);
                     l.cap_selection = controls_ && announces(w->capabilities, CALIPER_NET_CAP_SELECTION);
                     l.cap_scenes = announces(w->capabilities, CALIPER_NET_CAP_SCENES);
                     l.cap_scene_pieces = l.cap_scenes && announces(w->capabilities, CALIPER_NET_CAP_SCENE_PIECES);
                     l.cap_timelines = announces(w->capabilities, CALIPER_NET_CAP_TIMELINES);
-                    l.cap_programs =
-                        controls_ && programs_enabled() && announces(w->capabilities, CALIPER_NET_CAP_PROGRAMS);
-                    l.cap_resources = l.cap_programs && announces(w->capabilities, CALIPER_NET_CAP_RESOURCES);
-                    l.cap_interventions = controls_ && interventions_enabled() &&
-                                          announces(w->capabilities, CALIPER_NET_CAP_INTERVENTIONS);
                     l.cap_audio = audio_ && announces(w->capabilities, CALIPER_NET_CAP_AUDIO);
                     l.control_right = l.cap_controls && w->control.value_or(false);
+                    l.peer_caps = w->capabilities;
+                    l.told_caps = told_caps;
+                    l.session = got.to_json();
+                    set_program_caps(l);
                     std::vector<uint8_t> info = link_info(l);
                     links_[cid] = std::move(l);
                     push_ctl("opened", cid, std::move(info));
                     set_attached(links_[cid], true);
                     links_[cid].views_pending = true;
+                    tell_program_caps(links_[cid]);   // a change after HELLO
                 } else if (e.type == T::Message) {
                     auto it = links_.find(cid);
                     if (it != links_.end()) on_message(it->second, e);

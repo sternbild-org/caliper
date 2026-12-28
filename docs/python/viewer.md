@@ -11,18 +11,19 @@ Caliper App and Caliper Viewer (`caliper-viewer`) attach to a live session or a 
 
 `caliper-viewer` takes these options. An attach that fails ends with exit status 2.
 
+<!-- by hand: The viewer options are literals in usage() in src/runtime/live/viewer_main.mm. -->
 | Option | Effect |
 |---|---|
-| `--session <token>` | Attach to this session at once |
-| `--url -` | Attach to a network stream by its link, which is the first line of standard input ([Network Streams](stream-links.md#stream-attachment)) |
-| `--url <link>` | The same with the link as an argument, which each user of the computer can read |
-| `--data-dir <root>` | Session-file root, `$CALIPER_DATA_DIR` by default, then the app-data folder |
-| `--exit-after <s>` | Close the window after `s` seconds |
-| `--size <w>x<h>` | Window size in points, 1280x800 by default |
+| `--session <token>` | Attach to this session of the data folder at once |
+| `--url <link|->` | Attach to a [network stream](stream-links.md#stream-attachment). With `--url -`, the viewer reads the link from the first line of standard input. With `--url <link>`, each user of the computer can read the link in the command arguments. |
+| `--data-dir <root>` | Data folder of the script, `$CALIPER_DATA_DIR` by default, then the app-data folder |
+| `--exit-after <seconds>` | Close the window after the specified number of seconds |
 | `--stats` | Print a stats line to stderr each 2 s. The line includes fps, updates, dropped counts, renderer statistics, memory use, and the timing data below. See [Copy Counters and Frame Statistics](../instruments/rendering.md#copy-counters-and-frame-statistics). |
+| `--size <w>x<h>` | Window size in points, 1280x800 by default |
 | `--latency-log <file>` | Write each shared-memory latency sample as `t_ns lat_ms` on one line. This option also sets `--stats`. |
 | `--headless` | Use an offscreen canvas and no window, for CI and tests. It needs `--session` or `--url`, and prints one `received` line for each view when it exits |
 | `--dump-dir <dir>` | With `--headless`, write the pixels or values of each view to `<dir>` when its sequence number changes ([View Dump](#view-dump)) |
+| `--probe-file <file>` | On `SIGUSR1`, the viewer reads one mouse action per line from the file (`move x y` or `click x y`). Coordinates are in points from the top left of the window content. |
 
 ### View Dump
 
@@ -34,15 +35,15 @@ The name of a view is free text, thus the file name is the percent-encoding of t
 
 The Sessions section of Caliper App and the "Live sessions" window of Caliper Viewer list the sessions and relist them each second. The app lists the newest first, with the script, the PID, the start time (clock time and how long ago), the state and the view names of each. The viewer window shows the script, the PID, the start time, the number of views, the state and an **Attach** button. The app also lists the streams of this computer with the state `stream`, as [Network Streams](stream-links.md#stream-listing) shows. A row that cannot attach is faint in the app, and **Attach** is off with the reason beside it.
 
-| State | Meaning | Attach |
-|---|---|---|
-| running | The script runs and no viewer is attached | On |
-| starting | The session file exists but the shared memory is not ready | On, and the viewer waits |
-| viewed by `<pid>` | One more viewer holds the session | Off |
-| closing | The script closes the session | Off |
-| protocol v`N` | A Caliper version that is not compatible wrote it | Off |
-| attached | The app is attached, and Enter opens its live page | Not applicable |
-| stream | A script that streams listens on this computer | On |
+<!-- BEGIN checked native_tables session states -->
+| Session State | Meaning and Attachment |
+|---|---|
+| `Running` | The list shows `running` when the script runs without a viewer. You can attach. |
+| `Viewed` | Another viewer holds the session. The label `viewed by <pid>` identifies its process. You cannot attach. |
+| `Incompatible` | The label protocol v`N` gives the protocol version of the incompatible session. You cannot attach. |
+<!-- END checked native_tables session states -->
+
+The app shows `attached` for a session that it already uses. Press Enter to open its live page without a new attachment. The label `stream` means that a script on this computer listens for a connection. You can attach to that stream.
 
 ## Display
 
@@ -57,18 +58,18 @@ The live page of Caliper App has four parts.
 | Views | One window for each view on a grid |
 | Status bar | Backend and GPU, state of the session, pid of the script, number of views, frame rate, and session timing |
 
-The state in the status bar is a filled, breathing diamond and `live` while the script runs. It is `waiting for the session to start` before that, and an outlined diamond and `SESSION ENDED` after the script stops. The grid fills the page and lays itself out again when the page narrows. The layout of the windows that you move, resize or dock is kept in `imgui.ini`.
+The state in the status bar is a filled, breathing diamond and `live` while the script runs. It is `waiting for the script to answer` before that, or `waiting for the session to start` for a stream. After the script stops, it is an outlined diamond and `SESSION ENDED`, or `SESSION LOST` if a local script stopped without a close. The grid fills the page and lays itself out again when the page narrows. The layout of the windows that you move, resize or dock is kept in `imgui.ini`.
 
-For a named script, the window title is `Caliper App - <script> (pid <pid>)`. A stream can supply a session name or address in place of the script name. The app adds ` - session ended` after the script stops. The page draws at up to 60 fps, as Caliper Viewer does, for each display refresh rate. Activity on the landing screen logs `attached`, `session ended` and `detached` with the script and its pid. It logs `attach failed` with the reason when a session refuses the app, because one more viewer holds it, it closed, or the renderer is not Metal.
+For a named script, the window title is `Caliper App - <script> (pid <pid>)`. A stream can supply a session name or address in place of the script name. The app adds ` - session ended` or ` - session lost` after the script stops. The page draws at up to 60 fps, as Caliper Viewer does, for each display refresh rate. Activity on the landing screen logs `attached`, `session ended`, `session lost` and `detached` with the script and its pid. It logs `attach failed` with the reason when a session refuses the app, because one more viewer holds it, it closed, or the renderer is not Metal.
 
 ### Status Window
 
-The window title of Caliper Viewer is `Caliper Viewer: <script> (<pid>)` while attached, with ` - starting` or ` - session ended` added when that applies. If the script name is empty, the title uses the session name. One window for each view shows the live data. A status window in the bottom-right corner has these lines.
+The window title of Caliper Viewer is `Caliper Viewer: <script> (<pid>)` while attached, with ` - waiting`, ` - session ended` or ` - session lost` added when that applies. For a stream that has no session yet, the addition is ` - starting`. If the script name is empty, the title uses the session name. One window for each view shows the live data. A status window in the bottom-right corner has these lines.
 
 | Line | Content |
 |---|---|
 | Header | Script, pid and session token |
-| State | "running", "waiting for the session to start", or "SESSION ENDED: the script is gone; showing the last frames received" |
+| State | "running", "waiting for the script to answer", "SESSION ENDED: the script is gone; showing the last frames received", or "SESSION LOST: the script stopped unexpectedly; showing the last frames received". For a stream, the text of the wait is "waiting for the session to start" |
 | Frames | Frame count, fps and number of views |
 | Counters | Updates applied, snapshots skipped because a newer one came first, and refused updates |
 | Session timing | Step-to-screen median and p95 for shared memory, or round-trip time for a network stream |
@@ -94,12 +95,13 @@ The header of a window shows the name of the view on the left and a short summar
 
 With `CALIPER_VIEWS_DEBUG=1`, a line under each header also shows the diagnostics of the view. The line shows the size, renderer path, sequence number, update count and the drop count for that view in the viewer. For shared memory, it also shows the step-to-screen latency.
 
+<!-- by hand: The comment on CALIPER_NET_KIND_POINTS in sdk/c/include/caliper/live_net.h lists the point dimensions. -->
 | View | Display | Input | Hover |
 |---|---|---|---|
 | Heatmap | Fills its plot area, with a colorbar beside it | Drag pans, wheel zooms, double click fits | Row, column and value |
 | Image | Keeps equal aspect | Same as a heatmap | Row, column and RGBA value |
-| Points, 3-D | Points in a box with tick labels on three edges and a faint floor grid. Nearer points are larger. Points behind the target of the camera are dimmer. | Left drag orbits. Right or middle drag pans. Wheel zooms. Double click or the F key fits the default three-quarter view. `rotate` turns the view until a drag. | Index and position of the frontmost point under the cursor or the closest point within range. A label or value appears if available. Large sets can use a sample. |
 | Points, 2-D | Points on a plane | Drag pans. Wheel zooms about the cursor. | Same as 3-D |
+| Points, 3-D | Points in a box with tick labels on three edges and a faint floor grid. Nearer points are larger. Points behind the target of the camera are dimmer. | Left drag orbits. Right or middle drag pans. Wheel zooms. Double click or the F key fits the default three-quarter view. `rotate` turns the view until a drag. | Index and position of the frontmost point under the cursor or the closest point within range. A label or value appears if available. Large sets can use a sample. |
 | Series | A line over the append index, with the latest value printed | None | Step and value |
 | Histogram | Bars at the bin centers | None | Bin range and count |
 
@@ -155,6 +157,7 @@ A value that you set shows at once with the mark `pending`. Before the first che
 
 The page logs each change to standard error, one `[live]` line each, in Caliper Viewer as well as in the app:
 
+<!-- output: Caliper App and Caliper Viewer live run diagnostics. -->
 ```text
 [live] run paused at step 165
 [live] param lr = 0.02
@@ -174,9 +177,11 @@ When the script gives details for the space, such as a few fields of each select
 
 ## Session End
 
-The viewer keeps its last frames on the screen when the script stops. In Caliper Viewer, the title gets "session ended", and the status window shows "SESSION ENDED" until you detach or close it. Caliper App shows `SESSION ENDED` in the status bar of its live page, `session ended` in its title, and a `session ended` row in Activity. With shared memory, a killed script, with SIGKILL or a crash, looks the same in the viewer and in the app. A network stream that loses its script without a stated end keeps its last frames and waits for the script.
+The viewer keeps its last frames on the screen when the script stops. In Caliper Viewer, the title gets "session ended", and the status window shows "SESSION ENDED" until you detach or close it. Caliper App shows `SESSION ENDED` in the status bar of its live page, `session ended` in its title, and a `session ended` row in Activity.
 
-The app stays attached to the ended session on any page until you detach or attach a different session. Then the landing command bar shows an outlined diamond and `SESSION ENDED` beside the script. The `live:` sources of the session keep their last data, and thus a blueprint over them shows the last values of the run.
+A local script that stops without a close, for example after a crash or a kill, is a lost session. The viewer and the app then say `lost` in place of `ended` in each of these places, and the app adds that the script stopped unexpectedly. The last frames stay in both cases. A network stream that loses its script without a stated end keeps its last frames and waits for the script.
+
+The app stays attached to the ended session on any page until you detach or attach a different session. Then the landing command bar shows an outlined diamond and `Session ended` or `Session lost` beside the script. The `live:` sources of the session keep their last data, and thus a blueprint over them shows the last values of the run.
 
 ## Security
 
@@ -184,6 +189,7 @@ The run bar shows the run state, the parameters and the actions to all viewers. 
 
 - The server lets this viewer control. The `caliper.serve()` of a script does, unless it refuses controls. A hub does only when it starts with `--allow-control`, either as `caliper serve --allow-control` or as the `--api` stream of the app with `--allow-control`. The viewer also needs a link with the [right to control](stream-links.md#rights-of-a-link).
 - The script takes controls, because it announced them.
+- The script does not refuse controls. `caliper.serve(control=False)` refuses them, also through a hub that allows control. The other scripts of that hub keep their own setting.
 - The session is live. The controls of an ended session stay visible and are off.
 
 Before the first checkpoint of the script, Pause, Step and the actions are off with `the script has called no checkpoint yet`. A parameter can already change, and the script reads it at once. The stream also carries view data, events and program requests.

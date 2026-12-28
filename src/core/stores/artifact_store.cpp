@@ -1,6 +1,7 @@
 #include "core/stores/artifact_store.h"
 
 #include "core/stores/duckdb_config.h"   // explicit threads/memory_limit (§11)
+#include "core/stores/store_lock.h"
 #include "protocol/env_gen.h"
 #include "protocol/base/sha256.h"
 
@@ -10,19 +11,18 @@
 #include <cstring>
 #include <filesystem>
 #include <fstream>
-#include <mutex>
 
 namespace fs = std::filesystem;
 
 namespace caliper_host {
 
 // All state behind the pimpl so no DuckDB type escapes the header. One
-// connection, one mutex — every public method takes the lock, so calls from
+// connection, one lock — every public method takes the lock, so calls from
 // job threads serialize (artifacts.v1 contract).
 struct ArtifactStore::Impl {
     std::unique_ptr<duckdb::DuckDB>     db;
     std::unique_ptr<duckdb::Connection> con;
-    std::mutex mu;
+    StoreLock lock;
 
     fs::path blob_dir;   // <root>/artifacts
     bool     opened = false;
@@ -43,7 +43,7 @@ struct ArtifactStore::Impl {
         return last_ts;
     }
 
-    // Caller holds mu. Resolve a digest-or-name to a digest; empty if unknown.
+    // Caller holds the lock. Resolve a digest-or-name to a digest; empty if unknown.
     std::string resolve(const std::string& key) {
         if (!opened) return {};
         // A digest identifies the bytes. Only a name can change over time.
@@ -64,7 +64,7 @@ ArtifactStore::ArtifactStore() : impl_(std::make_unique<Impl>()) {}
 ArtifactStore::~ArtifactStore() = default;
 
 bool ArtifactStore::open(const std::string& root_dir) {
-    std::lock_guard<std::mutex> lk(impl_->mu);
+    const StoreLock::Hold hold(impl_->lock);
 
     std::error_code ec;
     impl_->blob_dir = fs::path(root_dir) / "artifacts";
@@ -93,7 +93,7 @@ bool ArtifactStore::open(const std::string& root_dir) {
 }
 
 void ArtifactStore::close() {
-    std::lock_guard<std::mutex> lk(impl_->mu);
+    const StoreLock::Hold hold(impl_->lock);
     impl_->con.reset();
     impl_->db.reset();
     impl_->opened = false;
@@ -102,7 +102,7 @@ void ArtifactStore::close() {
 bool ArtifactStore::put(const std::string& name, const void* bytes,
                         uint64_t len, uint64_t run, char out_digest[65]) {
     if (!bytes || !out_digest) return false;
-    std::lock_guard<std::mutex> lk(impl_->mu);
+    const StoreLock::Hold hold(impl_->lock);
     if (!impl_->opened) return false;
 
     std::string digest = sha256_hex(bytes, static_cast<size_t>(len));
@@ -148,7 +148,7 @@ bool ArtifactStore::put(const std::string& name, const void* bytes,
 }
 
 std::string ArtifactStore::path_of(const std::string& digest_or_name) {
-    std::lock_guard<std::mutex> lk(impl_->mu);
+    const StoreLock::Hold hold(impl_->lock);
     std::string digest = impl_->resolve(digest_or_name);
     if (digest.empty()) return {};
     fs::path blob = impl_->blob_dir / digest;
@@ -159,14 +159,14 @@ std::string ArtifactStore::path_of(const std::string& digest_or_name) {
 }
 
 bool ArtifactStore::exists(const std::string& digest_or_name) {
-    std::lock_guard<std::mutex> lk(impl_->mu);
+    const StoreLock::Hold hold(impl_->lock);
     std::string digest = impl_->resolve(digest_or_name);
     std::error_code ec;
     return !digest.empty() && fs::exists(impl_->blob_dir / digest, ec);
 }
 
 std::vector<std::string> ArtifactStore::by_run(uint64_t run) {
-    std::lock_guard<std::mutex> lk(impl_->mu);
+    const StoreLock::Hold hold(impl_->lock);
     std::vector<std::string> out;
     if (!impl_->opened) return out;
     auto stmt = impl_->con->Prepare(

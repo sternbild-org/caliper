@@ -95,6 +95,7 @@ Caliper AI in its widget role can use only the commands that apply to its target
 
 Caliper App controls which agent commands wait on approval cards through four modes. In the side chat input, `Shift-Tab` cycles the first three modes, while the header menu and Settings select all four. Modes do not apply to Caliper AI in its widget role, because every widget change waits in a preview until you accept it.
 
+<!-- by hand: AgentSettings::draw() in src/app/builder/agent_settings.cpp holds the local names and words arrays. -->
 | File Value | Label | Behavior |
 |---|---|---|
 | `ask` | `Ask` | Default mode. Open-blueprint edits, saved-data changes, and code execution wait on a card. |
@@ -114,6 +115,6 @@ Use **Ask in chat** to send a draft to the side chat. These are examples.
 
 - You choose **Ask in chat** in its prompt.
 - The request goes beyond one target, such as a new instrument, a loader, project code, or a long explanation. The agent says so and offers **Ask in chat**.
-- No provider is set up, or the chosen model lacks tool support. In that case, ⌘K can offer **Setup** and **Ask in chat**.
+- No agent can start, for example because no provider is set up or the chosen model lacks tool support. In that case, the prompt [names the cause](inline-prompt.md#inline-surface) and offers **Setup** and **Ask in chat**.
 
 The side chat receives your request together with what Caliper AI knew. This context holds the blueprint fragment of the target, the schema and sample of its data, and your selection. It also holds the conversation so far, with the proposed change marked as not applied. The message appears as a draft in the side chat. Send it to continue with the chat agent.

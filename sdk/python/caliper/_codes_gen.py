@@ -145,8 +145,11 @@ CODES: dict[str, str] = {
     "catalog.provider_failed": "catalog.provider_failed",
     "chat.no_agent": "chat.no_agent",
     "chat.no_api": "chat.no_api",
+    "chat.no_api_file": "chat.no_api_file",
     "chat.no_mcp": "chat.no_mcp",
+    "chat.no_provider": "chat.no_provider",
     "chat.no_workspace": "chat.no_workspace",
+    "chat.not_set_up": "chat.not_set_up",
     "command.busy": "command.busy",
     "command.cancelled": "command.cancelled",
     "command.bad_descriptor": "command.bad_descriptor",
@@ -505,6 +508,7 @@ CODES: dict[str, str] = {
     "tensor.shape": "tensor.shape",
     "tensor.size": "tensor.size",
     "tensor.too_large": "tensor.too_large",
+    "thread.not_owner": "thread.not_owner",
     "transform.axis_out_of_range": "transform.axis_out_of_range",
     "transform.bad_record": "transform.bad_record",
     "transform.bad_value": "transform.bad_value",
@@ -569,6 +573,7 @@ PREFIX_SESSION = "session."
 PREFIX_SOURCE = "source."
 PREFIX_STATE = "state."
 PREFIX_TENSOR = "tensor."
+PREFIX_THREAD = "thread."
 PREFIX_TRANSFORM = "transform."
 
 ACP_AGENT_EXITED = "acp.agent_exited"
@@ -713,8 +718,11 @@ CATALOG_NOT_FOUND = "catalog.not_found"
 CATALOG_PROVIDER_FAILED = "catalog.provider_failed"
 CHAT_NO_AGENT = "chat.no_agent"
 CHAT_NO_API = "chat.no_api"
+CHAT_NO_API_FILE = "chat.no_api_file"
 CHAT_NO_MCP = "chat.no_mcp"
+CHAT_NO_PROVIDER = "chat.no_provider"
 CHAT_NO_WORKSPACE = "chat.no_workspace"
+CHAT_NOT_SET_UP = "chat.not_set_up"
 COMMAND_BUSY = "command.busy"
 COMMAND_CANCELLED = "command.cancelled"
 COMMAND_BAD_DESCRIPTOR = "command.bad_descriptor"
@@ -1073,6 +1081,7 @@ TENSOR_RANK = "tensor.rank"
 TENSOR_SHAPE = "tensor.shape"
 TENSOR_SIZE = "tensor.size"
 TENSOR_TOO_LARGE = "tensor.too_large"
+THREAD_NOT_OWNER = "thread.not_owner"
 TRANSFORM_AXIS_OUT_OF_RANGE = "transform.axis_out_of_range"
 TRANSFORM_BAD_RECORD = "transform.bad_record"
 TRANSFORM_BAD_VALUE = "transform.bad_value"

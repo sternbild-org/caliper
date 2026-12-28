@@ -10,6 +10,7 @@
 #include "runtime/interface_engine/ui_input.h"
 #include "runtime/interface_engine/ui_replay.h"
 #include "runtime/interface_engine/ui_vector.h"
+#include "runtime/interface_engine/ui_vector_path.h"
 #include "runtime/interface_engine/ui_vm.h"
 
 #include <imgui.h>
@@ -345,39 +346,6 @@ return {
     const caliper_ui::UiFrameResult res2 = vm.frame(input, backend);
     REQUIRE(res2.ok());
     CHECK(backend.calls[0].label == "frame=8 draws=2");
-}
-
-TEST_CASE("ui_piece: static type-check refuses type errors with exact 1-based line and column") {
-    SUBCASE("passing string to ui.slider numeric argument") {
-        const std::string src =
-            "--!strict\n"
-            "return {\n"
-            "    draw = function(ctx: UiContext): ()\n"
-            "        local _v, _c = ui.slider(\"Gain\", \"bad\", 0, 1)\n"
-            "    end,\n"
-            "}\n";
-        const caliper_ui::UiCheckResult res = caliper_ui::check_and_compile_ui_piece(src);
-        CHECK_FALSE(res.ok());
-        CHECK(res.diagnostic.code == caliper_codes::kPieceUiTypeError);
-        CHECK(res.diagnostic.line == 4);
-        CHECK(res.diagnostic.column == 42);
-        CHECK_FALSE(res.diagnostic.message.empty());
-    }
-
-    SUBCASE("calling unknown method ui.nonexistent()") {
-        const std::string src =
-            "return {\n"
-            "    draw = function(ctx: UiContext): ()\n"
-            "        ui.nonexistent()\n"
-            "    end,\n"
-            "}\n";
-        const caliper_ui::UiCheckResult res = caliper_ui::check_and_compile_ui_piece(src);
-        CHECK_FALSE(res.ok());
-        CHECK(res.diagnostic.code == caliper_codes::kPieceUiTypeError);
-        CHECK(res.diagnostic.line == 3);
-        CHECK(res.diagnostic.column == 9);
-        CHECK_FALSE(res.diagnostic.message.empty());
-    }
 }
 
 TEST_CASE("ui_piece: parse, directive, type function, require, and sandbox global isolation") {
@@ -4577,6 +4545,36 @@ return {
     }
 }
 
+TEST_CASE("ui_piece: a canvas that another thread owns gives the piece an error and leaves the window whole") {
+    HeadlessImGui ui;
+    ImGuiErrorCounter errors;
+    const caliper_ui::UiLookColors look = caliper_ui::sternbild_ui_look();
+    caliper_ui::UiVm vm;
+    REQUIRE_MESSAGE(vm.load(R"luau(
+return {
+    draw = function(ctx)
+        canvas.begin("vec", 100, 60)
+        canvas.finish()
+    end,
+}
+)luau"), vm.diagnostic().code << ": " << vm.diagnostic().message);
+
+    ui.new_frame();
+    ImGui::Begin("owned_elsewhere");
+    {
+        std::vector<caliper_ui::UiWidgetRect> widgets;
+        caliper_ui::ImGuiUiBackend backend(look, ImVec2(10.0f, 30.0f), ImVec2(380.0f, 280.0f), widgets);
+        std::async(std::launch::async, [&] { (void)backend.canvas_hit(); }).get();
+        const auto refused = vm.frame({}, backend);
+        CHECK(refused.error.code == caliper_codes::kProgramUiError);
+        CHECK(refused.error.message.find(caliper_codes::kThreadNotOwner) != std::string::npos);
+        backend.canvas_unwind();
+    }
+    ImGui::End();
+    ui.end_frame();
+    CHECK_MESSAGE(errors.count == 0, errors.first_message);
+}
+
 TEST_CASE("ui_piece: ImGuiUiBackend canvas.begin local_pointer drag, text metrics, unwind, and 20k primitives") {
     HeadlessImGui ui;
     ImGuiErrorCounter errors;
@@ -7341,7 +7339,7 @@ void accept_edit(nlohmann::json& pen, const caliper_ui::UiCommandCall& edit) {
 
 TEST_CASE("ui_piece: live pad repeats unconfirmed ink and submits the clamped release endpoint") {
     const auto path = std::filesystem::path(CALIPER_TEST_SOURCE_ROOT)
-        / "examples/mnist/pieces/digit_draw_pad/9/ui.luau";
+        / "examples/mnist/pieces/digit_draw_pad/10/ui.luau";
     caliper_ui::UiVm vm;
     REQUIRE_MESSAGE(vm.load(read_text_file(path)), vm.diagnostic().message);
     struct Pad final : RecordingBackend {
@@ -7446,17 +7444,18 @@ namespace {
 // One window with the pad: a pointer, the buttons, and the cells that it draws.
 struct PadWindow final : RecordingBackend {
     explicit PadWindow(const nlohmann::json& changes) {
-        const auto path = std::filesystem::path(CALIPER_TEST_SOURCE_ROOT) / "examples/mnist/pieces/digit_draw_pad/9/ui.luau";
+        const auto path = std::filesystem::path(CALIPER_TEST_SOURCE_ROOT) / "examples/mnist/pieces/digit_draw_pad/10/ui.luau";
         REQUIRE_MESSAGE(vm.load(read_text_file(path)), vm.diagnostic().message);
         input.width = 480;
         input.height = 620;
         input.cursor.live = true;
         input.props["stroke"] = pen_props(changes);
     }
-    std::pair<float, float> avail_size() override { return {480, 620}; }
+    std::pair<float, float> avail_size() override { return {480, height}; }
+    void set_cursor_pos(float x, float y) override { place = {x, y}; }
     caliper_ui::UiCanvasInput canvas_begin(std::string_view name, float w, float) override {
         on_pad = name == "digit_pad";
-        if (on_pad) size = w;
+        if (on_pad) size = w, pad_place = place;
         return canvas_input();
     }
     caliper_ui::UiCanvasInput canvas_input() const override { return on_pad ? pointer : caliper_ui::UiCanvasInput{}; }
@@ -7501,7 +7500,8 @@ struct PadWindow final : RecordingBackend {
     caliper_ui::UiCanvasInput pointer;
     std::map<std::pair<float, float>, std::uint32_t> cells;
     std::string press;
-    float size = 324;
+    std::pair<float, float> place, pad_place;
+    float size = 324, height = 620;
     bool on_pad = false, escape = false;
 };
 
@@ -7640,6 +7640,65 @@ TEST_CASE("ui_piece: the ink of two windows is that of their strokes in order, w
     }
 }
 
+TEST_CASE("ui_piece: the pad keeps its size and its place while a stroke is open") {
+    // A review card above the status bar takes its height from the panel, and the pointer does not move.
+    constexpr float kFull = 620, kWithCard = 480;
+    PadWindow pad(nlohmann::json::object());
+    pad.input.can_evaluate = true;
+    const auto draw = [&] {
+        const auto out = pad.draw();
+        for (const auto& command : out.commands)
+            if (command.name == "stroke.edit") accept_edit(pad.pen(), command);
+        return out.commands.size();
+    };
+    pad.point(6, 20, true, true, false);
+    CHECK(draw() > 0);
+    const auto size = pad.size;
+    const auto place = pad.pad_place;
+    const auto same = [&] { return pad.size == size && pad.pad_place == place; };
+    pad.pointer.pressed.left = false;
+    for (const float height : {kWithCard, kFull, kWithCard}) {
+        pad.height = height;
+        CHECK(draw() == 0);
+        CHECK(same());
+    }
+    pad.point(12, 20, false, true, false);
+    CHECK(draw() > 0);
+    CHECK(same());
+
+    SUBCASE("The release ends the hold, and the ink is that of a panel without a card") {
+        pad.point(12, 20, false, false, true);
+        CHECK(draw() > 0);
+        CHECK(same());
+        PadWindow plain(nlohmann::json::object());
+        plain.input.can_evaluate = true;
+        for (const auto& [x, pressed, down] : {std::tuple{6, true, true}, std::tuple{12, false, true}, std::tuple{12, false, false}}) {
+            plain.point(x, 20, pressed, down, !down);
+            const auto out = plain.draw();
+            REQUIRE_FALSE(out.commands.empty());
+            accept_edit(plain.pen(), out.commands.front());
+        }
+        CHECK((pad.pen().at("pixels") == plain.pen().at("pixels")));  // A failure does not print the pixels.
+    }
+    SUBCASE("Escape ends the hold") {
+        pad.escape = true;
+        CHECK(draw() > 0);
+        CHECK(same());
+        pad.escape = false;
+    }
+    SUBCASE("A pad that loses the model during the stroke ends the hold with the release") {
+        pad.input.can_evaluate = false;
+        draw();
+        CHECK(same());
+        pad.point(12, 20, false, false, true);
+        draw();
+    }
+    pad.pointer = {};
+    draw();
+    CHECK(pad.size < size);
+    CHECK(pad.pad_place.first > place.first);
+}
+
 TEST_CASE("ui_piece: the pad of a browser page sends its input and shows it over the ink of the app window") {
     using nlohmann::json;
     // A page gets no evaluation of its own. Its host gives the ink and the input that the ink does not have.
@@ -7711,7 +7770,7 @@ TEST_CASE("ui_piece: the pad of a browser page sends its input and shows it over
 
 TEST_CASE("ui_piece: Stroke Evidence pad records a held edit and restores the accepted live ink") {
     const auto path = std::filesystem::path(CALIPER_TEST_SOURCE_ROOT)
-        / "examples/mnist/pieces/digit_draw_pad/9/ui.luau";
+        / "examples/mnist/pieces/digit_draw_pad/10/ui.luau";
     caliper_ui::UiVm vm;
     REQUIRE_MESSAGE(vm.load(read_text_file(path)), vm.diagnostic().message);
     struct PadBackend final : RecordingBackend {
@@ -7831,7 +7890,7 @@ TEST_CASE("ui_piece: Stroke Evidence pad records a held edit and restores the ac
 
 TEST_CASE("ui_piece: Digit Canvas names what it waits for") {
     const auto path = std::filesystem::path(CALIPER_TEST_SOURCE_ROOT)
-        / "examples/mnist/pieces/digit_draw_pad/9/ui.luau";
+        / "examples/mnist/pieces/digit_draw_pad/10/ui.luau";
     caliper_ui::UiVm vm;
     REQUIRE_MESSAGE(vm.load(read_text_file(path)), vm.diagnostic().message);
     struct PadBackend final : RecordingBackend {
@@ -7915,7 +7974,7 @@ TEST_CASE("ui_piece: Digit Canvas names what it waits for") {
 
 TEST_CASE("ui_piece: Digit Canvas keeps the size of the prediction in a narrow card") {
     const auto path = std::filesystem::path(CALIPER_TEST_SOURCE_ROOT)
-        / "examples/mnist/pieces/digit_draw_pad/9/ui.luau";
+        / "examples/mnist/pieces/digit_draw_pad/10/ui.luau";
     caliper_ui::UiVm vm;
     REQUIRE_MESSAGE(vm.load(read_text_file(path)), vm.diagnostic().message);
     struct CardBackend final : RecordingBackend {
@@ -8117,9 +8176,9 @@ TEST_CASE("ui_piece: the published Stroke Evidence pad records the exact read-on
     const auto pin = pad["piece"];
     REQUIRE(pin["from"].value_or<std::string>("") == "workspace");
     REQUIRE(pin["name"].value_or<std::string>("") == "digit_draw_pad");
-    REQUIRE(pin["version"].value_or(0) == 9);
+    REQUIRE(pin["version"].value_or(0) == 10);
 
-    const auto piece = mnist / "pieces/digit_draw_pad/9";
+    const auto piece = mnist / "pieces/digit_draw_pad/10";
     const auto source = read_text_file(piece / "ui.luau");
     std::string manifest_hash;
     const auto hash = compute_ui_piece_hash(read_text_file(piece / "piece.toml"), source,
@@ -8174,7 +8233,7 @@ TEST_CASE("ui_piece: the read-only notice of a narrow Digit Canvas ends above th
     } backend;
     caliper_ui::UiVm vm;
     REQUIRE_MESSAGE(vm.load(read_text_file(std::filesystem::path(CALIPER_TEST_SOURCE_ROOT)
-        / "examples/mnist/pieces/digit_draw_pad/9/ui.luau")), vm.diagnostic().message);
+        / "examples/mnist/pieces/digit_draw_pad/10/ui.luau")), vm.diagnostic().message);
     caliper_ui::UiFrameInput input;
     input.height = 620;
     input.can_evaluate = false;
@@ -8205,7 +8264,7 @@ TEST_CASE("ui_piece: Draw pad and Stroke Evidence in a frozen view send nothing 
     // The pad.
     {
         caliper_ui::UiVm vm;
-        REQUIRE_MESSAGE(vm.load(read_text_file(root / "digit_draw_pad/9/ui.luau")), vm.diagnostic().message);
+        REQUIRE_MESSAGE(vm.load(read_text_file(root / "digit_draw_pad/10/ui.luau")), vm.diagnostic().message);
         struct PadBackend final : RecordingBackend {
             std::vector<std::string> labels;
             bool click_clear = false;

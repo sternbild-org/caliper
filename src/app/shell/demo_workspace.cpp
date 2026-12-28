@@ -1,5 +1,6 @@
 #include "protocol/platform/paths.h"
 #include "app/shell/demo_workspace.h"
+#include "cli/demo_receipt.h"
 
 #include <toml++/toml.hpp>
 #include "protocol/net/json.h"
@@ -352,12 +353,12 @@ std::vector<BuiltInDemo> discover_external_demos(const std::string& demos_root,
             demos.push_back(std::move(demo));
             continue;
         }
-        caliper_net::Json receipt;
         std::ifstream input(receipt_path);
         const std::string text((std::istreambuf_iterator<char>(input)), {});
         std::error_code ec;
-        if (text.size() <= kMaxManifestBytes && caliper_net::Json::parse(text.data(), text.size(), &receipt, nullptr) &&
-            receipt.is_object() && receipt.find("id") && receipt.find("id")->as_string() == spec.id) {
+        const auto receipt = text.size() <= kMaxManifestBytes
+            ? DemoReceipt::decode(text, DemoReceipt::Use::Launch) : DemoReceipt{};
+        if (receipt.present && receipt.id == spec.id) {
             if (!fs::is_directory(demo.source_dir, ec) || !fs::is_regular_file(demo.python, ec)) {
                 demo.status = "Update required";
                 demo.update_required = true;
@@ -365,40 +366,17 @@ std::vector<BuiltInDemo> discover_external_demos(const std::string& demos_root,
                 demos.push_back(std::move(demo));
                 continue;
             }
-            const auto* downloaded = receipt.find("models_downloaded");
-            demo.status = downloaded && downloaded->as_bool() ? "Ready" : "Needs model download";
+            demo.status = receipt.models_downloaded ? "Ready" : "Needs model download";
             demo.launchable = !spec.runs.empty();
             demo.launch_note = spec.launch_unavailable;
-            const auto* accepted = receipt.find("accepted_licenses");
-            std::set<std::string> licenses;
-            if (accepted && accepted->is_array())
-                for (const auto& license : accepted->items()) if (license.is_string()) licenses.insert(license.as_string());
+            const std::set<std::string> licenses(receipt.accepted_licenses.begin(), receipt.accepted_licenses.end());
             for (const auto& download : spec.downloads) {
                 if (!download.license.empty() && !licenses.count(download.license)) {
                     demo.launchable = false;
                     demo.launch_note = "Accept the model license in Settings > Demos before launch.";
                 }
             }
-            // env.sh contains literal paths from Demo Manager. Read only its
-            // cache variables. Never execute the file or expand shell code.
-            std::ifstream env(fs::path(demo.demo_dir) / "env.sh");
-            std::string line;
-            while (std::getline(env, line)) {
-                for (const char* key : {"HF_HOME", "TORCH_HOME"}) {
-                    const std::string prefix = std::string("export ") + key + "=";
-                    if (line.rfind(prefix, 0) != 0) continue;
-                    std::string value;
-                    bool quoted = false, valid = true;
-                    for (std::size_t i = prefix.size(); i < line.size(); ++i) {
-                        const char c = line[i];
-                        if (c == '\'') quoted = !quoted;
-                        else if (!quoted && c == '\\' && i + 1 < line.size()) value += line[++i];
-                        else if (!quoted && (c == '$' || c == '`' || c == ';' || c == '"' || std::isspace(static_cast<unsigned char>(c)))) valid = false;
-                        else value += c;
-                    }
-                    if (valid && !quoted && !value.empty()) demo.environment.emplace_back(key, value);
-                }
-            }
+            demo.environment = DemoReceipt::environment(demo.demo_dir);
             if (demo.environment.size() != 2) {
                 demo.update_required = true;
                 demo.launchable = false;
@@ -413,8 +391,7 @@ std::vector<BuiltInDemo> discover_external_demos(const std::string& demos_root,
             }
             demo.environment.emplace_back("VIRTUAL_ENV", (fs::path(demo.demo_dir) / "venv").string());
             discover_parts(demo.source_dir, demo);
-            const auto* installed = receipt.find("installed_commit");
-            if (demo.update_required || !installed || installed->as_string() != spec.commit ||
+            if (demo.update_required || receipt.installed_commit != spec.commit ||
                 !launch_files_present(demo.source_dir, spec)) {
                 demo.status = "Update required";
                 demo.launchable = false;

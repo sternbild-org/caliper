@@ -563,6 +563,7 @@ Controls decode_controls(const Frame& f) {
     scene_stamp(f, false, -1, &c.stamp);   // 3.2 draft
     if (const Json* v = opt(m, "interventions", interventions_ok, "{points, active} of intervention points and interventions"))
         c.interventions = *v;
+    if (const Json* v = opt(m, "control", [](const Json& x) { return x.is_bool(); }, "a boolean")) c.control = v->as_bool();
     return c;
 }
 
@@ -662,6 +663,7 @@ void controls_to_meta(const Controls& c, Json& m, std::vector<Section>& sections
     m.set("actions", c.actions);
     if (c.stamp) sections.push_back(named(*c.stamp, "stamp"));   // 3.2 draft
     if (!c.interventions.is_null()) m.set("interventions", c.interventions);
+    if (c.control) m.set("control", *c.control);
 }
 
 void control_to_meta(const Control& c, Json& m, std::vector<Section>& sections) {
