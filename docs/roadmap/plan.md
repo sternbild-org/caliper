@@ -473,7 +473,7 @@ This input is the package module of Caliper Py. After its rows it is the interfa
 <!-- by hand: The review of __init__.py identifies each component, its files, its state and its thread. The rows record work order and progress. -->
 | Component | Files | State It Owns | Thread | Step |
 |---|---|---|---|---|
-| Run Control Calls | `_control_calls.py`, `test_control_calls.py` | None | Caller. `step` has the training thread. | Move |
+| Run Control Calls | `_control_calls.py`, `test_control_calls.py` (done) | None | Caller. `step` has the training thread. | Move |
 | Route Registry | `_route_registry.py`, `test_route_registry.py` | Routes, window, session, network server, series tap and publisher | Any. Each write holds the lock. | Owner First |
 | Process End | `_process_end.py`, `test_process_end.py` | Handler of `SIGTERM`. It writes a flag of the network server today. | Main | Owner First |
 | Snapshot Dispatch | `_snapshot_dispatch.py`, `test_snapshot_dispatch.py` | None. It writes two records of the network ring today. The row ends two copies of the dispatch loop. | Caller | Owner First |
