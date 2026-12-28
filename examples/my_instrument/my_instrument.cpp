@@ -1,5 +1,6 @@
 // The host owns this instrument and calls it on the frame thread.
 // Initialization needs only the log service. The macro catches exceptions.
+// --8<-- [start:example]
 #include <caliper/caliper.hpp>
 
 class MyInstrument final : public caliper::Instrument {
@@ -19,3 +20,4 @@ CALIPER_INSTRUMENT(MyInstrument,
     .summary  = "Log a greeting at initialization.",
     .tag      = "Demo",
     .services = {CALIPER_LOG_V1})
+// --8<-- [end:example]

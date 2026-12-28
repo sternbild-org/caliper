@@ -1,5 +1,6 @@
 /* The caller owns the core and waits for the job before it releases the run.
  * Return an error if the reader cannot recover all the loss samples. */
+// --8<-- [start:example]
 #include <caliper/embed.h>
 #include <caliper/services/jobs_v1.h>
 #include <caliper/services/metrics_v1_1.h>
@@ -76,3 +77,4 @@ int main(void) {
     caliper_core_shutdown(core);
     return ok ? 0 : 1;
 }
+// --8<-- [end:example]

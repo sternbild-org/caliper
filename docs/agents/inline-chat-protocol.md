@@ -96,14 +96,10 @@ The agent withholds any block whose `annotations.audience` names only the user. 
 
 The answer to `session/prompt` carries the stop reason. Under `_meta.caliper`, it carries token counts in `usage` and, for a widget session, `widget`:
 
-<!-- output: session/prompt -->
-```json
+<!-- fragment: The ellipsis omits the usage fields from the session/prompt response. -->
+```text
 {"stopReason": "end_turn",
- "_meta": {"caliper": {"usage": {"requests": 1, "input_tokens": 120, "output_tokens": 30,
-                                 "cache_creation_input_tokens": 0, "cache_read_input_tokens": 0,
-                                 "per_request": [{"model": "example", "input_tokens": 120,
-                                                  "output_tokens": 30, "cache_creation_input_tokens": 0,
-                                                  "cache_read_input_tokens": 0}]},
+ "_meta": {"caliper": {"usage": {...},
                        "widget": {"preview": "widget-curves", "edits": 1, "handoff": null, "limit": false}}}}
 ```
 

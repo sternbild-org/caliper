@@ -1,5 +1,6 @@
 // The frame thread owns the core and writes the ramp to the requested path.
 // Return 2 if the canvas cannot attach and 1 for other errors.
+// --8<-- [start:example]
 #include <caliper/embed.hpp>
 #include <vector>
 
@@ -26,3 +27,4 @@ int main(int argc, char** argv) {
     if (!core.view_tensor("ramp", tv, vopts)) return 1;
     return core.render_png(argc > 1 ? argv[1] : "ramp.png") ? 0 : 1;
 }
+// --8<-- [end:example]

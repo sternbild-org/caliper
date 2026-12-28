@@ -36,17 +36,17 @@ Without the WebAssembly files, `<caliper-view>` draws heatmaps, images, point cl
 
 ## Live Stream Startup
 
-The source file is `examples/python/web_quickstart.py`. It starts a loopback server with `caliper.serve()` and registers one parameter. At each step, it publishes a heatmap and a loss curve.
+Save the script as `web_quickstart.py`. It starts a loopback server with `caliper.serve()` and registers one parameter. At each step, it publishes a heatmap and a loss curve.
 
 ```python
---8<-- "examples/python/web_quickstart.py"
+--8<-- "examples/python/web_quickstart.py:script"
 ```
 
-The heatmap needs PyTorch when a viewer requests the grid. Run this command from the repository root.
+The heatmap needs PyTorch when a viewer requests the grid. Run this command in the folder that contains the script.
 
 <!-- recipe -->
 ```sh
-python3 examples/python/web_quickstart.py
+python3 web_quickstart.py
 ```
 
 The script prints two loopback links:

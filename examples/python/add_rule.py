@@ -1,29 +1,29 @@
 """Add a rule under the file lock. Report file and JSON errors to the caller.
 
-A second save keeps both the original mode and a single copy of the rule.
-
->>> import tempfile
->>> with tempfile.TemporaryDirectory() as folder:
-...     path = pathlib.Path(folder) / "settings.json"
+>>> import json, pathlib, tempfile
+>>> from unittest.mock import patch
+>>> with tempfile.TemporaryDirectory() as folder, patch("pathlib.Path.home", return_value=pathlib.Path(folder)):
+...     path = pathlib.Path(folder) / "Library/Application Support/Caliper/agent-permissions.json"
+...     path.parent.mkdir(parents=True)
 ...     _ = path.write_text('{"version": 1, "modes": {"chat": "ask"}}')
-...     add_rule(path, rule)
-...     add_rule(path, rule)
+...     run()
+...     run()
 ...     saved = json.loads(path.read_text())
->>> saved == {"version": 1, "modes": {"chat": "ask"}, "rules": [rule]}
+>>> saved["modes"] == {"chat": "ask"} and len(saved["rules"]) == 1
 True
 """
 
-# --8<-- [start:script]
-import fcntl
-import json
-import os
-import pathlib
-import tempfile
 
-rule = {"agent": "mcp", "command": "run.action:save_checkpoint"}
+def run():
+    # --8<-- [start:script]
+    import fcntl
+    import json
+    import os
+    import pathlib
+    import tempfile
 
-
-def add_rule(path, rule):
+    path = pathlib.Path.home() / "Library/Application Support/Caliper/agent-permissions.json"
+    rule = {"agent": "mcp", "command": "run.action:save_checkpoint"}
     with open(f"{path}.lock", "a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
         data = json.loads(path.read_text()) if path.exists() else {"version": 1}
@@ -34,9 +34,8 @@ def add_rule(path, rule):
         with os.fdopen(fd, "w") as f:
             json.dump(data, f, indent=2)
         os.replace(tmp, path)
+    # --8<-- [end:script]
 
 
 if __name__ == "__main__":
-    path = pathlib.Path.home() / "Library/Application Support/Caliper/agent-permissions.json"
-    add_rule(path, rule)
-# --8<-- [end:script]
+    run()

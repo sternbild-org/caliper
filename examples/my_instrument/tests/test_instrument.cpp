@@ -1,6 +1,7 @@
 // This test owns one fixture host and drives the library on the test thread.
 // Check the exported descriptor and the log that the host receives.
 #define DOCTEST_CONFIG_IMPLEMENT_WITH_MAIN
+// --8<-- [start:example]
 #include <doctest/doctest.h>
 #include <caliper/fixture_host.h>
 #include <string>
@@ -30,3 +31,4 @@ TEST_CASE("the example instrument logs its greeting at initialization") {
     }
     d->api.destroy(self);
 }
+// --8<-- [end:example]

@@ -13,8 +13,10 @@ def test_hub_producer_sends_the_diagonal_and_reciprocal_loss():
     script = Path(__file__).resolve().parents[3] / "examples/python/hub_streaming.py"
     run = runpy.run_path(str(script))["run"]
     with patch.multiple(caliper, autospec=True, connect=DEFAULT, step=DEFAULT, series=DEFAULT,
-                        show=DEFAULT, close=DEFAULT) as sender:
-        connection = run([0, 3])
+                        show=DEFAULT, close=DEFAULT) as sender, patch.dict(
+        run.__globals__, range=lambda count: [0, 3]
+    ), patch("time.sleep"):
+        connection = run()
 
     sender["connect"].assert_called_once_with()
     assert connection is sender["connect"].return_value

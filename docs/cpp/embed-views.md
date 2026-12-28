@@ -11,7 +11,7 @@ kind: procedure
 Include `<caliper/embed.hpp>`, create a `caliper::embed::Core`, and attach an offscreen canvas. Push a tensor view, then call `render_png()` to pump settle frames and write a PNG file:
 
 ```cpp
---8<-- "examples/offscreen_png/main.cpp"
+--8<-- "examples/offscreen_png/main.cpp:example"
 ```
 
 Use `core.read_pixels()` when you want an in-memory `caliper::embed::RgbaImage` instead of a file. Use `core.view_readback("ramp")` to copy one tensor view texture without window chrome.

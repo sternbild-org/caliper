@@ -39,7 +39,9 @@ The shared library links `libcaliper` and every internal dependency privately (M
 Copy `examples/offscreen_canvas/` and run CMake in the copy. The project links `main.c` and `version.c` to `caliper::embed`. The package checks `SameMajorVersion` against interface version `2.2.0`. Thus a request for `2.0` accepts any `2.x` library and refuses `3.0`.
 
 ```cmake
---8<-- "examples/offscreen_canvas/CMakeLists.txt"
+--8<-- "examples/offscreen_canvas/CMakeLists.txt:project"
+--8<-- "examples/offscreen_canvas/CMakeLists.txt:package"
+--8<-- "examples/offscreen_canvas/CMakeLists.txt:target"
 ```
 
 If your executable opens a macOS window in Objective-C++, add `OBJCXX` to `project(...)`. Then link the frameworks your own window code uses (`-framework Cocoa`, `-framework QuartzCore`, `-framework Metal`). You do not link any frameworks on behalf of the core, because `libcaliper_embed.dylib` carries its own load commands.

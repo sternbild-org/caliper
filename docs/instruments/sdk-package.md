@@ -37,7 +37,9 @@ The SDK install places the `hello_world` and `mnist` example instrument sources 
 Copy `examples/my_instrument/` with its manifest and `tests/` folder. Its `CMakeLists.txt` finds the package and calls `caliper_add_instrument()`. The test links the library and calls its descriptor with the [fixture host](cpp-sugar.md#fixture-host-tdd-recipe).
 
 ```cmake
---8<-- "examples/my_instrument/CMakeLists.txt"
+--8<-- "examples/my_instrument/CMakeLists.txt:project"
+--8<-- "examples/my_instrument/CMakeLists.txt:package"
+--8<-- "examples/my_instrument/CMakeLists.txt:target"
 ```
 
 Configure the instrument with the prefix on `CMAKE_PREFIX_PATH` ([Hello World](hello-world.md#build)):

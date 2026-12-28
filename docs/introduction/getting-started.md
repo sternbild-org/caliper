@@ -25,7 +25,7 @@ With a native build, install Caliper Py with the `examples` extra in your own vi
 A PyTorch script publishes live views with `caliper.show()` for tensor heatmaps and `caliper.series()` for scalar curves. Save the short script below as `first_run.py`. It selects Apple Silicon MPS, CUDA, or CPU automatically and calls two view functions at each step.
 
 ```python
---8<-- "examples/python/first_run.py"
+--8<-- "examples/python/first_run.py:script"
 ```
 
 With a bundled install, run the script with the managed Python interpreter.
