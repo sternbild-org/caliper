@@ -27,7 +27,7 @@ from caliper import _programs as P
 
 MPS = torch.backends.mps.is_available()
 try:
-    import caliper._producer  # noqa: F401
+    import caliper._producer  # noqa: F401  The MPS cases require the native producer.
     NATIVE = True
 except ImportError:
     NATIVE = False

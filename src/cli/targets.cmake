@@ -13,6 +13,7 @@ add_custom_command(OUTPUT "${_download_cpp}"
 add_library(caliper_cli_setup STATIC
     src/cli/demo_catalog.cpp
     src/cli/demo_requirements.cpp
+    src/cli/demo_folder.cpp
     src/cli/demo_receipt.cpp
     src/cli/demo_checkout.cpp
     src/cli/demo_environment.cpp
@@ -20,6 +21,7 @@ add_library(caliper_cli_setup STATIC
     "${_download_cpp}"
     src/cli/demo_status.cpp
     src/cli/demo_report.cpp
+    src/cli/demo_install.cpp
     src/cli/platform/tools.cpp
     src/cli/cli_setup.cpp
     src/cli/cli_demo.cpp)
@@ -76,6 +78,7 @@ if(BUILD_TESTS)
         tests/commands/test_cli.cpp tests/commands/test_instrument_search.cpp
         src/cli/tests/test_cli_setup.cpp src/cli/tests/test_demo_catalog.cpp
         src/cli/tests/test_demo_requirements.cpp
+        src/cli/tests/test_demo_folder.cpp
         src/cli/tests/test_demo_receipt.cpp
         src/cli/tests/test_demo_checkout.cpp
         src/cli/tests/test_demo_environment.cpp
@@ -95,6 +98,9 @@ if(BUILD_TESTS)
     endif()
     if(UNIX)
         target_sources(caliper_cli_tests PRIVATE
+            # Demo operations require the POSIX tool runner.
+            src/cli/tests/test_demo_install.cpp
+            src/cli/tests/test_cli_demo.cpp
             src/cli/tests/platform/test_cli_posix.cpp
             src/cli/tests/platform/test_demo_posix.cpp
             src/cli/tests/platform/test_setup_posix.cpp

@@ -104,6 +104,7 @@ struct PeerInfo {
     bool control = false;
     bool upstream = false;
     bool audio = false;
+    bool attached = false;
 };
 
 struct SessionImpl : public std::enable_shared_from_this<SessionImpl> {
@@ -323,7 +324,6 @@ private:
     std::string token_;                  // of a connection that watches the run
     std::string control_token_;          // of a connection that can also control it
     bool allow_control_ = true;
-    bool programs_enabled_ = true;
     bool interventions_enabled_ = false;
     std::optional<bool> audio_override_;
     size_t series_retain_ = kSeriesNetworkRetain;
