@@ -1,3 +1,4 @@
+// The time functions convert a clock value to UTC or local time in a separate buffer for each call.
 #include "core/platform/file_time.h"
 
 namespace caliper::platform {
