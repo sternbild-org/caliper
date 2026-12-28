@@ -1,3 +1,4 @@
+// The host service registry supplies the service tables that instruments request by ID.
 #pragma once
 #include <cstdint>
 #include <set>
