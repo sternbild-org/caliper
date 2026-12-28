@@ -146,14 +146,17 @@ def browser_suites(steps):
         for line in script.splitlines():
             if "npm run test:browser " not in line and "npx playwright test " not in line:
                 continue
-            command = line.split("|")[0]
-            if "npm run test:browser " in command:
-                flags, args = command.split("npm run test:browser ", 1)[1].split(" -- ", 1)
+            if "npm run test:browser " in line:
+                flags, args = line.split("npm run test:browser ", 1)[1].split(" -- ", 1)
                 packages = list(roots) if flags == "--workspaces" else [flags.removeprefix("--workspace ")]
             else:
                 packages = ["web"]
-                args = command.split("npx playwright test ", 1)[1]
-            selection = [arg for arg in shlex.split(args) if not arg.startswith(("--reporter=", "--output=", "--trace="))]
+                args = line.split("npx playwright test ", 1)[1]
+            # A quoted Playwright pattern can contain alternatives before the pipe to tee.
+            tokens = shlex.split(args)
+            if "|" in tokens:
+                tokens = tokens[:tokens.index("|")]
+            selection = [arg for arg in tokens if not arg.startswith(("--reporter=", "--output=", "--trace="))]
             for workspace in packages:
                 collect(workspace, selection, [job])
 
