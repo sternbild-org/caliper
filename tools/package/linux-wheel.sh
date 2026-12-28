@@ -59,7 +59,9 @@ print(caliper._live.__file__, caliper._netio.__file__, caliper._producer.__file_
 python -I -m pip install --only-binary=:all: --index-url https://download.pytorch.org/whl/cpu "$1[examples]"
 python -I -m pip check
 # One optimizer step exercises forward, backward and evaluation on real data.
-python -I -m caliper.examples.mnist --mode none --device cpu --steps 1
+# Keep the session output in the container. Only the training result belongs in CI.
+python -I -m caliper.examples.mnist --mode none --device cpu --steps 1 > /tmp/mnist.log
+grep '^done ' /tmp/mnist.log
 TEST
 
 mv "$stage"/wheels/caliper-*.whl "$out/"
