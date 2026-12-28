@@ -80,6 +80,9 @@ jobs:
           torch-version: ${{ env.ACCEPTANCE_TORCH_VERSION }}
       - &agent-python
         uses: ./.github/actions/agent-python
+      # The default Mac build includes the bundle and its expanded help pages.
+      - &docs-python
+        uses: ./.github/actions/pip-cache
       # The source WGSL build uses the Cargo graph in the release build folder.
       - &release-cargo
         id: cargo
@@ -517,9 +520,7 @@ jobs:
       - if: needs.scope.result != 'success'
         run: exit 1
       - uses: actions/checkout@v7
-      - uses: actions/setup-python@v7
-        with:
-          python-version: '3.12'  # The generators of the build run with the version of macos-release.
+      - *docs-python
       - uses: ./.github/actions/native-sources
         with:
           mode: restore
@@ -582,6 +583,7 @@ jobs:
       - *release-objects
       - *acceptance-python
       - *agent-python
+      - *docs-python
       - *release-cargo
       - *release-configure
       - *release-build
