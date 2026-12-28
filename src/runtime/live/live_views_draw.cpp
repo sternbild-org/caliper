@@ -1183,21 +1183,21 @@ namespace {
 void decimate_series(View& v, size_t buckets) {
     v.xs.clear();
     v.ys.clear();
-    const size_t n = v.values.size();
+    const size_t n = v.numeric.samples().size();
     const size_t per = (n + buckets - 1) / buckets;
     for (size_t b0 = 0; b0 < n; b0 += per) {
         const size_t b1 = std::min(n, b0 + per);
         size_t imin = b0, imax = b0;
         for (size_t i = b0; i < b1; ++i) {
-            if (v.values[i] < v.values[imin]) imin = i;
-            if (v.values[i] > v.values[imax]) imax = i;
+            if (v.numeric.samples()[i] < v.numeric.samples()[imin]) imin = i;
+            if (v.numeric.samples()[i] > v.numeric.samples()[imax]) imax = i;
         }
         const size_t a = std::min(imin, imax), b = std::max(imin, imax);
-        v.xs.push_back((double)(v.first + a));
-        v.ys.push_back(v.values[a]);
+        v.xs.push_back((double)(v.numeric.start() + a));
+        v.ys.push_back(v.numeric.samples()[a]);
         if (b != a) {
-            v.xs.push_back((double)(v.first + b));
-            v.ys.push_back(v.values[b]);
+            v.xs.push_back((double)(v.numeric.start() + b));
+            v.ys.push_back(v.numeric.samples()[b]);
         }
     }
 }
@@ -1283,7 +1283,7 @@ void setup_zoom(View& v) {
         ImPlot::SetupAxesLimits(v.zoom_lim[0], v.zoom_lim[1], v.zoom_lim[2], v.zoom_lim[3], ImPlotCond_Always);
     } else if (v.log_fit_now) {
         double lo = INFINITY, hi = -INFINITY;
-        for (float x : v.values)
+        for (float x : v.numeric.samples())
             if (std::isfinite(x) && x > 0.0f) { lo = std::min(lo, (double)x); hi = std::max(hi, (double)x); }
         if (!(hi >= lo)) { lo = 0.1; hi = 10.0; }
         const double l = std::log10(lo), h = std::log10(hi), pad = std::max(0.05, (h - l) * 0.05);
@@ -1346,23 +1346,23 @@ void plot_geometry(View& v) {
 std::string step_detail(const View& v, int64_t step) {
     Detail d;
     d.integer("step", step);
-    const int64_t i = step - (int64_t)v.first;
-    if (i >= 0 && (size_t)i < v.values.size() && std::isfinite(v.values[(size_t)i])) d.num("value", v.values[(size_t)i]);
+    const int64_t i = step - (int64_t)v.numeric.start();
+    if (i >= 0 && (size_t)i < v.numeric.samples().size() && std::isfinite(v.numeric.samples()[(size_t)i])) d.num("value", v.numeric.samples()[(size_t)i]);
     return d.str();
 }
 
 void draw_series(CaliperCore* core, CaliperLiveViewsState* S, View& v) {
     const bool open = begin_window(core, v, ImVec2(360.0f, 200.0f));
     if (!open) { ImGui::End(); return; }
-    const size_t n = v.values.size();
+    const size_t n = v.numeric.samples().size();
     draw_header(core, S, v, kToolPause | kToolLog | kToolFollow);
     under_header(core, S, v);
     {
         char tel[160], line[260];
         telemetry(tel, sizeof tel, S, v);
         if (n)
-            std::snprintf(line, sizeof line, "series n=%zu  latest %.6g @ step %llu  %s", n, v.values.back(),
-                          (unsigned long long)(v.first + n - 1), tel);
+            std::snprintf(line, sizeof line, "series n=%zu  latest %.6g @ step %llu  %s", n, v.numeric.samples().back(),
+                          (unsigned long long)(v.numeric.start() + n - 1), tel);
         else
             std::snprintf(line, sizeof line, "series (no values yet)  %s", tel);
         debug_line(core, line);
@@ -1378,12 +1378,12 @@ void draw_series(CaliperCore* core, CaliperLiveViewsState* S, View& v) {
         if (v.log_y) ImPlot::SetupAxisScale(ImAxis_Y1, ImPlotScale_Log10);
         setup_zoom(v);
         // The retained steps [lo, hi), as the browser view bounds a selection.
-        const int64_t lo = (int64_t)v.first, hi = (int64_t)(v.first + n);
+        const int64_t lo = (int64_t)v.numeric.start(), hi = (int64_t)(v.numeric.start() + n);
         if (n) {
             ImPlotSpec line;
             if (S->look.plot) line.LineColor = ImGui::ColorConvertU32ToFloat4(S->look.plot);
             if (n <= kSeriesRawMax) {
-                ImPlot::PlotLine("##line", v.values.data(), (int)n, 1.0, (double)v.first, line);
+                ImPlot::PlotLine("##line", v.numeric.samples().data(), (int)n, 1.0, (double)v.numeric.start(), line);
             } else {
                 if (v.draw_dirty) decimate_series(v, 2048);
                 ImPlot::PlotLine("##line", v.xs.data(), v.ys.data(), (int)v.xs.size(), line);
@@ -1391,18 +1391,18 @@ void draw_series(CaliperCore* core, CaliperLiveViewsState* S, View& v) {
             v.draw_dirty = false;
             if (ImPlot::IsPlotHovered() && !(ev && g.down)) {
                 const ImPlotPoint mp = ImPlot::GetPlotMousePos();
-                const double rel = std::round(mp.x - (double)v.first);
+                const double rel = std::round(mp.x - (double)v.numeric.start());
                 const size_t i = (size_t)std::clamp(rel, 0.0, (double)(n - 1));
-                const double x = (double)(v.first + i), y = v.values[i];
+                const double x = (double)(v.numeric.start() + i), y = v.numeric.samples()[i];
                 ImPlotSpec spec;
                 spec.Marker = ImPlotMarker_Circle;
                 spec.MarkerSize = 4.0f;
                 ImPlot::PlotScatter("##hover", &x, &y, 1, spec);
-                ImGui::SetTooltip("step %llu\nvalue %.6g", (unsigned long long)(v.first + i),
-                                  (double)v.values[i]);
-                v.hover_item = (int64_t)(v.first + i);
+                ImGui::SetTooltip("step %llu\nvalue %.6g", (unsigned long long)(v.numeric.start() + i),
+                                  (double)v.numeric.samples()[i]);
+                v.hover_item = (int64_t)(v.numeric.start() + i);
                 if (ev) {
-                    const int64_t step = (int64_t)(v.first + i);
+                    const int64_t step = (int64_t)(v.numeric.start() + i);
                     emit_hover(S, v, step, [&] { return step_detail(v, step); });
                 }
             } else {
@@ -1445,7 +1445,7 @@ void draw_series(CaliperCore* core, CaliperLiveViewsState* S, View& v) {
                 std::vector<double> mx, my;
                 for (int64_t step : v.link_items) {
                     if (step < lo || step >= hi) continue;
-                    const float y = v.values[(size_t)(step - lo)];
+                    const float y = v.numeric.samples()[(size_t)(step - lo)];
                     if (!std::isfinite(y)) continue;
                     mx.push_back((double)step);
                     my.push_back(y);
@@ -1472,21 +1472,21 @@ void draw_series(CaliperCore* core, CaliperLiveViewsState* S, View& v) {
 
 // ---- histogram -------------------------------------------------------------
 std::string bin_detail(const View& v, int64_t b) {
-    const double lo = v.lo, w = ((double)v.hi - lo) / (double)std::max<size_t>(1, v.values.size());
+    const double lo = v.numeric.low(), w = ((double)v.numeric.high() - lo) / (double)std::max<size_t>(1, v.numeric.samples().size());
     return Detail().integer("bin", b).num("lo", lo + (double)b * w).num("hi", lo + (double)(b + 1) * w)
-        .num("count", (double)v.values[(size_t)b]).str();
+        .num("count", (double)v.numeric.samples()[(size_t)b]).str();
 }
 
 void draw_histogram(CaliperCore* core, CaliperLiveViewsState* S, View& v) {
     const bool open = begin_window(core, v, ImVec2(360.0f, 200.0f));
     if (!open) { ImGui::End(); return; }
-    const size_t B = v.values.size();
+    const size_t B = v.numeric.samples().size();
     draw_header(core, S, v, kToolPause | kToolLog);
     under_header(core, S, v);
     {
         char tel[160], line[220];
         telemetry(tel, sizeof tel, S, v);
-        std::snprintf(line, sizeof line, "histogram bins=%zu [%.4g, %.4g]  %s", B, v.lo, v.hi, tel);
+        std::snprintf(line, sizeof line, "histogram bins=%zu [%.4g, %.4g]  %s", B, v.numeric.low(), v.numeric.high(), tel);
         debug_line(core, line);
     }
     const bool ev = true;   // gestures everywhere; events only through a sink
@@ -1499,14 +1499,14 @@ void draw_histogram(CaliperCore* core, CaliperLiveViewsState* S, View& v) {
         ImPlot::SetupAxes(nullptr, "count", xf, yf);
         if (v.log_y) ImPlot::SetupAxisScale(ImAxis_Y1, ImPlotScale_Log10);
         setup_zoom(v);
-        const double w = B ? ((double)v.hi - (double)v.lo) / (double)B : 1.0;
+        const double w = B ? ((double)v.numeric.high() - (double)v.numeric.low()) / (double)B : 1.0;
         if (B) {
             if (v.draw_dirty || v.xs.size() != B) {
                 v.xs.resize(B);
                 v.ys.resize(B);
                 for (size_t i = 0; i < B; ++i) {
-                    v.xs[i] = (double)v.lo + ((double)i + 0.5) * w;
-                    v.ys[i] = v.values[i];
+                    v.xs[i] = (double)v.numeric.low() + ((double)i + 0.5) * w;
+                    v.ys[i] = v.numeric.samples()[i];
                 }
                 v.draw_dirty = false;
             }
@@ -1516,13 +1516,13 @@ void draw_histogram(CaliperCore* core, CaliperLiveViewsState* S, View& v) {
             bool over = false;
             if (ImPlot::IsPlotHovered() && !(ev && g.down)) {
                 const ImPlotPoint mp = ImPlot::GetPlotMousePos();
-                const double fi = std::floor((mp.x - (double)v.lo) / w);
+                const double fi = std::floor((mp.x - (double)v.numeric.low()) / w);
                 if (fi >= 0.0 && fi < (double)B) {
                     const size_t i = (size_t)fi;
                     over = true;
                     v.hover_item = (int64_t)i;
-                    ImGui::SetTooltip("[%.6g, %.6g)\ncount %.6g", (double)v.lo + (double)i * w,
-                                      (double)v.lo + (double)(i + 1) * w, (double)v.values[i]);
+                    ImGui::SetTooltip("[%.6g, %.6g)\ncount %.6g", (double)v.numeric.low() + (double)i * w,
+                                      (double)v.numeric.low() + (double)(i + 1) * w, (double)v.numeric.samples()[i]);
                     if (ev) emit_hover(S, v, (int64_t)i, [&] { return bin_detail(v, (int64_t)i); });
                 }
             }
@@ -1534,12 +1534,12 @@ void draw_histogram(CaliperCore* core, CaliperLiveViewsState* S, View& v) {
             if (plot_gesture(S, v, mx)) {
                 const bool had = v.sel_s1 > v.sel_s0;
                 if (g.selecting && g.moved) {
-                    const int64_t b0 = std::max<int64_t>(0, (int64_t)std::floor((std::min(g.d0x, g.d1x) - v.lo) / w));
-                    const int64_t b1 = std::min<int64_t>((int64_t)B, (int64_t)std::ceil((std::max(g.d0x, g.d1x) - v.lo) / w));
+                    const int64_t b0 = std::max<int64_t>(0, (int64_t)std::floor((std::min(g.d0x, g.d1x) - v.numeric.low()) / w));
+                    const int64_t b1 = std::min<int64_t>((int64_t)B, (int64_t)std::ceil((std::max(g.d0x, g.d1x) - v.numeric.low()) / w));
                     if (b1 > b0) {
                         v.sel_s0 = b0;
                         v.sel_s1 = b1;
-                        emit(S, v, "select", Detail().pair("range", v.lo + (double)b0 * w, v.lo + (double)b1 * w).str());
+                        emit(S, v, "select", Detail().pair("range", v.numeric.low() + (double)b0 * w, v.numeric.low() + (double)b1 * w).str());
                     } else if (had) {
                         v.sel_s0 = v.sel_s1 = 0;
                         emit(S, v, "select", "{}");
@@ -1549,14 +1549,14 @@ void draw_histogram(CaliperCore* core, CaliperLiveViewsState* S, View& v) {
                         v.sel_s0 = v.sel_s1 = 0;
                         emit(S, v, "select", "{}");
                     }
-                    const double fi = std::floor((mx - (double)v.lo) / w);
+                    const double fi = std::floor((mx - (double)v.numeric.low()) / w);
                     if (fi >= 0.0 && fi < (double)B) emit(S, v, "pick", bin_detail(v, (int64_t)fi));
                 }
                 v.gesture.end_selection();
             }
             if (v.sel_s1 > v.sel_s0) {
                 if (v.sel_s1 > (int64_t)B) v.sel_s0 = v.sel_s1 = 0;   // fewer bins now
-                else plot_band(v.lo + (double)v.sel_s0 * w, v.lo + (double)v.sel_s1 * w, true);
+                else plot_band(v.numeric.low() + (double)v.sel_s0 * w, v.numeric.low() + (double)v.sel_s1 * w, true);
             }
             if (g.down && g.selecting && g.moved) plot_band(g.d0x, g.d1x, false);
         }
@@ -2012,18 +2012,18 @@ std::string info_text(const CaliperCore* core, const View& v) {
             return b;
         }
         case CALIPER_LIVE_KIND_SERIES:
-            if (v.values.empty()) return {};
-            std::snprintf(b, sizeof b, "%llu steps  last %s", (unsigned long long)(v.first + v.values.size()),
-                          fmt4(v.values.back()).c_str());
+            if (v.numeric.samples().empty()) return {};
+            std::snprintf(b, sizeof b, "%llu steps  last %s", (unsigned long long)(v.numeric.start() + v.numeric.samples().size()),
+                          fmt4(v.numeric.samples().back()).c_str());
             return b;
         case kKindScene:
             if (const SceneView* sv = scene_view(v)) return sv->info();
             return {};
         case CALIPER_LIVE_KIND_HISTOGRAM: {
             double total = 0.0;
-            for (float c : v.values) total += c;
-            std::snprintf(b, sizeof b, "%zu bins  %s %s %s  n %s", v.values.size(), fmt4(v.lo).c_str(), kEllipsis,
-                          fmt4(v.hi).c_str(), fmt4(total).c_str());
+            for (float c : v.numeric.samples()) total += c;
+            std::snprintf(b, sizeof b, "%zu bins  %s %s %s  n %s", v.numeric.samples().size(), fmt4(v.numeric.low()).c_str(), kEllipsis,
+                          fmt4(v.numeric.high()).c_str(), fmt4(total).c_str());
             return b;
         }
         default:

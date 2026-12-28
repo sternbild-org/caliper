@@ -218,10 +218,10 @@ LiveCatalog::ViewFrame frame_shape_of(CaliperCore* core, const caliper_live_view
         case CALIPER_LIVE_KIND_HISTOGRAM: {
             f.has_payload = true;
             f.dtype = DType::f32;
-            f.shape = {static_cast<std::int64_t>(v.values.size())};
-            f.data = reinterpret_cast<const std::uint8_t*>(v.values.data());
-            f.payload_bytes = v.values.size() * 4u;
-            if (v.kind == CALIPER_LIVE_KIND_SERIES) f.series_total = v.first + v.values.size();
+            f.shape = {static_cast<std::int64_t>(v.numeric.samples().size())};
+            f.data = reinterpret_cast<const std::uint8_t*>(v.numeric.samples().data());
+            f.payload_bytes = v.numeric.samples().size() * 4u;
+            if (v.kind == CALIPER_LIVE_KIND_SERIES) f.series_total = v.numeric.start() + v.numeric.samples().size();
             return f;
         }
         case CALIPER_LIVE_KIND_AUDIO: {

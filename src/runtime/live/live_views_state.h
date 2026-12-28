@@ -21,6 +21,7 @@
 #include "runtime/live/live_auto_range.h"
 #include "runtime/live/live_points_box.h"
 #include "runtime/live/live_panel_gesture.h"
+#include "runtime/live/live_value_payload.h"
 #include "runtime/live/live_points_payload.h"
 #include "runtime/live/live_texture_payload.h"
 #include "runtime/scene/camera_defaults.h"   // the 3-D views' default camera
@@ -153,9 +154,7 @@ struct View {
     std::shared_ptr<SceneHolder> scene;
 
     // SERIES / HISTOGRAM.
-    std::vector<float>  values;
-    uint64_t            first = 0;            // series: global index of values[0]
-    float               lo = 0.0f, hi = 1.0f; // histogram range
+    ValuePayload        numeric;
     std::vector<double> xs, ys;               // draw cache (series decimation / bar centres)
     bool                draw_dirty = true;
 
@@ -268,6 +267,7 @@ namespace caliper_live_views {
 View& store_panel(CaliperCore* core, std::unique_ptr<View> panel);
 
 // live_views.cpp
+const char* kind_name(int32_t kind);
 View* find(CaliperCore* core, const char* name);
 // The host's event sink (empty: no selections, no events). Creates the state.
 void set_event_sink(CaliperCore* core, EventSink sink);

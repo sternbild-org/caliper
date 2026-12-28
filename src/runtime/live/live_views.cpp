@@ -50,12 +50,6 @@ using caliper_embed_views::TensorView;
 using caliper_host::HostRenderer;
 
 namespace caliper_live_views {
-namespace {
-
-constexpr uint32_t kKnownFlags = CALIPER_LIVE_APPLY_RAW | CALIPER_LIVE_APPLY_AUTO_VMIN |
-                                 CALIPER_LIVE_APPLY_AUTO_VMAX | CALIPER_LIVE_APPLY_WAIT_GPU |
-                                 CALIPER_LIVE_APPLY_STAMP_RELATIVE | CALIPER_LIVE_APPLY_HAS_STEP;
-constexpr int64_t kMaxTexDim = 16384;
 
 const char* kind_name(int32_t k) {
     switch (k) {
@@ -69,6 +63,13 @@ const char* kind_name(int32_t k) {
         default:                          return "?";
     }
 }
+
+namespace {
+
+constexpr uint32_t kKnownFlags = CALIPER_LIVE_APPLY_RAW | CALIPER_LIVE_APPLY_AUTO_VMIN |
+                                 CALIPER_LIVE_APPLY_AUTO_VMAX | CALIPER_LIVE_APPLY_WAIT_GPU |
+                                 CALIPER_LIVE_APPLY_STAMP_RELATIVE | CALIPER_LIVE_APPLY_HAS_STEP;
+constexpr int64_t kMaxTexDim = 16384;
 
 bool texture_kind(int32_t k) {
     return k == CALIPER_LIVE_KIND_HEATMAP || k == CALIPER_LIVE_KIND_IMAGE;
@@ -123,7 +124,7 @@ void release_typed(CaliperCore* core, View& v) {
     v.buffers.release(v);
     v.tex_w = v.tex_h = 0;
     v.texture.remove(core, v.name);
-    v.values.clear();
+    v.numeric.clear();
     v.xs.clear();
     v.ys.clear();
 }
@@ -136,62 +137,6 @@ void erase_view(CaliperCore* core, CaliperLiveViewsState* S, View* v) {
 }
 
 // ---- per-kind apply ------------------------------------------------------
-// CPU pointer to `bytes` of a SERIES/HISTOGRAM payload, or NULL with *why.
-const uint8_t* cpu_view(const CaliperTensor& t, uint64_t off, uint64_t bytes,
-                        int32_t kind, std::string* why) {
-    auto view = caliper::device::wrap(t, off, bytes, *why);
-    if (!view) return nullptr;
-    if (!view->host_pointer) {
-        *why = std::string(kind_name(kind)) + " needs a CPU-visible payload in shared storage";
-        return nullptr;
-    }
-    return static_cast<const uint8_t*>(view->host_pointer);
-}
-
-bool apply_series(View& v, const CaliperLiveSnapshot& s, std::string* why) {
-    const CaliperTensor& d = *s.data;
-    const uint64_t M = (uint64_t)d.shape[0];
-    const uint8_t* base = cpu_view(d, s.data_offset, M * 4u, s.kind, why);
-    if (!base) return false;
-    const float* ring = (const float*)base;
-    const uint64_t total = s.series_total;
-    const uint64_t count = std::min(total, M);
-    const uint64_t first = total - count;
-    v.values.resize((size_t)count);
-    for (uint64_t j = 0; j < count; ++j) v.values[(size_t)j] = ring[(first + j) % M];
-    v.first = first;
-    v.count = (int64_t)count;
-    v.path = "cpu-read";
-    v.imported = false;
-    v.draw_dirty = true;
-    return true;
-}
-
-bool apply_histogram(View& v, const CaliperLiveSnapshot& s, std::string* why) {
-    const CaliperTensor& d = *s.data;
-    const uint64_t B = (uint64_t)d.shape[0];
-    const uint8_t* base = cpu_view(d, s.data_offset, B * 4u, s.kind, why);
-    if (!base) return false;
-    const float* bins = (const float*)base;
-    v.values.assign(bins, bins + B);
-    // Range: stats[0..1] (lo, hi). Missing or non-finite: bin indices [0, B).
-    float lo = 0.0f, hi = (float)B;
-    if (s.stats && s.stats_count >= 2 && std::isfinite(s.stats[0]) &&
-        std::isfinite(s.stats[1])) {
-        lo = s.stats[0];
-        hi = s.stats[1];
-        if (hi < lo) std::swap(lo, hi);
-        if (hi == lo) { lo -= 0.5f; hi += 0.5f; }
-    }
-    v.lo = lo;
-    v.hi = hi;
-    v.count = (int64_t)B;
-    v.path = "cpu-read";
-    v.imported = false;
-    v.draw_dirty = true;
-    return true;
-}
-
 // ---- validation ------------------------------------------------------------
 // Every gate that does not need GPU state, with a specific reason.
 bool validate(CaliperCore* core, const CaliperLiveSnapshot& s, std::string* why) {
@@ -211,7 +156,7 @@ bool validate(CaliperCore* core, const CaliperLiveSnapshot& s, std::string* why)
     if (s.stats_count > 0 && !s.stats) return no("stats is NULL but stats_count > 0");
     if (!s.data) return no("null data tensor");
     const CaliperTensor& d = *s.data;
-    const char* kn = kind_name(s.kind);
+    const char* kn = caliper_live_views::kind_name(s.kind);
     if (d.ndim < 1 || d.ndim > 8) return no("data ndim must be 1..8; got " + std::to_string(d.ndim));
     const bool imported = d.device != CALIPER_DEV_CPU;
     auto* adapter = caliper::device::find(d.device);
@@ -636,12 +581,17 @@ int caliper_live_views::apply(CaliperCore* core, const CaliperLiveSnapshot* snap
         case CALIPER_LIVE_KIND_HEATMAP:
         case CALIPER_LIVE_KIND_IMAGE:     ok = target->texture.apply(core, *target, s, &why); break;
         case CALIPER_LIVE_KIND_POINTS:    ok = target->buffers.apply(core, *target, s, source, &why); break;
-        case CALIPER_LIVE_KIND_SERIES:    ok = apply_series(*target, s, &why); break;
-        case CALIPER_LIVE_KIND_HISTOGRAM: ok = apply_histogram(*target, s, &why); break;
+        case CALIPER_LIVE_KIND_SERIES:    ok = target->numeric.apply_series(s, &why); break;
+        case CALIPER_LIVE_KIND_HISTOGRAM: ok = target->numeric.apply_histogram(s, &why); break;
     }
     // Series and histogram values are copied into the view at apply (path "cpu-read").
-    if (ok && (s.kind == CALIPER_LIVE_KIND_SERIES || s.kind == CALIPER_LIVE_KIND_HISTOGRAM))
-        caliper_stats::note_copy(core, name, (uint64_t)target->values.size() * sizeof(float));
+    if (ok && (s.kind == CALIPER_LIVE_KIND_SERIES || s.kind == CALIPER_LIVE_KIND_HISTOGRAM)) {
+        target->count = (int64_t)target->numeric.samples().size();
+        target->path = "cpu-read";
+        target->imported = false;
+        target->draw_dirty = true;
+        caliper_stats::note_copy(core, name, (uint64_t)target->numeric.samples().size() * sizeof(float));
+    }
     if (!ok) {
         if (fresh) {
             // Don't let the fresh record's release remove a v1.2 view the old
@@ -774,7 +724,7 @@ extern "C" int caliper_core_live_view_readback(CaliperCore* core, const char* na
     if (v->kind != CALIPER_LIVE_KIND_POINTS) {
         const std::string why = v->kind == kKindAudio
             ? "an audio view has no texture"
-            : std::string("a ") + kind_name(v->kind) + " view has no texture; use caliper_core_live_view_values";
+            : std::string("a ") + caliper_live_views::kind_name(v->kind) + " view has no texture; use caliper_core_live_view_values";
         core->fail(std::string("live_view_readback('") + name + "'): " + why);
         return 0;
     }
@@ -813,12 +763,12 @@ extern "C" int caliper_core_live_view_values(CaliperCore* core, const char* name
         return 0;
     }
     if (v->kind != CALIPER_LIVE_KIND_SERIES && v->kind != CALIPER_LIVE_KIND_HISTOGRAM) {
-        core->fail(std::string("live_view_values('") + name + "'): a " + kind_name(v->kind) +
+        core->fail(std::string("live_view_values('") + name + "'): a " + caliper_live_views::kind_name(v->kind) +
                    " view holds no values (series and histogram only)");
         return 0;
     }
-    const size_t n = v->values.size();
-    if (out && cap) std::memcpy(out, v->values.data(), std::min(cap, n) * sizeof(float));
+    const size_t n = v->numeric.samples().size();
+    if (out && cap) std::memcpy(out, v->numeric.samples().data(), std::min(cap, n) * sizeof(float));
     if (count) *count = n;
     return 1;
 }
