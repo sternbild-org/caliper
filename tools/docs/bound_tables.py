@@ -98,7 +98,8 @@ def render(table: Table) -> str:
 
 def compare(body: str, table: Table, generated: bool, parser: TableProcessor | None):
     """Compare by header and source row. Only the author can supply extra prose."""
-    if generated and body == render(table):
+    # Git can check out CRLF, but the table renderer always emits LF.
+    if generated and body.replace("\r\n", "\n") == render(table):
         return
     if parser is None:
         raise ValueError("generated Markdown differs, run with --write")
