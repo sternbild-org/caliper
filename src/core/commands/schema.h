@@ -30,6 +30,8 @@
 
 namespace caliper_builder {
 
+inline constexpr char kUnknownProperty[] = " has no property named ";
+
 struct CommandSchemaLimits {
     static constexpr std::size_t max_value_depth = 64;
     static constexpr std::size_t max_value_nodes = std::size_t(1) << 20;

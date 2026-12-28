@@ -265,7 +265,7 @@ Error validate_node(const json& s, const json& v, const std::string& where, std:
                 if (Error err = validate_node((*props)[item.key()], item.value(), at, depth + 1)) return err;
             } else if (extra) {
                 if (extra->is_boolean() && !extra->get<bool>())
-                    return bad_value(where + " has no property named " + short_dump(json(item.key())) + ".", at);
+                    return bad_value(where + kUnknownProperty + short_dump(json(item.key())) + ".", at);
                 if (Error err = validate_node(*extra, item.value(), at, depth + 1)) return err;
             }
         }

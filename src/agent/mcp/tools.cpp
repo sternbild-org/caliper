@@ -685,7 +685,7 @@ Error enrich_invalid_args(std::string_view tool_name, const json& args_schema, E
         }
         if (i + 1 == tokens.size() &&
             ((ap != cur->end() && ap->is_boolean() && !ap->get<bool>()) ||
-             err.message.find(" has no property named ") != std::string::npos)) {
+             err.message.find(kUnknownProperty) != std::string::npos)) {
             unknown_property = true;
             walked_all = false;
             break;
