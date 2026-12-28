@@ -30,6 +30,7 @@ The entry point in `src/app/main.cpp` dispatches Caliper CLI in `src/cli/` and s
 | Folder | CMake Targets | Role |
 |---|---|---|
 | `src/protocol/base/` | `caliper_app_paths`, `caliper_sha256`, `caliper_thread_role` | App paths, hashes and the thread role |
+| `src/protocol/platform/` | `caliper_app_paths`, `caliper_system` | OS implementations of the functions in `base/system_paths.h` and `base/process_info.h`, clocks and memory queries |
 | `src/protocol/net/` | `caliper_wire`, `caliper_sender`, `caliper_net` | Caliper Net codecs, WebSocket client and hub |
 | `src/compute/device/` | `caliper_device` | Device registry, external memory and `host`, `metal` and `cuda` adapters |
 | `src/compute/gfx/` | `caliper_gfx`, `caliper_view_layer` | Graphics interface and backend implementations |
@@ -94,7 +95,11 @@ In `src/app/builder/`, `builder_port.h` defines how the pane reads the document 
 
 `builder_items.cpp` records the item rectangles for the page bar, pane and graph. Each draw pass clears its own items.
 
+`builder_inputs.cpp` keeps the command origin, history and last error. It returns each reply with its edit plan in submission order.
+
 `builder_selection.cpp` tracks the selected row, column and focus. It maps proposed names to blueprint sources after an edit.
+
+`builder_piece_list.cpp` requests a workspace scan and discards replies for older files. The result revision changes only when the rows change.
 
 `builder_pane_pieces.cpp` submits piece commands and reports a source or a workspace change to the dialog.
 
@@ -124,17 +129,21 @@ In `src/app/builder/`, `builder_port.h` defines how the pane reads the document 
 
 `builder_graph_view.cpp` owns the node editor and shares one live snapshot between the mode bar and graph.
 
+`builder_page_bar.cpp` draws the full or compact page bar. It reports each action to the pane and supplies the refusal item for the status bar.
+
 `builder_palette.cpp` draws the source and primitive lists and reports choices, presses and prompt requests to the pane.
 
 `builder_inspector.cpp` draws panel, source and blueprint properties. It owns the hooks for inline prompts and sends property edits through the pane.
 
 `builder_text_strip.cpp` draws the blueprint text and its diagnostics. The pane handles edit gestures and clears the scroll request after the strip uses it.
 
-`builder_pane_draw.cpp` owns the layout rule, chat callback and appearance of each frame. It draws the canvas, columns, text strip and overlays in order.
+`builder_pane_draw.cpp` owns the layout rule, chat callback and appearance of each frame. The view shares the frame with the pane through `builder_pane_internal.h`.
+
+`builder_pane.cpp` reads the published document and routes command replies to the components. It draws the canvas, columns, text strip and overlays in order.
 
 ### Node Editor Module
 
-In `src/app/builder/`, `builder_pane_draw.cpp` draws the pane and supplies input to the node editor. The methods in `builder_graph.cpp` apply edits and live commands.
+In `src/app/builder/`, `builder_pane.cpp` supplies input to the node editor. It applies edit plans from `builder_graph.cpp` and live commands from `builder_graph_live.cpp`.
 
 The node editor (`src/app/builder/node_editor_*.cpp`) shows the open blueprint as a graph in Build mode. It reads `OpenBlueprint` from the session and sends every change through `BuilderPort`. It never reads the internals of `src/runtime/blueprint_runtime/`, `ui_imgui.cpp` or `blueprint_page.cpp`. Its only live hook is the read-only `BuilderPort::live_snapshot()`. [Node Editor](../builder/node-editor.md) describes the feature for users.
 

@@ -9,7 +9,9 @@ import torch
 
 import caliper
 from caliper import _programs as P
+# Pytest supplies ctl and timers to held_state_announcements, which uses Fake and control.
 from test_controls import Fake, control, ctl, timers  # noqa: F401
+# The MPS cases use the run fixture and call _train to advance the model.
 from test_programs import MPS, _train, run  # noqa: F401
 
 try:
