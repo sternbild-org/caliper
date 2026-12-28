@@ -55,14 +55,13 @@ from ._net import _eval_view_error
 
 __all__ = ["ControlsPort", "capabilities"]
 
-_CAPS = frozenset((_wire.CAP_CONTROLS, _wire.CAP_SELECTION, _wire.CAP_PROGRAMS,
-                   _wire.CAP_INTERVENTIONS, _wire.CAP_INTERPRETATION, _wire.CAP_TEXT_PARAMS,
+_CAPS = frozenset((_wire.CAP_CONTROLS, _wire.CAP_SELECTION, _wire.CAP_INTERPRETATION, _wire.CAP_TEXT_PARAMS,
                    _wire.CAP_FINISHED_RUNS, _wire.CAP_SESSION_CONTROL))
 RECHECK_S = 0.002                            # how often a held run state looks again
 
 
 def capabilities(controls: bool) -> list:
-    """The capabilities a producer announces: with controls, also ``programs`` and
+    """The capabilities a producer announces: with controls, also ``programs``, ``resources`` and
     ``interventions`` while a ``caliper.watch(model, optimizer)`` is on."""
     if not controls:
         return [_wire.CAP_EVENTS]
@@ -75,7 +74,7 @@ def capabilities(controls: bool) -> list:
 
 
 def peer_caps(announced) -> frozenset:
-    """The 3.1 capabilities, ``programs`` and ``interventions`` among those a peer announced."""
+    """The capabilities of the controls among those a peer announced."""
     return _CAPS & frozenset(announced or ())
 
 
@@ -401,6 +400,15 @@ class ControlsPort:
         self.programs.on_attach(link)
         if self.allow and not link.may_control:
             self._authorize_panels()
+
+    def on_capabilities(self, link) -> None:
+        """Programs and interventions started or ended on the open ``link``, whose ``caps`` have the change."""
+        if not link.attached:
+            return
+        link._iv_points_rev = None                    # the next CONTROLS has the whole key again
+        link._iv_points_frame = None
+        self.route.ctl._publish()
+        self.programs.on_attach(link)
 
     def annotate(self, entries: list) -> list:
         """VIEWS entries with their item spaces, for a peer with ``selection``."""

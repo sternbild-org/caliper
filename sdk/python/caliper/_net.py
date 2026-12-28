@@ -56,7 +56,7 @@ from http import HTTPStatus
 from typing import TYPE_CHECKING, Any, Callable
 from urllib.parse import parse_qs
 
-from . import _interpret_protocol, _load_log, _wire
+from . import _interpret_protocol, _load_log, _net_programs, _wire
 from ._env_gen import (
     CALIPER_DATA_DIR,
     CALIPER_HIDDEN,
@@ -617,6 +617,8 @@ class Link:
         self._sending_required = False
         self.stats = collections.Counter()
         self.software: dict | None = None
+        self.announced: frozenset = frozenset()  # what the peer announced in HELLO
+        self.told: list = []                     # what this side announced last
 
     # -- queueing -------------------------------------------------------------
     def queue(self, msg) -> None:
@@ -702,11 +704,28 @@ class Link:
             self.control.append(_VIEWS)
         self.wake.set()
 
-    def start(self, capabilities: list) -> None:
-        """After WELCOME: the session list and the server's default attachment."""
+    def tell(self, capabilities: list) -> None:
+        """This side announces ``capabilities``. With what the peer announced, they decide what the link takes."""
+        self.told = capabilities
+        self.caps = (self.caps - _net_programs.CAPS) | (_net_programs.CAPS & self.announced & frozenset(capabilities))
+        if _wire.CAP_PROGRAMS not in self.caps:
+            self.caps -= {_wire.CAP_RESOURCES}
+
+    def tell_programs(self) -> None:
+        """Announce programs, resources and interventions again if they started or ended."""
+        capabilities = _net_programs.renewed(self.told)
+        if self.p.controls is None or capabilities == self.told:
+            return
+        self.tell(capabilities)
         self.queue(self.p.sessions_msg(capabilities))
+        self.p.controls.on_capabilities(self)
+
+    def start(self) -> None:
+        """After WELCOME: the session list and the server's default attachment."""
+        self.queue(self.p.sessions_msg(self.told))
         if self.follows_default:
             self.attach(self.p.identity["id"])
+        self.tell_programs()                     # a change while WELCOME went out
 
     def attach(self, session: str | None) -> None:
         if session is not None and session != self.p.identity["id"]:
@@ -1041,8 +1060,6 @@ class _Producer:
                                                            _wire.CAP_TIMELINES]
         if _wire.CAP_INTERPRETATION in caps and allow_full_occlusion and eval_full_occlude_enabled():
             caps.append(_wire.CAP_EVAL_FULL_OCCLUDE)
-        if _wire.CAP_PROGRAMS in caps:               # pieces: RESOURCE and the relayed draw halves
-            caps.append(_wire.CAP_RESOURCES)
         if _audio_enabled():
             caps.append(_wire.CAP_AUDIO)
         return sorted(caps)
@@ -1664,6 +1681,7 @@ class _Listener:
                 return
             link = Link(s.producer, peer=str(ws.remote_address))
             link.software = hello.software
+            link.announced = frozenset(hello.capabilities)
             ctl = s.producer.controls
             control = None
             if ctl is not None:
@@ -1671,10 +1689,6 @@ class _Listener:
                 link.caps = peer_caps(hello.capabilities)
                 if _wire.CAP_CONTROLS in link.caps:
                     control = link.may_control = ctl.allow and ws.control_token
-                # 3.2 draft: the resources of pieces and their draw halves go to a viewer that
-                # announced "resources" beside "programs", which watch() turns on.
-                if _wire.CAP_PROGRAMS in link.caps and _wire.CAP_RESOURCES in hello.capabilities:
-                    link.caps = link.caps | {_wire.CAP_RESOURCES}
             if _wire.CAP_SCENES in hello.capabilities:            # 3.2 draft
                 link.caps = link.caps | {_wire.CAP_SCENES}
                 if _wire.CAP_SCENE_PIECES in hello.capabilities:  # the piece form of scene batches
@@ -1688,13 +1702,14 @@ class _Listener:
                 and _wire.CAP_EVAL_FULL_OCCLUDE in hello.capabilities)
             if _wire.CAP_EVAL_FULL_OCCLUDE in caps:
                 link.caps = link.caps | {_wire.CAP_EVAL_FULL_OCCLUDE}
+            link.tell(caps)
             await ws.send(_wire.encode(_wire.Welcome(
                 _wire.ROLE_PRODUCER, caps, s.software, s.identity,
                 control=control)))
             s.producer.links.add(link)
             self.conns[ws] = link
             s.counters["connections"] += 1
-            link.start(caps)
+            link.start()
             await self.run(ws, link)
         except Exception as e:                    # a closed socket mid-handshake, a bug
             from websockets.exceptions import ConnectionClosed
@@ -2096,6 +2111,16 @@ class NetServer:
             self._loop.close()
             if self._ending.is_set():
                 self._complete_end()
+
+    def _programs_changed(self) -> None:
+        """A watch started or ended. Each open connection learns it on the network thread."""
+        def tell() -> None:
+            for link in list(self.producer.links):
+                link.tell_programs()
+        try:
+            self._loop.call_soon_threadsafe(tell)
+        except RuntimeError:                          # the loop has closed
+            pass
 
     async def _start(self, port: int) -> None:
         self._pump_wake = _Wake()

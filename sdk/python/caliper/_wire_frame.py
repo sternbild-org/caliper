@@ -164,6 +164,7 @@ CAP_CONTROLS = "controls"                  # 3.1
 CAP_SELECTION = "selection"                # 3.1
 CAP_FINISHED_RUNS = "finished_runs"        # 3.2: CONTROLS run state "finished"
 CAP_SESSION_CONTROL = "session_control"    # 3.2: CONTROLS "control", the setting of the session
+CAP_SESSION_CAPABILITIES = "session_capabilities"  # 3.2: the hub takes a session list from a producer
 CAP_EVAL_FULL_OCCLUDE = "eval_full_occlude"  # owned run.eval with full occlusion
 CAP_AUDIO = "audio"                        # 3.2 draft: kind audio (9)
 AUDIO_MIN_RATE_HZ = 8000
