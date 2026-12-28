@@ -128,7 +128,7 @@ class BoundExamples(unittest.TestCase):
         self.assertIn("docs/sample.md:2: python no marker", report)
         self.assertRegex(report, r"no marker: 1 at \w+, 2 in docs/")
 
-    def test_validators_receive_only_unclassified_bodies_and_recipes(self):
+    def test_marked_data_keeps_its_state_after_validation(self):
         calls = []
 
         def validate(fence, root):
@@ -146,5 +146,9 @@ class BoundExamples(unittest.TestCase):
             report = self.check(RECIPE + data + OUTPUT + data + FRAGMENT + data)
             self.assertRegex(report, r"json: .*checked: 1")
             self.assertRegex(report, r"sh: .*recipe: 1")
-            self.assertEqual(calls, [(2, "caliper list", "recipe"), (5, "{}", "no marker")])
+            self.assertRegex(report, r"json: .*fragment: 1, output: 1")
+            self.assertEqual(calls, [
+                (2, "caliper list", "recipe"), (5, "{}", "no marker"),
+                (9, "{}", "output"), (13, "{}", "fragment"),
+            ])
             self.assertIn("docs/sample.md:1: json", self.check(data.replace("{}", "bad"), 1))

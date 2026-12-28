@@ -51,8 +51,11 @@ class DataExamples(unittest.TestCase):
             data.validate(Fence("page.md", 1, "json", body, "no marker"), ROOT)
 
     def test_marked_records_and_table_excerpts_parse(self):
+        count = 0
         for page in (ROOT / "docs").rglob("*.md"):
             for fence in fences(str(page.relative_to(ROOT)), page.read_text(encoding="utf-8")):
                 if fence.state in {"output", "fragment"} and fence.language in {"json", "toml"}:
+                    count += 1
                     with self.subTest(example=fence.location()):
                         self.assertTrue(data.validate(fence, ROOT))
+        self.assertGreater(count, 0)
