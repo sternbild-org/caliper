@@ -193,11 +193,11 @@ Field Row, Sliders and Range, Area Layout and Table use Flow Layout, directly or
 <!-- by hand: The full source read identifies the components, their owners and their order. -->
 | Component | Files | State It Owns | Thread | Step |
 |---|---|---|---|---|
-| Source Image Conversion | `ui_source_image_rgba` | None | Any | Move |
-| ImGui Look | `ui_imgui_look` | None | Caller | Move |
-| ImGui Pointer Input | `ui_imgui_pointer` | None | Piece | Move |
-| Piece Context Scope | `ui_piece_context_scope` | Saved ImGui, ImPlot and ImPlot3D bindings | Caller | Move |
-| Panel Loading Model | `ui_panel_loading` | Panel progress, stage identity, first stage time and last frame | Frame | Owner First |
+| Source Image Conversion | `ui_source_image_rgba` (done) | None | Any | Move |
+| ImGui Look | `ui_imgui_look` (done) | None | Caller | Move |
+| ImGui Pointer Input | `ui_imgui_pointer` (done) | None | Piece | Move |
+| Piece Context Scope | `ui_piece_context_scope` (done) | Saved ImGui, ImPlot and ImPlot3D bindings | Caller | Move |
+| Panel Loading Model | `ui_panel_loading` (done) | Panel progress, stage identity, first stage time and last frame | Frame | Owner First |
 | Panel Status View | `ui_panel_status` | None. The view returns status and widget records to the panel. | Frame | Owner First |
 | Browser Panel Control | `ui_browser_panel_control` | Last control rectangle and its display frame | Frame | Owner First |
 | Image Texture Pool | `ui_image_texture_pool` | Image records, texture pins, source leases, bank, byte count and retirement queue | Frame | Owner First |
