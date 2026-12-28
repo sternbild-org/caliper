@@ -60,6 +60,10 @@ std::string index_path(const std::string& base, std::size_t index);
 
 inline constexpr char kInvalidBinding[] = " is not a binding; a binding is <source> or <source>.<column>.";
 
+inline constexpr char kInvalidReference[] =
+    " is not a binding reference; it needs one of control, selection and state with a text "
+    "value, and may add field, entity and default.";
+
 class Sink {
 public:
     explicit Sink(std::vector<Diagnostic>& out) : out_(out) {}

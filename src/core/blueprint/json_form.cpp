@@ -189,9 +189,7 @@ public:
         }
         if (!ok) {
             sink_.error(caliper_codes::kBlueprintBadReference,
-                        (path.empty() ? std::string("A reference") : path) +
-                            " is not a binding reference; it needs one of control, selection and state with a text "
-                            "value, and may add field, entity and default.",
+                        (path.empty() ? std::string("A reference") : path) + kInvalidReference,
                         path);
             return Ref::bad;
         }
