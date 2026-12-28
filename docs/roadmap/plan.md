@@ -269,9 +269,9 @@ The widget library is the center of the former `ui_vm_widgets.cpp` input. Layout
 | Component | Files | State It Owns | Thread | Step |
 |---|---|---|---|---|
 | Session Control Inspection | `live_control_inspection` | None. Each call returns its own control snapshot. | Any | Move |
-| Live Session Reclamation | `live_session_reclamation` | One cleanup claim and the identities for removal of session records, controls and views | Caller | Owner First |
+| Run Reclamation | `live_run_reclamation` | One cleanup claim and the identities for removal of session records, controls and views | Caller | Owner First |
 | Live Stream Discovery | `live_stream_discovery` | Host identity and open records for one scan. The owner operation removes stale stream records. | Caller | Owner First |
-| Live Session Discovery | `discovery` | One data root string per thread | Caller | Owner First |
+| Run Discovery | `discovery` | One data root string per thread | Caller | Owner First |
 
 The split follows Platform Conditions. Session Control Inspection returns a snapshot for each call. The cleanup operation checks the identity of the control before removal. Live Stream Discovery removes stale stream records independently of session cleanup.
 
