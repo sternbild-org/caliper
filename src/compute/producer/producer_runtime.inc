@@ -108,6 +108,9 @@ static_assert(kSourceBytes == pl::kProgramSourceBytes && kInputs == pl::kInputs 
               "the runtime's limits are those of blueprint/program.h");
 #endif
 
+// The refusal of a create call without a place for the runtime.
+constexpr const char* kNoOutPointer = "The out pointer is NULL.";
+
 // The uniform `caliper` (design/gpu-programs.md, Frame Uniform).
 struct CaliperFrame {
     uint32_t step, pass_index, max_count, width, height;

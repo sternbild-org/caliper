@@ -7,18 +7,26 @@ bool is_array_name(const char* n) {
                  !std::strcmp(n, "radii"));
 }
 
+// The refusals of a program's source, for each call that takes one.
+caliper_producer_status source_missing(caliper_producer_error* error) {
+    return fail(error, CALIPER_PRODUCER_ARGUMENT, kCompileFailed, "The program has no WGSL source.");
+}
+
+caliper_producer_status source_too_large(size_t size, caliper_producer_error* error) {
+    return fail(error, CALIPER_PRODUCER_REFUSED, kTooLarge,
+                "The source is " + std::to_string(size) + " bytes, above the limit of 65536.");
+}
+
 // 1. The declaration: counts, sizes and limits inside their maximums.
 caliper_producer_status check_desc(const caliper_producer_program_desc* d, caliper_producer_error* error) {
     if (!d->id || !*d->id) return fail(error, CALIPER_PRODUCER_ARGUMENT, kOverLimits, "The program has no id.");
-    if (!d->wgsl) return fail(error, CALIPER_PRODUCER_ARGUMENT, kCompileFailed, "The program has no WGSL source.");
+    if (!d->wgsl) return source_missing(error);
     if (d->input_count > kInputs || (d->input_count && !d->inputs))
         return fail(error, CALIPER_PRODUCER_REFUSED, kOverLimits, "A program has at most 8 inputs.");
     for (size_t i = 0; i < d->input_count; ++i)
         if (!d->inputs[i].var || !*d->inputs[i].var)
             return fail(error, CALIPER_PRODUCER_ARGUMENT, kOverLimits, "An input has no WGSL variable.");
-    if (d->wgsl_size > kSourceBytes)
-        return fail(error, CALIPER_PRODUCER_REFUSED, kTooLarge,
-                    "The source is " + std::to_string(d->wgsl_size) + " bytes, above the limit of 65536.");
+    if (d->wgsl_size > kSourceBytes) return source_too_large(d->wgsl_size, error);
     if (d->output_kind == CALIPER_PRODUCER_GEOMETRY) {
         if (d->part != CALIPER_PRODUCER_POINTS && d->part != CALIPER_PRODUCER_LINES)
             return fail(error, CALIPER_PRODUCER_REFUSED, kOutputMismatch, "A geometry output has the part points or lines.");
