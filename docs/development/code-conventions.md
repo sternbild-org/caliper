@@ -276,23 +276,31 @@ Run `python tools/docs/bound_tables.py --write` to fill the generated blocks. Co
 
 ### Bound Examples
 
-The example check reports one state for each code fence in `docs/`. An included fence reads a file. A checked fence contains code or data that a validator checks on the page. A marker identifies a recipe, a fragment or output. The report lists each other fence under `no marker` because it still needs a state.
+Run `python tools/docs/bound_examples.py --check --base <commit>` to check the code fences in `docs/`. The report gives counts by language and state. The states are `included`, `checked`, `recipe`, `fragment`, `output` and `no marker`. The check fails if the total for `no marker` increases from the base. It lists the new unclassified fences on that failure.
 
-Put each complete example in a file that a test runs, builds or validates. Use the Snippets directive `--8<-- "path"` for the file or `--8<-- "path:section"` for a named section. Use a separate directive for each section of the same file. A fence with an include has no other code or marker.
+Put a complete example in a file that a test runs, builds or validates. Use the Snippets directive `--8<-- "path"` for the file or `--8<-- "path:section"` for a named section. Use a separate directive for each section of the same file. The check rejects line numbers, different files in one fence, inline code beside a directive and a marker on an include.
 
-A test file can supply its own example. A Python collector declares its input files with the module constant `EXAMPLES`. For other inputs, list each file under its test in `tools/docs/example_sources.toml`. The check verifies that both files exist. Run the test to verify the example.
+Each included file needs a test owner. Under a `tests` directory, a file with the prefix `test_` and suffix `.py`, `.c`, `.cpp`, `.h` or `.cmake` can supply itself. Only `test_*_examples.py` files there can declare a glob with the module constant `EXAMPLES`. For other sources, list each file under its owner in `tools/docs/example_sources.toml`. The check requires both the owner and each input in the manifest to exist.
+
+The check rejects a missing file, a missing section or an include without a declared owner. The source must match both the Docs scope filter and the Pages push filter. These checks establish which test declares the file. They cannot show that the test uses it. Run that test to verify the example.
 
 Put Python examples in `examples/python/`. Give each file a doctest that checks its result. Keep code that starts a session or uses a device outside the doctest and the module initialization. The test for that runtime belongs in its own suite.
 
-Leave a checked fence without a marker. For example, the check compares C++ declarations with public headers and checks JSON against the applicable schema. For a recipe, fragment or output, put one comment directly above the fence. Use `<!-- recipe -->` for commands that a person types. Use `<!-- fragment: <missing context> -->` for an excerpt and state what the reader must supply. Use `<!-- output: <source> -->` for output and name the program or command that produced it.
+Leave an inline example without a marker if a validator can check it. The data validators check JavaScript syntax, HTML element pairs and scripts, JSON and TOML. Only some data has a schema. For example, the checker uses the blueprint schema for complete blueprints and the `blueprint.check` schema for recognized command arguments. A syntax check does not execute code.
 
-Use `sh`, `bash`, `bat`, `text` or no language for a recipe. Keep command output in a separate fence. The check verifies literal repository paths. For `sh` and `bash`, the shell also checks syntax with `-n`. No recipe runs.
+An unmarked `cpp` fence must list C++ prototypes with a semicolon after each one. The check compares their text with declarations in `sdk/cpp/include/caliper/**/*.hpp`. It accepts a template prefix, parameters with defaults, and the suffixes `const` and `noexcept`. Use an unqualified name or qualify a member with its type, as in `Scene::camera`. A qualified member needs a plain `class` or `struct` definition with an optional `CALIPER_CPP_API` before the name.
+
+The check reports the unsupported declaration or type form, such as a union, a base list or a `final` class. It reports a missing owner separately from a signature mismatch. It does not compile prototypes or check access. Use a tested file for a program and a fragment marker for an incomplete call.
+
+Put one marker directly above the fence. Use `<!-- recipe -->` for commands that a person types. Use `<!-- fragment: <missing context> -->` for an excerpt and state what the reader must supply. Use `<!-- output: <source> -->` for output and name the program or command that produced it. The check rejects a misplaced marker, a recipe with a reason, a fragment or output without a reason, and fences inside bound tables.
+
+The check also parses JSON and TOML fragments and output. It accepts separate JSON replies on separate lines. These blocks keep their marked state. The check does not compare output with a live run.
+
+A recipe accepts only `sh`, `bash`, `bat`, `text` or no language. The check rejects other recipe languages. Keep command output in a separate fence. The check verifies literal repository paths. For `sh` and `bash`, the shell also checks syntax with `-n`. No recipe runs.
 
 For a session group in `registry/commands.toml`, the check compares the verb and its options with the command schema. The registry does not declare top-level Caliper CLI calls. The report counts each recipe with one or more unchecked calls once.
 
-If you change a file that a fence reads, check the selected lines and the instructions around them. Run the test for the example and correct the page in the same pull request. If no page needs an edit, give the reason in the commit trailer `Docs-Unchanged: <reason>`. A file change can move a selection or make the instructions incorrect even when the example passes its test.
-
-Run `python tools/docs/bound_examples.py --check --base <commit>` to see the counts for each language and state. The check fails if a named section is absent or a fence fails validation. It also fails if the total number of fences without a state increases from the base commit.
+If you change an included source, check the selected text and the instructions around it. Run its test and correct the page in the same pull request. If no page needs an edit, give the reason in the commit trailer `Docs-Unchanged: <reason>`.
 
 ## Commits and Pull Requests
 

@@ -37,6 +37,21 @@ inline bool valid(const Scene& scene) {
         with self.assertRaisesRegex(ValueError, "local"):
             self.check("bool local(const Scene& scene);")
 
+    def test_qualified_members_use_the_declared_owner(self):
+        header = self.root / "sdk/cpp/include/caliper/record.hpp"
+        header.write_text("struct Record {\n    bool valid() const;\n};\n")
+        self.assertTrue(self.check("bool Record::valid() const;"))
+        with self.assertRaisesRegex(ValueError, "no matching signature"):
+            self.check("bool Record::valid();")
+
+    def test_unsupported_owners_name_the_form(self):
+        header = self.root / "sdk/cpp/include/caliper/record.hpp"
+        for form in ("union Record", "class Record final", "struct Record : Base"):
+            header.write_text(form + " {\n    bool valid() const;\n};\n")
+            with self.subTest(form=form), self.assertRaisesRegex(ValueError, form):
+                self.check("bool Record::valid() const;")
+
     def test_calls_and_programs_need_their_own_context(self):
-        self.assertFalse(self.check("scene.clear();"))
-        self.assertFalse(self.check("int main() { return 0; }"))
+        for body in ("scene.clear();", "int main() { return 0; }", "bool Scene::clear() override;"):
+            with self.subTest(body=body), self.assertRaisesRegex(ValueError, "unsupported C[+][+]"):
+                self.check(body)
