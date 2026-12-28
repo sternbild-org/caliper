@@ -8,6 +8,7 @@
 #include "compute/device/device_adapter.h"
 #include "runtime/renderer/linux_vulkan_targets.h"
 #include "runtime/renderer/platform/vulkan_capture_request_linux.h"
+#include "runtime/renderer/platform/vulkan_frame_readback_linux.h"
 #include "runtime/renderer/vulkan_display.h"
 #include "runtime/renderer/vulkan_tensors.h"
 #include "runtime/ui/frame_textures.h"
@@ -23,7 +24,6 @@
 #include <array>
 #include <chrono>
 #include <cstdio>
-#include <cstring>
 #include <memory>
 #include <mutex>
 #include <unordered_map>
@@ -111,54 +111,6 @@ struct Sample {
     uint64_t last_use = 0;
 };
 
-class VulkanFrameReadback {
-public:
-    VkBuffer buffer() const { return bytes_.buffer; }
-    bool mapped() const { return bytes_.mapped != nullptr; }
-    uint64_t serial() const { return serial_; }
-    void submitted(uint64_t serial) { serial_ = serial; }
-    void invalidate() { serial_ = 0; }
-    void discard(uint64_t serial) {
-        if (serial_ == serial) invalidate();
-    }
-
-    bool prepare(gpu::VulkanDevice& device, VkExtent2D extent, std::string& error) {
-        const VkDeviceSize needed = VkDeviceSize(extent.width) * extent.height * 4;
-        if (bytes_.size < needed &&
-            !device.allocate(bytes_, needed, VK_BUFFER_USAGE_TRANSFER_DST_BIT, &error)) return false;
-        size_ = extent;
-        return true;
-    }
-
-    void copy_window(VkFormat format, std::vector<uint8_t>* rgba, int* w, int* h) const {
-        *w = int(size_.width);
-        *h = int(size_.height);
-        const auto* src = static_cast<const uint8_t*>(bytes_.mapped);
-        const bool bgra = format == VK_FORMAT_B8G8R8A8_UNORM;
-        rgba->resize(size_t(*w) * *h * 4);
-        for (size_t i = 0; i < rgba->size(); i += 4) {
-            (*rgba)[i] = src[i + (bgra ? 2 : 0)];
-            (*rgba)[i + 1] = src[i + 1];
-            (*rgba)[i + 2] = src[i + (bgra ? 0 : 2)];
-            (*rgba)[i + 3] = 255;
-        }
-    }
-
-    bool copy_canvas(uint8_t* dst, int stride) const {
-        const int row = int(size_.width) * 4;
-        if (stride < row) return false;
-        const auto* src = static_cast<const uint8_t*>(bytes_.mapped);
-        for (size_t y = 0; y < size_.height; ++y)
-            std::memcpy(dst + y * stride, src + y * row, row);
-        return true;
-    }
-
-private:
-    gpu::VulkanBuffer bytes_;
-    VkExtent2D size_{};
-    uint64_t serial_ = 0;
-};
-
 struct Rendering {
     std::shared_ptr<Display> display;
     gpu::VulkanDevice& d;
@@ -178,7 +130,7 @@ struct Rendering {
     std::unordered_map<VkImageView, uint64_t> descriptors;
     std::unordered_map<uint64_t, Sample> samples;
     std::unordered_map<uint64_t, VulkanTexture> textures;
-    VulkanFrameReadback readback;
+    linux_vk::VulkanFrameReadback readback;
 
     Rendering(std::shared_ptr<Display> owner, GLFWwindow* w, VkSurfaceKHR surface)
         : display(std::move(owner)), d(*display->device), targets(d), window(w) {
@@ -385,10 +337,10 @@ struct Rendering {
         if (page) {
             targets.prepare_page();
             render(targets.color, page);
-            targets.finish(cmd, targets.color, nullptr, readback.buffer());
+            targets.finish(cmd, targets.color, nullptr, &readback);
         }
         render(target, data);
-        targets.finish(cmd, target, acquired, copy && !page ? readback.buffer() : VK_NULL_HANDLE);
+        targets.finish(cmd, target, acquired, copy && !page ? &readback : nullptr);
         check(vk.vkEndCommandBuffer(cmd), "vkEndCommandBuffer");
         VkSubmitInfo work{VK_STRUCTURE_TYPE_SUBMIT_INFO};
         work.commandBufferCount = 1;
