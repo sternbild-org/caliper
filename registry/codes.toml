@@ -2023,6 +2023,14 @@ copies = [
 
 # --- events.* ---
 
+[entries."events.other_session"]
+summary = "An `events.wait` cursor lacks the current session ID. `error.session` gives that ID."
+source = "src/core/session/event_ring.cpp"
+status = "active"
+copies = [
+    { file = "src/core/session/event_ring.cpp", pattern = '\bcaliper_codes::kEventsOtherSession\b' },
+]
+
 [entries."events.too_many_waits"]
 summary = "Too many concurrent `events.wait` calls already wait on the session event ring."
 source = "src/core/session/events.h"

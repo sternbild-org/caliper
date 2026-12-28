@@ -24,7 +24,7 @@ Before a first change, read the first four pages below, then the Plan and the Gl
 
 ## Setup
 
-[Setup and Build](setup-and-build.md) covers submodules, toolchains, CMake presets, Caliper Py extensions, Caliper JS bundles, WebAssembly views, shader generation, and documentation checks. [Testing](testing.md) gives the commands for individual suites.
+[Setup and Build](setup-and-build.md) covers submodules, toolchains, CMake presets, Caliper Py extensions, Caliper JS bundles, WebAssembly views, shader generation, and documentation checks. [Caliper JS Package](caliper-js-package.md) describes the private archive. [Testing](testing.md) gives the commands for individual suites.
 
 ## Subsystems
 

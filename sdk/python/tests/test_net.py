@@ -352,7 +352,7 @@ def test_stream_file_is_never_written_through_a_shared_folder(mode, tmp_path, mo
         s.close()
 
 
-@pytest.mark.skipif(records.version != 1, reason="fixed temporary name belongs to version 1")
+@pytest.mark.skipif(records.version != 1, reason="the fixed temporary name applies to stream record version 1 on macOS and Windows")
 def test_stream_file_replaces_a_leftover_without_following_it(mode, tmp_path, monkeypatch):
     """In a folder of this user's alone, a leftover at the temporary name is
     removed and the file is made new, never written through."""

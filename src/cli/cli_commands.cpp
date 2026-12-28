@@ -102,6 +102,15 @@ std::string arguments(const cb::CommandDescriptor& d, const std::vector<std::str
 
 cb::CommandResult follow(cb::mcp::AppClient& client, const cb::CommandDescriptor& d,
                          cb::CommandResult answer, std::ostream& err) {
+    // A new workspace starts its event sequence again. Resume from its snapshot once.
+    const auto read = [&](json& query, const json& snapshot) {
+        auto page = client.post("events.wait", query);
+        if (query.contains("cursor") && page.error.code == caliper_codes::kEventsOtherSession) {
+            query = snapshot;
+            return client.post("events.wait", query);
+        }
+        return page;
+    };
     while (!answer.approval.empty()) {
         const auto id = answer.approval;
         err << "Waiting for approval " << id << " in Caliper App.\n";
@@ -109,7 +118,7 @@ cb::CommandResult follow(cb::mcp::AppClient& client, const cb::CommandDescriptor
         const json snapshot = {{"snapshot", true}, {"kinds", {"approval"}}};
         auto query = snapshot;
         for (;;) {
-            auto page = client.post("events.wait", query);
+            auto page = read(query, snapshot);
             if (!page.ok) return page;
             const auto& result = page.result();
             if (result.at("lost") != 0) {
@@ -120,7 +129,8 @@ cb::CommandResult follow(cb::mcp::AppClient& client, const cb::CommandDescriptor
             for (const auto& e : result.at("events"))
                 if (e.value("approval", "") == id) pending = e.at("state") == json(cb::ApprovalState::Requested);
             if (!pending) break;
-            query = {{"cursor", result.at("cursor")}, {"kinds", {"approval"}}, {"follow", true}};
+            query = {{"session", result.at("session")}, {"cursor", result.at("cursor")},
+                     {"kinds", {"approval"}}, {"follow", true}};
         }
         auto reply = client.post("approval.result", {{"approval", id}});
         if (!reply.ok) return reply;
@@ -133,7 +143,7 @@ cb::CommandResult follow(cb::mcp::AppClient& client, const cb::CommandDescriptor
     const json snapshot = {{"job", job}, {"snapshot", true}};
     auto query = snapshot;
     for (;;) {
-        auto page = client.post("events.wait", query);
+        auto page = read(query, snapshot);
         if (!page.ok) return page;
         const auto& result = page.result();
         if (result.at("lost") != 0) {
@@ -155,7 +165,7 @@ cb::CommandResult follow(cb::mcp::AppClient& client, const cb::CommandDescriptor
         // A job that is not in the tray sends no more events.
         if (events.empty() || events.back().at("state") == json(cb::JobState::Removed))
             return cb::CommandResult::failure(answer.id, {caliper_codes::kCommandFailed, "The job left the tray before its result arrived."});
-        query = {{"job", job}, {"cursor", result.at("cursor")}, {"follow", true}};
+        query = {{"job", job}, {"session", result.at("session")}, {"cursor", result.at("cursor")}, {"follow", true}};
     }
 }
 

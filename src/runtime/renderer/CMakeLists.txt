@@ -1,7 +1,7 @@
 # The Linux session and its offscreen renderer share the producer's Vulkan device.
 add_library(caliper_vulkan_slot STATIC vulkan_slot.cpp)
 target_link_libraries(caliper_vulkan_slot PUBLIC caliper_gfx volk::volk caliper_live_posix
-    PRIVATE caliper_tensor_bridge caliper_device)
+    PRIVATE caliper_colormaps caliper_device)
 target_compile_features(caliper_vulkan_slot PUBLIC cxx_std_17)
 set_target_properties(caliper_vulkan_slot PROPERTIES POSITION_INDEPENDENT_CODE ON)
 
@@ -34,7 +34,8 @@ if(NOT SKBUILD)
         PRIVATE IMGUI_IMPL_VULKAN_USE_VOLK)
     target_link_libraries(caliper_vulkan_backend
         PUBLIC caliper_vulkan_slot
-        PRIVATE caliper_device caliper_tensor_bridge caliper::ui_stack imgui_backends glfw)
+        PRIVATE caliper_device caliper_tensor_extent caliper_colormaps
+                caliper::ui_stack imgui_backends glfw)
     target_include_directories(caliper_vulkan_backend PRIVATE ${CMAKE_SOURCE_DIR}/src)
     set_target_properties(caliper_vulkan_backend PROPERTIES POSITION_INDEPENDENT_CODE ON)
 
