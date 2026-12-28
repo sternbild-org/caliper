@@ -72,8 +72,6 @@ std::vector<int32_t> copy_to_i32(const TensorView& cpu);
 std::vector<uint16_t> copy_to_u16(const TensorView& cpu);
 
 // Snapshot builders (matching sdk/python/caliper/_convert.py).
-PreparedSnapshot prepare_show(const TensorView& cpu, int32_t colormap, std::optional<double> vmin,
-                              std::optional<double> vmax, bool raw);
 PreparedSnapshot prepare_image_rgba(const TensorView& cpu, bool allow_gray, bool raw,
                                     uint32_t* out_source_channels = nullptr);
 PreparedSnapshot prepare_points(const TensorView& xyz_cpu, const TensorView* aux_cpu,
@@ -94,7 +92,6 @@ StreamPlan stream_points(const TensorView& xyz, const TensorView* aux, const Poi
 StreamPlan stream_histogram(const TensorView& tensor, const HistogramOptions& opts);
 
 // Data-view helpers (matching sdk/python/caliper/_dataview.py).
-bool is_image_hwc(const TensorView& tv);
 int image_channel_axis(const std::vector<int64_t>& shape, bool dtype_u8);
 std::optional<std::vector<int64_t>> dim_sizes_for_kind(int64_t kind, const std::vector<int64_t>& shape,
                                                        bool dtype_u8);

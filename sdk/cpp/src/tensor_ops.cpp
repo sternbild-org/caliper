@@ -839,13 +839,6 @@ std::vector<uint16_t> copy_to_u16(const TensorView& cpu) {
     return out;
 }
 
-bool is_image_hwc(const TensorView& tv) {
-    if (tv.shape.size() != 3) return false;
-    const int64_t c = tv.shape[2];
-    if (c != 3 && c != 4) return false;
-    return tv.dtype == DType::U8 || (tv.shape[0] != 1 && tv.shape[0] != 3 && tv.shape[0] != 4);
-}
-
 int image_channel_axis(const std::vector<int64_t>& shape, bool dtype_u8) {
     const size_t nd = shape.size();
     if (nd < 3) return -1;
@@ -916,52 +909,6 @@ PreparedSnapshot prepare_image_rgba(const TensorView& cpu, bool allow_gray, bool
     }
     throw std::invalid_argument(allow_gray ? "image: expected (H, W), (H, W, 3|4), or (3|4, H, W)"
                                            : "image: expected (H, W, 3|4) or (3|4, H, W)");
-}
-
-PreparedSnapshot prepare_show(const TensorView& cpu, int32_t colormap, std::optional<double> vmin,
-                              std::optional<double> vmax, bool raw) {
-    if (cpu.empty()) throw std::invalid_argument("show: empty tensor");
-    TensorView t = cpu;
-    if (t.shape.empty()) {
-        t.shape = {1, 1};
-        t.strides = {1, 1};
-    } else if (t.shape.size() == 1) {
-        const auto st = effective_strides(t);
-        t.shape = {1, t.shape[0]};
-        t.strides = {st[0] * t.shape[1], st[0]};
-    } else if (t.shape.size() == 4) {
-        // item 0
-        const auto st = effective_strides(t);
-        t.shape = {t.shape[1], t.shape[2], t.shape[3]};
-        t.strides = {st[1], st[2], st[3]};
-    } else if (t.shape.size() > 4) {
-        // flatten leading dims into channels
-        std::vector<float> flat = copy_to_f32(t);
-        const int64_t h = t.shape[t.shape.size() - 2];
-        const int64_t w = t.shape[t.shape.size() - 1];
-        const int64_t c = static_cast<int64_t>(flat.size()) / (h * w);
-        if (c == 1) return make_heatmap_from_f32(flat, h, w, colormap, vmin, vmax, raw);
-        return make_mosaic_from_chw(flat, c, h, w, colormap, vmin, vmax, raw);
-    }
-
-    if (t.shape.size() == 2) {
-        std::vector<float> vals = copy_to_f32(t);
-        return make_heatmap_from_f32(vals, t.shape[0], t.shape[1], colormap, vmin, vmax, raw);
-    }
-    if (is_image_hwc(t)) return make_image_rgba_from_hwc(t, raw);
-    const int64_t c = t.shape[0];
-    const int64_t h = t.shape[1];
-    const int64_t w = t.shape[2];
-    if (c == 1) {
-        const auto st = effective_strides(t);
-        t.shape = {h, w};
-        t.strides = {st[1], st[2]};
-        std::vector<float> vals = copy_to_f32(t);
-        return make_heatmap_from_f32(vals, h, w, colormap, vmin, vmax, raw);
-    }
-    if (c == 3 || c == 4) return make_image_rgba_from_chw(t, raw);
-    std::vector<float> chw = copy_to_f32(t);
-    return make_mosaic_from_chw(chw, c, h, w, colormap, vmin, vmax, raw);
 }
 
 PreparedSnapshot prepare_points(const TensorView& xyz_cpu, const TensorView* aux_cpu,
