@@ -3294,6 +3294,64 @@ copies = [{ file = "src/env_use.cpp", pattern = "CALIPER_SINGLE" }]
         self.assertEqual(code, 1)
         self.assertIn("retired word 'applet' (-> 'instrument') in docs/applet.md: line 1", stderr)
 
+    def _limit_table(self, summary="A live view."):
+        self._write(self.root, "registry/limits.toml",
+                    f'[limit.sample_size]\nstatus = "active"\nsummary = "{summary}"\nvalue = 1\n')
+        return ("<!-- BEGIN generated registry limits sample -->\n"
+                f"| Limit | Value |\n|---|---|\n| {summary} | 1 |\n"
+                "<!-- END generated registry limits sample -->\n")
+
+    def test_retired_block_counts_the_source_when_a_table_by_hand_becomes_generated(self):
+        self._write(self.root, "docs/page.md", "<!-- by hand: Example. -->\n| Limit |\n|---|\n| A live view. |\n")
+        base = self._commit_base()
+        self._write(self.root, "docs/page.md", self._limit_table())
+        code, _, error = self._run_main(["--root", str(self.root), "--check-retired", "--base", base])
+        self.assertEqual(code, 0, error)
+        _, report, _ = self._run_main(["--root", str(self.root), "--retired-uses"])
+        self.assertIn("registry/limits.toml: 1 interface string", report)
+        self.assertNotIn("docs/page.md", report)
+
+    def test_retired_block_uses_each_tree_source_and_keeps_the_line_of_prose(self):
+        self._write(self.root, "docs/page.md", self._limit_table())
+        base = self._commit_base()
+        self._write(self.root, "docs/page.md", self._limit_table("One live view.") + "\nAnother live view.\n")
+        code, _, error = self._run_main(["--root", str(self.root), "--check-retired", "--base", base])
+        self.assertEqual(code, 1)
+        self.assertIn("2 use(s), 1 at base", error)
+        self.assertIn("docs/page.md (line 7)", error)
+        self.assertNotIn("differs", error)
+
+    def test_retired_block_keeps_checked_columns(self):
+        self._limit_table()
+        self._write(self.root, "docs/page.md",
+                    "<!-- BEGIN checked registry limits sample -->\n"
+                    "| Limit | Value | Note |\n|---|---|---|\n| A live view. | 1 | Example. |\n"
+                    "<!-- END checked registry limits sample -->\n")
+        _, report, _ = self._run_main(["--root", str(self.root), "--retired-uses"])
+        self.assertIn("docs/page.md: line 4", report)
+
+    def test_retired_block_keeps_a_table_if_the_scan_omits_its_source(self):
+        self._write(self.root, "src/core/commands/command_table.json",
+                    '{"commands":[{"name":"sample.open","agents":true,"effect":"read","brief":"A live view."}]}')
+        self._write(self.root, "docs/page.md",
+                    "<!-- BEGIN generated commands tools sample -->\n"
+                    "| Tool | Kind | Purpose |\n|---|---|---|\n| `sample_open` | `read` | A live view. |\n"
+                    "<!-- END generated commands tools sample -->\n")
+        _, report, _ = self._run_main(["--root", str(self.root), "--retired-uses"])
+        self.assertIn("docs/page.md: line 4", report)
+
+    def test_retired_block_drift_fails_even_without_growth_and_keeps_its_words(self):
+        self._write(self.root, "docs/page.md", "A live view.\n")
+        base = self._commit_base()
+        stale = self._limit_table("A stream.").replace("A stream.", "A live view.")
+        self._write(self.root, "docs/page.md", stale)
+        code, _, error = self._run_main(["--root", str(self.root), "--check-retired", "--base", base])
+        self.assertEqual(code, 1)
+        self.assertIn("docs/page.md", error)
+        self.assertIn("registry/limits.toml", error)
+        _, report, _ = self._run_main(["--root", str(self.root), "--retired-uses"])
+        self.assertIn("docs/page.md: line 4", report)
+
     def test_check_retired_fails_when_it_cannot_find_the_base(self):
         code, _, stderr = self._run_main(["--root", str(self.root), "--write", "names"])
         self.assertEqual(code, 0, stderr)
