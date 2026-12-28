@@ -1613,12 +1613,13 @@ source = "src/app/builder/side_chat_agents.cpp"
 status = "active"
 copies = [
     { file = "src/app/builder/side_chat_agents.cpp", pattern = '\bcaliper_codes::kChatNoApi\b' },
+    { file = "src/app/application/workspace.cpp", pattern = '\bcaliper_codes::kChatNoApi\b' },
     { file = "src/app/builder/inline_chat_app.cpp", pattern = '\bcaliper_codes::kChatNoApi\b' },
     { file = "src/app/builder/inline_chat_surface.cpp", pattern = '\bcaliper_codes::kChatNoApi\b' },
 ]
 
 [entries."chat.no_api_file"]
-summary = "An inline chat cannot start because Caliper App cannot make the API file of its agent."
+summary = "The side chat or an inline chat cannot start because Caliper App cannot make the API file of its agent."
 source = "src/app/application/workspace.cpp"
 status = "active"
 copies = [
