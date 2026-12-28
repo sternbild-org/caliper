@@ -33,6 +33,7 @@
 #include "runtime/blueprint_runtime/blueprint_shot_frame.h"
 
 #include "core/stores/export_service.h"
+#include "protocol/caliper_codes.gen.h"
 
 #include <core/session/session.h>
 
@@ -173,7 +174,7 @@ int main(int argc, char** argv) {
         second.end_at = milliseconds(1000);
         script.turns.push_back(second);
     }
-    script.available = scenario != "unavailable";
+    if (scenario == "unavailable") script.cause = {caliper_codes::kChatNoProvider, "no provider"};
     ScriptedWidgetAgent agent(
         script, [&](CommandInvocation inv) { return session->invoke(std::move(inv)); }, now,
         [&](const std::string& id) { return (int)session->preview(id).edits; });

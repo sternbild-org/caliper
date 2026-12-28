@@ -14,6 +14,7 @@
 #include "app/pages/workspace_restore.h"
 #include "app/shell/stderr_line.h"
 #include "cli/cli.h"
+#include "core/error.h"
 #include "core/jobs/job_system.h"
 #include "core/names_gen.h"
 #include "protocol/base/app_paths.h"
@@ -41,7 +42,6 @@
 #include "cli/cli_setup.h"
 #include "core/blueprint/blueprint.h"
 #include "core/commands/permissions.h"
-#include "core/error.h"
 #include "core/runner/model_runner.h"
 #include "core/session/piece_commands.h"
 #include "core/session/piece_library.h"
@@ -407,9 +407,12 @@ void CaliperApp::configure_workspace_session(caliper_host::AppSession::Options s
     blueprint_page_->set_dim_names([this](const std::string& id) { return providers_.dim_names(id); });
     // ⌘K's sidecar gets an API file of its own, with an agent token.
     caliper_host::BlueprintPage::ApiFiles af;
-    af.issue = [this]() -> std::string {
-        std::string why;
-        return api_.running() ? api_.issue_agent_file(&why, "widget") : std::string();
+    af.issue = [this](caliper_builder::Error* why) -> std::string {
+        if (!api_.running()) return {};
+        std::string reason;
+        const std::string file = api_.issue_agent_file(&reason, "widget");
+        if (file.empty()) *why = {caliper_codes::kChatNoApiFile, reason};
+        return file;
     };
     af.revoke = [this](const std::string& file) { api_.revoke_agent_file(file); };
     blueprint_page_->set_api_files(std::move(af));
