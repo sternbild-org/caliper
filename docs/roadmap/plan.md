@@ -659,6 +659,68 @@ A row names one group of cases of a test input, the component that the group tes
 | Extreme Inputs | Vector Surface | `test_ui_vector_extremes.cpp` | Center |
 | Surface Flush | Vector Surface | `test_ui_vector_recovery.cpp` | Center |
 
+**`src/app/builder/tests/test_approval_cards.cpp`**
+
+<!-- by hand: Each group follows the subject that its cases prove. -->
+| Case Group | Component | Test File | Step |
+|---|---|---|---|
+| Desktop Decisions | Approval Cards | `test_approval_decisions.cpp` | Center |
+| Permission Notices | Approval Cards | `test_approval_decisions.cpp` | Center |
+| Permission Rule Cards | Approval Cards | `test_approval_decisions.cpp` | Center |
+| Browser Card Model | `page_approval_cards` | `src/runtime/blueprint_runtime/tests/test_page_approval_cards.cpp` | Follow |
+| Refusal Dismissal | Approval Cards | `test_approval_decisions.cpp` | Center |
+| Destructive Review | Approval Cards | `test_approval_review.cpp` | Center |
+| Panel Creation Review | Approval Cards | `test_approval_review.cpp` | Center |
+| Decision File | Approval Cards | `test_approval_decisions.cpp` | Center |
+| Strip Geometry | `approval_strip` | `src/runtime/blueprint_runtime/tests/test_approval_strip.cpp` | Follow |
+| Targeted Approval Text | Approval Cards | `test_approval_review.cpp` | Center |
+| Managed Run Text | `approval_card` | `src/core/session/tests/test_approval_card.cpp` | Follow |
+| Library Launch Review | Approval Cards | `test_approval_review.cpp` | Center |
+| Interpreter Review | Approval Cards | `test_approval_review.cpp` | Center |
+| Interpreter Details | Approval Cards | `test_approval_details.cpp` | Center |
+| Warning Details | Approval Cards | `test_approval_details.cpp` | Center |
+| Glyph Escapes | Approval Cards | `test_approval_details.cpp` | Center |
+
+**`src/runtime/draw/tests/test_draw_runtime.cpp`**
+
+<!-- by hand: Each group follows the subject that its cases prove. -->
+| Case Group | Component | Test File | Step |
+|---|---|---|---|
+| Draw State Uploads | Draw Runtime | `test_draw_passes.cpp` | Center |
+| Recorded Passes | Draw Runtime | `test_draw_passes.cpp` | Center |
+| Resource Versions | Draw Runtime | `test_draw_passes.cpp` | Center |
+| Index Versions | Draw Runtime | `test_draw_passes.cpp` | Center |
+| Draw Initialization | Draw Runtime | `test_draw_programs.cpp` | Center |
+| Draw Pace | Draw Runtime | `test_draw_completion.cpp` | Center |
+| Completion and Stop | Draw Runtime | `test_draw_completion.cpp` | Center |
+| Shown Item Data | Draw Runtime | `test_draw_selection.cpp` | Center |
+| Published Labels | `draw_text` | `test_draw_text.cpp` | Follow |
+| Draw Memory | Draw Runtime | `test_draw_programs.cpp` | Center |
+| Program Declaration | Draw Runtime | `test_draw_programs.cpp` | Center |
+| Host Feed and Events | Draw Runtime | `test_draw_runtime.cpp` | Center |
+| Host Readiness | `draw_host` | `test_draw_host.cpp` | Follow |
+| Key Mask Lifetime | `key_mask` | `test_key_mask.cpp` | Follow |
+| Runtime Selection Passes | Draw Runtime | `test_draw_selection.cpp` | Center |
+| Retained Draw Resources | Draw Runtime | `test_draw_runtime.cpp` | Center |
+
+**`src/app/builder/tests/test_node_editor.cpp`**
+
+<!-- by hand: Each group follows the subject that its cases prove. -->
+| Case Group | Component | Test File | Step |
+|---|---|---|---|
+| Editor Modes | Node Editor | `test_node_editor_navigation.cpp` | Center |
+| Graph Capture | Node Editor | `test_node_editor_navigation.cpp` | Center |
+| Projection and Layout | Node Editor | `test_node_editor_projection.cpp` | Center |
+| Graph Focus | Node Editor | `test_node_editor_navigation.cpp` | Center |
+| Layout Algorithm | `node_editor_layout` | `test_node_editor_layout.cpp` | Follow |
+| Invalid Layout Inputs | Node Editor | `test_node_editor_projection.cpp` | Center |
+| Piece Projection | `node_editor_model` | `test_node_editor_model.cpp` | Follow |
+| Piece Refresh and Canvas Drag | Node Editor | `test_node_editor_projection.cpp` | Center |
+| Edit History | Node Editor | `test_node_editor_edits.cpp` | Center |
+| Graph Editing Input | Node Editor | `test_node_editor_edits.cpp` | Center |
+| Wire Queue | Node Editor | `test_node_editor_edits.cpp` | Center |
+| Corpus Framing | Node Editor | `test_node_editor_projection.cpp` | Center |
+
 ##### Reads That Follow an Item
 
 A read describes one state of a file. Thus the full read of each input comes after the item in its row, and its result then becomes a component table. The file `blueprint_runtime.cpp` had a full read, but the read repeats because Frame Snapshot changes the file.
@@ -755,7 +817,7 @@ When a behavior gets a command-level test, the same pull request removes its old
     14. **Checked Input.** Each value that enters the product from outside is checked one time, at the place where it enters, against the range that the registry gives for its field. Such a value comes from a manifest, a wire message, a command argument, a file or an environment variable. A value out of range gets a refusal with a registered code, and the code behind the entry point reads the value with no second check. An inventory in the first pull request lists each entry point and each field with no check. A test of each field sends a value out of range and waits for the refusal. The registry holds the fields of each wire message with their types and ranges. It states the JSON fields with the keywords of JSON Schema, in the form of the argument schemas of `registry/commands.toml`. The codecs of the app, Caliper Py and Caliper JS take the fields from it, and the tables of the message reference pages come from it. A measurement on 27 December 2026 found 31 tables of the five message reference pages with no declaration to read, because their fields stand only in these codecs. On 26 December 2026, nine open issues had this cause: [issue 185](https://github.com/sternbild-org/caliper/issues/185), [issue 265](https://github.com/sternbild-org/caliper/issues/265), [issue 279](https://github.com/sternbild-org/caliper/issues/279), [issue 286](https://github.com/sternbild-org/caliper/issues/286), [issue 318](https://github.com/sternbild-org/caliper/issues/318), [issue 414](https://github.com/sternbild-org/caliper/issues/414), [issue 508](https://github.com/sternbild-org/caliper/issues/508), [issue 524](https://github.com/sternbild-org/caliper/issues/524) and [issue 546](https://github.com/sternbild-org/caliper/issues/546).
     15. **Old Test Conversion.** Each test that the earlier pull requests did not reach takes its form under the test design. One pull request holds a group of modules, with separate commits for each module, because each pull request requires a complete hosted run and a merge queue run. Each pull request first judges each case of its modules by the subjects of [Testing](../development/testing.md#subjects-of-tests), removes the cases with no subject and the repeats, and converts the rest. A test of a behavior submits the command of the control to a session with no window. A test that stays in the app activates each control by its name and waits for a published state. Pointer steps stay only in the interface tests whose subject is the input. Each numeric bound of a test gets its source in a comment, or a check of the result itself replaces it. Each test reads its port, its scale and its paths from the product, and the waits of one kind use one helper of the support library. The limit option of the acceptance drivers, the test limit of the Playwright configuration and the wait factor `CALIPER_TEST_TIMEOUT_SCALE` go. Each pull request lowers the counts of the scans.
     16. **Zero Counts and Base Removal.** When all five scan counts reach zero, the last pull request removes the base-commit comparison and reports the new counts on this page.
-    17. **Test Files by Subject.** The [file split list](#file-split-list) gets a part for test inputs, under the same [file shape rule](../development/code-conventions.md#file-shape-unused-code-and-repeated-code) as product files. A row exists only after a full read of its input, and it gives each group of cases one of the three words of that part. A move changes no case. The case names and the assertion counts of each test target are the same before and after the move, on each platform. The test files of a module start when the product rows of that module are on `main`, and one pull request holds one test input.
+    17. **Test Files by Subject.** The [file split list](#file-split-list) gets a part for test inputs, under the same [file shape rule](../development/code-conventions.md#file-shape-unused-code-and-repeated-code) as product files. A row exists only after a full read of its input, and it gives each group of cases one of the three words of that part. A move changes no case. The case names and the assertion counts of each test target are the same before and after the move, on each platform. The test files of a module start when the product rows of that module are on `main`, and one merge commit holds one test input. A pull request holds one input or a group of inputs, because each pull request requires a complete hosted run and a merge queue run.
     18. **Test File and Test Run Counts.** This item waits for a decision of the project owner, and no check fails on either count before that decision. Two counts can show whether the test suite stays current with the code. The first is the count of product source files with no test file under [Test Files](../development/source-file-structure.md#test-files). The second is the count of product definitions that no test runs in a coverage run. When the work reaches this item, a pull request reports both counts on this page. The project owner then decides the form for each count: a check that fails when the count rises, a report with no failure, or nothing. The count of definitions holds product code only, because the diagnostic code of a test runs only when an assertion fails. The Mac coverage run of 27 December 2026 recorded no run for 6,341 of 39,776 definitions. Its table marks 3,387 of them as diagnostic code of test macros. Item 17 of [Enforced Boundaries](#enforced-boundaries) gives each definition of that run its reason first.
 
 ### Standard Formats and Tools
