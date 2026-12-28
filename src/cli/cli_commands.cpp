@@ -155,7 +155,7 @@ cb::CommandResult follow(cb::mcp::AppClient& client, const cb::CommandDescriptor
         // A job that is not in the tray sends no more events.
         if (events.empty() || events.back().at("state") == json(cb::JobState::Removed))
             return cb::CommandResult::failure(answer.id, {caliper_codes::kCommandFailed, "The job left the tray before its result arrived."});
-        query = {{"job", job}, {"cursor", result.at("cursor")}, {"follow", true}};
+        query = {{"job", job}, {"session", result.at("session")}, {"cursor", result.at("cursor")}, {"follow", true}};
     }
 }
 

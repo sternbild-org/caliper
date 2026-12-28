@@ -263,7 +263,8 @@ def _truncate(text: str) -> str:
     return text[:MAX_RESULT_TEXT] + f"\n[The result was cut at {MAX_RESULT_TEXT} characters.]"
 
 
-def _error(code: str, message: str, where: str = "", *, approval: str | None = None, job: int | None = None) -> ToolOutput:
+def _error(code: str, message: str, where: str = "", *, approval: str | None = None, job: int | None = None,
+           session: str | None = None) -> ToolOutput:
     body: dict[str, Any] = {"code": code, "message": message}
     if where:
         body["where"] = where
@@ -271,6 +272,8 @@ def _error(code: str, message: str, where: str = "", *, approval: str | None = N
         body["approval"] = approval
     if job is not None:
         body["job"] = job
+    if session is not None:
+        body["session"] = session
     return ToolOutput(ok=False, text=json.dumps({"error": body}, ensure_ascii=False), error_code=code)
 
 
@@ -302,7 +305,8 @@ def output_from_envelope(envelope: Any) -> ToolOutput:
         where = err.get("where") if isinstance(err.get("where"), str) else ""
         approval = err.get("approval") if isinstance(err.get("approval"), str) else None
         job = err.get("job") if type(err.get("job")) is int else None
-        return _error(code, message, where, approval=approval, job=job)
+        session = err.get("session") if isinstance(err.get("session"), str) else None
+        return _error(code, message, where, approval=approval, job=job, session=session)
     result = envelope.get("result")
     if isinstance(result, dict) and isinstance(result.get("png_base64"), str):
         try:
@@ -350,7 +354,7 @@ async def follow_job(api: "CaliperApi", output: ToolOutput) -> ToolOutput:
         # A job that is not in the tray sends no more events.
         if not events or events[-1]["state"] == "removed":
             return _error(COMMAND_FAILED, f"Job {job} left the tray before its result arrived.")
-        query = commands.events_wait(job=job, cursor=page.result["cursor"], follow=True)
+        query = commands.events_wait(job=job, session=page.result["session"], cursor=page.result["cursor"], follow=True)
 
 
 class CaliperApi:

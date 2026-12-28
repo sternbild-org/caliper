@@ -668,3 +668,37 @@ TEST_CASE("events: a program event that a host pushes reaches events.wait in the
     r = ok(*s, "events.wait", {{"cursor", 0}, {"kinds", {"program"}}, {"panels", {"other"}}, {"timeout_s", 0}});
     CHECK(r["events"].empty());
 }
+
+TEST_CASE("events.wait identifies a cursor from another workspace") {
+    auto first = open_session(fresh_dir("events-first") + "/workspace");
+    first->events().push(make(EventKind::control));
+    const auto page = ok(*first, "events.wait", {{"timeout_s", 0}});
+    REQUIRE(page.at("cursor") == 1);
+    const auto session = page.value("session", "");
+    // A workspace session uses 16 random bytes in hexadecimal.
+    CHECK(std::regex_match(session, std::regex("[0-9a-f]{32}")));
+    first.reset();
+
+    auto second = open_session(fresh_dir("events-second") + "/workspace");
+    second->events().push(make(EventKind::control));
+    second->events().push(make(EventKind::control));
+    json query{{"cursor", page.at("cursor")}, {"timeout_s", 0}};
+    if (page.contains("session")) query["session"] = session;
+    const auto refused = command_result_to_json(invoke(*second, "events.wait", query));
+    INFO(refused.dump());
+    REQUIRE_FALSE(refused.at("ok").get<bool>());
+    CHECK(refused.at("error").at("code") == "events.other_session");
+
+    const auto restart = ok(*second, "events.wait", {{"timeout_s", 0}});
+    CHECK(restart.at("session") != session);
+    CHECK(restart.at("session") == refused.at("error").at("session"));
+    REQUIRE(restart.at("events").size() == 2);
+    CHECK(restart.at("events").front().at("seq") == 1);
+    query.erase("session");
+    CHECK(command_result_to_json(invoke(*second, "events.wait", query)).at("error") == refused.at("error"));
+    query["session"] = restart.at("session");
+    const auto next = ok(*second, "events.wait", query);
+    CHECK(next.at("session") == restart.at("session"));
+    REQUIRE(next.at("events").size() == 1);
+    CHECK(next.at("events").front().at("seq") == 2);
+}

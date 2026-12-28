@@ -8,10 +8,12 @@
 // tray, even after the ring drops the corresponding changes.
 //
 // A cursor is the seq of the last event a reader looked at; 0 reads from the
-// oldest event kept. A read returns the events after the cursor that match a
-// filter of kinds and panels, at most `limit`, and a new cursor past every
-// event it looked at. When the ring dropped events after the cursor before
-// the read, `lost` spans the gap through the last eviction of a requested kind.
+// oldest event kept. It counts the events of one ring, thus a client of
+// events.wait gives the session() of that ring back with its cursor. A read
+// returns the events after the cursor that match a filter of kinds and
+// panels, at most `limit`, and a new cursor past every event it looked at.
+// When the ring dropped events after the cursor before the read, `lost` spans
+// the gap through the last eviction of a requested kind.
 //
 // Threads: push(), read(), wait() and close() are safe from any thread. The
 // handler of events.wait never waits, because the command queue runs it on
@@ -139,6 +141,7 @@ inline constexpr std::size_t kMaxEventWaits = 8;
 inline constexpr const char* kEventsTooManyWaits = caliper_codes::kEventsTooManyWaits;
 
 // Caliper API submits events.wait to the queue. A snapshot returns at once.
+// A cursor of another session is refused, and the error names this session.
 // After an empty read the caller waits on the ring, then submits a read at
 // the returned cursor. A follow request has no deadline because the job
 // duration is unknown. Other requests use timeout_s.
