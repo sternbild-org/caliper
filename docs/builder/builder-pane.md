@@ -102,6 +102,7 @@ The eight blueprint primitives are Series, Heatmap, Points, Histogram, Table, Im
 
 The canvas draws the blueprint as the page does outside build mode. While the blueprint has no panel, the canvas shows "No panels" and "Drop a data file, or pick a source in Sources".
 
+<!-- by hand: BuilderPane and BuilderCanvasInput handle selection and drag gestures. The layout and drop rules in builder_pane_layout.cpp and builder_drop.cpp determine the result. -->
 | Gesture | What it does |
 |---|---|
 | A click in a panel | Focuses it with a bronze frame and shows its properties in Properties. ⌘K then opens the inline prompt in that panel. |
@@ -159,6 +160,7 @@ The link carries a single-use launch code, which the page exchanges for a browse
 
 ## Keys
 
+<!-- by hand: BuilderPane::keys in builder_pane.cpp, blueprint_page.cpp and blueprint_shortcuts.cpp handle these keys according to the current focus. -->
 | Key | Action |
 |---|---|
 | ⌘Z, ⇧⌘Z | Undo and redo, unless a text field has the keyboard; on the blueprint page too |

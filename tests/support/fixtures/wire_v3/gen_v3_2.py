@@ -1125,15 +1125,17 @@ def _resource_split_invalid(resource, bad) -> dict:
 
 def _scene_bundles(messages):
     """Each scene part in the same layout that the Python network sender writes."""
-    from types import SimpleNamespace
     from caliper import _scene_pieces
+    from caliper._scene_records import Batch
+
     out = {}
     for index, (name, message) in enumerate(list(messages.items()), 100):
         if not isinstance(message, w.SceneUpdate) or not message.arrays or message.program or message.part == "camera":
             continue
         if message.params.get("form") == "encoded":
             continue
-        batch = SimpleNamespace(part=message.part, arrays=message.arrays, params=message.params, packed=None)
+        batch = Batch(message.view, message.path, message.part, message.seq, message.stamp_ns,
+                      message.static, message.params, tensors={}, stats=None, arrays=message.arrays)
         piece = _scene_pieces.route(batch)
         names, resources = _scene_pieces.pack(batch, piece)
         program = f"scene.{index}"

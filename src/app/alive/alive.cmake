@@ -47,7 +47,26 @@ if(BUILD_TESTS AND TARGET doctest::doctest)
     if(NOT _alive_python)
         set(_alive_python "${CALIPER_BUILDER_TEST_PYTHON}")
     endif()
-    add_executable(caliper_alive_tests ${_alive_dir}/tests/test_alive.cpp)
+    add_executable(caliper_alive_tests
+        ${_alive_dir}/tests/test_agent_presence.cpp
+        ${_alive_dir}/tests/test_alive.cpp
+        ${_alive_dir}/tests/test_alive_connection.cpp
+        ${_alive_dir}/tests/test_alive_launch.cpp
+        ${_alive_dir}/tests/test_alive_session.cpp
+        ${_alive_dir}/tests/test_alive_tabs.cpp
+        ${_alive_dir}/tests/test_alive_widgets.cpp
+        ${_alive_dir}/tests/test_connection_pill.cpp
+        ${_alive_dir}/tests/test_freshness.cpp
+        ${_alive_dir}/tests/test_load_log.cpp
+        ${_alive_dir}/tests/test_reason_line.cpp
+        ${_alive_dir}/tests/test_tab_activity.cpp
+        ${_alive_dir}/tests/test_view_freshness.cpp
+        ${CMAKE_SOURCE_DIR}/src/runtime/blueprint_runtime/tests/test_view_header_format.cpp
+        ${CMAKE_SOURCE_DIR}/src/runtime/ui/tests/test_run_heartbeat.cpp
+        ${CMAKE_SOURCE_DIR}/tests/support/alive/evaluation_packet.cpp
+        ${CMAKE_SOURCE_DIR}/tests/support/alive/host_frame.cpp
+        ${CMAKE_SOURCE_DIR}/tests/support/alive/log_files.cpp)
+    target_include_directories(caliper_alive_tests PRIVATE ${CMAKE_SOURCE_DIR}/tests)
     if(UNIX)
         target_sources(caliper_alive_tests PRIVATE ${_alive_dir}/tests/platform/test_python_launch_posix.cpp)
     endif()

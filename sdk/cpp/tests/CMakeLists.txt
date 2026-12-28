@@ -4,7 +4,7 @@ set(_cpp_test_scratch "${CMAKE_CURRENT_BINARY_DIR}/scratch")
 file(MAKE_DIRECTORY "${_cpp_test_scratch}")
 
 # The portable format tests need no canvas or embed runtime.
-add_executable(caliper_cpp_wire_tests test_cpp_wire.cpp test_cpp_program_rate.cpp test_png.cpp)
+add_executable(caliper_cpp_wire_tests test_cpp_wire.cpp test_cpp_program_rate.cpp test_png.cpp test_rgba_image.cpp)
 target_link_libraries(caliper_cpp_wire_tests PRIVATE Caliper::Caliper caliper_net caliper_test_support)
 target_include_directories(caliper_cpp_wire_tests PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}
@@ -239,7 +239,7 @@ endif()
 
 # 5. Caliper::Embed C++17 RAII wrapper tests (offscreen, PNG export, live streaming, hidden window)
 if(TARGET caliper_cpp_embed)
-    set(_cpp_embed_test_sources test_cpp_embed.cpp)
+    set(_cpp_embed_test_sources test_cpp_embed.cpp test_core_attachment.cpp)
     if(APPLE)
         list(APPEND _cpp_embed_test_sources
             test_hidden_window_mac.mm

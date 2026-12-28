@@ -77,6 +77,7 @@ The headless unit and command suites run under ASan, UBSan and TSan on Linux wit
 
 The checks in the table hold the design in CI. The last column links to the Plan entry of each check. [Source Boundaries](ci.md#source-boundaries) lists the checks that run on module tests.
 
+<!-- by hand: The Layout and Boundaries workflows specify the checks. Code Conventions gives the rule for jscpd. The plan assigns each check to an entry. -->
 | Check | Fails When | Plan Entry |
 |---|---|---|
 | Test locations | A test file sits outside the folders in [Test Structure](#test-structure) | [Ordered Layers](../roadmap/plan.md#ordered-layers) |
@@ -153,7 +154,7 @@ To run standalone pytest suites without `sdk/python/tests/conftest.py`, pass `--
 
 ## Merge Run
 
-A merge group runs the complete set of tests for a change. This set of tests is the merge run. A push to `main` repeats it only if the commit lacks a [passed merge group](ci.md#cache-transfer). A pull request runs the same tests without the wheel build and the Mac sanitizer suites, which its merge group runs ([Sanitizer Workflow](ci.md#sanitizer-workflow)). The [path filters](ci.md#workflow-selection-and-merging) leave out the workflows that a change cannot affect. No test runs on a schedule. The merge run has the behavior tests on macOS and Windows, the wire golden tests, the crash and data-loss tests, and the acceptance suites. It also has the SDK install checks, the packaged install check, the check of the minimum macOS version, the registry checks and the documentation links.
+A merge group runs the complete set of tests for a change. This set of tests is the merge run. A push to `main` repeats it only if the commit lacks a [passed merge group](ci.md#cache-transfer). A pull request runs the same tests without the wheel build and the Mac sanitizer suites, which its merge group runs ([Sanitizer Workflow](ci.md#sanitizer-workflow)). The [path filters](ci.md#workflow-selection-and-merging) leave out the workflows that a change cannot affect. No test runs on a schedule. The merge run has the behavior tests on macOS and Windows, the wire golden tests, the crash and data-loss tests, and the acceptance suites. It also has the SDK install checks, the [archive installation check](#package-and-boundary-tests), the check of the minimum macOS version, the registry checks and the documentation links.
 
 The `macos-release` and `linux` jobs run `tools/ci/caliper_py_tests.py` with the test Python of each runner. Both pytest calls use strict markers and exclude cases with the `gpu`, `window`, `notebook` or `timing` marker. The first call uses pytest-xdist for Caliper Py, the acceptance tests and the model runner tests. It excludes cases with the `serial` marker. The second call runs only the `serial` cases of Caliper Py because concurrent workers can affect the benchmark. A failure in either call fails the job.
 
@@ -413,6 +414,7 @@ The table covers the Linux release, CPU and sender configurations. The Build sum
 | `caliper_live_camera_tests` | Native release |
 | `caliper_live_catalog_audio_tests` | Native release |
 | `caliper_live_components_tests` | Native release |
+| `caliper_live_net_values_tests` | Native release |
 | `caliper_live_posix_tests` | Build / sender, DGX Spark |
 | `caliper_live_wire_tests` | Native release |
 | `caliper_loader_noblueprint` | Native release |
@@ -616,6 +618,7 @@ Use `ctest --preset release -L '^module$'` for the module suites below. Add `-LE
 
 The device cases have separate entries. The CPU entries exclude the doctest suite `gpu`. The entries `caliper_platform_tests_gpu` and `caliper_audio_wire_tests_gpu` hold the GPU lock. The audio case requires the POSIX live client.
 
+<!-- by hand: This summary groups cases from the module suites, tests/commands, tests/interface and sdk/instrument/tests by subject. tests/install/abi_c_check.c checks the C headers. -->
 | Layer | Coverage |
 |---|---|
 | Manifest | The parser accepts a valid manifest, rejects a missing or malformed field, validates the instrument id and ignores unknown keys. |
@@ -809,6 +812,10 @@ The app-data guard backs this up ([Folders and Environment](../reference/folders
 
 ## Package and Boundary Tests
 
+The [Mac package jobs](ci.md#mac-package-checks) run `tests/install/acceptance_packaged_install.py`. The required job checks the archives, wheel and installer against `SHA256SUMS`. It checks the Caliper C++ package and its consumers. It also tests repeated installation in a clean prefix, demo management, setup, live MNIST and uninstall.
+
+The full check also verifies the disk image checksum, signature and integrity. Step 7 mounts the image, checks the link to `/Applications`, copies `Caliper.app` and detaches the image. It tests First-Launch Setup, Settings, live MNIST and both uninstall modes on that copy. The local [package tests](#local-test-selection) still use the staged app.
+
 `caliper_device_names` runs `python3 tools/boundaries/check_device_names.py` on the sources of Caliper Py and Caliper C++. It checks device kinds, framework names and vendor names. Only `caliper/_device.py` reads the DLPack device type in Python. A second dispatch site would need an edit for each new device. The registry check verifies the generated tables and public constructors. The device check excludes those tables, the upstream DLPack header and tests. The `caliper_device_names_script` suite checks the rule.
 
 `caliper_sdk_install` (label `sdk`) proves that an instrument builds against Caliper SDK alone and cannot include `<caliper/embed.h>`. It installs the `sdk` component into a work folder and builds `tests/install/sdk_install_probe` and `examples/hello_world` with only `-DCMAKE_PREFIX_PATH` set. It runs the probe, checks the library and stamped manifest of `hello_world`, and fails if either build reads the source tree. It also builds an instrument that includes `caliper/embed.h` against every Caliper SDK target, and each build must fail. `tests/install/sdk_install_probe/run.cmake` holds the steps, and `CALIPER_SDK_PROBE_DIR` sets the work folder. See [Caliper SDK Package](../instruments/sdk-package.md).
@@ -900,7 +907,7 @@ Pieces have tests at several levels. Each refusal that [Pieces](../agents/pieces
 | Level | Entry | Coverage |
 |---|---|---|
 | Builder | `builder_programs, builder_blueprint, builder_commands, builder_session, builder_mcp, caliper_piece_commands_tests` | The names, files, imports, hash and layouts of a piece, the manifest checks with one case for each code, the composers of both halves, the codec and validator of the blueprint, the piece commands with their pins and undo steps, the command table, and the resources of `caliper://library/` (`src/compute/programs/tests/`, `tests/commands/test_piece_commands.cpp`) |
-| Draw runtime | `caliper_gfx_draw_tests` | The draw half on the recording backend of the graphics layer: install, the order of the passes, a skipped pass, the checks before anything is made, a pass that does not compile, the layout of a version, the reset rules of the draw buffers, the warning after 30 slow frames and its clear under budget, the late frames judged by their GPU time or three in a row, the heavy frames in a row, the frame whose time the backend no longer keeps, the time rules of library, workspace and inline pieces, the stop at the 30 s hang guard, an index version with no elements, the copy that a pick keeps of its frame's version, the draw memory, the decode of PROGRAM with the hash and the origin, and the draw host with its camera conflict (`src/runtime/draw/tests/test_draw_runtime.cpp`) |
+| Draw runtime | `caliper_gfx_draw_tests` | In `src/runtime/draw/tests/`, `test_draw_passes.cpp` checks pass order and resource versions on the recording backend. `test_draw_programs.cpp` checks program validation and memory use. `test_draw_completion.cpp` checks frame budgets, warnings and stops. `test_draw_selection.cpp`, `test_draw_text.cpp` and `test_key_mask.cpp` cover picks, labels and key masks. `test_draw_host.cpp` checks when a program can draw. `test_draw_runtime.cpp` checks panel feeds, camera conflicts and resource lifetime. |
 | Metal rows | `caliper_gfx_tests` | The cases named `gfx/Metal pieces` (`tests/interface/gfx/platform/gfx_pieces_mac.cpp`). The field draws as the CPU reference of its fragment, the arcs draw instanced and additive with an ID for each arc and the bloom of their glow, a slow pass warns on its program while both programs of the view keep drawing, a compute pass of the draw half feeds an instanced draw with state, reset and depth, and the scene view draws its programs after its scene |
 | Derive half | `caliper_producer_tests, caliper_producer_gpu_tests` | The derive half in the producer runtime on Metal: passes in order with the contents kept, clears and counters, read-only tensors, bounds, sizes, slow passes, long passes waited to GPU completion, failed command buffers, device loss, a rebind and a texture |
 | Library piece | `caliper_points_match` | The piece `points@1` against saved Metal images and original pick identities, including the live points view depth cues (`tests/interface/points_match/`) |
@@ -1102,6 +1109,7 @@ The error names the step and the control. If the page does not have the control,
 
 `open_work()` in `src/app/builder/open_work.h` lists the open work. When the open work of a waiting step changes, the log names the step and the work, for example `press page:run: waits for the open of an instrument`.
 
+<!-- by hand: The function open_work in src/app/builder/open_work.h collects the conditions from AppWork, AppSession, JobsTray and the blueprint page. -->
 | Open Work | Owner |
 |---|---|
 | The job, with its label | The Jobs tray, which shows the jobs of the app and of the session |

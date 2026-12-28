@@ -117,6 +117,7 @@ The workspace name excludes the local path because every command client can read
 
 The side that opens a connection is its **client**. The side that accepts it is its **server**. A connection has one of three kinds:
 
+<!-- by hand: The role constants in sdk/c/include/caliper/live_net.h name the participants. The connection paths in live_net_source.mm, caliper.serve and hub.cpp determine which side opens each connection. -->
 | Connection | Client | Server |
 |---|---|---|
 | Viewer to producer | A viewer | `caliper.serve()` |
@@ -373,6 +374,7 @@ It also adds the error codes `forbidden`, `unknown_control`, `bad_value`, `timeo
 
 Every 3.0 message keeps its meaning and its encoding. As a result, a 3.0 peer and a 3.1 peer work together in both directions without the additions:
 
+<!-- by hand: The Versioning rules for HELLO and WELCOME determine these examples. The capability names come from sdk/c/include/caliper/live_net.h. -->
 | Viewer | Server | What happens |
 |---|---|---|
 | 3.0 | `caliper.serve()` of 3.1 | The viewer announces neither capability, so it receives no CONTROLS or SELECTION and no `items` in VIEWS |
@@ -454,6 +456,7 @@ Caliper JS checks the same BYE and close pairs as the native viewer. A protocol 
 
 The table pairs each Caliper Net close code with its [header](#header-listing) name because both peers must use the same value. RFC 6455 section 7.4.1 defines codes 1002 and 1008, which have no Caliper Net name. A fatal ERROR can precede a close without BYE. If a peer already started an error close, shutdown preserves that code.
 
+<!-- by hand: RFC 6455 and sdk/c/include/caliper/live_net.h define the codes. The close paths in _net.py, net_sender.cpp, hub.cpp, ws.cpp and live_net_source.mm determine the reason and response for each event. -->
 | Event | Owner | BYE Reason | Close Code | Native Viewer Response |
 |---|---|---|---|---|
 | Orderly close or interpreter exit | Producer | `normal` | 1000 `CALIPER_NET_CLOSE_NORMAL` | Keeps the last frames. Does not reconnect. |
