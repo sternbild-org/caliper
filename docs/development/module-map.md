@@ -96,18 +96,6 @@ It keeps no state between calls. Each caller owns its canvas and result.
 | `audio_engine` | AudioEngine controls native playback of mono and stereo clips and reports the playhead position. | `src/runtime/audio/audio_engine.h`, `src/runtime/audio/audio_engine.cpp`, `src/runtime/audio/platform/audio_engine_web.cpp`, `src/runtime/audio/tests/test_audio_engine.cpp` |  |
 <!-- END generated module_map src/runtime/audio -->
 
-**`src/runtime/embed/`**
-
-<!-- BEGIN generated module_map src/runtime/embed -->
-| Component | Purpose | Files | Contract |
-|---|---|---|---|
-| `core_lifecycle` | These functions create and destroy the UI contexts for native hosts. | `src/runtime/embed/core_lifecycle.h`, `src/runtime/embed/core_lifecycle.cpp` | Native hosts share the renderer factory and the UI context lifecycle. |
-| `embed_core` | embed\_core.h — the CaliperCore instance struct behind the embed C ABI (caliper/embed.h), shared between embed\_core.cpp (lifecycle, frame, v1.2 tensor views) and src/runtime/live/ (the live-streaming attach: typed views fed from a training process's shared-memory snapshots). | `src/runtime/embed/embed_core.h`, `src/runtime/embed/embed_core.cpp` | Host-internal: nothing here crosses the C seam. |
-| `embed_views` | =========================================================================== embed\_views.cpp — the view layer of the embed core: the v1.2 built-in tensor views (caliper\_core\_view\_\*), the hosted core (embed\_core.h) and the one-core-per-process slot they share with caliper\_core\_create. | `src/runtime/embed/embed_views.cpp` | Split out of embed\_core.cpp so that a host without the native core's lifecycle (the instrument loader, the service registry, the job system, the app paths: the WebAssembly viewer in web/wasm) can link the views and the hosted core alone. Everything here needs only ImGui, the renderer seam and the process TensorBridge (services\_bridge()); embed\_core.cpp keeps create, shutdown, the canvas, the frame arc, events and instruments, and calls back in through caliper\_embed\_views\_draw / caliper\_embed\_views\_destroy\_all. =========================================================================== |
-| `render_stats` | render\_stats.h: the copy counters and frame statistics of a core (host-internal; docs/instruments/rendering.md, "Copy Counters and Frame Statistics"). | `src/runtime/embed/render_stats.h` | Step 0 of the renderer core's migration adds them, so that the copies each route makes on the way to pixels, the frame times and the GPU times can be compared before and after every later step. What counts as a copy is defined once, at HostRenderer::note\_copy (renderer/host\_renderer.h): an upload of host bytes, a host copy into a staging buffer, a copy inside the GPU, or a readback of a payload. The renderer keeps the core-wide total; this file keeps the per-view counters (keyed by view name, so a heatmap's typed live view and its embed v1.2 view share one entry) and the per-frame window. Frame thread only, like every view call. The viewer's --stats line, the Python views' info and the tests read them through the functions below. |
-| `slot_image` | SlotImage gives a view access to the texture and pixels of an image slot. | `src/runtime/embed/slot_image.h` | The image retains the slot through hover and the last UI submission that samples it. |
-<!-- END generated module_map src/runtime/embed -->
-
 **`src/runtime/loading/`**
 
 <!-- BEGIN generated module_map src/runtime/loading -->
