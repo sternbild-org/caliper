@@ -7,6 +7,7 @@
 #include "protocol/base/load_log.h"
 #include "runtime/live/live_net_control_decode.h"
 #include "runtime/live/live_net_resource_inbox.h"
+#include "runtime/live/live_net_scene_inbox.h"
 #include "runtime/live/live_net_selection_map.h"
 #include "runtime/live/live_net_selection_state.h"
 #include "runtime/live/live_net_source.h"
@@ -142,62 +143,6 @@ struct Outgoing {
     std::string type;          // Event
     Json body;                 // Event: detail; ViewRequest: the data view
 };
-
-// The network thread assembles split messages for one view.
-// The source mutex guards the queue and stop state on both threads.
-class NetSceneInbox {
-public:
-    using Message = std::variant<caliper_net::wire::SceneUpdate, caliper_net::wire::SceneClear,
-                                 caliper_net::wire::SceneTransforms, caliper_net::wire::SceneClasses>;
-
-    static void receive(ScenePieceInbox& resources, const caliper_net::wire::WholeResource& whole);
-    caliper_net::wire::SplitUpdates::Result add_piece(const caliper_net::wire::SceneUpdate& piece,
-                                                     caliper_net::wire::WholeUpdate* whole, std::string* error);
-    // A true result from either operation requests a new scene from the source.
-    bool push(const std::shared_ptr<const void>& keep, Message&& msg, const std::string& ignored);
-    bool note(const std::string& text);
-    bool take(SceneQueue::Batch* batch);
-    void stop();
-
-private:
-    SceneQueue queue_;
-    caliper_net::wire::SplitUpdates splits_;
-};
-
-void NetSceneInbox::receive(ScenePieceInbox& resources, const wire::WholeResource& whole) {
-    const auto& r = whole.resource;
-    resources.take(r, whole.keep ? whole.keep
-                                 : std::make_shared<const std::vector<uint8_t>>(r.data.data, r.data.data + r.data.size));
-}
-
-wire::SplitUpdates::Result NetSceneInbox::add_piece(const wire::SceneUpdate& piece, wire::WholeUpdate* whole,
-                                                   std::string* error) {
-    return splits_.add(piece, whole, error);
-}
-
-bool NetSceneInbox::push(const std::shared_ptr<const void>& keep, Message&& msg, const std::string& ignored) {
-    bool again = false;
-    if (!ignored.empty()) again = note(ignored);
-    SceneItem item;
-    item.keep = keep;
-    std::visit([&](auto& x) { item.msg = std::move(x); }, msg);
-    return scene_queue_push(queue_, std::move(item)) || again;
-}
-
-bool NetSceneInbox::note(const std::string& text) {
-    return scene_queue_push(queue_, SceneItem{nullptr, text});
-}
-
-bool NetSceneInbox::take(SceneQueue::Batch* batch) {
-    if (queue_.items().empty()) return false;
-    *batch = queue_.take_items();
-    return true;
-}
-
-void NetSceneInbox::stop() {
-    queue_.clear_items();
-    queue_.stopped = true;
-}
 
 struct SeriesDelta {
     uint64_t start = 0;
