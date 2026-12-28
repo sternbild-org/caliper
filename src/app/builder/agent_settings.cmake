@@ -45,6 +45,7 @@ endif()
 if(BUILD_TESTS AND TARGET doctest::doctest AND NOT WIN32)
     add_executable(caliper_agent_settings_tests
         ${_settings_dir}/tests/test_main.cpp
+        ${_settings_dir}/tests/test_settings_examples.cpp
         ${_settings_dir}/tests/test_agent_settings.cpp)
     target_link_libraries(caliper_agent_settings_tests PRIVATE caliper_widget_surface caliper_test_support
         caliper_builder_duckdb)

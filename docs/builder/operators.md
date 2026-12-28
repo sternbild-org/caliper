@@ -2,6 +2,7 @@
 
 An operator is a step of a source, like the steps `slice`, `reduce` and `normalise`. Its input is a tensor and its output is geometry: named arrays that the slots of an [entity](scene-entities.md) bind. An operator composes after the other steps and after a `window`. A step after an operator is `blueprint.bad_transform`, because geometry is not a tensor.
 
+<!-- fragment: Supply the blueprint and the act tensor source for the surface operator. -->
 ```toml
 [[source]]
 id = "terrain"
@@ -50,6 +51,7 @@ A program takes the key `params`: at most 16 names, each a number or a [referenc
 
 An instance of a piece takes the params of its manifest by name. This instance of the library piece `points@1` draws a cloud in the panel `world` and takes the upper end of its colormap from the control `level`:
 
+<!-- fragment: Supply the blueprint, world panel, level control, inputs that match, and the actual hash of the library piece. -->
 ```toml
 [[program]]
 id = "cloud"

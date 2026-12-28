@@ -113,6 +113,7 @@ Copies include host-to-GPU uploads (staged CPU textures, native or browser CPU p
 
 When `CALIPER_METAL_STATS` is set, the Metal renderer records frame intervals, GPU durations (`GPUStartTime` to `GPUEndTime`), and update counts per path. GPU durations cover texture updates, view draws (`HostRenderer::note_draw_gpu_ms`), and frame passes. Without that variable, the renderer adds no completion handlers and records zero samples. At shutdown it prints one nearest-rank percentile summary beside its copy count, in the same format as `CALIPER_VULKAN_STATS`:
 
+<!-- output: Metal renderer at shutdown. -->
 ```text
 [metal] stats: 364 frames, ms p50 20.10 p99 21.21 max 348.49; updates compute 2 compute-imported 478;
 gpu ms update p50 0.014 p99 0.114 max 0.270 (480), view draw p50 0.119 p99 0.390 max 0.528 (239),

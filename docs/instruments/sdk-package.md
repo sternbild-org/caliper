@@ -6,6 +6,7 @@ Caliper SDK installs as the `caliper-sdk` CMake package, version 0.3.0. An instr
 
 Install the package from a core build folder:
 
+<!-- recipe -->
 ```sh
 cmake --preset release
 cmake --build --preset release
@@ -33,20 +34,17 @@ The SDK install places the `hello_world` and `mnist` example instrument sources 
 
 ## Package Usage
 
-An instrument's `CMakeLists.txt` finds the package and calls `caliper_add_instrument()`:
+Copy `examples/my_instrument/` with its manifest and `tests/` folder. Its `CMakeLists.txt` finds the package and calls `caliper_add_instrument()`. The test links the library and calls its descriptor with the [fixture host](cpp-sugar.md#fixture-host-tdd-recipe).
 
 ```cmake
-cmake_minimum_required(VERSION 3.18)
-project(my_instrument LANGUAGES CXX)
-find_package(caliper-sdk 0.3 CONFIG REQUIRED)
-
-caliper_add_instrument(my_instrument
-    SOURCES my_instrument.cpp
-    MANIFEST my_instrument.caliper.toml)
+--8<-- "examples/my_instrument/CMakeLists.txt:project"
+--8<-- "examples/my_instrument/CMakeLists.txt:package"
+--8<-- "examples/my_instrument/CMakeLists.txt:target"
 ```
 
 Configure the instrument with the prefix on `CMAKE_PREFIX_PATH` ([Hello World](hello-world.md#build)):
 
+<!-- recipe -->
 ```sh
 cmake -S . -B build -DCMAKE_PREFIX_PATH=<sdk prefix>
 cmake --build build
@@ -82,6 +80,7 @@ The `@` signs mark configure inputs. The macOS value in the table is the default
 
 ## `caliper_add_instrument()`
 
+<!-- fragment: Load Caliper SDK in the CMake project. Replace `<target>` with the target name and `<source>...` with the source file list. Replace `<stem>` with the common stem of the manifest and library. Replace `<dir>` with the output directory. Keep the optional arguments you need and remove their square brackets. -->
 ```cmake
 caliper_add_instrument(<target>
     SOURCES <source>...
@@ -119,6 +118,7 @@ The check reads only the scalar keys of `[instrument]` and `[compat]`. It reads 
 
 Beside the library, `caliper_add_instrument()` writes a copy of the manifest with a `[build]` table appended:
 
+<!-- output: caliper_add_instrument() -->
 ```toml
 # Written by caliper_add_instrument() when the instrument was built.
 [build]
@@ -147,6 +147,7 @@ A process holds one libtorch, thus an instrument links the version of Caliper Ap
 
 The hash uses the first 16 hexadecimal digits of the SHA-256 of the recipe below. Each recipe line ends with a newline.
 
+<!-- fragment: Supply the pinned commits, file hashes and compiler definitions from the build. -->
 ```text
 imgui_version=<IMGUI_VERSION_NUM from imgui.h>
 imgui=<commit>

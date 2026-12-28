@@ -23,6 +23,7 @@ without them the scene's plate shows a notice in its place. The scene view
 draws points, lines (segments and strips), and meshes. The renderer also supports arrows, boxes, color images, depth images, and masks within the limits of each piece
 ([Versioning](../reference/wire-protocol-3-2.md#versioning)).
 
+<!-- fragment: Supply a notebook with point and edge data, a camera rotation and an image. -->
 ```python
 scene = caliper.scene("world", up="+z", view_camera={"target": (0, 0, 0.5), "azimuth": 30.0})
 scene.classes({0: "floor", 1: "obstacle"})
