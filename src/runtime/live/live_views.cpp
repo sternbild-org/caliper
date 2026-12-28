@@ -23,7 +23,6 @@
 //                    (their imports are released then). A CPU payload is copied
 //                    by the layer at apply and is free at once.
 //   SERIES/HISTOGRAM copied at apply; always 1.
-#include "caliper/live_net.h"
 #include "caliper/live_views.h"
 
 #include "runtime/embed/embed_core.h"
@@ -438,19 +437,7 @@ bool audio_apply(CaliperCore* core, const std::string& name, const caliper_live:
     };
     if (!core) return afail("audio_apply: null core");
     if (name.empty()) return afail("audio_apply: name must be non-empty");
-    if (snap.kind != CALIPER_LIVE_KIND_AUDIO) return afail("audio_apply: snapshot kind must be audio");
-    if (snap.dtype != CALIPER_DT_F32 || snap.ndim != 2)
-        return afail("audio_apply: audio payload must be 2-D f32 (F, C)");
-    const int64_t frames = snap.shape[0];
-    const int64_t channels = snap.shape[1];
-    if (frames < 1 || frames > (int64_t)CALIPER_NET_AUDIO_MAX_FRAMES ||
-        channels < 1 || channels > (int64_t)CALIPER_NET_AUDIO_MAX_CHANNELS)
-        return afail("audio_apply: invalid frames or channels");
-    if ((uint64_t)frames > CALIPER_NET_RESOURCE_MAX_BYTES / ((uint64_t)channels * sizeof(float)))
-        return afail("audio_apply: payload exceeds maximum byte limit");
-    if (snap.sample_rate < CALIPER_NET_AUDIO_MIN_RATE_HZ || snap.sample_rate > CALIPER_NET_AUDIO_MAX_RATE_HZ)
-        return afail("audio_apply: sample_rate must be in 8000..192000");
-    if (!snap.host_base) return afail("audio_apply: host_base is null");
+    if (!AudioPayload::validate(snap, why)) return false;
 
     const auto t0 = std::chrono::steady_clock::now();
     CaliperLiveViewsState* S = state(core);
@@ -468,19 +455,13 @@ bool audio_apply(CaliperCore* core, const std::string& name, const caliper_live:
         target = fresh.get();
     }
 
-    const size_t total_floats = static_cast<size_t>(frames) * static_cast<size_t>(channels);
-    const uint8_t* src = static_cast<const uint8_t*>(snap.host_base) + snap.byte_offset;
-    target->audio_samples.resize(total_floats);
-    std::memcpy(target->audio_samples.data(), src, total_floats * sizeof(float));
-    target->audio_sample_rate = snap.sample_rate;
-    target->audio_frames = frames;
-    target->audio_channels = static_cast<int32_t>(channels);
-    target->count = frames;
+    target->audio.assign(snap);
+    target->count = target->audio.frames();
     target->path = "cpu-read";
     target->imported = false;
 
     caliper_stats::begin_update(core, name);
-    caliper_stats::note_copy(core, name, static_cast<uint64_t>(total_floats) * sizeof(float));
+    caliper_stats::note_copy(core, name, target->audio.samples().size() * sizeof(float));
 
     View& t = fresh ? store_panel(core, std::move(fresh)) : *v;
     if (t.creates == 0) t.creates = 1;

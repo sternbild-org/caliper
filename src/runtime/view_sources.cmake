@@ -31,6 +31,7 @@ set(CALIPER_VIEW_SOURCES
     ${_runtime_dir}/live/live_point_pick.cpp
     ${CALIPER_SCENE_VIEW_SOURCES}
     ${_runtime_dir}/live/live_auto_range.cpp
+    ${_runtime_dir}/live/live_audio_payload.cpp
     ${_runtime_dir}/live/live_value_payload.cpp
     ${_runtime_dir}/live/live_texture_payload.cpp
     ${_runtime_dir}/live/live_points.cpp

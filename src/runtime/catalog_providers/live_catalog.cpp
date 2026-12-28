@@ -225,18 +225,18 @@ LiveCatalog::ViewFrame frame_shape_of(CaliperCore* core, const caliper_live_view
             return f;
         }
         case CALIPER_LIVE_KIND_AUDIO: {
-            if (v.audio_sample_rate < CALIPER_NET_AUDIO_MIN_RATE_HZ ||
-                v.audio_sample_rate > CALIPER_NET_AUDIO_MAX_RATE_HZ || v.audio_frames < 1 ||
-                (v.audio_channels != 1 && v.audio_channels != 2) ||
-                v.audio_samples.size() !=
-                    static_cast<std::size_t>(v.audio_frames) * static_cast<std::size_t>(v.audio_channels))
+            if (v.audio.rate() < CALIPER_NET_AUDIO_MIN_RATE_HZ ||
+                v.audio.rate() > CALIPER_NET_AUDIO_MAX_RATE_HZ || v.audio.frames() < 1 ||
+                (v.audio.channels() != 1 && v.audio.channels() != 2) ||
+                v.audio.samples().size() !=
+                    static_cast<std::size_t>(v.audio.frames()) * static_cast<std::size_t>(v.audio.channels()))
                 return f;
             f.has_payload = true;
             f.dtype = DType::f32;
-            f.shape = {v.audio_frames, v.audio_channels};
-            f.data = reinterpret_cast<const std::uint8_t*>(v.audio_samples.data());
-            f.payload_bytes = v.audio_samples.size() * sizeof(float);
-            f.sample_rate_hz = v.audio_sample_rate;
+            f.shape = {v.audio.frames(), v.audio.channels()};
+            f.data = reinterpret_cast<const std::uint8_t*>(v.audio.samples().data());
+            f.payload_bytes = v.audio.samples().size() * sizeof(float);
+            f.sample_rate_hz = v.audio.rate();
             return f;
         }
         default: return f;

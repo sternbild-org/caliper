@@ -18,6 +18,7 @@
 #include "runtime/embed/embed_core.h"
 #include "compute/gfx/gfx.h"
 #include "compute/live/live_source.h"   // PayloadMap
+#include "runtime/live/live_audio_payload.h"
 #include "runtime/live/live_auto_range.h"
 #include "runtime/live/live_points_box.h"
 #include "runtime/live/live_panel_gesture.h"
@@ -159,10 +160,7 @@ struct View {
     bool                draw_dirty = true;
 
     // AUDIO: frames-first f32 PCM (frames * channels floats) and sample rate in Hz.
-    uint32_t           audio_sample_rate = 0;
-    int64_t            audio_frames = 0;
-    int32_t            audio_channels = 0;
-    std::vector<float> audio_samples;
+    AudioPayload audio;
 
     // Windowed layout (first placement tiles like the v1.2 views).
     bool  placed = false;
