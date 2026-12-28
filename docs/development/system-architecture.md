@@ -25,7 +25,7 @@ Each arrow points from a layer to the layer before it in the order. A layer can 
 
 ## Architecture Properties
 
-Nine properties define a clean Caliper codebase. A change that breaks one of them is a defect, also when every test passes. The list is closed, and a new property needs a change to this page.
+Ten properties define a clean Caliper codebase. A change that breaks one of them is a defect, also when every test passes. The list is closed, and a new property needs a change to this page.
 
 1. **One reference.** This page and the three standards pages describe the structure and the code rules. Other pages and files link to them and do not repeat them.
 2. **Ordered layers.** Product code sits in eight layers in one fixed order. A layer uses only the layers before it.
@@ -36,6 +36,7 @@ Nine properties define a clean Caliper codebase. A change that breaks one of the
 7. **Tests for what must be correct.** A test exists for a subject that must be correct: the protocol and the file formats, memory and threads, the approval path, the numbers that an instrument shows against the tensor, and the real-model demos as the check of the whole. A person judges the rest at the demo. A test takes the cheapest form that proves its subject. It waits for events, and it has no time limit, no sleep and no retry. Each module has its tests beside it and its own test target, under the same layer rules, names and file shape rules as product code.
 8. **Platform code in platform folders.** OS code sits only in platform folders. GPU code for one vendor or one graphics interface sits only in a device adapter folder or in a graphics backend file named after its graphics interface. Shared code has no condition on an OS or a GPU. Shared types describe memory and synchronization mechanisms. A new GPU adds one adapter folder and one registry row. Copy, in-place import and ordered reads require no shared code changes.
 9. **No unused or repeated code.** A build target, a test or a package reaches every file. Tools check for unused code and report repeated code. Each product file and test file holds a cohesive area that a maintainer works on as a unit. [Code Conventions](code-conventions.md#file-shape-unused-code-and-repeated-code) gives the file shape rule.
+10. **Standard formats and tools.** Where an established format, library or tool does a job, the project uses it. A format or a tool of the project exists only where no established one does the job, and its page states the reason.
 
 ## Layers
 
