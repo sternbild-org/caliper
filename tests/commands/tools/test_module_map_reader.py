@@ -5,6 +5,9 @@ import unittest
 from contextlib import redirect_stderr
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from xml.etree import ElementTree
+
+import markdown
 
 from tools.docs import bound_tables
 from tools.docs.readers import module_map
@@ -34,8 +37,10 @@ class ModuleMapReader(unittest.TestCase):
         self.assertEqual(table.columns, ("Component", "Purpose", "Files", "Contract"))
         self.assertEqual(table.rows, [(
             "count", "Count the entries in a .csv file.",
-            "`count.h`, `count.cpp`, `platform/count_linux.cpp`, `platform/count_mac.mm`, "
-            "`platform/count_posix.cpp`, `platform/count_web.cpp`, `platform/count_win.cpp`, `tests/test_count.cpp`",
+            "`src/core/example/count.h`, `src/core/example/count.cpp`, `src/core/example/platform/count_linux.cpp`, "
+            "`src/core/example/platform/count_mac.mm`, `src/core/example/platform/count_posix.cpp`, "
+            "`src/core/example/platform/count_web.cpp`, `src/core/example/platform/count_win.cpp`, "
+            "`src/core/example/tests/test_count.cpp`",
             "The caller owns the result.",
         )])
 
@@ -44,9 +49,9 @@ class ModuleMapReader(unittest.TestCase):
         self.write("src/cli/driver_draw.h", "#pragma once\n// Draw one view.\n")
         self.write("src/cli/tests/test_exit.cpp", "// Check the exit code.\n")
         self.assertEqual(module_map.read("src/cli", self.root).rows, [
-            ("driver", "Start the driver.", "`driver.cpp`", "Errors stop the run."),
-            ("driver_draw", "Draw one view.", "`driver_draw.h`", ""),
-            ("test_exit", "Check the exit code.", "`tests/test_exit.cpp`", ""),
+            ("driver", "Start the driver.", "`src/cli/driver.cpp`", "Errors stop the run."),
+            ("driver_draw", "Draw one view.", "`src/cli/driver_draw.h`", ""),
+            ("test_exit", "Check the exit code.", "`src/cli/tests/test_exit.cpp`", ""),
         ])
 
     def test_python_uses_the_module_docstring_without_an_import(self):
@@ -54,7 +59,8 @@ class ModuleMapReader(unittest.TestCase):
                                                     'The caller owns it."""\nraise RuntimeError()')
         self.write("sdk/python/tests/test_sample.py", "")
         self.assertEqual(module_map.read("sdk/python/caliper", self.root).rows, [
-            ("_sample", "Read a sample.", "`_sample.py`, `sdk/python/tests/test_sample.py`", "The caller owns it."),
+            ("_sample", "Read a sample.", "`sdk/python/caliper/_sample.py`, `sdk/python/tests/test_sample.py`",
+             "The caller owns it."),
         ])
 
     def test_browser_and_node_tests_share_the_module_name(self):
@@ -63,7 +69,8 @@ class ModuleMapReader(unittest.TestCase):
         self.write("sdk/js/tests/view.node.ts", "")
         self.write("sdk/js/tests/other.node.ts", "")
         self.assertEqual(module_map.read("sdk/js/client", self.root).rows, [
-            ("view", "Draw the view.", "`view.ts`, `sdk/js/tests/view.node.ts`, `sdk/js/tests/view.spec.ts`", ""),
+            ("view", "Draw the view.",
+             "`sdk/js/client/view.ts`, `sdk/js/tests/view.node.ts`, `sdk/js/tests/view.spec.ts`", ""),
         ])
 
     def test_header_without_a_purpose_cannot_borrow_one(self):
@@ -73,6 +80,14 @@ class ModuleMapReader(unittest.TestCase):
                 self.write("src/core/example/item.h", text)
                 with self.assertRaisesRegex(ValueError, r"src/core/example/item\.h.*purpose"):
                     module_map.read("src/core/example", self.root)
+
+    def test_comment_patterns_keep_their_text_in_the_rendered_table(self):
+        self.write("src/core/example/item.h", "// Read `<item>`. Keep [a][b] and __name__ or `a|b`.")
+        text = bound_tables.render(module_map.read("src/core/example", self.root))
+        table = ElementTree.fromstring(markdown.markdown(text, extensions=["tables"]))
+        cells = ["".join(cell.itertext()) for cell in table.findall("./tbody/tr/td")]
+        self.assertEqual(cells, ["item", "Read <item>.", "src/core/example/item.h",
+                                 "Keep [a][b] and __name__ or a|b."])
 
     def test_changed_purpose_fails_the_page_check(self):
         page = "docs/development/module-map.md"

@@ -120,6 +120,19 @@ def description(source: Path, root: Path) -> tuple[str, str]:
     return comment[:end.end()], comment[end.end():].strip()
 
 
+def prose(text: str) -> str:
+    """Keep patterns and subscripts literal in Markdown outside code spans."""
+    def escape(match):
+        span = match[1]
+        if span is None:
+            return "\\" + match[0]
+        # The table writer escapes HTML. In a code span the browser would
+        # display the entity names instead of the original characters.
+        return span if any(c in span for c in "<>&") else match[0]
+
+    return re.sub(r"`([^`]+)`|[\\*\[\]_]", escape, text)
+
+
 def read(name: str, root: Path) -> Table:
     module = Path(name)
     if not module.parts or module.parts[0] not in {"src", "sdk", "web"} or ".." in module.parts:
@@ -128,8 +141,8 @@ def read(name: str, root: Path) -> Table:
     sources = []
     for key, members in components(module, root):
         purpose, contract = description(members[0], root)
-        paths = [file.relative_to(module) if module in file.parents else file for file in members]
-        rows.append((key, purpose, ", ".join(md_code(file.as_posix()) for file in paths), contract))
+        paths = ", ".join(md_code(file.as_posix()) for file in members)
+        rows.append((key, prose(purpose), paths, prose(contract)))
         sources.extend(members)
     if not rows:
         raise ValueError(f"{module}: no source files")
