@@ -44,7 +44,9 @@ def step_checks(step):
     if name:
         # Leave setup, cache transfer and result summaries out of the check list.
         if re.match(r"^(Install|Make|Warn|Fetch|Restore|Save|Require|Configure|Stage|Upload|Publish|Create|"
-                    r"Record|Write|Decide|Package|Run CTest|Build(?! and run))\b", name):
+                    r"Record|Write|Decide|Package)\b", name):
+            return
+        if name.startswith("Build ") and not re.search(r"\btests?\b", name, re.I):
             return
         if not re.search(r"\b(summary|reports|metrics|Dependencies|Directories|Fixtures and Module|Runner Python|Build)$", name):
             yield name

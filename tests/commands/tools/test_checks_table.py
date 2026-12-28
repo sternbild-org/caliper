@@ -24,6 +24,11 @@ class StagesTests(unittest.TestCase):
 
 
 class SystemTableTests(unittest.TestCase):
+    def test_named_suite_steps_include_builds_that_also_run_tests(self):
+        names = ["Run CTest Lane", "Run CTest in parallel", "Build the web package for its tests"]
+        steps = [{"name": name, "run": "./driver"} for name in [*names, "Build the library"]]
+        self.assertEqual([check for step in steps for check in checks_table.step_checks(step)], names)
+
     def test_only_selected_tests_and_gates_fill_their_own_systems(self):
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder)
