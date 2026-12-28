@@ -1,15 +1,15 @@
-// discovery.cpp: the sessions of this host (caliper_live_list_sessions).
-//
 // Discovery reads the session files in <root>/live. The lock of a token file is the proof
 // that its producer lives. The files of a dead producer go when the list finds them.
+#include "compute/live/discovery.h"
+
 #include "caliper/live.h"
 #include "compute/live/live_run_reclamation.h"
 #include "compute/live/live_shm.h"
-#include "compute/live/live_source.h"
 #include "compute/live/platform/discovery.h"
 
 #include <algorithm>
 #include <cerrno>
+#include <cstdio>
 #include <cstring>
 #include <string>
 #include <vector>

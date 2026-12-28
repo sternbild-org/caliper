@@ -120,7 +120,7 @@ def read(name: str, root: Path) -> Table:
         labels = initializer(source(root, path), r"constexpr const char\s*\*\s*kSectionNames\[\d*\]")
         return Table(("Section",), [(label,) for label in labels], [path])
     if name == "session states":
-        path = "src/compute/live/live_source.h"
+        path = "src/compute/live/discovery.h"
         states = members(source(root, path), "SessionState")
         return Table(("Session State",), [(state,) for state in states], [path], code={"Session State"})
     raise ValueError(f"unknown native table {name!r}")

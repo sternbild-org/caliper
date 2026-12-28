@@ -26,6 +26,7 @@
 #pragma once
 
 #include "protocol/caliper_codes.gen.h"
+#include "compute/live/discovery.h"
 #include "compute/live/live_source.h"
 
 #include <cstdint>

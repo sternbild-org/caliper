@@ -84,6 +84,7 @@ add_subdirectory(src/compute/producer)
 if(BUILD_TESTS)
     if(TARGET caliper_live_posix)
         add_executable(caliper_live_posix_tests
+            src/compute/live/tests/test_discovery.cpp
             src/compute/live/tests/test_live_posix.cpp
             src/compute/live/tests/test_live_run_reclamation.cpp
             src/compute/live/tests/test_live_stream_discovery.cpp

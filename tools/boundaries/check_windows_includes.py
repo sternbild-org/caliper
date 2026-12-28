@@ -71,6 +71,7 @@ MACOS_ONLY = {
     "src/compute/live/live_run_reclamation.cpp",
     "src/compute/live/live_socket.cpp",
     "src/compute/live/live_stream_discovery.cpp",
+    "src/compute/live/tests/test_discovery.cpp",
     "src/compute/live/tests/test_live_posix.cpp",
     "src/compute/live/tests/test_live_run_reclamation.cpp",
     "src/compute/live/tests/test_live_stream_discovery.cpp",

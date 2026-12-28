@@ -37,6 +37,7 @@
 #include "runtime/live/live_net_source.h"
 #include "compute/live/live_shm.h"
 #include "compute/live/live_socket.h"
+#include "compute/live/discovery.h"
 #include "compute/live/live_source.h"
 #include "runtime/live/slot_view.h"
 #include "runtime/live/live_views_scene.h"   // scene views (kind 6) and their messages

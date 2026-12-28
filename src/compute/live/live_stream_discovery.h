@@ -5,7 +5,7 @@
 // Any thread can call it.
 #pragma once
 
-#include "compute/live/live_source.h"
+#include "compute/live/discovery.h"   // SessionEntry
 
 #include <string>
 #include <vector>
