@@ -16,6 +16,8 @@ Each retired word in the registry has the term that replaces it. The scan reads 
 
 A word with the rule No New Use still has uses that the rename items of the plan remove. `tools/registry/registry.py --check-retired` counts the uses of each name at the base commit and in the tree, and it fails when a count rises. Thus a new use fails, and a move, a split or a removal passes with no registry edit. `tools/registry/registry.py --retired-uses` lists the remaining uses and their files. When the uses of a word reach zero on main, the rename removes `renaming = true` from its entry, and the word gets the rule No Use.
 
+The scan omits a generated block only if it reads all sources and [verifies the block](#bound-tables) in the same run. In both trees, the scan counts prose outside the block, checked tables and tables by hand.
+
 ## Domain Vocabulary
 
 Every header, command descriptor, schema, and documentation page uses one term per concept. The [Glossary](../reference/glossary.md#terms) gives the one name and the meaning of each concept, such as piece, program, entity, panel, stream and camera. Its Terms table comes from `registry/names.toml`, thus this page holds no copy of it.
