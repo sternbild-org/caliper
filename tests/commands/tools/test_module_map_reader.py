@@ -120,6 +120,15 @@ class ModuleMapReader(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, r"src/core/example/item\.h.*purpose"):
                     module_map.read("src/core/example", self.root)
 
+    def test_the_lines_that_frame_a_comment_stay_out_of_the_table(self):
+        self.write("src/core/example/item.h", "/* ==========\n * Read an item.\n * ----------\n * A == B keeps its text.\n"
+                                             " * ==========*/\n")
+        self.write("src/core/example/part.h", "#pragma once\n// ==========\n// Read a part.\n// ==========\n")
+        self.assertEqual(module_map.read("src/core/example", self.root).rows, [
+            ("item", "Read an item.", "`src/core/example/item.h`", "A == B keeps its text."),
+            ("part", "Read a part.", "`src/core/example/part.h`", ""),
+        ])
+
     def test_comment_patterns_keep_their_text_in_the_rendered_table(self):
         self.write("src/core/example/item.h", "// Read `<item>`. Keep [a][b] and __name__ or `a|b`.")
         text = bound_tables.render(module_map.read("src/core/example", self.root))
