@@ -152,6 +152,7 @@ HostApi load_host() {
     resolve(lib, h.cuDeviceGetName, "cuDeviceGetName");
     resolve(lib, h.cuStreamGetCtx, "cuStreamGetCtx");
     resolve(lib, h.cuStreamIsCapturing, "cuStreamIsCapturing");
+    resolve(lib, h.cuThreadExchangeStreamCaptureMode, "cuThreadExchangeStreamCaptureMode");
     resolve(lib, h.cuStreamSynchronize, "cuStreamSynchronize");
     resolve(lib, h.cuEventCreate, "cuEventCreate");
     resolve(lib, h.cuEventRecord, "cuEventRecord");
