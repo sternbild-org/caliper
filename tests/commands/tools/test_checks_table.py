@@ -26,6 +26,19 @@ class StagesTests(unittest.TestCase):
 
 
 class SystemTableTests(unittest.TestCase):
+    def test_filtered_doctest_run_selects_only_the_literal_cases(self):
+        step = {"name": "CPU tests", "run": """
+check_cases() {
+  check_cases example --test-case=inside
+}
+# check_cases example --test-case=comment
+check_cases "$BUILD_DIR/tests/example" '--test-case=first group*,second*'
+check_cases "$BUILD_DIR/tests/example" --test-case="$FILTER"
+"""}
+        self.assertEqual(list(checks_table.step_checks(step)), [
+            "example '--test-case=first group*,second*'", "CPU tests",
+        ])
+
     def test_browser_argument_selects_the_driver_and_step_even_with_a_native_collector(self):
         job = "Views / archive"
         driver = "tools/package/probe.mjs"

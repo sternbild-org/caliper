@@ -3,6 +3,7 @@
 import csv
 import json
 import re
+import shlex
 from collections import defaultdict
 from itertools import product
 from pathlib import Path
@@ -62,7 +63,7 @@ def named_ctests(command):
 def direct_checks(command, directory, named):
     """Keep literal file selections even when a workflow step groups several invocations."""
     invocation = (r'(?:python3?|"\$CALIPER_PYTHON"|"[^"]*/bin/python3?"|node|npm|'
-                  r'sternbild-docs|mkdocs)\s')
+                  r'sternbild-docs|mkdocs|check_cases)\s')
     tools = []
     for args in check_reach.direct_commands(command, invocation):
         # The summary rejects incomplete CTest results. The runner can compute
@@ -72,7 +73,13 @@ def direct_checks(command, directory, named):
             continue
         if any(re.search(r"[;&|<>`]|\$\(", arg) for arg in args):
             continue
-        if driver := check_reach.driver_path(args, directory):
+        if args[0] == "check_cases":
+            # A doctest filter selects part of a binary. Credit only that selection.
+            if len(args) == 3 and re.fullmatch(r"--test-case=[^$]+", args[2]):
+                target = Path(args[1]).name
+                if re.fullmatch(r"[\w.-]+", target):
+                    yield shlex.join([target, args[2]])
+        elif driver := check_reach.driver_path(args, directory):
             yield driver
         elif args[1:3] in (["-m", "unittest"], ["-m", "pytest"]):
             for arg in args[3:]:
