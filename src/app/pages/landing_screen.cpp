@@ -29,6 +29,7 @@
 #include "app/pages/landing_screen.h"
 
 #include "app/pages/app_icon.h"
+#include "app/pages/demo_feature_guidance.h"
 #include "app/pages/landing_filter.h"
 #if CALIPER_WITH_BUILDER
 #include "runtime/loading/loading_run.h"
@@ -66,6 +67,8 @@
 namespace {
 
 using caliper_host::BuiltInDemo;
+using caliper_host::demo_missing_feature_message;
+using caliper_host::join_demo_fields;
 using caliper_host::matches_filter_terms;
 using caliper_host::split_filter_terms;
 using caliper_host::InstrumentEntry;
@@ -121,20 +124,11 @@ std::string title_case_word(std::string s) {
     return s;
 }
 
-std::string join_strings(const std::vector<std::string>& items, const char* sep) {
-    std::string out;
-    for (size_t i = 0; i < items.size(); ++i) {
-        if (i > 0) out += sep;
-        out += items[i];
-    }
-    return out;
-}
-
 std::string demo_status_text(const LandingScreen::DemoEntry& entry) {
     if (!entry.demo.status.empty()) return entry.demo.status;
     if (!entry.installing_feature.empty()) return "Installing " + entry.installing_feature + "...";
     if (entry.checking) return "Checking...";
-    if (!entry.missing_features.empty()) return "Needs " + join_strings(entry.missing_features, ", ");
+    if (!entry.missing_features.empty()) return "Needs " + join_demo_fields(entry.missing_features, ", ");
     return "Ready";
 }
 
@@ -523,20 +517,6 @@ double now_epoch() {
 // ============================================================================
 // Frame
 // ============================================================================
-
-std::string LandingScreen::demo_missing_feature_message(const std::string& title,
-                                                        const std::vector<std::string>& missing_features) {
-    if (missing_features.empty()) return {};
-    if (missing_features.size() == 1) {
-        const std::string& f = missing_features.front();
-        if (f == "examples")
-            return title + " requires PyTorch, torchvision, and Caliper Py with caliper.finish in the selected Python. "
-                   "Reinstall Caliper Py and the Examples feature with caliper setup examples.";
-        return title + " requires the " + f + " Python feature (caliper setup " + f + ")";
-    }
-    return title + " requires Python features: " + join_strings(missing_features, ", ") +
-           " (caliper setup " + join_strings(missing_features, " ") + ")";
-}
 
 bool LandingScreen::item_rect(const std::string& name, float rect[4]) const {
     const auto it = item_rects_.find(name);
@@ -1206,7 +1186,7 @@ void LandingScreen::rebuild_demo_rows(const Context& ctx) {
         const BuiltInDemo& d = ctx.demos[i].demo;
         if (!terms.empty()) {
             const std::string fields = d.title + '\n' + d.id + '\n' + d.summary + '\n' +
-                                       join_strings(d.part_names, " ");
+                                       join_demo_fields(d.part_names, " ");
             if (!matches_filter_terms(terms, fields)) continue;
         }
         demo_rows_.push_back(i);
@@ -1780,7 +1760,7 @@ void LandingScreen::draw_demos(const Context& ctx) {
         cell_text(d.title.c_str(), ui, font_size::ui, col::parchment);
         ImGui::TableNextColumn();
         const std::string parts = d.part_names.empty() ? std::string("none")
-                                                       : join_strings(d.part_names, ", ");
+                                                       : join_demo_fields(d.part_names, ", ");
         clipped_text(parts.c_str(), ui, font_size::ui, col::secondary, ImGui::GetContentRegionAvail().x);
         ImGui::TableNextColumn();
         const std::string status = demo_status_text(entry);
@@ -2411,13 +2391,13 @@ void LandingScreen::draw_demo_inspector(const DemoEntry& entry, const Context& c
     draw_demo_action(entry, ctx, false);
 
     if (!entry.missing_features.empty()) {
-        inspector_requires_text_ = "Python feature '" + join_strings(entry.missing_features, "', '") +
-                                   "' (caliper setup " + join_strings(entry.missing_features, " ") + ")";
+        inspector_requires_text_ = "Python feature '" + join_demo_fields(entry.missing_features, "', '") +
+                                   "' (caliper setup " + join_demo_fields(entry.missing_features, " ") + ")";
         cell_wrapped(inspector_requires_text_.c_str(), ui, font_size::ui_small, col::warning);
         const std::string help = demo_missing_feature_message(demo.title, entry.missing_features);
         cell_wrapped(help.c_str(), ui, font_size::ui_small, col::secondary);
     } else if (!demo.python_features.empty() && !entry.checking && entry.installing_feature.empty()) {
-        const std::string installed = "Installed Python features: " + join_strings(demo.python_features, ", ");
+        const std::string installed = "Installed Python features: " + join_demo_fields(demo.python_features, ", ");
         cell_wrapped(installed.c_str(), ui, font_size::ui_small, col::secondary);
     }
     if (!demo.status.empty())
@@ -2431,7 +2411,7 @@ void LandingScreen::draw_demo_inspector(const DemoEntry& entry, const Context& c
     } else if (!demo.part_names.empty()) {
         ImGui::Dummy(ImVec2(0.0f, metric::pad));
         section_heading("Instruments", nullptr);
-        const std::string parts = join_strings(demo.part_names, ", ");
+        const std::string parts = join_demo_fields(demo.part_names, ", ");
         cell_wrapped(parts.c_str(), ui, font_size::ui, col::secondary);
     }
 }

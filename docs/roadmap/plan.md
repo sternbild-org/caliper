@@ -495,8 +495,8 @@ The test of the Save prompt gives an answer and reads the action with no window.
 <!-- by hand: The full read assigns component boundaries, state owners and work order. -->
 | Component | Files | State It Owns | Thread | Step |
 |---|---|---|---|---|
-| Landing Filter | `landing_filter` | None | Any | Move |
-| Demo Feature Guidance | `demo_feature_guidance` | None | Any | Move |
+| Landing Filter | `landing_filter` (done) | None | Any | Move |
+| Demo Feature Guidance | `demo_feature_guidance` (done) | None | Any | Move |
 | Host Status Items | `host_status_items` | Two providers for shared status facts | Frame | Move |
 | Landing Event Log | `landing_event_log` | Bounded event history and entry kinds | Frame | Move |
 | Landing Command Editor | `landing_command_editor` | Command text, focus request, active state and input ID | Frame | Owner First |
