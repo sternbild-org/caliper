@@ -144,17 +144,20 @@ def browser_cases(workspace, args):
     return cases
 
 
-def browser_selections(script, directory=None):
-    """Share the direct Playwright selectors between case collection and the file table."""
-    # The parity steps supply fixture paths before npx and send the output to tee.
-    invocation = r"(?:\w+=\S+\s+)*(?:npx playwright test|npm run test:browser)\s"
-    for args in direct_commands(script, invocation):
+def fixture_commands(script, invocation):
+    """Parity steps set fixture paths before the command and pipe the result to tee."""
+    for args in direct_commands(script, rf"(?:\w+=\S+\s+)*(?:{invocation})"):
         while args and re.match(r"\w+=", args[0]):
             args.pop(0)
         if "|" in args:
             args = args[:args.index("|")]
-        if any(re.search(r"[;&<>`]|\$\(", arg) for arg in args):
-            continue
+        if args and not any(re.search(r"[;&<>`]|\$\(", arg) for arg in args):
+            yield args
+
+
+def browser_selections(script, directory=None):
+    """Share the direct Playwright selectors between case collection and the file table."""
+    for args in fixture_commands(script, r"(?:npx playwright test|npm run test:browser)\s"):
         match args:
             case ["npx", "playwright", "test", *selection]:
                 # Native jobs launch Playwright in web with their own fixtures.

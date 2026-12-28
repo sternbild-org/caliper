@@ -26,6 +26,38 @@ class StagesTests(unittest.TestCase):
 
 
 class SystemTableTests(unittest.TestCase):
+    def test_native_fixtures_of_a_browser_step_keep_their_runner(self):
+        job = "Build / parity"
+        step = {"name": "Browser parity", "if": "runner.os == 'macOS'", "run": """
+# out/caliper_comment
+echo out/caliper_argument
+python - <<'END'
+out/caliper_body
+END
+elsewhere/caliper_tool
+out/caliper_filtered --test-case=one
+DATA="$dir" out/caliper_pieces | tee log
+out/caliper_draw "$dir" | tee log
+"""}
+        spec = {"runs-on": "${{ matrix.os }}", "strategy": {"matrix": {"os": ["macos-15", "ubuntu-latest"]}}}
+        jobs = [(Path("build.yml"), "push", job, spec, [step])]
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            (root / "CMakePresets.json").write_text(json.dumps({
+                "configurePresets": [{"name": "native", "binaryDir": "${sourceDir}/out"}],
+            }))
+            with patch.object(checks_table.reach, "ctest_rows", return_value={}):
+                table = checks_table.system_table(root, jobs, set())
+            gaps = list(checks_table.gaps(table, jobs, root))
+        self.assertEqual(table.rows, [
+            ("Browser parity", "", "", "", job),
+            ("caliper_draw", job, "", "", ""),
+            ("caliper_pieces", job, "", "", ""),
+            ("configure preset native", "", "", "", ""),
+        ])
+        self.assertIn(("caliper_draw", job, "", "", "", "Linux, Windows, browser",
+                       "build.yml  if: runner.os == 'macOS'"), gaps)
+
     def test_only_direct_calls_outside_helpers_and_inline_scripts_select_tests(self):
         script = """helper() {
 python tests/helper.py

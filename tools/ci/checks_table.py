@@ -46,6 +46,18 @@ def runners(job):
                 yield system, {**fields, "runner.os": system}
 
 
+def native_fixtures(config, steps):
+    """The browser steps also run native tests directly from preset build folders."""
+    folders = {Path(preset["binaryDir"].removeprefix("${sourceDir}/"))
+               for preset in config.get("configurePresets", []) if "binaryDir" in preset}
+    for source, command in steps:
+        for args in check_reach.fixture_commands(command, r"[\w./-]+/caliper_\w+(?:\s|$)"):
+            binary = Path(args[0])
+            # A case filter cannot establish a selection of the whole executable.
+            if binary.parent in folders and not any(arg.startswith("-") for arg in args[1:]):
+                yield binary.name, source
+
+
 def named_ctests(command):
     """Keep exact names from direct CTest selections. Leave patterns to the inventories."""
     for args in check_reach.cmake_commands(command):
@@ -219,10 +231,13 @@ def recorded_systems(name, check, job, platforms):
 def system_table(root, jobs, sources, inventories=None):
     rows = defaultdict(lambda: defaultdict(set))
     platforms, commands = selections(jobs, rows)
-    config = Path("CMakePresets.json")
-    sources.add(config)
+    preset_file = Path("CMakePresets.json")
+    sources.add(preset_file)
+    config = json.loads((root / preset_file).read_text())
     steps = [((job, system), command) for job, systems, command in commands for system in systems]
-    presets = dict(check_reach.presets(json.loads((root / config).read_text()), steps))
+    for name, (job, system) in native_fixtures(config, steps):
+        rows[name][system].add(job)
+    presets = dict(check_reach.presets(config, steps))
     for name, selected in presets.items():
         cells = rows[name]
         for job, system in selected:
@@ -271,10 +286,12 @@ def gaps(table, jobs, root=Path(".")):
                 quote = f"{source}  if: {condition}"
                 for name in step_checks(step):
                     conditions[name].add(quote)
-                if "--preset" in step.get("run", ""):
+                if "run" in step:
                     commands.append((quote, workflow_jobs.command(step)))
     if commands:
         config = json.loads((root / "CMakePresets.json").read_text())
+        for name, quote in native_fixtures(config, commands):
+            conditions[name].add(quote)
         for name, quotes in check_reach.presets(config, commands):
             conditions[name].update(quotes)
 
