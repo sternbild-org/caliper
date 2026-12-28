@@ -72,6 +72,8 @@
 
 namespace caliper_builder {
 
+inline constexpr char kJobCancelledText[] = "The job was cancelled.";
+
 class DrainToken;
 struct CommandContext {
     const CommandInvocation& invocation;

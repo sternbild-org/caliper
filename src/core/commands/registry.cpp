@@ -1045,7 +1045,7 @@ JobLeg CommandRegistry::advance_move(Move& m, JobControl* control, const Error& 
         // A cancellation before the commit point changed nothing, thus the
         // history stays whole. The commit point is the first record of a job.
         if (control && control->cancelled() && m.at == 0) {
-            Error cancelled(caliper_codes::kCommandCancelled, "The job was cancelled.", m.inv.name);
+            Error cancelled(caliper_codes::kCommandCancelled, kJobCancelledText, m.inv.name);
             before(cancelled);
             journal_history(m.inv, undo, step.group, {}, false, cancelled.code);
             end(CommandResult::failure(m.inv.id, std::move(cancelled)), m.done > 0);
@@ -1152,7 +1152,7 @@ JobLeg CommandRegistry::advance_move(Move& m, JobControl* control, const Error& 
         // The first record of a job is its commit point, also when the
         // drain applies it.
         Error err = control && !control->commit()
-            ? Error(caliper_codes::kCommandCancelled, "The job was cancelled.", m.inv.name)
+            ? Error(caliper_codes::kCommandCancelled, kJobCancelledText, m.inv.name)
             : apply_record(record, record_undo);
         if (!settle(*step, record, std::move(err))) return {};
     }

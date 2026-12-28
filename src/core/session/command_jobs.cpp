@@ -243,7 +243,7 @@ void CommandJobs::run(std::uint64_t id) {
 }
 
 Error CommandJobs::run_leg(Job& job, const JobLeg& leg) {
-    if (job.control.cancelled()) return Error(caliper_codes::kCommandCancelled, "The job was cancelled.", job.name);
+    if (job.control.cancelled()) return Error(caliper_codes::kCommandCancelled, kJobCancelledText, job.name);
     try {
         if (!job.read_done && !std::exchange(job.started, true)) publish(job, JobState::Started);
         leg(job.control, job.writer ? &job.writer->value() : nullptr);
@@ -261,7 +261,7 @@ void CommandJobs::finish(Job& job, Reply out) {
     // its value. A write closes this window before its first irreversible step.
     if (!job.control.commit())
         out = CommandOutput::fail(Error(caliper_codes::kCommandCancelled,
-                                        job.asked ? job.asked->message : "The job was cancelled.", job.name));
+                                        job.asked ? job.asked->message : kJobCancelledText, job.name));
     if (job.read_done) {
         auto done = std::move(job.read_done);
         jobs_.erase(job.event.job);
@@ -359,7 +359,7 @@ bool CommandJobs::cancel(const DrainToken&, std::uint64_t id) {
     // An interrupt can call a library, thus no lock of this class is held here.
     const bool taken = !withdraw(job);
     const bool requested = job.control.cancel();
-    if (requested && !job.asked) job.asked = End(EndReason::cancelled, "The job was cancelled.");
+    if (requested && !job.asked) job.asked = End(EndReason::cancelled, kJobCancelledText);
     if (taken) return requested;
     if (!requested) {
         // The plan passed its commit point on the drain, so its next leg runs.
