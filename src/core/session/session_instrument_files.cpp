@@ -134,7 +134,7 @@ void Session::Impl::bind_instrument_undo() {
                                     fields.at("detached_doc").get<std::uint64_t>(),
                                     fields.at("detached_display").get<std::uint64_t>()};
             // File publication is the first change that a second party can see.
-            if (!control.commit()) return {Error(caliper_codes::kCommandCancelled, "The job was cancelled."), {}};
+            if (!control.commit()) return {Error(caliper_codes::kCommandCancelled, kJobCancelledText), {}};
             bool published = false;
             Error error = write_change(root, change, undo, true, published);
             if (error && !published) return {error, {}};
