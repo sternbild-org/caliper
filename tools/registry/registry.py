@@ -141,6 +141,11 @@ else:
     )
 
 if __package__:
+    from .registry_cli import CLI_HEADER_REL, render_cli_header, validate_cli
+else:
+    from registry_cli import CLI_HEADER_REL, render_cli_header, validate_cli
+
+if __package__:
     from .registry_offerings import (
         INTERFACE_SITE_KEYS,
         validate_names_interface_paths,
@@ -179,6 +184,7 @@ KNOWN_REGISTRIES: tuple[str, ...] = (
     "devices",
     "events",
     "commands",
+    "cli",
 )
 
 ALLOWED_CAPTURE_GROUPS: frozenset[str] = frozenset({"value", "major", "minor", "patch"})
@@ -3201,6 +3207,11 @@ HANDLERS: dict[str, RegistryHandler] = {
             FullTarget(rel=registry_command_bindings.TYPESCRIPT_REL,
                        render=registry_command_bindings.render_typescript),
         ),
+    ),
+    "cli": RegistryHandler(
+        name="cli",
+        validate=validate_cli,
+        full_targets=(FullTarget(rel=CLI_HEADER_REL, render=render_cli_header),),
     ),
     "offerings": RegistryHandler(
         name="offerings",

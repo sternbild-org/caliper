@@ -70,15 +70,19 @@ def read_table(key: str, root: Path) -> Table:
         raise ValueError("a reader must supply sources and distinct column names")
     if set(table.code).difference(table.columns):
         raise ValueError("unknown code column")
+    if set(table.markup).difference(table.columns) or set(table.markup).intersection(table.code):
+        raise ValueError("markup columns must name distinct non-code columns")
     if any(len(row) != len(table.columns) for row in table.rows):
         raise ValueError("a reader must supply one cell per column")
     return table
 
 
 def formatted(table: Table):
+    formats = [registry.md_code if name in table.code else
+               registry.md_markup if name in table.markup else registry.md_cell
+               for name in table.columns]
     for row in table.rows:
-        yield [registry.md_code(value) if name in table.code else registry.md_cell(value)
-               for name, value in zip(table.columns, row)]
+        yield [format_cell(value) for format_cell, value in zip(formats, row)]
 
 
 def render(table: Table) -> str:
