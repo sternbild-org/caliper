@@ -35,6 +35,12 @@ void clean_session(const SessionPaths& paths) {
     unlink(paths.token.c_str());
 }
 
+// A producer makes this file under the folder lock, so an owner that is gone left it.
+void clean_new_token(const std::string& path) {
+    const SessionDirectoryLock lock(path, /*wait=*/false);
+    if (lock) unlink(path.c_str());
+}
+
 }  // namespace
 
 bool list_runs(const std::string& root, std::vector<SessionEntry>* out, std::string* err) {
@@ -56,9 +62,7 @@ bool list_runs(const std::string& root, std::vector<SessionEntry>* out, std::str
         // Only version 3 makes files with this prefix and these suffixes.
         const bool prefix = n.compare(0, std::strlen(kSessionPrefix), kSessionPrefix) == 0;
         if (prefix && ends_with(n, new_token)) {
-            // A producer makes this file under the folder lock, so an owner that is gone left it.
-            const SessionDirectoryLock lock(path, /*wait=*/false);
-            if (lock) unlink(path.c_str());
+            clean_new_token(path);
             continue;
         }
         if (prefix && ends_with(n, kTokenSuffix)) {
