@@ -101,6 +101,8 @@ def included_source(body, snippets):
         target = snippets.parse_snippet_target(match["snippet"][1:-1])
         if not target:
             raise ValueError("empty Snippets path")
+        if target["start"]:
+            raise ValueError("use a named section instead of line numbers")
         paths.add(Path(target["path"]))
     if paths and (inline or len(paths) != 1):
         raise ValueError("an include needs one file and no inline code")

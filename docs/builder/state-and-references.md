@@ -62,7 +62,7 @@ A reader names the state variable in a reference. These are the four uses:
 - **Retarget.** A slot reads a text state whose choices are source ids, and the panel shows the chosen source.
 
 ```toml
---8<-- "src/core/blueprint/tests/test_codec_interactive.cpp:145:148"
+--8<-- "src/core/blueprint/tests/test_codec_interactive.cpp:retarget"
 ```
 
 A retarget state whose choices are not all source ids is `blueprint.reference_type`.

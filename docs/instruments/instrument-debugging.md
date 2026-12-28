@@ -41,12 +41,12 @@ cmake --preset debug && cmake --build --preset debug      # in the Caliper check
 lldb -w -n caliper-instrument-host
 ```
 
-At the `(lldb)` prompt, set a breakpoint by symbol or by file and line, then continue. Open the instrument after LLDB starts waiting. This order catches `on_init`.
+At the `(lldb)` prompt, set breakpoints by function name, then continue. Open the instrument after LLDB starts waiting. This order catches `on_init`.
 
 <!-- recipe -->
 ```
+(lldb) breakpoint set --name HelloWorldInstrument::on_init
 (lldb) breakpoint set --name HelloWorldInstrument::on_frame
-(lldb) breakpoint set --file hello_world.cpp --line 40
 (lldb) continue
 ```
 

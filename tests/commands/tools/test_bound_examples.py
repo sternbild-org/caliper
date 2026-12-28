@@ -74,15 +74,24 @@ class BoundExamples(unittest.TestCase):
                 self.check(marker + "\n" + PLAIN, 1)
 
     def test_selections_of_one_test_count_as_one_source(self):
-        self.write("tests/test_model.py", "# --8<-- [start:a]\nx = 1\n# --8<-- [end:a]\n")
+        self.write("tests/test_model.py", "# --8<-- [start:a]\nx = 1\n# --8<-- [end:a]\n"
+                                          "# --8<-- [start:b]\ny = 2\n# --8<-- [end:b]\n")
         first = '--8<-- "tests/test_model.py:a"\n'
-        second = '--8<-- "tests/test_model.py:2:2"\n'
+        second = '--8<-- "tests/test_model.py:b"\n'
         fence = '```python title="Model"\n' + first + second + "```\n"
         self.assertIn("python: included: 1", self.check(fence))
         for text in (FRAGMENT + fence, OUTPUT + fence, "<!-- recipe -->\n" + fence,
                      fence.replace(first, "call()\n"), fence.replace(first, '--8<-- "tests/test_other.py"\n')):
             with self.subTest(text=text):
                 self.check(text, 1)
+
+    def test_line_ranges_can_select_the_wrong_code_after_an_edit(self):
+        self.write("tests/test_model.py", "x = 1\ny = 2\n")
+        for selection in ("1:1", ":2", "1:", "1:1,2:2"):
+            with self.subTest(selection=selection):
+                report = self.check(f'```python\n--8<-- "tests/test_model.py:{selection}"\n```\n', 1)
+                self.assertIn("docs/sample.md:1: python", report)
+                self.assertIn("named section", report)
 
     def test_an_include_needs_a_file_with_a_test_owner(self):
         for name in ("examples/python/sample.py", "src/unrelated.py", "tests/missing.py", "../outside.py"):

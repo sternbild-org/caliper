@@ -83,7 +83,7 @@ The button above the plot illustrates three rules of immediate-mode UI in ImGui:
 
 - **Widgets draw and report together:** `ImGui::Button(...)` draws the button and returns `true` on the single click frame with no callback or event queue:
   ```cpp
-  --8<-- "examples/hello_world/hello_world.cpp:40:40"
+  --8<-- "examples/hello_world/hello_world.cpp:play"
   ```
 - **Labels derive from state each frame:** One button sets its label from `playing_` and updates on the next frame after a click.
 - **State lives on the instrument class:** Store `playing_` as a member of `HelloWorldInstrument`, not as a function-local `static`.
@@ -91,7 +91,7 @@ The button above the plot illustrates three rules of immediate-mode UI in ImGui:
 Because `f.time_sec` advances continuously, Hello World keeps its own `phase_` member and adds `f.delta_sec` only while `playing_` is true:
 
 ```cpp
---8<-- "examples/hello_world/hello_world.cpp:46:46"
+--8<-- "examples/hello_world/hello_world.cpp:phase"
 ```
 
 ## Build
