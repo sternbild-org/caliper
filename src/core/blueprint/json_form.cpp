@@ -1792,7 +1792,7 @@ Decoded<T> decode_item(const json& item, const std::string& path, int depth, F d
         T value = decode(item, path, sink);
         if (sink.errors() == 0) out.value = std::move(value);
     } catch (...) {
-        out.diagnostics.push_back({Severity::error, caliper_codes::kBlueprintInternal, "The blueprint library failed unexpectedly.", path});
+        out.diagnostics.push_back({Severity::error, caliper_codes::kBlueprintInternal, detail::kLibraryFailure, path});
     }
     return out;
 }
@@ -1806,7 +1806,7 @@ ParseResult decode_document(const json& document, std::size_t max_values) {
         Blueprint blueprint = detail::Decoder(sink).blueprint(document);
         if (sink.errors() == 0) r.blueprint = std::move(blueprint);
     } catch (...) {
-        r.diagnostics.push_back({Severity::error, caliper_codes::kBlueprintInternal, "The blueprint library failed unexpectedly.", ""});
+        r.diagnostics.push_back({Severity::error, caliper_codes::kBlueprintInternal, detail::kLibraryFailure, ""});
     }
     return r;
 }

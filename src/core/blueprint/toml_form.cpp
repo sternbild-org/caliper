@@ -514,7 +514,7 @@ ParseResult parse_toml(std::string_view text) {
         }
         locate(r.diagnostics, r.positions);
     } catch (...) {
-        r.diagnostics.push_back({Severity::error, caliper_codes::kBlueprintInternal, "The blueprint library failed unexpectedly.", ""});
+        r.diagnostics.push_back({Severity::error, caliper_codes::kBlueprintInternal, detail::kLibraryFailure, ""});
     }
     if (!r.ok()) r.blueprint = Blueprint{};
     return r;
@@ -584,7 +584,7 @@ PieceParse piece_from_toml(std::string_view text) {
         positions[""] = {1, 1};
         locate(r.diagnostics, positions);
     } catch (...) {
-        r.diagnostics.push_back({Severity::error, caliper_codes::kBlueprintInternal, "The blueprint library failed unexpectedly.", ""});
+        r.diagnostics.push_back({Severity::error, caliper_codes::kBlueprintInternal, detail::kLibraryFailure, ""});
     }
     if (!r.ok()) r.piece = Piece{};
     return r;
