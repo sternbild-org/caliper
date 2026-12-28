@@ -24,6 +24,25 @@ class StagesTests(unittest.TestCase):
 
 
 class SystemTableTests(unittest.TestCase):
+    def test_named_ctest_entries_keep_the_native_runner_of_a_browser_step(self):
+        step = {"name": "Browser parity", "run": """
+ctest -R '^fixture$' -LE '^manual$'
+ctest -R '^(dashboard|panel)$' | tee result
+ctest -R '^group_.*$' -E '^excluded$'
+# ctest -R '^comment$'
+"""}
+        job = "Build / comparison"
+        jobs = [(Path("build.yml"), "push", job, {"runs-on": "macos-15"}, [step])]
+        rows = {name: {"macOS": set()} for name in ("fixture", "dashboard", "panel")}
+        rows["Browser parity"] = {"browser": set()}
+        checks_table.selections(jobs, rows)
+        self.assertEqual(rows, {
+            "Browser parity": {"browser": {job}},
+            "fixture": {"macOS": {job}},
+            "dashboard": {"macOS": {job}},
+            "panel": {"macOS": {job}},
+        })
+
     def test_single_anonymous_check_takes_its_action_name_and_callers_condition(self):
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder)

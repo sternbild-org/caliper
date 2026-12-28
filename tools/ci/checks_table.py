@@ -46,6 +46,20 @@ def runners(job):
                 yield system, {**fields, "runner.os": system}
 
 
+def named_ctests(command):
+    """Keep exact names from direct CTest selections. Leave patterns to the inventories."""
+    for args in check_reach.cmake_commands(command):
+        if args[0] != "ctest":
+            continue
+        if "|" in args:
+            args = args[:args.index("|")]
+        if "-R" not in args or "-E" in args:
+            continue
+        selector = args[args.index("-R") + 1]
+        if match := re.fullmatch(r"\^(?:([\w-]+)|\(([\w-]+(?:\|[\w-]+)*)\))\$", selector):
+            yield from (match[1] or match[2]).split("|")
+
+
 def step_checks(step):
     """Use declared suite, action and step names, then direct invocations."""
     if "suites" in step.get("with", {}):
@@ -62,6 +76,9 @@ def step_checks(step):
         return
     if "run" not in step:
         return
+    # A browser comparison can run native CTest fixtures before the browser cases.
+    if "-R" in step["run"]:
+        yield from named_ctests(workflow_jobs.command(step))
     name = step.get("name")
     if name:
         # Leave setup, cache transfer and result summaries out of the check list.
