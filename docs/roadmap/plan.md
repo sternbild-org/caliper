@@ -510,6 +510,30 @@ A row names one group of cases of a test input, the component that the group tes
 - **Replace.** The cases start the app or drive the scripted interface, and a command-level test of One Command Path takes their place. They stay in the input until that pull request.
 - **Center.** The cases test the module as a whole or span components. They keep the input file or get a file with the name of their subject.
 
+**`src/app/alive/tests/test_alive.cpp`**
+
+<!-- by hand: Each group follows the subject that its cases prove. -->
+| Case Group | Component | Test File | Step |
+|---|---|---|---|
+| Run Heartbeat | Run Heartbeat | `src/runtime/ui/tests/test_run_heartbeat.cpp` | Follow |
+| Evaluation Checkpoints | Freshness Tracker | `test_freshness.cpp` | Follow |
+| View Age and Header Text | Freshness Tracker and View Header Format | `test_view_freshness.cpp` | Center |
+| Panel Freshness Integration | Freshness Tracker, Run Controls, and AliveHost | `test_alive.cpp` | Center |
+| Tab Activity | Tab Activity Tracker | `test_tab_activity.cpp` | Follow |
+| Agent Presence | Agent Presence | `test_agent_presence.cpp` | Follow |
+| Connection Pill | Connection Pill | `test_connection_pill.cpp` | Follow |
+| Launch Log | Launch Log | `test_load_log.cpp` | Follow |
+| View Load Reasons | Reason Line | `test_reason_line.cpp` | Follow |
+| Alive Widgets | Alive UI, Run Heartbeat, and Window Bars | `test_alive_widgets.cpp` | Center |
+| Header Freshness Hook | View Header Format | `src/runtime/blueprint_runtime/tests/test_view_header_format.cpp` | Follow |
+| Host Launch and Connection | AliveHost Frame Wiring | `test_alive_connection.cpp` | Center |
+| Host Attachment | AliveHost Attachment | `test_alive_connection.cpp` | Center |
+| Host Run Step | AliveHost Heartbeat and Session History | `test_alive_session.cpp` | Center |
+| Browser Panel Arrival | AliveHost and Session Window Frames | `test_alive_session.cpp` | Center |
+| Host Tab Observations | AliveHost Tab Bindings and Evaluation Scope | `test_alive_tabs.cpp` | Center |
+| Host Launch Overlay | AliveHost, Launch Log, and Alive UI | `test_alive_widgets.cpp` | Center |
+| Host Launch Ownership | AliveHost Launch Lifecycle | `test_alive_launch.cpp` | Center |
+
 **`src/runtime/interface_engine/tests/test_ui_vector.cpp`**
 
 <!-- by hand: Each group follows the subject that its cases prove. -->
