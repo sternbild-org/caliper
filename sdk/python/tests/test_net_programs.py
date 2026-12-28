@@ -115,8 +115,8 @@ def test_capabilities_only_under_watch(monkeypatch, server):
 
 
 async def _try_program(v, rid):
-    """Send a program. Return its answer, with the last capabilities of the session and the last CONTROLS before it."""
-    listed = controls = None
+    """Send a program. Return its answer, with the last capabilities of the session and each CONTROLS before it."""
+    listed, controls = None, []
     await v.send(_set(rid))
     while True:
         m = await v.next((w.Sessions, w.Controls, w.Error, w.ProgramState))
@@ -124,9 +124,15 @@ async def _try_program(v, rid):
             (entry,) = m.sessions
             listed = set(entry["capabilities"])
         elif isinstance(m, w.Controls):
-            controls = m
+            controls.append(m)
         elif m.request_id == rid:
             return m, listed, controls
+
+
+def _first_points(controls):
+    """The intervention points of the first CONTROLS that has interventions. A later one leaves the points out while
+    they stay the same, and a viewer keeps them."""
+    return next(m.interventions for m in controls if m.interventions is not None)["points"]
 
 
 def test_an_open_connection_follows_the_first_and_the_last_watch(monkeypatch, flows, facade, server):
@@ -148,7 +154,7 @@ def test_an_open_connection_follows_the_first_and_the_last_watch(monkeypatch, fl
             answer, listed, controls = await _try_program(v, 2)
             assert isinstance(answer, w.ProgramState), answer
             assert changing <= listed
-            assert controls.interventions["points"]
+            assert _first_points(controls)
             last = watch(optimizer=False)
             first.remove()
             answer, listed, _ = await _try_program(v, 3)
@@ -158,13 +164,13 @@ def test_an_open_connection_follows_the_first_and_the_last_watch(monkeypatch, fl
             answer, listed, controls = await _try_program(v, 4)
             assert (answer.code, answer.in_reply_to) == (w.ERR_UNSUPPORTED, int(w.MsgType.PROGRAM))
             assert not changing & listed and w.CAP_CONTROLS in listed
-            if controls is None or controls.interventions is not None:   # the native sender answers first
+            if not controls or controls[-1].interventions is not None:   # the native sender answers first
                 await v.next(w.Controls, lambda m: m.interventions is None)
             watch(optimizer=True)
             answer, listed, controls = await _try_program(v, 5)
             assert isinstance(answer, w.ProgramState), answer
             assert changing <= listed
-            assert controls.interventions["points"]
+            assert _first_points(controls)
     try:
         asyncio.run(go())
     finally:

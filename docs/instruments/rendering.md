@@ -27,7 +27,7 @@ Instruments written in C++ render only through ImGui and ImPlot and never issue 
 <!-- by hand: CMakeLists.txt, src/runtime/renderer/CMakeLists.txt and web/wasm/CMakeLists.txt select renderer sources in build rules. -->
 | Backend | Renderer Sources | Update Path | Notes |
 |---|---|---|---|
-| Metal | `metal_renderer_mac.mm` | A compute pass (`f32` with a colormap) or blit (`u8`) reads the MPS `MTLBuffer` in place. | Default on macOS, without CPU staging |
+| Metal | `metal_renderer_mac.mm` | A compute pass (`f32` with a colormap, `u8` with 1 to 3 channels) or blit (`u8` with 4 channels) reads the MPS `MTLBuffer` in place. | Default on macOS, without CPU staging |
 | Vulkan | `vulkan_renderer_win.cpp, linux_vulkan.cpp` | With CUDA interop, a CUDA kernel writes the Vulkan image directly ([Windows Update Ladder](#windows-update-ladder), [Linux Update Paths](#linux-update-paths)). | Default on Windows, and on Linux in a build with Vulkan. See [Platform and Memory](../development/platform-and-memory.md). |
 | WebGPU | `webgpu_renderer.cpp` | A WGSL compute pass applies a colormap to the CPU snapshot and writes the texture. | Caliper JS in the browser only, from `web/wasm` ([WebGPU Backend](#webgpu-backend)) |
 

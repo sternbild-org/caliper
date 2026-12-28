@@ -534,7 +534,7 @@ struct Resource {                    // producer to viewer or hub, hub to viewer
     std::optional<std::string> element;
     std::optional<uint32_t> elements;
     // A part of a version in parts: the sender's counter of such versions, this part's number from 0, the
-    // number of parts (2 to CALIPER_NET_MAX_PIECES) and the first element that `data` holds.
+    // number of parts (2 to CALIPER_NET_RESOURCE_MAX_PARTS) and the first element that `data` holds.
     struct Split {
         uint64_t version = 0;
         uint32_t part = 0, parts = 0, first = 0;
