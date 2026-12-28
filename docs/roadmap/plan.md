@@ -763,6 +763,29 @@ A row names one group of cases of a test input, the component that the group tes
 | Wire Queue | Node Editor | `test_node_editor_edits.cpp` | Center |
 | Corpus Framing | Node Editor | `test_node_editor_projection.cpp` | Center |
 
+**`tests/commands/tools/test_registry.py`**
+
+<!-- by hand: The cases and their shared fixtures determine the subject of each file. -->
+| Case Group | Component | Test File | Step |
+|---|---|---|---|
+| Device Registry Validation | `registry_devices` | `test_registry_devices.py` | Follow |
+| Registry Text Formatting | Registry | `test_registry.py` | Center |
+| Managed Blocks | Registry | `test_registry.py` | Center |
+| Manual Registry Copies | Registry | `test_registry.py` | Center |
+| Registry Invocation | Registry | `test_registry.py` | Center |
+| Version Records | Registry | `test_registry.py` | Center |
+| Docs Workflow Scope | Registry | `test_registry_workflow.py` | Center |
+| Generated Files | Registry | `test_registry.py` | Center |
+| Registries Index | Registry | `test_registry.py` | Center |
+| Registry Discovery and Loading | Registry | `test_registry.py` | Center |
+| Generic Registry Handler | Registry | `test_registry.py` | Center |
+| Environment Registry | Registry | `test_registry.py` | Center |
+| Names Registry | Registry | `test_registry.py` | Center |
+| Naming Audits | Registry | `test_registry.py` | Center |
+| Retired Names | Registry | `test_registry.py` | Center |
+| Limits Registry | Registry | `test_registry_limits.py` | Center |
+| Trace Defaults Ownership | Registry | `test_registry_trace_defaults.py` | Center |
+
 ##### Reads That Follow an Item
 
 A read describes one state of a file. Thus the full read of each input comes after the item in its row, and its result then becomes a component table. The file `blueprint_runtime.cpp` had a full read, but the read repeats because Frame Snapshot changes the file.
