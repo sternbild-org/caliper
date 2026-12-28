@@ -63,6 +63,8 @@ In `src/runtime/live/`, `live_net_control_decode` reads run state, parameters an
 
 `live_net_selection_state` keeps the latest selection for each item space and the axes that use it.
 
+`live_net_resource_inbox` assembles resource versions and keeps the first arrival order when a new version replaces an old one.
+
 The hub in `src/protocol/net/` separates lifecycle, flow control, producer sessions, scene bundles and viewer subscriptions. The wire codec in the same folder handles frames, controls, programs, scenes and timelines. On macOS and Linux, `src/compute/live/live_client.cpp` and `src/compute/live/live_run.cpp` read local sessions. The views in `src/runtime/live/` consume local or network data. The app and Caliper Viewer share the view code.
 
 In `src/compute/producer/`, `producer_declarations.inc` checks program and piece declarations. The runtime in `producer_runtime.inc` owns device resources and runs the programs.
