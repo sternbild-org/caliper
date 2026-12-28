@@ -60,6 +60,10 @@ struct VulkanSharedImage {
     VkDeviceMemory memory = VK_NULL_HANDLE;
     VkDeviceSize allocated = 0;
     VkCommandPool commands = VK_NULL_HANDLE;  // of the change to GENERAL
+    VkFence changed = VK_NULL_HANDLE;         // signaled at the end of this change
+
+    // The event alone is no proof for Vulkan, because the other side can raise it too.
+    bool ready() const;
 };
 
 // What a shader samples. An image that serves one texture after another gets a new view for each,

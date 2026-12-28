@@ -7,6 +7,7 @@
 
 #include <algorithm>
 #include <cstdio>
+#include <iterator>
 #include <utility>
 
 namespace caliper_host {
@@ -72,7 +73,9 @@ uint64_t VulkanTensors::State::bytes() const {
 }
 
 bool VulkanTensors::unused(const State& s) const {
-    return frames_->reached(s.frame) && (!s.serial || graphics_.completed(s.serial)) && s.event->reached(s.value);
+    return s.frame <= ended_ && (!s.serial || graphics_.completed(s.serial)) && s.event->reached(s.value) &&
+           std::all_of(std::begin(s.images), std::end(s.images),
+                       [](const Image& image) { return !image.shared || image.shared->ready(); });
 }
 
 void VulkanTensors::drop(size_t released) {

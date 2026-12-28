@@ -259,6 +259,7 @@ struct Rendering {
     void collect() {
         graphics->poll();
         if (gpu::vulkan_device_lost(*graphics)) check(VK_ERROR_DEVICE_LOST, "Vulkan graphics");
+        if (tensors) tensors->frames_ended(completed);
         // A scene or held replay may keep an ID long after its first sample.
         // Keep one owner here until both the client and the final UI read end.
         for (auto it = samples.begin(); it != samples.end();) {

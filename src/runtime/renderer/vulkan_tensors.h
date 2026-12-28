@@ -65,6 +65,8 @@ public:
     void show_layer(const VulkanTexture& target);
     // The next texture of this size can take the objects when both sides finished their last use.
     void retire(const VulkanTexture& target);
+    // The fences of all frames up to `frame` are signaled.
+    void frames_ended(uint64_t frame) { ended_ = frame; }
 
     const char* last_path() const { return last_path_; }
     void wait_last_update();
@@ -139,6 +141,7 @@ private:
     std::unordered_map<uint64_t, State*> drawn_;                   // by each descriptor of a texture
     std::vector<std::unique_ptr<State>> released_;                 // the oldest first
     uint64_t most_bytes_ = 0;                                      // that textures used at one time
+    uint64_t ended_ = 0;                                           // the last frame with a signaled fence
     std::unordered_map<VkSemaphore, uint64_t> waits_;
     std::unordered_map<uint64_t, Allocation> allocations_;
     uint64_t last_allocation_ = 0;

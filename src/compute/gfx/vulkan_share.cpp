@@ -113,8 +113,9 @@ bool prepare(const VulkanDevice& d, VulkanSharedImage& image, const VulkanEvent&
     VkCommandBufferBeginInfo begin{VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO};
     begin.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
     VkCommandBuffer command = VK_NULL_HANDLE;
-    if (!check(d.vk.vkCreateCommandPool(d.device, &pool, nullptr, &image.commands), "vkCreateCommandPool", error))
-        return false;
+    const VkFenceCreateInfo fence{VK_STRUCTURE_TYPE_FENCE_CREATE_INFO};
+    if (!check(d.vk.vkCreateCommandPool(d.device, &pool, nullptr, &image.commands), "vkCreateCommandPool", error) ||
+        !check(d.vk.vkCreateFence(d.device, &fence, nullptr, &image.changed), "vkCreateFence", error)) return false;
     allocation.commandPool = image.commands;
     if (!check(d.vk.vkAllocateCommandBuffers(d.device, &allocation, &command), "vkAllocateCommandBuffers", error) ||
         !check(d.vk.vkBeginCommandBuffer(command, &begin), "vkBeginCommandBuffer", error)) return false;
@@ -142,7 +143,7 @@ bool prepare(const VulkanDevice& d, VulkanSharedImage& image, const VulkanEvent&
     submit.pCommandBuffers = &command;
     submit.signalSemaphoreCount = 1;
     submit.pSignalSemaphores = &ready.semaphore;
-    return check(d.vk.vkQueueSubmit(d.queue, 1, &submit, VK_NULL_HANDLE), "vkQueueSubmit", error);
+    return check(d.vk.vkQueueSubmit(d.queue, 1, &submit, image.changed), "vkQueueSubmit", error);
 }
 
 }  // namespace
@@ -172,8 +173,13 @@ VulkanSharedBuffer::~VulkanSharedBuffer() {
 VulkanSharedImage::~VulkanSharedImage() {
     const auto& d = *device;
     if (commands) d.vk.vkDestroyCommandPool(d.device, commands, nullptr);
+    if (changed) d.vk.vkDestroyFence(d.device, changed, nullptr);
     if (image) d.vk.vkDestroyImage(d.device, image, nullptr);
     if (memory) d.vk.vkFreeMemory(d.device, memory, nullptr);
+}
+
+bool VulkanSharedImage::ready() const {
+    return device->vk.vkGetFenceStatus(device->device, changed) == VK_SUCCESS;
 }
 
 VulkanSharedView::~VulkanSharedView() {
