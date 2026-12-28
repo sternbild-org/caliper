@@ -13,6 +13,12 @@ if(TARGET caliper-bundle)
     return()
 endif()
 
+include("${CMAKE_CURRENT_LIST_DIR}/CaliperDocs.cmake")
+if(NOT TARGET caliper-mcp-docs)
+    message(STATUS "caliper-bundle omitted because the documentation tools are unavailable.")
+    return()
+endif()
+
 # The release version from registry/versions.toml (cmake/caliper_versions.gen.cmake,
 # included by the top CMakeLists.txt), not the host compatibility version that
 # an instrument's min_host checks.
@@ -99,6 +105,7 @@ set(_bundle_commands
     COMMAND "${CMAKE_COMMAND}" -E copy "${_bundle_install_script}" "${_bundle_contents}/Resources/install.sh"
     COMMAND /bin/chmod 0755 "${_bundle_contents}/Resources/install.sh"
     COMMAND "${CMAKE_COMMAND}" -E copy "${_bundle_demos_json}" "${_bundle_contents}/Resources/demos.json"
+    COMMAND "${CMAKE_COMMAND}" -E copy_directory "${_mcp_docs}" "${_bundle_contents}/Resources/docs"
     COMMAND "${CMAKE_COMMAND}" -E copy ${_bundle_font_files} "${_bundle_contents}/Resources/fonts"
     # The start screen's rail shows the icon in full colour (src/app/pages/app_icon.h).
     COMMAND "${CMAKE_COMMAND}" -E copy "${_bundle_icon_256}" "${_bundle_contents}/Resources/icons"
@@ -108,16 +115,6 @@ if(TARGET caliper-mcp)
     list(APPEND _bundle_commands
         COMMAND "${CMAKE_COMMAND}" -E copy "$<TARGET_FILE:caliper-mcp>" "${_bundle_contents}/MacOS/caliper-mcp"
         COMMAND /bin/chmod 0755 "${_bundle_contents}/MacOS/caliper-mcp"
-    )
-endif()
-
-if(IS_DIRECTORY "${CMAKE_SOURCE_DIR}/docs")
-    # Relative links and navigation use the names in docs/. Track both file
-    # membership and content because either change invalidates the signed copy.
-    file(GLOB_RECURSE _bundle_doc_files CONFIGURE_DEPENDS "${CMAKE_SOURCE_DIR}/docs/*")
-    list(APPEND _bundle_commands
-        COMMAND "${CMAKE_COMMAND}" -E copy_directory
-            "${CMAKE_SOURCE_DIR}/docs" "${_bundle_contents}/Resources/docs"
     )
 endif()
 
@@ -241,7 +238,8 @@ set(_bundle_deps
     "${_bundle_icns}"
     "${_bundle_install_script}"
     "${_bundle_demos_json}"
-    ${_bundle_doc_files}
+    caliper-mcp-docs
+    "${_mcp_docs}.stamp"
     ${_bundle_font_files}
     # CONFIGURE_DEPENDS detects changes to the file list only. The stamp
     # also needs each web file because a rebuild can keep the same name.

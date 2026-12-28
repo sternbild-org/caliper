@@ -1,6 +1,7 @@
 """Expand Snippets in the Markdown pages for Caliper MCP."""
 
 import argparse
+import shutil
 from contextlib import chdir
 from itertools import groupby
 from operator import itemgetter
@@ -24,7 +25,15 @@ def snippets(root: Path) -> SnippetPreprocessor:
 def write_pages(root: Path, output: Path) -> None:
     parser = snippets(root)
     docs = root / "docs"
-    for page in docs.rglob("*.md"):
+    for page in docs.rglob("*"):
+        if not page.is_file():
+            continue
+        target = output / page.relative_to(docs)
+        target.parent.mkdir(parents=True, exist_ok=True)
+        # Relative links in the app bundle need the original assets and navigation files.
+        if page.suffix != ".md":
+            shutil.copyfile(page, target)
+            continue
         # Keep line endings and the final newline exactly as the author wrote them.
         lines = page.read_bytes().decode("utf-8").split("\n")
         # Only includes belong to the build. Leave escaped examples and section markers in the page.
@@ -33,8 +42,6 @@ def write_pages(root: Path, output: Path) -> None:
         for include, group in groupby(zip(mask, lines), key=itemgetter(0)):
             block = [line for _, line in group]
             expanded.extend(parser.run(block) if include else block)
-        target = output / page.relative_to(docs)
-        target.parent.mkdir(parents=True, exist_ok=True)
         target.write_bytes("\n".join(expanded).encode("utf-8"))
 
 
