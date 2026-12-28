@@ -17290,7 +17290,7 @@
                       "type": "string"
                     },
                     "texels": {
-                      "description": "texture: the most texels of a version, width times height when absent; the largest version holds at most 128 MiB when published.",
+                      "description": "texture: the most texels of a version, width times height when absent; a version holds at most 268435456 bytes when published.",
                       "maximum": 67108864,
                       "minimum": 1,
                       "type": "integer"
@@ -20039,7 +20039,7 @@
                       "type": "string"
                     },
                     "texels": {
-                      "description": "texture: the most texels of a version, width times height when absent; the largest version holds at most 128 MiB when published.",
+                      "description": "texture: the most texels of a version, width times height when absent; a version holds at most 268435456 bytes when published.",
                       "maximum": 67108864,
                       "minimum": 1,
                       "type": "integer"
@@ -21273,7 +21273,7 @@
                       "type": "string"
                     },
                     "texels": {
-                      "description": "texture: the most texels of a version, width times height when absent; the largest version holds at most 128 MiB when published.",
+                      "description": "texture: the most texels of a version, width times height when absent; a version holds at most 268435456 bytes when published.",
                       "maximum": 67108864,
                       "minimum": 1,
                       "type": "integer"
@@ -22370,7 +22370,7 @@
                       "type": "string"
                     },
                     "texels": {
-                      "description": "texture: the most texels of a version, width times height when absent; the largest version holds at most 128 MiB when published.",
+                      "description": "texture: the most texels of a version, width times height when absent; a version holds at most 268435456 bytes when published.",
                       "maximum": 67108864,
                       "minimum": 1,
                       "type": "integer"

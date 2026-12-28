@@ -182,6 +182,18 @@ class HelpersTest(unittest.TestCase):
             registry.validate_common_entry("env", "CALIPER_FLAG", entry_bad, allow_value_groups=False)
 
 
+    def test_piece_texture_help_gives_the_texture_limit(self):
+        limits = registry.load_registry(HERE.parent, "limits")["limit"]
+        data = registry.load_registry(HERE.parent, "commands")
+        fields = registry.registry_commands.fragment_schemas(data)["piece_resource"]["properties"]
+        help_text = fields["texels"]["description"]
+        texture = limits["wire_resource_texture_version_max_bytes"]["value"]
+        self.assertIn(f"at most {texture} bytes when published", help_text)
+        # A published buffer has its own, smaller limit.
+        self.assertGreater(texture, limits["wire_resource_version_max_bytes"]["value"])
+        self.assertNotIn("128 MiB", help_text)
+
+
 class VersionsRegistryTest(RegistryFixtureMixin, unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()

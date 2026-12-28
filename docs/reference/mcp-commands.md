@@ -4289,7 +4289,7 @@ If review is necessary, command.needs_approval returns the approval ID at once. 
 | `$.inline.resources[*].width` | Optional | integer, minimum `1`, maximum `8192` | texture: the largest width of a version in pixels. |
 | `$.inline.resources[*].height` | Optional | integer, minimum `1`, maximum `8192` | texture: the largest height of a version in pixels. |
 | `$.inline.resources[*].format` | Optional | one of `"rgba8unorm"`, `"r8unorm"`, `"r32uint"` | texture: rgba8unorm when absent, r8unorm (one byte a texel) or r32uint (sampled with textureLoad). |
-| `$.inline.resources[*].texels` | Optional | integer, minimum `1`, maximum `67108864` | texture: the most texels of a version, width times height when absent; the largest version holds at most 128 MiB when published. |
+| `$.inline.resources[*].texels` | Optional | integer, minimum `1`, maximum `67108864` | texture: the most texels of a version, width times height when absent; a version holds at most 268435456 bytes when published. |
 | `$.inline.resources[*].publish` | Optional | boolean | false: a private resource of the derive half that keeps state between runs and is never sent; true when absent, and the resource is an output that viewers and other pieces read. |
 | `$.inline.resources[*].clear` | Optional | boolean | true: zeroed before each run of the derive passes; false when absent, and the contents stay from the run before. |
 | `$.inline.resources[*].keep` | Optional | integer, minimum `1`, maximum `4096` | The versions that the app's step history keeps, thinned evenly over the run; 256 when absent. |
@@ -4743,7 +4743,7 @@ Checks a piece without a save: manifest, imports, derive and draw passes, and Lu
 | `$.piece.resources[*].width` | Optional | integer, minimum `1`, maximum `8192` | texture: the largest width of a version in pixels. |
 | `$.piece.resources[*].height` | Optional | integer, minimum `1`, maximum `8192` | texture: the largest height of a version in pixels. |
 | `$.piece.resources[*].format` | Optional | one of `"rgba8unorm"`, `"r8unorm"`, `"r32uint"` | texture: rgba8unorm when absent, r8unorm (one byte a texel) or r32uint (sampled with textureLoad). |
-| `$.piece.resources[*].texels` | Optional | integer, minimum `1`, maximum `67108864` | texture: the most texels of a version, width times height when absent; the largest version holds at most 128 MiB when published. |
+| `$.piece.resources[*].texels` | Optional | integer, minimum `1`, maximum `67108864` | texture: the most texels of a version, width times height when absent; a version holds at most 268435456 bytes when published. |
 | `$.piece.resources[*].publish` | Optional | boolean | false: a private resource of the derive half that keeps state between runs and is never sent; true when absent, and the resource is an output that viewers and other pieces read. |
 | `$.piece.resources[*].clear` | Optional | boolean | true: zeroed before each run of the derive passes; false when absent, and the contents stay from the run before. |
 | `$.piece.resources[*].keep` | Optional | integer, minimum `1`, maximum `4096` | The versions that the app's step history keeps, thinned evenly over the run; 256 when absent. |
@@ -4964,7 +4964,7 @@ The reply supplies the result directly.
 | `$.piece.resources[*].width` | Optional | integer, minimum `1`, maximum `8192` | texture: the largest width of a version in pixels. |
 | `$.piece.resources[*].height` | Optional | integer, minimum `1`, maximum `8192` | texture: the largest height of a version in pixels. |
 | `$.piece.resources[*].format` | Optional | one of `"rgba8unorm"`, `"r8unorm"`, `"r32uint"` | texture: rgba8unorm when absent, r8unorm (one byte a texel) or r32uint (sampled with textureLoad). |
-| `$.piece.resources[*].texels` | Optional | integer, minimum `1`, maximum `67108864` | texture: the most texels of a version, width times height when absent; the largest version holds at most 128 MiB when published. |
+| `$.piece.resources[*].texels` | Optional | integer, minimum `1`, maximum `67108864` | texture: the most texels of a version, width times height when absent; a version holds at most 268435456 bytes when published. |
 | `$.piece.resources[*].publish` | Optional | boolean | false: a private resource of the derive half that keeps state between runs and is never sent; true when absent, and the resource is an output that viewers and other pieces read. |
 | `$.piece.resources[*].clear` | Optional | boolean | true: zeroed before each run of the derive passes; false when absent, and the contents stay from the run before. |
 | `$.piece.resources[*].keep` | Optional | integer, minimum `1`, maximum `4096` | The versions that the app's step history keeps, thinned evenly over the run; 256 when absent. |
@@ -5192,7 +5192,7 @@ Writes a new version of a workspace piece after it passes the checks: the versio
 | `$.piece.resources[*].width` | Optional | integer, minimum `1`, maximum `8192` | texture: the largest width of a version in pixels. |
 | `$.piece.resources[*].height` | Optional | integer, minimum `1`, maximum `8192` | texture: the largest height of a version in pixels. |
 | `$.piece.resources[*].format` | Optional | one of `"rgba8unorm"`, `"r8unorm"`, `"r32uint"` | texture: rgba8unorm when absent, r8unorm (one byte a texel) or r32uint (sampled with textureLoad). |
-| `$.piece.resources[*].texels` | Optional | integer, minimum `1`, maximum `67108864` | texture: the most texels of a version, width times height when absent; the largest version holds at most 128 MiB when published. |
+| `$.piece.resources[*].texels` | Optional | integer, minimum `1`, maximum `67108864` | texture: the most texels of a version, width times height when absent; a version holds at most 268435456 bytes when published. |
 | `$.piece.resources[*].publish` | Optional | boolean | false: a private resource of the derive half that keeps state between runs and is never sent; true when absent, and the resource is an output that viewers and other pieces read. |
 | `$.piece.resources[*].clear` | Optional | boolean | true: zeroed before each run of the derive passes; false when absent, and the contents stay from the run before. |
 | `$.piece.resources[*].keep` | Optional | integer, minimum `1`, maximum `4096` | The versions that the app's step history keeps, thinned evenly over the run; 256 when absent. |
