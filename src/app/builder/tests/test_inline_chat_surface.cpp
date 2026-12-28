@@ -425,7 +425,7 @@ TEST_CASE("widget surface: a handoff drops the preview and Ask in chat carries t
 
 TEST_CASE("widget surface: with no provider the prompt offers only Ask in chat, and no agent starts") {
     WidgetScript none = script_of({});
-    none.available = false;
+    none.cause = {"chat.no_provider", "no provider"};
     Rig r("unavailable", none);
     REQUIRE(r.surface->open(WidgetTarget::for_panel("curves")));
     CHECK(r.surface->state() == WidgetState::unavailable);
@@ -443,9 +443,40 @@ TEST_CASE("widget surface: with no provider the prompt offers only Ask in chat, 
     CHECK(r.open_text() == r.before);
 }
 
+TEST_CASE("widget surface: the prompt row names the cause that keeps the agent from its start") {
+    const std::string reason = "cannot write /data/api-agent-1-1.json";
+    struct Case {
+        caliper_builder::Error cause;
+        std::string tag;
+        bool line;   // the reason stands under the row
+    };
+    const Case cases[] = {{{"chat.no_provider", "No key"}, "NO PROVIDER", false},
+                          {{"chat.no_api", "Caliper API is not running"}, "NO CALIPER API", false},
+                          {{"chat.no_api_file", reason}, "NO API FILE", true},
+                          {{"chat.not_set_up", "caliper-agent is not set up"}, "NOT SET UP", false}};
+    for (const Case& c : cases) {
+        CAPTURE(c.tag);
+        WidgetScript script = script_of({});
+        script.cause = c.cause;
+        Rig r("cause", script);
+        REQUIRE(r.surface->open(WidgetTarget::for_panel("curves")));
+        CHECK(r.surface->state() == WidgetState::unavailable);
+        CHECK(r.surface->tag() == c.tag);
+        CHECK(r.surface->error().message == c.cause.message);
+        CHECK(r.surface->row_actions() == std::vector<WidgetAction>{WidgetAction::setup, WidgetAction::ask_in_chat});
+        const WidgetLayoutInput in = widget_layout_input(*r.surface, {0, 0, 720, 584}, 24, 1);
+        CHECK(in.status == c.tag);
+        CHECK(in.tag.empty());
+        CHECK(in.reply == c.line);
+        // The next prompt has a cause of its own.
+        r.surface->close();
+        CHECK(r.surface->tag().empty());
+    }
+}
+
 TEST_CASE("widget surface: no-provider state offers Use Ollama when local Ollama is available") {
     WidgetScript none = script_of({});
-    none.available = false;
+    none.cause = {"chat.no_provider", "no provider"};
     const std::string root = fresh_dir("widget-ollama-offer");
     auto s = dashboard_workspace(root + "/ws", root + "/data");
     auto t = std::chrono::steady_clock::now();

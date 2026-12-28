@@ -26,7 +26,7 @@ On success, Caliper App returns a **live** `ArrowArrayStream`. The **caller drai
 
 ### Threading and Errors
 
-`query`, `register_dataset` and `open_dataset` serialize on one internal mutex, the same model as [artifacts](caliper-artifacts-v1.md#threading-and-string-lifetime) and metrics. `last_error()` is **thread-local**, so each thread sees only the error of its own last failing call. If the store fails to open at start-up, Caliper App still vends the service, but every call returns `false` with a `last_error()`.
+`query`, `register_dataset` and `open_dataset` serialize on one internal lock, the same model as [artifacts](caliper-artifacts-v1.md#threading-and-string-lifetime) and metrics. The lock serves the calls in the order in which they come. `last_error()` is **thread-local**, so each thread sees only the error of its own last failing call. If the store fails to open at start-up, Caliper App still vends the service, but every call returns `false` with a `last_error()`.
 
 ### Persistence and Rebuilds
 

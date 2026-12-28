@@ -8,6 +8,7 @@
 #include <fcntl.h>
 #include <sys/mman.h>
 #include <unistd.h>
+#include <map>
 
 using Run = caliper::Session;
 
@@ -806,6 +807,69 @@ TEST_CASE("run controls: a new control setting counts for the connections that a
     serve.control = !first;
     session.serve(serve);
     check(3, !first);
+}
+
+TEST_CASE("run controls: a viewer with session_control learns the control setting of a session") {
+    bool first = false;
+    SUBCASE("a session that refuses control, then allows it") {}
+    SUBCASE("a session that allows control, then refuses it") { first = true; }
+    ControlHub hub;
+    Run session;
+    auto x = session.param("x", 1.0);
+    caliper::ConnectOptions upstream;
+    upstream.control = first;
+    session.connect(hub.url, upstream);
+    caliper::ServeOptions serve;
+    serve.control = first;
+    session.serve(serve);
+
+    const std::vector<std::string> older{CALIPER_NET_CAP_CONTROLS, CALIPER_NET_CAP_TEXT_PARAMS,
+                                         CALIPER_NET_CAP_FINISHED_RUNS};
+    std::vector<std::string> newer = older;
+    newer.push_back(CALIPER_NET_CAP_SESSION_CONTROL);
+    caliper_test::TestViewer hub_newer(newer), hub_older(older), direct_newer(newer), direct_older(older);
+    for (auto* viewer : {&hub_newer, &hub_older}) {
+        REQUIRE(viewer->connect(hub.url));
+        REQUIRE(viewer->wait_for<wire::Sessions>(nullptr, [](const wire::Sessions& s) { return !s.list.empty(); }));
+        wire::Attach attach;
+        attach.session = session.session_id();
+        REQUIRE(viewer->send(attach));
+    }
+    for (auto* viewer : {&direct_newer, &direct_older})
+        REQUIRE(viewer->connect(caliper::detail::control_stream_url(session)));
+
+    // The answer to a parameter that does not exist changes nothing in the run. It arrives after the CONTROLS of
+    // the attachment, and after those of a new setting. A viewer without the capability never gets the key.
+    const std::string answers[] = {CALIPER_NET_ERR_FORBIDDEN, CALIPER_NET_ERR_UNKNOWN_CONTROL};
+    std::map<caliper_test::TestViewer*, std::optional<bool>> key;
+    const auto check = [&](bool allowed) {
+        for (auto* viewer : {&hub_newer, &direct_newer, &hub_older, &direct_older}) {
+            INFO(std::string(allowed ? "allowed" : "refused"), viewer == &hub_newer || viewer == &hub_older ? ", hub" : ", direct link");
+            wire::Control control;
+            control.request_id = 1;
+            control.op = CALIPER_NET_OP_SET;
+            control.name = "absent";
+            control.value = Json(2.0);
+            REQUIRE(viewer->send(control));
+            for (std::optional<wire::ControlReply> reply; !reply;) {
+                caliper_test::ReceivedFrame frame;
+                REQUIRE(viewer->wait_for_any(&frame));
+                if (const auto* controls = std::get_if<wire::Controls>(&frame.msg)) key[viewer] = controls->control;
+                if (const auto* answer = std::get_if<wire::ControlReply>(&frame.msg)) {
+                    reply = *answer;
+                    REQUIRE(reply->error.find("code"));
+                    CHECK(reply->error.find("code")->as_string() == answers[allowed]);
+                }
+            }
+            const bool newer = viewer == &hub_newer || viewer == &direct_newer;
+            REQUIRE(key.count(viewer) == 1);
+            CHECK((key[viewer] == (newer && !allowed ? std::optional<bool>(false) : std::nullopt)));
+        }
+    };
+    check(first);
+    serve.control = !first;
+    session.serve(serve);
+    check(!first);
 }
 
 TEST_CASE("run controls: a call without the control option keeps the setting of the session") {

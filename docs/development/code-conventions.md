@@ -8,7 +8,7 @@ Every product surface uses one canonical name in documentation: `Caliper <Surfac
 
 Acronyms appear only inside their canonical surface names. The acronyms `SDK`, `ABI`, `MCP`, and `CLI` appear only in **Caliper SDK**, **Instrument ABI**, **Caliper MCP**, and **Caliper CLI**. The acronym `API` appears only in **Caliper API**, and `LIB` never appears in prose, headings, titles, or diagrams. Code identifiers keep the convention of each language rather than the prose name.
 
-The repository defines canonical names once in `registry/names.toml`. [Naming](../reference/naming.md) is the generated reference for product surface names, code names, identifier separator rules, shared constants, and retired words. `tools/registry/registry.py` validates every entry, checks listed copies, and generates constant files and documentation tables from that registry.
+The repository defines canonical names once in `registry/names.toml`. [Naming](../reference/naming.md) is the generated reference for product surface names, code names, identifier separator rules, shared constants, and retired words. `tools/registry/registry.py` validates every entry, checks listed copies, and generates constant files and documentation tables from that file.
 
 One term names one concept in code, commands, formats, docs and the interface. `registry/names.toml` decides each term, and `tools/registry/registry.py` generates the Terms table of the [Glossary](../reference/glossary.md#terms) from it. A new term goes into the registry before code uses it. The thing that a person opens in Caliper App is an instrument, and its kind is `library` or `blueprint`. An instrument id has the form `ai.caliperapp.<name>`, and Caliper Py keeps the import name `import caliper`.
 
@@ -146,7 +146,7 @@ Source files, comments, tests, commit messages, and documentation hold no sprint
 
 ## Generated Files and Manual Mirrors
 
-Never edit generated artifacts by hand. Update the canonical source file, run its generator script, and commit both in the same pull request. CI checks every generated artifact for drift. Code holds no raw literal of a value that a registry defines, and it reads the generated constant.
+Never edit generated artifacts by hand. Update the canonical source file, run its generator script, and commit both in the same pull request. CI checks every generated artifact for drift. Code holds no raw literal of a value that the registry defines, and it reads the generated constant.
 
 <!-- by hand: The other generators have no common declaration for inputs, commands and outputs. -->
 | Canonical Source | Generator and Check Command | Generated Outputs |
@@ -158,10 +158,10 @@ Never edit generated artifacts by hand. Update the canonical source file, run it
 | `sdk/js/`, `web/src/`, `web/wasm/` | `python3 tools/package/build_web.py` (`--check`) and `python3 tools/package/build_wasm.py` (or `tools/package/fetch_wasm.py`) | `sdk/python/caliper/_web/` (five committed TypeScript bundles, plus git-ignored `caliper-views-loader.js`, `caliper-views.js`, `caliper-views.wasm`, with `sdk/python/caliper/_web/blueprint.html` embedded by CMake) |
 | `tests/support/fixtures/wire_v3/generate.py` | `python3 tests/support/fixtures/wire_v3/generate.py` and `--check` | Golden Caliper Net wire-protocol frames (`.bin` and `.json`) under `tests/support/fixtures/wire_v3/` |
 
-Run `python3 tools/registry/registry.py --write` to update registry outputs. Run `python3 tools/registry/registry.py --check` to check them. The generated [Registries](../reference/registries.md) index lists the registries and their outputs.
+Run `python3 tools/registry/registry.py --write` to update registry outputs. Run `python3 tools/registry/registry.py --check` to check them. The generated [Registry](../reference/registry.md) index lists the registry files and their outputs.
 
 <!-- by hand: HANDLERS in tools/registry/registry.py constructs output lists with RegistryHandler calls. -->
-| Registry | Output |
+| Registry File | Output |
 |---|---|
 | `registry/versions.toml` | `cmake/caliper_versions.gen.cmake` |
 | `registry/versions.toml` | `src/protocol/caliper_versions.gen.h` |
@@ -245,7 +245,7 @@ CI checks the documentation in `.github/workflows/docs.yml` through `sternbild-d
 
 Each Markdown table in `docs/` has one of four states. A generated table takes each cell from a source declaration. A checked table also has a column of prose that the source does not supply. Write a table by hand if it gives a judgment or if a fact has no declaration. A table with no marker still needs a decision.
 
-The product and the page must use the same declaration for a fact. A reader can use a registry, schema, preset, navigation file or other data file in TOML, JSON or YAML. It can also use a generated file, a `.d.luau` file or a TypeScript declaration file.
+The product and the page must use the same declaration for a fact. A reader can use a registry file, schema, preset, navigation file or other data file in TOML, JSON or YAML. It can also use a generated file, a `.d.luau` file or a TypeScript declaration file.
 
 In a C or C++ header, read declarations at file, namespace or class scope. Use enums, struct fields and their initial values, `constexpr` values, `#define` constants and function signatures. In a C or C++ source file, read only constants at file scope. The same rule applies to Objective-C++.
 
@@ -268,7 +268,7 @@ Put `<!-- by hand: <reason> -->` directly above each table by hand. Explain the 
 
 Pages with a `Generated by` banner keep their generator. The site build also generates tables from Python docstrings and C headers. The registry program keeps its blocks on the pages that it names.
 
-For a new source, add a Python module in `tools/docs/readers/`. Use its file name without `.py` for `<reader>`. Use `<name>` to select a table from that source. Define `read(name: str, root: Path) -> Table` in the module. Read the declaration from the repository at `root` each time the function runs. Use a schema, registry, header declaration or fixture.
+For a new source, add a Python module in `tools/docs/readers/`. Use its file name without `.py` for `<reader>`. Use `<name>` to select a table from that source. Define `read(name: str, root: Path) -> Table` in the module. Read the declaration from the repository at `root` each time the function runs. Use a schema, registry file, header declaration or fixture.
 
 Import `Table` from `tools.docs.readers`. Return `Table(columns, rows, sources, code)` with column names, rows of text and paths relative to the repository root. The optional `code` argument names the columns that contain code. The tool supplies the Markdown. For a checked block, return only the columns of fact. Use the same column names and row order on the page.
 

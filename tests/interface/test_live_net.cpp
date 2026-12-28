@@ -10,6 +10,7 @@
 // histogram values. GPU cases skip without a device (../support/gpu_skip.h).
 #include <doctest/doctest.h>
 #include "../support/gpu_skip.h"
+#include "../support/net_hub.h"
 
 #include <caliper/embed.h>
 #include <caliper/live.h>
@@ -3155,7 +3156,7 @@ TEST_CASE("live/net: the native source announces controls and selection, and a s
                                    CALIPER_NET_CAP_PROGRAMS, CALIPER_NET_CAP_INTERVENTIONS,
                                    CALIPER_NET_CAP_INTERPRETATION, CALIPER_NET_CAP_TEXT_PARAMS,
                                    CALIPER_NET_CAP_TIMELINES, CALIPER_NET_CAP_RESOURCES, CALIPER_NET_CAP_SCENE_PIECES,
-                                   CALIPER_NET_CAP_FINISHED_RUNS});
+                                   CALIPER_NET_CAP_SESSION_CONTROL, CALIPER_NET_CAP_FINISHED_RUNS});
     CHECK(rc->access().allowed);
     CHECK(rc->why_not(CALIPER_NET_OP_PAUSE).empty());
     REQUIRE(rc->state().params.size() == 1);
@@ -3256,6 +3257,58 @@ TEST_CASE("live/net: without WELCOME's control, or without the script's controls
         CHECK(p.call([](FakeProducer& f) { return f.controls_in.size(); }) == 0);
     }
     guard.close();
+}
+
+// A hub that allows control forwards the setting of each session in its CONTROLS.
+TEST_CASE("live/net: behind a hub the controls are off for the session that refuses control and on for the other one") {
+    FailSecondMetalAllocation device;
+    if (!device.has_gpu()) CALIPER_SKIP_NO_GPU("no Metal device for the receiver's snapshot slots");
+    hub_test::HubOptions options;
+    options.allow_control = true;
+    hub_test::HubRunner hub(options);
+    hub_test::World world;
+    auto caps = hub_test::kProducer31;
+    caps.push_back(CALIPER_NET_CAP_PROGRAMS);
+    const auto tell = [](hub_test::FakeProducer& script, uint64_t step, bool refuses) {
+        wire::Controls controls;
+        controls.run.set("state", CALIPER_NET_RUN_RUNNING);
+        controls.run.set("step", step);
+        if (refuses) controls.control = false;
+        script.send(controls);
+    };
+    auto refuses = hub_test::producer(world, hub, "refuses", 1, 1, caps);
+    auto allows = hub_test::producer(world, hub, "allows", 2, 2, caps);
+    tell(*refuses, 1, true);
+    tell(*allows, 1, false);
+    hub_test::sync(world, *refuses);
+    hub_test::sync(world, *allows);
+
+    std::string error;
+    auto off = caliper_live::open_net_source(hub.url() + "&session=refuses", device.get(), &error);
+    REQUIRE_MESSAGE(off, error);
+    auto on = caliper_live::open_net_source(hub.url() + "&session=allows", device.get(), &error);
+    REQUIRE_MESSAGE(on, error);
+    const auto at_step = [](caliper_live::NetSource& source, uint64_t step) {
+        caliper_live::Controls controls;
+        return source.controls(&controls) && controls.step == step;
+    };
+    REQUIRE(world.until([&] { return at_step(*off, 1) && at_step(*on, 1); }));
+    const std::string reason = "the script does not let viewers control the run";
+    std::string why;
+    CHECK_FALSE(off->control_access().allowed);
+    CHECK(off->control_access().why == reason);
+    CHECK_FALSE(off->programs_ready(&why));
+    CHECK(why == reason);
+    CHECK(on->control_access().allowed);
+    CHECK(on->programs_ready(&why));
+
+    // The setting of a script can change while the viewer is attached.
+    tell(*refuses, 2, false);
+    tell(*allows, 2, true);
+    REQUIRE(world.until([&] { return at_step(*off, 2) && at_step(*on, 2); }));
+    CHECK(off->control_access().allowed);
+    CHECK(on->control_access().why == reason);
+    CHECK(refuses->controls_in.empty());
 }
 
 // A data view request goes out on the view's own subscription from the frame
@@ -4323,6 +4376,22 @@ public:
 };
 
 constexpr uint64_t kMs = 1000000ull;
+
+TEST_CASE("live/controls: no control is on in the update that takes a refusal of the session") {
+    // The network thread stores CONTROLS between two reads of the frame thread.
+    struct Arriving : ScriptedSource {
+        bool controls(caliper_live::Controls* out) override {
+            access = {false, "refused"};
+            return ScriptedSource::controls(out);
+        }
+    } source;
+    source.controls_now(CALIPER_NET_RUN_RUNNING, 0.1);
+    source.access = {true, ""};
+    caliper_live::RunControls controls;
+    controls.update(&source, kMs);
+    CHECK(controls.why_not(CALIPER_NET_OP_SET) == "refused");
+    CHECK_FALSE(controls.access().allowed);
+}
 
 // ImGui produces CPU draw data only. No window, renderer, or device exists.
 struct ControlsUi {

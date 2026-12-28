@@ -1154,6 +1154,34 @@ TEST_CASE("net/hub 3.2: CONTROLS loses the key interventions for a viewer that d
     CHECK(d->last<wire::Controls>()->interventions.is_null());
 }
 
+TEST_CASE("net/hub 3.2: CONTROLS keeps the key control for each viewer that announced session_control") {
+    Runner h(size_t(1) << 30, true);
+    World32 w;
+    const std::vector<std::string> all = {CALIPER_NET_CAP_CONTROLS, CALIPER_NET_CAP_INTERVENTIONS,
+                                          CALIPER_NET_CAP_TEXT_PARAMS, CALIPER_NET_CAP_FINISHED_RUNS,
+                                          CALIPER_NET_CAP_SESSION_CONTROL};
+    auto p = cap_producer(w, h, all);
+    wire::Controls refused = std::get<wire::Controls>(golden32("controls_interventions"));
+    refused.control = false;
+    p->send(refused);
+    // The hub keeps this compact message for a late viewer with the points of the first one.
+    refused.interventions.erase("points");
+    p->send(refused);
+    sync(w, *p);
+    std::vector<std::unique_ptr<Client>> viewers;
+    // Each viewer but the last one lacks one capability. CONTROLS needs the first one.
+    for (size_t left = 1; left <= all.size(); ++left) {
+        std::vector<std::string> caps = all;
+        if (left < all.size()) caps.erase(caps.begin() + std::ptrdiff_t(left));
+        INFO("without " << (left < all.size() ? all[left] : "none"));
+        viewers.push_back(scene_viewer(w, h, caps));
+        const Client& v = *viewers.back();
+        REQUIRE(w.until([&] { return v.last<wire::Controls>() != nullptr; }));
+        const bool told = left == all.size() || all[left] != CALIPER_NET_CAP_SESSION_CONTROL;
+        CHECK(v.last<wire::Controls>()->control == (told ? std::optional<bool>(false) : std::nullopt));
+    }
+}
+
 TEST_CASE("net/hub 3.2: CONTROL intervene to a producer without interventions gets CONTROL_REPLY unsupported") {
     Runner h(size_t(1) << 30, true);
     World32 w;

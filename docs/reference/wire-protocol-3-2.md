@@ -1,6 +1,6 @@
 # Caliper Net 3.2
 
-Caliper Net 3.2 extends [Caliper Net](wire-protocol.md) with scenes, GPU programs, interventions, resources, audio and timelines. The [control extensions](#control-extensions) include text parameters, interpretation, `session_ends`, finished runs and full occlusion. The codecs also support `u16`, split updates, [text logs, bar charts and recordings](#timelines-text-logs-bar-charts-and-recordings). The frame layout, decode order and rules of 3.1 still apply.
+Caliper Net 3.2 extends [Caliper Net](wire-protocol.md) with scenes, GPU programs, interventions, resources, audio and timelines. The [control extensions](#control-extensions) include text parameters, interpretation, `session_ends`, finished runs, the control setting of a session and full occlusion. The codecs also support `u16`, split updates, [text logs, bar charts and recordings](#timelines-text-logs-bar-charts-and-recordings). The frame layout, decode order and rules of 3.1 still apply.
 
 !!! note "Protocol Version"
     Live senders write minor version 1. Peers select extensions by capability, and each 3.1 message keeps its meaning and encoding. The draft reserves minor version 2, kinds 6 through 9, dtype 6, capabilities and recording error codes. The message types `0x0070` through `0x0074`, `0x0078` through `0x007B` and `0x0080` through `0x0082` also remain provisional.
@@ -641,6 +641,7 @@ The C++, Python and TypeScript codecs support `interpret` requests and replies. 
 - **`interpretation` (`CALIPER_NET_CAP_INTERPRETATION`):** Adds `CONTROL` op `interpret` (`CALIPER_NET_OP_INTERPRET`). Both peers must announce `interpretation`. Requests carry `interpretation = {"version": 1, "method": ..., "params": ...}`. The producer queues work for a step boundary, replies `queued` at once, and later sends one deferred `CONTROL_REPLY` with the original `request_id` and status `ok` (with a structured `result` object) or `error`.
 - **`session_ends` (`CALIPER_NET_CAP_SESSION_ENDS`)** adds the `end` field and the state `lost` to the run list. A hub sends both only to a viewer that announces the capability.
 - **`finished_runs` (`CALIPER_NET_CAP_FINISHED_RUNS`):** Adds run state `finished` to CONTROLS. A producer or hub sends `paused` to a peer without this capability. The wire minor version does not change.
+- **`session_control` (`CALIPER_NET_CAP_SESSION_CONTROL`):** Adds the key `control` to CONTROLS, which states the [control setting of the session](run-control-messages.md#control-permissions). A producer or hub sends no such key to a peer without this capability. The wire minor version does not change.
 - **`eval_full_occlude` (`CALIPER_NET_CAP_EVAL_FULL_OCCLUDE`):** Adds occlusion to an instrument-owned full `run.eval` reply. The viewer and producer both announce this capability with `controls` and `interpretation`. The producer must have a sender and active model service that support the request.
 
 A direct producer includes the capability in WELCOME and SESSIONS when the viewer announces it in HELLO with both prerequisites.

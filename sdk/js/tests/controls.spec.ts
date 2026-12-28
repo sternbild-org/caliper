@@ -282,6 +282,21 @@ test.describe('run controls and the controls panel', () => {
     await page.screenshot({ path: shotPath(info, 'controls-read-only') });
   });
 
+  test('behind a hub the controls are off for the session that refuses control and on for the other one', async ({ page }, info) => {
+    prod = await startProducer(['--controls', '--hub']);
+    const controls = ['.run-toggle', 'input[data-param="lr"]', 'button[data-param="augment"]', 'select[data-param="optimizer"]', 'button[data-action="save checkpoint"]'];
+    await open(page, `${prod.url}&session=refuses`, 6);
+    await expect.poll(async () => (await panelState(page)).access).toEqual({ shown: true, allowed: false, reason: 'The script does not let viewers control the run' });
+    for (const sel of controls) await expect(panel(page).locator(sel).first(), sel).toBeDisabled();
+    await expect(panel(page).locator('.run .badge')).toHaveText('running');
+    await drawn(page);
+    await page.screenshot({ path: shotPath(info, 'controls-session-refuses') });
+    await open(page, `${prod.url}&session=allows`, 6);
+    await expect.poll(async () => (await panelState(page)).access).toEqual({ shown: true, allowed: true, reason: '' });
+    for (const sel of controls) await expect(panel(page).locator(sel).first(), sel).toBeEnabled();
+    expect(prod.controls).toEqual([]);
+  });
+
   test('without a checkpoint the run controls wait for one, and parameters apply at once', async ({ page }) => {
     prod = await startProducer(['--controls', '--no-checkpoint']);
     await open(page, prod.url, 6);

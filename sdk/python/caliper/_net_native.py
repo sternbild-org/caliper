@@ -412,8 +412,8 @@ class NativeServer(NetServer):
 
     def listen(self, port: int = 0, control: bool = True) -> None:
         """Start listening for viewers (a producer that connect() started)."""
-        self.producer.controls.allow = bool(control)
         self.nio.enable_controls(bool(control))
+        self.producer.controls.set_allow(control)
         if hasattr(self.nio, "enable_audio"):
             self.nio.enable_audio(_audio_enabled())
         from ._controls import CONTROLS
@@ -492,6 +492,7 @@ class NativeServer(NetServer):
                                                   _wire.CAP_SCENES, _wire.CAP_PROGRAMS,
                                                   _wire.CAP_INTERVENTIONS, _wire.CAP_INTERPRETATION, _wire.CAP_TEXT_PARAMS, _wire.CAP_RESOURCES,
                                                   _wire.CAP_SCENE_PIECES, _wire.CAP_FINISHED_RUNS, _wire.CAP_AUDIO,
+                                                  _wire.CAP_SESSION_CONTROL,
                                                   _wire.CAP_EVAL_FULL_OCCLUDE)
                                       if info.get(c))
                 link.may_control = bool(info.get("control"))

@@ -119,9 +119,9 @@ struct WidgetModelChoice {
 class WidgetAgent {
 public:
     virtual ~WidgetAgent() = default;
-    // Whether a provider is set up; when not, `why` names what is missing and
-    // the surface offers only Ask in chat.
-    virtual bool available(std::string* why = nullptr) const = 0;
+    // Whether the agent can start. When not, `why` has the code of the cause
+    // (chat.*) and the surface offers only Ask in chat.
+    virtual bool available(caliper_builder::Error* why = nullptr) const = 0;
     // Opens a session for the target on the preview the surface began, with
     // the tool scope of the context bundle (empty: the sidecar derives it). A
     // session already open is closed first. The answer arrives as started or
@@ -177,7 +177,7 @@ struct WidgetScript {
     std::chrono::milliseconds start_after{0};   // from start() to started
     std::vector<WidgetModelChoice> models;      // what models() offers once started
     std::vector<WidgetScriptTurn> turns;        // one per prompt, in order; past the last, a turn that only replies
-    bool available = true;                      // a provider is set up
+    caliper_builder::Error cause;               // why the agent cannot start, or none
 };
 
 // Plays a WidgetScript. Edits go to `send` with the origin `agent` and the
@@ -194,7 +194,7 @@ public:
 
     ScriptedWidgetAgent(WidgetScript script, Send send, Clock now = {}, CountEdits count_edits = {});
 
-    bool available(std::string* why) const override;
+    bool available(caliper_builder::Error* why) const override;
     void start(const WidgetTarget& target, const std::string& preview, const std::vector<std::string>& scope) override;
     void prompt(const std::string& text, const nlohmann::json& context) override;
     void cancel() override;
