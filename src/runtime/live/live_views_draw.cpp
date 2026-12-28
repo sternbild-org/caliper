@@ -68,6 +68,7 @@
 #include <implot.h>
 
 #include <algorithm>
+#include <array>
 #include <cfloat>
 #include <climits>
 #include <cmath>
@@ -83,6 +84,57 @@ using caliper_embed_views::TensorView;
 using caliper_host::HostRenderer;
 
 namespace caliper_live_views {
+
+void PanelChrome::inherit_placement(const PanelChrome& previous) {
+    placed = previous.placed;
+    pos_x = previous.pos_x;
+    pos_y = previous.pos_y;
+    size_x = previous.size_x;
+    size_y = previous.size_y;
+}
+
+void PanelChrome::report(ImVec2 origin, ImVec2 size, std::array<double, 4> window, bool y_down) {
+    geo_area[0] = origin.x;
+    geo_area[1] = origin.y;
+    geo_area[2] = size.x;
+    geo_area[3] = size.y;
+    std::copy(window.begin(), window.end(), geo_window);
+    geo_ydown = y_down;
+    geo_valid = true;
+}
+
+void PanelChrome::report_scene(ImVec2 origin, ImVec2 size, std::string text) {
+    report(origin, size);
+    geo_text = std::move(text);
+}
+
+void PanelChrome::set_scale_bar(ImVec2 min, ImVec2 max) {
+    geo_bar[0] = min.x;
+    geo_bar[1] = min.y;
+    geo_bar[2] = max.x;
+    geo_bar[3] = max.y;
+}
+
+void PanelChrome::prepare_window(CaliperCore* core, ImVec2 content) {
+    if (!placed) {
+        const float lw = (float)core->canvas_w / core->scale;
+        const float lh = (float)core->canvas_h / core->scale;
+        const ImGuiStyle& st = ImGui::GetStyle();
+        const float chrome_w = st.WindowPadding.x * 2.0f;
+        const float chrome_h = ImGui::GetFrameHeight() + st.WindowPadding.y * 2.0f +
+                               ImGui::GetFrameHeightWithSpacing();
+        const float ww = std::max(200.0f, std::min(content.x + chrome_w, lw * 0.9f));
+        const float wh = std::max(120.0f, std::min(content.y + chrome_h, lh * 0.9f));
+        const ImVec2 position = core->tiles.next(*core, ww, wh);
+        pos_x = position.x;
+        pos_y = position.y;
+        size_x = ww;
+        size_y = wh;
+        placed = true;
+    }
+    ImGui::SetNextWindowPos(ImVec2(pos_x, pos_y), ImGuiCond_FirstUseEver);
+    ImGui::SetNextWindowSize(ImVec2(size_x, size_y), ImGuiCond_FirstUseEver);
+}
 
 namespace {
 
@@ -141,30 +193,8 @@ struct PointsPress {
     }
 };
 
-// The first placement uses the same cursor as the tensor windows.
-void place(CaliperCore* core, View& v, ImVec2 content) {
-    const float lw = (float)core->canvas_w / core->scale;
-    const float lh = (float)core->canvas_h / core->scale;
-    const ImGuiStyle& st = ImGui::GetStyle();
-    const float chrome_w = st.WindowPadding.x * 2.0f;
-    const float chrome_h = ImGui::GetFrameHeight() + st.WindowPadding.y * 2.0f +
-                           ImGui::GetFrameHeightWithSpacing();
-    const float ww = std::max(200.0f, std::min(content.x + chrome_w, lw * 0.9f));
-    const float wh = std::max(120.0f, std::min(content.y + chrome_h, lh * 0.9f));
-    const ImVec2 position = core->tiles.next(*core, ww, wh);
-    v.pos_x = position.x;
-    v.pos_y = position.y;
-    v.size_x = ww;
-    v.size_y = wh;
-    v.placed = true;
-}
-
 bool begin_window(CaliperCore* core, View& v, ImVec2 content) {
-    if (!window_before(core, v.name)) {
-        if (!v.placed) place(core, v, content);
-        ImGui::SetNextWindowPos(ImVec2(v.pos_x, v.pos_y), ImGuiCond_FirstUseEver);
-        ImGui::SetNextWindowSize(ImVec2(v.size_x, v.size_y), ImGuiCond_FirstUseEver);
-    }
+    if (!window_before(core, v.name)) v.prepare_window(core, content);
     // The resize grip only under the pointer: a view resizes from its edges.
     ImGui::PushStyleColor(ImGuiCol_ResizeGrip, 0);
     const bool open = ImGui::Begin(window_label(v).c_str(), nullptr,
@@ -580,16 +610,13 @@ void draw_points(CaliperCore* core, CaliperLiveViewsState* S, View& v) {
     }
 
     // Where the data is: the area, and for 2-D the window of x and y it shows.
-    v.geo_valid = true;
-    v.geo_area[0] = p0.x; v.geo_area[1] = p0.y; v.geo_area[2] = avail.x; v.geo_area[3] = avail.y;
-    v.geo_ydown = false;
-    if (const caliper_scene::PanZoom* pz = std::get_if<caliper_scene::PanZoom>(&sc->camera())) {
-        v.geo_window[0] = pz->center[0] - pz->half_height * aspect;
-        v.geo_window[1] = pz->center[0] + pz->half_height * aspect;
-        v.geo_window[2] = pz->center[1] - pz->half_height;
-        v.geo_window[3] = pz->center[1] + pz->half_height;
+    if (const auto* pz = std::get_if<caliper_scene::PanZoom>(&sc->camera())) {
+        v.report(p0, avail, {pz->center[0] - pz->half_height * aspect,
+                             pz->center[0] + pz->half_height * aspect,
+                             pz->center[1] - pz->half_height,
+                             pz->center[1] + pz->half_height});
     } else {
-        std::fill(v.geo_window, v.geo_window + 4, 0.0);
+        v.report(p0, avail);
     }
     // ---- the selection being drawn, and how many points are selected
     if (ev && g.down && g.selecting && g.lasso.size() >= 4) {
@@ -792,7 +819,7 @@ void draw_scene(CaliperCore* core, CaliperLiveViewsState* S, View& v) {
     ImDrawList* dl = ImGui::GetWindowDrawList();
     draw_scene_image(*sc, *dl, p0, ImVec2(p0.x + avail.x, p0.y + avail.y));
     std::string bar_text;   // where the bar is, for the UI driver's `where` and the module's geometry
-    std::fill(v.geo_bar, v.geo_bar + 4, 0.0f);
+    v.set_scale_bar({}, {});
     std::vector<caliper_host::LabelRect> keep_clear;   // the view's own texts, which no label covers
     if (const caliper_scene::ScaleBar bar = sc->scale_bar(avail.x, avail.y); bar.visible) {
         const ImRect band = draw_scale_bar(dl, S->look, p0, avail, bar);
@@ -800,7 +827,7 @@ void draw_scene(CaliperCore* core, CaliperLiveViewsState* S, View& v) {
         char t[96];
         std::snprintf(t, sizeof t, " scale_bar %.2f %.2f %.2f %.2f", band.Min.x, band.Min.y, band.Max.x, band.Max.y);
         bar_text = t;
-        v.geo_bar[0] = band.Min.x; v.geo_bar[1] = band.Min.y; v.geo_bar[2] = band.Max.x; v.geo_bar[3] = band.Max.y;
+        v.set_scale_bar(band.Min, band.Max);
     }
 
     // ---- picks, hovers and selections (design/scenes.md, "Picking, hover and selection"). Picks run
@@ -917,11 +944,7 @@ void draw_scene(CaliperCore* core, CaliperLiveViewsState* S, View& v) {
         ImGui::EndPopup();
     }
 
-    v.geo_valid = true;
-    v.geo_area[0] = p0.x; v.geo_area[1] = p0.y; v.geo_area[2] = avail.x; v.geo_area[3] = avail.y;
-    v.geo_ydown = false;
-    std::fill(v.geo_window, v.geo_window + 4, 0.0);
-    v.geo_text = sc->camera_text() + bar_text;
+    v.report_scene(p0, avail, sc->camera_text() + bar_text);
     ImGui::End();
 }
 
@@ -1086,11 +1109,7 @@ void plot_band(double a, double b, bool fill) {
 void plot_geometry(View& v) {
     const ImVec2 pp = ImPlot::GetPlotPos(), ps = ImPlot::GetPlotSize();
     const ImPlotRect lim = ImPlot::GetPlotLimits();
-    v.geo_valid = true;
-    v.geo_area[0] = pp.x; v.geo_area[1] = pp.y; v.geo_area[2] = ps.x; v.geo_area[3] = ps.y;
-    v.geo_window[0] = lim.X.Min; v.geo_window[1] = lim.X.Max;
-    v.geo_window[2] = lim.Y.Min; v.geo_window[3] = lim.Y.Max;
-    v.geo_ydown = false;
+    v.report(pp, ps, {lim.X.Min, lim.X.Max, lim.Y.Min, lim.Y.Max});
 }
 
 std::string step_detail(const View& v, int64_t step) {
@@ -1711,11 +1730,7 @@ void draw_texture_overlay(CaliperCore* core, CaliperLiveViewsState* S, View& v) 
                                house ? S->look.rule : 0);
             }
         }
-        v.geo_valid = true;
-        v.geo_area[0] = ax; v.geo_area[1] = ay; v.geo_area[2] = aw; v.geo_area[3] = ah;
-        v.geo_window[0] = wx0; v.geo_window[1] = wx0 + aw / kx;
-        v.geo_window[2] = wy0; v.geo_window[3] = wy0 + ah / ky;
-        v.geo_ydown = true;
+        v.report({ax, ay}, {aw, ah}, {wx0, wx0 + aw / kx, wy0, wy0 + ah / ky}, true);
 
         int64_t r = 0, c = 0;
         const bool in = !active && ImGui::IsWindowHovered() && cell(m, &r, &c);

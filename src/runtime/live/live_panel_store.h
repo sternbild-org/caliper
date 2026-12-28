@@ -34,6 +34,7 @@
 #include <imgui.h>
 #include "runtime/ui/sternbild_theme.h"
 
+#include <array>
 #include <cstdint>
 #include <functional>
 #include <map>
@@ -90,7 +91,33 @@ constexpr float kCamFit = (float)caliper_scene::kDefaultFitMargin;
 static_assert(kCamAz == 0.95f && kCamEl == 0.42f && kCamFit == 1.15f, "the points view's camera as before");
 constexpr float kRotateRate = 0.35f;
 
-struct View : PanelCell {
+// The frame thread copies only the placement to a replacement panel.
+// The first draw supplies the geometry for the host and the input driver.
+class PanelChrome {
+public:
+    void inherit_placement(const PanelChrome& previous);
+    void prepare_window(CaliperCore* core, ImVec2 content);
+
+    void report(ImVec2 origin, ImVec2 size, std::array<double, 4> window = {}, bool y_down = false);
+    void report_scene(ImVec2 origin, ImVec2 size, std::string text);
+    void set_scale_bar(ImVec2 min, ImVec2 max);
+
+    // Where the view drew its data last frame, for tests and the page host:
+    // area in screen units (x, y, w, h) and the data window it shows
+    // (x0, x1, y0, y1: columns and rows for a heatmap, rows growing down).
+    bool   geo_valid = false;
+    float  geo_area[4] = {};
+    double geo_window[4] = {};
+    bool   geo_ydown = false;
+    std::string geo_text;   // more of it in words (a scene's camera), for the UI driver's `where`
+    float  geo_bar[4] = {}; // a scene's scale bar band (x0, y0, x1, y1) in screen units; zero when not drawn
+
+    // Windowed layout (first placement tiles like the v1.2 views).
+    bool  placed = false;
+    float pos_x = 0.0f, pos_y = 0.0f, size_x = 0.0f, size_y = 0.0f;
+};
+
+struct View : PanelCell, PanelChrome {
     View() = default;
     View(const std::string& name, int32_t kind) : name(name), kind(kind) {}
 
@@ -148,10 +175,6 @@ struct View : PanelCell {
     // AUDIO: frames-first f32 PCM (frames * channels floats) and sample rate in Hz.
     AudioPayload audio;
 
-    // Windowed layout (first placement tiles like the v1.2 views).
-    bool  placed = false;
-    float pos_x = 0.0f, pos_y = 0.0f, size_x = 0.0f, size_y = 0.0f;
-
     // ---- events (only while the host has an event sink) ----------------------
     caliper_live::PayloadMap map;     // of the last applied snapshot (set_payload_map)
     PanelGesture gesture;
@@ -188,16 +211,6 @@ struct View : PanelCell {
     float   scene_hx = -1.0f, scene_hy = -1.0f;
     std::string scene_hover;
     PointSelection point_selection;
-
-    // Where the view drew its data last frame, for tests and the page host:
-    // area in screen units (x, y, w, h) and the data window it shows
-    // (x0, x1, y0, y1: columns and rows for a heatmap, rows growing down).
-    bool   geo_valid = false;
-    float  geo_area[4] = {};
-    double geo_window[4] = {};
-    bool   geo_ydown = false;
-    std::string geo_text;   // more of it in words (a scene's camera), for the UI driver's `where`
-    float  geo_bar[4] = {}; // a scene's scale bar band (x0, y0, x1, y1) in screen units; zero when not drawn
 };
 
 }  // namespace caliper_live_views

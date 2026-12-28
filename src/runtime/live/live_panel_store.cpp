@@ -135,11 +135,7 @@ View& store_panel(CaliperCore* core, std::unique_ptr<View> panel) {
     auto& views = state(core)->views;
     for (auto& old : views) {
         if (old->name != panel->name) continue;
-        panel->placed = old->placed;
-        panel->pos_x = old->pos_x;
-        panel->pos_y = old->pos_y;
-        panel->size_x = old->size_x;
-        panel->size_y = old->size_y;
+        panel->inherit_placement(*old);
         // A successful texture apply already owns the tensor view of this name.
         if (panel->texture.owns_view()) old->texture.disown();
         release_typed(core, *old);
