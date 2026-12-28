@@ -8,20 +8,24 @@
 #   cmake -S . -B build -DCMAKE_PREFIX_PATH=<embed prefix>
 #   cmake --build build
 # Inside the core build it links the in-tree caliper::embed.
-# --8<-- [start:host]
 if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
+    # --8<-- [start:project]
     cmake_minimum_required(VERSION 3.18)
     project(embed_host LANGUAGES CXX)
+    # --8<-- [end:project]
     if(NOT (APPLE OR WIN32))
         message(STATUS "embed_host has a host for macOS and Windows only")
         return()
     endif()
     if(APPLE)
+        # --8<-- [start:language]
         enable_language(OBJCXX)
+        # --8<-- [end:language]
     endif()
+    # --8<-- [start:package]
     find_package(caliper-embed 2.0 CONFIG REQUIRED)
+    # --8<-- [end:package]
 endif()
-# --8<-- [end:host]
 
 if(APPLE)
     # --8<-- [start:window]

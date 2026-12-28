@@ -39,7 +39,7 @@ The project in `examples/host_metrics/` links to `caliper::embed`. It checks tha
 Combine `caliper.jobs.v1`, `caliper.metrics.v1`, and `caliper.metrics.v1_1` to produce metrics on a core worker thread. Your own thread then queries them through Arrow C streams. This pattern requires no attached canvas and works in headless processes.
 
 ```c
---8<-- "examples/host_metrics/main.c"
+--8<-- "examples/host_metrics/main.c:example"
 ```
 
 `caliper.metrics.v1_1` enforces read-only SQL and rejects statements other than one `SELECT` (or read-only DuckDB introspection `PRAGMA`). On refusal, `query()` returns `false`, leaves `*out` untouched, and records the reason in `reader->last_error()`.

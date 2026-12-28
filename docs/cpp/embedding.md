@@ -50,7 +50,9 @@ the library. The library exports only the C functions of the embed headers.
 Copy `examples/embed_host/` and run CMake in that folder. These sections select the package and link the macOS window code in `main.mm`.
 
 ```cmake
---8<-- "examples/embed_host/CMakeLists.txt:host"
+--8<-- "examples/embed_host/CMakeLists.txt:project"
+--8<-- "examples/embed_host/CMakeLists.txt:language"
+--8<-- "examples/embed_host/CMakeLists.txt:package"
 --8<-- "examples/embed_host/CMakeLists.txt:window"
 --8<-- "examples/embed_host/CMakeLists.txt:frameworks"
 ```

@@ -1,5 +1,6 @@
 /* Draw one ramp on the frame thread. The caller owns the core and pixels.
  * Return 2 if the canvas cannot attach and 1 for other errors. */
+// --8<-- [start:example]
 #include <caliper/embed.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -76,3 +77,4 @@ int main(void) {
     caliper_core_shutdown(core);
     return ok ? 0 : 1;
 }
+// --8<-- [end:example]

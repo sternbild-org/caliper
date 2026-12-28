@@ -20,7 +20,7 @@ Use `examples/offscreen_canvas/main.c` with the [version check](linking.md#versi
 Pass `NULL` for `native_view` and set `CaliperCanvasDesc.mode = CALIPER_CANVAS_OFFSCREEN`. The core initializes its Metal or Vulkan offscreen target at the requested pixel size and skips all window-system objects.
 
 ```c
---8<-- "examples/offscreen_canvas/main.c"
+--8<-- "examples/offscreen_canvas/main.c:example"
 ```
 
 `CALIPER_VIEW_FLAG_RAW` draws the tensor texture 1:1 at canvas origin `(0, 0)` with no ImGui window chrome. That layout simplifies byte-exact pixel checks.

@@ -1,15 +1,21 @@
+# --8<-- [start:project]
 cmake_minimum_required(VERSION 3.18)
 project(my_instrument LANGUAGES CXX)
+# --8<-- [end:project]
 
 if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
+    # --8<-- [start:package]
     find_package(caliper-sdk 0.3 CONFIG REQUIRED)
+    # --8<-- [end:package]
     enable_testing()
 endif()
 
+# --8<-- [start:target]
 caliper_add_instrument(my_instrument
     SOURCES my_instrument.cpp
     MANIFEST my_instrument.caliper.toml
     OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/instruments")
+# --8<-- [end:target]
 
 add_executable(my_instrument_tests tests/test_instrument.cpp)
 target_compile_features(my_instrument_tests PRIVATE cxx_std_20)

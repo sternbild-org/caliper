@@ -47,10 +47,12 @@ Both `caliper_producer_shared` and `caliper_embed` install optionally when built
 
 ## Headless Target Configuration
 
-Copy `examples/tensor_views/` and use that folder as the project root. The program checks a tensor view on the CPU. The `Caliper::Caliper` target requires C++17 and needs no GPU, window, or LibTorch framework.
+Copy `examples/tensor_views/` and use that folder as the project root. The program checks a tensor view on the CPU. The program needs no GPU, window or LibTorch framework. Both `Caliper::Caliper` and `Caliper::Embed` set the C++17 requirement for each target that links them.
 
 ```cmake
---8<-- "examples/tensor_views/CMakeLists.txt"
+--8<-- "examples/tensor_views/CMakeLists.txt:project"
+--8<-- "examples/tensor_views/CMakeLists.txt:package"
+--8<-- "examples/tensor_views/CMakeLists.txt:target"
 ```
 
 Configure and build outside this repository with `CMAKE_PREFIX_PATH`:
@@ -81,7 +83,9 @@ target_link_libraries(torch_trainer PRIVATE Caliper::Caliper "${TORCH_LIBRARIES}
 Copy `examples/offscreen_png/` for the [PNG example](embed-views.md#offscreen-canvas-and-png-export). The `Embed` component links both `Caliper::Caliper` and `libcaliper_embed` and adds `<caliper/embed.hpp>`.
 
 ```cmake
---8<-- "examples/offscreen_png/CMakeLists.txt"
+--8<-- "examples/offscreen_png/CMakeLists.txt:project"
+--8<-- "examples/offscreen_png/CMakeLists.txt:package"
+--8<-- "examples/offscreen_png/CMakeLists.txt:target"
 ```
 
 On macOS, add `OBJCXX` to `project(...)` if your own code opens an `NSWindow` or `NSView`. Link only the Apple frameworks your window code calls, because `libcaliper_embed.dylib` carries its own framework links.
@@ -98,7 +102,9 @@ cmake --install cmake-build-notorch --prefix <prefix> --component embed
 Copy `examples/offscreen_canvas/` for the [C example](windowless-mode.md#offscreen-canvas-setup). Keep `main.c` and `version.c` beside `CMakeLists.txt`. The project finds `caliper-embed` and links `caliper::embed`.
 
 ```cmake
---8<-- "examples/offscreen_canvas/CMakeLists.txt"
+--8<-- "examples/offscreen_canvas/CMakeLists.txt:project"
+--8<-- "examples/offscreen_canvas/CMakeLists.txt:package"
+--8<-- "examples/offscreen_canvas/CMakeLists.txt:target"
 ```
 
 Configure the external project with `-DCMAKE_PREFIX_PATH=<prefix>`. See [Package Linking](linking.md) for the full installed file tree, version checks, and torch-free install steps.
