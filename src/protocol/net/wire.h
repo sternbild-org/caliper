@@ -330,7 +330,7 @@ struct Control {    // pause, resume, step, set, run, intervene (3.2 draft), int
     uint32_t request_id = 0;
     std::string op;
     std::optional<std::string> name;       // set, run
-    Json value;                            // set: a number, a boolean or a choice; null otherwise
+    Json value;                            // set: a finite number, a boolean or text; null otherwise
     std::optional<uint32_t> count;         // step: at least 1; absent means 1
     Json interpretation;                   // capability interpretation: {version, method, params}
     Json intervene;                        // intervene: exactly one of set, clear and clear_all, as given; null otherwise

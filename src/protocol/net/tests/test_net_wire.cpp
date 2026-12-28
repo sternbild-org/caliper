@@ -928,6 +928,22 @@ TEST_CASE("net/wire: control refusals name each operation that the reader accept
     }
 }
 
+TEST_CASE("net/wire: a set value can be text and its refusal says so") {
+    const std::string set = R"({"request_id":1,"op":"set","name":"prompt","value":)";
+    const std::string reply = R"({"request_id":1,"op":"set","status":"ok","name":"prompt","value":)";
+    Message message;
+    REQUIRE(decode_bytes(frame_of(CALIPER_NET_MSG_CONTROL, set + R"("free text"})"), &message).ok());
+    CHECK(std::get<Control>(message).value.as_string() == "free text");
+    REQUIRE(decode_bytes(frame_of(CALIPER_NET_MSG_CONTROL_REPLY, reply + R"("free text"})"), &message).ok());
+    CHECK(std::get<ControlReply>(message).value.as_string() == "free text");
+    for (const auto& bytes : {frame_of(CALIPER_NET_MSG_CONTROL, set + "{}}"),
+                              frame_of(CALIPER_NET_MSG_CONTROL_REPLY, reply + "{}}")}) {
+        const DecodeResult result = decode_bytes(bytes, &message);
+        CHECK(result.status == DecodeResult::Status::BadMessage);
+        CHECK_MESSAGE(result.message.find("text") != std::string::npos, result.message);
+    }
+}
+
 TEST_CASE("net/wire: interpretation encoding rejects invalid UTF-8 prompt bytes locally") {
     Control request;
     request.request_id = 1;
