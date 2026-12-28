@@ -92,18 +92,18 @@ extern "C" const char* caliper_live_data_root(void) {
 extern "C" int caliper_live_list_sessions_in(const char* root, CaliperLiveSessionInfo* out, int cap) {
     using namespace caliper_live;
     if (cap < 0 || (cap > 0 && !out)) {
-        live_err() = "live_list_sessions: null out with cap > 0";
+        LiveError::set("live_list_sessions: null out with cap > 0");
         return -1;
     }
     for (int i = 0; i < cap; ++i)
         if (out[i].struct_size < sizeof(CaliperLiveSessionInfo)) {
-            live_err() = "live_list_sessions: short CaliperLiveSessionInfo";
+            LiveError::set("live_list_sessions: short CaliperLiveSessionInfo");
             return -1;
         }
     std::vector<SessionEntry> v;
     std::string err;
     if (!list_runs(caliper_live::data_root(root), &v, &err)) {
-        live_err() = "live_list_sessions: " + err;
+        LiveError::set("live_list_sessions: " + err);
         return -1;
     }
     for (int i = 0; i < cap && i < (int)v.size(); ++i) {
@@ -123,7 +123,7 @@ extern "C" int caliper_live_list_sessions_in(const char* root, CaliperLiveSessio
         std::snprintf(o.script, sizeof o.script, "%s", e.script.c_str());
         std::snprintf(o.path, sizeof o.path, "%s", e.path.c_str());
     }
-    live_err().clear();
+    LiveError::clear();
     return (int)v.size();
 }
 

@@ -84,9 +84,10 @@ bool SessionList::refresh(bool force) {
     // The shared-memory sessions, then the caliper.serve() streams, newest
     // first together.
     std::string err;
-    std::vector<SessionEntry> streams;
+    std::vector<SessionEntry> runs, streams;
     const std::string r = root();
-    const bool sessions_ok = list_runs(r, &sessions_, &err);
+    const bool sessions_ok = list_runs(r, &runs, &err);
+    sessions_ = std::move(runs);   // empty after a failed scan
     if (!list_streams(r, &streams, sessions_ok ? &err : nullptr)) streams.clear();
     if (sessions_ok && err.empty()) error_.clear();
     else error_ = err;

@@ -622,7 +622,10 @@ void refresh_picker(CaliperLiveState* L, bool force) {
     if (!force && L->sessions_t && t - L->sessions_t < kPickerRefreshNs) return;
     L->sessions_t = t;
     std::string err;
-    if (!caliper_live::list_runs(root_of(L), &L->sessions, &err)) L->picker_error = err;
+    std::vector<SessionEntry> runs;
+    const bool listed = caliper_live::list_runs(root_of(L), &runs, &err);
+    L->sessions = std::move(runs);   // empty after a failed scan
+    if (!listed) L->picker_error = err;
     else L->picker_error.clear();
 }
 
