@@ -4,24 +4,6 @@
 namespace caliper_live {
 namespace {
 
-// The claim of one pending stream read, on the view mapping that it reads. The
-// reader moves a claim only forward, from the reading word to the previous
-// word, so the claim clears the word that still holds its slot.
-struct Claim {
-    std::shared_ptr<Admission> admission;
-    std::shared_ptr<void> mapping;
-    uint32_t slot;
-
-    ~Claim() {
-        if (!admission->held()) return;
-        auto* h = static_cast<CaliperLiveSegmentHeader*>(mapping.get());
-        if (load_seqcst(&h->viewer_reading_slot) == slot)
-            store_seqcst(&h->viewer_reading_slot, CALIPER_LIVE_SLOT_NONE);
-        else if (load_seqcst(&h->viewer_prev_slot) == slot)
-            store_seqcst(&h->viewer_prev_slot, CALIPER_LIVE_SLOT_NONE);
-    }
-};
-
 class StreamSource final : public ShmSource {
 public:
     // The control, view table and CPU series must be readable without a GPU, so the host
@@ -56,53 +38,15 @@ public:
     }
 
 private:
-    std::unique_ptr<Claim> claim_slot(uint64_t key, uint64_t after_seq, StreamSlot* out, std::string* error) {
-        auto fail = [&](const char* reason) -> std::unique_ptr<Claim> {
+    std::unique_ptr<StreamClaim> claim_slot(uint64_t key, uint64_t after_seq, StreamSlot* out, std::string* error) {
+        auto fail = [&](const char* reason) -> std::unique_ptr<StreamClaim> {
             if (error) *error = reason;
             return {};
         };
-        Mapped* m = find(key);
-        if (!m || m->layout.slot_count == 1) return fail("This view cannot supply a stream slot.");
+        ViewMapping* m = find(key);
+        if (!m || m->one_slot()) return fail("This view cannot supply a stream slot.");
         if (!control_.admitted()) return fail("The stream source lost its connection.");
-        auto* h = m->hdr;
-        const uint32_t s = load_seqcst(&h->published_slot);
-        const uint32_t old = load_seqcst(&h->viewer_reading_slot);
-        const uint32_t prev = load_seqcst(&h->viewer_prev_slot);
-        if (s == CALIPER_LIVE_SLOT_NONE) return {};
-        if (s >= m->layout.slot_count) return fail("Invalid published stream slot.");
-        // A held slot has stable metadata. A poll of the current frame needs
-        // no new claim, even while its predecessor is still on display.
-        const bool held = s == old || s == prev;
-        if (held && h->slot[s].seq <= after_seq) return {};
-        if (old != CALIPER_LIVE_SLOT_NONE && prev != CALIPER_LIVE_SLOT_NONE)
-            return fail(caliper_live::kClaimsBusy);
-        if (held) return fail("The published stream slot already has a reader claim.");
-
-        std::unique_ptr<Claim> claim(new Claim{control_.admission(), m->mapping, s});
-        // Writers load reading before previous. Never reverse this transfer,
-        // even when a concurrent publish invalidates the provisional claim.
-        if (old != CALIPER_LIVE_SLOT_NONE) store_seqcst(&h->viewer_prev_slot, old);
-        store_seqcst(&h->viewer_reading_slot, s);
-        if (load_seqcst(&h->published_slot) != s) return {};  // Lost the publication race. Retry next poll.
-        const CaliperLiveSlotMeta meta = h->slot[s];
-        if (m->kind == CALIPER_LIVE_KIND_POINTS &&
-            ((meta.points_dims != 2 && meta.points_dims != 3) || meta.label_count < 0 ||
-             (meta.label_count && !m->aux_count))) return fail("Invalid stream point metadata.");
-        if (meta.stats_count < 0 || (uint64_t)meta.stats_count > m->layout.stats_bytes / sizeof(float))
-            return fail("Invalid stream slot statistics.");
-        if (meta.seq <= after_seq) return {};
-
-        // header_ok checked all regions together against the backed mapping.
-        // Only the claimed metadata can narrow the meaningful stats extent.
-        out->key = key;
-        fill(*m, s, meta, &out->snapshot);
-        const auto& snap = out->snapshot;
-        const auto* base = static_cast<const uint8_t*>(snap.host_base);
-        out->segment_bytes = m->layout.segment_bytes;
-        out->payload = {base + snap.byte_offset, m->layout.payload_bytes};
-        if (snap.aux_count) out->aux = {base + snap.aux_offset, (size_t)snap.aux_count * sizeof(float)};
-        out->stats = {snap.stats, (size_t)snap.stats_count * sizeof(float)};
-        return claim;
+        return m->claim_stream(control_.admission(), after_seq, out, error);
     }
 };
 
