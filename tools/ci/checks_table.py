@@ -46,11 +46,21 @@ def runners(job):
                 yield system, {**fields, "runner.os": system}
 
 
-def native_fixtures(config, steps):
-    """The browser steps also run native tests directly from preset build folders."""
+def declared_suites(config, steps):
+    """Keep the collector's suite names even before a hosted run lists individual cases."""
     folders = {Path(preset["binaryDir"].removeprefix("${sourceDir}/"))
                for preset in config.get("configurePresets", []) if "binaryDir" in preset}
-    for source, command in steps:
+    for source, step in steps:
+        command = workflow_jobs.command(step)
+        for manifest in check_reach.rust_manifests(command, step.get("working-directory", ".")):
+            yield manifest, source
+        for workspace, args in check_reach.browser_selections(command, step.get("working-directory")):
+            if workspace != "web":
+                continue
+            for arg in args:
+                if project := re.fullmatch(r"--project=([\w.-]+)", arg):
+                    yield check_reach.WEB_PROJECT + project[1], source
+        # Browser steps can also run native tests directly from preset build folders.
         for args in check_reach.fixture_commands(command, r"[\w./-]+/caliper_\w+(?:\s|$)"):
             binary = Path(args[0])
             # A case filter cannot establish a selection of the whole executable.
@@ -174,7 +184,7 @@ def run_checks(step):
 
 def browser_check(name):
     """Browser cases use the same column on all runners."""
-    if name.startswith(("web Playwright project ", "web/test/", "sdk/js/tests/", "web/wasm/test/")):
+    if name.startswith((check_reach.WEB_PROJECT, "web/test/", "sdk/js/tests/", "web/wasm/test/")):
         return ".node.ts" not in name
     return bool(re.search(r"\b(browser|playwright|swiftshader|canvas 2d)\b", name, re.I))
 
@@ -210,7 +220,7 @@ def selections(jobs, rows):
                 for system in systems:
                     rows[name]["browser" if browser else system].add(job)
             if "run" in step:
-                commands.append((job, systems, workflow_jobs.command(step)))
+                commands.extend(((job, system), step) for system in systems)
     return platforms, commands
 
 
@@ -230,21 +240,21 @@ def recorded_systems(name, check, job, platforms):
 
 def system_table(root, jobs, sources, inventories=None):
     rows = defaultdict(lambda: defaultdict(set))
-    platforms, commands = selections(jobs, rows)
+    platforms, steps = selections(jobs, rows)
     preset_file = Path("CMakePresets.json")
     sources.add(preset_file)
     config = json.loads((root / preset_file).read_text())
-    steps = [((job, system), command) for job, systems, command in commands for system in systems]
-    for name, (job, system) in native_fixtures(config, steps):
-        rows[name][system].add(job)
-    presets = dict(check_reach.presets(config, steps))
+    for name, (job, system) in declared_suites(config, steps):
+        rows[name]["browser" if name.startswith(check_reach.WEB_PROJECT) else system].add(job)
+    commands = [(source, workflow_jobs.command(step)) for source, step in steps]
+    presets = dict(check_reach.presets(config, commands))
     for name, selected in presets.items():
         cells = rows[name]
         for job, system in selected:
             cells[system].add(job)
     # All three portable lists come from Linux. A local release selection says
     # nothing about registration in a hosted Mac or Windows tree.
-    linux = [(job, command) for job, systems, command in commands if "Linux" in systems]
+    linux = [(job, command) for (job, system), command in commands if system == "Linux"]
     for name, checks in reach.ctest_rows(root, linux, sources).items():
         rows[name]["Linux"].update(checks)
 
@@ -287,12 +297,13 @@ def gaps(table, jobs, root=Path(".")):
                 for name in step_checks(step):
                     conditions[name].add(quote)
                 if "run" in step:
-                    commands.append((quote, workflow_jobs.command(step)))
+                    commands.append((quote, step))
     if commands:
         config = json.loads((root / "CMakePresets.json").read_text())
-        for name, quote in native_fixtures(config, commands):
+        for name, quote in declared_suites(config, commands):
             conditions[name].add(quote)
-        for name, quotes in check_reach.presets(config, commands):
+        scripts = [(quote, workflow_jobs.command(step)) for quote, step in commands]
+        for name, quotes in check_reach.presets(config, scripts):
             conditions[name].update(quotes)
 
     yield (*table.columns, "Missing Systems", "Condition")

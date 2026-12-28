@@ -26,6 +26,28 @@ class StagesTests(unittest.TestCase):
 
 
 class SystemTableTests(unittest.TestCase):
+    def test_declared_projects_match_the_collector_without_a_hosted_inventory(self):
+        steps = [
+            {"run": "npm run test:browser --workspaces -- --project=audio # --project=comment"},
+            {"run": "npx playwright test --project=$PROJECT"},
+            {"run": "npx playwright test --project=other", "working-directory": "sdk/js"},
+            {"run": "cargo test --locked --manifest-path crate/Cargo.toml | tee log"},
+            {"run": "cargo test --manifest-path $DIR/Cargo.toml"},
+            {"run": "python - <<'END'\ncargo test --manifest-path nested/Cargo.toml\nEND"},
+        ]
+        job = "CI / tests"
+        spec = {"runs-on": "${{ matrix.os }}", "strategy": {"matrix": {"os": ["macos-15", "windows-latest"]}}}
+        jobs = [(Path("ci.yml"), "push", job, spec, steps)]
+        expected = [("crate/Cargo.toml", job, "", job, ""), ("web Playwright project audio", "", "", "", job)]
+        with tempfile.TemporaryDirectory() as folder, patch.object(checks_table.reach, "ctest_rows", return_value={}):
+            root = Path(folder)
+            (root / "CMakePresets.json").write_text("{}")
+            self.assertEqual(checks_table.system_table(root, jobs, set()).rows, expected)
+            (root / "macos-release.json").write_text(json.dumps({
+                "tests": {}, "results": {}, "suites": {name: [job] for name, *_ in expected},
+            }))
+            self.assertEqual(checks_table.system_table(root, jobs, set(), root).rows, expected)
+
     def test_native_fixtures_of_a_browser_step_keep_their_runner(self):
         job = "Build / parity"
         step = {"name": "Browser parity", "if": "runner.os == 'macOS'", "run": """

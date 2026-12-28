@@ -29,6 +29,7 @@ JOBS = {"macos-release": "macos", "macos-long": "macos", "windows": "windows", "
 # This job has the native Python modules and the browser packages. Thus it collects the suites outside CTest.
 COLLECTOR = "macos-release"
 BROWSER_ROOTS = {"web": "web/test/", "sdk/js": "sdk/js/tests/"}
+WEB_PROJECT = "web Playwright project "
 PYTHON = r'(?:python3?|"\$CALIPER_PYTHON"|"[^"]*/bin/python3?")'
 
 
@@ -179,7 +180,7 @@ def browser_suites(steps):
             # because each selects its own renderer or browser options.
             project, case = browser_entry(entry)
             if project and workspace == "web":
-                covered[f"web Playwright project {project}"].update(jobs)
+                covered[WEB_PROJECT + project].update(jobs)
             covered[BROWSER_ROOTS[workspace] + case].update(jobs)
 
     for workspace in BROWSER_ROOTS:
@@ -283,6 +284,14 @@ def driver_path(args, directory):
     return None
 
 
+def rust_manifests(script, directory):
+    """Cargo selects the crate by its manifest. A build of the crate runs no tests."""
+    for args in fixture_commands(script, r"cargo\s+test\s"):
+        for option, value in zip(args, args[1:]):
+            if option == "--manifest-path" and re.fullmatch(r"(?:[\w.-]+/)*Cargo\.toml", value):
+                yield (Path(directory) / value).as_posix()
+
+
 def other_suites(sidecar):
     """Collect in the Mac environment after the native Python modules and browser packages exist."""
     commands = list(workflows())
@@ -292,7 +301,9 @@ def other_suites(sidecar):
     roots_seen = set()
     jobs = set()
     for job, directory, script in commands:
-        for args in direct_commands(script, rf"(?:{PYTHON}|git ls-files|node|npm|cargo)\s"):
+        for manifest in rust_manifests(script, directory):
+            covered[manifest].add(job)
+        for args in direct_commands(script, rf"(?:{PYTHON}|git ls-files|node|npm)\s"):
             if args[1:] == ["tools/ci/caliper_py_tests.py"]:
                 jobs.add(job)
             elif args[1:3] == ["-m", "pytest"]:
@@ -311,8 +322,6 @@ def other_suites(sidecar):
             elif args == ["npm", "test"]:
                 for path in node_files(Path(directory)):
                     covered[path].add(job)
-            elif args[:2] == ["cargo", "test"]:
-                covered[args[args.index("--manifest-path") + 1]].add(job)
     # Collect the shared selection once, and credit only jobs that call its script.
     for paths, marker, _ in SELECTIONS:
         roots_seen.update(paths)
