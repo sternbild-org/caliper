@@ -252,7 +252,7 @@ The headers in `src/runtime/interface_engine/` separate frame data from the draw
 
 `ui_pick_writes` updates the key spaces of one VM and combines implicit hover writes for each space.
 
-`ui_imgui` coordinates the widgets and draw surfaces of a piece. The backend keeps the last mark until the caller reads it.
+`ui_imgui` coordinates the widgets and draw surfaces of a piece. The backend records the widgets and counts the bytes for each draw.
 
 `ui_imgui_look` supplies the fonts, sizes and colors of a piece from the Caliper App theme.
 
@@ -261,6 +261,20 @@ The headers in `src/runtime/interface_engine/` separate frame data from the draw
 `ui_piece_context_scope` saves the three current contexts on the caller’s thread. It restores them when the caller leaves the scope.
 
 `ui_panel_loading` tracks progress and the start time of the current stage. The frame thread saves the values in the panel window.
+
+`ui_piece_frame` keeps the private input, backend and recovery marks for one draw. A suspended draw keeps its source data until the browser resumes it.
+
+`ui_imgui_key_marks` keeps the last mark picks and the key mask transaction for one piece.
+
+`ui_text_layout` checks the text rectangles of one draw for clipping and overlap within the same region.
+
+`ui_piece_body` records the vertex spans of a piece and checks which triangles remain visible after clipping.
+
+`ui_image_texture_pool` retains the images of the displayed frame and the candidate frame until the destination can release them.
+
+`ui_browser_panel_control` draws the Stop or Restart button and checks the display frame for a press. The panel controls the script.
+
+`ui_panel_status` draws panel status and returns the stage of a retained frame. The panel owns its widget records.
 
 `ui_imgui_flow` keeps the layout of rows and columns. The draw and the memory estimate use the same text wrap rule.
 
