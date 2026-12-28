@@ -34,72 +34,12 @@ Do not call SQL or DuckDB store methods on the frame thread, because store I/O c
 
 ## Background Jobs and Live Metrics
 
-Combine `caliper.jobs.v1`, `caliper.metrics.v1`, and `caliper.metrics.v1_1` to produce metrics on a core worker thread. Your own thread then queries them through Arrow C streams. This pattern requires no attached canvas and works in headless processes.
+The project in `examples/host_metrics/` links to `caliper::embed`. It checks that the query returns one scalar for each step.
+
+The worker writes one batch, ends the run and reads the samples through an Arrow C stream. The caller waits for the worker with `caliper_core_shutdown()` before it reads the result. This call requests cancellation and joins the workers before it closes the stores. The example completes its short batch as one unit. For longer jobs, check for cancellation between batches.
 
 ```c
-#include <caliper/embed.h>
-#include <caliper/arrow_c.h>
-#include <caliper/services/jobs_v1.h>
-#include <caliper/services/metrics_v1.h>
-#include <caliper/services/metrics_v1_1.h>
-#include <stdio.h>
-
-typedef struct WorkCtx {
-    const CaliperMetricsV1* metrics;
-    uint64_t run;
-} WorkCtx;
-
-static void log_job(void* user, const CaliperJobControl* ctl) {
-    WorkCtx* ctx = (WorkCtx*)user;
-    for (int i = 0; i < 10; ++i) {
-        if (ctl->cancelled(ctl)) return;
-        ctx->metrics->scalar(ctx->run, "train/loss", i, 1.0 / (double)(i + 1));
-        ctl->progress(ctl, (float)(i + 1) / 10.0f, "logging");
-    }
-}
-
-int main(void) {
-    CaliperCoreDesc desc = { .struct_size = sizeof desc };
-    desc.renderer = CALIPER_RENDERER_DEFAULT;
-    desc.data_dir = "./embed-service-data";
-    CaliperCore* core = caliper_core_create(&desc);
-    if (!core) return 1;
-
-    const CaliperMetricsV1* metrics =
-        (const CaliperMetricsV1*)caliper_core_get_service(core, CALIPER_METRICS_V1);
-    const CaliperMetricsV1_1* reader =
-        (const CaliperMetricsV1_1*)caliper_core_get_service(core, CALIPER_METRICS_V1_1);
-    const CaliperJobsV1* jobs =
-        (const CaliperJobsV1*)caliper_core_get_service(core, CALIPER_JOBS_V1);
-
-    uint64_t run = metrics->begin_run("embed-demo", "run-1");
-    WorkCtx ctx = { metrics, run };
-    uint64_t job = jobs->submit("log-scalars", log_job, &ctx);
-    while (jobs->is_running(job)) { }
-    metrics->end_run(run);
-
-    char sql[128];
-    snprintf(sql, sizeof sql, "SELECT COUNT(*) FROM scalars WHERE run = %llu",
-             (unsigned long long)run);
-    struct ArrowArrayStream stream = {0};
-    if (reader->query(sql, &stream)) {
-        struct ArrowSchema schema = {0};
-        if (stream.get_schema(&stream, &schema) == 0 && schema.release) {
-            schema.release(&schema);
-        }
-        struct ArrowArray batch = {0};
-        while (stream.get_next(&stream, &batch) == 0 && batch.release) {
-            const struct ArrowArray* col = batch.children[0];
-            const int64_t* vals = (const int64_t*)col->buffers[1];
-            printf("logged scalars: %lld\n", (long long)vals[col->offset]);
-            batch.release(&batch);
-        }
-        stream.release(&stream);
-    }
-
-    caliper_core_shutdown(core);
-    return 0;
-}
+--8<-- "examples/host_metrics/main.c:example"
 ```
 
 `caliper.metrics.v1_1` enforces read-only SQL and rejects statements other than one `SELECT` (or read-only DuckDB introspection `PRAGMA`). On refusal, `query()` returns `false`, leaves `*out` untouched, and records the reason in `reader->last_error()`.

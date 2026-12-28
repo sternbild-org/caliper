@@ -395,12 +395,8 @@ bool apply_points(CaliperCore* core, View& v, const CaliperLiveSnapshot& s,
     v.cur = p;
     v.have_cur = true;
     if (v.dims != s.points_dims) v.fit_pending = true;   // 2-D <-> 3-D: new camera model
-    if (!v.selected.empty() && v.selected.size() != n) {
-        // Another sample size: the indices no longer name the same points.
-        v.selected.clear();
-        v.sel_count = 0;
-        ++v.sel_version;
-    }
+    // Another sample size means the indices no longer name the same points.
+    if (v.point_selection.flags().size() != n) v.point_selection.clear();
     v.dims = s.points_dims;
     v.label_count = has_aux ? s.label_count : 0;
     v.colormap = s.colormap;
@@ -775,13 +771,8 @@ bool set_link(CaliperCore* core, const char* name, const char* axis, std::vector
     const std::string a = axis ? axis : "";
     const int old = v->link_axis;
     v->link_axis = a == "points" ? 1 : a == "rows" ? 2 : a == "columns" ? 3 : a == "steps" ? 4 : 0;
-    if (old == 1 && v->link_axis != 1 && v->sel_count) {
-        // The linked selection of the points went; a selection made here stays
-        // until it does.
-        v->selected.clear();
-        v->sel_count = 0;
-        ++v->sel_version;
-    }
+    // Clear the linked selection only when the points lose their link.
+    if (old == 1 && v->link_axis != 1) v->point_selection.clear();
     std::sort(items.begin(), items.end());
     items.erase(std::unique(items.begin(), items.end()), items.end());
     v->link_items = v->link_axis ? std::move(items) : std::vector<int64_t>();

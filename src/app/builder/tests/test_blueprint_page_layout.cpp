@@ -231,7 +231,8 @@ TEST_CASE("blueprint page: a window open records the saved instrument and tells 
     watch.name = "events.wait";
     watch.origin = cb::CommandOrigin::api;
     watch.connection = "observer";
-    watch.args = {{"cursor", session.events().latest()}, {"kinds", {"blueprint"}}, {"follow", true}};
+    watch.args = {{"cursor", session.events().latest()}, {"session", session.events().session()},
+                  {"kinds", {"blueprint"}}, {"follow", true}};
     fixture.open("meter");
     auto read = session.queue().submit(std::move(watch));
     session.queue().drain();  // A frame has a time budget, and it can end before it reaches this command.

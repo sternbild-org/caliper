@@ -1,0 +1,19 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>MNIST Replay</title>
+  <script type="module" src="./caliper-replay.js"></script>
+</head>
+<body>
+  <caliper-replay
+    src="./mnist/recording.calrec"
+    views="conv1.act,embedding,loss,accuracy,conv1.filters,fc1.weight.hist"
+    wasm-base="./wasm/"
+    fallback="./mnist/fallback.png"
+    alt="First epoch of MNIST training in Caliper"
+    step="first"
+    height="260"
+  ></caliper-replay>
+</body>
+</html>

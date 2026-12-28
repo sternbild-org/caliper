@@ -501,6 +501,7 @@ struct DataImportResult {
 };
 
 struct EventsWaitResult {
+    static constexpr char kSession[] = "session";
     static constexpr char kEvents[] = "events";
     static constexpr char kCursor[] = "cursor";
     static constexpr char kLost[] = "lost";

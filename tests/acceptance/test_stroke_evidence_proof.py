@@ -155,16 +155,16 @@ class MotionProofTests(unittest.TestCase):
         trace, session = Mock(), Mock()
         trace.app.poll.return_value = None
         session.call.side_effect = [
-            {"runs": [dict(run, attached=False, step=1)]}, {"cursor": 1},
-            {"runs": [dict(run, step=None)]}, {"cursor": 2},
-            {"runs": [dict(run, step=0)]}, {"cursor": 3},
+            {"runs": [dict(run, attached=False, step=1)]}, {"cursor": 1, "session": "fixture-session"},
+            {"runs": [dict(run, step=None)]}, {"cursor": 2, "session": "fixture-session"},
+            {"runs": [dict(run, step=0)]}, {"cursor": 3, "session": "fixture-session"},
             {"runs": [dict(run, step=1)]},
         ]
         self.assertEqual(wait_stock_run(trace, session, "running"), "model")
         self.assertEqual(session.call.call_args_list, [
-            call("run_list"), call("events_wait", {"cursor": 0}),
-            call("run_list"), call("events_wait", {"cursor": 1}),
-            call("run_list"), call("events_wait", {"cursor": 2}), call("run_list"),
+            call("run_list"), call("events_wait", {}),
+            call("run_list"), call("events_wait", {"cursor": 1, "session": "fixture-session"}),
+            call("run_list"), call("events_wait", {"cursor": 2, "session": "fixture-session"}), call("run_list"),
         ])
 
     def test_stale_b_under_c_after_real_early_change(self):

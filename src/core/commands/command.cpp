@@ -353,6 +353,7 @@ json command_result_to_json(const CommandResult& r) {
                       {"message", safe_string(r.error.message)},
                       {"where", safe_string(r.error.where)}};
         if (r.error.job) error["job"] = *r.error.job;
+        if (r.error.session) error["session"] = *r.error.session;
         if (!r.approval.empty()) error["approval"] = safe_string(r.approval);
         out["error"] = std::move(error);
     }
@@ -386,6 +387,10 @@ CommandResultParse command_result_from_json(const json& v) {
         if (k == "job") {
             if (!item.value().is_number_unsigned()) return fail("A job ID is an unsigned integer.", "error.job");
             r.error.job = item.value().get<std::uint64_t>();
+            continue;
+        }
+        if (k == "session" && item.value().is_string()) {
+            r.error.session = item.value().get<std::string>();
             continue;
         }
         if (k != "code" && k != "message" && k != "where" && k != "approval")

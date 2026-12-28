@@ -27,7 +27,7 @@ PANELS = {
         ("Tensor to descriptor", "sdk/instrument/include/caliper/adapters/torch.hpp", [(150, 158)],
          ["storage_offset", "mutable_data", "CALIPER_DEV_METAL"]),
         ("The buffer, not a copy", "src/runtime/renderer/platform/metal_renderer_mac.mm", [(698, 713)],
-         ["__bridge id<MTLBuffer>", "colormap_compute_from", "blit_u8_from"]),
+         ["__bridge id<MTLBuffer>", "colormap_compute_from", "image_from"]),
         ("One pass, after torch's queue", "src/runtime/renderer/platform/metal_renderer_mac.mm", [(1097, 1102), (1137, 1146)],
          ["encodeSignalEvent", "encodeWaitForEvent", "setBuffer:src", "setTexture:dst", "dispatchThreadgroups"]),
         ("The kernel", "src/runtime/renderer/platform/metal_renderer_mac.mm", [(79, 97)], ["cmap_f32", "lut", "dst.write"]),

@@ -13,8 +13,8 @@
 //            address the mapped region directly.
 //            claims() / publish_slot() are the slot protocol as the Python
 //            ring uses it (live.h); acquire/publish/abandon the C-side choice.
-//   list_sessions() / data_root(): caliper_live_list_sessions (reclaims stale
-//            sessions as a side effect).
+//   list_sessions() / data_root(): caliper_live_list_sessions (removes the
+//            files of ended sessions as a side effect).
 //
 // DLPack, producer side: each capsule owns a heap DLManagedTensor whose
 // manager_ctx holds a +1 reference on the segment, released by the deleter,
@@ -33,7 +33,6 @@
 
 #include "dlpack.h"
 
-
 #include <algorithm>
 #include <cstdint>
 #include <cstring>
@@ -44,12 +43,7 @@
 #include <tuple>
 #include <vector>
 
-#include <fcntl.h>
-#include <sys/mman.h>
-#include <unistd.h>
-
 #include "binding_device.h"
-#include "compute/live/live_shm.h"
 
 namespace nb = nanobind;
 using namespace nb::literals;
@@ -282,7 +276,6 @@ public:
         nb::dict d;
         d["name"] = name_;
         d["kind"] = info_.kind;
-        d["segment"] = std::string(info_.segment_name ? info_.segment_name : "");
         d["segment_bytes"] = info_.segment_bytes;
         d["payload_bytes"] = info_.payload_bytes;
         d["aux_bytes"] = info_.aux_bytes;
@@ -488,13 +481,6 @@ nb::list list_sessions(std::optional<std::string> data_root) {
     return out;
 }
 
-bool shm_exists(const std::string& name) {
-    const int fd = shm_open(name.c_str(), O_RDONLY, 0);
-    if (fd < 0) return false;
-    close(fd);
-    return true;
-}
-
 }  // namespace
 
 NB_MODULE(_live, m) {
@@ -522,11 +508,7 @@ NB_MODULE(_live, m) {
     m.def("data_root", []() { return std::string(caliper_live_data_root()); },
           "The default data root: $CALIPER_DATA_DIR, else Caliper's app-data folder. Sessions live in <root>/live.");
     m.def("list_sessions", &list_sessions, "data_root"_a = nb::none(),
-          "Live sessions under <data_root>/live, newest first (stale ones are reclaimed, not listed).");
-    m.def("reclaim_ended_session", &caliper_live::reclaim_ended_session, "session"_a, "pid"_a,
-          "Remove the shared memory names of a session whose process ended. The caller has the kernel's "
-          "report of that end (_live_names.py).");
-    m.def("shm_exists", &shm_exists, "name"_a, "Whether the POSIX shm name exists (tests/diagnostics).");
+          "Live sessions under <data_root>/live, newest first. The files of ended sessions are removed.");
     caliper_py::bind_devices(m);
 
     // The driver could not confirm completion. Keep the submission and all

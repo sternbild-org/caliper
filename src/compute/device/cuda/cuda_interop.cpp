@@ -23,10 +23,26 @@ struct Primary {
     }
 };
 
+// While a model captures a graph in the mode global, an unsafe call of another thread fails and ends the
+// capture. An import or a release here takes no part in that graph, thus it runs in the mode relaxed.
+class RelaxedCapture final {
+public:
+    RelaxedCapture() { exchange(); }
+    RelaxedCapture(const RelaxedCapture&) = delete;
+    ~RelaxedCapture() { exchange(); }
+
+private:
+    void exchange() {
+        if (const auto* api = cu::direct_api()) api->cuThreadExchangeStreamCaptureMode(&mode_);
+    }
+    unsigned int mode_ = cu::kCaptureModeRelaxed;
+};
+
 struct Event final : SharedEvent {
     std::shared_ptr<Primary> device;
     cu::CUexternalSemaphore semaphore{};
     ~Event() override {
+        RelaxedCapture relaxed;
         if (semaphore && device->current()) cu::api()->cuDestroyExternalSemaphore(semaphore);
     }
     bool signal(uint64_t value, void* stream) override {
@@ -46,6 +62,7 @@ struct Buffer final : SharedBuffer {
     cu::CUexternalMemory memory{};
     cu::CUdeviceptr pointer{};
     ~Buffer() override {
+        RelaxedCapture relaxed;
         if (!device->current()) return;
         if (pointer) cu::api()->cuMemFree(pointer);
         if (memory) cu::api()->cuDestroyExternalMemory(memory);
@@ -64,6 +81,7 @@ class ImageKernels final {
 public:
     std::shared_ptr<Primary> device;
     ~ImageKernels() {
+        RelaxedCapture relaxed;
         if (!device->current()) return;
         if (direct_) cu::direct_api()->cuModuleUnload(direct_);
         if (bytes_) cu::direct_api()->cuModuleUnload(bytes_);
@@ -118,6 +136,7 @@ struct Image final : SharedImage {
         return kernels->device->current() && kernels->write_image(tensor, surface, lut, lo, hi, error);
     }
     ~Image() override {
+        RelaxedCapture relaxed;
         if (!kernels->device->current()) return;
         if (surface) cu::direct_api()->cuSurfObjectDestroy(surface);
         if (mip) cu::direct_api()->cuMipmappedArrayDestroy(mip);
@@ -135,6 +154,7 @@ public:
     bool supports_images() const override { return cu::direct_api() != nullptr; }
 
     std::shared_ptr<SharedEvent> import_event(void* handle) override {
+        RelaxedCapture relaxed;
         auto event = std::make_shared<Event>();
         event->device = device;
         if (!current() || !import_timeline(handle, &event->semaphore)) return {};
@@ -142,6 +162,7 @@ public:
     }
 
     std::shared_ptr<SharedBuffer> import_buffer(void* handle, uint64_t size) override {
+        RelaxedCapture relaxed;
         cu::ExternalMemoryHandleDesc d{};
         d.size = size;
         auto buffer = std::make_shared<Buffer>();
@@ -154,6 +175,7 @@ public:
     }
 
     std::shared_ptr<SharedImage> import_image(void* handle, uint64_t size, int w, int h) override {
+        RelaxedCapture relaxed;
         if (!current()) return {};
         if (!kernels) {
             auto loaded = std::make_shared<ImageKernels>();

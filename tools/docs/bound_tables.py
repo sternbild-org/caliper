@@ -98,6 +98,8 @@ def render(table: Table) -> str:
 
 def compare(body: str, table: Table, generated: bool, parser: TableProcessor | None):
     """Compare by header and source row. Only the author can supply extra prose."""
+    # Git can check out CRLF. The renderer and the Markdown parser use LF.
+    body = body.replace("\r\n", "\n")
     if generated and body == render(table):
         return
     if parser is None:

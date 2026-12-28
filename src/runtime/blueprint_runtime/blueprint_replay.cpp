@@ -10,7 +10,6 @@
 #include "runtime/blueprint_runtime/blueprint_live_host.h"
 #include "runtime/blueprint_runtime/blueprint_offscreen.h"
 #include "runtime/blueprint_runtime/blueprint_replay_source.h"
-#include "runtime/draw/pick_mask.h"
 
 #include <imgui_internal.h>
 
@@ -19,6 +18,7 @@
 #include <cfloat>
 #include <chrono>
 #include <cmath>
+#include <cstdint>
 #include <set>
 
 namespace caliper_host {
@@ -603,8 +603,10 @@ void BlueprintReplay::run(BlueprintOffscreen& canvas, int target_w, int target_h
                 if (status.version != status.snapshot_version) return true;
             return false;
         };
+        // The replay guard bounds an incomplete readback independently of the frame rate.
+        constexpr std::uint32_t kPickSnapshotWaitMs = 10000;
         const auto mask_deadline = std::chrono::steady_clock::now() +
-            std::chrono::milliseconds(caliper_pick::kPickSnapshotWaitMs);
+            std::chrono::milliseconds(kPickSnapshotWaitMs);
         while (mask_pending() && std::chrono::steady_clock::now() < mask_deadline) {
             if (!run_frame(step_dt, nullptr)) {
                 teardown_rt();

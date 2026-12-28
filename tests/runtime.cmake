@@ -9,9 +9,13 @@ function(caliper_instrument_fixture target instrument)
         CALIPER_TEST_DATA_ROOT="${CMAKE_BINARY_DIR}/test-data/${target}")
 endfunction()
 
+caliper_module_tests(renderer SOURCES src/runtime/renderer/tests/test_tensor_extent.cpp
+    LIBS caliper_tensor_extent)
+
 caliper_module_tests(instrument_host KEEP_MAC SOURCES
     src/runtime/instrument_host/tests/platform/open_stamp_${_loader_os}.cpp
     src/runtime/instrument_host/tests/test_manifest.cpp
+    src/runtime/instrument_host/tests/test_manifest_examples.cpp
     src/runtime/instrument_host/tests/test_negotiation.cpp
     src/runtime/instrument_host/tests/test_watchdog.cpp
     src/runtime/instrument_host/tests/test_loader.cpp
@@ -54,6 +58,11 @@ endif()
 
 caliper_module_tests(tensor_bridge SOURCES src/runtime/tensor_bridge/tests/test_tensor_bridge.cpp
     LIBS caliper_tensor_bridge)
+caliper_module_tests(live_net_values SOURCES
+    ${CALIPER_LIVE_VALUE_SOURCES}
+    src/runtime/live/tests/test_live_net_control_decode.cpp
+    src/runtime/live/tests/test_live_net_selection_map.cpp
+    LIBS caliper_net caliper::sdk)
 caliper_module_tests(live_camera SOURCES src/runtime/live/tests/test_camera_press.cpp
     LIBS caliper_scene)
 caliper_module_tests(layout SOURCES src/runtime/ui/tests/test_dock_layout.cpp
@@ -89,6 +98,8 @@ endif()
 if(TARGET caliper_blueprint_runtime)
     caliper_module_tests(live_components SOURCES
         src/runtime/live/tests/test_live_panel_gesture.cpp
+        src/runtime/live/tests/test_live_panel_events.cpp
+        src/runtime/live/tests/test_live_point_selection.cpp
         src/runtime/live/tests/test_live_points_box.cpp
         src/runtime/live/tests/test_live_point_pick.cpp
         src/runtime/live/tests/test_ui_scene_host.cpp

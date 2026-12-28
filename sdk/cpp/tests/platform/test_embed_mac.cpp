@@ -4,11 +4,16 @@
 #include <unistd.h>
 
 namespace embed_test {
-bool has_points() { return true; }
+constexpr bool kHasDrawHost = CALIPER_CPP_TEST_HAS_DRAW_HOST != 0;
+bool has_points() { return kHasDrawHost; }
 void set_unsupported_renderer(caliper::embed::CoreOptions& options) { options.renderer = CALIPER_RENDERER_VULKAN; }
 void verify_points(caliper::embed::Core& core, int n_pts) {
-    // Points render target exists after frames and reads back non-empty
     auto pts_info = core.live_view_info("pts");
+    if (!has_points()) {
+        CHECK_FALSE(pts_info.has_value());
+        return;
+    }
+    // Points render target exists after frames and reads back non-empty
     REQUIRE(pts_info.has_value());
     CHECK(pts_info->width > 0);
     CHECK(pts_info->height > 0);
@@ -69,7 +74,14 @@ TEST_CASE("embed/live-net: Caliper::Caliper serve() -> Caliper::Embed attach(ses
     REQUIRE(sc.boxes("boxes", caliper::TensorView::from_vector(centers, {2, 3}),
                      caliper::TensorView::from_vector(half_sizes, {2, 3}), box_opts));
 
+    std::string scene_notice;
     caliper::embed::CoreOptions core_opts;
+    if constexpr (!embed_test::kHasDrawHost) {
+        // The frame thread reports the refusal through the core callback. The view stays open.
+        core_opts.on_log = [&scene_notice](int, const char* message) {
+            if (std::strstr(message, "live: scene 'boxes_scene':") == message) scene_notice = message;
+        };
+    }
     core_opts.data_dir = (scratch / "data").string();
     caliper::embed::Core core(core_opts);
     if (!core.attach_offscreen(640, 480, 1.0f)) {
@@ -84,16 +96,17 @@ TEST_CASE("embed/live-net: Caliper::Caliper serve() -> Caliper::Embed attach(ses
     REQUIRE_MESSAGE(core.attach(sess), core.last_error());
     REQUIRE(core.live_attached());
 
-    // Pump frames until heatmap, series, and scene arrive over loopback WebSocket
+    // Wait for the heatmap, the series and either a scene target or its refusal.
     for (;;) {
         core.frame();
         const auto loss_vals = core.live_view_values("loss");
         const auto hm_info = core.live_view_info("weights");
         const auto sc_info = core.live_view_info("boxes_scene");
-        if (loss_vals.size() >= 4 && hm_info && hm_info->width == hm_w && sc_info && sc_info->width > 0) break;
+        const bool scene_ready = embed_test::kHasDrawHost ? sc_info && sc_info->width > 0 : !scene_notice.empty();
+        if (loss_vals.size() >= 4 && hm_info && hm_info->width == hm_w && scene_ready) break;
         REQUIRE_MESSAGE(core.live_attached(), core.last_error());
     }
-    // The sender published a heatmap, a loss series and a scene.
+    // A scene with a refusal notice still counts as a view.
     CHECK(core.live_view_count() == 3);
 
     const CaliperLiveStatus st = core.live_status();
@@ -114,12 +127,16 @@ TEST_CASE("embed/live-net: Caliper::Caliper serve() -> Caliper::Embed attach(ses
     CHECK(hm_px.height == hm_h);
     CHECK(has_nonzero_rgb(hm_px));
 
-    // Verify 3.2 scene view rendered into its target
-    core.pump_frames(2);
+    if constexpr (embed_test::kHasDrawHost) core.pump_frames(2);
     const caliper::embed::RgbaImage scene_px = core.live_view_readback("boxes_scene");
-    REQUIRE_FALSE(scene_px.empty());
-    CHECK(scene_px.width > 0);
-    CHECK(scene_px.height > 0);
+    if constexpr (embed_test::kHasDrawHost) {
+        REQUIRE_FALSE(scene_px.empty());
+        CHECK(scene_px.width > 0);
+        CHECK(scene_px.height > 0);
+    } else {
+        CHECK_MESSAGE(scene_notice.find("scene.pieces_unavailable") != std::string::npos, scene_notice);
+        CHECK(scene_px.empty());
+    }
 
     // Resetting the live status window succeeds
     const CaliperLiveStatus st_reset = core.live_status(true);

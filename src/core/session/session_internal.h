@@ -281,7 +281,6 @@ struct Session::Impl {
     std::string open_state_key;                     // of the open blueprint
     ScriptPrograms programs_in_script(const std::optional<std::string>& instrument, std::uint64_t document) const;
     std::string workspace;
-    std::string workspace_generation;
     // What set_page_run_transition() gave, and the runner's last list, under page_run_mutex. A read never waits on the
     // runner, thus while a start holds its lock the last list stands.
     std::mutex page_run_mutex;

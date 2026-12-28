@@ -142,10 +142,12 @@ options = { axes = true, box = [3.0, 1.0, 0.8], exclude = ["debug/**"], legend =
   text = "Note"
   leader = false
 
+# --8<-- [start:retarget]
 [[panel]]
 id = "detail"
 primitive = "heatmap"
 bind = { values = { state = "measure" } }
+# --8<-- [end:retarget]
 options = { colormap = { state = "palette" }, legend = true, range = { state = "span" }, select = { field = "column", state = "token" } }
 
 [[panel]]

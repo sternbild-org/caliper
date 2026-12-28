@@ -203,6 +203,11 @@ if(BUILD_TESTS AND TARGET doctest::doctest)
         ${_pane_dir}/tests/test_main.cpp
         ${_pane_dir}/tests/test_node_editor.cpp
         ${_pane_dir}/tests/test_builder_labels.cpp
+        ${_pane_dir}/tests/test_node_editor_navigation.cpp
+        ${_pane_dir}/tests/test_node_editor_projection.cpp
+        ${_pane_dir}/tests/test_node_editor_edits.cpp
+        ${_pane_dir}/tests/test_node_editor_layout.cpp
+        ${_pane_dir}/tests/test_node_editor_model.cpp
         ${_pane_dir}/tests/test_node_editor_live.cpp)
     target_link_libraries(caliper_node_editor_tests PRIVATE caliper_builder_pane caliper_imnodes caliper_test_support
         caliper_builder_duckdb)

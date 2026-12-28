@@ -120,6 +120,7 @@ if(BUILD_TESTS AND TARGET doctest::doctest AND NOT WIN32 AND TARGET caliper)
         ${_chat_dir}/tests/test_main.cpp
         ${_chat_dir}/tests/test_chat_pane.cpp
         ${_chat_dir}/tests/test_chat_app.cpp
+        ${CMAKE_SOURCE_DIR}/tests/interface/test_side_chat_start.cpp
         ${_chat_dir}/chat_pane.cpp
         ${_chat_dir}/app_session.cpp)
     target_link_libraries(caliper_chat_pane_tests PRIVATE caliper_side_chat caliper_api_session caliper_host_lib

@@ -251,6 +251,7 @@ caliper_headless_test(caliper_scene_tests)
 add_executable(caliper_ui_tests
     support/test_main.cpp
     ../src/runtime/interface_engine/tests/test_interface_engine.cpp
+    ../src/runtime/interface_engine/tests/test_ui_examples.cpp
     ../src/runtime/interface_engine/tests/test_ui_piece_check.cpp
     ../src/runtime/interface_engine/tests/test_ui_colormap.cpp
     ../src/runtime/interface_engine/tests/test_ui_backend.cpp
@@ -290,6 +291,11 @@ add_executable(caliper_ui_tests
     ../src/runtime/interface_engine/tests/test_ui_furniture.cpp
     ../src/runtime/interface_engine/tests/test_ui_host_modules.cpp
     ../src/runtime/interface_engine/tests/test_ui_imgui.cpp
+    ../src/runtime/interface_engine/tests/test_ui_imgui_look.cpp
+    ../src/runtime/interface_engine/tests/test_ui_imgui_pointer.cpp
+    ../src/runtime/interface_engine/tests/test_ui_piece_context_scope.cpp
+    ../src/runtime/interface_engine/tests/test_ui_panel_loading.cpp
+    ../src/runtime/interface_engine/tests/test_ui_source_image_rgba.cpp
     ../src/runtime/interface_engine/tests/test_ui_imgui_controls.cpp
     ../src/runtime/interface_engine/tests/test_ui_imgui_images.cpp
     ../src/runtime/interface_engine/tests/test_ui_imgui_table.cpp
@@ -1060,6 +1066,8 @@ add_test(NAME caliper_embed_tests COMMAND caliper_embed_tests)
 set_tests_properties(caliper_embed_tests PROPERTIES ENVIRONMENT
     "CALIPER_DATA_DIR=${CMAKE_CURRENT_BINARY_DIR}/app-data/caliper_embed_tests")
 set_tests_properties(caliper_embed_tests PROPERTIES TIMEOUT 0 SKIP_RETURN_CODE 77 RESOURCE_LOCK gpu)
+
+include(commands/native_examples.cmake)
 
 # The proxies of an instrument process exchange the child protocol and a real Arrow stream with the
 # services of an embed core. The core selects a renderer, thus the entry holds the GPU lock.

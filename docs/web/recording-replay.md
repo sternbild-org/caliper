@@ -18,7 +18,7 @@ flowchart LR
 
 A `.calrec` file holds concatenated binary frames of the [Caliper Net](../reference/wire-protocol.md) (`WELCOME`, `VIEWS`, `SNAPSHOT`, and `SERIES`). `ReplaySource` (`sdk/js/client/replay.ts`) parses those frames once, indexes snapshots by training step, and reconstructs series curves. It also computes one shared box across all 3-D point snapshots so the camera stays steady across steps.
 
-When a view lacks a snapshot at a step, `ReplaySource` displays the latest recorded value at or before it. Static recordings are read-only, so viewer events never transmit over a network.
+For each view, `ReplaySource` supplies the latest snapshot at or before the selected step. The view stays empty before its first snapshot. If you move back to a step before that snapshot, the view hides the previous picture. Static recordings are read-only. The viewer sends no events over the network.
 
 ## Static Page Setup
 
@@ -32,25 +32,7 @@ Serve four asset groups from your web root over `https://` or loopback `http://`
 Add the module script and element to your HTML page:
 
 ```html
-<!doctype html>
-<html lang="en">
-<head>
-  <meta charset="utf-8">
-  <title>MNIST Replay</title>
-  <script type="module" src="./caliper-replay.js"></script>
-</head>
-<body>
-  <caliper-replay
-    src="./mnist/recording.calrec"
-    views="conv1.act,embedding,loss,accuracy,conv1.filters,fc1.weight.hist"
-    wasm-base="./wasm/"
-    fallback="./mnist/fallback.png"
-    alt="First epoch of MNIST training in Caliper"
-    step="first"
-    height="260"
-  ></caliper-replay>
-</body>
-</html>
+--8<-- "examples/documentation/browser/replay.html"
 ```
 
 Without `views`, `<caliper-replay>` renders every supported view that the recording declares, in recording order. `step` accepts `first` (default), `last`, or a numeric step value. `height` sets each view plate height in CSS pixels (default `280`, minimum `160`).
@@ -74,17 +56,18 @@ el.reset();
 
 ## Fallback Handling
 
-Before `<caliper-replay>` fetches the recording or WebAssembly bundle, it checks `navigator.gpu.requestAdapter()`. If WebGPU or the WebAssembly module cannot run, the element switches to fallback mode instead of an empty box. It also falls back if any plate fails to report ready within 30 seconds of visible page time.
+Before `<caliper-replay>` fetches the recording or WebAssembly bundle, it checks `navigator.gpu.requestAdapter()`. If WebGPU or the WebAssembly module cannot run, the element switches to fallback mode instead of an empty box. The element also checks that each plate is ready. If the selected step precedes the first snapshot, the plate is ready as soon as its WebAssembly view subscribes. The plate can then stay empty while the other plates display their data.
 
 In fallback mode, `<caliper-replay>` displays a clear notice above the `fallback` image (or the notice alone when `fallback` is unset). Set `fallback-text` to replace the default notice text.
 
+<!-- by hand: CaliperReplay in sdk/js/docs-embed.ts chooses a reason when a replay check fails. READY_DEADLINE_MS in that file sets the time limit. -->
 | Fallback Reason | Cause |
 |---|---|
 | `insecure-context` | The adapter check failed and the browser reports an insecure context. |
 | `no-webgpu` | Browser exposes no `navigator.gpu`. |
 | `no-adapter` | The browser exposes `navigator.gpu`, but the adapter request fails or returns no adapter. |
 | `wasm-unavailable` | Loader or `.wasm` bundle failed to load from `wasm-base`. |
-| `wasm-ready-timeout` | One or more plates did not finish first-frame startup within 30 seconds of visible time. |
+| `wasm-ready-timeout` | At least one plate was not ready after 30 seconds of visible page time. |
 | `wasm-mount-failed` | A plate fell off the WebAssembly renderer. |
 | `empty-recording` | The parser found no views after it processed the recording. |
 | `no-supported-views` | No requested view matched a kind supported by `CALIPER_VIEWS_KINDS`. |
