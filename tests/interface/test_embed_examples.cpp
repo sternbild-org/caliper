@@ -4,12 +4,15 @@
 
 extern "C" int host_metrics_example(void);
 extern "C" int my_embedder_example(void);
+extern "C" int check_embed_version(void);
 
 TEST_CASE("embed/metrics: the example reads all loss samples from the job") {
     CHECK(host_metrics_example() == 0);
 }
 
 TEST_CASE("embed/views: the C example reads the first ramp color") {
+    // The library must match the example even on a host without a canvas.
+    REQUIRE(check_embed_version() == 1);
     if (caliper_test::force_no_gpu()) {
         CALIPER_SKIP_NO_GPU("the test requests a GPU skip");
     }

@@ -36,8 +36,10 @@ TEST_CASE("the widget settings retain the example provider choices") {
 }
 
 TEST_CASE("the example modes and rules pass the session file reader") {
+    size_t count = 0;
     for (const auto& entry : fs::recursive_directory_iterator(examples)) {
         if (entry.path().filename() != "permissions.json") continue;
+        ++count;
         CAPTURE(entry.path());
         const auto read = caliper_builder::read_agent_permissions(entry.path().string());
         REQUIRE(read.readable);
@@ -47,5 +49,6 @@ TEST_CASE("the example modes and rules pass the session file reader") {
         CHECK(caliper_builder::agent_mode_name(read.file.chat) == modes.at("chat"));
         CHECK(read.file.rules.size() == expected.value("rules", nlohmann::json::array()).size());
     }
+    CHECK(count > 0);
 }
 }
