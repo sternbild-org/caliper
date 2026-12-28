@@ -1197,7 +1197,7 @@ cb::Error ModelRunner::start(const cb::RunStartRequest& request, cb::RunEntry* o
     };
     if (python.empty()) {
         if (reviewed && review_changed()) return conflict();
-        return fail(cb::kRunStartFailed, py_error.empty() ? "No Python interpreter was found." : py_error);
+        return fail(cb::kRunStartFailed, py_error.empty() ? cb::kNoRunInterpreterText : py_error);
     }
     std::vector<cb::Event> events;
     {
@@ -1280,7 +1280,7 @@ cb::Error ModelRunner::fork(const cb::RunForkRequest& request, cb::RunEntry* out
         python = runner_python(s.options, &py_error);
         shipped_python = runner_python(s.options, &py_error, true);
         if (python.empty())
-            return fail(cb::kRunStartFailed, py_error.empty() ? "No Python interpreter was found." : py_error);
+            return fail(cb::kRunStartFailed, py_error.empty() ? cb::kNoRunInterpreterText : py_error);
     }
     std::vector<cb::Event> events;
     {
