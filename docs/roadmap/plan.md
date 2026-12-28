@@ -154,35 +154,35 @@ The mark (done) identifies a complete row. The word Any in the column Thread mea
 
 The first five inputs are in the runtime layer, in the module `interface_engine`. The word Piece means the thread that draws the piece. It is the frame thread, or a worker when the piece draws in live mode.
 
-**`src/runtime/interface_engine/ui_imgui_graphics.cpp`**
+**ImGui Graphics**
 
 | Component | Files | State It Owns | Thread | Step |
 |---|---|---|---|---|
 | Plot Point Decoding | `ui_point_source` (done) | None | Any | Move |
 | Theme Values | `ui_theme_values` (done) | None | Any | Move |
 | 3-D Point Plot | `ui_imgui_plot3d` (done) | Plot context and presses | Piece | Owner First |
-| Open Draw Surface | `ui_draw_surface` | Vector surface, its kind, saved hit, canvas input and two mode flags | Piece | Owner First |
-| Plot | `ui_imgui_plot` | Open plot, its style, pan flags and saved input map. The row ends two copies of the pick report. | Piece | Owner First |
+| Open Draw Surface | `ui_draw_surface` (done) | Vector surface, its kind, saved hit, canvas input and two mode flags | Piece | Owner First |
+| Plot | `ui_imgui_plot` (done) | Open plot, its style, pan flags and saved input map. The row ends two copies of the pick report. | Piece | Owner First |
 | Canvas | `ui_imgui_canvas` (done) | Canvas rectangles and image count | Piece | Owner First |
-| Scene Viewport | `ui_imgui_scene` | Open scene, its rectangles, fallback camera and staged bytes | Piece | Owner First |
-| ImGui Backend | `ui_imgui_internal.h`, `ui_imgui.cpp`, `test_ui_imgui.cpp` | Last mark pick. The row follows Platform Conditions. | Piece | Move |
+| Scene Viewport | `ui_imgui_scene` (done) | Open scene, its rectangles, fallback camera and staged bytes | Piece | Owner First |
+| ImGui Backend | `ui_imgui_internal.h`, `ui_imgui.cpp`, `test_ui_imgui.cpp` (done) | Last mark pick | Piece | Move |
 
-The member functions of `ImGuiUiBackend` stand in `ui_imgui.cpp`, `ui_imgui_graphics.cpp` and `ui_imgui_widgets.cpp` today. The center of the class is `ui_imgui.cpp`. The row ImGui Backend is the last row of this input and of the next input. It moves the member functions that remain in both to `ui_imgui.cpp`, and both inputs end. The row follows Platform Conditions, because that item changes `ui_imgui.cpp`. The read of `ui_imgui.cpp` then confirms the name of the center.
+The graphics and widget components share one backend. The member functions of `ImGuiUiBackend` are in `src/runtime/interface_engine/ui_imgui.cpp`.
 
-**`src/runtime/interface_engine/ui_imgui_widgets.cpp`**
+**ImGui Widgets**
 
 | Component | Files | State It Owns | Thread | Step |
 |---|---|---|---|---|
-| Flow Layout | `ui_imgui_flow` | Open rows and columns, and the mark for the same line. The row ends the copies of the column and group functions. The row follows Platform Conditions. | Piece | Owner First |
+| Flow Layout | `ui_imgui_flow` (done) | Open rows and columns, and the mark for the same line. The row ends the copies of the column and group functions. | Piece | Owner First |
 | Text Regions | `ui_text_regions` (done) | Region serial, open regions and scroll depths | Piece | Owner First |
-| Field Row | `ui_imgui_field_row` | Open field rows and the last field item. The row ends two copies of the column text. The row follows Platform Conditions. | Piece | Owner First |
-| Sliders and Range | `ui_imgui_sliders` | None. It writes the last field item today. The row ends two copies of the slider body. The row follows Platform Conditions. | Piece | Owner First |
+| Field Row | `ui_imgui_field_row` (done) | Open field rows and the last field item. The row ends two copies of the column text. | Piece | Owner First |
+| Sliders and Range | `ui_imgui_sliders` (done) | None. Field Row owns the last field item. The sliders share one body. | Piece | Owner First |
 | Value Controls | `ui_imgui_controls` (done) | None | Piece | Move |
-| Area Layout | `ui_imgui_area` | Open areas, their order, their children and their links. The row follows Platform Conditions. | Piece | Owner First |
-| Table | `ui_imgui_table` | Open tables and their depth. The row follows Platform Conditions. | Piece | Owner First |
-| Image Widgets | `ui_imgui_images` | None. The row ends two copies of the image button. The row follows Platform Conditions. | Piece | Move |
+| Area Layout | `ui_imgui_area` (done) | Open areas, their order, their children and their links. | Piece | Owner First |
+| Table | `ui_imgui_table` (done) | Open tables and their depth. | Piece | Owner First |
+| Image Widgets | `ui_imgui_images` (done) | None. The row ends two copies of the image button. | Piece | Move |
 
-This input starts with Text Regions and Value Controls, because these two rows do not change `ui_imgui.cpp`. The wrap rule of Flow Layout has a second copy in that file, and the draw functions of Image Widgets stand there today. Field Row, Sliders and Range, Area Layout and Table use Flow Layout, directly or through another row. Thus all these rows follow Platform Conditions.
+Field Row, Sliders and Range, Area Layout and Table use Flow Layout, directly or through another component.
 
 **`src/runtime/interface_engine/ui_vm.cpp`**
 
@@ -248,7 +248,7 @@ This input is in the runtime layer, in the module `live`.
 | Viewport Picks | `viewport_picks` (done) | Click pick, hover pick and their requests | Frame | Owner First |
 | Key Masks | `viewport_key_masks` (done) | Masks and highlights. The row ends a build switch that changes the fields of a type. | Frame | Owner First |
 | Source Snapshot | `scene_source_snapshot` (done) | Sources and feeds of the frame, and the retained sources | Frame | Owner First |
-| Scene Host | `ui_scene_host` | Viewports, active viewport and camera drag | Frame | Center |
+| Scene Host | `ui_scene_host` (done) | Viewports, active viewport and camera drag | Frame | Center |
 
 **`src/runtime/live/live_views.cpp`**
 
@@ -300,12 +300,12 @@ This input is in the runtime layer, in the module `blueprint_runtime`. In the ap
 | Link Dependencies | `blueprint_link_deps` (done) | None | Caller | Move |
 | Bad Data Fixtures | `blueprint_probe_data` (done) | None | Caller | Move |
 | Replay Panel Source | `blueprint_replay_source` (done) | Borrowed values, history and sources | Caller | Move |
-| Entity Scene Draw | `blueprint_scene_shot` | None. The row ends a second copy in `src/app/builder/blueprint_page.cpp`. | Caller | Move |
+| Entity Scene Draw | `blueprint_scene_shot` (done) | None. The row ends a second copy in `src/app/builder/blueprint_page.cpp`. | Caller | Move |
 | Check Result | `blueprint_check_result` (done) | Result record and its merge. The row ends two copies of the text findings. | Caller | Owner First |
 | Gesture Replay | `blueprint_replay` (done) | Values, runtime and pointer of the replay | Caller | Owner First |
 | Panel and Control Check | `blueprint_check` (done) | Placed rectangles and slow frame times | Caller | Owner First |
 | Panel Renderer | `offscreen_panel_renderer` | Inputs of the renderer. `base64_encode` of `src/protocol/net/sha1.h` replaces a second encoder. | Caller | Move |
-| Offscreen Canvas | `blueprint_offscreen` | UI contexts, canvas and textures. The row ends a mutable `thread_local` variable at file level. | Caller | Center |
+| Offscreen Canvas | `blueprint_offscreen_canvas` (done) | UI contexts, canvas and textures. The row ends a mutable `thread_local` variable at file level. | Caller | Center |
 
 The row Entity Scene Draw follows Frame Snapshot of [One Command Path](#one-command-path), because that item changes `blueprint_page.cpp`.
 
@@ -344,15 +344,15 @@ This input is a module of Caliper Py. A Python component has one module and one 
 | Component | Files | State It Owns | Thread | Step |
 |---|---|---|---|---|
 | Scene Records | `_scene_records.py`, `test_scene_records.py` | Arrays and values of one record | Caller, then network | Move |
-| Scene State | `_scene_state.py`, `test_scene_state.py` | The scene mapping and the retained records, admission sets, sequence and counters of each scene | Caller and network thread | Owner First |
-| Argument Checks | `_scene_checks.py`, `test_scene_checks.py` | None | Caller | Move |
-| Transform Composition | `_scene_compose.py`, `test_scene_compose.py` | None | Caller | Move |
-| Resource Limits | `_scene_limits.py`, `test_scene_limits.py` | None | Caller | Move |
-| Scene Routes | `_scene_routes.py`, `test_scene_routes.py` | One callable type owns the route cache and the warning flag. | Caller | Move |
-| Batch Snapshot | `_scene_snapshot.py`, `test_scene_snapshot.py` | None. The caller assigns the batch sequence number at publication under `SceneState.lock`. | Caller | Owner First |
-| Scene Calls | `_scene.py`, `test_scene.py` | None | Caller | Center |
+| Scene State | `_scene_state.py`, `test_scene_state.py` (done) | The scene mapping and the retained records, admission sets, sequence and counters of each scene | Caller and network thread | Owner First |
+| Argument Checks | `_scene_checks.py`, `test_scene_checks.py` (done) | None | Caller | Move |
+| Transform Composition | `_scene_compose.py`, `test_scene_compose.py` (done) | None | Caller | Move |
+| Resource Limits | `_scene_limits.py`, `test_scene_limits.py` (done) | None | Caller | Move |
+| Scene Routes | `_scene_routes.py`, `test_scene_routes.py` (done) | One callable type owns the route cache and the warning flag. | Caller | Move |
+| Batch Snapshot | `_scene_snapshot.py`, `test_scene_snapshot.py` (done) | None. The caller assigns the batch sequence number at publication under `SceneState.lock`. | Caller | Owner First |
+| Scene Calls | `_scene.py`, `test_scene.py` (done) | None | Caller | Center |
 
-The module of each row exists. The cases of the rows are still in `test_net_scene.py`, `test_net_scene_parts.py` and `test_net_scene_pieces.py`. Each row stays open until its component has its test file.
+Each module has a test file. The network tests in `test_net_scene.py`, `test_net_scene_parts.py` and `test_net_scene_pieces.py` also cover these components.
 
 **`sdk/python/caliper/__init__.py`**
 
@@ -387,7 +387,7 @@ This input is in the app layer. It is a header with logic, thus its functions ge
 | Component | Files | State It Owns | Thread | Step |
 |---|---|---|---|---|
 | Save Prompt View | `save_prompt_view` (done) | None | Frame | Move |
-| Save Prompt | `save_prompt` | Question, answer and the action that waits. The row ends a build switch that changes the fields of a type. | Frame | Center |
+| Save Prompt | `save_prompt` (done) | Question, answer and the action that waits. The row ends a build switch that changes the fields of a type. | Frame | Center |
 
 The test of the Save prompt gives an answer and reads the action with no window. The prompt also counts frames before it reports, and [issue 381](https://github.com/sternbild-org/caliper/issues/381) covers that count.
 
@@ -416,15 +416,15 @@ The connection controls setup and shutdown for both endpoints. It gives both pat
 |---|---|---|---|---|
 | Demo Catalog | `demo_catalog` (done) | None | Caller | Move |
 | Demo Requirements | `demo_requirements` (done) | None | Caller | Move |
-| Demo Folder | `demo_folder` | Install paths, permission to remove the tree and rollback of a new installation | Caller | Owner First |
+| Demo Folder | `demo_folder` (done) | Install paths, permission to remove the tree and rollback of a new installation | Caller | Owner First |
 | Demo Receipt | `demo_receipt` (done) | Installed revision, accepted terms, download record and paths in both receipt files | Caller | Owner First |
 | Demo Checkout | `demo_checkout` (done) | Repository and verified revision | Caller | Owner First |
 | Demo Environment | `demo_environment` (done) | Interpreter and packages of one demo | Caller | Owner First |
 | Demo Downloads | `demo_downloads`, `demo_download.py` (done) | Model files and result of each transfer | Caller and child process | Owner First |
 | Demo Status | `demo_status` (done) | None | Caller | Move |
 | Demo Report | `demo_report` (done) | None | Caller | Move |
-| Demo Installation | `demo_install` | Sequence of operations and result for each demo | Caller | Owner First |
-| Demo Command | `cli_demo` | Options for one call | Caliper CLI | Center |
+| Demo Installation | `demo_install` (done) | Sequence of operations and result for each demo | Caller | Owner First |
+| Demo Command | `cli_demo` (done) | Options for one call | Caliper CLI | Center |
 
 Caliper CLI and Caliper App use one decoder for the receipt. Caliper App checks the launch requirements separately. Demo Folder distinguishes a new installation from an update in place.
 
@@ -443,9 +443,9 @@ Demo Checkout and Demo Environment each supply one operation for both installati
 | Text Fields | `builder_fields` (done) | Text buffer for each field with focus | Frame | Move |
 | Gesture | `builder_gesture` (done) | Group prefix, count, current group and merge name | Frame | Move |
 | Item Rectangles | `builder_items` (done) | Rectangles of the bar, pane and graph for one frame | Frame | Owner First |
-| Edit Replies | `builder_inputs` | Pending edits, commands sent, their origin and last error | Frame | Owner First |
+| Edit Replies | `builder_inputs` (done) | Pending edits, commands sent, their origin and last error | Frame | Owner First |
 | Pane Selection | `builder_selection` (done) | Row, column, panel and source focus, last page focus and proposed source names | Frame | Owner First |
-| Piece List | `builder_piece_list` | Scan request, last result and revisions of the files and result | Frame | Owner First |
+| Piece List | `builder_piece_list` (done) | Scan request, last result and revisions of the files and result | Frame | Owner First |
 | Piece Commands | `builder_pane_pieces` (done) | Request and result until the dialog takes the result | Frame | Owner First |
 | Piece Dialog | `builder_piece_dialog` (done) | Pin, action, fork name, editable files and manifest | Frame | Owner First |
 | Piece Dialog View | `builder_piece_dialog_draw` (done) | None. The view returns each action to the dialog. | Frame | Owner First |
@@ -461,12 +461,12 @@ Demo Checkout and Demo Environment each supply one operation for both installati
 | Live Graph Commands | `builder_graph_live` (done) | One live command from a control or state and a frame snapshot | Frame | Owner First |
 | Canvas Input | `builder_canvas_input` (done) | Claims, press, drag, drop hit and divider gesture | Frame | Owner First |
 | Graph View | `builder_graph_view` (done) | Node editor instance and live snapshot for one frame | Frame | Owner First |
-| Page Bar | `builder_page_bar` | None. The bar returns actions to the pane. | Frame | Owner First |
+| Page Bar | `builder_page_bar` (done) | None. The bar returns actions to the pane. | Frame | Owner First |
 | Palette | `builder_palette` (done) | None. The palette returns the choice and pointer input. | Frame | Owner First |
 | Property Inspector | `builder_inspector` (done) | Prompt hooks | Frame | Owner First |
 | Text Strip | `builder_text_strip` (done) | None. The strip reports edits and scroll requests. | Frame | Owner First |
 | Pane View | `builder_pane_draw` (done) | Metrics, look, layout rule and chat callback | Frame | Owner First |
-| Builder Pane | `builder_pane` | Port, options, modes, open blueprint, catalog, source shapes and last edit version | Frame | Center |
+| Builder Pane | `builder_pane` (done) | Port, options, modes, open blueprint, catalog, source shapes and last edit version | Frame | Center |
 
 This table also covers `builder_pane.h`, `builder_pane.cpp`, `builder_pane_draw.cpp` and `builder_pane_pieces.cpp`. The graph takes selection values and returns requests for changes to the selection or view. Thus a headless pane can edit the graph without an ImGui context. Its caller takes the place of the frame thread.
 
@@ -509,6 +509,22 @@ A row names one group of cases of a test input, the component that the group tes
 - **Follow.** The cases test one component that has its own product file. They move to the test file of that component with no change of a case.
 - **Replace.** The cases start the app or drive the scripted interface, and a command-level test of One Command Path takes their place. They stay in the input until that pull request.
 - **Center.** The cases test the module as a whole or span components. They keep the input file or get a file with the name of their subject.
+
+**`src/runtime/interface_engine/tests/test_ui_vector.cpp`**
+
+<!-- by hand: Each group follows the subject that its cases prove. -->
+| Case Group | Component | Test File | Step |
+|---|---|---|---|
+| Fill Rules and Contours | Vector Surface | `test_ui_vector_fills.cpp` | Center |
+| Curved Paths | Vector Surface | `test_ui_vector_strokes.cpp` | Center |
+| Draw List Batching | `ui_vector_batch` | `test_ui_vector_batch.cpp` | Follow |
+| Hit Order and Unwind | Vector Surface | `test_ui_vector_interaction.cpp` | Center |
+| Stroke Geometry and Hits | Vector Surface | `test_ui_vector_strokes.cpp` | Center |
+| Vector Text | Vector Surface | `test_ui_vector_text.cpp` | Center |
+| Hit Gates and Padding | Vector Surface | `test_ui_vector_interaction.cpp` | Center |
+| Surface Recovery | Vector Surface | `test_ui_vector_recovery.cpp` | Center |
+| Extreme Inputs | Vector Surface | `test_ui_vector_extremes.cpp` | Center |
+| Surface Flush | Vector Surface | `test_ui_vector_recovery.cpp` | Center |
 
 ##### Reads That Follow an Item
 

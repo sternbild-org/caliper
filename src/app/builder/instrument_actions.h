@@ -3,8 +3,6 @@
 #pragma once
 
 #include "app/pages/landing_screen.h"
-
-#if CALIPER_WITH_BUILDER
 #include "app/pages/workspace_tabs.h"
 #include <core/blueprint/blueprint.h>
 #include <core/commands/command.h>
@@ -96,4 +94,3 @@ private:
 };
 
 }  // namespace caliper_host
-#endif
