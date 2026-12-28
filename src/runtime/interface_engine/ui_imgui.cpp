@@ -14,6 +14,7 @@
 #include "runtime/interface_engine/ui_imgui_sliders.h"
 #include "runtime/interface_engine/ui_input.h"
 #include "runtime/interface_engine/ui_live.h"
+#include "runtime/interface_engine/ui_panel_loading.h"
 #include "runtime/interface_engine/ui_piece_context_scope.h"
 #include "runtime/interface_engine/ui_point_source.h"
 #include "runtime/interface_engine/ui_render_owner.h"
@@ -4355,43 +4356,6 @@ UiThemeTokens ImGuiUiBackend::theme_tokens() const {
 std::uint32_t ImGuiUiBackend::theme_series_color(std::size_t index_1based) const {
     return caliper_ui::theme_series_color(index_1based);
 }
-
-namespace {
-
-class UiPanelLoading {
-public:
-    UiPanelLoading(int last_frame, int stage_id, float since, float fill);
-
-    // Return true when the panel must save a new start time for this stage.
-    bool advance(int frame, caliper::LoadStageId stage, double now, std::optional<double> fraction);
-    int last_frame() const { return last_frame_; }
-    int stage_id() const { return stage_id_; }
-    float since() const { return since_; }
-    float fill() const { return fill_; }
-
-private:
-    int last_frame_;
-    int stage_id_;
-    float since_;
-    float fill_;
-};
-
-UiPanelLoading::UiPanelLoading(int last_frame, int stage_id, float since, float fill)
-    : last_frame_(last_frame), stage_id_(stage_id), since_(since), fill_(fill) {}
-
-bool UiPanelLoading::advance(int frame, caliper::LoadStageId stage, double now, std::optional<double> fraction) {
-    const bool fresh = last_frame_ < frame - 1;
-    const bool restart = fresh || stage_id_ != static_cast<int>(stage);
-    if (restart)
-        since_ = static_cast<float>(now);
-    last_frame_ = frame;
-    stage_id_ = static_cast<int>(stage);
-    const float clamped_fraction = fraction ? std::clamp(static_cast<float>(*fraction), 0.0f, 1.0f) : 0.0f;
-    fill_ = fraction ? std::max(fresh ? 0.0f : fill_, clamped_fraction) : 0.0f;
-    return restart;
-}
-
-}  // namespace
 
 void draw_ui_loading_state(ImVec2 rect_min, ImVec2 rect_max,
                            const caliper::SourceGate& gate, const UiLookColors& look,

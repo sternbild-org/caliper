@@ -252,6 +252,8 @@ The headers in `src/runtime/interface_engine/` separate frame data from the draw
 
 `ui_piece_context_scope` saves the three current contexts on the caller’s thread. It restores them when the caller leaves the scope.
 
+`ui_panel_loading` tracks progress and the start time of the current stage. The frame thread saves the values in the panel window.
+
 `ui_imgui_flow` keeps the layout of rows and columns. The draw and the memory estimate use the same text wrap rule.
 
 `ui_imgui_field_row` keeps each open field row and the input state of the last track. Labels and values share one text layout.
