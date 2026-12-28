@@ -360,7 +360,7 @@ The file `live_views.cpp` also writes the switches and the requests of Numeric P
 | Control Values | `live_net_control_decode` (done) | None | Any | Move |
 | Selection Mapping | `live_net_selection_map` (done) | None | Any | Move |
 | Outbound Requests | `live_net_outbox` | Queue of outgoing requests and shared control and program request ID | Frame enqueues. Network drains. The queue has a lock and the ID is atomic. | Owner First |
-| Linked Selections | `live_net_selection_state` | Received selections, their version and the published item axes | Network and Frame, guarded | Owner First |
+| Linked Selections | `live_net_selection_state` (done) | Received selections, their version and the published item axes | Network and Frame, guarded | Owner First |
 | Program Mailbox | `live_net_program_mailbox` | Server program flag, attachment epoch, its renewal state and queued program answers | Network and Frame, guarded. The process epoch counter is atomic. | Owner First |
 | Resource Inbox | `live_net_resource_inbox` | Server resource flag, partial resource versions, refusal count and complete resources in first arrival order | Network for parts. Network and Frame, guarded, for complete resources. | Owner First |
 | Scene Inbox | `live_net_scene_inbox` | Split scene updates, scene program resources that await their update, and batches with reset and stop state | Network for assembly. Network and Frame, guarded, for batches. | Owner First |

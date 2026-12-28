@@ -61,6 +61,7 @@ caliper_module_tests(tensor_bridge SOURCES src/runtime/tensor_bridge/tests/test_
 caliper_module_tests(live_net_values SOURCES
     ${CALIPER_LIVE_VALUE_SOURCES}
     src/runtime/live/tests/test_live_net_control_decode.cpp
+    src/runtime/live/tests/test_live_net_selection_state.cpp
     src/runtime/live/tests/test_live_net_selection_map.cpp
     LIBS caliper_net caliper::sdk)
 caliper_module_tests(live_camera SOURCES src/runtime/live/tests/test_camera_press.cpp

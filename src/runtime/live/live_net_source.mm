@@ -7,6 +7,7 @@
 #include "protocol/base/load_log.h"
 #include "runtime/live/live_net_control_decode.h"
 #include "runtime/live/live_net_selection_map.h"
+#include "runtime/live/live_net_selection_state.h"
 #include "runtime/live/live_net_source.h"
 #include "runtime/live/live_net_source_internal.h"
 #include "runtime/live/live_series_ring.h"
@@ -140,75 +141,6 @@ struct Outgoing {
     std::string type;          // Event
     Json body;                 // Event: detail; ViewRequest: the data view
 };
-
-// The source mutex guards the selections and axes across both threads.
-// The network thread decodes the messages before it takes the mutex.
-class NetSelectionState {
-public:
-    static LinkedSelection decode(const caliper_net::wire::Selection& s);
-    static std::vector<ItemAxis> axes_for(const caliper_net::wire::Views& v);
-
-    void publish(LinkedSelection selection);
-    void publish_axes(std::vector<ItemAxis> axes);
-    void clear();
-    uint64_t copy_to(std::vector<LinkedSelection>* out) const;
-    std::vector<ItemAxis> item_axes() const { return item_axes_; }
-
-private:
-    std::map<std::string, LinkedSelection> selections_;
-    uint64_t sel_version_ = 0;
-    std::vector<ItemAxis> item_axes_;
-};
-
-LinkedSelection NetSelectionState::decode(const wire::Selection& s) {
-    LinkedSelection out;
-    out.space = s.space;
-    out.view = s.view.value_or("");
-    for (const Json& x : s.items.items()) {
-        uint64_t u = 0;
-        if (x.get_u64(&u)) out.items.push_back(u);
-    }
-    out.truncated = s.truncated;
-    out.details = s.details;
-    out.details_error = s.details_error.value_or("");
-    return out;
-}
-
-std::vector<ItemAxis> NetSelectionState::axes_for(const wire::Views& v) {
-    std::vector<ItemAxis> axes;
-    for (size_t i = 0; i < v.list.size() && i < v.views.size(); ++i) {
-        const Json& entry = v.views.at(i);
-        const std::string& name = v.list[i].name;
-        if (const Json* it = entry.find("items"); it && it->is_string())
-            axes.push_back({name, "", "", it->as_string()});
-        for (const wire::SourceInfo& src : v.list[i].sources)
-            for (const wire::DimInfo& d : src.dims)
-                if (!d.items.empty()) axes.push_back({name, src.name, d.name, d.items});
-    }
-    return axes;
-}
-
-void NetSelectionState::publish(LinkedSelection selection) {
-    if (selections_.size() >= CALIPER_NET_MAX_ITEM_SPACES && !selections_.count(selection.space)) return;
-    selection.seq = ++sel_version_;
-    selections_[selection.space] = std::move(selection);
-}
-
-void NetSelectionState::publish_axes(std::vector<ItemAxis> axes) {
-    item_axes_ = std::move(axes);
-}
-
-void NetSelectionState::clear() {
-    if (!selections_.empty()) ++sel_version_;
-    selections_.clear();
-    item_axes_.clear();
-}
-
-uint64_t NetSelectionState::copy_to(std::vector<LinkedSelection>* out) const {
-    out->clear();
-    for (const auto& kv : selections_) out->push_back(kv.second);
-    return sel_version_;
-}
 
 struct SeriesDelta {
     uint64_t start = 0;
