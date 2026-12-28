@@ -1424,6 +1424,7 @@ void SessionImpl::publish_group_snapshot(int64_t group_id, const std::string& vi
         for (const auto* input : {&cached_tensor, &cached_aux, &histogram_input}) {
             const auto* observation = *input ? stream_observation(**input) : nullptr;
             if (!observation) continue;
+            LocalShmClient::permit_captures((*input)->device);
             const auto state = observation->query();
             if (state == Completion::Ready) continue;
             if (state == Completion::Pending) deferred_snaps_[group_id] = {view_name, resolved_dv};

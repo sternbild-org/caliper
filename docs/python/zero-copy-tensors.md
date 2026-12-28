@@ -77,6 +77,7 @@ A local CUDA series uses the CPU path. Caliper detaches the CUDA value, copies i
 
 ## Data Crossings per Path
 
+<!-- by hand: The tensor bridge in src/runtime/tensor_bridge and the renderer backends in src/runtime/renderer select the copy and conversion operations for each allocation. -->
 | Path | Host Copies | GPU Copies | Conversion Work |
 |---|---|---|---|
 | Metal, supported MPS tensor | 0 | 0 | Compute pass (`f32` colormap, `u8` with 1 to 3 channels) or blit (`u8` with 4 channels) reads buffer in place |

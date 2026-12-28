@@ -60,6 +60,7 @@ Before `<caliper-replay>` fetches the recording or WebAssembly bundle, it checks
 
 In fallback mode, `<caliper-replay>` displays a clear notice above the `fallback` image (or the notice alone when `fallback` is unset). Set `fallback-text` to replace the default notice text.
 
+<!-- by hand: CaliperReplay in sdk/js/docs-embed.ts chooses a reason when a replay check fails. READY_DEADLINE_MS in that file sets the time limit. -->
 | Fallback Reason | Cause |
 |---|---|
 | `insecure-context` | The adapter check failed and the browser reports an insecure context. |

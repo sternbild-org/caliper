@@ -8,6 +8,7 @@ import collections
 import errno
 import gc
 import json
+import math
 import os
 import select
 import signal
@@ -29,7 +30,7 @@ import torch
 import torch.nn.functional as F
 
 import caliper
-from conftest import DEVICES
+from conftest import DEVICES, requires_cuda
 from caliper import _net, _wire as w
 from net_helpers import RawViewer, close_viewer, confirm_attachment
 
@@ -174,6 +175,31 @@ class Client:
                               pump=pump)
         await self.send(w.Subscribe(sub, view, 100 + sub, max_rate, data_view))
         return await self.expect(w.ViewReply, pred=lambda m: m.request_id == 100 + sub, pump=pump)
+
+
+def _due(ring):
+    """The next call of each view takes a snapshot, however short the time since the last one is."""
+    ring.next_due = ring.tick_next = 0.0
+    for v in ring.views.values():
+        for g in v.groups.values():
+            g.last = -math.inf
+
+
+@pytest.mark.gpu
+@requires_cuda
+def test_a_graph_capture_stays_whole_while_the_pump_asks_for_a_copy(server, cuda_capture, held_question):
+    weights = torch.arange(6.0, device="cuda").reshape(2, 3)
+
+    async def go():
+        async with Client(server) as c:
+            caliper.show(weights, "weights", rate=0)
+            assert (await c.subscribe(1, "weights")).error is None
+            during = held_question("caliper.net")
+            _due(server.ring)
+            assert caliper.show(weights, "weights", rate=0)
+            cuda_capture(during)
+            assert ((await c.expect(w.Snapshot)).data.array() == weights.cpu().numpy()).all()
+    run(go())
 
 
 def _http(port, path, headers, method="GET"):

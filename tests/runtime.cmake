@@ -58,6 +58,11 @@ endif()
 
 caliper_module_tests(tensor_bridge SOURCES src/runtime/tensor_bridge/tests/test_tensor_bridge.cpp
     LIBS caliper_tensor_bridge)
+caliper_module_tests(live_net_values SOURCES
+    ${CALIPER_LIVE_VALUE_SOURCES}
+    src/runtime/live/tests/test_live_net_control_decode.cpp
+    src/runtime/live/tests/test_live_net_selection_map.cpp
+    LIBS caliper_net caliper::sdk)
 caliper_module_tests(live_panels SOURCES
     src/runtime/live/tests/test_live_auto_range.cpp
     src/runtime/live/tests/test_live_panel_store.cpp
