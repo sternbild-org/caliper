@@ -71,7 +71,6 @@ public:
     sock_t fd() const { return fd_; }
     Role role() const { return role_; }
     Phase phase() const { return phase_; }
-    void set_phase(Phase p) { phase_ = p; }
     void set_deadline(uint64_t t) { deadline_ms_ = t; }
     uint64_t deadline() const {
         if (!deadline_ms_) return stalled_write_deadline_ms_;
@@ -108,9 +107,16 @@ public:
     // A pending request and a last answer leave the input in the socket.
     bool reads() const { return phase_ != Phase::Flush && (phase_ != Phase::Decide || watch_end_); }
 
-    // ---- client setup -----------------------------------------------------------
-    void client_start(const WsUrl& u, const std::string& origin,
+    // A server waits for the request head. A client already knows its connection.
+    void server_start() {
+        phase_ = Phase::ReadHead;
+        deadline_ms_ = monotonic_ms() + (uint64_t)opt_.header_timeout_ms;
+    }
+
+    void client_start(bool connected, const WsUrl& u, const std::string& origin,
                       const std::vector<std::pair<std::string, std::string>>& extra) {
+        reported_ = true;
+        phase_ = connected ? Phase::AwaitUpgrade : Phase::Connecting;
         output_.queue_raw(exchange_.start(u, origin, extra));
     }
 
@@ -167,17 +173,7 @@ public:
     bool accept(const std::vector<std::pair<std::string, std::string>>& extra, std::vector<Event>& ev) {
         if (phase_ != Phase::Decide || !request().websocket) return false;
         output_.queue_raw(ws_handshake::upgrade_response(request(), extra), true);
-        phase_ = Phase::Open;
-        deadline_ms_ = 0;
-        reported_ = true;
-        Event e;
-        e.type = Event::Type::Open;
-        e.conn = id_;
-        ev.push_back(std::move(e));
-        // Frames that arrived right behind the request head.
-        if (const auto b = exchange_.take_excess(); !b.empty()) {
-            feed(b.data(), b.size(), ev);
-        }
+        open(ev);
         return true;
     }
 
@@ -243,6 +239,14 @@ public:
                 die(ev, code, reason);
                 break;
         }
+    }
+
+    // A held HTTP reply must finish before the server drops the socket.
+    void shutdown(uint16_t code, int timeout_ms, std::vector<Event>& ev) {
+        peer_close_timeout_ms_ = std::max(0, timeout_ms);
+        if (phase_ == Phase::Held) phase_ = Phase::Flush;
+        else if (phase_ != Phase::Closing && phase_ != Phase::Flush)
+            close(code, "server shutting down", false, ev);
     }
 
     void abort(uint16_t code, const std::string& reason, const SharedBytes& bye, std::vector<Event>& ev) {
@@ -316,6 +320,7 @@ public:
         }
     }
 
+private:
     // Ends the connection now and reports Closed (once, and only for a
     // connection the owner has heard of). The cause is the reason if it is empty.
     void die(std::vector<Event>& ev, uint16_t code, const std::string& reason, const std::string& cause = {}) {
@@ -337,9 +342,6 @@ public:
         ev.push_back(std::move(e));
     }
 
-    void mark_reported() { reported_ = true; }
-
-private:
     void drop_socket() {
         if (fd_ != invalid_socket) {
             close_socket(fd_);
@@ -470,14 +472,19 @@ private:
     }
 
     void client_head(const std::string& head, std::vector<Event>& ev) {
-        reported_ = true;   // the owner started this connection: it hears how it ends
         const auto error = exchange_.check_response(head);
         if (!error.empty()) {
             die(ev, kCloseAbnormal, error);
             return;
         }
+        open(ev);
+    }
+
+    // Open must precede any frame that arrived with the HTTP head.
+    void open(std::vector<Event>& ev) {
         phase_ = Phase::Open;
         deadline_ms_ = 0;
+        reported_ = true;
         Event e;
         e.type = Event::Type::Open;
         e.conn = id_;
@@ -599,9 +606,6 @@ private:
     uint16_t close_code_ = 0;
     std::string close_reason_;
     CloseStatus peer_close_;
-
-    friend class Server;
-    friend class Client;
 };
 
 namespace {
@@ -704,8 +708,7 @@ std::vector<Event> Server::poll(int timeout_ms) {
             }
             tune_socket(fd);
             auto c = std::make_unique<Conn>(next_id_++, fd, Conn::Role::Server, opt_);
-            c->set_phase(Conn::Phase::ReadHead);
-            c->set_deadline(monotonic_ms() + (uint64_t)opt_.header_timeout_ms);
+            c->server_start();
             conns_.emplace(c->id(), std::move(c));
         }
     }
@@ -815,16 +818,7 @@ std::vector<Event> Server::shutdown(uint16_t code, int timeout_ms) {
         close_socket((sock_t)listen_fd_);
         listen_fd_ = -1;
     }
-    for (auto& kv : conns_) {
-        Conn* k = kv.second.get();
-        k->peer_close_timeout_ms_ = std::max(0, timeout_ms);
-        if (k->phase() == Conn::Phase::Open) k->close(code, "server shutting down", false, pending_);
-        else if (k->phase() != Conn::Phase::Closing && k->phase() != Conn::Phase::Flush &&
-                 k->phase() != Conn::Phase::Held)
-            k->close(code, "server shutting down", false, pending_);
-        else if (k->phase() == Conn::Phase::Held)
-            k->set_phase(Conn::Phase::Flush);   // Finish its queued HTTP reply first.
-    }
+    for (auto& kv : conns_) kv.second->shutdown(code, timeout_ms, pending_);
     std::vector<Event> out;
     while (!conns_.empty()) {
         if (abort_shutdown_) {
@@ -873,21 +867,17 @@ bool Client::connect(const std::string& url, std::string* err, const std::string
     }
     tune_socket(fd);
     conn_ = std::make_unique<Conn>(1, fd, Conn::Role::Client, opt_);
-    conn_->mark_reported();
     if (connect_timeout_ms >= 0) conn_->set_deadline(monotonic_ms() + (uint64_t)std::max(1, connect_timeout_ms));
     const int r = ::connect(fd, (sockaddr*)&a, sizeof a);
-    if (r == 0) {
-        conn_->set_phase(Conn::Phase::AwaitUpgrade);
-    } else {
+    if (r != 0) {
         const int e = socket_error();
         if (!in_progress(e)) {
             *err = "connect " + u.host + ":" + std::to_string(u.port) + ": " + sock_error_text(e);
             conn_.reset();
             return false;
         }
-        conn_->set_phase(Conn::Phase::Connecting);
     }
-    conn_->client_start(u, origin, extra_headers);
+    conn_->client_start(r == 0, u, origin, extra_headers);
     return true;
 }
 
