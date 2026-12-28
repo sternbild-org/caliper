@@ -23,16 +23,15 @@ else()
         target_sources(caliper_cpp PRIVATE src/platform/local_shm_linux.cpp)
     endif()
 endif()
-if(NOT CMAKE_SYSTEM_NAME STREQUAL "Linux")
-    target_sources(caliper_cpp PRIVATE src/platform/host_slots.cpp)
-    set(_torch_sender host)
-else()
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     set(_torch_sender linux)
+else()
+    set(_torch_sender host)
 endif()
 if(WIN32)
     target_sources(caliper_cpp PRIVATE src/platform/run_link_win.cpp)
 else()
-    target_sources(caliper_cpp PRIVATE src/platform/run_link_posix.cpp)
+    target_sources(caliper_cpp PRIVATE src/platform/local_shm_posix.cpp src/platform/run_link_posix.cpp)
 endif()
 
 set_property(TARGET caliper_cpp PROPERTY CALIPER_CPP_HOST "${_cpp_host}")
@@ -56,21 +55,35 @@ target_include_directories(caliper_cpp
         ${CMAKE_SOURCE_DIR}/sdk/instrument/include
 )
 
-target_compile_features(caliper_cpp PUBLIC cxx_std_17)
+# The public headers use std::optional. The parent configures CaliperConfig.cmake
+# with the same minimum for the installed Caliper::Embed target.
+set(CALIPER_CPP_STANDARD 17)
+set(CALIPER_CPP_STANDARD ${CALIPER_CPP_STANDARD} PARENT_SCOPE)
+target_compile_features(caliper_cpp PUBLIC cxx_std_${CALIPER_CPP_STANDARD})
 target_compile_definitions(caliper_cpp PRIVATE CALIPER_CPP_EXPORTS)
-if(APPLE)
-    # Keep the sender independent of the optional device frameworks.
-    target_link_libraries(caliper_cpp PRIVATE caliper_device_segments)
-elseif(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+if(TARGET caliper_live_posix)
     # Reuse the PIC client and reader without exporting their C API from the sender.
     add_library(caliper_cpp_posix STATIC $<TARGET_OBJECTS:caliper_live_posix>)
+endif()
+if(APPLE)
+    # The sender links no device framework, thus its registry has only the host adapter.
+    set(device_root "${CMAKE_SOURCE_DIR}")
+    set(device_target caliper_cpp_device)
+    add_library(${device_target} STATIC)
+    target_include_directories(${device_target} PUBLIC "${device_root}/src" "${device_root}/sdk/instrument/include")
+    set_target_properties(${device_target} PROPERTIES
+        POSITION_INDEPENDENT_CODE ON CXX_VISIBILITY_PRESET hidden VISIBILITY_INLINES_HIDDEN ON)
+    caliper_device_folder(host CALIPER_DEV_CPU)
+    caliper_device_registry()
+    add_dependencies(caliper_cpp caliper_cpp_posix)
+    set_property(TARGET caliper_cpp APPEND PROPERTY LINK_DEPENDS $<TARGET_FILE:caliper_cpp_posix>)
+    target_link_options(caliper_cpp PRIVATE "LINKER:-load_hidden,$<TARGET_FILE:caliper_cpp_posix>")
+    target_link_libraries(caliper_cpp PRIVATE ${device_target})
+elseif(TARGET caliper_live_posix)
     target_link_libraries(caliper_cpp PRIVATE caliper_cpp_posix caliper_device)
     target_link_options(caliper_cpp PRIVATE "LINKER:--exclude-libs,$<TARGET_FILE_NAME:caliper_cpp_posix>")
 endif()
 target_link_libraries(caliper_cpp PRIVATE caliper_net caliper_app_paths caliper_sha256 caliper_audio_config)
-if(TARGET caliper_live_ownership)
-    target_link_libraries(caliper_cpp PRIVATE caliper_live_ownership)
-endif()
 if(UNIX)
     target_link_libraries(caliper_cpp PRIVATE ${CMAKE_DL_LIBS})
 endif()
@@ -81,7 +94,7 @@ endif()
 set_target_properties(caliper_cpp PROPERTIES
     OUTPUT_NAME caliper_cpp
     EXPORT_NAME Caliper
-    CXX_STANDARD 17
+    CXX_STANDARD ${CALIPER_CPP_STANDARD}
     CXX_STANDARD_REQUIRED ON
     CXX_VISIBILITY_PRESET hidden
     VISIBILITY_INLINES_HIDDEN ON
@@ -113,7 +126,7 @@ if(TARGET caliper_embed)
         caliper_embed
         Caliper::Caliper
     )
-    target_compile_features(caliper_cpp_embed INTERFACE cxx_std_17)
+    target_compile_features(caliper_cpp_embed INTERFACE cxx_std_${CALIPER_CPP_STANDARD})
 endif()
 
 # When configured standalone or after src/compute/producer is already available,

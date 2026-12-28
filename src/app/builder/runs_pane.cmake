@@ -7,8 +7,8 @@
 #                              drawn offscreen over a fake model runner, a PNG
 #   caliper_runs_panel_tests   ctest caliper_runs_panel (the fields, the card,
 #                              the layout and the clicks over a session with a
-#                              fake runner; then a run and its fork over the
-#                              model runner and the stand-in run, skipped
+#                              fake runner, then a run with the model runner
+#                              and the stand-in script, skipped
 #                              without a Python that imports Caliper LIB) and
 #                              caliper_runs_panel_shot (the shot tool as a
 #                              process; skipped without a GPU)

@@ -133,7 +133,8 @@ endif()
 # Definitions that change how ImGui, ImPlot or ImPlot3D are compiled. The
 # host's imgui target and every instrument's caliper::ui_stack get the same list,
 # and it is an input of the UI-stack hash (cmake/CaliperUiStack.cmake).
-set(CALIPER_UI_STACK_DEFINITIONS "IMGUI_USER_CONFIG=<caliper_imgui_config.h>")
+set(CALIPER_IMGUI_USER_CONFIG caliper_imgui_config.h)
+set(CALIPER_UI_STACK_DEFINITIONS "IMGUI_USER_CONFIG=<${CALIPER_IMGUI_USER_CONFIG}>")
 
 # This file handles all third-party dependencies
 # A normal build produces the app. A lower ceiling omits every target
@@ -192,6 +193,8 @@ endif()
 # caliper::sdk_testing and caliper_add_instrument() (sdk/instrument/cmake/caliper-sdk-config.cmake
 # lists what each holds). The core build uses the same targets and function.
 
+# A component install must supply the headers, sources and metadata together.
+set(CALIPER_SDK_COMPONENT sdk)
 include("${CMAKE_CURRENT_SOURCE_DIR}/cmake/caliper_versions.gen.cmake")
 
 # The host's libtorch. The package records its version and location, and
@@ -265,21 +268,22 @@ target_link_libraries(caliper_ui_stack INTERFACE
 # caliper_add_instrument(), shared with the installed package.
 include(sdk/instrument/cmake/CaliperAddInstrument.cmake)
 
-# ---- SDK install rules (component: sdk) ----
+# ---- SDK install rules ----
 include(CMakePackageConfigHelpers)
-install(DIRECTORY sdk/instrument/include/ DESTINATION include COMPONENT sdk)
-install(DIRECTORY sdk/instrument/testing/ DESTINATION include/caliper-testing COMPONENT sdk)
+install(DIRECTORY sdk/instrument/include/ DESTINATION include COMPONENT ${CALIPER_SDK_COMPONENT})
+install(DIRECTORY sdk/instrument/testing/ DESTINATION include/caliper-testing COMPONENT ${CALIPER_SDK_COMPONENT})
 install(FILES "${doctest_SOURCE_DIR}/doctest/doctest.h"
-    DESTINATION include/caliper-testing/doctest COMPONENT sdk)
+    DESTINATION include/caliper-testing/doctest COMPONENT ${CALIPER_SDK_COMPONENT})
 install(FILES "${doctest_SOURCE_DIR}/LICENSE.txt"
-    DESTINATION share/caliper-sdk/licenses RENAME doctest-LICENSE.txt COMPONENT sdk)
+    DESTINATION share/caliper-sdk/licenses RENAME doctest-LICENSE.txt COMPONENT ${CALIPER_SDK_COMPONENT})
 # ALIAS targets are build-tree-only; without EXPORT_NAME the installed export
 # would be caliper::caliper_sdk.
 set_target_properties(caliper_sdk PROPERTIES EXPORT_NAME sdk)
 set_target_properties(caliper_sdk_testing PROPERTIES EXPORT_NAME sdk_testing)
-install(TARGETS caliper_sdk caliper_sdk_testing EXPORT CaliperSDKTargets COMPONENT sdk)
+install(TARGETS caliper_sdk caliper_sdk_testing EXPORT CaliperSDKTargets
+        COMPONENT ${CALIPER_SDK_COMPONENT})
 install(EXPORT CaliperSDKTargets NAMESPACE caliper::
-        DESTINATION lib/cmake/caliper-sdk COMPONENT sdk)
+        DESTINATION lib/cmake/caliper-sdk COMPONENT ${CALIPER_SDK_COMPONENT})
 write_basic_package_version_file(
     "${CMAKE_BINARY_DIR}/caliper-sdk-config-version.cmake"
     VERSION ${CALIPER_SDK_VERSION} COMPATIBILITY SameMajorVersion)
@@ -293,26 +297,26 @@ install(FILES
     "${CMAKE_SOURCE_DIR}/sdk/instrument/cmake/CaliperAddInstrument.cmake"
     "${CMAKE_BINARY_DIR}/caliper-sdk-info.cmake"
     "${CMAKE_BINARY_DIR}/caliper-sdk-config-version.cmake"
-    DESTINATION lib/cmake/caliper-sdk COMPONENT sdk)
+    DESTINATION lib/cmake/caliper-sdk COMPONENT ${CALIPER_SDK_COMPONENT})
 install(FILES
     "${CMAKE_SOURCE_DIR}/examples/hello_world/CMakeLists.txt"
     "${CMAKE_SOURCE_DIR}/examples/hello_world/hello_world.caliper.toml"
     "${CMAKE_SOURCE_DIR}/examples/hello_world/hello_world.cpp"
-    DESTINATION share/caliper-sdk/examples/hello_world COMPONENT sdk)
+    DESTINATION share/caliper-sdk/examples/hello_world COMPONENT ${CALIPER_SDK_COMPONENT})
 install(FILES
     "${CMAKE_SOURCE_DIR}/examples/hello_world/tests/test_hello_world.cpp"
-    DESTINATION share/caliper-sdk/examples/hello_world/tests COMPONENT sdk)
+    DESTINATION share/caliper-sdk/examples/hello_world/tests COMPONENT ${CALIPER_SDK_COMPONENT})
 install(FILES
     "${CMAKE_SOURCE_DIR}/examples/mnist/CMakeLists.txt"
     "${CMAKE_SOURCE_DIR}/examples/mnist/mnist.caliper.toml"
     "${CMAKE_SOURCE_DIR}/examples/mnist/mnist_common.hpp"
     "${CMAKE_SOURCE_DIR}/examples/mnist/mnist.cpp"
     "${CMAKE_SOURCE_DIR}/examples/mnist/platform.cmake"
-    DESTINATION share/caliper-sdk/examples/mnist COMPONENT sdk)
+    DESTINATION share/caliper-sdk/examples/mnist COMPONENT ${CALIPER_SDK_COMPONENT})
 # The standalone instrument selects these headers at configure time. The other
 # platform files belong to the separate mnist_train program.
 install(DIRECTORY "${CMAKE_SOURCE_DIR}/examples/mnist/platform"
-    DESTINATION share/caliper-sdk/examples/mnist COMPONENT sdk
+    DESTINATION share/caliper-sdk/examples/mnist COMPONENT ${CALIPER_SDK_COMPONENT}
     FILES_MATCHING PATTERN "device_*.hpp" PATTERN "environment_*.hpp")
 
 # Host library: loader/negotiation logic, unit-testable without a renderer.
@@ -471,8 +475,11 @@ if(APPLE)
 endif()
 
 # ============================================================================
-# Vulkan renderer backend (Phase 4, Windows only today)
+# Vulkan renderer backend
 # ============================================================================
+# The Windows target below and the Linux renderer use the same ImGui backend.
+set(CALIPER_IMGUI_VULKAN_SOURCE "${THIRD_PARTY_DIR}/imgui/backends/imgui_impl_vulkan.cpp")
+
 # Sibling of the Metal backend: its own static lib holding the Vulkan
 # HostRenderer + the vendored ImGui Vulkan backend (compiled against volk, so
 # no Vulkan SDK / import lib is needed — vulkan-1.dll is loaded at runtime).
@@ -505,7 +512,7 @@ if(WIN32)
 
     add_library(caliper_vulkan_backend STATIC
         src/runtime/renderer/platform/vulkan_renderer_win.cpp
-        ${THIRD_PARTY_DIR}/imgui/backends/imgui_impl_vulkan.cpp
+        ${CALIPER_IMGUI_VULKAN_SOURCE}
     )
     add_dependencies(caliper_vulkan_backend caliper_shaders)
     target_include_directories(caliper_vulkan_backend PRIVATE
@@ -546,10 +553,15 @@ set(CALIPER_LIVE_SOURCES
     src/runtime/live/live_controls.cpp
     src/runtime/live/live_programs.cpp
     src/runtime/live/stream_url.cpp)
+# The Linux renderer adds these sources from a different CMake directory.
+set(CALIPER_LIVE_ATTACH_SOURCES
+    "${CMAKE_CURRENT_SOURCE_DIR}/src/runtime/live/live_attach.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/src/runtime/live/live_core.cpp")
+set(CALIPER_LIVE_NET_SOURCE "${CMAKE_CURRENT_SOURCE_DIR}/src/runtime/live/live_net_source.mm")
 if(APPLE)
     set(CALIPER_LIVE_OBJCXX_SOURCES
         src/runtime/live/platform/live_activity_mac.mm
-        src/runtime/live/live_net_source.mm
+        ${CALIPER_LIVE_NET_SOURCE}
     )
     set_source_files_properties(${CALIPER_LIVE_OBJCXX_SOURCES}
         PROPERTIES COMPILE_OPTIONS "-fobjc-arc")
@@ -558,9 +570,7 @@ if(APPLE)
     # on the mutex annotations of a libc++ that needs it, and a newer libc++ ignores it. A source property
     # reaches only the targets of this directory, thus a source of a target in a subdirectory needs the same
     # two calls in its own CMakeLists.txt.
-    set(CALIPER_THREAD_SAFETY_SOURCES
-        src/runtime/live/live_net_source.mm
-    )
+    set(CALIPER_THREAD_SAFETY_SOURCES ${CALIPER_LIVE_NET_SOURCE})
     if(CMAKE_OBJCXX_COMPILER_ID MATCHES "Clang")
         set_property(SOURCE ${CALIPER_THREAD_SAFETY_SOURCES} APPEND PROPERTY COMPILE_OPTIONS
             "-Wthread-safety" "-Werror=thread-safety")
@@ -568,8 +578,7 @@ if(APPLE)
             "_LIBCPP_ENABLE_THREAD_SAFETY_ANNOTATIONS")
     endif()
     list(APPEND CALIPER_LIVE_SOURCES
-        src/runtime/live/live_attach.cpp
-        src/runtime/live/live_core.cpp
+        ${CALIPER_LIVE_ATTACH_SOURCES}
         src/runtime/live/platform/viewer_mac.cpp
         ${CALIPER_LIVE_OBJCXX_SOURCES}
     )
@@ -908,6 +917,7 @@ add_executable(caliper
     src/app/application/workspace.cpp
     ${CALIPER_LANDING_SOURCES}
     src/app/builder/instrument_actions.cpp
+    src/app/builder/save_prompt.cpp
     src/app/builder/save_prompt_view.cpp
     src/app/builder/demo_navigation.cpp
     src/runtime/loading/workspace_loading.cpp
@@ -1074,7 +1084,7 @@ if(BUILD_TESTS)
         if(TARGET caliper_live_controls_tests AND CALIPER_WITH_BUILDER)
             # The hidden app and the scripted input driver exercise the frame thread together.
             target_sources(caliper_live_controls_tests PRIVATE tests/interface/test_stream_attach.cpp)
-            target_link_libraries(caliper_live_controls_tests PRIVATE nlohmann_json::nlohmann_json)
+            target_link_libraries(caliper_live_controls_tests PRIVATE nlohmann_json::nlohmann_json caliper_live_posix)
         endif()
         if(TARGET caliper_embed_tests)
             target_sources(caliper_embed_tests PRIVATE
@@ -1363,6 +1373,9 @@ if(TARGET caliper_builder_session)
     target_link_libraries(caliper PRIVATE caliper_runner)
     # The runs panel, caliper-runs-panel-shot and their tests.
     include(src/app/builder/runs_pane.cmake)
+else()
+    # SavePrompt stores CommandResult even when the app has no builder session.
+    target_link_libraries(caliper PRIVATE nlohmann_json::nlohmann_json)
 endif()
 
 if(TARGET caliper-instrument-host)

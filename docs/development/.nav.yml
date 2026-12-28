@@ -8,6 +8,7 @@ nav:
       - Development Practices: development-practices.md
       - UI Principles: ui-principles.md
   - Setup and Build: setup-and-build.md
+  - Caliper JS Package: caliper-js-package.md
   - Subsystems:
       - Module Map: module-map.md
       - Data Flow and Threads: data-flow-and-threads.md

@@ -1,0 +1,19 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Live Training Instrument</title>
+  <script type="module" src="http://127.0.0.1:7340/caliper-view.js"></script>
+  <style>
+    .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(360px, 1fr)); gap: 12px; }
+  </style>
+</head>
+<body>
+  <caliper-controls src="ws://127.0.0.1:7340/v3/stream?token=TOKEN"></caliper-controls>
+  <div class="grid">
+    <caliper-view src="ws://127.0.0.1:7340/v3/stream?token=TOKEN" view="embedding" link details run-controls></caliper-view>
+    <caliper-view src="ws://127.0.0.1:7340/v3/stream?token=TOKEN" view="conv1.act" height="360" link></caliper-view>
+    <caliper-view src="ws://127.0.0.1:7340/v3/stream?token=TOKEN" view="loss,val_loss" kind="series" height="260"></caliper-view>
+  </div>
+</body>
+</html>

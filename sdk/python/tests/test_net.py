@@ -41,7 +41,7 @@ from websockets.exceptions import ConnectionClosed  # noqa: E402
 MPS = torch.backends.mps.is_available()
 
 try:
-    from caliper import _netio  # noqa: F401
+    from caliper import _netio  # noqa: F401  The sender tests use this import to select the native cases.
     NATIVE = True
 except ImportError:
     NATIVE = False
@@ -326,7 +326,7 @@ def test_stream_file_is_never_written_through_a_shared_folder(mode, tmp_path, mo
         s.close()
 
 
-@pytest.mark.skipif(records.version != 1, reason="fixed temporary name belongs to version 1")
+@pytest.mark.skipif(records.version != 1, reason="the fixed temporary name applies to stream record version 1 on macOS and Windows")
 def test_stream_file_replaces_a_leftover_without_following_it(mode, tmp_path, monkeypatch):
     """In a folder of this user's alone, a leftover at the temporary name is
     removed and the file is made new, never written through."""
@@ -3895,7 +3895,7 @@ def test_the_sender_time_of_a_pass_is_only_that_of_the_work_which_the_pass_gave(
     assert counted(lambda: ring.tap("loss", 0.5)) == 0
 
     # A resource version of a piece is an output of a pass. The status of a program is not.
-    server = types.SimpleNamespace(ring=ring, producer=producer, closed=False)
+    server = types.SimpleNamespace(ring=ring, producer=producer, closed=False, _programs_changed=lambda: None)
     port = _net_controls.ControlsPort(server, allow=True, native=native)
     sent = []
     monkeypatch.setattr(port, "_send", lambda target, frame: sent.append(frame))

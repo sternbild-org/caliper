@@ -32,8 +32,10 @@ import torch
 import caliper
 from caliper import _net_scene, _scene, _wire as w
 
-from test_net_scene import DEVICES, MODES, Viewer, run  # noqa: F401  (MODES for the server fixture)
-from test_net_scene import _forget_scenes, server  # noqa: F401  (fixtures)
+# The tests use DEVICES, Viewer and run, but the server fixture reads MODES in test_net_scene.
+from test_net_scene import DEVICES, MODES, Viewer, run  # noqa: F401
+# Pytest supplies the server and clears the scenes after each test.
+from test_net_scene import _forget_scenes, server  # noqa: F401
 
 
 @pytest.fixture(autouse=True)

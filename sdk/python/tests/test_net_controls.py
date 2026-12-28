@@ -27,7 +27,7 @@ websockets = pytest.importorskip("websockets")
 from websockets.asyncio.client import connect  # noqa: E402
 
 try:
-    from caliper import _netio  # noqa: F401
+    from caliper import _netio  # noqa: F401  The mode fixture uses this probe to select the native controls tests.
     NATIVE = True
 except ImportError:
     NATIVE = False
@@ -1606,7 +1606,7 @@ def test_controls_port_held_frame_does_not_mark_points_sent():
 
     link = _DummyLink()
     server = types.SimpleNamespace(
-        producer=_DummyProducer([link]),
+        _programs_changed=lambda: None, producer=_DummyProducer([link]),
         _loop=_DummyLoop(),
         closed=False,
     )
@@ -1707,7 +1707,7 @@ def test_controls_port_coalesced_points_preserved_before_drain():
 
     link = _CoalescingLink()
     server = types.SimpleNamespace(
-        producer=_DummyProducer([link]),
+        _programs_changed=lambda: None, producer=_DummyProducer([link]),
         _loop=_DummyLoop(),
         closed=False,
     )
@@ -1790,7 +1790,8 @@ def test_pause_device_copy_wait_completes_or_cancels(ctl):
         ring = SimpleNamespace(lock=threading.Lock(), pending=[copy], series={}, flush=lambda **kw: 1)
         producer = SimpleNamespace(links=[])
         loop = SimpleNamespace(call_soon_threadsafe=lambda fn: None)
-        server = SimpleNamespace(closed=False, ring=ring, producer=producer, _loop=loop)
+        server = SimpleNamespace(closed=False, ring=ring, producer=producer, _loop=loop,
+                                 _programs_changed=lambda: None)
         port = _net_controls.ControlsPort(server, allow=True, native=False)
         with ctl.lock:
             ctl.state = C.RUN_PAUSED
@@ -1846,7 +1847,7 @@ def test_step_during_device_copy_wait_retains_its_checkpoint_count(ctl):
     ring = SimpleNamespace(lock=threading.Lock(), pending=[copy], series={}, flush=lambda **kw: 1)
     link = SimpleNamespace(closed=False, may_control=True)
     server = SimpleNamespace(
-        closed=False, ring=ring, producer=SimpleNamespace(links=[link]),
+        closed=False, ring=ring, producer=SimpleNamespace(links=[link]), _programs_changed=lambda: None,
         _loop=SimpleNamespace(call_soon_threadsafe=lambda fn: None),
     )
     port = _net_controls.ControlsPort(server, allow=True, native=False)

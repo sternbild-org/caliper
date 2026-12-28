@@ -49,6 +49,18 @@ def test_assets_are_found_in_the_source_tree(monkeypatch):
     assert b"caliper-view" in _assets.read_asset("index.html")
 
 
+def test_asset_names_match_the_build_inventory(tmp_path, monkeypatch):
+    from tools.package import build_web
+
+    for name in ("fonts/main.woff2", "fonts/.cache", ".draft/index.html"):
+        asset = tmp_path / name
+        asset.parent.mkdir(exist_ok=True)
+        asset.touch()
+    monkeypatch.setenv(CALIPER_WEB_DIR, str(tmp_path))
+    # tools/package/build_web.py selects which paths the package ships.
+    assert _assets.asset_names() == sorted(build_web.files(tmp_path))
+
+
 def test_the_package_ships_the_wasm_views(monkeypatch):
     # Optional build outputs: a checkout has them only after build_wasm.py or
     # fetch_wasm.py. CI, which builds them first, requires them.

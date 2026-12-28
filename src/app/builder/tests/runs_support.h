@@ -2,12 +2,11 @@
 // Tests of the runs panel (runs_pane.h, design/hosted-runs.md): the fields,
 // the card text, the id it suggests, the workspace's scripts, the layout at
 // two window sizes, and the panel's clicks over a real session, whose
-// run.start, run.fork and run.stop reach a fake model runner with the origin
-// ui; then, with a Python that imports Caliper LIB, the same clicks over the
-// app's model runner and the stand-in run, from the start to the stop of a
-// run and its fork, with no child left. Every wait waits on the runner's
-// state, never on a fixed sleep, and every child ends by its process id, also
-// when a check fails.
+// run.start and run.stop reach a fake model runner with the origin ui.
+// With a Python interpreter that imports Caliper Py, the panel starts and
+// stops the stand-in run through the model runner of the app.
+// Each wait ends on a change to the state of the runner. The test ends
+// each child by its process ID, also when a check fails.
 #include "runtime/interface_engine/luau_checks.h"
 #include "app/builder/runs_pane.h"
 #include "app/builder/demo_open.h"
