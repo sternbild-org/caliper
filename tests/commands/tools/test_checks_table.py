@@ -41,6 +41,19 @@ class StagesTests(unittest.TestCase):
 
 
 class SystemTableTests(unittest.TestCase):
+    def test_line_continuations_cannot_expose_commands_inside_a_script(self):
+        step = {"run": r"""# Example \
+python - <<'END'
+python tests/body.py
+END
+example() { echo example
+python tests/helper.py
+}
+python -m unittest \
+  tests/direct.py
+"""}
+        self.assertEqual(list(checks_table.step_checks(step)), ["tests/direct.py"])
+
     def test_ctest_drivers_take_only_the_gates_of_their_own_inventory(self):
         jobs = [(Path("build.yml"), "push", f"Build / {job}", {"runs-on": runner}, [])
                 for job, runner in (("macos-release", "macos-15"), ("linux", "ubuntu-latest"))]

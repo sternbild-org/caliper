@@ -46,11 +46,6 @@ def declarations(root, sources=None):
                    job, list(expand(job.get("steps", []), source)))
 
 
-def command(step):
-    """Treat a continued command as one workflow declaration."""
-    return step["run"].replace("\\\n", " ")
-
-
 def main_push(filters):
     """A tag-only push does not select the main branch."""
     if not isinstance(filters, dict):

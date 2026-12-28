@@ -51,7 +51,7 @@ def declared_suites(config, steps):
     folders = {Path(preset["binaryDir"].removeprefix("${sourceDir}/"))
                for preset in config.get("configurePresets", []) if "binaryDir" in preset}
     for source, step in steps:
-        command = workflow_jobs.command(step)
+        command = step["run"]
         for manifest in check_reach.rust_manifests(command, step.get("working-directory", ".")):
             yield manifest, source
         for workspace, args in check_reach.browser_selections(command, step.get("working-directory")):
@@ -143,7 +143,7 @@ def step_checks(step):
 
 
 def run_checks(step):
-    command = workflow_jobs.command(step)
+    command = step["run"]
     # A browser comparison can run native CTest fixtures before the browser cases.
     if "-R" in command:
         yield from named_ctests(command)
@@ -194,7 +194,7 @@ def browser_drivers(step):
     if "--browser" not in step.get("run", ""):
         return
     directory = Path(step.get("working-directory", "."))
-    for args in check_reach.direct_commands(workflow_jobs.command(step), r"node\s"):
+    for args in check_reach.direct_commands(step["run"], r"node\s"):
         if "--browser" in args[2:] and (driver := check_reach.driver_path(args, directory)):
             yield driver
             if "name" in step:
@@ -246,7 +246,7 @@ def system_table(root, jobs, sources, inventories=None):
     config = json.loads((root / preset_file).read_text())
     for name, (job, system) in declared_suites(config, steps):
         rows[name]["browser" if name.startswith(check_reach.WEB_PROJECT) else system].add(job)
-    commands = [(source, workflow_jobs.command(step)) for source, step in steps]
+    commands = [(source, step["run"]) for source, step in steps]
     presets = dict(check_reach.presets(config, commands))
     for name, selected in presets.items():
         cells = rows[name]
@@ -305,7 +305,7 @@ def gaps(table, jobs, root=Path(".")):
         config = json.loads((root / "CMakePresets.json").read_text())
         for name, quote in declared_suites(config, commands):
             conditions[name].add(quote)
-        scripts = [(quote, workflow_jobs.command(step)) for quote, step in commands]
+        scripts = [(quote, step["run"]) for quote, step in commands]
         for name, quotes in check_reach.presets(config, scripts):
             conditions[name].update(quotes)
 

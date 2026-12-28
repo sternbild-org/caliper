@@ -38,47 +38,55 @@ def tracked(*patterns):
 
 
 def workflows(root=Path("."), sources=None):
-    from tools.ci.workflow_jobs import command, declarations
+    from tools.ci.workflow_jobs import declarations
 
     for _, _, job, spec, steps in declarations(root, sources):
         if spec.get("if") != "false":
             for step in steps:
                 if "run" in step:
-                    yield job, step.get("working-directory", "."), command(step)
+                    yield job, step.get("working-directory", "."), "\n".join(command_lines(step["run"]))
 
 
-def direct_commands(step, pattern):
-    """Read only direct invocations from the workflow step."""
-    candidates = {i: line for i, line in enumerate(step.splitlines(), 1)
-                  if re.match(pattern, line)}
-    if not candidates:
-        return
-    # Split on unquoted newlines first. The lexer then points at the next line.
+def command_lines(step):
+    """Find command boundaries before joining continuations. A comment ends at its newline."""
+    lines = step.split("\n")
     commands = shlex.shlex(step + "\n", posix=True)
     commands.whitespace = "\n"
     commands.whitespace_split = True
     depth = 0
     for command in commands:
-        if "\n" in command:
+        # The lexer points at the next line. Recover the original quotes for argument splitting.
+        end = commands.lineno - 1
+        start = end - command.count("\n") - 1
+        line = "\n".join(lines[start:end]).replace("\\\n", "")
+        if "\n" in line:
             continue
+        # A helper's first command can share the line with its opening brace.
+        if re.match(r"\s*(?:(?:function\s+)?[\w.-]+\s*\(\s*\)|function\s+[\w.-]+)?\s*\{(?:\s|$)", line):
+            depth += 1
         if "<<" in command:
             # A here document can contain arbitrary text. Resume only at a literal delimiter.
             marker = re.search(r"<<(-?)\s*(\w+)(?:\s|$)", command)
             if not marker or command.count("<<") != 1:
                 return
-            for line in commands.instream:
+            for body_line in commands.instream:
                 commands.lineno += 1
                 if marker[1]:
-                    line = line.lstrip("\t")
-                if line.rstrip("\n") == marker[2]:
+                    body_line = body_line.lstrip("\t")
+                if body_line.rstrip("\n") == marker[2]:
                     break
             continue
-        # Shell helpers can contain unindented commands. Only a call selects a check.
-        if re.fullmatch(r"\s*(?:(?:function\s+)?[\w.-]+\s*\(\s*\)|function\s+[\w.-]+)?\s*\{\s*", command):
-            depth += 1
-        elif depth and command.strip() == "}":
-            depth -= 1
-        elif not depth and (line := candidates.get(commands.lineno - 1)):
+        if depth:
+            if re.search(r"(?:^|;)\s*}\s*$", command):
+                depth -= 1
+        else:
+            yield line
+
+
+def direct_commands(step, pattern):
+    """Read only direct invocations from the workflow step."""
+    for line in command_lines(step):
+        if re.match(pattern, line):
             yield shlex.split(line, comments=True)
 
 
