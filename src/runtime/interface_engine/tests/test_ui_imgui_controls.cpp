@@ -4,11 +4,14 @@
 #include "runtime/interface_engine/ui_backend.h"
 #include "runtime/interface_engine/ui_imgui.h"
 
+#include "../../../../tests/support/interface_engine/imgui_frame.h"
+
 #include <doctest/doctest.h>
 #include <imgui.h>
 
 #include <optional>
 #include <string>
+#include <utility>
 #include <vector>
 
 TEST_CASE("an empty item strip has no control rectangle") {
@@ -20,6 +23,38 @@ TEST_CASE("an empty item strip has no control rectangle") {
         CHECK_FALSE(result.changed);
         CHECK_FALSE(result.bounds.has_value());
     }
+}
+
+TEST_CASE("a strip that is wider than its line continues on the next line") {
+    caliper_ui::test::ImGuiFrame frame;
+    const caliper_ui::UiLookColors look;
+    const std::vector<std::string> items{"First", "Second", "Third", "Fourth"};
+    const float height = ImGui::GetFrameHeight();
+    const auto draw = [&](float line, bool tabs, const char* label) {
+        ImGui::BeginChild(label, ImVec2(line, 60.0f));
+        const auto result = tabs ? caliper_ui::controls::tabs(look, label, items, 1, false)
+                                 : caliper_ui::controls::segmented(look, label, items, 1);
+        const ImVec2 size = ImGui::GetItemRectSize();    // the strip and its label
+        ImGui::EndChild();
+        REQUIRE(result.bounds.has_value());
+        return std::pair{*result.bounds, size};
+    };
+    const float segments = caliper_ui::controls::segmented_width(look, items);
+    CHECK(draw(segments, false, "##one line").first.GetSize().x == segments);
+    CHECK(draw(segments, false, "##one line").first.GetHeight() == height);
+    const auto [bounds, size] = draw(segments - 1.0f, false, "##two lines");
+    CHECK(bounds.GetWidth() < segments);
+    CHECK(bounds.GetHeight() == 2.0f * height);
+    CHECK(size.y == 2.0f * height);
+    // The label is an item of the strip. It shows complete below the segments.
+    const auto [strip, labeled] = draw(segments, false, "Label");
+    CHECK(strip.GetHeight() == height);
+    CHECK(labeled.y == doctest::Approx(2.0f * height));
+    CHECK(labeled.x == segments);
+
+    const float tabs = caliper_ui::controls::tabs_width(look, items);
+    const float tab_height = draw(tabs, true, "tabs").first.GetHeight();
+    CHECK(draw(tabs - 1.0f, true, "more lines of tabs").first.GetHeight() == 2.0f * tab_height);
 }
 
 TEST_CASE("tabs use the stored index and segments clamp the supplied index") {

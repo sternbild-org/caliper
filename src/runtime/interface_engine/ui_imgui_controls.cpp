@@ -3,6 +3,7 @@
 
 #include "runtime/interface_engine/ui_backend.h"
 #include "runtime/interface_engine/ui_imgui.h"
+#include "runtime/interface_engine/ui_imgui_flow.h"
 #include "runtime/interface_engine/ui_limits.h"
 #include "runtime/interface_engine/ui_theme_values.h"
 #include "runtime/loading/view_loading.h"
@@ -57,6 +58,33 @@ std::string truncate_utf8(std::string_view s, std::size_t max_bytes) {
 
 enum class StripKind { Tabs, Segmented };
 
+struct LookText {
+    ImFont* font;
+    float size;
+
+    explicit LookText(const UiLookColors& look)
+        : font(look.ui_font ? look.ui_font : ImGui::GetFont()),
+          size(look.ui_size > 0.0f ? look.ui_size : ImGui::GetFontSize()) {}
+
+    // The part of a label after `##` does not show.
+    ImVec2 measure(const std::string& label) const {
+        const char* raw = label.c_str();
+        return font->CalcTextSizeA(size, FLT_MAX, 0.0f, raw, ImGui::FindRenderedTextEnd(raw));
+    }
+};
+
+float strip_item_width(StripKind kind, ImVec2 text) {
+    return std::ceil(text.x + 2.0f * (kind == StripKind::Tabs ? 12.0f : 10.0f));
+}
+
+float strip_width(StripKind kind, const UiLookColors& look, const std::vector<std::string>& items) {
+    const LookText text(look);
+    float width = 0.0f;
+    for (const auto& item : items)
+        width += strip_item_width(kind, text.measure(item));
+    return width;
+}
+
 StripResult item_strip(StripKind kind, const UiLookColors& look, const std::string& label,
                        const std::vector<std::string>& items, std::optional<int> current, bool in_row) {
     if (items.empty())
@@ -76,25 +104,36 @@ StripResult item_strip(StripKind kind, const UiLookColors& look, const std::stri
     }
 
     ImDrawList* dl = window->DrawList;
-    ImFont* font = look.ui_font ? look.ui_font : ImGui::GetFont();
-    const float font_size = look.ui_size > 0.0f ? look.ui_size : ImGui::GetFontSize();
+    const LookText text(look);
     const float frame_h = ImGui::GetFrameHeight();
-    const float h = tabs ? std::max(frame_h, font_size + 8.0f) : frame_h;
-    const float pad_x = tabs ? 12.0f : 10.0f;
+    const float h = tabs ? std::max(frame_h, text.size + 8.0f) : frame_h;
     const UiThemeTokens colors = theme_tokens(look);
     const ImU32 mark = selection_mark(look.accent);
     const float avail_x = tabs ? ImGui::GetContentRegionAvail().x : 0.0f;
     ImRect bounds;
+    ImVec2 last_max;
     bool changed = false;
 
-    ImGui::BeginGroup();
+    // The rule below the tabs continues to the end of each line.
+    const auto rule_to_edge = [&] {
+        const float right = std::floor(bounds.Min.x + avail_x);
+        if (tabs && !in_row && right > last_max.x)
+            sternbild::rule_h(dl, last_max.x, right, last_max.y - 1.0f, colors.rule);
+    };
+
+    ImGuiFlow line;
+    line.begin_group(false);
+    // The lines of a strip touch, as its items do.
+    ImGui::PushStyleVarY(ImGuiStyleVar_ItemSpacing, 0.0f);
     for (int i = 0; i < n; ++i) {
-        if (i > 0)
-            ImGui::SameLine(0.0f, 0.0f);
-        const char* raw = items[static_cast<std::size_t>(i)].c_str();
+        const auto& item = items[static_cast<std::size_t>(i)];
+        const char* raw = item.c_str();
         const char* text_end = ImGui::FindRenderedTextEnd(raw);
-        const ImVec2 text_sz = font->CalcTextSizeA(font_size, FLT_MAX, 0.0f, raw, text_end);
-        const float w = std::ceil(text_sz.x + 2.0f * pad_x);
+        const ImVec2 text_sz = text.measure(item);
+        const float w = strip_item_width(kind, text_sz);
+        if (i > 0)
+            line.same_line(0.0f, 0.0f);
+        line.before_item(w);
 
         ImGui::PushID(i);
         const ImVec2 p_min = ImFloor(ImGui::GetCursorScreenPos());
@@ -102,8 +141,11 @@ StripResult item_strip(StripKind kind, const UiLookColors& look, const std::stri
         const bool hovered = ImGui::IsItemHovered();
         const ImVec2 p_max(p_min.x + w, p_min.y + h);
         if (i == 0)
-            bounds.Min = p_min;
-        bounds.Max = p_max;
+            bounds = ImRect(p_min, p_max);
+        else if (p_min.y >= last_max.y)
+            rule_to_edge();
+        bounds.Add(ImRect(p_min, p_max));
+        last_max = p_max;
         if (clicked && active != i + 1) {
             active = i + 1;
             changed = true;
@@ -135,37 +177,81 @@ StripResult item_strip(StripKind kind, const UiLookColors& look, const std::stri
             const ImVec2 text_pos(
                 p_min.x + std::floor((w - text_sz.x) * 0.5f),
                 p_min.y + std::floor((h - text_sz.y) * 0.5f));
-            dl->AddText(font, font_size, text_pos, ink, raw, text_end);
+            dl->AddText(text.font, text.size, text_pos, ink, raw, text_end);
         }
         ImGui::PopID();
     }
-
-    if (tabs && !in_row && avail_x > bounds.GetWidth()) {
-        const float right = std::floor(bounds.Min.x + avail_x);
-        sternbild::rule_h(dl, bounds.Max.x, right, bounds.Max.y - 1.0f, colors.rule);
-    }
+    rule_to_edge();
     const char* raw_label = label.c_str();
     const char* label_end = ImGui::FindRenderedTextEnd(raw_label);
     if (!tabs && label_end > raw_label) {
-        ImGui::SameLine(0.0f, ImGui::GetStyle().ItemInnerSpacing.x);
+        line.same_line(0.0f, ImGui::GetStyle().ItemInnerSpacing.x);
+        line.before_item(text.measure(label).x);
         ImGui::AlignTextToFramePadding();
         if (look.ui_font)
-            ImGui::PushFont(look.ui_font, font_size);
+            ImGui::PushFont(look.ui_font, text.size);
         ImGui::PushStyleColor(ImGuiCol_Text, colors.text);
         ImGui::TextUnformatted(raw_label, label_end);
         ImGui::PopStyleColor();
         if (look.ui_font)
             ImGui::PopFont();
     }
-    ImGui::EndGroup();
+    ImGui::PopStyleVar();
+    line.end_group();
     ImGui::PopID();
     return {active, changed, bounds};
 }
+
+// Dear ImGui puts the label of a control behind it.
+float behind_width(const std::string& label) {
+    const float width = label_width(label);
+    return width > 0.0f ? ImGui::GetStyle().ItemInnerSpacing.x + width : 0.0f;
+}
+
+constexpr float kToggleTrackWidth = 34.0f;
 
 }  // namespace
 
 bool has_custom_accent(ImU32 accent) {
     return accent != 0 && accent != sternbild::col::bronze;
+}
+
+float label_width(const std::string& label) {
+    const char* raw = label.c_str();
+    return ImGui::CalcTextSize(raw, raw + label.size(), true).x;
+}
+
+float button_width(const std::string& label, float width) {
+    return width > 0.0f ? width : label_width(label) + 2.0f * ImGui::GetStyle().FramePadding.x;
+}
+
+float checkbox_width(const std::string& label) {
+    return ImGui::GetFrameHeight() + behind_width(label);
+}
+
+float toggle_width(const std::string& label, const UiLookColors& look) {
+    const float width = LookText(look).measure(label).x;
+    return kToggleTrackWidth + (width > 0.0f ? ImGui::GetStyle().ItemInnerSpacing.x + width : 0.0f);
+}
+
+float tabs_width(const UiLookColors& look, const std::vector<std::string>& items) {
+    return strip_width(StripKind::Tabs, look, items);
+}
+
+float segmented_width(const UiLookColors& look, const std::vector<std::string>& items) {
+    return strip_width(StripKind::Segmented, look, items);
+}
+
+float field_width(const std::string& label) {
+    const auto& next = ImGui::GetCurrentContext()->NextItemData;
+    const float width = (next.HasFlags & ImGuiNextItemDataFlags_HasWidth) != 0
+        ? next.Width : ImGui::GetCurrentWindow()->DC.ItemWidth;
+    return std::max(1.0f, std::floor(width)) + behind_width(label);
+}
+
+float labeled_row_width() {
+    const auto& next = ImGui::GetCurrentContext()->NextItemData;
+    return (next.HasFlags & ImGuiNextItemDataFlags_HasWidth) != 0 ? std::max(1.0f, next.Width) : 1.0f;
 }
 
 StripResult tabs(const UiLookColors& look, const std::string& id, const std::vector<std::string>& items,
@@ -199,17 +285,9 @@ std::pair<bool, bool> toggle(const std::string& panel, const std::string& label,
     const char* text_end = ImGui::FindRenderedTextEnd(raw);
     const bool has_visible_label = (text_end > raw);
 
-    ImFont* font = look.ui_font ? look.ui_font : ImGui::GetFont();
-    const float font_size = look.ui_size > 0.0f ? look.ui_size : ImGui::GetFontSize();
-    const ImGuiStyle& st = ImGui::GetStyle();
-
-    constexpr float kTrackWidth = 34.0f;
+    const LookText text(look);
     const float h = ImGui::GetFrameHeight();
-    const ImVec2 label_sz = has_visible_label
-        ? font->CalcTextSizeA(font_size, FLT_MAX, 0.0f, raw, text_end)
-        : ImVec2(0.0f, 0.0f);
-    const float gap = has_visible_label ? st.ItemInnerSpacing.x : 0.0f;
-    const float total_w = kTrackWidth + gap + label_sz.x;
+    const float total_w = toggle_width(label, look);
 
     const ImVec2 pos = ImFloor(ImGui::GetCursorScreenPos());
     const char* id_cstr = label.empty() ? "##toggle" : raw;
@@ -221,7 +299,7 @@ std::pair<bool, bool> toggle(const std::string& panel, const std::string& label,
     if (dl) {
         const UiThemeTokens colors = theme_tokens(look);
         const ImVec2 track_min = pos;
-        const ImVec2 track_max(pos.x + kTrackWidth, pos.y + h);
+        const ImVec2 track_max(pos.x + kToggleTrackWidth, pos.y + h);
         const ImU32 track_fill = next ? selection_mark(look.accent) : (hovered ? colors.plate_hover : colors.plate);
         dl->AddRectFilled(track_min, track_max, track_fill);
         dl->AddRect(track_min, track_max, colors.rule, 0.0f, 1.0f);
@@ -237,9 +315,9 @@ std::pair<bool, bool> toggle(const std::string& panel, const std::string& label,
             thumb_col);
 
         if (has_visible_label) {
-            const float text_x = track_max.x + gap;
-            const float text_y = pos.y + std::floor((h - label_sz.y) * 0.5f);
-            dl->AddText(font, font_size, ImVec2(text_x, text_y), colors.text, raw, text_end);
+            const float text_x = track_max.x + ImGui::GetStyle().ItemInnerSpacing.x;
+            const float text_y = pos.y + std::floor((h - text.measure(label).y) * 0.5f);
+            dl->AddText(text.font, text.size, ImVec2(text_x, text_y), colors.text, raw, text_end);
         }
     }
 

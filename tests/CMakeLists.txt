@@ -289,6 +289,8 @@ add_executable(caliper_ui_tests
     ../src/runtime/interface_engine/tests/test_ui_unified_draw.cpp
     ../src/runtime/interface_engine/tests/test_ui_gestures.cpp
     ../src/runtime/interface_engine/tests/test_ui_furniture.cpp
+    ../src/runtime/interface_engine/tests/test_ui_control_rows.cpp
+    support/headless_page_ui.cpp
     ../src/runtime/interface_engine/tests/test_ui_host_modules.cpp
     ../src/runtime/interface_engine/tests/test_ui_imgui.cpp
     ../src/runtime/interface_engine/tests/test_ui_imgui_look.cpp

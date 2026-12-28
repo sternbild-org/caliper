@@ -16,6 +16,8 @@ struct UiSliderOptions;
 
 namespace sliders {
 
+// The width that a slider or a range needs in its line. A labeled one fills the line and needs little.
+float width(std::string_view label);
 std::pair<double, bool> draw(ImGuiUiBackend& ui, ImGuiFieldRow& fields, UiSliderEdits* edits,
                           const UiLookColors& look, std::string_view label, double value,
                           double min_v, double max_v, const UiSliderOptions& opts);
