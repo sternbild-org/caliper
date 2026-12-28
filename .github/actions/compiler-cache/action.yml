@@ -36,6 +36,7 @@ runs:
     - shell: bash
       run: |
         echo "SCCACHE_DIR=$RUNNER_TEMP/sccache" >> "$GITHUB_ENV"
+        echo "COMPILER_CACHE_RESTORED=$RUNNER_TEMP/compiler-cache-restored" >> "$GITHUB_ENV"
         echo "SCCACHE_DIRECT=false" >> "$GITHUB_ENV"
         echo "SCCACHE_CACHE_SIZE=3G" >> "$GITHUB_ENV"
         echo "SCCACHE_IDLE_TIMEOUT=0" >> "$GITHUB_ENV"
@@ -43,9 +44,9 @@ runs:
     - id: restore
       uses: actions/cache/restore@v6
       with:
-        path: ${{ runner.temp }}/sccache
+        path: ${{ env.SCCACHE_DIR }}
         key: sccache-v0.19.0-${{ runner.os }}-${{ runner.arch }}-${{ inputs.configuration || github.job }}-${{ github.sha }}
         restore-keys: sccache-v0.19.0-${{ runner.os }}-${{ runner.arch }}-${{ inputs.configuration || github.job }}-
     # sccache sets the time of an object on each use. An object older than this file is unused.
     - shell: bash
-      run: touch "$RUNNER_TEMP/compiler-cache-restored"
+      run: touch "$COMPILER_CACHE_RESTORED"
