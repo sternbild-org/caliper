@@ -72,7 +72,9 @@ caliper_module_tests(live_net_values SOURCES
     LIBS caliper_net caliper::sdk caliper_device)
 caliper_module_tests(live_panels SOURCES
     src/runtime/live/tests/test_live_auto_range.cpp
+    src/runtime/live/tests/test_live_views_draw.cpp
     src/runtime/live/tests/test_live_panel_store.cpp
+    src/runtime/live/tests/test_live_points_panel.cpp
     src/runtime/live/tests/test_live_panel_link.cpp
     src/runtime/live/tests/test_live_audio_payload.cpp
     src/runtime/live/tests/test_live_value_payload.cpp

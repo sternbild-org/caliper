@@ -77,6 +77,8 @@ The hub in `src/protocol/net/` separates lifecycle, flow control, producer sessi
 
 In `src/runtime/live/`, `live_panel_store.cpp` keeps the panel records and host settings. Separate components own the range, texture, points, numeric samples, audio and linked items. The grid in `live_views.cpp` assigns cells to panels with windows. The target `caliper_live_panels_tests` checks the panel components.
 
+The points panel in `live_points_panel.cpp` keeps the hover cache and prepares the selected points for the renderer. The panel renderer and the blueprint runtime share draw declarations in `live_views_draw.h`.
+
 In `src/compute/producer/`, `producer_declarations.inc` checks program and piece declarations. The runtime in `producer_runtime.inc` owns device resources and runs the programs.
 
 The producer C interface and device storage share the element types and rank limit in `src/compute/device/tensor_layout.h`.
