@@ -1,13 +1,23 @@
+// The Python launcher records the first import and later imports in separate logs.
 #include "app/alive/load_log.h"
-#include "app/alive/tests/log_files.h"
 #include "protocol/platform/paths.h"
+#include "support/alive/log_files.h"
+
+#include <doctest/doctest.h>
 
 #include <cerrno>
+#include <cstddef>
+#include <cstdint>
+#include <filesystem>
+#include <sstream>
+#include <string>
+#include <utility>
 #include <vector>
 #include <spawn.h>
 #include <sys/wait.h>
 
 namespace {
+using namespace alive_test;
 using namespace caliper_alive;
 int run_python_script(const std::string& python_exe,
                       const std::string& script,
