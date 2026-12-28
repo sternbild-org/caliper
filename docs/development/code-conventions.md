@@ -250,7 +250,7 @@ CI checks the documentation in `.github/workflows/docs.yml` through `sternbild-d
 
 ### Bound Tables
 
-Each Markdown table in `docs/` has one of four states. A generated table takes each cell from a source declaration. A checked table also has a column of prose that the source does not supply. Write a table by hand if it gives a judgment or if a fact has no declaration. A table with no marker still needs a decision.
+Each Markdown table in `docs/` has one of three states. A generated table takes each cell from a source declaration. A checked table also has a column of prose that the source does not supply. Write a table by hand if it gives a judgment or if a fact has no declaration. A table without a marker fails the check.
 
 The product and the page must use the same declaration for a fact. A reader can use a registry file, schema, preset, navigation file or other data file in TOML, JSON or YAML. It can also use a generated file, a `.d.luau` file or a TypeScript declaration file.
 
@@ -279,7 +279,7 @@ For a new source, add a Python module in `tools/docs/readers/`. Use its file nam
 
 Import `Table` from `tools.docs.readers`. Return `Table(columns, rows, sources, code)` with column names, rows of text and paths relative to the repository root. The optional `code` argument names the columns that contain code. The tool supplies the Markdown. For a checked block, return only the columns of fact. Use the same column names and row order on the page.
 
-Run `python tools/docs/bound_tables.py --write` to fill the generated blocks. Correct a checked table by hand. Run `python tools/docs/bound_tables.py --check --base <commit>` to compare the tables with their sources. The check reports the count for each state. It fails if a block has no owner or if a fact differs. It also fails if the total number of tables with no marker increases from the base commit.
+Run `python tools/docs/bound_tables.py --write` to fill the generated blocks. Correct a checked table by hand. Run `python tools/docs/bound_tables.py --check` to compare the tables with their sources. The check reports the count for each state and the page and line of each table without a marker. It also fails if a block has no owner or if a fact differs.
 
 ### Bound Examples
 

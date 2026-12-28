@@ -62,7 +62,7 @@ jobs:
             git fetch --no-tags --depth=1 origin "$BASE"
             BASE=$(git rev-parse FETCH_HEAD)
           fi
-          python tools/docs/bound_tables.py --check --base "$BASE"
+          python tools/docs/bound_tables.py --check
           python tools/docs/bound_examples.py --check --base "$BASE"
       # Fails on broken links/anchors, stale repository paths, or unknown commands, CLI subcommands,
       # or Python symbols across docs, AGENTS.md, CONTRIBUTING.md and README.md.
