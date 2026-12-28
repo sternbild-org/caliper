@@ -37,6 +37,32 @@ class Batch:
     def ready(self) -> bool:
         return all(e.query() for e in self.events)
 
+    def publish(self, step: int | None, seq: int, by_pass: bool) -> None:
+        """The caller thread sets ``step``, ``seq`` and ``by_pass`` under the scene lock."""
+        self.step = step
+        self.seq = seq
+        self.by_pass = by_pass
+
+    def refuse(self) -> None:
+        """The network thread sets ``refused`` to True."""
+        self.refused = True
+
+    def complete(self, arrays: dict, stats: list | None = None) -> None:
+        """The network thread sets ``params["stats"]`` if supplied, then sets ``arrays``."""
+        if stats is not None:
+            self.params["stats"] = stats
+        self.arrays = arrays
+
+    def replace_image(self, pixels: Any, form: str) -> None:
+        """The network thread replaces ``arrays`` and ``params`` for the decoded image."""
+        self.arrays = {"pixels": pixels}
+        self.params = {k: v for k, v in self.params.items() if k != "format"}
+        self.params["form"] = form
+
+    def keep_packed(self, packed: tuple) -> None:
+        """The network thread sets ``packed`` for reuse across links."""
+        self.packed = packed
+
 
 @dataclass(eq=False)
 class Transform:
@@ -55,6 +81,10 @@ class Transform:
 
     def ready(self) -> bool:
         return all(e.query() for e in self.events)
+
+    def complete(self, values: Any) -> None:
+        """The network thread sets ``values`` from the completed matrix."""
+        self.values = values
 
 
 @dataclass(eq=False)
