@@ -353,7 +353,7 @@ TEST_CASE("chat pane: the agent's command that waits for approval is one row, an
     ChatPane::Hooks h;
     // Each agent session gets an API file of its own, as AppApi issues them.
     std::vector<std::string> issued, ended_files;
-    h.start_api = [&](std::string*, std::string* started) {
+    h.start_api = [&](caliper_builder::Error*, std::string* started) {
         if (api_starts++ == 0) *started = address;   // the first call started it
         const fs::path f = dir / ("api-agent-" + std::to_string(api_starts) + ".json");
         chat_token = server.issue_token("agent", "chat");
@@ -539,7 +539,7 @@ TEST_CASE("chat pane: answer_permission answers an open agent permission request
     o.settings_path = path;
     o.path = (dir / "empty").string();
     ChatPane::Hooks h;
-    h.start_api = [&](std::string*, std::string*) { return api.string(); };
+    h.start_api = [&](caliper_builder::Error*, std::string*) { return api.string(); };
     pane.start(o, h);
     REQUIRE(a.run(pane, [&] { return pane.state() == "idle" && a.app.session(); }));
 
@@ -588,7 +588,7 @@ TEST_CASE("chat pane: the chat commands read and act on the pane's conversation,
     o.settings_path = path;
     o.path = (dir / "empty").string();
     ChatPane::Hooks h;
-    h.start_api = [&](std::string*, std::string*) { return api.string(); };
+    h.start_api = [&](caliper_builder::Error*, std::string*) { return api.string(); };
     pane.start(o, h);
     REQUIRE(a.run(pane, [&] { return a.app.session() != nullptr; }));
     caliper_builder::Session& session = *a.app.session();

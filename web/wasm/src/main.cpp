@@ -285,7 +285,7 @@ void publish() {
     if (g.core && g.core->live_views)
         for (const auto& v : g.core->live_views->views) {
             if (!v->geo_valid) continue;
-            const double sel = v->kind == CALIPER_LIVE_KIND_POINTS ? (double)v->sel_count
+            const double sel = v->kind == CALIPER_LIVE_KIND_POINTS ? (double)v->point_selection.count()
                                : (v->kind == CALIPER_LIVE_KIND_HEATMAP || v->kind == CALIPER_LIVE_KIND_IMAGE)
                                    ? (double)((v->sel_r1 - v->sel_r0) * (v->sel_c1 - v->sel_c0))
                                    : (double)(v->sel_s1 - v->sel_s0);
@@ -299,8 +299,9 @@ void publish() {
                           "\"yDown\":%s,\"selected\":%.0f,\"hover\":%lld,\"cols\":%d,\"follow\":%s,\"log\":%s",
                           geo.size() > 1 ? "," : "", v->name.c_str(), v->geo_area[0], v->geo_area[1],
                           v->geo_area[2], v->geo_area[3], v->geo_window[0], v->geo_window[1], v->geo_window[2],
-                          v->geo_window[3], v->geo_ydown ? "true" : "false", sel, (long long)v->hover_item, cols,
-                          v->follow ? "true" : "false", v->log_y ? "true" : "false");
+                          v->geo_window[3], v->geo_ydown ? "true" : "false", sel,
+                          (long long)v->panel_events.hover_item(), cols, v->follow ? "true" : "false",
+                          v->log_y ? "true" : "false");
             geo += b;
             // A points view: its camera, the rotate toggle, the depth cues and
             // the box's tick labels (digits, signs, dots, e, = and separators).

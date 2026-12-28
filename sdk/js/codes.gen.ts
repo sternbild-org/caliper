@@ -188,6 +188,7 @@ export const CODES = {
   "entity.not_found": "entity.not_found",
   "entity.not_scene_panel": "entity.not_scene_panel",
   "entity.shape": "entity.shape",
+  "events.other_session": "events.other_session",
   "events.too_many_waits": "events.too_many_waits",
   "history.changed": "history.changed",
   "history.conflict": "history.conflict",
@@ -761,6 +762,7 @@ export const ENTITY_NO_DATA = "entity.no_data";
 export const ENTITY_NOT_FOUND = "entity.not_found";
 export const ENTITY_NOT_SCENE_PANEL = "entity.not_scene_panel";
 export const ENTITY_SHAPE = "entity.shape";
+export const EVENTS_OTHER_SESSION = "events.other_session";
 export const EVENTS_TOO_MANY_WAITS = "events.too_many_waits";
 export const HISTORY_CHANGED = "history.changed";
 export const HISTORY_CONFLICT = "history.conflict";

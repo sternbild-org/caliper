@@ -44,6 +44,7 @@
 // taken while the turn runs; --embedded-context and --image declare those
 // prompt capabilities.
 #include <core/platform/subprocess.h>
+#include <protocol/caliper_codes.gen.h>
 
 #include "../../../../tests/support/test_wait.h"
 
@@ -187,13 +188,22 @@ public:
     json answer(json reply) {
         while (reply.contains("error") && reply["error"].contains("approval")) {
             const auto id = reply.at("error").at("approval");
-            bool decided = false;
-            while (!decided) {
-                const auto page = call("events_wait", {{"cursor", cursor_}, {"kinds", {"approval"}}, {"follow", true}});
+            const json snapshot{{"kinds", {"approval"}}, {"snapshot", true}};
+            auto query = snapshot;
+            for (;;) {
+                auto page = call("events_wait", query);
+                if (query.contains("cursor") && page.contains("error") &&
+                    page.at("error").value("code", "") == caliper_codes::kEventsOtherSession) {
+                    query = snapshot;
+                    continue;
+                }
                 if (page.contains("error")) return page;
-                cursor_ = page.at("cursor");
+                bool pending = !query.contains("snapshot");
                 for (const auto& event : page.at("events"))
-                    if (event.at("approval") == id && event.at("state") != "requested") decided = true;
+                    if (event.at("approval") == id) pending = event.at("state") == "requested";
+                if (!pending) break;
+                query = {{"cursor", page.at("cursor")}, {"session", page.at("session")},
+                         {"kinds", {"approval"}}, {"follow", true}};
             }
             const auto result = call("approval_result", {{"approval", id}});
             if (result.contains("error")) return result;
@@ -232,7 +242,6 @@ private:
         return json::object();
     }
 
-    std::uint64_t cursor_ = 0;  // include decisions before the first read
     std::unique_ptr<acp::Process> proc_;
     std::string buf_;
     int id_ = 0;

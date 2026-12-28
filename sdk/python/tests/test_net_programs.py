@@ -1,6 +1,6 @@
 """The wire path of GPU programs in the script (caliper._net_programs) over caliper.serve(), with a
 websockets viewer: the capabilities programs and interventions only under
-caliper.watch(model, optimizer), PROGRAM set and remove reaching the facade and PROGRAM_STATE
+caliper.watch(model, optimizer), also on an open connection, PROGRAM set and remove reaching the facade and PROGRAM_STATE
 answering them, the refusals of a viewer without the capability, of a read-only server and of a
 wrong hash, the refused item of a script that cannot run programs, the unrequested status on a
 change, the removal of every program after the last viewer left, and the key interventions of
@@ -14,11 +14,13 @@ from contextlib import asynccontextmanager
 
 import pytest
 
+import caliper
 from caliper import _net_programs as NP
 from caliper import _wire as w
 
 pytest.importorskip("websockets")
 from test_net_attach_order import Viewer  # noqa: E402
+# Pytest supplies these fixtures to the program tests for both senders.
 from test_net_controls import ctl, make_server, mode, server  # noqa: E402,F401
 
 PROGRAM_CAPS = [w.CAP_CONTROLS, w.CAP_SELECTION, w.CAP_PROGRAMS, w.CAP_INTERVENTIONS]
@@ -98,7 +100,6 @@ def _set(rid, pid="img", sha=SHA):
 
 def test_capabilities_only_under_watch(monkeypatch, server):
     monkeypatch.setattr(NP, "_watches", 0)
-    NP._native_caps(False)
 
     async def go():
         async with program_viewer(server) as v:
@@ -111,6 +112,70 @@ def test_capabilities_only_under_watch(monkeypatch, server):
         finally:
             NP.disable()
     asyncio.run(go())
+
+
+async def _try_program(v, rid):
+    """Send a program. Return its answer, with the last capabilities of the session and each CONTROLS before it."""
+    listed, controls = None, []
+    await v.send(_set(rid))
+    while True:
+        m = await v.next((w.Sessions, w.Controls, w.Error, w.ProgramState))
+        if isinstance(m, w.Sessions):
+            (entry,) = m.sessions
+            listed = set(entry["capabilities"])
+        elif isinstance(m, w.Controls):
+            controls.append(m)
+        elif m.request_id == rid:
+            return m, listed, controls
+
+
+def _first_points(controls):
+    """The intervention points of the first CONTROLS that has interventions. A later one leaves the points out while
+    they stay the same, and a viewer keeps them."""
+    return next(m.interventions for m in controls if m.interventions is not None)["points"]
+
+
+def test_an_open_connection_follows_the_first_and_the_last_watch(monkeypatch, flows, facade, server):
+    torch = pytest.importorskip("torch")
+    monkeypatch.setattr(NP, "_watches", 0)
+    changing = {w.CAP_PROGRAMS, w.CAP_RESOURCES, w.CAP_INTERVENTIONS}
+    watches = []
+
+    def watch(*, optimizer):
+        model = torch.nn.Sequential(torch.nn.Linear(2, 2), torch.nn.ReLU())
+        watches.append(caliper.watch(model, torch.optim.SGD(model.parameters(), lr=0.1) if optimizer else None))
+        return watches[-1]
+
+    async def go():
+        async with program_viewer(server, [*PROGRAM_CAPS, w.CAP_RESOURCES]) as v:
+            answer, _, _ = await _try_program(v, 1)
+            assert answer.code == w.ERR_UNSUPPORTED
+            first = watch(optimizer=True)
+            answer, listed, controls = await _try_program(v, 2)
+            assert isinstance(answer, w.ProgramState), answer
+            assert changing <= listed
+            assert _first_points(controls)
+            last = watch(optimizer=False)
+            first.remove()
+            answer, listed, _ = await _try_program(v, 3)
+            assert isinstance(answer, w.ProgramState), answer
+            assert listed is None
+            last.remove()
+            answer, listed, controls = await _try_program(v, 4)
+            assert (answer.code, answer.in_reply_to) == (w.ERR_UNSUPPORTED, int(w.MsgType.PROGRAM))
+            assert not changing & listed and w.CAP_CONTROLS in listed
+            if not controls or controls[-1].interventions is not None:   # the native sender answers first
+                await v.next(w.Controls, lambda m: m.interventions is None)
+            watch(optimizer=True)
+            answer, listed, controls = await _try_program(v, 5)
+            assert isinstance(answer, w.ProgramState), answer
+            assert changing <= listed
+            assert _first_points(controls)
+    try:
+        asyncio.run(go())
+    finally:
+        for handle in watches:
+            handle.remove()
 
 
 def test_set_and_remove_reach_the_facade(flows, watching, facade, server):
@@ -253,7 +318,6 @@ def test_refusals(monkeypatch, mode, facade, server, case):
         NP.enable()
         cleanup = NP.disable
     else:
-        NP._native_caps(False)
         cleanup = None
     caps = [w.CAP_CONTROLS] if case == "no_capability" else PROGRAM_CAPS
     want = w.ERR_BAD_REQUEST if case == "bad_hash" else w.ERR_UNSUPPORTED

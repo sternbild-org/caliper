@@ -1613,12 +1613,13 @@ source = "src/app/builder/side_chat_agents.cpp"
 status = "active"
 copies = [
     { file = "src/app/builder/side_chat_agents.cpp", pattern = '\bcaliper_codes::kChatNoApi\b' },
+    { file = "src/app/application/workspace.cpp", pattern = '\bcaliper_codes::kChatNoApi\b' },
     { file = "src/app/builder/inline_chat_app.cpp", pattern = '\bcaliper_codes::kChatNoApi\b' },
     { file = "src/app/builder/inline_chat_surface.cpp", pattern = '\bcaliper_codes::kChatNoApi\b' },
 ]
 
 [entries."chat.no_api_file"]
-summary = "An inline chat cannot start because Caliper App cannot make the API file of its agent."
+summary = "The side chat or an inline chat cannot start because Caliper App cannot make the API file of its agent."
 source = "src/app/application/workspace.cpp"
 status = "active"
 copies = [
@@ -2021,6 +2022,14 @@ copies = [
 ]
 
 # --- events.* ---
+
+[entries."events.other_session"]
+summary = "An `events.wait` cursor lacks the current session ID. `error.session` gives that ID."
+source = "src/core/session/event_ring.cpp"
+status = "active"
+copies = [
+    { file = "src/core/session/event_ring.cpp", pattern = '\bcaliper_codes::kEventsOtherSession\b' },
+]
 
 [entries."events.too_many_waits"]
 summary = "Too many concurrent `events.wait` calls already wait on the session event ring."
@@ -3689,7 +3698,7 @@ copies = [
 ]
 
 [entries."program.bad_pass"]
-summary = "A derive or draw pass declares an invalid kind, entry name, vertex source, target, or state."
+summary = "A derive or draw pass declares an invalid kind, entry name, vertex source, target, or state. The manifest check returns this code when a pass names `main` as an entry point."
 source = "src/compute/programs/pieces.h"
 status = "active"
 copies = [
@@ -3833,7 +3842,7 @@ copies = [
 ]
 
 [entries."program.entry_stage"]
-summary = "A piece entry point is absent, uses the reserved name `main`, or mismatches the shader stage."
+summary = "A required piece entry point is missing or has the wrong shader stage. The shader reflection check also refuses any entry point with the reserved name `main`."
 source = "src/compute/programs/pieces.h"
 status = "active"
 copies = [

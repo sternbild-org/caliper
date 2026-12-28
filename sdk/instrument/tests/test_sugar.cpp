@@ -33,6 +33,13 @@ CALIPER_INSTRUMENT(TinyInstrument,
     .tag      = "Test",
     .services = {CALIPER_LOG_V1})
 
+TEST_CASE("sugar: the exported descriptor matches the symbol in abi.h") {
+    // Resolve the export from CALIPER_INSTRUMENT and compare its name with the loader string.
+#define EXPORTED_NAME(symbol) (static_cast<void>(&symbol), #symbol)
+    CHECK(std::string(CALIPER_DESCRIPTOR_SYMBOL) == EXPORTED_NAME(caliper_instrument_descriptor));
+#undef EXPORTED_NAME
+}
+
 TEST_CASE("sugar: macro-generated descriptor matches meta") {
     const CaliperInstrumentDescriptor* d = caliper_instrument_descriptor();
     REQUIRE(d != nullptr);

@@ -89,6 +89,7 @@ At each step boundary, the run updates traces, output bars, examples and generat
 
 The deterministic CPU fixture suite in `tests/commands/interp/` (18 test files, zero network downloads) covers model families and interpretability. This command runs it:
 
+<!-- recipe -->
 ```bash
 pytest -q tests/commands/interp -m "not local_model and not gpu" --strict-markers
 ```

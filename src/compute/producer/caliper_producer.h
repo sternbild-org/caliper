@@ -42,6 +42,8 @@
 #ifndef CALIPER_PRODUCER_H
 #define CALIPER_PRODUCER_H
 
+#include "compute/device/tensor_layout.h"
+
 #include <stddef.h>
 #include <stdint.h>
 
@@ -80,20 +82,6 @@ typedef struct caliper_producer_error {
     uint32_t column;
     char* message;      /* one plain sentence, owned; caliper_producer_error_free() frees it           */
 } caliper_producer_error;
-
-/* The element types of an imported tensor (DLPack's, as caliper._native maps them). */
-typedef enum caliper_producer_dtype {
-    CALIPER_PRODUCER_F32 = 0,
-    CALIPER_PRODUCER_F16 = 1,
-    CALIPER_PRODUCER_BF16 = 2,
-    CALIPER_PRODUCER_I32 = 3,
-    CALIPER_PRODUCER_U32 = 4,
-    CALIPER_PRODUCER_I64 = 5,
-    CALIPER_PRODUCER_U8 = 6,
-    CALIPER_PRODUCER_U16 = 7
-} caliper_producer_dtype;
-
-#define CALIPER_PRODUCER_MAX_DIMS 8u
 
 /* A tensor to import, from a DLPack capsule of device kDLMetal: the storage's
  * id<MTLBuffer> and the byte offset of the tensor in it. The tensor must be

@@ -126,7 +126,7 @@ struct Bench {
             hold.reset();
         }
         const auto result = session->follow_job(receipt);
-        const json filter{{"job", id}, {"cursor", cursor}, {"kinds", {"job"}}, {"follow", true}};
+        const json filter{{"job", id}, {"cursor", cursor}, {"session", ring->session()}, {"kinds", {"job"}}, {"follow", true}};
         // The person submitted the job in the local window, thus the person
         // reads its answer. Another client reads the same events without it.
         const auto events = read(filter, reader(CommandOrigin::ui)).at("events");
@@ -165,7 +165,8 @@ struct Bench {
         const EventFilter filter{{EventKind::job}, {}};
         do {
             REQUIRE(ring->wait(cursor, filter));
-            const auto reply = read({{"cursor", cursor}, {"kinds", {event_kind_name(EventKind::job)}}});
+            const auto reply = read({{"cursor", cursor}, {"session", ring->session()},
+                                     {"kinds", {event_kind_name(EventKind::job)}}});
             REQUIRE(reply.at("lost") == 0);
             REQUIRE_FALSE(reply.at("events").empty());
             for (const auto& event : reply.at("events")) {
@@ -191,7 +192,8 @@ TEST_CASE("the Jobs tray clears finished command jobs on the drain and reports t
     const auto cursor = bench.ring->latest();
     session.request_clear_finished_jobs();
     REQUIRE(session.publish_frame()->jobs->size() == 1);
-    const auto events = bench.read({{"cursor", cursor}, {"kinds", {"job", "window"}}, {"follow", true}},
+    const auto events = bench.read({{"cursor", cursor}, {"session", bench.ring->session()},
+                                    {"kinds", {"job", "window"}}, {"follow", true}},
                                    Bench::reader(CommandOrigin::api, "", "observer")).at("events");
     REQUIRE(events.size() == 2);
     CHECK(events[0].at("job") == id);
@@ -287,7 +289,8 @@ TEST_CASE("a job end gives its answer only to the submitting connection and the 
             // The last event of each read is the end. A late reader that
             // replays the record of the job gets the same end as a live reader.
             auto read_end = [&](const CommandInvocation& reader) {
-                const auto live = bench.read({{"job", job}, {"cursor", cursor}}, reader).at("events");
+                const auto live = bench.read({{"job", job}, {"cursor", cursor}, {"session", bench.ring->session()}},
+                                             reader).at("events");
                 const auto late = bench.read({{"job", job}, {"snapshot", true}}, reader).at("events");
                 REQUIRE_FALSE(live.empty());
                 REQUIRE(late.size() == 1);
@@ -350,7 +353,7 @@ TEST_CASE("the label of a command job names its argument only to the submitter a
     bench.session->follow_job(receipt);
     auto labels = [&](const CommandInvocation& reader) {
         std::vector<std::string> out;
-        const json page = bench.read({{"job", receipt.result().at("job")}, {"cursor", 0}}, reader);
+        const json page = bench.read({{"job", receipt.result().at("job")}}, reader);
         for (const auto& event : page.at("events")) out.push_back(event.at("label"));
         REQUIRE_FALSE(out.empty());
         return out;
@@ -639,7 +642,7 @@ TEST_CASE("a reader that waits at the close of the session reads the end of its 
     // waits in the ring, or it enters the wait after the close. Both orders
     // give the same answer, because the wait starts at its cursor.
     auto call = Bench::reader(CommandOrigin::ui);
-    call.args = {{"job", id}, {"cursor", bench.ring->latest()}, {"follow", true}};
+    call.args = {{"job", id}, {"cursor", bench.ring->latest()}, {"session", bench.ring->session()}, {"follow", true}};
     auto held = std::async(std::launch::async, [&] { return wait_for_events(queue, *bench.ring, call); });
     queue.wait_for_work();
     REQUIRE(queue.drain() == 1);
@@ -954,7 +957,7 @@ TEST_CASE("events.wait reports an ordered job with one result even after the wor
     CHECK(states[3].message == "written");
     const auto before_clear = bench.ring->latest();
     bench.jobs.clear_finished();
-    const auto changes = bench.read({{"cursor", before_clear}});
+    const auto changes = bench.read({{"cursor", before_clear}, {"session", bench.ring->session()}});
     REQUIRE(changes.at("events").size() == 1);
     CHECK(changes.at("events")[0].get<JobEvent>().state == JobState::Removed);
     CHECK(bench.read({{"snapshot", true}}).at("events").empty());
@@ -1046,7 +1049,8 @@ TEST_CASE("the frame boundary replaces the entire attachment and repeated frames
     const auto initial = bench.read({{"snapshot", true}});
     bench.ring->publish_frame(app);
     bench.ring->publish_frame(AppEvent{AppPage::Landing, "demo", {}, false, {}, {}});
-    const auto changes = bench.read({{"cursor", initial.at("cursor")}, {"kinds", {event_kind_name(EventKind::app)}}});
+    const auto changes = bench.read({{"cursor", initial.at("cursor")}, {"session", initial.at("session")},
+                                     {"kinds", {event_kind_name(EventKind::app)}}});
     REQUIRE(changes.at("events").size() == 1);
     const auto after = changes.at("events")[0].get<AppEvent>();
     CHECK(after.page == AppPage::Landing);

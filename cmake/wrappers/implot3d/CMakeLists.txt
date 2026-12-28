@@ -17,8 +17,9 @@ add_library(implot3d STATIC
 target_include_directories(implot3d PUBLIC ${IMPLOT3D_SRC_DIR})
 target_link_libraries(implot3d PUBLIC imgui)
 
+include("${CMAKE_CURRENT_LIST_DIR}/../../../sdk/instrument/cmake/caliper-ui-stack.cmake")
 set_target_properties(implot3d PROPERTIES
     CXX_STANDARD 17
     CXX_STANDARD_REQUIRED ON
-    POSITION_INDEPENDENT_CODE ON
+    POSITION_INDEPENDENT_CODE ${_caliper_ui_stack_pic}
 )
