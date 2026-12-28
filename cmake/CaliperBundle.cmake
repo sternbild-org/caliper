@@ -265,19 +265,17 @@ add_custom_target(caliper-bundle ALL
 )
 
 if(BUILD_TESTS)
-    find_package(Python3 COMPONENTS Interpreter QUIET)
-    if(Python3_Interpreter_FOUND)
-        set(_bundle_test_args --bundle "${_bundle_app}")
-        if(CALIPER_PACKAGE_BUILD)
-            list(APPEND _bundle_test_args --strict-no-build-paths)
-        endif()
-        add_test(
-            NAME caliper_app_bundle
-            COMMAND "${Python3_EXECUTABLE}" "${CMAKE_SOURCE_DIR}/tests/install/test_app_bundle.py" ${_bundle_test_args}
-        )
-        set_tests_properties(caliper_app_bundle PROPERTIES LABELS "cli;packaging" TIMEOUT 0 RESOURCE_LOCK gpu)
-        unset(_bundle_test_args)
+    set(_bundle_test_args --bundle "${_bundle_app}")
+    if(CALIPER_PACKAGE_BUILD)
+        list(APPEND _bundle_test_args --strict-no-build-paths)
     endif()
+    # The help check expands the source pages with the same documentation tools.
+    add_test(
+        NAME caliper_app_bundle
+        COMMAND "${_docs_python}" "${CMAKE_SOURCE_DIR}/tests/install/test_app_bundle.py" ${_bundle_test_args}
+    )
+    set_tests_properties(caliper_app_bundle PROPERTIES LABELS "cli;packaging" TIMEOUT 0 RESOURCE_LOCK gpu)
+    unset(_bundle_test_args)
 endif()
 
 install(DIRECTORY "${CMAKE_BINARY_DIR}/Caliper.app"

@@ -1,6 +1,5 @@
 # Caliper MCP and the Mac bundle share one tree, also in builds without the builder.
 set(_mcp_docs "${CMAKE_BINARY_DIR}/generated/docs")
-include_guard(GLOBAL)
 
 # The documentation environment is independent of the Python that builds the app.
 get_filename_component(_docs_root "${CMAKE_CURRENT_LIST_DIR}/.." ABSOLUTE)
@@ -11,6 +10,9 @@ if(NOT _docs_python)
     find_package(Python3 QUIET COMPONENTS Interpreter)
     set(_docs_python "${Python3_EXECUTABLE}")
 endif()
+
+# Both CMake scopes need the interpreter and output path. Define the target once.
+include_guard(GLOBAL)
 if(_docs_python)
     execute_process(COMMAND "${_docs_python}" -c
         "from tools.docs.served_pages import SnippetPreprocessor; SnippetPreprocessor.get_syntax_mask"
