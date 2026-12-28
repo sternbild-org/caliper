@@ -172,9 +172,13 @@ VulkanSharedBuffer::~VulkanSharedBuffer() {
 VulkanSharedImage::~VulkanSharedImage() {
     const auto& d = *device;
     if (commands) d.vk.vkDestroyCommandPool(d.device, commands, nullptr);
-    if (view) d.vk.vkDestroyImageView(d.device, view, nullptr);
     if (image) d.vk.vkDestroyImage(d.device, image, nullptr);
     if (memory) d.vk.vkFreeMemory(d.device, memory, nullptr);
+}
+
+VulkanSharedView::~VulkanSharedView() {
+    const auto& d = *image->device;
+    if (view) d.vk.vkDestroyImageView(d.device, view, nullptr);
 }
 
 bool shares_with_devices(const VulkanDevice& d) { return d.timeline && shares_handles(d); }
@@ -244,14 +248,20 @@ std::shared_ptr<VulkanSharedImage> make_shared_image(std::shared_ptr<VulkanDevic
     dedicated.image = out->image;
     if (!allocate(d, needs, &dedicated, nullptr, needs.size, &out->memory, error) ||
         !check(d.vk.vkBindImageMemory(d.device, out->image, out->memory, 0), "Vulkan could not bind the shared image",
-               error)) return {};
-    VkImageViewCreateInfo view{VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO};
-    view.image = out->image;
-    view.viewType = VK_IMAGE_VIEW_TYPE_2D;
-    view.format = kFormat;
-    view.subresourceRange = kLevel;
-    if (!check(d.vk.vkCreateImageView(d.device, &view, nullptr, &out->view), "Vulkan could not view the shared image",
                error) || !prepare(d, *out, ready, value, error)) return {};
+    return out;
+}
+
+std::shared_ptr<VulkanSharedView> make_shared_view(std::shared_ptr<VulkanSharedImage> image, std::string* error) {
+    const auto& d = *image->device;
+    auto out = std::make_shared<VulkanSharedView>(std::move(image));
+    VkImageViewCreateInfo info{VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO};
+    info.image = out->image->image;
+    info.viewType = VK_IMAGE_VIEW_TYPE_2D;
+    info.format = kFormat;
+    info.subresourceRange = kLevel;
+    if (!check(d.vk.vkCreateImageView(d.device, &info, nullptr, &out->view), "Vulkan could not view the shared image",
+               error)) return {};
     return out;
 }
 

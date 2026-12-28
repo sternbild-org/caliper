@@ -59,8 +59,18 @@ struct VulkanSharedImage {
     VkImage image = VK_NULL_HANDLE;
     VkDeviceMemory memory = VK_NULL_HANDLE;
     VkDeviceSize allocated = 0;
-    VkImageView view = VK_NULL_HANDLE;
     VkCommandPool commands = VK_NULL_HANDLE;  // of the change to GENERAL
+};
+
+// What a shader samples. An image that serves one texture after another gets a new view for each,
+// thus a descriptor of an older texture never names the next one.
+struct VulkanSharedView {
+    explicit VulkanSharedView(std::shared_ptr<VulkanSharedImage> of) : image(std::move(of)) {}
+    VulkanSharedView(const VulkanSharedView&) = delete;
+    ~VulkanSharedView();
+
+    std::shared_ptr<VulkanSharedImage> image;
+    VkImageView view = VK_NULL_HANDLE;
 };
 
 // True when the device can export memory and timeline events by handle.
@@ -73,6 +83,7 @@ std::shared_ptr<VulkanSharedBuffer> make_shared_buffer(std::shared_ptr<VulkanDev
 // before it. The first writer waits for that value, and the calling thread waits for nothing.
 std::shared_ptr<VulkanSharedImage> make_shared_image(std::shared_ptr<VulkanDevice> device, VkExtent2D extent,
                                                      const VulkanEvent& ready, uint64_t value, std::string* error);
+std::shared_ptr<VulkanSharedView> make_shared_view(std::shared_ptr<VulkanSharedImage> image, std::string* error);
 // A storage buffer over an allocation that the other side exported.
 std::shared_ptr<VulkanSharedBuffer> import_shared_buffer(std::shared_ptr<VulkanDevice> device, void* handle,
                                                          VkDeviceSize bytes, std::string* error);

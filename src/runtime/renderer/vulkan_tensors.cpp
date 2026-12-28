@@ -48,8 +48,8 @@ std::unique_ptr<VulkanTensors> VulkanTensors::create(std::shared_ptr<gpu::Vulkan
 
 VulkanTensors::~VulkanTensors() {
     // Vulkan cannot see a kernel that has not signaled yet. Its image must stay until then.
-    for (auto& entry : states_) retired_.push_back(std::move(entry.second));
-    for (const auto& s : retired_)
+    for (auto& entry : states_) released_.push_back(std::move(entry.second));
+    for (const auto& s : released_)
         if (s->value) s->event->wait(s->value);
     for (const auto& entry : allocations_) graphics_.release(entry.second.buffer);
     for (const auto& p : programs_) {
@@ -64,43 +64,109 @@ bool VulkanTensors::refuse(const std::string& reason) {
     return false;
 }
 
+uint64_t VulkanTensors::State::bytes() const {
+    uint64_t sum = buffer ? buffer->allocated : 0;
+    for (const auto& image : images)
+        if (image.shared) sum += image.shared->allocated;
+    return sum;
+}
+
+bool VulkanTensors::unused(const State& s) const {
+    return frames_->reached(s.frame) && (!s.serial || graphics_.completed(s.serial)) && s.event->reached(s.value);
+}
+
+void VulkanTensors::drop(size_t released) {
+    for (const auto& image : released_[released]->images) {
+        drawn_.erase(image.descriptor);
+        sink_.release(image.descriptor);
+    }
+    released_.erase(released_.begin() + released);
+}
+
+template <class Make> bool VulkanTensors::allocate_with(Make make) {
+    if (make()) return true;
+    const size_t before = released_.size();
+    for (size_t i = before; i-- > 0;)
+        if (unused(*released_[i])) drop(i);
+    return released_.size() < before && make();
+}
+
+void VulkanTensors::trim() {
+    uint64_t used = 0;
+    for (const auto& entry : states_) used += entry.second->bytes();
+    uint64_t all = used;
+    for (const auto& s : released_) {
+        all += s->bytes();
+        if (!unused(*s)) used += s->bytes();
+    }
+    most_bytes_ = std::max(most_bytes_, used);
+    for (size_t i = 0; i < released_.size() && all > most_bytes_;) {
+        if (unused(*released_[i])) {
+            all -= released_[i]->bytes();
+            drop(i);
+        } else {
+            ++i;
+        }
+    }
+}
+
 VulkanTensors::State* VulkanTensors::state(const VulkanTexture& target) {
-    auto& entry = states_[target.handle.id];
-    if (!entry) {
+    const auto found = states_.find(target.handle.id);
+    if (found != states_.end()) return found->second.get();
+    std::unique_ptr<State> s;
+    const auto same = std::find_if(released_.begin(), released_.end(), [&](const auto& r) {
+        return r->target.width == target.width && r->target.height == target.height && unused(*r);
+    });
+    if (same != released_.end()) {
+        s = std::move(*same);
+        released_.erase(same);
+        // The sink frees the old views later, thus each new descriptor differs from the old ones.
+        for (auto& image : s->images) {
+            drawn_.erase(std::exchange(image.descriptor, 0));
+            image.view.reset();
+        }
+        s->front = -1;
+    } else {
         std::string error;
-        auto s = std::make_unique<State>();
-        s->target = target;
-        s->event = gpu::make_shared_event(device_, &error);
-        const auto handle = s->event ? s->event->share(&error) : gpu::SharedHandle();
-        if (handle) s->producer = pair_->import_event(handle.get());
-        if (!s->producer) {
-            states_.erase(target.handle.id);
+        s = std::make_unique<State>();
+        if (!allocate_with([&] {
+                s->event = gpu::make_shared_event(device_, &error);
+                const auto handle = s->event ? s->event->share(&error) : gpu::SharedHandle();
+                if (handle) s->producer = pair_->import_event(handle.get());
+                return s->producer != nullptr;
+            })) {
             refuse(error.empty() ? "The device adapter could not import the event of the texture." : error);
             return nullptr;
         }
-        entry = std::move(s);
     }
-    return entry.get();
+    s->target = target;
+    return states_.emplace(target.handle.id, std::move(s)).first->second.get();
 }
 
 bool VulkanTensors::prepare(State& s, Image& image) {
-    if (image.writer) return true;
-    const auto& target = s.target;
     std::string error;
-    Image made;
-    made.shared = gpu::make_shared_image(device_, {uint32_t(target.width), uint32_t(target.height)}, *s.event,
-                                         s.value + 1, &error);
-    if (!made.shared) return refuse(error);
-    ++s.value;
-    const auto handle = made.shared->share(&error);
-    if (handle)
-        made.writer = pair_->import_image(handle.get(), made.shared->allocated, target.width, target.height);
-    if (made.writer) made.descriptor = sink_.sample(made.shared->view, VK_IMAGE_LAYOUT_GENERAL, made.shared);
-    if (!made.descriptor) {
-        s.event->wait(s.value);  // the new image must stay until its layout change ends
-        return refuse(error.empty() ? "The device adapter could not import the image of the texture." : error);
+    if (!image.writer) {
+        const int width = s.target.width, height = s.target.height;
+        if (!allocate_with([&] {
+                auto shared = gpu::make_shared_image(device_, {uint32_t(width), uint32_t(height)}, *s.event,
+                                                     s.value + 1, &error);
+                if (!shared) return false;
+                ++s.value;
+                const auto handle = shared->share(&error);
+                if (handle) image.writer = pair_->import_image(handle.get(), shared->allocated, width, height);
+                if (image.writer) image.shared = std::move(shared);
+                else s.event->wait(s.value);  // the new image must stay until its layout change ends
+                return image.writer != nullptr;
+            }))
+            return refuse(error.empty() ? "The device adapter could not import the image of the texture." : error);
+        trim();
     }
-    image = std::move(made);
+    if (!image.descriptor) {
+        image.view = gpu::make_shared_view(image.shared, &error);
+        if (image.view) image.descriptor = sink_.sample(image.view->view, VK_IMAGE_LAYOUT_GENERAL, image.view);
+        if (!image.descriptor)
+            return refuse(error.empty() ? "The renderer has no descriptor for the image of the texture." : error);
+    }
     return true;
 }
 
@@ -146,18 +212,25 @@ bool VulkanTensors::update(const VulkanTexture& target, const CaliperTensor& t, 
 }
 
 void* VulkanTensors::allocate(const VulkanTexture& target, uint64_t bytes) {
+    // One f32 value or four bytes for each pixel are the most that a texture takes, thus the
+    // memory of a size serves each tensor of that size.
+    const uint64_t most = uint64_t(target.width) * target.height * kTexel;
+    if (bytes > most) return nullptr;
     State* s = pair_->current() ? state(target) : nullptr;
     if (!s) return nullptr;
+    if (s->memory) return s->memory->data();
     std::string error;
-    auto buffer = gpu::make_shared_buffer(device_, bytes, &error);
-    const auto handle = buffer ? buffer->share(&error) : gpu::SharedHandle();
-    auto memory = handle ? pair_->import_buffer(handle.get(), buffer->allocated) : nullptr;
-    if (!memory) {
+    if (!allocate_with([&] {
+            s->buffer = gpu::make_shared_buffer(device_, most, &error);
+            const auto handle = s->buffer ? s->buffer->share(&error) : gpu::SharedHandle();
+            if (handle) s->memory = pair_->import_buffer(handle.get(), s->buffer->allocated);
+            return s->memory != nullptr;
+        })) {
+        s->buffer.reset();
         refuse(error.empty() ? "The device adapter could not import the memory of the texture." : error);
         return nullptr;
     }
-    s->buffer = std::move(buffer);
-    s->memory = std::move(memory);
+    trim();
     return s->memory->data();
 }
 
@@ -293,9 +366,10 @@ void VulkanTensors::show(State& s, int front) {
 void VulkanTensors::retire(const VulkanTexture& target) {
     const auto it = states_.find(target.handle.id);
     if (it == states_.end()) return;
+    // The layer frees the descriptor of the texture. A held draw list can still name one of an image.
     drawn_.erase(target.id);
-    for (const auto& image : it->second->images) drawn_.erase(image.descriptor);
-    retired_.push_back(std::move(it->second));
+    it->second->front = std::max(it->second->front, 0);
+    released_.push_back(std::move(it->second));
     states_.erase(it);
 }
 
@@ -321,13 +395,6 @@ std::vector<std::pair<VkSemaphore, uint64_t>> VulkanTensors::take_waits() {
     std::vector<std::pair<VkSemaphore, uint64_t>> out(waits_.begin(), waits_.end());
     waits_.clear();
     return out;
-}
-
-void VulkanTensors::collect(uint64_t completed) {
-    if (retired_.empty() || !pair_->current()) return;
-    retired_.erase(std::remove_if(retired_.begin(), retired_.end(), [&](const auto& s) {
-        return s->frame <= completed && (!s->serial || graphics_.completed(s->serial)) && s->event->reached(s->value);
-    }), retired_.end());
 }
 
 std::vector<uint8_t> VulkanTensors::read(uint64_t id) {
