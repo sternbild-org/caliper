@@ -1,12 +1,13 @@
 """Check canvas selection on the main thread without a native window or a GPU."""
 
+import os
 from types import SimpleNamespace
 from unittest.mock import Mock
 
 import pytest
 
 import caliper
-from caliper import _inproc
+from caliper import _inproc, _net
 
 
 def test_desktop_refusal_leaves_the_core_free_for_offscreen(monkeypatch, tmp_path):
@@ -25,3 +26,16 @@ def test_desktop_refusal_leaves_the_core_free_for_offscreen(monkeypatch, tmp_pat
         core.open_offscreen.assert_called_once()
     native.require_desktop_session.assert_called_once()
     core.close.assert_called_once()
+
+
+def test_test_run_opens_no_core_in_the_app_data_folder_of_the_person(monkeypatch, tmp_path):
+    native = SimpleNamespace(Core=Mock())
+    monkeypatch.setattr(caliper, "_native", native, raising=False)
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setenv("APPDATA", str(tmp_path))
+    monkeypatch.delenv("XDG_DATA_HOME", raising=False)
+    folder = _net._platform.host().app_folder(str(tmp_path), os.environ, os.getcwd)
+    monkeypatch.setenv("CALIPER_DATA_DIR", folder)
+    with pytest.raises(_net.AppDataRefused, match="was given a data folder inside your app-data folder"):
+        _inproc.Window(offscreen=True, sync=True)
+    native.Core.assert_not_called()

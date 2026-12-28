@@ -53,6 +53,7 @@ import warnings
 import weakref
 from dataclasses import dataclass, replace
 from http import HTTPStatus
+from pathlib import Path
 from typing import TYPE_CHECKING, Any, Callable
 from urllib.parse import parse_qs
 
@@ -2527,8 +2528,8 @@ def serve(port: int = 0, control: bool = True) -> NetServer:
 # the stream file: how the Caliper app on this machine finds serve()'s stream
 # ---------------------------------------------------------------------------
 class AppDataRefused(RuntimeError):
-    """A test or hidden run asked for the app-data folder without a data folder
-    of its own (app_data_dir())."""
+    """A test or hidden run asked for a data folder without one of its own
+    (app_data_dir())."""
 
 
 def _test_run_reason() -> str:
@@ -2547,18 +2548,23 @@ def _test_run_reason() -> str:
 def app_data_dir() -> str:
     """Caliper's app-data folder by the app's own rule (src/protocol/base/app_paths.cpp):
     $CALIPER_DATA_DIR when it is set and not empty, else the folder of the OS.
-    A test or hidden run never gets the folder of the OS: it raises
-    AppDataRefused, so that serve() and connect() fail with that message
-    rather than writing into your own app-data folder."""
+    A test or hidden run never gets the folder of the OS or a folder inside it:
+    it raises AppDataRefused, so that serve(), connect() and a window fail with
+    that message rather than writing into your own app-data folder."""
     d = os.environ.get(CALIPER_DATA_DIR)
-    if d:
+    why = _test_run_reason()
+    if d and not why:
         return d
     folder = _platform.host().app_folder(os.path.expanduser("~"), os.environ, os.getcwd)
-    why = _test_run_reason()
-    if why:
+    if not why:
+        return folder
+    if not d:
         raise AppDataRefused(f"caliper: {why} has no data folder of its own and would use your app-data "
                              f"folder {folder}; set {CALIPER_DATA_DIR} to a folder of its own")
-    return folder
+    if Path(d).resolve().is_relative_to(Path(folder).resolve()):
+        raise AppDataRefused(f"caliper: {why} was given a data folder inside your app-data folder, {d}; "
+                             f"set {CALIPER_DATA_DIR} to a folder of its own")
+    return d
 
 
 _streams = _platform.streams()
