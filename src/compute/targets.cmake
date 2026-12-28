@@ -60,6 +60,7 @@ if(APPLE OR CMAKE_SYSTEM_NAME STREQUAL "Linux")
         src/compute/live/live_run_reclamation.cpp
         src/compute/live/live_socket.cpp
         src/compute/live/live_stream_discovery.cpp
+        src/compute/live/live_view_segment_check.cpp
         src/compute/live/platform/discovery_${_live_os}.cpp
         src/compute/live/platform/live_socket_${_live_os}.cpp
         src/compute/live/platform/live_stream_discovery_${_live_os}.cpp
@@ -88,6 +89,7 @@ if(BUILD_TESTS)
             src/compute/live/tests/test_live_posix.cpp
             src/compute/live/tests/test_live_run_reclamation.cpp
             src/compute/live/tests/test_live_stream_discovery.cpp
+            src/compute/live/tests/test_live_view_segment_check.cpp
             tests/support/platform/stream_file_${_live_os}.cpp)
         target_include_directories(caliper_live_posix_tests PRIVATE tests)
         target_link_libraries(caliper_live_posix_tests PRIVATE
