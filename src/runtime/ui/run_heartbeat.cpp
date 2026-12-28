@@ -46,6 +46,7 @@ std::string normalize_display_state(std::string_view raw_state, bool attached, b
     if (!attached) return "idle";
     if (!producer_alive) {
         if (raw_state == "finished") return "finished";
+        if (raw_state == "lost") return "lost";
         return "disconnected";
     }
     if (raw_state == "running") return "running";

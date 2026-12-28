@@ -6,21 +6,26 @@
 #include "../support/net_hub.h"
 #include "../support/platform/test_proc_posix.h"
 #include "../support/test_temp.h"
+#include "compute/live/live_shm.h"
 
 #include <nlohmann/json.hpp>
 
 #include <fstream>
 
 #include <arpa/inet.h>
+#include <fcntl.h>
 #include <sys/socket.h>
 #include <sys/stat.h>
+#include <sys/un.h>
 
 namespace {
 
-// One round of the server of a case. It ends the case when the app ends, because then no event comes from it.
+// One round of the server of a case. It ends the case when the app or its scripted input ends, because then no event
+// comes from it.
 std::vector<caliper_net::Event> serve(caliper_net::Server& server, Proc& app) {
     app.read_some(0);
     REQUIRE_FALSE(app.exited());
+    REQUIRE_MESSAGE(app.text.find("[ui] stopped:") == std::string::npos, "a step of the scripted input failed");
     return server.poll(20);
 }
 
@@ -36,7 +41,8 @@ struct SilentStream {
     }
 
     // `previous` is the link of an attached stream, and `instrument` an instrument that the app opens before the answer.
-    bool start(const std::string& previous = {}, const std::string& instrument = {}) {
+    // `earlier` are the steps on the session list before the attach.
+    bool start(const std::string& previous = {}, const std::string& instrument = {}, const std::string& earlier = {}) {
         const auto* exe = caliper_test::app_executable();
         if (!exe) return false;
         std::string error;
@@ -49,14 +55,14 @@ struct SilentStream {
         const auto accepted = dir / "accepted";
         std::string script = "patience event;";
         if (!previous.empty())
-            script += "page live;press page:home;page landing;setup dismiss;press button:attach-session;press session:link;type " + link +
+            script += "page live;press page:home;page landing;setup dismiss;press button:attach-session;" + earlier + "press session:link;type " + link +
                       ";press session:attach-link;";
         script += "wait-file " + accepted.string();
         // The last step reads a complete draw after the attach.
         script += instrument.empty() ? ";page landing"
             : ";page instrument;touch " + (dir / "opened").string() + ";wait-file " + (dir / "attached").string() +
               ";touch " + (dir / "drawn").string();
-        if (!previous.empty()) script += ";press session:cancel;press command:live;page live";
+        if (!previous.empty() && earlier.empty()) script += ";press session:cancel;press command:live;page live";
         std::vector<std::string> args = {"--hidden", "--url", "-", "--workspace", (dir / "ws").string()};
         std::vector<std::string> env = {
             std::string(caliper_env::kDataDir) + "=" + (dir / "data").string(),
@@ -96,15 +102,23 @@ struct SilentStream {
     // Answers the held request as a server with one session, and serves the connection until the app attached.
     void attach() {
         REQUIRE(server.accept(connection));
-        for (bool hello = false; !hello;)
-            for (const auto& event : serve(server, app)) hello |= event.type == caliper_net::Event::Type::Message;
+        const auto before = app.text.size();
+        const auto round = [&] {   // it sends the waiting messages and tells if one arrived
+            bool message = false;
+            for (const auto& event : serve(server, app)) {
+                REQUIRE(event.type != caliper_net::Event::Type::Closed);
+                message |= event.type == caliper_net::Event::Type::Message;
+            }
+            return message;
+        };
+        while (!round()) {}
         hub_test::wire::Welcome welcome;
         welcome.role = CALIPER_NET_ROLE_HUB;
         send(welcome);
         hub_test::wire::Views views;
         views.session = "train";
         send(views);
-        while (app.text.find("[live] attached:") == std::string::npos) serve(server, app);   // a round sends the messages
+        while (app.text.find("[live] attached:", before) == std::string::npos) round();
     }
 
     void wait_closed() {
@@ -113,6 +127,44 @@ struct SilentStream {
                 if (event.type == caliper_net::Event::Type::Closed && event.conn == connection) return;
         }
     }
+};
+
+// A session in the list of the app whose script accepts a viewer and does not answer it.
+struct SilentScript {
+    std::filesystem::path folder = "/tmp/caliper-script-XXXXXX";   // a socket address has about 100 characters
+    caliper_live::SessionPaths paths;
+    caliper_live::ProcessFd token, listener;
+
+    explicit SilentScript(const std::filesystem::path& data) {
+        const auto sessions = caliper_live::sessions_dir(data.string());
+        std::filesystem::create_directories(sessions);
+        paths = caliper_live::session_paths(sessions, "late");
+        std::string why;
+        REQUIRE_MESSAGE(caliper_live::claim_token(paths, "late", token, &why), why);
+        std::string name = folder.string();
+        REQUIRE(::mkdtemp(name.data()));
+        folder = name;
+        sockaddr_un at{};
+        at.sun_family = AF_UNIX;
+        const auto target = (folder / "s").string();
+        std::copy(target.begin(), target.end(), at.sun_path);
+        listener.open([] { return ::socket(AF_UNIX, SOCK_STREAM, 0); });
+        REQUIRE(::fcntl(listener.get(), F_SETFD, FD_CLOEXEC) == 0);   // the app must not hold it open
+        REQUIRE(::bind(listener.get(), reinterpret_cast<const sockaddr*>(&at), sizeof at) == 0);
+        REQUIRE(::listen(listener.get(), 1) == 0);
+        std::filesystem::create_symlink(target, paths.socket);
+        caliper_live::SessionFile record;
+        record.protocol = CALIPER_LIVE_PROTOCOL_VERSION;
+        record.pid = ::getpid();
+        record.proc_start_us = caliper_live::proc_start_us(record.pid);
+        record.session = "late";
+        record.script = "late.py";
+        REQUIRE_MESSAGE(caliper_live::write_session_file(paths.record, record, &why), why);
+    }
+    ~SilentScript() { std::filesystem::remove_all(folder); }
+
+    // The end of the script refuses the viewer that waits.
+    void end() { listener.close(); }
 };
 
 // A run that the app started, whose server answers the runner and then stays silent. The script ends when the test
@@ -243,6 +295,26 @@ TEST_CASE("stream attach: Cancel closes the pending socket and keeps the earlier
     CHECK(app.text.find("[ui] page live", cancel) != std::string::npos);
     CHECK(app.text.find("[live] detached:") == std::string::npos);
     CHECK(app.text.find("[live] attach failed:") == std::string::npos);
+    REQUIRE(app.stop());
+    CHECK(app.wait() == 0);
+}
+
+TEST_CASE("stream attach: a script that refuses an earlier attach does not cancel the stream that the person asked for next") {
+    hub_test::HubRunner hub;
+    hub_test::World world;
+    auto producer = hub_test::producer(world, hub, "previous", 1);
+    hub_test::sync(world, *producer);
+    SilentStream stream;
+    SilentScript script(stream.dir / "data");
+    if (!stream.start(hub.url(), {}, "press session:attach;page live;press page:home;page landing;"))
+        return;
+    script.end();
+    auto& app = stream.app;
+    REQUIRE(app.read_until("[live] attach failed: late.py"));
+    stream.attach();
+    const auto refused = app.text.find("[live] attach failed: late.py");
+    CHECK(app.text.find("its script has ended", refused) != std::string::npos);
+    CHECK(app.text.find("[live] attached: fake_train.py", refused) == std::string::npos);   // the earlier stream
     REQUIRE(app.stop());
     CHECK(app.wait() == 0);
 }

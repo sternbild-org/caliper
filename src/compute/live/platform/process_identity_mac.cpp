@@ -10,12 +10,4 @@ uint64_t proc_start_us(int32_t pid) {
     return (uint64_t)bi.pbi_start_tvsec * 1000000ull + (uint64_t)bi.pbi_start_tvusec;
 }
 
-// The Mac session record uses process identity. It cannot verify a Linux lock.
-bool supports_record_lock() { return false; }
-
-struct SessionDirectoryLock::Guard {};
-SessionDirectoryLock::SessionDirectoryLock(const std::string&, bool) {}
-SessionDirectoryLock::~SessionDirectoryLock() = default;
-SessionDirectoryLock::operator bool() const { return true; }
-
 }  // namespace caliper_live

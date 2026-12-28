@@ -26,7 +26,7 @@ void close();
 void abort();
 ```
 
-`Session` is move-only. Call `default_run()` to access the default run of the process. The earlier name `default_session()` returns the same object. Both `close()` and `abort()` end a pause, stop the pump and GPU programs, and remove local segments. A call from the pump thread detaches that thread and does not wait for it.
+`Session` is move-only. Call `default_run()` to access the default run of the process. The earlier name `default_session()` returns the same object. Both `close()` and `abort()` end a pause, stop the pump and GPU programs, and close the local session. A call from the pump thread detaches that thread and does not wait for it.
 
 Call `close()` to send queued data, BYE and the close frame in order. Call `abort()` from another thread to interrupt the wait. The destructor requests an abort with reason `shutdown` if the owner did not close the session.
 
@@ -54,20 +54,23 @@ bool Session::local_open() const;
 bool Session::local_attached() const;
 std::string Session::local_session() const;
 std::string Session::local_session_file() const;
+std::string Session::local_data_dir() const;
 ```
 
-`open_local()` opens a POSIX shared-memory live session on macOS and Linux. It throws `std::runtime_error` on other platforms. `close_local()` closes the local segments and leaves any active WebSocket transport open. Use `local_attached()` to check the local heartbeat independently of network viewers. The Linux trainer uses this check in `--mode attach`.
+`open_local()` opens a POSIX shared-memory live session on macOS and Linux. It throws `std::runtime_error` on other platforms. `close_local()` closes the local session and leaves any active WebSocket transport open. Use `local_attached()` to check the local heartbeat independently of network viewers. The Linux trainer uses this check in `--mode attach`.
 
 The fields of `LocalOptions` control the local shared-memory session.
 
 <!-- BEGIN checked interfaces fields LocalOptions -->
 | Field | Type | Default | Purpose |
 |---|---|---|---|
-| `session` | `std::string` | `empty` | Explicit session token (auto-generated `clp-<pid>-<hex>` when empty) |
+| `session` | `std::string` | `empty` | Explicit session token (auto-generated `clp-<pid>-<hex>` when empty). It has 1 to 20 characters of `A-Z`, `a-z`, `0-9`, `.`, `_` and `-`, and `open_local()` throws `std::invalid_argument` for another token. The call throws `std::runtime_error` while another producer in the same data folder has the session with this token |
 | `script` | `std::string` | `empty` | Display name stored in the control header and session file |
-| `data_dir` | `std::string` | `empty` | Root folder for live session records in `live/` (uses `CALIPER_DATA_DIR` or OS default when empty) |
-| `write_session_file` | `bool` | `true` | Write the mode `0600` discovery file under `<data_dir>/live/` |
+| `data_dir` | `std::string` | `empty` | Root folder for the session files and the socket in `live/` (uses `CALIPER_DATA_DIR` or OS default when empty) |
+| `write_session_file` | `bool` | `true` | Write the mode `0600` discovery file under `<data_dir>/live/`, which the session list shows |
 <!-- END checked interfaces fields LocalOptions -->
+
+With `write_session_file` set to `false`, the session does not appear in the session list, and a viewer attaches with its token. The lock file and the socket of the session still exist in `live/` while it is open, because the viewer connects to that socket.
 
 ## Direct Server Calls
 
