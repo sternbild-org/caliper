@@ -1,6 +1,6 @@
 # Caliper Net 3.2
 
-Caliper Net 3.2 extends [Caliper Net](wire-protocol.md) with scenes, GPU programs, interventions, resources, audio and timelines. The [control extensions](#control-extensions) include text parameters, interpretation, `session_ends`, finished runs, the control setting of a session and full occlusion. The codecs also support `u16`, split updates, [text logs, bar charts and recordings](#timelines-text-logs-bar-charts-and-recordings). The frame layout, decode order and rules of 3.1 still apply.
+Caliper Net 3.2 extends [Caliper Net](wire-protocol.md) with scenes, GPU programs, interventions, resources, audio and timelines. The [control extensions](#control-extensions) include text parameters, interpretation, `session_ends`, finished runs, the control setting of a session, the change of its capabilities and full occlusion. The codecs also support `u16`, split updates, [text logs, bar charts and recordings](#timelines-text-logs-bar-charts-and-recordings). The frame layout, decode order and rules of 3.1 still apply.
 
 !!! note "Protocol Version"
     Live senders write minor version 1. Peers select extensions by capability, and each 3.1 message keeps its meaning and encoding. The draft reserves minor version 2, kinds 6 through 9, dtype 6, capabilities and recording error codes. The message types `0x0070` through `0x0074`, `0x0078` through `0x007B` and `0x0080` through `0x0082` also remain provisional.
@@ -435,7 +435,7 @@ Caliper C++ `Session` provides `enable_programs()` and `enable_interventions()`.
 | `interventions` | The CONTROLS key `interventions` and the CONTROL op `intervene` ([Run control messages](run-control-messages.md#interventions)) |
 <!-- END checked wire_protocol program-capabilities -->
 
-Caliper Py announces both only beside `controls`, while hosted inference loads or while `caliper.watch(model)` is active with or without an optimizer. A peer that connected before that call does not get them. A viewer sends PROGRAM only to a server that announced `programs`, and through a hub only to a session whose producer announced it. A PROGRAM needs the same permission as CONTROL: a server that does not allow control answers it with ERROR `forbidden`.
+Caliper Py announces both only beside `controls`, while hosted inference loads or while `caliper.watch(model)` is active with or without an optimizer. A peer with an open connection learns the start and the end from the [session list](connection-messages.md#capability-change). After the last watch ends, the script takes no programs until the next watch starts. A viewer sends PROGRAM only to a server that announced `programs`, and through a hub only to a session whose producer announced it. A PROGRAM needs the same permission as CONTROL: a server that does not allow control answers it with ERROR `forbidden`.
 
 The wire protocol says that no message carries code. PROGRAM is the one exception. Its WGSL runs only on the GPU, after the sandbox checks of the script, with each tensor bound read-only, and never on the CPU.
 
@@ -487,7 +487,7 @@ A server refuses a PROGRAM with a non-fatal ERROR that names it in `in_reply_to`
 <!-- by hand: No declaration maps PROGRAM refusals to the producer and hub conditions. -->
 | Code | Cause |
 |---|---|
-| `unsupported` | The viewer or the producer did not announce `programs`, or the session has ended |
+| `unsupported` | The viewer did not announce `programs`, the last list of the producer does not have it, or the session has ended |
 | `forbidden` | The server does not allow control, or the token may only watch |
 | `not_attached` | The viewer of a hub is not attached to a session |
 | `bad_request` | The message breaks this page, or `sha256` is not the hash of the source |
@@ -495,7 +495,7 @@ A server refuses a PROGRAM with a non-fatal ERROR that names it in `in_reply_to`
 
 The status list has no item for a program that the script refuses with `limit`. The app shows this program with the code `program.over_limits` when the last list names 16 programs that the page wants, and it sends the program again after it removes one. In each other case, `limit` can come from a busy hub, and the app sends the message again. A new program goes out at most three times in this way, and then its status shows the text of the error. An app sends its removals before its new programs. A removed program keeps its place in the script until its output is clear, and the answer to a new program that needs this place comes after that.
 
-A hub maps the `request_id` of a PROGRAM as it maps the one of a CONTROL, and keeps the latest PROGRAM_STATE without `request_id` for a viewer that attaches later. The script removes every program when no viewer with `programs` stayed connected for 5 seconds, and the app sends each program again after it attaches.
+A hub maps the `request_id` of a PROGRAM as it maps the one of a CONTROL, and keeps the latest PROGRAM_STATE without `request_id` for a viewer that attaches later. It drops this message when the programs of the session end. The script removes every program when no viewer with `programs` stayed connected for 5 seconds, and the app sends each program again after it attaches.
 
 Caliper Py uses the same interval for [interventions](run-control-messages.md#interventions). For interventions, the script checks for a connection that can control the run.
 
@@ -642,6 +642,7 @@ The C++, Python and TypeScript codecs support `interpret` requests and replies. 
 - **`session_ends` (`CALIPER_NET_CAP_SESSION_ENDS`)** adds the `end` field and the state `lost` to the run list. A hub sends both only to a viewer that announces the capability.
 - **`finished_runs` (`CALIPER_NET_CAP_FINISHED_RUNS`):** Adds run state `finished` to CONTROLS. A producer or hub sends `paused` to a peer without this capability. The wire minor version does not change.
 - **`session_control` (`CALIPER_NET_CAP_SESSION_CONTROL`):** Adds the key `control` to CONTROLS, which states the [control setting of the session](run-control-messages.md#control-permissions). A producer or hub sends no such key to a peer without this capability. The wire minor version does not change.
+- **`session_capabilities` (`CALIPER_NET_CAP_SESSION_CAPABILITIES`):** Only a hub announces it, in its WELCOME. The hub then takes the message `sessions` from a producer when the programs of its session [start or end](connection-messages.md#capability-change). A producer does not send it to a hub without this capability, because an earlier hub closes the connection. The capabilities of the session then stay as HELLO stated them. The wire minor version does not change.
 - **`eval_full_occlude` (`CALIPER_NET_CAP_EVAL_FULL_OCCLUDE`):** Adds occlusion to an instrument-owned full `run.eval` reply. The viewer and producer both announce this capability with `controls` and `interpretation`. The producer must have a sender and active model service that support the request.
 
 A direct producer includes the capability in WELCOME and SESSIONS when the viewer announces it in HELLO with both prerequisites.
