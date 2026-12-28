@@ -41,7 +41,7 @@ set(CALIPER_VIEW_SOURCES
     ${_runtime_dir}/live/live_points_payload.cpp
     ${_runtime_dir}/live/live_points_panel.cpp
     ${_runtime_dir}/live/live_panel_store.cpp
-    ${_runtime_dir}/live/live_views.cpp
+    ${_runtime_dir}/live/live_panel_grid.cpp
     ${_runtime_dir}/live/live_views_draw.cpp
     ${_runtime_dir}/live/live_views_scene.cpp
     ${_runtime_dir}/live/scene_overlays.cpp)
