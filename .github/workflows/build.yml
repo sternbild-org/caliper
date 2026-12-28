@@ -988,6 +988,14 @@ jobs:
           subprocess.check_call([sys.executable, "-m", "pip", "install", *requirements])
           PY
       - *python-options
+      - &linux-wheel-modules
+        name: Linux Wheel Modules
+        run: |
+          python3 - <<'PY' >> "$GITHUB_ENV"
+          from tools.package.package_linux import linux_wheel_modules
+
+          print("LINUX_WHEEL_MODULES=" + " ".join(sorted(linux_wheel_modules())))
+          PY
       - name: Protocol, Compute and SDK Tests
         run: |
           # Hosted runners have no GPU. The torch-free preset builds WGSL
@@ -999,10 +1007,9 @@ jobs:
           # Import the extension files directly to detect unresolved symbols
           # without the optional training packages.
           PYTHONPATH="$SENDER_BUILD_DIR/sdk/python" python - <<'PY'
-          import importlib
-          from tools.package.package_linux import linux_wheel_modules
+          import importlib, os
 
-          for module in sorted(linux_wheel_modules()):
+          for module in os.environ["LINUX_WHEEL_MODULES"].split():
               importlib.import_module(module)
           PY
 
@@ -1031,6 +1038,7 @@ jobs:
           echo "$RUNNER_TEMP/cli-tools/bin" >> "$GITHUB_PATH"
       - *acceptance-python
       - *python-options
+      - *linux-wheel-modules
       # The linux prefix also matches linux-asan and linux-tsan. Their
       # instrumented objects cannot serve the release build.
       - id: sccache
@@ -1050,12 +1058,13 @@ jobs:
       - name: Build
         id: build
         env: *offline
-        run: >-
-          cmake --build "$BUILD_DIR" --target caliper caliper_cli_tests caliper_stores_tests
-          caliper_platform_tests caliper_machine_budget_tests caliper_system_tests caliper_gfx_cuda_tests
-          caliper_builder_subprocess_tests caliper_cpp_wire_tests caliper_cpp_controls_tests
-          caliper_builder_agent_secret_service_tests caliper_thread_stacks_tests caliper_wgsl_tests
-          caliper_no_image_tests _live _netio _producer
+        run: |
+          read -r -a modules <<< "$LINUX_WHEEL_MODULES"
+          cmake --build "$BUILD_DIR" --target caliper caliper_cli_tests caliper_stores_tests \
+            caliper_platform_tests caliper_machine_budget_tests caliper_system_tests caliper_gfx_cuda_tests \
+            caliper_builder_subprocess_tests caliper_cpp_wire_tests caliper_cpp_controls_tests \
+            caliper_builder_agent_secret_service_tests caliper_thread_stacks_tests caliper_wgsl_tests \
+            caliper_no_image_tests "${modules[@]}"
       # Save after compilation because later test failures leave valid objects.
       - uses: ./.github/actions/save-compiler-cache
         with:
@@ -1091,7 +1100,12 @@ jobs:
       - name: Install the Python modules
         run: |
           cmake --install "$BUILD_DIR/sdk/python" --component python --prefix "$GITHUB_WORKSPACE/sdk/python"
-          PYTHONPATH=sdk/python "$ACCEPTANCE_PYTHON" -c "import caliper._live, caliper._netio, caliper._producer"
+          PYTHONPATH=sdk/python "$ACCEPTANCE_PYTHON" - <<'PY'
+          import importlib, os
+
+          for module in os.environ["LINUX_WHEEL_MODULES"].split():
+              importlib.import_module(f"caliper.{module}")
+          PY
       # The asset tests run npm in a fixture.
       - *browser-node
       - name: Python tests of Caliper Py
