@@ -25,6 +25,7 @@ from .._codes_gen import (
 )
 from .._interpret_protocol import Refused
 from .._machine_budget import CleanStop
+from ._graph import feature_node
 from ._labels import pack_labels
 
 _MISSING_RESOURCE_CODES = {
@@ -161,7 +162,7 @@ class InterpretationService:
             return params["layer"], params["feature"]
         if self.graph is None:
             raise Refused(INTERPRET_MISSING_TRACE, "No completed trace is available.")
-        record = self.graph.feature_node(params["node"])
+        record = feature_node(self.graph.nodes, params["node"])
         return record["layer"], record["feature"]
 
     def _baseline(self):
