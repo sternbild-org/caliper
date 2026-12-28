@@ -118,7 +118,7 @@ jobs:
       # The checks use the release binaries. Each check runs after this build, also when an earlier check fails.
       - &release-build
         id: build
-        run: cmake --build --preset release --parallel
+        run: cmake --build --preset release
       # Every binary must say macOS 14.0 as its minimum (cmake/CaliperMacOSTarget.cmake).
       - if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         run: >-
