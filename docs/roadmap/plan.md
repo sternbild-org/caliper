@@ -921,6 +921,31 @@ Source Fault Text stays in `test_blueprint_page_layout.cpp` because the two file
 
 The four groups of `ui_panel_publication` stay in `test_ui_limits_recovery.cpp` until the row Panel Publication of the component table above is done.
 
+**`src/runtime/interface_engine/tests/test_ui_private_context.cpp`**
+
+<!-- by hand: Each group follows the subject that its cases prove. -->
+| Case Group | Component | Test File | Step |
+|---|---|---|---|
+| Popup Ownership | `ui_input` | `test_ui_input.cpp` | Follow |
+| Pointer Routing | `ui_input` | `test_ui_input.cpp` | Follow |
+| Wheel Routing | `ui_input` | `test_ui_input.cpp` | Follow |
+| Keyboard Navigation | `ui_input` | `test_ui_input.cpp` | Follow |
+| Input of a Held Frame | `ui_input` | `test_ui_input.cpp` | Follow |
+| Capture Release | `ui_input` | `test_ui_input.cpp` | Follow |
+| Draw List Replay | `ui_replay` | `test_ui_replay.cpp` | Follow |
+| Snapshot Filter | `ui_snapshot_filter` | `test_ui_snapshot_filter.cpp` | Follow |
+| Scene Requests | `ui_service` | `test_ui_service.cpp` | Follow |
+| Late Collection | Interface Engine | `test_ui_display_frame_budget.cpp` | Center |
+| Private Frame Recovery | Interface Engine | `test_ui_private_context.cpp` | Center |
+| Cold Contexts | Interface Engine | `test_ui_private_context.cpp` | Center |
+| Body Retention | `ui_panel_publication` | `test_ui_panel_publication.cpp` | Follow |
+| Source Step Publication | `ui_panel_publication` | `test_ui_panel_publication.cpp` | Follow |
+| Live Output Conflicts | `ui_panel_publication` | `test_ui_panel_publication.cpp` | Follow |
+| Scan Publication | `ui_panel_publication` | `test_ui_panel_publication.cpp` | Follow |
+| Worker Controls | `ui_panel_host` | `test_ui_panel_host.cpp` | Follow |
+
+The groups of `ui_panel_publication` and `ui_panel_host` stay in `test_ui_private_context.cpp` until the rows Panel Publication and Panel Host of the component table above are done.
+
 ##### Reads That Follow an Item
 
 A read describes one state of a file. Thus the full read of each input comes after the item in its row, and its result then becomes a component table. The file `blueprint_runtime.cpp` had a full read, but the read repeats because Frame Snapshot changes the file.

@@ -287,6 +287,9 @@ add_executable(caliper_ui_tests
     ../src/runtime/interface_engine/tests/test_ui_anim.cpp
     ../src/runtime/interface_engine/tests/test_ui_area.cpp
     ../src/runtime/interface_engine/tests/test_ui_private_context.cpp
+    ../src/runtime/interface_engine/tests/test_ui_snapshot_filter.cpp
+    ../src/runtime/interface_engine/tests/test_ui_input.cpp
+    ../src/runtime/interface_engine/tests/test_ui_service.cpp
     ../src/runtime/interface_engine/tests/test_ui_source_views.cpp
     ../src/runtime/interface_engine/tests/test_ui_unified_draw.cpp
     ../src/runtime/interface_engine/tests/test_ui_gestures.cpp

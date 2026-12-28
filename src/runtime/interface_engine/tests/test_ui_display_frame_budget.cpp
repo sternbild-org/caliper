@@ -1,5 +1,6 @@
 #include <doctest/doctest.h>
 
+#include "../../../../tests/support/interface_engine/panel_surface.h"
 #include "../../../../tests/support/interface_engine/test_clock.h"
 #include "runtime/interface_engine/ui_imgui.h"
 #include "runtime/interface_engine/ui_input.h"
@@ -17,6 +18,10 @@
 #include <string_view>
 #include <thread>
 #include <vector>
+
+using caliper_ui::test::draw_live_until;
+using caliper_ui::test::drew_color;
+using caliper_ui::test::PanelSurface;
 
 namespace {
 
@@ -68,14 +73,6 @@ struct BudgetSurface {
         }
     }
 };
-
-// Draws until `ready` holds. A wait that does not end gets the long test notice.
-template <class Draw, class Ready>
-auto draw_until(const Draw& draw, const Ready& ready) {
-    auto out = draw();
-    while (!ready(out)) out = draw();
-    return out;
-}
 
 bool read_state_int(const caliper_ui::UiPanelDrawOutput& out, std::string_view id, int* value) {
     for (const auto& write : out.state_writes) {
@@ -224,7 +221,7 @@ TEST_CASE("ui_piece: shared display-frame budget caps multi-panel waits determin
     };
 
     // Warm up until all four workers have published frame 1 and returned to Idle.
-    draw_until([&] {
+    draw_live_until([&] {
         draw_all(1000.0);
         for (int i = 0; i < 4; ++i)
             if (hosts[i]->frames_drawn() < 1 || !is_live_idle(*hosts[i])) return false;
@@ -256,7 +253,7 @@ TEST_CASE("ui_piece: shared display-frame budget caps multi-panel waits determin
     // Subsequent display frames carry fresh 16 ms budgets and finish panels 1..3 cleanly.
     std::array<int, 4> echoes = {-1, -1, -1, -1};
     read_state_int(frame1[0], "echo", &echoes[0]);
-    draw_until([&] {
+    draw_live_until([&] {
         const auto outs = draw_all(16.0);
         for (int i = 1; i < 4; ++i) {
             if (outs[i].published && echoes[i] < 0) read_state_int(outs[i], "echo", &echoes[i]);
@@ -308,7 +305,7 @@ TEST_CASE("ui_piece: automatic per-frame display budget caps direct live panels 
         return outs;
     };
 
-    draw_until([&] {
+    draw_live_until([&] {
         draw_all_direct();
         for (int i = 0; i < 4; ++i)
             if (hosts[i]->frames_drawn() < 1 || !is_live_idle(*hosts[i])) return false;
@@ -333,7 +330,7 @@ TEST_CASE("ui_piece: automatic per-frame display budget caps direct live panels 
     }
 
     std::array<int, 4> echoes = {-1, -1, -1, -1};
-    draw_until([&] {
+    draw_live_until([&] {
         const auto outs = draw_all_direct();
         for (int i = 0; i < 4; ++i) {
             if (outs[i].published && echoes[i] < 0) read_state_int(outs[i], "echo", &echoes[i]);
@@ -402,7 +399,7 @@ end }
 
     // Warm up all four panels to frame 2 so observe() has run, font glyphs are uploaded,
     // and all workers are Idle.
-    draw_until([&] {
+    draw_live_until([&] {
         draw_kicked(1000.0);
         for (int i = 0; i < 4; ++i)
             if (hosts[i]->frames_drawn() < 2 || !is_live_idle(*hosts[i])) return false;
@@ -447,7 +444,7 @@ end }
     slow_scene.on_begin = nullptr;
     slow_scene.step_ms = 0;
     int slow_echo = -1;
-    draw_until([&] {
+    draw_live_until([&] {
         const auto next = draw_kicked(16.0);
         if (next[0].published) read_state_int(next[0], "echo", &slow_echo);
         return slow_echo >= 0;
@@ -485,7 +482,7 @@ TEST_CASE("ui_piece: mid-draw budget expiry across multiple renderer requests co
         return out;
     };
 
-    draw_until([&] { return draw_one(1000.0); },
+    draw_live_until([&] { return draw_one(1000.0); },
                [&](const auto& out) { return out.published && is_live_idle(host); });
 
     scene.reset_counts();
@@ -512,7 +509,7 @@ TEST_CASE("ui_piece: mid-draw budget expiry across multiple renderer requests co
     CHECK(scene.aborts == 0);
 
     // Remaining frames serve Requests 4 and 5 (one per frame) and publish cleanly with masks committed.
-    const auto published = draw_until([&] { return draw_one(16.0); }, [](const auto& out) { return out.published; });
+    const auto published = draw_live_until([&] { return draw_one(16.0); }, [](const auto& out) { return out.published; });
     CHECK(scene.requests == 5);
     CHECK(scene.log == std::vector<std::string>{"begin", "lines1", "points", "lines2", "finish"});
     CHECK(scene.aborts == 0);
@@ -560,7 +557,7 @@ end }
         return out;
     };
 
-    const auto first = draw_until([&] { return draw_at({2, 2}, false); },
+    const auto first = draw_live_until([&] { return draw_at({2, 2}, false); },
                                   [&](const auto& out) { return out.published && is_live_idle(host); });
     ImVec2 button_center{50.0f, 30.0f};
     bool found_button = false;
@@ -577,7 +574,7 @@ end }
     REQUIRE(read_state_int(first, "draws", &initial_draws));
 
     // Press the button and publish that frame cleanly.
-    const auto pressed = draw_until([&] { return draw_at(button_center, true); },
+    const auto pressed = draw_live_until([&] { return draw_at(button_center, true); },
                                     [&](const auto& out) { return out.published && is_live_idle(host); });
     int press_draws = 0;
     REQUIRE(read_state_int(pressed, "draws", &press_draws));
@@ -591,7 +588,7 @@ end }
 
     // Collect the follow-up draw started by submit(false) without mutating read state mid-scan:
     // draws is now press_draws + 2, so the scan completes and the single click registers once.
-    const auto after_refusal = draw_until([&] { return draw_at(button_center, false); },
+    const auto after_refusal = draw_live_until([&] { return draw_at(button_center, false); },
                                           [&](const auto& out) { return out.published && is_live_idle(host); });
     int clicks = -1;
     REQUIRE(read_state_int(after_refusal, "clicks", &clicks));
@@ -599,9 +596,9 @@ end }
     input.states["refuse_on_draw"] = 0;
 
     // A subsequent press + release must still be delivered without dropped events.
-    draw_until([&] { return draw_at(button_center, true); },
+    draw_live_until([&] { return draw_at(button_center, true); },
                [&](const auto& out) { return out.published && is_live_idle(host); });
-    const auto second_click = draw_until([&] { return draw_at(button_center, false); },
+    const auto second_click = draw_live_until([&] { return draw_at(button_center, false); },
                                          [&](const auto& out) { return out.published && is_live_idle(host); });
     REQUIRE(read_state_int(second_click, "clicks", &clicks));
     CHECK(clicks == 2);
@@ -683,7 +680,7 @@ end }
     };
 
     const ImVec2 scroll_pos{80.0f, 60.0f};
-    const auto warmed = draw_until([&] {
+    const auto warmed = draw_live_until([&] {
         surface.begin(scroll_pos, false);
         ++input.frame;
         auto out = host.draw(rect.Min, rect.Max, input, {});
@@ -778,7 +775,7 @@ end }
         return out;
     };
 
-    draw_until([&] { return draw_frame(true); },
+    draw_live_until([&] { return draw_frame(true); },
                [&](const auto& out) { return out.published && out.frames >= 2 && is_live_idle(host); });
     draw_frame();
     REQUIRE(ImGui::GetCurrentContext()->NavId == before_id);
@@ -871,7 +868,7 @@ TEST_CASE("ui_piece: hidden-tab return and rect move defer kick_live on transiti
         REQUIRE_MESSAGE(out.error.ok(), out.error.message);
     }
 
-    draw_until([&] {
+    draw_live_until([&] {
         surface.begin();
         ++input.frame;
         auto out = host.draw(rect_a.Min, rect_a.Max, input, {});
@@ -992,7 +989,7 @@ TEST_CASE("ui_piece: per-context wait hook resets across context recreation, com
         // Warm up both workers so both are Idle before the Frame 1 ABA cycles.
         {
             BudgetSurface warmup;
-            draw_until([&] {
+            draw_live_until([&] {
                 warmup.begin();
                 ++panel_in.frame;
                 ++burner_in.frame;
@@ -1040,7 +1037,7 @@ TEST_CASE("ui_piece: per-context wait hook resets across context recreation, com
                 CHECK(panel_scene.requests == 3);
                 // Drain burner cleanly before the next cycle.
                 burner_scene.step_ms = 0;
-                draw_until([&] {
+                draw_live_until([&] {
                     fresh_ctx.begin();
                     ++burner_in.frame;
                     auto r = burner.draw({320, 10}, {610, 220}, burner_in, {});
@@ -1072,7 +1069,7 @@ TEST_CASE("ui_piece: per-context wait hook resets across context recreation, com
             inputs[i].panel_id = id;
             inputs[i].states = {{"turn", 0}};
         }
-        draw_until([&] {
+        draw_live_until([&] {
             surface.begin();
             for (int i = 0; i < 2; ++i) {
                 ++inputs[i].frame;
@@ -1128,7 +1125,7 @@ TEST_CASE("ui_piece: per-context wait hook resets across context recreation, com
         sib_in.panel_id = "zero_poll_sib";
         sib_in.states = {{"turn", 0}};
 
-        draw_until([&] {
+        draw_live_until([&] {
             surface.begin();
             ++slow_in.frame;
             ++sib_in.frame;
@@ -1242,7 +1239,7 @@ TEST_CASE("ui_piece: collapsed host window skips kick_live with zero leaked GPU 
     };
 
     // Warm up while expanded.
-    draw_until([&] { return draw_in_collapsible(false, false); },
+    draw_live_until([&] { return draw_in_collapsible(false, false); },
                [&](const auto& out) { return out.published && out.frames >= 2 && is_live_idle(host); });
 
     // Expanded steady frame kicks normally with balanced masks.
@@ -1333,7 +1330,7 @@ end }
         return std::pair{out0, out1};
     };
 
-    const auto warmed = draw_until([&] { return draw_pair({4, 4}, false); }, [&](const auto& pair) {
+    const auto warmed = draw_live_until([&] { return draw_pair({4, 4}, false); }, [&](const auto& pair) {
         return pair.first.published && pair.first.frames >= 2 && is_live_idle(p0) &&
                pair.second.published && pair.second.frames >= 2 && is_live_idle(p1);
     });
@@ -1462,7 +1459,7 @@ end }
     const ImRect rect1({280, 20}, {560, 200});
     const ImVec2 outside{5.0f, 5.0f};
 
-    const auto warmed = draw_until([&] {
+    const auto warmed = draw_live_until([&] {
         surface.begin(outside, false);
         ++in0.frame;
         ++in1.frame;
@@ -1655,7 +1652,7 @@ end }
         return std::pair{out0, out1};
     };
 
-    const auto warmed = draw_until([&] { return draw_pair(outside, false); }, [&](const auto& pair) {
+    const auto warmed = draw_live_until([&] { return draw_pair(outside, false); }, [&](const auto& pair) {
         return pair.first.published && pair.first.frames >= 2 && is_live_idle(p0) &&
                pair.second.published && pair.second.frames >= 2 && is_live_idle(p1);
     });
@@ -1820,4 +1817,42 @@ end }
         surface.end();
         REQUIRE_MESSAGE(out0.error.ok(), out0.error.message);
     }
+}
+
+TEST_CASE("ui_piece: late collection preserves live frame quality") {
+    using namespace caliper_ui;
+    // CTest fixes the worker clock. Only the display clock advances after completion.
+    ScopedUiClock display_clock;
+    PanelSurface surface;
+    UiPanelHost host{UiPanelHost::Mode::Live};
+    // A budget below one tick of the wait clock keeps the collection late:
+    // the display does not wait for the draw inside its frame.
+    UiFrameLimits limits;
+    limits.quality_frame_ms = 1e-7;
+    host.set_piece("quality", "quality", R"luau(
+return { draw = function(_ctx: UiContext) ui.text("Simple frame") end }
+)luau", limits);
+    UiFrameInput input;
+    UiLookColors look;
+    look.plate = 0xFF12AB34u;
+    const auto draw = [&] {
+        surface.begin({3, 3}, false);
+        ++input.frame;
+        auto out = host.draw({12, 12}, {300, 250}, input, look);
+        surface.end();
+        REQUIRE_MESSAGE(out.error.ok(), out.error.message);
+        return out;
+    };
+    const auto check_frame = [&] {
+        const auto out = draw_live_until(draw, [](const auto& frame) { return frame.published; });
+        CHECK(out.frame_ms == 0.0);
+        CHECK_FALSE(out.slow_frame);
+        CHECK_FALSE(drew_color(look.plate));
+    };
+    check_frame();
+    REQUIRE_FALSE(draw().published);
+    draw_live_until([&] { return host.busy(); }, [](bool busy) { return !busy; });
+    const auto budget = std::chrono::duration<double, std::milli>(limits.quality_frame_ms);
+    display_clock.time += std::chrono::duration_cast<UiClock::Clock::duration>(budget) + UiClock::Clock::duration{1};
+    check_frame();
 }
