@@ -1869,7 +1869,7 @@ void AppSession::start(Options options, Hooks hooks) {
     impl_->detach = std::move(hooks.detach);
     impl_->stop_instrument = std::move(hooks.stop_instrument);
     if (!impl_->opt.chosen && impl_->opt.script.empty()) return;
-    const std::string why = "the builder is not in this build";
+    const std::string why = kNoBuilder;
     std::ostream& o = hooks.err ? *hooks.err : std::cerr;
     o << "[session] workspace not opened: " << impl_->opt.workspace << ": " << why << std::endl;
     if (hooks.log) hooks.log("workspace not opened", shown_path(impl_->opt.workspace), why);
@@ -1895,7 +1895,7 @@ caliper_builder::Session* AppSession::wait_open(std::chrono::milliseconds) { ret
 caliper_builder::Session* AppSession::session() { return nullptr; }
 bool AppSession::opening() const { return false; }
 bool AppSession::restored_document() const { return false; }
-std::string AppSession::open_error() const { return "the builder is not in this build"; }
+std::string AppSession::open_error() const { return kNoBuilder; }
 const std::string& AppSession::workspace() const { return impl_->opt.workspace; }
 bool AppSession::has_command_jobs() const { return false; }
 bool AppSession::script_running() const { return false; }

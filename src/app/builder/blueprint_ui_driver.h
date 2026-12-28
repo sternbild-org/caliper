@@ -622,7 +622,7 @@ public:
                          "open|note|state|done";
             }
 #else
-            error_ = "settings: the builder is not in this build";
+            error_ = std::string("settings: ") + kNoBuilder;
 #endif
             return;
         }
@@ -677,7 +677,7 @@ public:
                          "remove feature <id>, or dismiss";
             }
 #else
-            error_ = "setup: the builder is not in this build";
+            error_ = std::string("setup: ") + kNoBuilder;
 #endif
             return;
         }
@@ -727,7 +727,7 @@ public:
                 error_ = "demo takes until done, request <id>, accept, cancel, or install|update|remove <id>";
             }
 #else
-            error_ = "demo: the builder is not in this build";
+            error_ = std::string("demo: ") + kNoBuilder;
 #endif
             return;
         }
@@ -1151,7 +1151,7 @@ public:
                 next("the builder's focus is " + arg);
             }
 #else
-            error_ = s.verb + ": the builder is not in this build";
+            error_ = s.verb + ": " + kNoBuilder;
 #endif
             return;
         }
