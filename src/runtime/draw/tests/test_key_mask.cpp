@@ -3,7 +3,7 @@
 #include "compute/gfx/gfx.h"
 #include "compute/gfx/recording_backend.h"
 #include "runtime/draw/key_mask.h"
-#include "runtime/draw/pick_mask.h"
+#include "runtime/interface_engine/pick_mask.h"
 
 #include <doctest/doctest.h>
 
