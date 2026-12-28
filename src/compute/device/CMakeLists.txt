@@ -6,6 +6,13 @@ target_include_directories(${device_target} PUBLIC "${device_root}/src" "${devic
 # Native Python extensions also link this archive.
 set_target_properties(${device_target} PROPERTIES POSITION_INDEPENDENT_CODE ON)
 
+# Windows provides the NT handle API.
+if(WIN32)
+    target_sources(${device_target} PRIVATE platform/handle_win.cpp)
+    set_source_files_properties(platform/handle_win.cpp PROPERTIES
+        COMPILE_DEFINITIONS "WIN32_LEAN_AND_MEAN;NOMINMAX")
+endif()
+
 function(caliper_device_folder folder kind)
     # Public bindings describe all kinds, even those without an implementation.
     if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/${folder}/CMakeLists.txt")

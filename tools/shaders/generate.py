@@ -35,7 +35,11 @@ import subprocess
 import sys
 import tempfile
 from pathlib import Path
-from shader_platform import host
+
+if __package__:
+    from .shader_platform import host
+else:
+    from shader_platform import host
 
 REPO = Path(__file__).resolve().parents[2]
 DRIVER = REPO / "tools" / "shaders" / "naga-driver"
@@ -294,7 +298,7 @@ def table_header(backend: str, programs: list[dict], version: str) -> str:
            "#pragma once\n", '#include "gpu/shaders/generated/programs.h"']
     for p in programs:
         hw = p["hand_written"].get(kind)
-        out.append(f'#include "{hw}"' if hw else f'#include "gpu/shaders/generated/{p["name"]}_{kind_file(kind)}.h"')
+        out.append(f'#include "{hw}"' if hw else f'#include "gpu/shaders/generated/{header_name(p["name"], kind)}"')
     out.append(f"\nnamespace {NAMESPACE} {{\n")
     name = {"metal": "kMetalPrograms", "vulkan": "kVulkanPrograms", "webgpu": "kWebgpuPrograms"}[backend]
     out.append(f"inline constexpr ProgramDesc {name}[kProgramCount] = {{")
@@ -312,8 +316,9 @@ def table_header(backend: str, programs: list[dict], version: str) -> str:
     return "\n".join(out)
 
 
-def kind_file(kind: str) -> str:
-    return {"wgsl": "wgsl", "msl": "msl", "spirv": "spv"}[kind]
+def header_name(program: str, kind: str) -> str:
+    suffix = {"wgsl": "wgsl", "msl": "msl", "spirv": "spv"}[kind]
+    return f"{program}_{suffix}.h"
 
 
 # ---- the run -------------------------------------------------------------------------------
@@ -394,13 +399,13 @@ def generate(driver: Path, out_dir: Path, work: Path) -> dict[str, bytes]:
         descs[p["name"]] = d
         c = p["name"]
         if "wgsl" in p["outputs"]:
-            files[f"{c}_wgsl.h"] = source_header(p, version, "wgsl", wgsl).encode()
+            files[header_name(c, "wgsl")] = source_header(p, version, "wgsl", wgsl).encode()
         if "msl" in p["outputs"]:
-            files[f"{c}_msl.h"] = source_header(p, version, "msl", (work / f"{c}.metal").read_text()).encode()
+            files[header_name(c, "msl")] = source_header(p, version, "msl", (work / f"{c}.metal").read_text()).encode()
         if "spirv" in p["outputs"]:
             raw = (work / f"{c}.spv").read_bytes()
             words = [int.from_bytes(raw[i:i + 4], "little") for i in range(0, len(raw), 4)]
-            files[f"{c}_spv.h"] = source_header(p, version, "spirv", words).encode()
+            files[header_name(c, "spirv")] = source_header(p, version, "spirv", words).encode()
 
     structs: dict[str, str] = {}
     order: list[str] = []

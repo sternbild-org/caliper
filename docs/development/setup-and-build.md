@@ -224,6 +224,18 @@ PYTHONPATH=cmake-build-notorch/py .venv/bin/python -c "import caliper.examples.m
 
 When you need `_producer` beside a full `release` build, configure a second persistent folder (`cmake-build-python`). Pass `-DCALIPER_WITH_TORCH=OFF`, `-DCALIPER_BUILD_PYTHON=ON`, and `-DCALIPER_WGSL_LIBRARY="$PWD/cmake-build-release/caliper-wgsl/source/lib/libcaliper_wgsl.a"`. That separate directory leaves `cmake-build-release` untouched, avoids a second Cargo build of `caliper_wgsl`, and preserves DuckDB objects across builds. Copy `_producer`, `_native`, and `_live` into `sdk/python/caliper/` beside `_netio` to test with `PYTHONPATH=sdk/python`. See [Caliper Py Reference](../python/caliper-lib-api.md) and [Testing](testing.md) for Python test commands.
 
+## Linux Arm64 Wheel
+
+Use a clean checkout with its submodules on Linux arm64. Install Docker, Python, CMake, Ninja and the [Emscripten toolchain](#webassembly-views). Run this command from the repository root.
+
+```sh
+tools/package/linux-wheel.sh dist
+```
+
+The script builds the WebAssembly views, then builds Caliper Py in a manylinux container. A separate Python container receives only the wheel. It installs Caliper Py and imports `caliper._netio`, `caliper._live` and `caliper._producer` without PyTorch. Then it installs the `examples` extra from the PyTorch CPU index and runs one MNIST step with `--mode none`.
+
+After the check passes, the script puts the wheel in `dist/`. The check needs no CUDA toolkit. For CUDA training, see [Linux Training Build](#linux-training-build).
+
 ## Linux Training Build
 
 On the NVIDIA DGX Spark, use the CUDA toolkit and driver that ship with DGX OS. The training build uses CMake 3.25 or later and Ninja. On Linux, CMake uses an archive rescan group for DuckDB when the linker supports it. On Ubuntu 24.04, install the build packages, including the X11, Wayland, and OpenGL headers that the GLFW configuration uses.
@@ -340,6 +352,8 @@ python3 tools/package/fetch_wasm.py
 ```
 
 `tools/package/build_wasm.py` requires the exact Emscripten version in `web/wasm/emscripten-version.txt` (`6.0.13`) unless you pass `--any-version`. It supports `--config Debug`, `--build-dir <dir>`, `--out <dir>`, and `--no-copy`. `tools/package/fetch_wasm.py` uses only the Python standard library. It downloads the `caliper-views` CI artifact for the current commit when `GITHUB_TOKEN` or `GH_TOKEN` is set. Otherwise, it falls back to `caliper-views.zip` from a release (`--release [TAG]`, `--commit <sha>`). Without these files, the custom elements draw with Canvas 2D TypeScript views, while CI wheel builds fail (`sdk/python/check_web_views.cmake`).
+
+The Release build runs the Closure Compiler of the SDK over the JavaScript glue. On Linux arm64 this compiler runs on Java and needs Java 21 or later. The `emscripten` action of the repository installs it on a hosted Linux arm64 runner.
 
 ### WGSL Shader Generation
 

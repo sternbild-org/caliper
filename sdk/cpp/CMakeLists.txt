@@ -55,7 +55,11 @@ target_include_directories(caliper_cpp
         ${CMAKE_SOURCE_DIR}/sdk/instrument/include
 )
 
-target_compile_features(caliper_cpp PUBLIC cxx_std_17)
+# The public headers use std::optional. The parent configures CaliperConfig.cmake
+# with the same minimum for the installed Caliper::Embed target.
+set(CALIPER_CPP_STANDARD 17)
+set(CALIPER_CPP_STANDARD ${CALIPER_CPP_STANDARD} PARENT_SCOPE)
+target_compile_features(caliper_cpp PUBLIC cxx_std_${CALIPER_CPP_STANDARD})
 target_compile_definitions(caliper_cpp PRIVATE CALIPER_CPP_EXPORTS)
 if(TARGET caliper_live_posix)
     # Reuse the PIC client and reader without exporting their C API from the sender.
@@ -90,7 +94,7 @@ endif()
 set_target_properties(caliper_cpp PROPERTIES
     OUTPUT_NAME caliper_cpp
     EXPORT_NAME Caliper
-    CXX_STANDARD 17
+    CXX_STANDARD ${CALIPER_CPP_STANDARD}
     CXX_STANDARD_REQUIRED ON
     CXX_VISIBILITY_PRESET hidden
     VISIBILITY_INLINES_HIDDEN ON
@@ -122,7 +126,7 @@ if(TARGET caliper_embed)
         caliper_embed
         Caliper::Caliper
     )
-    target_compile_features(caliper_cpp_embed INTERFACE cxx_std_17)
+    target_compile_features(caliper_cpp_embed INTERFACE cxx_std_${CALIPER_CPP_STANDARD})
 endif()
 
 # When configured standalone or after src/compute/producer is already available,
