@@ -141,6 +141,75 @@ struct Outgoing {
     Json body;                 // Event: detail; ViewRequest: the data view
 };
 
+// The source mutex guards the selections and axes across both threads.
+// The network thread decodes the messages before it takes the mutex.
+class NetSelectionState {
+public:
+    static LinkedSelection decode(const caliper_net::wire::Selection& s);
+    static std::vector<ItemAxis> axes_for(const caliper_net::wire::Views& v);
+
+    void publish(LinkedSelection selection);
+    void publish_axes(std::vector<ItemAxis> axes);
+    void clear();
+    uint64_t copy_to(std::vector<LinkedSelection>* out) const;
+    std::vector<ItemAxis> item_axes() const { return item_axes_; }
+
+private:
+    std::map<std::string, LinkedSelection> selections_;
+    uint64_t sel_version_ = 0;
+    std::vector<ItemAxis> item_axes_;
+};
+
+LinkedSelection NetSelectionState::decode(const wire::Selection& s) {
+    LinkedSelection out;
+    out.space = s.space;
+    out.view = s.view.value_or("");
+    for (const Json& x : s.items.items()) {
+        uint64_t u = 0;
+        if (x.get_u64(&u)) out.items.push_back(u);
+    }
+    out.truncated = s.truncated;
+    out.details = s.details;
+    out.details_error = s.details_error.value_or("");
+    return out;
+}
+
+std::vector<ItemAxis> NetSelectionState::axes_for(const wire::Views& v) {
+    std::vector<ItemAxis> axes;
+    for (size_t i = 0; i < v.list.size() && i < v.views.size(); ++i) {
+        const Json& entry = v.views.at(i);
+        const std::string& name = v.list[i].name;
+        if (const Json* it = entry.find("items"); it && it->is_string())
+            axes.push_back({name, "", "", it->as_string()});
+        for (const wire::SourceInfo& src : v.list[i].sources)
+            for (const wire::DimInfo& d : src.dims)
+                if (!d.items.empty()) axes.push_back({name, src.name, d.name, d.items});
+    }
+    return axes;
+}
+
+void NetSelectionState::publish(LinkedSelection selection) {
+    if (selections_.size() >= CALIPER_NET_MAX_ITEM_SPACES && !selections_.count(selection.space)) return;
+    selection.seq = ++sel_version_;
+    selections_[selection.space] = std::move(selection);
+}
+
+void NetSelectionState::publish_axes(std::vector<ItemAxis> axes) {
+    item_axes_ = std::move(axes);
+}
+
+void NetSelectionState::clear() {
+    if (!selections_.empty()) ++sel_version_;
+    selections_.clear();
+    item_axes_.clear();
+}
+
+uint64_t NetSelectionState::copy_to(std::vector<LinkedSelection>* out) const {
+    out->clear();
+    for (const auto& kv : selections_) out->push_back(kv.second);
+    return sel_version_;
+}
+
 struct SeriesDelta {
     uint64_t start = 0;
     std::vector<float> values;
@@ -630,14 +699,12 @@ public:
 
     uint64_t selections(std::vector<LinkedSelection>* out) override {
         std::lock_guard<std::mutex> g(mu_);
-        out->clear();
-        for (const auto& kv : selections_) out->push_back(kv.second);
-        return sel_version_;
+        return selection_state_.copy_to(out);
     }
 
     std::vector<ItemAxis> item_axes() override {
         std::lock_guard<std::mutex> g(mu_);
-        return item_axes_;
+        return selection_state_.item_axes();
     }
 
     std::map<std::string, std::string> view_cadences() override {
@@ -1505,20 +1572,9 @@ private:
     }
 
     void on_selection(const wire::Selection& s) {
-        LinkedSelection out;
-        out.space = s.space;
-        out.view = s.view.value_or("");
-        for (const Json& x : s.items.items()) {
-            uint64_t u = 0;
-            if (x.get_u64(&u)) out.items.push_back(u);
-        }
-        out.truncated = s.truncated;
-        out.details = s.details;
-        out.details_error = s.details_error.value_or("");
+        LinkedSelection out = NetSelectionState::decode(s);
         std::lock_guard<std::mutex> g(mu_);
-        if (selections_.size() >= CALIPER_NET_MAX_ITEM_SPACES && !selections_.count(s.space)) return;
-        out.seq = ++sel_version_;
-        selections_[s.space] = std::move(out);
+        selection_state_.publish(std::move(out));
     }
 
     // What the frame thread queued, sent in order. Without an attached session
@@ -1782,9 +1838,7 @@ private:
         const uint64_t version = controls_.version + 1;
         controls_ = Controls{};
         controls_.version = version;
-        if (!selections_.empty()) ++sel_version_;
-        selections_.clear();
-        item_axes_.clear();
+        selection_state_.clear();
     }
 
     // The receiver can pause here without a socket or history lock. Cancel wakes
@@ -1888,22 +1942,13 @@ private:
             it = still ? std::next(it) : by_sub_.erase(it);
         }
         // The views' offers and item spaces (3.1).
-        std::vector<ItemAxis> axes;
-        for (size_t i = 0; i < v.list.size() && i < v.views.size(); ++i) {
-            const Json& entry = v.views.at(i);
-            const std::string& name = v.list[i].name;
-            if (const Json* it = entry.find("items"); it && it->is_string())
-                axes.push_back({name, "", "", it->as_string()});
-            for (const wire::SourceInfo& src : v.list[i].sources)
-                for (const wire::DimInfo& d : src.dims)
-                    if (!d.items.empty()) axes.push_back({name, src.name, d.name, d.items});
-        }
+        auto axes = NetSelectionState::axes_for(v);
         {
             std::lock_guard<std::mutex> g(mu_);
             for (const auto& view : next)
                 for (size_t i = 0; i < v.list.size() && i < v.views.size(); ++i)
                     if (v.list[i].name == view->name) view->offer = v.views.at(i);
-            item_axes_ = std::move(axes);
+            selection_state_.publish_axes(std::move(axes));
             views_ = next;
             probe_offer_rows_ = probe_rows;
             views_session_ = session_id_;
@@ -2279,9 +2324,7 @@ private:
     std::map<uint32_t, Reservation> reservations_ CALIPER_GUARDED_BY(mu_);
     size_t terminal_count_ CALIPER_GUARDED_BY(mu_) = 0;
     std::deque<ControlReply> replies_ CALIPER_GUARDED_BY(mu_);
-    std::map<std::string, LinkedSelection> selections_ CALIPER_GUARDED_BY(mu_);
-    uint64_t sel_version_ CALIPER_GUARDED_BY(mu_) = 0;
-    std::vector<ItemAxis> item_axes_ CALIPER_GUARDED_BY(mu_);
+    NetSelectionState selection_state_ CALIPER_GUARDED_BY(mu_);
     std::map<std::string, std::string> cadences_ CALIPER_GUARDED_BY(mu_);   // 3.2 draft: view name -> its cadence (JSON)
     // The frame thread's requests for the network thread.
     std::mutex out_mu_;
