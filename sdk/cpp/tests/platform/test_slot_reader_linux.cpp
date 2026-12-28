@@ -837,7 +837,7 @@ TEST_CASE("the network pump defers an incomplete CUDA observation and close() do
     viewer.close();
 }
 
-TEST_CASE("a graph capture of the host stays whole while the worker and the pump ask for a held write") {
+TEST_CASE("a graph capture of the script stays whole while the worker and the pump ask for a held write") {
     const int ordinal = held_stream_device();
     if (ordinal < 0) return;
     Run session;
@@ -880,10 +880,11 @@ TEST_CASE("a graph capture of the host stays whole while the worker and the pump
         for (const auto& question : {worker, pump}) question->asked.get_future().wait();
         result = cudaStreamEndCapture(model, &graph);
     }
-    CHECK(result == cudaSuccess);
-    CHECK(graph != nullptr);
     if (graph) cudaGraphDestroy(graph);
     cudaStreamDestroy(model);
+    // After an unknown answer, the pump sends no snapshot. The case thus ends here.
+    REQUIRE(result == cudaSuccess);
+    CHECK(graph != nullptr);
     CHECK(received(viewer, 1, 3));
     viewer.close();
 }
