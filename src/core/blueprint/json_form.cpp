@@ -1175,7 +1175,7 @@ public:
         s.from = string(o, "from", path);
         s.history = integer(o, "history", path);
         if (auto it = o.find("transform"); it != o.end()) {
-            const std::string tp = key_path(path, "transform");
+            const std::string tp = transform_path(path);
             if (!it->is_array()) {
                 sink_.error(caliper_codes::kBlueprintWrongType,
                             tp + " must be an array of tables; write each one as [[source.transform]].", tp);

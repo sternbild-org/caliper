@@ -3,6 +3,7 @@
 #include "core/blueprint/internal.h"
 
 #include <core/blueprint/colormaps.h>
+#include <core/blueprint/format.h>
 
 #include <algorithm>
 #include <cmath>
@@ -400,3 +401,11 @@ bool check_values(const json& v, const std::string& path, int depth, std::size_t
 }
 
 }  // namespace caliper_builder::blueprint::detail
+
+namespace caliper_builder::blueprint {
+
+std::string source_transform_path(std::size_t i) {
+    return detail::transform_path(detail::index_path("source", i));
+}
+
+}  // namespace caliper_builder::blueprint

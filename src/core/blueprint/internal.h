@@ -56,6 +56,10 @@ std::string quote(std::string_view s);
 std::string key_path(const std::string& base, std::string_view key);
 std::string index_path(const std::string& base, std::size_t index);
 
+inline std::string transform_path(const std::string& source) {
+    return key_path(source, "transform");
+}
+
 // ---- diagnostics ----------------------------------------------------------
 
 inline constexpr char kInvalidBinding[] = " is not a binding; a binding is <source> or <source>.<column>.";
