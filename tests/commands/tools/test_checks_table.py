@@ -92,3 +92,15 @@ jobs:
             ("slow", "Local GPU (macos)", "DGX Spark", "", ""),
             ("web/test/audio.spec.ts:1:1", "", "", "", "Build / macos-release"),
         ])
+
+    def test_gaps_keep_the_job_and_only_the_declared_system_condition(self):
+        step = {"name": "Check Headers", "if": "runner.os == 'Windows'", "run": "./check"}
+        jobs = [(Path("check.yml"), "pull_request", "CI / test", {}, [step])]
+        table = checks_table.Table(("Check", *checks_table.SYSTEMS), [
+            ("Check Headers", "", "", "CI / test", ""),
+            ("Everywhere", "mac", "linux", "windows", "web"),
+            ("Nowhere", "", "", "", ""),
+        ], [])
+        _, gap = checks_table.gaps(table, jobs)
+        self.assertEqual(gap, ("Check Headers", "", "", "CI / test", "", "macOS, Linux, browser",
+                               "check.yml  if: runner.os == 'Windows'"))

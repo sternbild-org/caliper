@@ -64,7 +64,7 @@ def step_checks(step):
 
 
 def browser_check(name):
-    """The browser is the target of a browser case, independent of the host."""
+    """Browser cases use the same column on all runners."""
     if name.startswith(("web Playwright project ", "web/test/", "sdk/js/tests/", "web/wasm/test/")):
         return ".node.ts" not in name
     return bool(re.search(r"\b(browser|playwright|swiftshader|canvas 2d)\b", name, re.I))
@@ -143,6 +143,23 @@ def system_table(root, jobs, sources, inventories=None):
     ], sorted(sources), code={"Check"})
 
 
+def gaps(table, jobs):
+    """List each partial row once. Only an explicit system condition supplies a quote."""
+    conditions = defaultdict(set)
+    for path, _, _, _, steps in jobs:
+        for step in steps:
+            condition = step.get("if", "")
+            if "runner.os" in condition or "matrix.os" in condition:
+                for name in step_checks(step):
+                    conditions[name].add(f"{path}  if: {condition}")
+
+    yield (*table.columns, "Missing Systems", "Condition")
+    for name, *cells in table.rows:
+        if any(cells) and not all(cells):
+            missing = [system for system, cell in zip(SYSTEMS, cells, strict=True) if not cell]
+            yield (name, *cells, ", ".join(missing), " | ".join(sorted(conditions[name])))
+
+
 def write(root, folder, inventories=None):
     sources = set()
     jobs = list(workflow_jobs.declarations(root, sources))
@@ -152,7 +169,8 @@ def write(root, folder, inventories=None):
         "# Checks by System\n\n"
         "Each cell lists the jobs or local gates that select the check. A selection does not prove a pass. "
         "An empty cell means that the declarations and supplied inventories show no selection for that system.\n\n"
-        "The saved CTest inventories cover Linux. Browser checks use the browser column regardless of the host.\n\n"
+        "The saved CTest inventories cover Linux. Browser checks use the browser column on all runners.\n\n"
         + bound_tables.render(table), encoding="utf-8")
-    with (folder / "stages.tsv").open("w", encoding="utf-8", newline="") as output:
-        csv.writer(output, delimiter="\t", lineterminator="\n").writerows(workflow_jobs.stages(jobs))
+    for filename, lines in (("stages.tsv", workflow_jobs.stages(jobs)), ("gaps.tsv", gaps(table, jobs))):
+        with (folder / filename).open("w", encoding="utf-8", newline="") as output:
+            csv.writer(output, delimiter="\t", lineterminator="\n").writerows(lines)
