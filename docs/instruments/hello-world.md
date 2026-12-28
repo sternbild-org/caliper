@@ -232,6 +232,7 @@ The list is the file `recent-projects.json` in the app-data folder, with the pat
 
 Button tooltips show available shortcuts. The command bar searches the projects in Projects, and it filters the demos and the instruments in their sections, as you type. In Instruments, each space-separated term must match the name, id, or tag in any case. In Demos, each term must match the title, id, summary, or part names. If the filter hides the selected row, the selection moves to the top match. Enter opens the selected row of the section that shows.
 
+<!-- by hand: The command bar and list handlers in src/app/pages/landing_screen.cpp select an action for each key and the active section. -->
 | Key | Action |
 |---|---|
 | `⌘K` or `⌘F` | Focus the command bar. |
@@ -247,6 +248,7 @@ On macOS, the File menu has **Open Project** (F2) and **Attach Session** (F4). T
 
 A script that calls `caliper.show()` in Caliper Py opens a live session on macOS Metal. Click **Attach Session** to list sessions in `~/Library/Application Support/Caliper/live/` and `caliper.serve()` streams, newest first ([Caliper Viewer Attachment](../python/script-attachment.md)).
 
+<!-- by hand: LandingScreen::draw_sessions in src/app/pages/landing_screen.cpp selects the columns and formats the fields of each session entry. -->
 | Column | Contents |
 |---|---|
 | **Script** | Script name |
