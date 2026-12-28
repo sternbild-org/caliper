@@ -9,6 +9,7 @@
 #include "runtime/live/live_activity.h"
 #include "runtime/live/live_net_source.h"
 #include "compute/live/live_shm.h"
+#include "compute/live/live_stream_discovery.h"
 
 #include <algorithm>
 #include <cstdio>

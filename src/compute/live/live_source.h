@@ -506,13 +506,6 @@ struct SessionEntry {
 };
 bool list_runs(const std::string& root, std::vector<SessionEntry>* out, std::string* err);
 
-// StreamFile in _net.py publishes private JSON records in <root>/streams/.
-// Only local records with a loopback URL at the specified port qualify.
-// Linux checks the lock on a version 2 record. macOS checks the PID and
-// start time in a version 1 record. Leave unverifiable records in place.
-bool list_streams(const std::string& root, std::vector<SessionEntry>* out, std::string* err);
-inline std::string streams_dir(const std::string& root) { return root + "/streams"; }
-
 // What a listed session offers a viewer choosing one to attach to. One rule for
 // caliper-viewer's picker and the Caliper app's session list (../../runtime/live/live_attach.h).
 enum class SessionState {
