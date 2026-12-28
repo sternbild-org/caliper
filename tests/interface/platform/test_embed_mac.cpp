@@ -1,5 +1,13 @@
-#include "../embed_fixture.h"
+// The Metal part of caliper_embed_tests: the renderer that a refusal names, the views of a Metal
+// buffer and the shutdown with a live device view. The renderer name is a constant, thus the test
+// does not read its expectation from the core. A missing device reports a GPU skip.
+#include "embed_host.h"
+#include "interface/embed_fixture.h"
 #include <dlfcn.h>
+
+namespace caliper_test {
+const char* const kPlatformRenderer = "Metal";
+}
 
 namespace {
 // Minimal Metal through the ObjC runtime C API, resolved at run time from the
@@ -56,7 +64,7 @@ TEST_CASE("embed/views: METAL f32 at a nonzero byte_offset is zero-copy "
     if (caliper_test::force_no_gpu() ||
         !caliper_core_attach_canvas(core, nullptr, &c)) {
         CALIPER_NOTE_NO_GPU("no embeddable GPU (METAL view case): "
-                << caliper_core_last_error(core));
+                << std::string(caliper_core_last_error(core)));
         caliper_core_shutdown(core);
         return;
     }
@@ -166,7 +174,7 @@ TEST_CASE("embed/views: METAL (H,W,4) u8 image takes blit-imported; readback == 
     if (caliper_test::force_no_gpu() ||
         !caliper_core_attach_canvas(core, nullptr, &c)) {
         CALIPER_NOTE_NO_GPU("no embeddable GPU (METAL image case): "
-                << caliper_core_last_error(core));
+                << std::string(caliper_core_last_error(core)));
         caliper_core_shutdown(core);
         return;
     }
@@ -205,7 +213,7 @@ TEST_CASE("embed/views: a Metal import and a staged CPU update yield identical b
     if (caliper_test::force_no_gpu() ||
         !caliper_core_attach_canvas(core, nullptr, &c)) {
         CALIPER_NOTE_NO_GPU("no embeddable GPU: "
-                << caliper_core_last_error(core));
+                << std::string(caliper_core_last_error(core)));
         caliper_core_shutdown(core);
         return;
     }

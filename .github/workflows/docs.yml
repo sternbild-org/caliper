@@ -1,18 +1,10 @@
 # .github/workflows/docs.yml
 name: Docs
 on:
+  # No paths filter: a workflow that does not start gives the docs job no result, and a pull request
+  # cannot pass a required check that has no result. The scope job selects the changes that need the check.
   pull_request:
-    # The docs site, its theme and MkDocs config
-    # the landing site and every input to both trees of the Pages artifact,
-    # the sources the docs embed as snippets, the docstrings and headers
-    # the API reference is built from, and the command table, piece
-    # definitions, and root docs checked here.
-    # Registry checks read manual mirrors across languages. Directory globs include new mirrors.
-    paths: ['site/**', '.github/actions/site-build/**', 'docs/**', 'docs-theme/**', 'mkdocs.yml', '*.md', 'registry/**',
-            'sdk/**', 'src/**', 'examples/**', 'web/**', 'tools/**', 'tests/commands/tools/**',
-            'pyproject.toml', '.gitmodules', 'third_party/*', 'cmake/**', 'CMakeLists.txt',
-            '.github/pull_request_template.md', '.github/workflows/docs.yml',
-            '.github/actions/docs-build/**', '.github/actions/pip-cache/**']
+  merge_group:
   workflow_dispatch:
 permissions:
   contents: read
@@ -21,10 +13,35 @@ concurrency:
   group: docs-${{ github.event.pull_request.number || github.run_id }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
+  scope:
+    name: docs-scope
+    permissions:
+      contents: read  # The scope job compares the checkout with the event base.
+      actions: read  # GitHub Actions REST requires read access to verify a push.
+    uses: ./.github/workflows/queue.yml
+    with:
+      # The docs site, its theme and MkDocs config
+      # the landing site and every input to both trees of the Pages artifact,
+      # the sources the docs embed as snippets, the docstrings and headers
+      # the API reference is built from, and the command table, piece
+      # definitions, and root docs checked here.
+      # Registry checks read manual mirrors across languages. Directory globs include new mirrors.
+      # The tool tests read the jobs and conditions of each workflow.
+      filter: >-
+        site/** .github/actions/site-build/** docs/** docs-theme/** mkdocs.yml *.md registry/**
+        sdk/** src/** examples/** web/** tools/** tests/commands/tools/** tests/commands/wgsl_host/**
+        tests/acceptance/** tests/commands/interp/** tests/support/**
+        pyproject.toml .gitmodules third_party/* cmake/** CMakeLists.txt
+        .github/pull_request_template.md .github/workflows/**
+        .github/actions/docs-build/** .github/actions/pip-cache/**
+
   # Builds the docs site with --strict, so a broken link,
   # anchor or snippet fails the pull request. Nothing is published here; the
   # Deploy Pages workflow publishes the docs site from main.
   check:
+    needs: scope
+    # The docs job fails if the scope job does not succeed.
+    if: needs.scope.outputs.selected == 'true'
     runs-on: ubuntu-latest  # Python tools require no native build.
     steps:
       - uses: actions/checkout@v7
@@ -35,6 +52,18 @@ jobs:
       # Fails when any generated reference page drifts from its source definitions.
       - run: python tools/docs/generate_piece_reference.py --check
       - run: python tools/registry/registry.py --check
+      - name: Check Bound Tables and Examples
+        env:
+          # Manual runs have no event base. Compare them with the default branch.
+          BASE: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.event.before || github.event.repository.default_branch }}
+        run: |
+          # The shallow checkout can omit the base tree needed for the count.
+          if ! git rev-parse --verify --quiet "${BASE:?}^{commit}" > /dev/null; then
+            git fetch --no-tags --depth=1 origin "$BASE"
+            BASE=$(git rev-parse FETCH_HEAD)
+          fi
+          python tools/docs/bound_tables.py --check --base "$BASE"
+          python tools/docs/bound_examples.py --check --base "$BASE"
       # Fails on broken links/anchors, stale repository paths, or unknown commands, CLI subcommands,
       # or Python symbols across docs, AGENTS.md, CONTRIBUTING.md and README.md.
       - run: python tools/docs/check_doc_references.py
@@ -46,3 +75,24 @@ jobs:
           git ls-files -z -- 'tests/commands/tools/test_*.py' ':!tests/commands/tools/test_boundaries.py' ':!tests/commands/tools/test_check_test_design.py' \
             | xargs -0 -r python -m unittest -v 2>&1 | tee "$RUNNER_TEMP/tools.log"
           grep -E '^Ran [1-9][0-9]* tests? in ' "$RUNNER_TEMP/tools.log"
+
+  # The required check of this workflow has the name docs. This job joins the results of the scope and of the
+  # check, thus a change that needs no check also gets a result.
+  docs:
+    needs: [scope, check]
+    # Never report a cancelled run. A draft runs the check, as it runs the linux job of Build, thus its result
+    # is true for the ready revision and the name needs no draft form.
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest  # This job compares statuses without the documentation tools.
+    steps:
+      - name: Require the docs check
+        env:
+          SCOPE: ${{ needs.scope.result }}
+          SELECTED: ${{ needs.scope.outputs.selected }}
+          CHECK: ${{ needs.check.result }}
+        # Only an explicit result of the scope job skips the check.
+        run: |
+          case "$SCOPE/$SELECTED/$CHECK" in
+            success/true/success|success/false/skipped) ;;
+            *) exit 1 ;;
+          esac

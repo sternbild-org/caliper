@@ -1,7 +1,6 @@
 // Parsing and writing a blueprint: the fixtures, round trips through canonical TOML
 // and JSON, positions, the value rules and hostile input.
 #include "support/builder/format_checks.h"
-#include <ostream>
 #include <string>
 
 #include <doctest/doctest.h>

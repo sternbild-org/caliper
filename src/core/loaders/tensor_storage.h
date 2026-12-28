@@ -9,6 +9,7 @@ namespace caliper_builder {
 
 struct TensorData::Storage {
     std::vector<uint8_t> bytes;
+    std::shared_ptr<const void> shared;   // the owner of the bytes of a TensorData::share()
     void* map_base = nullptr;
     std::size_t map_length = 0;
     ~Storage();

@@ -340,18 +340,19 @@ test.describe('Session UI Pieces', () => {
       expectStates: { probe_digit: 511, sr_land_done: 7 } as Record<string, unknown>, widget: 'Test Digit', primitives: true,
     },
     {
-      name: 'spatial_robustness', panel: 'probe_scores', piece: 'mnist_probe_scores/6',
+      name: 'spatial_robustness', panel: 'probe_scores', piece: 'mnist_probe_scores/7',
       states: { probe_digit: 511, sr_digit: 511, sr_true: 1, sr_wrong: 0, sr_scan_digits: 7,
         ...Object.fromEntries(Array.from({ length: 10 }, (_, c) => [`sr_score_${c}`, c === 1 ? 0.91 : 0.01])),
       } as Record<string, unknown>,
       extra: {
         eval_reply: partialReply(256 * 9),
+        ...Object.fromEntries(['natural', 'random', 'worst'].map((id) => [id, { shape: [], dtype: 'f32', values: [0.9] }])),
       } as Json,
       expectStates: { probe_digit: 511, sr_digit: 511, sr_scan_digits: 7 } as Record<string, unknown>, widget: '', primitives: true,
     },
     {
-      name: 'spatial_robustness', panel: 'robustness_chart', piece: 'robustness_chart/2',
-      states: { sr_acc_natural: -1, sr_acc_random: -1, sr_acc_worst: -1, sr_acc_grid: -1, sr_acc_step: -1 } as Record<string, unknown>,
+      name: 'spatial_robustness', panel: 'robustness_chart', piece: 'robustness_chart/3',
+      states: {} as Record<string, unknown>,
       extra: {} as Json,
       // The chart draws a plot of the served series, with the step cursor.
       series: true,
@@ -363,31 +364,18 @@ test.describe('Session UI Pieces', () => {
     test(`${name} ${c.panel} displays from its served sources without write commands`, async ({ page }, info) => {
       test.skip(info.project.name === 'canvas2d', 'UI pieces draw with WebGPU');
       const source = fs.readFileSync(path.join(REPO, `examples/mnist/pieces/${c.piece}/ui.luau`), 'utf8');
-      const fixtureDir = process.env.CALIPER_EXEMPLAR_LIVE_DIR;
       const expected = Object.fromEntries(Object.entries(c.expectStates).map(([id]) => [id, -1]));
       const fixture = uiFixture(name, c.panel, name, source, { ...expected, ...c.states } as States);
       const piece = fixture.panels[c.panel];
-      if (fixtureDir && name === 'digit_occlusion') {
-        const recording = JSON.parse(fs.readFileSync(path.join(fixtureDir, `fix-pr9-${name}-web.json`), 'utf8'));
-        const input = recording.data[name][c.panel].data;
-        piece.tensors = Object.fromEntries(Object.entries(input.tensors as Record<string, Json>).map(([id, tensor]) => [id,
-          typeof tensor.values?.base64 === 'string' ? { ...tensor, ...tensor.values, dtype: tensor.values.dtype } : tensor,
-        ]));
-        piece.series = input.series;
-        piece.boundSources = input.bound_sources;
-        for (const [id, value] of Object.entries(input.states))
-          if (typeof value === 'number' || typeof value === 'string' || typeof value === 'boolean') fixture.states[id] = value;
-      } else {
-        piece.tensors = { ...probePages(), ...c.extra };
-        if (name === 'digit_occlusion') {
-          piece.series = { loss: { x: f64([99]), y: f64([0.12]) } };
-        } else if (c.series) {
-          const steps = Array.from({ length: 64 }, (_, i) => 2 * (i + 1));
-          const line = (level: number) => ({ x: f64(steps), y: f64(steps.map((_, i) => level + 0.001 * i)) });
-          piece.series = {
-            natural: line(0.9), random: line(0.8), worst: line(0.5),
-          };
-        }
+      piece.tensors = { ...probePages(), ...c.extra };
+      if (name === 'digit_occlusion') {
+        piece.series = { loss: { x: f64([99]), y: f64([0.12]) } };
+      } else if (c.series) {
+        const steps = Array.from({ length: 64 }, (_, i) => 2 * (i + 1));
+        const line = (level: number) => ({ x: f64(steps), y: f64(steps.map((_, i) => level + 0.001 * i)) });
+        piece.series = {
+          natural: line(0.9), random: line(0.8), worst: line(0.5),
+        };
       }
       const optionalReply = c.panel === 'probe_stage' ? 'eval_result' : c.panel === 'probe_scores' ? 'grid_reply' : null;
       if (optionalReply && !piece.boundSources?.some((bound) => bound.slot === optionalReply)) {

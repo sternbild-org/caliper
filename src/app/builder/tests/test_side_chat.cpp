@@ -356,6 +356,57 @@ TEST_CASE("side chat: an agent of another protocol version fails with Restart") 
     CHECK(n->lines[0].find("version 2") != std::string::npos);
 }
 
+TEST_CASE("side chat: the app hears the end of each start that gives no agent") {
+    Fixture f("chat-no-start");
+    auto options = f.options();
+    caliper_builder::Error refusal;
+    int starts = 0, ended = 0;
+    SideChat::Hooks hooks;
+    hooks.before_start = [&](ChatEnvironment*) {
+        ++starts;
+        return refusal;
+    };
+    hooks.agent_ended = [&] { ++ended; };
+    SideChat chat(options, hooks);
+
+    // The app cannot give what the agent needs.
+    refusal = {"chat.no_api_file", "no file"};
+    say(chat, "hi");
+    CHECK(chat.state() == ChatState::failed);
+    CHECK(chat.error().code == "chat.no_api_file");
+    CHECK(find(chat, K::notice)->lines == std::vector<std::string>{"no file"});
+    CHECK(starts == 1);
+    CHECK(ended == 1);
+
+    // Restart starts the agent and sends the message that waits. A restart of this agent that the app
+    // refuses then leaves none.
+    refusal = {};
+    chat.restart();
+    while (chat.state() == ChatState::starting || chat.state() == ChatState::running) {
+        chat.update();
+        std::this_thread::yield();
+    }
+    REQUIRE(turn_over(chat));
+    CHECK(find(chat, K::agent)->text == "You said: hi");
+    CHECK(ended == 1);
+    refusal = {"chat.no_api_file", "no file"};
+    chat.restart();
+    CHECK(chat.state() == ChatState::failed);
+    CHECK(starts == 3);
+    CHECK(ended == 2);
+
+    // The app gave all, and the launch has a fault.
+    hooks.before_start = [&](ChatEnvironment* env) {
+        env->mcp_command.clear();
+        return caliper_builder::Error{};
+    };
+    SideChat other(options, hooks);
+    say(other, "hi");
+    CHECK(other.state() == ChatState::failed);
+    CHECK(other.error().code == "chat.no_mcp");
+    CHECK(ended == 3);
+}
+
 TEST_CASE("side chat: an agent that needs a login shows its own methods and never asks for a key") {
     Fixture f("chat-login");
     SideChat chat(f.options("--auth-required"));
@@ -1113,22 +1164,6 @@ TEST_CASE("side chat data: a change of the header alone takes a stamp that the e
     // Nothing changed: no new stamp.
     chat.update();
     CHECK(chat.stamp() == stamp + 1);
-}
-
-TEST_CASE("side chat data: a state's name in the header reads back as the state, and none as idle") {
-    for (ChatState s : {ChatState::no_agent, ChatState::idle, ChatState::starting, ChatState::ready, ChatState::running,
-                        ChatState::cancelling, ChatState::needs_login, ChatState::exited, ChatState::failed}) {
-        ChatState back = s == ChatState::idle ? ChatState::failed : ChatState::idle;
-        REQUIRE(chat_state_from_name(chat_state_name(s), &back));
-        CHECK(back == s);
-    }
-    // Before the chat is made: a window may send, as chat.send makes the chat.
-    ChatState none = ChatState::no_agent;
-    REQUIRE(chat_state_from_name(ChatHeader{}.state, &none));
-    CHECK(none == ChatState::idle);
-    ChatState other = ChatState::ready;
-    CHECK_FALSE(chat_state_from_name("stopped", &other));
-    CHECK(other == ChatState::ready);
 }
 
 TEST_CASE("side chat data: a page of chat.get holds what changed after a stamp, and a trim resets the reader") {

@@ -242,6 +242,8 @@ export function decodeControls(f: Frame): ControlsMsg {
   if (stamp) c.stamp = i64(stamp);
   const interventions = opt<InterventionsInfo | undefined>(f, 'interventions', isInterventions, '{points, active} of intervention points and interventions', undefined);
   if (interventions !== undefined) c.interventions = interventions;
+  const control = opt<boolean | undefined>(f, 'control', isBool, 'a boolean', undefined);
+  if (control !== undefined) c.control = control;
   return c;
 }
 
@@ -310,7 +312,7 @@ export function encodeControls(msg: ControlsMsg, minor: number): Uint8Array {
   const id = MSG.controls;
   if (msg.params.some((p) => p.type === 'text' && (!isParamText(p.value) || (p.pending != null && !isParamText(p.pending))))) bad(id, 'invalid text parameter');
   if (msg.interventions != null && !isInterventions(msg.interventions)) bad(id, 'invalid interventions metadata');
-  return encodeWithSource(msg, id, drop({ run: msg.run, params: msg.params, actions: msg.actions, interventions: msg.interventions }),
+  return encodeWithSource(msg, id, drop({ run: msg.run, params: msg.params, actions: msg.actions, interventions: msg.interventions, control: msg.control }),
     msg.stamp ? [stampSection('stamp', msg.stamp, [msg.stamp.length])] : [], minor);
 }
 

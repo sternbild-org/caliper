@@ -15,75 +15,12 @@ flowchart LR
 
 ## Offscreen Canvas Setup
 
+Use `examples/offscreen_canvas/main.c` with the [version check](linking.md#version-check) in `version.c`. [Package Linking](linking.md#cmake-configuration) gives the complete project.
+
 Pass `NULL` for `native_view` and set `CaliperCanvasDesc.mode = CALIPER_CANVAS_OFFSCREEN`. The core initializes its Metal or Vulkan offscreen target at the requested pixel size and skips all window-system objects.
 
 ```c
-#include <caliper/embed.h>
-#include <stdint.h>
-#include <stdio.h>
-#include <stdlib.h>
-
-int main(void) {
-    const int width = 640;
-    const int height = 400;
-
-    CaliperCoreDesc desc = { .struct_size = sizeof desc };
-    desc.renderer = CALIPER_RENDERER_DEFAULT;
-    CaliperCore* core = caliper_core_create(&desc);
-    if (!core) {
-        fprintf(stderr, "caliper_core_create failed\n");
-        return 1;
-    }
-
-    CaliperCanvasDesc canvas = { .struct_size = sizeof canvas };
-    canvas.mode          = CALIPER_CANVAS_OFFSCREEN;
-    canvas.width         = width;
-    canvas.height        = height;
-    canvas.content_scale = 1.0f;
-    if (!caliper_core_attach_canvas(core, NULL, &canvas)) {
-        fprintf(stderr, "attach_canvas failed: %s\n", caliper_core_last_error(core));
-        caliper_core_shutdown(core);
-        return 1;
-    }
-
-    float ramp[64 * 64];
-    for (int y = 0; y < 64; ++y) {
-        for (int x = 0; x < 64; ++x) {
-            ramp[y * 64 + x] = (float)(x + y) / 126.0f;
-        }
-    }
-    CaliperTensor t = { .struct_size = sizeof t };
-    t.data = ramp;
-    t.dtype = CALIPER_DT_F32;
-    t.ndim = 2;
-    t.shape[0] = 64;  t.shape[1] = 64;
-    t.strides[0] = 64; t.strides[1] = 1;
-    t.device = CALIPER_DEV_CPU;
-
-    CaliperViewDesc v = { .struct_size = sizeof v };
-    v.name = "ramp";
-    v.tensor = &t;
-    v.colormap = 0;
-    v.vmin = 0.0f;
-    v.vmax = 1.0f;
-    v.flags = CALIPER_VIEW_FLAG_RAW;
-    if (!caliper_core_view_tensor(core, &v)) {
-        fprintf(stderr, "view_tensor failed: %s\n", caliper_core_last_error(core));
-        caliper_core_shutdown(core);
-        return 1;
-    }
-
-    caliper_core_frame(core);
-
-    uint8_t* pixels = (uint8_t*)calloc((size_t)width * (size_t)height * 4u, 1u);
-    int ok = caliper_core_read_pixels(core, pixels, width * 4);
-    printf("read_pixels=%d top_left=(%u,%u,%u,%u)\n",
-           ok, pixels[0], pixels[1], pixels[2], pixels[3]);
-    free(pixels);
-
-    caliper_core_shutdown(core);
-    return ok ? 0 : 1;
-}
+--8<-- "examples/offscreen_canvas/main.c:example"
 ```
 
 `CALIPER_VIEW_FLAG_RAW` draws the tensor texture 1:1 at canvas origin `(0, 0)` with no ImGui window chrome. That layout simplifies byte-exact pixel checks.
@@ -101,6 +38,7 @@ After you load a library instrument offscreen, pump at least two frames before r
 
 `examples/embed_host` implements a full windowless path in `examples/embed_host/embed_host.h`. When `CALIPER_EMBED_OFFSCREEN=1` is set, `main()` runs `embed_run_offscreen()` before it initializes `NSApplication` or a Win32 window class.
 
+<!-- recipe -->
 ```sh
 CALIPER_EMBED_OFFSCREEN=1 \
 CALIPER_EMBED_INSTRUMENTS=<instruments> \
@@ -110,11 +48,15 @@ CALIPER_EMBED_EXIT_AFTER=1 \
 
 The binary prints the embed library version and routes core and instrument logs to `stderr`. It pumps frames at about 60 Hz for `CALIPER_EMBED_EXIT_AFTER` seconds (default `1`). It then reads back the final 1280 by 800 frame and counts pixels above channel value `80`. It exits with code `0` when the instrument drew pixels, and `1` on any refusal or blank frame.
 
-| Variable | Effect in `embed_host` |
+<!-- BEGIN generated registry env CALIPER_EMBED -->
+| Variable | Effect |
 |---|---|
-| `CALIPER_EMBED_OFFSCREEN` | Any nonempty value other than `0` runs offscreen with no OS window. |
-| `CALIPER_EMBED_INSTRUMENTS` | Passed to `CaliperCoreDesc.instruments_dir` as the first search folder. |
-| `CALIPER_EMBED_EXIT_AFTER` | Duration in seconds to pump frames before readback and exit (default `1`). |
+| `CALIPER_EMBED_INSTRUMENTS` | Sets the instruments folder that the `embed_host` example passes in `CaliperCoreDesc.instruments_dir`. |
+| `CALIPER_EMBED_EXIT_AFTER` | Closes the `embed_host` example after the given number of seconds. Offscreen mode defaults to `1` second. |
+| `CALIPER_EMBED_OFFSCREEN` | Set to any non-zero value to run `embed_host` with an offscreen canvas and no window. |
+<!-- END generated registry env CALIPER_EMBED -->
+
+For `CALIPER_EMBED_OFFSCREEN`, “non-zero” means any nonempty string except the exact string `0`. The example does not parse a number. `CALIPER_EMBED_INSTRUMENTS` sets `CaliperCoreDesc.instruments_dir`, the first search folder.
 
 ## Renderer Refusals and CI Verification
 
@@ -122,6 +64,7 @@ The Caliper C++ view part has no CPU or OpenGL fallback renderer. If Metal or Vu
 
 The CTest target `caliper_embed_install` (`tests/install/embed_install/run.cmake`, label `embed`) installs `--component embed` into an isolated folder. On macOS, it checks exported symbols. It then builds `examples/embed_host` outside the tree and runs it offscreen on `ai.caliperapp.hello-world`:
 
+<!-- recipe -->
 ```sh
 ctest --test-dir cmake-build-release -R caliper_embed_install --output-on-failure
 ```

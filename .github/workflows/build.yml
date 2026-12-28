@@ -36,17 +36,12 @@ env:
 jobs:
   scope:
     name: build-scope
-    runs-on: ubuntu-latest  # Only Git and Python are needed for the path check.
-    outputs:
-      native: ${{ steps.decide.outputs.native }}
-    steps:
-      # Checkout v7 supplies the merge commit and, with full history, its event base.
-      - uses: actions/checkout@v7
-        with:
-          fetch-depth: 0
-          persist-credentials: false
-      - id: decide
-        uses: ./.github/actions/native-scope
+    permissions:
+      contents: read  # Build compares the checkout with the event base.
+      actions: read  # GitHub Actions REST requires read access to verify a push.
+    uses: ./.github/workflows/queue.yml
+    with:
+      native: true  # Keep the native-scope exclusions for reviews and merge groups.
 
   # The release build and the tests of the Mac lane. The jobs macos-debug, macos-long and macos-package run beside it.
   macos-release:
@@ -67,6 +62,7 @@ jobs:
       - &release-tools
         run: brew install ninja uv
       - &mac-libtorch
+        id: libtorch
         uses: ./.github/actions/main-cache
         with:
           path: ~/.cache/caliper/libtorch
@@ -86,13 +82,14 @@ jobs:
         uses: ./.github/actions/agent-python
       # The source WGSL build uses the Cargo graph in the release build folder.
       - &release-cargo
+        id: cargo
         uses: ./.github/actions/main-cache
         with:
           path: |
             ~/.cargo/registry/index
             ~/.cargo/registry/cache
             cmake-build-release/caliper-wgsl/source/cargo-target
-          key: caliper-wgsl-source-macos-arm64-${{ hashFiles('tools/shaders/caliper-wgsl/Cargo.lock') }}
+          key: caliper-wgsl-source-macos-arm64-${{ hashFiles('src/compute/wgsl/Cargo.lock') }}
       # The Metal backend is Objective-C++, so the OBJC/OBJCXX launchers are set as well.
       # The core build compiles no instruments. The caliper_sdk_install test installs
       # the SDK and builds a copy of examples/hello_world in CALIPER_SDK_PROBE_DIR,
@@ -236,6 +233,7 @@ jobs:
       # Cache the torchvision MNIST dataset across runs before the example and acceptance suites so CI
       # does not depend on a live mirror more than once.
       - if: &python-ready ${{ !cancelled() && steps.pymods.outcome == 'success' }}
+        id: mnist
         uses: ./.github/actions/main-cache
         with:
           path: ~/.cache/caliper/mnist
@@ -246,22 +244,6 @@ jobs:
         uses: actions/setup-node@v7
         with:
           node-version: '26'
-      # Run all sdk/python/tests/ suites (rather than an allowlist, so newly added suites run automatically).
-      # Every marker excluded below names the suites/cases in sdk/python/tests/conftest.py that cannot run
-      # on a GPU-less hosted macos-15 runner:
-      #   - gpu: offscreen Metal canvas suites (test_image_rgba.py, test_kinds_offscreen.py,
-      #     test_ramp_reference.py, test_show_cpu.py, test_show_mps.py, test_window_transport.py),
-      #     hidden-app suites (test_scene_app.py, test_scene_events.py, test_scene_pieces_app.py,
-      #     test_stream_list_app.py, which the CTest entries caliper_scene_*_py and caliper_stream_list_app_py
-      #     run), and the 3 offscreen-canvas cases in test_watch.py. Caliper has
-      #     no fallback renderer, so offscreen Metal and hidden-app drawing fail without a Metal device.
-      #   - window: test_window_real.py (opens a real GLFW/AppKit window; needs window server + Metal).
-      #   - notebook: test_widget.py::test_widget_draws_in_jupyterlab
-      #     (requires JupyterLab, ipykernel, Python Playwright Chromium, and WebGPU Metal mode; browser
-      #     views and WebAssembly rendering are covered on SwiftShader and Canvas 2D in web.yml).
-      # Within the remaining 35 suites, individual MPS device cases, the 3 Metal viewer cases of
-      # test_live_run.py, test_assets.py::test_the_package_ships_the_wasm_views (enforced in web.yml),
-      # and the CALIPER_WATCH_TIMING benchmark in test_watch.py skip with explicit reasons on a GPU-less runner.
       - if: *python-ready
         name: Python tests of Caliper Py
         env:
@@ -273,13 +255,7 @@ jobs:
           # xdist assigns one worker per CPU. A BLAS pool per worker would oversubscribe it.
           OMP_NUM_THREADS: '1'
           VECLIB_MAXIMUM_THREADS: '1'
-        run: |
-          set -euo pipefail
-          "$RUNNER_TEMP/acceptance-py/bin/python" -m pytest -q -rs -p no:cacheprovider \
-            -n auto --dist worksteal \
-            sdk/python/tests tests/acceptance src/core/runner/tests -m "not gpu and not window and not notebook and not timing and not serial" --strict-markers
-          "$RUNNER_TEMP/acceptance-py/bin/python" -m pytest -q -rs -p no:cacheprovider \
-            sdk/python/tests -m "serial and not gpu and not window and not notebook and not timing" --strict-markers
+        run: &caliper-py-tests '"$RUNNER_TEMP/acceptance-py/bin/python" tools/ci/caliper_py_tests.py'
       # Two default probe intervals (10 steps each) exercise an initial update and its successor.
       # The seeded ten-class example must produce finite losses and
       # improves over 10-class uniform random chance (loss < ln(10), accuracy > 10%).
@@ -413,6 +389,7 @@ jobs:
           print("Using the exact PR views from Browser views")
           PY
       - &views-toolchain
+        id: emsdk
         if: ${{ !cancelled() && steps.build.outcome == 'success' && steps.validate-pr-views.outcome != 'success' }}
         uses: ./.github/actions/main-cache
         with:
@@ -502,6 +479,30 @@ jobs:
           path: ${{ runner.temp }}/${{ github.job }}.json
           if-no-files-found: error
           retention-days: 1  # Consumed within this run.
+      # main-cache requests a handoff only for a queue miss after the job populates the cache.
+      - if: steps.libtorch.outputs.handoff-key != ''
+        uses: ./.github/actions/save-cache
+        with:
+          key: ${{ steps.libtorch.outputs.handoff-key }}
+          path: ${{ steps.libtorch.outputs.path }}
+      # main-cache requests a handoff only for a queue miss after the job populates the cache.
+      - if: steps.cargo.outputs.handoff-key != ''
+        uses: ./.github/actions/save-cache
+        with:
+          key: ${{ steps.cargo.outputs.handoff-key }}
+          path: ${{ steps.cargo.outputs.path }}
+      # main-cache requests a handoff only for a queue miss after the job populates the cache.
+      - if: steps.mnist.outputs.handoff-key != ''
+        uses: ./.github/actions/save-cache
+        with:
+          key: ${{ steps.mnist.outputs.handoff-key }}
+          path: ${{ steps.mnist.outputs.path }}
+      # main-cache requests a handoff only for a queue miss after the job populates the cache.
+      - if: steps.emsdk.outputs.handoff-key != ''
+        uses: ./.github/actions/save-cache
+        with:
+          key: ${{ steps.emsdk.outputs.handoff-key }}
+          path: ${{ steps.emsdk.outputs.path }}
       - uses: ./.github/actions/native-sources
         with:
           mode: save
@@ -530,13 +531,14 @@ jobs:
       - id: sccache
         uses: ./.github/actions/compiler-cache
       # Each build directory has its own Cargo target. The lock file fixes the crate set.
-      - uses: ./.github/actions/main-cache
+      - id: cargo
+        uses: ./.github/actions/main-cache
         with:
           path: |
             ~/.cargo/registry/index
             ~/.cargo/registry/cache
             cmake-build-debug/caliper-wgsl/source/cargo-target
-          key: caliper-wgsl-source-macos-arm64-debug-${{ hashFiles('tools/shaders/caliper-wgsl/Cargo.lock') }}
+          key: caliper-wgsl-source-macos-arm64-debug-${{ hashFiles('src/compute/wgsl/Cargo.lock') }}
       # CMake needs a separate cache launcher for each language, including Objective-C++ for Metal.
       - name: Build Debug Preset
         run: |
@@ -547,6 +549,12 @@ jobs:
       - uses: ./.github/actions/save-compiler-cache
         with:
           key: ${{ steps.sccache.outputs.save-key }}
+      # main-cache requests a handoff only for a queue miss after the job populates the cache.
+      - if: steps.cargo.outputs.handoff-key != ''
+        uses: ./.github/actions/save-cache
+        with:
+          key: ${{ steps.cargo.outputs.handoff-key }}
+          path: ${{ steps.cargo.outputs.path }}
       - uses: ./.github/actions/native-sources
         with:
           mode: save
@@ -804,7 +812,8 @@ jobs:
     # the pull request cannot merge before the native checks of the ready revision end.
     name: ${{ github.event.pull_request.draft && 'macos-draft' || 'macos' }}
     needs: [scope, macos-release, macos-debug, macos-long, macos-package]
-    if: ${{ !cancelled() && github.event.pull_request.draft != true }}
+    # The queue already joined the results on a verified push. Reviews and merge groups keep the required join.
+    if: ${{ !cancelled() && github.event.pull_request.draft != true && needs.scope.outputs.passed != 'true' }}
     runs-on: ubuntu-latest  # This job compares statuses without a native toolchain.
     steps:
       - name: Require each Mac job
@@ -839,7 +848,8 @@ jobs:
       - uses: ./.github/actions/native-sources
         with:
           mode: restore
-      - uses: ./.github/actions/main-cache
+      - id: libtorch
+        uses: ./.github/actions/main-cache
         with:
           path: ~/.cache/caliper/libtorch
           key: libtorch-cache-win-x64-cpu-release-${{ env.LIBTORCH_VERSION }}
@@ -888,6 +898,12 @@ jobs:
           path: ${{ runner.temp }}/${{ github.job }}.json
           if-no-files-found: error
           retention-days: 1  # Consumed within this run.
+      # main-cache requests a handoff only for a queue miss after the job populates the cache.
+      - if: steps.libtorch.outputs.handoff-key != ''
+        uses: ./.github/actions/save-cache
+        with:
+          key: ${{ steps.libtorch.outputs.handoff-key }}
+          path: ${{ steps.libtorch.outputs.path }}
       - uses: ./.github/actions/native-sources
         with:
           mode: save
@@ -963,12 +979,14 @@ jobs:
         with:
           mode: restore
       - uses: ./.github/actions/linux-dependencies
-      - name: Install the offline CLI tool
+      - name: Install uv for the CLI and test Python
         run: |
           sudo apt-get install -y python3-pip
           # The offline CLI demos build a local environment with the installer's uv version.
           uv_version=$(sed -n 's/^UV_VERSION="\([^"]*\)"$/\1/p' tools/package/install.sh)
           python3 -m pip install --target "$RUNNER_TEMP/cli-tools" "uv==$uv_version"
+          echo "$RUNNER_TEMP/cli-tools/bin" >> "$GITHUB_PATH"
+      - *acceptance-python
       # The linux prefix also matches linux-asan and linux-tsan. Their
       # instrumented objects cannot serve the release build.
       - id: sccache
@@ -981,16 +999,19 @@ jobs:
           CARGO_NET_OFFLINE: "true"
         run: |
           cmake --preset release-notorch -B "$BUILD_DIR" \
+            -DCALIPER_BUILD_PYTHON=ON -DPython_EXECUTABLE="$RUNNER_TEMP/acceptance-py/bin/python" \
             -DCMAKE_C_COMPILER_LAUNCHER=sccache -DCMAKE_CXX_COMPILER_LAUNCHER=sccache
           grep -E '^(CALIPER_WITH_TORCH|CALIPER_WITH_BUILDER|USE_CUDA):' "$BUILD_DIR/CMakeCache.txt"
       # The app link, the module suites, and the builder and Caliper C++ test binaries of the selections below.
       - name: Build
+        id: build
         env: *offline
         run: >-
           cmake --build "$BUILD_DIR" --target caliper caliper_cli_tests caliper_stores_tests
-          caliper_platform_tests caliper_machine_budget_tests
+          caliper_platform_tests caliper_machine_budget_tests caliper_system_tests caliper_gfx_cuda_tests
           caliper_builder_subprocess_tests caliper_cpp_wire_tests caliper_cpp_controls_tests
           caliper_builder_agent_secret_service_tests caliper_thread_stacks_tests caliper_wgsl_tests
+          caliper_no_image_tests _live _netio _producer
       # Save after compilation because later test failures leave valid objects.
       - uses: ./.github/actions/save-compiler-cache
         with:
@@ -1000,7 +1021,6 @@ jobs:
       # files and disable network access to the model service.
       - name: CPU tests
         run: |
-          export PATH="$RUNNER_TEMP/cli-tools/bin:$PATH"
           job=$(mktemp -d "${RUNNER_TEMP}/caliper-cpu-test.XXXXXX")
           mkdir -p "$RUNNER_TEMP/ctest-junit" "$job/tmp" "$job/data"
           export TMPDIR="$job/tmp" CALIPER_DATA_DIR="$job/data"
@@ -1011,10 +1031,10 @@ jobs:
             "$@" | tee "$job/doctest.log"
             grep -E '^\[doctest\] test cases: +[1-9][0-9]* *\|' "$job/doctest.log"
           }
-          # Only Linux builds the setup, sensor and pressure fixtures in these suites.
-          ctest --test-dir "$BUILD_DIR" --no-tests=error --output-on-failure --output-junit "$RUNNER_TEMP/ctest-junit/modules.xml" -R '^caliper_(cli|platform|machine_budget)_tests$'
+          # Only Linux builds the setup, sensor, pressure and pipe cases in these suites, and the
+          # CUDA backend cases, which use a recording adapter and need no device.
+          ctest --test-dir "$BUILD_DIR" --no-tests=error --output-on-failure --output-junit "$RUNNER_TEMP/ctest-junit/modules.xml" -R '^(caliper_(cli|platform|machine_budget|system|gfx_cuda)_tests|builder_subprocess)$'
           check_cases "$BUILD_DIR/caliper_stores_tests" '--test-case=metrics*'
-          check_cases "$BUILD_DIR/src/core/caliper_builder_subprocess_tests" '--source-file=*test_subprocess.cpp'
           check_cases "$BUILD_DIR/cpp/tests/caliper_cpp_wire_tests" '--test-case=wire golden fixtures*,wire golden invalid fixtures*,program rate*'
           ctest --test-dir "$BUILD_DIR" --no-tests=error --output-on-failure --output-junit "$RUNNER_TEMP/ctest-junit/controls.xml" -R '^caliper_cpp_controls_tests$'
           ctest --test-dir "$BUILD_DIR" --no-tests=error --output-on-failure --output-junit "$RUNNER_TEMP/ctest-junit/stacks.xml" -R '^caliper_thread_stacks$'
@@ -1023,6 +1043,23 @@ jobs:
           # The kernels of the program set run on the processor, under the sanitizers of the system compiler.
           ctest --test-dir "$BUILD_DIR" --no-tests=error --output-on-failure --output-junit "$RUNNER_TEMP/ctest-junit/wgsl.xml" -V -L '^wgsl$'
           python3 tools/ci/ctest_summary.py "$RUNNER_TEMP/ctest-junit"
+      # The sender job has a separate checkout. Load the modules built here with the test interpreter.
+      - name: Install the Python modules
+        run: |
+          cmake --install "$BUILD_DIR/sdk/python" --component python --prefix "$GITHUB_WORKSPACE/sdk/python"
+          PYTHONPATH=sdk/python "$RUNNER_TEMP/acceptance-py/bin/python" -c "import caliper._live, caliper._netio, caliper._producer"
+      # The asset tests run npm in a fixture.
+      - *browser-node
+      - name: Python tests of Caliper Py
+        env:
+          PYTHONPATH: sdk/python
+          CALIPER_AGENT_OFFLINE: '1'
+          CALIPER_TEST_NO_WINDOW: '1'
+          CALIPER_TEST_CALIPER_EXE: ${{ github.workspace }}/${{ env.BUILD_DIR }}/caliper
+          # Each xdist worker owns a CPU. Avoid a second pool of threads in BLAS.
+          OMP_NUM_THREADS: '1'
+          OPENBLAS_NUM_THREADS: '1'
+        run: *caliper-py-tests
       - uses: ./.github/actions/native-sources
         with:
           mode: save
@@ -1039,7 +1076,7 @@ jobs:
   reach:
     # A shared run ties all three CTest inventories to the same revision.
     needs: [macos, windows, linux]
-    if: ${{ needs.macos.result == 'success' && needs.windows.result == 'success' && needs.linux.result == 'success' }}
+    if: ${{ !cancelled() && needs.macos.result == 'success' && needs.windows.result == 'success' && needs.linux.result == 'success' }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7

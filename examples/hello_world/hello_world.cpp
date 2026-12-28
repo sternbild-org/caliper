@@ -37,13 +37,17 @@ public:
         // running and "Play" while stopped; the click flips that state. A
         // button returns true only on the frame it is clicked, and the state
         // it toggles lives in the instrument — not ImGui.
+        // --8<-- [start:play]
         if (ImGui::Button(playing_ ? "Pause" : "Play")) playing_ = !playing_;
+        // --8<-- [end:play]
 
         // The animation runs on phase the instrument accumulates itself,
         // advanced only while playing. f.time_sec (monotonic wall-clock) can't
         // be paused — it keeps ticking whatever the instrument does — so
         // owning the phase is what makes Pause possible at all.
+        // --8<-- [start:phase]
         if (playing_) phase_ += (float)f.delta_sec;
+        // --8<-- [end:phase]
 
         if (ImPlot::BeginPlot("sine", {-1, 220})) {
             static std::vector<float> xs(256), ys(256);

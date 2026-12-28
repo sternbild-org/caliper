@@ -867,6 +867,7 @@ fn fill(@builtin(global_invocation_id) id: vec3<u32>) {
 
 # ---- both senders -------------------------------------------------------------------------------
 websockets = pytest.importorskip("websockets")
+# Pytest resolves the server fixture and its dependencies for both senders.
 from test_net_controls import ctl, make_server, mode, server  # noqa: E402,F401
 from caliper import _net_programs as NP  # noqa: E402
 

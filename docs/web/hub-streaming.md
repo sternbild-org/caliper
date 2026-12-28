@@ -18,6 +18,7 @@ flowchart LR
 
 `caliper serve` listens on `127.0.0.1` port `7340` by default and needs no window or GPU. Pass `--assets` with the folder that holds `index.html`, `caliper-view.js`, and the optional WebAssembly views. The hub then serves the Caliper JS viewer page directly:
 
+<!-- recipe -->
 ```sh
 ASSETS=$(python3 -c 'import caliper, os; print(os.path.join(os.path.dirname(caliper.__file__), "_web"))')
 caliper serve --assets "$ASSETS"
@@ -25,40 +26,34 @@ caliper serve --assets "$ASSETS"
 
 Without `--assets`, requests to `/` receive a short plain-text note that names `caliper/_web/` and the `--assets` option. All command-line options and hub file fields appear in [Shot and Serve Commands](../reference/shot-and-serve-commands.md#caliper-serve).
 
-To keep one browser URL across hub restarts, write a 22-to-128 character token into a mode `0600` file. Then pass that file with `--token-file`. Pass `--allow-control` to let browser viewers pause, step, edit parameters, and invoke registered actions:
+To keep one browser URL across hub restarts, write a 22-to-128 character token into a mode `0600` file. Then pass that file with `--token-file`. Pass `--allow-control` to let a browser with the link `url` of the hub file pause, step, edit parameters, and invoke registered actions:
 
+<!-- recipe -->
 ```sh
 python3 -c "import secrets; print(secrets.token_urlsafe(24))" > ~/.caliper-hub-token
 chmod 600 ~/.caliper-hub-token
 caliper serve --port 7340 --token-file ~/.caliper-hub-token --assets "$ASSETS" --allow-control
 ```
 
-The hub prints its address and writes `hub.json` (mode `0600`) in the app-data folder, or at `$CALIPER_HUB_FILE` when set. With `--token-file`, the browser URL is only in that file, as `url`:
+The hub prints its address and tries to write `hub.json` (mode `0600`) in the app-data folder, or at `$CALIPER_HUB_FILE` when set. With `--token-file`, the browser URL is only in that file, as `url`:
 
+<!-- output: caliper serve with --token-file. -->
 ```text
 viewers   http://127.0.0.1:7340/ (the link is url in <hub file>)
 producers ws://127.0.0.1:7340/v3/stream (address and token in <hub file>)
 ```
+
+If the write fails, the hub prints a warning and continues, and these lines do not name the hub file. [`caliper serve`](../reference/shot-and-serve-commands.md#caliper-serve) describes the effect on producers and viewers.
 
 ## Producer Connection and Session Selection
 
 From any Python training script on the same machine, call `caliper.connect()` with no arguments. It reads `CALIPER_HUB_URL` first and then `hub.json`, then connects on a background thread through `caliper._netio`:
 
 ```python
-import time
-import numpy as np
-import caliper
-
-hub = caliper.connect()
-for step in range(100):
-    caliper.step(step)
-    caliper.series(1.0 / (step + 1), "loss")
-    caliper.show(np.eye(16, dtype=np.float32) * (step + 1), "diag")
-    time.sleep(0.05)
-caliper.close()
+--8<-- "examples/python/hub_streaming.py:script"
 ```
 
-Open the viewer link (`http://127.0.0.1:7340/?token=<token>`) in a browser. It is `url` in the hub file, and the hub prints it when it started without `--token-file`. When the hub holds one live session, the viewer page attaches to it automatically. When multiple scripts connect at once, append `&session=<session-id>` to the page URL or to `src` to pick one session.
+Open a viewer link (`http://127.0.0.1:7340/?token=<token>`) in a browser. Without `--token-file`, the hub prints a link that gives the [right to watch](../python/stream-links.md#rights-of-a-link). The link `url` in the hub file can also control the scripts when the hub has `--allow-control`. When the hub holds one live session, the viewer page attaches to it automatically. When multiple scripts connect at once, append `&session=<session-id>` to the page URL or to `src` to pick one session.
 
 If a script states its end, the hub retains that session in state `ended` for 24 hours (up to 32 ended sessions). A script that goes away without a stated end gets the state `lost` and the same retention. Browser viewers keep their last drawn views. New tabs still inspect retained series curves (up to `1,048,576` values per series) and the latest watched data views. See [Network Streams](../python/stream-links.md#hub-setup) for memory budgets, eviction order, and backpressure rules.
 
@@ -66,6 +61,7 @@ If a script states its end, the hub retains that session in state `ended` for 24
 
 To watch a remote Linux machine with CUDA or NVIDIA GB10, start `caliper serve` on that remote machine. Connect training scripts on that machine with `caliper.connect()`, or serve one script directly with `caliper.serve()`. Because both bind only to `127.0.0.1`, forward the hub port to your local machine with SSH:
 
+<!-- recipe -->
 ```sh
 ssh -L 7340:127.0.0.1:7340 <user>@<host>
 ```
@@ -85,6 +81,7 @@ Use `<port>:127.0.0.1:<port>` when the remote hub or `caliper.serve()` listens o
 
 Caliper Web also renders saved blueprint instruments directly from an active Caliper App instance through [Caliper API](../agents/http-api.md#get-v0blueprint). Start the app with `caliper --api` to receive a read-only viewer link:
 
+<!-- output: Caliper App HTTP startup with --api. -->
 ```text
 http://127.0.0.1:7341/v0/blueprint?token=<viewer token>&instrument=<id>
 ```

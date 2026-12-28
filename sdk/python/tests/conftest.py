@@ -2,7 +2,6 @@
 the offscreen core at the size that module needs; views are removed after every
 test so tests do not see each other's state."""
 import os
-import sys
 
 os.environ["CALIPER_TEST_UI_CLOCK"] = "1"
 
@@ -10,9 +9,10 @@ import caliper
 import numpy as np
 import pytest
 import torch
+from _platform import has_embed_module
 from caliper._env_gen import CALIPER_DATA_DIR, CALIPER_RUN_LINK_FILE, CALIPER_TEST_RUN
-from cuda_hold import cuda_hold  # noqa: F401  (fixture)
-from mps_hold import mps_hold  # noqa: F401  (session fixture)
+from cuda_hold import cuda_hold  # noqa: F401  Pytest supplies this fixture to the CUDA snapshot and scene tests.
+from mps_hold import mps_hold  # noqa: F401  Pytest supplies this session fixture to the MPS data view and window tests.
 
 
 def mps_available() -> bool:
@@ -87,7 +87,7 @@ def hold(device, request):
 def native_window():
     """The window and the offscreen canvas need `caliper._native`. A fixture or a case that opens
     one names this fixture, and it skips where sdk/python/CMakeLists.txt does not build the module."""
-    if sys.platform != "darwin":
+    if not has_embed_module:
         pytest.skip("caliper.window() and caliper.offscreen() need caliper._native, which only macOS builds")
 
 

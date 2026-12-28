@@ -4,7 +4,10 @@
 // x.node_editor saved coordinate overrides, and headless ImGui rendering with
 // item_rect() registration and node-click focus sync.
 #include "runtime/interface_engine/luau_checks.h"
+#include "app/builder/builder_items.h"
 #include "app/builder/builder_pane.h"
+#include "app/builder/builder_port.h"
+#include "app/builder/session_builder_port.h"
 #include "app/builder/node_editor_draw.h"
 #include "app/builder/node_editor_edit.h"
 #include "app/builder/node_editor_layout.h"
@@ -449,7 +452,7 @@ TEST_CASE("node_editor: graph projection and layout on all five MNIST blueprints
         CHECK(g.count_category(NodeCategory::piece) == 3);
         CHECK(g.count_category(NodeCategory::panel) == 3);
         CHECK(g.count_category(NodeCategory::control) == 2);
-        CHECK(g.count_category(NodeCategory::state) == 46);  // 45 declared + state:cursor
+        CHECK(g.count_category(NodeCategory::state) == 41);  // 40 declared + state:cursor
         CHECK(g.count_edges(EdgeKind::live_bridge) == 10);
         CHECK(g.count_edges(EdgeKind::source_chain) == 3);
         CHECK(g.has_edge("program:robust_draws", "out", "source:robust_draws", "in"));
@@ -1100,7 +1103,7 @@ options = { text = "Hello" }
         BlueprintLook nan_look = ui.look;
         nan_look.text_scale = nan_scale;
         NodeEditorState state;
-        std::map<std::string, BlueprintRect> items;
+        BuilderItems items;
         NodeEditorCallbacks callbacks;
 
         ImGui::NewFrame();
@@ -1119,13 +1122,13 @@ options = { text = "Hello" }
         ImGui::End();
         ImGui::Render();
 
-        const auto it = items.find("graph:node:panel:p1");
-        REQUIRE(it != items.end());
-        CHECK(std::isfinite(it->second.x));
-        CHECK(std::isfinite(it->second.y));
-        CHECK(std::isfinite(it->second.w));
-        CHECK(std::isfinite(it->second.h));
-        CHECK(it->second.w > 40.0f);
+        const auto* node = items.find("graph:node:panel:p1");
+        REQUIRE(node);
+        CHECK(std::isfinite(node->x));
+        CHECK(std::isfinite(node->y));
+        CHECK(std::isfinite(node->w));
+        CHECK(std::isfinite(node->h));
+        CHECK(node->w > 40.0f);
     }
 
     // 3. Cyclic source graph (A -> B -> A).

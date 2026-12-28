@@ -5,7 +5,6 @@
 #include "protocol/env_gen.h"
 
 #include <cctype>
-#include <mutex>
 
 namespace caliper_host {
 namespace data_store_detail {
@@ -74,7 +73,7 @@ DataStore::DataStore() : impl_(std::make_unique<Impl>()) {}
 DataStore::~DataStore() = default;
 
 bool DataStore::open(const std::string& path) {
-    std::lock_guard<std::mutex> lk(impl_->mu);
+    const StoreLock::Hold hold(impl_->lock);
     try {
         const char* target = (path == ":memory:") ? nullptr : path.c_str();
         duckdb::DBConfig cfg;
@@ -95,14 +94,14 @@ bool DataStore::open(const std::string& path) {
 }
 
 void DataStore::close() {
-    std::lock_guard<std::mutex> lk(impl_->mu);
+    const StoreLock::Hold hold(impl_->lock);
     impl_->con.reset();
     impl_->db.reset();
     impl_->opened = false;
 }
 
 bool DataStore::exec(const std::string& sql) {
-    std::lock_guard<std::mutex> lk(impl_->mu);
+    const StoreLock::Hold hold(impl_->lock);
     if (!impl_->opened) { set_error("data store is not open"); return false; }
     auto r = impl_->con->Query(sql);
     if (!r || r->HasError()) {
@@ -114,7 +113,7 @@ bool DataStore::exec(const std::string& sql) {
 
 bool DataStore::query(const std::string& sql, ArrowArrayStream* out) {
     if (!out) { set_error("null output stream"); return false; }
-    std::lock_guard<std::mutex> lk(impl_->mu);
+    const StoreLock::Hold hold(impl_->lock);
     if (!impl_->opened) { set_error("data store is not open"); return false; }
 
     auto result = impl_->con->Query(sql);   // materializes fully

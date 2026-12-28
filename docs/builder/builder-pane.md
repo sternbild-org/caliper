@@ -14,7 +14,7 @@ There are three ways to the pane:
 
 Click **Save** or press ⌘S to save the blueprint in `instruments/<id>/`. The instrument then has a tab in the project's workspace.
 
-The first save of an instrument that was never saved opens the **Save Instrument** dialog. **Name** shows the title, and **ID** shows the id that the name gives, as `instrument.save` derives it. When the first proposal is in use, it gets `-2`, `-3`, and so on. The ID follows the name until you edit the ID. Press Return or choose **Save**. The dialog sets the title and saves the instrument under the id. Esc or **Cancel** saves nothing.
+The first save of an instrument that was never saved opens the **Save Instrument** dialog. **Name** shows the title, and **ID** shows the id that the name gives, as `instrument.save` derives it. When the first proposal is in use, it gets `-2`, `-3`, and so on. The ID follows the name until you edit the ID. Press Return or choose **Save**. The dialog sets the title and saves the instrument under the id. If you press Return while the app still reads the list of instruments, the dialog saves when the list is ready. If you change the name or the ID before that, press Return again. Esc or **Cancel** saves nothing.
 
 The Save of "Save changes to <name>?" opens the same dialog for an instrument that was never saved. Its Cancel also cancels the action that waited. **Open in browser** opens a saved instrument in a browser ([Browser Preview](#browser-preview)).
 
@@ -38,14 +38,15 @@ If another program changed the saved blueprint, the builder keeps the working co
 
 Build mode keeps the page bar, the status bar, the jobs tray and the approval cards where they are. It divides the rest of the window:
 
-| Region | Place | Size |
+<!-- by hand: The primitive list is local to pane_primitives() in src/app/builder/builder_pane_edits.cpp. -->
+| Region | Place | Default Size |
 |---|---|---|
-| Sources | Left column, upper part | Above Primitives |
-| Primitives | Left column, lower part | Its eight primitive rows (`scene` included) |
-| Canvas | Center | The rest, always the largest region |
+| Sources | Left column, above Primitives | — |
+| Primitives | Left column, lower part | 7 rows without scene |
+| Canvas | Center, in the space that remains. The canvas is the largest region. | — |
 | Blueprint text | Under the canvas, when Text is open | 30 % of the center height, at least 9 lines |
-| Properties | Right column, upper part | The whole column, or 45 % of it above the side chat |
-| Side chat | Right column, lower part, when Chat is open | 55 % of the column |
+| Properties | Above the side chat, or the whole right column when Chat is closed | 45 % of the right column with Chat open |
+| Side chat | Right column, lower part, when Chat is open | 55 % of the right column |
 
 The left column is 17 % of the width (18 % with the chat open). The right column is 21 % (28 % with the chat open). On a small window, the text strip goes first, then the right column, then the left. The canvas keeps its minimum.
 
@@ -54,6 +55,8 @@ The page bar shows **Home**, **Build** and **Lock Layout**. A new instrument has
 ## Sources
 
 Sources lists the open blueprint's own sources under Blueprint. Then it lists the workspace's catalog, grouped as Tables, Tensors, Live, Feeds, Pieces, and Metrics. Each row has the source's name and, in mono, its shape, such as `4,000 × 3` for a table or `f32 4×8×48×48` for a tensor. A blueprint source's shape is the one after its transforms. The triangle at the left of a table shows its columns and their types. The filter line narrows the list by name, id or column.
+
+The Builder pane shortens long source names to fit the row. It keeps whole UTF-8 characters before the ellipsis (…). If the ellipsis does not fit, the name stays hidden.
 
 Metrics are grouped by run, newest first. Each run is one line with its name, its number of metrics and its id. A click opens the run to its metrics, each named by its tag. Sources lists the newest five runs, and Show all lists every run. The filter searches every run by name, experiment or metric tag, and opens the runs it finds.
 
@@ -124,6 +127,8 @@ With a source selected, Properties shows its id, its catalog id and its shape. F
 
 A slice's or a reduce's axis is a choice of every axis of the step's input, each with its index range, such as `axis 1 · 0–3` for an axis of 4. Where the source carries names, the axis also has its name, as in `axis 0 layer · 0–3`. A tensor from a safetensors file has no names. While the shape is not known, as for a live view before its first snapshot, the axis is a number. A slice takes one axis. A reduce takes a list of axes, and a click on an axis adds it or takes it out. The last axis stays, because a reduce over no axis is not a reduce.
 
+When you add, change or remove a transform, Properties keeps all fields of the other transforms. These fields include state references and `x` extensions.
+
 An index outside a slice's axis range is set to the nearer end, such as `3` for a `7` typed on an axis of 4. The field then says `7 is outside 0–3` until the next change of the transforms. A negative index counts from the end, as the blueprint format says.
 
 With nothing focused, Properties shows the blueprint's title, description, Lock layout flag, numbers of panels and sources, and file (plus its workspace id when saved). Text and numbers apply as you type.
@@ -134,13 +139,15 @@ Click **Text** to show the blueprint TOML beneath the canvas. Click **Edit** to 
 
 The editor submits valid text to the session. If the editor still waits for a reply to an earlier edit, the new draft stays in the editor. The reply updates the open blueprint and leaves the new draft intact.
 
-For invalid text, the editor marks each line that has an error. The mark shows the error code and the tooltip gives the message. The panels keep the last valid blueprint. Other changes wait until you correct the text or leave the editor. The text strip shows changes from the canvas or Properties and scrolls to the changed line.
+For invalid text, the editor marks each line that has an error. The mark shows the error code and the tooltip gives the message. The editor updates both in the frame of the edit. When the line has no more errors, the mark and tooltip disappear.
+
+The panels keep the last valid blueprint. Other changes wait until you correct the text or leave the editor. The text strip shows changes from the canvas or Properties and scrolls to the changed line.
 
 ## Browser Preview
 
 Click **Open in browser** to open the preview in your default browser. Caliper Web opens the instrument of the app window. The page draws an open instrument with its unsaved changes, and the status bar of the app window then says so. The controls of the page act on the same session as the ones of the app window. The app continues to run the instrument while other windows cover its window. The button works in build mode and outside it. [Caliper API](../agents/http-api.md#get-v0blueprint)
 
-The page has the tab row of the app window, with the same marks on the tabs. A tab names the instrument, thus the page has no page bar above the row. A viewer link has no tab row, and its page bar shows the title of the instrument. The page and the app window show the same instrument. A tab that you press in the page opens its instrument in the app window, and the page follows each change of the app window. If the open instrument has unsaved changes, both windows show the question about them, and you can answer it in each window. A new instrument, or a copy that Save makes, also needs a name. You enter that name in the app window, and the page says "Enter the name in the app window." until the dialog closes. When the app window is on Home, a tab of the page takes it to the instrument. The texts and the controls of the page have the default [Interface Size](../agents/inline-chat-setup.md#settings-access) of the app.
+The page has the tab row of the app window, with the same marks on the tabs. A tab names the instrument, thus the page has no page bar above the row. A viewer link has no tab row, and its page bar shows the title of the instrument. The page and the app window show the same instrument. A tab that you press in the page opens its instrument in the app window, and the page follows each change of the app window. Thus the address of the page names no instrument. If the open instrument has unsaved changes, both windows show the question about them, and you can answer it in each window. A new instrument, or a copy that Save makes, also needs a name. You enter that name in the app window, and the page says "Enter the name in the app window." until the dialog closes. When the app window is on Home, a tab of the page takes it to the instrument. The texts and the controls of the page have the default [Interface Size](../agents/inline-chat-setup.md#settings-access) of the app.
 
 The page shows the run bar of the app window above the panels. The bar gives the state of the run and its newest step. For the MNIST demo it also gives the batch accuracy and the loss. While a new run starts, the bar shows Starting Run. Each panel title shows the step of its data as in the app window ([Host Loading Gate](../development/piece-interfaces.md#host-loading-gate)). A late source also has the age of its data.
 

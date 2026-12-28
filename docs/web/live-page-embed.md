@@ -11,25 +11,7 @@ A custom HTML page can display live views and session controls directly from `ca
 Load `caliper-view.js` as an ES module from the stream server or from your own static asset folder. That module registers `<caliper-view>` and `<caliper-controls>` automatically. The token of the link that `caliper.serve()` prints lets the page watch. For the controls, use the token of the [control link](../python/stream-links.md#rights-of-a-link).
 
 ```html
-<!doctype html>
-<html lang="en">
-<head>
-  <meta charset="utf-8">
-  <title>Live Training Instrument</title>
-  <script type="module" src="http://127.0.0.1:7340/caliper-view.js"></script>
-  <style>
-    .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(360px, 1fr)); gap: 12px; }
-  </style>
-</head>
-<body>
-  <caliper-controls src="ws://127.0.0.1:7340/v3/stream?token=TOKEN"></caliper-controls>
-  <div class="grid">
-    <caliper-view src="ws://127.0.0.1:7340/v3/stream?token=TOKEN" view="embedding" link details run-controls></caliper-view>
-    <caliper-view src="ws://127.0.0.1:7340/v3/stream?token=TOKEN" view="conv1.act" height="360" link></caliper-view>
-    <caliper-view src="ws://127.0.0.1:7340/v3/stream?token=TOKEN" view="loss,val_loss" kind="series" height="260"></caliper-view>
-  </div>
-</body>
-</html>
+--8<-- "examples/documentation/browser/live.html"
 ```
 
 Pass a comma-separated list to `view` to draw multiple series on one plate (that plate draws with Canvas 2D). When the stream comes from a hub with multiple sessions, append `&session=<id>` to `src` to attach to one session.
@@ -41,23 +23,7 @@ Set the element height through the `height` attribute in CSS pixels (default `32
 When JavaScript code creates elements dynamically, import `connect(src)` from `caliper-view.js`. Then assign the returned client to each element's `source` property:
 
 ```js
-import { connect } from 'http://127.0.0.1:7340/caliper-view.js';
-
-const client = connect('ws://127.0.0.1:7340/v3/stream?token=TOKEN');
-client.listen({
-  onViews(views) {
-    console.log('views:', views.map((v) => v.name));
-  },
-  onStatus(state) {
-    console.log('status:', state);
-  },
-});
-client.connect();
-
-const plate = document.createElement('caliper-view');
-plate.setAttribute('view', 'weights');
-plate.source = client;
-document.body.append(plate);
+--8<-- "examples/documentation/browser/connect.mjs"
 ```
 
 When an element receives a custom non-replay `source` property instead of a `src` attribute, it draws with Canvas 2D. To let `<caliper-view>` use the WebAssembly views on WebGPU, set the `src` attribute to the `ws://` URL directly.
@@ -89,7 +55,19 @@ controls.addEventListener('caliper-controls-change', (e) => {
 });
 ```
 
-Call `view.pause()`, `view.resume()`, `view.step(1)`, `controls.setParam(name, value)`, or `controls.runAction(name)` from JavaScript to drive a controllable session. For a sent request, check the status of the final reply. A `queued` reply is intermediate. If the client refuses the request before it can send it, the result is `null`. The client can combine rapid changes to one parameter. Wait for the reply to one change before you send the next if you need a result for each.
+## Run Control Replies
+
+Use `view.pause()`, `view.resume()` or `view.step(1)` to control the run. Use `controls.setParam(name, value)` for a parameter and `controls.runAction(name)` for an action.
+
+Each method returns a promise. A result of `null` means that the client could not send the request. A refusal from the producer or a lost connection gives a final reply with the status `error`. Only `ok` means success.
+
+The `caliper-reply` event can report `queued` before an action ends. The promise waits for the final reply. This example uses a script that provides the action `save checkpoint`.
+
+```js
+--8<-- "examples/documentation/browser/checkpoint.js"
+```
+
+The client can combine rapid edits to one parameter. Each call receives a result. If a new edit replaces an unsent edit, both calls receive the final reply for the new value. If the connection closes first, each pending call receives an error with the code `not_attached`.
 
 ## Data View Selection and Renderer Overrides
 

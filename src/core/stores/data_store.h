@@ -8,7 +8,7 @@
 // connection — a job thread can drain while another thread queries.
 //
 // Threading: open/query/register/open_dataset serialize on one internal
-// mutex (the artifacts/metrics model). last_error() is thread-local: each
+// lock (the artifacts/metrics model). last_error() is thread-local: each
 // thread sees the error of ITS last failing call.
 //
 // No DuckDB type appears in this header (pimpl); ArrowArrayStream comes from
@@ -32,8 +32,8 @@ public:
     // methods are inert (false + last_error) on an unopened store.
     bool open(const std::string& path);
 
-    // Deterministic teardown before main returns (see MetricsStore::close()
-    // — static-destructor DuckDB teardown aborts). Idempotent. Streams
+    // Deterministic teardown before main returns, as MetricsStore::close().
+    // Idempotent. Streams
     // already handed out stay valid: they own materialized results, not the
     // connection.
     void close();

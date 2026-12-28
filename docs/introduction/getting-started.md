@@ -4,7 +4,7 @@ kind: procedure
 
 # Getting Started
 
-This guide walks a developer from a fresh install through a live Python run, a first custom instrument, and the full documentation map. Caliper App can read tensors directly from GPU memory. Caliper Web receives snapshots over a network connection. A Python or C++ script calls view functions during training. A copy from CUDA to host memory can delay a view call.
+This guide walks a developer from a fresh install through a live Python run, a first custom instrument, and the full documentation map. Caliper App can read tensors directly from GPU memory. Caliper Web receives snapshots over a network connection. A Python or C++ script calls view functions during training. A view call does not wait for the device, apart from the cases in [Non-Blocking Training](../python/network-streaming.md#non-blocking-training).
 
 ## Installation
 
@@ -12,6 +12,7 @@ Build Caliper App from your local checkout. Follow [Caliper App](installation.md
 
 With the bundled installer, use `caliper setup examples` to add the Python dependencies for the shipped demos. Then use `caliper setup --python` to find the interpreter.
 
+<!-- recipe -->
 ```sh
 caliper setup examples
 caliper setup --python
@@ -24,25 +25,12 @@ With a native build, install Caliper Py with the `examples` extra in your own vi
 A PyTorch script publishes live views with `caliper.show()` for tensor heatmaps and `caliper.series()` for scalar curves. Save the short script below as `first_run.py`. It selects Apple Silicon MPS, CUDA, or CPU automatically and calls two view functions at each step.
 
 ```python
-import time
-import torch
-import caliper
-
-device = "mps" if torch.backends.mps.is_available() else ("cuda" if torch.cuda.is_available() else "cpu")
-weights = torch.randn(32, 32, device=device)
-
-for step in range(200):
-    weights = 0.98 * weights + 0.05 * torch.randn_like(weights)
-    loss = weights.pow(2).mean()
-    caliper.show(weights, name="weights")
-    caliper.series(loss.detach(), name="loss")
-    time.sleep(0.05)
-
-caliper.spin(3.0)
+--8<-- "examples/python/first_run.py:script"
 ```
 
 With a bundled install, run the script with the managed Python interpreter.
 
+<!-- recipe -->
 ```sh
 "$(caliper setup --python)" first_run.py
 ```
@@ -61,6 +49,7 @@ A C++ library instrument (`kind = "library"`) builds as a shared library against
 
 Use `caliper new` to create a starter C++ instrument from the `examples/hello_world/` template. You can also inspect `examples/hello_world/` directly in a source checkout.
 
+<!-- recipe -->
 ```sh
 caliper new my-viewer
 caliper build my_viewer  # macOS and Linux
@@ -74,13 +63,14 @@ caliper dev my_viewer/build/instruments
 
 The documentation organizes guides by role: language SDKs, worked examples, custom instruments, visual builder tools, agent interfaces, reference manuals, and contributor internals. Start with [First Look](first-look.md) to play a recorded MNIST epoch in a browser. Read [Architecture](architecture.md) for layer boundaries and the frame loop. Choose Python or C++ to publish tensors. Use the JavaScript guide to display streams and replays. Then use the instrument, builder, agent, reference, and development sections to extend Caliper or contribute code.
 
+<!-- BEGIN checked navigation documentation-map -->
 | Section | Focus |
 |---|---|
 | [First Look](first-look.md) | Interactive WebGPU replay of the first MNIST training epoch |
 | [Architecture](architecture.md) | Layer boundaries, Instrument ABI, frame loop, and Caliper C++ view part |
 | [Caliper Py](../python/index.md) | Python view calls, live sessions, run control, interpretability, and notebooks |
-| [Caliper C++](../cpp/index.md) | C++17 streaming, model watch hooks, embedded views, and C API |
 | [Caliper JS](../web/index.md) | Browser elements, static replays, `caliper serve` hubs, and WebGPU renderers |
+| [Caliper C++](../cpp/index.md) | C++17 streaming, model watch hooks, embedded views, and C API |
 | [Examples](../examples/index.md) | End-to-end workflows for MNIST, Stable Diffusion, and interpretability demos |
 | [Instruments](../instruments/index.md) | C++ instrument lifecycle, manifests, host services, rendering, and trust model |
 | [Builder](../builder/index.md) | Visual workspace, blueprint pane, time cursor, and saved instruments |
@@ -88,3 +78,4 @@ The documentation organizes guides by role: language SDKs, worked examples, cust
 | [Reference](../reference/index.md) | CLI commands, wire protocols, environment variables, piece format, and limits |
 | [Development](../development/index.md) | Source builds, CMake presets, sanitizers, CI workflows, and module map |
 | [Roadmap](../roadmap/plan.md) | Product direction, the user walk, and the plan of the current trajectory |
+<!-- END checked navigation documentation-map -->

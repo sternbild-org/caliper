@@ -79,7 +79,7 @@ public:
     AcpWidgetAgent(const AcpWidgetAgent&) = delete;
     AcpWidgetAgent& operator=(const AcpWidgetAgent&) = delete;
 
-    bool available(std::string* why) const override;
+    bool available(caliper_builder::Error* why) const override;
     void start(const WidgetTarget& target, const std::string& preview, const std::vector<std::string>& scope) override;
     void prompt(const std::string& text, const nlohmann::json& context) override;
     void cancel() override;

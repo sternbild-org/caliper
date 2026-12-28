@@ -5,7 +5,8 @@
 namespace caliper_surface::service {
 class Server {
 public:
-    static std::unique_ptr<Server> start(int frame_fd);
+    // Each log line of the connection gets the ID of its instrument as a tag.
+    static std::unique_ptr<Server> start(int frame_fd, const std::string& instrument_id);
     ~Server();
     bool finish();  // Disconnect and poll completion without waiting on a store call.
 private:

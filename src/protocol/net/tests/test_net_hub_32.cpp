@@ -1073,6 +1073,26 @@ TEST_CASE("net/hub 3.2: PROGRAM and PROGRAM_STATE are forwarded with the viewers
     CHECK(late_none->all<wire::ProgramState>().empty());
 }
 
+TEST_CASE("net/hub 3.2: the refusal of a PROGRAM reaches its viewer with the viewer's own request id") {
+    Runner h(size_t(1) << 30, true);
+    World32 w;
+    auto p = cap_producer(w, h, kProgramCaps);
+    auto a = scene_viewer(w, h, kProgramCaps);
+    auto b = scene_viewer(w, h, kProgramCaps);
+    a->send(program_remove(7));
+    REQUIRE(w.until([&] { return p->programs.size() == 1; }));
+    wire::Error refusal;
+    refusal.code = CALIPER_NET_ERR_FORBIDDEN;
+    refusal.message = "this server does not allow control";
+    refusal.in_reply_to = CALIPER_NET_MSG_PROGRAM;
+    refusal.request_id = p->programs[0].request_id;
+    p->send(refusal);
+    REQUIRE(w.until([&] { return error_for(*a, CALIPER_NET_MSG_PROGRAM, 7) != nullptr; }));
+    CHECK(error_for(*a, CALIPER_NET_MSG_PROGRAM, 7)->code == CALIPER_NET_ERR_FORBIDDEN);
+    CHECK(error_for(*a, CALIPER_NET_MSG_PROGRAM, 7)->message == refusal.message);
+    CHECK(b->last<wire::Error>() == nullptr);
+}
+
 TEST_CASE("net/hub 3.2: a viewer without programs gets ERROR unsupported for PROGRAM") {
     Runner h(size_t(1) << 30, true);
     World32 w;
@@ -1097,6 +1117,140 @@ TEST_CASE("net/hub 3.2: a producer without programs gives the viewer ERROR unsup
     CHECK(error_for(*v, CALIPER_NET_MSG_PROGRAM, 6)->code == CALIPER_NET_ERR_UNSUPPORTED);
     sync(w, *p);   // the hub answered the viewer, thus it forwarded any PROGRAM before this PONG
     CHECK(p->programs.empty());
+}
+
+namespace {
+
+wire::Sessions session_list(const std::vector<Json>& entries) {
+    wire::Sessions s;
+    for (const Json& entry : entries) s.sessions.push(entry);
+    return s;
+}
+
+// The entry with which a producer states the capabilities of its own session.
+Json own_entry(const Client& producer, const std::vector<std::string>& caps) {
+    wire::Identity id;
+    REQUIRE(wire::Identity::parse(producer.last<wire::Welcome>()->session, &id));
+    Json entry = id.to_json();
+    entry.set("state", CALIPER_NET_RUN_LIVE);
+    entry.set("views", uint64_t(0));
+    Json list = Json::array();
+    for (const std::string& cap : caps) list.push(cap);
+    entry.set("capabilities", list);
+    return entry;
+}
+
+// The capabilities that the hub listed last for a session.
+std::vector<std::string> listed_caps(const Client& v, const std::string& session) {
+    std::vector<std::string> out;
+    const auto* s = v.last<wire::Sessions>();
+    REQUIRE(s != nullptr);
+    for (const Json& entry : s->sessions.items())
+        if (entry.find("id")->as_string() == session)
+            for (const Json& cap : entry.find("capabilities")->items()) out.push_back(cap.as_string());
+    return out;
+}
+
+const std::vector<std::string> kWatched = {CALIPER_NET_CAP_CONTROLS, CALIPER_NET_CAP_INTERVENTIONS,
+                                           CALIPER_NET_CAP_PROGRAMS, CALIPER_NET_CAP_RESOURCES};
+
+}  // namespace
+
+TEST_CASE("net/hub 3.2: an open viewer learns that the programs of a session started or ended") {
+    Runner h(size_t(1) << 30, true);
+    World32 w;
+    const std::vector<std::string> unwatched = {CALIPER_NET_CAP_CONTROLS};
+    auto p = cap_producer(w, h, unwatched);
+    auto v = scene_viewer(w, h, kWatched);
+    CHECK(listed_caps(*v, "clp-prog") == unwatched);
+
+    p->send(session_list({own_entry(*p, kWatched)}));
+    p->send(program_state(std::nullopt));
+    sync(w, *p);
+    sync(w, *v);
+    CHECK(listed_caps(*v, "clp-prog") == kWatched);
+    CHECK(v->all<wire::ProgramState>().size() == 1);
+    v->send(program_remove(5));
+    REQUIRE(w.until([&] { return !p->programs.empty() || error_for(*v, CALIPER_NET_MSG_PROGRAM, 5); }));
+    CHECK(p->programs.size() == 1);
+
+    p->send(session_list({own_entry(*p, unwatched)}));
+    p->send(program_state(std::nullopt));   // it left the script before the change
+    sync(w, *p);
+    sync(w, *v);
+    CHECK(listed_caps(*v, "clp-prog") == unwatched);
+    CHECK(v->all<wire::ProgramState>().size() == 1);
+    v->send(program_remove(6));
+    REQUIRE(w.until([&] { return p->programs.size() > 1 || error_for(*v, CALIPER_NET_MSG_PROGRAM, 6); }));
+    REQUIRE(error_for(*v, CALIPER_NET_MSG_PROGRAM, 6) != nullptr);
+    CHECK(error_for(*v, CALIPER_NET_MSG_PROGRAM, 6)->code == CALIPER_NET_ERR_UNSUPPORTED);
+    auto late = scene_viewer(w, h, kWatched);
+    sync(w, *late);   // the hub sends the latest state at the attach, before this PONG
+    CHECK(late->all<wire::ProgramState>().empty());
+
+    // The same list again is no change, thus no viewer gets it.
+    const size_t lists = v->all<wire::Sessions>().size();
+    p->send(session_list({own_entry(*p, unwatched)}));
+    sync(w, *p);
+    sync(w, *v);
+    CHECK(v->all<wire::Sessions>().size() == lists);
+    CHECK(p->all<wire::Error>().empty());
+
+    // The same script connects again, and a watch is on in the new HELLO.
+    auto again = cap_producer(w, h, kWatched);
+    sync(w, *again);
+    sync(w, *v);
+    CHECK(listed_caps(*v, "clp-prog") == kWatched);
+}
+
+TEST_CASE("net/hub 3.2: a producer states no more than the programs of its own session") {
+    Runner h(size_t(1) << 30, true);
+    World32 w;
+    auto p = cap_producer(w, h, {CALIPER_NET_CAP_CONTROLS});
+    auto v = scene_viewer(w, h, kWatched);   // attached to the only session
+    SceneProducer other;
+    REQUIRE(other.connect(h.url()));
+    w.peers.push_back(&other);
+    REQUIRE(w.until([&] { return other.welcomed; }));
+    sync(w, other);   // its views also give a new list
+    sync(w, *v);
+    Json entry = own_entry(*p, kWatched);
+    std::vector<Json> more;
+    bool none = false;
+    const char* code = CALIPER_NET_ERR_BAD_REQUEST;
+    SUBCASE("the entry of another session") { entry = own_entry(other, kWatched); }
+    SUBCASE("an identity that is not its own") { entry.set("script", "other.py"); }
+    SUBCASE("its own entry and another one") { more.push_back(own_entry(other, kWatched)); }
+    SUBCASE("no entry") { none = true; }
+    SUBCASE("the right to control") { entry.set("control", true); }
+    SUBCASE("a key that no page states") { entry.set("note", "x"); }
+    SUBCASE("the end of the session") {
+        entry.set("state", CALIPER_NET_RUN_ENDED);
+        entry.set("end", "done");
+    }
+    SUBCASE("no capabilities") { entry.erase("capabilities"); }
+    SUBCASE("capabilities of another form") { entry.set("capabilities", CALIPER_NET_CAP_PROGRAMS); }
+    SUBCASE("a capability that needs a handshake") {
+        entry = own_entry(*p, {CALIPER_NET_CAP_CONTROLS, CALIPER_NET_CAP_SELECTION, CALIPER_NET_CAP_PROGRAMS});
+        code = CALIPER_NET_ERR_UNSUPPORTED;
+    }
+    SUBCASE("without a capability of its handshake") {
+        entry = own_entry(*p, {CALIPER_NET_CAP_PROGRAMS});
+        code = CALIPER_NET_ERR_UNSUPPORTED;
+    }
+    const size_t lists = v->all<wire::Sessions>().size();
+    if (!none) more.insert(more.begin(), entry);
+    p->send(session_list(more));
+    sync(w, *p);
+    const auto* e = p->last<wire::Error>();
+    REQUIRE(e != nullptr);
+    CHECK(e->code == code);
+    CHECK(e->in_reply_to == std::optional<uint16_t>(wire::Sessions::kType));
+    CHECK(e->session == std::optional<std::string>("clp-prog"));
+    CHECK_FALSE(e->fatal);
+    sync(w, *v);
+    CHECK(v->all<wire::Sessions>().size() == lists);
+    CHECK(listed_caps(*v, "clp-prog") == std::vector<std::string>{CALIPER_NET_CAP_CONTROLS});
 }
 
 TEST_CASE("net/hub 3.2: a hub without allow_control answers PROGRAM forbidden") {
@@ -1132,6 +1286,34 @@ TEST_CASE("net/hub 3.2: CONTROLS loses the key interventions for a viewer that d
     REQUIRE(w.until([&] { return c->last<wire::Controls>() && d->last<wire::Controls>(); }));
     CHECK(c->last<wire::Controls>()->interventions.is_object());
     CHECK(d->last<wire::Controls>()->interventions.is_null());
+}
+
+TEST_CASE("net/hub 3.2: CONTROLS keeps the key control for each viewer that announced session_control") {
+    Runner h(size_t(1) << 30, true);
+    World32 w;
+    const std::vector<std::string> all = {CALIPER_NET_CAP_CONTROLS, CALIPER_NET_CAP_INTERVENTIONS,
+                                          CALIPER_NET_CAP_TEXT_PARAMS, CALIPER_NET_CAP_FINISHED_RUNS,
+                                          CALIPER_NET_CAP_SESSION_CONTROL};
+    auto p = cap_producer(w, h, all);
+    wire::Controls refused = std::get<wire::Controls>(golden32("controls_interventions"));
+    refused.control = false;
+    p->send(refused);
+    // The hub keeps this compact message for a late viewer with the points of the first one.
+    refused.interventions.erase("points");
+    p->send(refused);
+    sync(w, *p);
+    std::vector<std::unique_ptr<Client>> viewers;
+    // Each viewer but the last one lacks one capability. CONTROLS needs the first one.
+    for (size_t left = 1; left <= all.size(); ++left) {
+        std::vector<std::string> caps = all;
+        if (left < all.size()) caps.erase(caps.begin() + std::ptrdiff_t(left));
+        INFO("without " << (left < all.size() ? all[left] : "none"));
+        viewers.push_back(scene_viewer(w, h, caps));
+        const Client& v = *viewers.back();
+        REQUIRE(w.until([&] { return v.last<wire::Controls>() != nullptr; }));
+        const bool told = left == all.size() || all[left] != CALIPER_NET_CAP_SESSION_CONTROL;
+        CHECK(v.last<wire::Controls>()->control == (told ? std::optional<bool>(false) : std::nullopt));
+    }
 }
 
 TEST_CASE("net/hub 3.2: CONTROL intervene to a producer without interventions gets CONTROL_REPLY unsupported") {

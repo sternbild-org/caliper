@@ -171,7 +171,7 @@ std::string normalize_hub_url(const std::string& raw, const std::string& token_o
     }
     const size_t scheme_end = url.find("://");
     if (scheme_end == std::string::npos) {
-        throw std::invalid_argument("connect: expected ws:// or http:// URL, got '" + raw + "'");
+        throw std::invalid_argument("connect: expected a ws:// or http:// link");
     }
     const size_t auth_start = scheme_end + 3;
     const size_t qpos = url.find('?', auth_start);
@@ -479,7 +479,7 @@ void SessionImpl::close_local() {
     local_.close();
 }
 
-SessionImpl::CallEpoch SessionImpl::InitialViewCall::capture_locked(const ViewRecord* view) {
+auto SessionImpl::InitialViewCall::capture_locked(const ViewRecord* view) -> CallEpoch {
     if (view) return {session.local_gen_, view->epoch};
     auto [it, inserted] = session.initial_views_.try_emplace(name);
     if (inserted) it->second.epoch = session.next_epoch_++;
@@ -496,7 +496,7 @@ SessionImpl::InitialViewCall::~InitialViewCall() {
         session.initial_views_.erase(it);
 }
 
-SessionImpl::CallEpoch SessionImpl::call_epoch_locked(const std::string& name) const {
+auto SessionImpl::call_epoch_locked(const std::string& name) const -> CallEpoch {
     const auto it = views_.find(name);
     if (it != views_.end()) return {local_gen_, it->second.epoch};
     const auto initial = initial_views_.find(name);
@@ -540,8 +540,7 @@ void SessionImpl::ensure_net_started_locked(int listen_port, const std::string& 
                                        CALIPER_NET_HANDSHAKE_TIMEOUT_MS, CALIPER_NET_PING_INTERVAL_MS,
                                        CALIPER_NET_PONG_TIMEOUT_MS);
     net_->enable_controls(allow_control_);
-    net_->enable_programs(programs_enabled_);
-    net_->enable_interventions(interventions_enabled_);
+    net_->enable_programs(programs_.enabled(), interventions_enabled_);
     net_->enable_audio(effective_audio_locked());
     pump_stop_.store(false, std::memory_order_release);
     auto weak = weak_from_this();
@@ -550,6 +549,8 @@ void SessionImpl::ensure_net_started_locked(int listen_port, const std::string& 
 
 void SessionImpl::serve(const ServeOptions& opts) {
     std::string control_url;
+    bool new_control = false;
+    if (opts.programs.has_value()) programs_.enable(*opts.programs);
     {
         std::lock_guard<std::mutex> lk(mu_);
         if (!opts.script.empty()) script_ = opts.script;
@@ -558,16 +559,14 @@ void SessionImpl::serve(const ServeOptions& opts) {
             if (!opts.token.empty()) token_ = opts.token;
             if (!opts.control_token.empty()) control_token_ = opts.control_token;
         }
-        allow_control_ = opts.control;
-        programs_enabled_ = opts.programs;
+        new_control = set_control_locked(opts.control);
         if (opts.audio.has_value()) audio_override_ = *opts.audio;
         if (!net_) {
             ensure_net_started_locked(static_cast<int>(opts.port), opts.assets_dir, opts.max_connections,
                                       opts.series_retain);
         } else {
             net_->enable_controls(allow_control_);
-            net_->enable_programs(programs_enabled_);
-            net_->enable_interventions(interventions_enabled_);
+            net_->enable_programs(programs_.enabled(), interventions_enabled_);
             net_->enable_audio(effective_audio_locked());
             if (!net_->listening()) {
                 net_->set_tokens(token_, control_token_);
@@ -580,31 +579,33 @@ void SessionImpl::serve(const ServeOptions& opts) {
         }
     }
     sync_views();
+    if (new_control) controls_->broadcast_controls();   // the open connections learn the setting
     write_run_link_file_if_set(control_url);
 }
 
 void SessionImpl::connect(const std::string& hub_url, const ConnectOptions& opts) {
     const std::string ws_url = normalize_hub_url(hub_url, opts.token);
     std::string ident_json;
+    bool new_control = false;
+    if (opts.programs.has_value()) programs_.enable(*opts.programs);
     {
         std::lock_guard<std::mutex> lk(mu_);
         if (!opts.script.empty()) script_ = opts.script;
         if (!opts.session_id.empty()) session_id_ = opts.session_id;
-        allow_control_ = opts.control;
-        programs_enabled_ = opts.programs;
+        new_control = set_control_locked(opts.control);
         if (opts.audio.has_value()) audio_override_ = *opts.audio;
         if (!net_) {
             ensure_net_started_locked(-1, "", kDefaultMaxConnections, opts.series_retain);
         } else {
             net_->enable_controls(allow_control_);
-            net_->enable_programs(programs_enabled_);
-            net_->enable_interventions(interventions_enabled_);
+            net_->enable_programs(programs_.enabled(), interventions_enabled_);
             net_->enable_audio(effective_audio_locked());
         }
         ident_json = build_identity_json_locked();
         net_->connect_upstream(ws_url, ident_json);
     }
     sync_views();
+    if (new_control) controls_->broadcast_controls();   // the open connections learn the setting
 }
 
 void SessionImpl::disconnect() {
@@ -807,7 +808,8 @@ void SessionImpl::pump_loop_entry(std::weak_ptr<SessionImpl> weak) {
 }
 
 void SessionImpl::handle_ctl(const NetSender::Ctl& ctl) {
-    if (ctl.kind == "opened") {
+    // A link opened, or programs and interventions started or ended on an open one.
+    if (ctl.kind == "opened" || ctl.kind == "capabilities") {
         PeerInfo info;
         if (!ctl.frame.empty()) {
             Json j;
@@ -830,8 +832,16 @@ void SessionImpl::handle_ctl(const NetSender::Ctl& ctl) {
                 info.audio = flag("audio");
             }
         }
-        std::lock_guard<std::mutex> lk(mu_);
-        peers_[ctl.conn] = info;
+        bool had_programs = false;
+        {
+            std::lock_guard<std::mutex> lk(mu_);
+            PeerInfo& peer = peers_[ctl.conn];
+            info.attached = peer.attached;
+            had_programs = peer.programs;
+            peer = info;
+        }
+        if (info.attached && info.programs && !had_programs)
+            programs_.on_peer_attached(ctl.conn, info.programs, info.resources);
         return;
     }
 
@@ -840,7 +850,10 @@ void SessionImpl::handle_ctl(const NetSender::Ctl& ctl) {
         {
             std::lock_guard<std::mutex> lk(mu_);
             auto it = peers_.find(ctl.conn);
-            if (it != peers_.end()) info = it->second;
+            if (it != peers_.end()) {
+                it->second.attached = true;
+                info = it->second;
+            }
         }
         if (info.controls) {
             controls_->deliver_controls_snapshot([&](const wire::Controls& cmsg) {
@@ -866,6 +879,7 @@ void SessionImpl::handle_ctl(const NetSender::Ctl& ctl) {
             std::lock_guard<std::mutex> lk(mu_);
             drop_conn_locked(ctl.conn);
             if (ctl.kind == "closed") peers_.erase(ctl.conn);
+            else if (auto it = peers_.find(ctl.conn); it != peers_.end()) it->second.attached = false;
         }
         controls_->notify_transport_change();
         return;
@@ -1876,6 +1890,22 @@ bool SessionImpl::points(const TensorView& xyz, const TensorView* aux_or_labels,
 }
 
 bool SessionImpl::series(const float* values, size_t count, const std::string& name, const SeriesOptions& opts) {
+    InitialViewCall initial{*this, name};
+    const auto call = initial.capture();
+    return series_publish_f32(initial, call, values, count, opts);
+}
+
+bool SessionImpl::series(const TensorView& values, const std::string& name, const SeriesOptions& opts) {
+    InitialViewCall initial{*this, name};
+    const auto call = initial.capture();
+    TensorView cpu = ensure_cpu(values, mtl_contents_fn());
+    std::vector<float> f = copy_to_f32(cpu);
+    return series_publish_f32(initial, call, f.data(), f.size(), opts);
+}
+
+bool SessionImpl::series_publish_f32(const InitialViewCall& initial, CallEpoch call, const float* values,
+                                     size_t count, const SeriesOptions& opts) {
+    const auto& name = initial.name;
     if (!valid_view_name(name)) throw std::invalid_argument("invalid view name: '" + name + "'");
     if (count == 0 || !values) return false;
     const uint64_t now = mono_ns();
@@ -1888,11 +1918,13 @@ bool SessionImpl::series(const float* values, size_t count, const std::string& n
     bool emitted = false;
     {
         std::lock_guard<std::mutex> lk(mu_);
+        // Both transports append under this lock. A conversion can outlive the view.
+        if (!call_current_locked(name, call)) return false;
         auto [it, inserted] = views_.try_emplace(name);
         ViewRecord& vr = it->second;
         if (inserted) {
             vr.id = next_view_id_++;
-            vr.epoch = next_epoch_++;
+            vr.epoch = call.view;
             vr.name = name;
             vr.kind = CALIPER_NET_KIND_SERIES;
             vr.offer.name = name;
@@ -1902,6 +1934,9 @@ bool SessionImpl::series(const float* values, size_t count, const std::string& n
             vr.rate_hz = 0.0;
             view_order_.push_back(name);
             views_changed = true;
+        } else if (initial.epoch != 0 && vr.kind != CALIPER_NET_KIND_SERIES) {
+            // Another first call declared a different kind under the shared epoch.
+            return false;
         }
         if (opts.rate_hz.has_value()) vr.rate_hz = *opts.rate_hz;
         bool publish_local = true;
@@ -1929,12 +1964,6 @@ bool SessionImpl::series(const float* values, size_t count, const std::string& n
     }
     if (views_changed) sync_views();
     return emitted;
-}
-
-bool SessionImpl::series(const TensorView& values, const std::string& name, const SeriesOptions& opts) {
-    TensorView cpu = ensure_cpu(values, mtl_contents_fn());
-    std::vector<float> f = copy_to_f32(cpu);
-    return series(f.data(), f.size(), name, opts);
 }
 
 bool SessionImpl::histogram(const TensorView& values, const std::string& name, const HistogramOptions& opts) {
@@ -2096,30 +2125,49 @@ void SessionImpl::enable_audio(bool enabled) {
     sync_views();
 }
 
-bool SessionImpl::publish_audio_group_snapshot(int64_t group_id, const std::string& view_name) {
+bool SessionImpl::publish_audio_group_snapshot(int64_t group_id, const std::string& name) {
     std::optional<PreparedSnapshot> cached_audio;
+    CallEpoch call;
     uint64_t seq = 0;
     uint32_t sample_rate = 0;
     {
         std::lock_guard<std::mutex> lk(mu_);
-        auto vit = views_.find(view_name);
+        auto vit = views_.find(name);
         if (vit == views_.end() || vit->second.kind != CALIPER_NET_KIND_AUDIO) return false;
         ViewRecord& vr = vit->second;
         if (!vr.latest_audio_snap.has_value()) return true;
+        call = call_epoch_locked(name);
         cached_audio = vr.latest_audio_snap;
         sample_rate = vr.audio_sample_rate;
         seq = ++vr.seq;
     }
-    auto snap = make_net_snap(view_name, seq, mono_ns(), *cached_audio);
+    auto snap = make_net_snap(name, seq, mono_ns(), *cached_audio);
     snap->sample_rate = sample_rate;
     std::lock_guard<std::mutex> lk(mu_);
-    if (net_) net_->publish_snap(group_id, std::move(snap));
+    if (net_ && call_current_locked(name, call)) net_->publish_snap(group_id, std::move(snap));
     return true;
 }
 
-bool SessionImpl::audio_publish_f32(const std::string& name, const float* samples, int64_t frames,
-                                    int64_t channels, int sample_rate, const AudioOptions& opts,
+auto SessionImpl::begin_audio(InitialViewCall& initial, const AudioOptions& opts, uint64_t now)
+    -> std::optional<CallEpoch> {
+    std::lock_guard<std::mutex> lk(mu_);
+    if (!effective_audio_locked()) return std::nullopt;
+    const auto it = views_.find(initial.name);
+    if (it != views_.end() && it->second.seq > 0) {
+        const double rate = opts.rate_hz.value_or(it->second.rate_hz);
+        if (rate > 0.0) {
+            // The clock counts nanoseconds and the requested rate counts clips per second.
+            const uint64_t interval_ns = static_cast<uint64_t>(1e9 / rate);
+            if (now - it->second.last_emit_ns < interval_ns) return std::nullopt;
+        }
+    }
+    return initial.capture_locked(it == views_.end() ? nullptr : &it->second);
+}
+
+bool SessionImpl::audio_publish_f32(const InitialViewCall& initial, CallEpoch call, const float* samples,
+                                    int64_t frames, int64_t channels, int sample_rate, const AudioOptions& opts,
                                     uint64_t now) {
+    const auto& name = initial.name;
     const size_t total = static_cast<size_t>(frames) * static_cast<size_t>(channels);
     float lo = samples[0];
     float hi = samples[0];
@@ -2168,18 +2216,22 @@ bool SessionImpl::audio_publish_f32(const std::string& name, const float* sample
 
     {
         std::lock_guard<std::mutex> lk(mu_);
-        if (!effective_audio_locked()) return false;
+        if (!call_current_locked(name, call) || !effective_audio_locked()) return false;
         auto [it, inserted] = views_.try_emplace(name);
         ViewRecord& vr = it->second;
-        bool offer_changed = false;
+        const bool offer_changed = !inserted && !offers_equal(vr.offer, offer);
         if (inserted) {
             vr.id = next_view_id_++;
+            vr.epoch = call.view;
             vr.name = name;
             view_order_.push_back(name);
             views_changed = true;
-        } else if (!offers_equal(vr.offer, offer) || vr.audio_sample_rate != rate_hz_u32) {
+        } else if (offer_changed || vr.audio_sample_rate != rate_hz_u32) {
+            // Only compatible first calls share the view. A new format replaces it.
+            if (initial.epoch != 0) return false;
+            vr.epoch = next_epoch_++;
+            call.view = vr.epoch;
             views_changed = true;
-            offer_changed = !offers_equal(vr.offer, offer);
         }
         vr.kind = CALIPER_NET_KIND_AUDIO;
         vr.offer = offer;
@@ -2203,6 +2255,7 @@ bool SessionImpl::audio_publish_f32(const std::string& name, const float* sample
 
     if (local_active) {
         std::lock_guard<std::mutex> lk(mu_);
+        if (!call_current_locked(name, call)) return false;
         if (local_.is_open()) local_.publish_audio_snapshot(name, ps, now, rate_hz_u32);
     }
 
@@ -2210,6 +2263,7 @@ bool SessionImpl::audio_publish_f32(const std::string& name, const float* sample
         auto snap = make_net_snap(name, seq, now, ps);
         snap->sample_rate = rate_hz_u32;
         std::lock_guard<std::mutex> lk(mu_);
+        if (!call_current_locked(name, call)) return false;
         if (net_) {
             for (int64_t gid : target_groups) net_->publish_snap(gid, snap);
         }
@@ -2226,20 +2280,10 @@ bool SessionImpl::audio(const std::string& name, const float* samples, size_t fr
     validate_audio_meta(name, sample_rate, opts, static_cast<int64_t>(frames), static_cast<int64_t>(channels));
 
     const uint64_t now = mono_ns();
-    {
-        std::lock_guard<std::mutex> lk(mu_);
-        if (!effective_audio_locked()) return false;
-        auto it = views_.find(name);
-        if (it != views_.end() && it->second.seq > 0) {
-            const double rate = opts.rate_hz.value_or(it->second.rate_hz);
-            if (rate > 0.0) {
-                const uint64_t interval_ns = static_cast<uint64_t>(1e9 / rate);
-                if (now - it->second.last_emit_ns < interval_ns) return false;
-            }
-        }
-    }
-
-    return audio_publish_f32(name, samples, static_cast<int64_t>(frames), static_cast<int64_t>(channels),
+    InitialViewCall initial{*this, name};
+    const auto call = begin_audio(initial, opts, now);
+    if (!call) return false;
+    return audio_publish_f32(initial, *call, samples, static_cast<int64_t>(frames), static_cast<int64_t>(channels),
                              sample_rate, opts, now);
 }
 
@@ -2250,18 +2294,9 @@ bool SessionImpl::audio(const std::string& name, const TensorView& samples, int 
     validate_audio_tensor_meta(name, samples, sample_rate, opts, &frames, &channels);
 
     const uint64_t now = mono_ns();
-    {
-        std::lock_guard<std::mutex> lk(mu_);
-        if (!effective_audio_locked()) return false;
-        auto it = views_.find(name);
-        if (it != views_.end() && it->second.seq > 0) {
-            const double rate = opts.rate_hz.value_or(it->second.rate_hz);
-            if (rate > 0.0) {
-                const uint64_t interval_ns = static_cast<uint64_t>(1e9 / rate);
-                if (now - it->second.last_emit_ns < interval_ns) return false;
-            }
-        }
-    }
+    InitialViewCall initial{*this, name};
+    const auto call = begin_audio(initial, opts, now);
+    if (!call) return false;
 
     TensorView cpu = ensure_cpu(samples, mtl_contents_fn());
     const size_t expected = static_cast<size_t>(frames) * static_cast<size_t>(channels);
@@ -2269,13 +2304,13 @@ bool SessionImpl::audio(const std::string& name, const TensorView& samples, int 
         cpu.data != nullptr) {
         const auto* ptr =
             reinterpret_cast<const float*>(static_cast<const uint8_t*>(cpu.data) + cpu.byte_offset);
-        return audio_publish_f32(name, ptr, frames, channels, sample_rate, opts, now);
+        return audio_publish_f32(initial, *call, ptr, frames, channels, sample_rate, opts, now);
     }
     std::vector<float> f = copy_to_f32(cpu);
     if (f.size() != expected) {
         throw std::runtime_error("audio: staged host tensor element count mismatch");
     }
-    return audio_publish_f32(name, f.data(), frames, channels, sample_rate, opts, now);
+    return audio_publish_f32(initial, *call, f.data(), frames, channels, sample_rate, opts, now);
 }
 
 void SessionImpl::offer(const std::string& view_name, const std::vector<OfferSource>& sources,
@@ -2635,15 +2670,15 @@ void SessionImpl::publish(const std::string& name, const TensorView& tensor) {
 void SessionImpl::unpublish(const std::string& name) { programs_.unpublish_tensor(name); }
 
 void SessionImpl::enable_programs(bool enabled) {
+    programs_.enable(enabled);
     std::lock_guard<std::mutex> lk(mu_);
-    programs_enabled_ = enabled;
-    if (net_) net_->enable_programs(enabled);
+    if (net_) net_->enable_programs(programs_.enabled(), interventions_enabled_);
 }
 
 void SessionImpl::enable_interventions(bool enabled) {
     std::lock_guard<std::mutex> lk(mu_);
     interventions_enabled_ = enabled;
-    if (net_) net_->enable_interventions(enabled);
+    if (net_) net_->enable_programs(programs_.enabled(), interventions_enabled_);
 }
 
 void SessionImpl::set_pre_program_sync(std::function<void()> fn) { programs_.set_pre_sync(std::move(fn)); }
@@ -3362,6 +3397,7 @@ bool Session::local_open() const { return impl_->local_open(); }
 bool Session::local_attached() const { return impl_->local_attached(); }
 std::string Session::local_session() const { return impl_->local_session(); }
 std::string Session::local_session_file() const { return impl_->local_session_file(); }
+std::string Session::local_data_dir() const { return impl_->local_data_dir(); }
 
 void Session::serve(const ServeOptions& opts) { impl_->serve(opts); }
 void Session::connect(const std::string& hub_url, const ConnectOptions& opts) { impl_->connect(hub_url, opts); }

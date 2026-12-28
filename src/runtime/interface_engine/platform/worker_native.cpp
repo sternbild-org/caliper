@@ -124,7 +124,7 @@ private:
         UiPieceReplay pixels;
         UiPieceInput::HitRect pen{};
         UiPanelDrawOutput output;
-        std::string activation;
+        ControlPress::PanelDraw activation;
         std::shared_ptr<UiFrameInput> sources;
         nlohmann::json display_states = nlohmann::json::object();
         std::shared_ptr<const UiSceneProvider::SourceSnapshot> scene;
@@ -196,7 +196,7 @@ struct LiveWorker::Generation {
     UiPlotAppearanceHistory plots;
     UiDiagnostic error;
     UiFrameInput input;
-    std::string activation;
+    ControlPress::PanelDraw activation;
     nlohmann::json display_states = nlohmann::json::object();
     UiPanelDrawOutput output;
     std::set<std::string> state_reads;
@@ -272,15 +272,14 @@ struct LiveWorker::Generation {
             backend.set_table_font(table_font ? table_font : ImGui::GetFont());
             backend.body_capture.start(*body);
             ControlPress press;
-            if (!activation.empty()) press.offer(activation);
+            if (!activation.name.empty()) press.offer(activation.name);
             result = vm.frame(input, backend);
-            if (!press.finish()) activation.clear();
+            press.finish(activation);
             if (!result.cursor_writes.empty()) context->slider_edits.publish();
             if (result.ok() && !service.stop) {
                 backend.body_capture.pause();
                 content = std::move(backend.body_capture);
-                backend.finalize_areas();
-                output.area_links = std::move(backend.area_links);
+                output.area_links = backend.finalize_areas();
                 output.plots3d = std::move(backend.plots3d);
                 backend.analyze_text_layout(output.clipped_text, output.overlapping_text);
             } else {
@@ -558,7 +557,7 @@ void LiveWorker::receive(ImGuiContext& display, UiPanelDrawOutput& out, Placemen
     // image cannot be used. Remove it before checking the replay.
     // A press is complete when its edit is taken. A discarded picture has no
     // publication, and the driver would then press the same control again.
-    if (placement && placement->intake && placement->intake(input, result))
+    if (placement && placement->intake && placement->intake(input, result) && job.activation.taken)
         ControlPress::acknowledge(std::exchange(job.activation, {}));
     result.source_gate = caliper::source_gate(input.bound_sources, cursor_step(input));
     if (!result.missing_sources.empty()) {
@@ -721,7 +720,7 @@ void LiveWorker::promote(ImVec2 min, const ImRect& surface, const UiFrameInput& 
         if (!filter.skipped_mask_spaces.empty())
             provider_->skip_key_mask_merge(filter.skipped_mask_spaces);
     }
-    if (!filter.dropped_effects) ControlPress::acknowledge(candidate_.activation);
+    if (!filter.dropped_effects) ControlPress::acknowledge(std::move(candidate_.activation));
     shown_ = std::move(candidate_);
     candidate_ = {};
     std::vector<UiPieceOverlay> overlays;
@@ -891,6 +890,7 @@ UiPanelDrawOutput LiveWorker::draw(ImVec2 min, ImVec2 max, const UiFrameInput& i
     ImGuiWindow* anchor = ImGui::GetCurrentWindow();
     const ImRect clip = anchor->OuterRectClipped;
     const bool hidden = anchor->Hidden || clip.GetWidth() <= 0 || clip.GetHeight() <= 0;
+    if (!stopped && diagnostic.ok()) ControlPress::panel_draws(input.panel_id, !hidden);
     images_.prepare(&display);
     if ((shown_.pixels.valid() && !shown_.pixels.belongs_to(&display)) ||
         (placement && shown_.sources && shown_.sources->run != input.run)) shown_ = {};

@@ -117,6 +117,8 @@ private:
     void start_ui_drivers();
     void platform_button(int button, bool down, float x, float y);
     void record_blueprint_ui();
+    std::vector<caliper_ui::OpenWork> open_work() const;
+    const char* page_name() const;
     void feed_blueprint_ui();
     void give_ui_driver_blueprint_hooks();
 #if CALIPER_WITH_BUILDER
@@ -212,6 +214,9 @@ private:
     struct Previous;
     bool make_room_for(const std::string& session, Previous* previous, bool keep_page = false);
     void restore_previous(const Previous& p);
+    void attach_refused();
+    void begin_stream(const std::string& link, const std::string& managed, bool cancels,
+                      caliper_live::Attachment::StreamReady ready);
     void attach_session(const std::string& token);
     void attach_session_now(const std::string& token);
     void attach_stream(const std::string& link);
@@ -269,6 +274,7 @@ private:
     caliper_live::AttachmentRunLink run_link_{live_};   // the session's run control acts through it
     std::string live_script_;
     int32_t live_pid_ = 0;
+    std::shared_ptr<const Previous> live_previous_;   // while the script has not answered the attach
     bool pending_live_home_ = false;  // Home from the live page: the landing after render
     bool pending_detach_ = false;     // Detach on the live page: detach after render
     std::string live_url_;            // the attached stream's link (attach_stream), "" otherwise

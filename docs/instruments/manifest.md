@@ -8,6 +8,7 @@ The key `[instrument].kind` declares how the instrument is built. The default, `
 
 For an instrument with a library, the manifest is a sidecar file in the same folder as the library, and the two share a stem. For an instrument with the stem `mnist`, the folder holds:
 
+<!-- output: Platform-specific output files of the MNIST build. -->
 ```text
 mnist.caliper.toml
 libmnist.dylib           (macOS; the library prefix is `lib`)
@@ -29,22 +30,35 @@ To install a library or blueprint instrument into the user instruments folder, r
 
 ## Schema
 
-| Section        | Key         | Type              | Required | Meaning                                                                 |
-|----------------|-------------|-------------------|----------|-------------------------------------------------------------------------|
-| `[instrument]` | `id`        | string            | Yes      | Lowercase reverse-DNS identity, e.g. `ai.caliperapp.mnist`. See [Instrument IDs](#instrument-ids). |
-| `[instrument]` | `name`      | string            | Yes      | Human-readable display name. Must be non-empty.                         |
-| `[instrument]` | `version`   | string            | Yes      | Instrument version, strict semver `x.y.z` (three numeric parts).        |
-| `[instrument]` | `summary`   | string            | No       | Short one-line description shown in the landing screen's Inspector.     |
-| `[instrument]` | `tag`       | string            | No       | Free-form category label, e.g. `EDA`. Shown in the Instruments table, which sorts by it by default. |
-| `[instrument]` | `kind`      | string            | No       | `"library"`, the default, for an instrument with a library, or `"blueprint"` for an [instrument written as a blueprint](#blueprint-based-instruments). Any other value is a manifest error. |
-| `[compat]`     | `abi_epoch` | integer           | Yes      | Instrument ABI epoch of the build. Must be an integer ≥ 1.              |
-| `[compat]`     | `min_host`  | string            | No       | Minimum host compatibility version, strict semver `x.y.z`. Omit for no floor. |
-| `[compat]`     | `torch`     | string            | No       | Exact libtorch version the instrument was built against, e.g. `"2.5.1"`. Present only for instruments that link libtorch. |
-| `[services]`   | `required`  | array of strings  | No       | Service IDs the instrument cannot run without, e.g. `["caliper.ui.v1"]`. |
-| `[services]`   | `optional`  | array of strings  | No       | Service IDs the instrument uses if present, e.g. `["caliper.log.v1"]`.  |
-| `[build]`      | `sdk`       | string            | No       | Caliper SDK version that built the instrument. Written by the build.    |
-| `[build]`      | `ui_stack`  | string            | No       | Hash of the UI stack the instrument was compiled against: the ImGui version, the checked-out commits of ImGui, ImPlot, ImPlot3D and ImGuiFileDialog, `imconfig.h` and the UI-stack definitions. Written by the build. See [UI-Stack Hash](sdk-package.md#ui-stack-hash). |
-| `[data]`       | `schema`    | integer           | No       | Version of the instrument's stored data. Must be an integer ≥ 1.        |
+A library manifest requires `id`, `name` and `version` in `[instrument]` and `abi_epoch` in `[compat]`. All other keys are optional.
+
+<!-- BEGIN checked manifests library -->
+| Section | Key | Type | Meaning |
+|---|---|---|---|
+| `[instrument]` | `id` | string | Lowercase reverse-DNS identity, for example `ai.caliperapp.mnist`. See [Instrument IDs](#instrument-ids). |
+| `[instrument]` | `name` | string | Display name. It cannot be empty. |
+| `[instrument]` | `version` | string | Instrument version in strict semver format `x.y.z`. |
+| `[instrument]` | `summary` | string | One-line description that the Inspector shows on the landing screen. |
+| `[instrument]` | `tag` | string | Free-form category label, for example `EDA`. The Instruments table shows this label and sorts by it by default. |
+| `[compat]` | `abi_epoch` | integer | Instrument ABI epoch of the build. The minimum value is 1. |
+| `[compat]` | `min_host` | string | Minimum host version in strict semver format `x.y.z`. Omit this key for no minimum. |
+| `[services]` | `required` | array of strings | IDs of services that the instrument needs, for example `["caliper.ui.v1"]`. |
+| `[services]` | `optional` | array of strings | IDs of services that the instrument uses if present, for example `["caliper.log.v1"]`. |
+<!-- END checked manifests library -->
+
+The next keys describe the build, LibTorch compatibility and stored data.
+
+<!-- by hand: Comments on InstrumentManifest in src/runtime/instrument_host/instrument_manifest.h name these additional keys. -->
+| Section | Key | Type | Meaning |
+|---|---|---|---|
+| `[compat]` | `torch` | string | Exact libtorch version for instruments that link libtorch, for example `"2.5.1"`. |
+| `[build]` | `sdk` | string | Version of Caliper SDK that built the instrument. |
+| `[build]` | `ui_stack` | string | [UI-stack hash](sdk-package.md#ui-stack-hash) for this build. |
+| `[data]` | `schema` | integer | Version of the stored data. The minimum value is 1. |
+
+The string `[instrument].kind` defaults to `"library"`. The only other valid value is `"blueprint"` for an [instrument written as a blueprint](#blueprint-based-instruments).
+
+The build writes both keys in `[build]`. The hash covers the ImGui version and the commits of ImGui, ImPlot, ImPlot3D and ImGuiFileDialog. It also covers `imconfig.h` and the UI stack definitions.
 
 Notes:
 
@@ -58,32 +72,35 @@ Notes:
 
 ## Blueprint-Based Instruments
 
-An instrument written as a blueprint is a folder that holds its manifest and its blueprint, and no library. The blueprint is a TOML file of sources, panels, controls, state and a layout, in version 4 of the blueprint format (`caliper_blueprint = 4`). The manifest is the sole source of a blueprint instrument's ID because version 4 blueprints carry no `id` key. The builder's `instrument.save` command writes a blueprint-based instrument into a workspace as `instruments/<id>/<id>.caliper.toml` and `instruments/<id>/<id>.blueprint.toml`:
+An instrument written as a blueprint is a folder that holds its manifest and its blueprint, and no library. The blueprint is a TOML file of sources, panels, controls, state and a layout, in version 4 of the blueprint format (`caliper_blueprint = 4`). The manifest is the sole source of a blueprint instrument's ID because version 4 blueprints carry no `id` key. The builder's `instrument.save` command writes a blueprint-based instrument into a workspace as `instruments/<id>/<id>.caliper.toml` and `instruments/<id>/<id>.blueprint.toml`.
+
+The Class Separation example keeps both files in `examples/mnist/instruments/class_separation/`. Its manifest names the blueprint in that folder.
 
 ```toml
-[instrument]
-id = "local.attention-entropy"
-name = "Attention entropy"
-version = "0.1.0"
-summary = "Entropy of each attention head while the model trains."
-kind = "blueprint"
-blueprint = "attention-entropy.blueprint.toml"
+--8<-- "examples/mnist/instruments/class_separation/class_separation.caliper.toml"
 ```
 
 The keys have the same meaning as for a library instrument, with these differences:
 
-| Section | Key | Required | Meaning for `kind = "blueprint"` |
+<!-- BEGIN checked manifests blueprint -->
+| Section | Key | Type | Meaning for `kind = "blueprint"` |
 |---|---|---|---|
-| `[instrument]` | `id`, `name`, `version` | Yes | As for a library instrument. The id follows the same [rules](#instrument-ids). |
-| `[instrument]` | `summary`, `tag` | No | As for a library instrument. |
-| `[instrument]` | `kind` | Yes | `"blueprint"`. |
-| `[instrument]` | `blueprint` | Yes | The blueprint's file name, in the same folder as the manifest. It is a plain file name: not empty, not `.` or `..`, at most 255 bytes, with no `/`, `\`, `:` or control character. |
-| `[guide]` | `question`, `instruction` | No | Two nonempty strings that form the [instrument guide](#instrument-guides). |
-| `[compat]` | `min_host` | No | As for a library instrument: a host older than it refuses the instrument. The `[compat]` table itself is optional. |
-| `[compat]` | `abi_epoch`, `torch` | Refused | An instrument with `kind = "blueprint"` has no library, so there is no binary to check. Either key is a manifest error. |
-| `[build]` | any | Refused | The build of a library writes this table. Its presence is a manifest error. |
-| `[services]` | any | Refused | An instrument with `kind = "blueprint"` calls no service. The table's presence is a manifest error. |
-| `[data]` | `schema` | Refused | An instrument with `kind = "blueprint"` keeps no data of its own, and Caliper App gives it no data folder. The table's presence is a manifest error. |
+| `[instrument]` | `id` | string | Instrument ID. The same [rules](#instrument-ids) apply as for a library instrument. |
+| `[instrument]` | `name` | string | Display name. It cannot be empty. |
+| `[instrument]` | `version` | string | Instrument version in strict semver format `x.y.z`. |
+| `[instrument]` | `kind` | string | The value must be `"blueprint"`. |
+| `[instrument]` | `tag` | string | Category label for the Instruments table. |
+| `[instrument]` | `summary` | string | One-line description for the Inspector. |
+| `[instrument]` | `blueprint` | string | File name of the blueprint in the same folder as the manifest. |
+<!-- END checked manifests blueprint -->
+
+A blueprint manifest requires `id`, `name`, `version`, `kind` and `blueprint` in `[instrument]`. The `summary` and `tag` keys are optional.
+
+The `blueprint` key must give a plain file name of at most 255 bytes. The name cannot be empty or equal to `.` or `..`. It cannot contain `/`, `\`, `:` or a control character.
+
+The `[compat]` table and its `min_host` key are optional. If the compatibility version of Caliper App is below `min_host`, the app refuses the instrument.
+
+A blueprint instrument has no library. Thus Caliper App refuses `[compat].abi_epoch`, `[compat].torch` and the `[build]` table. Only a library build writes `[build]`. The app refuses the `[services]` table because a blueprint instrument calls no service. A blueprint instrument stores no data of its own and gets no data folder. Thus the app refuses the entire `[data]` table, which includes the `schema` key.
 
 Caliper App refuses keys that only a library can honor and does not ignore them. Thus a library manifest with `kind = "blueprint"` added by mistake is never taken for a blueprint-based instrument. A manifest without `kind`, or with `kind = "library"`, is an instrument with a library, and a `blueprint` key in it is an unknown key.
 
@@ -91,8 +108,7 @@ A blueprint names the version of the blueprint format that it needs with the key
 
 ### Instrument Guides
 
-The optional `[guide]` table states the question that the instrument answers and tells the reader how to use it.
-The guide title comes from `[instrument].name`. The blueprint title can differ from this name.
+A blueprint manifest can include a `[guide]` table. Its `question` key states the question that the instrument answers. The `instruction` key tells the reader how to use the instrument. The guide title comes from `[instrument].name`, which can differ from the blueprint title.
 
 ```toml
 [guide]
@@ -100,8 +116,7 @@ question = "Which channel changed?"
 instruction = "Select a channel to compare its signal with the previous step."
 ```
 
-Caliper App reads a guide only when both values are nonempty strings.
-If either value is absent, empty, or of a different type, the app reads the instrument without a guide.
+The loader reads the guide only if both values are nonempty strings. If either value is absent, empty or of a different type, the loader opens the instrument without a guide.
 
 ### Workspace Instrument IDs
 

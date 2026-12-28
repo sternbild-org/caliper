@@ -98,6 +98,7 @@ export const LIMITS = {
 export const CAP = {
   events: 'events', controls: 'controls', selection: 'selection', textParams: 'text_params',
   interventions: 'interventions', interpretation: 'interpretation', finishedRuns: 'finished_runs', sessionEnds: 'session_ends',
+  sessionControl: 'session_control', sessionCapabilities: 'session_capabilities',
 } as const;
 
 /** 3.1 limits of controls and linked selection. */
@@ -340,7 +341,7 @@ export interface ParamInfo {
 export interface ActionInfo { name: string; running: boolean; queued: boolean; help?: string }
 
 /** Producer to viewer: the run state, the parameters and the actions, whole. */
-export interface ControlsMsg { type: 'controls'; run: RunInfo; params: ParamInfo[]; actions: ActionInfo[]; /** 3.2 draft */ stamp?: BigInt64Array; /** 3.2 draft, capability "interventions": the intervention points and the interventions in force. */ interventions?: InterventionsInfo }
+export interface ControlsMsg { type: 'controls'; run: RunInfo; params: ParamInfo[]; actions: ActionInfo[]; /** 3.2 draft */ stamp?: BigInt64Array; /** 3.2 draft, capability "interventions": the intervention points and the interventions in force. */ interventions?: InterventionsInfo; /** Capability "session_control": false while the session refuses control. */ control?: boolean }
 /** Viewer to producer: pause, resume, step, set a parameter, run an action. */
 export interface ControlMsg {
   type: 'control';
@@ -542,7 +543,7 @@ export interface SceneUpdateMsg {
   items?: string;
   /** The piece form (capability "scene_pieces"): the scene program, the library piece pin, the count of each resource, and the arrays the batch held (the wire key is "arrays"). No section, no split, so `arrays` is empty. */
   program?: string;
-  piece?: { name: string; version: number; hash?: string };
+  piece?: { name: string; version: number; hash?: string | null };
   resources?: Record<string, number>;
   names?: string[];
   /** The key of a piece of a split update; its `arrays` then hold the piece's rows, and `params` the part's keys in piece 0 only. */
@@ -933,7 +934,7 @@ export interface ResourceMsg {
   element?: 'u8' | 'u16';
   /** The exact count of narrow elements, with `element`. */
   elements?: number;
-  /** A part of a version in parts: the sender's counter of such versions, this part's number from 0, the number of parts (2 to MAX_PIECES), and the first element that `data` holds. */
+  /** A part of a version in parts: the sender's counter of such versions, this part's number from 0, the number of parts (2 to RESOURCE_MAX_PARTS), and the first element that `data` holds. */
   split?: ResourceSplit;
 }
 

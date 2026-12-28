@@ -513,6 +513,7 @@ export interface Transform {
   pool?: "mean" | "max" | "min";
   columns?: number[];
   max_points?: number;
+  x?: Record<string, unknown>;
 }
 
 export interface SourceAddArgs {

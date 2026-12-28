@@ -2,6 +2,25 @@
 import os
 
 
+def update_sigterm(active, terminate) -> None:
+    import signal
+    import threading
+
+    # Only the main thread can install a Python signal handler. A script
+    # with its own handler (including SIG_IGN) owns the shutdown decision.
+    if threading.current_thread() is threading.main_thread():
+        handler = signal.getsignal(signal.SIGTERM)
+        running = active()
+        if running and handler == signal.SIG_DFL:
+            signal.signal(signal.SIGTERM, terminate)
+        elif not running and handler is terminate:
+            signal.signal(signal.SIGTERM, signal.SIG_DFL)
+
+
+def socket_error_text(error: OSError) -> str:
+    return os.strerror(error.errno) if error.errno else str(error)
+
+
 def parent_pid():
     return os.getppid()
 

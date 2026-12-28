@@ -1,4 +1,4 @@
-# Canonical registry of Caliper product names, identifier kinds, fixed strings,
+# Registry file of the Caliper product names, identifier kinds, fixed strings,
 # glossary terms and retired words. tools/registry/registry.py validates every entry,
 # checks listed copies and retired-word usage, generates constants headers and
 # modules, and generates docs/reference/naming.md and the Products and Terms
@@ -88,7 +88,7 @@ menu_summary = "Write instruments for Caliper App"
 site_doc = "docs/instruments/sdk-package.md"
 copies = [
     { file = "sdk/instrument/cmake/caliper-sdk-config.cmake", pattern = '^# (?P<value>caliper-sdk) CMake package\.' },
-    { file = "CMakeLists.txt", pattern = 'DESTINATION lib/cmake/(?P<value>caliper-sdk) COMPONENT sdk' },
+    { file = "CMakeLists.txt", pattern = 'DESTINATION lib/cmake/(?P<value>caliper-sdk) COMPONENT \$\{CALIPER_SDK_COMPONENT\}' },
 ]
 
 [products.instrument_abi]
@@ -683,6 +683,20 @@ copies = []
 term = "quarantine"
 summary = "The state of a library instrument after a fault in one of its calls. Caliper App does not call a quarantined instrument again, and it keeps the library loaded. See [Trust Model](../instruments/trust-model.md)."
 source = "src/runtime/instrument_host/host_services.cpp quarantines an instrument after a fault."
+status = "active"
+copies = []
+
+[terms.registry]
+term = "registry"
+summary = "The set of files under `registry/` that hold the facts that code, build files and pages share. `tools/registry/registry.py` checks it and generates constants and page tables from it. A runtime object keeps a qualified name, such as the command registry. See [Registry](registry.md)."
+source = "The folder `registry/` and `tools/registry/registry.py`, which reads each file of the folder."
+status = "active"
+copies = []
+
+[terms.registry_file]
+term = "registry file"
+summary = "One TOML file of the registry, such as `registry/limits.toml`. Each registry file holds one set of facts. See [Registry](registry.md#registry-files)."
+source = "tools/registry/registry.py reports a missing file of the folder as a missing registry file."
 status = "active"
 copies = []
 

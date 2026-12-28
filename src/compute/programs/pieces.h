@@ -72,7 +72,6 @@ inline constexpr const char* kProgramReservedName = caliper_codes::kProgramReser
 inline constexpr const char* kProgramEntryStage = caliper_codes::kProgramEntryStage;           // an entry point of the wrong stage, or none
 inline constexpr const char* kProgramInterfaceMismatch = caliper_codes::kProgramInterfaceMismatch;  // stage interfaces, or a fragment's outputs and its target, disagree
 inline constexpr const char* kProgramOverWebLimits = caliper_codes::kProgramOverWebLimits;    // over a default limit of WebGPU
-inline constexpr const char* kProgramWorkgroupMemory = caliper_codes::kProgramWorkgroupMemory; // a compute entry uses var<workgroup>
 // The hosts' codes.
 inline constexpr const char* kProgramResourcesUnavailable = caliper_codes::kProgramResourcesUnavailable;  // no capability "resources"
 inline constexpr const char* kProgramResourceTooLarge = caliper_codes::kProgramResourceTooLarge;        // a version over its bytes

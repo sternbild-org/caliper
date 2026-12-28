@@ -72,7 +72,9 @@ public:
     struct LiveSession {
         std::string session;   // its session id, as the session list names its row
         std::string script;
-        bool ended = false;    // the script has exited; its last frames stay
+        bool ended = false;    // the script has gone; its last frames stay
+        bool lost = false;     // it went without a close
+        const char* end_text() const { return lost ? "Session lost" : "Session ended"; }
     };
 
     struct RunPreview {
@@ -204,6 +206,9 @@ public:
     // Draws one frame of the landing page. Owns its windows; the caller has
     // already called renderer->new_frame().
     void draw(const Context& ctx);
+
+    // A pending stream occupies the event line until the attempt ends.
+    void set_attaching(const std::string& link, std::function<void()> cancel = {});
 
     // Appends an event to the log (When, Event, Object, Detail; newest first,
     // relative time). `event` is a short verb ("launch", "scanned", "home");
@@ -400,6 +405,9 @@ private:
     std::string pending_attach_;     // Enter / double-click: attach after the frame
     std::string stream_link_;        // the stream link typed or pasted under the list
     bool stream_link_active_ = false;   // the link field had the keys last frame
+    bool attach_from_row_ = false;
+    std::string attaching_;
+    std::function<void()> cancel_attach_;
     std::string pending_attach_url_; // Attach link: attach after the frame
     bool scroll_to_session_ = false;
     // New Project's form and the folder request.

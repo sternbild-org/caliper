@@ -1,7 +1,7 @@
 // Luau checks for native and browser hosts. Each call owns its compiler
 // result. No VM state or borrowed data leaves a call.
 #include "runtime/interface_engine/luau_checks.h"
-#include "runtime/interface_engine/ui_vm.h"
+#include "runtime/interface_engine/ui_piece_check.h"
 
 #include <utility>
 

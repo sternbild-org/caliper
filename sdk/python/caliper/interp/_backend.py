@@ -25,13 +25,9 @@ from .._interpret_protocol import MAX_STRING, text as _valid_text
 from .._intervention_protocol import InterventionError, internal_forward
 from ._features import DictionaryView, _FeatureHook, _FeatureLayerGroup
 from ._graph import (
-    DEFAULT_EDGE_THRESHOLD,
-    DEFAULT_NODE_THRESHOLD,
     Graph,
     LARGE_EDGE_CAP,
     LARGE_NODE_CAP,
-    SHOW_MORE_EDGE_THRESHOLD,
-    SHOW_MORE_NODE_THRESHOLD,
     resolve_pruning_thresholds,
 )
 from .._autorelease_mac import autorelease_scope
@@ -868,7 +864,6 @@ class Backend:
         update_interval: int = 8,
         node_threshold: float | None = None,
         edge_threshold: float | None = None,
-        show_more: bool = False,
         max_nodes: int = LARGE_NODE_CAP,
         max_edges: int = LARGE_EDGE_CAP,
         trace_id: str = "trace-1",
@@ -884,7 +879,6 @@ class Backend:
 
         cb = progress if progress is not None else self.progress_callback
         eff_node_threshold, eff_edge_threshold = resolve_pruning_thresholds(
-            show_more=show_more,
             node_threshold=node_threshold,
             edge_threshold=edge_threshold,
         )
@@ -900,7 +894,6 @@ class Backend:
             "update_interval": update_interval,
             "node_threshold": eff_node_threshold,
             "edge_threshold": eff_edge_threshold,
-            "show_more": bool(show_more),
         }
 
         if max_feature_nodes == 0:

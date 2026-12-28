@@ -296,13 +296,16 @@ struct LocalOptions {
     bool write_session_file = true;
 };
 
+// A session has one setting for control and one for GPU programs, and it permits both at the start. `control` and
+// `programs` of ServeOptions and of ConnectOptions change them. Without a value, the session keeps its setting.
+// A new setting counts for every connection, and a viewer with an open connection learns it.
 struct ServeOptions {
     uint16_t port = 0;
     std::string token;
     std::string script;
     std::string session_id;
-    bool control = true;
-    bool programs = true;
+    std::optional<bool> control;
+    std::optional<bool> programs;
     int max_connections = kDefaultMaxConnections;
     size_t series_retain = kSeriesNetworkRetain;
     std::string assets_dir;
@@ -316,8 +319,8 @@ struct ConnectOptions {
     std::string token;
     std::string script;
     std::string session_id;
-    bool control = true;
-    bool programs = true;
+    std::optional<bool> control;
+    std::optional<bool> programs;
     size_t series_retain = kSeriesNetworkRetain;
     std::optional<bool> audio;
 };
@@ -594,6 +597,8 @@ public:
     bool local_attached() const;
     std::string local_session() const;
     std::string local_session_file() const;
+    // The data folder of the local session, which a viewer needs with the token.
+    std::string local_data_dir() const;
 
     void serve(const ServeOptions& opts = {});
     void connect(const std::string& hub_url, const ConnectOptions& opts = {});

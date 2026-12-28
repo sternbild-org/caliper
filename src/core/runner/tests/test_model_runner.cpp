@@ -172,6 +172,28 @@ TEST_CASE("runner: native interpretation validation and protocol errors need no 
         error.message = "The fixture ended this request.";
         send(error);
     }
+    SUBCASE("a session that refuses control changes nothing") {
+        wire::Controls controls;
+        controls.run.set("state", "running");
+        controls.control = false;
+        CHECK(connection.control_allowed());
+        send(controls);
+        send(wire::Ping{20});
+        until([&] { return pong == 20; });
+        CHECK_FALSE(connection.control_allowed());
+        CHECK(connection.interpret("trace.validate", {{"prompt", prompt}}, 0)["error"]["code"] == "run.control_not_allowed");
+        controls.control.reset();
+        send(controls);
+        send(wire::Ping{21});
+        until([&] { return pong == 21; });
+        CHECK(connection.control_allowed());
+        wire::Error error;
+        error.in_reply_to = CALIPER_NET_MSG_CONTROL;
+        error.request_id = id;
+        error.code = CALIPER_NET_ERR_BAD_REQUEST;
+        error.message = "The fixture ended this request.";
+        send(error);
+    }
     SUBCASE("CONTROL ERROR") {
         wire::Error error;
         error.in_reply_to = CALIPER_NET_MSG_CONTROL;
@@ -593,8 +615,8 @@ TEST_CASE("runner: a managed run starts, forks from a checkpoint with a lower lr
     CHECK(listed.entries[0].id == "run:base/loss");
     CHECK(runner.data_source()->generation("run:base/loss") > 0);
 
-    // The run commands act on it through the runner's connection, and the
-    // app switches to it.
+    // The run commands act on it through the runner's connection. The lookup
+    // keeps the run that the app shows, and show_run() switches the app to it.
     runner.frame(true, "http://127.0.0.1:1/?token=another-scripts-token-xx");
     cb::Error err;
     cb::RunControl* control = runner.control_of("base", &err);
@@ -606,6 +628,8 @@ TEST_CASE("runner: a managed run starts, forks from a checkpoint with a lower lr
     bool has_checkpoint = false;
     for (const auto& a : st.actions) has_checkpoint = has_checkpoint || a.name == "caliper.checkpoint";
     CHECK(has_checkpoint);
+    CHECK(runner.frame(true, "http://127.0.0.1:1/?token=another-scripts-token-xx").empty());
+    CHECK(!runner.show_run("base"));
     CHECK(runner.frame(true, "http://127.0.0.1:1/?token=another-scripts-token-xx") == link);
     CHECK(runner.control_of("nope", &err) == nullptr);
     CHECK(err.code == cb::kRunNotFound);
@@ -771,6 +795,8 @@ TEST_CASE("runner: the control link of a run is in no log and in no file of the 
     CHECK(runner.control_of(cb::kUserRunId, &error) == nullptr);
     CHECK(error.code == cb::kRunNotFound);
     CHECK(runner.control_of(entry.id, &error) != nullptr);
+    CHECK(runner.frame(true, watch).empty());
+    CHECK(!runner.show_run(entry.id));
     CHECK(runner.frame(true, watch) == link);
 
     std::ofstream(w.ws + "/runs/private-link/quit") << "now\n";
@@ -890,6 +916,7 @@ TEST_CASE("runner: a stream of another process on the port of a run is not the s
         CHECK(runner.control_of(cb::kUserRunId, &error) == &app);
         CHECK(runner.control_of(entry.id, &error) == nullptr);
         CHECK(error.code == cb::kRunNotReady);
+        CHECK(runner.show_run(entry.id).code == cb::kRunNotReady);
         CHECK(runner.frame(true, other).empty());   // the app gets no link to attach
     };
     // The process still runs after its server closed, and another server takes the port.
@@ -962,6 +989,53 @@ struct StandIn {
 };
 
 }  // namespace
+
+// Two live runs, and the app shows the second one. A read of the first run changes nothing. A command that changes the
+// first run also shows it.
+TEST_CASE("runner: run.state of another run keeps the run that the app shows, and run.pause shows its run") {
+    StandIn t("runner_state_read");
+    REQUIRE(!t.w.python.empty());
+    auto opened = cb::Session::open(caliper_test::format_checks, t.w.ws);
+    REQUIRE(opened.session);
+    struct Guard {   // the session lets go of the runner before it ends
+        cb::Session& session;
+        ~Guard() { session.set_model_runner(nullptr); }
+    } guard{*opened.session};
+    opened.session->set_model_runner(&t.runner);
+    for (const char* id : {"first", "second"}) {
+        cb::RunEntry run;
+        REQUIRE(!t.runner.start(t.w.start({"1000000000", "0.01"}, json::object(), id), &run));
+        REQUIRE(reaches(t.runner, id, "running"));
+    }
+    const std::string first = read_file(link_file_of(t.w.ws, "first").string());
+    const std::string second = read_file(link_file_of(t.w.ws, "second").string());
+    CHECK(t.runner.frame(false, "") == second);   // the app attaches the newest run
+    const auto shown = [&] {
+        std::vector<std::string> ids;
+        for (const cb::RunEntry& run : t.runner.list())
+            if (run.attached) ids.push_back(run.id);
+        return ids;
+    };
+    const auto invoke = [&](const std::string& name, json args) {
+        cb::CommandInvocation command;
+        command.name = name;
+        command.args = std::move(args);
+        command.origin = cb::CommandOrigin::ui;
+        const auto reply = opened.session->invoke(command);
+        REQUIRE_MESSAGE(reply.ok, reply.error.message);
+        return reply.result();
+    };
+
+    // Each read comes before the next frame, thus a switch that the read asks for shows in that frame.
+    REQUIRE(t.runner.wait_for([&](const auto&) { return invoke("run.state", {{"run", "first"}}).at("control").template get<bool>(); }));
+    CHECK(t.runner.frame(true, second).empty());
+    CHECK(shown() == std::vector<std::string>{"second"});
+
+    invoke("run.pause", {{"run", "first"}, {"op", "pause"}});
+    CHECK(t.runner.frame(true, second) == first);
+    CHECK(t.runner.frame(true, first).empty());
+    CHECK(shown() == std::vector<std::string>{"first"});
+}
 
 TEST_CASE("runner: app shutdown preserves an exit that the kernel already reported") {
     Workspace w("runner_exit_before_quit");
@@ -1220,12 +1294,18 @@ TEST_CASE("runner: a fork starts when its parent exits in the pass of its checkp
     // The order that a slow machine gives: one pass writes the checkpoint
     // request, then the runner reads nothing until the parent has replied,
     // closed its stream and ended. The runner is held before the fork, so
-    // that no pass can run between the request and the hold.
+    // that no pass can run between the request and the hold. The parent is
+    // stopped until the runner is held again, because a running parent can
+    // reply and say BYE before that one pass reads. The pass then starts the
+    // fork and closes the connection, and no socket is left for the reset.
     gate.hold_next();
     const auto pids = runner.running_pids();
     REQUIRE(pids.size() == 1);
+    REQUIRE(::kill(pids.front(), SIGSTOP) == 0);
+    REQUIRE(wait_for_child_stop(pids.front()));
     REQUIRE(!runner.fork(fr, &fork));
     gate.hold_next();
+    REQUIRE(::kill(pids.front(), SIGCONT) == 0);
     // Leave the exit status for the runner when it resumes.
     siginfo_t ended{};
     REQUIRE(::waitid(P_PID, pids.front(), &ended, WEXITED | WNOWAIT) == 0);

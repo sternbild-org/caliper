@@ -9,8 +9,9 @@ The data view arguments and calls let a producer and its viewers choose which pa
 
 ## Data Views
 
-A data view decides which data of a tensor travels. It is a slice, selection, projection or aggregation that the producer computes. The network route first copies CUDA inputs to the CPU. [Data Views](data-views.md) explains the idea, and [Data View Messages](../reference/data-view-messages.md#data-views) defines the Caliper Net wire-protocol rules. A view offers data views when its tensors have named dimensions:
+A data view decides which data of a tensor travels. It is a slice, selection, projection or aggregation that the producer computes. [Data Views](data-views.md) explains the idea, and [Data View Messages](../reference/data-view-messages.md#data-views) defines the Caliper Net wire-protocol rules. A view offers data views when its tensors have named dimensions:
 
+<!-- fragment: Supply the omitted arguments, tensor sources and model for these call signatures. -->
 ```python
 caliper.show(t, name="tensor", ..., *, dims=None, data_view=None)
 caliper.points(z, labels=None, name="points", ..., *, dims=None, data_view=None)
@@ -44,7 +45,7 @@ Indices count from 0, and a negative index counts from the end, as in Python. A 
 
 The remaining dimensions must fit the live view: two for a heatmap (three with `tile`) or an image, one for points (the point dimension), and any number for a histogram. A budget value under 1 is refused, and a value over the limit is taken as the limit.
 
-The producer applies the index and reduces dimensions in source order. It applies the budget before it assembles the mosaic. The Python snapshot plan applies the data view on the tensor's device for CPU, MPS, and supported [Linux CUDA sessions](zero-copy-tensors.md#linux-cuda-session). The network plan copies CUDA tensors to the CPU before it applies the data view. Pooling covers each cell with the window of the adaptive pooling of torch. Points are sampled with a stride, point i being position floor(i × count / size), so the sample stays the same while the size does. A pooled or tiled heatmap reports the range of its data before pooling, with the empty cells left out, for autoscale.
+The producer applies the index and reduces dimensions in source order. It applies the budget before it assembles the mosaic. The Python snapshot plan applies the data view on the device of the tensor, for a local session and for the network route. Pooling covers each cell with the window of the adaptive pooling of torch. Points are sampled with a stride, point i being position floor(i × count / size), so the sample stays the same while the size does. A pooled or tiled heatmap reports the range of its data before pooling, with the empty cells left out, for autoscale.
 
 A data view that breaks a rule is refused with the error `bad_data_view` (`DataViewError` in Python), and the view keeps the data view it had. The same happens to a data view whose payload would not fit one frame of the protocol, such as a heatmap or image of 4096 by 4096. Its message names the largest `max_extent` that fits.
 
@@ -64,6 +65,7 @@ The producer computes each distinct data view once per snapshot for every subscr
 
 Over a server, a view called without `dims` or `data_view` offers one source named `data` over its payload. A heatmap or image has the dimensions `row` and `col`, points have `point`, and a histogram has none. A viewer can range or pool the source, which is how it zooms in on a plain heatmap. The default is the whole payload within the budget.
 
+<!-- fragment: Supply a five-dimensional attention tensor and the widget for its view. -->
 ```python
 caliper.show(attention, "attention", dims=("layer", "sequence", "head", "query", "key"),
              data_view={"index": {"layer": 1, "sequence": 0, "head": 0}})

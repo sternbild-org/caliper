@@ -57,7 +57,11 @@ export class SocketClient implements StreamClient {
   private controlFlag = false;
   private replies = new Map<number, { op: ControlMsg['op']; name?: string; notify: (r: ControlReplyMsg) => void }>();
   private readonly setTimes = new Map<string, number>();
-  private readonly setWaiting = new Map<string, { req: ControlRequest; onReply?: (r: ControlReplyMsg) => void; timer: ReturnType<typeof setTimeout> }>();
+  private readonly setWaiting = new Map<string, {
+    req: ControlRequest;
+    callbacks: Array<(r: ControlReplyMsg) => void>;
+    timer: ReturnType<typeof setTimeout>;
+  }>();
 
   // The address of the socket holds the token, thus only this class reads the socket.
   #ws: WebSocket | null = null;
@@ -206,6 +210,7 @@ export class SocketClient implements StreamClient {
     if (!this.controlFlag) {
       return { shown, allowed: false, reason: this.hub ? 'The hub does not allow control (it runs without --allow-control)' : 'This viewer may not control the run' };
     }
+    if (this.controls?.control === false) return { shown, allowed: false, reason: 'The script does not let viewers control the run' };
     if (!this.ready) return { shown, allowed: false, reason: 'Not connected' };
     return { shown, allowed: true, reason: '' };
   }
@@ -219,22 +224,28 @@ export class SocketClient implements StreamClient {
     const waiting = this.setWaiting.get(name);
     const since = performance.now() - (this.setTimes.get(name) ?? -Infinity);
     if (!waiting && since >= gap) {
-      this.setTimes.set(name, performance.now());
-      return this.sendControl(req, onReply);
+      const id = this.sendControl(req, onReply);
+      if (id !== null) this.setTimes.set(name, performance.now());
+      return id;
     }
+    const pending: ControlRequest = { ...req };
+    encode({ ...pending, type: 'control', request_id: 0 });
     if (waiting) {
-      waiting.req = req;
-      waiting.onReply = onReply;
+      waiting.req = pending;
+      if (onReply) waiting.callbacks.push(onReply);
       return 0;
     }
+    const callbacks = onReply ? [onReply] : [];
     const timer = setTimeout(() => {
       const w = this.setWaiting.get(name);
       this.setWaiting.delete(name);
       if (!w) return;
-      this.setTimes.set(name, performance.now());
-      this.sendControl(w.req, w.onReply);
+      const notify = w.callbacks.length ? (reply: ControlReplyMsg) => this.notifyControlCallbacks(w.callbacks, reply) : undefined;
+      const id = this.sendControl(w.req, notify);
+      if (id !== null) this.setTimes.set(name, performance.now());
+      else if (notify) notify(this.closedControlReply(0, w.req.op, w.req.name));
     }, gap - since);
-    this.setWaiting.set(name, { req, onReply, timer });
+    this.setWaiting.set(name, { req: pending, callbacks, timer });
     return 0;
   }
 
@@ -261,18 +272,38 @@ export class SocketClient implements StreamClient {
     return id;
   }
 
-  private failControlReplies(): void {
-    for (const w of this.setWaiting.values()) clearTimeout(w.timer);
-    this.setWaiting.clear();
-    const replies = this.replies;
-    this.replies = new Map();
-    for (const [id, { op, name, notify }] of replies) {
+  private closedControlReply(request_id: number, op: ControlMsg['op'], name?: string): ControlReplyMsg {
+    return {
+      type: 'control_reply',
+      request_id,
+      op,
+      name,
+      status: 'error',
+      error: { code: 'not_attached', message: 'The run connection closed.' },
+    };
+  }
+
+  private notifyControlCallbacks(callbacks: Iterable<(r: ControlReplyMsg) => void>, reply: ControlReplyMsg): void {
+    for (const notify of callbacks) {
       try {
-        notify({ type: 'control_reply', request_id: id, op, name, status: 'error',
-          error: { code: 'not_attached', message: 'The run connection closed.' } });
+        notify(reply);
       } catch (error) {
         console.error('caliper-view control reply listener', error);
       }
+    }
+  }
+
+  private failControlReplies(): void {
+    const waiting = [...this.setWaiting.values()];
+    this.setWaiting.clear();
+    for (const w of waiting) clearTimeout(w.timer);
+    const replies = this.replies;
+    this.replies = new Map();
+    for (const [id, { op, name, notify }] of replies) {
+      this.notifyControlCallbacks([notify], this.closedControlReply(id, op, name));
+    }
+    for (const w of waiting) {
+      this.notifyControlCallbacks(w.callbacks, this.closedControlReply(0, w.req.op, w.req.name));
     }
   }
 
@@ -329,7 +360,7 @@ export class SocketClient implements StreamClient {
       this._nextRetryDelayMs = null;
       // 3.1: this viewer shows controls and draws linked selections.
       // 3.2 draft: scenes, so that the producer lists its scene views; audio only when explicitly opted in.
-      const caps = [CAP.controls, CAP.selection, CAP.textParams, CAP.interpretation, CAP.finishedRuns, CAP.sessionEnds, CAP_SCENES];
+      const caps = [CAP.controls, CAP.selection, CAP.textParams, CAP.interpretation, CAP.finishedRuns, CAP.sessionEnds, CAP.sessionControl, CAP_SCENES];
       if (this.wantAudio) caps.push(CAP_AUDIO);
       try {
         this.helloEnd = this.send({

@@ -6,8 +6,9 @@
 // series indexed by step (scalars, histograms, images) plus a hparams JSON blob.
 //
 // Threading: every method is callable from instrument job threads. The store owns
-// one DuckDB connection guarded by one mutex — calls serialize internally
-// (the metrics.v1 header promises this). This is the sanctioned v1 model.
+// one DuckDB connection guarded by one lock — calls serialize internally, in the
+// order in which they come (store_lock.h; the metrics.v1 header promises the
+// first part). This is the sanctioned v1 model.
 //
 // No DuckDB type appears in this header: the connection lives behind a pimpl,
 // so consumers of caliper_host_lib never pull in <duckdb.hpp>.
@@ -65,10 +66,10 @@ public:
     // Returns false if the database could not be opened.
     bool open(const std::string& path);
 
-    // Deterministic teardown: drop the connection + database now. Process-
-    // lifetime stores MUST be closed before main returns — destroying a
-    // DuckDB instance from a static destructor races DuckDB's own globals
-    // (undefined cross-TU order) and aborts in malloc. Idempotent.
+    // Deterministic teardown: drop the connection + database now. A static
+    // destructor must not end an open store: DuckDB reads thread_local
+    // objects during its close, and at exit those of the main thread are
+    // already destroyed. Idempotent.
     void close();
 
     // --- writers (mirror the caliper.metrics.v1 vtable) ---
@@ -107,7 +108,7 @@ public:
 
     // A counter that grows with every write that adds a run, adds a scalar or
     // deletes, and on open and close. Lock-free: a frame thread may read it
-    // every frame to learn whether anything changed, without the mutex.
+    // every frame to learn whether anything changed, without the lock.
     uint64_t revision() const;
     // Every run and tag that has scalars, with its point count and last point,
     // ordered by run and tag: one GROUP BY over the scalars.
@@ -121,7 +122,7 @@ public:
 
     // Run SQL against THIS store's live connection; on success fill *out with a
     // live Arrow C stream (caller drains and releases). Serialized on the same
-    // mutex as every write, so a host UI thread may query while an instrument worker
+    // lock as every write, so a host UI thread may query while an instrument worker
     // streams scalars in — reads are immediately consistent with those writes
     // (unlike a separate read-only DuckDB instance, which only sees checkpointed
     // state). READ-ONLY ENFORCED: the SQL is parsed (not executed) and refused
