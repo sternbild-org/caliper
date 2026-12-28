@@ -96,7 +96,7 @@ Each module gets one test target, and the shared test executable `caliper_tests`
 
         The split of a file starts when no branch that waits changes that file. Thus the inputs with no such branch start now. The Luau text of `ui_host_modules.cpp`, `ui_defs.h` and `ui_audio_defs.h` went first, as the worked example of Source File Structure. It is in `.luau` files now, and `test_ui_host_modules.cpp` runs the strict check of a piece on each file. The input `ui_vector.cpp` was the first one with an owner change, and its pull request brought the thread role helper. The read of an input can start before its split, because a read and its rows change no product file.
 
-        On 28 December 2026 the list has 51 inputs. Twelve inputs are done, 18 have a component table, 16 wait for a read and five stay whole. The component tables hold 185 rows.
+        On 28 December 2026 the list has 51 inputs. Twelve inputs are done, 23 have a component table, 11 wait for a read and five stay whole. The component tables hold 232 rows.
 
         Source File Structure names only tools that exist on `main`. These changes bring the other tools, and each change adds its tool to that page:
 
@@ -263,6 +263,34 @@ The graphics and widget libraries share the checks in `ui_vm_args.cpp`. One step
 
 The widget library is the center of the former `ui_vm_widgets.cpp` input. Layout Scopes uses Draw Scope.
 
+**`src/compute/live/discovery.cpp`**
+
+<!-- by hand: The full source read determines the components, their owners and the order of the work. -->
+| Component | Files | State It Owns | Thread | Step |
+|---|---|---|---|---|
+| Session Control Inspection | `live_control_inspection` | None. Each call returns its own control snapshot. | Any | Move |
+| Live Session Reclamation | `live_session_reclamation` | One cleanup claim and the identities for removal of session records, controls and views | Caller | Owner First |
+| Live Stream Discovery | `live_stream_discovery` | Host identity and open records for one scan. The owner operation removes stale stream records. | Caller | Owner First |
+| Live Session Discovery | `discovery` | One data root string per thread | Caller | Owner First |
+
+The split follows Platform Conditions. Session Control Inspection returns a snapshot for each call. Live Session Reclamation checks the identity of the control before removal. Live Stream Discovery removes stale stream records independently of session cleanup.
+
+Live Session Discovery stays in `discovery`. Its step is Owner First because the scan writes two runtime vectors and the C interface writes the shared live error. Each runtime owner takes the scan result and updates its own vector. The error owner supplies operations to set, clear and read the error. The remaining interface then forms the center.
+
+**`src/compute/live/shared_source.h`**
+
+<!-- by hand: The rows follow the reader's ownership and dependency order. -->
+| Component | Files | State It Owns | Thread | Step |
+|---|---|---|---|---|
+| View Segment Check | `live_view_segment_check` | None | Any | Move |
+| Reader Control | `live_reader_control` | Session and producer identity, control mapping, admission, mode, borrowed stream adapter, viewer PID and heartbeat | Reader | Owner First |
+| View Mapping | `live_view_mapping` | View metadata, checked layout, segment mapping, local and shared slot claims and draw counters | Reader | Owner First |
+| Shared Source | `shared_source` | Last table generation, mapped views, device handle and borrowed adapter | Reader | Center |
+
+The split follows Platform Conditions. Reader means the frame thread in the embed core or the caller thread in a standalone reader. The open operation stays in `live_run.cpp`. After admission, View Segment Check compares the table entry with the mapped header.
+
+A Linux stream read retains its mapping, claim and admission until destruction, even after the read completes or the source closes. If the drain fails, they remain until process exit. Detach clears the matching heartbeat. The last admission clears the matching viewer PID before it releases the lock.
+
 **`src/runtime/live/ui_scene_host.cpp`**
 
 This input is in the runtime layer, in the module `live`.
@@ -320,6 +348,30 @@ This input is in the runtime layer, in the module `live`.
 
 The file `live_views.cpp` also writes the switches and the requests of Numeric Plots and Points Panel today. These writes become operations of the two rows. The row Points Panel follows the row Points Payload of `live_views.cpp`, because it loads the drawn selection through that component.
 
+**`src/runtime/live/live_net_source.mm`**
+
+<!-- by hand: The full source read proposes these owners and their order. -->
+| Component | Files | State It Owns | Thread | Step |
+|---|---|---|---|---|
+| Control Values | `live_net_control_decode` | None | Any | Move |
+| Selection Mapping | `live_net_selection_map` | None | Any | Move |
+| Outbound Requests | `live_net_outbox` | Queue of outgoing requests and shared control and program request ID | Frame enqueues. Network drains. The queue has a lock and the ID is atomic. | Owner First |
+| Linked Selections | `live_net_selection_state` | Received selections, their version and the published item axes | Network and Frame, guarded | Owner First |
+| Program Mailbox | `live_net_program_mailbox` | Server program flag, attachment epoch, its renewal state and queued program answers | Network and Frame, guarded. The process epoch counter is atomic. | Owner First |
+| Resource Inbox | `live_net_resource_inbox` | Server resource flag, partial resource versions, refusal count and complete resources in first arrival order | Network for parts. Network and Frame, guarded, for complete resources. | Owner First |
+| Scene Inbox | `live_net_scene_inbox` | Split scene updates, scene program resources that await their update, and batches with reset and stop state | Network for assembly. Network and Frame, guarded, for batches. | Owner First |
+| Snapshot Slots | `live_net_snapshot_slots` | Slot storage and metadata, current and previous claims, published slot, last loss, producer sequence, drop count and network event context | Network fills and publishes. Frame claims. The handoff is guarded. | Owner First |
+| Series Inbox | `live_net_series_inbox` | Pending deltas, their end and stamp, and the value and step rings with their extent | Network queues. Frame drains and updates the rings. The handoff is guarded. | Owner First |
+| Control Exchange | `live_net_control_exchange` | Control values and version, freshness of intervention points, unanswered requests, terminal reservations and replies | Frame submits and drains. Network receives and resumes. The shared state is guarded. | Owner First |
+| Network View Publication | `live_net_publication` | View identities, offers and replies, view lists and generations, probe and cadence data, and the publication sequence of each view | Network publishes. Frame takes a copy of the list. The handoff uses the source lock. | Owner First |
+| Network Source | `live_net_source.h`, `live_net_source.mm`, `test_live_net_source.cpp` | Connection and worker lifetime, attachment, diagnostics, subscription routes and IDs, shared capabilities and dispatch order | Network owns the connection. Frame accepts or stops the source. Shared state is guarded or atomic. | Center |
+
+The split follows Metal and CUDA Adapters. Outbound Requests supplies one request ID sequence for controls and programs. Network Source keeps a separate sequence for subscription requests.
+
+Network View Publication assigns a number in the same locked operation that publishes a slot, series delta or scene item. Network Source passes complete resource versions from Resource Inbox to Scene Inbox. It keeps the subscription and sends the request for a scene reset.
+
+The panel payloads, Panel Link, Scene Host and Scene Panel keep their display state. The WebSocket components keep the transport.
+
 **`src/runtime/blueprint_runtime/blueprint_offscreen.cpp`**
 
 This input is in the runtime layer, in the module `blueprint_runtime`. In the app, the caller is the frame thread.
@@ -338,6 +390,20 @@ This input is in the runtime layer, in the module `blueprint_runtime`. In the ap
 | Offscreen Canvas | `blueprint_offscreen` | UI contexts, canvas and textures. The row ends a mutable `thread_local` variable at file level. | Caller | Center |
 
 The row Entity Scene Draw follows Frame Snapshot of [One Command Path](#one-command-path), because that item changes `blueprint_page.cpp`.
+
+**`src/runtime/renderer/platform/linux_vulkan.cpp`**
+
+<!-- by hand: The source read establishes the component boundaries, state owners and order of work. -->
+| Component | Files | State It Owns | Thread | Step |
+|---|---|---|---|---|
+| Vulkan Capture Request | `vulkan_capture_request_linux` | State and failure reason of one window capture request | Frame | Owner First |
+| Vulkan Frame Readback | `vulkan_frame_readback_linux` | Mapped transfer buffer, pixel extent and serial of the copy | Renderer thread | Owner First |
+| Vulkan Display Binding | `vulkan_display_binding_linux` | Device and context pair, active and window display references, dispatch lock and scoped bindings | Renderer thread, with guarded shared dispatch | Owner First |
+| Vulkan UI Textures | `vulkan_ui_textures_linux` | Descriptor and texture maps, image claims and last-use serials, graphics, tensor and slot renderer references | Renderer thread | Owner First |
+| Vulkan Frame Submission | `vulkan_frame_submission_linux` | Targets, rebuild flag, acquired image index, frame resources and submission and completion serials | Renderer thread | Owner First |
+| Linux Vulkan Renderer | `linux_vulkan.h`, `platform/linux_vulkan.cpp`, `test_linux_vulkan.cpp` | Renderer attachment, borrowed window and ImGui context, ImGui and GLFW backend state, retained window graphics reference, frame waits, draw provider and renderer failure | Renderer thread | Center |
+
+The split follows Platform Conditions. The renderer thread is the desktop frame thread or the thread that owns the offscreen canvas. The five new components are private to `src/runtime/renderer/platform/`. Their tests use the same root names in the renderer test folder. The Linux and Windows factories stay separate.
 
 **`sdk/cpp/include/caliper/embed.hpp`**
 
@@ -420,6 +486,39 @@ This input is in the app layer. It is a header with logic, thus its functions ge
 | Save Prompt | `save_prompt` | Question, answer and the action that waits. The row ends a build switch that changes the fields of a type. | Frame | Center |
 
 The test of the Save prompt gives an answer and reads the action with no window. The prompt also counts frames before it reports, and [issue 381](https://github.com/sternbild-org/caliper/issues/381) covers that count.
+
+**`src/app/pages/landing_screen.cpp`**
+
+<!-- by hand: The full read assigns component boundaries, state owners and work order. -->
+| Component | Files | State It Owns | Thread | Step |
+|---|---|---|---|---|
+| Landing Filter | `landing_filter` | None | Any | Move |
+| Demo Feature Guidance | `demo_feature_guidance` | None | Any | Move |
+| Host Status Items | `host_status_items` | Two providers for shared status facts | Frame | Move |
+| Landing Event Log | `landing_event_log` | Bounded event history and entry kinds | Frame | Move |
+| Landing Command Editor | `landing_command_editor` | Command text, focus request, active state and input ID | Frame | Owner First |
+| Landing Navigation | `landing_navigation` | Section, Enter, step and scroll requests, and requests for Sessions, Live and run actions | Frame | Owner First |
+| Landing Observations | `landing_observations` | Item rectangles, row status and inspector text for the current frame | Frame | Owner First |
+| Recent Project List | `landing_recent_model` | Recent row cache, revision, open project, matches, selection and project requests | Frame | Owner First |
+| Demo List | `landing_demo_model` | Matched rows and IDs, selection and requests to launch, update or install | Frame | Owner First |
+| Installed Instrument List | `landing_instrument_model` | Rows, project count, sort order, selection and requests to launch or restart | Frame | Owner First |
+| Session Selection and Attach | `landing_session_model` | Selected session, field text and focus, scroll request, attach requests and pending attach state | Frame | Owner First |
+| Project Form and Folder Request | `landing_project_form` | Form values and refusal, open requests, chooser mode and answer | Frame | Owner First |
+| Landing Controls | `landing_controls` | None. The resize callback writes text owned by other rows today. | Frame | Owner First |
+| Projects View | `landing_projects_view` | Width of the project buttons from the previous draw | Frame | Owner First |
+| Demo View | `landing_demo_view` | None. It writes selection, requests and frame observations today. | Frame | Owner First |
+| Installed Instruments View | `landing_instruments_view` | None. It writes sort, selection, requests and frame observations today. | Frame | Owner First |
+| Sessions View | `landing_sessions_view` | None. It writes selection, input, attach state and the request to show Live today. | Frame | Owner First |
+| Project Form View | `landing_project_form_view` | None. It writes form and chooser state and the request to open a project today. | Frame | Owner First |
+| Run Preview View | `landing_run_preview` | None. It writes activation and Enter state today. | Frame | Owner First |
+| Landing Status View | `landing_status_view` | Event Log window state, status text, measured facts width and cached physical memory | Frame | Owner First |
+| Landing Screen | `landing_screen` | Previous frame number, content bounds, live input, callbacks and action order | Frame | Center |
+
+The split follows Platform Conditions. The views report input to Landing Navigation and frame data to Landing Observations. The lists and the form take frame inputs and return values or requests.
+
+`RecentProjects` keeps its file, and `SessionList` keeps discovery. The demo workspace, feature probes and installer keep their current owners.
+
+The screen gives the form its start folder. The form returns a request to open a project, and the screen passes it to Recent Project List. Thus the form and the list stay independent. After the draw of its windows, the screen dispatches deferred requests in their current order. The views keep the calls that they make before that point.
 
 **`src/protocol/net/ws.cpp`**
 
@@ -547,11 +646,6 @@ A read describes one state of a file. Thus the full read of each input comes aft
 <!-- by hand: Each prerequisite identifies the change that must precede the full read of the input. -->
 | Input | Read Follows |
 |---|---|
-| `src/compute/live/discovery.cpp` | Platform Conditions |
-| `src/compute/live/shared_source.h` | Platform Conditions |
-| `src/runtime/renderer/platform/linux_vulkan.cpp` | Platform Conditions |
-| `src/app/pages/landing_screen.cpp` | Platform Conditions |
-| `src/runtime/live/live_net_source.mm` | Metal and CUDA Adapters |
 | `src/runtime/blueprint_runtime/blueprint_runtime.cpp` | Frame Snapshot |
 | `src/app/builder/blueprint_page.cpp` | Frame Snapshot |
 | `src/app/builder/app_session.cpp` | Frame Snapshot |
@@ -564,7 +658,7 @@ A read describes one state of a file. Thus the full read of each input comes aft
 | `sdk/cpp/src/run_impl.cpp` | Whole Publication |
 | `sdk/python/caliper/_net.py` | Whole Publication |
 
-Platform Conditions and Metal and CUDA Adapters are items of this entry. [Control from Any Window](#control-from-any-window) is an entry of its own. The other items are items of [One Command Path](#one-command-path).
+[Control from Any Window](#control-from-any-window) is an entry of its own. The other items are items of [One Command Path](#one-command-path).
 
 The read of `approval_cards.cpp` also decides the layer of the card model.
 
