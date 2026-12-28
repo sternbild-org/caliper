@@ -113,7 +113,7 @@ jobs:
           -DCALIPER_ACCEPTANCE_PYTHON="$ACCEPTANCE_PYTHON"
           -DCALIPER_BUILDER_TEST_PYTHON="$ACCEPTANCE_PYTHON"
           -DCALIPER_BUILDER_TEST_APP="$GITHUB_WORKSPACE/cmake-build-release/caliper"
-          -D_CALIPER_CI_AGENT_TEST_PYTHON:INTERNAL="$RUNNER_TEMP/agent-py/bin/python"
+          -D_CALIPER_CI_AGENT_TEST_PYTHON:INTERNAL="$AGENT_PYTHON"
       # Leave the worker count to Ninja because hosted images have different CPU counts.
       # The checks use the release binaries. Each check runs after this build, also when an earlier check fails.
       - &release-build
@@ -169,7 +169,7 @@ jobs:
         id: agent_python_check
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         run: >-
-          "$RUNNER_TEMP/agent-py/bin/python" -I -c
+          "$AGENT_PYTHON" -I -c
           "import numpy, pydantic_ai, anthropic, openai, pytest, acp.schema, xdist"
       # The caliper-agent pytest suite (src/agent/sidecar/tests/), including conformance and ACP
       # schema validation. A skip here means CI did not select the agent Python.
@@ -488,7 +488,7 @@ jobs:
         working-directory: web
         env:
           CALIPER_BIN: ${{ github.workspace }}/cmake-build-release/caliper
-          CALIPER_PYTHON: ${{ runner.temp }}/agent-py/bin/python
+          CALIPER_PYTHON: ${{ env.AGENT_PYTHON }}
         run: npx playwright test --project=swiftshader --reporter=list,./check-results.mjs test/blueprint-e2e.spec.ts
       # Compare the native fixtures with the WebGPU output. The long job owns the @long cases.
       - name: Browser Layout and Selection
@@ -708,7 +708,7 @@ jobs:
           log="$RUNNER_TEMP/draw-parity-browser.log"
           CALIPER_WASM_DIR="$RUNNER_TEMP/draw-parity-views" CALIPER_DRAW_PARITY_DIR="$out" \
           CALIPER_DRAW_PARITY_CAPTURES="$RUNNER_TEMP/draw-parity-captures" \
-          CALIPER_PYTHON="$RUNNER_TEMP/agent-py/bin/python" \
+          CALIPER_PYTHON="$AGENT_PYTHON" \
             npx playwright test --project=swiftshader --grep @long --reporter=list,./check-results.mjs test/draw_parity.spec.ts test/interp_pieces.spec.ts | tee "$log"
           grep -q "draw parity: ok" "$log"
           grep -q "live tower:" "$log"
@@ -812,7 +812,7 @@ jobs:
         working-directory: web
         env: &long-cases-env
           CALIPER_WASM_DIR: ${{ runner.temp }}/draw-parity-views
-          CALIPER_PYTHON: ${{ runner.temp }}/agent-py/bin/python
+          CALIPER_PYTHON: ${{ env.AGENT_PYTHON }}
         run: npx playwright test --project=swiftshader --grep @long --reporter=list,./check-results.mjs test/gpu_marks.spec.ts test/wasm.spec.ts
       - name: Long Browser Cases on the GPU
         if: *long-cases
