@@ -300,7 +300,7 @@ This input is in the runtime layer, in the module `blueprint_runtime`. In the ap
 | Link Dependencies | `blueprint_link_deps` (done) | None | Caller | Move |
 | Bad Data Fixtures | `blueprint_probe_data` (done) | None | Caller | Move |
 | Replay Panel Source | `blueprint_replay_source` (done) | Borrowed values, history and sources | Caller | Move |
-| Entity Scene Draw | `blueprint_scene_shot` | None. The row ends a second copy in `src/app/builder/blueprint_page.cpp`. | Caller | Move |
+| Entity Scene Draw | `blueprint_scene_shot` (done) | None. The row ends a second copy in `src/app/builder/blueprint_page.cpp`. | Caller | Move |
 | Check Result | `blueprint_check_result` (done) | Result record and its merge. The row ends two copies of the text findings. | Caller | Owner First |
 | Gesture Replay | `blueprint_replay` (done) | Values, runtime and pointer of the replay | Caller | Owner First |
 | Panel and Control Check | `blueprint_check` (done) | Placed rectangles and slow frame times | Caller | Owner First |
