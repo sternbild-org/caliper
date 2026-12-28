@@ -11,11 +11,10 @@
 
 import { TOKENS } from '../colors/palette.gen.js';
 import type { Mat4, V3 } from './camera.js';
-import { fmtTick, ticks } from './plot.js';
+import { fmtTick, ticks, type Rect as Area } from './plot.js';
 import { C, FONT_MONO } from './theme.js';
 
 interface Clip { x: number; y: number; z: number; w: number }
-interface Area { x: number; y: number; w: number; h: number }
 
 const RULE_RGB = TOKENS.rule.join(', ');
 
