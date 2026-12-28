@@ -203,7 +203,7 @@ Field Row, Sliders and Range, Area Layout and Table use Flow Layout, directly or
 | Browser Panel Control | `ui_browser_panel_control` (done) | Last control rectangle and its display frame | Frame | Owner First |
 | Image Texture Pool | `ui_image_texture_pool` (done) | Image records, texture pins, source leases, bank, byte count and retirement queue | Frame | Owner First |
 | Piece Body | `ui_piece_body` (done) | Window loan, vertex spans, span start and byte count | Piece | Owner First |
-| Text Layout Report | `ui_text_layout` | Text rectangles and clip regions for one draw | Piece | Owner First |
+| Text Layout Report | `ui_text_layout` (done) | Text rectangles and clip regions for one draw | Piece | Owner First |
 | ImGui Key Marks | `ui_imgui_key_marks` | Last mark pick, key-space loan and mask transaction | Piece | Owner First |
 | Image Widgets | `ui_imgui_images` (done) | None. The row ends two copies of the image button. | Piece | Move |
 | ImGui Backend | `ui_imgui.h`, `ui_imgui_internal.h`, `ui_imgui.cpp`, `test_ui_imgui.cpp` | Backend bindings, disabled style stack, widget records and frame byte accounting | Piece | Owner First |

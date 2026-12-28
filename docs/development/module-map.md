@@ -258,6 +258,8 @@ The headers in `src/runtime/interface_engine/` separate frame data from the draw
 
 `ui_panel_loading` tracks progress and the start time of the current stage. The frame thread saves the values in the panel window.
 
+`ui_text_layout` checks the text rectangles of one draw for clipping and overlap within the same region.
+
 `ui_piece_body` records the vertex spans of a piece and checks which triangles remain visible after clipping.
 
 `ui_image_texture_pool` retains the images of the displayed frame and the candidate frame until the destination can release them.
