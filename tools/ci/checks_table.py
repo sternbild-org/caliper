@@ -65,6 +65,11 @@ def direct_checks(command, directory, named):
                   r'sternbild-docs|mkdocs)\s')
     tools = []
     for args in check_reach.direct_commands(command, invocation):
+        # The summary rejects incomplete CTest results. The runner can compute
+        # the directory argument, but the workflow gives the script path directly.
+        if args[0] in ("python", "python3") and args[1:2] == ["tools/ci/ctest_summary.py"]:
+            yield args[1]
+            continue
         if any(re.search(r"[;&|<>`]|\$\(", arg) for arg in args):
             continue
         if driver := check_reach.driver_path(args, directory):
@@ -81,9 +86,12 @@ def direct_checks(command, directory, named):
                         yield " ".join([*args[1:3], flag, profile])
         elif args[0] in ("mkdocs", "sternbild-docs") or args in (["npm", "test"], ["npm", "run", "typecheck"]):
             tools.append(" ".join(args))
-        elif len(args) > 1 and args[1].endswith(".py") and "record" not in args:
+        elif len(args) > 1 and re.fullmatch(r"[\w./-]+\.py", args[1]) and "record" not in args:
             flags = [arg for arg in args if arg.startswith("--check")]
-            if Path(args[1]).name.startswith(("check_", "smoke_")) or flags:
+            # The sanitizer suites run their result check after CTest in the same step.
+            if "--ctest-exit-code" in args:
+                yield args[1]
+            elif Path(args[1]).name.startswith(("check_", "smoke_")) or flags:
                 tools.append(" ".join([args[1], *flags]))
     # A step name can identify one tool, but a group needs a row for each check.
     if not named or len(tools) > 1:

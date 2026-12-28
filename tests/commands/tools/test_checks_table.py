@@ -26,6 +26,21 @@ class StagesTests(unittest.TestCase):
 
 
 class SystemTableTests(unittest.TestCase):
+    def test_ctest_result_checks_keep_their_jobs_across_different_step_names(self):
+        steps = [
+            ("summary", "CTest summary", 'python tools/ci/ctest_summary.py "$(cygpath -m "$OUT")/ctest-junit"'),
+            ("cpu", "CPU tests", 'ctest -L cpu\npython3 tools/ci/ctest_summary.py "$OUT/ctest-junit"'),
+            ("gpu", "GPU suites", 'python3 tools/sanitizers/sanitizer_expectations.py report.xml --ctest-exit-code "$rc"'),
+            ("setup", "Configure", 'python3 "$DRIVER.py" --ctest-exit-code 0 # python3 tools/ci/ctest_summary.py out'),
+        ]
+        jobs = [(Path("ci.yml"), "push", job, {"runs-on": "ubuntu-latest"}, [{"name": name, "run": command}])
+                for job, name, command in steps]
+        rows = defaultdict(lambda: defaultdict(set))
+        checks_table.selections(jobs, rows)
+        self.assertEqual(dict(rows["tools/ci/ctest_summary.py"]), {"Linux": {"summary", "cpu"}})
+        self.assertEqual(dict(rows["tools/sanitizers/sanitizer_expectations.py"]), {"Linux": {"gpu"}})
+        self.assertNotIn("$DRIVER.py", rows)
+
     def test_browser_pipeline_keeps_only_the_playwright_file_arguments(self):
         step = {"run": r"""
 # npx playwright test test/comment.spec.ts
