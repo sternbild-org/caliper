@@ -10,6 +10,7 @@ The package installer creates the private Python environment at the prefix.
 from __future__ import annotations
 
 import argparse
+import re
 import shutil
 import struct
 import sys
@@ -38,6 +39,16 @@ def require_aarch64_elf(path: Path) -> None:
         raise ValueError(f"expected a Linux aarch64 ELF file: {path}")
 
 
+def linux_wheel_modules() -> list[str]:
+    """Return the extension targets of the Linux wheel in pyproject.toml."""
+    with (REPO_ROOT / "pyproject.toml").open("rb") as project:
+        overrides = tomllib.load(project)["tool"]["scikit-build"]["overrides"]
+    # The archive targets Linux even when a different system stages it.
+    linux, = (rule for rule in overrides
+              if re.fullmatch(rule["if"].get("platform-system", ""), "linux"))
+    return linux["build"]["targets"]
+
+
 def wheel_web_assets(wheel: Path) -> dict[str, bytes]:
     # The installer creates a CPython 3.12 environment. Read the last three
     # wheel tags from the right because the build tag is optional (PEP 427).
@@ -51,7 +62,7 @@ def wheel_web_assets(wheel: Path) -> dict[str, bytes]:
 
     with zipfile.ZipFile(wheel) as archive:
         names = archive.namelist()
-        for module in ("_netio", "_live", "_producer"):
+        for module in linux_wheel_modules():
             if not any(name.startswith(f"caliper/{module}.") and name.endswith(".so")
                        for name in names):
                 raise ValueError(f"wheel lacks caliper.{module}: {wheel}")
