@@ -413,6 +413,8 @@ struct PreviewState {
     std::string source;  // the source it is scoped to, or empty
 };
 
+inline constexpr char kOwnerShutdown[] = "The owner of the session ended.";
+
 class Session {
 public:
     struct Open {

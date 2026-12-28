@@ -1015,7 +1015,7 @@ Session::Open Session::open(LuauChecks checks, const std::string& workspace, Ses
                 ctx.invocation.args.value(cmd::SessionCloseArgs::kEnd, cmd::SessionCloseArgs::kEndDefault) ==
                 cmd::SessionCloseArgs::kEndShutdown;
             End end(quit ? EndReason::shutdown : EndReason::normal,
-                    ctx.invocation.args.value(cmd::SessionCloseArgs::kReason, quit ? "The owner of the session ended."
+                    ctx.invocation.args.value(cmd::SessionCloseArgs::kReason, quit ? kOwnerShutdown
                                                             : "The person closed the workspace."));
             return CommandOutput::ok({{"closing", raw->queue->close(*ctx.drain, std::move(end))}});
         });
