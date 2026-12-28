@@ -479,6 +479,7 @@ class Sub:
     snapshots_sent: int = 0
     series: Any = None                       # SeriesState for a series subscription
     next: int = 0                            # series: the next absolute index to send
+    reply: Any = None                        # the VIEW_REPLY to send once the subscription is open
 
 
 class _Wake:
@@ -836,8 +837,23 @@ class Link:
                                                     error={"code": _wire.ERR_INTERNAL,
                                                            "message": "The evaluation view is unavailable."}))
             return
-        self.queue(reply)
-        self.p.join(self, s)
+        self._join(s, reply)
+
+    def _join(self, s: Sub, reply: _wire.ViewReply) -> None:
+        """Open the subscription and confirm it. A viewer that has the reply has an open
+        subscription, thus the next call of the script reaches it."""
+        s.reply = reply
+        try:
+            self.p.join(self, s)
+        finally:
+            self.confirm(s)
+
+    def confirm(self, s: Sub) -> None:
+        """Send the reply that ``s`` still holds. The native sender calls it before its own thread
+        can send data of the subscription."""
+        if s.reply is not None:
+            reply, s.reply = s.reply, None
+            self.queue(reply)
 
     def view_request(self, msg: _wire.ViewRequest) -> None:
         s = self.subs.get(msg.sub)
@@ -856,8 +872,7 @@ class Link:
         self.p.leave(self, s)
         s.resolved = resolved
         s.view_id = v.id
-        self.queue(_wire.ViewReply(msg.request_id, msg.sub, s.view, data_view=resolved))
-        self.p.join(self, s)
+        self._join(s, _wire.ViewReply(msg.request_id, msg.sub, s.view, data_view=resolved))
 
     def drop(self, sub: int) -> None:
         s = self.subs.pop(sub, None)
@@ -1153,10 +1168,7 @@ class _Producer:
                     del v.retained[key]
                     saved = None
                 snap = saved.payload if saved is not None else None
-            if confirmation is None:
-                self._open_snapshot_sub(link, s, g, snap)
-                opened = True
-            else:
+            if confirmation is not None:
                 opened = False
                 try:
                     opened = self._open_snapshot_sub(link, s, g, snap, confirmation)
@@ -1170,8 +1182,8 @@ class _Producer:
                             del v.groups[key]
                 if not opened:
                     return False
-        self.ring.changed()
-        return opened
+        self.ring.changed()                  # the next call of the script takes a snapshot
+        return opened if confirmation is not None else self._open_snapshot_sub(link, s, g, snap)
 
     def _open_snapshot_sub(self, link: Link, s: Sub, group: Group, snap, confirmation=None) -> bool:
         if confirmation is not None and not link.queue_required(confirmation):

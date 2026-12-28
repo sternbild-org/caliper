@@ -7,6 +7,9 @@ break, on both senders:
   (docs/reference/wire-protocol.md, Session Choice) finds the producer attached: a view call
   made from then on registers its view, which the next VIEWS lists. The native sender confirms
   the attachment on its native thread, and its pump thread records it later.
+* Subscription. A viewer that has VIEW_REPLY has an open subscription
+  (docs/reference/data-view-messages.md, `subscribe`): the next call of the script reaches it. The
+  native sender sends the reply on its native thread, and its pump thread opens the subscription.
 * Pump wake. A registration that lands after a pass of the pump and before the pump goes idle
   is announced before the pump enters its idle wait. A wake from the training thread does
   nothing while the pump runs.
@@ -198,6 +201,71 @@ def test_views_of_the_attachment_find_the_producer_attached(sender, monkeypatch)
         release.set()
         s.close()
     assert entry(listed, "once")["sources"]
+
+
+# ---------------------------------------------------------------------------
+# subscription
+# ---------------------------------------------------------------------------
+@pytest.mark.skipif(not NATIVE, reason="caliper._netio is not built (python tools/package/build_netio.py)")
+@pytest.mark.parametrize("request_kind", ["scene", "snapshot", "view request"])
+def test_a_call_after_view_reply_finds_the_subscription_open(monkeypatch, request_kind):
+    """The pump thread of the native sender is held at the start of a join, after it sent a PONG.
+    The PONG shows the viewer which frames left before the join. The script makes its call when the
+    viewer has VIEW_REPLY, and the call must reach the viewer. The Python sender needs no case: the
+    thread of its join also sends its frames."""
+    s = serve(monkeypatch, "native")
+    name = "reply_order"
+    release = threading.Event()
+    joins = []
+    real = s.producer.join
+
+    def join(link, sub, *args, **options):
+        joins.append(sub)
+        if len(joins) == (2 if request_kind == "view request" else 1):
+            link.queue(w.Pong(1))
+            release.wait()
+        return real(link, sub, *args, **options)
+
+    monkeypatch.setattr(s.producer, "join", join)
+    if request_kind == "scene":
+        scene = caliper.scene(name)
+        capabilities = [w.CAP_SCENES, w.CAP_SCENE_PIECES]
+    else:
+        caliper.offer(name, torch.zeros(4, 3), dims=("row", "col"), rate=0)
+        capabilities = []
+
+    def call():
+        if request_kind == "scene":
+            return scene.points("marker", torch.zeros(1, 3))
+        return caliper.update(name)
+
+    async def go():
+        async with Viewer(s, capabilities=capabilities) as v:
+            try:
+                await v.next(w.Views, lists(name))
+                assert not call()                            # no subscription: the next call can wait
+                await v.send(w.Subscribe(1, name, request_id=1))
+                if request_kind == "view request":
+                    assert (await v.next(w.ViewReply)).error is None
+                    await v.send(w.ViewRequest(2, 1, name, {"index": {"row": [0, 2]}}))
+                first = await v.next((w.Pong, w.ViewReply))
+                if isinstance(first, w.Pong):                # the reply waits for the join
+                    release.set()
+                    first = await v.next(w.ViewReply)
+                assert first.error is None
+                assert call(), "the call after VIEW_REPLY found no subscription"
+            finally:
+                release.set()
+            if request_kind == "scene":
+                await v.next(w.SceneUpdate, lambda m: m.path == "marker")
+            else:
+                await v.next(w.Snapshot, lambda m: m.sub == 1)
+    try:
+        asyncio.run(go())
+    finally:
+        release.set()
+        caliper.remove(name)
+        s.close()
 
 
 # ---------------------------------------------------------------------------
