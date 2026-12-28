@@ -33,13 +33,22 @@ def tracked(*patterns):
 
 
 def workflows(root=Path("."), sources=None):
-    from tools.ci.workflow_jobs import declarations
+    from tools.ci.workflow_jobs import command, declarations
 
     for _, _, job, spec, steps in declarations(root, sources):
         if spec.get("if") != "false":
             for step in steps:
                 if "run" in step:
-                    yield job, step.get("working-directory", "."), step["run"].replace("\\\n", " ")
+                    yield job, step.get("working-directory", "."), command(step)
+
+
+def cmake_commands(step):
+    """Read direct CMake invocations from YAML. A here document can contain another script."""
+    if "<<" in step:
+        return
+    for line in step.splitlines():
+        if re.match(r"^(cmake|ctest|cpack)(?:\s|$)", line):
+            yield shlex.split(line, comments=True)
 
 
 def presets(config, steps):
@@ -48,10 +57,7 @@ def presets(config, steps):
                 ("cpack",): "package", ("cmake", "--workflow"): "workflow"}
     selected = defaultdict(set)
     for job, script in steps:
-        for line in script.splitlines():
-            if "--preset" not in line or line.lstrip().startswith("#"):
-                continue
-            args = shlex.split(line, comments=True)
+        for args in cmake_commands(script):
             for i, arg in enumerate(args):
                 if arg == "--preset" or arg.startswith("--preset="):
                     kind = commands.get(tuple(args[:i]))
@@ -300,9 +306,8 @@ def ctest_filters(steps, profile):
     for job, script in steps:
         if job.split(" / ")[-1] != profile:
             continue
-        for line in script.splitlines():
-            if line.strip().startswith("ctest "):
-                args = shlex.split(line, comments=True)
+        for args in cmake_commands(script):
+            if args[0] == "ctest":
                 flags = [token for i, arg in enumerate(args) if arg in ("--preset", "-R", "-E", "-L", "-LE")
                          for token in args[i:i + 2]]
                 filters[shlex.join(flags)].add(job)
@@ -407,6 +412,28 @@ def record(build):
     (temp / f"{job}.json").write_text(json.dumps(data))
 
 
+def recorded_rows(job, data):
+    """Only results and explicit local gates give a registration a check."""
+    platform = JOBS[job]
+    rows = defaultdict(set)
+    for name, labels in data["tests"].items():
+        checks = rows[name]
+        if "acceptance" in labels and platform == "macos":
+            checks.add("Local real model (Mac)")
+        if {"device", "spark"}.intersection(labels) and platform == "linux":
+            checks.add("DGX Spark")
+        if "packaged" in labels:
+            checks.add("Packaged Mac")
+    for name, status in data["results"].items():
+        if status == "passed":
+            rows[name].add(f"Build / {job}")
+        elif status == "not run":
+            rows[name].add(f"Local GPU ({platform})")
+    for name, checks in data.get("suites", {}).items():
+        rows[name].update(checks)
+    return rows
+
+
 def report(folder):
     from tools.docs import bound_tables
     from tools.docs.readers import reach
@@ -421,19 +448,8 @@ def report(folder):
         data = json.loads((folder / f"{job}.json").read_text())
         for script, names in data["scripts"].items():
             scripts[script].update(names)
-        for name, labels in data["tests"].items():
-            checks = rows[name]
-            if "acceptance" in labels and platform == "macos":
-                checks.add("Local real model (Mac)")
-            if {"device", "spark"}.intersection(labels) and platform == "linux":
-                checks.add("DGX Spark")
-            if "packaged" in labels:
-                checks.add("Packaged Mac")
-        for name, status in data["results"].items():
-            if status == "passed":
-                rows[name].add(f"Build / {job}")
-            elif status == "not run":
-                rows[name].add(f"Local GPU ({platform})")
+        for name, checks in recorded_rows(job, data).items():
+            rows[name].update(checks)
         for path, names in data["native"].items():
             # A suite can compile different sources on each platform. A Mac
             # pass for a mixed suite cannot cover its Windows source files.
@@ -441,8 +457,6 @@ def report(folder):
                 for gate in rows[test]:
                     if f" / {job}" in gate or f"({platform})" in gate:
                         sources[path].add(gate)
-        for name, checks in data.get("suites", {}).items():
-            rows[name].update(checks)
     for script, names in scripts.items():
         for name in names:
             rows[script].update(rows[name])
@@ -495,13 +509,18 @@ if __name__ == "__main__":
     import argparse
 
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("action", choices=["record", "report", "inventory"])
+    parser.add_argument("action", choices=["record", "report", "inventory", "table"])
     parser.add_argument("--profile", choices=["release", "linux", "sender"])
     parser.add_argument("--write", action="store_true")
     parser.add_argument("--cpu-build", type=Path, help="Linux CPU tree for the local release comparison")
+    parser.add_argument("--inventories", type=Path, help="Add recorded job inventories to the system table")
     parser.add_argument("folder", type=Path)
     args = parser.parse_args()
-    if args.action == "inventory":
+    if args.action == "table":
+        from tools.ci.checks_table import write
+
+        write(Path("."), args.folder, args.inventories)
+    elif args.action == "inventory":
         if not args.profile:
             parser.error("inventory requires --profile")
         if args.profile == "release" and not args.cpu_build:

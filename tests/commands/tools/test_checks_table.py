@@ -1,9 +1,11 @@
 """Check the columns of the reach report against small workflow declarations and inventories."""
 
+import json
+import tempfile
 import unittest
 from pathlib import Path
 
-from tools.ci import workflow_jobs
+from tools.ci import checks_table, workflow_jobs
 
 
 class StagesTests(unittest.TestCase):
@@ -19,3 +21,74 @@ class StagesTests(unittest.TestCase):
         self.assertEqual(native[2:6], ("", "yes", "yes", "yes"))
         self.assertEqual(check[2:7], (*native[2:6], "workflow_call"))
         self.assertEqual(package[2:7], ("", "", "", "yes", "tags v*"))
+
+
+class SystemTableTests(unittest.TestCase):
+    def test_only_selected_tests_and_gates_fill_their_own_systems(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            (root / ".github/workflows").mkdir(parents=True)
+            (root / ".github/workflows/build.yml").write_text("""
+name: Build
+on: pull_request
+jobs:
+  linux:
+    runs-on: ubuntu-latest
+    steps:
+      - run: ctest -L fast
+  sender:
+    runs-on: ubuntu-latest
+    steps:
+      - run: ctest
+  windows:
+    runs-on: windows-latest
+  macos-release:
+    runs-on: macos-15
+    steps:
+      - name: Browser Audio
+        run: ./driver
+  native:
+    strategy:
+      matrix:
+        include: [{os: macos-15}, {os: windows-latest}]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - run: cmake --preset fast
+      - name: Check API
+        if: runner.os == 'Windows'
+        run: ./check
+      - run: |
+          # python tools/check_comment.py
+          python - <<'PYTHON'
+          print('python tools/check_body.py')
+          PYTHON
+""")
+            (root / "CMakePresets.json").write_text(json.dumps({
+                "configurePresets": [{"name": "base"}, {"name": "fast", "inherits": "base"}]}))
+            ci = root / "tools/ci"
+            ci.mkdir(parents=True)
+            data = {
+                "linux": {"tests": ["fast", "slow"], "selections": {"-L fast": ["fast"]}},
+                "sender": {"tests": ["fast"], "selections": {"": ["fast"]}},
+                "release": {"tests": {"slow": ["spark"]}},
+            }
+            for profile, inventory in data.items():
+                (ci / f"ctest-{profile}.gen.json").write_text(json.dumps(inventory))
+            (root / "windows.json").write_text(json.dumps({
+                "tests": {"fast": [], "slow": [], "absent": []}, "results": {"fast": "passed"}}))
+            (root / "macos-release.json").write_text(json.dumps({
+                "tests": {"slow": []}, "results": {"slow": "not run"},
+                "suites": {"web/test/audio.spec.ts:1:1": ["Build / macos-release"]}}))
+            jobs = list(workflow_jobs.declarations(root))
+            table = checks_table.system_table(root, jobs, set(), root)
+        self.assertEqual(table.columns, ("Check", "macOS", "Linux", "Windows", "browser"))
+        self.assertEqual(table.rows, [
+            ("Browser Audio", "", "", "", "Build / macos-release"),
+            ("Check API", "", "", "Build / native", ""),
+            ("absent", "", "", "", ""),
+            ("configure preset base", "Build / native", "", "Build / native", ""),
+            ("configure preset fast", "Build / native", "", "Build / native", ""),
+            ("fast", "", "Build / linux, Build / sender", "Build / windows", ""),
+            ("slow", "Local GPU (macos)", "DGX Spark", "", ""),
+            ("web/test/audio.spec.ts:1:1", "", "", "", "Build / macos-release"),
+        ])

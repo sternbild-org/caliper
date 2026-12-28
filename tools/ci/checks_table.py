@@ -1,0 +1,158 @@
+"""Show the reach of declared checks by system, with optional results from one Build run."""
+
+import csv
+import json
+import re
+import shlex
+from collections import defaultdict
+from pathlib import Path
+
+from tools.ci import check_reach, workflow_jobs
+from tools.docs import bound_tables
+from tools.docs.readers import Table, reach
+
+SYSTEMS = ("macOS", "Linux", "Windows", "browser")
+
+
+def runners(job):
+    """Resolve fixed runners, an axis of a matrix and explicit matrix rows."""
+    runner = job.get("runs-on", "")
+    matrix = job.get("strategy", {}).get("matrix", {})
+    match = re.fullmatch(r"\$\{\{\s*matrix\.(\w+)\s*}}", runner)
+    if match:
+        key = match[1]
+        labels = list(matrix.get(key, []))
+        include = matrix.get("include", [])
+        if isinstance(include, list):
+            labels.extend(entry[key] for entry in include if key in entry)
+    else:
+        labels = runner if isinstance(runner, list) else [runner]
+    for label in labels:
+        for prefix, system in (("macos", "macOS"), ("ubuntu", "Linux"), ("linux", "Linux"), ("windows", "Windows")):
+            if label.lower().startswith(prefix):
+                yield label, system
+
+
+def step_checks(step):
+    """Use declared suite and step names. Only a direct invocation can name an anonymous check."""
+    if "suites" in step.get("with", {}):
+        yield from step["with"]["suites"].split()
+        return
+    if "run" not in step:
+        return
+    name = step.get("name")
+    if name:
+        # Leave setup, cache transfer and result summaries out of the check list.
+        if re.match(r"^(Install|Make|Warn|Fetch|Restore|Save|Require|Configure|Stage|Upload|Publish|Create|"
+                    r"Record|Write|Decide|Package|Run CTest|Build(?! and run))\b", name):
+            return
+        if not re.search(r"\b(summary|reports|metrics|Dependencies|Directories|Fixtures and Module|Runner Python|Build)$", name):
+            yield name
+        return
+    command = step["run"].strip()
+    if "\n" in command or not command.startswith(("python ", "python3 ", '"$CALIPER_PYTHON" ', "sternbild-docs ", "mkdocs ")):
+        return
+    args = shlex.split(command, comments=True)
+    if args[0] in ("mkdocs", "sternbild-docs"):
+        yield " ".join(args)
+    elif args[1:3] in (["-m", "unittest"], ["-m", "pytest"]):
+        yield from (arg for arg in args[3:] if arg.endswith(".py"))
+    elif len(args) > 1 and "record" not in args:
+        flags = [arg for arg in args if arg.startswith("--check")]
+        if Path(args[1]).name.startswith(("check_", "smoke_")) or flags:
+            yield " ".join([args[1], *flags])
+
+
+def browser_check(name):
+    """The browser is the target of a browser case, independent of the host."""
+    if name.startswith(("web Playwright project ", "web/test/", "sdk/js/tests/", "web/wasm/test/")):
+        return ".node.ts" not in name
+    return bool(re.search(r"\b(browser|playwright|swiftshader|canvas 2d)\b", name, re.I))
+
+
+def selections(jobs, rows):
+    """Use runner conditions before the reach tool follows preset inheritance."""
+    platforms = {}
+    commands = []
+    for _, _, job, spec, steps in jobs:
+        if spec.get("if") == "false":
+            continue
+        hosts = list(runners(spec))
+        platforms[job] = {system for _, system in hosts}
+        for step in steps:
+            condition = step.get("if", "")
+            systems = {system for label, system in hosts
+                       if workflow_jobs.permits(condition, "runner.os", system)
+                       and workflow_jobs.permits(condition, "matrix.os", label)}
+            for name in step_checks(step):
+                browser = browser_check(name) or step.get("working-directory") == "web/wasm/test"
+                for system in systems:
+                    rows[name]["browser" if browser else system].add(job)
+            if "run" in step:
+                commands.append((job, systems, workflow_jobs.command(step)))
+    return platforms, commands
+
+
+def recorded_systems(name, check, job, platforms):
+    if browser_check(name):
+        return {"browser"}
+    if " / " in check:
+        return platforms[check.partition(" (")[0]]
+    if check.startswith("Local GPU"):
+        return platforms[f"Build / {job}"]
+    if "Mac" in check:
+        return {"macOS"}
+    if "Linux" in check or "DGX Spark" in check or "CUDA devices" in check:
+        return {"Linux"}
+    raise ValueError(f"Unknown local gate: {check}")
+
+
+def system_table(root, jobs, sources, inventories=None):
+    rows = defaultdict(lambda: defaultdict(set))
+    platforms, commands = selections(jobs, rows)
+    config = Path("CMakePresets.json")
+    sources.add(config)
+    steps = [((job, system), command) for job, systems, command in commands for system in systems]
+    for name, selected in check_reach.presets(json.loads((root / config).read_text()), steps):
+        cells = rows[name]
+        for job, system in selected:
+            cells[system].add(job)
+    # All three portable lists come from Linux. A local release selection says
+    # nothing about registration in a hosted Mac or Windows tree.
+    linux = [(job, command) for job, systems, command in commands if "Linux" in systems]
+    for name, checks in reach.ctest_rows(root, linux, sources).items():
+        rows[name]["Linux"].update(checks)
+
+    if inventories is not None:
+        files = {job: inventories / f"{job}.json" for job in check_reach.JOBS}
+        if not any(path.is_file() for path in files.values()):
+            raise ValueError(f"No Build inventories in {inventories}")
+        for job, path in files.items():
+            if path.is_file():
+                sources.add(path)
+                data = json.loads(path.read_text(encoding="utf-8"))
+                for name, checks in check_reach.recorded_rows(job, data).items():
+                    cells = rows[name]
+                    for check in checks:
+                        for system in recorded_systems(name, check, job, platforms):
+                            cells[system].add(check)
+
+    return Table(("Check", *SYSTEMS), [
+        (name, *(", ".join(sorted(cells[system])) for system in SYSTEMS))
+        for name, cells in sorted(rows.items())
+    ], sorted(sources), code={"Check"})
+
+
+def write(root, folder, inventories=None):
+    sources = set()
+    jobs = list(workflow_jobs.declarations(root, sources))
+    table = system_table(root, jobs, sources, inventories)
+    folder.mkdir(parents=True, exist_ok=True)
+    (folder / "checks.md").write_text(
+        "# Checks by System\n\n"
+        "Each cell lists the jobs or local gates that select the check. A selection does not prove a pass. "
+        "An empty cell means that the declarations and supplied inventories show no selection for that system.\n\n"
+        "The saved CTest inventories cover Linux. Browser checks use the browser column regardless of the host.\n\n"
+        + bound_tables.render(table), encoding="utf-8")
+    with (folder / "stages.tsv").open("w", encoding="utf-8", newline="") as output:
+        csv.writer(output, delimiter="\t", lineterminator="\n").writerows(workflow_jobs.stages(jobs))
