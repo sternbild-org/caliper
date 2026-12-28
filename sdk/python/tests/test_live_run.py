@@ -372,15 +372,21 @@ def test_the_end_of_a_script_leaves_its_views_in_the_table(root, tr, monkeypatch
 def test_a_worker_of_a_killed_script_does_not_keep_the_session(root):
     code = STREAMING.split("for line")[0] + textwrap.dedent("""
         import os
+        sys.stdin.readline()
         if os.fork() == 0:
+            print("worker", flush=True)
             os.read(0, 1)
             os._exit(0)
         os.waitpid(-1, 0)
     """)
     with subprocess.Popen([sys.executable, "-W", "ignore", "-c", code], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-                          text=True) as p:
+                          text=True, bufsize=1) as p:
         token = p.stdout.readline().split()[0]
         with SocketViewer(root, token) as viewer:
+            # A new worker has the lock and the connection until its fork handler closes them.
+            # The worker answers after the handler.
+            p.stdin.write("fork\n")
+            assert p.stdout.readline() == "worker\n"
             p.kill()
             p.wait()
             assert viewer.receive() is None

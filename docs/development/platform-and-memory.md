@@ -224,7 +224,7 @@ A lock proves that a producer is alive. A PID does not, because the system can g
 
 A free lock proves the death of the producer. The next producer with the token, or the next session list, then removes the files of the dead session. Neither of them compares a PID, a time or a heartbeat. The file `<data_root>/live/.lock` orders claims and cleanups. A producer waits for this lock, but the session list does not wait.
 
-A lock belongs to an open file description, and a fork child shares the descriptions of its parent. Thus a fork handler closes the descriptors of the session in each fork child, and `O_CLOEXEC` closes them on `exec`. A child that some other mechanism creates can keep the lock. Then the session counts as alive until that child exits.
+A lock belongs to an open file description, and a fork child shares the descriptions of its parent. Thus a fork handler closes the descriptors of the session in each fork child, and `O_CLOEXEC` closes them on `exec`. A new child has the lock until its handler runs. If a kill ends the producer before that, the session counts as alive until the handler closes the lock. A child that some other mechanism creates can keep the lock. Then the session counts as alive until that child exits.
 
 ### Shared Memory and Permissions
 
