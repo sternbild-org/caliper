@@ -75,7 +75,7 @@ frame, because creating a texture costs far more than updating one.
 
 `alloc_shared` allocates a tensor buffer for texture updates. The instrument wraps `out_tensor->data` (for
 example with `torch::from_blob`) and writes into it. Call `update_texture` to transfer or convert the buffer contents into pixels.
-Free the memory with `free_shared`. The result depends on the backend:
+Free the memory with `free_shared`. On Linux with CUDA, the next texture of the same size can take the memory. Thus start no write after the last `update_texture`, or wait for the write before you call `free_shared`. The result depends on the backend:
 
 - **Vulkan with CUDA** returns a tensor on `CALIPER_DEV_CUDA` if shared allocation succeeds. If device allocation is unavailable, the bridge can supply a CPU buffer. For device storage, kernels write the shared buffer in place. On Windows, a CUDA update of a `u8` image requires four channels even if allocation accepted fewer. On Linux, it takes 1 to 4 channels.
 - **Metal** returns a CPU vector in unified memory. CPU writers can fill that vector directly. The bridge still stages its contents for the texture update.
