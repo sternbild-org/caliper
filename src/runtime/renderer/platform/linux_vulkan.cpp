@@ -5,11 +5,10 @@
 #include "gpu/shaders/generated/programs_vulkan.h"
 #include "runtime/loading/load_frame.h"
 #include "runtime/loading/load_ui_textures.h"
-#include "compute/device/device_adapter.h"
 #include "runtime/renderer/linux_vulkan_targets.h"
 #include "runtime/renderer/platform/vulkan_capture_request_linux.h"
+#include "runtime/renderer/platform/vulkan_display_binding_linux.h"
 #include "runtime/renderer/platform/vulkan_frame_readback_linux.h"
-#include "runtime/renderer/vulkan_display.h"
 #include "runtime/renderer/vulkan_tensors.h"
 #include "runtime/ui/frame_textures.h"
 
@@ -25,7 +24,6 @@
 #include <chrono>
 #include <cstdio>
 #include <memory>
-#include <mutex>
 #include <unordered_map>
 #include <utility>
 #include <vector>
@@ -34,94 +32,11 @@ namespace caliper_host {
 namespace {
 namespace gpu = caliper_gfx;
 using linux_vk::check;
+using linux_vk::Context;
+using linux_vk::Dispatch;
+using linux_vk::Display;
 using linux_vk::kMaxFramesInFlight;
 using linux_vk::Target;
-
-// ImGui stores a single Vulkan texture on a shared font atlas. A canvas on
-// the display thread borrows that device and queue, with its own gfx backend,
-// render pass, draw buffers and ImGui descriptor pool.
-class Display {
-public:
-    const std::shared_ptr<gpu::VulkanDevice>& device() const { return device_; }
-    caliper::device::Context& context() const { return *context_; }
-
-    void start(GLFWwindow* window, VkSurfaceKHR* surface) {
-        std::string error;
-        auto* adapter = caliper::device::select(caliper::device::Export::Stream, error);
-        if (!adapter) throw std::runtime_error(error);
-        if (!adapter->capabilities(0).registered_storage)
-            throw std::runtime_error("The display requires registered shared storage.");
-        context_ = adapter->activate(0, error);  // the display uses the framework default
-        if (!context_) throw std::runtime_error(error);
-        device_ = make_vulkan_display(window, context_->uuid, surface, &error);
-        if (!device_) throw std::runtime_error(error);
-        // Reload even if a previous device had the same handle value.
-        volkLoadDevice(device_->device);
-    }
-
-    void bind() const {
-        if (volkGetLoadedInstance() != device_->instance) volkLoadInstanceOnly(device_->instance);
-        if (volkGetLoadedDevice() != device_->device) volkLoadDevice(device_->device);
-    }
-
-private:
-    // Release the graphics device before the primary context leaves this thread.
-    std::unique_ptr<caliper::device::Context> context_;
-    std::shared_ptr<gpu::VulkanDevice> device_;
-};
-
-// ImGui uses volk globals even though each graphics backend has a device
-// table. Serialize their use across UI threads, including an independent
-// canvas's device creation. Draw callbacks can reenter the texture bridge.
-class Dispatch {
-public:
-    explicit Dispatch(const Display* display = nullptr) {
-        current = display;
-        if (display) display->bind();
-    }
-    ~Dispatch() {
-        current = previous;
-        if (previous) previous->bind();
-        else if (auto window = window_display.lock()) window->bind();
-    }
-
-    std::shared_ptr<Display> active() const { return active_display.lock(); }
-
-    void publish(const std::shared_ptr<Display>& display, bool window) {
-        active_display = display;
-        if (window) window_display = display;
-    }
-
-    void forget_window(const std::shared_ptr<Display>& display) {
-        if (window_display.lock() == display) window_display.reset();
-    }
-
-    void forget_active() { active_display.reset(); }
-
-private:
-    static thread_local std::weak_ptr<Display> active_display;
-    static std::recursive_mutex dispatch_mutex;
-    static std::weak_ptr<Display> window_display;
-    static thread_local const Display* current;
-    std::lock_guard<std::recursive_mutex> lock{dispatch_mutex};
-    const Display* previous = current;
-};
-
-thread_local std::weak_ptr<Display> Dispatch::active_display;
-std::recursive_mutex Dispatch::dispatch_mutex;
-std::weak_ptr<Display> Dispatch::window_display;
-thread_local const Display* Dispatch::current = nullptr;
-
-// Private UI pieces can request a descriptor while their own ImGui context
-// is current. Allocate it from the renderer that will replay the commands.
-class Context {
-public:
-    explicit Context(ImGuiContext* next) { ImGui::SetCurrentContext(next); }
-    ~Context() { ImGui::SetCurrentContext(saved); }
-
-private:
-    ImGuiContext* saved = ImGui::GetCurrentContext();
-};
 
 struct Frame {
     VkCommandPool pool = VK_NULL_HANDLE;
