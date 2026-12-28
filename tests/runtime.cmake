@@ -56,6 +56,7 @@ caliper_module_tests(tensor_bridge SOURCES src/runtime/tensor_bridge/tests/test_
     LIBS caliper_tensor_bridge)
 caliper_module_tests(live_panels SOURCES
     src/runtime/live/tests/test_live_auto_range.cpp
+    src/runtime/live/tests/test_live_panel_link.cpp
     src/runtime/live/tests/test_live_audio_payload.cpp
     src/runtime/live/tests/test_live_value_payload.cpp
     src/runtime/live/tests/test_live_texture_payload.cpp

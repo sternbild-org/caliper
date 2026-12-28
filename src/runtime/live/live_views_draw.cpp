@@ -212,12 +212,6 @@ void source_range(const caliper_live::PayloadAxis* ax, int64_t i0, int64_t i1, i
     *b = ax->start + (p1 - 1) * ax->step + 1;
 }
 
-// Whether a linked selection holds an item in the source range [a, b).
-bool linked_in(const View& v, int64_t a, int64_t b) {
-    auto it = std::lower_bound(v.link_items.begin(), v.link_items.end(), a);
-    return it != v.link_items.end() && *it < b;
-}
-
 // The points view as a camera press drives it (camera_drag.h): an orbit in 3-D, else a pan of a
 // picture `view_height` points tall. The points view has no moved state.
 struct PointsPress {
@@ -738,16 +732,14 @@ void draw_points(CaliperCore* core, CaliperLiveViewsState* S, View& v) {
 
     // ---- a linked selection: the points whose source row is a selected item,
     // recomputed for every new link and every new sample.
-    if (ev && v.buffers.has_current() && v.link_axis == 1 &&
-        (v.link_for_version != v.link_version || v.link_for_updates != v.updates)) {
-        v.link_for_version = v.link_version;
-        v.link_for_updates = v.updates;
+    if (ev && v.buffers.has_current() && v.link.refresh_points(v.updates)) {
         {
             const caliper_live::PayloadAxis* ax = v.map.axes.empty() ? nullptr : &v.map.axes.back();
             std::vector<uint8_t> sel(v.buffers.current().n, 0);
             uint64_t count = 0;
+            const auto& items = v.link.items();
             for (uint64_t i = 0; i < v.buffers.current().n; ++i)
-                if (std::binary_search(v.link_items.begin(), v.link_items.end(), source_index(ax, (int64_t)i))) {
+                if (std::binary_search(items.begin(), items.end(), source_index(ax, (int64_t)i))) {
                     sel[i] = 1;
                     ++count;
                 }
@@ -1441,9 +1433,9 @@ void draw_series(CaliperCore* core, CaliperLiveViewsState* S, View& v) {
             if (g.down && g.selecting && g.moved) plot_band(g.d0x, g.d1x, false);
             // A linked selection: markers at the selected steps that are held
             // (at most 4096, the first ones).
-            if (v.link_axis == 4 && n) {
+            if (v.link.axis() == 4 && n) {
                 std::vector<double> mx, my;
-                for (int64_t step : v.link_items) {
+                for (int64_t step : v.link.items()) {
                     if (step < lo || step >= hi) continue;
                     const float y = v.numeric.samples()[(size_t)(step - lo)];
                     if (!std::isfinite(y)) continue;
@@ -1927,8 +1919,8 @@ void draw_texture_overlay(CaliperCore* core, CaliperLiveViewsState* S, View& v) 
             // A linked selection: each run of rows (or columns) that stand
             // for a selected item gets a band over the image, an outline and
             // a mark at the image's edge.
-            if ((v.link_axis == 2 || v.link_axis == 3) && !v.link_items.empty()) {
-                const bool rows = v.link_axis == 2;
+            if ((v.link.axis() == 2 || v.link.axis() == 3) && !v.link.items().empty()) {
+                const bool rows = v.link.axis() == 2;
                 const CellAxes cax = cell_axes(v);
                 const caliper_live::PayloadAxis* ax = rows ? cax.row : cax.col;
                 const int64_t n = rows ? tv->h : tv->w;
@@ -1936,7 +1928,7 @@ void draw_texture_overlay(CaliperCore* core, CaliperLiveViewsState* S, View& v) 
                 auto marked = [&](int64_t i) {
                     int64_t a, b;
                     source_range(ax, i % per, i % per + 1, &a, &b);
-                    return linked_in(v, a, b);
+                    return v.link.intersects(a, b);
                 };
                 for (int64_t i = 0; i < n;) {
                     if (!marked(i)) { ++i; continue; }

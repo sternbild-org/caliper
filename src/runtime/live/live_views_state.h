@@ -22,6 +22,7 @@
 #include "runtime/live/live_auto_range.h"
 #include "runtime/live/live_points_box.h"
 #include "runtime/live/live_panel_gesture.h"
+#include "runtime/live/live_panel_link.h"
 #include "runtime/live/live_value_payload.h"
 #include "runtime/live/live_points_payload.h"
 #include "runtime/live/live_texture_payload.h"
@@ -202,10 +203,8 @@ struct View {
     // Linked selection (wire protocol 3.1): the items of an item space that the
     // host says one axis of this view carries, sorted. Points are drawn over
     // the dimmed rest, heatmap rows or columns are marked, series steps get
-    // markers. link_axis: 0 none, 1 points, 2 rows, 3 columns, 4 steps.
-    int     link_axis = 0;
-    std::vector<int64_t> link_items;
-    uint64_t link_version = 0, link_for_version = 0, link_for_updates = 0;
+    // markers.
+    PanelLink link;
     // The item last hovered, for tests: a point's index, a series step, a
     // histogram bin, or a cell row * columns + column; -1 for none.
     int64_t hover_item = -1;
