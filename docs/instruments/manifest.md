@@ -92,6 +92,8 @@ The keys have the same meaning as for a library instrument, with these differenc
 | `[instrument]` | `tag` | string | Category label for the Instruments table. |
 | `[instrument]` | `summary` | string | One-line description for the Inspector. |
 | `[instrument]` | `blueprint` | string | File name of the blueprint in the same folder as the manifest. |
+| `[guide]` | `question` | string | Question that the instrument answers. |
+| `[guide]` | `instruction` | string | Instructions for the user. |
 <!-- END checked manifests blueprint -->
 
 A blueprint manifest requires `id`, `name`, `version`, `kind` and `blueprint` in `[instrument]`. The `summary` and `tag` keys are optional.

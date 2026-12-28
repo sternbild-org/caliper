@@ -88,7 +88,7 @@ Retained steps reuse resident GPU data within the history and memory guards. A U
 
 The [MNIST workspace](../examples/mnist.md) supplies these reference instruments. Open the nearest geometry, then replace its question-specific logic and data bindings. Preserve the cited method and verify each changed interaction.
 
-<!-- BEGIN checked native_tables mnist exemplars -->
+<!-- BEGIN checked manifests mnist exemplars -->
 | Exemplar | Question | Geometry and Control |
 |---|---|---|
 | Class Separation | When do the ten classes separate? | Handles on a class projection |
@@ -96,7 +96,7 @@ The [MNIST workspace](../examples/mnist.md) supplies these reference instruments
 | Digit Occlusion | Which region changes the predicted class? | Movable occlusion rectangle with linked scores |
 | Spatial Robustness | Which rotations and shifts keep the prediction? | Image translation handle with a map of loss, true-class probability or top class |
 | Stroke Evidence | Which features respond to a stroke? | Input image as a freehand control |
-<!-- END checked native_tables mnist exemplars -->
+<!-- END checked manifests mnist exemplars -->
 
 The source blueprints live under `examples/mnist/instruments/`. Their UI pieces live under `examples/mnist/pieces/`. Class Separation uses the method from Li, Zhao, and Scheidegger, *Visualizing Neural Networks with the Grand Tour*, Distill, 2020. Use that method's basis and orthogonalization procedure when you adapt the projection.
 
