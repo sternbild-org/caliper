@@ -340,7 +340,15 @@ add_executable(caliper_ui_vector_tests support/test_main.cpp
     ../src/runtime/interface_engine/tests/test_ui_triangulation.cpp
     ../src/runtime/interface_engine/tests/test_ui_vector.cpp
     ../src/runtime/interface_engine/tests/test_ui_vector_batch.cpp
-    ../src/runtime/interface_engine/tests/test_ui_vector_hit.cpp)
+    ../src/runtime/interface_engine/tests/test_ui_vector_hit.cpp
+    ../src/runtime/interface_engine/tests/test_ui_vector_extremes.cpp
+    ../src/runtime/interface_engine/tests/test_ui_vector_fills.cpp
+    ../src/runtime/interface_engine/tests/test_ui_vector_interaction.cpp
+    ../src/runtime/interface_engine/tests/test_ui_vector_recovery.cpp
+    ../src/runtime/interface_engine/tests/test_ui_vector_strokes.cpp
+    ../src/runtime/interface_engine/tests/test_ui_vector_text.cpp
+    support/interface_engine/vector_surface.cpp)
+target_include_directories(caliper_ui_vector_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
 target_link_libraries(caliper_ui_vector_tests PRIVATE caliper_ui_vector caliper_test_support)
 set_target_properties(caliper_ui_vector_tests PROPERTIES CXX_STANDARD 17 CXX_STANDARD_REQUIRED ON)
 add_test(NAME caliper_ui_vector_tests COMMAND caliper_ui_vector_tests)

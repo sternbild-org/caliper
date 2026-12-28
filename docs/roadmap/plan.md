@@ -510,6 +510,22 @@ A row names one group of cases of a test input, the component that the group tes
 - **Replace.** The cases start the app or drive the scripted interface, and a command-level test of One Command Path takes their place. They stay in the input until that pull request.
 - **Center.** The cases test the module as a whole or span components. They keep the input file or get a file with the name of their subject.
 
+**`src/runtime/interface_engine/tests/test_ui_vector.cpp`**
+
+<!-- by hand: Each group follows the subject that its cases prove. -->
+| Case Group | Component | Test File | Step |
+|---|---|---|---|
+| Fill Rules and Contours | Vector Surface | `test_ui_vector_fills.cpp` | Center |
+| Curved Paths | Vector Surface | `test_ui_vector_strokes.cpp` | Center |
+| Draw List Batching | `ui_vector_batch` | `test_ui_vector_batch.cpp` | Follow |
+| Hit Order and Unwind | Vector Surface | `test_ui_vector_interaction.cpp` | Center |
+| Stroke Geometry and Hits | Vector Surface | `test_ui_vector_strokes.cpp` | Center |
+| Vector Text | Vector Surface | `test_ui_vector_text.cpp` | Center |
+| Hit Gates and Padding | Vector Surface | `test_ui_vector_interaction.cpp` | Center |
+| Surface Recovery | Vector Surface | `test_ui_vector_recovery.cpp` | Center |
+| Extreme Inputs | Vector Surface | `test_ui_vector_extremes.cpp` | Center |
+| Surface Flush | Vector Surface | `test_ui_vector_recovery.cpp` | Center |
+
 ##### Reads That Follow an Item
 
 A read describes one state of a file. Thus the full read of each input comes after the item in its row, and its result then becomes a component table. The file `blueprint_runtime.cpp` had a full read, but the read repeats because Frame Snapshot changes the file.
