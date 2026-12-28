@@ -198,15 +198,16 @@ void caliper_live_set_event_tap(CaliperCore* core, std::function<void(const cali
 void caliper_live_views_frame(CaliperCore* core);
 void caliper_live_views_shutdown(CaliperCore* core);
 
-// View-window grid hooks are in src/runtime/live/live_views.cpp.
-// Diagnostics hooks are in src/runtime/live/live_panel_store.cpp.
-// These declarations let embed_core.cpp and embed_views.cpp omit live headers.
+// The embed and live windows use the same grid on the frame thread.
+// A window without a cell keeps its host placement. ImGui keeps the
+// placement of a window after a manual move, resize or dock.
 namespace caliper_live_views {
 bool views_debug(const CaliperCore* core);
 void layout_views(CaliperCore* core);
+// Call before and after ImGui::Begin. A false result leaves placement to the host.
 bool window_before(CaliperCore* core, const std::string& name);
 void window_after(CaliperCore* core, const std::string& name);
-int  window_flags();
+int window_flags();
 }  // namespace caliper_live_views
 
 // ---- Hosted core (host-internal; the Caliper app's live page) ---------------

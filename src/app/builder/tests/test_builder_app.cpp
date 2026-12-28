@@ -110,7 +110,7 @@ caliper_builder::acp::SpawnOptions app_options(const std::string& exe, const std
              // The full page bar exposes Open in Browser outside the Actions menu.
              {caliper_env::kWindowSize, "1440x900"},
              {caliper_env::kAgentOffline, "1"},
-             {caliper_env::kTestBlueprintUi, "patience event; " + script}};
+             {caliper_env::kTestBlueprintUi, script}};
     o.env.insert(o.env.end(), env.begin(), env.end());
     o.env_remove = {caliper_env::kApi, caliper_env::kTestOpenUrl, caliper_env::kExitAfter};
     return o;
