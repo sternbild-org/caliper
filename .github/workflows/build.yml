@@ -914,7 +914,7 @@ jobs:
           -DCALIPER_EMBED_PROBE_DIR="$(cygpath -m "$RUNNER_TEMP")/embed-probe"
           -DCALIPER_CPP_PROBE_DIR="$(cygpath -m "$RUNNER_TEMP")/cpp-probe"
       # Leave the worker count to Ninja because hosted images have different CPU counts.
-      - run: cmake --build --preset release --parallel
+      - run: cmake --build --preset release
         id: build
       - name: Run CTest Lane
         id: ctest-windows
