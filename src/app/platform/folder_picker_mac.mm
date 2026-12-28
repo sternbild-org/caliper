@@ -14,11 +14,8 @@
 namespace caliper_host {
 
 FolderChooser native_folder_chooser(GLFWwindow* window, bool hidden) {
-    if (hidden) {
-        // A hidden app shows no panel: the request waits for the driver's answer.
-        return [](const FolderRequest&, std::function<void(const std::string&)>) {};
-    }
-    return [window](const FolderRequest& request, std::function<void(const std::string&)> done) {
+    if (hidden) return FolderChooser::hidden();
+    return [window](const FolderRequest& request, FolderChooser::Answer done) {
         @autoreleasepool {
             NSOpenPanel* panel = [NSOpenPanel openPanel];
             panel.canChooseDirectories = YES;
@@ -29,7 +26,7 @@ FolderChooser native_folder_chooser(GLFWwindow* window, bool hidden) {
             if (!request.start.empty())
                 panel.directoryURL = [NSURL fileURLWithPath:[NSString stringWithUTF8String:request.start.c_str()]
                                                 isDirectory:YES];
-            auto answer = std::make_shared<std::function<void(const std::string&)>>(std::move(done));
+            auto answer = std::make_shared<FolderChooser::Answer>(std::move(done));
             void (^finished)(NSModalResponse) = ^(NSModalResponse result) {
                 std::string folder;
                 if (result == NSModalResponseOK && panel.URL) folder = panel.URL.path.fileSystemRepresentation;

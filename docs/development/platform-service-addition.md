@@ -16,6 +16,12 @@ Add a source file for each platform. Use the suffix `_mac`, `_linux` or `_win`. 
 
 Select the source in CMake. The desktop targets use `_desktop_platform` in the root `CMakeLists.txt`. Link each native library to the target that calls it. Keep code that needs no operating system service in the module that owns the operation.
 
+## Folder Selection
+
+The start screen uses `FolderChooser` for a workspace and for its parent folder. Each request returns one folder or an empty answer on cancellation. A hidden window waits for the input driver.
+
+The Mac adapter opens an `NSOpenPanel` sheet. On Linux, the adapter starts the directory dialog from `/usr/bin/zenity` when that program is available. Otherwise, the start screen uses its own dialog. The frame thread checks for the child exit before each draw. The chooser releases the child before it delivers the answer.
+
 ## Shared Actions
 
 Use one description for an action and its key. For example, `desktop_menu_items.h` supplies the menu order, titles and keys. The AppKit adapter and the shortcut captions read that description. The adapter delivers an action to the existing handler. A change to app state follows the [command path](system-architecture.md#command-path).
