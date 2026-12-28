@@ -95,7 +95,7 @@ jobs:
           -DCMAKE_C_COMPILER_LAUNCHER=sccache -DCMAKE_CXX_COMPILER_LAUNCHER=sccache
           -DCMAKE_OBJC_COMPILER_LAUNCHER=sccache -DCMAKE_OBJCXX_COMPILER_LAUNCHER=sccache
           -DCALIPER_SANITIZER_PLATFORM_ONLY=ON
-          -DCALIPER_ACCEPTANCE_PYTHON="$RUNNER_TEMP/acceptance-py/bin/python"
+          -DCALIPER_ACCEPTANCE_PYTHON="$ACCEPTANCE_PYTHON"
       # Save after compilation because later test failures leave valid objects. The shards build the same
       # objects under one key, thus one shard saves them.
       - if: env.SHARD == 'main'
