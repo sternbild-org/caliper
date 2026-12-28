@@ -711,7 +711,7 @@ Codes under `program.*` originate from `src/compute/programs/sandbox.h`.
 | Code | Source | Summary |
 |---|---|---|
 | `program.bad_layout` | `src/compute/programs/pieces.h` | A piece buffer declares an invalid element type, struct name, field list, or storage stride. |
-| `program.bad_pass` | `src/compute/programs/pieces.h` | A derive or draw pass declares an invalid kind, entry name, vertex source, target, or state. |
+| `program.bad_pass` | `src/compute/programs/pieces.h` | A derive or draw pass declares an invalid kind, entry name, vertex source, target, or state. The manifest check returns this code when a pass names `main` as an entry point. |
 | `program.bad_pick` | `src/compute/programs/pieces.h` | The `draw.pick` map declares invalid fields or lacks a pick pass or required resource. |
 | `program.bad_resource` | `src/compute/programs/pieces.h` | A piece resource declares an invalid kind, dimension, format, count, byte size, or duplicate ID. |
 | `program.bad_target` | `src/compute/programs/sandbox.h` | A GPU program or piece targets an absent panel, non-scene panel, or invalid output target. |
@@ -727,7 +727,7 @@ Codes under `program.*` originate from `src/compute/programs/sandbox.h`.
 | `program.draw_over_memory` | `src/compute/programs/pieces.h` | The draw half of a piece exceeds the declared `draw.memory_mb` GPU memory limit. |
 | `program.draw_over_time` | `src/compute/programs/pieces.h` | The draw half exceeds `draw.frame_ms` for 30 consecutive frames or stays late. |
 | `program.draw_timeout` | `src/compute/programs/pieces.h` | A piece draw frame times out or hits the GPU driver hang guard. |
-| `program.entry_stage` | `src/compute/programs/pieces.h` | A piece entry point is absent, uses the reserved name `main`, or mismatches the shader stage. |
+| `program.entry_stage` | `src/compute/programs/pieces.h` | A required piece entry point is missing or has the wrong shader stage. The shader reflection check also refuses any entry point with the reserved name `main`. |
 | `program.exists` | `src/compute/programs/sandbox.h` | The open blueprint already declares a program with the requested ID. |
 | `program.form_mixed` | `src/compute/programs/pieces.h` | A blueprint `[[program]]` mixes piece-pin keys with legacy one-pass WGSL keys. |
 | `program.import_refused` | `src/compute/programs/sandbox.h` | The producer cannot read the tensor in place because of its device, layout, element type or address. |

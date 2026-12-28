@@ -3689,7 +3689,7 @@ copies = [
 ]
 
 [entries."program.bad_pass"]
-summary = "A derive or draw pass declares an invalid kind, entry name, vertex source, target, or state."
+summary = "A derive or draw pass declares an invalid kind, entry name, vertex source, target, or state. The manifest check returns this code when a pass names `main` as an entry point."
 source = "src/compute/programs/pieces.h"
 status = "active"
 copies = [
@@ -3833,7 +3833,7 @@ copies = [
 ]
 
 [entries."program.entry_stage"]
-summary = "A piece entry point is absent, uses the reserved name `main`, or mismatches the shader stage."
+summary = "A required piece entry point is missing or has the wrong shader stage. The shader reflection check also refuses any entry point with the reserved name `main`."
 source = "src/compute/programs/pieces.h"
 status = "active"
 copies = [
