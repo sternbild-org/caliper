@@ -27,6 +27,8 @@ namespace caliper_builder::programs {
 namespace {
 
 namespace lim = blueprint::program_limits;
+// The message of a refusal for which the WGSL compiler gives none.
+[[maybe_unused]] constexpr const char* kCompilerRefused = "The compiler refused the source.";
 
 Verdict fail(const char* code, std::string message, std::string where = {}, std::uint32_t line = 0,
              std::uint32_t column = 0) {
@@ -540,7 +542,7 @@ Compiled compile_and_reflect_entry(std::string_view wgsl, std::string_view entry
     if (!keep.empty()) options.entry_point = keep.c_str();
     const caliper_wgsl_status st = caliper_wgsl_module_create(wgsl.data(), wgsl.size(), &options, &module, &error);
     if (st != CALIPER_WGSL_OK || !module) {
-        std::string message = error.message ? error.message : "The compiler refused the source.";
+        std::string message = error.message ? error.message : kCompilerRefused;
         out.verdict = fail(st == CALIPER_WGSL_ERROR_TOO_LARGE ? kProgramTooLarge : kProgramCompileFailed,
                            std::move(message), "wgsl", error.line, error.column);
         caliper_wgsl_error_free(&error);
@@ -761,7 +763,7 @@ Verdict check_program(const blueprint::Program& p, const Reflection& r) {
         if (!accepted(caliper_wgsl_translate_msl(r.module.get(), name, CALIPER_WGSL_STAGE_COMPUTE, &bytes, &error)) ||
             !accepted(caliper_wgsl_translate_spirv(r.module.get(), name, CALIPER_WGSL_STAGE_COMPUTE, &bytes, &error)) ||
             !accepted(caliper_wgsl_translate_cuda(r.module.get(), name, &bytes, &error))) {
-            Verdict v = fail(kProgramCompileFailed, error.message ? error.message : "The compiler refused the source.",
+            Verdict v = fail(kProgramCompileFailed, error.message ? error.message : kCompilerRefused,
                              "wgsl", error.line, error.column);
             caliper_wgsl_error_free(&error);
             return v.line ? v : at_entry(std::move(v));
