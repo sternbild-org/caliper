@@ -979,12 +979,14 @@ jobs:
         with:
           mode: restore
       - uses: ./.github/actions/linux-dependencies
-      - name: Install the offline CLI tool
+      - name: Install uv for the CLI and test Python
         run: |
           sudo apt-get install -y python3-pip
           # The offline CLI demos build a local environment with the installer's uv version.
           uv_version=$(sed -n 's/^UV_VERSION="\([^"]*\)"$/\1/p' tools/package/install.sh)
           python3 -m pip install --target "$RUNNER_TEMP/cli-tools" "uv==$uv_version"
+          echo "$RUNNER_TEMP/cli-tools/bin" >> "$GITHUB_PATH"
+      - *acceptance-python
       # The linux prefix also matches linux-asan and linux-tsan. Their
       # instrumented objects cannot serve the release build.
       - id: sccache
@@ -997,17 +999,19 @@ jobs:
           CARGO_NET_OFFLINE: "true"
         run: |
           cmake --preset release-notorch -B "$BUILD_DIR" \
+            -DCALIPER_BUILD_PYTHON=ON -DPython_EXECUTABLE="$RUNNER_TEMP/acceptance-py/bin/python" \
             -DCMAKE_C_COMPILER_LAUNCHER=sccache -DCMAKE_CXX_COMPILER_LAUNCHER=sccache
           grep -E '^(CALIPER_WITH_TORCH|CALIPER_WITH_BUILDER|USE_CUDA):' "$BUILD_DIR/CMakeCache.txt"
       # The app link, the module suites, and the builder and Caliper C++ test binaries of the selections below.
       - name: Build
+        id: build
         env: *offline
         run: >-
           cmake --build "$BUILD_DIR" --target caliper caliper_cli_tests caliper_stores_tests
           caliper_platform_tests caliper_machine_budget_tests caliper_system_tests caliper_gfx_cuda_tests
           caliper_builder_subprocess_tests caliper_cpp_wire_tests caliper_cpp_controls_tests
           caliper_builder_agent_secret_service_tests caliper_thread_stacks_tests caliper_wgsl_tests
-          caliper_no_image_tests
+          caliper_no_image_tests _live _netio _producer
       # Save after compilation because later test failures leave valid objects.
       - uses: ./.github/actions/save-compiler-cache
         with:
@@ -1017,7 +1021,6 @@ jobs:
       # files and disable network access to the model service.
       - name: CPU tests
         run: |
-          export PATH="$RUNNER_TEMP/cli-tools/bin:$PATH"
           job=$(mktemp -d "${RUNNER_TEMP}/caliper-cpu-test.XXXXXX")
           mkdir -p "$RUNNER_TEMP/ctest-junit" "$job/tmp" "$job/data"
           export TMPDIR="$job/tmp" CALIPER_DATA_DIR="$job/data"
@@ -1040,6 +1043,23 @@ jobs:
           # The kernels of the program set run on the processor, under the sanitizers of the system compiler.
           ctest --test-dir "$BUILD_DIR" --no-tests=error --output-on-failure --output-junit "$RUNNER_TEMP/ctest-junit/wgsl.xml" -V -L '^wgsl$'
           python3 tools/ci/ctest_summary.py "$RUNNER_TEMP/ctest-junit"
+      # The sender job has a separate checkout. Load the modules built here with the test interpreter.
+      - name: Install the Python modules
+        run: |
+          cmake --install "$BUILD_DIR/sdk/python" --component python --prefix "$GITHUB_WORKSPACE/sdk/python"
+          PYTHONPATH=sdk/python "$RUNNER_TEMP/acceptance-py/bin/python" -c "import caliper._live, caliper._netio, caliper._producer"
+      # The asset tests run npm in a fixture.
+      - *browser-node
+      - name: Python tests of Caliper Py
+        env:
+          PYTHONPATH: sdk/python
+          CALIPER_AGENT_OFFLINE: '1'
+          CALIPER_TEST_NO_WINDOW: '1'
+          CALIPER_TEST_CALIPER_EXE: ${{ github.workspace }}/${{ env.BUILD_DIR }}/caliper
+          # Each xdist worker owns a CPU. Avoid a second pool of threads in BLAS.
+          OMP_NUM_THREADS: '1'
+          OPENBLAS_NUM_THREADS: '1'
+        run: *caliper-py-tests
       - uses: ./.github/actions/native-sources
         with:
           mode: save
