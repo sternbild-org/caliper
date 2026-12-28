@@ -318,7 +318,6 @@ def drive(args: argparse.Namespace) -> dict:
                 "item page:stop present", "item page:run absent", "press page:stop", "item page:run present", "shot-event after-stop",
                 f"touch {work / 'run3_stopped'}"]
     ui_steps = [
-        "patience event",
         "setup dismiss",
         "press section:demos",
         "press demo:mnist",

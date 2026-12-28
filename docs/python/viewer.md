@@ -67,10 +67,11 @@ For a named script, the window title is `Caliper App - <script> (pid <pid>)`. A 
 
 The window title of Caliper Viewer is `Caliper Viewer: <script> (<pid>)` while attached, with ` - waiting`, ` - session ended` or ` - session lost` added when that applies. For a stream that has no session yet, the addition is ` - starting`. If the script name is empty, the title uses the session name. One window for each view shows the live data. A status window in the bottom-right corner has these lines.
 
+<!-- by hand: The draw code of the window holds the lines and their texts. -->
 | Line | Content |
 |---|---|
 | Header | Script, pid and session token |
-| State | "running", "waiting for the script to answer", "SESSION ENDED: the script is gone; showing the last frames received", or "SESSION LOST: the script stopped unexpectedly; showing the last frames received". For a stream, the text of the wait is "waiting for the session to start" |
+| State | "running", "waiting for the script to answer", "SESSION ENDED: the script is gone; showing the last frames received", or "SESSION LOST: The script stopped unexpectedly. The last received frames stay." For a stream, the text of the wait is "waiting for the session to start" |
 | Frames | Frame count, fps and number of views |
 | Counters | Updates applied, snapshots skipped because a newer one came first, and refused updates |
 | Session timing | Step-to-screen median and p95 for shared memory, or round-trip time for a network stream |
