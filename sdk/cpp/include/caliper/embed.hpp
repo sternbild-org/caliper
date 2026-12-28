@@ -1,15 +1,9 @@
+// Core owns the one live CaliperCore in a process and its canvas and stream attachments.
+// The C interface owns the last error. Image storage belongs to RgbaImage.
+// Use Core on the frame thread. The log callback, api_version(), colormap_lut()
+// and services that permit access from any thread can run on other threads.
 #pragma once
-// caliper/embed.hpp: thin, header-only C++17 RAII helpers for Caliper::Embed.
-//
-// Wraps the C ABI of caliper/embed.h, caliper/live.h, and caliper/live_views.h
-// alongside Caliper::Caliper (caliper/caliper.hpp) so a C++ host can render
-// live views into its own native window or offscreen (including PNG export)
-// without linking ImGui, renderer internals, or any image-encoding library.
-//
-// Ownership and threading follow the underlying C ABI:
-// - One live CaliperCore per process at a time (Core is move-only RAII).
-// - All Core calls run on the frame thread except api_version(),
-//   colormap_lut(), and any-thread service tables from get_service().
+
 #include <caliper/caliper.hpp>
 #include <caliper/embed.h>
 #include <caliper/live.h>
@@ -339,45 +333,11 @@ public:
     // ---- Canvas attachment --------------------------------------------------
 
     bool attach_window(void* native_view, int width, int height, float content_scale = 1.0f) {
-        if (core_ == nullptr) return false;
-        CaliperCanvasDesc desc{};
-        desc.struct_size = static_cast<uint32_t>(sizeof(CaliperCanvasDesc));
-        desc.mode = CALIPER_CANVAS_WINDOW;
-        desc.width = width;
-        desc.height = height;
-        desc.content_scale = content_scale;
-        if (caliper_core_attach_canvas(core_, native_view, &desc) != 1) {
-            return false;
-        }
-        canvas_attached_ = true;
-        canvas_offscreen_ = false;
-        canvas_width_ = width;
-        canvas_height_ = height;
-        rendered_width_ = 0;
-        rendered_height_ = 0;
-        content_scale_ = content_scale > 0.0f ? content_scale : 1.0f;
-        return true;
+        return attach_canvas(CALIPER_CANVAS_WINDOW, native_view, width, height, content_scale);
     }
 
     bool attach_offscreen(int width, int height, float content_scale = 1.0f) {
-        if (core_ == nullptr) return false;
-        CaliperCanvasDesc desc{};
-        desc.struct_size = static_cast<uint32_t>(sizeof(CaliperCanvasDesc));
-        desc.mode = CALIPER_CANVAS_OFFSCREEN;
-        desc.width = width;
-        desc.height = height;
-        desc.content_scale = content_scale;
-        if (caliper_core_attach_canvas(core_, nullptr, &desc) != 1) {
-            return false;
-        }
-        canvas_attached_ = true;
-        canvas_offscreen_ = true;
-        canvas_width_ = width;
-        canvas_height_ = height;
-        rendered_width_ = 0;
-        rendered_height_ = 0;
-        content_scale_ = content_scale > 0.0f ? content_scale : 1.0f;
-        return true;
+        return attach_canvas(CALIPER_CANVAS_OFFSCREEN, nullptr, width, height, content_scale);
     }
 
     bool canvas_attached() const noexcept { return canvas_attached_; }
@@ -513,32 +473,17 @@ public:
 
     // data_root is the data folder of the session. Empty takes the default one.
     bool attach_session(const std::string& session_name, const std::string& data_root = "") {
-        if (core_ == nullptr) return false;
         const char* root = data_root.empty() ? nullptr : data_root.c_str();
-        if (caliper_core_live_attach_in(core_, session_name.c_str(), root) != 1) {
-            return false;
-        }
-        live_attached_ = true;
-        return true;
+        return attach_live(caliper_core_live_attach_in, session_name.c_str(), root);
     }
 
     bool attach_pid(int32_t pid, const std::string& data_root = "") {
-        if (core_ == nullptr) return false;
         const char* root = data_root.empty() ? nullptr : data_root.c_str();
-        if (caliper_core_live_attach_pid(core_, pid, root) != 1) {
-            return false;
-        }
-        live_attached_ = true;
-        return true;
+        return attach_live(caliper_core_live_attach_pid, pid, root);
     }
 
     bool attach_url(const std::string& url) {
-        if (core_ == nullptr) return false;
-        if (caliper_core_live_attach_url(core_, url.c_str()) != 1) {
-            return false;
-        }
-        live_attached_ = true;
-        return true;
+        return attach_live(caliper_core_live_attach_url, url.c_str());
     }
 
     bool attach(const caliper::Session& session) {
@@ -879,6 +824,35 @@ public:
 private:
     Core(CaliperCore* raw_core, std::unique_ptr<detail::CoreCallbackState> callbacks) noexcept
         : core_(raw_core), callbacks_(std::move(callbacks)) {}
+
+    bool attach_canvas(CaliperCanvasMode mode, void* native_view, int width, int height, float content_scale) {
+        if (core_ == nullptr) return false;
+        CaliperCanvasDesc desc{};
+        desc.struct_size = static_cast<uint32_t>(sizeof(CaliperCanvasDesc));
+        desc.mode = mode;
+        desc.width = width;
+        desc.height = height;
+        desc.content_scale = content_scale;
+        if (caliper_core_attach_canvas(core_, native_view, &desc) != 1) return false;
+
+        // A refusal leaves the previous canvas and its last frame intact.
+        canvas_attached_ = true;
+        canvas_offscreen_ = mode == CALIPER_CANVAS_OFFSCREEN;
+        canvas_width_ = width;
+        canvas_height_ = height;
+        rendered_width_ = 0;
+        rendered_height_ = 0;
+        // CaliperCanvasDesc defines a nonpositive scale as one pixel per point.
+        content_scale_ = content_scale > 0.0f ? content_scale : 1.0f;
+        return true;
+    }
+
+    template <typename Attach, typename... Args>
+    bool attach_live(Attach connect, Args... args) {
+        if (core_ == nullptr || connect(core_, args...) != 1) return false;
+        live_attached_ = true;
+        return true;
+    }
 
     void set_error(const char* message) const noexcept {
         if (core_ != nullptr) {

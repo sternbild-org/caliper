@@ -239,7 +239,7 @@ endif()
 
 # 5. Caliper::Embed C++17 RAII wrapper tests (offscreen, PNG export, live streaming, hidden window)
 if(TARGET caliper_cpp_embed)
-    set(_cpp_embed_test_sources test_cpp_embed.cpp)
+    set(_cpp_embed_test_sources test_cpp_embed.cpp test_core_attachment.cpp)
     if(APPLE)
         list(APPEND _cpp_embed_test_sources
             test_hidden_window_mac.mm
