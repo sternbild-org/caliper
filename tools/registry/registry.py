@@ -1762,6 +1762,7 @@ def render_names_ts(data: dict[str, Any]) -> str:
     fixed: dict[str, Any] = data["fixed"]
 
     lines = [
+        "// TypeScript tables of product names and shared identifiers.",
         f"// {gen_banner('names')}",
         "",
         "export interface ProductSurface {",
@@ -2901,7 +2902,7 @@ def _format_limit_override(entry: dict[str, Any]) -> str:
 
 def render_limits_python(data: dict[str, Any]) -> str:
     """Render the fixed limits that declare a copy in the Caliper Py binding."""
-    lines = [f"# {gen_banner('limits')}", ""]
+    lines = [f'"""Python constants for the fixed limits in Caliper Py. {gen_banner("limits")}"""', ""]
     for limit_id, entry in data["limit"].items():
         if entry["status"] != "active" or "value" not in entry:
             continue

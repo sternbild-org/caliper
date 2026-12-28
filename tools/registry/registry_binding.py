@@ -261,7 +261,7 @@ def render_versions_cpp(data: Mapping[str, Any]) -> str:
 
 def render_versions_python(data: Mapping[str, Any]) -> str:
     """Render sdk/python/caliper/_versions_gen.py from registry/versions.toml."""
-    lines = [f"# {_gen_banner('versions')}"]
+    lines = [f'"""Python constants for product, package and protocol versions. {_gen_banner("versions")}"""']
     active = _active_entries(data)
 
     if active:
@@ -286,7 +286,7 @@ def render_versions_python(data: Mapping[str, Any]) -> str:
 
 def render_versions_ts(data: Mapping[str, Any]) -> str:
     """Render sdk/js/versions.gen.ts from registry/versions.toml."""
-    lines = [f"// {_gen_banner('versions')}"]
+    lines = ["// TypeScript constants for the versions in the registry.", f"// {_gen_banner('versions')}"]
     active = _active_entries(data)
 
     if active:
