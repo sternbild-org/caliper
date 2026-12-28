@@ -226,7 +226,6 @@ namespace caliper_live_views {
 View& store_panel(CaliperCore* core, std::unique_ptr<View> panel);
 
 // live_panel_store.cpp
-const char* kind_name(int32_t kind);
 View* find(CaliperCore* core, const char* name);
 // The host's event sink (empty: no selections, no events). Creates the state.
 void set_event_sink(CaliperCore* core, EventSink sink);

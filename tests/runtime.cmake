@@ -82,6 +82,10 @@ caliper_module_tests(live_panels SOURCES
     src/runtime/live/tests/test_live_texture_payload.cpp
     src/runtime/live/tests/test_live_points_payload.cpp
     LIBS libcaliper caliper_test_run_marker)
+# Even a CPU snapshot needs the renderer's device kind. No canvas is necessary.
+if(TARGET caliper_metal_backend OR TARGET caliper_vulkan_backend)
+    target_sources(caliper_live_panels_tests PRIVATE src/runtime/live/tests/test_live_snapshot_check.cpp)
+endif()
 caliper_module_tests(live_camera SOURCES src/runtime/live/tests/test_camera_press.cpp
     LIBS caliper_scene)
 caliper_module_tests(layout SOURCES src/runtime/ui/tests/test_dock_layout.cpp
