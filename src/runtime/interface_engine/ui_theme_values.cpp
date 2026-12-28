@@ -1,7 +1,7 @@
 // Resolve the host colors and metrics and the palette for numbered series.
 #include "runtime/interface_engine/ui_theme_values.h"
 
-#include "runtime/interface_engine/ui_imgui.h"
+#include "runtime/interface_engine/ui_imgui_look.h"
 #include "runtime/scene/scene_palette.h"
 #include "runtime/ui/sternbild_fonts.h"
 #include "runtime/ui/sternbild_theme.h"

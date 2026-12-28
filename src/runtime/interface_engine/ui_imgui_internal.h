@@ -13,6 +13,7 @@
 #include "runtime/interface_engine/ui_imgui_plot3d.h"
 #include "runtime/interface_engine/ui_imgui_scene.h"
 #include "runtime/interface_engine/ui_imgui_table.h"
+#include "runtime/interface_engine/ui_piece_context_scope.h"
 #include "runtime/interface_engine/ui_text_regions.h"
 #include "runtime/interface_engine/ui_vector.h"
 
@@ -36,24 +37,6 @@
 struct ImGuiWindow;
 
 namespace caliper_ui {
-
-// Select the piece's three contexts together and restore the caller on exit.
-class UiPieceContextScope {
-public:
-    UiPieceContextScope() = default;
-    explicit UiPieceContextScope(const UiPanelHost& host) { select(host); }
-    ~UiPieceContextScope() { restore(); }
-
-    UiPieceContextScope(const UiPieceContextScope&) = delete;
-    UiPieceContextScope& operator=(const UiPieceContextScope&) = delete;
-
-    void select(const UiPanelHost& host) const;
-    void restore() const;
-
-    ImGuiContext* const imgui = ImGui::GetCurrentContext();
-    ImPlotContext* const implot = ImPlot::GetCurrentContext();
-    ImPlot3DContext* const implot3d = ImPlot3D::GetCurrentContext();
-};
 
 // Images up to 16,384 px (e.g. 128x128 feature maps and 28x28 digits) draw via
 // crisp pixel-exact merged rects; larger images (such as 256x256 maps) upload
@@ -761,18 +744,6 @@ public:
     void analyze_text_layout(
         std::vector<std::string>& clipped_out,
         std::vector<std::string>& overlap_out) const;
-    UiCanvasInput capture_canvas_input_from_flags(
-        ImVec2 rmin,
-        ImVec2 rmax,
-        bool hovered,
-        bool active,
-        bool activated,
-        bool deactivated,
-        bool owns_wheel_y,
-        bool owns_wheel_x) const;
-    UiCanvasInput capture_last_item_canvas_input(ImVec2 rmin, ImVec2 rmax) const;
-    UiCanvasInput capture_plot_canvas_input(ImVec2 rmin, ImVec2 rmax) const;
-    bool plot_is_hovered_zero_lag() const;
     void mark_highlight_colors(bool hovered, bool selected, ImU32* ring_out, ImU32* halo_out) const;
     void draw_key_highlight(ImDrawList* dl, std::string_view space, const UiPickKey& key,
                             bool just_hovered, bool just_clicked,
@@ -914,8 +885,6 @@ public:
     std::vector<UiTextItem> text_items_;
     UiTextRegions text_regions_;
 };
-
-bool imgui_mouse_dragged_before_release(const ImGuiIO& io, int button);
 
 // Marks a complete frame of another step than the step of a placed cursor, in the page and in a live panel.
 // `gate` has the sources of `input`, and `drawn_step` is the cursor step that the script of the frame read.

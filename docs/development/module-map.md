@@ -226,6 +226,8 @@ The headers in `src/runtime/interface_engine/` separate frame data from the draw
 
 `ui_image_raster` checks the options of source and array images. It converts array values to RGBA pixels.
 
+`ui_source_image_rgba` converts a tensor to RGBA bytes for the texture pool.
+
 `ui_params_library` gives a piece access to frame parameters and records each read.
 
 `ui_cursor_library` keeps the cursor of one VM and combines its writes across slices of one draw.
@@ -247,6 +249,14 @@ The headers in `src/runtime/interface_engine/` separate frame data from the draw
 `ui_pick_writes` updates the key spaces of one VM and combines implicit hover writes for each space.
 
 `ui_imgui` coordinates the widgets and draw surfaces of a piece. The backend keeps the last mark until the caller reads it.
+
+`ui_imgui_look` supplies the fonts, sizes and colors of a piece from the Caliper App theme.
+
+`ui_imgui_pointer` reads button, wheel and gesture input for the current item. It uses the bounds of the active surface for local coordinates.
+
+`ui_piece_context_scope` saves the three current contexts on the caller’s thread. It restores them when the caller leaves the scope.
+
+`ui_panel_loading` tracks progress and the start time of the current stage. The frame thread saves the values in the panel window.
 
 `ui_imgui_flow` keeps the layout of rows and columns. The draw and the memory estimate use the same text wrap rule.
 
