@@ -1,6 +1,6 @@
 """Build the command table from registry/commands.toml.
 
-The registry driver owns file access. `attach` reads the other registries
+The registry driver owns file access. `attach` reads the other registry files
 that the table refers to, and each other function reads only the tables that it
 receives. The functions have no shared mutable state.
 

@@ -116,7 +116,7 @@ public:
     // Why the connection closed, in one sentence; "" while it is open.
     const std::string& close_reason() const { return close_reason_; }
     // Whether WELCOME allowed control.
-    bool control_allowed() const { return control_allowed_; }
+    bool control_allowed() const { return control_allowed_ && !session_refuses_control_; }
     // The session id of the script, from WELCOME; "" before.
     const std::string& session() const { return session_; }
     // The latest CONTROLS as {run, params, actions}; null before the first.
@@ -148,6 +148,7 @@ private:
     State state_ = State::idle;
     std::string close_reason_;
     bool control_allowed_ = false;
+    bool session_refuses_control_ = false;   // the key "control" of the newest CONTROLS is false
     bool interpretation_ = false;
     bool text_params_ = false;
     bool timelines_listed_ = false;
