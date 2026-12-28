@@ -27,6 +27,7 @@ jobs:
       # definitions, and root docs checked here.
       # Registry checks read manual mirrors across languages. Directory globs include new mirrors.
       # The tool tests read the jobs and conditions of each workflow.
+      # The tool test test_wgsl_devices.py imports devices.py from tests/commands/wgsl_host/.
       filter: >-
         site/** .github/actions/site-build/** docs/** docs-theme/** mkdocs.yml *.md registry/**
         sdk/** src/** examples/** web/** tools/** tests/commands/tools/** tests/commands/wgsl_host/**
