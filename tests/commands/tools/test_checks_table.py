@@ -26,6 +26,27 @@ class StagesTests(unittest.TestCase):
 
 
 class SystemTableTests(unittest.TestCase):
+    def test_browser_argument_selects_the_driver_and_step_even_with_a_native_collector(self):
+        job = "Views / archive"
+        driver = "tools/package/probe.mjs"
+        steps = [{"name": "Archive", "run": f"node {driver} --browser"},
+                 {"name": "Metadata", "run": "node info.mjs # --browser"}]
+        jobs = [(Path("views.yml"), "push", job, {"runs-on": "macos-15"}, steps)]
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            (root / "CMakePresets.json").write_text("{}")
+            (root / "macos-release.json").write_text(json.dumps({
+                "tests": {}, "results": {}, "suites": {driver: [job]},
+            }))
+            with patch.object(checks_table.reach, "ctest_rows", return_value={}):
+                table = checks_table.system_table(root, jobs, set(), root)
+        self.assertEqual(table.rows, [
+            ("Archive", "", "", "", job),
+            ("Metadata", job, "", "", ""),
+            ("info.mjs", job, "", "", ""),
+            (driver, "", "", "", job),
+        ])
+
     def test_playwright_result_check_has_one_row_for_both_workspace_paths(self):
         commands = {
             "native": "npx playwright test --reporter=list,./check-results.mjs",

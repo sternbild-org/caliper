@@ -161,6 +161,18 @@ def browser_check(name):
     return bool(re.search(r"\b(browser|playwright|swiftshader|canvas 2d)\b", name, re.I))
 
 
+def browser_drivers(step):
+    """A Node driver can select a browser independently of the job's runner."""
+    if "--browser" not in step.get("run", ""):
+        return
+    directory = Path(step.get("working-directory", "."))
+    for args in check_reach.direct_commands(workflow_jobs.command(step), r"node\s"):
+        if "--browser" in args[2:] and (driver := check_reach.driver_path(args, directory)):
+            yield driver
+            if "name" in step:
+                yield step["name"]
+
+
 def selections(jobs, rows):
     """Use runner conditions before the reach tool follows preset inheritance."""
     platforms = {}
@@ -174,8 +186,9 @@ def selections(jobs, rows):
             conditions = tuple(workflow_jobs.step_conditions(path, step))
             systems = {system for system, fields in hosts
                        if all(workflow_jobs.permits(condition, fields) for _, condition in conditions)}
+            browser_names = set(browser_drivers(step))
             for name in step_checks(step):
-                browser = browser_check(name) or step.get("working-directory") == "web/wasm/test"
+                browser = name in browser_names or browser_check(name) or step.get("working-directory") == "web/wasm/test"
                 for system in systems:
                     rows[name]["browser" if browser else system].add(job)
             if "run" in step:
@@ -228,6 +241,9 @@ def system_table(root, jobs, sources, inventories=None):
                         continue
                     cells = rows[name]
                     for check in checks:
+                        # The collector names the job, but only the workflow knows its step's system.
+                        if any(check in selected for selected in cells.values()):
+                            continue
                         for system in recorded_systems(name, check, job, platforms):
                             cells[system].add(check)
 
