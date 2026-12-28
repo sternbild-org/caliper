@@ -8,9 +8,10 @@
  * the hub, the TypeScript viewer) decodes in its tests. Plain C99 and C++, no
  * platform headers, no functions to link: other languages port it by hand.
  *
- * Protocol v2 (caliper/live.h, shared memory) is unchanged. v2 stays the
- * zero-copy path between processes on one machine; v3 sends copies of reduced
- * snapshots over a socket to browsers, notebooks, the hub and the native app.
+ * The local live protocol (caliper/live.h, shared memory) has its own version.
+ * It is the zero-copy path between processes on one machine. This protocol sends
+ * copies of reduced snapshots over a socket to browsers, notebooks, the hub and
+ * the native app.
  *
  * ROLES
  *   producer  the training process (caliper.serve() in Python). It owns the
@@ -421,6 +422,7 @@ static inline uint32_t caliper_net_align(uint32_t n) {
 #define CALIPER_NET_MINOR_3_2            2u
 #define CALIPER_NET_CAP_FINISHED_RUNS    "finished_runs" /* CONTROLS run state "finished" */
 #define CALIPER_NET_CAP_SESSION_CONTROL  "session_control" /* CONTROLS "control": the setting of the session */
+#define CALIPER_NET_CAP_SESSION_CAPABILITIES "session_capabilities" /* the hub takes a session list from a producer */
 #define CALIPER_NET_CAP_EVAL_FULL_OCCLUDE "eval_full_occlude" /* owned run.eval with full occlusion */
 #define CALIPER_NET_CAP_SCENES           "scenes"     /* kind scene and its messages      */
 #define CALIPER_NET_KIND_SCENE           6            /* the scene messages                */

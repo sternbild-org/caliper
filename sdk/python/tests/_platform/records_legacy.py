@@ -12,10 +12,6 @@ def identity(info):
     return set()
 
 
-def live_record(root, filename, session, info):
-    assert filename == root / "live" / f"{os.getpid()}.json"
-
-
 def preserve_scope(net, monkeypatch):
     # The first format carries no namespace identity.
     return lambda server: None
