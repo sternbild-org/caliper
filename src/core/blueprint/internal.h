@@ -76,6 +76,12 @@ inline std::string unknown_key(const std::string& key, const std::string& owner)
     return quote(key) + " is not a key of " + owner + ".";
 }
 
+inline constexpr char kUnsupportedValue[] = " is not a value a blueprint can hold.";
+
+inline std::string too_many_values(std::size_t limit) {
+    return "The document holds more than " + std::to_string(limit) + " values.";
+}
+
 class Sink {
 public:
     explicit Sink(std::vector<Diagnostic>& out) : out_(out) {}

@@ -309,7 +309,7 @@ bool check_values(const json& v, const std::string& path, int depth, std::size_t
                   bool allow_null, std::size_t max_values) {
     const std::string where = path.empty() ? std::string("the document") : path;
     if (++count > max_values) {
-        sink.error(caliper_codes::kBlueprintTooMany, "The document holds more than " + std::to_string(max_values) + " values.",
+        sink.error(caliper_codes::kBlueprintTooMany, too_many_values(max_values),
                    path);
         return false;
     }
@@ -360,7 +360,7 @@ bool check_values(const json& v, const std::string& path, int depth, std::size_t
         }
         case json::value_t::binary:
         case json::value_t::discarded:
-            sink.error(caliper_codes::kBlueprintWrongType, where + " is not a value a blueprint can hold.", path);
+            sink.error(caliper_codes::kBlueprintWrongType, where + kUnsupportedValue, path);
             return false;
         case json::value_t::array: {
             bool ok = true;
