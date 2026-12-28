@@ -1,5 +1,3 @@
-// Sends service requests and queued log messages from the instrument to Caliper App.
-// The client owns the log and status threads. A mutex protects the log queue.
 #include "runtime/instrument_process/service_proxy.h"
 #include "runtime/instrument_process/feed_proxy.h"
 #include "runtime/instrument_process/remote_jobs.h"
