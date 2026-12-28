@@ -56,6 +56,7 @@ if(APPLE OR CMAKE_SYSTEM_NAME STREQUAL "Linux")
     add_library(caliper_live_posix OBJECT
         src/compute/live/discovery.cpp
         src/compute/live/live_client.cpp
+        src/compute/live/live_reader_control.cpp
         src/compute/live/live_run.cpp
         src/compute/live/live_run_reclamation.cpp
         src/compute/live/live_socket.cpp
@@ -87,6 +88,7 @@ if(BUILD_TESTS)
         add_executable(caliper_live_posix_tests
             src/compute/live/tests/test_discovery.cpp
             src/compute/live/tests/test_live_posix.cpp
+            src/compute/live/tests/test_live_reader_control.cpp
             src/compute/live/tests/test_live_run_reclamation.cpp
             src/compute/live/tests/test_live_stream_discovery.cpp
             src/compute/live/tests/test_live_view_segment_check.cpp

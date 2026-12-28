@@ -9,6 +9,7 @@
 #include "caliper/live.h"
 #include "caliper/live_net.h"
 #include "compute/device/device_adapter.h"
+#include "compute/live/live_reader_control.h"
 #include "compute/live/live_shm.h"
 #include "compute/live/live_socket.h"
 #include "compute/live/live_source.h"
@@ -24,83 +25,6 @@
 #include <vector>
 
 namespace caliper_live {
-
-inline std::string cstr(const char* p, size_t cap) { return std::string(p, strnlen(p, cap)); }
-
-// The admission of this viewer: its connection and the control mapping. The source
-// shares it with the claim of each pending stream read. The connection thus ends only
-// after the source and the last such claim have gone, and each claim clears its word
-// before it drops its reference. The producer frees all claims at the end of the
-// connection, so it must not end while a kernel still reads a claimed slot. A fork child
-// has the object but not the connection (ProcessFd), and then neither the child nor its
-// claims write a viewer word.
-struct Admission {
-    std::unique_ptr<SessionConnection> connection;
-    std::shared_ptr<void> control;
-    bool held() const { return connection->held(); }
-};
-
-// The session as one viewer sees it: the identity of the session and its producer, the
-// admission of the viewer, the mode of its reads and its heartbeat. Of the viewer, only this
-// class writes a word of the control. The reader thread makes each call.
-class ReaderControl {
-public:
-    // `streams`: the adapter of a source that supplies each snapshot through read_slot().
-    // Null for a source that supplies them through take().
-    ReaderControl(std::unique_ptr<SessionConnection> connection, std::shared_ptr<void> control,
-                  caliper::device::DeviceAdapter* streams)
-        : ctl_(static_cast<CaliperLiveControl*>(control.get())), streams_(streams) {
-        admission_ = std::make_shared<Admission>(Admission{std::move(connection), std::move(control)});
-        session_ = cstr(ctl_->session, sizeof ctl_->session);
-        script_ = cstr(ctl_->script, sizeof ctl_->script);
-        pid_ = ctl_->client_pid;
-        start_ms_ = ctl_->start_unix_ms;
-    }
-
-    const std::string& session() const { return session_; }
-    const std::string& script() const { return script_; }
-    uint64_t start_unix_ms() const { return start_ms_; }
-    int32_t producer_pid() const { return pid_; }
-
-    // The viewer words of the session belong to the source that has the connection.
-    // A fork child has the object but not the connection.
-    bool admitted() const { return admission_->held(); }
-    // A claim keeps the admission past the end of its source.
-    const std::shared_ptr<Admission>& admission() const { return admission_; }
-    SessionConnection& connection() { return *admission_->connection; }
-    bool ended() const { return admission_->connection->ended(); }
-    bool closed() const { return load_acquire(&ctl_->state) == CALIPER_LIVE_SESSION_CLOSED; }
-
-    bool stream_reads() const { return streams_ != nullptr; }
-    caliper::device::DeviceAdapter* streams() const { return streams_; }
-
-    void heartbeat() {
-        if (admitted()) store_release(&ctl_->viewer_heartbeat_ns, now_ns());
-    }
-    // Stop the heartbeat at once. Only an admitted viewer calls this.
-    void detach() { store_release(&ctl_->viewer_heartbeat_ns, (uint64_t)0); }
-
-    // Seqlock read of the table: equal, even generations around the copy. False when the
-    // table is the one of *seen and when it is torn. The next call reads a torn table again.
-    bool read_table(uint64_t* seen, std::vector<StreamEntry>* table) const {
-        const uint64_t g1 = load_acquire(&ctl_->generation);
-        if (g1 == *seen || (g1 & 1)) return false;
-        table->assign(ctl_->views, ctl_->views + CALIPER_LIVE_MAX_VIEWS);
-        __atomic_thread_fence(__ATOMIC_ACQUIRE);
-        if (__atomic_load_n(&ctl_->generation, __ATOMIC_RELAXED) != g1) return false;
-        *seen = g1;
-        return true;
-    }
-
-private:
-    std::shared_ptr<Admission> admission_;   // shared with pending stream reads
-    CaliperLiveControl* ctl_;
-    caliper::device::DeviceAdapter* streams_;
-    std::string session_;
-    std::string script_;
-    int32_t     pid_ = 0;
-    uint64_t    start_ms_ = 0;
-};
 
 class ShmSource : public Source {
 public:
