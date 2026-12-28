@@ -536,13 +536,10 @@ TEST_CASE("gfx/Linux tensors: a refused import keeps no descriptor, and an accep
 
 TEST_CASE("gfx/Linux tensors: a graph capture of the model stays whole while textures come and go") {
     if (!vk_cuda_ready()) CALIPER_SKIP_NO_GPU("no CUDA interop / not single-GPU");
-    Backend bk = vk_backend();
-    const std::vector<float> large(64 * 48, 1.f), small(40 * 30, 2.f);
-    CudaTensor first(large.data(), large.size() * sizeof(float)), second(small.data(), small.size() * sizeof(float));
-    CudaTensor captured(small.data(), small.size() * sizeof(float));
-    first.f32(64, 48);
-    second.f32(40, 30);
-    vk_draw_frame(bk.renderer, 0);
+    Backend bk = new_vk_backend();  // its first image loads the kernels
+    SharedMemory memory(bk.renderer);
+    const MapSource source(40, 30, 0), larger(200, 120, 1);
+    const CudaTensor captured(source.values.data(), source.values.size() * sizeof(float));
 
     // The mode global is the default of torch.cuda.graph. It refuses unsafe calls of each other thread.
     std::promise<cudaError_t> begun;
@@ -567,26 +564,31 @@ TEST_CASE("gfx/Linux tensors: a graph capture of the model stays whole while tex
     });
     CHECK(begun.get_future().get() == cudaSuccess);
 
-    const int64_t shape[] = {48, 64};
+    const int64_t shape[] = {30, 40};
     CaliperTensor shared{};
-    CaliperTextureId memory = 0;
-    const auto released = bk.bridge->texture_from_tensor_mapped(&first.t, CALIPER_CMAP_VIRIDIS, 0.f, 250.f, 0);
-    const bool allocated = bk.bridge->alloc_shared(CALIPER_DT_F32, 2, shape, &shared, &memory);
-    vk_draw_frame(bk.renderer, released);
-    bk.bridge->release_texture(released);
-    if (allocated) bk.bridge->free_shared(memory);
-    // The next frames and a texture of another size free the objects of the released textures.
+    CaliperTextureId pages = 0;
+    const auto first = bk.bridge->texture_from_tensor_mapped(&source.tensor.t, CALIPER_CMAP_VIRIDIS, 0.f, 250.f, 0);
+    const bool direct = on_direct_path(bk.renderer);
+    const bool allocated = bk.bridge->alloc_shared(CALIPER_DT_F32, 2, shape, &shared, &pages);
+    vk_draw_frame(bk.renderer, first);
+    const auto pixels = bk.readback(first, 40, 30);
+    bk.bridge->release_texture(first);
+    if (allocated) bk.bridge->free_shared(pages);
     vk_draw_frame(bk.renderer, 0);
-    vk_draw_frame(bk.renderer, 0);
-    const auto next = bk.bridge->texture_from_tensor_mapped(&second.t, CALIPER_CMAP_VIRIDIS, 0.f, 250.f, 0);
+    // The larger texture pushes both unused objects out.
+    const auto next = bk.bridge->texture_from_tensor_mapped(&larger.tensor.t, CALIPER_CMAP_VIRIDIS, 0.f, 250.f, 0);
+    const auto held = memory.bytes();
     vk_draw_frame(bk.renderer, next);
 
     drawn.set_value();
     model.join();
-    CHECK(released != 0);
+    CHECK(first != 0);
+    CHECK(direct);
+    CHECK(pixels == source.pixels);
     CHECK(allocated);
     CHECK(shared.device == CALIPER_DEV_CUDA);
     CHECK(next != 0);
+    CHECK(held == memory.last);
     CHECK(result == cudaSuccess);
     CHECK(nodes == 1);
     bk.bridge->release_texture(next);
