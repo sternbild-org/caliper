@@ -18,6 +18,7 @@
 #include <core/session/events.h>
 #include "core/events_json.gen.h"
 #include "core/jobs/background_tasks.h"
+#include "protocol/platform/random.h"
 
 #include <core/commands/command_table.h>
 #include <core/commands/schema.h>
@@ -107,6 +108,21 @@ bool changes_open_blueprint(const std::string& name) {
     return is_blueprint_edit_command(name) || name == "blueprint.new" || name == "blueprint.open" || name == "instrument.open";
 }
 
+// Event numbers repeat across processes. Use the 16-byte size of a UUID
+// (RFC 9562) and a random hexadecimal ID as in Redis replication.
+std::string event_session_id() {
+    std::uint8_t bytes[16];
+    caliper::platform::secure_random(bytes, sizeof bytes);
+    constexpr char hex[] = "0123456789abcdef";
+    std::string id;
+    id.reserve(2 * sizeof bytes);
+    for (const auto byte : bytes) {
+        id += hex[byte >> 4];
+        id += hex[byte & 0xf];
+    }
+    return id;
+}
+
 // The callers inside wait_for_events(), by ring. It is never destroyed, so
 // that a ring destroyed at exit can still look at it.
 struct Callers {
@@ -123,6 +139,7 @@ Callers& callers() {
 }  // namespace
 
 struct EventRing::State {
+    const std::string session = event_session_id();
     std::size_t capacity = kCapacity;
     mutable std::mutex mutex;
     mutable std::condition_variable changed;
@@ -162,6 +179,8 @@ EventRing::EventRing(std::size_t capacity) : state_(std::make_unique<State>()) {
 }
 
 std::size_t EventRing::capacity() const { return state_->capacity; }
+
+const std::string& EventRing::session() const { return state_->session; }
 
 EventRing::~EventRing() { close(); }
 

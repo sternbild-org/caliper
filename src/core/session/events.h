@@ -72,6 +72,8 @@ public:
     EventRing(const EventRing&) = delete;
     EventRing& operator=(const EventRing&) = delete;
 
+    // The public identity of this workspace session, stable for the life of the ring.
+    const std::string& session() const;
     std::uint64_t push(Event event) override;
     std::unique_ptr<JobPublication> track_job() override;
     // Publish after the command drain and all deferred actions for this frame.
