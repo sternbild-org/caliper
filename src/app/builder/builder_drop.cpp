@@ -1,5 +1,6 @@
 // A drop preview uses the same edit simulation as the final gesture.
 #include "app/builder/builder_drop.h"
+#include "core/command_keys.gen.h"
 
 #include "core/session/blueprint_edit.h"
 #include "protocol/caliper_codes.gen.h"
@@ -8,6 +9,8 @@
 #include <utility>
 
 namespace caliper_host {
+
+namespace cmd = caliper_builder::cmd;
 
 namespace cb = caliper_builder;
 namespace blueprint = caliper_builder::blueprint;
@@ -92,11 +95,11 @@ PanePlan DropPlanner::plan_new_panel(const std::string& key, const std::string& 
         } else {
             create["place"] = {{"target", hit.panel}, {"where", hit.where}};
         }
-    } else if (hit.zone == DropZone::root && hit.where != "beside") {
+    } else if (hit.zone == DropZone::root && hit.where != cmd::LayoutPlaceArgs::kWhereBeside) {
         after_layout = pane_place_at_root(root, id, hit.where);
     } else if (hit.zone == DropZone::none && !selection_.panel().empty() && s.find_panel(selection_.panel())) {
         // An Add without a drop: beside the focused panel.
-        create["place"] = {{"target", selection_.panel()}, {"where", "beside"}};
+        create["place"] = {{"target", selection_.panel()}, {"where", cmd::LayoutPlaceArgs::kWhereBeside}};
     }
     cmds.push_back(invocation("panel.create", create));
     plan = simulate(cmds);
@@ -224,7 +227,9 @@ PanePlan DropPlanner::plan_drop(const DragPayload& payload, const DropHit& hit) 
                 return plan;
             }
             if ((hit.zone == DropZone::edge || hit.zone == DropZone::centre) && hit.where != "left") {
-                cmds.push_back(invocation("layout.place", {{"panel", moved}, {"target", hit.panel}, {"where", hit.where}}));
+                cmds.push_back(invocation("layout.place", {{cmd::LayoutPlaceArgs::kPanel, moved},
+                                                           {cmd::LayoutPlaceArgs::kTarget, hit.panel},
+                                                           {cmd::LayoutPlaceArgs::kWhere, hit.where}}));
             } else {
                 std::optional<blueprint::LayoutNode> next;
                 if (hit.zone == DropZone::root) next = pane_place_at_root(root, moved, hit.where);
