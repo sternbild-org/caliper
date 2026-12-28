@@ -337,11 +337,9 @@ bool show_slot(CaliperCore* core, const std::string& name, const Snapshot& s,
     image->path = frame->path;
     ++image->creates;
     ++image->updates;
-    live->owns_v12 = true;
+    live->texture.adopt_slot(frame.get(), static_cast<const uint8_t*>(frame->payload));
     live->imported = true;
     live->path = image->path;
-    live->tex_buf = frame.get();
-    live->tex_cpu = static_cast<const uint8_t*>(frame->payload);
     live->range.set_slot(low, high);
     live->step = s.step;
     live->stamp_ns = s.stamp_ns;

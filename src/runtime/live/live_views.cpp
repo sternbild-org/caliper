@@ -120,12 +120,6 @@ CaliperLiveViewsState* state(CaliperCore* core) {
     return core->live_views;
 }
 
-TensorView* find_v12(CaliperCore* core, const std::string& name) {
-    for (auto& v : core->views)
-        if (v.name == name) return &v;
-    return nullptr;
-}
-
 // ---- releases ------------------------------------------------------------
 void unref_import(CaliperCore*, View& v, Import* im) {
     if (!im || --im->refs > 0) return;
@@ -145,10 +139,7 @@ void release_payload(CaliperCore* core, View& v, PointsPayload& p) {
 void release_typed(CaliperCore* core, View& v) {
     if (v.scene) scene_remember(core, v);   // its up mode and scale bar option, for when it opens again
     v.scene.reset();   // a scene view's buffers and targets go back to its layer, then the layer
-    HostRenderer* r = core->renderer.get();
-    for (void* h : v.pending)
-        if (r) r->device_update_release(h);
-    v.pending.clear();
+    v.texture.release_handles(core->renderer.get());
     if (v.have_cur) release_payload(core, v, v.cur);
     v.have_cur = false;
     if (v.have_sel_draw) release_payload(core, v, v.sel_draw);
@@ -160,13 +151,10 @@ void release_typed(CaliperCore* core, View& v) {
     v.imports.clear();
     v.points.reset();   // the scene's targets go back to the layer, then the layer
     v.tex_w = v.tex_h = 0;
-    if (v.owns_v12 && find_v12(core, v.name)) caliper_core_view_remove(core, v.name.c_str());
-    v.owns_v12 = false;
+    v.texture.remove(core, v.name);
     v.values.clear();
     v.xs.clear();
     v.ys.clear();
-    v.tex_copy = {};
-    v.tex_cpu = nullptr;
 }
 
 void erase_view(CaliperCore* core, CaliperLiveViewsState* S, View* v) {
@@ -177,72 +165,6 @@ void erase_view(CaliperCore* core, CaliperLiveViewsState* S, View* v) {
 }
 
 // ---- per-kind apply ------------------------------------------------------
-bool apply_texture(CaliperCore* core, View& v, const CaliperLiveSnapshot& s,
-                   std::string* why) {
-    // Canonical row-major strides (validate() accepted any stride on a size-1
-    // dim, which the v1.2 gate would refuse).
-    CaliperTensor t = *s.data;
-    t.struct_size = sizeof t;
-    int64_t st = 1;
-    for (int i = t.ndim - 1; i >= 0; --i) { t.strides[i] = st; st *= t.shape[i]; }
-    CaliperViewDesc d{};
-    d.struct_size = sizeof d;
-    d.name = s.name;
-    d.tensor = &t;
-    d.byte_offset = s.data_offset;
-    d.flags = ((s.flags & CALIPER_LIVE_APPLY_RAW) ? CALIPER_VIEW_FLAG_RAW : 0u) |
-              ((s.flags & CALIPER_LIVE_APPLY_WAIT_GPU) ? CALIPER_VIEW_FLAG_WAIT_GPU : 0u);
-    if (s.kind == CALIPER_LIVE_KIND_HEATMAP) {
-        d.colormap = s.colormap;
-        if (!v.range.resolve(s, &d.vmin, &d.vmax, why)) return false;
-    } else {
-        d.colormap = 0;
-        d.vmin = 0.0f;
-        d.vmax = 1.0f;
-    }
-    if (!caliper_core_view_tensor(core, &d)) {
-        std::string e = core->last_error;
-        const std::string pre = "view_tensor('" + v.name + "'): ";
-        if (e.compare(0, pre.size(), pre) == 0) e = e.substr(pre.size());
-        *why = e + " (embed v1.2 view_tensor)";
-        return false;
-    }
-    v.owns_v12 = true;
-    const TensorView* tv = find_v12(core, v.name);
-    v.imported = tv && tv->imported;
-    v.path = tv ? tv->path : "";
-    v.count = 0;
-    // Hover values: a copy of a CPU payload (the caller may free its bytes on
-    // return), or the CPU view of a native buffer (NULL for private storage),
-    // read only while the v1.2 view still imports this very buffer.
-    v.tex_buf = nullptr;
-    v.tex_cpu = nullptr;
-    if (s.data->device == CALIPER_DEV_CPU) {
-        // (H,W) f32 and (H,W,4) u8 are both H * W * 4 bytes (validate()); the
-        // copy keeps its capacity between applies.
-        const size_t bytes = (size_t)t.shape[0] * (size_t)t.shape[1] * 4u;
-        const uint8_t* src = (const uint8_t*)s.data->data + s.data_offset;
-        v.tex_copy.assign(src, src + bytes);
-        v.tex_cpu = v.tex_copy.data();
-    } else {
-        v.tex_copy.clear();
-        std::string reason;
-        // Both mapped f32 and RGBA8 have four bytes per pixel.
-        auto view = caliper::device::wrap(*s.data, s.data_offset, uint64_t(t.shape[0]) * t.shape[1] * 4, reason);
-        if (view && view->host_pointer) {
-            v.tex_buf = s.data->data;
-            v.tex_cpu = static_cast<const uint8_t*>(view->host_pointer);
-        }
-    }
-    // The device update was committed on the renderer's queue and not waited
-    // on: keep a +1 handle on its command buffer until it retires (WAIT_GPU
-    // already waited, and dropped the renderer's own reference).
-    if (v.imported && !(s.flags & CALIPER_LIVE_APPLY_WAIT_GPU)) {
-        if (void* h = core->renderer->device_update_retain_last()) v.pending.push_back(h);
-    }
-    return true;
-}
-
 // The path label of a points payload from the route its import took: "points-imported" in place,
 // "points-cpu-staged" for a copy of host memory, as the old view named them.
 const char* points_path(caliper_gfx::Route r) {
@@ -597,7 +519,7 @@ View& store_panel(CaliperCore* core, std::unique_ptr<View> panel) {
         panel->size_x = old->size_x;
         panel->size_y = old->size_y;
         // A successful texture apply already owns the tensor view of this name.
-        if (panel->owns_v12) old->owns_v12 = false;
+        if (panel->texture.owns_view()) old->texture.disown();
         release_typed(core, *old);
         old = std::move(panel);
         return *old;
@@ -853,14 +775,7 @@ void drop_payload(CaliperCore* core, View& v, PointsPayload& p) { release_payloa
 void poll_handles(CaliperCore* core, View& v) {
     HostRenderer* r = core->renderer.get();
     if (!r) return;
-    for (size_t i = 0; i < v.pending.size();) {
-        if (r->device_update_is_done(v.pending[i])) {
-            r->device_update_release(v.pending[i]);
-            v.pending.erase(v.pending.begin() + (std::ptrdiff_t)i);
-        } else {
-            ++i;
-        }
-    }
+    v.texture.poll(*r);
     caliper_gfx::Backend* g = v.points && v.points->scene ? &v.points->scene->gfx() : nullptr;
     for (size_t i = 0; i < v.retired.size();) {
         if (v.retired[i].last_draw == 0 || !g || g->completed(v.retired[i].last_draw)) {   // never drawn = done
@@ -920,7 +835,7 @@ int caliper_live_views::apply(CaliperCore* core, const CaliperLiveSnapshot* snap
 
     CaliperLiveViewsState* S = state(core);
     View* v = find(core, name.c_str());
-    if (!texture_kind(s.kind) && (!v || !v->owns_v12) && find_v12(core, name))
+    if (!texture_kind(s.kind) && (!v || !v->texture.owns_view()) && find_v12(core, name))
         return lfail("the name is taken by an embed v1.2 view (caliper.show); remove it or "
                      "pick another name");
 
@@ -951,7 +866,7 @@ int caliper_live_views::apply(CaliperCore* core, const CaliperLiveSnapshot* snap
     bool ok = false;
     switch (s.kind) {
         case CALIPER_LIVE_KIND_HEATMAP:
-        case CALIPER_LIVE_KIND_IMAGE:     ok = apply_texture(core, *target, s, &why); break;
+        case CALIPER_LIVE_KIND_IMAGE:     ok = target->texture.apply(core, *target, s, &why); break;
         case CALIPER_LIVE_KIND_POINTS:    ok = apply_points(core, *target, s, source, &why); break;
         case CALIPER_LIVE_KIND_SERIES:    ok = apply_series(*target, s, &why); break;
         case CALIPER_LIVE_KIND_HISTOGRAM: ok = apply_histogram(*target, s, &why); break;
@@ -963,7 +878,7 @@ int caliper_live_views::apply(CaliperCore* core, const CaliperLiveSnapshot* snap
         if (fresh) {
             // Don't let the fresh record's release remove a v1.2 view the old
             // record still owns (texture apply failed before adopting it).
-            if (v && v->owns_v12) fresh->owns_v12 = false;
+            if (v && v->texture.owns_view()) fresh->texture.disown();
             release_typed(core, *fresh);
         }
         return lfail(why);
@@ -1022,7 +937,7 @@ extern "C" int caliper_core_live_view_info(CaliperCore* core, const char* name,
     out->last_apply_ms = v->last_apply_ms;
     out->latency_ms = v->latency_ms;
     out->imported = v->imported ? 1 : 0;
-    out->read_done = (v->pending.empty() && v->retired.empty()) ? 1 : 0;
+    out->read_done = (v->texture.read_done() && v->retired.empty()) ? 1 : 0;
     out->count = v->count;
     out->step = v->step;
     if (texture_kind(v->kind)) {
@@ -1050,7 +965,7 @@ extern "C" int caliper_core_live_view_read_done(CaliperCore* core, const char* n
     View* v = find(core, name);
     if (!v) return 1;
     poll_handles(core, *v);
-    return (v->pending.empty() && v->retired.empty()) ? 1 : 0;
+    return (v->texture.read_done() && v->retired.empty()) ? 1 : 0;
 }
 
 extern "C" int caliper_core_live_view_readback(CaliperCore* core, const char* name, void* buf,

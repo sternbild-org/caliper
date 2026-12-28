@@ -1818,10 +1818,7 @@ void draw_texture_overlay(CaliperCore* core, CaliperLiveViewsState* S, View& v) 
         const ImVec2 m = ImGui::GetIO().MousePos;
         ImGuiIO& io = ImGui::GetIO();
         // A CPU payload's copy, or the MTLBuffer the v1.2 view still imports.
-        const bool live_buf = v.tex_cpu && (v.tex_cpu == v.tex_copy.data() ||
-                                            (tv->slot && tv->slot.get() == v.tex_buf) ||
-                                            (tv->alloc && tv->alloc_buf == v.tex_buf));
-        const uint8_t* cpu = live_buf ? v.tex_cpu : nullptr;
+        const uint8_t* cpu = v.texture.pixels(*tv);
         tv->drawn_by_live = ev;
         if (aw < 1.0f || ah < 1.0f || tv->w <= 0 || tv->h <= 0) { ImGui::End(); return; }
         const double W = tv->w, H = tv->h;
@@ -1998,12 +1995,12 @@ void draw_texture_overlay(CaliperCore* core, CaliperLiveViewsState* S, View& v) 
         if (in) {
             const int row = (int)r, col = (int)c;
             const size_t i = (size_t)row * (size_t)tv->w + (size_t)col;
-            if (!live_buf) {
+            if (!cpu) {
                 ImGui::SetTooltip("(%d, %d)\nvalue unavailable (payload not CPU-visible)", row, col);
             } else if (v.kind == CALIPER_LIVE_KIND_HEATMAP) {
-                ImGui::SetTooltip("(%d, %d)\nvalue %.6g", row, col, (double)((const float*)v.tex_cpu)[i]);
+                ImGui::SetTooltip("(%d, %d)\nvalue %.6g", row, col, (double)((const float*)cpu)[i]);
             } else {
-                const uint8_t* q = v.tex_cpu + i * 4;
+                const uint8_t* q = cpu + i * 4;
                 ImGui::SetTooltip("(%d, %d)\nrgba %u %u %u %u", row, col, q[0], q[1], q[2], q[3]);
             }
         }

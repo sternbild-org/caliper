@@ -21,6 +21,7 @@
 #include "runtime/live/live_auto_range.h"
 #include "runtime/live/live_points_box.h"
 #include "runtime/live/live_panel_gesture.h"
+#include "runtime/live/live_texture_payload.h"
 #include "runtime/scene/camera_defaults.h"   // the 3-D views' default camera
 #include "runtime/scene/scene.h"             // kPalette
 
@@ -154,14 +155,8 @@ struct View {
     // HEATMAP / IMAGE: the v1.2 view of the same name is ours (created or
     // adopted by an apply), and the +1 completion handles of its device
     // updates that have not retired yet (polled, never waited on).
-    bool               owns_v12 = false;
-    std::vector<void*> pending;
+    TexturePayload texture;
     AutoRange          range;
-    void*              tex_buf = nullptr;     // last native buffer
-    const uint8_t*     tex_cpu = nullptr;     // its CPU view at data_offset (hover)
-    // CPU payloads: a copy of the last one's bytes (the caller may free its own
-    // on return), so hover shows values for them too; tex_cpu points here.
-    std::vector<uint8_t> tex_copy;
 
     // POINTS.
     std::shared_ptr<PointsHolder> points;     // its scene and the layer it draws through

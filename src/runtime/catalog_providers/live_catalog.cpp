@@ -182,7 +182,7 @@ LiveCatalog::ViewFrame frame_shape_of(CaliperCore* core, const caliper_live_view
             // caller takes the run's step at arrival.
             if (info.step != INT64_MIN) f.step = info.step;
             f.has_payload = true;
-            f.data = v.tex_cpu;
+            f.data = v.texture.source();
             f.payload_bytes = static_cast<std::uint64_t>(h * w) * 4u;
             if (v.kind == CALIPER_LIVE_KIND_IMAGE) {
                 f.dtype = DType::u8;
