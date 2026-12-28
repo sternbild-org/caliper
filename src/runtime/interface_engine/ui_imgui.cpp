@@ -14,6 +14,7 @@
 #include "runtime/interface_engine/ui_imgui_sliders.h"
 #include "runtime/interface_engine/ui_input.h"
 #include "runtime/interface_engine/ui_live.h"
+#include "runtime/interface_engine/ui_piece_context_scope.h"
 #include "runtime/interface_engine/ui_point_source.h"
 #include "runtime/interface_engine/ui_render_owner.h"
 #include "runtime/interface_engine/ui_replay.h"
@@ -5534,14 +5535,8 @@ void UiPanelHost::Impl::discard_browser_work() {
     browser->stopped = false;
 }
 
-void UiPieceContextScope::select(const UiPanelHost& host) const {
-    host.impl_->context->select();
-}
-
-void UiPieceContextScope::restore() const {
-    ImGui::SetCurrentContext(imgui);
-    ImPlot::SetCurrentContext(implot);
-    ImPlot3D::SetCurrentContext(implot3d);
+void UiPanelHost::select_piece_context() const {
+    impl_->context->select();
 }
 
 UiPanelHost::UiPanelHost(Mode mode) : impl_(std::make_unique<Impl>()) {

@@ -310,6 +310,7 @@ public:
 
 private:
     bool control_press(const std::string& panel_id);
+    void select_piece_context() const;
     friend class UiPieceContextScope;
     friend class UiLivePanel;
     struct Impl;

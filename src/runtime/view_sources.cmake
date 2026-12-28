@@ -116,6 +116,7 @@ set(CALIPER_PANEL_SOURCES
     ${_engine}/ui_imgui.cpp
     ${_engine}/ui_imgui_look.cpp
     ${_engine}/ui_imgui_pointer.cpp
+    ${_engine}/ui_piece_context_scope.cpp
     ${_engine}/ui_source_image_rgba.cpp
     ${_engine}/ui_imgui_controls.cpp
     ${_engine}/ui_imgui_images.cpp
