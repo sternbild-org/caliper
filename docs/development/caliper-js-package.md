@@ -40,6 +40,8 @@ Use `node tools/package/check-js.mjs --browser` to include the browser check.
 The test in `tests/install/js-package.mjs` uses the Chromium headless shell from the [browser tests](testing.md#views-suite).
 It loads the installed module into a page and checks both element registrations.
 Then `tests/install/js-scene.spec.ts` serves only the temporary project.
+The checker resolves symbolic links in the project path before it makes the module URL relative to the server root.
 Chromium uses SwiftShader to draw a scene from the installed package without `wasm-base`.
 The test supplies a mesh through the replay frame interface and checks the WebAssembly counters after the draw.
+The test reports failed requests, page errors, console errors and the scene notice from startup through the draw.
 The `views` job in `.github/workflows/web.yml` runs this command after the workspace tests.

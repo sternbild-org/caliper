@@ -1,6 +1,6 @@
 // Check the archive in an empty project. Only the compiler and browser come from the workspace.
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -33,11 +33,13 @@ try {
   console.log('TypeScript checked the installed declarations.');
   const url = execFileSync(process.execPath, ['consumer.mts'], { cwd: project, encoding: 'utf8' });
   const entry = fileURLToPath(url.trim());
-  console.log('Node imported', relative(project, entry));
+  // Node resolves symlinks in the entry. Resolve them in the server root too,
+  // or a symlink in the temporary path puts host directories in the import map.
+  const path = relative(realpathSync(project), entry).replaceAll('\\', '/');
+  console.log('Node imported', path);
   if (process.argv.includes('--browser')) {
     await checkBrowser(entry);
     // The import map points the static page at the same installed file that Node resolved.
-    const path = relative(project, entry).replaceAll('\\', '/');
     writeFileSync(join(project, 'index.html'), `<script type="importmap">
       {"imports":{"@caliper/view":"./${path}"}}
     </script><body></body>`);

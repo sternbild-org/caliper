@@ -22,13 +22,8 @@ test('The installed element draws a scene without an asset base', async ({ page 
 
   // The checker starts Playwright in the empty consumer project. Only that folder is served.
   const server = await serve(process.cwd());
-  try {
+  const drawScene = async () => {
     await page.goto(server.origin + '/index.html');
-    const outcome = Promise.race([
-      page.waitForEvent('pageerror').then(error => error.message),
-      page.getByText(/A scene needs WebGPU/).waitFor().then(() => 'scene notice'),
-      page.locator('[data-ready]').waitFor().then(() => 'ready'),
-    ]);
     await page.addScriptTag({ type: 'module', content: `
       import { CaliperView, ReplaySource } from '@caliper/view';
       class Scene extends ReplaySource {
@@ -50,7 +45,7 @@ test('The installed element draws a scene without an asset base', async ({ page 
       view.addEventListener('caliper-wasm-ready', () => view.dataset.ready = 'yes');
       document.body.append(view);
     ` });
-    await expect(outcome).resolves.toBe('ready');
+    await page.locator('[data-ready]').waitFor();
     await drawn(page);
     await expect(page.locator('.wasm canvas')).toBeVisible();
     const scene = await state(page, mesh.view);
@@ -59,6 +54,19 @@ test('The installed element draws a scene without an asset base', async ({ page 
       wasmStats: { updates: 1, applyErrors: 0, gfxErrors: '' },
     });
     console.log('SwiftShader drew', mesh.view, 'with', scene.updates, 'mesh update.');
+  };
+  try {
+    // A failed module import can report only an HTTP error. Keep all failure
+    // signals active through the draw, even after the element reports ready.
+    const error = await Promise.race([
+      page.waitForEvent('pageerror'),
+      page.waitForEvent('response', r => !r.ok()).then(r => new Error(`HTTP ${r.status()} for ${r.url()}`)),
+      page.waitForEvent('requestfailed').then(r => new Error(`${r.failure()?.errorText} for ${r.url()}`)),
+      page.waitForEvent('console', m => m.type() === 'error').then(m => new Error(m.text())),
+      page.getByText(/A scene needs WebGPU/).or(page.locator('.msg.error')).innerText().then(text => new Error(text)),
+      drawScene(),
+    ]);
+    if (error) throw error;
   } finally {
     server.close();
   }
