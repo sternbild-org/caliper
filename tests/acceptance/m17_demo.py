@@ -44,7 +44,7 @@ import urllib.request
 from pathlib import Path
 from platforms.desktop import AppLog, NoGpu, check_gpu
 
-from approval import command_answer, job_answer, wait_for_approval
+from approval import command_answer, initial_events, job_answer, wait_for_approval
 from mnist_history import HISTORY_STEPS, check_ui_data, kept_source
 
 sys.path.append(str(Path(__file__).resolve().parents[1] / "support"))
@@ -275,8 +275,7 @@ class App(AppWaits):
         env = self.http("POST", path, args or {})
         if (name == "events.wait" and args and "cursor" in args
                 and env.get("error", {}).get("code") == "events.other_session"):
-            initial = {key: value for key, value in args.items() if key not in ("cursor", "session")}
-            env = self.http("POST", path, initial)
+            env = self.http("POST", path, initial_events(args))
         env = job_answer(lambda query: self.command("events.wait", query), env)
         self.last_answer = name, env
         if ok and not env.get("ok"):

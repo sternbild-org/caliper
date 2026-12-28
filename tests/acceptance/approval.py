@@ -3,6 +3,14 @@
 import json
 
 
+def initial_events(args):
+    """Read the new session before a job or approval wait can block."""
+    initial = {key: value for key, value in args.items() if key not in ("cursor", "session")}
+    if initial.pop("follow", False):
+        initial["snapshot"] = True
+    return initial
+
+
 def job_end(read, job):
     """Start with a snapshot because the worker can finish before the first read."""
     args = {"snapshot": True, "job": job}
@@ -37,8 +45,11 @@ def wait_for_approval(read, approval):
         page = read({"snapshot": True, "kinds": ["approval"]})
         if any(card["approval"] == approval for card in page["events"]):
             while True:
-                page = read({"cursor": page["cursor"], "session": page["session"],
+                session = page["session"]
+                page = read({"cursor": page["cursor"], "session": session,
                              "kinds": ["approval"], "follow": True})
+                if page["session"] != session and not any(card["approval"] == approval for card in page["events"]):
+                    return
                 if page["lost"] or any(event["approval"] == approval and event["state"] != "requested"
                                        for event in page["events"]):
                     break
@@ -55,8 +66,7 @@ def command_answer(request, reply: dict, tool: str, arguments: dict) -> dict:
         if "cursor" in args and result.get("isError"):
             error = json.loads(result["content"][0]["text"])["error"]
             if error["code"] == "events.other_session":
-                args = {key: value for key, value in args.items() if key not in ("cursor", "session")}
-                return tool_result("events_wait", args)
+                return tool_result("events_wait", initial_events(args))
         return result
 
     def read(name, args):

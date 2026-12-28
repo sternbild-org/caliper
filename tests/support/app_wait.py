@@ -61,6 +61,7 @@ class AppWaits:
         self.run = None           # the id of the run that each wait needs, until the driver stops it
         self.cursor = 0
         self.event_session = None
+        self.session_start = 0
         self.events: list[dict] = []
         self.gaps: dict[str, int] = {}   # event kind -> the length of `events` at its newest gap
 
@@ -78,6 +79,8 @@ class AppWaits:
         if batch["session"] != self.event_session:
             # A read after a workspace switch starts at the beginning of its ring.
             before = {}
+            self.session_start = len(self.events)
+            self.gaps.clear()
         self.cursor, self.event_session = batch["cursor"], batch["session"]
         if batch.get("lost"):
             # This count covers every kind, thus one more read for each kind tells which one has the gap.
@@ -142,7 +145,7 @@ class AppWaits:
         kind, seen = match["kind"], {}
 
         def find():
-            fresh = [event for event in self.events[since:] if event.get("kind") == kind]
+            fresh = [event for event in self.events[max(since, self.session_start):] if event.get("kind") == kind]
             seen[f"{kind} events"] = fresh[-8:]
             for event in fresh:
                 if all(event.get(key) == value for key, value in match.items()):

@@ -188,22 +188,22 @@ public:
     json answer(json reply) {
         while (reply.contains("error") && reply["error"].contains("approval")) {
             const auto id = reply.at("error").at("approval");
-            bool decided = false;
-            while (!decided) {
-                auto page = call("events_wait", approval_query_);
-                if (page.contains("error")) {
-                    const auto& error = page.at("error");
-                    if (!error.contains("code") || error.at("code") != caliper_codes::kEventsOtherSession)
-                        return page;
-                    approval_query_.erase("cursor");
-                    approval_query_.erase("session");
-                    page = call("events_wait", approval_query_);
-                    if (page.contains("error")) return page;
+            const json snapshot{{"kinds", {"approval"}}, {"snapshot", true}};
+            auto query = snapshot;
+            for (;;) {
+                auto page = call("events_wait", query);
+                if (query.contains("cursor") && page.contains("error") &&
+                    page.at("error").value("code", "") == caliper_codes::kEventsOtherSession) {
+                    query = snapshot;
+                    continue;
                 }
-                approval_query_["cursor"] = page.at("cursor");
-                approval_query_["session"] = page.at("session");
+                if (page.contains("error")) return page;
+                bool pending = !query.contains("snapshot");
                 for (const auto& event : page.at("events"))
-                    if (event.at("approval") == id && event.at("state") != "requested") decided = true;
+                    if (event.at("approval") == id) pending = event.at("state") == "requested";
+                if (!pending) break;
+                query = {{"cursor", page.at("cursor")}, {"session", page.at("session")},
+                         {"kinds", {"approval"}}, {"follow", true}};
             }
             const auto result = call("approval_result", {{"approval", id}});
             if (result.contains("error")) return result;
@@ -242,7 +242,6 @@ private:
         return json::object();
     }
 
-    json approval_query_{{"kinds", {"approval"}}, {"follow", true}};
     std::unique_ptr<acp::Process> proc_;
     std::string buf_;
     int id_ = 0;
