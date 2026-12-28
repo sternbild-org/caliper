@@ -9,6 +9,7 @@
 #include <doctest/doctest.h>
 
 #include <array>
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
@@ -16,6 +17,41 @@
 #include <string>
 #include <utility>
 #include <vector>
+
+namespace {
+
+struct Heatmap {
+    std::vector<int64_t> shape;
+    std::vector<float> values;
+    std::vector<double> stats;
+};
+
+// The heatmap that a subscriber receives of `tensor` when it requests the data view of `options`.
+Heatmap show_and_read(Run& sess, caliper_test::TestViewer& viewer, uint32_t id, const caliper::TensorView& tensor,
+                      const std::string& view, const caliper::ShowOptions& options) {
+    REQUIRE(sess.show(tensor, view, options));  // makes the view
+    wire::Subscribe sub;
+    sub.sub = id;
+    sub.view = view;
+    sub.request_id = id;
+    std::string error;
+    REQUIRE(Json::parse(options.data_view_json.data(), options.data_view_json.size(), &sub.data_view, &error));
+    REQUIRE(viewer.send(sub));
+    wire::ViewReply reply;
+    REQUIRE(viewer.wait_for<wire::ViewReply>(&reply, [&](const wire::ViewReply& r) { return r.request_id == id; }));
+    REQUIRE_MESSAGE(reply.error.is_null(), reply.error.dump());
+    REQUIRE(sess.show(tensor, view, options));
+    wire::Snapshot snapshot;
+    std::shared_ptr<const caliper_net::Bytes> raw;
+    REQUIRE(viewer.wait_for<wire::Snapshot>(
+        &snapshot, [&](const wire::Snapshot& s) { return s.sub == id && s.view == view; }, &raw));
+    REQUIRE(snapshot.data.is(CALIPER_NET_DTYPE_F32, 2));
+    Heatmap out{snapshot.data.shape, std::vector<float>(snapshot.data.size / sizeof(float)), snapshot.stats};
+    std::memcpy(out.values.data(), snapshot.data.data, snapshot.data.size);
+    return out;
+}
+
+}  // namespace
 
 TEST_CASE("multi-source offer and VIEW_REQUEST switch sources, indices, and mosaic tiles") {
     Run sess;
@@ -416,6 +452,60 @@ TEST_CASE("show() reconciles stale subscriber data_view on rank/shape change wit
     REQUIRE(viewer.wait_for<wire::Snapshot>(
         &sn3, [&](const wire::Snapshot& s) { return s.view == "conv1.act" && s.seq > seq2; }, &raw3));
     CHECK(sn3.data.shape == std::vector<int64_t>{3, 5});
+
+    viewer.close();
+    sess.close();
+}
+
+TEST_CASE("a NaN value makes the result of its reduction and of its pooled cell NaN") {
+    Run sess;
+    caliper::ServeOptions serve_opts;
+    serve_opts.port = 0;
+    serve_opts.script = "nan_test";
+    sess.serve(serve_opts);
+
+    const float nan = std::nanf("");
+    // The operation, its result over 2, 3 and 4, and its results over 3, 5 and 7 and over 7 and 9.
+    struct Operation {
+        std::string name;
+        float reduced;
+        std::vector<float> pooled;
+    };
+    const std::vector<Operation> operations = {
+        {CALIPER_NET_REDUCE_MEAN, 3.0f, {5.0f, 8.0f}}, {CALIPER_NET_REDUCE_SUM, 9.0f, {}},
+        {CALIPER_NET_REDUCE_MAX, 4.0f, {7.0f, 9.0f}},  {CALIPER_NET_REDUCE_MIN, 2.0f, {3.0f, 7.0f}},
+        {CALIPER_NET_REDUCE_NORM, std::sqrt(29.0f), {}},
+    };
+    const std::vector<float> samples = {nan, 2.0f, 1.0f, 3.0f, 3.0f, 4.0f};
+    const std::vector<float> line = {nan, 3.0f, 5.0f, 7.0f, 9.0f};
+
+    caliper_test::TestViewer viewer;
+    REQUIRE(viewer.connect(sess.stream_url()));
+    uint32_t sub = 0;
+    for (const Operation& op : operations) {
+        CAPTURE(op.name);
+        caliper::ShowOptions reduce;
+        reduce.rate_hz = 0.0;
+        reduce.dims = {"row", "sample", "col"};
+        reduce.data_view_json = R"({"index":{},"reduce":{"sample":")" + op.name + R"("}})";
+        const Heatmap reduced = show_and_read(sess, viewer, ++sub, caliper::TensorView::from_vector(samples, {1, 3, 2}),
+                                              "reduce " + op.name, reduce);
+        REQUIRE(reduced.shape == std::vector<int64_t>{1, 2});
+        CHECK(std::isnan(reduced.values[0]));
+        CHECK(reduced.values[1] == doctest::Approx(op.reduced));
+
+        if (op.pooled.empty()) continue;  // a pooled cell has no sum and no norm
+        caliper::ShowOptions pool;
+        pool.rate_hz = 0.0;
+        pool.dims = {"row", "col"};
+        pool.data_view_json = R"({"budget":{"max_extent":3,"pool":")" + op.name + R"("}})";
+        const Heatmap pooled = show_and_read(sess, viewer, ++sub, caliper::TensorView::from_vector(line, {1, 5}),
+                                             "pool " + op.name, pool);
+        REQUIRE(pooled.shape == std::vector<int64_t>{1, 3});
+        CHECK(std::isnan(pooled.values[0]));
+        CHECK(pooled.values[1] == op.pooled[0]);
+        CHECK(pooled.values[2] == op.pooled[1]);
+    }
 
     viewer.close();
     sess.close();

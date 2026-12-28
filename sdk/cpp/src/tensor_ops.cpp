@@ -265,8 +265,58 @@ PreparedSnapshot make_image_rgba_from_chw(const TensorView& cpu, bool raw) {
     return s;
 }
 
+enum class ReduceOp { Mean, Sum, Max, Min, Norm };
+
+// The operation of a valid `reduce` or `pool` name. The pool names are three of the reduce names.
+ReduceOp reduce_op(const std::string& name) {
+    if (name == CALIPER_NET_REDUCE_SUM) return ReduceOp::Sum;
+    if (name == CALIPER_NET_REDUCE_MAX) return ReduceOp::Max;
+    if (name == CALIPER_NET_REDUCE_MIN) return ReduceOp::Min;
+    if (name == CALIPER_NET_REDUCE_NORM) return ReduceOp::Norm;
+    return ReduceOp::Mean;
+}
+
+// The result over the values of a reduced dim or of a pooled cell. A NaN value makes each result NaN,
+// as in Caliper Py (_reduce and _pool_axis of _dataview.py).
+class Reduction {
+public:
+    explicit Reduction(ReduceOp op) : op_(op) {}
+
+    void add(float v) {
+        const bool first = count_++ == 0;
+        switch (op_) {
+            case ReduceOp::Max:
+                if (first || v > extreme_ || std::isnan(v)) extreme_ = v;
+                break;
+            case ReduceOp::Min:
+                if (first || v < extreme_ || std::isnan(v)) extreme_ = v;
+                break;
+            case ReduceOp::Norm: sum_ += static_cast<double>(v) * static_cast<double>(v); break;
+            case ReduceOp::Mean:
+            case ReduceOp::Sum: sum_ += static_cast<double>(v); break;
+        }
+    }
+
+    float result() const {
+        switch (op_) {
+            case ReduceOp::Max:
+            case ReduceOp::Min: return extreme_;
+            case ReduceOp::Sum: return static_cast<float>(sum_);
+            case ReduceOp::Norm: return static_cast<float>(std::sqrt(sum_));
+            case ReduceOp::Mean: break;
+        }
+        return static_cast<float>(sum_ / static_cast<double>(count_));
+    }
+
+private:
+    ReduceOp op_;
+    double sum_ = 0.0;
+    float extreme_ = std::numeric_limits<float>::quiet_NaN();
+    int64_t count_ = 0;
+};
+
 std::vector<float> pool_2d_f32(const std::vector<float>& in, int64_t in_h, int64_t in_w, int64_t out_h,
-                               int64_t out_w, const std::string& op) {
+                               int64_t out_w, ReduceOp op) {
     if (in_h == out_h && in_w == out_w) return in;
     std::vector<float> out(static_cast<size_t>(out_h * out_w), 0.0f);
     for (int64_t oy = 0; oy < out_h; ++oy) {
@@ -275,30 +325,10 @@ std::vector<float> pool_2d_f32(const std::vector<float>& in, int64_t in_h, int64
         for (int64_t ox = 0; ox < out_w; ++ox) {
             const int64_t x0 = (ox * in_w) / out_w;
             const int64_t x1 = std::min(in_w, ((ox + 1) * in_w + out_w - 1) / out_w);
-            double acc = 0.0;
-            float best = (op == "max") ? -std::numeric_limits<float>::infinity()
-                                       : std::numeric_limits<float>::infinity();
-            int64_t cnt = 0;
-            for (int64_t y = y0; y < y1; ++y) {
-                for (int64_t x = x0; x < x1; ++x) {
-                    const float v = in[static_cast<size_t>(y * in_w + x)];
-                    if (std::isnan(v)) continue;
-                    if (op == "max") {
-                        if (v > best) best = v;
-                    } else if (op == "min") {
-                        if (v < best) best = v;
-                    } else {
-                        acc += static_cast<double>(v);
-                    }
-                    ++cnt;
-                }
-            }
-            float res = std::numeric_limits<float>::quiet_NaN();
-            if (cnt > 0) {
-                if (op == "max" || op == "min") res = best;
-                else res = static_cast<float>(acc / static_cast<double>(cnt));
-            }
-            out[static_cast<size_t>(oy * out_w + ox)] = res;
+            Reduction cell(op);
+            for (int64_t y = y0; y < y1; ++y)
+                for (int64_t x = x0; x < x1; ++x) cell.add(in[static_cast<size_t>(y * in_w + x)]);
+            out[static_cast<size_t>(oy * out_w + ox)] = cell.result();
         }
     }
     return out;
@@ -538,7 +568,7 @@ void slice_and_reduce_f32(const TensorView& cpu, const std::vector<std::string>&
         for (const auto& dn : dim_names) {
             const Json* opv = red->find(dn);
             if (!opv || !opv->is_string()) continue;
-            const std::string& op = opv->as_string();
+            const ReduceOp op = reduce_op(opv->as_string());
             auto it = std::find(cur_names.begin(), cur_names.end(), dn);
             if (it == cur_names.end()) continue;
             const size_t axis = static_cast<size_t>(it - cur_names.begin());
@@ -549,32 +579,10 @@ void slice_and_reduce_f32(const TensorView& cpu, const std::vector<std::string>&
             std::vector<float> next(static_cast<size_t>(outer * inner));
             for (int64_t o = 0; o < outer; ++o) {
                 for (int64_t in_i = 0; in_i < inner; ++in_i) {
-                    double acc = 0.0;
-                    float best = (op == CALIPER_NET_REDUCE_MAX) ? -std::numeric_limits<float>::infinity()
-                                                                : std::numeric_limits<float>::infinity();
-                    int64_t cnt = 0;
-                    for (int64_t a = 0; a < axis_len; ++a) {
-                        const float v = cur[static_cast<size_t>((o * axis_len + a) * inner + in_i)];
-                        if (std::isnan(v)) continue;
-                        if (op == CALIPER_NET_REDUCE_MAX) {
-                            if (v > best) best = v;
-                        } else if (op == CALIPER_NET_REDUCE_MIN) {
-                            if (v < best) best = v;
-                        } else if (op == CALIPER_NET_REDUCE_NORM) {
-                            acc += static_cast<double>(v) * static_cast<double>(v);
-                        } else {
-                            acc += static_cast<double>(v);
-                        }
-                        ++cnt;
-                    }
-                    float r = std::numeric_limits<float>::quiet_NaN();
-                    if (cnt > 0) {
-                        if (op == CALIPER_NET_REDUCE_MAX || op == CALIPER_NET_REDUCE_MIN) r = best;
-                        else if (op == CALIPER_NET_REDUCE_SUM) r = static_cast<float>(acc);
-                        else if (op == CALIPER_NET_REDUCE_NORM) r = static_cast<float>(std::sqrt(acc));
-                        else r = static_cast<float>(acc / static_cast<double>(cnt));
-                    }
-                    next[static_cast<size_t>(o * inner + in_i)] = r;
+                    Reduction along(op);
+                    for (int64_t a = 0; a < axis_len; ++a)
+                        along.add(cur[static_cast<size_t>((o * axis_len + a) * inner + in_i)]);
+                    next[static_cast<size_t>(o * inner + in_i)] = along.result();
                 }
             }
             cur = std::move(next);
@@ -1550,10 +1558,9 @@ PreparedSnapshot apply_data_view(const TensorView& cpu, const SourceDesc& src, i
     std::vector<std::string> cur_names;
     slice_and_reduce_f32(cpu, src.dims, src.sizes, st, 0, idx, red, &cur, &cur_shape, &cur_names);
 
-    const std::string pool_op =
-        (budget && budget->find("pool") && budget->find("pool")->is_string())
-            ? budget->find("pool")->as_string()
-            : std::string(CALIPER_NET_POOL_MEAN);
+    const ReduceOp pool_op = (budget && budget->find("pool") && budget->find("pool")->is_string())
+                                 ? reduce_op(budget->find("pool")->as_string())
+                                 : ReduceOp::Mean;
 
     // Step 3: tile or plain 2D + adaptive pool to budget.
     if (!tile_dim.empty()) {
