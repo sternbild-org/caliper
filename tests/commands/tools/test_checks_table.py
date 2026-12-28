@@ -5,7 +5,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from tools.ci import checks_table, workflow_jobs
+from tools.ci import check_reach, checks_table, workflow_jobs
 
 
 class StagesTests(unittest.TestCase):
@@ -24,6 +24,19 @@ class StagesTests(unittest.TestCase):
 
 
 class SystemTableTests(unittest.TestCase):
+    def test_only_direct_commands_select_presets_and_ctest_labels(self):
+        step = """sh -c '
+cmake --preset nested
+ctest -L nested
+'
+# cmake --preset comment
+cmake --preset direct
+ctest -L 'two words'
+"""
+        self.assertEqual(list(check_reach.cmake_commands(step)), [
+            ["cmake", "--preset", "direct"], ["ctest", "-L", "two words"],
+        ])
+
     def test_recorded_job_name_preserves_the_runner_condition_of_a_preset(self):
         job = "Build / compile"
         spec = {"runs-on": "${{ matrix.os }}", "strategy": {"matrix": {"os": ["macos-15", "ubuntu-latest"]}}}

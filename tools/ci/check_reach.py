@@ -43,11 +43,19 @@ def workflows(root=Path("."), sources=None):
 
 
 def cmake_commands(step):
-    """Read direct CMake invocations from YAML. A here document can contain another script."""
-    if "<<" in step:
+    """Read direct CMake invocations from YAML, outside quoted scripts and here documents."""
+    candidates = {i: line for i, line in enumerate(step.splitlines(), 1)
+                  if re.match(r"^(cmake|ctest|cpack)(?:\s|$)", line)}
+    if not candidates:
         return
-    for line in step.splitlines():
-        if re.match(r"^(cmake|ctest|cpack)(?:\s|$)", line):
+    # Split on unquoted newlines first. The lexer then points at the next line.
+    commands = shlex.shlex(step + "\n", posix=True)
+    commands.whitespace = "\n"
+    commands.whitespace_split = True
+    for command in commands:
+        if "<<" in command:
+            return
+        if "\n" not in command and (line := candidates.get(commands.lineno - 1)):
             yield shlex.split(line, comments=True)
 
 
