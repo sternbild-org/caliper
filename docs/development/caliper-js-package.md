@@ -7,8 +7,9 @@ Node can import the module without a DOM. Use a browser to create the elements.
 ## Build Outputs
 
 Run `npm ci` at the repository root. Then run `npm run build -w sdk/js`.
+This command runs `sdk/js/build.mjs`. You can also run `node sdk/js/build.mjs` from the repository root.
 The [app build](setup-and-build.md#caliper-js-bundles) writes four bundles to `build/js/dist/`.
-The same command creates the `dist/` folder of the package under `sdk/js/`.
+The script also writes the package module and its declarations to the `dist/` folder under `sdk/js/`.
 The package uses ES2022 to match the app bundle.
 
 The archive contains `package.json`, `dist/index.js` and the TypeScript declarations for the entry point and its dependencies.
