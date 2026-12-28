@@ -860,6 +860,10 @@ App work that never ends keeps the step open. The log then names that work.
 
 Separate steps with `;`. Wait for a published state, such as `page blueprint`, `pane focus rows` or `state paused`.
 Use `catalog <id>` to wait for a live source in the session catalog.
+An agent, a run or another process can supply the target of a step. The drivers wait for that target without a time or frame limit.
+They log each reason for the wait once per step. A missing or invalid required word stops the script before the wait.
+The blueprint driver still accepts `patience event` in older scripts. This step has no effect.
+The `chat` steps require the Builder. Without it, the driver reports that the app has no side chat.
 Each driver reads the state from the last complete draw because a command can end before the next input pass.
 Keep pointer steps such as `click`, `menu`, `drag` and `select` in interface tests of input.
 A pointer step can depend on layout because the Jobs tray can move a target between draws.
@@ -872,7 +876,9 @@ A test that starts the app reads the end of a step from the output of the app. B
 
 Wait for the line, and then read the file. The pipe keeps each line from the start of the app. A file watch can start after the write, and then the test waits without an end.
 
-In the live driver, `click`, `set` and `toggle` act only on an enabled control of the run bar. If the control stays disabled, the step stops the script. The error then gives the reason that the bar shows in the tooltip of the control. To check an expected refusal, use `disabled <control>`, for example `disabled pause`. This step waits until the bar draws the control as disabled. It writes the reason to the log, and the script goes on.
+In the live driver, `click`, `set` and `toggle` wait for an enabled control on the run bar. For example, Pause needs a checkpoint. If the source refuses control, the script stops with the reason from the tooltip. The draw that takes the last input decides the result because the control can change after the pointer moves.
+
+Use `disabled <control>` to check an expected refusal. For example, `disabled pause` checks Pause after the bar receives the controls. If the control is disabled, the driver logs the reason and continues. If the control is enabled or absent, the script stops with an error.
 
 Several test-only environment variables control scripted UI input, approval decisions, Python checks, and frame logging. The user page [Folders and Environment](../reference/folders-and-environment.md) omits these hooks:
 
