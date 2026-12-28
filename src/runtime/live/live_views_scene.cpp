@@ -107,7 +107,7 @@ bool scene_open(CaliperCore* core, const std::string& name, const caliper_net::w
                 return false;
             }
         auto nv = std::make_unique<View>(name, kKindScene);
-        nv->path = caliper_gfx::route_name(caliper_gfx::Route::CopiedFromHost);
+        nv->set_scene_path();
         auto h = std::make_shared<SceneHolder>();
         caliper_gfx::Backend* gfx = nullptr;
         const caliper_gfx::ProgramDesc* programs = nullptr;
@@ -138,13 +138,6 @@ bool scene_open(CaliperCore* core, const std::string& name, const caliper_net::w
     return true;
 }
 
-void scene_remember(CaliperCore* core, const View& v) {
-    const SceneView* sv = scene_view(v);
-    if (!core || !sv || !core->live_views) return;
-    const SceneView::Settings s = sv->settings();
-    core->live_views->scene_settings[v.name] = SceneSettings{s.up_chosen, uint8_t(s.up), s.scale_bar};
-}
-
 bool scene_apply(CaliperCore* core, const std::string& name, const caliper_net::wire::SceneUpdate& u,
                  std::string* why) {
     View* v = core ? find_scene(core, name) : nullptr;
@@ -159,7 +152,7 @@ bool scene_apply(CaliperCore* core, const std::string& name, const caliper_net::
     const uint64_t copied = sv->counts().bytes_total - before;
     if (copied) caliper_stats::note_copy(core, name, copied);   // the host bytes uploaded into its buffers
     v->count_update(u.seq);
-    v->count = int64_t(sv->counts().items);
+    v->set_item_count(int64_t(sv->counts().items));
     return ok;
 }
 
@@ -173,8 +166,8 @@ bool scene_apply(CaliperCore* core, const std::string& name, const caliper_net::
     SceneView* sv = scene_view(*v);
     if (!sv) return true;
     const bool ok = sv->apply(c, why);
-    v->seq = c.seq;
-    v->count = int64_t(sv->counts().items);
+    v->set_sequence(c.seq);
+    v->set_item_count(int64_t(sv->counts().items));
     return ok;
 }
 
@@ -191,7 +184,7 @@ template <class M> bool apply_other(CaliperCore* core, const std::string& name, 
     SceneView* sv = scene_view(*v);
     if (!sv) return true;
     const bool ok = sv->apply(m, why);
-    v->seq = m.seq;
+    v->set_sequence(m.seq);
     return ok;
 }
 

@@ -441,7 +441,7 @@ void draw_header(CaliperCore* core, CaliperLiveViewsState* S, View& v, unsigned 
         for (const T& t : all) {
             if (!(tools & t.bit)) continue;
             if (tool_button(L, t.id.c_str(), t.text.c_str(), t.pressed, ImVec2(x, std::floor(cy - th * 0.5f)), th)) {
-                if (t.bit == kToolPause) S->paused = !S->paused;
+                if (t.bit == kToolPause) caliper_core_live_set_paused(core, !S->paused);
                 else if (t.bit == kToolUp) scene->switch_up(t.axis);   // the camera only: the producer is not told
                 else if (t.bit == kToolDisplay) ImGui::OpenPopup(kSceneDisplayMenu);
                 else if (t.bit == kToolLog) {
@@ -618,7 +618,7 @@ void draw_points(CaliperCore* core, CaliperLiveViewsState* S, View& v) {
         want_w = (int)sc->width();
         want_h = (int)sc->height();
     } else {
-        ++v.creates;   // a new render target this frame
+        v.count_target();   // a new render target this frame
         v.dirty = true;
         v.hover_dirty = true;
     }
@@ -762,8 +762,7 @@ void draw_points(CaliperCore* core, CaliperLiveViewsState* S, View& v) {
         caliper_gfx::Serial serial = 0;
         std::string why;
         const bool ok = sc->render((uint32_t)v.tex_w, (uint32_t)v.tex_h, core->scale, ground, &serial, &why);
-        v.draw_cpu_ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
-        ++v.redraws;
+        v.count_redraw(std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count());
         if (ok && serial) {
             v.buffers.drawn(serial);
             if (v.have_sel_draw && v.content_sel) v.sel_draw.last_draw = serial;
@@ -1030,7 +1029,7 @@ void draw_scene(CaliperCore* core, CaliperLiveViewsState* S, View& v) {
         caliper_stats::note_copy(core, v.name, copied);
     v.tex_w = (int)sc->width();
     v.tex_h = (int)sc->height();
-    v.creates = sc->target_creates();
+    v.set_target_count(sc->target_creates());
     ImDrawList* dl = ImGui::GetWindowDrawList();
     draw_scene_image(*sc, *dl, p0, ImVec2(p0.x + avail.x, p0.y + avail.y));
     std::string bar_text;   // where the bar is, for the UI driver's `where` and the module's geometry

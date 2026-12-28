@@ -6,7 +6,7 @@
 #include "compute/device/device_adapter.h"
 #include "runtime/embed/render_stats.h"
 #include "runtime/live/live_views_scene.h"
-#include "runtime/live/live_views_state.h"
+#include "runtime/live/live_panel_store.h"
 #include "runtime/scene/scene.h"
 #include "runtime/tensor_bridge/tensor_bridge.h"
 
@@ -18,22 +18,6 @@
 #include <utility>
 
 namespace caliper_live_views {
-
-namespace {
-
-// The path label of a points payload from the route its import took: "points-imported" in place,
-// "points-cpu-staged" for a copy of host memory, as the old view named them.
-const char* points_path(caliper_gfx::Route r) {
-    switch (r) {
-        case caliper_gfx::Route::InPlace: return "points-imported";
-        case caliper_gfx::Route::CopiedFromHost: return "points-cpu-staged";
-        case caliper_gfx::Route::CopiedOnGpu: return "points-gpu-copied";
-        case caliper_gfx::Route::Refused: break;
-    }
-    return "points-refused";
-}
-
-}  // namespace
 
 PointsHolder::~PointsHolder() {
     scene.reset();   // its targets and resources go back to the layer before the layer goes
@@ -207,10 +191,7 @@ bool PointBuffers::apply(CaliperCore* core, View& v, const CaliperLiveSnapshot& 
     if (first) v.fit_pending = true;
     v.dirty = true;
     v.hover_dirty = true;
-    v.count = (int64_t)n;
-    // The label and the flag come from the route the layer took, never from the tensor's device.
-    v.imported = p.pos->route == caliper_gfx::Route::InPlace;
-    v.path = points_path(p.pos->route);
+    v.record_points(n, p.pos->route);
     v.content_dirty = true;
 
     poll_handles(core, v);   // a superseded payload that was never drawn retires now

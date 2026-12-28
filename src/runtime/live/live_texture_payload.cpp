@@ -6,7 +6,7 @@
 #include "caliper/live_views.h"
 #include "compute/device/device_adapter.h"
 #include "runtime/embed/embed_core.h"
-#include "runtime/live/live_views_state.h"
+#include "runtime/live/live_panel_store.h"
 #include "runtime/renderer/host_renderer.h"
 
 #include <cstddef>
@@ -55,9 +55,7 @@ bool TexturePayload::apply(CaliperCore* core, View& v, const CaliperLiveSnapshot
     }
     owns_v12 = true;
     const TensorView* tv = find_v12(core, v.name);
-    v.imported = tv && tv->imported;
-    v.path = tv ? tv->path : "";
-    v.count = 0;
+    v.record_texture(tv);
     // Hover values: a copy of a CPU payload (the caller may free its bytes on
     // return), or the CPU view of a native buffer (NULL for private storage),
     // read only while the v1.2 view still imports this very buffer.

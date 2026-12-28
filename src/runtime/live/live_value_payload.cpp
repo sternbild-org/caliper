@@ -5,7 +5,7 @@
 
 #include "caliper/live_views.h"
 #include "compute/device/device_adapter.h"
-#include "runtime/live/live_views_state.h"   // kind_name
+#include "runtime/live/live_panel_store.h"   // kind_name
 
 #include <algorithm>
 #include <cmath>

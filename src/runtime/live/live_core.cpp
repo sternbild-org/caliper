@@ -40,7 +40,7 @@
 #include "compute/live/live_source.h"
 #include "runtime/live/slot_view.h"
 #include "runtime/live/live_views_scene.h"   // scene views (kind 6) and their messages
-#include "runtime/live/live_views_state.h"   // the event sink and the payload maps of a stream's views
+#include "runtime/live/live_panel_store.h"   // the event sink and the payload maps of a stream's views
 
 #include <imgui.h>
 #include "runtime/ui/sternbild_theme.h"
@@ -338,19 +338,14 @@ bool show_slot(CaliperCore* core, const std::string& name, const Snapshot& s,
     ++image->creates;
     ++image->updates;
     live->texture.adopt_slot(frame.get(), static_cast<const uint8_t*>(frame->payload));
-    live->imported = true;
-    live->path = image->path;
-    live->range.set_slot(low, high);
-    live->step = s.step;
-    live->stamp_ns = s.stamp_ns;
-    live->count_update(s.seq);
+    live->record_slot(*image, s, low, high);
     caliper_stats::begin_update(core, name);
     return true;
 }
 
 // The one place that decides how a snapshot is drawn. *adopted is false when the view accepted the
 // snapshot and still shows the one before it. That occurs while the display is paused, because the
-// typed path then counts and drops a snapshot (caliper_core_live_apply in live_views.cpp).
+// typed path then counts and drops a snapshot (caliper_core_live_apply in live_panel_store.cpp).
 bool apply_snapshot(CaliperCore* core, View& v, const Snapshot& s, bool* adopted) {
     if (s.kind == CALIPER_LIVE_KIND_AUDIO) {
         *adopted = !caliper_core_live_paused(core);
