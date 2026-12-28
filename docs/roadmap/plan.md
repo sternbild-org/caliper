@@ -96,7 +96,7 @@ Each module gets one test target, and the shared test executable `caliper_tests`
 
         The split of a file starts when no branch that waits changes that file. Thus the inputs with no such branch start now. The Luau text of `ui_host_modules.cpp`, `ui_defs.h` and `ui_audio_defs.h` went first, as the worked example of Source File Structure. It is in `.luau` files now, and `test_ui_host_modules.cpp` runs the strict check of a piece on each file. The input `ui_vector.cpp` was the first one with an owner change, and its pull request brought the thread role helper. The read of an input can start before its split, because a read and its rows change no product file.
 
-        On 28 December 2026 the list has 51 inputs. Twelve inputs are done, 23 have a component table, 11 wait for a read and five stay whole. The component tables hold 232 rows.
+        On 28 December 2026 the list has 51 inputs. Twelve inputs are done, 23 have a component table, 11 wait for a read and five stay whole. The component tables hold 234 rows.
 
         Source File Structure names only tools that exist on `main`. These changes bring the other tools, and each change adds its tool to that page:
 
@@ -202,17 +202,17 @@ Field Row, Sliders and Range, Area Layout and Table use Flow Layout, directly or
 | Piece Body | `ui_piece_body` | Window loan, vertex spans, span start and byte count | Piece | Owner First |
 | Text Layout Report | `ui_text_layout` | Text rectangles and clip regions for one draw | Piece | Owner First |
 | ImGui Key Marks | `ui_imgui_key_marks` | Last mark pick, key-space loan and mask transaction | Piece | Owner First |
-| Image Widgets | `ui_imgui_images` | None. The row ends two copies of the image button. | Piece | Move |
+| Image Widgets | `ui_imgui_images` (done) | None. The row ends two copies of the image button. | Piece | Move |
 | ImGui Backend | `ui_imgui.h`, `ui_imgui_internal.h`, `ui_imgui.cpp`, `test_ui_imgui.cpp` | Backend bindings, disabled style stack, widget records and frame byte accounting | Piece | Owner First |
 | Piece Frame | `ui_piece_frame` | Private frame input, source loans, backend lifetime and recovery state | Frame | Owner First |
 | Panel Publication | `ui_panel_publication` | Shown and candidate frames, their inputs and effects, staged scans and frame count | Frame | Owner First |
 | Panel Host | `ui_panel_host` | Piece identity and status, provider loan, input router, VM, contexts and browser continuation | Frame | Center |
 
-The split follows Platform Conditions. Flow Layout takes the wrap rule and the row count in item preparation. Sliders and Range replaces the direct write to the slider edit store with an operation of that store. Plot manages the plot history through the hook for the destination context and the separate map of the native worker.
+The split follows Platform Conditions. Flow Layout decides when text wraps and tracks whether a row has an item. The sliders call `UiSliderEdits::draw_track` to store edits. Plot reads and writes separate histories for the destination context and the native worker.
 
-ImGui Key Marks owns the last mark pick. Plot and Open Draw Surface use its operations to record a pick. The Image Widgets row covers both this input and `ui_imgui_widgets.cpp`. It follows Image Texture Pool, ImGui Pointer Input and ImGui Key Marks. Open Draw Surface follows Image Widgets and keeps `canvas_image_ex` because that function writes the mark pick directly. Plot and Scene Viewport follow Open Draw Surface.
+This input shares Image Widgets with ImGui Widgets. RGBA images and source images use the same button. The backend opens the draw surface for Plot and Scene Viewport.
 
-ImGui Backend remains the center of the class. Its step is Owner First because Area Layout changes the panel bounds and the frame clears or takes the widget records. The backend keeps the records and the byte count for each draw.
+ImGui Backend remains the center of the class. It records the last mark pick for plots, canvas marks and canvas images. The split gives ImGui Key Marks ownership of that pick. The backend sets and restores the panel bounds that Area Layout returns. Its step is Owner First because the backend adds widget records to a list that the frame clears or takes. The backend counts the bytes for each draw.
 
 Piece Frame uses the backend and gives its result to Panel Publication. For a linked frame, `Placement::commit` now writes the frame count through a pointer. Panel Publication takes this write after promotion and before the page applies the result. Panel Host moves last. Its public declarations go to `ui_panel_host.h`, and `UiSceneProvider` stays in `ui_imgui.h`.
 
