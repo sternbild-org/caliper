@@ -3,7 +3,6 @@
 import csv
 import json
 import re
-import shlex
 from collections import defaultdict
 from itertools import product
 from pathlib import Path
@@ -60,18 +59,25 @@ def named_ctests(command):
             yield from (match[1] or match[2]).split("|")
 
 
-def direct_arguments(step):
-    """Accept one direct invocation. A shell script can contain examples and nested commands."""
-    command = workflow_jobs.command(step).strip()
-    if not command.startswith(("python ", "python3 ", '"$CALIPER_PYTHON" ', "node ", "npx playwright test ",
-                               "sternbild-docs ", "mkdocs ")):
-        return []
-    if "\n" in command:
-        return []
-    args = shlex.split(command, comments=True)
-    if any(re.search(r"[;&|<>`]|\$\(", arg) for arg in args):
-        return []
-    return args
+def direct_checks(command, directory, named):
+    """Keep literal file selections even when a workflow step groups several invocations."""
+    invocation = r'(?:python3?|"\$CALIPER_PYTHON"|"[^"]*/bin/python3?"|node|npx playwright test|sternbild-docs|mkdocs)\s'
+    for args in check_reach.direct_commands(command, invocation):
+        if any(re.search(r"[;&|<>`]|\$\(", arg) for arg in args):
+            continue
+        if driver := check_reach.driver_path(args, directory):
+            yield driver
+        elif args[:3] == ["npx", "playwright", "test"] or args[1:3] in (["-m", "unittest"], ["-m", "pytest"]):
+            suffix = ".spec.ts" if args[0] == "npx" else ".py"
+            for arg in args[3:]:
+                if arg.endswith(suffix) and not arg.startswith("-") and re.fullmatch(r"[\w./-]+", arg):
+                    yield (directory / arg).as_posix()
+        elif not named and args[0] in ("mkdocs", "sternbild-docs"):
+            yield " ".join(args)
+        elif not named and len(args) > 1 and "record" not in args:
+            flags = [arg for arg in args if arg.startswith("--check")]
+            if Path(args[1]).name.startswith(("check_", "smoke_")) or flags:
+                yield " ".join([args[1], *flags])
 
 
 def step_checks(step):
@@ -99,18 +105,8 @@ def run_checks(step):
     for args in check_reach.direct_commands(command, r"git\s+ls-files\s"):
         if patterns := check_reach.unit_pathspecs(args):
             yield from check_reach.tracked(*patterns)
-    # Several suites can select the same file with different projects or tags.
-    args = direct_arguments(step)
-    directory = Path(step.get("working-directory", "."))
-    driver = check_reach.driver_path(args, directory)
-    if driver:
-        yield driver
-    elif args[:3] == ["npx", "playwright", "test"] or args[1:3] in (["-m", "unittest"], ["-m", "pytest"]):
-        suffix = ".spec.ts" if args[0] == "npx" else ".py"
-        for arg in args[3:]:
-            if arg.endswith(suffix) and not arg.startswith("-"):
-                yield (directory / arg).as_posix()
     name = step.get("name")
+    yield from direct_checks(command, Path(step.get("working-directory", ".")), name)
     if name:
         # Leave setup, cache transfer and result summaries out of the check list.
         if re.match(r"^(Install|Make|Warn|Fetch|Restore|Save|Require|Configure|Stage|Upload|Publish|Create|"
@@ -120,15 +116,6 @@ def run_checks(step):
             return
         if not re.search(r"\b(summary|reports|metrics|Dependencies|Directories|Fixtures and Module|Runner Python|Build)$", name):
             yield name
-        return
-    if driver or not args:
-        return
-    if args[0] in ("mkdocs", "sternbild-docs"):
-        yield " ".join(args)
-    elif len(args) > 1 and "record" not in args:
-        flags = [arg for arg in args if arg.startswith("--check")]
-        if Path(args[1]).name.startswith(("check_", "smoke_")) or flags:
-            yield " ".join([args[1], *flags])
 
 
 def browser_check(name):

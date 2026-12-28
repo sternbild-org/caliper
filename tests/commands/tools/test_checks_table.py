@@ -26,6 +26,30 @@ class StagesTests(unittest.TestCase):
 
 
 class SystemTableTests(unittest.TestCase):
+    def test_grouped_commands_select_only_direct_test_files(self):
+        steps = [
+            {"working-directory": "web/wasm/test", "run": """
+npm ci
+node check.mjs --out frame.png
+# node comment.mjs
+node multi.mjs --destroy 1
+"""},
+            {"run": """
+python tests/commands/hub/e2e.py --build release
+sh -c '
+python tests/nested.py
+'
+"$RUNNER_TEMP/env/bin/python" -m pytest -q tests/test_capability.py
+python - <<'PY'
+python tests/example.py
+PY
+"""},
+        ]
+        self.assertEqual([name for step in steps for name in checks_table.step_checks(step)], [
+            "web/wasm/test/check.mjs", "web/wasm/test/multi.mjs",
+            "tests/commands/hub/e2e.py", "tests/test_capability.py",
+        ])
+
     def test_unittest_pipeline_uses_the_declared_git_pathspecs(self):
         step = {"run": r"""
 set -o pipefail
