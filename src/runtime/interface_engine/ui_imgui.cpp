@@ -4481,21 +4481,33 @@ void draw_ui_held_mark(ImVec2 rect_min, ImVec2 rect_max, std::int64_t shown_step
     dl->PopClipRect();
 }
 
-void mark_ui_other_step(UiPanelDrawOutput& out, const UiFrameInput& input, const caliper::SourceGate& gate,
-                        std::optional<std::int64_t> drawn_step, const ImRect& content, const ImRect& clip,
-                        const UiLookColors& look, ImDrawList* dl) {
-    if (!out.shown_step) return;
+std::optional<caliper::LoadStage> ui_other_step_stage(std::optional<std::int64_t> shown_step,
+                                                      const UiFrameInput& input, const caliper::SourceGate& gate,
+                                                      std::optional<std::int64_t> drawn_step) {
+    if (!shown_step) return std::nullopt;
     if (!input.page_cursor) {
         const auto step = ui_cursor_step(input);
         // A frame that was drawn for this cursor can have older data, when its sources have no newer step.
-        if (!step || step == out.shown_step ||
-            (step == drawn_step && gate.complete() && gate.step == out.shown_step)) return;
+        if (!step || step == shown_step ||
+            (step == drawn_step && gate.complete() && gate.step == shown_step)) return std::nullopt;
     }
-    out.held_mark = out.marked_other_step = true;
     // Complete sources of an earlier snapshot still wait for the snapshot of the cursor.
-    out.held_stage = input.page_cursor && gate.complete()
+    return input.page_cursor && gate.complete()
         ? caliper::LoadStage{caliper::LoadStageId::sources, "Receiving sources"}
         : caliper::source_load_stage(gate);
+}
+
+void UiPanelDrawOutput::mark_other_step(caliper::LoadStage stage) {
+    held_mark = marked_other_step = true;
+    held_stage = std::move(stage);
+}
+
+void mark_ui_other_step(UiPanelDrawOutput& out, const UiFrameInput& input, const caliper::SourceGate& gate,
+                        std::optional<std::int64_t> drawn_step, const ImRect& content, const ImRect& clip,
+                        const UiLookColors& look, ImDrawList* dl) {
+    auto stage = ui_other_step_stage(out.shown_step, input, gate, drawn_step);
+    if (!stage) return;
+    out.mark_other_step(std::move(*stage));
     if (input.held_mark_in_chrome) return;
     dl->PushClipRect(clip.Min, clip.Max, false);
     draw_ui_held_mark(content.Min, content.Max, *out.shown_step, out.held_stage, look, dl);

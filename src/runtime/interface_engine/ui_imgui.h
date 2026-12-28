@@ -106,6 +106,7 @@ struct UiAreaLinkRegion {
 };
 
 struct UiPanelDrawOutput {
+    void mark_other_step(caliper::LoadStage stage);
     caliper::SourceGate source_gate;
     bool loading = false;
     bool empty_state = false;
