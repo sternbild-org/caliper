@@ -88,15 +88,7 @@ jobs:
       - name: Check Platform Conditions
         run: python -m tools.boundaries.check platform
       - name: Check Test Design
-        # The docs extra pins Ruff. Only the linter is needed for the scans.
         run: |
-          python - <<'PY'
-          import subprocess, sys, tomllib
-          with open("pyproject.toml", "rb") as project:
-              docs = tomllib.load(project)["project"]["optional-dependencies"]["docs"]
-          ruff, = (dep for dep in docs if dep.startswith("ruff=="))
-          subprocess.check_call([sys.executable, "-m", "pip", "install", ruff])
-          PY
           python -m tools.boundaries.check_test_design --base "${BASE:?}"
       - name: Check Boundary Fixtures
         run: python -m unittest tests/commands/tools/test_boundaries.py tests/commands/tools/test_check_test_design.py
