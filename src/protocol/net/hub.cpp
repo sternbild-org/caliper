@@ -210,6 +210,7 @@ wire::Welcome Hub::Impl::hub_welcome(bool client_has_controls, bool client_has_f
                       CALIPER_NET_CAP_SCENE_PIECES,    // 3.2 draft: bundled per entity part
                       CALIPER_NET_CAP_FINISHED_RUNS,
                       CALIPER_NET_CAP_SESSION_CONTROL,
+                      CALIPER_NET_CAP_SESSION_CAPABILITIES,
                       CALIPER_NET_CAP_TIMELINES};
     if (client_has_full_occlusion) w.capabilities.push_back(CALIPER_NET_CAP_EVAL_FULL_OCCLUDE);
     if (opt.allow_audio) w.capabilities.push_back(CALIPER_NET_CAP_AUDIO);

@@ -38,7 +38,9 @@ add_library(caliper_builder_pane STATIC
     ${_pane_dir}/builder_fields.cpp
     ${_pane_dir}/builder_gesture.cpp
     ${_pane_dir}/builder_items.cpp
+    ${_pane_dir}/builder_inputs.cpp
     ${_pane_dir}/builder_selection.cpp
+    ${_pane_dir}/builder_piece_list.cpp
     ${_pane_dir}/builder_piece_dialog.cpp
     ${_pane_dir}/builder_piece_dialog_draw.cpp
     ${_pane_dir}/builder_save.cpp
@@ -51,6 +53,7 @@ add_library(caliper_builder_pane STATIC
     ${_pane_dir}/builder_graph_live.cpp
     ${_pane_dir}/builder_canvas_input.cpp
     ${_pane_dir}/builder_graph_view.cpp
+    ${_pane_dir}/builder_page_bar.cpp
     ${_pane_dir}/builder_palette.cpp
     ${_pane_dir}/builder_inspector.cpp
     ${_pane_dir}/builder_text_strip.cpp
@@ -107,8 +110,10 @@ if(BUILD_TESTS AND TARGET doctest::doctest)
         ${_pane_dir}/tests/test_builder_fields.cpp
         ${_pane_dir}/tests/test_builder_gesture.cpp
         ${_pane_dir}/tests/test_builder_items.cpp
+        ${_pane_dir}/tests/test_builder_inputs.cpp
         ${_pane_dir}/tests/test_builder_selection.cpp
         ${_pane_dir}/tests/test_builder_pane_pieces.cpp
+        ${_pane_dir}/tests/test_builder_piece_list.cpp
         ${_pane_dir}/tests/test_builder_piece_dialog.cpp
         ${_pane_dir}/tests/test_builder_piece_dialog_draw.cpp
         ${_pane_dir}/tests/test_builder_save.cpp
@@ -122,11 +127,13 @@ if(BUILD_TESTS AND TARGET doctest::doctest)
         ${_pane_dir}/tests/test_builder_graph_live.cpp
         ${_pane_dir}/tests/test_builder_canvas_input.cpp
         ${_pane_dir}/tests/test_builder_graph_view.cpp
+        ${_pane_dir}/tests/test_builder_page_bar.cpp
         ${_pane_dir}/tests/test_builder_palette.cpp
         ${_pane_dir}/tests/test_builder_inspector.cpp
         ${_pane_dir}/tests/test_builder_text_strip.cpp
         ${_pane_dir}/tests/test_builder_pane_draw.cpp
         ${_pane_dir}/tests/test_builder_pane.cpp
+        ${_pane_dir}/tests/test_builder_pane_update.cpp
         ${_pane_dir}/tests/test_builder_pane_layout.cpp
         ${_pane_dir}/tests/test_builder_text.cpp
         ${_pane_dir}/tests/test_builder_shot.cpp)
@@ -143,7 +150,9 @@ if(BUILD_TESTS AND TARGET doctest::doctest)
             ${CMAKE_SOURCE_DIR}/src/runtime/loading/workspace_loading.cpp
             ${CMAKE_SOURCE_DIR}/src/app/pages/workspace_tabs.cpp
             ${_pane_dir}/instrument_actions.cpp
+            ${_pane_dir}/save_prompt.cpp
             ${_pane_dir}/save_prompt_view.cpp
+            ${_pane_dir}/tests/test_save_prompt.cpp
             ${_pane_dir}/tests/test_save_prompt_view.cpp
             ${CMAKE_SOURCE_DIR}/src/app/pages/instrument_page.cpp)
         target_link_libraries(caliper_builder_pane_tests PRIVATE caliper_blueprint_page_layout caliper_api_session)
@@ -193,10 +202,12 @@ if(BUILD_TESTS AND TARGET doctest::doctest)
     add_executable(caliper_node_editor_tests
         ${_pane_dir}/tests/test_main.cpp
         ${_pane_dir}/tests/test_node_editor.cpp
+        ${_pane_dir}/tests/test_builder_labels.cpp
         ${_pane_dir}/tests/test_node_editor_live.cpp)
     target_link_libraries(caliper_node_editor_tests PRIVATE caliper_builder_pane caliper_imnodes caliper_test_support
         caliper_builder_duckdb)
-    target_include_directories(caliper_node_editor_tests PRIVATE ${THIRD_PARTY_DIR}/stb)
+    target_include_directories(caliper_node_editor_tests PRIVATE ${THIRD_PARTY_DIR}/stb
+        ${CMAKE_SOURCE_DIR}/tests)
     target_compile_definitions(caliper_node_editor_tests PRIVATE
         CALIPER_BLUEPRINT_FIXTURES="${CMAKE_SOURCE_DIR}/src/core/blueprint/tests/fixtures"
         CALIPER_MNIST_DIR="${CMAKE_SOURCE_DIR}/examples/mnist"

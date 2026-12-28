@@ -974,7 +974,7 @@ void LandingScreen::draw_command_bar(int running_jobs) {
     const char* script_label = long_name ? "Live session" : script;
     const float session_w = has_live_ && !compact
                                 ? mark_w + 2.0f * metric::pad + ImGui::CalcTextSize(script_label).x +
-                                      (live_.ended ? metric::pad + ImGui::CalcTextSize("Session ended").x : 0.0f)
+                                      (live_.ended ? metric::pad + ImGui::CalcTextSize(live_.end_text()).x : 0.0f)
                                 : 0.0f;
     const int jobs = compact ? 0 : running_jobs;  // The compact bar has no space for the job count.
     char job_label[48] = {};
@@ -1094,7 +1094,7 @@ void LandingScreen::draw_command_bar(int running_jobs) {
             if (live_.ended) {
                 ImGui::SameLine(0.0f, metric::pad);
                 ImGui::AlignTextToFramePadding();
-                ImGui::TextUnformatted("Session ended");
+                ImGui::TextUnformatted(live_.end_text());
             }
             ImGui::SameLine(0.0f, metric::pad);
         }
@@ -1499,7 +1499,7 @@ void LandingScreen::draw_run_preview(const Context& ctx) {
     RunPreview fallback;
     if (!ctx.run_preview) {
         if (live_.script != live_.session) fallback.script = live_.script;
-        fallback.state = live_.ended ? "ended" : "attached";
+        fallback.state = live_.lost ? "lost" : live_.ended ? "ended" : "attached";
     }
     const RunPreview& run = ctx.run_preview ? *ctx.run_preview : fallback;
     const bool active = run.state == "starting" || run.state == "running" || run.state == "pausing" ||
@@ -1819,14 +1819,13 @@ void LandingScreen::draw_demos(const Context& ctx) {
 }
 
 // Sessions (Attach Session): the live sessions of training scripts on this
-// machine, read from their session files (<app data>/live/<pid>.json), and
+// machine, read from their session files (<app data>/live), and
 // the streams of caliper.serve() from their stream files (<app data>/streams/
 // <pid>.json, state "stream", attached by their stream URL), relisted once a
 // second, as a dense table like Instruments: script, pid, start
 // time, state and the views it shows. The live core's listing rules apply: a
-// killed script's row is reclaimed (its file and shared memory go) at the next
-// listing, and a closing or already-viewed one stays, marked, and cannot be
-// attached. ↑↓ move, Enter or a double click attaches; under the table the
+// killed script's row goes at the next listing, and an already-viewed one stays,
+// marked, and cannot be attached. ↑↓ move, Enter or a double click attaches; under the table the
 // Attach plate (disabled with the reason beside it when the row cannot
 // attach) and the stream link field.
 bool LandingScreen::attached(const caliper_live::SessionEntry& e) const {
@@ -1982,9 +1981,6 @@ void LandingScreen::draw_sessions(const Context& ctx) {
             switch (caliper_live::session_state(*cur)) {
                 case caliper_live::SessionState::Viewed:
                     reason = "another viewer is attached (one per session)";
-                    break;
-                case caliper_live::SessionState::Closing:
-                    reason = "the script is closing its session";
                     break;
                 case caliper_live::SessionState::Incompatible:
                     reason = "written by another Caliper version";

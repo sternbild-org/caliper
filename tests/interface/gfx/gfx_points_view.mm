@@ -677,7 +677,7 @@ void gestures(Core& core, const char* name, Result* out) {
     // Hover, then a click.
     mouse(CALIPER_EVENT_MOUSE_MOVE, px, py, 0);
     core.frames(3);
-    out->hover = v->hover_item;
+    out->hover = v->panel_events.hover_item();
     mouse(CALIPER_EVENT_MOUSE_BUTTON, px, py, 1);
     core.frames(1);
     mouse(CALIPER_EVENT_MOUSE_BUTTON, px, py, 0);
