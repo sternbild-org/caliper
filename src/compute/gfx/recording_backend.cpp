@@ -89,12 +89,14 @@ void RecordingBackend::on_write_buffer(uint32_t slot, uint64_t offset, const voi
     ops_.push_back({OpKind::WriteBuffer, HandleKind::Buffer, slot, size, 0, Route::InPlace});
 }
 
-bool RecordingBackend::on_write_texture(uint32_t slot, const void* data, uint32_t row_pitch, bool, std::string*) {
+bool RecordingBackend::on_write_texture(uint32_t slot, uint32_t x, uint32_t y, uint32_t w, uint32_t h,
+                                        const void* data, uint32_t row_pitch, bool, std::string*) {
     Tex& t = textures_[slot];
-    const size_t row = size_t(t.w) * t.bpp;
-    for (uint32_t y = 0; y < t.h; ++y)
-        std::memcpy(t.px.data() + y * row, static_cast<const uint8_t*>(data) + size_t(y) * row_pitch, row);
-    ops_.push_back({OpKind::WriteTexture, HandleKind::Texture, slot, row * t.h, 0, Route::InPlace});
+    const size_t row = size_t(w) * t.bpp;
+    for (uint32_t i = 0; i < h; ++i)
+        std::memcpy(t.px.data() + (size_t(y + i) * t.w + x) * t.bpp,
+                    static_cast<const uint8_t*>(data) + size_t(i) * row_pitch, row);
+    ops_.push_back({OpKind::WriteTexture, HandleKind::Texture, slot, row * h, 0, Route::InPlace});
     return true;
 }
 

@@ -8,6 +8,7 @@
 
 #include "compute/wgsl/include/caliper/wgsl.h"
 
+#include <algorithm>
 #include <cstdint>
 #include <cstring>
 #include <iostream>
@@ -195,6 +196,40 @@ void check_upload_retry(gfx::Backend& backend, gfx::VulkanDevice& device) {
     backend.release(texture);
 }
 
+// A write of one region keeps the other texels, also while the first write is still in the queue. After
+// a refused write, the texture takes only a write of the whole.
+void check_region_write(gfx::Backend& backend, gfx::VulkanDevice& device) {
+    auto texture = backend.create_texture({kWidth, kHeight, gfx::Format::RGBA8Unorm,
+                                           gfx::kSampled | gfx::kCopyDstTex | gfx::kCopySrcTex});
+    require(bool(texture), backend.last_error());
+    constexpr uint32_t kPitch = kWidth * 4;
+    std::vector<uint8_t> want(kPitch * kHeight, 7), page(want.size());
+    for (size_t i = 0; i < page.size(); ++i) page[i] = uint8_t(i + 100);
+    const uint8_t* corner = page.data() + kPitch + 4;
+    require(backend.write_texture(texture, want.data(), kPitch), backend.last_error());
+    require(backend.write_texture(texture, 1, 1, 2, 1, corner, kPitch), backend.last_error());
+    std::copy_n(corner, 8, want.begin() + kPitch + 4);
+    const auto pixels = [&] {
+        const auto read = backend.read_texture(texture, 0, 0, kWidth, kHeight);
+        require(bool(read) && backend.wait(backend.last_use(read)), backend.last_error());
+        std::vector<uint8_t> bytes;
+        require(backend.take_readback(read, &bytes), "Region readback was unavailable");
+        return bytes;
+    };
+    require(pixels() == want, "A region write changed other texels");
+    const auto submit = device.vk.vkQueueSubmit;
+    device.vk.vkQueueSubmit = [](VkQueue, uint32_t, const VkSubmitInfo*, VkFence) {
+        return VK_ERROR_OUT_OF_HOST_MEMORY;
+    };
+    const bool accepted = backend.write_texture(texture, 1, 1, 2, 1, corner, kPitch);
+    device.vk.vkQueueSubmit = submit;
+    require(!accepted, "Failed region submission looked successful");
+    require(!backend.write_texture(texture, 1, 1, 2, 1, corner, kPitch), "A region hid the lost write");
+    require(backend.write_texture(texture, page.data(), kPitch), backend.last_error());
+    require(pixels() == page, "The write of the whole texture lost its data");
+    backend.release(texture);
+}
+
 #if defined(CALIPER_HAVE_DRAW)
 void check_region(gfx::Backend& backend) {
     // The region pass calls the piece's position function. Here it reads the point after
@@ -269,6 +304,8 @@ void run() {
     check_render(*backend);
     check_upload_retry(*backend, *device);
     std::cout << "Vulkan texture write reported a failed submission and wrote on retry\n";
+    check_region_write(*backend, *device);
+    std::cout << "Vulkan texture write of one region kept the other texels\n";
 #if defined(CALIPER_HAVE_DRAW)
     check_region(*backend);
     std::cout << "Vulkan region selection read zero outside the point buffer\n";

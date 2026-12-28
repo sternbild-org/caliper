@@ -617,11 +617,11 @@ protected:
         buffer_writes_[slot] = cb;
     }
 
-    bool on_write_texture(uint32_t slot, const void* data, uint32_t row_pitch, bool in_use, std::string*) override {
+    bool on_write_texture(uint32_t slot, uint32_t x, uint32_t y, uint32_t w, uint32_t h, const void* data,
+                          uint32_t row_pitch, bool in_use, std::string*) override {
         const MTex& t = textures_[slot];
-        const NSUInteger w = t.texture.width, h = t.texture.height;
         if (t.shared && !in_use && !queued_write_pending(texture_writes_, slot)) {
-            [t.texture replaceRegion:MTLRegionMake2D(0, 0, w, h) mipmapLevel:0 withBytes:data bytesPerRow:row_pitch];
+            [t.texture replaceRegion:MTLRegionMake2D(x, y, w, h) mipmapLevel:0 withBytes:data bytesPerRow:row_pitch];
             return true;
         }
         // The caller gives (h - 1) row pitches and one row: no more is read from its memory.
@@ -631,9 +631,9 @@ protected:
         std::memcpy(staging.contents, data, tight);
         id<MTLCommandBuffer> cb = [queue_ commandBuffer];
         id<MTLBlitCommandEncoder> blit = [cb blitCommandEncoder];
-        [blit copyFromBuffer:staging sourceOffset:0 sourceBytesPerRow:row_pitch sourceBytesPerImage:row_pitch * h
-                  sourceSize:MTLSizeMake(w, h, 1) toTexture:t.texture destinationSlice:0 destinationLevel:0
-           destinationOrigin:MTLOriginMake(0, 0, 0)];
+        [blit copyFromBuffer:staging sourceOffset:0 sourceBytesPerRow:row_pitch
+            sourceBytesPerImage:(NSUInteger)row_pitch * h sourceSize:MTLSizeMake(w, h, 1) toTexture:t.texture
+               destinationSlice:0 destinationLevel:0 destinationOrigin:MTLOriginMake(x, y, 0)];
         [blit endEncoding];
         [cb commit];
         grow(texture_writes_, slot);
