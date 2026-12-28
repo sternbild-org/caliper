@@ -246,6 +246,8 @@ The headers in `src/runtime/interface_engine/` separate frame data from the draw
 
 `ui_imgui` coordinates the widgets and draw surfaces of a piece. The backend keeps the last mark until the caller reads it.
 
+`ui_imgui_look` supplies the fonts, sizes and colors of a piece from the Caliper App theme.
+
 `ui_imgui_flow` keeps the layout of rows and columns. The draw and the memory estimate use the same text wrap rule.
 
 `ui_imgui_field_row` keeps each open field row and the input state of the last track. Labels and values share one text layout.

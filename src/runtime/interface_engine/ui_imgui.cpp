@@ -9,6 +9,7 @@
 #include "runtime/interface_engine/ui_imgui.h"
 #include "runtime/interface_engine/ui_imgui_controls.h"
 #include "runtime/interface_engine/ui_imgui_images.h"
+#include "runtime/interface_engine/ui_imgui_look.h"
 #include "runtime/interface_engine/ui_imgui_sliders.h"
 #include "runtime/interface_engine/ui_input.h"
 #include "runtime/interface_engine/ui_live.h"
@@ -4551,29 +4552,6 @@ UiThemeTokens ImGuiUiBackend::theme_tokens() const {
 
 std::uint32_t ImGuiUiBackend::theme_series_color(std::size_t index_1based) const {
     return caliper_ui::theme_series_color(index_1based);
-}
-
-UiLookColors sternbild_ui_look() {
-    UiLookColors l;
-    l.ui_font = sternbild::fonts().ui;
-    l.mono_font = sternbild::fonts().mono;
-    l.ui_size = sternbild::font_size::ui;
-    l.small_size = sternbild::font_size::ui_small;
-    l.mono_size = sternbild::font_size::ui_small;
-    l.text_scale = 1.0f;
-    l.ground = sternbild::col::ground;
-    l.deep = sternbild::col::deep;
-    l.plate = sternbild::col::plate;
-    l.plate_hover = sternbild::col::plate_hover;
-    l.rule = sternbild::col::rule;
-    l.rule_faint = sternbild::col::rule_faint;
-    l.text = sternbild::col::parchment;
-    l.secondary = sternbild::col::secondary;
-    l.faint = sternbild::col::faint;
-    l.accent = sternbild::col::bronze;
-    l.line = sternbild::col::parchment;
-    l.flat_point = sternbild::col::flat_point;
-    return l;
 }
 
 void draw_ui_loading_state(ImVec2 rect_min, ImVec2 rect_max,
