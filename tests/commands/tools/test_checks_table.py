@@ -24,6 +24,18 @@ class StagesTests(unittest.TestCase):
 
 
 class SystemTableTests(unittest.TestCase):
+    def test_shared_step_needs_a_matching_matrix_shard(self):
+        step = {"name": "Stress suites", "if": "steps.build.outcome == 'success' && env.SHARD == 'stress'",
+                "run": "./driver"}
+        jobs = []
+        for job, shards in (("first", ["main"]), ("second", ["main", "stress"])):
+            spec = {"runs-on": "macos-15", "strategy": {"matrix": {"shard": shards}},
+                    "env": {"SHARD": "${{ matrix.shard }}"}}
+            jobs.append((Path("ci.yml"), "push", job, spec, [step]))
+        rows = {"Stress suites": {"macOS": set()}}
+        checks_table.selections(jobs, rows)
+        self.assertEqual(rows["Stress suites"]["macOS"], {"second"})
+
     def test_named_suite_steps_include_builds_that_also_run_tests(self):
         names = ["Run CTest Lane", "Run CTest in parallel", "Build the web package for its tests"]
         steps = [{"name": name, "run": "./driver"} for name in [*names, "Build the library"]]

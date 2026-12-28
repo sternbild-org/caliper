@@ -5,6 +5,7 @@ import json
 import re
 import shlex
 from collections import defaultdict
+from itertools import product
 from pathlib import Path
 
 from tools.ci import check_reach, workflow_jobs
@@ -14,23 +15,35 @@ from tools.docs.readers import Table, reach
 SYSTEMS = ("macOS", "Linux", "Windows", "browser")
 
 
-def runners(job):
-    """Resolve fixed runners, an axis of a matrix and explicit matrix rows."""
-    runner = job.get("runs-on", "")
+def matrix_rows(job):
+    """Keep each runner and its other matrix values together for step conditions."""
     matrix = job.get("strategy", {}).get("matrix", {})
-    match = re.fullmatch(r"\$\{\{\s*matrix\.(\w+)\s*}}", runner)
-    if match:
-        key = match[1]
-        labels = list(matrix.get(key, []))
-        include = matrix.get("include", [])
-        if isinstance(include, list):
-            labels.extend(entry[key] for entry in include if key in entry)
-    else:
+    axes = {k: v for k, v in matrix.items() if k not in ("include", "exclude")}
+    if axes or not matrix:
+        for items in product(*axes.values()):
+            row = dict(zip(axes, items, strict=True))
+            if not any(excluded.items() <= row.items() for excluded in matrix.get("exclude", [])):
+                yield row
+    # An include list from a previous job has no declared runner values.
+    if isinstance(matrix.get("include"), list):
+        yield from matrix["include"]
+
+
+def runners(job):
+    """Resolve literal matrix references in the runner and the job environment."""
+    reference = re.compile(r"\$\{\{\s*matrix\.(\w+)\s*}}")
+    for row in matrix_rows(job):
+        runner = job.get("runs-on", "")
+        if isinstance(runner, str) and (match := reference.fullmatch(runner)):
+            runner = row.get(match[1], "")
         labels = runner if isinstance(runner, list) else [runner]
-    for label in labels:
+        fields = {f"matrix.{key}": value for key, value in row.items()}
+        for key, value in job.get("env", {}).items():
+            if (match := reference.fullmatch(value)) and match[1] in row:
+                fields[f"env.{key}"] = row[match[1]]
         for prefix, system in (("macos", "macOS"), ("ubuntu", "Linux"), ("linux", "Linux"), ("windows", "Windows")):
-            if label.lower().startswith(prefix):
-                yield label, system
+            if any(label.lower().startswith(prefix) for label in labels):
+                yield system, {**fields, "runner.os": system}
 
 
 def step_checks(step):
@@ -80,12 +93,10 @@ def selections(jobs, rows):
         if spec.get("if") == "false":
             continue
         hosts = list(runners(spec))
-        platforms[job] = {system for _, system in hosts}
+        platforms[job] = {system for system, _ in hosts}
         for step in steps:
             condition = step.get("if", "")
-            systems = {system for label, system in hosts
-                       if workflow_jobs.permits(condition, "runner.os", system)
-                       and workflow_jobs.permits(condition, "matrix.os", label)}
+            systems = {system for system, fields in hosts if workflow_jobs.permits(condition, fields)}
             for name in step_checks(step):
                 browser = browser_check(name) or step.get("working-directory") == "web/wasm/test"
                 for system in systems:

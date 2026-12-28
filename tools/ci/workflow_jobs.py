@@ -50,13 +50,13 @@ def main_push(filters):
     return not {"tags", "tags-ignore"}.intersection(filters)
 
 
-def permits(condition, field, value):
+def permits(condition, fields):
     """Apply literal comparisons in the workflow. Other conditions still depend on the run."""
     if condition == "false":
         return False
-    comparison = rf"""\b{re.escape(field)}\s*([!=]=)\s*['"]([^'"]+)['"]"""
-    return any(all((value == target) == (operator == "==")
-                   for operator, target in re.findall(comparison, clause))
+    comparison = r"""\b([\w.]+)\s*([!=]=)\s*['"]([^'"]+)['"]"""
+    return any(all((fields[field] == target) == (operator == "==")
+                   for field, operator, target in re.findall(comparison, clause) if field in fields)
                for clause in condition.split("||"))
 
 
@@ -70,7 +70,7 @@ def stages(jobs):
         if not isinstance(triggers, dict):
             triggers = dict.fromkeys(triggers)
         condition = job.get("if", "")
-        events = {event for event in triggers if permits(condition, "github.event_name", event)}
+        events = {event for event in triggers if permits(condition, {"github.event_name": event})}
         if "push" in events:
             filters = triggers["push"]
             if isinstance(filters, dict) and "tags" in filters:
@@ -85,6 +85,6 @@ def stages(jobs):
     yield ("Workflow File", "Job", "Pull Request", "Merge Group", "Push to Main", "Manual", "Other", "Job Condition")
     for path, name, events, condition in records:
         if "workflow_call" in events:
-            events.update(event for event in calls.get(path, ()) if permits(condition, "github.event_name", event))
+            events.update(event for event in calls.get(path, ()) if permits(condition, {"github.event_name": event}))
         yield (path.as_posix(), name, *("yes" if event in events else "" for event in columns),
                ", ".join(sorted(events.difference(columns))), " ".join(condition.splitlines()))
