@@ -300,7 +300,9 @@ The check also parses JSON and TOML fragments and output. It accepts separate JS
 
 A recipe accepts only `sh`, `bash`, `bat`, `text` or no language. The check rejects other recipe languages. Keep command output in a separate fence. The check verifies literal repository paths. For `sh` and `bash`, the shell also checks syntax with `-n`. No recipe runs.
 
-For a session group in `registry/commands.toml`, the check compares the verb and its options with the command schema. The registry does not declare top-level Caliper CLI calls. The report counts each recipe with one or more unchecked calls once.
+For a session group in `registry/commands.toml`, the check compares the verb and its options with the command schema. For other Caliper CLI calls, it checks the command, action, operands and options against `registry/cli.toml`. An option can declare a set of values with `enum` or integer bounds with `minimum` and `maximum`. The check uses only these declarations for value constraints.
+
+An unknown command or option fails the check. If a shell variable supplies the command name, the check cannot resolve the call. The report counts each recipe with one or more unchecked calls once.
 
 If you change an included source, check the selected text and the instructions around it. Run its test and correct the page in the same pull request. If no page needs an edit, give the reason in the commit trailer `Docs-Unchanged: <reason>`.
 
