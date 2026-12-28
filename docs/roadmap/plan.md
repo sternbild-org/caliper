@@ -721,6 +721,25 @@ Source Fault Text stays in `test_blueprint_page_layout.cpp` because the two file
 | Attached Intervention Commands | App Session | `test_session_attached_runs.cpp` | Center |
 | Permission State and Actions | App Session | `test_session_permissions.cpp` | Center |
 
+**`sdk/cpp/tests/platform/test_sending_posix.cpp`**
+
+<!-- by hand: Each group follows the subject that its cases prove. -->
+| Case Group | Component | Test File | Step |
+|---|---|---|---|
+| Local Tensor Shapes and Values | Caliper C++ Sender | `test_sending_local_views_posix.cpp` | Center |
+| Local Session Lifetime | Caliper C++ Sender | `test_sending_posix.cpp` | Center |
+| Viewer Attachment | Caliper C++ Sender | `test_sending_posix.cpp` | Center |
+| Source and Tile Selection | Caliper C++ Sender | `test_sending_data_views_posix.cpp` | Center |
+| Publication Through a Hub | Caliper C++ Sender | `test_sending_posix.cpp` | Center |
+| Pause and Data Delivery | Caliper C++ Sender | `test_sending_posix.cpp` | Center |
+| Session Settings | Caliper C++ Sender | `test_sending_posix.cpp` | Center |
+| Scene Updates and Removal | Caliper C++ Sender | `test_sending_scene_posix.cpp` | Center |
+| Parameters and Run Controls | Caliper C++ Sender | `test_sending_posix.cpp` | Center |
+| Selection Callbacks | Caliper C++ Sender | `test_sending_selection_posix.cpp` | Center |
+| Image Layout and Slices | Caliper C++ Sender | `test_sending_data_views_posix.cpp` | Center |
+| Shape Changes | Caliper C++ Sender | `test_sending_data_views_posix.cpp` | Center |
+| Step Reports | Caliper C++ Sender | `test_sending_posix.cpp` | Center |
+
 **`src/app/alive/tests/test_alive.cpp`**
 
 <!-- by hand: Each group follows the subject that its cases prove. -->
