@@ -414,6 +414,7 @@ The table covers the Linux release, CPU and sender configurations. The Build sum
 | `caliper_live_camera_tests` | Native release |
 | `caliper_live_catalog_audio_tests` | Native release |
 | `caliper_live_components_tests` | Native release |
+| `caliper_live_net_values_tests` | Native release |
 | `caliper_live_posix_tests` | Build / sender, DGX Spark |
 | `caliper_live_wire_tests` | Native release |
 | `caliper_loader_noblueprint` | Native release |
