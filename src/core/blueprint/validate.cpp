@@ -1636,7 +1636,7 @@ ValidationReport validate(const LuauChecks& checks, const Blueprint& blueprint, 
     try {
         Validator(checks, blueprint, resolver, report).run();
     } catch (...) {
-        report.diagnostics.push_back({Severity::error, caliper_codes::kBlueprintInternal, "The blueprint library failed unexpectedly.", ""});
+        report.diagnostics.push_back({Severity::error, caliper_codes::kBlueprintInternal, detail::kLibraryFailure, ""});
     }
     return report;
 }
