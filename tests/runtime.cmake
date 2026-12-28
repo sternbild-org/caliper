@@ -61,6 +61,7 @@ caliper_module_tests(tensor_bridge SOURCES src/runtime/tensor_bridge/tests/test_
 caliper_module_tests(live_net_values SOURCES
     ${CALIPER_LIVE_VALUE_SOURCES}
     src/runtime/live/tests/test_live_net_control_decode.cpp
+    src/runtime/live/tests/test_live_net_series_inbox.cpp
     src/runtime/live/tests/test_live_net_snapshot_slots.cpp
     src/runtime/live/scene_piece_form.cpp
     src/runtime/live/tests/test_live_net_scene_inbox.cpp
