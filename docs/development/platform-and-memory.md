@@ -10,6 +10,7 @@ The Metal backend submits tensor updates and frame draws onto one `MTLCommandQue
 
 Set `CALIPER_METAL_STATS` to any value to record frame intervals, command-buffer GPU times, and update counts per path. Metal reads `GPUStartTime` and `GPUEndTime` for texture updates, view draws, and frames. When `CALIPER_METAL_STATS` is unset, Metal omits statistics samples. Other completion handlers can still run. At shutdown, the renderer prints one summary line to stderr beside copy counters.
 
+<!-- output: Metal renderer at shutdown. -->
 ```text
 [metal] stats: 364 frames, ms p50 20.10 p99 21.21 max 348.49; updates compute 2 compute-imported 478;
 gpu ms update p50 0.014 p99 0.114 max 0.270 (480), view draw p50 0.119 p99 0.390 max 0.528 (239),
@@ -118,11 +119,20 @@ Each texture has one timeline semaphore, and the renderer has one for its frames
 3. Run the kernel.
 4. Signal the next value of the texture.
 
-The next frame waits on the GPU for the last value of each image that it draws. For an imported allocation with a stream, the stream signals the value and the Vulkan program waits for it. A released texture keeps its objects until its last value and its last frame are complete.
-
-After the release of a texture, a frame can hold until the queued work of the model ends. The renderer frees the objects of the texture at the start of a later frame, and CUDA then waits for each stream of its context. The model cannot start new work in this time. An instrument that keeps its textures does not meet this wait, and an update never has it.
+The next frame waits on the GPU for the last value of each image that it draws. For an imported allocation with a stream, the stream signals the value and the Vulkan program waits for it. The objects of a released texture stay in use until its last value and its last frame are complete.
 
 If the stream of a texture stops before its signal, the frames that draw this texture do not finish. The Windows path has the same property.
+
+### Memory of Released Textures
+
+CUDA waits for each stream of its context when it frees a shared event, image or buffer, and the model cannot start new work in this time. Thus the renderer does not free the objects of a released texture at once. The next texture of the same width and height takes them, with a new descriptor. An instrument that makes a texture of the same size for each result never waits at a release.
+
+Two rules bound the memory of the unused objects:
+
+- **Highest use:** the textures in use and the unused objects together keep at most the memory that the textures needed at one time. When a texture gets a new image or shared memory and the sum is above this value, the renderer frees the oldest unused objects.
+- **Failed allocation:** when Vulkan or CUDA cannot allocate a shared object, the renderer frees all unused objects and tries once more. The CUDA allocator of PyTorch does the same with its cached blocks.
+
+Under each rule, the release waits for the queued work of the model. An instrument that changes the size of its textures can meet this wait. An update of a texture that already has its two images never does.
 
 ### Linux Device Tests
 
@@ -164,6 +174,7 @@ Verify the test machine before you configure:
 
 Initialize submodules once with `./init-submodules.sh` in Git Bash or `init-submodules.bat` in Command Prompt. Then configure and build with `CALIPER_BUILD_INSTRUMENTS=ON` to compile `examples/hello_world` and `examples/mnist` inside the core build.
 
+<!-- recipe -->
 ```bat
 init-submodules.bat
 cmake --preset release -DCALIPER_BUILD_INSTRUMENTS=ON

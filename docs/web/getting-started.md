@@ -20,12 +20,14 @@ A wheel of Caliper Py installs the compiled TypeScript bundles under `caliper/_w
 
 1. Run this command to verify the required browser assets in your environment:
 
+<!-- recipe -->
 ```sh
 python3 -c "from caliper import _assets; _assets.check_assets(); print(_assets.asset_dir()); print('missing wasm:', _assets.missing_views())"
 ```
 
 2. If `missing_views()` lists absent files and you need WebGPU views, download the CI build:
 
+<!-- recipe -->
 ```sh
 python3 tools/package/fetch_wasm.py
 ```
@@ -34,43 +36,22 @@ Without the WebAssembly files, `<caliper-view>` draws heatmaps, images, point cl
 
 ## Live Stream Startup
 
-Create a script named `web_quickstart.py`. It starts a loopback server with `caliper.serve()` and registers one parameter. At each step, it publishes a heatmap and a loss curve.
+Save the script as `web_quickstart.py`. It starts a loopback server with `caliper.serve()` and registers one parameter. At each step, it publishes a heatmap and a loss curve.
 
 ```python
-import math
-import time
-import numpy as np
-import caliper
-
-server = caliper.serve(port=0)
-print("viewer:", server.url, flush=True)
-print("stream:", server.stream_url, flush=True)
-
-gain = caliper.param("gain", 1.0, min=0.1, max=4.0)
-
-rng = np.random.default_rng(0)
-grid = rng.standard_normal((32, 32)).astype(np.float32)
-
-try:
-    for step in range(200):
-        caliper.step(step)
-        scale = float(gain.value)
-        caliper.show(grid * scale, "weights", cmap="rdbu")
-        loss = math.exp(-step / 40.0) / scale
-        caliper.series(loss, "loss")
-        time.sleep(0.05)
-finally:
-    caliper.close()
+--8<-- "examples/python/web_quickstart.py:script"
 ```
 
-Run the script from your terminal:
+The heatmap needs PyTorch when a viewer requests the grid. Run this command in the folder that contains the script.
 
+<!-- recipe -->
 ```sh
 python3 web_quickstart.py
 ```
 
 The script prints two loopback links:
 
+<!-- output: examples/python/web_quickstart.py. -->
 ```text
 viewer: http://127.0.0.1:<port>/?token=<token>
 stream: ws://127.0.0.1:<port>/v3/stream?token=<token>
@@ -90,6 +71,7 @@ To control the script, select it in **Sessions** of Caliper App. You can also us
 
 On a remote Linux machine with CUDA or NVIDIA GB10, `caliper.serve()` and `caliper serve` still bind to `127.0.0.1`. Open an SSH port tunnel from your workstation to map that remote port onto local loopback. Replace `<port>`, `<user>`, and `<host>` with the printed server port and your remote SSH login:
 
+<!-- recipe -->
 ```sh
 ssh -L <port>:127.0.0.1:<port> <user>@<host>
 ```
@@ -101,19 +83,7 @@ Keep the SSH terminal open and paste the printed `http://127.0.0.1:<port>/?token
 You can place the same live views inside your own HTML page. Save the file below as `custom.html` and replace `<port>` and `<token>` with values from your script output. With the token of the control link, the page also controls the script:
 
 ```html
-<!doctype html>
-<html lang="en">
-<head>
-  <meta charset="utf-8">
-  <title>Custom Caliper Page</title>
-  <script type="module" src="http://127.0.0.1:<port>/caliper-view.js"></script>
-</head>
-<body>
-  <caliper-controls src="ws://127.0.0.1:<port>/v3/stream?token=<token>"></caliper-controls>
-  <caliper-view src="ws://127.0.0.1:<port>/v3/stream?token=<token>" view="weights" height="320"></caliper-view>
-  <caliper-view src="ws://127.0.0.1:<port>/v3/stream?token=<token>" view="loss" height="240"></caliper-view>
-</body>
-</html>
+--8<-- "examples/documentation/browser/custom.html"
 ```
 
 Serve `custom.html` from a local HTTP server on `127.0.0.1`, such as `python3 -m http.server 8000 --bind 127.0.0.1`. Then open `http://127.0.0.1:8000/custom.html`. Do not open `custom.html` over `file://`, because browsers enable WebGPU only on `https://` or loopback `http://`.
