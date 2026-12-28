@@ -26,6 +26,28 @@ class StagesTests(unittest.TestCase):
 
 
 class SystemTableTests(unittest.TestCase):
+    def test_package_step_names_each_explicit_check(self):
+        step = {"name": "Web tests", "run": """
+npm ci
+"$CALIPER_PYTHON" tools/colors/shared_colors.py --check
+npm run typecheck
+npm run build:test
+npm test
+"""}
+        self.assertEqual(list(checks_table.step_checks(step)), [
+            "tools/colors/shared_colors.py --check", "npm run typecheck", "npm test", "Web tests",
+        ])
+
+    def test_inventory_comparison_keeps_its_profile_and_omits_writes(self):
+        step = {"name": "Configure", "run": """
+python3 tools/ci/check_reach.py inventory "$BUILD_DIR" --profile linux
+python tools/ci/check_reach.py inventory build --profile sender --write
+python tools/ci/check_reach.py record build
+"""}
+        self.assertEqual(list(checks_table.step_checks(step)), [
+            "tools/ci/check_reach.py inventory --profile linux",
+        ])
+
     def test_grouped_commands_select_only_direct_test_files(self):
         steps = [
             {"working-directory": "web/wasm/test", "run": """

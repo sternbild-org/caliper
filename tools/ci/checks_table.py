@@ -61,7 +61,9 @@ def named_ctests(command):
 
 def direct_checks(command, directory, named):
     """Keep literal file selections even when a workflow step groups several invocations."""
-    invocation = r'(?:python3?|"\$CALIPER_PYTHON"|"[^"]*/bin/python3?"|node|npx playwright test|sternbild-docs|mkdocs)\s'
+    invocation = (r'(?:python3?|"\$CALIPER_PYTHON"|"[^"]*/bin/python3?"|node|npm|'
+                  r'npx playwright test|sternbild-docs|mkdocs)\s')
+    tools = []
     for args in check_reach.direct_commands(command, invocation):
         if any(re.search(r"[;&|<>`]|\$\(", arg) for arg in args):
             continue
@@ -72,12 +74,21 @@ def direct_checks(command, directory, named):
             for arg in args[3:]:
                 if arg.endswith(suffix) and not arg.startswith("-") and re.fullmatch(r"[\w./-]+", arg):
                     yield (directory / arg).as_posix()
-        elif not named and args[0] in ("mkdocs", "sternbild-docs"):
-            yield " ".join(args)
-        elif not named and len(args) > 1 and "record" not in args:
+        elif args[1:3] == ["tools/ci/check_reach.py", "inventory"]:
+            # A write refreshes the list. Only a comparison checks the saved profile.
+            if "--write" not in args:
+                for flag, profile in zip(args, args[1:]):
+                    if flag == "--profile" and re.fullmatch(r"[\w-]+", profile):
+                        yield " ".join([*args[1:3], flag, profile])
+        elif args[0] in ("mkdocs", "sternbild-docs") or args in (["npm", "test"], ["npm", "run", "typecheck"]):
+            tools.append(" ".join(args))
+        elif len(args) > 1 and args[1].endswith(".py") and "record" not in args:
             flags = [arg for arg in args if arg.startswith("--check")]
             if Path(args[1]).name.startswith(("check_", "smoke_")) or flags:
-                yield " ".join([args[1], *flags])
+                tools.append(" ".join([args[1], *flags]))
+    # A step name can identify one tool, but a group needs a row for each check.
+    if not named or len(tools) > 1:
+        yield from tools
 
 
 def step_checks(step):
