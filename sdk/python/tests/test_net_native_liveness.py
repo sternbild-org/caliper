@@ -437,3 +437,75 @@ def test_the_control_setting_of_serve_counts_on_the_hub_link(monkeypatch, order)
         asyncio.run(check())
     finally:
         _net_programs.disable()
+
+
+@pytest.mark.parametrize("told", [True, False], ids=["current-hub", "older-hub"])
+def test_a_connected_session_tells_the_hub_that_a_watch_started_or_ended(monkeypatch, told):
+    """A hub that announces ``session_capabilities`` gets a list with the entry of the session. An older hub gets
+    none, because it closes a producer that sends one, and the session then stays as HELLO stated it."""
+    import caliper
+    from caliper import _net_programs
+    from caliper._net_native import NativeServer
+
+    owner = _controls.Controls()
+    monkeypatch.setattr(_controls, "CONTROLS", owner)
+    monkeypatch.setattr(caliper, "_CTL", owner)
+    monkeypatch.setattr(caliper, "_series_tap", None)
+    monkeypatch.setattr(_net_programs, "_watches", 0)
+    changing = {w.CAP_PROGRAMS, w.CAP_RESOURCES, w.CAP_INTERVENTIONS}
+    declaration = {"inputs": [{"var": "w", "source": "live:w"}], "output": {"kind": "pixels", "width": 8, "height": 8}}
+    producer = NativeServer(port=None)
+
+    async def ask(ws, rid):
+        """The error code of a program with a wrong checksum, and the lists of sessions that came before it."""
+        await ws.send(w.encode(w.Program(rid, w.PROGRAM_SET, "p", declaration, "@compute fn main() {}", "0" * 64)))
+        lists = []
+        while True:
+            m = await receive(ws, (w.Error, w.Sessions))
+            if isinstance(m, w.Error):
+                assert m.request_id == rid
+                return m.code, lists
+            lists.append(m.sessions)
+
+    async def check():
+        done = asyncio.get_running_loop().create_future()
+
+        async def hub(ws):
+            try:
+                hello = w.decode(await ws.recv())
+                assert not changing & set(hello.capabilities)
+                caps = [*CAPS, *changing] + ([w.CAP_SESSION_CAPABILITIES] if told else [])
+                await ws.send(w.encode(w.Welcome("hub", caps, session=IDENTITY, control=True)))
+                await receive(ws, w.Controls)
+                assert await ask(ws, 1) == (w.ERR_UNSUPPORTED, [])
+                _net_programs.enable()
+                code, lists = await ask(ws, 2)
+                if told:
+                    assert code == w.ERR_BAD_REQUEST          # the check of the checksum, thus the session takes it
+                    ((entry,),) = lists
+                    assert {k: entry[k] for k in IDENTITY} == IDENTITY
+                    assert set(entry) == {*IDENTITY, "state", "views", "capabilities"}
+                    assert set(entry["capabilities"]) == set(hello.capabilities) | changing
+                else:
+                    assert (code, lists) == (w.ERR_UNSUPPORTED, [])
+                _net_programs.disable()
+                code, lists = await ask(ws, 3)
+                assert code == w.ERR_UNSUPPORTED
+                assert [set(x["capabilities"]) for (x,) in lists] == ([set(hello.capabilities)] if told else [])
+                done.set_result(None)
+            except Exception as exc:
+                done.set_exception(exc)
+            await receive(ws, w.Bye)
+
+        async with serve(hub, "127.0.0.1", 0, ping_interval=None, open_timeout=None) as server:
+            producer.connect_hub(f"ws://127.0.0.1:{server.sockets[0].getsockname()[1]}{w.PATH}?{w.TOKEN_PARAM}=token-of-a-hub")
+            try:
+                await done
+            finally:
+                await asyncio.to_thread(producer.close)
+
+    try:
+        asyncio.run(check())
+    finally:
+        producer.close()
+        _net_programs.disable()

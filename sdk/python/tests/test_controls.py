@@ -1551,7 +1551,8 @@ def server(monkeypatch):
 @needs_anywidget
 def test_controls_panel_without_its_module(server, monkeypatch, tmp_path):
     import anywidget
-    import caliper._widget  # noqa: F401  (its view widget reads the real assets)
+    # CaliperWidget needs the real assets before the test selects an empty directory.
+    import caliper._widget  # noqa: F401
     monkeypatch.setenv("CALIPER_WEB_DIR", str(tmp_path))
     with pytest.warns(RuntimeWarning, match="caliper-controls-widget.js"):
         panel = caliper.controls()
@@ -1565,6 +1566,7 @@ def test_controls_panel_without_its_module(server, monkeypatch, tmp_path):
 def test_controls_panel_with_its_module(server, monkeypatch, tmp_path):
     module = "export default { render({ model, el }) { el.textContent = 'panel'; } };\n"
     (tmp_path / "caliper-controls-widget.js").write_text(module)
+    # CaliperWidget needs the real assets before the test selects the temporary controls module.
     import caliper._widget  # noqa: F401
     monkeypatch.setenv("CALIPER_WEB_DIR", str(tmp_path))
     with warnings.catch_warnings():

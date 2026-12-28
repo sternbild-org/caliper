@@ -305,7 +305,7 @@ This input is in the runtime layer, in the module `blueprint_runtime`. In the ap
 | Gesture Replay | `blueprint_replay` (done) | Values, runtime and pointer of the replay | Caller | Owner First |
 | Panel and Control Check | `blueprint_check` (done) | Placed rectangles and slow frame times | Caller | Owner First |
 | Panel Renderer | `offscreen_panel_renderer` | Inputs of the renderer. `base64_encode` of `src/protocol/net/sha1.h` replaces a second encoder. | Caller | Move |
-| Offscreen Canvas | `blueprint_offscreen` | UI contexts, canvas and textures. The row ends a mutable `thread_local` variable at file level. | Caller | Center |
+| Offscreen Canvas | `blueprint_offscreen_canvas` (done) | UI contexts, canvas and textures. The row ends a mutable `thread_local` variable at file level. | Caller | Center |
 
 The row Entity Scene Draw follows Frame Snapshot of [One Command Path](#one-command-path), because that item changes `blueprint_page.cpp`.
 
@@ -387,7 +387,7 @@ This input is in the app layer. It is a header with logic, thus its functions ge
 | Component | Files | State It Owns | Thread | Step |
 |---|---|---|---|---|
 | Save Prompt View | `save_prompt_view` (done) | None | Frame | Move |
-| Save Prompt | `save_prompt` | Question, answer and the action that waits. The row ends a build switch that changes the fields of a type. | Frame | Center |
+| Save Prompt | `save_prompt` (done) | Question, answer and the action that waits. The row ends a build switch that changes the fields of a type. | Frame | Center |
 
 The test of the Save prompt gives an answer and reads the action with no window. The prompt also counts frames before it reports, and [issue 381](https://github.com/sternbild-org/caliper/issues/381) covers that count.
 
@@ -416,15 +416,15 @@ The connection controls setup and shutdown for both endpoints. It gives both pat
 |---|---|---|---|---|
 | Demo Catalog | `demo_catalog` (done) | None | Caller | Move |
 | Demo Requirements | `demo_requirements` (done) | None | Caller | Move |
-| Demo Folder | `demo_folder` | Install paths, permission to remove the tree and rollback of a new installation | Caller | Owner First |
+| Demo Folder | `demo_folder` (done) | Install paths, permission to remove the tree and rollback of a new installation | Caller | Owner First |
 | Demo Receipt | `demo_receipt` (done) | Installed revision, accepted terms, download record and paths in both receipt files | Caller | Owner First |
 | Demo Checkout | `demo_checkout` (done) | Repository and verified revision | Caller | Owner First |
 | Demo Environment | `demo_environment` (done) | Interpreter and packages of one demo | Caller | Owner First |
 | Demo Downloads | `demo_downloads`, `demo_download.py` (done) | Model files and result of each transfer | Caller and child process | Owner First |
 | Demo Status | `demo_status` (done) | None | Caller | Move |
 | Demo Report | `demo_report` (done) | None | Caller | Move |
-| Demo Installation | `demo_install` | Sequence of operations and result for each demo | Caller | Owner First |
-| Demo Command | `cli_demo` | Options for one call | Caliper CLI | Center |
+| Demo Installation | `demo_install` (done) | Sequence of operations and result for each demo | Caller | Owner First |
+| Demo Command | `cli_demo` (done) | Options for one call | Caliper CLI | Center |
 
 Caliper CLI and Caliper App use one decoder for the receipt. Caliper App checks the launch requirements separately. Demo Folder distinguishes a new installation from an update in place.
 
@@ -443,9 +443,9 @@ Demo Checkout and Demo Environment each supply one operation for both installati
 | Text Fields | `builder_fields` (done) | Text buffer for each field with focus | Frame | Move |
 | Gesture | `builder_gesture` (done) | Group prefix, count, current group and merge name | Frame | Move |
 | Item Rectangles | `builder_items` (done) | Rectangles of the bar, pane and graph for one frame | Frame | Owner First |
-| Edit Replies | `builder_inputs` | Pending edits, commands sent, their origin and last error | Frame | Owner First |
+| Edit Replies | `builder_inputs` (done) | Pending edits, commands sent, their origin and last error | Frame | Owner First |
 | Pane Selection | `builder_selection` (done) | Row, column, panel and source focus, last page focus and proposed source names | Frame | Owner First |
-| Piece List | `builder_piece_list` | Scan request, last result and revisions of the files and result | Frame | Owner First |
+| Piece List | `builder_piece_list` (done) | Scan request, last result and revisions of the files and result | Frame | Owner First |
 | Piece Commands | `builder_pane_pieces` (done) | Request and result until the dialog takes the result | Frame | Owner First |
 | Piece Dialog | `builder_piece_dialog` (done) | Pin, action, fork name, editable files and manifest | Frame | Owner First |
 | Piece Dialog View | `builder_piece_dialog_draw` (done) | None. The view returns each action to the dialog. | Frame | Owner First |
@@ -461,12 +461,12 @@ Demo Checkout and Demo Environment each supply one operation for both installati
 | Live Graph Commands | `builder_graph_live` (done) | One live command from a control or state and a frame snapshot | Frame | Owner First |
 | Canvas Input | `builder_canvas_input` (done) | Claims, press, drag, drop hit and divider gesture | Frame | Owner First |
 | Graph View | `builder_graph_view` (done) | Node editor instance and live snapshot for one frame | Frame | Owner First |
-| Page Bar | `builder_page_bar` | None. The bar returns actions to the pane. | Frame | Owner First |
+| Page Bar | `builder_page_bar` (done) | None. The bar returns actions to the pane. | Frame | Owner First |
 | Palette | `builder_palette` (done) | None. The palette returns the choice and pointer input. | Frame | Owner First |
 | Property Inspector | `builder_inspector` (done) | Prompt hooks | Frame | Owner First |
 | Text Strip | `builder_text_strip` (done) | None. The strip reports edits and scroll requests. | Frame | Owner First |
 | Pane View | `builder_pane_draw` (done) | Metrics, look, layout rule and chat callback | Frame | Owner First |
-| Builder Pane | `builder_pane` | Port, options, modes, open blueprint, catalog, source shapes and last edit version | Frame | Center |
+| Builder Pane | `builder_pane` (done) | Port, options, modes, open blueprint, catalog, source shapes and last edit version | Frame | Center |
 
 This table also covers `builder_pane.h`, `builder_pane.cpp`, `builder_pane_draw.cpp` and `builder_pane_pieces.cpp`. The graph takes selection values and returns requests for changes to the selection or view. Thus a headless pane can edit the graph without an ImGui context. Its caller takes the place of the frame thread.
 

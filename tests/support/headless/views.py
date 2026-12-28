@@ -78,9 +78,3 @@ def drawn(page: Page, view: str, frames: int = 2, timeout: float | None = None,
     if frames > 1:
         _wait_function(page, f"([n, min]) => ({MODULE_FRAMES})(n) >= min", [view, first + frames - 1],
                        timeout, check)
-
-
-def animation_frames(page: Page, n: int) -> None:
-    """Waits for n animation frames of the page: a hold measured in frames."""
-    page.evaluate("async (n) => { for (let i = 0; i < n; i++)"
-                  " await new Promise((ok) => requestAnimationFrame(() => ok(null))); }", n)

@@ -1,16 +1,17 @@
 // Native load diagnostics. Local producers and the viewer share a monotonic clock.
 #pragma once
 
+#include "protocol/base/process_info.h"
 #include "protocol/env_gen.h"
+
 #include <chrono>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
+#include <functional>
 #include <string>
 #include <string_view>
 #include <thread>
-#include <functional>
-#include "protocol/platform/process.h"
 
 namespace caliper_load {
 

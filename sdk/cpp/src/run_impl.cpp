@@ -540,8 +540,7 @@ void SessionImpl::ensure_net_started_locked(int listen_port, const std::string& 
                                        CALIPER_NET_HANDSHAKE_TIMEOUT_MS, CALIPER_NET_PING_INTERVAL_MS,
                                        CALIPER_NET_PONG_TIMEOUT_MS);
     net_->enable_controls(allow_control_);
-    net_->enable_programs(programs_enabled_);
-    net_->enable_interventions(interventions_enabled_);
+    net_->enable_programs(programs_.enabled(), interventions_enabled_);
     net_->enable_audio(effective_audio_locked());
     pump_stop_.store(false, std::memory_order_release);
     auto weak = weak_from_this();
@@ -551,6 +550,7 @@ void SessionImpl::ensure_net_started_locked(int listen_port, const std::string& 
 void SessionImpl::serve(const ServeOptions& opts) {
     std::string control_url;
     bool new_control = false;
+    if (opts.programs.has_value()) programs_.enable(*opts.programs);
     {
         std::lock_guard<std::mutex> lk(mu_);
         if (!opts.script.empty()) script_ = opts.script;
@@ -560,15 +560,13 @@ void SessionImpl::serve(const ServeOptions& opts) {
             if (!opts.control_token.empty()) control_token_ = opts.control_token;
         }
         new_control = set_control_locked(opts.control);
-        if (opts.programs.has_value()) programs_enabled_ = *opts.programs;
         if (opts.audio.has_value()) audio_override_ = *opts.audio;
         if (!net_) {
             ensure_net_started_locked(static_cast<int>(opts.port), opts.assets_dir, opts.max_connections,
                                       opts.series_retain);
         } else {
             net_->enable_controls(allow_control_);
-            net_->enable_programs(programs_enabled_);
-            net_->enable_interventions(interventions_enabled_);
+            net_->enable_programs(programs_.enabled(), interventions_enabled_);
             net_->enable_audio(effective_audio_locked());
             if (!net_->listening()) {
                 net_->set_tokens(token_, control_token_);
@@ -589,19 +587,18 @@ void SessionImpl::connect(const std::string& hub_url, const ConnectOptions& opts
     const std::string ws_url = normalize_hub_url(hub_url, opts.token);
     std::string ident_json;
     bool new_control = false;
+    if (opts.programs.has_value()) programs_.enable(*opts.programs);
     {
         std::lock_guard<std::mutex> lk(mu_);
         if (!opts.script.empty()) script_ = opts.script;
         if (!opts.session_id.empty()) session_id_ = opts.session_id;
         new_control = set_control_locked(opts.control);
-        if (opts.programs.has_value()) programs_enabled_ = *opts.programs;
         if (opts.audio.has_value()) audio_override_ = *opts.audio;
         if (!net_) {
             ensure_net_started_locked(-1, "", kDefaultMaxConnections, opts.series_retain);
         } else {
             net_->enable_controls(allow_control_);
-            net_->enable_programs(programs_enabled_);
-            net_->enable_interventions(interventions_enabled_);
+            net_->enable_programs(programs_.enabled(), interventions_enabled_);
             net_->enable_audio(effective_audio_locked());
         }
         ident_json = build_identity_json_locked();
@@ -811,7 +808,8 @@ void SessionImpl::pump_loop_entry(std::weak_ptr<SessionImpl> weak) {
 }
 
 void SessionImpl::handle_ctl(const NetSender::Ctl& ctl) {
-    if (ctl.kind == "opened") {
+    // A link opened, or programs and interventions started or ended on an open one.
+    if (ctl.kind == "opened" || ctl.kind == "capabilities") {
         PeerInfo info;
         if (!ctl.frame.empty()) {
             Json j;
@@ -834,8 +832,16 @@ void SessionImpl::handle_ctl(const NetSender::Ctl& ctl) {
                 info.audio = flag("audio");
             }
         }
-        std::lock_guard<std::mutex> lk(mu_);
-        peers_[ctl.conn] = info;
+        bool had_programs = false;
+        {
+            std::lock_guard<std::mutex> lk(mu_);
+            PeerInfo& peer = peers_[ctl.conn];
+            info.attached = peer.attached;
+            had_programs = peer.programs;
+            peer = info;
+        }
+        if (info.attached && info.programs && !had_programs)
+            programs_.on_peer_attached(ctl.conn, info.programs, info.resources);
         return;
     }
 
@@ -844,7 +850,10 @@ void SessionImpl::handle_ctl(const NetSender::Ctl& ctl) {
         {
             std::lock_guard<std::mutex> lk(mu_);
             auto it = peers_.find(ctl.conn);
-            if (it != peers_.end()) info = it->second;
+            if (it != peers_.end()) {
+                it->second.attached = true;
+                info = it->second;
+            }
         }
         if (info.controls) {
             controls_->deliver_controls_snapshot([&](const wire::Controls& cmsg) {
@@ -870,6 +879,7 @@ void SessionImpl::handle_ctl(const NetSender::Ctl& ctl) {
             std::lock_guard<std::mutex> lk(mu_);
             drop_conn_locked(ctl.conn);
             if (ctl.kind == "closed") peers_.erase(ctl.conn);
+            else if (auto it = peers_.find(ctl.conn); it != peers_.end()) it->second.attached = false;
         }
         controls_->notify_transport_change();
         return;
@@ -2660,15 +2670,15 @@ void SessionImpl::publish(const std::string& name, const TensorView& tensor) {
 void SessionImpl::unpublish(const std::string& name) { programs_.unpublish_tensor(name); }
 
 void SessionImpl::enable_programs(bool enabled) {
+    programs_.enable(enabled);
     std::lock_guard<std::mutex> lk(mu_);
-    programs_enabled_ = enabled;
-    if (net_) net_->enable_programs(enabled);
+    if (net_) net_->enable_programs(programs_.enabled(), interventions_enabled_);
 }
 
 void SessionImpl::enable_interventions(bool enabled) {
     std::lock_guard<std::mutex> lk(mu_);
     interventions_enabled_ = enabled;
-    if (net_) net_->enable_interventions(enabled);
+    if (net_) net_->enable_programs(programs_.enabled(), interventions_enabled_);
 }
 
 void SessionImpl::set_pre_program_sync(std::function<void()> fn) { programs_.set_pre_sync(std::move(fn)); }

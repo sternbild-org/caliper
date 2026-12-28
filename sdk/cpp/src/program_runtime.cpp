@@ -714,6 +714,7 @@ struct ProgramManager::Impl {
     mutable std::mutex mu;
     ProgramCallbacks cbs;
     std::function<void()> pre_sync;
+    std::atomic<bool> enabled{true};   // written under mu
 
     std::map<std::string, PublishedEntry> published;
     uint64_t pub_version = 0;
@@ -1124,6 +1125,20 @@ void ProgramManager::set_pre_sync(std::function<void()> fn) {
     impl_->pre_sync = std::move(fn);
 }
 
+void ProgramManager::enable(bool on) {
+    std::vector<std::function<void()>> post_actions;
+    {
+        std::lock_guard<std::mutex> lk(impl_->mu);
+        impl_->enabled = on;
+        if (!on)
+            for (const std::string& id : std::vector<std::string>(impl_->program_order))
+                impl_->remove_program_locked(id, &post_actions);
+    }
+    for (auto& fn : post_actions) fn();
+}
+
+bool ProgramManager::enabled() const { return impl_->enabled; }
+
 void ProgramManager::publish_tensor(const std::string& name, const TensorView& tensor) {
     if (!valid_publish_name(name))
         throw std::invalid_argument(
@@ -1175,7 +1190,7 @@ void ProgramManager::on_peer_attached(ConnId conn, bool cap_programs, bool cap_r
         std::lock_guard<std::mutex> lk(impl_->mu);
         if (impl_->shutting_down) return;
         send_peer = impl_->cbs.send_peer;
-        if (cap_programs && !impl_->programs.empty()) ps = impl_->build_state_locked(std::nullopt, cur_step);
+        if (cap_programs) ps = impl_->build_state_locked(std::nullopt, cur_step);
         if (cap_resources) {
             for (const auto& pid : impl_->program_order) {
                 auto it = impl_->programs.find(pid);
@@ -1242,7 +1257,9 @@ void ProgramManager::on_program(ConnId conn, const wire::Program& msg) {
     {
         std::lock_guard<std::mutex> lk(impl_->mu);
         if (impl_->shutting_down) return;
-        if (msg.op == CALIPER_NET_PROGRAM_REMOVE) {
+        if (!impl_->enabled) {   // the sender took it before the setting changed
+            err_reply = std::make_pair(CALIPER_NET_ERR_UNSUPPORTED, std::string("the session takes no programs now"));
+        } else if (msg.op == CALIPER_NET_PROGRAM_REMOVE) {
             impl_->remove_program_locked(msg.id, &post_actions);
             state_reply = impl_->build_state_locked(msg.request_id, cur_step);
         } else if (msg.op == CALIPER_NET_PROGRAM_PARAMS) {
