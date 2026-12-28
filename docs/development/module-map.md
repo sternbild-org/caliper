@@ -437,6 +437,35 @@ The mechanistic interpretability package in `sdk/python/caliper/interp/` has a p
 
 Hosted interpretability RPC and interactive inference runs live in the final eight modules of `sdk/python/caliper/interp/`. `_service.py` owns the step-boundary `InterpretationService` queue. `_entry.py` serves as the native managed-run entry point into `_hosted.py` (`HostedInference`). Three helper modules handle resources (`_hosted_resources.py`), RPC dispatch (`_hosted_service.py`), and selection or slider clamps (`_hosted_controls.py`). Two final helpers handle circuit presets (`_hosted_presets.py`) and progress status parameters (`_hosted_progress.py`).
 
+**`sdk/python/caliper/interp/`**
+
+<!-- BEGIN generated module_map sdk/python/caliper/interp -->
+| Component | Purpose | Files | Contract |
+|---|---|---|---|
+| `__init__` | Live interpretability publication and attribution bridges for Caliper Py. | `sdk/python/caliper/interp/__init__.py` |  |
+| `_backend` | Library adapter over TransformerLens, circuit-tracer, and SAELens. | `sdk/python/caliper/interp/_backend.py` |  |
+| `_entry` | Private native inference entry through the managed run environment. | `sdk/python/caliper/interp/_entry.py` |  |
+| `_feature_labels` | Feature labels for a pruned graph before identity and publication. | `sdk/python/caliper/interp/_feature_labels.py` |  |
+| `_features` | Expose dictionary weights and apply live edits on the model thread. | `sdk/python/caliper/interp/_features.py` | The backend owns each hook group. Hooks report failures through their callbacks. |
+| `_graph` | Bounded attribution graph records and fixed device tensor publication. | `sdk/python/caliper/interp/_graph.py` |  |
+| `_hosted` | Hosted inference run loop, controls, and checkpoints over Backend. | `sdk/python/caliper/interp/_hosted.py` |  |
+| `_hosted_controls` | Feature selection, intervention reconciliation, and slider clamp helpers for HostedInference. | `sdk/python/caliper/interp/_hosted_controls.py` |  |
+| `_hosted_presets` | Published Dallas circuit intervention presets for HostedInference. | `sdk/python/caliper/interp/_hosted_presets.py` |  |
+| `_hosted_progress` | Progress reporting and read-only output parameter helpers for HostedInference. | `sdk/python/caliper/interp/_hosted_progress.py` |  |
+| `_hosted_resources` | Resource loading and fixture setup for hosted inference. | `sdk/python/caliper/interp/_hosted_resources.py` |  |
+| `_hosted_service` | Hosted interpretation service bridging step-boundary controls and trace requests. | `sdk/python/caliper/interp/_hosted_service.py` |  |
+| `_index` | Bounded feature examples and promoted-token labels over Backend and disk indexes. | `sdk/python/caliper/interp/_index.py` |  |
+| `_index_build` | Create a feature index on disk and define its record format. | `sdk/python/caliper/interp/_index_build.py` | The caller owns the model thread. A failed build removes its staging directory. |
+| `_labels` | Display text for token metadata and packed piece labels. | `sdk/python/caliper/interp/_labels.py` |  |
+| `_memory` | Machine-derived process and accelerator memory guards. | `sdk/python/caliper/interp/_memory.py` |  |
+| `_output` | Paired next-token probabilities and bounded greedy continuations over Backend. | `sdk/python/caliper/interp/_output.py` |  |
+| `_prompt` | Bounded prompt tokenization across Backend, HookedTransformer, and Hugging Face models. | `sdk/python/caliper/interp/_prompt.py` |  |
+| `_publish` | Alias of caliper.\_publish for the interpretability package. | `sdk/python/caliper/interp/_publish.py` |  |
+| `_service` | Step-boundary service for feature indexes, attribution graphs, sweeps, and validation. | `sdk/python/caliper/interp/_service.py` |  |
+| `_sweep` | Activation patch recovery over Backend batched ``hook_resid_pre`` sweeps. | `sdk/python/caliper/interp/_sweep.py` |  |
+| `_validate` | Validate traced direct feature effects against real feature ablations. | `sdk/python/caliper/interp/_validate.py` |  |
+<!-- END generated module_map sdk/python/caliper/interp -->
+
 Scripts, benchmarks, and the Rust shader driver live in purpose folders under `tools/`, with no loose files at the root of `tools/`. The subfolders group scripts by area: `tools/boundaries/`, `tools/ci/`, `tools/colors/`, `tools/docs/`, `tools/navigation/`, `tools/package/`, `tools/registry/`, `tools/sanitizers/`, `tools/site/`, `tools/bench/`, `tools/latent_path/`, and `tools/sanitizer-suppressions/`. `tools/interp/` holds three scripts: `build_index.py` for offline feature example indexes, `stop_records.py` for dictionary stop records, and `text_stream.py` for deterministic FineWeb-Edu partitions. `tools/shaders/` holds `generate.py`, `validate_spirv.py` and the Rust crate `naga-driver/`. The generator tests are in `tests/commands/tools/test_generate.py`.
 
 `tools/shaders/naga-driver/` builds `caliper-naga-driver` to translate built-in shaders in `src/gpu/shaders/` into committed C++ headers.
