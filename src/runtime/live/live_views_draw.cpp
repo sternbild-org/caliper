@@ -1173,7 +1173,40 @@ void draw_cell_axes(const View& v, const TensorView& tv, ImDrawList* dl, float a
     }
 }
 
-void draw_texture_overlay(CaliperCore* core, CaliperLiveViewsState* S, View& v) {
+}  // namespace
+
+void Images::select(View& v, int rows, int cols, const Gesture& drag, const EventSink& sink) {
+    int64_t r0, r1, c0, c1;
+    select_cells(v, rows, cols, drag.d0x, drag.d0y, drag.d1x, drag.d1y, &r0, &r1, &c0, &c1);
+    if (r1 > r0 && c1 > c0) {
+        v.sel_r0 = r0;
+        v.sel_r1 = r1;
+        v.sel_c0 = c0;
+        v.sel_c1 = c1;
+        v.sel_rows = rows;
+        v.sel_cols = cols;
+        emit(sink, v.name, "select", cells_detail(v, r0, r1, c0, c1));
+    } else if (v.sel_r1 > v.sel_r0) {
+        v.sel_r0 = v.sel_r1 = 0;
+        emit(sink, v.name, "select", "{}");
+    }
+}
+
+void Images::reset_image(const EventSink& sink, const std::string& name) {
+    zoom_fitted = true;
+    if (sel_r1 > sel_r0) emit(sink, name, "select", "{}");
+    sel_r0 = sel_r1 = sel_c0 = sel_c1 = 0;
+}
+
+void Images::fit_image(double kx, double ky) {
+    if (!zoom_fitted) return;
+    zoom_kx = kx;
+    zoom_ky = ky;
+    zoom_cx = zoom_w * 0.5;
+    zoom_cy = zoom_h * 0.5;
+}
+
+void Images::draw_texture_overlay(CaliperCore* core, CaliperLiveViewsState* S, View& v) {
     TensorView* tv = nullptr;
     for (auto& t : core->views)
         if (t.name == v.name) { tv = &t; break; }
@@ -1259,12 +1292,7 @@ void draw_texture_overlay(CaliperCore* core, CaliperLiveViewsState* S, View& v) 
         if (v.zoom_w != tv->w || v.zoom_h != tv->h) v.zoom_fitted = true;   // another payload shape
         v.zoom_w = tv->w;
         v.zoom_h = tv->h;
-        if (v.zoom_fitted) {
-            v.zoom_kx = kxfit;
-            v.zoom_ky = kyfit;
-            v.zoom_cx = W * 0.5;
-            v.zoom_cy = H * 0.5;
-        }
+        v.fit_image(kxfit, kyfit);
         double kx = v.zoom_kx, ky = v.zoom_ky;
         double wx0 = v.zoom_cx - aw * 0.5 / kx, wy0 = v.zoom_cy - ah * 0.5 / ky;
         auto at = [&](ImVec2 p, double* cx, double* cy) {
@@ -1312,12 +1340,7 @@ void draw_texture_overlay(CaliperCore* core, CaliperLiveViewsState* S, View& v) 
                 v.zoom_cy = cy - (m.y - (ay + ah * 0.5)) / v.zoom_ky;
             }
             if (hovered && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left)) v.zoom_fitted = true;
-            if (v.zoom_fitted) {
-                v.zoom_kx = kxfit;
-                v.zoom_ky = kyfit;
-                v.zoom_cx = W * 0.5;
-                v.zoom_cy = H * 0.5;
-            }
+            v.fit_image(kxfit, kyfit);
             kx = v.zoom_kx;
             ky = v.zoom_ky;
             wx0 = v.zoom_cx - aw * 0.5 / kx;
@@ -1330,17 +1353,7 @@ void draw_texture_overlay(CaliperCore* core, CaliperLiveViewsState* S, View& v) 
             if (released) {
                 const bool had = v.sel_r1 > v.sel_r0;
                 if (g.selecting && g.moved) {
-                    int64_t r0, r1, c0, c1;
-                    select_cells(v, tv->h, tv->w, g.d0x, g.d0y, g.d1x, g.d1y, &r0, &r1, &c0, &c1);
-                    if (r1 > r0 && c1 > c0) {
-                        v.sel_r0 = r0; v.sel_r1 = r1; v.sel_c0 = c0; v.sel_c1 = c1;
-                        v.sel_rows = tv->h;
-                        v.sel_cols = tv->w;
-                        emit(S->events, v.name, "select", cells_detail(v, r0, r1, c0, c1));
-                    } else if (had) {
-                        v.sel_r0 = v.sel_r1 = 0;
-                        emit(S->events, v.name, "select", "{}");
-                    }
+                    select(v, tv->h, tv->w, g, S->events);
                 } else if (!g.moved) {
                     // A shift-click clears the selection, which an empty detail reports.
                     if (g.selecting && had) {
@@ -1437,8 +1450,6 @@ void draw_texture_overlay(CaliperCore* core, CaliperLiveViewsState* S, View& v) 
     ImGui::End();
 }
 
-}  // namespace
-
 // The browser's points view's sizes (sdk/js/views/points.ts, radius()), which the scene core
 // keeps: the side of a point in logical px, from 7 for a few hundred points down to 3 past 50,000.
 float point_size_px(uint64_t n, float scale) { return caliper_scene::default_point_size(n) * scale; }
@@ -1487,9 +1498,7 @@ bool reset_view(CaliperCore* core, const char* name) {
         case CALIPER_LIVE_KIND_HEATMAP:
         case CALIPER_LIVE_KIND_IMAGE:
             // A double click: the image fits its area again.
-            v.zoom_fitted = true;
-            if (v.sel_r1 > v.sel_r0) emit(S->events, v.name, "select", "{}");
-            v.sel_r0 = v.sel_r1 = v.sel_c0 = v.sel_c1 = 0;
+            v.reset_image(S->events, v.name);
             break;
         case kKindScene:
             // The display menu's Reset view: the camera as the view opened, which fits the scene again.
@@ -1507,7 +1516,7 @@ bool reset_view(CaliperCore* core, const char* name) {
 void draw_view(CaliperCore* core, CaliperLiveViewsState* S, View& v) {
     switch (v.kind) {
         case CALIPER_LIVE_KIND_HEATMAP:
-        case CALIPER_LIVE_KIND_IMAGE:     draw_texture_overlay(core, S, v); break;
+        case CALIPER_LIVE_KIND_IMAGE:     Images::draw_texture_overlay(core, S, v); break;
         case CALIPER_LIVE_KIND_POINTS:    draw_points(core, S, v); break;
         case CALIPER_LIVE_KIND_SERIES:    draw_series(core, S, v); break;
         case CALIPER_LIVE_KIND_HISTOGRAM: draw_histogram(core, S, v); break;

@@ -91,7 +91,26 @@ constexpr float kCamFit = (float)caliper_scene::kDefaultFitMargin;
 static_assert(kCamAz == 0.95f && kCamEl == 0.42f && kCamFit == 1.15f, "the points view's camera as before");
 constexpr float kRotateRate = 0.35f;
 
-struct View : PanelCell, PanelChrome {
+// The frame thread keeps one image window and one cell selection per panel.
+class Images {
+public:
+    static void select(View& v, int rows, int cols, const Gesture& drag, const EventSink& sink);
+    static void draw_texture_overlay(CaliperCore* core, CaliperLiveViewsState* state, View& v);
+    void reset_image(const EventSink& sink, const std::string& name);
+
+    // The page and the input driver read the half-open bounds and payload size.
+    int64_t sel_r0 = 0, sel_r1 = 0, sel_c0 = 0, sel_c1 = 0;
+    int zoom_w = 0, zoom_h = 0;
+
+private:
+    void fit_image(double kx, double ky);
+    int64_t sel_rows = 0, sel_cols = 0;
+    bool zoom_fitted = true;
+    // Cell at the center of the area and screen units per cell on each axis.
+    double zoom_cx = 0.0, zoom_cy = 0.0, zoom_kx = 1.0, zoom_ky = 1.0;
+};
+
+struct View : PanelCell, PanelChrome, Images {
     View() = default;
     View(const std::string& name, int32_t kind) : name(name), kind(kind) {}
 
@@ -155,17 +174,8 @@ struct View : PanelCell, PanelChrome {
     caliper_live::PayloadMap map;     // of the last applied snapshot (set_payload_map)
     PanelGesture gesture;
     PanelEvents panel_events;
-    // HEATMAP / IMAGE: the selected payload cells [r0, r1) x [c0, c1), r1 == 0: none.
-    int64_t sel_r0 = 0, sel_r1 = 0, sel_c0 = 0, sel_c1 = 0;
-    int64_t sel_rows = 0, sel_cols = 0;   // the payload size it was made on
     // SERIES / HISTOGRAM: the selected steps [s0, s1) or bins [b0, b1), s1 == s0: none.
     int64_t sel_s0 = 0, sel_s1 = 0;
-    // HEATMAP / IMAGE pan and zoom: the cell at the centre of the area (cx, cy)
-    // and the screen units per cell across and down (kx, ky). fitted: follow
-    // the fit to the area.
-    bool    zoom_fitted = true;
-    double  zoom_cx = 0.0, zoom_cy = 0.0, zoom_kx = 1.0, zoom_ky = 1.0;
-    int     zoom_w = 0, zoom_h = 0;       // the payload size the zoom was made on
     // SERIES / HISTOGRAM: follow (the axes fit the data every frame) or keep
     // the user's pan and zoom, and a log scale for y. fit_once: fit next frame.
     bool    follow = true, log_y = false, fit_once = false;
