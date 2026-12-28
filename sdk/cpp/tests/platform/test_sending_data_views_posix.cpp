@@ -510,3 +510,44 @@ TEST_CASE("a NaN value makes the result of its reduction and of its pooled cell 
     viewer.close();
     sess.close();
 }
+
+TEST_CASE("a pooled heatmap reports the range of its values before the pool") {
+    Run sess;
+    caliper::ServeOptions serve_opts;
+    serve_opts.port = 0;
+    serve_opts.script = "range_test";
+    sess.serve(serve_opts);
+
+    // The mean of the two samples is -10, 20, 7 and 9. The samples alone reach from -110 to 120.
+    const std::vector<float> samples = {-110.0f, -80.0f, -93.0f, -91.0f, 90.0f, 120.0f, 107.0f, 109.0f};
+    caliper::ShowOptions plain;
+    plain.rate_hz = 0.0;
+    plain.dims = {"sample", "row", "col"};
+    plain.data_view_json = R"({"index":{},"reduce":{"sample":"mean"},"budget":{"max_extent":2}})";
+
+    // Three channels leave one cell of the 2 by 2 mosaic empty.
+    const std::vector<float> channels = {-10.0f, 20.0f, 7.0f, 9.0f, 1.0f, 1.0f, 1.0f, 1.0f, 2.0f, 2.0f, 2.0f, 2.0f};
+    caliper::ShowOptions tiled;
+    tiled.rate_hz = 0.0;
+    tiled.dims = {"channel", "row", "col"};
+    tiled.data_view_json = R"({"tile":"channel","budget":{"max_extent":4}})";
+
+    caliper_test::TestViewer viewer;
+    REQUIRE(viewer.connect(sess.stream_url()));
+    const Heatmap pooled =
+        show_and_read(sess, viewer, 1, caliper::TensorView::from_vector(samples, {2, 1, 4}), "plain", plain);
+    CHECK(pooled.values == std::vector<float>{5.0f, 8.0f});
+    CHECK(pooled.stats == std::vector<double>{-10.0, 20.0});
+
+    const Heatmap mosaic =
+        show_and_read(sess, viewer, 2, caliper::TensorView::from_vector(channels, {3, 1, 4}), "tiled", tiled);
+    REQUIRE(mosaic.shape == std::vector<int64_t>{2, 4});
+    CHECK(std::vector<float>(mosaic.values.begin(), mosaic.values.begin() + 6) ==
+          std::vector<float>{5.0f, 8.0f, 1.0f, 1.0f, 2.0f, 2.0f});
+    CHECK(std::isnan(mosaic.values[6]));
+    CHECK(std::isnan(mosaic.values[7]));
+    CHECK(mosaic.stats == std::vector<double>{-10.0, 20.0});
+
+    viewer.close();
+    sess.close();
+}

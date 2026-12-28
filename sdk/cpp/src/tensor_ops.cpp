@@ -160,8 +160,9 @@ void iterate_nd(const std::vector<int64_t>& shape, const std::vector<int64_t>& s
     }
 }
 
-PreparedSnapshot make_heatmap_from_f32(const std::vector<float>& vals, int64_t h, int64_t w,
-                                       int32_t colormap, std::optional<double> vmin,
+// `source` holds the values of the heatmap before the tile and pool steps. The snapshot reports their range.
+PreparedSnapshot make_heatmap_from_f32(const std::vector<float>& vals, const std::vector<float>& source,
+                                       int64_t h, int64_t w, int32_t colormap, std::optional<double> vmin,
                                        std::optional<double> vmax, bool raw) {
     PreparedSnapshot s;
     s.kind = CALIPER_NET_KIND_HEATMAP;
@@ -173,13 +174,13 @@ PreparedSnapshot make_heatmap_from_f32(const std::vector<float>& vals, int64_t h
     s.data.resize(vals.size() * sizeof(float));
     if (!vals.empty()) std::memcpy(s.data.data(), vals.data(), s.data.size());
     double lo = 0.0, hi = 0.0;
-    finite_minmax(vals.data(), vals.size(), &lo, &hi);
+    finite_minmax(source.data(), source.size(), &lo, &hi);
     s.stats = {lo, hi};
     return s;
 }
 
-PreparedSnapshot make_mosaic_from_chw(const std::vector<float>& chw, int64_t c, int64_t h, int64_t w,
-                                      int32_t colormap, std::optional<double> vmin,
+PreparedSnapshot make_mosaic_from_chw(const std::vector<float>& chw, const std::vector<float>& source, int64_t c,
+                                      int64_t h, int64_t w, int32_t colormap, std::optional<double> vmin,
                                       std::optional<double> vmax, bool raw, int64_t* out_rows = nullptr,
                                       int64_t* out_cols = nullptr) {
     const int64_t cols = static_cast<int64_t>(isqrt_u64(static_cast<uint64_t>(c - 1))) + 1;
@@ -198,11 +199,7 @@ PreparedSnapshot make_mosaic_from_chw(const std::vector<float>& chw, int64_t c, 
             std::memcpy(dst, src, static_cast<size_t>(w) * sizeof(float));
         }
     }
-    PreparedSnapshot s = make_heatmap_from_f32(grid, mh, mw, colormap, vmin, vmax, raw);
-    double lo = 0.0, hi = 0.0;
-    finite_minmax(chw.data(), chw.size(), &lo, &hi);
-    s.stats = {lo, hi};
-    return s;
+    return make_heatmap_from_f32(grid, source, mh, mw, colormap, vmin, vmax, raw);
 }
 
 PreparedSnapshot make_image_rgba_from_hwc(const TensorView& cpu, bool raw) {
@@ -1594,7 +1591,8 @@ PreparedSnapshot apply_data_view(const TensorView& cpu, const SourceDesc& src, i
             std::memcpy(tiled_chw.data() + static_cast<size_t>(t * out_rh * out_cw), pooled.data(),
                         pooled.size() * sizeof(float));
         }
-        PreparedSnapshot snap = make_mosaic_from_chw(tiled_chw, tc, out_rh, out_cw, colormap, vmin, vmax, raw);
+        PreparedSnapshot snap =
+            make_mosaic_from_chw(tiled_chw, cur, tc, out_rh, out_cw, colormap, vmin, vmax, raw);
         snap.axes = lay.axes;
         snap.tile = lay.tile;
         return snap;
@@ -1607,7 +1605,7 @@ PreparedSnapshot apply_data_view(const TensorView& cpu, const SourceDesc& src, i
     const int64_t out_h = lay.extent[0];
     const int64_t out_w = lay.extent[1];
     std::vector<float> pooled = pool_2d_f32(cur, in_h, in_w, out_h, out_w, pool_op);
-    PreparedSnapshot snap = make_heatmap_from_f32(pooled, out_h, out_w, colormap, vmin, vmax, raw);
+    PreparedSnapshot snap = make_heatmap_from_f32(pooled, cur, out_h, out_w, colormap, vmin, vmax, raw);
     snap.axes = lay.axes;
     return snap;
 }
