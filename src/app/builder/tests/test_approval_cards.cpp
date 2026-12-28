@@ -222,7 +222,7 @@ TEST_CASE("approval cards: a second client sees permission changes without rule 
     auto remove = s.submit_window_action(Action::remove_rule, [&] { return s.revoke_agent_rule({"mcp", "panel.patch"}); });
     cb::CommandInvocation watch;
     watch.name = "events.wait";
-    watch.args = {{"cursor", cursor}, {"kinds", {"window"}}, {"follow", true}};
+    watch.args = {{"cursor", cursor}, {"session", s.events().session()}, {"kinds", {"window"}}, {"follow", true}};
     watch.origin = cb::CommandOrigin::api;
     watch.connection = "observer";
     auto seen = s.queue().submit(watch);

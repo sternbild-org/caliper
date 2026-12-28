@@ -10,6 +10,7 @@ kind: procedure
 
 Pass both the MNIST `Net` (`conv1`, `conv2`, `fc1`, `fc2`) and its optimizer to `caliper.watch()` before training starts:
 
+<!-- fragment: Import Caliper Py and PyTorch, define Net and select the device. -->
 ```python
 model = Net().to(device)
 optimizer = torch.optim.Adadelta(model.parameters(), lr=1.0)
@@ -25,6 +26,7 @@ Passing an optimizer activates four behaviors automatically:
 
 Remove all hooks and restore scheduled learning rates when training ends, or wrap the training call in a `with caliper.watch(...)` block:
 
+<!-- fragment: Use the watch handle from the optimizer example. -->
 ```python
 watch.remove()
 ```
@@ -33,6 +35,7 @@ watch.remove()
 
 When a script runs inference or manages its own checkpoint loop without an optimizer, call `caliper.watch(model)` and call `caliper.step()` once per batch:
 
+<!-- fragment: Supply the model and its next input batch in the inference loop. -->
 ```python
 watch = caliper.watch(model, activations=True, gradients=False, every=10)
 # Inside each batch step:

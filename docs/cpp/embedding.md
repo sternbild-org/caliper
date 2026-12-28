@@ -30,6 +30,7 @@ The steps use macOS with Metal. Windows uses the same package with Vulkan
 Build the core and install the `embed` component into a prefix of your choice.
 The prefix can match the Caliper SDK prefix or use a separate folder.
 
+<!-- recipe -->
 ```sh
 cmake --preset release
 cmake --build cmake-build-release --target caliper_embed
@@ -46,17 +47,17 @@ under `include/caliper-embed/caliper/` and the CMake package under
 the library and the include root. Nothing else of Caliper needs linking,
 because the core's dependencies (DuckDB, ImGui, GLFW and the rest) live inside
 the library. The library exports only the C functions of the embed headers.
-Link whatever your own window code needs beside it.
+Copy `examples/embed_host/` and run CMake in that folder. These sections select the package and link the macOS window code in `main.mm`.
 
 ```cmake
-cmake_minimum_required(VERSION 3.18)
-project(my_host LANGUAGES CXX OBJCXX)
-find_package(caliper-embed 2.0 CONFIG REQUIRED)
-
-add_executable(my_host main.mm)
-target_link_libraries(my_host PRIVATE caliper::embed "-framework Cocoa")
+--8<-- "examples/embed_host/CMakeLists.txt:project"
+--8<-- "examples/embed_host/CMakeLists.txt:language"
+--8<-- "examples/embed_host/CMakeLists.txt:package"
+--8<-- "examples/embed_host/CMakeLists.txt:window"
+--8<-- "examples/embed_host/CMakeLists.txt:frameworks"
 ```
 
+<!-- recipe -->
 ```sh
 cmake -S . -B build -DCMAKE_PREFIX_PATH=<prefix>
 cmake --build build
@@ -70,17 +71,13 @@ their build folder. An installed copy needs an rpath that reaches
 ## Version Check
 
 `caliper/embed.h` carries the version of the header you compiled against.
-`caliper_embed_api_version()` returns the version of the library that the
-process loaded. Refuse a library of another major version or of an older minor
-version:
+The loaded library reports its version through `caliper_embed_api_version()`.
+Call `check_embed_version()` before you create a core.
+The check prints an error to `stderr` and returns `0` for a different major
+version or an older minor version. If it returns `0`, stop initialization.
 
 ```c
-#include <caliper/embed.h>
-
-uint32_t lib = caliper_embed_api_version();
-if ((lib >> 16) != CALIPER_EMBED_VERSION_MAJOR ||
-    ((lib >> 8) & 0xff) < CALIPER_EMBED_VERSION_MINOR)
-    return 1;
+--8<-- "examples/offscreen_canvas/version.c:check"
 ```
 
 The encoding and the rule are in [Versions](embedding-api.md#versions).
@@ -93,18 +90,23 @@ macOS, `HWND` on Windows) with `CALIPER_CANVAS_WINDOW`, or an offscreen target
 with `CALIPER_CANVAS_OFFSCREEN`. The offscreen target takes no view and opens
 nothing on screen. This example uses the offscreen form.
 
+<!-- fragment: Include `<caliper/embed.h>` and `<stdio.h>` in the host program. Place the calls in a `void` function because the failure paths use `return;`. Replace `<instruments>` and `<data>` with their directory paths. -->
 ```c
 CaliperCoreDesc desc = { .struct_size = sizeof desc };
 desc.renderer        = CALIPER_RENDERER_DEFAULT;   /* Metal on macOS */
 desc.instruments_dir = "<instruments>";            /* searched first */
 desc.data_dir        = "<data>";                   /* metrics, artifacts, imgui.ini */
 CaliperCore* core = caliper_core_create(&desc);
+if (!core) return;
 
 CaliperCanvasDesc canvas = { .struct_size = sizeof canvas };
 canvas.mode = CALIPER_CANVAS_OFFSCREEN;
 canvas.width = 1280; canvas.height = 800; canvas.content_scale = 1.0f;
-if (!caliper_core_attach_canvas(core, NULL, &canvas))
+if (!caliper_core_attach_canvas(core, NULL, &canvas)) {
     fprintf(stderr, "%s\n", caliper_core_last_error(core));
+    caliper_core_shutdown(core);
+    return;
+}
 
 caliper_core_load_instrument(core, "ai.caliperapp.hello-world");
 for (int i = 0; i < 60; ++i)
@@ -138,6 +140,7 @@ Caliper data folder of the operating system.
 it against the package as above. Put the `hello_world` fixture (or any instrument built
 from the same core build) in a folder, and run its offscreen mode:
 
+<!-- recipe -->
 ```sh
 cp -R examples/embed_host <work>/embed_host
 cmake -S <work>/embed_host -B <work>/embed_host-build -DCMAKE_PREFIX_PATH=<prefix>

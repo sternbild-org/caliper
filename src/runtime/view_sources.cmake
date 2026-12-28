@@ -55,6 +55,8 @@ else()
     list(APPEND CALIPER_DRAW_SOURCES ${_runtime_dir}/draw/platform/region_program_inline.cpp)
 endif()
 if(EMSCRIPTEN)
+    # The browser compiles the bridge directly. Native targets link caliper_tensor_extent.
+    list(APPEND CALIPER_VIEW_SOURCES ${_runtime_dir}/renderer/tensor_extent.cpp)
     list(APPEND CALIPER_DRAW_SOURCES ${_runtime_dir}/draw/platform/poll_web.cpp)
 else()
     list(APPEND CALIPER_DRAW_SOURCES ${_runtime_dir}/draw/platform/poll_native.cpp)

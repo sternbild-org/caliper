@@ -270,6 +270,8 @@ if(TARGET caliper_cpp_embed)
     )
     target_compile_definitions(caliper_cpp_embed_tests PRIVATE
         CALIPER_CPP_TEST_SCRATCH_DIR="${_cpp_test_scratch}"
+        # Points and scenes both require the library pieces of the draw host.
+        CALIPER_CPP_TEST_HAS_DRAW_HOST=$<TARGET_EXISTS:caliper_draw_host>
     )
     if(TARGET hello_world)
         add_dependencies(caliper_cpp_embed_tests hello_world)

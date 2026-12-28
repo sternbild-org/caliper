@@ -1,0 +1,39 @@
+# Test inputs without a collector glob. Each key names the test or its registration.
+"tests/install/embed_install/run.cmake" = ["examples/embed_host/CMakeLists.txt"]
+"tests/install/sdk_install_probe/run.cmake" = [
+    "examples/hello_world/CMakeLists.txt",
+    "examples/hello_world/hello_world.caliper.toml",
+    "examples/hello_world/hello_world.cpp",
+]
+"tests/install/mnist_sdk_install.cmake" = [
+    "examples/mnist/CMakeLists.txt",
+    "examples/mnist/mnist.caliper.toml",
+    "examples/mnist/mnist.cpp",
+    "examples/mnist/mnist_common.hpp",
+]
+"tests/acceptance/class_separation_instrument.py" = [
+    "examples/mnist/instruments/class_separation/class_separation.blueprint.toml",
+]
+"examples/my_instrument/tests/test_instrument.cpp" = [
+    "examples/my_instrument/CMakeLists.txt",
+    "examples/my_instrument/my_instrument.cpp",
+]
+"examples/tensor_views/tests/main.cpp" = ["examples/tensor_views/CMakeLists.txt"]
+"tests/interface/test_embed_examples.cpp" = [
+    "examples/host_metrics/main.c",
+    "examples/offscreen_canvas/main.c",
+]
+"examples/offscreen_canvas/tests/test_version.c" = [
+    "examples/offscreen_canvas/CMakeLists.txt",
+    "examples/offscreen_canvas/version.c",
+]
+"sdk/cpp/tests/test_png_example.cpp" = [
+    "examples/offscreen_png/CMakeLists.txt",
+    "examples/offscreen_png/main.cpp",
+]
+"src/protocol/net/tests/test_net_hub_32.cpp" = ["sdk/c/include/caliper/live_net.h"]
+"sdk/instrument/tests/test_sugar.cpp" = ["sdk/instrument/include/caliper/caliper.hpp"]
+"sdk/instrument/tests/test_torch_adapter.cpp" = ["sdk/instrument/include/caliper/adapters/torch.hpp"]
+"sdk/python/tests/test_examples_mnist.py" = ["sdk/python/caliper/examples/mnist.py"]
+"tests/CMakeLists.txt" = ["tests/acceptance/agent_instrument.py"]
+"src/core/stores/tests/test_sql_example.cpp" = ["tests/support/fixtures/embed_points.sql"]
