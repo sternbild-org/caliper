@@ -57,7 +57,7 @@ void verdict(const programs::Verdict& v, const std::string& path, Sink& sink) {
 void validate_operators(const AdditionsCheck& c) {
     for (std::size_t i = 0; i < c.blueprint.sources.size(); ++i) {
         const Source& s = c.blueprint.sources[i];
-        const std::string base = index_path("source", i) + ".transform";
+        const std::string base = source_transform_path(i);
         // A source whose `from` ends in an operator holds geometry: no step
         // reads it.
         bool geometry = false;
