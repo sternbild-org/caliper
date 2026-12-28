@@ -5,6 +5,7 @@ on:
     # A push checks for a merge group result before it regenerates shaders or saves a new cache.
     branches: [main]
     # Translator inputs, the graphics types it targets and the generator tests.
+    # The driver imports pack.rs from outside its crate. A formula change can alter generated shaders.
     paths: &shader-inputs ['src/gpu/shaders/**', 'src/compute/gfx/gfx.h', 'tools/shaders/**', 'src/compute/wgsl/src/pack.rs', 'tests/commands/tools/test_generate.py', '.github/workflows/shaders.yml']
   # GitHub merge_group has no paths filter. The scope job applies the push paths to the combined change.
   merge_group:
