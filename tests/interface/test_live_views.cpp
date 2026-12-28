@@ -657,7 +657,7 @@ TEST_CASE("live_views/points: depth makes nearer points larger and dims distant 
     CHECK(near2 == far2);
 }
 
-// The colormap edge cases of web/test/mock_server.py's edge_values(): NaN, the
+// The colormap edge cases of tests/support/browser/mock_server.py's edge_values(): NaN, the
 // infinities, zeros, the range's ends and +-1e30, then each side of every
 // index boundary of [lo, hi] (float32 arithmetic throughout).
 static std::vector<float> edge_values(float lo, float hi) {
