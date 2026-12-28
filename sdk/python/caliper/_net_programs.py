@@ -3,7 +3,8 @@
 A viewer that announced the capability ``programs`` sends PROGRAM to install, replace or remove
 one program. This module checks the message, gives it to the facade ``caliper._programs`` and
 answers with PROGRAM_STATE, the status item of each program. The script announces ``programs``
-and ``interventions`` only while a ``caliper.watch(model, optimizer)`` is on (:func:`enable`).
+and ``interventions`` only while a ``caliper.watch(model, optimizer)`` is on (:func:`enable`), and
+each open connection learns a change in a new session list.
 
 THREADS. A PROGRAM arrives on the server's thread (the asyncio loop of the Python sender, the pump
 thread of the native sender). The checks run there, and the install or the removal runs in order
@@ -38,41 +39,38 @@ from ._codes_gen import PROGRAM_UNAVAILABLE
 from ._limits_gen import PY_PROGRAMS_LINGER_S as LINGER_S
 from ._programs_types import _ProgramsFull
 
-__all__ = ["enable", "disable", "enabled", "capabilities", "ProgramsPort", "LINGER_S"]
+__all__ = ["enable", "disable", "enabled", "capabilities", "renewed", "ProgramsPort", "LINGER_S"]
 
 UNAVAILABLE = PROGRAM_UNAVAILABLE
 _PERIOD_S = 1.0 / _wire.PROGRAM_STATE_RATE_HZ
 
-_lock = threading.Lock()
+CAPS = frozenset((_wire.CAP_INTERVENTIONS, _wire.CAP_PROGRAMS, _wire.CAP_RESOURCES))   # what a watch turns on
+
+_lock = threading.Lock()           # one order for a change of _watches at every server
 _watches = 0                       # the watch(model, optimizer) calls that are on
 _ports: "weakref.WeakSet[ProgramsPort]" = weakref.WeakSet()
 
 
 def _register(controls) -> None:
     """Publish the port after attachment because readers need the server and its producer."""
-    _ports.add(controls.programs)
+    with _lock:
+        _ports.add(controls.programs)
+        controls.server._programs_changed()
 
 
-def _native_caps(on: bool) -> None:
-    """Tell the native sender, when it is loaded, whether to announce both capabilities."""
-    try:
-        from . import _netio
-    except ImportError:
-        return
-    setter = getattr(_netio, "set_watch_capabilities", None)
-    if setter is not None:
-        setter(bool(on))
+def _tell_servers() -> None:
+    for port in list(_ports):
+        port.controls.server._programs_changed()
 
 
 def enable() -> None:
     """A ``caliper.watch(model, optimizer)`` started: announce ``programs`` and
-    ``interventions`` to the peers that connect from now on."""
+    ``interventions`` to each peer, also to those with an open connection."""
     global _watches
     with _lock:
         _watches += 1
-        first = _watches == 1
-    if first:
-        _native_caps(True)
+        if _watches == 1:
+            _tell_servers()
 
 
 def disable() -> None:
@@ -82,9 +80,8 @@ def disable() -> None:
         if _watches == 0:
             return
         _watches -= 1
-        last = _watches == 0
-    if last:
-        _native_caps(False)
+        if _watches == 0:
+            _tell_servers()
 
 
 def enabled() -> bool:
@@ -94,7 +91,12 @@ def enabled() -> bool:
 
 def capabilities() -> list:
     """The capabilities of this module that a producer announces now."""
-    return [_wire.CAP_INTERVENTIONS, _wire.CAP_PROGRAMS] if enabled() else []
+    return sorted(CAPS) if enabled() else []
+
+
+def renewed(announced) -> list:
+    """The capabilities ``announced`` before, with the present state of those of this module."""
+    return sorted([c for c in announced if c not in CAPS] + capabilities())
 
 
 def _facade():
@@ -377,7 +379,8 @@ class ProgramsPort:
         this ends the process with ``std::terminate``."""
         self.closed = True
         # _watched reads every registered port, and a caller can keep a closed server alive.
-        _ports.discard(self)
+        with _lock:
+            _ports.discard(self)
         if self._thread is not None:
             self._jobs.put((None, None))             # wakes the thread
             self._thread.join()

@@ -900,6 +900,7 @@ add_executable(caliper
     src/app/application/workspace.cpp
     ${CALIPER_LANDING_SOURCES}
     src/app/builder/instrument_actions.cpp
+    src/app/builder/save_prompt.cpp
     src/app/builder/save_prompt_view.cpp
     src/app/builder/demo_navigation.cpp
     src/runtime/loading/workspace_loading.cpp
@@ -1355,6 +1356,9 @@ if(TARGET caliper_builder_session)
     target_link_libraries(caliper PRIVATE caliper_runner)
     # The runs panel, caliper-runs-panel-shot and their tests.
     include(src/app/builder/runs_pane.cmake)
+else()
+    # SavePrompt stores CommandResult even when the app has no builder session.
+    target_link_libraries(caliper PRIVATE nlohmann_json::nlohmann_json)
 endif()
 
 if(TARGET caliper-instrument-host)

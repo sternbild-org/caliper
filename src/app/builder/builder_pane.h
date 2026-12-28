@@ -1,14 +1,14 @@
+// BuilderPane translates gestures into session commands on the frame thread.
+// The session owns the document. The pane reads its published blueprint,
+// catalog and source shapes through the port. It sends the result of each
+// command to the component that owns the affected state. The last refusal
+// stays available to the page through error().
+//
+// One gesture is one undo step. Commands from a gesture share one group.
+// Each change to a value in that group carries the same merge key.
+// A headless caller takes the place of the frame thread.
 #pragma once
-// ============================================================================
-// builder_pane.h: the WYSIWYG builder pane (design/builder-pane.md;
-// design/builder-overview.md, item 7 and the placement sketch). Someone
-// builds a dashboard by hand: picks a source in the Sources palette, picks a
-// primitive, gets a panel on the canvas, arranges the panels, edits their
-// properties, and sees the blueprint text follow. Every edit is a command from the
-// `builder` origin through the session's command layer, so it is journaled
-// and can be undone, and one gesture is one undo step: the commands of a
-// gesture share a group, and a value that is dragged or typed sends each
-// change with a merge key under the group of its gesture.
+
 //
 // Build mode adds two columns and a strip beside the page's own canvas:
 //   - Sources (left, upper): the catalog's sources grouped by kind, and the
@@ -58,12 +58,9 @@
 // between the two; when the open blueprint changes under an applied draft, the
 // draft becomes the new canonical text.
 //
-// Three parts, so that each is tested without a window:
-//   - BuilderPane's state and gestures (this file), over a BuilderPort;
-//   - the pure helpers (builder_pane_edits.h) and the regions and drop
-//     targets as plain rectangles (builder_pane_layout.h);
-//   - the ImGui side (builder_pane_draw.cpp): draw() on the frame thread in
-//     the house style, which turns the mouse and the keys into the gestures.
+// The pane coordinates the canvas, columns, text strip and overlays.
+// BuilderPaneView owns the layout rule, the chat callback and the frame
+// appearance. The graph and piece components return requests to the pane.
 //
 // Built only with CALIPER_WITH_BUILDER.
 // ============================================================================
@@ -71,7 +68,9 @@
 #include "app/builder/builder_sources.h"
 #include "app/builder/builder_plan.h"
 #include "app/builder/builder_gesture.h"
+#include "app/builder/builder_inputs.h"
 #include "app/builder/builder_selection.h"
+#include "app/builder/builder_piece_list.h"
 #include "app/builder/builder_pane_pieces.h"
 #include "app/builder/builder_piece_dialog.h"
 #include "app/builder/builder_save.h"
@@ -100,7 +99,6 @@
 
 #include <chrono>
 #include <cstdint>
-#include <deque>
 #include <functional>
 #include <future>
 #include <map>
@@ -350,11 +348,11 @@ public:
 
     // The last gesture's error: refused before anything was sent, or the
     // command's own; empty after one that succeeded.
-    const caliper_builder::Error& error() const { return error_; }
+    const caliper_builder::Error& error() const { return inputs_.error(); }
     // The commands the pane has sent, newest last (at most 256), for tests.
-    const std::vector<caliper_builder::CommandInvocation>& sent() const { return sent_; }
+    const std::vector<caliper_builder::CommandInvocation>& sent() const { return inputs_.sent(); }
 
-    // ---- the ImGui side (frame thread; builder_pane_draw.cpp)
+    // ---- the ImGui side on the frame thread
     // The page bar puts secondary builder actions under More when space is short.
     static float compact_bar_width();
     void clear_page_bar_items();
@@ -408,12 +406,9 @@ private:
     bool run_plan(PanePlan plan, const std::string& merge = {});
     PanePlan simulate(std::vector<caliper_builder::CommandInvocation> commands) const;
     void finish_plan(const PanePlan& plan);
-    void record_sent(const caliper_builder::CommandInvocation& inv);
     bool refuse(caliper_builder::Error e);
     bool blocked();
     void reread();
-    // Poll the workspace worker without blocking the frame.
-    void update_piece_list();
     bool finish_piece_command();
     void piece_item(const std::string& name);
     void rebuild_rows();
@@ -432,13 +427,9 @@ private:
 
     std::optional<caliper_builder::OpenBlueprint> open_;
     uint64_t seen_version_ = ~uint64_t(0);
-    uint64_t seen_piece_files_ = ~uint64_t(0);
     std::shared_ptr<const caliper_builder::FrameCatalog> catalog_;
-    bool pieces_dirty_ = true;
-    std::optional<std::future<caliper_builder::CommandResult>> piece_list_;
+    BuilderPieceList piece_list_;
     BuilderPieceCommands piece_commands_;
-    nlohmann::json pieces_;                              // Last successful piece.list result.
-    std::uint64_t pieces_revision_ = 0;
     BuilderSources sources_;
     BuilderSelection selection_;
     std::vector<std::string> fresh_;
@@ -455,17 +446,8 @@ private:
 
     std::optional<std::future<caliper_builder::CommandResult>> import_;
     BuilderSave save_;
-    struct PendingInput {
-        std::future<caliper_builder::CommandResult> result;
-        bool changes_document;
-        std::optional<PanePlan> plan;
-    };
-    std::deque<PendingInput> inputs_;
+    BuilderInputs inputs_;
     std::vector<Refused> refused_;
-
-    caliper_builder::Error error_;
-    std::vector<caliper_builder::CommandInvocation> sent_;
-    caliper_builder::CommandOrigin origin_ = caliper_builder::CommandOrigin::builder;
 
     // Caches, dropped whenever the open blueprint, the catalog or the selection change.
     BuilderDrop drop_;

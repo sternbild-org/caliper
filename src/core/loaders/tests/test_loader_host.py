@@ -32,7 +32,7 @@ def load_host(path):
 
 def has_pyarrow():
     try:
-        import pyarrow.parquet  # noqa: F401
+        import pyarrow.parquet  # noqa: F401  The Parquet tests require this optional module.
     except ImportError:
         return False
     return True

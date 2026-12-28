@@ -282,8 +282,7 @@ struct LiveWorker::Generation {
             if (result.ok() && !service.stop) {
                 backend.body_capture.pause();
                 content = std::move(backend.body_capture);
-                backend.finalize_areas();
-                output.area_links = std::move(backend.area_links);
+                output.area_links = backend.finalize_areas();
                 output.plots3d = std::move(backend.plots3d);
                 backend.analyze_text_layout(output.clipped_text, output.overlapping_text);
             } else {

@@ -33,7 +33,7 @@ from websockets.asyncio.client import connect  # noqa: E402
 from net_helpers import close_viewer  # noqa: E402
 
 try:
-    from caliper import _netio  # noqa: F401
+    from caliper import _netio  # noqa: F401  SENDERS uses this probe to select the native attachment tests.
     NATIVE = True
 except ImportError:
     NATIVE = False

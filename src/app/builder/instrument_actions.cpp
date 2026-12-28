@@ -7,6 +7,7 @@
 #include "app/builder/save_prompt.h"
 #include "core/platform/device_query.h"
 #include "core/session/instrument_files.h"
+#include "core/session/session.h"
 #include "runtime/instrument_host/instrument_loader.h"
 #include "runtime/ui/sternbild_theme.h"
 

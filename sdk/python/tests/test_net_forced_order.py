@@ -33,7 +33,8 @@ from caliper import _wire as w
 import test_net_controls
 import test_net_dataview
 import test_net_scene
-from test_net_controls import ctl, make_server, mode, server  # noqa: F401  (fixtures of T2 and T4)
+# Pytest resolves make_server, mode and ctl by name for the server fixture.
+from test_net_controls import ctl, make_server, mode, server  # noqa: F401
 
 
 def watch_decode(monkeypatch, pred) -> threading.Event:
@@ -146,9 +147,9 @@ def test_one_shot_call_before_the_attachment(body, monkeypatch):
 
     real_start = _net.Link.start
 
-    def start(link, capabilities):
+    def start(link):
         held.append(gate.wait())
-        return real_start(link, capabilities)
+        return real_start(link)
 
     real_attached = s.transport.attached
 
