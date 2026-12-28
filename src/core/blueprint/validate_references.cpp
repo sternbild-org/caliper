@@ -341,7 +341,7 @@ private:
                     // resolver checks again for each value a reference gives.
                     if (!integer_place(t.op, key))
                         c_.sink.error(caliper_codes::kBlueprintReferenceNotAllowed,
-                                      key + " of a " + to_string(t.op) + " step takes a literal only.",
+                                      literal_step_error(key, t.op),
                                       path + "." + key);
                     else
                         check(ref, VT::integer, path + "." + key);

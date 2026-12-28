@@ -26,6 +26,10 @@
 
 namespace caliper_builder::blueprint {
 
+inline std::string literal_step_error(const std::string& key, TransformOp op) {
+    return key + " of a " + to_string(op) + " step takes a literal only.";
+}
+
 inline std::string path_column_error(std::int64_t column, std::int64_t count) {
     return "The path reads the column " + std::to_string(column) + ", and its input has " +
            std::to_string(count) + " columns.";

@@ -13,6 +13,7 @@
 #include "protocol/caliper_codes.gen.h"
 
 #include <core/session/chain_hooks.h>
+#include <core/blueprint/validate.h>
 
 #include <core/session/history.h>
 #include <core/session/values.h>
@@ -90,7 +91,7 @@ Error substitute_references(const blueprint::Transform& step, const ChainContext
         const blueprint::IntegerPlace* place = blueprint::integer_place(step.op, key);
         if (!place)
             return Error(caliper_codes::kResolveReferenceNotAllowed,
-                         key + " of a " + std::string(blueprint::to_string(step.op)) + " step takes a literal only.", key);
+                         blueprint::literal_step_error(key, step.op), key);
         const json v = read(ref, ctx);
         if (v.is_null())
             return Error(caliper_codes::kResolveWaiting,
