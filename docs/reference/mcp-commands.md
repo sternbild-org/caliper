@@ -1429,7 +1429,7 @@ If review is necessary, command.needs_approval returns the approval ID at once. 
 |---|---|---|---|
 | `$.id` | Required | string, minLength `1`, maxLength `64`, pattern `"^[a-z][a-z0-9_-]{0,63}$"` | The new panel's id. |
 | `$.primitive` | Required | one of `"series"`, `"heatmap"`, `"points"`, `"histogram"`, `"table"`, `"image"`, `"text"`, `"scene"`, `"ui"` | What the panel draws. Required slots: series y; heatmap values; points x and y, or positions; histogram values; table rows; image values; text none; scene scene; ui none (optional named series slots). |
-| `$.title` | Optional | string, minLength `1`, maxLength `256` | The panel's title; the id when absent. |
+| `$.title` | Optional | string, minLength `1`, maxLength `256` | The panel's title. When absent, the panel shows the name of its bound data, such as loss for metrics.loss. A ui panel, or a panel without such a name, shows its primitive, such as UI. |
 | `$.closable` | Optional | boolean | Whether the panel can be closed or removed; true when absent. |
 | `$.bind` | Optional | object | The bindings by slot: a blueprint source id, or &lt;source&gt;.&lt;column&gt; for one column of a tabular source. |
 | `$.bind.x` | Optional | string, minLength `1`, maxLength `320`, pattern `"^[a-z][a-z0-9_-]{0,63}([.].+)?$"` or object | series: the x values, a binding such as loss.step; points: the x coordinates. A reference to a text state whose choices are source ids also works. |

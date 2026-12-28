@@ -1689,7 +1689,7 @@ args = '''
   "properties": {
     "id": {"$use": "id", "description": "The new panel's id."},
     "primitive": {"type": "string", "enum": ["series", "heatmap", "points", "histogram", "table", "image", "text", "scene", "ui"], "description": "What the panel draws. Required slots: series y; heatmap values; points x and y, or positions; histogram values; table rows; image values; text none; scene scene; ui none (optional named series slots)."},
-    "title": {"type": "string", "minLength": 1, "maxLength": 256, "description": "The panel's title; the id when absent."},
+    "title": {"type": "string", "minLength": 1, "maxLength": 256, "description": "The panel's title. When absent, the panel shows the name of its bound data, such as loss for metrics.loss. A ui panel, or a panel without such a name, shows its primitive, such as UI."},
     "closable": {"type": "boolean", "description": "Whether the panel can be closed or removed; true when absent."},
     "bind": {"$use": "bind", "description": "The bindings by slot: a blueprint source id, or <source>.<column> for one column of a tabular source."},
     "entity": {"type": "array", "maxItems": 256, "items": {"description": "An entity table, a JSON object."}, "description": "scene: the entities of the panel's scene, as a list of entity tables."},

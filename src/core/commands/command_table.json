@@ -6496,7 +6496,7 @@
             "type": "string"
           },
           "title": {
-            "description": "The panel's title; the id when absent.",
+            "description": "The panel's title. When absent, the panel shows the name of its bound data, such as loss for metrics.loss. A ui panel, or a panel without such a name, shows its primitive, such as UI.",
             "maxLength": 256,
             "minLength": 1,
             "type": "string"
