@@ -72,7 +72,7 @@ struct TensorView {
     float            pos_x = 0.0f, pos_y = 0.0f, size_x = 0.0f, size_y = 0.0f;
 
     // The typed live view of the same name draws the image itself (its pan
-    // and zoom, src/runtime/live/live_views_draw.cpp); the window stays ours.
+    // and zoom, src/runtime/live/live_images.cpp); the window stays ours.
     bool             drawn_by_live = false;
 };
 }  // namespace caliper_embed_views

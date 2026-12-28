@@ -17,6 +17,7 @@
 #include "compute/gfx/gfx.h"
 #include "compute/live/live_source.h"   // PayloadMap
 #include "runtime/live/live_audio_payload.h"
+#include "runtime/live/live_images.h"
 #include "runtime/live/live_auto_range.h"
 #include "runtime/live/live_points_box.h"
 #include "runtime/live/live_panel_chrome.h"
@@ -90,25 +91,6 @@ constexpr float kCamEl = (float)caliper_scene::kDefaultElevation;
 constexpr float kCamFit = (float)caliper_scene::kDefaultFitMargin;
 static_assert(kCamAz == 0.95f && kCamEl == 0.42f && kCamFit == 1.15f, "the points view's camera as before");
 constexpr float kRotateRate = 0.35f;
-
-// The frame thread keeps one image window and one cell selection per panel.
-class Images {
-public:
-    static void select(View& v, int rows, int cols, const Gesture& drag, const EventSink& sink);
-    static void draw_texture_overlay(CaliperCore* core, CaliperLiveViewsState* state, View& v);
-    void reset_image(const EventSink& sink, const std::string& name);
-
-    // The page and the input driver read the half-open bounds and payload size.
-    int64_t sel_r0 = 0, sel_r1 = 0, sel_c0 = 0, sel_c1 = 0;
-    int zoom_w = 0, zoom_h = 0;
-
-private:
-    void fit_image(double kx, double ky);
-    int64_t sel_rows = 0, sel_cols = 0;
-    bool zoom_fitted = true;
-    // Cell at the center of the area and screen units per cell on each axis.
-    double zoom_cx = 0.0, zoom_cy = 0.0, zoom_kx = 1.0, zoom_ky = 1.0;
-};
 
 struct View : PanelCell, PanelChrome, Images {
     View() = default;

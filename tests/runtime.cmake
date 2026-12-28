@@ -75,6 +75,7 @@ caliper_module_tests(live_panels SOURCES
     src/runtime/live/tests/test_live_views_draw.cpp
     src/runtime/live/tests/test_live_panel_grid.cpp
     src/runtime/live/tests/test_live_panel_chrome.cpp
+    src/runtime/live/tests/test_live_images.cpp
     src/runtime/live/tests/test_live_panel_store.cpp
     src/runtime/live/tests/test_live_points_panel.cpp
     src/runtime/live/tests/test_live_panel_link.cpp
