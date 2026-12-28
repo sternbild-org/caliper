@@ -259,11 +259,13 @@ struct FailedCompletion final : caliper::detail::StreamWrite {
 };
 
 // Reports the first question for the end of a write after watch became true.
+// An unknown answer reports at once, because the thread then asks no more.
 struct Question {
     std::atomic<bool> watch{false}, told{false};
     std::promise<void> asked;
-    void after() {
-        if (watch && !told.exchange(true)) asked.set_value();
+    void after(caliper::detail::Completion state) {
+        const bool last = state == caliper::detail::Completion::Unknown;
+        if ((watch || last) && !told.exchange(true)) asked.set_value();
     }
 };
 
@@ -280,14 +282,14 @@ struct AskedWrite final : caliper::detail::StreamWrite {
         REQUIRE(observation);
         observation->query = [ask = observation->query, pump = pump] {
             const auto state = ask();
-            pump->after();
+            pump->after(state);
             return state;
         };
     }
 
     caliper::detail::Completion query() noexcept override {
         const auto state = writer->query();
-        worker->after();
+        worker->after(state);
         return state;
     }
 
