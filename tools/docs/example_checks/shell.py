@@ -11,7 +11,7 @@ import tomllib
 from pathlib import Path
 
 from tools.docs.check_doc_references import check_repo_path
-from tools.registry import registry_commands
+from tools.registry import registry_cli, registry_commands
 
 LANGUAGES = {"sh", "bash", "bat", "text", "none"}
 
@@ -46,13 +46,22 @@ def session_commands(root):
     return groups
 
 
-def check_call(groups, args):
-    """Only a declared session group identifies a call that the registry can check."""
-    if not args or args[0] not in groups:
-        return False
+def option_value(flag, takes_value, equal, value, words):
+    if not takes_value:
+        if equal:
+            raise ValueError(f"{flag} takes no value")
+        return None
+    if not equal:
+        value = next(words, "")
+    if not value or value.startswith("--"):
+        raise ValueError(f"{flag} needs a value")
+    return value
+
+
+def check_session(groups, args):
     group, *tail = args
     if not tail or tail == ["--help"]:
-        return True
+        return
     verb, *arguments = tail
     if verb not in groups[group]:
         raise ValueError(f"unknown Caliper CLI command {group} {verb}")
@@ -69,13 +78,83 @@ def check_call(groups, args):
         flag, equal, value = word.partition("=")
         if flag not in options:
             raise ValueError(f"unknown Caliper CLI option {flag} for {group} {verb}")
-        if options[flag]:
-            if not equal:
-                value = next(words, "")
-            if not value or value.startswith("--"):
-                raise ValueError(f"{flag} needs a value")
-        elif equal:
-            raise ValueError(f"{flag} takes no value")
+        option_value(flag, options[flag], equal, value, words)
+
+
+def check_value(flag, option, value):
+    """Only explicit constraints limit a value. A placeholder or default does not."""
+    if "enum" in option and value not in option["enum"]:
+        raise ValueError(f"{flag} expects one of {', '.join(option['enum'])}")
+    if "minimum" in option or "maximum" in option:
+        if not re.fullmatch(r"-?[0-9]+", value):
+            raise ValueError(f"{flag} needs an integer")
+        number = int(value)
+        if number < option.get("minimum", number) or number > option.get("maximum", number):
+            raise ValueError(f"{flag} value {value} is outside the declared range")
+
+
+def invocation_arguments(options, args):
+    """Options can precede the command. Consume their values before selecting a verb."""
+    aliases = {alias: flag for flag, spec in options.items() for alias in spec.get("aliases", [])}
+    flags = set()
+    operands = []
+    words = iter(args)
+    for word in words:
+        if not word.startswith("-") or word == "-":
+            operands.append(word)
+            continue
+        name, equal, value = word.partition("=")
+        flag = aliases.get(name, name)
+        if flag not in options:
+            raise ValueError(f"unknown Caliper CLI option {name}")
+        option = options[flag]
+        value = option_value(flag, "value" in option, equal, value, words)
+        if value is not None:
+            check_value(flag, option, value)
+        flags.add(flag)
+    return flags, operands
+
+
+def check_invocation(cli, args):
+    options = cli["options"]
+    flags, operands = invocation_arguments(options, args)
+    verb = operands.pop(0) if operands else ""
+    if verb.startswith("$"):
+        # The shell supplies this command at run time.
+        return False
+    invocations = cli["entries"].values()
+    entries = [entry for entry in invocations
+               if verb == entry["verb"] or verb in entry.get("aliases", [])]
+    if not entries:
+        raise ValueError(f"unknown Caliper CLI command {verb}")
+    # Help is both an invocation and an option. It needs no operands or required flags.
+    standalone = flags.intersection(row["verb"] for row in invocations)
+    # A required flag selects a more specific form of the same verb.
+    forms = [row for row in entries if set(row.get("required", [])) <= flags]
+    if not forms and not standalone:
+        missing = set(entries[0]["required"]) - flags
+        raise ValueError(f"caliper {verb} needs {min(missing)}")
+    entry = max(forms or entries, key=lambda row: len(row.get("required", [])))
+    if actions := entry.get("actions"):
+        action = operands.pop(0) if operands else next(k for k, v in actions.items() if v.get("default"))
+        if action not in actions:
+            raise ValueError(f"unknown Caliper CLI command {verb} {action}")
+        verb += " " + action
+        entry = actions[action]
+
+    parts = entry["parts"]
+    allowed = options.keys() & parts
+    for flag in flags & allowed:
+        allowed.update(options[flag].get("children", []))
+    if extra := flags - allowed - standalone:
+        raise ValueError(f"unknown Caliper CLI option {min(extra)} for caliper {verb}".rstrip())
+    if standalone:
+        return True
+    arguments = [part for part in parts if part not in options]
+    required = sum(not part.startswith("[") for part in arguments)
+    variadic = any("..." in part for part in arguments)
+    if len(operands) < required or (not variadic and len(operands) > len(arguments)):
+        raise ValueError(f"wrong number of operands for caliper {verb}".rstrip())
     return True
 
 
@@ -87,11 +166,11 @@ def validate(fence, root):
     body = re.sub(r"<[A-Za-z][\w .-]*>", "placeholder", fence.body)
     if fence.language in {"sh", "bash"}:
         # Read syntax only. Do not inherit startup files such as BASH_ENV.
-        result = subprocess.run([fence.language, "-n"], env={}, input=body + "\n",
+        result = subprocess.run([fence.language, "-n"], check=False, env={}, input=body + "\n",
                                 text=True, capture_output=True)
         if result.returncode:
             raise ValueError(result.stderr.strip())
-    groups = None
+    groups = cli = None
     checked = True
     for words in commands(body):
         for word in words:
@@ -105,6 +184,13 @@ def validate(fence, root):
         if words and (Path(words[0]).name == "caliper" or words[0] in {"$CALIPER", "${CALIPER}"}):
             if groups is None:
                 groups = session_commands(root)
-            if not check_call(groups, words[1:]):
+            args = words[1:]
+            if args and args[0] in groups:
+                check_session(groups, args)
+                continue
+            if cli is None:
+                with (root / registry_cli.CLI_TOML_REL).open("rb") as source:
+                    cli = tomllib.load(source)
+            if not check_invocation(cli, args):
                 checked = False
     return checked

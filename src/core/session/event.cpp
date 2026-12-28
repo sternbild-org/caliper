@@ -1,6 +1,7 @@
 // The names of the event kinds and the event in the command table's form (event.h,
 // design/instruments.md, Events). The ring itself is in event_ring.cpp.
 #include <core/session/event.h>
+#include "core/events_gen.h"
 
 #include "core/events_json.gen.h"
 #include "core/commands/command.h"
@@ -47,13 +48,13 @@ EventReply event_reply(const Event& event, const CommandInvocation* reader) {
     // instrument, thus every other reader gets the name of the command alone.
     if (event.owner && !answered && out.contains("label")) out["label"] = event.fields.at("command");
     // A cleared selection names no entity.
-    if (event.kind == EventKind::select && !out.contains("entities")) out["entities"] = json::array();
-    out["seq"] = event.seq;
-    out["time"] = event.time;
-    out["kind"] = event_kind_name(event.kind);
-    out["panel"] = event.panel.empty() ? json(nullptr) : json(event.panel);
-    out["view"] = event.view.empty() ? json(nullptr) : json(event.view);
-    out["origin"] = event.origin;
+    if (event.kind == EventKind::select && !out.contains(event_field::kEntities)) out[event_field::kEntities] = json::array();
+    out[event_field::kSeq] = event.seq;
+    out[event_field::kTime] = event.time;
+    out[event_field::kKind] = event_kind_name(event.kind);
+    out[event_field::kPanel] = event.panel.empty() ? json(nullptr) : json(event.panel);
+    out[event_field::kView] = event.view.empty() ? json(nullptr) : json(event.view);
+    out[event_field::kOrigin] = event.origin;
     return {std::move(out), answered && event.end && event.end->ok ? event.end : nullptr};
 }
 

@@ -25,9 +25,10 @@
 #include "runtime/live/live_point_selection.h"
 #include "runtime/live/live_value_payload.h"
 #include "runtime/live/live_points_payload.h"
+#include "runtime/live/live_points_panel.h"
 #include "runtime/live/live_texture_payload.h"
+#include "runtime/live/live_views_draw.h"
 #include "runtime/scene/camera_defaults.h"   // the 3-D views' default camera
-#include "runtime/scene/scene.h"             // kPalette
 
 #include <imgui.h>
 #include "runtime/ui/sternbild_theme.h"
@@ -125,28 +126,11 @@ struct View {
 
     // POINTS.
     PointBuffers buffers;
-    bool        content_dirty = true;         // the scene's batches need setting again
-    uint64_t    content_sel = 0, content_updates = 0;   // the selection and update the batches show
-    uint32_t    ground = 0;                   // the plot's clear colour the batches were set with
+    PointsPanel panel;
     int         tex_w = 0, tex_h = 0;
-    bool        fit_pending = true;
-    // 3-D: turning slowly about the up axis (the header's rotate tool, off
-    // until pressed; any drag stops it), and the depth cues (nearer points
-    // larger, farther points dimmer; on unless set_toggle "depth" turns them
-    // off). The data's box, for the frame around the points, per update, and
-    // the box's tick labels last frame (tests).
-    bool        auto_rotate = false;
-    bool        depth_cues = true;
+    // The data's box and the box's tick labels from the last frame.
     PointsBox   points_box;
     std::string box_labels;
-    bool        dirty = true;                 // redraw the render target this frame
-    // hover cache
-    float       hover_mx = -1e30f, hover_my = -1e30f;
-    int64_t     hover_idx = -1;
-    float       hover_sx = 0.0f, hover_sy = 0.0f;
-    bool        hover_dirty = true;
-    uint64_t    hover_stride = 1;             // >1: hover searched a sample
-    bool        draw_failed = false;          // last render-target draw was refused
     // The CPU time of the view's last redraw of its render target (encode and submit), and how
     // many redraws it made: the step's timing row and the benchmarks read them.
     double      draw_cpu_ms = 0.0;
@@ -210,11 +194,7 @@ struct View {
     double  scene_hover_ms = -1e9;
     float   scene_hx = -1.0f, scene_hy = -1.0f;
     std::string scene_hover;
-    // POINTS: draw the selected points over the dimmed rest.
     PointSelection point_selection;
-    PointsPayload sel_draw;               // the selected points' positions and aux
-    bool        have_sel_draw = false;
-    uint64_t    sel_draw_for = 0, sel_draw_updates = 0;   // selection version and updates of the copy
 
     // Where the view drew its data last frame, for tests and the page host:
     // area in screen units (x, y, w, h) and the data window it shows
@@ -291,24 +271,5 @@ int apply(CaliperCore*, const CaliperLiveSnapshot*, const caliper::device::Exter
 bool audio_apply(CaliperCore* core, const std::string& name, const caliper_live::Snapshot& snap,
                  std::string* why);
 void  poll_handles(CaliperCore* core, View& v);   // retire done handles (non-blocking)
-void  fit_points(View& v, float aspect);          // the scene core's fit to the scene's bounds
-
-// live_views_draw.cpp
-void draw_view(CaliperCore* core, CaliperLiveViewsState* S, View& v);
-// The text of a view's header after its name ("1,000 points  3-D  10 classes"), as the header draws it.
-std::string info_text(const CaliperCore* core, const View& v);
-// The f32 clip-from-world matrix of a points view's camera at its render target's size, as the
-// draws get it from the scene core (hover, lasso and the browser's self-check project with it).
-bool points_mvp(const View& v, float out[16]);
-// View `name` as it opened, through what its gestures do one at a time: a points camera fitted
-// again to the data's box (F or a double click) and not turning, a heatmap or image fitted to its
-// area (a double click), a plot's axes following the data (a double click) on a linear scale, a
-// scene's camera as it opened (Reset view), and no selection. Each change goes to the sink as the
-// gesture reports it. False: no such view.
-bool reset_view(CaliperCore* core, const char* name);
-// The fixed 16-colour categorical palette (r | g<<8 | b<<16 | a<<24), the scene core's.
-using caliper_scene::kPalette;
-// The side in physical pixels of the square a points view draws per point.
-float point_size_px(uint64_t n, float scale);
 
 }  // namespace caliper_live_views

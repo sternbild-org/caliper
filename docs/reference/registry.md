@@ -23,15 +23,17 @@ Hand-written files that cannot import a generated header or module stay in the `
 
 The generator writes these bound code files:
 
-- From `registry/versions.toml`, `tools/registry/registry.py` generates `cmake/caliper_versions.gen.cmake`, `src/protocol/caliper_versions.gen.h`, `sdk/python/caliper/_versions_gen.py`, and `sdk/js/versions.gen.ts`.
+- From `registry/versions.toml`, `tools/registry/registry.py` generates `src/protocol/caliper_versions.gen.h`, `sdk/python/caliper/_versions_gen.py`, and `sdk/js/versions.gen.ts`.
+- From `registry/versions.toml`, `tools/registry/registry.py` generates `cmake/caliper_versions.gen.cmake`.
 - From `registry/env.toml`, `tools/registry/registry.py` generates `src/protocol/env_gen.h`, `sdk/python/caliper/_env_gen.py`, and `sdk/js/env.gen.ts`.
+- From `registry/env.toml`, `tools/registry/registry.py` generates `tools/sanitizers/env.gen.zsh`, `tools/registry/env_gen.py`, and `cmake/caliper_env.gen.cmake`.
 - From `registry/names.toml`, `tools/registry/registry.py` generates `src/core/names_gen.h`, `sdk/python/caliper/_names_gen.py`, and `sdk/js/names.gen.ts`.
 - From `registry/limits.toml`, `tools/registry/registry.py` generates `sdk/python/caliper/_limits_gen.py`.
 - From `registry/codes.toml`, `tools/registry/registry.py` generates `src/protocol/caliper_codes.gen.h`, `sdk/python/caliper/_codes_gen.py`, and `sdk/js/codes.gen.ts`.
 - From `registry/demos.toml`, `tools/registry/registry.py` generates `src/cli/demos_gen.h`, `src/cli/demos.gen.json`, and `sdk/python/caliper/_demos_gen.py`.
 - From `registry/devices.toml`, `tools/registry/registry.py` generates `src/compute/devices_gen.h`, `src/compute/devices.gen.cmake`, `sdk/python/caliper/_devices_gen.py`, `sdk/js/devices.gen.ts`, `sdk/instrument/include/caliper/services/device_v1.h`, `sdk/cpp/include/caliper/caliper.hpp`, `sdk/python/caliper/_load_stages.py`, `sdk/python/caliper/loader_host.py`, and `sdk/cpp/include/caliper/embed.hpp`.
 - From `registry/events.toml`, `tools/registry/registry.py` generates `src/core/events_gen.h` and `src/core/events_json.gen.h`.
-- From `registry/commands.toml`, `tools/registry/registry.py` generates `src/core/commands/command_table.json`, `src/core/commands/command_rows.gen.h`, `src/core/commands/former_names.gen.h`, `src/app/api/command_callers.gen.h`, `sdk/python/caliper/agent/_commands_gen.py`, `sdk/python/caliper/_probes_gen.py`, `sdk/python/caliper/_trace_defaults_gen.py`, and `sdk/js/commands.gen.ts`.
+- From `registry/commands.toml`, `tools/registry/registry.py` generates `src/core/commands/command_table.json`, `src/core/commands/command_rows.gen.h`, `src/core/command_keys.gen.h`, `src/core/commands/former_names.gen.h`, `src/app/api/command_callers.gen.h`, `sdk/python/caliper/agent/_commands_gen.py`, `sdk/python/caliper/_probes_gen.py`, `sdk/python/caliper/_trace_defaults_gen.py`, `sdk/js/commands.gen.ts`, and `src/core/blueprint/schema/caliper-blueprint-v4.schema.json`.
 - From `registry/cli.toml`, `tools/registry/registry.py` generates `src/cli/usage_gen.h`.
 
 Drift verification protects both generated files and standalone literal copies during local work and continuous integration.

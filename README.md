@@ -244,8 +244,6 @@ Caliper Local runs on your own machine and GPU at no cost, under the Apache 2.0 
 
 To build on Apple Silicon, use macOS 14 Sonoma or later. Install Xcode, its command-line tools, and the Metal compiler. Install Git, CMake 3.25 or later, Ninja, Python 3, and Rust. Use a fresh clone for the first command because it deletes `third_party/`, `cmake-build-debug/`, `cmake-build-release/`, and `build/`. Run the commands from the repository root.
 
-Install the [documentation tools](docs/development/setup-and-build.md#reference-generation-and-documentation-preview) before you configure CMake. The default Mac build needs them for the help pages in `Caliper.app`.
-
 ```sh
 ./init-submodules.sh
 cmake --preset release

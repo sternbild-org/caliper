@@ -14,6 +14,8 @@
 // release of the readers at the close of a session, thus a reader that leaves
 // its wait for the close finds the end in the ring.
 #include <core/session/events.h>
+#include <core/command_keys.gen.h>
+#include "core/events_gen.h"
 #include "core/events_json.gen.h"
 #include "core/jobs/background_tasks.h"
 #include "protocol/platform/random.h"
@@ -467,8 +469,18 @@ struct EventPage final : DeferredResult {
     json write(Error& error) const override { return json::parse(write_text(error)); }
 
     std::string write_text(Error&) const override {
-        std::string out = R"({"session":)" + page.at("session").dump() + R"(,"cursor":)" + page.at("cursor").dump() +
-                          R"(,"lost":)" + page.at("lost").dump() + R"(,"more":)" + page.at("more").dump() + R"(,"events":[)";
+        std::string out = "{";
+        for (const char* key : {cmd::EventsWaitResult::kSession, cmd::EventsWaitResult::kCursor,
+                                cmd::EventsWaitResult::kLost, cmd::EventsWaitResult::kMore}) {
+            out += '"';
+            out += key;
+            out += "\":";
+            out += page.at(key).dump();
+            out += ',';
+        }
+        out += '"';
+        out += cmd::EventsWaitResult::kEvents;
+        out += "\":[";
         for (const auto& item : events) {
             if (&item != &events.front()) out += ',';
             out += item.header.dump(-1, ' ', false, json::error_handler_t::replace);
@@ -504,14 +516,17 @@ CommandOutput event_page(const CommandInvocation& reader, EventRing& ring, bool 
     EventRead r = w.snapshot ? ring.snapshot(w.filter) : ring.read(w.cursor, w.filter, whole ? static_cast<std::size_t>(-1) : w.limit);
     if (r.ended) return CommandOutput::fail(Error(caliper_codes::kCommandShutdown, "The session ended, and no later event matches."));
     auto page = std::make_shared<EventPage>();
-    page->page = {{"session", ring.session()}, {"cursor", r.cursor}, {"lost", r.lost}, {"more", r.more}};
+    page->page = {{cmd::EventsWaitResult::kSession, ring.session()},
+                  {cmd::EventsWaitResult::kCursor, r.cursor},
+                  {cmd::EventsWaitResult::kLost, r.lost},
+                  {cmd::EventsWaitResult::kMore, r.more}};
     bool has_answer = false;
     for (const Event& e : r.events) {
         page->events.push_back(event_reply(e, &reader));
         if (page->events.back().answer) has_answer = true;
     }
     if (!has_answer) {
-        auto& events = page->page["events"] = json::array();
+        auto& events = page->page[cmd::EventsWaitResult::kEvents] = json::array();
         for (auto& item : page->events) events.push_back(std::move(item.header));
         return CommandOutput::ok(std::move(page->page));
     }
@@ -529,7 +544,7 @@ CommandOutput events_wait_command(const CommandContext& context, EventRing& ring
 Event session_end_event(const End& end) {
     Event e;
     e.kind = EventKind::session;
-    e.fields = {{"end", end_reason_name(end.reason)}, {"reason", end.message}};
+    e.fields = {{event_field::kEnd, end_reason_name(end.reason)}, {event_field::kReason, end.message}};
     return e;
 }
 
@@ -622,14 +637,14 @@ CommandResult wait_for_events(CommandQueue& queue, EventRing& ring, CommandInvoc
 
 void note_journal_event(EventSink& sink, const JournalEvent& event, const std::string& instrument) {
     if (!event.ok) return;
-    const bool history = event.event == "undo" || event.event == "redo";
-    if (!history && !(event.event == "do" && changes_open_blueprint(event.name))) return;
+    const bool history = event.event == event_verb::kUndo || event.event == event_verb::kRedo;
+    if (!history && !(event.event == event_verb::kDo && changes_open_blueprint(event.name))) return;
     Event e;
     e.kind = EventKind::blueprint;
     e.origin = command_origin_name(event.origin);
     e.panel = history ? std::string() : blueprint_event_panel(event);
-    e.fields = {{"command", event.name}, {"event", event.event}};
-    if (!instrument.empty()) e.fields["instrument"] = instrument;
+    e.fields = {{event_field::kCommand, event.name}, {event_field::kEvent, event.event}};
+    if (!instrument.empty()) e.fields[event_field::kInstrument] = instrument;
     sink.push(std::move(e));
 }
 

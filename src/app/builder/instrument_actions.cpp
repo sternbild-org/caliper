@@ -1,6 +1,7 @@
 // The frame thread binds file actions to the open builder document.
 // A failed command leaves its error in the dialog.
 #include "app/builder/instrument_actions.h"
+#include "core/command_keys.gen.h"
 
 #if CALIPER_WITH_BUILDER
 #include "app/builder/save_prompt.h"
@@ -21,6 +22,8 @@
 #include <utility>
 
 namespace caliper_host {
+
+namespace cmd = caliper_builder::cmd;
 namespace {
 
 using Action = LandingScreen::FileAction;
@@ -71,7 +74,7 @@ bool InstrumentActions::refresh(AppSession& app) {
     if (journal_ == version) return true;
     caliper_builder::CommandInvocation inv;
     inv.name = "instrument.list";
-    inv.args = {{"include_occupied", true}};
+    inv.args = {{cmd::InstrumentListArgs::kIncludeOccupied, true}};
     inv.origin = caliper_builder::CommandOrigin::ui;
     scan_version_ = version;
     scan_ = app.session()->queue().submit_following(std::move(inv));
@@ -260,11 +263,15 @@ bool InstrumentActions::apply(AppSession& app) {
     };
     if (published_) return run("instrument.open", {{"id", target}});
     switch (*action_) {
-        case Action::rename: return run("instrument.rename", {{"id", source_}, {"to", target}});
+        case Action::rename:
+            return run("instrument.rename",
+                       {{cmd::InstrumentRenameArgs::kId, source_}, {cmd::InstrumentRenameArgs::kTo, target}});
         case Action::remove: return run("instrument.remove", {{"id", source_}});
         case Action::duplicate:
         case Action::open_copy:
-            return run("instrument.copy", {{"from", source_}, {"id", target}, {"title", title_.data()}});
+            return run("instrument.copy", {{cmd::InstrumentCopyArgs::kFrom, source_},
+                                           {cmd::InstrumentCopyArgs::kId, target},
+                                           {cmd::InstrumentCopyArgs::kTitle, title_.data()}});
         case Action::save_copy: {
             const auto open = editor_document(app);
             if (!open || open->id != source_ || app.documents_opened() != save_documents_) {

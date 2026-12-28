@@ -65,6 +65,9 @@ if __package__:
         ENV_PYTHON_REL,
         ENV_TS_REL,
         env_cpp_const_name,
+        render_env_cmake,
+        render_env_tools,
+        render_env_shell,
         render_env_header,
         render_env_python,
         render_env_ts,
@@ -75,6 +78,9 @@ else:
         ENV_PYTHON_REL,
         ENV_TS_REL,
         env_cpp_const_name,
+        render_env_cmake,
+        render_env_tools,
+        render_env_shell,
         render_env_header,
         render_env_python,
         render_env_ts,
@@ -112,9 +118,9 @@ if str(pathlib.Path(__file__).resolve().parents[2]) not in sys.path:
 from tools.boundaries import git_base  # noqa: E402
 
 if __package__:
-    from .registry_examples import validate_examples, validate_examples_paths
+    from .registry_examples import attach_demo_versions, validate_examples, validate_examples_paths
 else:
-    from registry_examples import validate_examples, validate_examples_paths
+    from registry_examples import attach_demo_versions, validate_examples, validate_examples_paths
 
 if __package__:
     from .registry_demos import (
@@ -164,10 +170,12 @@ else:
     )
 
 if __package__:
-    from . import registry_command_bindings, registry_command_docs, registry_commands, registry_devices, registry_events
+    from . import registry_command_bindings, registry_command_docs, registry_command_keys
+    from . import registry_commands, registry_devices, registry_events
 else:
     import registry_command_bindings
     import registry_command_docs
+    import registry_command_keys
     import registry_commands
     import registry_devices
     import registry_events
@@ -202,7 +210,7 @@ VERSIONS_END_MARKER = "<!-- END generated versions -->"
 ENV_DOC_REL = "docs/reference/folders-and-environment.md"
 ENV_TOP_LEVEL_KEYS: frozenset[str] = frozenset({"schema_version", "false_positives", "entries"})
 ENV_ENTRY_KEYS: frozenset[str] = frozenset(
-    {"type", "default", "area", "config", "summary", "source", "status", "replaced_by", "copies"}
+    {"type", "default", "area", "config", "bindings", "summary", "source", "status", "replaced_by", "copies"}
 )
 ENV_TYPES: frozenset[str] = frozenset({"bool", "int", "float", "string", "path", "path_list"})
 ENV_AREAS: tuple[str, ...] = ("host", "renderer", "examples", "test", "python", "memory")
@@ -904,6 +912,10 @@ def validate_env(data: dict[str, Any]) -> None:
         if not isinstance(area, str) or area not in ENV_AREAS:
             allowed_areas = ", ".join(ENV_AREAS)
             raise ValueError(f"{ctx}.area must be one of {allowed_areas}, got {area!r}")
+
+        bindings = entry.get("bindings", [])
+        if not isinstance(bindings, list) or any(item not in ("cmake", "python", "shell") for item in bindings):
+            raise ValueError(f"{ctx}.bindings must be a list of supported tool bindings")
 
         if "config" in entry:
             config = entry["config"]
@@ -3146,6 +3158,9 @@ HANDLERS: dict[str, RegistryHandler] = {
             FullTarget(rel=ENV_HEADER_REL, render=render_env_header),
             FullTarget(rel=ENV_PYTHON_REL, render=render_env_python),
             FullTarget(rel=ENV_TS_REL, render=render_env_ts),
+            FullTarget(rel="tools/sanitizers/env.gen.zsh", render=render_env_shell),
+            FullTarget(rel="tools/registry/env_gen.py", render=render_env_tools),
+            FullTarget(rel="cmake/caliper_env.gen.cmake", render=render_env_cmake),
         ),
         block_targets=_make_env_block_targets(),
         check_copies=check_env,
@@ -3189,6 +3204,7 @@ HANDLERS: dict[str, RegistryHandler] = {
         name="examples",
         validate=validate_examples,
         validate_paths=validate_examples_paths,
+        attach=attach_demo_versions,
     ),
     "codes": RegistryHandler(
         name="codes",
@@ -3230,9 +3246,15 @@ HANDLERS: dict[str, RegistryHandler] = {
         name="commands",
         validate=validate_commands,
         attach=registry_commands.attach,
+        block_targets=(
+            BlockTarget("src/core/blueprint/schema/caliper-blueprint-v4.schema.json",
+                        '  "$defs": {', '    "id": { "type": "string", "pattern":',
+                        registry_commands.render_piece_lists),
+        ),
         full_targets=(
             FullTarget(rel=registry_commands.TABLE_JSON_REL, render=registry_commands.render_table_json),
             FullTarget(rel=registry_commands.ROWS_HEADER_REL, render=registry_commands.render_rows_header),
+            FullTarget(rel="src/core/command_keys.gen.h", render=registry_command_keys.render),
             FullTarget(rel=registry_commands.FORMER_NAMES_HEADER_REL,
                        render=registry_commands.render_former_names_header),
             FullTarget(rel=registry_commands.CALLERS_HEADER_REL, render=registry_commands.render_callers_header),

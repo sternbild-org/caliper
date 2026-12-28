@@ -6,6 +6,7 @@
 // rule, the open request) are the chat's own; this file reads the arguments,
 // hands them to the app's ChatControl and shapes the results.
 #include "protocol/caliper_codes.gen.h"
+#include <core/command_keys.gen.h>
 
 #include <core/session/chat_control.h>
 
@@ -48,7 +49,7 @@ CommandOutput chat_command(const CommandContext& context, ChatControl* control, 
     if (name == "chat.get") return CommandOutput::ok(control->read(count_arg(args, "since"), page_bytes));
     if (name == "chat.send") {
         std::string state;
-        if (Error e = control->send(str_arg(args, "text"), &state)) {
+        if (Error e = control->send(str_arg(args, cmd::ChatSendArgs::kText), &state)) {
             const char* where = e.code == caliper_codes::kCommandInvalidArgs ? "args.text" : nullptr;
             return refuse(std::move(e), where);
         }
