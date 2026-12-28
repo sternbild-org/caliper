@@ -288,7 +288,9 @@ Leave a checked fence without a marker. For example, the check compares C++ decl
 
 Use `sh`, `bash`, `bat`, `text` or no language for a recipe. Keep command output in a separate fence. The check verifies literal repository paths. For `sh` and `bash`, the shell also checks syntax with `-n`. No recipe runs.
 
-For a session group in `registry/commands.toml`, the check compares the verb and its options with the command schema. The registry does not declare top-level Caliper CLI calls. The report counts each recipe with one or more unchecked calls once.
+For a session group in `registry/commands.toml`, the check compares the verb and its options with the command schema. For other Caliper CLI calls, it checks the command, action, operands and options against `registry/cli.toml`. An option can declare a set of values with `enum` or integer bounds with `minimum` and `maximum`. The check uses only these declarations for value constraints.
+
+An unknown command or option fails the check. If a shell variable supplies the command name, the check cannot resolve the call. The report counts each recipe with one or more unchecked calls once.
 
 If you change a file that a fence reads, check the selected lines and the instructions around them. Run the test for the example and correct the page in the same pull request. If no page needs an edit, give the reason in the commit trailer `Docs-Unchanged: <reason>`. A file change can move a selection or make the instructions incorrect even when the example passes its test.
 
