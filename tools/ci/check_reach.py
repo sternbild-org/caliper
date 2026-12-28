@@ -87,7 +87,10 @@ def direct_commands(step, pattern):
     """Read only direct invocations from the workflow step."""
     for line in command_lines(step):
         if re.match(pattern, line):
-            yield shlex.split(line, comments=True)
+            # Actions evaluates expressions before the shell starts. Keep each
+            # value opaque so its operators and file names cannot become arguments.
+            literal = re.sub(r"\$\{\{(?:'[^']*'|[^'])*?}}", "${{...}}", line)
+            yield shlex.split(literal, comments=True)
 
 
 def cmake_commands(step):

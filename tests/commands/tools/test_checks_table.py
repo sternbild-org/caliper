@@ -41,6 +41,14 @@ class StagesTests(unittest.TestCase):
 
 
 class SystemTableTests(unittest.TestCase):
+    def test_workflow_options_do_not_hide_a_literal_driver_or_select_a_conditional_file(self):
+        step = {"run": """
+python3 tests/install/package.py ${{ inputs.image == 'false' && '--without-image' || '' }}
+python -m unittest tests/direct.py ${{ inputs.extra && 'tests/extra.py' || '' }}
+node ${{ inputs.driver }} --browser
+"""}
+        self.assertEqual(list(checks_table.step_checks(step)), ["tests/install/package.py", "tests/direct.py"])
+
     def test_line_continuations_cannot_expose_commands_inside_a_script(self):
         step = {"run": r"""# Example \
 python - <<'END'
