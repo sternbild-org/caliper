@@ -37,7 +37,7 @@ The server reads each Markdown file in the `--docs` folder as it is. The source 
 
 Install the [documentation tools](../development/setup-and-build.md#reference-generation-and-documentation-preview) before you configure CMake. When you build `caliper-mcp`, the `caliper-mcp-docs` target expands the examples with the Snippets settings from `mkdocs.yml`. It writes the pages to `generated/docs` under the build folder. Each page keeps its relative path and its `caliper://docs/...` address.
 
-Without the documentation tools, CMake reports the omission and builds the server without the pages. After you install the tools, configure CMake again and rebuild `caliper-mcp`.
+Without the documentation tools, a Mac build stops at `caliper-mcp-docs` because the app bundle needs the pages. On Linux and Windows, CMake reports the omission and builds the server without the pages. After you install the tools, configure CMake again and rebuild `caliper-mcp`.
 
 ## Agent Configuration
 

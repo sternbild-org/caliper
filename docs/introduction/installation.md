@@ -207,6 +207,8 @@ Caliper builds on macOS and Windows with standard native toolchains. Every platf
 
 macOS requires macOS 14 (Sonoma) or later on Apple Silicon, Xcode Command Line Tools, and the Metal compiler (`xcrun --find metal`). Windows requires Visual Studio 2022 (MSVC v143) in an x64 developer prompt and a Vulkan driver. An optional CUDA Toolkit enables CUDA tensor paths on Windows, while CMake fetches Vulkan headers, `volk`, and `glslang` automatically.
 
+On macOS, install the [documentation tools](../development/setup-and-build.md#reference-generation-and-documentation-preview) before you configure CMake. The default build and the local package both include the help pages in `Caliper.app`.
+
 <!-- by hand: This table compares the tools and dependencies required by each platform. -->
 | Platform or Tool | Requirement | Purpose |
 |---|---|---|

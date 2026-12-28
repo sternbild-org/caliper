@@ -14,10 +14,6 @@ if(TARGET caliper-bundle)
 endif()
 
 include("${CMAKE_CURRENT_LIST_DIR}/CaliperDocs.cmake")
-if(NOT TARGET caliper-mcp-docs)
-    message(STATUS "caliper-bundle omitted because the documentation tools are unavailable.")
-    return()
-endif()
 
 # The release version from registry/versions.toml (cmake/caliper_versions.gen.cmake,
 # included by the top CMakeLists.txt), not the host compatibility version that

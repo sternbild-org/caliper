@@ -21,13 +21,24 @@ if(_docs_python)
 endif()
 
 if(NOT _docs_imports STREQUAL "0")
-    # The server can read a caller's folder, but a package must supply complete examples.
-    if(APPLE AND CALIPER_PACKAGE_BUILD)
-        message(FATAL_ERROR
+    if(APPLE)
+        # The default Mac build includes the bundle. Keep its dependencies and
+        # test visible even when the documentation tools are missing.
+        string(CONCAT _docs_required
             "caliper-bundle requires Python with MkDocs and pymdown-extensions (Snippets). "
-            "Install the docs extra and configure again.\n${_docs_error}")
+            "Install the docs extra and configure again.")
+        if(CALIPER_PACKAGE_BUILD)
+            message(FATAL_ERROR "${_docs_required}\n${_docs_error}")
+        endif()
+        add_custom_target(caliper-mcp-docs
+            COMMAND "${CMAKE_COMMAND}" -E echo "${_docs_required}"
+            COMMAND "${CMAKE_COMMAND}" -E false
+            BYPRODUCTS "${_mcp_docs}.stamp"
+            VERBATIM)
+    else()
+        # Other platforms package no pages. The server can read a caller's folder.
+        message(STATUS "Caliper MCP pages omitted. Install the docs extra and configure again to expand them.")
     endif()
-    message(STATUS "Caliper MCP pages omitted. Install the docs extra and configure again to expand them.")
     return()
 endif()
 
