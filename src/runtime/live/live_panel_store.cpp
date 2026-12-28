@@ -109,6 +109,26 @@ double ms_since(std::chrono::steady_clock::time_point t0) {
 }  // namespace
 
 // ---- shared with live_views_draw.cpp -----------------------------------
+// A plot's axes follow the data (fit every frame) until a pan or a wheel
+// over the plot, as the browser element's series does; a double click
+// follows again. The page hears every change, for its header toggle.
+void View::set_follow(const EventSink& sink, bool on) {
+    if (follow == on) return;
+    follow = on;
+    emit(sink, name, "toggle", Detail().text("name", "follow").flag("on", on).str());
+}
+
+void View::toggle_plot_tool(const EventSink& sink, Tool tool) {
+    if (tool == kToolLog) {
+        log_y = !log_y;
+        fit_once = true;
+        emit(sink, name, "toggle", Detail().text("name", "log").flag("on", log_y).str());
+    } else if (tool == kToolFollow) {
+        set_follow(sink, !follow);
+        if (follow) fit_once = true;
+    }
+}
+
 void View::record_points(uint64_t n, caliper_gfx::Route route) {
     count = (int64_t)n;
     // The label and the flag come from the route the layer took, never from the tensor's device.
