@@ -70,7 +70,7 @@ struct TensorView {
 // by caliper_live_shutdown (called from caliper_core_shutdown).
 struct CaliperLiveState;
 // Opaque per-core state of the typed live views (caliper/live_views.h,
-// src/runtime/live/live_views.cpp): points/series/histogram views and the typed
+// src/runtime/live/live_panel_store.cpp): points/series/histogram views and the typed
 // bookkeeping over the v1.2 heatmap/image views. Created lazily by
 // caliper_core_live_apply, destroyed by caliper_live_views_shutdown.
 struct CaliperLiveViewsState;
@@ -192,14 +192,15 @@ uint64_t caliper_live_view_key(CaliperCore* core, const char* name);
 // it too. Frame-thread only.
 namespace caliper_live_views { struct LiveEvent; }
 void caliper_live_set_event_tap(CaliperCore* core, std::function<void(const caliper_live_views::LiveEvent&)> tap);
-// Typed-views hooks (src/runtime/live/live_views.cpp): draw the points/series/
+// Typed-views hooks (src/runtime/live/live_panel_store.cpp): draw the points/series/
 // histogram windows after the v1.2 views; release their GPU resources before
 // the v1.2 views are destroyed.
 void caliper_live_views_frame(CaliperCore* core);
 void caliper_live_views_shutdown(CaliperCore* core);
 
-// View-window grid and diagnostics hooks (defined in src/runtime/live/live_views.cpp),
-// declared here so embed_core.cpp and embed_views.cpp do not include live headers.
+// View-window grid hooks are in src/runtime/live/live_views.cpp.
+// Diagnostics hooks are in src/runtime/live/live_panel_store.cpp.
+// These declarations let embed_core.cpp and embed_views.cpp omit live headers.
 namespace caliper_live_views {
 bool views_debug(const CaliperCore* core);
 void layout_views(CaliperCore* core);

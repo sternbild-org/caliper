@@ -63,6 +63,8 @@ In `src/runtime/live/`, `live_net_control_decode` reads run state, parameters an
 
 The hub in `src/protocol/net/` separates lifecycle, flow control, producer sessions, scene bundles and viewer subscriptions. The wire codec in the same folder handles frames, controls, programs, scenes and timelines. On macOS and Linux, `src/compute/live/live_client.cpp` and `src/compute/live/live_run.cpp` read local sessions. The views in `src/runtime/live/` consume local or network data. The app and Caliper Viewer share the view code.
 
+In `src/runtime/live/`, `live_panel_store.cpp` keeps the panel records and host settings. Separate components own the range, texture, points, numeric samples, audio and linked items. The grid in `live_views.cpp` assigns cells to panels with windows. The target `caliper_live_panels_tests` checks the panel components.
+
 In `src/compute/producer/`, `producer_declarations.inc` checks program and piece declarations. The runtime in `producer_runtime.inc` owns device resources and runs the programs.
 
 The producer C interface and device storage share the element types and rank limit in `src/compute/device/tensor_layout.h`.

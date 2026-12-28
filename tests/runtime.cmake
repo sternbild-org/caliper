@@ -63,6 +63,15 @@ caliper_module_tests(live_net_values SOURCES
     src/runtime/live/tests/test_live_net_control_decode.cpp
     src/runtime/live/tests/test_live_net_selection_map.cpp
     LIBS caliper_net caliper::sdk)
+caliper_module_tests(live_panels SOURCES
+    src/runtime/live/tests/test_live_auto_range.cpp
+    src/runtime/live/tests/test_live_panel_store.cpp
+    src/runtime/live/tests/test_live_panel_link.cpp
+    src/runtime/live/tests/test_live_audio_payload.cpp
+    src/runtime/live/tests/test_live_value_payload.cpp
+    src/runtime/live/tests/test_live_texture_payload.cpp
+    src/runtime/live/tests/test_live_points_payload.cpp
+    LIBS libcaliper caliper_test_run_marker)
 caliper_module_tests(live_camera SOURCES src/runtime/live/tests/test_camera_press.cpp
     LIBS caliper_scene)
 caliper_module_tests(layout SOURCES src/runtime/ui/tests/test_dock_layout.cpp
