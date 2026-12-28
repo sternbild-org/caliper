@@ -4791,6 +4791,19 @@ bool audio_actions_match_clips(const UiAudioInfo& before,
 
 } // namespace
 
+// The frame thread owns the rectangle of the last browser control.
+class UiBrowserPanelControl {
+public:
+    bool pressed() const;
+    bool visible() const;
+    void invalidate();
+    UiWidgetRect draw(ImVec2 min, ImVec2 max, const UiLookColors& look, bool stopped, double elapsed_ms);
+
+private:
+    ImRect button;
+    int control_frame = -1;
+};
+
 struct UiPanelHost::Impl {
     struct PanelFrame;
     std::optional<PieceContext> context{std::in_place};
@@ -4805,11 +4818,9 @@ struct UiPanelHost::Impl {
         double started_ms = 0;
         double previous_tick = -1;
         double cadence_ms = caliper_ui::limits::kQualityFrameMs;
-        ImRect button;
-        int control_frame = -1;
+        UiBrowserPanelControl panel_control;
 
         double deadline();
-        bool pressed() const;
         void control(ImVec2 min, ImVec2 max, const UiLookColors& look, UiPanelDrawOutput& out);
     };
     std::unique_ptr<Browser> browser;
@@ -5161,7 +5172,7 @@ double UiPanelHost::Impl::Browser::deadline() {
     return tick + cadence_ms;
 }
 
-bool UiPanelHost::Impl::Browser::pressed() const {
+bool UiBrowserPanelControl::pressed() const {
     const auto& io = ImGui::GetIO();
     if (control_frame < 0 || ImGui::GetFrameCount() != control_frame + 1 ||
         !io.MouseClicked[ImGuiMouseButton_Left] || !button.Contains(io.MousePos)) return false;
@@ -5171,15 +5182,21 @@ bool UiPanelHost::Impl::Browser::pressed() const {
     return true;
 }
 
-void UiPanelHost::Impl::Browser::control(ImVec2 min, ImVec2 max, const UiLookColors& look, UiPanelDrawOutput& out) {
-    out.running = out.held_mark = !stopped;
-    out.stopped = stopped;
-    if (!stopped) out.elapsed_ms = caliper_ui::elapsed_ms() - started_ms;
+bool UiBrowserPanelControl::visible() const {
+    return control_frame == ImGui::GetFrameCount();
+}
+
+void UiBrowserPanelControl::invalidate() {
+    control_frame = -1;
+}
+
+UiWidgetRect UiBrowserPanelControl::draw(ImVec2 min, ImVec2 max, const UiLookColors& look, bool stopped,
+                                         double elapsed_ms) {
     auto* list = UiPieceReplay::control_draw_list();
     const char* action = stopped ? "Restart" : "Stop";
     char status[80];
     if (stopped) std::snprintf(status, sizeof(status), "Stopped");
-    else std::snprintf(status, sizeof(status), "Held  %.0f ms", out.elapsed_ms);
+    else std::snprintf(status, sizeof(status), "Held  %.0f ms", elapsed_ms);
     const auto& style = ImGui::GetStyle();
     const float pad = style.FramePadding.x;
     const float height = ImGui::GetFrameHeight();
@@ -5193,7 +5210,14 @@ void UiPanelHost::Impl::Browser::control(ImVec2 min, ImVec2 max, const UiLookCol
     if (label >= min.x) list->AddText({label, top + style.FramePadding.y}, look.text, status);
     list->AddRectFilled(button.Min, button.Max, look.accent, style.FrameRounding);
     list->AddText({left + pad, top + style.FramePadding.y}, look.deep, action);
-    out.widgets.push_back({"button", action, {left, top, button.GetWidth(), height}});
+    return {"button", action, {left, top, button.GetWidth(), height}};
+}
+
+void UiPanelHost::Impl::Browser::control(ImVec2 min, ImVec2 max, const UiLookColors& look, UiPanelDrawOutput& out) {
+    out.running = out.held_mark = !stopped;
+    out.stopped = stopped;
+    if (!stopped) out.elapsed_ms = caliper_ui::elapsed_ms() - started_ms;
+    out.widgets.push_back(panel_control.draw(min, max, look, stopped, out.elapsed_ms));
 }
 
 void UiPanelHost::Impl::discard_browser_work() {
@@ -5228,7 +5252,7 @@ void UiPanelHost::Impl::discard_browser_work() {
     active_scan.clear();
     holding_last_good_frame = false;
     if (scene_provider) scene_provider->retire_piece();
-    browser->control_frame = -1;
+    browser->panel_control.invalidate();
     browser->load = false;
     browser->stopped = false;
 }
@@ -5412,7 +5436,7 @@ UiPanelDrawOutput UiPanelHost::draw(
         impl_->input.release();
         impl_->last_good_frame.dismiss_overlays();
         impl_->pending_frame.dismiss_overlays();
-        browser->control_frame = -1;
+        browser->panel_control.invalidate();
         return out;
     }
     if (impl_->foreign_review.has_value()) {
@@ -5568,7 +5592,7 @@ UiPanelDrawOutput UiPanelHost::draw(
         if (!host_child->Hidden && bounds.GetWidth() > 0.0f && bounds.GetHeight() > 0.0f)
             browser->control(bounds.Min, bounds.Max, look, out);
         else {
-            browser->control_frame = -1;
+            browser->panel_control.invalidate();
             out.running = out.held_mark = !browser->stopped;
             out.stopped = browser->stopped;
         }
@@ -6276,7 +6300,7 @@ bool UiPanelHost::control_press(const std::string& panel_id) {
     };
     if (!impl_->has_piece) return false;
     if (auto* browser = impl_->browser.get()) {
-        if (!pressed(*browser, browser->control_frame == ImGui::GetFrameCount())) return false;
+        if (!pressed(browser->panel_control, browser->panel_control.visible())) return false;
         const bool restart = browser->stopped;
         impl_->discard_browser_work();
         impl_->vm = std::make_unique<UiVm>();
