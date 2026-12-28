@@ -15,6 +15,10 @@ from cuda_hold import cuda_capture, cuda_hold, held_question  # noqa: F401  Pyte
 from mps_hold import mps_hold  # noqa: F401  Pytest supplies this session fixture to the MPS data view and window tests.
 
 
+# Pytest shows the values of a failed assertion of a support module only if this call names the module.
+pytest.register_assert_rewrite("net_cases", "watch_eval_cases")
+
+
 def mps_available() -> bool:
     import torch
     return torch.backends.mps.is_available()

@@ -772,6 +772,32 @@ Source Fault Text stays in `test_blueprint_page_layout.cpp` because the two file
 | Token Redaction | Caliper Net | `test_net.py` | Center |
 | Python Pump Accounting | Caliper Net | `test_net.py` | Center |
 
+**`sdk/python/tests/test_watch_eval.py`**
+
+<!-- by hand: The cases and their shared fixtures determine the subject of each file. -->
+| Case Group | Component | Test File | Step |
+|---|---|---|---|
+| Evaluation Request Checks | `_interpret_protocol` | `test_interpret_protocol.py` | Follow |
+| Model State Isolation | Watch Evaluation | `test_watch_eval_isolation.py` | Center |
+| Request Queue | Watch Evaluation | `test_watch_eval_queue.py` | Center |
+| Full Reply Values | Watch Evaluation | `test_watch_eval.py` | Center |
+| Paused Full Delivery | Watch Evaluation | `test_watch_eval.py` | Center |
+| Input Delivery | Watch Evaluation | `test_watch_eval.py` | Center |
+| Capability Dispatch | Watch Evaluation | `test_watch_eval.py` | Center |
+| Watch Hooks | Watch Evaluation | `test_watch_eval.py` | Center |
+| MNIST Producer Process | Watch Evaluation | `test_watch_eval.py` | Center |
+| Scores Reply Values | Watch Evaluation | `test_watch_eval_scores.py` | Center |
+| Affine Expansion | Watch Evaluation | `test_watch_eval_scores.py` | Center |
+| Optimizer Checkpoint | Watch Evaluation | `test_watch_eval_checkpoint.py` | Center |
+| Owned Reply Frame | Watch Evaluation | `test_watch_eval_owned.py` | Center |
+| Owned Reply Storage | Watch Evaluation | `test_watch_eval_owned.py` | Center |
+| Scores Reply Replay | Watch Evaluation | `test_watch_eval_replay.py` | Center |
+| Full Reply Replay | Watch Evaluation | `test_watch_eval_replay.py` | Center |
+| Batch Publication | Watch Evaluation | `test_watch_eval_keys.py` | Center |
+| Keyed View Admission | Watch Evaluation | `test_watch_eval_keys.py` | Center |
+
+The affine expansion stays with the scores reply, because its cases read the expanded rows through that reply.
+
 **`src/app/alive/tests/test_alive.cpp`**
 
 <!-- by hand: Each group follows the subject that its cases prove. -->
