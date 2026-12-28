@@ -1,3 +1,5 @@
+// Exposes audio playback state and controls to Luau pieces.
+// Each VM owns its audio mirror and actions, and each thread owns its active frame binding.
 #pragma once
 
 #include "runtime/interface_engine/ui_vm.h"

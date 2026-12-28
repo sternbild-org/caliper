@@ -1,3 +1,4 @@
+// Defines the renderer factory and recovery text for a native package.
 #pragma once
 
 #include "runtime/renderer/host_renderer.h"

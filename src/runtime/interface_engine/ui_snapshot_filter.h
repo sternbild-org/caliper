@@ -1,3 +1,4 @@
+// Filters completed UI frame effects against the current display state.
 #pragma once
 
 #include "runtime/interface_engine/ui_vm.h"

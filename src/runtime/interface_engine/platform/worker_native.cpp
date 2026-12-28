@@ -1,3 +1,5 @@
+// Executes live UI pieces on native workers and publishes complete frames.
+// Each generation owns its VM and private contexts, and the display thread owns panel publication.
 #include "runtime/ui/control_press.h"
 #include "core/command_keys.gen.h"
 #include "runtime/interface_engine/ui_live.h"

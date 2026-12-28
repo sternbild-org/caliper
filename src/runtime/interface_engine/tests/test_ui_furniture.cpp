@@ -1,3 +1,4 @@
+// Checks the layout and behavior of Luau controls, labels and legends at panel edges.
 #include "runtime/interface_engine/ui_imgui.h"
 #include "runtime/interface_engine/ui_imgui_internal.h"
 #include "runtime/interface_engine/ui_vm.h"
