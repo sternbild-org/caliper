@@ -497,7 +497,7 @@ cmake --preset release-notorch -DCALIPER_TOP_LAYER=compute -DCALIPER_BUILD_PYTHO
 
 For the release build, use the Linux configuration of the [local real-model gate](#local-real-model-gate). Add `-DCALIPER_BUILD_INSTRUMENTS=ON` and set `CALIPER_BUILDER_TEST_PYTHON` to the test interpreter. Keep the Secret Service headers available because CMake needs them for the keyring test.
 
-Run the commands below from the repository root. The inventory command reads `ctest --show-only=json-v1`. It compares the compilation databases to identify local test sources that the CPU build omits. Without `--write`, it compares the configured tree with the saved list.
+Run the commands below from the repository root. The inventory command reads `ctest --show-only=json-v1`. It compares the compilation databases to identify local test sources that the CPU build omits. For a test driver, the command arguments identify the executable and its CTest registration. Without `--write`, it compares the configured tree with the saved list.
 
 <!-- recipe -->
 ```sh
