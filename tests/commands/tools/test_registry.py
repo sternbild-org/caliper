@@ -2128,6 +2128,20 @@ class NamesRegistryTest(RegistryFixtureMixin, unittest.TestCase):
             "customElements.define('caliper-view', class extends HTMLElement {});\n",
         )
 
+    def test_command_name_pattern_agrees_with_the_command_validator(self):
+        pattern = registry.load_registry(HERE.parent, "names")["kinds"]["mcp_command"]["pattern"]
+        data = registry.load_registry(HERE.parent, "commands")
+        release = data["_versions"]["entries"]["product"]["value"]
+        for name, valid in (("a.b_c", True), ("a2.b", True), ("a_b.c", False), ("a.b.c", False), ("a.2", False)):
+            with self.subTest(name=name):
+                self.assertEqual(re.fullmatch(pattern, name) is not None, valid)
+                data["commands"][0]["former_names"] = [{"name": name, "since": release}]
+                if valid:
+                    registry.registry_commands.validate(data)
+                else:
+                    with self.assertRaisesRegex(ValueError, "former name"):
+                        registry.registry_commands.validate(data)
+
     def test_snake_to_pascal_helper(self):
         self.assertEqual(registry.snake_to_pascal("http_api"), "HttpApi")
         self.assertEqual(

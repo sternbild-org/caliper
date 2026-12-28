@@ -333,7 +333,6 @@ NAMES_PY_RESERVED_CONSTS: frozenset[str] = frozenset(
 )
 NAMES_ENTRY_ID_RE = re.compile(r"^[a-z][a-z0-9_]*\Z")
 NAMES_DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}\Z")
-NAMES_COMMAND_NAME_RE = re.compile(r"^[a-z][a-z0-9_]*\.[a-z][a-z0-9_]*\Z")
 NAMES_PROGRAM_RE = re.compile(r"^(?:caliper|caliper-[a-z0-9]+(?:-[a-z0-9]+)*)\Z")
 NAMES_ELEMENT_RE = re.compile(r"^caliper-[a-z0-9]+(?:-[a-z0-9]+)*\Z")
 NAMES_ENV_VAR_RULE_RE = re.compile(r"^CALIPER_[A-Z0-9]+(?:_[A-Z0-9]+)+\Z")
@@ -2422,7 +2421,7 @@ def _check_structured_separators(
             for entry in payload["commands"]:
                 if isinstance(entry, dict) and isinstance(entry.get("name"), str):
                     cmd_name = entry["name"]
-                    if not NAMES_COMMAND_NAME_RE.fullmatch(cmd_name):
+                    if not registry_commands.NAME_RE.fullmatch(cmd_name):
                         violations.append(
                             f"{cmd_table_rel}: command {cmd_name!r} violates dot-hierarchy rule"
                         )
