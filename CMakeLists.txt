@@ -1271,14 +1271,25 @@ include(cmake/CaliperPackage.cmake)
 # that its blueprint page and panel.render draw with, and Caliper API's command
 # gateway over the session, and app_session.cpp and blueprint_page.cpp hold the
 # session and the page instead of their stubs. Its tests drive the
-# session with a fake frame loop and the hidden app with a command script
-# (tests/commands/test_app_session.cpp); the second is POSIX only, as the hidden app's
-# other process tests are, and is skipped without a GPU device.
+# session with a fake frame loop. The POSIX process case drives the hidden app
+# with a command script (tests/commands/platform/test_session_hidden_posix.cpp).
+# The process case skips without a GPU device.
 if(TARGET caliper_builder_session)
     target_link_libraries(caliper PRIVATE caliper_builder_session caliper_blueprint_runtime caliper_api_session
         caliper_catalog_providers)
     if(BUILD_TESTS)
-        add_executable(caliper_app_session_tests tests/commands/test_app_session.cpp ${CALIPER_APP_SESSION_SOURCE})
+        add_executable(caliper_app_session_tests
+            tests/commands/test_app_session.cpp
+            tests/commands/test_session_jobs.cpp
+            tests/commands/test_session_navigation.cpp
+            tests/commands/test_session_documents.cpp
+            tests/commands/test_session_attached_runs.cpp
+            tests/commands/test_session_permissions.cpp
+            src/app/shell/tests/test_stream_attach.cpp
+            tests/support/app_fixture.cpp
+            tests/support/app_session_fixture.cpp
+            tests/support/app_session_run_link.cpp
+            ${CALIPER_APP_SESSION_SOURCE})
         if(NOT WIN32)
             target_sources(caliper_app_session_tests PRIVATE tests/commands/platform/test_session_hidden_posix.cpp)
         endif()

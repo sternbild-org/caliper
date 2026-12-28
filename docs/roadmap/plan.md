@@ -661,6 +661,117 @@ A row names one group of cases of a test input, the component that the group tes
 - **Replace.** The cases start the app or drive the scripted interface, and a command-level test of One Command Path takes their place. They stay in the input until that pull request.
 - **Center.** The cases test the module as a whole or span components. They keep the input file or get a file with the name of their subject.
 
+**`src/app/builder/tests/test_blueprint_page_layout.cpp`**
+
+<!-- by hand: Each group follows the subject that its cases prove. -->
+| Case Group | Component | Test File | Step |
+|---|---|---|---|
+| Window Open Record | Blueprint Page | `test_blueprint_page_open.cpp` | Center |
+| Second Connection Capture | Blueprint Page | `test_blueprint_page_capture.cpp` | Center |
+| Panel Run State | Blueprint Page | `test_blueprint_run_status.cpp` | Center |
+| Source Fault Text | `ui_imgui` | `test_ui_imgui.cpp` | Follow |
+| Capture Composition | `page_capture` | `src/app/pages/tests/test_page_capture.cpp` | Follow |
+| Named Press | Blueprint Page | `test_blueprint_page_press.cpp` | Center |
+| Press Readiness | Blueprint Page | `test_blueprint_page_press.cpp` | Center |
+| App Open Work | Blueprint Page | `test_blueprint_page_press.cpp` | Center |
+| Panel Press | Blueprint Page | `test_blueprint_page_press.cpp` | Center |
+| Run Action | Blueprint Page | `test_blueprint_page_layout.cpp` | Center |
+| Page Title | Blueprint Page | `test_blueprint_page_layout.cpp` | Center |
+| Status Items | Blueprint Page | `test_blueprint_page_layout.cpp` | Center |
+| Failed Run Publication | Blueprint Page | `test_blueprint_run_status.cpp` | Center |
+| Pen Capture Sequence | `blueprint_ui_driver` | `test_blueprint_ui_driver.cpp` | Follow |
+| Launch Refusal | `blueprint_ui_driver` | `test_blueprint_ui_driver.cpp` | Follow |
+| Command Worker State | Blueprint Page | `test_blueprint_page_jobs.cpp` | Center |
+| Save Publication | Blueprint Page | `test_blueprint_tab_save.cpp` | Center |
+| File Dialog Return | `instrument_actions` | `test_instrument_actions.cpp` | Follow |
+| Close Cancellation | `save_prompt` | `test_save_prompt.cpp` | Follow |
+| Tab Save Decisions | Blueprint Page | `test_blueprint_tab_save.cpp` | Center |
+| Unread Tabs | Blueprint Page | `test_blueprint_unread_tabs.cpp` | Center |
+| Piece Refusal | Blueprint Page | `test_blueprint_panel_frames.cpp` | Center |
+| Panel Frame Log | Blueprint Page | `test_blueprint_panel_frames.cpp` | Center |
+| Stroke Evidence in Build | Blueprint Page | `test_blueprint_stroke_input.cpp` | Center |
+| Held Cursor Input | Blueprint Page | `test_blueprint_stroke_input.cpp` | Center |
+| Field Commit Order | Blueprint Page | `test_blueprint_field_commit.cpp` | Center |
+
+Source Fault Text stays in `test_blueprint_page_layout.cpp` because the two files belong to different test targets. A move to `test_ui_imgui.cpp` would change the case lists of `caliper_builder_pane_tests` and `caliper_ui_tests`.
+
+**`tests/commands/test_app_session.cpp`**
+
+<!-- by hand: Each group follows the subject that its cases prove. -->
+| Case Group | Component | Test File | Step |
+|---|---|---|---|
+| Frame Command Order | App Session | `test_session_jobs.cpp` | Center |
+| Stream Attach Intent | `stream_attach` | `src/app/shell/tests/test_stream_attach.cpp` | Follow |
+| Save Job Isolation | App Session | `test_session_jobs.cpp` | Center |
+| Workspace Adoption | App Session | `test_session_jobs.cpp` | Center |
+| Capture Barrier | App Session | `test_session_jobs.cpp` | Center |
+| Session End | App Session | `test_session_jobs.cpp` | Center |
+| Window Navigation | App Session | `test_session_navigation.cpp` | Center |
+| Stream Job Gate | App Session | `test_session_navigation.cpp` | Center |
+| Launch Publication | App Session | `test_session_navigation.cpp` | Center |
+| Host Command Binding | App Session | `test_session_navigation.cpp` | Center |
+| Activity Routing | App Session | `test_session_navigation.cpp` | Center |
+| Command Script Format | App Session | `test_session_navigation.cpp` | Center |
+| Approval Publication | App Session | `test_session_navigation.cpp` | Center |
+| Document Notifications | App Session | `test_session_documents.cpp` | Center |
+| Staged Documents | App Session | `test_session_documents.cpp` | Center |
+| Gateway Lifetime | App Session | `test_session_jobs.cpp` | Center |
+| Detach Authorization | App Session | `test_session_attached_runs.cpp` | Center |
+| Attached Run Approval | App Session | `test_session_attached_runs.cpp` | Center |
+| Run Bar Dispatch | App Session | `test_session_attached_runs.cpp` | Center |
+| Attached Intervention Commands | App Session | `test_session_attached_runs.cpp` | Center |
+| Permission State and Actions | App Session | `test_session_permissions.cpp` | Center |
+
+**`sdk/cpp/tests/platform/test_sending_posix.cpp`**
+
+<!-- by hand: Each group follows the subject that its cases prove. -->
+| Case Group | Component | Test File | Step |
+|---|---|---|---|
+| Local Tensor Shapes and Values | Caliper C++ Sender | `test_sending_local_views_posix.cpp` | Center |
+| Local Session Lifetime | Caliper C++ Sender | `test_sending_posix.cpp` | Center |
+| Viewer Attachment | Caliper C++ Sender | `test_sending_posix.cpp` | Center |
+| Source and Tile Selection | Caliper C++ Sender | `test_sending_data_views_posix.cpp` | Center |
+| Publication Through a Hub | Caliper C++ Sender | `test_sending_posix.cpp` | Center |
+| Pause and Data Delivery | Caliper C++ Sender | `test_sending_posix.cpp` | Center |
+| Session Settings | Caliper C++ Sender | `test_sending_posix.cpp` | Center |
+| Scene Updates and Removal | Caliper C++ Sender | `test_sending_scene_posix.cpp` | Center |
+| Parameters and Run Controls | Caliper C++ Sender | `test_sending_posix.cpp` | Center |
+| Selection Callbacks | Caliper C++ Sender | `test_sending_selection_posix.cpp` | Center |
+| Image Layout and Slices | Caliper C++ Sender | `test_sending_data_views_posix.cpp` | Center |
+| Shape Changes | Caliper C++ Sender | `test_sending_data_views_posix.cpp` | Center |
+| Step Reports | Caliper C++ Sender | `test_sending_posix.cpp` | Center |
+
+**`sdk/python/tests/test_net.py`**
+
+<!-- by hand: The cases and their shared fixtures determine the subject of each file. -->
+| Case Group | Component | Test File | Step |
+|---|---|---|---|
+| CUDA Graph Capture | Caliper Net | `test_net.py` | Center |
+| Snapshot Admission | Caliper Net | `test_net_snapshots.py` | Center |
+| Server Lifetime | Caliper Net | `test_net.py` | Center |
+| Stream Discovery | Caliper Net | `test_net.py` | Center |
+| HTTP Admission | Caliper Net | `test_net.py` | Center |
+| Session Handshake | Caliper Net | `test_net.py` | Center |
+| Static Assets | Caliper Net | `test_net.py` | Center |
+| Tensor Payloads | Caliper Net | `test_net_snapshots.py` | Center |
+| Series Publication | Caliper Net | `test_net_series.py` | Center |
+| CUDA Series Copy | `_net_ring` | `test_net_ring.py` | Follow |
+| Subscription Lifecycle | Caliper Net | `test_net_snapshots.py` | Center |
+| Snapshot Backpressure | Caliper Net | `test_net_backpressure.py` | Center |
+| Viewer Events | Caliper Net | `test_net_events.py` | Center |
+| Event Worker Exit | Caliper Net | `test_net_events.py` | Center |
+| Interpreter Stream End | Caliper Net | `test_net.py` | Center |
+| Queued Shutdown | Caliper Net | `test_net_close.py` | Center |
+| Control Flood | Caliper Net | `test_net.py` | Center |
+| Upstream Connection | Caliper Net | `test_net.py` | Center |
+| Hub And Local Listener | Caliper Net | `test_net.py` | Center |
+| Tick Cadence | Caliper Net | `test_net_cadence.py` | Center |
+| Close Records | Caliper Net | `test_net_close.py` | Center |
+| State Coalescing | Caliper Net | `test_net.py` | Center |
+| Frame Limits | Caliper Net | `test_net_frame_limits.py` | Center |
+| Token Redaction | Caliper Net | `test_net.py` | Center |
+| Python Pump Accounting | Caliper Net | `test_net.py` | Center |
+
 **`src/app/alive/tests/test_alive.cpp`**
 
 <!-- by hand: Each group follows the subject that its cases prove. -->

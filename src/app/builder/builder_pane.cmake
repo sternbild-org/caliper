@@ -145,7 +145,22 @@ if(BUILD_TESTS AND TARGET doctest::doctest)
         caliper_builder_acp caliper_widget_surface caliper_catalog_providers)
     if(TARGET caliper_blueprint_page_layout)
         target_sources(caliper_builder_pane_tests PRIVATE
+            ${_pane_dir}/tests/test_blueprint_field_commit.cpp
+            ${_pane_dir}/tests/test_blueprint_page_capture.cpp
+            ${_pane_dir}/tests/test_blueprint_page_jobs.cpp
             ${_pane_dir}/tests/test_blueprint_page_layout.cpp
+            ${_pane_dir}/tests/test_blueprint_page_open.cpp
+            ${_pane_dir}/tests/test_blueprint_page_press.cpp
+            ${_pane_dir}/tests/test_blueprint_panel_frames.cpp
+            ${_pane_dir}/tests/test_blueprint_run_status.cpp
+            ${_pane_dir}/tests/test_blueprint_stroke_input.cpp
+            ${_pane_dir}/tests/test_blueprint_tab_save.cpp
+            ${_pane_dir}/tests/test_blueprint_ui_driver.cpp
+            ${_pane_dir}/tests/test_blueprint_unread_tabs.cpp
+            ${_pane_dir}/tests/test_instrument_actions.cpp
+            ${CMAKE_SOURCE_DIR}/src/app/pages/tests/test_page_capture.cpp
+            ${CMAKE_SOURCE_DIR}/tests/support/builder/page_session.cpp
+            ${CMAKE_SOURCE_DIR}/tests/support/headless_page_ui.cpp
             ${_pane_dir}/blueprint_page.cpp
             ${_pane_dir}/app_session.cpp
             ${_pane_dir}/chat_pane.cpp
