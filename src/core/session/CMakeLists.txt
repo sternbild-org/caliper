@@ -148,10 +148,11 @@ caliper_builder_add_tests(session KEEP_MAC
         tests/test_references.cpp
         tests/test_state.cpp
         tests/test_instrument_state.cpp
+        tests/test_instrument_guide_save.cpp
         tests/test_step_history.cpp
         tests/test_cursor.cpp
         tests/test_annotation_commands.cpp
-    LIBS caliper_builder_session_host caliper_subprocess caliper_builder_duckdb)
+    LIBS caliper_builder_session_host caliper_subprocess caliper_builder_duckdb tomlplusplus::tomlplusplus)
 if(TARGET caliper_builder_session_tests)
     # The editor tests compare the command error with each writer of the library.
     if(TARGET caliper::wgsl)

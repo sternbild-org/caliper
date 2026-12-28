@@ -118,6 +118,8 @@ instruction = "Select a channel to compare its signal with the previous step."
 
 The loader reads the guide only if both values are nonempty strings. If either value is absent, empty or of a different type, the loader opens the instrument without a guide.
 
+When `instrument.save` overwrites a blueprint instrument, it keeps the `[guide]` table of the target manifest. A save to a new instrument ID does not copy the guide from the open instrument.
+
 ### Workspace Instrument IDs
 
 A workspace names its instruments with workspace ids, `[a-z][a-z0-9_-]{0,63}`, which name their folders and files. A manifest id has no `_`. Thus `instrument.save` writes the manifest id `local.<id>`, with each `_` of the workspace id replaced by `-`. For example, the workspace instrument `loss_view` is the instrument `local.loss-view` in its folder `instruments/loss_view/`. The loader never compares the folder name with the manifest id.

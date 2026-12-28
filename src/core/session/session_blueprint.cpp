@@ -933,10 +933,13 @@ CommandOutput Session::Impl::instrument_save(const CommandContext& ctx) {
         std::string manifest_id = str_arg(a, "manifest_id");
         // A new local manifest starts at its initial version. Preserve an existing version.
         std::string version = "0.1.0";
+        // The guide belongs to the target manifest. A new save has no guide.
+        std::string guide;
         if (target.manifest) {
             ManifestInfo old = manifest_info(*target.manifest, manifest.u8string());
             if (!old.error && !old.version.empty()) version = old.version;
             if (!named && !old.error) manifest_id = old.id;
+            guide = std::move(old.guide);
         }
         if (manifest_id.empty()) manifest_id = manifest_id_for(id);
         if (Error e = check_manifest_id(root / "instruments", manifest_id, id, named ? "args.manifest_id" : "args.id"))
@@ -950,7 +953,7 @@ CommandOutput Session::Impl::instrument_save(const CommandContext& ctx) {
         const std::string name = saved_blueprint.instrument.title.value_or(id);
         if (touches_protected_file(blueprint_file.u8string()) || touches_protected_file(manifest.u8string()))
             return fail(caliper_codes::kInstrumentWriteFailed, "A saved instrument file is protected.", id);
-        const auto manifest_data = manifest_text(manifest_id, name, version, summary, id + ".blueprint.toml");
+        const auto manifest_data = manifest_text(manifest_id, name, version, summary, id + ".blueprint.toml", guide);
         if (!control.commit()) return CommandOutput{};  // Publication can create or replace files.
         if (!exists) {
             const SavedInstrument files{id, manifest_id, manifest_data, id + ".blueprint.toml", text};

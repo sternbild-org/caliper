@@ -27,7 +27,7 @@ struct ManifestInfo {
     std::string guide;         // The complete [guide] table as TOML, or empty when absent.
 };
 
-// Reads the [instrument] table of a manifest. Other tables are not checked here.
+// Read the instrument fields and keep the optional guide table for the next save.
 ManifestInfo read_manifest(const std::filesystem::path& workspace, const std::filesystem::path& path);
 Error read_workspace_file(const std::filesystem::path& workspace, const std::filesystem::path& path,
                           std::size_t limit, std::string& text, const char* size_code);
@@ -73,7 +73,7 @@ Error change_instrument_files(const std::filesystem::path& workspace, const Save
 // A blueprint does not contain its guide. Pass the target manifest's guide on overwrite.
 std::string manifest_text(const std::string& manifest_id, const std::string& name, const std::string& version,
                           const std::optional<std::string>& summary, const std::string& blueprint_file,
-                          const std::string& guide = {});
+                          const std::string& guide);
 
 // "local.<id>" with each `_` replaced by `-`, as the manifest's grammar needs.
 std::string manifest_id_for(const std::string& workspace_id);
