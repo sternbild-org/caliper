@@ -251,6 +251,7 @@ caliper_headless_test(caliper_scene_tests)
 add_executable(caliper_ui_tests
     support/test_main.cpp
     ../src/runtime/interface_engine/tests/test_interface_engine.cpp
+    ../src/runtime/interface_engine/tests/test_ui_lint.cpp
     ../src/runtime/interface_engine/tests/test_ui_examples.cpp
     ../src/runtime/interface_engine/tests/test_ui_piece_check.cpp
     ../src/runtime/interface_engine/tests/test_ui_colormap.cpp
@@ -324,6 +325,13 @@ add_executable(caliper_ui_tests
     ../src/runtime/interface_engine/tests/test_ui_theme_values.cpp
     ../src/runtime/interface_engine/tests/test_ui_point_source.cpp
     ../src/runtime/interface_engine/tests/test_ui_linked_picks.cpp
+    interface/interface_engine/test_mnist_pieces.cpp
+    interface/interface_engine/test_layer_panels.cpp
+    interface/interface_engine/test_digit_canvas.cpp
+    interface/interface_engine/test_stroke_evidence_panel.cpp
+    interface/interface_engine/test_digit_occlusion.cpp
+    interface/interface_engine/test_decision_boundary.cpp
+    interface/interface_engine/test_class_separation.cpp
     interface/interface_engine/test_probe_scan.cpp
     interface/interface_engine/test_spatial_robustness.cpp
     interface/interface_engine/test_robustness_chart.cpp)

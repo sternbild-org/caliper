@@ -1,7 +1,9 @@
 // The VM stops a piece at its limits and gives each frame only its own work.
 #include "runtime/interface_engine/ui_vm.h"
 
+#include "protocol/caliper_codes.gen.h"
 #include "runtime/interface_engine/ui_limits.h"
+#include "../../../../tests/support/interface_engine/recording_backend.h"
 #include "../../../../tests/support/interface_engine/test_backend.h"
 
 #include <Luau/Common.h>
@@ -9,10 +11,13 @@
 #include <lua.h>
 #include <lualib.h>
 
+#include <atomic>
 #include <cstddef>
 #include <cstdint>
+#include <future>
 #include <limits>
 #include <memory>
+#include <optional>
 #include <set>
 #include <string>
 #include <string_view>
@@ -20,6 +25,8 @@
 #include <utility>
 
 LUAU_DYNAMIC_FASTFLAG(LuauGcHeapShrinkFix)
+
+using caliper_ui::test::RecordingBackend;
 
 TEST_CASE("the VM discards reads and commands after a frame exceeds its budget") {
     caliper_ui::UiVm vm;
@@ -261,4 +268,270 @@ end }
     CHECK(res3.state_reads.empty());
     CHECK(res3.param_reads.empty());
     CHECK(res3.key_space_reads.empty());
+}
+
+TEST_CASE("ui_piece: per-frame count guards") {
+    SUBCASE("command cap stops with program.ui_over_limits") {
+        RecordingBackend backend;
+        caliper_ui::UiFrameInput input;
+        const std::string cmd_src = R"luau(
+return {
+    draw = function(ctx: UiContext): ()
+        state.set("a", 1)
+        state.set("b", 2)
+        state.set("c", 3)
+    end,
+}
+)luau";
+        caliper_ui::UiVm vm_cmd;
+        caliper_ui::UiFrameLimits lim_cmd;
+        lim_cmd.max_commands = 2;
+        REQUIRE(vm_cmd.load(cmd_src, lim_cmd));
+        const caliper_ui::UiFrameResult r_cmd = vm_cmd.frame(input, backend);
+        CHECK_FALSE(r_cmd.ok());
+        CHECK(r_cmd.error.code == caliper_codes::kProgramUiOverLimits);
+    }
+
+    SUBCASE("missing draw export fails load with program.ui_error") {
+        const std::string src = "return { not_draw = 1 }\n";
+        caliper_ui::UiVm vm;
+        CHECK_FALSE(vm.load(src));
+        CHECK_FALSE(vm.ready());
+        CHECK(vm.diagnostic().code == caliper_codes::kProgramUiError);
+    }
+}
+
+TEST_CASE("ui_piece: memory cap triggers program.ui_over_memory with zero leaked bytes") {
+    const std::string src = R"luau(
+return {
+    draw = function(ctx: UiContext): ()
+        local t: { string } = {}
+        while true do
+            t[#t + 1] = string.rep("x", 65536)
+        end
+    end,
+}
+)luau";
+
+    caliper_ui::UiVm vm;
+    caliper_ui::UiFrameLimits lim;
+
+    REQUIRE_MESSAGE(vm.load(src, lim), vm.diagnostic().code << ": " << vm.diagnostic().message);
+    const std::size_t loaded_heap = vm.current_memory_bytes();
+    MESSAGE("Memory cap loaded heap: " << loaded_heap << " bytes");
+    // Keep the allocation budget independent of the resident host modules.
+    lim.max_memory_bytes = loaded_heap + 2 * 1024 * 1024;
+    REQUIRE_MESSAGE(vm.load(src, lim), vm.diagnostic().code << ": " << vm.diagnostic().message);
+
+    RecordingBackend backend;
+    caliper_ui::UiFrameInput input;
+    const caliper_ui::UiFrameResult res = vm.frame(input, backend);
+    CHECK_FALSE(res.ok());
+    CHECK(res.error.code == caliper_codes::kProgramUiOverMemory);
+    CHECK(vm.peak_memory_bytes() <= lim.max_memory_bytes);
+
+    // Reloading with an invalid source closes the Lua VM first without allocating a new one;
+    // budgeted_alloc must account down to exactly 0 bytes.
+    CHECK_FALSE(vm.load("--!nocheck\nreturn {}"));
+    CHECK(vm.current_memory_bytes() == 0);
+}
+
+TEST_CASE("ui_piece: bounded-heap GC reclaims transient source tensors and scratch arrays across frames") {
+    const std::string src = R"luau(
+--!strict
+local live_state: { number } = table.create(131072, 0.25)
+local scratch: { number } = {}
+
+return {
+    draw = function(ctx: UiContext): ()
+        local chunk = sources.tensor("chunk")
+        if chunk == nil or #chunk.values ~= 50176 then
+            error("expected 50176-element chunk tensor")
+        end
+
+        local next_scratch: { number } = {}
+        for i = 1, 12544 do
+            next_scratch[i] = chunk.values[i] + ctx.frame
+        end
+        scratch = next_scratch
+
+        local idx = (ctx.frame % 131072) + 1
+        live_state[idx] = scratch[1] + chunk.values[50176]
+        ui.text(string.format("frame=%d val=%.2f", ctx.frame, live_state[idx]))
+    end,
+}
+)luau";
+
+    caliper_ui::UiVm vm;
+    caliper_ui::UiFrameLimits lim;
+    lim.max_memory_bytes = caliper_ui::limits::kMemoryBytesMax;
+
+    REQUIRE_MESSAGE(vm.load(src, lim), vm.diagnostic().code << ": " << vm.diagnostic().message);
+    CHECK(vm.current_memory_bytes() >= 2 * 1024 * 1024);
+
+    caliper_ui::UiFrameInput input;
+    input.width = 480.0f;
+    input.height = 360.0f;
+    input.dt = 1.0f / 60.0f;
+    caliper_ui::UiTensorData chunk;
+    chunk.shape = {64, 28, 28};
+    chunk.dtype = "f32";
+    chunk.values.assign(50176, 0.5);
+    input.tensors["chunk"] = std::move(chunk);
+
+    RecordingBackend backend;
+    for (int f = 1; f <= 120; ++f) {
+        backend.calls.clear();
+        input.frame = static_cast<std::uint64_t>(f);
+        const caliper_ui::UiFrameResult res = vm.frame(input, backend);
+        REQUIRE_MESSAGE(res.ok(), "frame " << f << ": " << res.error.code << ": " << res.error.message);
+        CHECK(res.memory_bytes <= caliper_ui::limits::kMemoryBytesMax);
+        CHECK(res.peak_memory_bytes <= caliper_ui::limits::kMemoryBytesMax);
+        REQUIRE(backend.calls.size() == 1);
+    }
+
+    CHECK(vm.peak_memory_bytes() <= caliper_ui::limits::kMemoryBytesMax);
+    CHECK(vm.current_memory_bytes() < caliper_ui::limits::kMemoryBytesMax / 2);
+    CHECK(vm.current_memory_bytes() >= 2 * 1024 * 1024);
+
+    CHECK_FALSE(vm.load("--!nocheck\nreturn {}"));
+    CHECK(vm.current_memory_bytes() == 0);
+}
+
+TEST_CASE("ui_piece: ctx.run_state follows the run through each state and is nil without a run") {
+    const std::string source = R"luau(
+--!strict
+return {
+    draw = function(ctx: UiContext): ()
+        ui.text(ctx.run_state or "nil")
+    end,
+}
+)luau";
+    caliper_ui::UiVm vm;
+    REQUIRE(vm.load(source));
+
+    const auto shown = [&](const std::optional<std::string>& run_state, bool viewer_only) {
+        RecordingBackend backend;
+        caliper_ui::UiFrameInput input;
+        input.width = 200.0f;
+        input.height = 100.0f;
+        input.viewer_only = viewer_only;
+        input.run_state = run_state;
+        const caliper_ui::UiFrameResult res = vm.frame(input, backend);
+        REQUIRE_MESSAGE(res.ok(), res.error.code << ": " << res.error.message);
+        REQUIRE(backend.calls.size() == 1);
+        return backend.calls[0].label;
+    };
+
+    // A run that starts, pauses, resumes, steps, finishes and detaches.
+    CHECK(shown(std::nullopt, false) == "nil");
+    CHECK(shown("none", false) == "none");
+    CHECK(shown("running", false) == "running");
+    CHECK(shown("pausing", false) == "pausing");
+    CHECK(shown("paused", false) == "paused");
+    CHECK(shown("stepping", false) == "stepping");
+    CHECK(shown("running", false) == "running");
+    CHECK(shown("finished", false) == "finished");
+    CHECK(shown(std::nullopt, false) == "nil");
+    // The viewer mode of Caliper Web reads the same values.
+    CHECK(shown("paused", true) == "paused");
+    CHECK(shown(std::nullopt, true) == "nil");
+}
+
+// A guard: this test passes without the run state change too. It stops a later change from making the field affect a piece that ignores it.
+TEST_CASE("ui_piece: guard, a piece that does not read ctx.run_state is unaffected by it") {
+    const std::string source = R"luau(
+--!strict
+return {
+    draw = function(ctx: UiContext): ()
+        ui.text(string.format("step=%d", ctx.step or 0))
+    end,
+}
+)luau";
+    caliper_ui::UiVm vm;
+    REQUIRE(vm.load(source));
+    for (const std::optional<std::string> run_state : {std::optional<std::string>(), std::optional<std::string>("paused")}) {
+        RecordingBackend backend;
+        caliper_ui::UiFrameInput input;
+        input.width = 200.0f;
+        input.height = 100.0f;
+        input.step = 5;
+        input.run_state = run_state;
+        const caliper_ui::UiFrameResult res = vm.frame(input, backend);
+        REQUIRE(res.ok());
+        REQUIRE(backend.calls.size() == 1);
+        CHECK(backend.calls[0].label == "step=5");
+    }
+}
+
+TEST_CASE("ui_piece: synchronous callers bound module and draw loops") {
+    constexpr auto loop = R"luau(
+local function loop(): ()
+    while true do end
+end
+)luau";
+    caliper_ui::UiVm vm;
+    SUBCASE("module load") {
+        const std::string source = std::string(loop) + R"luau(
+pcall(loop)
+return { draw = function(_ctx: UiContext) end }
+)luau";
+        CHECK_FALSE(vm.load(source));
+        CHECK(vm.diagnostic().code == caliper_codes::kProgramUiOverLimits);
+    }
+    SUBCASE("draw") {
+        const std::string source = std::string(loop) + R"luau(
+return { draw = function(_ctx: UiContext)
+    state.set("uncommitted", true)
+    pcall(loop)
+end }
+)luau";
+        REQUIRE_MESSAGE(vm.load(source), vm.diagnostic().message);
+        RecordingBackend backend;
+        const auto result = vm.frame({}, backend);
+        CHECK(result.error.code == caliper_codes::kProgramUiOverLimits);
+        CHECK(result.state_writes.empty());
+    }
+}
+
+TEST_CASE("ui_piece: native Stop reaches a protected comparator and discards writes") {
+    constexpr auto source = R"luau(
+return { draw = function(_ctx: UiContext)
+    state.set("uncommitted", true)
+    pcall(function()
+        table.sort({3, 1, 2}, function(_a, _b): boolean
+            ui.text("Comparator")
+            while true do end
+            return false
+        end)
+    end)
+    state.set("caught", true)
+end }
+)luau";
+    struct ComparatorBackend final : RecordingBackend {
+        std::promise<bool> entered;
+
+        void text(std::string_view, bool, bool) override { entered.set_value(true); }
+    } backend;
+    std::atomic_bool stop{false};
+    auto entered = backend.entered.get_future();
+    auto work = std::async(std::launch::async, [&] {
+        caliper_ui::UiVm vm{stop};
+        if (!vm.load(source)) {
+            caliper_ui::UiFrameResult result;
+            backend.entered.set_value(false);
+            result.error = vm.diagnostic();
+            return result;
+        }
+        return vm.frame({}, backend);
+    });
+
+    const bool comparator = entered.get();
+    stop.store(true);
+    const auto result = work.get();
+    REQUIRE_MESSAGE(comparator, result.error.message);
+    CHECK(result.error.code == caliper_codes::kProgramUiError);
+    CHECK(result.error.message == "UI piece stopped.");
+    CHECK(result.state_writes.empty());
+    CHECK(result.commands.empty());
 }
