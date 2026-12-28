@@ -174,9 +174,6 @@ if(TARGET caliper_builder_session_tests)
             tests/platform/test_review_posix.cpp tests/platform/test_runner_commands_posix.cpp
             tests/platform/test_session_posix.cpp)
     endif()
-    if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
-        target_sources(caliper_builder_session_tests PRIVATE tests/platform/test_stand_in_stop_linux.cpp)
-    endif()
     target_include_directories(caliper_builder_session_tests PRIVATE "${CMAKE_SOURCE_DIR}/tests/support")
     target_compile_definitions(caliper-builder-host PRIVATE CALIPER_TEST_CHECKPOINT)
     set_tests_properties(builder_session PROPERTIES COST 25)
@@ -188,4 +185,12 @@ if(TARGET caliper_builder_session_tests)
     target_compile_definitions(caliper_builder_session_tests PRIVATE
         CALIPER_BUILDER_HOST_EXE="$<TARGET_FILE:caliper-builder-host>"
         CALIPER_BUILDER_TEST_PYTHON="${CALIPER_BUILDER_TEST_PYTHON}")
+endif()
+# The stop test of the stand-in host is in the subprocess suite, because the hosted linux job runs that suite and does
+# not build the session suite.
+if(BUILD_TESTS AND CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    target_sources(caliper_builder_subprocess_tests PRIVATE tests/platform/test_stand_in_stop_linux.cpp)
+    add_dependencies(caliper_builder_subprocess_tests caliper-builder-host)
+    target_compile_definitions(caliper_builder_subprocess_tests PRIVATE
+        CALIPER_BUILDER_HOST_EXE="$<TARGET_FILE:caliper-builder-host>")
 endif()
