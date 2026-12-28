@@ -14,6 +14,7 @@
 #include <algorithm>
 #include <future>
 #include <string>
+#include <thread>
 #include <utility>
 #include <vector>
 
@@ -170,6 +171,63 @@ TEST_CASE("gfx/Linux tensors: a texture can go while its kernel still waits") {
     REQUIRE(id != 0);
     CHECK(bk.readback(id, w, h) == mapped(values, w, h));
     bk.bridge->release_texture(id);
+}
+
+TEST_CASE("gfx/Linux tensors: a graph capture of the model stays whole while textures come and go") {
+    if (!vk_cuda_ready()) CALIPER_SKIP_NO_GPU("no CUDA interop / not single-GPU");
+    Backend bk = vk_backend();
+    const std::vector<float> large(64 * 48, 1.f), small(40 * 30, 2.f);
+    CudaTensor first(large.data(), large.size() * sizeof(float)), second(small.data(), small.size() * sizeof(float));
+    CudaTensor captured(small.data(), small.size() * sizeof(float));
+    first.f32(64, 48);
+    second.f32(40, 30);
+    vk_draw_frame(bk.renderer, 0);
+
+    // The mode global is the default of torch.cuda.graph. It refuses unsafe calls of each other thread.
+    std::promise<cudaError_t> begun;
+    std::promise<void> drawn;
+    cudaError_t result = cudaErrorUnknown;
+    size_t nodes = 0;
+    std::thread model([&] {
+        cudaStream_t stream = nullptr;
+        cudaGraph_t graph = nullptr;
+        auto started = cudaStreamCreate(&stream);
+        if (!started) started = cudaStreamBeginCapture(stream, cudaStreamCaptureModeGlobal);
+        if (!started) started = cudaMemsetAsync(reinterpret_cast<void*>(captured.buf), 0, captured.bytes, stream);
+        begun.set_value(started);
+        drawn.get_future().wait();
+        result = cudaStreamEndCapture(stream, &graph);
+        if (graph) {
+            cudaGraphGetNodes(graph, nullptr, &nodes);
+            cudaGraphDestroy(graph);
+        }
+        cudaStreamDestroy(stream);
+    });
+    CHECK(begun.get_future().get() == cudaSuccess);
+
+    const int64_t shape[] = {48, 64};
+    CaliperTensor shared{};
+    CaliperTextureId memory = 0;
+    const auto released = bk.bridge->texture_from_tensor_mapped(&first.t, CALIPER_CMAP_VIRIDIS, 0.f, 250.f, 0);
+    const bool allocated = bk.bridge->alloc_shared(CALIPER_DT_F32, 2, shape, &shared, &memory);
+    vk_draw_frame(bk.renderer, released);
+    bk.bridge->release_texture(released);
+    if (allocated) bk.bridge->free_shared(memory);
+    // The next frames and a texture of another size free the objects of the released textures.
+    vk_draw_frame(bk.renderer, 0);
+    vk_draw_frame(bk.renderer, 0);
+    const auto next = bk.bridge->texture_from_tensor_mapped(&second.t, CALIPER_CMAP_VIRIDIS, 0.f, 250.f, 0);
+    vk_draw_frame(bk.renderer, next);
+
+    drawn.set_value();
+    model.join();
+    CHECK(released != 0);
+    CHECK(allocated);
+    CHECK(shared.device == CALIPER_DEV_CUDA);
+    CHECK(next != 0);
+    CHECK(result == cudaSuccess);
+    CHECK(nodes == 1);
+    bk.bridge->release_texture(next);
 }
 
 TEST_CASE("gfx/Linux tensors: bytes with 1 to 4 channels stay on the device") {
