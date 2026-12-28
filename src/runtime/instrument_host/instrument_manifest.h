@@ -11,6 +11,13 @@ namespace caliper_host {
 // library) that the app draws as a page and never executes.
 enum class InstrumentKind { Library, Blueprint };
 
+// The guide owns its text because the TOML document expires after the parse.
+struct InstrumentGuide {
+    std::string title;
+    std::string question;
+    std::string instruction;
+};
+
 // Parsed caliper.toml (docs/instruments/manifest.md). Unknown keys/tables are ignored
 // for forward compatibility; missing required fields are errors. An instrument written as a
 // blueprint (kind = "blueprint") has no [compat].abi_epoch, and the keys that only a
@@ -33,13 +40,7 @@ struct InstrumentManifest {
     InstrumentKind kind = InstrumentKind::Library;  // [instrument].kind; Library when absent
     std::string blueprint;      // [instrument].blueprint: blueprint file of a kind = "blueprint" instrument, a plain file name
 
-    // The parsed guide owns its text because the TOML document only lives during the parse.
-    struct Guide {
-        std::string title;
-        std::string question;
-        std::string instruction;
-    };
-    std::optional<Guide> guide;
+    std::optional<InstrumentGuide> guide;
 };
 
 struct ManifestResult {

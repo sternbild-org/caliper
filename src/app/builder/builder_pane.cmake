@@ -144,6 +144,7 @@ if(BUILD_TESTS AND TARGET doctest::doctest)
     if(TARGET caliper_blueprint_page_layout)
         target_sources(caliper_builder_pane_tests PRIVATE
             ${_pane_dir}/tests/test_blueprint_page_layout.cpp
+            ${_pane_dir}/tests/test_instrument_guide_cover.cpp
             ${_pane_dir}/blueprint_page.cpp
             ${_pane_dir}/app_session.cpp
             ${_pane_dir}/chat_pane.cpp

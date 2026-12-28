@@ -350,7 +350,7 @@ void CaliperApp::run(const caliper_host::StopRequest& stop) {
             std::any_of(demo_runs_cache_.begin(), demo_runs_cache_.end(), [&](const auto& run) {
                 return run.id == live_managed_run_ && demo_run(run);
             });
-        const bool mnist_attachment = mnist_project && live_.attached() && (stream_demo_ || managed_mnist);
+        const bool demo_attachment = live_.attached() && (stream_demo_ || managed_mnist);
         const auto latest_demo_run = std::find_if(demo_runs_cache_.rbegin(), demo_runs_cache_.rend(), demo_run);
         const bool starting_demo = !stream_demo_ && latest_demo_run != demo_runs_cache_.rend() &&
             latest_demo_run->state == "starting" && latest_demo_run->id != live_managed_run_;
@@ -380,8 +380,8 @@ void CaliperApp::run(const caliper_host::StopRequest& stop) {
                     failure = caliper_builder::run_failure(run).app;
         const char* demo_state = starting_demo ? "starting" : demo_not_started ? caliper::kRunNotStarted
             : !page_run_failure_ ? "" : failure.empty() ? "exited" : "failed";
-        caliper_host::LoadingRun run_frame(session_->run_control(), live_, mnist_project, mnist_attachment,
-                                           demo_state, std::move(failure), &step_rate_);
+        caliper_host::LoadingRun run_frame(session_->run_control(), live_, mnist_project, demo_attachment,
+                                           demo_state, std::move(failure), &step_rate_, loader_.get());
         // The providers copied the data of this frame. A command of the next frame that publishes before them has this
         // data and what follows from it here: the marks of the tabs and the late panels.
         sync_alive_host();
@@ -518,7 +518,7 @@ void CaliperApp::run(const caliper_host::StopRequest& stop) {
                     }
                 } else {
                     run_preview.script = live_.status().script;
-                    if (mnist_attachment && stream_demo_) {
+                    if (mnist_project && demo_attachment && stream_demo_) {
                         run_preview.workspace = project_name();
                         run_preview.instrument = home_instrument_title_;
                         ctx.reopen_run_workspace = [this] { show_open_workspace(); };

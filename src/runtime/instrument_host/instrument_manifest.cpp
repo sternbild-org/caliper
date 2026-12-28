@@ -1,4 +1,5 @@
 #include "runtime/instrument_host/instrument_manifest.h"
+#include "runtime/instrument_host/instrument_guide.h"
 #include <toml++/toml.hpp>
 #include <cctype>
 #include <cstdint>
@@ -81,12 +82,7 @@ ManifestResult parse_blueprint_kind(const toml::table& root, const toml::table& 
                     (file ? *file : std::string("(not a string)")));
     r.manifest.blueprint = *file;
 
-    // An incomplete guide cannot explain the instrument, but the blueprint can still open.
-    const auto guide = root["guide"];
-    auto question = guide["question"].value_or(std::string{});
-    auto instruction = guide["instruction"].value_or(std::string{});
-    if (!question.empty() && !instruction.empty())
-        r.manifest.guide = InstrumentManifest::Guide{r.manifest.name, std::move(question), std::move(instruction)};
+    r.manifest.guide = instrument_guide(root, r.manifest.name);
 
     if (auto compat_node = root["compat"]) {
         const toml::table* compat = compat_node.as_table();
