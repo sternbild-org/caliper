@@ -18,7 +18,7 @@ Keep the live payloads and the renderer separate from these fields. `CaliperLive
 
 ## Frozen Primitive Lowering
 
-`blueprint::kFrozenPanelPrimitives` in `src/core/blueprint/blueprint.h` locks the eight declarative panel primitives. In `src/runtime/blueprint_runtime/blueprint_runtime.cpp`, `draw_blueprint_panel()` lowers each frozen primitive to its built-in stock Luau piece under `src/compute/programs/library/pieces/panel_<primitive>/<version>/`. It uses the newest version of the piece. No hard-coded ImGui or ImPlot3D panel draw paths remain in `blueprint_runtime.cpp`.
+The list `blueprint::kFrozenPanelPrimitives` in `src/core/blueprint/blueprint.h` fixes the eight declarative primitives. The component kit in `src/runtime/blueprint_runtime/component_kit.cpp` selects the newest stock piece for each primitive. In `src/runtime/blueprint_runtime/blueprint_runtime.cpp`, `draw_blueprint_panel()` uses that piece for the content. It uses ImGui for the frame and the progress indicator.
 
 The browser compiles the same blueprint runtime and stock pieces to WebAssembly.
 
@@ -37,8 +37,12 @@ The browser compiles the same blueprint runtime and stock pieces to WebAssembly.
 
 ## Custom Visuals in UI Pieces
 
-To add a new visual panel, author a versioned piece with `piece.toml` and `ui.luau` (plus optional `derive.wgsl` and `draw.wgsl` halves) instead of extending `blueprint::Primitive`. Bind the piece from a `[[panel]]` with `primitive = "ui"` and a `[[program]]` pin. Follow [UI Pieces](piece-interfaces.md) for the immediate-mode `ui`, `plot`, `canvas`, `scene`, and host furniture APIs, and follow [Library Piece Addition](library-piece-addition.md) when a piece ships in the built-in library.
+For a custom panel, declare `[ui]` in `piece.toml` and supply `draw(ctx)` in `ui.luau`. The file checks are in `src/compute/programs/piece_checks.cpp`. See [UI Pieces](piece-interfaces.md) for the available functions and [Library Piece Addition](library-piece-addition.md) for built-in pieces.
+
+Set `primitive = "ui"` in `[[panel]]`. Set `panel` in `[[program]]` to the same panel ID. Specify `name`, `version`, `from` and `hash` in the piece pin. The example in `src/core/blueprint/tests/fixtures/piece-interface.blueprint.toml` uses `from = "inline"`. Use `from = "library"` for a built-in piece.
 
 ## Primitive Parity Tests
 
-Changes to the eight frozen stock pieces or their preparation code require coverage across native and browser parity suites. Run schema and codec tests in `src/core/blueprint/tests/`, native draw and stock-piece checks in `src/runtime/blueprint_runtime/tests/test_blueprint_draw.cpp` and `src/runtime/blueprint_runtime/tests/test_component_kit.cpp`, and browser parity in `web/test/session_page_parity.spec.ts`.
+Check the schema and codec cases in `src/core/blueprint/tests/`. Run the native cases in `src/runtime/blueprint_runtime/tests/test_blueprint_draw.cpp` and `src/runtime/blueprint_runtime/tests/test_component_kit.cpp`.
+
+The fixture in `tests/interface/draw_parity/dashboard/blueprint.toml` covers only `scene` and `series`. Check that the fixture exercises the changed primitive before you compare images in `web/test/session_page_parity.spec.ts`. Use `web/test/session_ui_parity.spec.ts` for pieces with a `[ui]` section.
