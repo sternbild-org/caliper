@@ -45,7 +45,8 @@
 // at most 30 times a second. Selected points draw over the others, which are
 // dimmed. Without a sink a selection stays in the view.
 #include "runtime/live/live_views_draw.h"
-#include "runtime/live/live_views_state.h"
+#include "runtime/embed/embed_core.h"
+#include "runtime/live/live_panel_store.h"
 #include "runtime/live/live_panel_events.h"
 #include "runtime/live/live_panel_gesture.h"
 #include "runtime/live/live_point_selection.h"
@@ -180,7 +181,7 @@ bool begin_window(CaliperCore* core, View& v, ImVec2 content) {
     // The resize grip only under the pointer: a view resizes from its edges.
     ImGui::PushStyleColor(ImGuiCol_ResizeGrip, 0);
     const bool open = ImGui::Begin(window_label(v).c_str(), nullptr,
-                                   kWindowFlags | ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse |
+                                   window_flags() | ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse |
                                        (core->views_bare ? ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoResize |
                                                                ImGuiWindowFlags_NoMove : 0));
     ImGui::PopStyleColor();
