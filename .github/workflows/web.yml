@@ -100,7 +100,6 @@ jobs:
       - run: python tools/package/build_wasm.py
       # The module on its own, in Playwright's Chromium headless shell on SwiftShader.
       - name: Check the module
-        id: check-module
         working-directory: web/wasm/test
         run: |
           npm ci
@@ -178,7 +177,6 @@ jobs:
           npm run build:test
           npm test
       - name: Test the web package on SwiftShader
-        id: test-swiftshader
         env:
           PLAYWRIGHT_HTML_OPEN: never
           PLAYWRIGHT_HTML_OUTPUT_DIR: playwright-report/swiftshader
@@ -187,7 +185,6 @@ jobs:
           # The job macos-long of the Build workflow runs the cases with the tag @long.
           npm run test:browser --workspaces -- --grep-invert @long --project=swiftshader --reporter=list,html,"$GITHUB_WORKSPACE/web/check-results.mjs" --trace=retain-on-failure --output=test-results/swiftshader
       - name: Test the web package on Canvas 2D
-        id: test-canvas2d
         if: ${{ !cancelled() && steps.web-build.outcome == 'success' }}
         env:
           PLAYWRIGHT_HTML_OPEN: never
@@ -214,8 +211,7 @@ jobs:
           if-no-files-found: error
       # The checks' screenshots, Playwright's HTML report and the failed tests'
       # traces and screenshots (npx playwright show-trace reads a trace).
-      # A failure in another step produces no browser diagnostics.
-      - if: ${{ !cancelled() && (steps.check-module.outcome == 'failure' || steps.test-swiftshader.outcome == 'failure' || steps.test-canvas2d.outcome == 'failure') }}
+      - if: failure()
         uses: actions/upload-artifact@v7
         with:
           name: browser-views-report
@@ -225,6 +221,7 @@ jobs:
             sdk/js/test-results
             web/playwright-report
             web/test-results
+          if-no-files-found: ignore
       # main-cache requests a handoff only for a queue miss after the job populates the cache.
       - if: steps.emsdk.outputs.handoff-key != ''
         uses: ./.github/actions/save-cache

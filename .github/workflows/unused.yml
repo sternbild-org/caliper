@@ -129,8 +129,7 @@ jobs:
           source "$EMSDK/emsdk_env.sh"
           mkdir -p build/web/.cmake/api/v1/query
           touch build/web/.cmake/api/v1/query/codemodel-v2
-          # Membership reads the CMake File API codemodel and needs no specific generator.
-          emcmake cmake -S web/wasm -B build/web
+          emcmake cmake -G Ninja -S web/wasm -B build/web
           python tools/ci/check_cmake_membership.py --build build/web >> "$RUNNER_OS.txt"
       - uses: actions/upload-artifact@v7
         with:

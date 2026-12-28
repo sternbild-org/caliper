@@ -3,7 +3,7 @@ description: Install a project extra without a native wheel and cache its downlo
 inputs:
   extra:
     description: Select the project extra for this job. Only the test extra also needs runtime dependencies.
-    required: true
+    default: docs
 # Python wheels depend on the OS, machine and Python ABI. A manifest change can
 # reuse downloads but must populate a new immutable cache.
 runs:

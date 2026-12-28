@@ -174,17 +174,16 @@ jobs:
               echo '```'
             } >> "$GITHUB_STEP_SUMMARY"
           done
-      # Only built suites can produce JUnit files. The summary rejects absent or contradictory results.
-      - if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+      # A test that skipped did not run, and it is listed as not run, never as passed. The job's result does not change.
+      - if: ${{ !cancelled() }}
         name: CTest summary
         run: |
           mkdir -p "$RUNNER_TEMP/ctest-junit"
           cp cmake-build-"$SANITIZER"/sanitize-junit-*.xml "$RUNNER_TEMP/ctest-junit/" 2>/dev/null || true
           python3 tools/ci/ctest_summary.py "$RUNNER_TEMP/ctest-junit"
       # Use !cancelled() to keep diagnostics after a test failure without delaying cancellation.
-      # The build creates the first log. A failure before that step leaves no files to upload.
       - id: upload
-        if: ${{ !cancelled() && steps.build.outcome != 'skipped' }}
+        if: ${{ !cancelled() }}
         # Only the diagnostic copy is optional. In run 50714332830 the upload failed after both suites passed.
         continue-on-error: true
         uses: actions/upload-artifact@v7
@@ -194,6 +193,7 @@ jobs:
             cmake-build-${{ env.SANITIZER }}/sanitizer-reports-*
             cmake-build-${{ env.SANITIZER }}/sanitize-*.log
             cmake-build-${{ env.SANITIZER }}/sanitize-junit-*.xml
+          if-no-files-found: ignore
       # The outcome retains the upload failure even when continue-on-error makes the conclusion success.
       # Use !cancelled() to bypass the implicit success() check after a failed suite.
       - name: Warn about a failed diagnostic upload
