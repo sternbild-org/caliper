@@ -273,9 +273,9 @@ The widget library is the center of the former `ui_vm_widgets.cpp` input. Layout
 | Live Stream Discovery | `live_stream_discovery` | Host identity and open records for one scan. The owner operation removes stale stream records. | Caller | Owner First |
 | Live Session Discovery | `discovery` | One data root string per thread | Caller | Owner First |
 
-The split follows Platform Conditions. Session Control Inspection returns a snapshot for each call. Live Session Reclamation checks the identity of the control before removal. Live Stream Discovery removes stale stream records independently of session cleanup.
+The split follows Platform Conditions. Session Control Inspection returns a snapshot for each call. The cleanup operation checks the identity of the control before removal. Live Stream Discovery removes stale stream records independently of session cleanup.
 
-Live Session Discovery stays in `discovery`. Its step is Owner First because the scan writes two runtime vectors and the C interface writes the shared live error. Each runtime owner takes the scan result and updates its own vector. The error owner supplies operations to set, clear and read the error. The remaining interface then forms the center.
+The scan for runs stays in `discovery`. Its step is Owner First because the scan writes two runtime vectors and the C interface writes the shared live error. Each runtime owner takes the scan result and updates its own vector. The error owner supplies operations to set, clear and read the error. The remaining interface then forms the center.
 
 **`src/compute/live/shared_source.h`**
 
@@ -368,7 +368,7 @@ The file `live_views.cpp` also writes the switches and the requests of Numeric P
 
 The split follows Metal and CUDA Adapters. Outbound Requests supplies one request ID sequence for controls and programs. Network Source keeps a separate sequence for subscription requests.
 
-Network View Publication assigns a number in the same locked operation that publishes a slot, series delta or scene item. Network Source passes complete resource versions from Resource Inbox to Scene Inbox. It keeps the subscription and sends the request for a scene reset.
+Network View Publication assigns a number in the same locked operation that publishes a slot, series delta or scene message. Network Source passes complete resource versions from Resource Inbox to Scene Inbox. It keeps the subscription and sends the request for a scene reset.
 
 The panel payloads, Panel Link, Scene Host and Scene Panel keep their display state. The WebSocket components keep the transport.
 
