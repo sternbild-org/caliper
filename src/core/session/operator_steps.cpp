@@ -9,6 +9,7 @@
 #include <core/operators/operators.h>
 #include <compute/programs/operator_kernels.h>
 #include <core/blueprint/control.h>
+#include <core/blueprint/validate.h>
 
 #include <cmath>
 #include <cstring>
@@ -103,8 +104,7 @@ Error apply_operator(const blueprint::Transform& step, const TensorData& input, 
         const int64_t col = wanted[static_cast<std::size_t>(c)];
         if (col < 0 || col >= cols)
             return Error(caliper_codes::kResolveOperatorShape,
-                         "The path reads the column " + std::to_string(col) + ", and its input has " +
-                             std::to_string(cols) + " columns.");
+                         blueprint::path_column_error(col, cols));
         columns[static_cast<std::size_t>(c)] = static_cast<int>(col);
     }
     if (rows < 1) {
