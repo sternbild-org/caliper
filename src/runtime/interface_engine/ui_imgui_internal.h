@@ -77,13 +77,34 @@ private:
     std::map<ImGuiID, Edit> edits;
 };
 
+// A private frame owns the records until it recovers or hands them to the panel.
+// A worker can lend its output vector directly for the lifetime of a backend.
+class UiWidgetRecords {
+public:
+    class Writer {
+    public:
+        Writer(std::vector<UiWidgetRect>& output) : output_(output) {}
+        const UiWidgetRect& append(UiWidgetRect record);
+
+    private:
+        std::vector<UiWidgetRect>& output_;
+    };
+
+    Writer writer() { return Writer(records_); }
+    void clear();
+    std::vector<UiWidgetRect> take();
+
+private:
+    std::vector<UiWidgetRect> records_;
+};
+
 class ImGuiUiBackend final : public UiBackend {
 public:
     ImGuiUiBackend(
         const UiLookColors& look,
         ImVec2 panel_min,
         ImVec2 panel_max,
-        std::vector<UiWidgetRect>& widgets,
+        UiWidgetRecords::Writer widgets,
         std::string panel_id = {},
         UiSceneProvider* scene_provider = nullptr,
         UiImageTexturePool* image_pool = nullptr,
@@ -787,7 +808,7 @@ public:
     std::vector<bool> disabled_tokens_;
     ImVec2 panel_min_;
     ImVec2 panel_max_;
-    std::vector<UiWidgetRect>& widgets_;
+    UiWidgetRecords::Writer widgets_;
     bool include_overlays_ = false;
     // The panel window that this backend draws into, and its draw data before the frame.
     ImGuiWindow* root_window_ = nullptr;

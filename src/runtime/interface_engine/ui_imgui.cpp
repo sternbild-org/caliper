@@ -109,6 +109,19 @@ bool limits_equal(const UiFrameLimits& a, const UiFrameLimits& b) {
 
 }  // namespace
 
+const UiWidgetRect& UiWidgetRecords::Writer::append(UiWidgetRect record) {
+    output_.push_back(std::move(record));
+    return output_.back();
+}
+
+void UiWidgetRecords::clear() {
+    records_.clear();
+}
+
+std::vector<UiWidgetRect> UiWidgetRecords::take() {
+    return std::move(records_);
+}
+
 void ImGuiUiBackend::start_body(ImGuiWindow& root) {
     body_capture.start(root);
 }
@@ -122,7 +135,7 @@ ImGuiUiBackend::ImGuiUiBackend(
     const UiLookColors& look,
     ImVec2 panel_min,
     ImVec2 panel_max,
-    std::vector<UiWidgetRect>& widgets,
+    UiWidgetRecords::Writer widgets,
     std::string panel_id,
     UiSceneProvider* scene_provider,
     UiImageTexturePool* image_pool,
@@ -235,13 +248,12 @@ void ImGuiUiBackend::record_last_item(const char* kind, const std::string& label
 }
 
 void ImGuiUiBackend::record_rect_item(const char* kind, const std::string& label, ImVec2 rmin, ImVec2 rmax) {
-    widgets_.push_back(UiWidgetRect{
+    const UiWidgetRect& w = widgets_.append(UiWidgetRect{
         kind,
         label,
         {rmin.x, rmin.y, rmax.x - rmin.x, rmax.y - rmin.y},
     });
     // Each record keeps a full copy of its label, also for an item out of view that draws nothing.
-    const UiWidgetRect& w = widgets_.back();
     widget_bytes_ += sizeof(UiWidgetRect) + w.kind.capacity() + w.label.capacity();
 }
 
@@ -4293,7 +4305,7 @@ struct UiPanelHost::Impl::PanelFrame {
         bool hidden;
     };
     ImVector<OverlayState> overlays;
-    std::vector<UiWidgetRect> widgets;
+    UiWidgetRecords widgets;
     std::map<std::string, UiGuardEntry> attempt_usage;
     std::unique_ptr<ImGuiUiBackend> backend;
     int render_frame = UiPieceRenderOwner::frame();
@@ -4435,7 +4447,7 @@ struct UiPanelHost::Impl::PanelFrame {
             piece_look,
             content_min,
             content_max,
-            widgets,
+            widgets.writer(),
             input->panel_id,
             host.scene_provider,
             &host.image_pool,
@@ -5437,7 +5449,7 @@ UiPanelDrawOutput UiPanelHost::draw(
         ((done && !done()) || !impl_->image_pool.uploads_ready());
     UiPieceReplay candidate;
     const bool cacheable = finish_piece_frame(&candidate);
-    out.widgets = std::move(frame.widgets);
+    out.widgets = frame.widgets.take();
     const bool publish_input = !browser || frame.dismissal == impl_->input.dismissal();
     if (!publish_input) {
         candidate.dismiss_overlays();
