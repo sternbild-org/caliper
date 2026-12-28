@@ -5,9 +5,10 @@
 #include "core/session/history.h"
 #include "core/session/values.h"
 #include "core/stores/export_service.h"
+#include "runtime/blueprint_runtime/blueprint_check_result.h"
 #include "runtime/blueprint_runtime/blueprint_link_deps.h"
 #include "runtime/blueprint_runtime/blueprint_live_host.h"
-#include "runtime/blueprint_runtime/blueprint_offscreen.h"
+#include "runtime/blueprint_runtime/blueprint_offscreen_canvas.h"
 #include "runtime/blueprint_runtime/blueprint_replay_source.h"
 #include "runtime/draw/pick_mask.h"
 

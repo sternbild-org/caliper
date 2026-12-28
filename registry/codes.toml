@@ -3170,10 +3170,10 @@ copies = [
 
 [entries."panel.render_failed"]
 summary = "Caliper App fails to render the target panel offscreen or encode the PNG output."
-source = "src/runtime/blueprint_runtime/blueprint_offscreen.cpp"
+source = "src/runtime/blueprint_runtime/offscreen_panel_renderer.cpp"
 status = "active"
 copies = [
-    { file = "src/runtime/blueprint_runtime/blueprint_offscreen.cpp", pattern = '\bcaliper_codes::kPanelRenderFailed\b' },
+    { file = "src/runtime/blueprint_runtime/offscreen_panel_renderer.cpp", pattern = '\bcaliper_codes::kPanelRenderFailed\b' },
 ]
 
 # --- parity.* ---

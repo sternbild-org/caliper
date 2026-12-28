@@ -290,7 +290,7 @@ This input is in the runtime layer, in the module `live`.
 
 The file `live_views.cpp` also writes the switches and the requests of Numeric Plots and Points Panel today. These writes become operations of the two rows. The row Points Panel follows the row Points Payload of `live_views.cpp`, because it loads the drawn selection through that component.
 
-**`src/runtime/blueprint_runtime/blueprint_offscreen.cpp`**
+**`src/runtime/blueprint_runtime/blueprint_offscreen.h`**
 
 This input is in the runtime layer, in the module `blueprint_runtime`. In the app, the caller is the frame thread.
 
@@ -304,7 +304,7 @@ This input is in the runtime layer, in the module `blueprint_runtime`. In the ap
 | Check Result | `blueprint_check_result` (done) | Result record and its merge. The row ends two copies of the text findings. | Caller | Owner First |
 | Gesture Replay | `blueprint_replay` (done) | Values, runtime and pointer of the replay | Caller | Owner First |
 | Panel and Control Check | `blueprint_check` (done) | Placed rectangles and slow frame times | Caller | Owner First |
-| Panel Renderer | `offscreen_panel_renderer` | Inputs of the renderer. `base64_encode` of `src/protocol/net/sha1.h` replaces a second encoder. | Caller | Move |
+| Panel Renderer | `offscreen_panel_renderer` (done) | Inputs of the renderer. `base64_encode` of `src/protocol/net/sha1.h` replaces a second encoder. | Caller | Move |
 | Offscreen Canvas | `blueprint_offscreen_canvas` (done) | UI contexts, canvas and textures. The row ends a mutable `thread_local` variable at file level. | Caller | Center |
 
 The row Entity Scene Draw follows Frame Snapshot of [One Command Path](#one-command-path), because that item changes `blueprint_page.cpp`.

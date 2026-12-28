@@ -3,7 +3,7 @@
 
 #include "core/blueprint/frame_diagnostics.h"
 #include "protocol/caliper_codes.gen.h"
-#include "runtime/blueprint_runtime/blueprint_offscreen.h"
+#include "protocol/net/sha1.h"
 #include "runtime/blueprint_runtime/blueprint_source_diagnosis.h"
 #include "runtime/interface_engine/ui_imgui.h"
 
@@ -253,7 +253,7 @@ caliper_builder::CommandOutput blueprint_check_output(const BlueprintCheckResult
             {"primitive", p.primitive},
             {"width", p.width},
             {"height", p.height},
-            {"png_base64", blueprint_base64(p.png)},
+            {"png_base64", caliper_net::base64_encode(p.png.data(), p.png.size())},
             {"frame_ms", p.frame_ms},
             {"peak_heap_bytes", p.peak_heap_bytes},
             {"heap_growth_bytes", p.heap_growth_bytes},
@@ -277,7 +277,7 @@ caliper_builder::CommandOutput blueprint_check_output(const BlueprintCheckResult
         replay.push_back({
             {"step", r.step},
             {"op", r.op},
-            {"png_base64", blueprint_base64(r.png)},
+            {"png_base64", caliper_net::base64_encode(r.png.data(), r.png.size())},
             {"changed_panels", r.changed_panels},
             {"mutated_links", r.mutated_links},
             {"linked_changed", r.linked_changed},
