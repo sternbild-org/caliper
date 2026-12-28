@@ -99,6 +99,7 @@ Copies include host-to-GPU uploads (staged CPU textures, native or browser CPU p
 
 `HostRenderer::copy_count()` tracks total copies and bytes, while the core tracks per-view and per-frame counts. Counters stay enabled at all times and cost two integer additions per copy (zero on zero-copy routes). Counts belong to the process that renders. A Caliper Py producer takes one snapshot into its slot ([Live Streaming](../python/live-streaming.md#snapshot)), and the viewer reads that slot in place. Thus a shared-memory or in-process heatmap counts zero copies in the viewer.
 
+<!-- by hand: HostRenderer counts copies in the renderer backends. The tensor bridge, live_core.cpp and embed_views.cpp determine the transfers and payload sizes for each update. -->
 | Route | Copies per Update | Bytes |
 |---|---|---|
 | MPS tensor, imported allocation, shared-memory slot, in-process window slot | 0 | 0 |
