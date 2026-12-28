@@ -6,6 +6,7 @@
 #include "app/builder/builder_items.h"
 #include "runtime/blueprint_runtime/blueprint_live_host.h"
 #include "runtime/blueprint_runtime/blueprint_runtime.h"
+#include "runtime/scene/label_layout.h"
 #include "runtime/ui/control_press.h"
 #include "runtime/ui/sternbild_theme.h"
 
@@ -40,16 +41,7 @@ ImVec2 measure_text(ImFont* font, float size, const std::string& s) {
 
 std::string fit_text(ImFont* font, float size, const std::string& s, float max_w) {
     if (max_w <= 2.0f) return {};
-    if (measure_text(font, size, s).x <= max_w) return s;
-    const std::string dots = "\xE2\x80\xA6";
-    if (measure_text(font, size, dots).x > max_w) return {};
-    std::string t = s;
-    while (!t.empty()) {
-        t.pop_back();
-        while (!t.empty() && ((unsigned char)t.back() & 0xC0) == 0x80) t.pop_back();
-        if (measure_text(font, size, t + dots).x <= max_w) return t + dots;
-    }
-    return dots;
+    return fit_builder_label(font, size, s, max_w);
 }
 
 void draw_text(ImDrawList* dl, ImFont* font, float size, ImVec2 pos, ImU32 color, const std::string& s) {
@@ -485,6 +477,22 @@ void draw_add_node_popup(const caliper_builder::blueprint::Blueprint& bp, const 
 }
 
 }  // namespace
+
+std::string fit_builder_label(ImFont* font, float size, const std::string& text, float width) {
+    if (measure_text(font, size, text).x <= width) return text;
+    const std::string dots = kTextEllipsis;
+    if (measure_text(font, size, dots).x > width) return {};
+
+    const char* begin = text.data();
+    const char* end = begin + text.size();
+    std::string candidate;
+    while (end != begin) {
+        end = ImTextFindPreviousUtf8Codepoint(begin, end);
+        candidate.assign(begin, end).append(dots);
+        if (measure_text(font, size, candidate).x <= width) return candidate;
+    }
+    return dots;
+}
 
 NodeEditorState::~NodeEditorState() {
     if (!ctx && !editor) return;

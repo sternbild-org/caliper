@@ -154,6 +154,9 @@ function(caliper_fetch_doctest)
         # The switch gives each platform the same form, so a test that prints
         # an operand with a stream operator compiles on each of them.
         target_compile_definitions(doctest INTERFACE DOCTEST_CONFIG_USE_STD_HEADERS)
+        # The header here includes the one of the library and prints the text of a char pointer.
+        get_filename_component(_doctest_front "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/../tests/support/include" ABSOLUTE)
+        target_include_directories(doctest BEFORE INTERFACE "$<BUILD_INTERFACE:${_doctest_front}>")
     endif()
     FetchContent_GetProperties(doctest SOURCE_DIR _doctest_src BINARY_DIR _doctest_bin)
     if(_doctest_src)

@@ -20,6 +20,8 @@ Click **Canvas** to return to the Canvas view. The Sources and Primitives column
 
 The graph flows from left to right. Input pins sit on the left edge of each node, and output pins sit on the right edge. Filled pins mark active connections, and hollow pins mark unbound slots. Pin shape marks connection type: circles for data streams, squares for GPU programs and pieces, and triangles for state writes and binding references.
 
+The Node Editor shortens long titles and subtitles in the same way as the [Builder pane](builder-pane.md#sources). The blueprint keeps the full text.
+
 The category names come from the graph model. The graph uses uppercase badges and shows `WGSL` for the program category.
 
 <!-- BEGIN checked schemas nodes -->
