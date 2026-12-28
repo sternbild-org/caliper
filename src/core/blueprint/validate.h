@@ -26,6 +26,8 @@
 
 namespace caliper_builder::blueprint {
 
+inline constexpr char kWindowFirst[] = "A window is the first step of a source.";
+
 struct ResolvedColumn {
     std::string name;
     std::string type;  // a DuckDB type name, such as "BIGINT" or "VARCHAR"

@@ -11,6 +11,7 @@
 #include <core/session/window_rows.h>
 #include <core/blueprint/control.h>
 #include <core/blueprint/format.h>
+#include <core/blueprint/validate.h>
 
 #include <algorithm>
 #include <exception>
@@ -997,7 +998,7 @@ private:
             if (Error err = literal_step(s, &literal)) return err;
             const blueprint::TransformOp op = literal.op;
             if (op == blueprint::TransformOp::window)
-                return Error(caliper_codes::kBlueprintBadTransform, "A window is the first step of a source.", where);
+                return Error(caliper_codes::kBlueprintBadTransform, blueprint::kWindowFirst, where);
             if (!v.geometry.empty())
                 return Error(caliper_codes::kBlueprintBadTransform, "A step after an operator has no tensor to read.",
                              where);
