@@ -380,6 +380,17 @@ def registrations(listing):
     return tests
 
 
+def executable_tests(listing, build):
+    """Map a binary to its registrations, including drivers that take it as an argument."""
+    executables = defaultdict(list)
+    for test in listing["tests"]:
+        for arg in test.get("command", []):
+            binary = Path(arg)
+            if binary.is_relative_to(build) and binary.suffix.lower() in ("", ".exe"):
+                executables[binary.stem].append(test["name"])
+    return executables
+
+
 def compilation_units(build):
     """Ninja includes the CMake target in each object path."""
     for unit in json.loads((build / "compile_commands.json").read_text()):
@@ -407,7 +418,8 @@ def inventory(build, profile, write, cpu_build=None):
     """Compare one configured tree with the portable list used by the docs job."""
     path = Path("tools/ci") / f"ctest-{profile}.gen.json"
     listing = subprocess.check_output(["ctest", "--test-dir", build, "--show-only=json-v1"])
-    tests = registrations(json.loads(listing))
+    listing = json.loads(listing)
+    tests = registrations(listing)
     saved = None if write else json.loads(path.read_text())
     if profile == "release":
         # Only the device and model gates depend on labels.
@@ -419,13 +431,17 @@ def inventory(build, profile, write, cpu_build=None):
         omitted = tests.keys() - registrations(json.loads(selected)).keys()
         if omitted:
             raise SystemExit("Outside the release preset: " + ", ".join(sorted(omitted)))
-        # The Linux CPU job lacks the CUDA translation units. Only attribute
-        # local sources when the executable itself names a registered test.
+        # Before a build, CTest omits commands for direct executables that do
+        # not exist yet. Their registration names match their target names.
+        executables = executable_tests(listing, build.resolve())
+        for name in tests:
+            executables.setdefault(name, [name])
         native = defaultdict(set)
+        sources = set(tracked("*.cpp", "*.mm"))
         local = set(compilation_units(build)) - set(compilation_units(cpu_build))
         for source, target in local:
-            if target in tests and source.endswith((".cpp", ".mm")):
-                native[source].add(target)
+            if source in sources and target in executables:
+                native[source].update(executables[target])
         data["native"] = {source: sorted(names) for source, names in native.items()}
     else:
         # The sparse sender checkout lacks the workflows. Docs checks that
@@ -465,16 +481,10 @@ def record(build):
     registered = registrations(listing)
     scripts = defaultdict(list)
     sidecar = {}
-    executables = defaultdict(list)
+    executables = executable_tests(listing, build)
     for test in listing["tests"]:
         name = test["name"]
-        command = test.get("command", [])
-        # A driver can receive the compiled target as an argument. CTest
-        # expands the target path in both direct and wrapped commands.
-        for arg in command:
-            binary = Path(arg)
-            if binary.is_relative_to(build) and binary.suffix.lower() in ("", ".exe"):
-                executables[binary.stem].append(name)
+        for arg in test.get("command", []):
             if not arg.endswith((".py", ".cmake", "/tests", "\\tests")):
                 continue
             path = Path(arg).resolve()
