@@ -159,7 +159,7 @@ void Hub::Impl::set_producer_caps(Session& s, const std::vector<std::string>& ca
 }
 
 void Hub::Impl::welcome_producer(Peer& p, Session& s) {
-    wire::Welcome w = hub_welcome(s.controls_cap, s.eval_full_occlude_cap);
+    wire::Welcome w = hub_welcome(s.controls_cap, s.eval_full_occlude_cap, p.cap_series_steps);
     w.session = s.identity.to_json();
     send(p.conn, w);
 }

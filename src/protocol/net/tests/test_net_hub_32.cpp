@@ -2141,9 +2141,12 @@ TEST_CASE("net/hub: an index producer stays by index for a step viewer") {
     REQUIRE(producer.connect(hub.url()));
     world.peers.push_back(&producer);
     REQUIRE(world.until([&] { return !producer.subs.empty(); }));
-    REQUIRE(std::find(producer.hub_caps.begin(), producer.hub_caps.end(), CALIPER_NET_CAP_SERIES_STEPS) !=
-            producer.hub_caps.end());
+    CHECK(std::find(producer.hub_caps.begin(), producer.hub_caps.end(), CALIPER_NET_CAP_SERIES_STEPS) ==
+          producer.hub_caps.end());
     auto viewer = scene_viewer(world, hub, {CALIPER_NET_CAP_SERIES_STEPS, CALIPER_NET_CAP_TIMELINES});
+    REQUIRE(viewer->last<wire::Welcome>());
+    const auto& caps = viewer->last<wire::Welcome>()->capabilities;
+    REQUIRE(std::find(caps.begin(), caps.end(), CALIPER_NET_CAP_SERIES_STEPS) != caps.end());
     subscribe(*viewer, 1, "loss");
     REQUIRE(world.until([&] { return reply_of(*viewer, 1) != nullptr; }));
     float value = 1;
