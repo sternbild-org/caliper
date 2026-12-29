@@ -43,15 +43,17 @@ A data view is a dict in which every field is optional:
 
 Indices count from 0, and a negative index counts from the end, as in Python. A field that a request names replaces the field of the default as a whole. `budget` is the exception, because its keys are taken one by one. Thus `{}` is the default and `{"index": {}}` is the default without its indexing.
 
-The remaining dimensions must fit the live view: two for a heatmap (three with `tile`) or an image, one for points (the point dimension), and any number for a histogram. A budget value under 1 is refused, and a value over the limit is taken as the limit.
+The remaining dimensions must fit the live view. A heatmap needs two dimensions (three with `tile`), and an image needs two. Points need one dimension (the point dimension), and a histogram accepts any number. A budget value under 1 is refused, and a value over the limit is taken as the limit.
 
 The producer applies the index and reduces dimensions in source order. It applies the budget before it assembles the mosaic. The Python snapshot plan applies the data view on the device of the tensor, for a local session and for the network route. Pooling covers each cell with the window of the adaptive pooling of torch. Points are sampled with a stride, point i being position floor(i × count / size), so the sample stays the same while the size does. A pooled or tiled heatmap reports the range of its data before pooling, with the empty cells left out, for autoscale.
 
 A data view that breaks a rule is refused with the error `bad_data_view` (`DataViewError` in Python), and the view keeps the data view it had. The same happens to a data view whose payload would not fit one frame of the protocol, such as a heatmap or image of 4096 by 4096. Its message names the largest `max_extent` that fits.
 
-**Default and subscriptions.** The default data view of the view is what the window and the live session draw. It is also where the subscription of a viewer starts. Each subscription of a viewer, such as a widget or a browser tab, has its own data view and changes it with a request over the stream. Thus two viewers can show different heads of one view at once.
+**Default and subscriptions.** The default data view of the view is what the window and the live session draw. It is also where the subscription of a viewer starts. Each subscription of a viewer, such as a widget or a browser tab, has its own data view. The subscription changes its data view with a request over the stream. Thus two viewers can show different heads of one view at once.
 
-The producer computes each distinct data view once per snapshot for every subscription that shares it. A source that no route needs costs nothing. A subscription whose data view no longer fits, because the sizes of the source changed, receives no snapshots until it fits again. Nothing raises in the training loop. A default that no longer fits falls back to the default that the view was registered with, then to the one that the rule above gives, with a `RuntimeWarning`.
+The producer computes each distinct data view once per snapshot for every subscription that shares it. A source that no route needs costs nothing. A subscription whose data view no longer fits, because the sizes of the source changed, receives no snapshots until it fits again. Nothing raises in the training loop.
+
+If the default no longer fits, the producer first tries the registered default. If that also fails to fit, the producer uses the default from the rule above. The fallback gives a `RuntimeWarning`.
 
 ::: caliper.data_view
 
