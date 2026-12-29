@@ -3,6 +3,7 @@
 #include <doctest/doctest.h>
 
 #include "runtime/blueprint_runtime/blueprint_transport.h"
+#include "runtime/ui/control_press.h"
 
 #include <core/session/events.h>
 #include <core/session/history.h>
@@ -66,7 +67,7 @@ struct State {
     BlueprintLiveHost host() { return BlueprintLiveHost{&events, nullptr, &values, &history, &blueprint}; }
 };
 
-// A headless ImGui context, one window over the display, and the mouse.
+// A headless ImGui context with one window over the display.
 struct Ui {
     ImGuiContext* ctx;
     Ui() {
@@ -89,15 +90,13 @@ struct Ui {
         ImGui::End();
         ImGui::Render();
     }
-    int click(float x, float y, const std::function<bool()>& draw) {
+    int press(const char* name, const std::function<bool()>& draw) {
+        caliper_ui::ControlPress control;
+        control.offer(name);
         int changes = 0;
-        ImGuiIO& io = ImGui::GetIO();
-        io.AddMousePosEvent(x, y);
         frame([&] { changes += draw(); });
-        io.AddMouseButtonEvent(0, true);
-        frame([&] { changes += draw(); });
-        io.AddMouseButtonEvent(0, false);
-        frame([&] { changes += draw(); });
+        REQUIRE_MESSAGE(control.finish(), name);
+        // Count a duplicate if the next draw repeats the action without input.
         frame([&] { changes += draw(); });
         return changes;
     }
@@ -112,7 +111,7 @@ struct Ui {
     }
 };
 
-const ImRect kRow(0, 10, 700, 40);   // the buttons are 30 high: "<" is x 0 to 30
+const ImRect kRow(0, 10, 700, 40);
 
 }  // namespace
 
@@ -124,14 +123,12 @@ TEST_CASE("blueprint transport: the buttons hold, step, play and go live, and ea
     auto draw = [&] { return caliper_host::draw_transport_control(t, kRow, BlueprintLook{}, host); };
     CHECK(s.history.cursor().live);
     // "<" steps back from the live step and holds the view.
-    CHECK(ui.click(15, 25, draw) == 1);
+    CHECK(ui.press("ui:time:<", draw) == 1);
     CHECK_FALSE(s.history.cursor().live);
     CHECK(s.history.cursor().step == 40);
-    // The play button stands after "<" and a gap: it plays now.
-    CHECK(ui.click(50, 25, draw) == 1);
+    CHECK(ui.press("ui:time:Play", draw) == 1);
     CHECK(s.history.cursor().playing);
-    // A click on it again holds the view.
-    CHECK(ui.click(50, 25, draw) == 1);
+    CHECK(ui.press("ui:time:Hold", draw) == 1);
     CHECK_FALSE(s.history.cursor().playing);
     CHECK(s.events.changes() == std::vector<std::string>{"moved", "playing", "held"});
     for (const auto& e : s.events.events) CHECK(e.origin == "ui");
@@ -175,8 +172,8 @@ TEST_CASE("blueprint transport: with a session host, the buttons and keys send c
     const blueprint::Control& t = s.blueprint.controls.front();
     auto draw = [&] { return caliper_host::draw_transport_control(t, kRow, BlueprintLook{}, host); };
     auto keys = [&] { return caliper_host::handle_transport_keys(s.blueprint, host); };
-    CHECK(ui.click(15, 25, draw) == 1);   // "<" from the live step
-    CHECK(ui.click(50, 25, draw) == 1);   // the cursor is still live: hold
+    CHECK(ui.press("ui:time:<", draw) == 1);
+    CHECK(ui.press("ui:time:Hold", draw) == 1);   // the cursor is still live
     CHECK(ui.key(ImGuiKey_Home, keys) == 1);
     CHECK(ui.key(ImGuiKey_End, keys) == 0);   // the cursor is still live
     CHECK(s.history.cursor().live);
@@ -211,7 +208,7 @@ TEST_CASE("blueprint transport: a second press starts from the cursor that the w
     // The person held the page, and the frame is still live.
     host.asked_cursor = frame.cursor;
     host.asked_cursor->live = false;
-    CHECK(ui.click(50, 25, draw) == 1);   // play
+    CHECK(ui.press("ui:time:Play", draw) == 1);
     CHECK(ui.key(ImGuiKey_End, keys) == 1);
     REQUIRE(outbox.size() == 2);
     CHECK(outbox[0].args == nlohmann::json{{"playing", true}});
@@ -221,7 +218,7 @@ TEST_CASE("blueprint transport: a second press starts from the cursor that the w
     frame.cursor.live = false;
     frame.cursor.step = 10;
     CHECK(ui.key(ImGuiKey_End, keys) == 0);
-    CHECK(ui.click(50, 25, draw) == 1);   // hold
+    CHECK(ui.press("ui:time:Hold", draw) == 1);
     CHECK(outbox.back().args == nlohmann::json{{"live", false}, {"playing", false}});
 }
 
