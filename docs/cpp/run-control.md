@@ -36,6 +36,7 @@ The control layer tracks five run states from startup to shutdown:
 flowchart TD
     none["RUN_NONE (Before First step)"] -->|first step| run["RUN_RUNNING"]
     run -->|pause or Pause| pausing["RUN_PAUSING"]
+    pausing -->|resume| run
     pausing -->|checkpoint waits| paused["RUN_PAUSED"]
     paused -->|resume or last route loss| run
     paused -->|Step N| stepping["RUN_STEPPING"]
@@ -50,7 +51,7 @@ Program code can also trigger a halt with `session.pause()`, which returns `true
 
 By default, a route holds a pause when no controller is attached. A controller can reconnect and resume the run. The pause ends on explicit resume or removal of the last route. A call to `session.close()` also ends the pause.
 
-The viewer shows “Waiting for data before pause.” with **Stop** while data waits. Stop sends `resume` and shows “Stop requested.” until its reply, then “Stopped.” The terminal reports “Waiting for a controller.” during controller absence and includes “Press CTRL+C to quit”.
+While data waits, the viewer shows “Waiting for data before pause.” and the button **Resume**. A press sends `resume`, which cancels the pause. The viewer shows “Resume requested.” until its reply, then “Resumed.” The terminal reports “Waiting for a controller.” during controller absence and includes “Press CTRL+C to quit”.
 
 By default, controller absence has no elapsed release limit. An explicit `session.set_release_grace_ms(ms)` call sets the grace for controller absence. Negative values become zero. A controller reconnection starts a new grace interval at the next absence. If the interval expires, the producer resumes and cancels any pending pause announcement.
 

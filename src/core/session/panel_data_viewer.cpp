@@ -565,7 +565,7 @@ json control_data_result(const blueprint::Blueprint& blueprint, const blueprint:
         d["text"] = t->name;
     } else if (t && (t->kind == T::action || t->kind == T::run_pause)) {
         if (t->kind == T::run_pause)
-            d["text"] = st.state == "pausing" ? "Stop" : st.state == "paused" ? "Resume" : "Pause";
+            d["text"] = caliper::run_button_label(st.state);
         else
             d["text"] = c.title.value_or(t->name);
     } else if (t && t->kind == T::cursor) {

@@ -30,6 +30,7 @@
 
 #include <core/blueprint/state.h>
 #include <core/commands/registry.h>
+#include <core/source_gate.h>
 
 #include "protocol/caliper_codes.gen.h"
 #include "core/names_gen.h"
@@ -351,7 +352,7 @@ bool draw_button_component(const blueprint::Control& c, const blueprint::Control
     const cb::RunState st = host.run_state();
     std::string why = blueprint_button_disabled_reason(t, st);
     const std::string label = blueprint_button_label(c, st);
-    const bool pause = st.state != "paused" && st.state != "pausing";
+    const bool pause = !caliper::resumes_run(st.state);
     std::string bind_kind;
     std::string bind_name;
     if (t.kind == blueprint::ControlTarget::Kind::action) {
@@ -419,7 +420,7 @@ std::string blueprint_button_disabled_reason(const blueprint::ControlTarget& t, 
         if (a->running) return "The action runs now.";
         if (a->queued) return "The action waits for a checkpoint.";
     } else {
-        if (st.stop_pending) return "Stop requested.";
+        if (st.stop_pending) return caliper::kResumeRequested;
         if (st.state == "none" || !st.step) return "The script has no checkpoint at which to pause.";
     }
     return {};
@@ -427,7 +428,7 @@ std::string blueprint_button_disabled_reason(const blueprint::ControlTarget& t, 
 
 std::string blueprint_button_label(const caliper_builder::blueprint::Control& control, const caliper_builder::RunState& state) {
     const blueprint::ControlTarget t = target_of(control.bind);
-    if (t.kind == blueprint::ControlTarget::Kind::run_pause) return state.state == "pausing" ? "Stop" : state.state != "paused" ? "Pause" : "Resume";
+    if (t.kind == blueprint::ControlTarget::Kind::run_pause) return caliper::run_button_label(state.state);
     std::string label = control.title.value_or(control.id);
     if (t.kind != blueprint::ControlTarget::Kind::action) return label;
     const cb::RunAction* a = state.attached ? find_action(state, t.name) : nullptr;

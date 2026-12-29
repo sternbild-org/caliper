@@ -324,6 +324,22 @@ struct LiveHeadlessImGui {
         ImGui::Render();
     }
 
+    // The characters that the last frame drew inside `r`, read from the glyph of each quad.
+    std::string text_in(const BlueprintRect& r) const {
+        std::string text;
+        auto& fonts = ImGui::GetIO().Fonts->Builder->BakedPool;
+        for (const ImDrawList* list : ImGui::GetDrawData()->CmdLists)
+            for (int i = 0; i + 2 < list->VtxBuffer.Size; ++i) {
+                const ImDrawVert &a = list->VtxBuffer[i], &b = list->VtxBuffer[i + 2];
+                if (a.pos.x < r.x || a.pos.y < r.y || b.pos.x > r.x + r.w || b.pos.y > r.y + r.h) continue;
+                for (int f = 0; f < fonts.Size; ++f)
+                    for (const ImFontGlyph& g : fonts[f].Glyphs)
+                        if (g.Visible && a.uv.x == g.U0 && a.uv.y == g.V0 && b.uv.x == g.U1 && b.uv.y == g.V1)
+                            text.push_back(static_cast<char>(g.Codepoint));
+            }
+        return text;
+    }
+
     void click_rect(BuilderPane& pane, const BlueprintRect& r) {
         const float cx = r.x + r.w * 0.5f;
         const float cy = r.y + r.h * 0.5f;
@@ -909,6 +925,15 @@ panel = "loss_panel"
     CHECK(run_ctl.current.state == "paused");
     CHECK_FALSE(session.open_blueprint()->dirty);
     CHECK_FALSE(pane.can_undo());
+    // The button names what a press does, also while the pause waits for its checkpoint.
+    for (const auto& [state, label] :
+         std::vector<std::pair<std::string, std::string>>{{"paused", "Resume"}, {"pausing", "Resume"}, {"running", "Pause"}}) {
+        CAPTURE(state);
+        run_ctl.current.state = state;
+        ui.draw_frame(pane);
+        REQUIRE(pane.item_rect("graph:live:control:pause_btn:trigger", &r));
+        CHECK(ui.text_in(r) == label);
+    }
 
     // Zero Dear ImGui 1.92 cursor / layout errors across all frames and interactions!
     INFO("ImGui errors count: " << ui.imgui_errors.size());
