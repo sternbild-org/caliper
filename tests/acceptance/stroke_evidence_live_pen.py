@@ -36,14 +36,18 @@ EVAL_EVENTS = ("pen.queue", "pen.send", "pen.receive", "pen.checkpoint", "pen.fu
                "pen.occlusion", "pen.sync.occlusion", "pen.copy", "pen.stage", "pen.sender", "pen.receiver", "pen.ready")
 
 
-def ui_script(comparison, work):
+def ui_script(comparison, work, setup=None):
     # The app changes directories on launch. The UI driver reads the touch
     # filename as one word and separates commands with semicolons.
     if not work.is_absolute() or any(c.isspace() or c == ";" for c in str(work)):
         raise ProofError("UI markers need an absolute work path without whitespace or semicolons")
+    if setup is None:
+        setup = [
+            "setup until offered", "setup skip cli", "setup install python",
+            "setup until done", "setup install feature examples", "setup until done",
+        ]
     script = [
-        "setup until offered", "setup skip cli", "setup install python",
-        "setup until done", "setup install feature examples", "setup until done", "setup dismiss",
+        *setup, "setup dismiss",
         "press section:demos", "press demo:mnist", "press demo-launch:mnist", "page blueprint",
         "press page:run",
     ]
@@ -121,6 +125,27 @@ def app_environment(work, captures, data_dir, script):
     return env
 
 
+class MacEvents:
+    def __init__(self):
+        self.queue = select.kqueue()
+
+    def watch(self, files, pid):
+        events = [
+            select.kevent(fd, filter=select.KQ_FILTER_VNODE,
+                          flags=select.KQ_EV_ADD | select.KQ_EV_CLEAR, fflags=select.KQ_NOTE_WRITE)
+            for fd in files
+        ]
+        events.append(select.kevent(pid, filter=select.KQ_FILTER_PROC,
+                                   flags=select.KQ_EV_ADD | select.KQ_EV_CLEAR, fflags=select.KQ_NOTE_EXIT))
+        self.queue.control(events, 0)
+
+    def wait(self):
+        self.queue.control(None, 1)
+
+    def close(self):
+        self.queue.close()
+
+
 class Trace:
     """Read complete appended frames and wait for file or app exit events."""
 
@@ -133,14 +158,7 @@ class Trace:
         files = (self.log_read.fileno(), self.frames.fileno(), os.open(work, os.O_RDONLY))
         self.start_dir = files[-1]
         try:
-            events = [
-                select.kevent(fd, filter=select.KQ_FILTER_VNODE,
-                              flags=select.KQ_EV_ADD | select.KQ_EV_CLEAR, fflags=select.KQ_NOTE_WRITE)
-                for fd in files
-            ]
-            events.append(select.kevent(app.pid, filter=select.KQ_FILTER_PROC,
-                                       flags=select.KQ_EV_ADD | select.KQ_EV_CLEAR, fflags=select.KQ_NOTE_EXIT))
-            self.queue.control(events, 0)
+            self.queue.watch(files, app.pid)
         except BaseException:
             self.close()
             raise
@@ -182,7 +200,7 @@ class Trace:
                 return result
             if self.app.poll() is not None:
                 raise ProofError(f"the app exited before {description}")
-            self.queue.control(None, 1)
+            self.queue.wait()
 
     def marker(self, name):
         return self.until(name, lambda: (self.work / name).is_file())
@@ -483,13 +501,12 @@ def verify(captures, trace, bounds, scrub):
     return report
 
 
-def drive(args, device):
+def drive(args, device, *, runtime=None, events=MacEvents):
     from PIL import Image  # noqa: F401  The verifier requires Pillow before the app starts.
     from agent_instrument import Fail, Mcp, Session
     from api_start import api_args
     from process_end import end_processes
 
-    app_path, mcp_path, wheel, tabs = staged_paths(args.staged, args.comparison)
     data_dir = args.data_dir.expanduser().resolve()
     raw_dir = data_dir / "MNIST/raw"
     names = [f"{prefix}-{kind}-idx{dimension}-ubyte" for prefix in ("train", "t10k")
@@ -504,23 +521,33 @@ def drive(args, device):
     (work / "user").mkdir(mode=0o700)
     approvals = work / "approvals.txt"
     approvals.touch()
-    script = ui_script(args.comparison, work)
+    extra = {}
+    if runtime is None:
+        app_path, mcp_path, wheel, tabs = staged_paths(args.staged, args.comparison)
+        setup = None
+    else:
+        app_path, mcp_path, setup = runtime(args, work, extra)
+        wheel, tabs = None, STOCK_TABS
+    script = ui_script(args.comparison, work, setup)
     (captures / "gesture.txt").write_text(script + "\n")
     (captures / "frames.tsv").touch()
     (captures / "load.tsv").touch()
     env = app_environment(work, captures, data_dir, script)
+    env.update(extra)
     report = {
-        "condition": args.comparison or "signed stock", "tabs": tabs,
+        "condition": args.comparison or ("signed stock" if wheel else "stock"), "tabs": tabs,
         "source": subprocess.check_output(["git", "-C", str(ROOT), "rev-parse", "HEAD"], text=True).strip(),
-        "app_sha256": digest(app_path), "mcp_sha256": digest(mcp_path), "wheel_sha256": digest(wheel),
+        "app_sha256": digest(app_path), "mcp_sha256": digest(mcp_path),
         "model": "mnist", "args": STOCK_ARGS, "mnist_sha256": {name: digest(raw_dir / name) for name in names},
     }
+    if wheel:
+        report["wheel_sha256"] = digest(wheel)
     (captures / "identity.json").write_text(json.dumps(report, indent=2) + "\n")
     print(f"Private work run {work.name}, capture run {captures.name}", flush=True)
     app = mcp = trace = None
     app_log = work / "app.log"
     try:
-        with app_log.open("x") as log, closing(select.kqueue()) as queue, (work / "mcp.jsonl").open("x") as transcript:
+        with app_log.open("x") as log, closing(events()) as queue, (work / "mcp.jsonl").open("x") as transcript:
             app = subprocess.Popen([str(app_path), "--hidden", *api_args(work / "api-token")],
                                    env=env, cwd=work, stdout=log, stderr=subprocess.STDOUT)
             (work / "app.pid").write_text(f"{app.pid}\n")
