@@ -246,6 +246,28 @@ A test that proves a behavior through a public interface, or across several file
 
 A test that spans modules sits in `tests/<kind>/` and has the name of the behavior that it proves, such as the approval path. The rules of this page for unit, name, order and platform apply to test files too.
 
+### Test File Report
+
+Use the [Reach of Checks](ci.md#reach-of-checks) inventories and [CMake membership lists](setup-and-build.md#unused-code-checks) from the same revision.
+Run `npm ci` at the repository root for the TypeScript compiler.
+Supply each build folder with a CMake codemodel or its exported list.
+
+<!-- recipe -->
+```sh
+python -m tools.ci.report_test_runs --reach inventories --build members/Linux.txt
+```
+
+Repeat `--build` for other platforms.
+The report lists product files by module in `src/`, `sdk/` and `web/`.
+It uses the wheel packages and the TypeScript projects for package sources.
+The test inventories supply the CTest registrations and the pytest, Node and Playwright selections.
+A test file outside these registrations has a separate entry.
+
+The report lists open cases when a test name cannot identify one product file.
+A behavior test can prove a public interface without the name of the file.
+A gap names an absent inventory.
+No entry changes the exit status.
+
 ## Split of a File
 
 A size starts no split. One of these findings does:
