@@ -48,7 +48,7 @@ An input of kind `tensor` binds a tensor of the training script. The derive half
 |---|---|---|---|
 | `name` | `String` | Yes | The WGSL name of the generated array. |
 | `kind` | `tensor, buffer` | Yes | Selects a live tensor for the derive half or a published buffer for the draw half. |
-| `dtype` | `1 to 5 of f32, i32, u32, u8, u16` | No | The bound tensor must match one of the listed types. The default is `f32`. Separate alternatives with `|` as in `f32|u8`. |
+| `dtype` | `1 to 5 of f32, i32, u32, u8, u16` | No | The bound tensor must match one of the listed types. The default is `f32`. Separate alternatives with `|` as in `f32|u8`. Use each type only once. |
 | `rank_min` | `Integer (0 to 8)` | No | The fewest axes of a tensor input. The default is 1. |
 | `rank_max` | `Integer (0 to 8)` | No | The most axes of a tensor input. The default is 8. |
 | `element` | `f32, i32, u32, vec2<f32>, vec4<f32>, vec2<u32>, vec4<u32>, u8, u16` | No | The element type that the bound buffer must have when it uses a plain type. |

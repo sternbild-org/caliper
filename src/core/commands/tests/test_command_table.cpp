@@ -445,3 +445,23 @@ TEST_CASE("run.eval schema states that input values and fill use the model input
     }
     CHECK(cb::command_table_json_text().find(kInputSpaceSentence) != std::string::npos);
 }
+
+TEST_CASE("piece commands accept each tensor type only once per input") {
+    for (const char* name : {"piece.check", "piece.update", "program.create"}) {
+        CAPTURE(name);
+        const auto& schema = cb::find_command_descriptor(name)->args;
+        const char* field = std::strcmp(name, "program.create") == 0 ? "inline" : "piece";
+        json args = {{field, {{"name", "rows"}, {"inputs", {{{"name", "w"}, {"kind", "tensor"}}}}}}};
+        if (schema.at("properties").contains("id")) args["id"] = "rows";
+        auto check = [&](const char* dtype) {
+            args[field]["inputs"][0]["dtype"] = dtype;
+            return cb::validate_command_value(schema, args);
+        };
+        CHECK(check("f32|i32").ok());
+        CHECK(check("u8|u16|i32|u32|f32").ok());
+        for (const char* dtype : {"f32|f32", "u8|i32|u8", "u32|u16|f32|u16"}) {
+            CAPTURE(dtype);
+            CHECK(check(dtype).where == std::string("args.") + field + ".inputs[0].dtype");
+        }
+    }
+}

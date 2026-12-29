@@ -17068,7 +17068,7 @@
                   "properties": {
                     "dtype": {
                       "description": "tensor: the element type, f32, i32, u32, u8 or u16, or two to five of them joined by |, each once; f32 when absent. The bound tensor holds one of them. A narrow type or several types bind the tensor's bytes as array<u32>, read through the checked accessor <name>_at().",
-                      "pattern": "^(f32|i32|u32|u8|u16)(\\|(f32|i32|u32|u8|u16)){0,4}$",
+                      "pattern": "^(?!(?:\\w+\\|){0,3}(\\w+)\\|(?:\\w+\\|){0,3}\\1\\b)(f32|i32|u32|u8|u16)(\\|(f32|i32|u32|u8|u16)){0,4}$",
                       "type": "string"
                     },
                     "element": {
@@ -19818,7 +19818,7 @@
                   "properties": {
                     "dtype": {
                       "description": "tensor: the element type, f32, i32, u32, u8 or u16, or two to five of them joined by |, each once; f32 when absent. The bound tensor holds one of them. A narrow type or several types bind the tensor's bytes as array<u32>, read through the checked accessor <name>_at().",
-                      "pattern": "^(f32|i32|u32|u8|u16)(\\|(f32|i32|u32|u8|u16)){0,4}$",
+                      "pattern": "^(?!(?:\\w+\\|){0,3}(\\w+)\\|(?:\\w+\\|){0,3}\\1\\b)(f32|i32|u32|u8|u16)(\\|(f32|i32|u32|u8|u16)){0,4}$",
                       "type": "string"
                     },
                     "element": {
@@ -21052,7 +21052,7 @@
                   "properties": {
                     "dtype": {
                       "description": "tensor: the element type, f32, i32, u32, u8 or u16, or two to five of them joined by |, each once; f32 when absent. The bound tensor holds one of them. A narrow type or several types bind the tensor's bytes as array<u32>, read through the checked accessor <name>_at().",
-                      "pattern": "^(f32|i32|u32|u8|u16)(\\|(f32|i32|u32|u8|u16)){0,4}$",
+                      "pattern": "^(?!(?:\\w+\\|){0,3}(\\w+)\\|(?:\\w+\\|){0,3}\\1\\b)(f32|i32|u32|u8|u16)(\\|(f32|i32|u32|u8|u16)){0,4}$",
                       "type": "string"
                     },
                     "element": {
@@ -22149,7 +22149,7 @@
                   "properties": {
                     "dtype": {
                       "description": "tensor: the element type, f32, i32, u32, u8 or u16, or two to five of them joined by |, each once; f32 when absent. The bound tensor holds one of them. A narrow type or several types bind the tensor's bytes as array<u32>, read through the checked accessor <name>_at().",
-                      "pattern": "^(f32|i32|u32|u8|u16)(\\|(f32|i32|u32|u8|u16)){0,4}$",
+                      "pattern": "^(?!(?:\\w+\\|){0,3}(\\w+)\\|(?:\\w+\\|){0,3}\\1\\b)(f32|i32|u32|u8|u16)(\\|(f32|i32|u32|u8|u16)){0,4}$",
                       "type": "string"
                     },
                     "element": {
