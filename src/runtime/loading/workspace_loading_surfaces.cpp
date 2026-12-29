@@ -94,7 +94,7 @@ LoadSurface ProjectLoading::report(caliper::LoadStage stage, const LoadFacts& fa
                 stage = caliper::waiting_for_step(*wait_step_, now, *state->step + *state->steps_left);
             } else if (stage.units && stage.units->done == 0) {
                 // The producer can change its cadence. An observed step alone does not supply a target.
-                stage.detail = stage.description() + ", now at step " + std::to_string(now);
+                stage.detail = stage.description() + caliper::kCurrentStepSuffix + std::to_string(now);
                 wait_step_.reset();
             }
         }

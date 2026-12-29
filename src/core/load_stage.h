@@ -8,6 +8,8 @@
 
 namespace caliper {
 
+inline constexpr char kCurrentStepSuffix[] = ", now at step ";
+
 // These keys identify stages across producers and in the machine's duration cache.
 enum class LoadStageId { open, ui_compile, shaders, python, model, data, cadence, sources, upload, scan, frame, count };
 
@@ -46,7 +48,7 @@ struct LoadStage {
 // start of this wait because a run can already have thousands of steps.
 inline LoadStage waiting_for_step(std::int64_t first, std::int64_t now, std::int64_t target) {
     LoadStage stage{LoadStageId::cadence, "Waiting for step " + std::to_string(target)};
-    stage.detail = stage.label + ", now at step " + std::to_string(now);
+    stage.detail = stage.label + kCurrentStepSuffix + std::to_string(now);
     if (first >= 0 && target > first && now >= first)
         stage.units = LoadUnits{std::min(now, target) - first, target - first};
     return stage;
