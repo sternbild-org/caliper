@@ -617,11 +617,9 @@ struct CommandServer::Impl {
     }
 
     void accept_loop() {
-        // A longer idle interval saves wakeups but delays cleanup of finished handlers.
-        constexpr int kIdleReapMs = 250;
         while (!stopping.load()) {
             pollfd fds[2] = {{listener, POLLIN, 0}, {wake[0], POLLIN, 0}};
-            const int r = ::poll(fds, 2, kIdleReapMs);
+            const int r = ::poll(fds, 2, 250);
             reap(false);
             if (r < 0 && errno == EINTR) continue;
             if (r <= 0) continue;
@@ -638,13 +636,12 @@ struct CommandServer::Impl {
                 continue;
             }
             if (active() >= options.max_connections) {
-                // A longer delay gives active requests more time to finish but postpones the next attempt.
-                constexpr const char* kBusyRetrySeconds = "1";
+                // Answered here, quickly; the client may retry.
                 Response busy = error_response(503, "Too many connections; try again.");
-                busy.headers.emplace_back("Retry-After", kBusyRetrySeconds);
+                busy.headers.emplace_back("Retry-After", "1");
                 std::string text = "HTTP/1.1 503 Service Unavailable\r\nContent-Type: application/json\r\nContent-Length: " +
-                                   std::to_string(busy.body.size()) + "\r\nRetry-After: " + kBusyRetrySeconds +
-                                   "\r\nCache-Control: no-store\r\nX-Content-Type-Options: "
+                                   std::to_string(busy.body.size()) +
+                                   "\r\nRetry-After: 1\r\nCache-Control: no-store\r\nX-Content-Type-Options: "
                                    "nosniff\r\nConnection: close\r\n\r\n" +
                                    busy.body;
 #ifdef SO_NOSIGPIPE

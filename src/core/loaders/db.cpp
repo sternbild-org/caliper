@@ -310,11 +310,7 @@ QueryResult ReadDb::query(const std::string& sql, uint64_t row_limit, uint32_t t
     std::condition_variable cv;
     bool done = false, fired = false;
     caliper_host::ProgressWatchdog watchdog(static_cast<int64_t>(timeout_ms));
-    // A minimum interval limits wakeups when the query timeout is short.
-    constexpr uint32_t kMinProgressPollMs = 5;
-    // A maximum interval keeps progress checks frequent even with a long timeout.
-    constexpr uint32_t kMaxProgressPollMs = 50;
-    const auto poll_ms = std::clamp<uint32_t>(timeout_ms / 4, kMinProgressPollMs, kMaxProgressPollMs);
+    const auto poll_ms = std::clamp<uint32_t>(timeout_ms / 4, 5, 50);
     std::thread watchdog_thread([&] {
         uint64_t last_rows = 0;
         double last_pct = 0.0;

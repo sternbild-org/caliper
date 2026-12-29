@@ -255,15 +255,13 @@ bool Process::try_wait(ExitStatus* status) {
 bool Process::wait_for(int timeout_ms, ExitStatus* status) {
     using clock = std::chrono::steady_clock;
     const auto deadline = clock::now() + std::chrono::milliseconds(timeout_ms < 0 ? 0 : timeout_ms);
-    // Longer intervals reduce wakeups but delay detection of a child process exit.
-    constexpr int kSteadyExitPollMs = 20;
     int nap_ms = 1;
     for (;;) {
         if (try_wait(status)) return true;
         if (timeout_ms >= 0 && clock::now() >= deadline) return false;
         pollfd wake{impl_->interrupt, POLLIN, 0};
         if (poll(&wake, 1, nap_ms) > 0) return false;
-        nap_ms = nap_ms < kSteadyExitPollMs ? nap_ms * 2 : kSteadyExitPollMs;
+        nap_ms = nap_ms < 20 ? nap_ms * 2 : 20;
     }
 }
 

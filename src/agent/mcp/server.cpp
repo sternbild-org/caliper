@@ -671,15 +671,13 @@ struct Server::Impl {
         // Calls that finish within the grace period are answered as usual; a
         // client may close its input and still read the answers.
         const auto grace_end = std::chrono::steady_clock::now() + std::chrono::milliseconds(opt.shutdown_grace_ms);
-        // Less frequent checks save CPU time but can delay shutdown after the last call.
-        constexpr int kShutdownPollMs = 10;
         for (;;) {
             {
                 std::lock_guard<std::mutex> g(mu);
                 if (flights.empty()) break;
             }
             if (std::chrono::steady_clock::now() >= grace_end) break;
-            std::this_thread::sleep_for(std::chrono::milliseconds(kShutdownPollMs));
+            std::this_thread::sleep_for(std::chrono::milliseconds(10));
         }
         std::list<Worker> joining;
         std::vector<json> closing;

@@ -319,11 +319,9 @@ void program_hover(SceneView& view, SceneRectState& state, bool active, float x,
             }
         }
     }
-    // Less frequent picks reduce GPU readbacks but can delay a hover label.
-    constexpr double kHoverPickIntervalSeconds = 1.0 / 30.0;
     const double now = ImGui::GetTime();
     if (active && !h.ticket && !h.answered && !state.click && !state.frame_pending &&
-        now - h.asked_at >= kHoverPickIntervalSeconds) {
+        now - h.asked_at >= 1.0 / 30.0) {
         h.ticket = view.request_program_pick(x, y, nullptr);
         h.asked_epoch = h.epoch;
         h.asked_at = now;
