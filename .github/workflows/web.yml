@@ -189,7 +189,7 @@ jobs:
         working-directory: web
         run: >-
           npx playwright test --project=audio --reporter=list,./check-results.mjs
-          --grep 'Audio Seeks Across Browser Slices and Stop|Play keeps its clip'
+          --grep '(Audio Seeks Across Browser Slices and Stop|Play keeps its clip)'
       - name: Test the web package on Canvas 2D
         if: ${{ !cancelled() && steps.web-build.outcome == 'success' }}
         env:
