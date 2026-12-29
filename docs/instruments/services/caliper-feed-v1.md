@@ -39,6 +39,10 @@ The `sys.mem.used` channel reports the percentage of host memory in use. The pro
 
 On Linux, `sys.fan.rpm` reports fan speed in revolutions per minute. The provider selects the first readable `fanN_input` in path order under `/sys/class/hwmon`. It keeps this input until the next start. If the input fails or its optional `fanN_fault` flag does not read zero, the channel gets no sample. A stopped fan can report zero.
 
+The Linux provider loads the NVIDIA Management Library from the installed driver at run time. It matches the display device by CUDA UUID. If the current device differs from the display selection, the provider omits the GPU channels. Without a current context, it requires a single visible CUDA device.
+
+Each GPU counter has its own probe. The `sys.gpu.util` channel reports utilization in percent. The `sys.gpu.temp` channel reports GPU temperature in degrees Celsius, and `sys.gpu.power` reports power in watts. A missing library or unsupported counter gives no sample. A successful read of zero remains a sample.
+
 macOS channels:
 
 | Channel id | Name | Units | Source |
