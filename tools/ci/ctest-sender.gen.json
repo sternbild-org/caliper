@@ -1,6 +1,6 @@
 {
   "selections": {
-    "--preset release-notorch": [
+    "--preset sender": [
       "builder_programs",
       "caliper_cpp_audio_tests",
       "caliper_cpp_controls_tests",

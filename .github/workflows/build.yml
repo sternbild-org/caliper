@@ -118,15 +118,12 @@ jobs:
       # because CMake registers the test commands with those paths.
       - &release-configure
         run: >-
-          cmake --preset release
-          -DCMAKE_C_COMPILER_LAUNCHER=sccache -DCMAKE_CXX_COMPILER_LAUNCHER=sccache
-          -DCMAKE_OBJC_COMPILER_LAUNCHER=sccache -DCMAKE_OBJCXX_COMPILER_LAUNCHER=sccache
+          cmake --preset macos
           -DCALIPER_SDK_PROBE_DIR="$RUNNER_TEMP/sdk-probe"
           -DCALIPER_EMBED_PROBE_DIR="$RUNNER_TEMP/embed-probe"
           -DCALIPER_CPP_PROBE_DIR="$RUNNER_TEMP/cpp-probe"
           -DCALIPER_ACCEPTANCE_PYTHON="$ACCEPTANCE_PYTHON"
           -DCALIPER_BUILDER_TEST_PYTHON="$ACCEPTANCE_PYTHON"
-          -DCALIPER_BUILDER_TEST_APP="$GITHUB_WORKSPACE/cmake-build-release/caliper"
           -D_CALIPER_CI_AGENT_TEST_PYTHON:INTERNAL="$AGENT_PYTHON"
       # Leave the worker count to Ninja because hosted images have different CPU counts.
       # The checks use the release binaries. Each check runs after this build, also when an earlier check fails.
@@ -156,8 +153,7 @@ jobs:
           # needs complete JUnit output for case counts and failure details. Reject an empty selection.
           ncpu="$(sysctl -n hw.ncpu)"
           echo "Running CTest with --parallel ${ncpu}"
-          ctest --preset release --no-tests=error --test-output-size-passed 0 --test-output-size-failed 0 --output-junit "$RUNNER_TEMP/ctest-junit/cpp.xml" --parallel "$ncpu" -V -LE '^(long|manual)$' \
-            -E '^(builder_agent_py|caliper_(instrument|hub|hosted_runs|gpu_programs|instrument_building|programmable_graphics|dashboard_viewer|browser_session|piece_path|mnist_agent|mnist_ui_piece|class_separation|node_editor_mnist|chart_history|browser_run_again|demo_run_again|finished_stock|finished_stock_early|m17_demo)_acceptance)$'
+          ctest --preset macos --output-junit "$RUNNER_TEMP/ctest-junit/cpp.xml" --parallel "$ncpu"
       - if: failure()
         uses: ./.github/actions/upload-report
         with:
@@ -182,7 +178,7 @@ jobs:
       # target fails here.
       - if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         name: Check the Agent Conformance Program
-        run: cmake --build --preset release --target caliper-agent-conformance
+        run: cmake --build --preset agent
       # Check the agent interpreter in isolation. A package from the user site or checkout could hide a missing dependency.
       - name: Check the agent Python for builder_agent_py
         id: agent_python_check
@@ -199,7 +195,7 @@ jobs:
         run: |
           set -o pipefail
           log="$RUNNER_TEMP/builder-agent-py.log"
-          ctest --preset release --no-tests=error --test-output-size-passed 0 --test-output-size-failed 0 --output-junit "$RUNNER_TEMP/ctest-junit/builder_agent_py.xml" -R '^builder_agent_py$' -LE '^(long|manual)$' -V | tee "$log"
+          ctest --preset agent --output-junit "$RUNNER_TEMP/ctest-junit/builder_agent_py.xml" | tee "$log"
           if grep -q "builder_agent_py skipped" "$log"; then
             echo "::error::Builder agent Python tests: SKIPPED (CI setup error)"
             exit 1
@@ -583,9 +579,7 @@ jobs:
       # CMake needs a separate cache launcher for each language, including Objective-C++ for Metal.
       - name: Build Debug Preset
         run: |
-          cmake --preset debug \
-            -DCMAKE_C_COMPILER_LAUNCHER=sccache -DCMAKE_CXX_COMPILER_LAUNCHER=sccache \
-            -DCMAKE_OBJC_COMPILER_LAUNCHER=sccache -DCMAKE_OBJCXX_COMPILER_LAUNCHER=sccache
+          cmake --preset macos-debug
           cmake --build --preset debug
       - uses: ./.github/actions/save-compiler-cache
         with:
@@ -629,15 +623,12 @@ jobs:
       # The pixel comparison below runs the two excluded entries, because the browser reads their output.
       - if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         name: Run CTest in parallel
-        env:
-          CALIPER_SLOW_TESTS: '1'  # The full colormap comparisons need this opt-in.
         run: |
           # Match the available logical CPUs. Verbose output includes notices, and the summary
           # needs complete JUnit output for case counts and failure details. Reject an empty selection.
           ncpu="$(sysctl -n hw.ncpu)"
           echo "Running CTest with --parallel ${ncpu}"
-          ctest --preset release --no-tests=error --test-output-size-passed 0 --test-output-size-failed 0 --output-junit "$RUNNER_TEMP/ctest-junit/cpp.xml" --parallel "$ncpu" -V -L '^long$' \
-            -E '^(caliper_draw_parity_dashboard_app|caliper_ui_parity_app)$'
+          ctest --preset long --output-junit "$RUNNER_TEMP/ctest-junit/cpp.xml" --parallel "$ncpu"
       - if: failure()
         uses: ./.github/actions/upload-report
         with:
@@ -723,9 +714,7 @@ jobs:
           uipar="$GITHUB_WORKSPACE/cmake-build-release/tests/ui_parity/out"
           # The summary needs the entire JUnit record. The checks below read the verbose output.
           native_log="$RUNNER_TEMP/instrument-page-parity-native.log"
-          ctest --test-dir cmake-build-release --no-tests=error --test-output-size-passed 0 --test-output-size-failed 0 \
-            --output-junit "$RUNNER_TEMP/ctest-junit/instrument-page-parity.xml" -V \
-            -R '^(caliper_draw_parity_dashboard_app|caliper_ui_parity_app)$' | tee "$native_log"
+          ctest --preset parity --output-junit "$RUNNER_TEMP/ctest-junit/instrument-page-parity.xml" | tee "$native_log"
           if [[ -e "$dash/skipped.txt" || -e "$uipar/skipped.txt" ]]; then
             echo "::error::Instrument page parity: at least one native fixture skipped (exit 77)"
             exit 1
@@ -916,9 +905,7 @@ jobs:
       # MachineIndependent target is the only one using them, so PCH is switched off here.
       # The SDK and embed install tests work outside the checkout, as on macOS.
       - run: >-
-          cmake --preset release
-          -DCMAKE_C_COMPILER_LAUNCHER=sccache -DCMAKE_CXX_COMPILER_LAUNCHER=sccache
-          -DCMAKE_DISABLE_PRECOMPILE_HEADERS=ON
+          cmake --preset windows
           -DCALIPER_SDK_PROBE_DIR="$(cygpath -m "$RUNNER_TEMP")/sdk-probe"
           -DCALIPER_EMBED_PROBE_DIR="$(cygpath -m "$RUNNER_TEMP")/embed-probe"
           -DCALIPER_CPP_PROBE_DIR="$(cygpath -m "$RUNNER_TEMP")/cpp-probe"
@@ -928,7 +915,7 @@ jobs:
       - name: Run CTest Lane
         # The entries with the label long run on the Mac (macos-long).
         run: >-
-          ctest --preset release --no-tests=error --test-output-size-passed 0 --test-output-size-failed 0 --output-junit "$(cygpath -m "$RUNNER_TEMP")/ctest-junit/windows.xml" -V -LE '^(long|manual)$'
+          ctest --preset windows --output-junit "$(cygpath -m "$RUNNER_TEMP")/ctest-junit/windows.xml"
       - if: ${{ failure() }}
         uses: ./.github/actions/upload-report
         with:
@@ -1041,7 +1028,7 @@ jobs:
           python tools/ci/check_reach.py inventory "$SENDER_BUILD_DIR" --profile sender
           mkdir -p "$RUNNER_TEMP/ctest-junit"
           # An empty test selection cannot verify the sender.
-          ctest --preset release-notorch --no-tests=error --output-junit "$RUNNER_TEMP/ctest-junit/sender.xml"
+          ctest --preset sender --output-junit "$RUNNER_TEMP/ctest-junit/sender.xml"
           python tools/ci/check_reach.py record "$SENDER_BUILD_DIR"
           # Import the extension files directly to detect unresolved symbols
           # without the optional training packages.
@@ -1088,8 +1075,6 @@ jobs:
           configuration: linux-build
       # The CPU gate needs the builder and no GPU toolkit or Torch archive.
       - name: Configure
-        env: &offline
-          CARGO_NET_OFFLINE: "true"
         run: |
           cmake --preset linux -DPython_EXECUTABLE="$ACCEPTANCE_PYTHON"
           # Catch new registrations before the job selects its CPU subset.
@@ -1099,14 +1084,11 @@ jobs:
       # The renderer test without images only compiles here, because its suite needs Vulkan and CUDA.
       - name: Build
         id: build
-        env: *offline
         run: |
           read -r -a modules <<< "$LINUX_WHEEL_MODULES"
-          cmake --build "$BUILD_DIR" --target caliper caliper_cli_tests caliper_stores_tests \
-            caliper_platform_tests caliper_machine_budget_tests caliper_system_tests caliper_gfx_cuda_tests \
-            caliper_builder_subprocess_tests caliper_cpp_wire_tests caliper_cpp_controls_tests \
-            caliper_builder_agent_secret_service_tests caliper_thread_stacks_tests caliper_wgsl_tests \
-            caliper_no_image_tests "${modules[@]}"
+          cmake --build --preset linux
+          # --target replaces the preset targets. The wheel supplies this list at run time.
+          cmake --build --preset linux-python --target "${modules[@]}"
       # Save after compilation because later test failures leave valid objects.
       - uses: ./.github/actions/save-compiler-cache
         with:
@@ -1129,15 +1111,15 @@ jobs:
           # Each named selection must register tests.
           # Only Linux builds the setup, sensor, pressure and pipe cases in these suites, and the
           # CUDA backend cases, which use a recording adapter and need no device.
-          ctest --test-dir "$BUILD_DIR" --no-tests=error --output-on-failure --output-junit "$RUNNER_TEMP/ctest-junit/modules.xml" -R '^(caliper_(cli|platform|machine_budget|system|gfx_cuda)_tests|builder_subprocess)$'
+          ctest --preset linux-modules --output-junit "$RUNNER_TEMP/ctest-junit/modules.xml"
           check_cases "$BUILD_DIR/caliper_stores_tests" '--test-case=metrics*'
           check_cases "$BUILD_DIR/cpp/tests/caliper_cpp_wire_tests" '--test-case=wire golden fixtures*,wire golden invalid fixtures*,program rate*'
-          ctest --test-dir "$BUILD_DIR" --no-tests=error --output-on-failure --output-junit "$RUNNER_TEMP/ctest-junit/controls.xml" -R '^caliper_cpp_controls_tests$'
-          ctest --test-dir "$BUILD_DIR" --no-tests=error --output-on-failure --output-junit "$RUNNER_TEMP/ctest-junit/stacks.xml" -R '^caliper_thread_stacks$'
-          ctest --test-dir "$BUILD_DIR" --no-tests=error --output-on-failure --output-junit "$RUNNER_TEMP/ctest-junit/cli.xml" -R '^caliper_cli_(help|bad_option|instruments_needs_folder|info|check_missing|new_reserved|build_operand|build_instruments|shot_needs_launch|shot_bad_size|shot_option_elsewhere|serve_operand|serve_option_elsewhere|setup_remove_needs_feature|demo_bad_action|api_elsewhere|hidden_elsewhere|workspace_elsewhere)$'
-          ctest --test-dir "$BUILD_DIR" --no-tests=error --output-on-failure --output-junit "$RUNNER_TEMP/ctest-junit/keyring.xml" -R '^builder_agent_secret_service$'
+          ctest --preset linux-controls --output-junit "$RUNNER_TEMP/ctest-junit/controls.xml"
+          ctest --preset linux-stacks --output-junit "$RUNNER_TEMP/ctest-junit/stacks.xml"
+          ctest --preset linux-cli --output-junit "$RUNNER_TEMP/ctest-junit/cli.xml"
+          ctest --preset linux-keyring --output-junit "$RUNNER_TEMP/ctest-junit/keyring.xml"
           # The kernels of the program set run on the processor, under the sanitizers of the system compiler.
-          ctest --test-dir "$BUILD_DIR" --no-tests=error --output-on-failure --output-junit "$RUNNER_TEMP/ctest-junit/wgsl.xml" -V -L '^wgsl$'
+          ctest --preset linux-wgsl --output-junit "$RUNNER_TEMP/ctest-junit/wgsl.xml"
           python3 tools/ci/ctest_summary.py "$RUNNER_TEMP/ctest-junit"
       # The sender job has a separate checkout. Load the modules built here with the test interpreter.
       - name: Install the Python modules

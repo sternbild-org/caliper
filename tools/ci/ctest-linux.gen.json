@@ -1,21 +1,6 @@
 {
   "selections": {
-    "-L '^wgsl$'": [
-      "caliper_wgsl_host",
-      "caliper_wgsl_tests"
-    ],
-    "-R '^(caliper_(cli|platform|machine_budget|system|gfx_cuda)_tests|builder_subprocess)$'": [
-      "builder_subprocess",
-      "caliper_cli_tests",
-      "caliper_gfx_cuda_tests",
-      "caliper_machine_budget_tests",
-      "caliper_platform_tests",
-      "caliper_system_tests"
-    ],
-    "-R '^builder_agent_secret_service$'": [
-      "builder_agent_secret_service"
-    ],
-    "-R '^caliper_cli_(help|bad_option|instruments_needs_folder|info|check_missing|new_reserved|build_operand|build_instruments|shot_needs_launch|shot_bad_size|shot_option_elsewhere|serve_operand|serve_option_elsewhere|setup_remove_needs_feature|demo_bad_action|api_elsewhere|hidden_elsewhere|workspace_elsewhere)$'": [
+    "--preset linux-cli": [
       "caliper_cli_api_elsewhere",
       "caliper_cli_bad_option",
       "caliper_cli_build_instruments",
@@ -35,11 +20,26 @@
       "caliper_cli_shot_option_elsewhere",
       "caliper_cli_workspace_elsewhere"
     ],
-    "-R '^caliper_cpp_controls_tests$'": [
+    "--preset linux-controls": [
       "caliper_cpp_controls_tests"
     ],
-    "-R '^caliper_thread_stacks$'": [
+    "--preset linux-keyring": [
+      "builder_agent_secret_service"
+    ],
+    "--preset linux-modules": [
+      "builder_subprocess",
+      "caliper_cli_tests",
+      "caliper_gfx_cuda_tests",
+      "caliper_machine_budget_tests",
+      "caliper_platform_tests",
+      "caliper_system_tests"
+    ],
+    "--preset linux-stacks": [
       "caliper_thread_stacks"
+    ],
+    "--preset linux-wgsl": [
+      "caliper_wgsl_host",
+      "caliper_wgsl_tests"
     ]
   },
   "tests": [

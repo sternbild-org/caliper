@@ -20,8 +20,7 @@ runs:
           log="$RUNNER_TEMP/$suite.log"
           echo "::group::$suite"
           # Use the release build directory. An empty selection must fail, and grep needs verbose output for each result.
-          if ! ctest --test-dir cmake-build-release --no-tests=error -V \
-              --test-output-size-passed 0 --test-output-size-failed 0 \
+          if ! ctest --preset acceptance \
               --output-junit "$RUNNER_TEMP/ctest-junit/$suite.xml" -R "^${suite}$" | tee "$log"; then
             result=1
           elif grep -Eq "^[[:space:]]*[0-9]+: $suite passed( in [0-9.]+ s)?$" "$log"; then

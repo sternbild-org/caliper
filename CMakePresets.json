@@ -136,10 +136,22 @@
       "name": "membership-fallback",
       "inherits": "membership",
       "cacheVariables": {"CALIPER_WITH_VULKAN": "OFF", "CALIPER_TEST_VULKAN_CUDA": "OFF", "CALIPER_WITH_SECRET_SERVICE": "OFF"}
+    },
+    {
+      "name": "macos",
+      "inherits": ["release", "sccache-macos"],
+      "cacheVariables": {"CALIPER_BUILDER_TEST_APP": "${sourceDir}/cmake-build-release/caliper"}
+    },
+    {"name": "macos-debug", "inherits": ["debug", "sccache-macos"]},
+    {
+      "name": "windows",
+      "inherits": ["release", "sccache"],
+      "cacheVariables": {"CMAKE_DISABLE_PRECOMPILE_HEADERS": "ON"}
     }
   ],
   "buildPresets": [
     {"name": "release", "configurePreset": "release"},
+    {"name": "agent", "inherits": "release", "targets": ["caliper-agent-conformance"]},
     {"name": "debug", "configurePreset": "debug"},
     {"name": "release-notorch", "configurePreset": "release-notorch"},
     {"name": "python", "configurePreset": "python", "targets": ["_producer", "_native", "_live"]},
@@ -153,7 +165,29 @@
     {"name": "tsan-notorch", "inherits": "headless", "configurePreset": "tsan-notorch"},
     {"name": "macos-tsan", "inherits": "tsan", "configurePreset": "macos-tsan"},
     {"name": "linux-tsan", "inherits": "headless", "configurePreset": "linux-tsan"},
-    {"name": "wgsl", "inherits": "release-notorch", "configurePreset": "wgsl", "targets": ["caliper_wgsl_tests"]}
+    {"name": "wgsl", "inherits": "release-notorch", "configurePreset": "wgsl", "targets": ["caliper_wgsl_tests"]},
+    {
+      "name": "linux",
+      "inherits": "release-notorch",
+      "configurePreset": "linux",
+      "targets": [
+        "caliper",
+        "caliper_cli_tests",
+        "caliper_stores_tests",
+        "caliper_platform_tests",
+        "caliper_machine_budget_tests",
+        "caliper_system_tests",
+        "caliper_gfx_cuda_tests",
+        "caliper_builder_subprocess_tests",
+        "caliper_cpp_wire_tests",
+        "caliper_cpp_controls_tests",
+        "caliper_builder_agent_secret_service_tests",
+        "caliper_thread_stacks_tests",
+        "caliper_wgsl_tests",
+        "caliper_no_image_tests"
+      ]
+    },
+    {"name": "linux-python", "inherits": "release-notorch", "configurePreset": "linux"}
   ],
   "testPresets": [
     {
@@ -244,6 +278,71 @@
       "inherits": ["release-notorch", "required"],
       "configurePreset": "wgsl",
       "filter": {"include": {"label": "wgsl"}}
-    }
+    },
+    {
+      "name": "short",
+      "inherits": ["report", "release"],
+      "hidden": true,
+      "filter": {"exclude": {"label": "^(long|manual)$"}}
+    },
+    {"name": "windows", "inherits": "short"},
+    {
+      "name": "macos",
+      "inherits": "short",
+      "filter": {
+        "exclude": {
+          "name": "^(builder_agent_py|caliper_(instrument|hub|hosted_runs|gpu_programs|instrument_building|programmable_graphics|dashboard_viewer|browser_session|piece_path|mnist_agent|mnist_ui_piece|class_separation|node_editor_mnist|chart_history|browser_run_again|demo_run_again|finished_stock|finished_stock_early|m17_demo)_acceptance)$"
+        }
+      }
+    },
+    {"name": "agent", "inherits": "short", "filter": {"include": {"name": "^builder_agent_py$"}}},
+    {
+      "name": "parity-pair",
+      "inherits": "report",
+      "hidden": true,
+      "environment": {"PARITY_TESTS": "^(caliper_draw_parity_dashboard_app|caliper_ui_parity_app)$"}
+    },
+    {
+      "name": "long",
+      "inherits": ["parity-pair", "release"],
+      "environment": {"CALIPER_SLOW_TESTS": "1"},
+      "filter": {"include": {"label": "^long$"}, "exclude": {"name": "$env{PARITY_TESTS}"}}
+    },
+    {
+      "name": "parity",
+      "inherits": "parity-pair",
+      "configurePreset": "release",
+      "filter": {"include": {"name": "$env{PARITY_TESTS}"}}
+    },
+    {"name": "acceptance", "inherits": "report", "configurePreset": "release"},
+    {"name": "sender", "inherits": ["release-notorch", "required"], "configurePreset": "sender"},
+    {"name": "linux", "inherits": ["release-notorch", "required"], "hidden": true, "configurePreset": "linux"},
+    {
+      "name": "linux-wgsl",
+      "inherits": "linux",
+      "filter": {"include": {"label": "^wgsl$"}},
+      "output": {"verbosity": "verbose"}
+    },
+    {
+      "name": "linux-modules",
+      "inherits": "linux",
+      "filter": {"include": {"name": "^(caliper_(cli|platform|machine_budget|system|gfx_cuda)_tests|builder_subprocess)$"}}
+    },
+    {
+      "name": "linux-keyring",
+      "inherits": "linux",
+      "filter": {"include": {"name": "^builder_agent_secret_service$"}}
+    },
+    {
+      "name": "linux-cli",
+      "inherits": "linux",
+      "filter": {
+        "include": {
+          "name": "^caliper_cli_(help|bad_option|instruments_needs_folder|info|check_missing|new_reserved|build_operand|build_instruments|shot_needs_launch|shot_bad_size|shot_option_elsewhere|serve_operand|serve_option_elsewhere|setup_remove_needs_feature|demo_bad_action|api_elsewhere|hidden_elsewhere|workspace_elsewhere)$"
+        }
+      }
+    },
+    {"name": "linux-controls", "inherits": "linux", "filter": {"include": {"name": "^caliper_cpp_controls_tests$"}}},
+    {"name": "linux-stacks", "inherits": "linux", "filter": {"include": {"name": "^caliper_thread_stacks$"}}}
   ]
 }
