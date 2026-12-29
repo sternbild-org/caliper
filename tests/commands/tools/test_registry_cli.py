@@ -34,6 +34,7 @@ class CliRegistryTests(unittest.TestCase):
             (("entries", "list"), "parts", ["--workspace", "--workspace"], "distinct"),
             (("entries", "shot"), "required", ["--port"], "required"),
             (("entries", "setup_remove"), "required", [], "duplicate invocation"),
+            (("entries", "setup"), "parts", ["[<feature>...]"], "duplicate invocation"),
             (("entries", "demo", "actions", "install"), "default", True, "default action"),
             (("entries", "demo", "actions", "list"), "parts", ["--port"], "action options"),
         ):
