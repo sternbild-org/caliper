@@ -1,3 +1,5 @@
+// Identifies complete sets of MNIST probe history columns for retention.
+// The functions use local data on the caller thread.
 #pragma once
 
 #include "protocol/net/wire.h"

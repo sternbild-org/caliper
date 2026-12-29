@@ -95,7 +95,7 @@ class Preset:
     context_length: dict | None = None
 
 
-def load_presets(path: str | Path | None = None) -> dict[str, Preset]:
+def _read_table(path: str | Path | None) -> dict:
     p = Path(path) if path is not None else PRESETS_FILE
     with p.open("rb") as f:
         data = f.read(MAX_PRESETS_BYTES + 1)
@@ -104,8 +104,20 @@ def load_presets(path: str | Path | None = None) -> dict[str, Preset]:
     doc = json.loads(data)
     if not isinstance(doc, dict) or doc.get("version") != 0 or not isinstance(doc.get("presets"), list):
         raise PresetError("The presets file is not version 0 of the table.")
+    return doc
+
+
+def load_override_env(path: str | Path | None = None) -> tuple[str, ...]:
+    """The variables that keyguard.py takes out of the environment. The sidecar never starts without the list."""
+    names = _read_table(path).get("override_env")
+    if not isinstance(names, list) or not names or not all(isinstance(name, str) and name for name in names):
+        raise PresetError("The presets file has no list of the variables to remove.")
+    return tuple(names)
+
+
+def load_presets(path: str | Path | None = None) -> dict[str, Preset]:
     out: dict[str, Preset] = {}
-    for raw in doc["presets"]:
+    for raw in _read_table(path)["presets"]:
         try:
             preset = Preset(id=raw["id"], name=raw["name"], api=raw["api"], base_url=raw["base_url"],
                             key=raw["key"], key_env=raw["key_env"], local=raw["local"],
@@ -126,6 +138,7 @@ def load_presets(path: str | Path | None = None) -> dict[str, Preset]:
 
 
 PRESETS = load_presets()
+OVERRIDE_ENV = load_override_env()
 
 
 def custom_key_account(base_url: str) -> str:
