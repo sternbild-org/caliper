@@ -25,6 +25,24 @@ TEST_CASE("approval cards: the compact lines of a unified diff pair a removed an
     CHECK(lines[2].before == "\"Old\"");
 }
 
+TEST_CASE("approval cards: the compact lines of a diff of two files hold no label and pair inside each file") {
+    const std::string diff = "--- a/blueprint.toml\n+++ b/blueprint.toml\n@@ -4 +4 @@\n-version = 1\n+version = 2\n"
+                             "--- a/pieces/glow/1/ui.luau\n+++ b/pieces/glow/2/ui.luau\n@@ -1,3 +1,2 @@\n"
+                             "--- The old title.\n-local gain = 1\n-}\n+local gain = 2\n+}\n";
+    const std::vector<WidgetDiffLine> lines = approval_diff_from_unified(diff);
+    REQUIRE(lines.size() == 5);
+    CHECK(lines[0].key == "version");
+    CHECK(lines[0].after == "2");
+    CHECK(lines[1].kind == WidgetDiffLine::Kind::removed);
+    CHECK(lines[1].key == "-- The old title.");
+    CHECK(lines[2].kind == WidgetDiffLine::Kind::changed);
+    CHECK(lines[2].key == "local gain");
+    CHECK(lines[2].before == "1");
+    CHECK(lines[2].after == "2");
+    CHECK(lines[3].kind == WidgetDiffLine::Kind::removed);
+    CHECK(lines[4].kind == WidgetDiffLine::Kind::added);
+}
+
 // ---- the layout ---------------------------------------------------------------------------
 
 TEST_CASE("approval cards: the strip's height changes while open only after the strips' delays") {

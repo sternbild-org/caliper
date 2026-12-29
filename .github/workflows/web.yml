@@ -170,7 +170,7 @@ jobs:
           npx playwright install chromium-headless-shell
           "$CALIPER_PYTHON" tools/colors/shared_colors.py --check
           npm run typecheck
-          npm run build:test
+          npm run build
           npm test
       # The archive check uses the built entry point and the Chromium shell from web-build.
       - name: Caliper JS Archive

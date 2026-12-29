@@ -90,6 +90,7 @@ target_include_directories(caliper_cpp_sending_tests PRIVATE
 target_compile_definitions(caliper_cpp_sending_tests PRIVATE
     CALIPER_CPP_LIB_PATH="$<TARGET_FILE:caliper_cpp>"
     CALIPER_CPP_TEST_SCRATCH_DIR="${_cpp_test_scratch}"
+    CALIPER_WIRE_FIXTURES_DIR="${CMAKE_SOURCE_DIR}/tests/support/fixtures/wire_v3"
 )
 set_target_properties(caliper_cpp_sending_tests PROPERTIES CXX_STANDARD 17 CXX_STANDARD_REQUIRED ON)
 if(APPLE OR UNIX)

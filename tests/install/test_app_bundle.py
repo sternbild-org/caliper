@@ -385,6 +385,21 @@ class AppBundleTest(unittest.TestCase):
                     )
 
 
+class MnistExampleTest(unittest.TestCase):
+    bundle_path: Path = Path()
+    # The CMake program and the arguments of tests/install/mnist_sdk_install.cmake.
+    example_build: list[str] = []
+
+    def test_instrument_builds_against_the_installed_sdk(self) -> None:
+        cmake, *arguments = self.example_build
+        with tempfile.TemporaryDirectory(prefix="caliper-bundle-example-") as root:
+            example = Path(root) / "example"
+            shutil.copytree(self.bundle_path / "Contents" / "Resources" / "examples" / "mnist", example)
+            cmd = [cmake, f"-DWORK_DIR={root}/work", f"-DEXAMPLE_DIR={example}", *arguments]
+            proc = subprocess.run(cmd, cwd=root, capture_output=True, text=True, check=False)
+            self.assertEqual(proc.returncode, 0, _format_cmd_failure(cmd, proc))
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         description="Verify layout, Info.plist, codesign, min macOS, and relocatability of Caliper.app."
@@ -404,14 +419,24 @@ def main(argv: list[str] | None = None) -> int:
         action="store_true",
         help="Fail instead of skipping when Metal GPU is unavailable.",
     )
+    parser.add_argument(
+        "--example-build",
+        nargs=argparse.REMAINDER,
+        help="Build the MNIST example of the bundle too: the CMake program and the arguments of "
+        "tests/install/mnist_sdk_install.cmake.",
+    )
     args, remaining = parser.parse_known_args(argv)
 
     AppBundleTest.bundle_path = Path(args.bundle).resolve()
     AppBundleTest.strict_no_build_paths = bool(args.strict_no_build_paths)
     AppBundleTest.require_gpu = bool(args.require_gpu)
 
+    MnistExampleTest.bundle_path = AppBundleTest.bundle_path
+    MnistExampleTest.example_build = args.example_build or []
+
     suite_argv = [sys.argv[0], *remaining]
-    program = unittest.main(module=__name__, argv=suite_argv, exit=False)
+    suites = ["AppBundleTest", *(["MnistExampleTest"] if args.example_build else [])]
+    program = unittest.main(module=__name__, defaultTest=suites, argv=suite_argv, exit=False)
     return 0 if program.result.wasSuccessful() else 1
 
 

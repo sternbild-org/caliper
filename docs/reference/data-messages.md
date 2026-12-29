@@ -71,7 +71,7 @@ For the base kinds, SNAPSHOT has a `data` section with the payload for the kind.
 <!-- by hand: No common declaration specifies the payload shapes and statistics for this subset of snapshot kinds. -->
 | Kind | `data` | `stats` |
 |---|---|---|
-| Heatmap | `f32` `(H, W)` | `[min, max]` of the payload |
+| Heatmap | `f32` `(H, W)` | `[min, max]` of the data before the pool and tile steps |
 | Image | `u8` `(H, W, 4)`, RGBA | Empty |
 | Points | `f32` `(N, D)`, D = `points_dims` | `[aux min, aux max, x min, x max, y min, y max, z min, z max]` over the points sent. z is 0 for 2-D points |
 | Histogram | `f32` `(B,)`, bin counts | `[lo, hi]`, the range the bins cover |

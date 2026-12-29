@@ -147,7 +147,7 @@ Run `python3 tools/shaders/generate.py --check && python3 tools/shaders/validate
 Run `npm ci` and `npm run typecheck` at the repository root.
 The Caliper JS project emits declarations because Caliper Web needs the types of its imports.
 Use `npm run typecheck -w sdk/js` for Caliper JS alone.
-Before the browser suites, run `npx playwright install chromium-headless-shell` and `npm run build:test` to prepare the shared harness.
+Before the browser suites, run `npx playwright install chromium-headless-shell` and `npm run build`. The tests of Caliper JS use only its own bundles, and `npm run build -w sdk/js` is sufficient for them.
 Both suites use the fixtures in `tests/support/browser/`.
 
 To run standalone pytest suites without `sdk/python/tests/conftest.py`, pass `--noconftest`. For example, run `pytest --noconftest -q sdk/python/tests/test_assets.py sdk/python/tests/test_wasm_scripts.py`.
@@ -869,6 +869,10 @@ The `chat` steps require the Builder. Without it, the driver reports that the ap
 Each driver reads the state from the last complete draw because a command can end before the next input pass.
 Keep pointer steps such as `click`, `menu`, `drag` and `select` in interface tests of input.
 A pointer step can depend on layout because the Jobs tray can move a target between draws.
+
+In the blueprint driver, the pointer of a `drag` step follows its target, because a command of another client can move a panel or a pin during the drag.
+The step reads the place of the target in each frame, releases the button there and logs the point. If the target disappears after the press, the script stops.
+Do not use a target that moves with the pointer, because the step then does not end. A point of the dragged item itself is allowed, because the step keeps its place from the press.
 
 A test that starts the app reads the end of a step from the output of the app. Both drivers print a line with the prefix `[ui]` after each step. If the script stops, the last line starts with `[ui] stopped`. The app also prints a line after it writes each of these files:
 
