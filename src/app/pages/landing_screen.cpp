@@ -34,8 +34,8 @@
 #include "app/pages/landing_command_editor.h"
 #include "app/pages/landing_controls.h"
 #include "app/pages/landing_demo_model.h"
+#include "app/pages/landing_demo_view.h"
 #include "app/pages/landing_event_log.h"
-#include "app/pages/landing_filter.h"
 #include "app/pages/landing_instrument_model.h"
 #include "app/pages/landing_navigation.h"
 #include "app/pages/landing_observations.h"
@@ -44,7 +44,6 @@
 #include "app/pages/landing_recent_model.h"
 #if CALIPER_WITH_BUILDER
 #include "runtime/loading/loading_run.h"
-#include "runtime/loading/workspace_loading.h"
 #endif
 #include "runtime/ui/sternbild_fonts.h"
 #include "runtime/ui/control_press.h"
@@ -79,11 +78,7 @@
 namespace {
 
 using namespace landing_controls;
-using caliper_host::BuiltInDemo;
 using caliper_host::demo_missing_feature_message;
-using caliper_host::join_demo_fields;
-using caliper_host::matches_filter_terms;
-using caliper_host::split_filter_terms;
 using caliper_host::InstrumentEntry;
 using caliper_host::InstrumentKind;
 using caliper_host::InstrumentLoader;
@@ -125,21 +120,6 @@ int grow_string(ImGuiInputTextCallbackData* data) {
         data->Buf = s->data();
     }
     return 0;
-}
-
-std::string demo_status_text(const LandingScreen::DemoEntry& entry) {
-    if (!entry.demo.status.empty()) return entry.demo.status;
-    if (!entry.installing_feature.empty()) return "Installing " + entry.installing_feature + "...";
-    if (entry.checking) return "Checking...";
-    if (!entry.missing_features.empty()) return "Needs " + join_demo_fields(entry.missing_features, ", ");
-    return "Ready";
-}
-
-ImU32 demo_status_colour(const LandingScreen::DemoEntry& entry) {
-    if (!entry.installing_feature.empty()) return col::live_mark;
-    if (entry.checking) return col::secondary;
-    if (!entry.missing_features.empty()) return col::warning;
-    return col::secondary;
 }
 
 const char* status_word(InstrumentStatus s) {
@@ -205,28 +185,6 @@ constexpr float kRailRow = metric::row + metric::pad;   // a section's row
 // the old landing's split (0.62).
 constexpr float kListShare = 0.62f;
 constexpr float kFormField = 360.0f;   // New Project's fields
-bool is_mnist_demo(const BuiltInDemo& demo) {
-    return demo.id == "mnist" && demo.demo_dir.empty();
-}
-
-void draw_demo_questions(const BuiltInDemo& demo) {
-    if (demo.part_names.empty()) return;
-    section_heading("Instruments", nullptr);
-    ImFont* ui = sternbild::fonts().ui;
-    for (size_t i = 0; i < demo.part_names.size(); ++i) {
-        cell_wrapped(demo.part_names[i].c_str(), ui, font_size::ui, col::parchment);
-#if CALIPER_WITH_BUILDER
-        if (demo.part_ids.size() == demo.part_names.size()) {
-            if (const auto* guide = caliper_host::mnist_instrument_guide(demo.part_ids[i])) {
-                const std::string question(guide->question);
-                cell_wrapped(question.c_str(), ui, font_size::ui_small, col::secondary);
-            }
-        }
-#endif
-        ImGui::Spacing();
-    }
-}
-
 // A ruled fill-in line (SPEC §6.4): no box, no fill, only a 1 px rule under
 // the text that turns teal while editing. Returns true on Enter.
 bool ruled_input(const char* id, const char* hint, std::string* text, float width, bool* active) {
@@ -836,12 +794,12 @@ void LandingScreen::draw_body(const Context& ctx) {
         ImGui::EndChild();
         ImGui::PopStyleVar();
     };
+    const LandingDemoView demo_view{ctx, demos_, navigation_, observations_, editor_.text(),
+                                     [&](const DemoEntry& entry) { activate_demo(entry, ctx); }};
     ImGui::PushID(kSectionIds[(int)section()]);
     switch (section()) {
         case Section::projects: {
-            const auto mnist = std::find_if(ctx.demos.begin(), ctx.demos.end(), [](const DemoEntry& entry) {
-                return is_mnist_demo(entry.demo);
-            });
+            const DemoEntry* mnist = demo_view.featured();
             projects_view_.draw({
                 .projects = projects_,
                 .form = form_,
@@ -851,22 +809,16 @@ void LandingScreen::draw_body(const Context& ctx) {
                 .can_open = static_cast<bool>(ctx.open_project_folder),
                 .can_attach = ctx.sessions && ctx.attach,
                 .can_reveal = static_cast<bool>(ctx.show_in_finder),
-                .featured = mnist != ctx.demos.end(),
+                .featured = mnist != nullptr,
                 .has_run = ctx.run_preview || has_live_,
-                .draw_demo = [&] { draw_featured_demo(*mnist, ctx); },
-                .draw_questions = [&] { draw_demo_questions(mnist->demo); },
+                .draw_demo = [&] { demo_view.draw_featured_demo(*mnist); },
+                .draw_questions = [&] { demo_view.draw_demo_questions(mnist->demo); },
                 .draw_run = [&] { draw_run_preview(ctx); },
             }, x0, y0, x1, y1);
             break;
         }
         case Section::demos:
-            columns(y0, kListShare, [&] { draw_demos(ctx); }, [&] {
-                if (const DemoEntry* demo = demos_.find_selected(ctx.demos)) draw_demo_inspector(*demo, ctx);
-                else {
-                    section_heading("Inspector", "none selected");
-                    faint_line("Select a demo.");
-                }
-            }, true);
+            columns(y0, kListShare, [&] { demo_view.draw_demos(); }, [&] { demo_view.draw_inspector(); }, true);
             break;
         case Section::instruments:
             columns(y0, kListShare, [&] { draw_instruments(ctx); }, [&] { draw_inspector(ctx); });
@@ -940,17 +892,6 @@ void LandingScreen::draw_rail(const Context& ctx, float x0, float y0, float x1, 
     }
 }
 
-void LandingScreen::draw_featured_demo(const DemoEntry& entry, const Context& ctx) {
-    const std::string title = entry.demo.title + " Demo";
-    section_heading(title.c_str(), nullptr);
-    if (!entry.demo.summary.empty())
-        cell_wrapped(entry.demo.summary.c_str(), sternbild::fonts().ui, font_size::ui, col::parchment);
-    draw_demo_action(entry, ctx, true);
-    if (!entry.install_note.empty())
-        cell_wrapped(entry.install_note.c_str(), sternbild::fonts().ui, font_size::ui_small, col::warning);
-    ImGui::Dummy(ImVec2(0.0f, metric::pad));
-}
-
 void LandingScreen::draw_run_preview(const Context& ctx) {
     RunPreview fallback;
     if (!ctx.run_preview) {
@@ -1008,67 +949,6 @@ void LandingScreen::draw_run_preview(const Context& ctx) {
         remember_item("home:live-page");
     }
     ImGui::Dummy(ImVec2(0.0f, metric::pad));
-}
-
-// Demos (JetBrains Learn, VS Code Walkthroughs, Rerun Examples): the built-in
-// demos with title, parts and readiness status. A click selects, a double
-// click or Enter launches a ready demo. A demo keeps its own workspace under
-// app data and does not enter the recent projects.
-void LandingScreen::draw_demos(const Context& ctx) {
-    ImFont* ui = sternbild::fonts().ui;
-    {
-        const std::string subtitle = ctx.demos.size() == 1 ? std::string("1 demo")
-                                                           : std::to_string(ctx.demos.size()) + " demos";
-        section_heading("Demos", subtitle.c_str());
-    }
-    const float height = std::max(kEmptyTableSize.y, ImGui::GetContentRegionAvail().y);
-    if (!list_table("##demos", 3, ImVec2(0.0f, height),
-                                ImGuiTableFlags_SizingFixedFit | ImGuiTableFlags_NoSavedSettings))
-        return;
-    ImGui::TableSetupScrollFreeze(0, 1);
-    ImGui::TableSetupColumn("Demo", ImGuiTableColumnFlags_WidthFixed | ImGuiTableColumnFlags_NoHide, 96.0f);
-    ImGui::TableSetupColumn("Parts", ImGuiTableColumnFlags_WidthStretch, 1.0f);
-    ImGui::TableSetupColumn("Status", ImGuiTableColumnFlags_WidthStretch, 1.25f);
-    sternbild::table_header_row(/*top_rule=*/false);   // the heading's rule stands in for it
-    for (const size_t idx : demos_.rows()) {
-        const DemoEntry& entry = ctx.demos[idx];
-        const BuiltInDemo& d = entry.demo;
-        const bool selected = !demos_.selected().empty() && demos_.selected() == d.id;
-        ImGui::PushID(d.id.c_str());
-        ImGui::TableNextRow(ImGuiTableRowFlags_None, metric::row);
-        ImGui::TableNextColumn();
-        const float cell_x = ImGui::GetCursorPosX();
-        bool double_clicked = false;
-        if (caliper_ui::pressed("demo:" + d.id, teal_row("##demo", selected, &double_clicked))) demos_.select(d.id);
-        {
-            const ImVec2 mn = ImGui::GetItemRectMin();
-            const ImVec2 mx = ImGui::GetItemRectMax();
-            observations_.record("demo:" + d.id, mn.x, mn.y, mx.x - mn.x, mx.y - mn.y);
-        }
-        if (double_clicked) activate_demo(entry, ctx);
-        if (selected && navigation_.scroll_requested()) {
-            const ImVec2 clip_min = ImGui::GetWindowDrawList()->GetClipRectMin();
-            const ImVec2 clip_max = ImGui::GetWindowDrawList()->GetClipRectMax();
-            if (ImGui::GetItemRectMin().y < clip_min.y || ImGui::GetItemRectMax().y > clip_max.y)
-                ImGui::SetScrollHereY(0.5f);
-            navigation_.clear_scroll();
-        }
-        ImGui::SameLine();
-        ImGui::SetCursorPosX(cell_x);
-        cell_text(d.title.c_str(), ui, font_size::ui, col::parchment);
-        ImGui::TableNextColumn();
-        const std::string parts = d.part_names.empty() ? std::string("none")
-                                                       : join_demo_fields(d.part_names, ", ");
-        clipped_text(parts.c_str(), ui, font_size::ui, col::secondary, ImGui::GetContentRegionAvail().x);
-        ImGui::TableNextColumn();
-        const std::string status = demo_status_text(entry);
-        const ImU32 colour = demo_status_colour(entry);
-        cell_text(status.c_str(), ui, font_size::ui, selected && colour == col::live_mark ? col::parchment : colour);
-        ImGui::PopID();
-    }
-    if (demos_.rows().empty())
-        empty_row(ctx.demos.empty() ? "No demos." : ("No demos match \"" + editor_.text() + "\".").c_str());
-    sternbild::end_table();
 }
 
 // Sessions (Attach Session): the live sessions of training scripts on this
@@ -1667,85 +1547,6 @@ void LandingScreen::draw_inspector_rows(const caliper_host::InstrumentEntry& e, 
     field("Summary");
     if (m.summary.empty()) cell_text("none", ui, font_size::ui, col::faint);
     else cell_wrapped(m.summary.c_str(), ui, font_size::ui, col::parchment);
-}
-
-void LandingScreen::draw_demo_inspector(const DemoEntry& entry, const Context& ctx) {
-    const BuiltInDemo& demo = entry.demo;
-    ImFont* ui = sternbild::fonts().ui;
-    section_heading("Inspector", demo.title.c_str());
-    if (!demo.summary.empty()) cell_wrapped(demo.summary.c_str(), ui, font_size::ui, col::parchment);
-    draw_demo_action(entry, ctx, false);
-
-    if (!entry.missing_features.empty()) {
-        observations_.set_inspector_text("Python feature '" + join_demo_fields(entry.missing_features, "', '") +
-                                         "' (caliper setup " + join_demo_fields(entry.missing_features, " ") + ")");
-        cell_wrapped(observations_.inspector_text().c_str(), ui, font_size::ui_small, col::warning);
-        const std::string help = demo_missing_feature_message(demo.title, entry.missing_features);
-        cell_wrapped(help.c_str(), ui, font_size::ui_small, col::secondary);
-    } else if (!demo.python_features.empty() && !entry.checking && entry.installing_feature.empty()) {
-        const std::string installed = "Installed Python features: " + join_demo_fields(demo.python_features, ", ");
-        cell_wrapped(installed.c_str(), ui, font_size::ui_small, col::secondary);
-    }
-    if (!demo.status.empty())
-        cell_wrapped(demo.status.c_str(), ui, font_size::ui_small, demo_status_colour(entry));
-    if (!entry.install_note.empty())
-        cell_wrapped(entry.install_note.c_str(), ui, font_size::ui_small, col::warning);
-
-    if (is_mnist_demo(demo)) {
-        ImGui::Dummy(ImVec2(0.0f, metric::pad));
-        draw_demo_questions(demo);
-    } else if (!demo.part_names.empty()) {
-        ImGui::Dummy(ImVec2(0.0f, metric::pad));
-        section_heading("Instruments", nullptr);
-        const std::string parts = join_demo_fields(demo.part_names, ", ");
-        cell_wrapped(parts.c_str(), ui, font_size::ui, col::secondary);
-    }
-}
-
-void LandingScreen::draw_demo_action(const DemoEntry& entry, const Context& ctx, bool featured) {
-    const BuiltInDemo& demo = entry.demo;
-    std::string label = featured ? "Launch " + demo.title : "Launch";
-    std::string note;
-    const char* shortcut = featured ? nullptr : "Enter";
-    bool enabled = demo.launchable && static_cast<bool>(ctx.launch_demo);
-    const bool has_missing = !entry.missing_features.empty();
-    const bool ready = enabled && entry.installing_feature.empty() && !entry.checking &&
-                       !has_missing && !demo.update_required;
-    if (!entry.installing_feature.empty()) {
-        label = "Installing " + entry.installing_feature + "...";
-        shortcut = nullptr;
-        enabled = false;
-    } else if (entry.checking) {
-        enabled = false;
-        note = "Checking the Python environment.";
-    } else if (has_missing) {
-        const std::string& feature = entry.missing_features.front();
-        label = "Install " + title_case_word(feature);
-        shortcut = nullptr;
-        enabled = entry.can_install && static_cast<bool>(ctx.install_feature);
-        note = (enabled ? "" : "Run ") + std::string("caliper setup ") + feature;
-    } else if (demo.update_required) {
-        label = "Update";
-        shortcut = nullptr;
-        enabled = static_cast<bool>(ctx.update_demo);
-    }
-
-    ImGui::BeginDisabled(!enabled);
-    const bool native = featured ? sternbild::solid_button(label.c_str())
-                                  : sternbild::primary_button(label.c_str(), ImVec2(0.0f, kPlate), shortcut);
-    const bool pressed = caliper_ui::pressed(featured ? "home:demo-action" : "inspector:primary", native) ||
-                         (ready && caliper_ui::pressed("demo-launch:" + demo.id, false));
-    remember_item(featured ? "home:demo-action" : "inspector:primary");
-    if (ready) remember_item("demo-launch:" + demo.id);
-    ImGui::EndDisabled();
-    if (pressed) {
-        navigation_.clear_enter();
-        if (has_missing) demos_.request_install(entry.missing_features.front());
-        else if (demo.update_required) demos_.request_update(demo.id);
-        else activate_demo(entry, ctx);
-    }
-    if (!note.empty())
-        cell_wrapped(note.c_str(), sternbild::fonts().ui, font_size::ui_small, col::secondary);
 }
 
 // ============================================================================

@@ -1494,6 +1494,7 @@ add_executable(caliper_pages_tests
     ../src/app/pages/tests/test_landing_project_form.cpp
     ../src/app/pages/tests/test_landing_controls.cpp
     ../src/app/pages/tests/test_landing_projects_view.cpp
+    ../src/app/pages/tests/test_landing_demo_view.cpp
     ../src/app/pages/tests/test_landing_filter.cpp
     ../src/app/pages/tests/test_recent_workspaces.cpp
     ../src/app/pages/tests/platform/test_recent_${_recent_api}.cpp

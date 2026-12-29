@@ -282,9 +282,7 @@ private:
     void draw_command_bar(int running_jobs);
     void draw_body(const Context& ctx);
     void draw_rail(const Context& ctx, float x0, float y0, float x1, float y1);
-    void draw_featured_demo(const DemoEntry& entry, const Context& ctx);
     void draw_run_preview(const Context& ctx);
-    void draw_demos(const Context& ctx);
     void draw_sessions(const Context& ctx);
     // The session list's row of the attached live session.
     bool attached(const caliper_live::SessionEntry& e) const;
@@ -298,8 +296,6 @@ private:
     void remember_rect(const std::string& name);
     void draw_file_actions(const SavedRow& row, const Context& ctx);
     void draw_inspector_rows(const caliper_host::InstrumentEntry& e, const Context& ctx);
-    void draw_demo_inspector(const DemoEntry& entry, const Context& ctx);
-    void draw_demo_action(const DemoEntry& entry, const Context& ctx, bool featured);
     void draw_new_project(const Context& ctx);
     void draw_folder_dialog(FolderFor what);
     void draw_status_bar(const Context& ctx);
