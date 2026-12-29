@@ -4788,6 +4788,16 @@ copies = [
     { file = "src/compute/gfx/gfx.h", pattern = 'kMaxBindGroups = (?P<value>\d+);' },
 ]
 
+[limit.ui_image_max_vertices]
+summary = "Maximum vertex count for an image in a draw list with 16-bit indices and no vertex offsets."
+source = "The largest unsigned 16-bit index in a draw list is 65,535."
+status = "active"
+class = "tuning"
+value = 65535
+copies = [
+    { file = "src/runtime/interface_engine/ui_imgui_images.cpp", pattern = '^constexpr std::size_t kMaxImageVertices = (?P<value>\d+)u;$' },
+]
+
 [limit.gfx_max_vertex_buffers]
 summary = "Maximum vertex buffer slots supported by the internal graphics abstraction."
 source = "Matches the WebGPU standard default maxVertexBuffers of 8 in src/compute/gfx/gfx.h."
