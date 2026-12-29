@@ -99,6 +99,7 @@
     "caliper_audio_wire_tests",
     "caliper_audio_wire_tests_gpu",
     "caliper_automatic_launch_acceptance",
+    "caliper_background_tests",
     "caliper_blueprint_instrument_session",
     "caliper_blueprint_runtime",
     "caliper_blueprint_runtime_gpu",

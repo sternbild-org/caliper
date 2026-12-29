@@ -301,6 +301,7 @@ The table covers the Linux release, CPU and sender configurations. The Build sum
 | `caliper_audio_wire_tests` | Native release |
 | `caliper_audio_wire_tests_gpu` | Native release |
 | `caliper_automatic_launch_acceptance` | Local real model (Linux) |
+| `caliper_background_tests` | Native release |
 | `caliper_blueprint_instrument_session` | Native release |
 | `caliper_blueprint_runtime` | Native release |
 | `caliper_blueprint_runtime_gpu` | Native release |
