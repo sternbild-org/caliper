@@ -70,7 +70,7 @@ struct ViewFreshness {
 std::optional<std::int64_t> parse_utc_iso8601_ns(std::string_view utc_text);
 
 std::int64_t estimate_step_interval(const std::vector<std::int64_t>& sorted_steps,
-                                    std::int64_t default_interval = 1);
+                                    std::int64_t default_interval);
 
 class FreshnessTracker {
 public:
