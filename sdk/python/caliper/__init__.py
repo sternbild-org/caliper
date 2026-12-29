@@ -49,7 +49,7 @@ if os.environ.get(_env_gen.CALIPER_RUN_APP_PID):
 from ._convert import CMAPS, SERIES_CAPACITY
 from ._dataview import DataViewError
 from ._ring import DEFAULT_RATE_HZ, LOCK as LOCK
-from ._route_registry import ROUTES as _ROUTES
+from ._route_registry import ROUTES as _ROUTES  # noqa: F401 - package access for managed runs and test transports
 from ._route_registry import _attach_transport as _attach_transport, _detach_transport as _detach_transport
 from ._process_end import _close_details, _exit, _stop_details
 from ._process_end import _terminate as _terminate, _update_sigterm as _update_sigterm
@@ -57,7 +57,8 @@ from ._snapshot_dispatch import ShowStats, _route_attached as _route_attached
 from ._final_reads import _send_final_reads as _send_final_reads
 from ._data_view_calls import _name_ok as _name_ok
 from ._data_view_calls import data_view, offer, set_data_view, update
-from ._data_view_calls import _dv_hook as _dv_hook, _dv_points_plan as _dv_points_plan, _list_offered as _list_offered
+from ._data_view_calls import (_dv_hook as _dv_hook, _dv_points_plan as _dv_points_plan,
+                               _list_offered as _list_offered)
 from ._window_calls import (colormap_lut, frame, live_pause, live_paused, live_view_info, live_view_readback,
                             live_view_values, log_lines, offscreen, read_pixels, render, run, view_count,
                             view_info, view_readback, view_remove, window)
@@ -77,8 +78,17 @@ __all__ = [
     "view_info", "view_readback", "view_remove", "view_count", "colormap_lut", "log_lines",
     "live_view_info", "live_view_values", "live_view_readback", "live_pause", "live_paused",
     "ShowStats", "CMAPS", "SERIES_CAPACITY", "DEFAULT_RATE_HZ",
+    "offer", "update", "data_view", "set_data_view", "DataViewError",
+    "widget",
+    "serve",
+    "connect",
+    "step", "finish", "pause", "param", "action", "items", "controls", "Param", "Action",
+    "ItemSpace",
+    "scene", "Scene",
+    "audio",
 ]
 __version__ = PYTHON_PACKAGE
+
 
 def __getattr__(name):
     if name == "Scene":                          # scenes: imported on first use
@@ -90,50 +100,11 @@ def __getattr__(name):
     raise AttributeError(f"module 'caliper' has no attribute {name!r}")
 
 
-# ---------------------------------------------------------------------------
-# the calls
-# ---------------------------------------------------------------------------
-# ---------------------------------------------------------------------------
-# data views: which data travels (a slice, selection, projection or
-# aggregation of a tensor, computed on its device; see caliper._dataview)
-# ---------------------------------------------------------------------------
-__all__ += ["offer", "update", "data_view", "set_data_view", "DataViewError"]
-
-# ---------------------------------------------------------------------------
-# transports
-# ---------------------------------------------------------------------------
-# ---------------------------------------------------------------------------
-# readback and compatibility (the in-process core)
-# ---------------------------------------------------------------------------
 atexit.register(_close_details)
-
-
 atexit.register(_exit)
 
-
-# ---------------------------------------------------------------------------
-# notebook widget (the notebook extra: pip install 'caliper[notebook]')
-# ---------------------------------------------------------------------------
-__all__ += ["widget"]
-
-
-# ---------------------------------------------------------------------------
-# network stream (caliper.serve: wire protocol v3 over a WebSocket on 127.0.0.1)
-# ---------------------------------------------------------------------------
-__all__ += ["serve"]
-
-
-__all__ += ["connect"]
-
-
-# ---------------------------------------------------------------------------
-# controls of the running script and linked selection (wire protocol 3.1;
-# caliper._controls holds the state and the seam its transports attach to)
-# ---------------------------------------------------------------------------
-__all__ += ["step", "finish", "pause", "param", "action", "items", "controls", "Param", "Action",
-            "ItemSpace"]
 from . import _controls                                        # noqa: E402
-from . import _programs                                        # noqa: E402
+from . import _programs as _programs                            # noqa: E402
 from ._controls_selection import ItemSpace                    # noqa: E402
 from ._controls_types import Action, Param                       # noqa: E402
 from ._stream_calls import histogram, points, series, show, watch  # noqa: E402
@@ -141,13 +112,8 @@ _CTL = _controls.CONTROLS
 
 atexit.register(_stop_details)
 
-from ._control_calls import _before_step, action, controls, finish, items, param, pause, step  # noqa: E402
-
-
-# ---------------------------------------------------------------------------
-# scenes (the scenes subset of wire protocol 3.2, draft; caliper._scene)
-# ---------------------------------------------------------------------------
-__all__ += ["scene", "Scene"]
+from ._control_calls import _before_step as _before_step  # noqa: E402
+from ._control_calls import action, controls, finish, items, param, pause, step  # noqa: E402
 
 
 def scene(name: str = "scene", *, space: str = "3d", up=None, units: str = "m", rate=None,
@@ -202,12 +168,6 @@ def scene(name: str = "scene", *, space: str = "3d", up=None, units: str = "m", 
     from . import _scene
     return _scene.scene(name, space=space, up=up, units=units, rate=rate, data_view=data_view,
                         view_camera=view_camera)
-
-
-# ---------------------------------------------------------------------------
-# audio (wire protocol 3.2, draft; caliper._audio)
-# ---------------------------------------------------------------------------
-__all__ += ["audio"]
 
 
 def audio(name: str, samples, sample_rate: int, *, rate: float | None = None) -> bool:

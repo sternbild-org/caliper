@@ -577,6 +577,8 @@ In `sdk/python/src/`, `shared_buffer` exports the slot memory. `snapshot_slots` 
 
 `_dataview_request.py` resolves a request against an offer and calculates the payload layout. `_dataview.py` applies the result to tensors and maintains the registry of views.
 
+The package interface in `sdk/python/caliper/__init__.py` exports the public names. It loads scenes, audio and native attributes on demand and registers the exit callbacks.
+
 The module `sdk/python/caliper/_route_registry.py` owns the active routes, window, session, server, series tap and publisher. Writers hold the shared lock in `_ring.py`. Readers can use the current tuple without the lock.
 
 The module `sdk/python/caliper/_process_end.py` handles SIGTERM and the exit callbacks. The network server owns the flags that select the close reason.
