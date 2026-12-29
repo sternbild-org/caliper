@@ -8,6 +8,7 @@ import tempfile
 import tomllib
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 HERE = Path(__file__).resolve().parents[3] / "tools"
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -2892,6 +2893,20 @@ copies = []
                 }.get(case_name)
                 if expected is not None:
                     self.assertIn(expected, stderr)
+
+    def test_names_check_reads_docs_without_table_readers(self):
+        code, _, error = self._run_main(["--root", str(self.root), "--write", "names"])
+        self.assertEqual(code, 0, error)
+        check = ["--root", str(self.root), "--check", "names"]
+        with patch.dict(sys.modules, {"tools.docs": None, "tools.docs.bound_tables": None}):
+            self._write(self.root, "docs/guide.md", "Open the applet.\n")
+            code, _, error = self._run_main(check)
+            self.assertEqual(code, 1)
+            self.assertIn("retired word 'applet' (-> 'instrument') in docs/guide.md: line 1", error)
+
+            self._write(self.root, "docs/guide.md", "Open the instrument.\n")
+            code, _, error = self._run_main(check)
+            self.assertEqual(code, 0, error)
 
     def test_retired_names_and_structured_separators_fail_check(self):
         code, _, stderr = self._run_main(["--root", str(self.root), "--write", "names"])
