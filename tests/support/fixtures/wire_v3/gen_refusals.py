@@ -15,12 +15,18 @@ those that tests/commands/test_net_wire_32.cpp lists.
                                ``dtype``, a ``shape`` and the ``values`` of the
                                array, which is all zeros without them. ``pad`` is
                                the length of one more metadata text, ``pad``.
+                               ``encoding`` is the encoding id of a section that
+                               is not raw.
                    ``file``    a frame of the folder ``invalid``
                    ``hex``     the bytes of a frame
                    ``encode``  the fields of a message that the encoder refuses,
                                with the name of its type under ``type``
                    ``view``    the listed entry of a scene, with the data view
                                ``request`` that is refused for it
+
+                   A case with ``native`` is for Caliper Py and the native reader
+                   alone. Caliper JS accepts its message, or refuses it in other
+                   words.
 
 Where a text shows the refused value, the value is an integer or an empty list,
 because the codecs write other values in the form of their own language.
@@ -181,6 +187,19 @@ def _control_cases() -> dict:
         **_wrong("selection", T.SELECTION, {"space": 0, "items": 0, "view": 0, "truncated": 0, "details": 0,
                                             "details_error": 0}),
     }
+
+
+def _native_cases() -> dict:
+    """Refusals that Caliper Py and the native reader state, and Caliper JS does not."""
+    encoded = _frame(T.SNAPSHOT, {"kind": int(w.Kind.AUDIO), "sample_rate": 8000}, {"data": (F32, [1, 1])})
+    encoded["sections"][0]["encoding"] = int(w.Encoding.ARROW_IPC)
+    given = {
+        "a producer without a session": [_frame(T.HELLO, {"role": "producer"})],
+        "an event with items alone": [_frame(T.EVENT, {"detail": {"items": [1]}})],
+        "a pause with an input": [_frame(T.CONTROL, sections={"input": (F32, [1])})],
+        "audio that is not raw": [encoded],
+    }
+    return {name: {"native": True, "frames": frames} for name, frames in given.items()}
 
 
 def _scene_cases() -> dict:
@@ -424,7 +443,8 @@ def _section(row: dict) -> w.Section:
     values = row.get("values")
     kind = _NUMPY[row["dtype"]]
     array = np.zeros(row["shape"], kind) if values is None else np.array(values, kind).reshape(row["shape"])
-    return w.Section(row["name"], row["dtype"], tuple(row["shape"]), array.tobytes())
+    encoding = row.get("encoding", w.Encoding.RAW)
+    return w.Section(row["name"], row["dtype"], tuple(row["shape"]), array.tobytes(), encoding)
 
 
 def read(case: dict, files: dict[str, bytes]) -> None:
@@ -450,7 +470,7 @@ def read(case: dict, files: dict[str, bytes]) -> None:
 def cases(files: dict[str, bytes]) -> list:
     """Every case with the refusal that the Python codec states for it. ``files`` holds the frames of ``invalid``."""
     out = []
-    for group in (_frame_cases, _session_cases, _control_cases, _scene_cases, _split_cases, _text_cases,
+    for group in (_frame_cases, _session_cases, _control_cases, _native_cases, _scene_cases, _split_cases, _text_cases,
                   _program_cases, _resource_cases):
         for name, given in group().items():
             case = {"name": name, **(given if isinstance(given, dict) else {"frames": given})}

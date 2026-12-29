@@ -1221,6 +1221,7 @@ std::string refusal_of_messages(const Json& frames) {
             Section s;
             s.name = given.find("name")->as_string();
             REQUIRE(given.find("dtype")->get_i64(&s.dtype));
+            if (const Json* encoding = given.find("encoding")) REQUIRE(encoding->get_i64(&s.encoding));
             for (const Json& d : given.find("shape")->items()) {
                 s.shape.push_back(0);
                 REQUIRE(d.get_i64(&s.shape.back()));
