@@ -1,4 +1,4 @@
-"""Caliper Net metadata in shared examples and the output of all three encoders."""
+"""Caliper Net metadata in shared examples, encoder output and decoder refusals."""
 
 import json
 import subprocess
@@ -47,8 +47,10 @@ def encode_messages(folder, cases):
         encoded = wire.encode(wire.decode(data), minor=wire.decode_frame(data).minor)
         (folder / "py" / name).write_bytes(encoded)
     files = "".join(f"{path.as_posix()}\n" for path in cases)
-    for command in ([build / "encode_messages", folder / "cpp"], ["node", script, folder / "js"]):
-        subprocess.run(command, input=files, text=True, check=True, cwd=FIXTURES)
+    codecs = {"cpp": [build / "encode_messages"], "js": ["node", script]}
+    for language, command in codecs.items():
+        subprocess.run([*command, folder / language], input=files, text=True, check=True, cwd=FIXTURES)
+    return codecs
 
 
 def encoder_validator(document):
@@ -95,7 +97,53 @@ def check_fields(validator, meta, kind, name, language):
         raise AssertionError(f"{kind} {name} ({language}) {error.json_path}: {error.message}") from error
 
 
-def test_message_fields(tmp_path):
+def refused_examples():
+    """Change one field of each accepted frame and preserve its sections."""
+    def frame(name):
+        return wire.decode_frame((FIXTURES / f"{name}.bin").read_bytes())
+
+    request = frame("view_request")
+    del request.meta["data_view"]
+    yield request, "data_view"
+
+    views = frame("v3_2/views_timelines")
+    # The timeline list starts with step and time. Keep only step.
+    del views.meta["timelines"][1:]
+    yield views, "timelines"
+
+    transforms = frame("v3_2/scene_transforms")
+    transforms.meta["paths"].clear()
+    yield transforms, "paths"
+
+    clear = frame("v3_2/scene_clear")
+    clear.meta["parts"].clear()
+    yield clear, "parts"
+
+    classes = frame("v3_2/scene_classes")
+    classes.meta["classes"][0]["color"].pop()
+    yield classes, "color"
+
+
+def test_message_fields(tmp_path, subtests):
     cases = {name: kind for name, kind in examples() if kind not in EXCLUDED}
-    encode_messages(tmp_path, cases)
-    check_messages(registry.load_registry(ROOT, "messages"), tmp_path, cases)
+    codecs = encode_messages(tmp_path, cases)
+    schemas = registry.load_registry(ROOT, "messages")
+    check_messages(schemas, tmp_path, cases)
+
+    for frame, field in refused_examples():
+        kind = wire.MsgType(frame.type).name.lower()
+        with subtests.test(message=kind, field=field):
+            data = wire.encode_frame(frame.type, frame.meta, frame.sections, flags=frame.flags, minor=frame.minor)
+            with pytest.raises(wire.MessageError) as refusal:
+                wire.decode(data)
+            assert refusal.value.code == wire.ERR_BAD_REQUEST
+            path = tmp_path / f"{kind}.bin"
+            path.write_bytes(data)
+            for command in codecs.values():
+                subprocess.run([*command, "--reject"], input=f"{path}\n", text=True, check=True)
+
+            fields = wire.decode_frame(data).meta
+            fields.pop("sections", None)
+            error = next(Draft202012Validator(schemas[kind]).iter_errors(fields), None)
+            assert error is not None, f"{kind} schema accepted invalid {field}"
+            assert field in error.path or field in error.message, (kind, field, error)

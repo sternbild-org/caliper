@@ -236,10 +236,11 @@ sessions = '''
   }}
 }}'''
 attach = '{"type":"object","required":["session"],"properties":{"session":{"$ref":"#/$defs/session"}}}'
+# The first two timelines are step and time (wire_timelines.cpp:98, _wire_recordings.py:94, timelines.ts:36).
 views = '''
 {"type":"object","required":["views"],"properties":{
   "session":{"$ref":"#/$defs/session"},"views":{"type":"array","items":{"$ref":"#/$defs/view"}},
-  "timelines":{"anyOf":[{"type":"array","maxItems":${limits.wire_max_timelines},
+  "timelines":{"anyOf":[{"type":"array","minItems":2,"maxItems":${limits.wire_max_timelines},
     "items":{"type":"object","required":["name","kind"],"properties":{
       "name":{"$ref":"#/$defs/timeline_name"},"kind":{"$ref":"#/$defs/timeline_kind"},
       "epoch":{"$ref":"#/$defs/optional_boolean"}
@@ -251,9 +252,9 @@ subscribe = '''
   "max_rate":{"$ref":"#/$defs/optional_number"},"data_view":{"$ref":"#/$defs/optional_view"}
 }}'''
 unsubscribe = '{"type":"object","required":["sub"],"properties":{"sub":{"type":"integer"}}}'
-# The audio extension permits the sender to omit data_view.
+# All three decoders require data_view. An audio request uses an empty object.
 view_request = '''
-{"type":"object","required":["sub","view","request_id"],"properties":{
+{"type":"object","required":["sub","view","request_id","data_view"],"properties":{
   "sub":{"type":"integer"},"view":{"type":"string"},"request_id":{"type":"integer"},
   "data_view":{"$ref":"#/$defs/data_view"}
 }}'''
@@ -336,20 +337,24 @@ scene_update = '''
   }},
   "program":{"type":"string"},"resources":{"$ref":"#/$defs/counts"}
 }}'''
+# Each transform needs a path (wire_scene.cpp:489, _wire_scenes.py:624, scenes.ts:351).
 scene_transforms = '''
 {"type":"object","required":["sub","view","seq","stamp_ns","paths"],"properties":{
   "sub":{"type":"integer"},"view":{"type":"string"},"seq":{"type":"integer"},"stamp_ns":{"type":"integer"},
   "static":{"$ref":"#/$defs/optional_boolean"},"state":{"$ref":"#/$defs/optional_boolean"},"cursor":{"$ref":"#/$defs/optional_integer"},
-  "paths":{"type":"array","maxItems":${limits.scene_max_transforms},"items":{"type":"string"}}
+  "paths":{"type":"array","minItems":1,"maxItems":${limits.scene_max_transforms},"items":{"type":"string"}}
 }}'''
+# A list selects at least one part. Omission or null selects all (wire_scene.cpp:597, _wire_scenes.py:675, scenes.ts:374).
 scene_clear = '''
 {"type":"object","required":["sub","view","seq","stamp_ns","path"],"properties":{
   "sub":{"type":"integer"},"view":{"type":"string"},"seq":{"type":"integer"},"stamp_ns":{"type":"integer"},
   "static":{"$ref":"#/$defs/optional_boolean"},"state":{"$ref":"#/$defs/optional_boolean"},"cursor":{"$ref":"#/$defs/optional_integer"},
   "path":{"type":"string"},"recursive":{"$ref":"#/$defs/optional_boolean"},"reset":{"$ref":"#/$defs/optional_boolean"},
-  "parts":{"anyOf":[{"type":"array","items":{"type":"string",
+  "parts":{"anyOf":[{"type":"array","minItems":1,"items":{"type":"string",
     "enum":["points","lines","arrows","boxes","mesh","image","camera","transform"]}},{"type":"null"}]}
 }}'''
+# Each class supplies RGBA (wire_scene.cpp:71, _wire_scenes.py:149, scenes.ts:24).
+# An update can ignore color for a part that does not use it.
 scene_classes = '''
 {"type":"object","required":["sub","view","seq","stamp_ns","classes"],"properties":{
   "sub":{"type":"integer"},"view":{"type":"string"},"seq":{"type":"integer"},"stamp_ns":{"type":"integer"},
@@ -357,7 +362,7 @@ scene_classes = '''
   "classes":{"type":"array","maxItems":${limits.scene_max_classes},"items":{
     "type":"object","required":["id","label","color"],"properties":{
       "id":{"type":"integer","maximum":${limits.scene_max_class_id}},"label":{"type":"string"},
-      "color":{"$ref":"#/$defs/color"}
+      "color":{"type":"array","minItems":4,"items":{"type":"integer"}}
     }
   }}
 }}'''
