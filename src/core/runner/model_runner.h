@@ -56,6 +56,7 @@ public:
         // Workspace-specific values, such as an installed demo's model caches.
         std::vector<std::pair<std::string, std::string>> environment;
         double start_limit_s = 120.0;          // the wait for a link file, and for a fork's checkpoint
+        bool limit_link_wait = true;           // External demos can download weights before the first link.
         double kill_grace_s = 2.0;             // from the request to end to the forced end
         std::size_t max_series_values = 262144;   // the newest values kept for each series
         // The size at which output.log moves to output.log.1 and starts again

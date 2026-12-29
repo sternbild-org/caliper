@@ -1760,7 +1760,7 @@ void ModelRunner::loop() {
                         if (!r.conn->open(link, &err)) fail_run(r, err);
                         changed = true;
                     }
-                } else if (now - r.started > limit) {
+                } else if (s.options.limit_link_wait && now - r.started > limit) {
                     fail_run(r, "The script wrote no stream link within " +
                                     std::to_string(static_cast<int>(s.options.start_limit_s)) +
                                     " seconds; its caliper.watch() line writes it.");

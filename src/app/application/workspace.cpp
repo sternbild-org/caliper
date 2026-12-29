@@ -318,7 +318,8 @@ void CaliperApp::configure_workspace_session(caliper_host::AppSession::Options s
             ro.python_source = "demo";
             ro.environment = active_demo_->environment;
             // The first run can download model weights before it publishes its link.
-            ro.start_limit_s = 1800.0;
+            ro.limit_link_wait = false;
+            ro.start_limit_s = 1800.0;  // Keep the existing limit for a fork that requests a checkpoint.
         }
         runner_ = std::make_unique<caliper_runner::ModelRunner>(ro);
         runner_->set_app_control(session_->run_control());
