@@ -578,7 +578,9 @@ PythonScriptResult run_python_script(const PythonScriptRun& run, const PythonPro
     rl.max_output_bytes = process.max_output_bytes;
     rl.kill_grace_ms = process.kill_grace_ms;
     const acp::RunResult pr = acp::run_process(so, rl);
-    r.log = pr.err.size() > 4096 ? pr.err.substr(pr.err.size() - 4096) : pr.err;
+    // A shorter log saves memory but can omit the start of a traceback.
+    constexpr std::size_t kStderrTailBytes = 4096;
+    r.log = pr.err.size() > kStderrTailBytes ? pr.err.substr(pr.err.size() - kStderrTailBytes) : pr.err;
     const std::string where = fs::u8path(run.script).filename().u8string();
 
     if (pr.error) {
