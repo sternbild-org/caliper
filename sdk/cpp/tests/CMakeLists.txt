@@ -102,21 +102,22 @@ add_test(NAME caliper_cpp_controls_tests COMMAND caliper_cpp_controls_tests)
 set_tests_properties(caliper_cpp_controls_tests PROPERTIES LABELS "cpp;sending" TIMEOUT 0)
 caliper_headless_test(caliper_cpp_controls_tests)
 
-# 3. Lazy GPU producer runtime tests (Apple Metal)
-if(APPLE AND TARGET caliper_producer_shared)
-    add_executable(caliper_cpp_producer_tests
-        test_cpp_producer.cpp
-        test_metal_buf.mm
-    )
-    set_source_files_properties(test_metal_buf.mm PROPERTIES COMPILE_OPTIONS "-fobjc-arc")
-    add_dependencies(caliper_cpp_producer_tests caliper_producer_shared)
+# 3. The sender must load its producer only after the first program arrives.
+if((APPLE AND TARGET caliper_producer_shared) OR
+   (CMAKE_SYSTEM_NAME STREQUAL "Linux" AND CALIPER_BUILD_core AND CALIPER_WITH_VULKAN
+    AND CALIPER_TEST_VULKAN_CUDA AND TARGET CUDA::cudart))
+    add_executable(caliper_cpp_producer_tests test_cpp_producer.cpp)
     target_link_libraries(caliper_cpp_producer_tests PRIVATE
-        Caliper::Caliper
-        caliper_net caliper_sha256
-        caliper_test_support
-        "-framework Metal"
-        "-framework Foundation"
-    )
+        Caliper::Caliper caliper_net caliper_sha256 caliper_test_support)
+    if(APPLE)
+        target_sources(caliper_cpp_producer_tests PRIVATE platform/producer_input_mac.cpp test_metal_buf.mm)
+        set_source_files_properties(test_metal_buf.mm PROPERTIES COMPILE_OPTIONS "-fobjc-arc")
+        add_dependencies(caliper_cpp_producer_tests caliper_producer_shared)
+        target_link_libraries(caliper_cpp_producer_tests PRIVATE "-framework Metal" "-framework Foundation")
+    else()
+        target_sources(caliper_cpp_producer_tests PRIVATE platform/producer_input_linux.cpp)
+        target_link_libraries(caliper_cpp_producer_tests PRIVATE caliper_picture_buffer)
+    endif()
     target_include_directories(caliper_cpp_producer_tests PRIVATE
         ${CMAKE_CURRENT_SOURCE_DIR}
         ${CMAKE_SOURCE_DIR}/src
@@ -133,8 +134,11 @@ if(APPLE AND TARGET caliper_producer_shared)
         TIMEOUT 0
         RUN_SERIAL TRUE
         RESOURCE_LOCK "gpu"
-        SKIP_REGULAR_EXPRESSION "GPU test skipped: no Metal device"
+        SKIP_RETURN_CODE 77
     )
+    if(NOT APPLE)
+        set_property(TEST caliper_cpp_producer_tests APPEND PROPERTY LABELS spark)
+    endif()
 endif()
 
 # 4. Header-only LibTorch adapter & caliper::watch() tests
