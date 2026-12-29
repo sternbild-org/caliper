@@ -1445,6 +1445,16 @@ copies = [
     { file = "sdk/js/protocol/messages.ts", pattern = 'pathSegmentsMax:\s*(?P<value>\d+),' },
 ]
 
+[limit.scene_path_segment_bytes]
+summary = "Maximum bytes in one segment of a scene entity path."
+source = "Caliper Net 3.2, Scene Kind. The entity path grammar permits up to 63 ASCII characters per segment."
+status = "active"
+class = "input_safety"
+value = 63
+copies = [
+    { file = "src/runtime/scene/path.h", pattern = 'inline constexpr uint32_t kMaxSegmentBytes = (?P<value>\d+);' },
+]
+
 [limit.scene_units_max]
 summary = "Maximum byte length of a scene physical unit label."
 source = "Caliper Net wire protocol 3.2 scene bound in sdk/c/include/caliper/live_net.h and scene.h."

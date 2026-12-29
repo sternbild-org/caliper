@@ -172,6 +172,7 @@ Input safety bounds reject malformed files, oversized frames, and abusive reques
 | `wire_detail_text_max` | `256` | None | Maximum byte length of one string field in a SELECTION details payload. | Caliper Net wire protocol 3.1 selection bound in sdk/c/include/caliper/live_net.h. |
 | `scene_path_max` | `255` | None | Maximum byte length of a scene entity path. | Caliper Net wire protocol 3.2 scene bound in sdk/c/include/caliper/live_net.h. |
 | `scene_path_segments_max` | `16` | None | Maximum slash-separated segments in a scene entity path. | Caliper Net wire protocol 3.2 scene bound in sdk/c/include/caliper/live_net.h. |
+| `scene_path_segment_bytes` | `63` | None | Maximum bytes in one segment of a scene entity path. | Caliper Net 3.2, Scene Kind. The entity path grammar permits up to 63 ASCII characters per segment. |
 | `scene_units_max` | `15` | None | Maximum byte length of a scene physical unit label. | Caliper Net wire protocol 3.2 scene bound in sdk/c/include/caliper/live_net.h and scene.h. |
 | `scene_max_entities` | `1024` | None | Maximum entities allowed in one 2D or 3D scene. | Caliper Net wire protocol 3.2 scene bound in sdk/c/include/caliper/live_net.h and scene.h. |
 | `scene_max_batches` | `2048` | None | Maximum geometry or image batches allowed in one scene. | Caliper Net wire protocol 3.2 scene bound in sdk/c/include/caliper/live_net.h and scene.h. |
