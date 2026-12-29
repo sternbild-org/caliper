@@ -3738,6 +3738,16 @@ copies = [
     { file = "src/core/loaders/python_loader.h", pattern = 'int max_json_depth = (?P<value>\d+);' },
 ]
 
+[limit.reader_max_zip_comment_bytes]
+summary = "Maximum number of comment bytes that the ZIP reader includes in its search for the end record."
+source = "PKWARE APPNOTE.TXT, .ZIP File Format Specification, sections 4.3.16 and 4.4.25, assigns two bytes to the ZIP file comment length."
+status = "active"
+class = "input_safety"
+value = 65535
+copies = [
+    { file = "src/core/loaders/zip_reader.cpp", pattern = '^constexpr int kMaxZipCommentBytes = (?P<value>\d+);$' },
+]
+
 [limit.reader_max_zip_members]
 summary = "Maximum archive members read from one .npz ZIP archive."
 source = "ZIP bomb guard in ReaderLimits inside loaders/tensor_readers.h."
