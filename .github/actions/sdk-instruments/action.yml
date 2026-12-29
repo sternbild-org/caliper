@@ -9,6 +9,8 @@ runs:
         CMAKE_GENERATOR: Ninja
         CMAKE_C_COMPILER_LAUNCHER: sccache
         CMAKE_CXX_COMPILER_LAUNCHER: sccache
+        # check_reach.py reads the sources of each project from its compilation database.
+        CMAKE_EXPORT_COMPILE_COMMANDS: 'ON'
       run: |
         set -euo pipefail
         # Native Windows tools need a drive letter when Git Bash passes a path.

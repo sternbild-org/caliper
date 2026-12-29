@@ -1,3 +1,4 @@
+// Checks final replies and refusals in the browser checkpoint example.
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';

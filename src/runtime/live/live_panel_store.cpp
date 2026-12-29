@@ -140,6 +140,7 @@ View& store_panel(CaliperCore* core, std::unique_ptr<View> panel) {
         panel->pos_y = old->pos_y;
         panel->size_x = old->size_x;
         panel->size_y = old->size_y;
+        panel->keep_window(*old);
         // A successful texture apply already owns the tensor view of this name.
         if (panel->texture.owns_view()) old->texture.disown();
         release_typed(core, *old);

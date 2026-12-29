@@ -1,7 +1,8 @@
 // The choice between the WebAssembly views and the element's own views,
 // against a stub of the WebAssembly loader served at the stream's origin.
 
-import { expect, serve, test } from '../../../tests/support/browser/util.js';
+import { test } from './pages.js';
+import { expect, serve } from '../../../tests/support/browser/util.js';
 
 type Stub = { given: Record<string, unknown>; handle: { dataViews: unknown[]; destroyed: boolean; onSelect: (e: unknown) => void; onDataView: (d: unknown) => void }; hasCallbacks: boolean };
 

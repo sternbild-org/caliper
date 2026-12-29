@@ -1,7 +1,8 @@
+// Checks that setup finds the CLI inside a Linux package prefix.
 #include "cli/tests/setup_support.h"
 
 TEST_CASE("cli setup: probe_setup_environment finds the CLI of a Linux package prefix") {
-    // tools/package/install_linux_package.sh --prefix: the app is also the CLI, with no link in ~/.local/bin.
+    // With install.sh --prefix, the app also serves as the CLI. It needs no link in ~/.local/bin.
     TempDir t("linux-prefix");
     const fs::path prefix = t.path / "opt" / "caliper";
     const fs::path installer = prefix / "share" / "caliper" / "install.sh";
