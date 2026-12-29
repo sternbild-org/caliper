@@ -1,0 +1,54 @@
+schema_version = 1
+
+# Omit tests when no CTest registration covers only this difference.
+[[difference]]
+behavior = "Hidden application"
+mac = "Disable application activation and the Dock icon."
+linux = "Keep the X11 window unmapped or omit the Wayland shell surface."
+reason = "AppKit has an activation policy for the process. GLFW on X11 and Wayland controls visibility per window."
+
+[[difference]]
+behavior = "Settings menu position"
+mac = "Put Settings in the application menu."
+linux = "Put Settings first in the File menu."
+reason = "GLFW supplies an application menu through AppKit only on the Mac."
+
+[[difference]]
+behavior = "Pointer position at a press on Wayland"
+mac = "Read the pointer position at the button callback."
+linux = "On Wayland, use the last position from a motion or enter event."
+reason = "The Wayland pointer protocol defines that position as the location of the press."
+
+[[difference]]
+behavior = "Live session activity"
+mac = "Request a latency-critical activity while the session is attached."
+linux = "Attach the session without an activity request."
+reason = "Foundation supplies NSProcessInfo activities to control the power policy of a Mac process."
+
+[[difference]]
+behavior = "Window image acquisition"
+mac = "Ask the Metal layer for a drawable."
+linux = "Acquire a Vulkan swapchain image and handle VK_TIMEOUT."
+reason = "CAMetalLayer returns a drawable or nil. Vulkan accepts a wait duration and returns a result code."
+tests = ["caliper_no_image_tests"]
+
+[[difference]]
+behavior = "Device adapter"
+mac = "Use the Metal device and its command queue."
+linux = "Use a CUDA context and CUDA streams on the NVIDIA device."
+reason = "Metal exposes Apple GPU buffers. The CUDA driver exposes device addresses and streams on NVIDIA GPUs."
+tests = ["caliper_device_metal", "caliper_device_cuda", "caliper_device_cuda_tests", "caliper_device_refusal_tests"]
+
+[[difference]]
+behavior = "GPU program execution"
+mac = "Compile Metal shader source and run the program on Metal."
+linux = "Run CUDA kernels and Vulkan shader modules."
+reason = "Metal accepts Metal Shading Language. CUDA and Vulkan use different program formats and launch interfaces."
+tests = ["caliper_shader_tests", "caliper_wgsl_metal", "caliper_wgsl_devices", "caliper_wgsl_host", "caliper_gfx_cuda_tests"]
+
+[[difference]]
+behavior = "GPU buffer exchange"
+mac = "Pass a Metal buffer to the producer."
+linux = "Import CUDA memory into Vulkan through a file descriptor."
+reason = "Metal exposes an MTLBuffer object. The Vulkan external memory interface accepts an opaque file descriptor on Linux."
+tests = ["caliper_gfx_vulkan_tests"]

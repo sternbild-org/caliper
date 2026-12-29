@@ -194,6 +194,7 @@ KNOWN_REGISTRIES: tuple[str, ...] = (
     "events",
     "commands",
     "cli",
+    "system_differences",
 )
 
 ALLOWED_CAPTURE_GROUPS: frozenset[str] = frozenset({"value", "major", "minor", "patch"})
@@ -3076,6 +3077,55 @@ def validate_devices(data: dict[str, Any]) -> None:
     registry_devices.validate(data)
 
 
+def validate_system_differences(data: dict[str, Any]) -> None:
+    validate_schema_version("system_differences", data)
+    fields = ("behavior", "mac", "linux", "reason")
+    extra = data.keys() - {"schema_version", "difference"}
+    if extra:
+        raise ValueError(f"system_differences: unknown fields {sorted(extra)}")
+    rows = data.get("difference", [])
+    if not isinstance(rows, list):
+        raise ValueError("system_differences: expected an array of tables")
+    behaviors = set()
+    declared = set()
+    for index, row in enumerate(rows):
+        context = f"system_differences.difference[{index}]"
+        if not isinstance(row, dict):
+            raise ValueError(f"{context}: expected a table")
+        extra = row.keys() - {*fields, "tests"}
+        if extra:
+            raise ValueError(f"{context}: unknown fields {sorted(extra)}")
+        for field in fields:
+            if not isinstance(row.get(field), str) or not row[field].strip():
+                raise ValueError(f"{context}.{field}: expected a nonempty string")
+        if row["behavior"] in behaviors:
+            raise ValueError(f"{context}: duplicate behavior {row['behavior']!r}")
+        behaviors.add(row["behavior"])
+        if "tests" in row:
+            tests = row["tests"]
+            if not isinstance(tests, list) or not tests:
+                raise ValueError(f"{context}.tests: expected a nonempty list")
+            for name in tests:
+                if not isinstance(name, str) or not name.strip():
+                    raise ValueError(f"{context}.tests: expected a nonempty test name")
+                if name in declared:
+                    raise ValueError(f"{context}: duplicate test {name!r}")
+                declared.add(name)
+
+
+def render_system_differences(data: dict[str, Any]) -> str:
+    lines = [
+        f"<!-- {gen_banner('system_differences')} -->",
+        "| Behavior | Mac | Linux | Reason | CTest Entries |",
+        "| --- | --- | --- | --- | --- |",
+    ]
+    for row in data.get("difference", []):
+        cells = [md_cell(row[field]) for field in ("behavior", "mac", "linux", "reason")]
+        cells.append(", ".join(map(md_code, row.get("tests", []))) or "None")
+        lines.append("| " + " | ".join(cells) + " |")
+    return "\n".join(lines) + "\n"
+
+
 HANDLERS: dict[str, RegistryHandler] = {
     "devices": RegistryHandler(
         name="devices",
@@ -3281,6 +3331,18 @@ HANDLERS: dict[str, RegistryHandler] = {
         name="offerings",
         validate=validate_offerings,
         validate_paths=validate_offerings_paths,
+    ),
+    "system_differences": RegistryHandler(
+        name="system_differences",
+        validate=validate_system_differences,
+        block_targets=(
+            BlockTarget(
+                "docs/development/testing.md",
+                "<!-- BEGIN generated system differences -->",
+                "<!-- END generated system differences -->",
+                render_system_differences,
+            ),
+        ),
     ),
 }
 

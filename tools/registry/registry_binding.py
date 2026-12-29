@@ -30,6 +30,10 @@ _CMAKE_CANONICAL_ALIASES: tuple[tuple[str, str], ...] = (
 )
 
 _REGISTRY_META: dict[str, tuple[str, str]] = {
+    "system_differences": (
+        "System Differences",
+        "Differences between the Mac and Linux and the CTest entries that check them.",
+    ),
     "devices": (
         "Device Kinds",
         "Public device values, DLPack device types and adapter folders.",
