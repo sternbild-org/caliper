@@ -17,14 +17,14 @@ These rules give the plan one fixed form:
 
 ## Current Trajectory
 
-The current trajectory is MNIST Bench on Mac and Linux. It takes the user walk to a feature set that works on the MNIST demo, in Caliper App and Caliper Web, on Mac and Linux. Its end is the Beta. One Reference, Ordered Layers, Enforced Boundaries, One Place per Fact, One Command Path, Standard Formats and Tools and One Name per Concept come from the architecture properties. The other six entries complete the user walk on that structure.
+The current trajectory is MNIST Bench on Mac and Linux. It takes steps 1, 2, 4 and 6 to 9 of the [user walk](direction.md#user-walk) to a feature set that works on the MNIST demo, in Caliper App and Caliper Web, on Mac and Linux. Its end is the Beta. One Reference, Ordered Layers, Enforced Boundaries, One Place per Fact, One Command Path, Standard Formats and Tools and One Name per Concept come from the architecture properties. The other seven entries take the steps of the walk on that structure. Steps 3 and 5 belong to the later trajectory [Research Flow](#later-trajectories).
 
 Two rules set the reach of the walk entries:
 
 - **Machines.** The Done When of each walk entry holds on a Mac with Apple Silicon and on a DGX Spark, a Linux machine on arm64 with CUDA. Caliper App runs on both machines.
-- **Browser.** Caliper Web does steps 2 to 5 of the user walk on a session that runs, with the same commands and the same state as Caliper App. Three parts stay in Caliper App only: the start of a session (install, open of a model or a workspace from disk, attach), the [Builder Pane](../builder/builder-pane.md) with the [Node Editor](../builder/node-editor.md), and the settings. In the browser, a person changes an instrument through the agent.
+- **Browser.** Caliper Web does steps 2, 4 and 6 to 9 of the user walk, with the same commands and the same state as Caliper App. Three parts stay in Caliper App only: the start of a session on the own machine (install, open of a model or a workspace from disk, attach), the [Builder Pane](../builder/builder-pane.md) with the [Node Editor](../builder/node-editor.md), and the settings.
 
-The table gives the entries in the order of the work, with the state of each entry. Most entries run one after the other, and the Runs Beside column names the entries that run side by side. One Name per Concept has two groups of pull requests, and its row has the place of the second group.
+The table is the full list of the entries in the order of the work, with the state of each entry. The later trajectories Research Flow and General 3D Scene follow in this order. Most entries run one after the other, and the Runs Beside column names the entries that run side by side. One Name per Concept has two groups of pull requests, and its row has the place of the second group.
 
 <!-- by hand: The plan records the state of work, dependencies and estimates for each entry in the current trajectory. -->
 | # | Entry | Status | Needs First | Runs Beside | Estimate |
@@ -33,17 +33,18 @@ The table gives the entries in the order of the work, with the state of each ent
 | 2 | [Ordered Layers](#ordered-layers) | Done, 24 December 2026 | One Reference | | 2 weeks |
 | 3 | [Enforced Boundaries](#enforced-boundaries) | In progress | Ordered Layers | One Command Path | 7 weeks |
 | 4 | [One Place per Fact](#one-place-per-fact) | In progress | One Reference | The rest of Enforced Boundaries, One Command Path | No estimate before its first item lands. |
-| 5 | [One Command Path](#one-command-path) | In progress | Enforced Boundaries. The work starts after the split of the main application file. | The rest of Enforced Boundaries, Remote Run | 5 weeks |
-| 6 | [Standard Formats and Tools](#standard-formats-and-tools) | Not started | One Place per Fact. Of One Command Path, the items Generated Command Surfaces, Registered Limits, Errors to the Caller and Checked Input. | Watch, Control from Any Window | No estimate before its inventory lands. |
+| 5 | [One Command Path](#one-command-path) | In progress | Enforced Boundaries. The work starts after the split of the main application file. | The rest of Enforced Boundaries | 5 weeks |
+| 6 | [Standard Formats and Tools](#standard-formats-and-tools) | Not started | One Place per Fact. Of One Command Path, the items Generated Command Surfaces, Registered Limits, Errors to the Caller and Checked Input. | Watch, Show to an Audience, Control from Any Window | No estimate before its inventory lands. |
 | 7 | [Watch](#watch) | In progress | One Command Path and the first group of One Name per Concept | Control from Any Window | 2 weeks |
-| 8 | [Control from Any Window](#control-from-any-window) | In progress | One Command Path and the first group of One Name per Concept | Watch | 3 weeks |
-| 9 | [One Name per Concept](#one-name-per-concept) | In progress | One Command Path. The second group starts after Control from Any Window. | Remote Run | 3 weeks |
-| 10 | [Ask and Approve](#ask-and-approve) | Not started | Control from Any Window | | 1 week |
-| 11 | [Keep and Reuse](#keep-and-reuse) | Not started | Ask and Approve | | 1 week for the saved instruments. The run store has no estimate before the proof of its first item. |
-| 12 | [Remote Run](#remote-run) | Not started | Enforced Boundaries. The final check also needs Control from Any Window. | One Command Path, One Name per Concept | 2 weeks |
-| 13 | [Open a Running Model](#open-a-running-model) | In progress | All other entries | | 1 week |
+| 8 | [Show to an Audience](#show-to-an-audience) | Not started | Watch | Control from Any Window | 5 weeks |
+| 9 | [Control from Any Window](#control-from-any-window) | In progress | One Command Path and the first group of One Name per Concept. The Follow switch of the app window and the Collaborate level need Show to an Audience. | Watch, Show to an Audience, One Name per Concept | 3 weeks |
+| 10 | [Remote Run](#remote-run) | Not started | Show to an Audience and Control from Any Window | One Name per Concept | 2 weeks |
+| 11 | [Run History](#run-history) | Not started | Show to an Audience and Remote Run | One Name per Concept | 2 weeks |
+| 12 | [Hosted Sessions](#hosted-sessions) | Not started | Remote Run and Run History | One Name per Concept | 2 weeks |
+| 13 | [One Name per Concept](#one-name-per-concept) | In progress | One Command Path. The second group starts with Control from Any Window. | The entries from Control from Any Window to Hosted Sessions | 3 weeks |
+| 14 | [Open a Running Model](#open-a-running-model) | In progress | All other entries | | 1 week |
 
-Each value in the Estimate column is an estimate, not a date. Ordered Layers, Enforced Boundaries, One Command Path and One Name per Concept take 17 weeks in sequence, and about 16 weeks with the overlap (estimate). Thus the trajectory takes about 23 to 24 weeks from the start (estimate). One Place per Fact runs beside these entries, and it has no estimate yet. Standard Formats and Tools has no estimate before its inventory.
+Each value in the Estimate column is an estimate, not a date. Ordered Layers, Enforced Boundaries and One Command Path take 14 weeks in sequence, and about 13 weeks with the overlap (estimate). One Reference and the first group of One Name per Concept take 2 weeks. The seven entries of the walk take 17 weeks in sequence, and about 16 weeks with the overlap (estimate). Thus the trajectory takes about 31 weeks from the start (estimate). One Place per Fact runs beside these entries, and it has no estimate yet. Standard Formats and Tools has no estimate before its inventory.
 
 ### One Reference
 
@@ -1032,28 +1033,83 @@ This entry is the first one that Caliper App on Linux must pass. Today the Linux
 - **Source.** User walk, step 2.
 - **Done When.** The project owner watches the three instruments through a full MNIST training run and sees no freeze and no partial draw. The check holds in Caliper App and in Caliper Web, on the Mac and on the DGX Spark. The real-model acceptance suites of the three instruments pass on both machines.
 
+### Show to an Audience
+
+A person who shows a running model gives an audience links to the session. That person is the presenter. Today a session listens on its own machine only, thus a browser on another machine needs an SSH tunnel. A viewer link exists, and a pick or a control value stays in its page ([Caliper API](../agents/http-api.md)). This entry makes links that work from outside the local network, for any number of pages, and that the presenter can change and end. The presenter runs the session on an own machine, thus the entry does not need the session containers of [Remote Run](#remote-run).
+
+Each action in a window is one of three kinds, and the two kinds of state follow from them:
+
+- **View change.** It needs only data that the session has. The view state is one for each window: its tab, its step, its camera and its selection. View state never writes session state.
+- **Question.** It needs a new evaluation for one person.
+- **Session change.** It changes the run or an instrument. The session state has one copy, and each window shows it.
+
+The lead view is the view of the presenter: the tab, the step, the camera and the selection of that window. A page with Follow locked or with Follow on shows it. A link is the permission, and its level says which kinds of action its holder can take. The entry has no approval card and no sign-in. A session for an audience runs built-in demos only. This is fixed at the start of the session, and no link changes it. Thus the start of a run in that session needs no approval card. Each option of this entry is a setting that a command sets, thus a presenter or an agent can set it.
+
+- **A Person Can.** A person shows a running model to an audience outside the local network. Each member opens a link in a browser, enters its code, needs no account, and watches the instruments update live. A member with Follow free looks at another instrument or another step. A member with an Ask link asks the model a question.
+- **Source.** User walk, step 7.
+- **Done When.** The project owner starts the MNIST demo and gives out links of the two levels. An audience of the size that the project owner names watches the three instruments of [Watch](#watch) through a full training run. The audience is outside the local network and sees no freeze and no partial draw. A command from a Read Only link is refused. A person with Follow free looks at another instrument and another step while the lead view stays. A person with an Ask link gets a private answer.
+- **Pull Requests.**
+    1. **State Scopes.** Each state of an instrument has a declared scope in the instrument format: session, window or question. The piece check refuses a write against the scope, and a test makes one such write for each scope. The reference and the authoring guide state the rules. An instrument with no declared scope keeps the present behavior, and each of its states is one value of the session.
+    2. **Session Evaluation with No Window.** The session evaluates each current instrument itself, in turn, on the newest weights. The evaluation takes its pace from the session and never from a display. Each result goes into one store with one key: the run, the step, the input and the seed. A window shows a result with its step. A setting names the instruments that stay current, and a window adds no evaluation. A test opens and closes windows during a run, and it proves that the model evaluates as often as with no window. [Remote Run](#remote-run) uses the same evaluation.
+    3. **Levels on a Link.** Each command has one class in the command table: view change, question or session change. The session checks the class at the one command door. A Read Only link permits view changes, and an Ask link also permits questions. A test sends one command of each class over a link of each level.
+    4. **Links and Codes.** The presenter gives out, changes and ends links by commands, and no link permits these commands. The session makes each link and its code, and the session refuses a page that has no right code. A stop of the session ends its links. A test proves that a link alone shows nothing, and that a page with an ended link gets no further state.
+    5. **Connection Outward.** The session connects out to a relay address from its settings. Thus no member of the audience needs a route into the local network. This is the first way into a session from outside that network, thus a review of the stream security comes before this item. A test opens a page that reaches the session through that address only.
+    6. **Late Join, Reload and Many Pages.** A page that opens or reloads at any time shows the current state of the session. It shows each stored result of an instrument, also when it opens after the evaluation. The session keeps its pace with any number of pages, and a slow page goes to the newest state. A test holds one page back and reloads a second page during a run. It proves the results by the order of the events and not by a time.
+    7. **Follow and Lead View.** The presenter sets Follow to locked or free, for one link or for all links. With Follow locked, a page shows the lead view. With Follow free, a person can turn Follow off in the page and choose its own tab, step, camera and selection. Follow on returns the page to the lead view. A test moves one page with Follow off and finds no change in the lead view.
+    8. **Questions.** With an Ask link, an input that needs a new evaluation is a question. The inputs are the picks and the control states that a page sends today. The answer is private, and it has its own key in the store of item 2. An instrument reads a stored result and an answer with one call. One question runs at a time, in the order of the session. Each page has one open question, and a new question of a page takes the place of its open one. The presenter can pause the questions. A test asks one question from each of two pages with the same link, and it finds each answer only in its own page.
+
 ### Control from Any Window
 
-One session owns the state. Each window is a remote of that session, and this holds for the app window and for each browser page. A window draws what the session publishes, and it sends commands. Each question to the model is one for the session. A person who needs a separate question starts a second session, and many independent sessions give the scale.
+One session owns the state. Each window is a remote of that session, and this holds for the app window and for each browser page. A window draws what the session publishes, and it sends commands. [Show to an Audience](#show-to-an-audience) gives a page the read side: the stored results, its own view and the questions. This entry gives each window the commands that change the session. Many independent sessions give the scale.
 
-Each window has a Follow switch. With Follow on, the window shows the view of the session, which is its instrument, its step and its selections. With Follow off, the window keeps its own instrument, its own step in the history and its own selections. It then reads results that the session has. A window also keeps its size, its scroll position, its panel arrangement, its connection and its input in progress.
+The app window gets the Follow switch that a page has. With Follow off, it keeps its own instrument, its own step in the history and its own selections. It then reads results that the session has. A window also keeps its size, its scroll position, its panel arrangement, its connection and its input in progress.
 
-Two rules are the test of this entry. What a window looks at is its own, and it is a read of data that the session has. What a person does to the model is a command of the session, and each window shows its result. The evaluation takes its pace from the session and never from a display. Thus the session evaluates and publishes while no window is visible, and a window that looks at another part adds no evaluation.
+Two rules are the test of this entry. What a window looks at is its own, and it is a read of data that the session has. What a person does to the run or to an instrument is a command of the session, and each window shows its result.
 
-Today Caliper App opens its instrument in a browser window, and the C++ runtime of the app, compiled to WebAssembly, draws the page with WebGPU. That window has the tab row and the status bar of the app window, and it shows the instrument of the app window. A press on a tab opens the instrument in both windows, and each window can answer the question about unsaved changes. The browser window sends its picks, its cursor changes and its control states to the session. It starts no evaluation of the model, and it draws the results that the app window computed. These include the results for its own controls and the results from before it opened. A person can draw on the pad of Stroke Evidence in both windows, and both show the same drawing and the same answer. The page bar of both windows has Run, Stop and Run Again. A run start from the browser window shows a card in both windows, and the person answers it in one of them. This entry adds the rest of the commands, the events, the approval cards and the side chat to the browser window. It also adds the Follow switch, because today each window shows the instrument, the step and the selections of the session. The browser keeps its session after a reload. Run control means start, stop, pause, resume, step, hold and scrub in both windows. On Linux, Caliper App opens the browser window as it does on the Mac.
+Today Caliper App opens its instrument in a browser window, and the C++ runtime of the app, compiled to WebAssembly, draws the page with WebGPU. That window has the tab row and the status bar of the app window, and it shows the instrument of the app window. A press on a tab opens the instrument in both windows, and each window can answer the question about unsaved changes. The browser window sends its picks, its cursor changes and its control states to the session. It starts no evaluation of the model, and it draws the results that the app window computed. These include the results for its own controls and the results from before it opened. A person can draw on the pad of Stroke Evidence in both windows, and both show the same drawing and the same answer. The page bar of both windows has Run, Stop and Run Again. A run start from the browser window shows a card in both windows, and the person answers it in one of them. This entry adds the rest of the commands and the events to the browser window. It also adds the Follow switch to the app window, because today each window shows the instrument, the step and the selections of the session. Run control means start, stop, pause, resume, step, hold and scrub in both windows. On Linux, Caliper App opens the browser window as it does on the Mac.
 
-- **A Person Can.** A person pauses, steps, changes a parameter and chats from the browser window or the app window, and each window shows the result. A person turns Follow off in a window and looks at another instrument, another step or another selection of the same session.
+- **A Person Can.** A person pauses, steps and changes a parameter from the browser window or the app window, and each window shows the result. A person with a Collaborate link does the same from another machine. A person turns Follow off in the app window and looks at another instrument, another step or another selection of the same session.
 - **Source.** User walk, step 4.
-- **Done When.** The project owner controls the run from the browser only, and the app follows. With Follow off, the browser window keeps its own instrument and its own step while the app window asks the model. The check holds on the Mac and on the DGX Spark.
+- **Done When.** The project owner controls the run from the browser only, and the app follows. With Follow off, the app window keeps its own instrument and its own step while the browser window asks the model. A collaborator changes a parameter, and each window shows it. The presenter gives the lead view away and takes it back. The check holds on the Mac and on the DGX Spark.
 - **Pull Requests.** The first three items let a person ask the model each question of the MNIST demo from the browser page. They come first.
-    1. **Page as a Remote.** The page of the person shows the instrument of the session with the bars and the tab row of the app window. A press on a tab or on a control is a command, and each window shows the result. The page shows each stored result of an instrument, also when it opens after the evaluation. A pass of a window that gets no image from its display takes the tick of the session. A test proves that such a pass still runs a command and publishes.
-    2. **Pen From the Page.** The drawing of Stroke Evidence is a part of the frame, and a stroke is a command of the person. The page draws, and both windows show the same drawing and the same answer.
+    1. **Page as a Remote.** The page of the person has the bars and the tab row of the app window. A press on a tab or on a control is a command, and each window shows the result. A pass of a window that gets no image from its display takes the tick of the session. A test proves that such a pass still runs a command and publishes.
+    2. **Pen From the Page.** The drawing of Stroke Evidence is a part of the frame, and a stroke is a command of the person. The page draws, and both windows show the same drawing and the same answer. In a page with an Ask link, a drawing is a question of that page.
     3. **Run Start and Stop From the Page.** Run and Run Again start the run from the page, and the approval card of that start shows in the page. Stop stands where Run is, in both windows.
-    4. **Follow Switch and Own View.** With Follow off, a window keeps its own instrument, its own step in the history and its own selections. Follow on returns it to the view of the session. A blueprint names each state that belongs to the view of a window, and each other state is one for the session. A control that makes the model evaluate, the pen and the run controls are commands of the session in each window. A browser page gets the switch first, and the app window gets it after that. A test turns Follow off in one of two windows. It proves that the other window keeps its view and that the model evaluates as often as with one window.
-    5. **Session After a Reload.** A reload of the page keeps its session, and a page spec reloads the page and then presses a control.
+    4. **Follow Switch of the App Window.** With Follow off, the app window keeps its own tab, step, camera and selection. Follow on returns it to the lead view. A control that makes the model evaluate, the pen and the run controls are commands of the session in each window. A test turns Follow off in the app window. It proves that the other window keeps its view and that the model evaluates as often as with one window.
+    5. **Session After a Reload.** A page sends its commands to the same session after a reload. A page spec reloads the page and then presses a control.
     6. **Page Bar Buttons and Text Entry.** Each button of the page bar that changes the session is a command from both windows. A name that a person enters in the page, such as the name of a new instrument, is a command with its text.
-    7. **Approval Cards and Side Chat.** Each approval card shows in both windows, and a decision in one window closes it in the other. The side chat works in the browser window.
+    7. **Collaborate Level.** A Collaborate link permits questions and session changes, thus its holder controls the run and the instruments. The presenter can give the lead view to a collaborator and take it back. A test sends one command of each class over such a link. It then gives the lead view to that page, and each window with Follow locked shows the view of that page.
     8. **Browser Window on Linux.** Caliper App on Linux opens the browser window, and the check of this entry runs on the DGX Spark.
+
+### Remote Run
+
+Today a training script on a Linux machine with CUDA streams to a Mac over an SSH tunnel. Caliper App and Caliper Web show the live run ([Network Streaming](../python/network-streaming.md)). This entry adds session containers. A session container runs one headless Caliper session on Linux, draws offscreen with Vulkan, and needs no display. An operator starts such a session on another machine and gives out its links, and nobody needs an account. The Collaborate link is the control of that session.
+
+The session runs with no window object. Today the window class of the app owns the pass of a session, which applies the commands, reads the live data, evaluates and publishes. The item Session Evaluation with No Window of [Show to an Audience](#show-to-an-audience) takes the evaluation out of that class. This entry moves the rest of the pass into a session host of the runtime layer. Caliper App and a session container use the same host. Each container has its own memory limit, data volume, port and token, and a memory measurement sets how many sessions one DGX Spark holds. A review of what a container adds to the stream security comes before the first session container.
+
+- **A Person Can.** A person watches, controls and shows a model that trains on a DGX Spark. The person uses the app over an SSH tunnel or a browser with a link to a session container.
+- **Source.** User walk, step 6.
+- **Done When.** Two session containers run at once on another machine, each with the MNIST demo, and a stop of one does not disturb the other. A person with a Collaborate link and no account controls one of them from a browser.
+
+### Run History
+
+A person records a run of a demo, and replays and scrubs it with no model at work. Today a page can replay a recorded stream of a training script ([Recording Replay](../web/recording-replay.md)). That file holds the values that the script sent, and no result that an instrument asked for. The store of [Show to an Audience](#show-to-an-audience) holds those results with their keys while the session runs. This entry adds the record on disk and a session that reads it. The restart from a checkpoint and the pin of a checkpoint stay in [Research Flow](#later-trajectories).
+
+- **A Person Can.** A person records a run of a demo and opens it later. Each person with a link scrubs through its steps and sees the stored results, with no model at work.
+- **Source.** User walk, step 8.
+- **Done When.** The project owner records a full MNIST run with the three instruments of [Watch](#watch) and closes Caliper. A session container on a machine with no GPU then opens the record. Two people with Follow free scrub to two different steps, and each page shows the stored results of its step. The session runs no evaluation.
+- **Pull Requests.**
+    1. **Recording Format Trial.** One trial decides whether the record of a run can be Arrow or the file of Rerun. It comes before the project writes a new format of its own. The trial writes the stored results of one MNIST run in both, reads them back, and compares each key and each value. The result names the format or states what both lack.
+    2. **Record of a Run.** The stored results go to disk with their keys. A test records a run, opens the record in a new process, and finds each key with the same values.
+    3. **Replay.** A replay session publishes the stored results and evaluates nothing, and each page draws them. With Follow free, each person scrubs the own step. Questions are off, because no model runs. A replay needs no GPU, and the design note of this item says what a session container must not draw for that. A test replays a record on a machine with no GPU and finds no evaluation.
+
+### Hosted Sessions
+
+A person with no install starts a session on a hosted machine from a browser. The session container of [Remote Run](#remote-run) is the session, and the links of [Show to an Audience](#show-to-an-audience) are its permissions. This entry adds the sign-in and the start by the person. Until the release, a hosted session runs only the built-in demos and the recorded runs of [Run History](#run-history). A hosted session with a script of a person belongs to [Research Flow](#later-trajectories).
+
+- **A Person Can.** A person signs in from a browser and starts a built-in demo or a recorded run on a hosted machine. The person then shows it to an audience with a link.
+- **Source.** User walk, step 9.
+- **Done When.** The project owner signs in from a browser on a machine with no Caliper. The project owner starts the MNIST demo and one recorded run, and gives out a link to each. A start with no sign-in is refused, and a start of another script is refused.
 
 ### One Name per Concept
 
@@ -1061,9 +1117,9 @@ Each concept gets one name in the code, the commands, the formats, the docs and 
 
 Each MNIST piece keeps one version in the tree, and the demo blueprints pin that version. Blueprint format 5 comes later, and its script converts these blueprints. Test names state behaviors in the words of the [Glossary](../reference/glossary.md). A jscpd run on 19 December 2026 found 37,600 repeated lines. About 29,000 of them were in the numbered copies of the MNIST pieces, and the tree no longer holds these copies.
 
-The pull requests of this entry have two groups. The first group comes before Watch, and it holds the names that Watch and Control from Any Window need and the single version of each piece. The second group comes after Control from Any Window, and it holds the wide renames and the repeated-code scan.
+The pull requests of this entry have two groups. The first group comes before Watch, and it holds the names that Watch and Control from Any Window need and the single version of each piece. The second group runs beside the entries from Control from Any Window on, and it holds the wide renames and the repeated-code scan.
 
-Watch and Control from Any Window give a person something to use, and they do not depend on the wide renames. The wide renames, such as Code Identifiers, Wire Names and Blueprint Format 5, touch most files and stop other merges while they run. Thus they come where they block the least work.
+Watch and Control from Any Window give a person something to use, and they do not depend on the wide renames. The wide renames, such as Code Identifiers, Wire Names and Blueprint Format 5, touch most files and stop other merges while they run. Thus each wide rename lands alone, between two entries of the walk. The other items of the second group run beside those entries.
 
 - **A Person Can.** A person meets the same word for workspace, instrument and run in Caliper App, Caliper Web, Caliper CLI and the docs.
 - **Source.** Architecture properties 5 and 9.
@@ -1080,52 +1136,13 @@ Watch and Control from Any Window give a person something to use, and they do no
     9. **Interface Text, Docs and Test Names.** The interface strings, the docs and the test names take the words of the Glossary, and each retired word loses its last use. The registry then forbids every use of that word.
     10. **Repeated-Code Scan.** jscpd runs in CI over product code and tests and lists each new repeated block in its pull request, with no numeric threshold. The repeated blocks that remain after One Version per Piece get one shared place each, or a stated reason to stay.
 
-### Ask and Approve
-
-A person asks the agent in the side chat for a new instrument on the running model, and the agent builds it. Its approval card stays open until a person decides it, in the app or in the browser. The side chat checks an agent edit of a blueprint before the person answers its permission request. An instrument launch from an origin under review waits on its own approval card. When a person accepts a preview, the app compares the edit count and a text digest, and it refuses a changed preview. Today agents build instruments in the side chat and through Caliper MCP, but approval cards close after a wait.
-
-- **A Person Can.** A person asks the agent for a new instrument on the running model. The person approves its card in the app or the browser at any later time and sees the instrument with live data. Nothing expires.
-- **Source.** User walk, step 3.
-- **Done When.** The project owner asks for an instrument on the real MNIST run and approves it later from the browser. The instrument then shows live data in both windows. The check holds on the Mac and on the DGX Spark, with the request once from the app and once from the browser.
-
-### Keep and Reuse
-
-This entry has two parts: the saved instruments and the run store.
-
-Most of the first part exists. A person saves and edits an instrument, opens a built-in instrument as a saved copy, and keeps the undo history across restarts ([Saved Instruments](../builder/saved-instruments.md)). This entry checks the same path for an instrument that the agent built, and it adds save and open to the browser window. Caliper App on Linux gets the folder chooser and the file manager actions that the Mac has.
-
-The second part is the run store. Recorded outputs and asked answers are one store, and an instrument reads both in one way. Memory holds one model. The weights of earlier steps are on disk as checkpoints, and a checkpoint loads into the model only while the run is paused or finished. A scrub to a step with weights shows its stored answers at once, and a new question runs on the loaded checkpoint. An answer stays in the store when the weights of its step are thinned.
-
-The base of the run store exists (read on 24 December 2026). Caliper App keeps the recent values of each source in its memory. For an evaluation it keeps the newest answer, and more steps when the source asks for them ([Time Cursor](../builder/time-cursor.md#step-history)). That history holds the values that a script publishes, and no model state that can load. A run that the app starts saves checkpoints to disk. Each checkpoint holds the model state, the optimizer state, the step and the parameter values. A script loads a checkpoint before its first step ([Managed Runs](../agents/managed-runs.md#finished-runs)). Three limits bound these checkpoints today: 1 percent of the run time, a count of 32, and 2 percent of the RAM. None of the three has a named reference. Nothing loads weights into a process that already ran a step.
-
-A new run from a checkpoint is outside this entry. The runner and the script side have it, and `run.fork` refuses each call ([Managed Runs](../agents/managed-runs.md#fork)). It stays with the later trajectory Run History.
-
-- **A Person Can.** A person saves the instrument that the agent built, from Caliper App or from Caliper Web, closes Caliper, and opens the instrument on a new run. A person pauses a run, scrubs to an earlier step with weights, and asks the model of that step a question.
-- **Source.** User walk, step 5.
-- **Done When.** The project owner saves the agent instrument from the browser, opens it on a new MNIST run, and sees live data in both windows. The project owner pauses an MNIST run, scrubs to an earlier step with weights, and asks a new question there. A later scrub to that step shows the stored answer, and the run then continues from its newest step. The checks hold on the Mac and on the DGX Spark.
-- **Pull Requests.** The run store depends on its first item, thus no other item of the store starts before that proof.
-    1. **Weight Swap Proof.** On the MNIST demo, a paused run loads the weights of a kept checkpoint, answers a question, and loads its newest weights again. A test compares that answer with the answer of a process that started from the same checkpoint. It also proves that the run continues with its newest weights.
-    2. **One Store.** A recorded output and an asked answer have one key: the run, the step, the question and the seed. An instrument reads both with one call, and a test reads an answer after the weights of its step are gone.
-    3. **Checkpoint Interval.** The person or the script chooses the interval between two checkpoints by the size of the model, and this page sets no number. The three present limits of `main` have no reference, and the work of this entry decides them. The Trainer of Hugging Face Transformers, the checkpoint callback of PyTorch Lightning and the artifacts of Weights & Biases bound checkpoints by none of these three measures (read on 24 December 2026).
-    4. **Checkpoint Pin.** A person pins a checkpoint, and no thinning removes a pinned checkpoint.
-    5. **Step Bar With Weights.** The step bar marks the steps that have outputs and the steps that have weights. A scrub to a step with weights loads them while the run is paused or finished.
-    6. **Stored Samples of a Generative Model.** A fixed set of prompts and seeds gives stored samples at each checkpoint, and a scrub shows them with no new run of the model.
-
-### Remote Run
-
-Today a training script on a Linux machine with CUDA streams to a Mac over an SSH tunnel. Caliper App and Caliper Web show the live run ([Network Streaming](../python/network-streaming.md)). This entry adds session containers. A session container runs one headless Caliper session on Linux, draws offscreen with Vulkan, and needs no display. The session runs with no window object. Today the window class of the app owns the pass of a session, which applies the commands, reads the live data, evaluates and publishes. This entry moves that pass into a session host of the runtime layer, and Caliper App and a session container use the same host. Each container has its own memory limit, data volume, port and token, and a memory measurement sets how many sessions one DGX Spark holds. A review of the stream security comes before the first session container.
-
-- **A Person Can.** A person takes the whole walk while the model trains on a DGX Spark. The person uses the app over an SSH tunnel or a browser against a session container.
-- **Source.** User walk, step 6.
-- **Done When.** Two session containers run at once, one with MNIST and one with Gemma 2 2B, and a stop of one does not disturb the other.
-
 ### Open a Running Model
 
-Today a one-command install places Caliper App on Apple Silicon macOS, and a Linux machine with CUDA runs the producer of a session ([Installation](../introduction/installation.md)). This entry makes one release for Mac and Linux. Caliper builds, tests and ships on Linux on arm64, with a Caliper Py wheel. The release has no Linux build for x64. A local live session on Linux arm64 uses POSIX shared memory.
+Today a one-command install places Caliper App on Apple Silicon macOS, and a Linux machine with CUDA runs the producer of a session ([Installation](../introduction/installation.md)). This entry makes one release for Mac and Linux. It is the release of the install and of the MNIST demo with the entries above. Caliper builds, tests and ships on Linux on arm64, with a Caliper Py wheel. The release has no Linux build for x64. A local live session on Linux arm64 uses POSIX shared memory. Caliper App on Linux gets the folder chooser and the file manager actions that the Mac has. The attach of a script stays as it is today, and more of it belongs to [Research Flow](#later-trajectories).
 
-- **A Person Can.** A person installs Caliper on a clean Mac or a clean Linux machine with one command, opens the MNIST demo, and attaches a PyTorch script.
+- **A Person Can.** A person installs Caliper on a clean Mac or a clean Linux machine with one command and opens the MNIST demo.
 - **Source.** User walk, step 1.
-- **Done When.** The Beta release installs on a clean account on a Mac and on a Linux machine, and it reaches live instruments with no source build.
+- **Done When.** The Beta release installs on a clean account on a Mac and on a Linux machine. The MNIST demo then reaches live instruments with no source build.
 - **Pull Requests.**
     1. **Caliper Py Wheel for Linux Arm64.** The Linux Wheel workflow builds the [wheel](../development/setup-and-build.md#linux-arm64-wheel) on a published release or a manual run. A clean container installs it without a checkout or build tools, imports the three native modules and runs MNIST with `--mode none`. The workflow keeps the wheel as a run artifact. The [Linux CUDA producer](../introduction/installation.md#linux-cuda-producer) still builds from source.
 
@@ -1133,9 +1150,18 @@ Today a one-command install places Caliper App on Apple Silicon macOS, and a Lin
 
 A later trajectory gets entries when the trajectory before it ends. The later trajectories follow in this order:
 
-1. **Language Model Bench.** The same walk runs on language models from Hugging Face model folders.
-2. **Hosted Sessions.** Sign-in and a relay let a person outside the local network use a session.
-3. **Run History.** A person records a run, scrubs through it, and restarts it from a checkpoint.
+1. **Research Flow.** A person works with an agent on a model of their own. This trajectory takes steps 3 and 5 of the user walk, and it has four parts:
+    1. **Own Training.** A person attaches a training script of their own, beyond the attach of today. A hosted session then also runs a script of a person.
+    2. **Ask and Approve.** A person asks the agent in the side chat for a new instrument on the running model, and the agent builds it. The person approves its card at any later time and sees the instrument with live data. Each approval card shows in the app window and in the browser window, and a decision in one closes it in the other. The side chat works in the browser window too. It checks an agent edit of a blueprint before the person answers its permission request. When a person accepts a preview, the app compares the edit count and a text digest, and it refuses a changed preview. An instrument launch from an origin under review waits on its own approval card. An agent also reads and sets the camera of a new scene before a person sees it ([issue 1006](https://github.com/sternbild-org/caliper/issues/1006)).
+    3. **Keep and Reuse.** A person saves the instrument that the agent built, from Caliper App or from Caliper Web, and opens it on a new run ([Saved Instruments](../builder/saved-instruments.md)). A person also scrubs to an earlier step with weights and asks the model of that step a question. The items that load weights start with one proof: a paused MNIST run loads a kept checkpoint, answers a question, and then continues with its newest weights. After that proof come the interval between two checkpoints, the pin of a checkpoint and a step bar that marks the steps with weights. The restart of a run from a checkpoint and stored samples of a generative model follow. The person or the script chooses the interval. The three limits that bound the checkpoints of today have no named reference, and this part decides them ([Managed Runs](../agents/managed-runs.md#finished-runs)). An answer stays in the store when the weights of its step are gone.
+    4. **View in a Notebook.** A person sees a live instrument in a notebook, beside the code of the model.
+2. **General 3D Scene.** A person and an agent draw general 3D scenes from the tensors of a running model: shapes, meshes, splats, volumes, and whole scenes with a hierarchy, materials and imported files. The work has two groups, each in this order:
+    1. **Draw Kinds for Tensors.** Instances of built-in shapes (box, ellipsoid and arrow) come first, with a pose for each instance. A mesh with one fixed light comes next. The same light then applies to `surface` and to instances, and a mesh can have instances. Gaussian splats follow, and then textures from tensors on a mesh and on a surface. Volumes come last, first as slices and then with ray marching.
+    2. **Scene System.** A transform hierarchy along the entity path comes first. Cameras and sensors then become objects of the scene, and a person can look through a scene camera. Materials, lights as objects and shadows follow. The import of scene files starts with glTF, and USD comes only for a real need. Skeletal animation has playback only. Large scenes come last, after a measurement shows the need.
+
+Product benches are deferred and have no place in this order. One is named:
+
+- **Language Model Bench.** The same walk runs on language models from Hugging Face model folders.
 
 ## Outside the Plan
 
@@ -1143,5 +1169,6 @@ This work has no entry and no trajectory:
 
 - Windows work beyond the current core build in CI.
 - A Linux release for x64. The real-model gate needs a machine with a GPU, and the project has no such x64 Linux machine.
-- Sharing and marketplace features.
+- Sharing, but for the links of [Show to an Audience](#show-to-an-audience).
+- Marketplace features.
 - Any idea with no line in the user walk. Such an idea is a GitHub issue.
