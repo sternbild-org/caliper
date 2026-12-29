@@ -930,13 +930,19 @@ def test_interpretation_ack_precedes_early_completion(mode, ctl, make_server, tm
     monkeypatch.setattr(_net_controls.ControlsPort, "_send", send)
     service = register_service(dictionary_factory=factory, controls=ctl)
     original_submit = service.submit
+    submitted, stepped = threading.Event(), threading.Event()
+
+    def step():
+        submitted.wait()
+        service.step()
+        stepped.set()
+
+    worker = RunThread(step, stepped.set)
 
     def complete_before_return(*args, **kwargs):
         result = original_submit(*args, **kwargs)
-        worker = threading.Thread(target=service.step)
-        worker.start()
-        worker.join()
-        assert not worker.is_alive()
+        submitted.set()
+        stepped.wait()
         return result
 
     monkeypatch.setattr(service, "submit", complete_before_return)
@@ -944,6 +950,7 @@ def test_interpretation_ack_precedes_early_completion(mode, ctl, make_server, tm
 
     async def check():
         async with Viewer(server, CAPS + [w.CAP_INTERPRETATION]) as viewer:
+            worker.start()
             await viewer.send(w.Control(1, "interpret", interpretation={
                 "version": 1, "method": "feature.dictionary", "params": {}}))
             first = await viewer.expect(w.ControlReply, lambda x: x.request_id == 1)
@@ -957,7 +964,9 @@ def test_interpretation_ack_precedes_early_completion(mode, ctl, make_server, tm
         assert sent == ["queued", "ok"]
         assert busy_at_ack == [True]
     finally:
+        submitted.set()
         unregister_service(service, controls=ctl)
+        worker.join()
 
 
 def test_a_shown_value_keeps_the_step_of_its_newest_frame(server, ctl, monkeypatch):

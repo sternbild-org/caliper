@@ -39,6 +39,7 @@ from caliper import _controls as C  # noqa: E402
 from caliper._machine_budget import CleanStop  # noqa: E402
 from caliper import _wire as w  # noqa: E402
 from net_helpers import wait_for_controls_idle, wait_for_pending_value  # noqa: E402
+from run_thread import RunThread  # noqa: E402
 
 needs_anywidget = pytest.mark.skipif(importlib.util.find_spec("anywidget") is None,
                                      reason="anywidget is not installed (caliper[notebook])")
@@ -545,7 +546,12 @@ def test_concurrent_publish_cannot_announce_pause_before_ordered_publish(ctl, ti
     ctl._send = PublishLock()
     ctl.step()
     assert ctl.pause()
-    trainer = threading.Thread(target=ctl.step)
+
+    def wake():
+        waiting.set()
+        announced.set()
+
+    trainer = RunThread(ctl.step, wake)
     try:
         with ctl._send:
             trainer.start()
@@ -747,7 +753,7 @@ def test_ctrl_c_ends_a_paused_checkpoint(ctl, fast):
         if not done.is_set():
             _thread.interrupt_main()
 
-    interrupter = threading.Thread(target=interrupt, daemon=True)
+    interrupter = RunThread(interrupt, ctl._release)
     interrupter.start()
     try:
         with pytest.raises(KeyboardInterrupt):
@@ -773,8 +779,7 @@ def test_pause_releases_an_unfinished_framework_fence(ctl, release):
         return False
 
     result = []
-    worker = threading.Thread(target=lambda: result.append(ctl.wait_paused_fence(SimpleNamespace(query=pending))),
-                              daemon=True)
+    worker = RunThread(lambda: result.append(ctl.wait_paused_fence(SimpleNamespace(query=pending))), reached.set)
     worker.start()
     reached.wait()
     if release == "resume":
@@ -818,16 +823,21 @@ def test_controller_absence_keeps_a_pause_until_resume_or_route_loss(ctl):
     t = Observed()
     r = ctl.attach(t)
     caliper.step()
+    done = threading.Event()
+
+    def wake():
+        for event in t.paused, t.absent, done:
+            event.set()
+
     for release in ("resume", "detach"):
         control(r, "pause")
-        t.paused.clear()
-        done = threading.Event()
-        worker = threading.Thread(target=lambda: (caliper.step(), done.set()))
+        for event in t.paused, t.absent, done:
+            event.clear()
+        worker = RunThread(lambda: (caliper.step(), done.set()), wake)
         worker.start()
         try:
             t.paused.wait()
             t.n = 0
-            t.absent.clear()
             with ctl.lock:
                 ctl.cond.notify_all()
             t.absent.wait()
@@ -1379,11 +1389,15 @@ def test_details_worker_close_waits_and_skips_queued_jobs(ctl, timers, routes):
         worker.close()
         finished_before_close.append(finished.is_set())
 
-    closer = threading.Thread(target=run_close)
+    def wake():
+        with worker._cond:
+            worker._cond.notify_all()
+
+    closer = RunThread(run_close, wake)
     try:
         closer.start()
         with worker._cond:
-            worker._cond.wait_for(lambda: worker._closed)
+            worker._cond.wait_for(lambda: closer.error is not None or worker._closed)
         assert closer.is_alive()
     finally:
         release.set()

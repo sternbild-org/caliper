@@ -52,6 +52,7 @@ from caliper._env_gen import (
     CALIPER_WINDOW_SIZE,
 )
 from process_end import end_processes
+from run_thread import RunThread
 
 EXE = os.environ.get(CALIPER_TEST_CALIPER_EXE, "")
 needs_app = pytest.mark.skipif(not has_viewer or not EXE,
@@ -312,7 +313,7 @@ class AppLog:
         self.lines: list[str] = []
         self.progress = progress or threading.Condition()
         self.ended = False
-        self.reader = threading.Thread(target=self._read, daemon=True)
+        self.reader = RunThread(self._read, self._end)
         self.reader.start()
         renderer = self.wait_for(lambda l: l.startswith("[renderer] "))
         if renderer in ("[renderer] metal", "[renderer] vulkan"):   # the one renderer of each platform
@@ -333,6 +334,10 @@ class AppLog:
             with self.progress:
                 self.lines.append(line.rstrip("\n"))
                 self.progress.notify_all()
+        self._end()
+
+    def _end(self):
+        """No line comes after this: the app ended, or the reader did not decode its text."""
         with self.progress:
             self.ended = True
             self.progress.notify_all()

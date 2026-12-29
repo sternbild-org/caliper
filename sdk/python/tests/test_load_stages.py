@@ -558,9 +558,12 @@ def test_concurrent_torch_import_calls_original_without_the_hook_lock(monkeypatc
         patch.setattr(builtins, "__import__", importer)
         assert ls.install_torch_import_hook(log_path="memory", platform_override="linux")
         hook = builtins.__import__
+        # The end of an import, also with an error, ends the wait for it.
         owner = pool.submit(hook, "torch")
+        owner.add_done_callback(lambda _: owner_entered.set())
         owner_entered.wait()
         contender = pool.submit(hook, "torch.child")
+        contender.add_done_callback(lambda _: contender_entered.set())
         assert contender.result() == "child"
         assert owner.result() == "root"
         assert builtins.__import__ is importer

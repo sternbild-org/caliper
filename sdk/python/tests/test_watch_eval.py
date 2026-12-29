@@ -450,15 +450,22 @@ def test_coexistence_with_interpretation_service_and_ack_order(eval_env, monkeyp
     eval_env.interpretation_service = StubInterp()
     server = caliper.serve(port=0)
     handle = caliper.watch(model, activations=False, groups=False)
+    submitted, stepped = threading.Event(), threading.Event()
     try:
         orig_submit = eval_env.eval_service.submit
+
+        def step():
+            submitted.wait()
+            eval_env.eval_service.step(1)
+            stepped.set()
+
+        worker = RunThread(step, stepped.set)
 
         def submit_and_step(*args, **kwargs):
             res = orig_submit(*args, **kwargs)
             assert acknowledged.is_set(), "STATUS_QUEUED must be sent before step completes"
-            worker = threading.Thread(target=eval_env.eval_service.step, args=(1,))
-            worker.start()
-            worker.join()
+            submitted.set()
+            stepped.wait()
             return res
 
         monkeypatch.setattr(eval_env.eval_service, "submit", submit_and_step)
@@ -466,6 +473,7 @@ def test_coexistence_with_interpretation_service_and_ack_order(eval_env, monkeyp
         async def go():
             async with Viewer(server, EVAL_CAPS) as v:
                 assert w.CAP_INTERPRETATION in v.welcome.capabilities
+                worker.start()
                 await v.send(w.Control(1, "interpret", interpretation=_eval_request(torch.ones(1, 4))))
                 first = await v.expect(w.ControlReply, lambda m: m.request_id == 1)
                 second = await v.expect(w.ControlReply, lambda m: m.request_id == 1)
@@ -485,9 +493,11 @@ def test_coexistence_with_interpretation_service_and_ack_order(eval_env, monkeyp
         # interpretation_service is still attached, so CAP_INTERPRETATION remains announced.
         assert w.CAP_INTERPRETATION in _net_controls.capabilities(True)
     finally:
+        submitted.set()
         handle.remove()
         eval_env.interpretation_service = None
         server.close()
+        worker.join()
     assert w.CAP_INTERPRETATION not in _net_controls.capabilities(True)
 
 

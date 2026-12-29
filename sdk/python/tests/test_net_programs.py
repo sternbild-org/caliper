@@ -19,6 +19,7 @@ from caliper import _net_programs as NP
 from caliper import _wire as w
 
 pytest.importorskip("websockets")
+from run_thread import RunThread  # noqa: E402
 from test_net_attach_order import Viewer  # noqa: E402
 # Pytest supplies these fixtures to the program tests for both senders.
 from test_net_controls import ctl, make_server, mode, server  # noqa: E402,F401
@@ -273,7 +274,7 @@ def test_a_program_waits_for_the_place_of_an_output_that_another_thread_clears(f
             await _fill(v)
             p0 = programs._PROGS["p0"]
             p0.runs = 1
-            drain = threading.Thread(target=programs._drain_outputs, args=((callback, (p0,)),))
+            drain = RunThread(lambda: programs._drain_outputs((callback, (p0,))), inside.set)
             with programs._LOCK:
                 programs._OUTPUT_DRAINING = True
             drain.start()
