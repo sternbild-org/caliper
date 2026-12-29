@@ -4,8 +4,8 @@
 namespace caliper_host {
 namespace fs = std::filesystem;
 void locate_package_cli(SetupEnvironmentState& state, const std::string&) {
-    // tools/package/install_linux_package.sh puts install.sh in <prefix>/share/caliper and the app, which
-    // is also the CLI, in <prefix>/bin. The running package found its installer there.
+    // The Linux package puts install.sh in <prefix>/share/caliper.
+    // The app in <prefix>/bin also serves as the CLI.
     if (!state.installer_script.empty()) {
         const fs::path resources = fs::path(state.installer_script).parent_path();
         if (resources.filename() == "caliper" && resources.parent_path().filename() == "share") {
