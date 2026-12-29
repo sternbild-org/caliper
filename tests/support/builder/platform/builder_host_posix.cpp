@@ -1,8 +1,6 @@
-// caliper-builder-host: a headless development tool that stands in for the
-// command endpoints of the app's Caliper API, so that caliper-mcp and
-// caliper-agent can be tested end to end before the libraries are wired into
-// the app (design/builder-session.md, The stand-in host). The app's own
-// API server replaces it at the wiring; it is not part of the product.
+// caliper-builder-host: a headless test tool that stands in for the command
+// endpoints of the app's Caliper API, so that the tests of caliper-mcp and
+// caliper-agent run end to end without the app. No package holds it.
 //
 //   caliper-builder-host --workspace <dir> --api-dir <dir>
 //                        [--port <n>] [--origin mcp|agent|api]
