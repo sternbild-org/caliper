@@ -3,6 +3,7 @@
 // that do not depend on exact pixels: colours present in a region, their
 // centroid, and lines of text.
 #include "runtime/blueprint_runtime/blueprint_offscreen.h"
+#include "runtime/blueprint_runtime/blueprint_runtime.h"
 #include "../../../../tests/support/gpu_skip.h"
 
 #include <doctest/doctest.h>
@@ -61,6 +62,13 @@ inline caliper_host::BlueprintOffscreen* canvas() {
     }
     if (!c) CALIPER_NOTE_NO_GPU("no offscreen canvas: " << why);
     return c.get();
+}
+
+// Direct draws need a callable layer, and a runtime with no layer can fall back to the live core.
+inline caliper_host::BlueprintRuntime::SceneLayer canvas_layer(caliper_host::BlueprintOffscreen* c) {
+    auto layer = c->scene_layer();
+    REQUIRE_MESSAGE(layer, "No scene layer for " << c->renderer_name());
+    return layer;
 }
 
 struct Image {
