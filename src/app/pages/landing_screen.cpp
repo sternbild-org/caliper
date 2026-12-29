@@ -509,16 +509,49 @@ double now_epoch() {
 // Frame
 // ============================================================================
 
-bool LandingScreen::item_rect(const std::string& name, float rect[4]) const {
-    return observations_.item_rect(name, rect);
+void LandingDemoModel::rebuild(const std::vector<Entry>& demos, const std::string& command) {
+    const std::vector<std::string> terms = split_filter_terms(command);
+    demo_rows_.clear();
+    demo_row_ids_.clear();
+    for (size_t i = 0; i < demos.size(); ++i) {
+        const BuiltInDemo& d = demos[i].demo;
+        if (!terms.empty()) {
+            const std::string fields = d.title + '\n' + d.id + '\n' + d.summary + '\n' +
+                                       join_demo_fields(d.part_names, " ");
+            if (!matches_filter_terms(terms, fields)) continue;
+        }
+        demo_rows_.push_back(i);
+        demo_row_ids_.push_back(d.id);
+    }
 }
 
-const LandingScreen::DemoEntry* LandingScreen::find_selected_demo(const Context& ctx) const {
+void LandingDemoModel::keep_selection() {
+    if (std::find(demo_row_ids_.begin(), demo_row_ids_.end(), selected_demo_) == demo_row_ids_.end())
+        selected_demo_ = demo_row_ids_.empty() ? std::string() : demo_row_ids_.front();
+}
+
+const LandingDemoModel::Entry* LandingDemoModel::find_selected(const std::vector<Entry>& demos) const {
     if (selected_demo_.empty()) return nullptr;
-    for (const DemoEntry& entry : ctx.demos) {
+    for (const Entry& entry : demos) {
         if (entry.demo.id == selected_demo_) return &entry;
     }
     return nullptr;
+}
+
+std::string LandingDemoModel::take_install() {
+    return std::exchange(pending_install_feature_, {});
+}
+
+std::string LandingDemoModel::take_update() {
+    return std::exchange(pending_demo_update_, {});
+}
+
+std::string LandingDemoModel::take_launch() {
+    return std::exchange(pending_demo_launch_, {});
+}
+
+bool LandingScreen::item_rect(const std::string& name, float rect[4]) const {
+    return observations_.item_rect(name, rect);
 }
 
 int LandingScreen::selected_index() const {
@@ -552,7 +585,12 @@ void LandingScreen::step_list(int step) {
             projects_.select(selected);
             break;
         }
-        case Section::demos: move(demo_row_ids_, selected_demo_); break;
+        case Section::demos: {
+            std::string selected = demos_.selected();
+            move(demos_.ids(), selected);
+            demos_.select(selected);
+            break;
+        }
         case Section::instruments: move(instrument_rows_, sel_instrument_); break;
         case Section::sessions: return;   // draw_sessions() moves its own rows
     }
@@ -580,8 +618,8 @@ void LandingScreen::activate(const Context& ctx) {
             break;
         }
         case Section::demos:
-            if (const DemoEntry* demo = find_selected_demo(ctx)) activate_demo(*demo, ctx);
-            else if (!demo_rows_.empty()) activate_demo(ctx.demos[demo_rows_.front()], ctx);
+            if (const DemoEntry* demo = demos_.find_selected(ctx.demos)) activate_demo(*demo, ctx);
+            else if (!demos_.rows().empty()) activate_demo(ctx.demos[demos_.rows().front()], ctx);
             break;
         case Section::instruments: launch(instrument_rows_, sel_instrument_); break;
         case Section::sessions: break;   // draw_sessions() attaches
@@ -589,7 +627,7 @@ void LandingScreen::activate(const Context& ctx) {
 }
 
 void LandingScreen::activate_demo(const DemoEntry& entry, const Context& ctx) {
-    selected_demo_ = entry.demo.id;
+    demos_.select(entry.demo.id);
     if (!entry.demo.launchable) {
         log("demo", entry.demo.title, entry.demo.launch_note);
         return;
@@ -600,7 +638,7 @@ void LandingScreen::activate_demo(const DemoEntry& entry, const Context& ctx) {
         return;
     }
     if (!entry.installing_feature.empty() || entry.checking) return;
-    if (ctx.launch_demo) pending_demo_launch_ = entry.demo.id;
+    if (ctx.launch_demo) demos_.request_launch(entry.demo.id);
 }
 
 // The folder dialog starts in the selected project's parent folder when it is
@@ -638,8 +676,7 @@ void LandingScreen::keep_selections(const Context& ctx) {
         navigation_.request_scroll();
     };
     keep(sel_instrument_, instrument_rows_);
-    if (std::find(demo_row_ids_.begin(), demo_row_ids_.end(), selected_demo_) == demo_row_ids_.end())
-        selected_demo_ = demo_row_ids_.empty() ? std::string() : demo_row_ids_.front();
+    demos_.keep_selection();
 
     projects_.keep_selection(ctx.open_project);
 }
@@ -692,7 +729,7 @@ void LandingScreen::draw(const Context& ctx) {
         instrument_rows_.clear();
         project_instruments_ = 0;
     }
-    rebuild_demo_rows(ctx);
+    demos_.rebuild(ctx.demos, editor_.text());
     projects_.rebuild(ctx.recent, ctx.recent_revision, ctx.open_project, editor_.text());
     keep_selections(ctx);
 
@@ -736,19 +773,13 @@ void LandingScreen::draw(const Context& ctx) {
     // Launch after every window of this frame has ended, so the instrument's
     // initialize() never runs inside a half-built landing frame. A restart
     // is a launch too (it ends in initialize()), so it waits the same way.
-    if (!pending_install_feature_.empty()) {
-        const std::string feat = std::move(pending_install_feature_);
-        pending_install_feature_.clear();
+    if (const std::string feat = demos_.take_install(); !feat.empty()) {
         if (ctx.install_feature) ctx.install_feature(feat);
     }
-    if (!pending_demo_update_.empty()) {
-        const std::string id = std::move(pending_demo_update_);
-        pending_demo_update_.clear();
+    if (const std::string id = demos_.take_update(); !id.empty()) {
         if (ctx.update_demo) ctx.update_demo(id);
     }
-    if (!pending_demo_launch_.empty()) {
-        const std::string demo_id = std::move(pending_demo_launch_);
-        pending_demo_launch_.clear();
+    if (const std::string demo_id = demos_.take_launch(); !demo_id.empty()) {
         if (ctx.launch_demo) ctx.launch_demo(demo_id);
     }
     if (pending_launch_ >= 0) {
@@ -1009,7 +1040,7 @@ void LandingScreen::draw_command_bar(int running_jobs) {
     // ↑ ↓: move the selection of the shown list one row, as the arrows do.
     if (updown_fits) {
         const bool any = section() == Section::projects      ? !projects_.shown().empty()
-                         : section() == Section::demos       ? !demo_row_ids_.empty()
+                         : section() == Section::demos       ? !demos_.ids().empty()
                          : section() == Section::instruments ? !instrument_rows_.empty()
                                                             : false;
         const char* none = "no rows to select";
@@ -1093,22 +1124,6 @@ void LandingScreen::rebuild_rows(const Context& ctx) {
     for (int i = 0; i < loader.count(); ++i) project_instruments_ += project_instrument(loader, i);
 }
 
-void LandingScreen::rebuild_demo_rows(const Context& ctx) {
-    const std::vector<std::string> terms = split_filter_terms(editor_.text());
-    demo_rows_.clear();
-    demo_row_ids_.clear();
-    for (size_t i = 0; i < ctx.demos.size(); ++i) {
-        const BuiltInDemo& d = ctx.demos[i].demo;
-        if (!terms.empty()) {
-            const std::string fields = d.title + '\n' + d.id + '\n' + d.summary + '\n' +
-                                       join_demo_fields(d.part_names, " ");
-            if (!matches_filter_terms(terms, fields)) continue;
-        }
-        demo_rows_.push_back(i);
-        demo_row_ids_.push_back(d.id);
-    }
-}
-
 // ============================================================================
 // Body
 // ============================================================================
@@ -1181,7 +1196,7 @@ void LandingScreen::draw_body(const Context& ctx) {
             break;
         case Section::demos:
             columns(y0, kListShare, [&] { draw_demos(ctx); }, [&] {
-                if (const DemoEntry* demo = find_selected_demo(ctx)) draw_demo_inspector(*demo, ctx);
+                if (const DemoEntry* demo = demos_.find_selected(ctx.demos)) draw_demo_inspector(*demo, ctx);
                 else {
                     section_heading("Inspector", "none selected");
                     faint_line("Select a demo.");
@@ -1600,16 +1615,16 @@ void LandingScreen::draw_demos(const Context& ctx) {
     ImGui::TableSetupColumn("Parts", ImGuiTableColumnFlags_WidthStretch, 1.0f);
     ImGui::TableSetupColumn("Status", ImGuiTableColumnFlags_WidthStretch, 1.25f);
     sternbild::table_header_row(/*top_rule=*/false);   // the heading's rule stands in for it
-    for (const size_t idx : demo_rows_) {
+    for (const size_t idx : demos_.rows()) {
         const DemoEntry& entry = ctx.demos[idx];
         const BuiltInDemo& d = entry.demo;
-        const bool selected = !selected_demo_.empty() && selected_demo_ == d.id;
+        const bool selected = !demos_.selected().empty() && demos_.selected() == d.id;
         ImGui::PushID(d.id.c_str());
         ImGui::TableNextRow(ImGuiTableRowFlags_None, metric::row);
         ImGui::TableNextColumn();
         const float cell_x = ImGui::GetCursorPosX();
         bool double_clicked = false;
-        if (caliper_ui::pressed("demo:" + d.id, teal_row("##demo", selected, &double_clicked))) selected_demo_ = d.id;
+        if (caliper_ui::pressed("demo:" + d.id, teal_row("##demo", selected, &double_clicked))) demos_.select(d.id);
         {
             const ImVec2 mn = ImGui::GetItemRectMin();
             const ImVec2 mx = ImGui::GetItemRectMax();
@@ -1636,7 +1651,7 @@ void LandingScreen::draw_demos(const Context& ctx) {
         cell_text(status.c_str(), ui, font_size::ui, selected && colour == col::live_mark ? col::parchment : colour);
         ImGui::PopID();
     }
-    if (demo_rows_.empty())
+    if (demos_.rows().empty())
         empty_row(ctx.demos.empty() ? "No demos." : ("No demos match \"" + editor_.text() + "\".").c_str());
     sternbild::end_table();
 }
@@ -2322,8 +2337,8 @@ void LandingScreen::draw_demo_action(const DemoEntry& entry, const Context& ctx,
     ImGui::EndDisabled();
     if (pressed) {
         navigation_.clear_enter();
-        if (has_missing) pending_install_feature_ = entry.missing_features.front();
-        else if (demo.update_required) pending_demo_update_ = demo.id;
+        if (has_missing) demos_.request_install(entry.missing_features.front());
+        else if (demo.update_required) demos_.request_update(demo.id);
         else activate_demo(entry, ctx);
     }
     if (!note.empty())

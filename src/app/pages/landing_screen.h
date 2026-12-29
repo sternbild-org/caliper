@@ -65,6 +65,45 @@ struct BlueprintInstrumentFacts {
     std::string error;
 };
 
+// The frame thread matches demos and holds requests until the end of the frame.
+class LandingDemoModel {
+public:
+    // A built-in demo shown in Demos, with its non-blocking Python feature
+    // readiness state.
+    struct Entry {
+        caliper_host::BuiltInDemo demo;
+        bool checking = false;                      // background feature probe in flight
+        std::vector<std::string> missing_features;  // missing Python features (e.g. "examples")
+        std::string installing_feature;             // non-empty while installing a feature
+        bool can_install = false;                   // in-app install is available for missing_features
+        std::string install_note;                   // optional diagnostic from the last install
+    };
+
+    const std::vector<size_t>& rows() const { return demo_rows_; }
+    const std::vector<std::string>& ids() const { return demo_row_ids_; }
+    const std::string& selected() const { return selected_demo_; }
+    void select(const std::string& id) { selected_demo_ = id; }
+    void rebuild(const std::vector<Entry>& demos, const std::string& command);
+    void keep_selection();
+    // The result borrows a row from demos until the caller changes the list.
+    const Entry* find_selected(const std::vector<Entry>& demos) const;
+
+    void request_install(const std::string& feature) { pending_install_feature_ = feature; }
+    void request_update(const std::string& id) { pending_demo_update_ = id; }
+    void request_launch(const std::string& id) { pending_demo_launch_ = id; }
+    std::string take_install();
+    std::string take_update();
+    std::string take_launch();
+
+private:
+    std::vector<size_t> demo_rows_;  // visible indices into the demo list, filtered
+    std::vector<std::string> demo_row_ids_;  // visible built-in demo ids, in order
+    std::string selected_demo_;      // built-in demo id of the selected demo row
+    std::string pending_demo_update_;
+    std::string pending_demo_launch_;      // ready built-in demo id to launch after frame
+    std::string pending_install_feature_;  // missing Python feature id to install after frame
+};
+
 class LandingScreen {
 public:
     using Section = LandingNavigation::Section;
@@ -96,16 +135,7 @@ public:
         std::optional<Sample> loss;
     };
 
-    // A built-in demo shown in Demos, with its non-blocking Python feature
-    // readiness state.
-    struct DemoEntry {
-        caliper_host::BuiltInDemo demo;
-        bool checking = false;                      // background feature probe in flight
-        std::vector<std::string> missing_features;  // missing Python features (e.g. "examples")
-        std::string installing_feature;             // non-empty while installing a feature
-        bool can_install = false;                   // in-app install is available for missing_features
-        std::string install_note;                   // optional diagnostic from the last install
-    };
+    using DemoEntry = LandingDemoModel::Entry;
 
     struct SavedRow {
         std::string id;
@@ -243,9 +273,9 @@ public:
         navigation_.request_scroll();
     }
     // Selected built-in demo id, or "".
-    const std::string& selected_demo() const { return selected_demo_; }
+    const std::string& selected_demo() const { return demos_.selected(); }
     void select_demo(const std::string& id) {
-        selected_demo_ = id;
+        demos_.select(id);
         navigation_.request_scroll();
     }
     // The selected recent project's folder, or "".
@@ -261,7 +291,7 @@ public:
     // (OPEN, NOT FOUND) joined by commas (the driver's `landing recent` step).
     const std::string& recent_rows() const { return projects_.text(); }
     // The built-in demos Demos listed in the last frame, by demo id.
-    const std::vector<std::string>& demo_rows() const { return demo_row_ids_; }
+    const std::vector<std::string>& demo_rows() const { return demos_.ids(); }
     std::string row_status_text(const std::string& id) const {
         return observations_.row_status_text(id);
     }
@@ -325,9 +355,7 @@ private:
     void draw_event_log(float room);
     // Filters the loader by the command text and sorts by the table's sort spec.
     void rebuild_rows(const Context& ctx);
-    void rebuild_demo_rows(const Context& ctx);
     void keep_selections(const Context& ctx);
-    const DemoEntry* find_selected_demo(const Context& ctx) const;
     void step_list(int step);
     void activate(const Context& ctx);
     void activate_demo(const DemoEntry& entry, const Context& ctx);
@@ -335,9 +363,9 @@ private:
 
     LandingNavigation navigation_;
     LandingRecentModel projects_;
+    LandingDemoModel demos_;
     int sel_instrument_ = -1;        // loader index of the selected instrument (Instruments)
     int pending_select_ = -2;        // select(): resolved on the next draw; -2 for none
-    std::string selected_demo_;      // built-in demo id of the selected demo row
     std::function<void()> agent_settings_;   // Context::agent_settings, for the command bar
     bool has_live_ = false;          // Context::live was set this frame ...
     LiveSession live_;               // ... and is this, for the command bar
@@ -347,16 +375,11 @@ private:
 
     std::vector<int> rows_;          // visible loader indices, filtered + sorted
     std::vector<int> instrument_rows_;  // of which the installed instruments, in Instruments
-    std::vector<size_t> demo_rows_;  // visible indices into Context::demos, filtered
-    std::vector<std::string> demo_row_ids_;  // visible built-in demo ids, in order
     int project_instruments_ = 0;    // the open project's own instruments, which Instruments leaves out
     int sort_column_ = 3;            // Instruments sort column (TAG) ...
     bool sort_descending_ = false;   // ... and direction, from the table spec
     int pending_launch_ = -1;        // activation, run after the frame is drawn
     int pending_restart_ = -1;       // Restart, run after the frame like a launch
-    std::string pending_demo_update_;
-    std::string pending_demo_launch_;      // ready built-in demo id to launch after frame
-    std::string pending_install_feature_;  // missing Python feature id to install after frame
     LandingObservations observations_;
     // Sessions: the selection is the session token, so a relist keeps it.
     std::string session_selected_;
