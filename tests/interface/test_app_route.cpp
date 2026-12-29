@@ -13,7 +13,7 @@
 // starts two apps with a managed run each, and it needs no GPU device.
 #include <doctest/doctest.h>
 
-#include "mcp_child.h"
+#include "../support/mcp_child.h"
 #include "parquet_writer.h"
 #include "../support/api_start.h"
 #include "../support/app_renderer.h"
