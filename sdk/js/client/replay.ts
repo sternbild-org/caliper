@@ -5,7 +5,7 @@
 
 import { decode, decodeFrame, encode, HEADER_BYTES, MAGIC } from '../protocol/codec.js';
 import {
-  KIND_IDS, PROTOCOL_MINOR_3_2, type DataView as DataViewSpec, type Message, type SeriesMsg,
+  KIND_IDS, LIMITS, PROTOCOL_MINOR_3_2, type DataView as DataViewSpec, type Message, type SeriesMsg,
   type SessionIdentity, type SnapshotMsg, type ViewEntry, type ViewerEvent,
 } from '../protocol/messages.js';
 import { emit, type ConnectionState, type StreamClient, type StreamListener } from './stream.js';
@@ -25,8 +25,10 @@ export interface RecordedSnapshot {
 }
 
 export interface RecordedSeries {
+  /** Absolute index of each sample, in increasing order. An index without a sample is a gap. */
+  indices: Float64Array;
   values: Float32Array;
-  /** Training step associated with each sample index. */
+  /** Training step of each sample. */
   steps: Float64Array;
   stamp_ns: number;
 }
@@ -86,7 +88,12 @@ export function parseRecording(input: Uint8Array | ArrayBuffer, fallbackScript =
   let session: SessionIdentity | null = null;
   let views: ViewEntry[] = [];
   const snapshots = new Map<string, RecordedSnapshot[]>();
-  const seriesChunks = new Map<string, { start: number; values: Float32Array; steps: Float64Array; stamp_ns: number }[]>();
+  // The samples of each series by absolute index. A later message replaces the sample at an index, as in a viewer.
+  const seriesSamples = new Map<string, { samples: Map<number, { value: number; step: number }>; stamp_ns: number }>();
+
+  // The timeline is every recorded step of any view. At a step where a view has no data,
+  // the view holds its latest value at or before that step.
+  const stepSet = new Set<number>();
 
   let pos = 0;
   let frameIndex = 0;
@@ -124,43 +131,32 @@ export function parseRecording(input: Uint8Array | ArrayBuffer, fallbackScript =
         snapshots.set(msg.view, list);
       }
       list.push({ step, msg });
+      stepSet.add(step);
     } else if (msg.type === 'series') {
-      const n = msg.values.length;
-      const sampleSteps = new Float64Array(n);
-      if (msg.stamps && msg.stamps_t && msg.stamps_t > 0) {
-        for (let i = 0; i < n; i++) sampleSteps[i] = Number(msg.stamps[i * msg.stamps_t]);
-      } else if (msg.stamp && msg.stamp.length > 0) {
-        const s = Number(msg.stamp[0]);
-        sampleSteps.fill(s);
-      } else {
-        for (let i = 0; i < n; i++) sampleSteps[i] = msg.start + i;
+      let recorded = seriesSamples.get(msg.view);
+      if (!recorded) {
+        recorded = { samples: new Map(), stamp_ns: 0 };
+        seriesSamples.set(msg.view, recorded);
       }
-      let list = seriesChunks.get(msg.view);
-      if (!list) {
-        list = [];
-        seriesChunks.set(msg.view, list);
+      recorded.stamp_ns = Math.max(recorded.stamp_ns, msg.stamp_ns);
+      for (const [i, value] of msg.values.entries()) {
+        const index = msg.indices ? Number(msg.indices[i]) : msg.start + i;
+        const step = msg.stamps ? Number(msg.stamps[i * msg.stamps_t!]) : msg.stamp ? Number(msg.stamp[0]) : index;
+        recorded.samples.set(index, { value, step });
+        stepSet.add(step);
       }
-      list.push({ start: msg.start, values: msg.values, steps: sampleSteps, stamp_ns: msg.stamp_ns });
     }
   }
 
-  // Reconstruct contiguous series arrays from recorded deltas or full frames.
   const series = new Map<string, RecordedSeries>();
-  for (const [view, chunks] of seriesChunks) {
-    let total = 0;
-    let stampNs = 0;
-    for (const c of chunks) {
-      total = Math.max(total, c.start + c.values.length);
-      stampNs = Math.max(stampNs, c.stamp_ns);
-    }
-    const values = new Float32Array(total).fill(NaN);
-    const sampleSteps = new Float64Array(total);
-    for (let i = 0; i < total; i++) sampleSteps[i] = i;
-    for (const c of chunks) {
-      values.set(c.values, c.start);
-      sampleSteps.set(c.steps, c.start);
-    }
-    series.set(view, { values, steps: sampleSteps, stamp_ns: stampNs });
+  for (const [view, { samples, stamp_ns }] of seriesSamples) {
+    const sorted = [...samples].sort(([a], [b]) => a - b);
+    series.set(view, {
+      indices: Float64Array.from(sorted, ([index]) => index),
+      values: Float32Array.from(sorted, ([, s]) => s.value),
+      steps: Float64Array.from(sorted, ([, s]) => s.step),
+      stamp_ns,
+    });
   }
 
   // Synthesize missing view entries if a recording omitted VIEWS (defensive).
@@ -195,17 +191,6 @@ export function parseRecording(input: Uint8Array | ArrayBuffer, fallbackScript =
     for (const s of list) s.msg = { ...s.msg, stats: [s.msg.stats[0], s.msg.stats[1], ...box, ...s.msg.stats.slice(8)] };
   }
 
-  // The timeline is every recorded step of any view. At a step where a view has no data,
-  // the view holds its latest value at or before that step.
-  const stepSet = new Set<number>();
-  for (const list of snapshots.values()) {
-    for (const s of list) stepSet.add(s.step);
-  }
-  for (const chunks of seriesChunks.values()) {
-    for (const c of chunks) {
-      for (const step of c.steps) stepSet.add(step);
-    }
-  }
   const steps = [...stepSet].sort((a, b) => a - b);
 
   const id: SessionIdentity = session ?? {
@@ -240,6 +225,19 @@ function seriesCountAt(steps: Float64Array, target: number): number {
     if (steps[i] <= target) count = i + 1;
   }
   return Math.max(1, count);
+}
+
+/**
+ * What a series view shows at a step: each sample at its absolute index, and NaN in a gap. One message carries at
+ * most LIMITS.seriesMaxValues values, more than a viewer holds, thus a longer series sends its newest values.
+ */
+function seriesAt(s: RecordedSeries, step: number): Pick<SeriesMsg, 'start' | 'total' | 'stamp_ns' | 'values'> {
+  const count = seriesCountAt(s.steps, step);
+  const total = s.indices[count - 1] + 1;
+  const start = Math.max(0, total - LIMITS.seriesMaxValues);
+  const values = new Float32Array(total - start).fill(NaN);
+  for (let i = count - 1; i >= 0 && s.indices[i] >= start; i--) values[s.indices[i] - start] = s.values[i];
+  return { start, total, stamp_ns: s.stamp_ns, values };
 }
 
 export class ReplaySource implements StreamClient {
@@ -548,18 +546,7 @@ export class ReplaySource implements StreamClient {
     }
     const ser = this.recording.series.get(view);
     if (ser && ser.values.length) {
-      const count = seriesCountAt(ser.steps, step);
-      const out: SeriesMsg = {
-        type: 'series',
-        sub,
-        view,
-        start: 0,
-        total: count,
-        stamp_ns: ser.stamp_ns,
-        values: ser.values.subarray(0, count),
-        cursor: this.seekGen,
-      };
-      this.sendPeerFrame(peer, out);
+      this.sendPeerFrame(peer, { type: 'series', sub, view, ...seriesAt(ser, step), cursor: this.seekGen });
     }
   }
 
@@ -681,17 +668,7 @@ export class ReplaySource implements StreamClient {
     }
     const ser = this.recording.series.get(s.view);
     if (ser && ser.values.length) {
-      const count = seriesCountAt(ser.steps, step);
-      emit(this.listeners, 'onSeries', {
-        type: 'series',
-        sub,
-        view: s.view,
-        start: 0,
-        total: count,
-        stamp_ns: ser.stamp_ns,
-        values: ser.values.subarray(0, count),
-        cursor: this.seekGen,
-      });
+      emit(this.listeners, 'onSeries', { type: 'series', sub, view: s.view, ...seriesAt(ser, step), cursor: this.seekGen });
     }
   }
 

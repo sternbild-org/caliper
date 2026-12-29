@@ -5,7 +5,7 @@ import test from 'node:test';
 import { isStreamUrl, parseRecording, ReplaySource } from '../client/replay.js';
 import { decode, encode } from '../protocol/codec.js';
 import {
-  KIND_IDS, PROTOCOL_MINOR_3_2, SNAP_AUTO_VMAX, SNAP_AUTO_VMIN,
+  KIND_IDS, LIMITS, PROTOCOL_MINOR_3_2, SNAP_AUTO_VMAX, SNAP_AUTO_VMIN,
   type Message, type SeriesMsg, type SnapshotMsg, type ViewEntry,
 } from '../protocol/messages.js';
 
@@ -340,4 +340,50 @@ test('replay sends no future snapshot on open or after a backward seek', async (
   src.close();
   const expected = [[5, 5n], [7, 5n], [10, 10n], [5, 5n]];
   assert.deepEqual({ client, frames }, { client: expected, frames: expected });
+});
+
+/** A replay of one series, and the series messages that its listener and its frame peer get at each step. */
+async function seriesAtSteps(messages: Omit<SeriesMsg, 'type' | 'sub' | 'view' | 'stamp_ns'>[]) {
+  const bytes = concatFrames([
+    { type: 'views', views: [{ id: 1, name: 'loss', kind: KIND_IDS.series, sources: [] }] },
+    ...messages.map((m): Message => ({ type: 'series', sub: 1, view: 'loss', stamp_ns: 1, ...m })),
+  ]);
+  const src = new ReplaySource('loss.calrec', { bytes, initialStep: 'first' });
+  const client: SeriesMsg[] = [];
+  const frames: SeriesMsg[] = [];
+  src.listen({ onSeries: (m) => client.push(m) });
+  src.subscribe('loss');
+  src.connect();
+  await src.ready;
+  const peer = src.attachFramePeer((frame) => {
+    const m = decode(frame);
+    if (m.type === 'series') frames.push(m);
+  });
+  peer.receive(encode({ type: 'hello', role: 'viewer', capabilities: [] }, PROTOCOL_MINOR_3_2));
+  peer.receive(encode({ type: 'subscribe', sub: 1, view: 'loss', request_id: 1 }, PROTOCOL_MINOR_3_2));
+  for (let i = 1; i < src.steps.length; i++) src.seekIndex(i);
+  peer.detach();
+  src.close();
+  const shown = (ms: SeriesMsg[]) => ms.map((m) => ({ start: m.start, total: m.total, values: [...m.values] }));
+  return { steps: [...src.steps], client: shown(client), frames: shown(frames) };
+}
+
+test('a decimated series keeps each value at its absolute index and its gaps empty', async () => {
+  const decimated = {
+    start: 0, total: 6, values: new Float32Array([3, 2, 1]), indices: new BigInt64Array([0n, 2n, 5n]), decimated: 2,
+  };
+  const shown = [[3], [3, NaN, 2], [3, NaN, 2, NaN, NaN, 1]].map((values) => ({ start: 0, total: values.length, values }));
+  assert.deepEqual(await seriesAtSteps([decimated]), { steps: [0, 2, 5], client: shown, frames: shown });
+  const stamps = new BigInt64Array([10n, 1n, 40n, 2n, 90n, 3n]);
+  assert.deepEqual(await seriesAtSteps([{ ...decimated, stamps, stamps_t: 2 }]), { steps: [10, 40, 90], client: shown, frames: shown });
+});
+
+test('a replay sends the newest values of a series that is longer than one message', async () => {
+  // Each viewer holds fewer values than one message carries.
+  const total = LIMITS.seriesMaxValues + 10;
+  const { frames } = await seriesAtSteps([
+    { start: 0, total, values: new Float32Array([2, 1]), indices: new BigInt64Array([0n, BigInt(total - 1)]), decimated: 2 },
+  ]);
+  const { start, total: end, values } = frames.at(-1)!;
+  assert.deepEqual([start, end, values.length, values.at(-1)], [10, total, LIMITS.seriesMaxValues, 1]);
 });
