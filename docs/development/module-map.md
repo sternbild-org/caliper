@@ -351,7 +351,9 @@ It uses the loopback client in `src/agent/mcp/` to send each command and read it
 
 ### UI Piece Runtime
 
-The headers in `src/runtime/interface_engine/` separate frame data from the draw interface. `ui_frame.h` defines inputs, writes and results. `ui_backend.h` defines the draw options and the calls that each host implements. `ui_piece_check` checks a piece and compiles its bytecode. `ui_vm` runs the piece. The folder `host_modules/` holds the Luau text of each host module, and `ui_defs.d.luau` and `ui_audio_defs.d.luau` hold the type declarations of the functions that a piece can call. The native and WebAssembly builds embed these files with `src/runtime/interface_engine/luau_text.cmake`.
+The headers in `src/runtime/interface_engine/` separate frame data from the draw interface. `ui_frame.h` defines inputs, writes and results. `ui_backend.h` defines the draw options and the calls that each host implements. `ui_piece_check` checks a piece and compiles its bytecode. `ui_vm` runs the piece.
+
+The folder `host_modules/` holds the Luau text of each host module, and `ui_defs.d.luau` and `ui_audio_defs.d.luau` hold the type declarations of the functions that a piece can call. The native and WebAssembly builds embed these files with `src/runtime/interface_engine/luau_text.cmake`.
 
 `ui_colormap` supplies the colormaps and series colors. `ui_backend.cpp` uses these tables for the default theme.
 
@@ -563,13 +565,19 @@ The base modules of Caliper Py supply the contracts that the optional `caliper.i
 `_interpret_protocol.py` defines `Refused` for both services.
 `_inference_checkpoint.py` checks the metadata that managed runs and hosted inference exchange.
 It uses the interpretation limits, the parameter name limit and the intervention vector limit because a checkpoint restores these values.
+
 `_machine_budget.py` defines `CleanStop` for resource limits and signals. The controls propagate this exception even without an interpretation service.
 `_autorelease_mac.py` controls the lifetime of temporary objects for interventions and attribution on MPS.
+
 `_device.py` finds the device kind of a tensor and the capabilities of its device. The native modules supply the capabilities through `sdk/python/src/binding_device.h`. It also finds the run-time compiler of GPU programs that PyTorch installs.
 
-Caliper Py lives in `sdk/python/caliper/`. On Linux and macOS, `sdk/python/CMakeLists.txt` builds `_live.cpp` for shared memory and `_netio.cpp` for network streams. The CUDA and Metal modules share `_producer_binding.inc` for GPU programs. On macOS, `_native.mm` supplies embedded views. The views and the producer share the versioned tensor layout in `dlpack_import.h`. The view consumes the capsule, and the producer retains it. The Metal adapter retains buffers for both modules. For a separate build of `_netio.cpp`, use `tools/package/build_netio.py`.
+Caliper Py lives in `sdk/python/caliper/`. On Linux and macOS, `sdk/python/CMakeLists.txt` builds `_live.cpp` for shared memory and `_netio.cpp` for network streams. The CUDA and Metal modules share `_producer_binding.inc` for GPU programs. On macOS, `_native.mm` supplies embedded views.
 
-In `sdk/python/src/`, `shared_buffer` exports the slot memory. `snapshot_slots` tracks which slots the core can still read. `snapshot_apply` resolves the range of each panel and submits the data. `render_owner_mac.mm` runs frame tasks and updates the optional `heartbeat_panel`. `embedded_window_mac.mm` handles attachment and events. It uses `glfw_input` for keys and `window_probes_mac.mm` for response times and visibility. `log_ring` retains the latest messages from the core.
+The views and the producer share the versioned tensor layout in `dlpack_import.h`. The view consumes the capsule, and the producer retains it. The Metal adapter retains buffers for both modules. For a separate build of `_netio.cpp`, use `tools/package/build_netio.py`.
+
+In `sdk/python/src/`, `shared_buffer` exports the slot memory. `snapshot_slots` tracks which slots the core can still read. `snapshot_apply` resolves the range of each panel and submits the data.
+
+`render_owner_mac.mm` runs frame tasks and updates the optional `heartbeat_panel`. `embedded_window_mac.mm` handles attachment and events. It uses `glfw_input` for keys and `window_probes_mac.mm` for response times and visibility. `log_ring` retains the latest messages from the core.
 
 `_dataview_request.py` resolves a request against an offer and calculates the payload layout. `_dataview.py` applies the result to tensors and maintains the registry of views.
 
@@ -579,7 +587,9 @@ Python modules in `sdk/python/caliper/` split protocol and runtime logic into fo
 
 `_scene.py` exposes the scene calls and publishes records. `_scene_records.py` defines the records, and `_scene_state.py` holds the scene mapping and the retained state of each scene. `_scene_checks.py` checks call arguments, and `_scene_compose.py` composes transforms. `_scene_limits.py` calculates batch sizes and checks resource limits before `_scene_snapshot.py` builds a batch and queues copies to host memory. `_scene_routes.py` selects network routes and keeps the route cache and warning flag.
 
-The mechanistic interpretability package in `sdk/python/caliper/interp/` has a public interface in `__init__.py`. `_features.py` provides dictionary access and the hooks for feature edits. `_backend.py` wraps TransformerLens, `circuit-tracer`, and `sae-lens`, while `_graph.py` builds attribution graphs and publishes device tensors. `_index_build.py` defines the disk format and builds the index. `_index.py` serves disk and live feature example indexes, `_sweep.py` runs batched `hook_resid_pre` patch recovery, and `_validate.py` verifies direct effects through ablations. `_output.py` computes baseline versus steered probabilities and greedy continuations, while `_prompt.py` enforces bounded tokenization. `_publish.py` manages named device tensors and watch leases, while `_labels.py` and `_feature_labels.py` pack UTF-8 piece labels.
+The mechanistic interpretability package in `sdk/python/caliper/interp/` has a public interface in `__init__.py`. `_features.py` provides dictionary access and the hooks for feature edits. `_backend.py` wraps TransformerLens, `circuit-tracer`, and `sae-lens`, while `_graph.py` builds attribution graphs and publishes device tensors.
+
+`_index_build.py` defines the disk format and builds the index. `_index.py` serves disk and live feature example indexes, `_sweep.py` runs batched `hook_resid_pre` patch recovery, and `_validate.py` verifies direct effects through ablations. `_output.py` computes baseline versus steered probabilities and greedy continuations, while `_prompt.py` enforces bounded tokenization. `_publish.py` manages named device tensors and watch leases, while `_labels.py` and `_feature_labels.py` pack UTF-8 piece labels.
 
 `_memory.py` checks memory use. For hosted models other than `tiny-lm`, `_hosted_resources.py` checks the budget before it calls `load_backend()`. [Memory Checks](model-family-addition.md#memory-checks) describes the checks at each load stage.
 
