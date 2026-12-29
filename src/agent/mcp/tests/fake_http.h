@@ -29,7 +29,8 @@ struct FakeRequest {
 
 class FakeConnection {
 public:
-    explicit FakeConnection(int fd, const std::atomic<bool>* stopping) : fd_(fd), stopping_(stopping) {}
+    explicit FakeConnection(int fd, const std::atomic<bool>* stopping, int stop_fd = -1)
+        : fd_(fd), stopping_(stopping), stop_fd_(stop_fd) {}
     // Writes all of `bytes`; false when the peer has gone.
     bool write(const std::string& bytes);
     // A stream can send its next chunk when its interval ends. A silent peer waits for EOF.
@@ -38,6 +39,7 @@ public:
 private:
     int fd_;
     const std::atomic<bool>* stopping_;
+    int stop_fd_;
 };
 
 // A whole response with a Content-Length and Connection: close.
@@ -69,6 +71,7 @@ private:
 
     Handler handler_;
     int listen_fd_ = -1;
+    int stop_pipe_[2] = {-1, -1};   // Closing the writer wakes every socket poll.
     int port_ = 0;
     std::atomic<bool> stopping_{false};
     std::thread acceptor_;
