@@ -1,5 +1,6 @@
 #include "commands/cli_support.h"
 #include "protocol/net/hub.h"
+#include "protocol/net/ws_client.h"
 #include "stdin_link.h"
 #include <arpa/inet.h>
 #include <csignal>

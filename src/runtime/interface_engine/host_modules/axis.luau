@@ -1,4 +1,5 @@
 --!strict
+-- Draws numeric axes and formats their ticks for canvas views.
 local DEFAULTS: AxisDefaults = table.freeze({
     max_ticks = 5,
     min_ticks = 2,

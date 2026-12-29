@@ -1,3 +1,4 @@
+// Cancels an instrument query or its wait for the store lock.
 #pragma once
 
 #include <caliper/arrow_c.h>

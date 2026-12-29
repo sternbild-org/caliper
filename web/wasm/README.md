@@ -30,7 +30,7 @@ The module compiles the native app's view code unchanged, so the views in the br
 
 | Native files | In the module |
 |---|---|
-| `src/runtime/live/live_panel_store.cpp`, `live_panel_grid.cpp`, `live_snapshot_check.cpp`, `live_views_draw.cpp`, `live_point_pick.cpp`, `live_points_box.cpp`, `live_panel_gesture.cpp`, `live_panel_events.cpp`, `live_point_selection.cpp` | Compiled unchanged. The host adapter supplies CPU views |
+| `src/runtime/live/live_panel_store.cpp`, `live_panel_grid.cpp`, `live_panel_chrome.cpp`, `live_images.cpp`, `live_snapshot_check.cpp`, `live_views_draw.cpp`, `live_point_pick.cpp`, `live_points_box.cpp`, `live_panel_gesture.cpp`, `live_panel_events.cpp`, `live_point_selection.cpp` | Compiled unchanged. The host adapter supplies CPU views |
 | `src/runtime/live/live_scene.cpp`, `live_views_scene.cpp`, `src/runtime/scene/*.cpp` | Compiled unchanged: the scene view and the scene core it draws through |
 | `src/runtime/live/ui_scene_host.cpp` and the other files in `CALIPER_UI_SCENE_SOURCES` | The browser and the native app use the same scene host and viewport components. |
 | `src/runtime/draw/scene_pieces.cpp` | Compiled unchanged: the converter of each scene batch into a program of a library piece, with which the scene view draws its shapes, as in the app |
