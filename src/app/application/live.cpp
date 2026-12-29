@@ -101,7 +101,7 @@ void CaliperApp::detach_live() {
     }
 }
 
-// ---- Live page (F4 Attach to process) ---------------------------------
+// ---- Live page --------------------------------------------------------
 
 // An attach while a session is attached: the attached one again shows
 // its live page; another replaces it, the attached one detached first

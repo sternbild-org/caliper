@@ -23,8 +23,9 @@
  *   caliper_producer_remove() / caliper_producer_release() / caliper_producer_destroy()
  *
  * Rules:
- *   - Threads: one runtime is used from one thread, the training thread
- *     (decision 17 of src/compute/gfx/gfx.h). The runtime adds no thread.
+ *   - Threads: one runtime is used from one thread at a time, the training thread
+ *     (decision 16 of src/compute/gfx/gfx.h), which can change between two calls.
+ *     The runtime adds no thread.
  *   - Read-only: an import never gets a write binding. The runtime refuses a
  *     program whose input binding is not var<storage, read> before any backend
  *     sees it, and the layer's read_only flag of the import refuses it again.
@@ -277,8 +278,8 @@ caliper_producer_status caliper_producer_read_status(caliper_producer* runtime, 
 void caliper_producer_remove(caliper_producer* runtime, uint32_t program);
 
 /* Stops every program, releases every import and frees the runtime. NULL is a
- * no-op. Call after the last use of the runtime on its owning thread. The backend
- * keeps resources for pending GPU work in a reaper until that work ends. */
+ * no-op. Call after the last use of the runtime. The backend keeps resources
+ * for pending GPU work in a reaper until that work ends. */
 void caliper_producer_destroy(caliper_producer* runtime);
 
 /* The number of destroyed runtimes whose last pass still runs on the GPU. The

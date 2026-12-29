@@ -45,6 +45,8 @@ enum class CommandOrigin { ui, builder, agent, mcp, api, viewer };
 
 const char* command_origin_name(CommandOrigin origin);
 std::optional<CommandOrigin> command_origin_from_name(std::string_view name);
+// The names of all origins as a refusal lists them: "ui, builder, agent, mcp, api or viewer".
+std::string command_origin_names();
 
 // What a command does, by which an agent's mode decides it (permissions.h):
 // `read` reads, or proposes without changing the workspace (a stacked
