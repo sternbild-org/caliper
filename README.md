@@ -53,7 +53,9 @@ Caliper Py runs inside the training script, and Caliper App runs in its own proc
   </picture>
 </p>
 
-On Apple Silicon, the script passes the PyTorch matrix directly to `caliper.show`. Caliper Py exposes a shared-memory slot to PyTorch with `torch.from_dlpack`. PyTorch copies the matrix into that slot on the GPU. Caliper App draws the view from the slot without a CPU copy. Most views use three slots, and a series uses one. Caliper App copies series values and histogram bins to CPU memory for plots. See [Live Sessions](docs/python/live-streaming.md) and [Zero-Copy Tensors](docs/python/zero-copy-tensors.md).
+On Apple Silicon, the script passes the PyTorch matrix directly to `caliper.show`. Caliper Py exposes a shared-memory slot to PyTorch with `torch.from_dlpack`. PyTorch copies the matrix into that slot on the GPU. Caliper App draws the view from the slot without a CPU copy.
+
+Most views use three slots, and a series uses one. Caliper App copies series values and histogram bins to CPU memory for plots. See [Live Sessions](docs/python/live-streaming.md) and [Zero-Copy Tensors](docs/python/zero-copy-tensors.md).
 
 For the network route, start `caliper serve --assets` with the path to the installed `caliper/_web` directory. Open the viewer URL that the hub prints. Call `caliper.connect()` in the training script before you publish views. Caliper Py reduces the matrix on the GPU when the data view requires it. A full `float32` matrix within the view budget can pass through unchanged. Caliper Py copies the snapshot to host memory.
 
@@ -174,7 +176,9 @@ Decision Boundary shows how the model prediction changes when you blend two digi
 
 #### Digit Occlusion
 
-Digit Occlusion scans a gray cover across a test digit to show which regions affect the prediction. The cover uses the MNIST training mean (`0.1307`). Select the 3-, 5-, or 6-pixel preset, or set the width and height from 1 to 27 pixels. Drag the cover to move it, or drag its corner to change its size. Pause the run or wait for it to finish to see a complete map at one model step. **True-Class P** shows the probability of the true class at each position. **Top Class** uses a separate color for each predicted class.
+Digit Occlusion scans a gray cover across a test digit to show which regions affect the prediction. The cover uses the MNIST training mean (`0.1307`). Select the 3-, 5-, or 6-pixel preset, or set the width and height from 1 to 27 pixels. Drag the cover to move it, or drag its corner to change its size.
+
+Pause the run or wait for it to finish to see a complete map at one model step. **True-Class P** shows the probability of the true class at each position. **Top Class** uses a separate color for each predicted class.
 
 <p align="center">
   <img src="docs/assets/readme/digit-occlusion.webp" width="100%" alt="Digit Occlusion at step 400. A 12 by 6 pixel cover lies over a 3. The Top Class map shows predictions of 3 and 5.">
@@ -289,4 +293,6 @@ Caliper uses the open-source libraries in this table. Each library in `third_par
 | [Source Code Pro](https://github.com/adobe-fonts/source-code-pro) | SIL OFL 1.1 | 2010, 2012 Adobe Systems Incorporated | You may use, embed, and redistribute the font freely. You must not sell the font on its own. |
 | [elkjs](https://github.com/kieler/elkjs) | EPL 2.0 (dual license under EPL 2.0 or GPL 3.0 or later). Caliper uses elkjs under EPL 2.0. | 2017-2021 Kiel University and others | Use, modify, and distribute provided the license text is included and changes to the files are published under the same license. |
 
-The shader generator (`naga-driver`) and the runtime WGSL compiler (`caliper-wgsl`) both use Naga 31.0.1. Cargo fetches the Naga license files from crates.io. The shader generator produces the MSL and SPIR-V files that ship with the source. The `release` preset builds the runtime compiler with Cargo. To build without Rust, set `-DCALIPER_WGSL_FROM_SOURCE=OFF`. To include the runtime compiler, set `CALIPER_WGSL_LIBRARY` to the full path of a prebuilt static library. See [CMake Presets and Options](docs/development/setup-and-build.md#cmake-presets-and-options).
+The shader generator (`naga-driver`) and the runtime WGSL compiler (`caliper-wgsl`) both use Naga 31.0.1. Cargo fetches the Naga license files from crates.io. The shader generator produces the MSL and SPIR-V files that ship with the source. The `release` preset builds the runtime compiler with Cargo.
+
+To build without Rust, set `-DCALIPER_WGSL_FROM_SOURCE=OFF`. To include the runtime compiler, set `CALIPER_WGSL_LIBRARY` to the full path of a prebuilt static library. See [CMake Presets and Options](docs/development/setup-and-build.md#cmake-presets-and-options).
