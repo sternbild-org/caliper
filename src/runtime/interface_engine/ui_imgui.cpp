@@ -540,6 +540,27 @@ ImU32 look_color(ImU32 v, ImU32 fallback) {
     return v != 0 ? v : fallback;
 }
 
+// Controls already supply their own frame, including the transparent fill when disabled.
+class PieceButtonStyle {
+public:
+    PieceButtonStyle(const UiLookColors& look, bool control_chrome) : active_(!control_chrome) {
+        if (!active_) return;
+        const auto colors = theme_tokens(look);
+        ImGui::PushStyleColor(ImGuiCol_Button, colors.plate);
+        ImGui::PushStyleColor(ImGuiCol_Border, colors.rule_faint);
+        ImGui::PushStyleVar(ImGuiStyleVar_FrameBorderSize, colors.rule_width);
+    }
+
+    ~PieceButtonStyle() {
+        if (!active_) return;
+        ImGui::PopStyleVar();
+        ImGui::PopStyleColor(2);
+    }
+
+private:
+    bool active_;
+};
+
 }  // namespace
 
 // ---- Layout helpers ---------------------------------------------------------
@@ -935,6 +956,7 @@ void ImGuiUiBackend::draw_text_item(std::string_view content, bool muted, bool m
 bool ImGuiUiBackend::button(std::string_view label, float width, float height) {
     before_item();
     const std::string label_str(label);
+    const PieceButtonStyle style(look_, control_chrome_);
     const auto result = controls::button(panel_id_, label_str, width, height);
     record_last_item("button", label_str);
     return result;
@@ -943,6 +965,7 @@ bool ImGuiUiBackend::button(std::string_view label, float width, float height) {
 bool ImGuiUiBackend::small_button(std::string_view label) {
     before_item();
     const std::string label_str(label);
+    const PieceButtonStyle style(look_, control_chrome_);
     const auto result = controls::small_button(panel_id_, label_str);
     record_last_item("small_button", label_str);
     return result;

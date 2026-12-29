@@ -1,8 +1,101 @@
 // Checks offscreen gesture replay, linked panel updates and gallery images.
+#include "runtime/blueprint_runtime/component_kit.h"
 #include "runtime/blueprint_runtime/tests/exemplar_test_support.h"
+#include "support/attached_run.h"
 using namespace exemplar_test;
 
 TEST_SUITE("gpu") {
+
+TEST_CASE("piece buttons show the control fill and border before hover and respond to the pointer") {
+    auto* c = canvas();
+    if (!c) return;
+    REQUIRE(c->resize(640, 400));
+    caliper_test::AttachedRun run;
+    run.st.control = true;
+    run.st.state = "running";
+    run.st.step = 1;
+
+    blueprint::Blueprint bp;
+    bp.version = blueprint::kFormatVersion;
+    bp.panels.push_back(make_ui_panel("tools"));
+    const auto piece = make_inline_ui_piece("buttons", R"luau(
+--!strict
+return { draw = function(_ctx: UiContext)
+    ui.text("Pause")
+    ui.button("Pause")
+    ui.small_button("Pause##small")
+end }
+)luau");
+    bp.pieces.push_back(piece);
+    blueprint::Program program;
+    program.id = "buttons";
+    program.panel = "tools";
+    program.piece = blueprint::PieceRef{piece.name, piece.version, piece.hash, blueprint::PieceFrom::inline_piece};
+    bp.programs.push_back(program);
+    blueprint::Control pause;
+    pause.id = "pause";
+    pause.kind = blueprint::ControlKind::button;
+    pause.bind = "run:pause";
+    bp.controls.push_back(pause);
+    blueprint::LayoutNode column;
+    column.kind = blueprint::LayoutNode::Kind::split;
+    column.split = blueprint::SplitDirection::vertical;
+    column.children = {blueprint::LayoutNode::of_panel("tools"), blueprint::LayoutNode::of_panel("pause")};
+    bp.layout = column;
+
+    c->with_context([&] {
+        BlueprintRuntime rt(c->textures());
+        rt.set_isolated();
+        rt.set_instruments(nullptr, &run);
+        rt.set_blueprint(bp);
+        const auto& look = c->look();
+        const auto frame = [&](ImVec2 mouse) {
+            Image image{c->width(), c->height(), {}};
+            std::string why;
+            const auto move = [&](ImGuiIO& io) { io.AddMousePosEvent(mouse.x, mouse.y); };
+            const auto draw = [&](const ImRect& area) { rt.draw(area, look); };
+            REQUIRE_MESSAGE(c->render_step(ImGui::GetIO().DeltaTime, move, draw, &image.px, &why), why);
+            return image;
+        };
+        const Image rest = frame({-FLT_MAX, -FLT_MAX});
+        const auto out = rt.ui_panel_output("tools");
+        REQUIRE(out.has_value());
+        REQUIRE_MESSAGE(out->error.ok(), out->error.message);
+        REQUIRE(out->widgets.size() == 2);
+
+        // Read the ground beside the plain text, clear of the glyphs.
+        const auto& first = out->widgets.front().rect;
+        const ImRect body = rt.last_draw_links().panel_content_rects.at("tools");
+        const auto text = rest.count(bright, first[0], body.Min.y, first[0] + first[2], first[1]);
+        REQUIRE(text.n > 0);
+        const int margin = static_cast<int>(first[0] + first[2]) - 2;
+        REQUIRE(margin >= 0);
+        REQUIRE(margin < rest.w);
+        CHECK(near(look.ground)(rest.rgb(margin, static_cast<int>(text.cy))));
+
+        const auto control = last_drawn_component_output();
+        REQUIRE(control.has_value());
+        REQUIRE(control->widgets.size() == 1);
+        const auto check_button = [&](const caliper_ui::UiWidgetRect& item) {
+            CAPTURE(item.label);
+            const auto& r = item.rect;
+            const ImVec2 center(r[0] + r[2] / 2, r[1] + r[3] / 2);
+            // Sample the edge and the next pixel in the padding, clear of the label.
+            const int x = static_cast<int>(r[0]);
+            const int y = static_cast<int>(center.y);
+            REQUIRE(x >= 0);
+            REQUIRE(x + 1 < rest.w);
+            REQUIRE(y >= 0);
+            REQUIRE(y < rest.h);
+            CHECK(near(look.rule_faint)(rest.rgb(x, y)));
+            CHECK(near(look.plate)(rest.rgb(x + 1, y)));
+            const Image hover = frame(center);
+            CHECK(near(look.plate_hover)(hover.rgb(x + 1, y)));
+        };
+        check_button(control->widgets.front());
+        for (const auto& item : out->widgets) check_button(item);
+    });
+}
 
 TEST_CASE("spike1: offscreen input injection across ImGui, ImPlot, VectorSurface, UiSceneHost, and keys") {
     BlueprintOffscreen* c = canvas();
