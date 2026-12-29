@@ -116,6 +116,16 @@ int64_t series_backfill(const Json& resolved) {
     return count;
 }
 
+// Puts the resolved data view of a scene into `reply`, or the error for a request of another one.
+void resolve_scene_request(const Json& request, wire::ViewReply* reply) {
+    std::string refusal;
+    if (wire::resolve_scene_data_view(Json::object(), request, &reply->data_view, &refusal)) return;
+    Json err = Json::object();
+    err.set("code", CALIPER_NET_ERR_BAD_DATA_VIEW);
+    err.set("message", refusal);
+    reply->error = std::move(err);
+}
+
 std::string random_hex_str(size_t nbytes) {
     std::vector<uint8_t> buf(nbytes);
     platform::secure_random(buf.data(), buf.size());
@@ -1059,9 +1069,10 @@ void SessionImpl::handle_subscribe(ConnId conn, const wire::Subscribe& msg) {
         const double max_rate = msg.max_rate.value_or(CALIPER_NET_DEFAULT_RATE_HZ);
 
         if (vr.is_scene && vr.scene) {
-            is_scene = true;
-            reply.data_view = Json::object();
+            resolve_scene_request(msg.data_view, &reply);
             if (net_) net_->send_message(conn, reply);
+            if (!reply.error.is_null()) return;
+            is_scene = true;
             const auto pit = peers_.find(conn);
             const bool piece_form = pit != peers_.end() && pit->second.scene_pieces;
             scene_frames = vr.scene->initial_state_frames(msg.sub, piece_form, mono_ns(), &next_split_version_);
@@ -1212,7 +1223,7 @@ void SessionImpl::handle_view_request(ConnId conn, const wire::ViewRequest& msg)
         }
         ViewRecord& vr = vit->second;
         if (vr.is_scene) {
-            reply.data_view = Json::object();
+            resolve_scene_request(msg.data_view, &reply);
             if (net_) net_->send_message(conn, reply);
             return;
         }

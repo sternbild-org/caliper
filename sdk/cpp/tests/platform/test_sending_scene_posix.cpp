@@ -122,3 +122,43 @@ TEST_CASE("Scene packs all 3.2 piece primitives and clear removes state") {
     viewer.close();
     sess.close();
 }
+
+TEST_CASE("a subscription to a scene takes only the default data view") {
+    Run session;
+    caliper::ServeOptions options;
+    options.port = 0;
+    options.script = "scene_data_view_test";
+    session.serve(options);
+    auto scene = session.scene("world", true);
+    caliper_test::TestViewer viewer;
+    REQUIRE(viewer.connect(session.stream_url()));
+
+    uint32_t id = 0;
+    const auto reply_to = [&](auto message, uint32_t sub, const Json& data_view) {
+        message.request_id = ++id;
+        message.sub = sub;
+        message.view = "world";
+        message.data_view = data_view;
+        REQUIRE(viewer.send(message));
+        wire::ViewReply reply;
+        REQUIRE(viewer.wait_for<wire::ViewReply>(&reply, [&](const wire::ViewReply& r) { return r.request_id == id; }));
+        return reply;
+    };
+    const auto code = [](const wire::ViewReply& reply) {
+        return reply.error.is_object() ? reply.error.find("code")->as_string() : std::string();
+    };
+    const Json standard = wire::scene_data_view();
+    Json budget = Json::object();
+    budget.set("max_points", int64_t(5));
+    Json other = Json::object();
+    other.set("budget", budget);
+
+    CHECK(reply_to(wire::Subscribe{}, 1, Json()).data_view == standard);
+    CHECK(reply_to(wire::Subscribe{}, 2, Json::object()).data_view == standard);
+    CHECK(reply_to(wire::Subscribe{}, 3, standard).data_view == standard);
+    CHECK(code(reply_to(wire::Subscribe{}, 4, other)) == CALIPER_NET_ERR_BAD_DATA_VIEW);
+
+    CHECK(reply_to(wire::ViewRequest{}, 1, standard).data_view == standard);
+    CHECK(code(reply_to(wire::ViewRequest{}, 1, other)) == CALIPER_NET_ERR_BAD_DATA_VIEW);
+    CHECK(code(reply_to(wire::ViewRequest{}, 4, Json::object())) == CALIPER_NET_ERR_UNKNOWN_SUBSCRIPTION);
+}
