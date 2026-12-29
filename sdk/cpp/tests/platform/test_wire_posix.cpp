@@ -3,6 +3,9 @@
 #include "test_viewer_helper.h"
 
 namespace {
+
+using Run = caliper::Session;
+
 void check_emitted_against_golden(const std::shared_ptr<const caliper_net::Bytes>& raw,
                                   const fs::path& golden_json_rel,
                                   const std::vector<std::string>& required_meta_keys,
@@ -102,7 +105,7 @@ TEST_CASE("wire: Caliper C++ and Caliper Py refuse the same PROGRAM source diges
 }
 
 TEST_CASE("Caliper::Caliper emits wire-valid VIEWS, SNAPSHOT, SERIES, CONTROLS, SELECTION, and 3.2 piece SCENE frames") {
-    caliper::Session sess;
+    Run sess;
     caliper::ServeOptions so;
     so.port = 0;
     so.script = "wire_test";
@@ -279,4 +282,49 @@ TEST_CASE("Caliper::Caliper emits wire-valid VIEWS, SNAPSHOT, SERIES, CONTROLS, 
 
     viewer.close();
     sess.close();
+}
+
+TEST_CASE("a connection holds 256 subscriptions, and each connection has its own count") {
+    Run run;
+    caliper::ServeOptions so;
+    so.port = 0;
+    so.script = "subscription_count";
+    so.token = "token-of-the-subscription-count";
+    run.serve(so);
+    REQUIRE(run.serving());
+    run.series(0.5, "loss");
+    const std::string url =
+        "ws://127.0.0.1:" + std::to_string(run.port()) + CALIPER_NET_PATH "?" CALIPER_NET_TOKEN_PARAM "=" + so.token;
+
+    uint32_t request = 0;
+    const auto subscribe = [&](caliper_test::TestViewer& viewer, uint32_t sub) {
+        wire::Subscribe m;
+        m.sub = sub;
+        m.view = "loss";
+        m.request_id = ++request;
+        REQUIRE(viewer.send(m));
+        wire::ViewReply reply;
+        REQUIRE(viewer.wait_for<wire::ViewReply>(&reply, [&](const wire::ViewReply& r) { return r.request_id == request; }));
+        CHECK(reply.sub == sub);
+        return reply.error;
+    };
+
+    caliper_test::TestViewer viewer;
+    REQUIRE(viewer.connect(url));
+    constexpr uint32_t limit = CALIPER_NET_MAX_SUBSCRIPTIONS;
+    for (uint32_t sub = 1; sub <= limit; ++sub) REQUIRE(subscribe(viewer, sub).is_null());
+    const Json refused = subscribe(viewer, limit + 1);
+    REQUIRE(refused.is_object());
+    CHECK(refused.find("code")->as_string() == CALIPER_NET_ERR_LIMIT);
+    CHECK(refused.find("message")->as_string() == "at most 256 subscriptions per connection");
+
+    // A SUBSCRIBE of a sub that is open replaces that subscription. An UNSUBSCRIBE leaves room for a new one.
+    CHECK(subscribe(viewer, limit).is_null());
+    REQUIRE(viewer.send(wire::Unsubscribe{1}));
+    CHECK(subscribe(viewer, limit + 1).is_null());
+    CHECK(subscribe(viewer, 1).is_object());
+
+    caliper_test::TestViewer second;
+    REQUIRE(second.connect(url));
+    CHECK(subscribe(second, 1).is_null());
 }

@@ -218,7 +218,7 @@ When a peer sends [BYE](connection-messages.md#bye), it closes the WebSocket nex
 
 Every message is one frame, and [Wire Frames](wire-frames.md) defines the frame.
 
-<!-- by hand: Comments on CaliperNetMessageType in sdk/c/include/caliper/live_net.h give the message directions. -->
+<!-- BEGIN checked messages types -->
 | Id | Name | Direction | Sections | Answer |
 |---|---|---|---|---|
 | `0x0001` | `hello` | client to server | none | `welcome` |
@@ -241,6 +241,7 @@ Every message is one frame, and [Wire Frames](wire-frames.md) defines the frame.
 | `0x0051` | `control` | viewer to producer or hub, hub to producer | none | `control_reply` |
 | `0x0052` | `control_reply` | producer to viewer or hub, hub to viewer | none | |
 | `0x0060` | `selection` | producer to viewer or hub, hub to viewer | none | |
+<!-- END checked messages types -->
 
 The types from `0x0050` are additions of 3.1. A sender sends CONTROLS, CONTROL and CONTROL_REPLY only to a peer that announced the capability `controls`. It sends SELECTION only to a peer that announced `selection` ([Versioning](#versioning)). Type 0 is never sent. A known message sent in the wrong direction, or before HELLO and WELCOME, is a protocol error (4000). A receiver ignores a message of an unknown type.
 
@@ -459,7 +460,7 @@ Caliper JS checks the same BYE and close pairs as the native viewer. A protocol 
 
 The table pairs each Caliper Net close code with its [header](#header-listing) name because both peers must use the same value. RFC 6455 section 7.4.1 defines codes 1002 and 1008, which have no Caliper Net name. A fatal ERROR can precede a close without BYE. If a peer already started an error close, shutdown preserves that code.
 
-<!-- by hand: RFC 6455 and sdk/c/include/caliper/live_net.h define the codes. The close paths in _net.py, net_sender.cpp, hub.cpp, ws.cpp and live_net_source.mm determine the reason and response for each event. -->
+<!-- by hand: RFC 6455 and sdk/c/include/caliper/live_net.h define the codes. The close paths in _net.py, net_sender.cpp, hub.cpp, ws_connection.cpp and live_net_source.mm determine the reason and response for each event. -->
 | Event | Owner | BYE Reason | Close Code | Native Viewer Response |
 |---|---|---|---|---|
 | Orderly close or interpreter exit | Producer | `normal` | 1000 `CALIPER_NET_CLOSE_NORMAL` | Keeps the last frames. Does not reconnect. |

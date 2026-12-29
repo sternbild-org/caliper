@@ -2,6 +2,7 @@
 name: Sanitizers
 on:
   push:
+    # Pushes to main verify the merge group and save shared caches directly on untested pushes.
     branches: [main]
     # None of these publishing inputs enter sanitizer binaries.
     paths-ignore: ['site/**', 'docs/**', 'mkdocs.yml', '**.md',
@@ -83,9 +84,10 @@ jobs:
             ~/.cargo/registry/index
             ~/.cargo/registry/cache
             cmake-build-${{ env.SANITIZER }}/caliper-wgsl/source/cargo-target
+          # The lockfile identifies the dependencies. Each sanitizer produces different objects.
           key: caliper-wgsl-source-macos-arm64-${{ env.SANITIZER }}-${{ hashFiles('src/compute/wgsl/Cargo.lock') }}
-      # The machine's part of the configure passes the compiler launcher and test Python, as the local
-      # gate does.
+      # Cache the C, C++ and Metal objects. An uncached TSan build took 41.5 minutes (4efff40a6a).
+      # Linux covers the portable suites. The Mac platform and Metal tests need the acceptance interpreter.
       - id: build
         name: Build
         run: >-
@@ -151,6 +153,7 @@ jobs:
           fi
       # Each distinct sanitizer report with its first Caliper frame (tools/sanitizers/sanitize-summary.py), for each suite of the shard.
       - name: Sanitizer reports
+        # This step summarizes reports after suite failures, but report folders exist only when the build succeeds.
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         run: |
           suites="$GPU_STEP"
@@ -179,23 +182,15 @@ jobs:
           cp cmake-build-"$SANITIZER"/sanitize-junit-*.xml "$RUNNER_TEMP/ctest-junit/" 2>/dev/null || true
           python3 tools/ci/ctest_summary.py "$RUNNER_TEMP/ctest-junit"
       # Use !cancelled() to keep diagnostics after a test failure without delaying cancellation.
-      - id: upload
-        if: ${{ !cancelled() }}
-        # Only the diagnostic copy is optional. In run 50714332830 the upload failed after both suites passed.
-        continue-on-error: true
-        uses: actions/upload-artifact@v7
+      # The steps above read the local files. The artifact is only a copy for a person.
+      - if: ${{ !cancelled() }}
+        uses: ./.github/actions/upload-report
         with:
           name: sanitizer-${{ env.SANITIZER }}-${{ env.SHARD }}
           path: |
             cmake-build-${{ env.SANITIZER }}/sanitizer-reports-*
             cmake-build-${{ env.SANITIZER }}/sanitize-*.log
             cmake-build-${{ env.SANITIZER }}/sanitize-junit-*.xml
-          if-no-files-found: ignore
-      # The outcome retains the upload failure even when continue-on-error makes the conclusion success.
-      # Use !cancelled() to bypass the implicit success() check after a failed suite.
-      - name: Warn about a failed diagnostic upload
-        if: ${{ !cancelled() && steps.upload.outcome == 'failure' }}
-        run: echo "::warning title=Sanitizer artifacts::Upload failed for sanitizer-$SANITIZER-$SHARD. See the job log and summary."
       # main-cache requests a handoff only for a queue miss after the job populates the cache.
       # As for compiler objects, all shards share a key and the main shard supplies it.
       - if: env.SHARD == 'main' && steps.cargo.outputs.handoff-key != ''
@@ -217,6 +212,7 @@ jobs:
     env:
       SANITIZER: asan
     steps: &linux-steps
+      # This step fails immediately when scope fails because !cancelled() admits the job with empty scope output (1e4ec1e964).
       - if: needs.scope.result != 'success'
         run: exit 1
       - uses: actions/checkout@v7
@@ -250,9 +246,12 @@ jobs:
       # The sanitizer runtime must observe allocations and frees. DuckDB's
       # bundled jemalloc reuses blocks internally (run 50931961275). The
       # separate linux job tests its release build and GNOME keyring service.
+      # Cache the C and C++ objects across runs. The headless loader and session tests
+      # use the interpreter that passed the import check above.
       - id: build
         name: Headless Build
         env:
+          # Cargo uses only the locked WGSL crates that linux-dependencies fetched when CARGO_NET_OFFLINE is true.
           CARGO_NET_OFFLINE: 'true'
           CC: clang
           CXX: clang++
@@ -267,6 +266,7 @@ jobs:
       # A clean exit alone cannot establish that the binaries ran or that
       # no process wrote a sanitizer report. Check both sources of evidence.
       - name: Headless Tests
+        # This suite step runs when the build succeeds, thus a compiler-cache save failure does not skip headless tests.
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         run: |
           build="cmake-build-$SANITIZER"
@@ -275,15 +275,16 @@ jobs:
           python3 tools/sanitizers/sanitizer_expectations.py "$SANITIZER" tools/sanitizers/sanitizer-expectations.txt \
             "$build/sanitize-junit-test-cpu.xml" --require-doctest \
             --reports-dir "$build/sanitizer-reports-test-cpu" --ctest-exit-code "$rc"
+      # The checker above fails if the JUnit file or the report folder is absent.
       - if: ${{ !cancelled() && steps.build.outcome != 'skipped' }}
-        uses: actions/upload-artifact@v7
+        uses: ./.github/actions/upload-report
         with:
           name: sanitizer-${{ github.job }}
           path: |
             cmake-build-${{ env.SANITIZER }}/sanitizer-reports-*
             cmake-build-${{ env.SANITIZER }}/sanitize-*.log
             cmake-build-${{ env.SANITIZER }}/sanitize-junit-*.xml
-          if-no-files-found: error
+          if-no-files-found: warn
       - uses: ./.github/actions/native-sources
         with:
           mode: save
@@ -300,9 +301,11 @@ jobs:
     needs: scope
     if: *shard-check
     strategy:
+      # A failed shard does not stop the other shards, thus one run reports the results of each.
       fail-fast: false
       matrix:
         shard: [main, blueprint, stress]
+    # These shards require Apple Silicon LibTorch and the Metal device from run 50759850291.
     runs-on: macos-15
     env:
       SANITIZER: tsan
@@ -347,6 +350,7 @@ jobs:
     name: ${{ github.event.pull_request.draft && 'tsan-draft' || 'tsan' }}
     needs: [scope, tsan-all, linux-tsan]
     if: *required-check
+    # This job compares job results and needs no native toolchain or device.
     runs-on: ubuntu-latest
     steps:
       - name: Require the TSan shards and the Linux job
