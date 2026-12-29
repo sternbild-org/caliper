@@ -70,6 +70,9 @@ elseif(TARGET caliper_producer AND CALIPER_TEST_VULKAN_CUDA AND CMAKE_SYSTEM_NAM
     add_library(caliper_picture_device STATIC support/gfx/platform/picture_device_linux.cpp
         support/gfx/platform/picture_batch_linux.cpp)
     target_link_libraries(caliper_picture_device PRIVATE volk::volk)
+    if(TARGET caliper_programs)
+        target_compile_definitions(caliper_picture_device PRIVATE CALIPER_PRODUCER_HAVE_SANDBOX=1)
+    endif()
 endif()
 if(TARGET caliper_picture_device)
     target_include_directories(caliper_picture_device PRIVATE "${CMAKE_SOURCE_DIR}/src" "${CMAKE_CURRENT_SOURCE_DIR}")
