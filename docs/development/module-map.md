@@ -646,7 +646,6 @@ The native executable embeds `blueprint.html` for the instrument page at `/v0/bl
 | `sdk/js/client/` | `socket.ts`, `stream.ts`, `replay.ts`, `audio.ts` | WebSocket connections, subscriptions, replay and audio option |
 | `sdk/js/controls/` | `run.ts` | Run bar and control requests |
 | `web/src/audio/` | `player.ts` | Browser audio playback |
-| `web/src/mock/` | `mock.ts`, `static.ts`, `tensor.ts` | Deterministic mock streams for tests |
 | `web/src/page/` | `index.html`, `main.ts`, `viewer.ts`, `caliper-view.d.ts` | Standalone browser page shell |
 | `sdk/js/protocol/` | `codec.ts`, `frame.ts`, `messages.ts`, `controls.ts`, `scenes.ts`, `programs.ts`, `timelines.ts`, `param-text.ts` | TypeScript wire protocol (version 3.2) codec and UTF-8 text parameters |
 | `sdk/js/colors/` | `palette.gen.ts`, `colormaps.gen.ts`, `colormap.ts` | Shared color tables and colormap lookup |
@@ -692,16 +691,6 @@ The command `python3 tools/package/build_wasm.py` installs `caliper-views-loader
 |---|---|---|---|
 | `player` | Browser WebAudio playback engine for Caliper Web (M33 Audio Playback). | `web/src/audio/player.ts` | Off by default: activates only when the page URL carries ?audio=1 or &amp;audio=1 AND the host session advertises audio === true (or standalone WebSocket stream mode negotiated audio). Creates no AudioContext and issues no /v0/audio requests until enabled playback or clip readiness. |
 <!-- END generated module_map web/src/audio -->
-
-**`web/src/mock/`**
-
-<!-- BEGIN generated module_map web/src/mock -->
-| Component | Purpose | Files | Contract |
-|---|---|---|---|
-| `mock` | A producer simulated in the page: it implements StreamClient and makes the data a small training run would stream (a decaying noisy loss, a drifting weight matrix, attention maps with layers and heads to pick from, an embedding whose clusters separate, a histogram of weights and an input image). | `web/src/mock/mock.ts` | It answers subscriptions, data view requests and events like a real producer, without a socket, so the views can be built and tested alone. |
-| `static` | A StreamClient that tests drive by hand: they declare views, push snapshots and series deltas with known data, and read back what the viewer sent. | `web/src/mock/static.ts` |  |
-| `tensor` | Data views applied in the page, for the mock producer only. | `web/src/mock/tensor.ts` | A real producer computes them on its device (sdk/python/caliper/\_wire.py resolve\_data\_view and payload\_layout); the viewer itself never does. |
-<!-- END generated module_map web/src/mock -->
 
 ## Test Locations
 

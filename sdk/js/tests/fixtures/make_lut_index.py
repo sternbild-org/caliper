@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
-"""Write web/test/fixtures/lut_index.json: colormap indices of float32 values,
+"""Write sdk/js/tests/fixtures/lut_index.json: colormap indices of float32 values,
 as the native reference map_f32_to_rgba8 gives them, for the browser views'
 lutIndex test (sdk/js/tests/colormap.spec.ts).
 
-    python web/test/fixtures/make_lut_index.py --build cmake-build-release
+    python sdk/js/tests/fixtures/make_lut_index.py --build cmake-build-release
 
 It compiles lut_index_ref.cpp against the native build's libcaliper.a with the
 system's clang++ and runs it on every case: ranges that increase, decrease,
@@ -22,7 +22,7 @@ import tempfile
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
-ROOT = HERE.parents[2]
+ROOT = HERE.parents[3]
 
 
 def bits(x: float) -> int:

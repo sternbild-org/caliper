@@ -12,11 +12,11 @@
 
 import { test, type Page } from '@playwright/test';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
+import { openRenderers } from './pages.js';
 import { colormapLut, lutIndex } from '../colors/colormap.js';
-import { bodyPixels, decodePng, drawn, expect, shotPath, WEB, type Pixels } from '../../../tests/support/browser/util.js';
-import { HAVE_PYTHON, startProducer, WASM, type Producer } from './producer.js';
+import { bodyPixels, decodePng, drawn, expect, shotPath, type Pixels } from '../../../tests/support/browser/util.js';
+import { HAVE_PYTHON, startProducer, WASM, type Producer } from '../../../tests/support/browser/producer.js';
 
 test.skip(!HAVE_PYTHON, 'needs a Python with numpy and websockets (CALIPER_PYTHON)');
 
@@ -26,25 +26,20 @@ type Renderer = 'ts' | 'wasm';
 const renderers = (project: string): Renderer[] => (project === 'canvas2d' || !HAVE_WASM ? ['ts'] : ['ts', 'wasm']);
 const RANGES: [number, number][] = [[-3, 5], [1, -1], [-3e38, 3e38], [0, 3e38]];
 
-/** A producer of the edge cases over [vmin, vmax] that also serves points3d.html, and the values it sends. */
+/** A producer of the edge cases over [vmin, vmax], and the values it sends. */
 async function producer(vmin: number, vmax: number): Promise<Producer & { values: Float32Array }> {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'caliper-edges-'));
-  for (const f of fs.readdirSync(path.join(WEB, 'dist'))) fs.copyFileSync(path.join(WEB, 'dist', f), path.join(dir, f));
-  fs.copyFileSync(path.join(WEB, 'test', 'points3d.html'), path.join(dir, 'points3d.html'));
-  const p = await startProducer(['--dist', dir, '--step-ms', '100000', `--edges=${vmin},${vmax}`]);
+  const p = await startProducer(['--step-ms', '100000', `--edges=${vmin},${vmax}`]);
   const printed = p.printed.find((j) => 'edges' in j) as { edges: { values: string[] } };
   const values = new Float32Array(new Uint32Array(printed.edges.values.map((h) => parseInt(h, 16))).buffer);
-  return { ...p, values, stop: () => { p.stop(); fs.rmSync(dir, { recursive: true, force: true }); } };
+  return { ...p, values };
 }
 
 async function open(page: Page, prod: Producer, view: string, which: Renderer[]): Promise<void> {
-  const u = new URL(prod.url);
-  await page.setViewportSize({ width: 1200, height: 960 });
-  await page.goto(`${u.origin}/points3d.html?token=${u.searchParams.get('token')}&view=${view}&r=${which.join(',')}`);
-  await page.waitForFunction(([v, ids]) => (ids as string[]).every((r) => {
-    const s = (document.getElementById(`${v}-${r}`) as El | null)?.debugState();
+  await openRenderers(page, prod, view, which);
+  await page.waitForFunction((ids) => ids.every((r) => {
+    const s = (document.getElementById(r) as El | null)?.debugState();
     return !!s && s.status === 'connected' && !!s.renderer && (r !== 'wasm' || s.wasmReady) && !!s.area && !!s.window;
-  }), [view, which] as const);
+  }), which);
   await drawn(page);
 }
 
@@ -69,13 +64,12 @@ for (const [vmin, vmax] of RANGES) {
       for (const [view, n] of [['edges', 64 * 64], ['edge_points', 1024]] as const) {
         await open(page, prod, view, which);
         for (const r of which) {
-          const id = `${view}-${r}`;
-          const s = await state(page, id);
+          const s = await state(page, r);
           // A heatmap cell's centre (rows grow down), or a point at (i % 32, i / 32).
           const samples = Array.from({ length: n }, (_, i) => view === 'edges'
             ? pixelOf(s, (i % 64) + 0.5, Math.floor(i / 64) + 0.5, true)
             : pixelOf(s, i % 32, Math.floor(i / 32), false));
-          const selector = `#${id}`;
+          const selector = `#${r}`;
           const screenshot = () => page.locator(selector).screenshot({ path: shotPath(info, `edges-${view}-${r}-${vmin}-${vmax}`) });
           const fromShot = reuseShot ? await elementPixels(page, selector, samples, screenshot) : undefined;
           const at = fromShot ?? (await bodyPixels(page, selector)).px.at;
@@ -91,9 +85,9 @@ for (const [vmin, vmax] of RANGES) {
         }
         if (view === 'edges' && which.includes('wasm')) {
           // The module's own comparison of its texture with map_f32_to_rgba8: "edges:1:mismatches:maxdiff".
-          await expect.poll(async () => String(((await state(page, 'edges-wasm')).wasmStats ?? {}).checks ?? ''))
+          await expect.poll(async () => String(((await state(page, 'wasm')).wasmStats ?? {}).checks ?? ''))
             .toMatch(/(^|,)edges:1:\d+:\d+/);
-          const m = /(?:^|,)edges:1:(\d+):(\d+)/.exec(String((await state(page, 'edges-wasm')).wasmStats?.checks))!;
+          const m = /(?:^|,)edges:1:(\d+):(\d+)/.exec(String((await state(page, 'wasm')).wasmStats?.checks))!;
           expect(Number(m[1]), 'texels that differ from map_f32_to_rgba8').toBe(0);
         }
       }
