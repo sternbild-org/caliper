@@ -3522,6 +3522,56 @@ copies = [
     { file = "src/runtime/interface_engine/ui_limits.h", pattern = 'kTableColumnsMax = (?P<value>\d+);' },
 ]
 
+[limit.web_ui_max_piece_mib]
+summary = "Maximum size in MiB of a UI piece definition as JSON in the browser."
+source = "Input bound. Measure payload sizes and peak WebAssembly heap use for a UI piece definition as JSON."
+status = "active"
+class = "input_safety"
+value = 4
+copies = [
+    { file = "web/wasm/src/web_interface_engine.cpp", pattern = '^constexpr std::size_t kMaxPieceJsonBytes = (?P<value>\d+)u << 20;$' },
+]
+
+[limit.web_ui_max_data_mib]
+summary = "Maximum size in MiB of the data for a UI piece as JSON in the browser."
+source = "Input bound. Measure payload sizes and peak WebAssembly heap use for the data for a UI piece as JSON."
+status = "active"
+class = "input_safety"
+value = 64
+copies = [
+    { file = "web/wasm/src/web_interface_engine.cpp", pattern = '^constexpr std::size_t kMaxDataJsonBytes = (?P<value>\d+)u << 20;$' },
+]
+
+[limit.web_ui_max_state_mib]
+summary = "Maximum size in MiB of a state update for a UI piece as JSON in the browser."
+source = "Input bound. Measure payload sizes and peak WebAssembly heap use for a state update for a UI piece as JSON."
+status = "active"
+class = "input_safety"
+value = 4
+copies = [
+    { file = "web/wasm/src/web_interface_engine.cpp", pattern = '^constexpr std::size_t kMaxStateJsonBytes = (?P<value>\d+)u << 20;$' },
+]
+
+[limit.web_ui_max_audio_mib]
+summary = "Maximum size in MiB of an audio state update as JSON in the browser."
+source = "Input bound. Measure payload sizes and peak WebAssembly heap use for an audio state update as JSON."
+status = "active"
+class = "input_safety"
+value = 1
+copies = [
+    { file = "web/wasm/src/web_interface_engine.cpp", pattern = '^constexpr std::size_t kMaxAudioJsonBytes = (?P<value>\d+)u << 20;$' },
+]
+
+[limit.web_ui_max_base64_mib]
+summary = "Maximum size in MiB of a base64 array or source payload in the browser."
+source = "Input bound. Measure payload sizes and peak WebAssembly heap use for a base64 array or source payload."
+status = "active"
+class = "input_safety"
+value = 32
+copies = [
+    { file = "web/wasm/src/web_interface_engine.cpp", pattern = '^constexpr std::size_t kMaxBase64Bytes = (?P<value>\d+)u << 20;$' },
+]
+
 [limit.piece_ui_choice_items_max]
 summary = "Maximum item labels permitted in one ui.combo, ui.segmented, or ui.tabs call in a UI piece."
 source = "Matches blueprint::limits::kChoices (1,024) in src/core/blueprint/blueprint.h."
