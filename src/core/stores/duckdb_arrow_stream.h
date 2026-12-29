@@ -21,6 +21,8 @@
 namespace caliper_host {
 namespace arrow_stream {
 
+inline constexpr char kQueryFailed[] = "query failed";
+
 // Producer state: owns the result and the client properties Arrow
 // conversion needs. Heap-allocated, freed by release().
 struct State {

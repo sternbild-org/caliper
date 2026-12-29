@@ -399,7 +399,7 @@ bool MetricsStore::query(const std::string& sql, ArrowArrayStream* out) {
 
     auto result = impl_->con->Query(sql);   // materializes fully
     if (!result || result->HasError()) {
-        t_query_error = result ? result->GetError() : "query failed";
+        t_query_error = result ? result->GetError() : arrow_stream::kQueryFailed;
         return false;
     }
 
