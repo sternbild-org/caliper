@@ -8,8 +8,4 @@ FolderChooser native_folder_chooser(GLFWwindow*, bool) { return {}; }
 FolderNotice folder_reveal(bool, FolderNotice) { return {}; }
 void install_press_callback(GLFWwindow*, PressCallback) {}
 const char* pen_trace_directory() { return nullptr; }
-
-// The live demo needs the network source with interactive interpretation.
-bool supports_live_interpretation(CaliperCore*) { return false; }
-std::string session_link(const std::string&, const std::string&) { return {}; }
 }

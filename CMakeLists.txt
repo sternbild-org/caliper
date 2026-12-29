@@ -997,7 +997,7 @@ endif()
 target_link_libraries(caliper PRIVATE caliper_browser)
 target_sources(caliper PRIVATE "${_desktop}/desktop_${_desktop_platform}.cpp" "${_login_shell}")
 if(UNIX)
-    target_sources(caliper PRIVATE "${_desktop}/process_cpu_posix.cpp")
+    target_sources(caliper PRIVATE "${_desktop}/process_cpu_posix.cpp" src/app/application/session_link.cpp)
 endif()
 if(_desktop_platform STREQUAL "linux")
     target_sources(caliper PRIVATE "${_desktop}/desktop_menu_linux.cpp")
@@ -1009,8 +1009,6 @@ if(NOT APPLE)
     target_link_libraries(caliper PRIVATE caliper_background)
 endif()
 if(APPLE)
-    # Only the Mac adapter offers the live demo. Other hosts return an empty link.
-    target_sources(caliper PRIVATE src/app/application/session_link.cpp)
     # Hidden GLFW processes must opt out of Dock activation before creating a window.
     add_library(caliper_background STATIC src/app/platform/background_process_mac.mm)
     target_include_directories(caliper_background PUBLIC ${PROJECT_SOURCE_DIR}/src)
@@ -1085,8 +1083,12 @@ if(BUILD_TESTS)
     if(APPLE OR (CMAKE_SYSTEM_NAME STREQUAL "Linux" AND TARGET caliper_vulkan_backend))
         if(TARGET caliper_live_controls_tests AND CALIPER_WITH_BUILDER)
             # The hidden app and the scripted input driver exercise the frame thread together.
-            target_sources(caliper_live_controls_tests PRIVATE tests/interface/test_stream_attach.cpp)
-            target_link_libraries(caliper_live_controls_tests PRIVATE nlohmann_json::nlohmann_json caliper_live_posix)
+            target_sources(caliper_live_controls_tests PRIVATE tests/interface/test_stream_attach.cpp
+                tests/interface/test_live_demo.cpp src/app/application/session_link.cpp)
+            target_compile_definitions(caliper_live_controls_tests PRIVATE
+                CALIPER_TEST_INSTRUMENTS_DIR="${CMAKE_BINARY_DIR}/instruments")
+            target_link_libraries(caliper_live_controls_tests PRIVATE
+                nlohmann_json::nlohmann_json caliper_live_posix libcaliper)
         endif()
         if(TARGET caliper_embed_tests)
             target_sources(caliper_embed_tests PRIVATE
