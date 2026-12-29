@@ -184,10 +184,10 @@ struct Rendering {
         }
     }
 
-    void completed_through(uint64_t serial) {
+    VkResult completed_through(uint64_t serial) {
         // A fence on this queue also retires earlier submissions. Visit their
         // slots in submission order before any command buffer can be reused.
-        if (!stats.enabled()) { completed = serial; return; }
+        if (!stats.enabled()) { completed = serial; return VK_SUCCESS; }
         while (completed < serial) {
             auto& frame = frames[window ? completed % frames.size() : 0];
             ++completed;
@@ -195,8 +195,9 @@ struct Rendering {
             const auto result = frame.timestamps.read(ms);
             frame.time.complete(ms);
             frame.time = {};
-            if (result == VK_ERROR_DEVICE_LOST) check(result, "vkGetQueryPoolResults");
+            if (result == VK_ERROR_DEVICE_LOST) return result;
         }
+        return VK_SUCCESS;
     }
 
     bool retire(Frame& frame, bool wait) {
@@ -205,7 +206,7 @@ struct Rendering {
                                  : d.vk.vkGetFenceStatus(d.device, frame.fence);
         if (!wait && result == VK_NOT_READY) return false;
         check(result, wait ? "vkWaitForFences" : "vkGetFenceStatus");
-        completed_through(frame.serial);
+        check(completed_through(frame.serial), "vkGetQueryPoolResults");
         return true;
     }
 
@@ -241,7 +242,7 @@ struct Rendering {
             targets.requested.height != uint32_t(h)) {
             if (targets.swapchain) {
                 check(d.vk.vkDeviceWaitIdle(d.device), "vkDeviceWaitIdle before swapchain replacement");
-                completed_through(submitted);
+                check(completed_through(submitted), "vkGetQueryPoolResults");
             }
             Dispatch dispatch(display.get());
             rebuild = !targets.resize({uint32_t(w), uint32_t(h)}, hidden);
@@ -406,10 +407,10 @@ public:
     void shutdown() override {
         if (!r_) return;
         const auto& d = r_->d;
-        const auto result = d.vk.vkDeviceWaitIdle(d.device);
+        auto result = d.vk.vkDeviceWaitIdle(d.device);
         if (result == VK_SUCCESS && stats_.enabled()) {
-            r_->completed_through(r_->submitted);
-            if (r_->graphics) {
+            result = r_->completed_through(r_->submitted);
+            if (result == VK_SUCCESS && r_->graphics) {
                 r_->graphics->poll();
                 r_->collect_times();
             }

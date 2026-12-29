@@ -1,6 +1,7 @@
 // Offscreen frame records follow the draws that consumed the texture updates.
 #include "interface/embed_fixture.h"
 #include "protocol/env_gen.h"
+#include "runtime/embed/render_stats.h"
 #include "support/gpu_skip.h"
 #include "support/scoped_env.h"
 
@@ -13,13 +14,26 @@
 #include <string>
 
 TEST_CASE("Each completed canvas frame reports only its own updates after a reset") {
-    const caliper_test::ScopedEnv enabled(caliper_env::kMetalStats, "1");
+    const caliper_test::ScopedEnv enabled(caliper_env::kMetalStats, nullptr);
+    const caliper_test::ScopedEnv vulkan(caliper_env::kVulkanStats, nullptr);
     const auto desc = base_desc();
-    std::unique_ptr<CaliperCore, decltype(&caliper_core_shutdown)> core(caliper_core_create(&desc), caliper_core_shutdown);
-    REQUIRE(core != nullptr);
     const auto canvas = offscreen_desc(1, 1);  // One texel suffices for a raw view.
-    if (caliper_test::force_no_gpu() || !caliper_core_attach_canvas(core.get(), nullptr, &canvas))
-        CALIPER_SKIP_NO_GPU(caliper_core_last_error(core.get()));
+    using Core = std::unique_ptr<CaliperCore, decltype(&caliper_core_shutdown)>;
+    caliper_host::HostRenderer::FrameStats fs;
+    {
+        Core off(caliper_core_create(&desc), caliper_core_shutdown);
+        REQUIRE(off != nullptr);
+        if (caliper_test::force_no_gpu() || !caliper_core_attach_canvas(off.get(), nullptr, &canvas))
+            CALIPER_SKIP_NO_GPU(caliper_core_last_error(off.get()));
+        CHECK_FALSE(caliper_stats::frame_stats(off.get(), &fs, false));
+    }
+    enabled.set("1");
+    Core core(caliper_core_create(&desc), caliper_core_shutdown);
+    REQUIRE(core != nullptr);
+    REQUIRE(caliper_core_attach_canvas(core.get(), nullptr, &canvas));
+    REQUIRE(caliper_stats::frame_stats(core.get(), &fs, true));
+    CHECK(fs.frames == 0);
+    CHECK(fs.frame_gpu_n == 0);
 
     float value = 0;
     const auto tensor = make_tensor(&value, CALIPER_DT_F32, {1, 1}, CALIPER_DEV_CPU);
