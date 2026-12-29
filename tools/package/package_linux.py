@@ -109,7 +109,7 @@ def stage_package(args: argparse.Namespace, stage: Path) -> None:
     )
     shutil.copy2(REPO_ROOT / "tools" / "package" / "INSTALL-LINUX.md", stage / "INSTALL.md")
     installer = runtime / "install.sh"
-    shutil.copyfile(REPO_ROOT / "tools" / "package" / "install_linux_package.sh", installer)
+    shutil.copyfile(REPO_ROOT / "tools" / "package" / "install.sh", installer)
     installer.chmod(0o755)
     (stage / "install.sh").symlink_to(installer.relative_to(stage))
 

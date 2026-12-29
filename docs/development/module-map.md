@@ -48,7 +48,7 @@ The entry point in `src/app/main.cpp` dispatches Caliper CLI in `src/cli/` and s
 | `src/runtime/instrument_process/` | `caliper-instrument-host`, `caliper_process_services`, `caliper_surface` | Separate instrument process, shared surfaces for Metal and Vulkan, and service proxies |
 | `src/runtime/scene/`, `src/runtime/draw/` | `caliper_label_layout`, `caliper_scene`, `caliper_draw`, `caliper_draw_host` | Scene tree, cameras, the camera click rule, labels, picks and piece draws |
 | `src/runtime/renderer/` | `caliper_metal_backend`, `caliper_vulkan_backend`, `caliper_view_layer`, `caliper_tensor_extent` | Metal, Vulkan and WebGPU renderers, native backend selection in `renderer_factory.h` and tensor spans in `tensor_extent.h` |
-| `src/runtime/live/` | `libcaliper`, `caliper-viewer`, `caliper_blueprint_runtime`, `caliper_view_layer` | Live sources, views, scene viewports and Caliper Viewer |
+| `src/runtime/live/` | `libcaliper`, `caliper-viewer`, `caliper_blueprint_runtime`, `caliper_view_layer` | Live sources, views, scene viewports, the source texture cache and Caliper Viewer |
 | `src/runtime/tensor_bridge/`, `src/runtime/audio/` | `caliper_tensor_bridge`, `caliper_audio_engine` | Tensor transfer and audio |
 | `src/runtime/catalog_providers/` | `caliper_catalog_providers` | Live views, OS feeds and metrics |
 | `src/runtime/blueprint_runtime/` | `caliper_blueprint_runtime`, `caliper-blueprint-shot` | Native blueprint pages and captures |
@@ -71,6 +71,10 @@ The entry point in `src/app/main.cpp` dispatches Caliper CLI in `src/cli/` and s
 
 In `src/runtime/live/`, `live_net_control_decode` reads run state, parameters and actions before the network thread publishes them to the frame thread.
 
+`live_net_outbox` passes frame requests to the network thread. Controls and programs share one request ID sequence.
+
+`live_net_program_mailbox` keeps the program epoch and the unread answers for one stream.
+
 `live_net_selection_map` uses the axes of the displayed snapshot to add item IDs to a selection.
 
 `live_net_selection_state` keeps the latest selection for each item space and the axes that use it.
@@ -85,11 +89,11 @@ In `src/runtime/live/`, `live_net_control_decode` reads run state, parameters an
 
 `live_net_publication` publishes view identities, offers, replies and sequence numbers. The frame keeps its list until the next update.
 
-The hub in `src/protocol/net/` separates lifecycle, flow control, producer sessions, scene bundles and viewer subscriptions. The wire codec in the same folder handles frames, controls, programs, scenes and timelines. On macOS and Linux, `src/compute/live/live_client.cpp` and `src/compute/live/live_run.cpp` read local sessions. The views in `src/runtime/live/` consume local or network data. The app and Caliper Viewer share the view code.
+The hub in `src/protocol/net/` separates lifecycle, flow control, producer sessions, scene bundles and viewer subscriptions. The wire codec in the same folder handles frames, controls, programs, scenes and timelines. On macOS and Linux, `src/compute/live/live_client.cpp` publishes a local session and `src/compute/live/shared_source.cpp` reads it. The views in `src/runtime/live/` consume local or network data. The app and Caliper Viewer share the view code.
 
-In `src/runtime/live/`, `live_panel_store.cpp` keeps the panel records and host settings. Separate components own the range, texture, points, numeric samples, audio and linked items. The check in `live_snapshot_check.cpp` validates each snapshot before a panel update. The grid in `live_panel_grid.cpp` assigns cells to panels with windows. The target `caliper_live_panels_tests` checks the panel components.
+In `src/runtime/live/`, `live_panel_store.cpp` keeps the panel records and host settings. Separate components own the range, texture, points, numeric samples, audio and linked items. The check in `live_snapshot_check.cpp` validates each snapshot before a panel update. The grid in `live_panel_grid.cpp` assigns cells to panels with windows. The frame uses `live_panel_chrome.cpp` for window placement, headers and the geometry report. The target `caliper_live_panels_tests` checks the panel components.
 
-The points panel in `live_points_panel.cpp` keeps the hover cache and prepares the selected points for the renderer. The panel renderer and the blueprint runtime share draw declarations in `live_views_draw.h`.
+For images and heatmaps, `live_images.cpp` maps the visible cells and the selection to source coordinates. The points panel in `live_points_panel.cpp` keeps the hover cache and prepares the selected points for the renderer. The panel renderer and the blueprint runtime share draw declarations in `live_views_draw.h`.
 
 In `src/compute/producer/`, `producer_declarations.inc` checks program and piece declarations. The runtime in `producer_runtime.inc` owns device resources and runs the programs.
 
@@ -672,7 +676,7 @@ The native executable embeds `blueprint.html` for the instrument page at `/v0/bl
 | `heatmap-2d` | The Canvas 2D heatmap and image renderer: a colormapped ImageData at the snapshot's size, drawn with nearest sampling through the plot transform. | `sdk/js/views/heatmap-2d.ts` |  |
 | `histogram` | The histogram live view: bin counts over \[lo, hi\] drawn as bars, with pan and zoom, hover of a bin's range and count, a log scale for counts and a range selection. | `sdk/js/views/histogram.ts` |  |
 | `info` | The line a view's header shows about it: the element's own views make it from their snapshots, and the element makes the same line for a view the WebAssembly views draw from the facts their module reports (wasm.ts). | `sdk/js/views/info.ts` |  |
-| `interact` | Pointer gestures shared by every live view: hover, drag (pan or orbit), shift-drag (selection), wheel (zoom), click (pick) and double-click (reset). | `sdk/js/views/interact.ts` | Positions are CSS pixels relative to the element. A press follows the rule of the app's camera press (src/runtime/live/camera\_drag.h): the drag moves the view from the first pointer move, with no dead zone, and a release within CLICK\_TOLERANCE of the press point, all through the press, is a click at the press point, which first puts back what the press's motion changed (Gestures.press). A selection (shift-drag) starts past CLICK\_SLOP, as the selections of the app's live views do. |
+| `interact` | Pointer gestures shared by every live view: hover, drag (pan or orbit), shift-drag (selection), wheel (zoom), click (pick) and double-click (reset). | `sdk/js/views/interact.ts` | Positions are CSS pixels relative to the element. A press follows the rule of the app's camera press (src/runtime/live/camera\_drag.h): the drag moves the view from the first pointer move, with no dead zone, and a release within CLICK\_TOLERANCE of the press point, all through the press, is a click at the press point, which first puts back what the press's motion changed (Gestures.press). A wheel zoom during the press stays. A selection (shift-drag) starts past CLICK\_SLOP, as the selections of the app's live views do. |
 | `picker` | The data view picker in a view's header, built from what the view offers: a source menu when there are several sources, and one control per dimension that chooses an index, "all" (the dimension is kept) or a reduction over it. | `sdk/js/views/picker.ts` | A source with no more dimensions than the view's kind must keep has nothing to choose but "all", so it gets no dimension controls, and a view with one such source gets no picker. |
 | `plot` | A 2-D plot frame: the visible data window, the plot area inside the canvas, the transforms between them, pan and zoom, and the axes with their ticks. | `sdk/js/views/plot.ts` | All positions are CSS pixels relative to the view's body. |
 | `points` | The points live view: an (N, 2) or (N, 3) float32 cloud coloured by class label (the fixed 16-colour palette) or by value (a colormap), with pan and zoom in 2-D, an orbit camera in 3-D, hover of the nearest point and a lasso or rectangle selection, drawn with Canvas 2D. | `sdk/js/views/points.ts` | In 3-D, as the native points view: a box around the data with ticks and a floor grid (box3d.ts), depth cues on the points (nearer points larger, points behind the camera's target dimmer, the hue kept; selected points at full strength), and a rotate toggle in the header, off until pressed, that turns the view slowly until any drag. |

@@ -36,7 +36,8 @@ class ShellExamples(unittest.TestCase):
 
     def test_top_level_calls_use_the_invocation_and_its_options(self):
         for call in ("caliper", "caliper -h", "caliper shot --help", "caliper --api --api-port=0",
-                     "caliper setup --remove examples", "caliper --instruments a list --instruments=b",
+                     "caliper setup --remove examples", "caliper setup torch interp", "caliper setup --list --json",
+                     "caliper --instruments a list --instruments=b",
                      "caliper demo install sample --no-models", 'echo "$(caliper setup --python)"',
                      'MODE=test "$CALIPER" shot --launch sample --out page.png'):
             with self.subTest(call=call):
@@ -48,7 +49,9 @@ class ShellExamples(unittest.TestCase):
 
     def test_top_level_options_belong_to_the_command_and_action(self):
         for call in ("caliper --other", "caliper list --port 1", "caliper demo remove sample --no-models",
-                     "caliper setup --remove examples --list", "caliper --api-port 0", "caliper --hidden=yes",
+                     "caliper setup --remove examples --list", "caliper setup --json torch",
+                     "caliper setup --python --list", "caliper setup --python torch",
+                     "caliper --api-port 0", "caliper --hidden=yes",
                      "caliper dev folder --workspace", "caliper shot --launch sample", "caliper demo erase"):
             with self.subTest(call=call), self.assertRaisesRegex(ValueError, "docs/start.md:2: sh recipe"):
                 self.recipe(call)

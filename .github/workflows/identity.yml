@@ -41,9 +41,10 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
       - name: Verify commit identities
+        # Git --no-replace-objects disables replacement refs, thus commit checks read the real commit objects.
         run: |
           # Ignore checkout modules when Python imports the standard library.
-          python3 -I -B - <<'PY'
+          python3 -I - <<'PY'
           import os
           import re
           import subprocess
@@ -99,15 +100,10 @@ jobs:
       - uses: actions/setup-python@v7
         with:
           python-version: '3.12'
-      # A retired word must not gain uses against the event base. This required job runs on each
-      # pull request and merge group with the full history, thus the base commit is present. The
-      # step runs before the builds below, thus it reads the checkout alone.
-      - name: Check retired words in pages, code and data files
-        run: python -B tools/registry/registry.py --check-retired-pages --base "$BASE_SHA"
       - name: Install documentation dependencies
         # Only the verified base can select packages for the build.
         run: |
-          python -I -B - <<'PY'
+          python -I - <<'PY'
           import os
           import subprocess
           import sys
@@ -126,6 +122,11 @@ jobs:
           except (KeyError, OSError, ValueError, TypeError, subprocess.CalledProcessError):
               sys.exit("::error::Cannot install the documentation dependencies.")
           PY
+      # A retired word must not gain uses against the event base. This required job runs on each
+      # pull request and merge group with the full history, thus the base commit is present.
+      # The Reach tables need PyYAML from MkDocs. Check the source tree before either build.
+      - name: Check retired words in pages, code and data files
+        run: python tools/registry/registry.py --check-retired-pages --base "$BASE_SHA"
       - name: Test retired words on pages
         run: python -m unittest -v tests/commands/tools/test_registry_retired_pages.py
       - name: Check public output
