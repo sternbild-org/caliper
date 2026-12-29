@@ -226,6 +226,7 @@ wire::Welcome Hub::Impl::hub_welcome(bool client_has_controls, bool client_has_f
 
 // ---- connections ---------------------------------------------------------------------
 void Hub::Impl::on_hello(Peer& p, const wire::Hello& h) {
+    p.cap_series_steps = has_cap(h.capabilities, CALIPER_NET_CAP_SERIES_STEPS);
     if (h.role == CALIPER_NET_ROLE_PRODUCER) {
         on_producer_hello(p, h);
         return;
@@ -254,7 +255,6 @@ void Hub::Impl::on_hello(Peer& p, const wire::Hello& h) {
     p.cap_resources = has_cap(h.capabilities, CALIPER_NET_CAP_RESOURCES);
     p.cap_scene_pieces = p.cap_scenes && has_cap(h.capabilities, CALIPER_NET_CAP_SCENE_PIECES);
     p.cap_timelines = has_cap(h.capabilities, CALIPER_NET_CAP_TIMELINES);
-    p.cap_series_steps = has_cap(h.capabilities, CALIPER_NET_CAP_SERIES_STEPS);
     p.cap_audio = opt.allow_audio && has_cap(h.capabilities, CALIPER_NET_CAP_AUDIO);
     wire::Welcome w = hub_welcome(p.cap_controls, p.cap_eval_full_occlude, p.cap_series_steps);
     if (p.cap_session_ends) w.capabilities.push_back(CALIPER_NET_CAP_SESSION_ENDS);

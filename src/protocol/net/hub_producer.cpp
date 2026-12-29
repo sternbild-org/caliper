@@ -102,7 +102,7 @@ void Hub::Impl::on_producer_hello(Peer& p, const wire::Hello& h) {
         movers.assign(it->second.viewers.begin(), it->second.viewers.end());
         // A different process can allocate different view ids. Match a retained
         // step line by name in the next list. Index series start fresh.
-        if (has_cap(h.capabilities, CALIPER_NET_CAP_SERIES_STEPS)) {
+        if (p.cap_series_steps) {
             for (auto& [name, history] : it->second.series) {
                 if (!history.steps) continue;
                 history.restarting = true;
