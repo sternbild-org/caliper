@@ -34,6 +34,7 @@
 
 #include "app/shell/demo_workspace.h"
 #include "app/platform/folder_picker.h"
+#include "app/pages/landing_event_log.h"
 #include "app/pages/recent_workspaces.h"
 #include "protocol/caliper_versions.gen.h"
 
@@ -58,27 +59,6 @@ struct BlueprintInstrumentFacts {
     size_t panels = 0;
     size_t sources = 0;
     std::string error;
-};
-
-// The frame thread owns the event history. Only ordinary events appear on Home.
-class LandingEventLog {
-public:
-    enum class Kind { event, own };
-    struct Line {
-        double time_sec = 0.0;   // wall clock at log(), seconds since the epoch
-        std::string event;
-        std::string object;
-        std::string detail;
-        Kind kind = Kind::event;
-    };
-
-    void append(Line line);
-    const std::vector<Line>& lines() const { return lines_; }
-    // The next append can invalidate the returned pointer.
-    const Line* newest_event() const;
-
-private:
-    std::vector<Line> lines_;
 };
 
 class LandingScreen {

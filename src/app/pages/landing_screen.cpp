@@ -31,6 +31,7 @@
 #include "app/pages/app_icon.h"
 #include "app/pages/demo_feature_guidance.h"
 #include "app/pages/host_status_items.h"
+#include "app/pages/landing_event_log.h"
 #include "app/pages/landing_filter.h"
 #if CALIPER_WITH_BUILDER
 #include "runtime/loading/loading_run.h"
@@ -306,9 +307,6 @@ std::string gigabytes(uint64_t bytes) {
                   (double)bytes / (1024.0 * 1024.0 * 1024.0));
     return buf;
 }
-
-
-constexpr size_t kLogCap = 500;   // the log keeps the latest lines only
 
 constexpr const char* kSectionNames[4] = {"Projects", "Demos", "Instruments", "Sessions"};
 constexpr const char* kSectionIds[4] = {"projects", "demos", "instruments", "sessions"};
@@ -856,19 +854,6 @@ void LandingScreen::draw(const Context& ctx) {
         pending_show_in_finder_.clear();
         if (ctx.show_in_finder) ctx.show_in_finder(folder);
     }
-}
-
-void LandingEventLog::append(Line line) {
-    lines_.push_back(std::move(line));
-    if (lines_.size() > kLogCap)
-        lines_.erase(lines_.begin(),
-                     lines_.begin() + (std::ptrdiff_t)(lines_.size() - kLogCap));
-}
-
-const LandingEventLog::Line* LandingEventLog::newest_event() const {
-    for (auto it = lines_.rbegin(); it != lines_.rend(); ++it)
-        if (it->kind == Kind::event) return &*it;
-    return nullptr;
 }
 
 void LandingScreen::log_own(std::string event, std::string object, std::string detail) {
@@ -2676,7 +2661,7 @@ void LandingScreen::draw_folder_dialog(FolderFor what) {
 // cut to the room that the bar's facts leave, and a click on it opens or closes
 // the Event Log window over the content area's lower half with the log as a
 // table (When, Event, Object, Detail), newest first and with a relative When.
-// The log stays in memory, kLogCap lines. Drawn from the status bar only.
+// The status bar opens the event history.
 void LandingScreen::draw_event_log(float room) {
     // The newest entry that is not the person's own action, which the log
     // keeps but the start screen does not show: on Home no instrument is
