@@ -18,6 +18,7 @@ The wire protocol names five reasons in BYE. They are `normal`, `cancelled`, `sh
 
 The session sequence is the thread that drains the command queue: the frame thread in Caliper App, and one thread in a headless host.
 
+<!-- by hand: No declaration states the owner and the end of each object of a session. -->
 | Thing | Owner | End Statement Today | End From a Loss or From Time |
 |---|---|---|---|
 | Session | `AppSession` in Caliper App (`src/app/builder/app_session.cpp`), or the main function of a headless session | The `session` event with the end reason, as the last event of the session. The command `session.close` starts the close as a queue item, and the event follows the end of the last job. | Caliper App submits the command for a workspace change and for quit. Home retains the open document and the attachment. |
@@ -65,6 +66,7 @@ A worker is a thread that an object starts for its own work. The table gives eac
 
 ## Runs
 
+<!-- by hand: No declaration states the owner and the end of each run and process. -->
 | Thing | Owner | End Statement Today | End From a Loss or From Time |
 |---|---|---|---|
 | Managed run | `ModelRunner` | The kernel supplies the exit status. The final run event states `exited` or `failed` and gives the reason in `end`. | A start fails after 120 s without a link file. |
@@ -161,6 +163,7 @@ The column Orderly End says if the release runs only in a destructor, in an exit
 
 ### Objects Across Processes
 
+<!-- by hand: No declaration states the creator, the release and the remains of each shared object. -->
 | Object | Creator and Owner | Release | Orderly End | Left by a Killed Process |
 |---|---|---|---|---|
 | Control segment of a shared memory run, a POSIX segment without a name | The script (`src/compute/live/live_client.cpp`) | The close of the client, from the exit handler of Caliper Py or a destructor. The viewer holds a second reference through its descriptor and its mapping. | Yes | Nothing. The kernel frees the pages when the viewer lets them go. |
@@ -199,6 +202,7 @@ Three facts of these tables bear on memory that no living process owns. A proces
 
 A process that gets SIGKILL as the first step runs no release of its own. The table gives the first step that each owner sends today, and what the process does with it.
 
+<!-- by hand: No declaration states the first step of each owner and the reaction of the process. -->
 | Process | First Step of the Owner | Reaction of the Process |
 |---|---|---|
 | Managed run script | The stop action at the checkpoint of the script, then SIGTERM, then SIGKILL (`src/core/runner/model_runner.cpp`) | On POSIX, Caliper Py handles SIGTERM when the main thread opens a route and the script uses the default signal action. The interpreter runs the exit handler that closes the routes. |

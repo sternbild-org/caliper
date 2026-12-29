@@ -860,6 +860,10 @@ App work that never ends keeps the step open. The log then names that work.
 
 Separate steps with `;`. Wait for a published state, such as `page blueprint`, `pane focus rows` or `state paused`.
 Use `catalog <id>` to wait for a live source in the session catalog.
+An agent, a run or another process can supply the target of a step. The drivers wait for that target without a time or frame limit.
+They log each reason for the wait once per step. A missing or invalid required word stops the script before the wait.
+The blueprint driver still accepts `patience event` in older scripts. This step has no effect.
+The `chat` steps require the Builder. Without it, the driver reports that the app has no side chat.
 Each driver reads the state from the last complete draw because a command can end before the next input pass.
 Keep pointer steps such as `click`, `menu`, `drag` and `select` in interface tests of input.
 A pointer step can depend on layout because the Jobs tray can move a target between draws.
@@ -872,7 +876,9 @@ A test that starts the app reads the end of a step from the output of the app. B
 
 Wait for the line, and then read the file. The pipe keeps each line from the start of the app. A file watch can start after the write, and then the test waits without an end.
 
-In the live driver, `click`, `set` and `toggle` act only on an enabled control of the run bar. If the control stays disabled, the step stops the script. The error then gives the reason that the bar shows in the tooltip of the control. To check an expected refusal, use `disabled <control>`, for example `disabled pause`. This step waits until the bar draws the control as disabled. It writes the reason to the log, and the script goes on.
+In the live driver, `click`, `set` and `toggle` wait for an enabled control on the run bar. For example, Pause needs a checkpoint. If the source refuses control, the script stops with the reason from the tooltip. The draw that takes the last input decides the result because the control can change after the pointer moves.
+
+Use `disabled <control>` to check an expected refusal. For example, `disabled pause` checks Pause after the bar receives the controls. If the control is disabled, the driver logs the reason and continues. If the control is enabled or absent, the script stops with an error.
 
 Several test-only environment variables control scripted UI input, approval decisions, Python checks, and frame logging. The user page [Folders and Environment](../reference/folders-and-environment.md) omits these hooks:
 
@@ -965,7 +971,7 @@ For example, `ctest --test-dir cmake-build-release -L gfx` runs only the graphic
 `caliper_wgsl_host` proves the CUDA output of the WGSL library without a GPU. The script `tests/commands/wgsl_host/host.py` translates each compute program of `programs.toml`. It compiles the texts for the processor with the address sanitizer and the undefined-behavior sanitizer. The prelude has no condition on the compiler, and the header `tests/commands/wgsl_host/host_cuda.h` supplies its CUDA names on the processor. One thread stands for each invocation, and each buffer ends where memory without access starts. The test has four parts:
 
 - **Text:** the generated part of each kernel holds only the functions, types and names of the prelude interface. A pointer, a cast or an intrinsic function fails the test.
-- **Defined results:** `expected.json` holds the words that `defined.wgsl`, `bounds.wgsl` and `row_norms.wgsl` must write. Each value comes from the rules of WGSL and not from a run. A number with a decimal point permits the largest error that WGSL permits for these functions.
+- **Defined results:** `expected.json` holds the words that `defined.wgsl`, `bounds.wgsl` and `row_norms.wgsl` must write. Each value comes from the rules of WGSL and not from a run. A number with a decimal point is one `f32`, and the result must have its bits. Three numbers are the smallest, the expected and the largest `f32` that WGSL permits for the operation. The script `tests/commands/wgsl_host/expected_f32.py` calculates them with mpmath from [Floating Point Accuracy](https://www.w3.org/TR/WGSL/#floating-point-accuracy) in the WGSL specification. When you change an `f32` case, change the script and run it. The test `tests/commands/tools/test_wgsl_devices.py` fails if `expected.json` differs from the calculation.
 - **Runs:** each program runs with three sets of inputs. One set has only very short buffers. A report of a sanitizer or a changed input fails the test.
 - **Control:** the same texts run without the bounds check. A sanitizer must report each program in the list `controls` of `expected.json`. If one of them gives no report, the inputs no longer reach beyond its buffers, and the clean run proves nothing.
 
@@ -981,7 +987,7 @@ The Linux suite also generates one program for each ordered pair of six integer 
 
 `caliper_wgsl_devices` runs the same programs and inputs on a GPU, once as CUDA kernels and once through Vulkan. The script is `tests/commands/wgsl_host/devices.py`, and the program `devices.cpp` in the same folder uses the graphics layer for both backends. The program writes a pattern to 64 bytes behind each buffer and checks it after each run. Both backends must also give the results of `expected.json`, and the kernels must not change an input.
 
-Integers must have equal bytes. The script reads the type of each word from the SPIR-V of the program, and the list `F32_BITS` names the buffers that hold the bits of an `f32` in integer words. Numbers of the type `f32` follow the accuracy that WGSL permits:
+The comparison between the two backends has one rule for all programs. Integers must have equal bytes. The script reads the type of each word from the SPIR-V of the program, and the list `F32_BITS` names the buffers that hold the bits of an `f32` in integer words. Numbers of the type `f32` follow the accuracy that WGSL permits:
 
 - Two values can differ by five units in the last place, because WGSL permits an error of 2.5 units in each division.
 - Two values can differ by 2^-11, the permitted error of `sin` and `cos`.

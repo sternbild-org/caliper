@@ -142,6 +142,7 @@ The pages use these terms with one meaning each:
 
 A client opens a connection with a WebSocket upgrade (RFC 6455) of `GET /v3/stream?token=<session token>`. The token is a query parameter because a browser cannot set headers on a WebSocket. Before the upgrade, the server makes these checks in this order:
 
+<!-- by hand: No declaration lists the checks of an upgrade with their order and answers. -->
 | Check | Rule | Answer when it fails |
 |---|---|---|
 | Path | The path is exactly `/v3/stream` | HTTP 404 |
@@ -169,6 +170,7 @@ A session token has 22 to 128 characters of `A-Z`, `a-z`, `0-9`, `_` and `-`. It
 
 After the upgrade, the client sends HELLO and the server answers WELCOME. Neither side sends anything else before them, except BYE. A server closes with code 4003 if HELLO does not arrive within 10 seconds of the upgrade. A client closes with code 4003 if WELCOME does not arrive within 10 seconds after it sends HELLO. For the first attachment, Caliper App waits for a reply, a connection failure or Cancel without a deadline. Each side learns the minor version of the other from the header of HELLO or WELCOME. A viewer can wait for a session after WELCOME.
 
+<!-- by hand: No declaration maps each server to the roles that it accepts. -->
 | Server | Accepts | Refuses |
 |---|---|---|
 | `caliper.serve()` | Viewers | Producers, with close code 4002 |
