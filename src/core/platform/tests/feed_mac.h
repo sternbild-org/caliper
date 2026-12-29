@@ -1,3 +1,4 @@
+// Defines the system channels required by the Mac feed tests.
 #pragma once
 #include "core/platform/feed_provider.h"
 namespace {

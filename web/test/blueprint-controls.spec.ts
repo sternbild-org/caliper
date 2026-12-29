@@ -1,3 +1,4 @@
+// Checks blueprint control state and local values in the browser.
 import { test, expect } from '@playwright/test';
 import {
   PAGE_CANVAS, clickCanvas, columnSlot, mockApp, openBlueprint, pageState, panelData, settled, snapshot,

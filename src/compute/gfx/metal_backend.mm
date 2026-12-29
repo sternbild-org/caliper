@@ -679,7 +679,7 @@ protected:
             }
         }
         if (!ext.allow_copy) {
-            r->reason = "host memory that is not page-aligned can only be copied";
+            r->reason = kUnalignedNeedsCopy;
             return false;
         }
         id<MTLBuffer> b = [device_ newBufferWithBytes:ext.handle length:(NSUInteger)ext.size
@@ -688,9 +688,9 @@ protected:
         buffers_[slot] = b;
         r->route = Route::CopiedFromHost;
         r->bytes_copied = ext.size;
-        r->reason = ext.transient ? "the memory is valid only during the call"
+        r->reason = ext.transient ? kCopiedTransient
                     : aligned     ? "the wrap failed"
-                                  : "the memory is not page-aligned";
+                                  : kCopiedUnaligned;
         return true;
     }
 

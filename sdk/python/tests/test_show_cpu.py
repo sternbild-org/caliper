@@ -1,3 +1,4 @@
+"""Checks CPU tensor display, texture reuse and error reports in Caliper Py."""
 import threading
 
 import numpy as np

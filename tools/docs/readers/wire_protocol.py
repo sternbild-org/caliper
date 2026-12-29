@@ -124,6 +124,7 @@ def _piece_form(root: Path) -> Table:
     # The decoder renames the wire key for array names. Read it on the wire.
     plain = frame("scene_update_points")
     bundled = frame("scene_update_points_bundle")
+    # Only the extra fields describe the bundle. An empty array cannot identify its element type.
     rows = []
     for key, value in bundled.items():
         if key in plain:

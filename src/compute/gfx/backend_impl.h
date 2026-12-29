@@ -115,4 +115,9 @@ bool is_integer_format(Format f);
 bool is_depth_format(Format f);
 bool is_buffer_binding(BindingType t);   // Uniform, Storage or StorageReadWrite
 
+// ImportResult::reason of a host memory import, from each backend that can wrap host memory.
+inline constexpr const char* kUnalignedNeedsCopy = "host memory that is not page-aligned can only be copied";
+inline constexpr const char* kCopiedTransient = "the memory is valid only during the call";
+inline constexpr const char* kCopiedUnaligned = "the memory is not page-aligned";
+
 }  // namespace caliper_gfx
