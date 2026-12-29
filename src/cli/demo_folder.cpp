@@ -24,6 +24,15 @@ void remove_empty_folder(const fs::path& path) {
     if (fs::is_directory(path, ec) && fs::is_empty(path, ec)) fs::remove(path, ec);
 }
 
+std::error_code prepare_model_folders(const fs::path& demo_dir) {
+    std::error_code ec;
+    for (const char* name : {"hf", "torch"}) {
+        fs::create_directories(demo_dir / "models" / name, ec);
+        if (ec) break;  // A successful call would clear the previous error.
+    }
+    return ec;
+}
+
 }  // namespace
 
 DemoFolder::DemoFolder(const fs::path& runtime, const DemoSpec& spec)
@@ -46,8 +55,7 @@ bool DemoFolder::prepare_install(std::ostream& err) {
     std::error_code ec;
     created_runtime_root = !fs::exists(runtime_path, ec);
     rollback = true;
-    fs::create_directories(demo_dir / "models" / "hf", ec);
-    if (!ec) fs::create_directories(demo_dir / "models" / "torch", ec);
+    ec = prepare_model_folders(demo_dir);
     if (ec) err << "caliper: could not create " << demo_dir.string() << ": " << ec.message() << "\n";
     return !ec;
 }
@@ -58,9 +66,7 @@ void DemoFolder::keep_installation() {
 
 bool DemoFolder::prepare_update(std::ostream& err) const {
     // An update works in place. It never takes ownership of the existing tree.
-    std::error_code ec;
-    fs::create_directories(demo_dir / "models" / "hf", ec);
-    fs::create_directories(demo_dir / "models" / "torch", ec);
+    const std::error_code ec = prepare_model_folders(demo_dir);
     if (ec) err << "caliper: cannot prepare demo folders in " << demo_dir.string() << ": " << ec.message() << "\n";
     return !ec;
 }

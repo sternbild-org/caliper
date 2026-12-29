@@ -142,6 +142,7 @@ struct HubOptions {
     int ping_interval_ms = 20000;      // CALIPER_NET_PING_INTERVAL_MS
     int idle_timeout_ms = 20000;       // matching PONG wait (CALIPER_NET_PONG_TIMEOUT_MS)
     int shutdown_timeout_ms = 10000;   // peer close only, after queued output drains
+    int write_timeout_ms = Options().write_timeout_ms;   // a socket that takes no output (ws.h)
 
     // Session changes and connection close codes (the CLI prints them).
     // Null for silence. Excludes tokens (wire.h, holds_token()) and peer close reasons. Runs on the hub thread.

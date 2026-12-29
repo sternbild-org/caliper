@@ -1,3 +1,4 @@
+// Tests C++ service wrappers against supplied service tables.
 #include <doctest/doctest.h>
 #include <caliper/caliper.hpp>
 #include <caliper/fixture_host.h>

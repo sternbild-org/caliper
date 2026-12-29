@@ -17,8 +17,10 @@
 #include "compute/gfx/gfx.h"
 #include "compute/live/live_source.h"   // PayloadMap
 #include "runtime/live/live_audio_payload.h"
+#include "runtime/live/live_images.h"
 #include "runtime/live/live_auto_range.h"
 #include "runtime/live/live_points_box.h"
+#include "runtime/live/live_panel_chrome.h"
 #include "runtime/live/live_panel_events.h"
 #include "runtime/live/live_panel_gesture.h"
 #include "runtime/live/live_panel_grid.h"
@@ -90,7 +92,7 @@ constexpr float kCamFit = (float)caliper_scene::kDefaultFitMargin;
 static_assert(kCamAz == 0.95f && kCamEl == 0.42f && kCamFit == 1.15f, "the points view's camera as before");
 constexpr float kRotateRate = 0.35f;
 
-struct View : PanelCell {
+struct View : PanelCell, PanelChrome, Images {
     View() = default;
     View(const std::string& name, int32_t kind) : name(name), kind(kind) {}
 
@@ -101,6 +103,8 @@ struct View : PanelCell {
     void set_sequence(uint64_t sequence) { seq = sequence; }
     void set_item_count(int64_t items) { count = items; }
 
+    void set_follow(const EventSink& sink, bool on);
+    void toggle_plot_tool(const EventSink& sink, Tool tool);
     void record_points(uint64_t n, caliper_gfx::Route route);
     void record_texture(const caliper_embed_views::TensorView* tv);
     void record_slot(const caliper_embed_views::TensorView& image, const caliper_live::Snapshot& s,
@@ -148,25 +152,12 @@ struct View : PanelCell {
     // AUDIO: frames-first f32 PCM (frames * channels floats) and sample rate in Hz.
     AudioPayload audio;
 
-    // Windowed layout (first placement tiles like the v1.2 views).
-    bool  placed = false;
-    float pos_x = 0.0f, pos_y = 0.0f, size_x = 0.0f, size_y = 0.0f;
-
     // ---- events (only while the host has an event sink) ----------------------
     caliper_live::PayloadMap map;     // of the last applied snapshot (set_payload_map)
     PanelGesture gesture;
     PanelEvents panel_events;
-    // HEATMAP / IMAGE: the selected payload cells [r0, r1) x [c0, c1), r1 == 0: none.
-    int64_t sel_r0 = 0, sel_r1 = 0, sel_c0 = 0, sel_c1 = 0;
-    int64_t sel_rows = 0, sel_cols = 0;   // the payload size it was made on
     // SERIES / HISTOGRAM: the selected steps [s0, s1) or bins [b0, b1), s1 == s0: none.
     int64_t sel_s0 = 0, sel_s1 = 0;
-    // HEATMAP / IMAGE pan and zoom: the cell at the centre of the area (cx, cy)
-    // and the screen units per cell across and down (kx, ky). fitted: follow
-    // the fit to the area.
-    bool    zoom_fitted = true;
-    double  zoom_cx = 0.0, zoom_cy = 0.0, zoom_kx = 1.0, zoom_ky = 1.0;
-    int     zoom_w = 0, zoom_h = 0;       // the payload size the zoom was made on
     // SERIES / HISTOGRAM: follow (the axes fit the data every frame) or keep
     // the user's pan and zoom, and a log scale for y. fit_once: fit next frame.
     bool    follow = true, log_y = false, fit_once = false;
@@ -188,16 +179,6 @@ struct View : PanelCell {
     float   scene_hx = -1.0f, scene_hy = -1.0f;
     std::string scene_hover;
     PointSelection point_selection;
-
-    // Where the view drew its data last frame, for tests and the page host:
-    // area in screen units (x, y, w, h) and the data window it shows
-    // (x0, x1, y0, y1: columns and rows for a heatmap, rows growing down).
-    bool   geo_valid = false;
-    float  geo_area[4] = {};
-    double geo_window[4] = {};
-    bool   geo_ydown = false;
-    std::string geo_text;   // more of it in words (a scene's camera), for the UI driver's `where`
-    float  geo_bar[4] = {}; // a scene's scale bar band (x0, y0, x1, y1) in screen units; zero when not drawn
 };
 
 }  // namespace caliper_live_views

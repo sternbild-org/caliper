@@ -77,6 +77,13 @@ std::vector<uint8_t> rgba_u32_to_u8(const std::vector<uint32_t>& bits) {
     return out;
 }
 
+// The vertex of `count` that an index names. An index out of range, a negative one too, names the last vertex, by
+// the index-clamp contract of the wire protocol.
+uint32_t clamped_vertex(int32_t index, int64_t count) {
+    const int64_t last = std::max<int64_t>(0, count - 1);
+    return static_cast<uint32_t>(index < 0 || index > last ? last : index);
+}
+
 PackedResource make_u32_resource(const std::string& id, const std::vector<uint32_t>& words, uint32_t stride) {
     PackedResource r;
     r.id = id;
@@ -729,13 +736,10 @@ SceneBatch build_lines_batch(const std::string& scene, const std::string& path, 
         const int64_t e = opts.indices->shape[0];
         const bool per_edge = opts.color_per == CALIPER_NET_COLOR_PER_EDGE;
         if (per_edge) color_rows = e;
-        for (int64_t i = 0; i < e; ++i) {
-            uint32_t a = n > 0 ? std::min<uint32_t>(static_cast<uint32_t>(std::max<int32_t>(0, indices[2 * i])),
-                                                    static_cast<uint32_t>(n - 1))
-                               : 0;
-            uint32_t b = n > 0 ? std::min<uint32_t>(static_cast<uint32_t>(std::max<int32_t>(0, indices[2 * i + 1])),
-                                                    static_cast<uint32_t>(n - 1))
-                               : 0;
+        const int64_t drawn = n > 0 ? e : 0;  // without a vertex an edge has no segment
+        for (int64_t i = 0; i < drawn; ++i) {
+            const uint32_t a = clamped_vertex(indices[2 * i], n);
+            const uint32_t b = clamped_vertex(indices[2 * i + 1], n);
             seg_ids.push_back({a, b});
             keep.push_back(true);
             color_ids.push_back(per_edge ? std::pair<uint32_t, uint32_t>{uint32_t(i), uint32_t(i)}
@@ -1008,10 +1012,7 @@ SceneBatch build_mesh_batch(const std::string& scene, const std::string& path, i
     if (has_idx) {
         std::vector<int32_t> raw_idx = copy_to_i32(*opts.indices);
         faces.resize(raw_idx.size());
-        for (size_t i = 0; i < raw_idx.size(); ++i)
-            faces[i] = n > 0 ? std::min<uint32_t>(static_cast<uint32_t>(std::max<int32_t>(0, raw_idx[i])),
-                                                  static_cast<uint32_t>(n - 1))
-                             : 0;
+        for (size_t i = 0; i < raw_idx.size(); ++i) faces[i] = clamped_vertex(raw_idx[i], n);
     } else {
         faces.resize(static_cast<size_t>(n));
         for (int64_t i = 0; i < n; ++i) faces[static_cast<size_t>(i)] = static_cast<uint32_t>(i);
@@ -1171,11 +1172,13 @@ SceneBatch build_segmentation_batch(const std::string& scene, const std::string&
     std::vector<uint32_t> px_u32(raw.size());
     for (size_t i = 0; i < raw.size(); ++i) px_u32[i] = static_cast<uint32_t>(raw[i]);
 
+    // A u8 mask keeps its width. Each other mask holds the u16 class IDs of the conversion.
+    const DType id_dtype = pixels_cpu.dtype == DType::U8 ? DType::U8 : DType::U16;
     std::vector<uint32_t> info(20, 0);
     info[0] = w;
     info[1] = h;
     info[2] = 1;
-    info[3] = static_cast<uint32_t>(dtype_size(pixels_cpu.dtype));
+    info[3] = static_cast<uint32_t>(dtype_size(id_dtype));
     for (int k = 0; k < 4; ++k) info[4 + 4 * k + k] = f32_bits(1.0f);
 
     PackedResource px_res;

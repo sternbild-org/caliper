@@ -51,7 +51,7 @@ The app shows `attached` for a session that it already uses. Press Enter to open
 
 The live page of Caliper App has four parts.
 
-<!-- by hand: CaliperApp::draw_live_page in src/app/application/live.cpp combines the bars, controls from live_controls.cpp and views from live_panel_store.cpp, live_panel_grid.cpp and live_views_draw.cpp. -->
+<!-- by hand: CaliperApp::draw_live_page in src/app/application/live.cpp combines the bars, controls from live_controls.cpp and views from live_panel_store.cpp, live_panel_grid.cpp, live_panel_chrome.cpp, live_images.cpp and live_views_draw.cpp. -->
 | Part | Shows |
 |---|---|
 | Page bar | **Home**, **Detach** and the script name |
@@ -91,7 +91,7 @@ The viewer measures from the time PING leaves the output queue to the matching P
 
 ### View Windows
 
-Each view has its own window on a grid that fills the page. The windows come in the order in which the views appear. The grid lays itself out again when the page changes size or when a view is added. It gives each view at least 340 by 240 points when the page has room. A window that you move, resize or dock keeps its place.
+Each view has its own window on a grid that fills the page. The windows come in the order in which the views appear. The grid lays itself out again when the page changes size or when a view is added. It gives each view at least 340 by 240 points when the page has room. A window that you move, resize or dock keeps its place and size, also when the script sends another kind of data under the same name.
 
 The header of a window shows the name of the view on the left and a short summary on the right. The summaries are `64×32  -0.53 … 0.57` for a heatmap, `64 points  2-D  values` for points, `457 steps  last 0.0263` for a series and `32 bins  -0.53 … 0.57  n 2048` for a histogram. The header also has tools: `pause` for all views, `log` for a series or a histogram, `follow` for a series and `rotate` for 3-D points. A dot shows the state of the stream. It is bronze while the stream is live and the view has data, an outline while the view waits for its first data, and grey after the script stops.
 
