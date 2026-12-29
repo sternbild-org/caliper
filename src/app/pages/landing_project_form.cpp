@@ -7,6 +7,8 @@
 #include <imgui.h>
 
 #include <cstddef>
+#include <optional>
+#include <string>
 #include <utility>
 
 bool LandingProjectForm::begin_new() {
@@ -84,20 +86,16 @@ void LandingProjectForm::request_folder(const caliper_host::FolderChooser& choos
     });
 }
 
-void LandingProjectForm::take_folder_answer(LandingRecentModel& projects) {
-    if (!native_request_ || folder_for_ == FolderFor::none) return;
+std::optional<std::string> LandingProjectForm::take_folder_answer() {
+    if (!native_request_ || folder_for_ == FolderFor::none) return std::nullopt;
     std::string folder;
     if (!chosen_folder_.empty()) folder = chosen_folder_;   // the driver's `landing choose`
     else if (folder_answer_ && folder_answer_->answered) folder = folder_answer_->folder;
-    else return;
+    else return std::nullopt;
     const FolderFor what = folder_for_;
-    folder_for_ = FolderFor::none;
     native_request_ = false;
     folder_answer_.reset();
-    chosen_folder_.clear();
-    if (folder.empty()) return;   // Cancel
-    if (what == FolderFor::open_project) projects.request_open(caliper_host::project_folder(folder));
-    else new_location_ = folder;
+    return finish_dialog(what, folder);
 }
 
 // The in-app folder dialog (the vendored ImGuiFileDialog, as JetBrains shows its
@@ -116,10 +114,11 @@ void LandingProjectForm::open_folder_dialog(FolderFor what, const std::string& s
     chosen_folder_.clear();
 }
 
-void LandingProjectForm::finish_dialog(FolderFor what, const std::string& chosen, LandingRecentModel& projects) {
+std::optional<std::string> LandingProjectForm::finish_dialog(FolderFor what, const std::string& chosen) {
     folder_for_ = FolderFor::none;
     chosen_folder_.clear();
-    if (chosen.empty()) return;
-    if (what == FolderFor::open_project) projects.request_open(caliper_host::project_folder(chosen));
-    else new_location_ = chosen;
+    if (chosen.empty()) return std::nullopt;
+    if (what == FolderFor::open_project) return caliper_host::project_folder(chosen);
+    new_location_ = chosen;
+    return std::nullopt;
 }

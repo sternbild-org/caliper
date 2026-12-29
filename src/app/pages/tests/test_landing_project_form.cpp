@@ -18,16 +18,16 @@ TEST_CASE("a late folder answer cannot replace the result of a later project req
     REQUIRE(answer);
     const auto first = answer;
     REQUIRE(form.choose_folder("first"));
-    form.take_folder_answer(projects);
+    if (auto folder = form.take_folder_answer()) projects.request_open(*folder);
     CHECK(form.location() == "first");
 
     form.request_folder(choose, LandingProjectForm::FolderFor::location, {});
     first("late");
-    form.take_folder_answer(projects);
+    if (auto folder = form.take_folder_answer()) projects.request_open(*folder);
     CHECK(form.waiting());
     CHECK(form.location() == "first");
     answer("second");
-    form.take_folder_answer(projects);
+    if (auto folder = form.take_folder_answer()) projects.request_open(*folder);
     CHECK_FALSE(form.waiting());
     CHECK(form.location() == "second");
     CHECK(projects.take_open().empty());

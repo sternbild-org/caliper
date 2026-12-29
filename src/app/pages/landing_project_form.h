@@ -1,11 +1,11 @@
 // Keep project form values and resolve one folder request at a time.
-// The screen draws the dialog and the project model holds requests to open a folder.
+// The screen supplies the start folder and forwards requests to open a project.
 #pragma once
 
-#include "app/pages/landing_recent_model.h"
 #include "app/platform/folder_picker.h"
 
 #include <memory>
+#include <optional>
 #include <string>
 
 // The frame thread owns the form. The platform answers between frames.
@@ -30,8 +30,9 @@ public:
     const std::string& chosen_folder() const { return chosen_folder_; }
     bool choose_folder(const std::string& folder);
     void request_folder(const caliper_host::FolderChooser& choose, FolderFor what, const std::string& start);
-    void take_folder_answer(LandingRecentModel& projects);
-    void finish_dialog(FolderFor what, const std::string& chosen, LandingRecentModel& projects);
+    // Only Open Project returns a folder for the screen to open.
+    std::optional<std::string> take_folder_answer();
+    std::optional<std::string> finish_dialog(FolderFor what, const std::string& chosen);
 
 private:
     void edit(const char* key, const char* label, std::string& text);

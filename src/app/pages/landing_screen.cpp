@@ -395,7 +395,7 @@ void LandingScreen::draw(const Context& ctx) {
     last_frame_ = frame;
 
     instruments_.resolve_selection(ctx.loader);
-    form_.take_folder_answer(projects_);
+    if (auto folder = form_.take_folder_answer()) projects_.request_open(*folder);
 
     // Teal for selection and focus on this screen: the shared controls' focus
     // rings, key hints and sort marks (sternbild::kCaliperAccent), ImGui's own
@@ -2091,7 +2091,7 @@ void LandingScreen::draw_folder_dialog(FolderFor what) {
     }
     if (!closed) return;
     dialog->close();
-    form_.finish_dialog(what, chosen, projects_);
+    if (auto folder = form_.finish_dialog(what, chosen)) projects_.request_open(*folder);
 }
 
 // ============================================================================
