@@ -534,6 +534,10 @@ Only a machine without a GPU that a Caliper device adapter supports can skip an 
 
 The stock tests use the packaged runtime on macOS. On Linux they use the installed runtime or the test interpreter for a build tree. The offscreen test `caliper_vulkan_slot_acceptance` needs shared GPU slots on Linux. The signed app tests need a staged macOS package or its wheel.
 
+The Linux entry `caliper_stroke_evidence_live_pen_linux_acceptance` uses the app and Caliper MCP from the build tree. To use an installed package, set `CALIPER_PACKAGED_LINUX` to its prefix. The prefix contains `bin/caliper`, `bin/caliper-mcp` and `share/caliper/venv`. The build tree needs the [native Python modules](setup-and-build.md#caliper-py-extensions-and-caliper-viewer) and the four MNIST data files.
+
+The Linux and macOS drivers use the same gesture and checks. They compare the ink on each draw with its frame image. They check the result after release, hold a model step, return to live data and repeat the stroke at the final step.
+
 On Linux a hidden window uses immediate presentation when its Vulkan surface supports it. A hidden X11 surface can take a second per frame with FIFO presentation. Visible windows and surfaces without immediate presentation use FIFO. The Spatial Robustness check waits for the grid result at the held model step.
 
 [Hosted checks](ci.md#workflow-selection-and-merging) cannot prove this gate. The hosted Mac lacks a GPU for PyTorch. The hosted Windows, Linux and sanitizer jobs run no real-model suite.

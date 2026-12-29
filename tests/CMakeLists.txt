@@ -1464,6 +1464,24 @@ if(NOT WIN32 AND CALIPER_WITH_BUILDER AND _acceptance_python)
     set_tests_properties(caliper_m17_demo_acceptance PROPERTIES LABELS "mnist;acceptance" TIMEOUT 0
         SKIP_RETURN_CODE 77 RESOURCE_LOCK "gpu;mnist")
 
+    if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+        set(CALIPER_PACKAGED_LINUX "" CACHE PATH "Installed Linux prefix for the Stroke Evidence live pen proof")
+        if(CALIPER_PACKAGED_LINUX)
+            set(_pen_app "${CALIPER_PACKAGED_LINUX}/bin/caliper")
+            set(_pen_mcp "${CALIPER_PACKAGED_LINUX}/bin/caliper-mcp")
+        else()
+            set(_pen_app "$<TARGET_FILE:caliper>")
+            set(_pen_mcp "$<TARGET_FILE:caliper-mcp>")
+        endif()
+        add_test(NAME caliper_stroke_evidence_live_pen_linux_acceptance COMMAND "${_acceptance_python}" -B
+            "${CMAKE_SOURCE_DIR}/tests/acceptance/platforms/stroke_evidence_live_pen_linux.py"
+            --app "${_pen_app}" --mcp "${_pen_mcp}"
+            --capture-dir "${CMAKE_CURRENT_BINARY_DIR}/stroke-live-captures"
+            --work "${CMAKE_CURRENT_BINARY_DIR}/stroke-live-work")
+        set_tests_properties(caliper_stroke_evidence_live_pen_linux_acceptance PROPERTIES
+            LABELS "mnist;ui;acceptance;packaged" RESOURCE_LOCK "gpu;mnist" SKIP_RETURN_CODE 77 TIMEOUT 0)
+    endif()
+
     # The packaged-app acceptance builds no wheel: it runs only when the cache names a staged Caliper.app
     # with its wheel, or a prebuilt wheel to stage beside the build's Caliper.app.
     set(CALIPER_PACKAGED_STAGED "" CACHE PATH "A staged Caliper.app that holds its caliper wheel, for the packaged-app acceptance")
