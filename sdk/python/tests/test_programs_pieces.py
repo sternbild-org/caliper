@@ -945,36 +945,32 @@ def test_both_senders_relay_the_draw_half_and_send_resources_to_viewers_with_res
                  if f.type == P.RESOURCE_TYPE and f.meta["resource"] == "arcs"]
         return bool(steps) and steps[-1] > steps[0]
 
-    trainer = threading.Thread(target=train, daemon=True)
-    viewers = set()
-
-    def attached(viewer):
-        viewers.add(viewer)
-        if len(viewers) == 2 and not trainer.is_alive():
-            _install()
-            trainer.start()
-
     async def both():
-        other = []
-        with_res = asyncio.ensure_future(
-            _collect(server.stream_url, caps + [w.CAP_RESOURCES], arcs_advanced, [], lambda: attached("resources")))
-        # The viewer without resources reads until the other viewer has its frames, or until it fails.
-        without = asyncio.ensure_future(
-            _collect(server.stream_url, caps, lambda fs: False, other, lambda: attached("plain")))
-        await asyncio.wait({with_res, without}, return_when=asyncio.FIRST_COMPLETED)
-        without.cancel()
-        try:
-            await without
-        except asyncio.CancelledError:
-            pass
-        return await with_res, other
+        other, viewers, training = [], set(), []
+
+        def attached(viewer):
+            viewers.add(viewer)
+            if len(viewers) == 2 and not training:
+                _install()
+                training.append(tasks.create_task(asyncio.to_thread(train)))
+
+        # An error of the training or of one viewer ends the waits of both viewers.
+        async with asyncio.TaskGroup() as tasks:
+            try:
+                with_res = tasks.create_task(_collect(
+                    server.stream_url, caps + [w.CAP_RESOURCES], arcs_advanced, [], lambda: attached("resources")))
+                # The viewer without resources reads until the other viewer has its frames.
+                without = tasks.create_task(_collect(
+                    server.stream_url, caps, lambda fs: False, other, lambda: attached("plain")))
+                got = await with_res
+                without.cancel()
+            finally:
+                stop.set()
+        return got, other
 
     try:
         got, other = asyncio.run(both())
     finally:
-        stop.set()
-        if trainer.is_alive():
-            trainer.join()
         P.detach()
         rt = P._STATE["rt"]
         if rt is not None:

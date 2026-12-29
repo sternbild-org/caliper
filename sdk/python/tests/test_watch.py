@@ -149,7 +149,6 @@ def test_watch_draws_the_gradient_from_a_worker(device):
 import os                                                      # noqa: E402
 import pathlib                                                 # noqa: E402
 import statistics                                              # noqa: E402
-import threading                                               # noqa: E402
 import time                                                    # noqa: E402
 
 from caliper import _controls as C                             # noqa: E402
@@ -301,48 +300,39 @@ def test_the_scene_has_one_box_per_module(run_env, monkeypatch):
 
 
 def test_lr_applies_at_the_next_step_and_a_pause_holds_before_the_weights_change(run_env):
-    from test_net_controls import Viewer, run, until
+    from test_net_controls import Loop, Viewer, run
     net = Mlp()
     opt = torch.optim.SGD(net.parameters(), lr=0.05)
     h = caliper.watch(net, opt)
     server = caliper._server
     used = _used_lr(opt)
     after = []                                        # the weights after each step
-    stop = threading.Event()
-    progress = threading.Condition()
 
-    def loop():
-        while not stop.is_set():
-            _train_step(net, opt)
-            with progress:
-                after.append(net.fc1.weight.detach().clone())
-                progress.notify_all()
-    t = threading.Thread(target=loop, daemon=True)
+    def train(_):
+        _train_step(net, opt)
+        after.append(net.fc1.weight.detach().clone())
 
     async def go():
         async with Viewer(server) as v:
-            t.start()
-            await v.state(lambda m: m.run["state"] == "running")
-            r = await v.control("set", name="lr", value=0.01)
-            assert r.status == "ok"
-            await v.state(lambda m: m.params[0]["value"] == 0.01 and "pending" not in m.params[0])
-            n = len(used)
-            await until(progress, lambda: len(used) > n)
-            assert used[n][0] == 0.01 and opt.param_groups[0]["lr"] == 0.01
-            assert (await v.control("pause")).status == "ok"
-            # The loop thread announces "paused" after it holds before the weights change.
-            await v.state(lambda m: m.run["state"] == "paused")
-            k = len(after)
-            assert torch.equal(net.fc1.weight, after[-1])
-            assert net.fc1.weight.grad is not None    # backward ran, the step did not
-            assert (await v.control("resume")).status == "ok"
-            await until(progress, lambda: len(after) > k + 3)
+            with Loop(train, step=False) as loop:
+                await v.state(lambda m: m.run["state"] == "running")
+                r = await v.control("set", name="lr", value=0.01)
+                assert r.status == "ok"
+                await v.state(lambda m: m.params[0]["value"] == 0.01 and "pending" not in m.params[0])
+                n = len(used)
+                await loop.until(lambda: len(used) > n)
+                assert used[n][0] == 0.01 and opt.param_groups[0]["lr"] == 0.01
+                assert (await v.control("pause")).status == "ok"
+                # The loop thread announces "paused" after it holds before the weights change.
+                await v.state(lambda m: m.run["state"] == "paused")
+                k = len(after)
+                assert torch.equal(net.fc1.weight, after[-1])
+                assert net.fc1.weight.grad is not None    # backward ran, the step did not
+                assert (await v.control("resume")).status == "ok"
+                await loop.until(lambda: len(after) > k + 3)
     try:
         run(go())
     finally:
-        stop.set()
-        caliper._CTL._release()
-        t.join()
         h.remove()
 
 

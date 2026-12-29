@@ -109,6 +109,7 @@ These rules apply to every new and changed test, together with the [Design Rules
 
 - **Headless runs.** A test never shows or focuses a window. It uses the hidden app (`--hidden`), hidden test windows and headless browsers.
 - **Orderly ends.** A test ends its child processes with `end_child` or `end_process` in `tests/support/platform/test_proc_posix.h`, or with `end_processes` in `tests/support/process_end.py`. These helpers send SIGTERM and wait for the exit with no time limit. They send no SIGKILL, and a slow exit fails no test. If a process never exits, the [time limit of the job](ci.md#time-limits) ends the run. Only a test of a crash sends SIGKILL itself.
+- **Errors of threads.** A Python test that waits for its own thread starts it with `RunThread` in `tests/support/run_thread.py`. An error of the thread then ends the waits, and the test fails with that error.
 - **Offline agents.** A test that starts Caliper AI or another agent sidecar sets `CALIPER_AGENT_OFFLINE=1` and never reaches the network interface of a real model.
 - **Own data folder.** Every test, preview and manual run of a test binary uses its own `CALIPER_DATA_DIR`, as [Test Data Location](#test-data-location) describes.
 - **No looser checks.** A change never loosens an existing check to pass. The pull request lists each changed expectation with its reason.

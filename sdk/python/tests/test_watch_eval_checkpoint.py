@@ -9,6 +9,7 @@ import numpy as np
 import pytest
 import torch
 import torch.nn.functional as F
+from run_thread import RunThread
 from test_net_controls import Viewer, run
 from watch_eval_cases import EVAL_CAPS, _RecordingClassifier, _scores_request
 from watch_eval_cases import eval_env as eval_env
@@ -39,8 +40,11 @@ def test_a_training_loop_answers_a_scores_request_before_its_next_update(eval_en
             step += 1
             updated.put(step)
 
+    thread = RunThread(loop, lambda: updated.put(None))
+
     async def go():
         async with Viewer(caliper._server, EVAL_CAPS) as v:
+            thread.start()
             turns.put(True)
             await v.state(lambda m: m.run["state"] == "running")
             for tag, step in ((1, 1), (2, 2)):
@@ -57,15 +61,13 @@ def test_a_training_loop_answers_a_scores_request_before_its_next_update(eval_en
                 np.testing.assert_allclose(scores.numpy(), expected[step].numpy(), rtol=0, atol=1e-6)
             assert {m.run["state"] for m in v.seen if isinstance(m, w.Controls)} <= {"none", "running"}
 
-    thread = threading.Thread(target=loop, daemon=True)
-    thread.start()
     try:
         run(go())
         assert not torch.allclose(expected[1], expected[2], atol=1e-3)
     finally:
         turns.put(None)
-        thread.join()
         handle.remove()
+        thread.join()
 
 
 def test_a_watch_that_fails_to_serve_leaves_no_pace(eval_env, monkeypatch):
@@ -95,6 +97,7 @@ def test_pace_hold_serves_a_request_before_the_weights_change(eval_env, monkeypa
     assert _programs._CAD.pace == 3600.0               # the cadence's base step time
     stepped = threading.Event()
     entered = threading.Event()
+    done = threading.Event()
     hold = eval_env.hold
 
     def announce_hold(*args, **kwargs):
@@ -109,13 +112,16 @@ def test_pace_hold_serves_a_request_before_the_weights_change(eval_env, monkeypa
         optimizer.step()
         stepped.set()
 
-    thread = threading.Thread(target=one_step, daemon=True)
+    def wake():
+        entered.set()
+        done.set()
+
+    thread = RunThread(one_step, wake)
     try:
         thread.start()
         entered.wait()
         assert eval_env.n == 0                          # no update is finished while the checkpoint holds
         replies = []
-        done = threading.Event()
         eval_env.eval_service.submit(_scores_request(torch.ones(1, 4), reply="scores", tag=3),
                                      lambda *a: (replies.append(a), done.set()))
         with eval_env.lock:

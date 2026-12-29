@@ -17,8 +17,9 @@ import torch
 import torch.nn as nn
 import torch.nn.functional as F
 from process_end import end_processes
+from run_thread import RunThread
 from test_dataview import FakeTransport
-from test_net_controls import NATIVE, Viewer, run, until
+from test_net_controls import NATIVE, Loop, Viewer, run
 from watch_eval_cases import EVAL_CAPS, _eval_request, _scores_request
 from watch_eval_cases import eval_env as eval_env
 
@@ -148,168 +149,139 @@ def test_paused_eval_immediate_snapshots_and_mnist_net(eval_env):
     server = caliper._server
     assert server is not None
 
-    stop = threading.Event()
-    progress = threading.Condition()
-    train_steps = 0
-    train_error = None
-
-    def loop():
-        nonlocal train_steps
-        while not stop.is_set():
-            x = torch.randn(4, 1, 28, 28)
-            y = torch.randint(0, 10, (4,))
-            out = model(x)
-            loss = F.nll_loss(out, y)
-            optimizer.zero_grad(set_to_none=True)
-            loss.backward()
-            optimizer.step()
-            with progress:
-                train_steps += 1
-                progress.notify_all()
-
-    def train():
-        nonlocal train_error
-        try:
-            loop()
-        except BaseException as e:            # noqa: BLE001
-            # The viewer waits for steps and messages that cannot come now. The end of its connection ends each wait.
-            with progress:
-                train_error = e
-                progress.notify_all()
-            server.close()
-
-    thread = threading.Thread(target=train, daemon=True)
+    def train(_):
+        x = torch.randn(4, 1, 28, 28)
+        y = torch.randint(0, 10, (4,))
+        out = model(x)
+        loss = F.nll_loss(out, y)
+        optimizer.zero_grad(set_to_none=True)
+        loss.backward()
+        optimizer.step()
 
     async def go():
         async with Viewer(server, EVAL_CAPS) as v:
             assert w.CAP_INTERPRETATION in v.welcome.capabilities
-            thread.start()
-            await v.state(lambda m: m.run["state"] == "running")
-            # The run is running from the checkpoint before its first update. A pause there holds step 0.
-            await until(progress, lambda: train_error is not None or train_steps >= 1)
+            with Loop(train, step=False) as loop:
+                await v.state(lambda m: m.run["state"] == "running")
+                # The run is running from the checkpoint before its first update. A pause there holds step 0.
+                await loop.until(lambda: loop.count >= 1)
 
-            # Pause training and confirm step stops advancing.
-            pause_reply = await v.control("pause")
-            assert pause_reply.status == "ok"
-            paused_state = await v.state(lambda m: m.run["state"] == "paused")
-            paused_step = paused_state.run["step"]
-            assert isinstance(paused_step, int) and paused_step >= 1
-            steps_at_pause = train_steps
+                # Pause training and confirm step stops advancing.
+                pause_reply = await v.control("pause")
+                assert pause_reply.status == "ok"
+                paused_state = await v.state(lambda m: m.run["state"] == "paused")
+                paused_step = paused_state.run["step"]
+                assert isinstance(paused_step, int) and paused_step >= 1
+                steps_at_pause = loop.count
 
-            # Send FIRST run.eval while paused (before eval.* views exist yet).
-            x1 = torch.linspace(-0.4, 2.5, 784, dtype=torch.float32).reshape(1, 1, 28, 28)
-            rid1 = 101
-            await v.send(w.Control(rid1, "interpret", interpretation=_eval_request(x1)))
-            q1 = await v.expect(w.ControlReply, lambda m: m.request_id == rid1)
-            assert q1.status == "queued"
-            r1 = await v.expect(w.ControlReply, lambda m: m.request_id == rid1 and m.status != "queued")
-            assert r1.status == "ok", r1.error
-            assert r1.result["step"] == paused_step
-            assert r1.result["input_shape"] == [1, 1, 28, 28]
-            assert r1.result["output_shape"] == [1, 10]
-            assert isinstance(r1.result["prediction"], int) and 0 <= r1.result["prediction"] <= 9
-            expected_sources = [
-                "eval.input", "eval.output", "eval.probs", "eval.classification",
-                "eval.conv1.act", "eval.conv2.act", "eval.dropout1.act",
-                "eval.dropout2.act", "eval.fc1.act", "eval.fc2.act",
-            ]
-            assert r1.result["sources"] == expected_sources
+                # Send FIRST run.eval while paused (before eval.* views exist yet).
+                x1 = torch.linspace(-0.4, 2.5, 784, dtype=torch.float32).reshape(1, 1, 28, 28)
+                rid1 = 101
+                await v.send(w.Control(rid1, "interpret", interpretation=_eval_request(x1)))
+                q1 = await v.expect(w.ControlReply, lambda m: m.request_id == rid1)
+                assert q1.status == "queued"
+                r1 = await v.expect(w.ControlReply, lambda m: m.request_id == rid1 and m.status != "queued")
+                assert r1.status == "ok", r1.error
+                assert r1.result["step"] == paused_step
+                assert r1.result["input_shape"] == [1, 1, 28, 28]
+                assert r1.result["output_shape"] == [1, 10]
+                assert isinstance(r1.result["prediction"], int) and 0 <= r1.result["prediction"] <= 9
+                expected_sources = [
+                    "eval.input", "eval.output", "eval.probs", "eval.classification",
+                    "eval.conv1.act", "eval.conv2.act", "eval.dropout1.act",
+                    "eval.dropout2.act", "eval.fc1.act", "eval.fc2.act",
+                ]
+                assert r1.result["sources"] == expected_sources
 
-            # Verify eval.probs sums to 1.0 despite MnistNet returning F.log_softmax.
-            probs1 = _publish._TENSORS["eval.probs"]
-            assert probs1.shape == (1, 10)
-            assert float(probs1.sum().item()) == pytest.approx(1.0, abs=1e-5)
+                # Verify eval.probs sums to 1.0 despite MnistNet returning F.log_softmax.
+                probs1 = _publish._TENSORS["eval.probs"]
+                assert probs1.shape == (1, 10)
+                assert float(probs1.sum().item()) == pytest.approx(1.0, abs=1e-5)
 
-            # Wait for VIEWS listing eval.* and subscribe to key views while still paused.
-            wanted = ["eval.input", "eval.output", "eval.probs", "eval.classification", "eval.conv1.act", "eval.conv2.act"]
-            await v.expect(w.Views, lambda m: set(wanted) <= {entry["name"] for entry in m.views})
-            sub_ids = {name: i + 1 for i, name in enumerate(wanted)}
-            for name, sid in sub_ids.items():
-                await v.send(w.Subscribe(sid, name, 200 + sid, max_rate=1000.0))
-                vr = await v.expect(w.ViewReply, lambda m, s=sid: m.sub == s)
-                assert vr.error is None, vr.error
+                # Wait for VIEWS listing eval.* and subscribe to key views while still paused.
+                wanted = ["eval.input", "eval.output", "eval.probs", "eval.classification", "eval.conv1.act", "eval.conv2.act"]
+                await v.expect(w.Views, lambda m: set(wanted) <= {entry["name"] for entry in m.views})
+                sub_ids = {name: i + 1 for i, name in enumerate(wanted)}
+                for name, sid in sub_ids.items():
+                    await v.send(w.Subscribe(sid, name, 200 + sid, max_rate=1000.0))
+                    vr = await v.expect(w.ViewReply, lambda m, s=sid: m.sub == s)
+                    assert vr.error is None, vr.error
 
-            # First snapshots arrive immediately via subscription republish without advancing step.
-            first_snaps = {}
-            for name, sid in sub_ids.items():
-                first_snaps[name] = await v.expect(w.Snapshot, lambda m, s=sid: m.sub == s)
-            assert first_snaps["eval.input"].data.shape == (28, 28)
-            assert first_snaps["eval.output"].data.shape == (1, 10)
-            assert first_snaps["eval.probs"].data.shape == (1, 10)
-            paired = first_snaps["eval.classification"].data.array()
-            assert paired.shape == (1, 795)
-            np.testing.assert_array_equal(paired[:, 1:785], x1.reshape(1, -1).numpy())
-            np.testing.assert_allclose(paired[:, 785:], probs1.numpy(), rtol=0, atol=1e-7)
-            assert float(first_snaps["eval.probs"].data.array().sum()) == pytest.approx(1.0, abs=1e-5)
+                # First snapshots arrive immediately via subscription republish without advancing step.
+                first_snaps = {}
+                for name, sid in sub_ids.items():
+                    first_snaps[name] = await v.expect(w.Snapshot, lambda m, s=sid: m.sub == s)
+                assert first_snaps["eval.input"].data.shape == (28, 28)
+                assert first_snaps["eval.output"].data.shape == (1, 10)
+                assert first_snaps["eval.probs"].data.shape == (1, 10)
+                paired = first_snaps["eval.classification"].data.array()
+                assert paired.shape == (1, 795)
+                np.testing.assert_array_equal(paired[:, 1:785], x1.reshape(1, -1).numpy())
+                np.testing.assert_allclose(paired[:, 785:], probs1.numpy(), rtol=0, atol=1e-7)
+                assert float(first_snaps["eval.probs"].data.array().sum()) == pytest.approx(1.0, abs=1e-5)
 
-            # Verify conv1 and conv2 tiled mosaics untile cleanly with zero NaNs.
-            conv1_untiled = _untile(first_snaps["eval.conv1.act"])
-            assert conv1_untiled.shape == (32, 26, 26)
-            assert np.isfinite(conv1_untiled).all()
-            conv2_untiled = _untile(first_snaps["eval.conv2.act"])
-            assert conv2_untiled.shape == (64, 24, 24)
-            assert np.isfinite(conv2_untiled).all()
-            assert eval_env.n == paused_step and train_steps == steps_at_pause
+                # Verify conv1 and conv2 tiled mosaics untile cleanly with zero NaNs.
+                conv1_untiled = _untile(first_snaps["eval.conv1.act"])
+                assert conv1_untiled.shape == (32, 26, 26)
+                assert np.isfinite(conv1_untiled).all()
+                conv2_untiled = _untile(first_snaps["eval.conv2.act"])
+                assert conv2_untiled.shape == (64, 24, 24)
+                assert np.isfinite(conv2_untiled).all()
+                assert eval_env.n == paused_step and loop.count == steps_at_pause
 
-            # Send SECOND run.eval while already subscribed & paused: measure end-to-end latency.
-            x2 = torch.full((1, 1, 28, 28), 1.75, dtype=torch.float32)
-            t0 = time.perf_counter()
-            rid2 = 102
-            await v.send(w.Control(rid2, "interpret", interpretation=_eval_request(x2)))
-            q2 = await v.expect(w.ControlReply, lambda m: m.request_id == rid2)
-            assert q2.status == "queued"
-            r2 = await v.expect(w.ControlReply, lambda m: m.request_id == rid2 and m.status != "queued")
-            assert r2.status == "ok", r2.error
-            second_snaps = {}
-            for name, sid in sub_ids.items():
-                prev_seq = first_snaps[name].seq
-                second_snaps[name] = await v.expect(
-                    w.Snapshot, lambda m, s=sid, ps=prev_seq: m.sub == s and m.seq > ps
-                )
-            paused_ms = (time.perf_counter() - t0) * 1000.0
-            assert np.allclose(second_snaps["eval.input"].data.array(), 1.75, atol=1e-5)
+                # Send SECOND run.eval while already subscribed & paused: measure end-to-end latency.
+                x2 = torch.full((1, 1, 28, 28), 1.75, dtype=torch.float32)
+                t0 = time.perf_counter()
+                rid2 = 102
+                await v.send(w.Control(rid2, "interpret", interpretation=_eval_request(x2)))
+                q2 = await v.expect(w.ControlReply, lambda m: m.request_id == rid2)
+                assert q2.status == "queued"
+                r2 = await v.expect(w.ControlReply, lambda m: m.request_id == rid2 and m.status != "queued")
+                assert r2.status == "ok", r2.error
+                second_snaps = {}
+                for name, sid in sub_ids.items():
+                    prev_seq = first_snaps[name].seq
+                    second_snaps[name] = await v.expect(
+                        w.Snapshot, lambda m, s=sid, ps=prev_seq: m.sub == s and m.seq > ps
+                    )
+                paused_ms = (time.perf_counter() - t0) * 1000.0
+                assert np.allclose(second_snaps["eval.input"].data.array(), 1.75, atol=1e-5)
 
-            # Verify conv1 untiled activations match a clean forward pass of conv1 on x2.
-            with torch.no_grad():
-                expected_conv1 = model.conv1(x2)[0].numpy()
-            assert np.allclose(_untile(second_snaps["eval.conv1.act"]), expected_conv1, atol=1e-5)
-            assert eval_env.n == paused_step and train_steps == steps_at_pause
+                # Verify conv1 untiled activations match a clean forward pass of conv1 on x2.
+                with torch.no_grad():
+                    expected_conv1 = model.conv1(x2)[0].numpy()
+                assert np.allclose(_untile(second_snaps["eval.conv1.act"]), expected_conv1, atol=1e-5)
+                assert eval_env.n == paused_step and loop.count == steps_at_pause
 
-            # Measure single-eval round-trip latency across 10 calls on MNIST Net.
-            latencies_ms = []
-            for k in range(10):
-                xk = torch.full((1, 1, 28, 28), 0.1 * k, dtype=torch.float32)
-                rid = 200 + k
-                t_start = time.perf_counter()
-                await v.send(w.Control(rid, "interpret", interpretation=_eval_request(xk)))
-                await v.expect(w.ControlReply, lambda m, r=rid: m.request_id == r and m.status == "queued")
-                rep = await v.expect(w.ControlReply, lambda m, r=rid: m.request_id == r and m.status != "queued")
-                latencies_ms.append((time.perf_counter() - t_start) * 1000.0)
-                assert rep.status == "ok"
-            median_ms = statistics.median(latencies_ms)
-            print(f"\nMNIST Net paused run.eval round-trip: median={median_ms:.2f} ms, "
-                  f"paused_with_5_snapshots={paused_ms:.2f} ms")
+                # Measure single-eval round-trip latency across 10 calls on MNIST Net.
+                latencies_ms = []
+                for k in range(10):
+                    xk = torch.full((1, 1, 28, 28), 0.1 * k, dtype=torch.float32)
+                    rid = 200 + k
+                    t_start = time.perf_counter()
+                    await v.send(w.Control(rid, "interpret", interpretation=_eval_request(xk)))
+                    await v.expect(w.ControlReply, lambda m, r=rid: m.request_id == r and m.status == "queued")
+                    rep = await v.expect(w.ControlReply, lambda m, r=rid: m.request_id == r and m.status != "queued")
+                    latencies_ms.append((time.perf_counter() - t_start) * 1000.0)
+                    assert rep.status == "ok"
+                median_ms = statistics.median(latencies_ms)
+                print(f"\nMNIST Net paused run.eval round-trip: median={median_ms:.2f} ms, "
+                      f"paused_with_5_snapshots={paused_ms:.2f} ms")
 
-            # Unregistered interpretation method still returns interpret.unsupported without [interp].
-            await v.send(w.Control(300, "interpret", interpretation={
-                "version": 1, "method": "trace.status", "params": {}
-            }))
-            unsup = await v.expect(w.ControlReply, lambda m: m.request_id == 300)
-            assert unsup.status == "error" and unsup.error["code"] == "interpret.unsupported"
+                # Unregistered interpretation method still returns interpret.unsupported without [interp].
+                await v.send(w.Control(300, "interpret", interpretation={
+                    "version": 1, "method": "trace.status", "params": {}
+                }))
+                unsup = await v.expect(w.ControlReply, lambda m: m.request_id == 300)
+                assert unsup.status == "error" and unsup.error["code"] == "interpret.unsupported"
 
-            assert (await v.control("resume")).status == "ok"
-            await until(progress, lambda: train_error is not None or train_steps > steps_at_pause + 2)
+                assert (await v.control("resume")).status == "ok"
+                await loop.until(lambda: loop.count > steps_at_pause + 2)
 
     try:
         run(go())
     finally:
-        stop.set()
-        eval_env._release()
-        if thread.is_alive():
-            thread.join()
         handle.remove()
-        if train_error is not None:
-            raise train_error
 
 
 def test_readonly_viewer_can_run_eval_and_rgb_input_tiles(eval_env):
@@ -539,98 +511,83 @@ def test_native_server_paused_eval_roundtrip(monkeypatch):
     assert server is not None
     assert type(server).__name__ == "NativeServer"
 
-    stop = threading.Event()
-    progress = threading.Condition()
-    train_steps = 0
-
-    def loop():
-        nonlocal train_steps
-        while not stop.is_set():
-            x = torch.randn(4, 1, 28, 28)
-            y = torch.randint(0, 10, (4,))
-            loss = F.nll_loss(model(x), y)
-            optimizer.zero_grad(set_to_none=True)
-            loss.backward()
-            optimizer.step()
-            with progress:
-                train_steps += 1
-                progress.notify_all()
-
-    thread = threading.Thread(target=loop, daemon=True)
+    def train(_):
+        x = torch.randn(4, 1, 28, 28)
+        y = torch.randint(0, 10, (4,))
+        loss = F.nll_loss(model(x), y)
+        optimizer.zero_grad(set_to_none=True)
+        loss.backward()
+        optimizer.step()
 
     async def go():
         async with Viewer(server, EVAL_CAPS) as v:
             assert w.CAP_INTERPRETATION in v.welcome.capabilities
-            thread.start()
-            await v.state(lambda m: m.run["state"] == "running")
-            # The run is running from the checkpoint before its first update. A pause there holds step 0.
-            await until(progress, lambda: train_steps >= 1)
+            with Loop(train, step=False) as loop:
+                await v.state(lambda m: m.run["state"] == "running")
+                # The run is running from the checkpoint before its first update. A pause there holds step 0.
+                await loop.until(lambda: loop.count >= 1)
 
-            pause_reply = await v.control("pause")
-            assert pause_reply.status == "ok"
-            paused_state = await v.state(lambda m: m.run["state"] == "paused")
-            paused_step = paused_state.run["step"]
-            assert isinstance(paused_step, int) and paused_step >= 1
-            steps_at_pause = train_steps
+                pause_reply = await v.control("pause")
+                assert pause_reply.status == "ok"
+                paused_state = await v.state(lambda m: m.run["state"] == "paused")
+                paused_step = paused_state.run["step"]
+                assert isinstance(paused_step, int) and paused_step >= 1
+                steps_at_pause = loop.count
 
-            x1 = torch.linspace(-0.4, 2.5, 784, dtype=torch.float32).reshape(1, 1, 28, 28)
-            await v.send(w.Control(1, "interpret", interpretation=_eval_request(x1)))
-            q1 = await v.expect(w.ControlReply, lambda m: m.request_id == 1)
-            assert q1.status == "queued"
-            r1 = await v.expect(w.ControlReply, lambda m: m.request_id == 1 and m.status != "queued")
-            assert r1.status == "ok", r1.error
-            assert r1.result["step"] == paused_step
-            assert r1.result["input_shape"] == [1, 1, 28, 28]
-            assert r1.result["output_shape"] == [1, 10]
+                x1 = torch.linspace(-0.4, 2.5, 784, dtype=torch.float32).reshape(1, 1, 28, 28)
+                await v.send(w.Control(1, "interpret", interpretation=_eval_request(x1)))
+                q1 = await v.expect(w.ControlReply, lambda m: m.request_id == 1)
+                assert q1.status == "queued"
+                r1 = await v.expect(w.ControlReply, lambda m: m.request_id == 1 and m.status != "queued")
+                assert r1.status == "ok", r1.error
+                assert r1.result["step"] == paused_step
+                assert r1.result["input_shape"] == [1, 1, 28, 28]
+                assert r1.result["output_shape"] == [1, 10]
 
-            wanted = ["eval.input", "eval.probs", "eval.conv1.act"]
-            await v.expect(w.Views, lambda m: set(wanted) <= {entry["name"] for entry in m.views})
-            sub_ids = {name: i + 1 for i, name in enumerate(wanted)}
-            for name, sid in sub_ids.items():
-                await v.send(w.Subscribe(sid, name, 100 + sid, max_rate=1000.0))
-                vr = await v.expect(w.ViewReply, lambda m, s=sid: m.sub == s)
-                assert vr.error is None, vr.error
+                wanted = ["eval.input", "eval.probs", "eval.conv1.act"]
+                await v.expect(w.Views, lambda m: set(wanted) <= {entry["name"] for entry in m.views})
+                sub_ids = {name: i + 1 for i, name in enumerate(wanted)}
+                for name, sid in sub_ids.items():
+                    await v.send(w.Subscribe(sid, name, 100 + sid, max_rate=1000.0))
+                    vr = await v.expect(w.ViewReply, lambda m, s=sid: m.sub == s)
+                    assert vr.error is None, vr.error
 
-            first_snaps = {}
-            for name, sid in sub_ids.items():
-                first_snaps[name] = await v.expect(w.Snapshot, lambda m, s=sid: m.sub == s)
-            assert first_snaps["eval.input"].data.shape == (28, 28)
-            assert first_snaps["eval.probs"].data.shape == (1, 10)
-            assert float(first_snaps["eval.probs"].data.array().sum()) == pytest.approx(1.0, abs=1e-5)
-            conv1_first = _untile(first_snaps["eval.conv1.act"])
-            assert conv1_first.shape == (32, 26, 26)
-            assert np.isfinite(conv1_first).all()
+                first_snaps = {}
+                for name, sid in sub_ids.items():
+                    first_snaps[name] = await v.expect(w.Snapshot, lambda m, s=sid: m.sub == s)
+                assert first_snaps["eval.input"].data.shape == (28, 28)
+                assert first_snaps["eval.probs"].data.shape == (1, 10)
+                assert float(first_snaps["eval.probs"].data.array().sum()) == pytest.approx(1.0, abs=1e-5)
+                conv1_first = _untile(first_snaps["eval.conv1.act"])
+                assert conv1_first.shape == (32, 26, 26)
+                assert np.isfinite(conv1_first).all()
 
-            x2 = torch.full((1, 1, 28, 28), 1.25, dtype=torch.float32)
-            await v.send(w.Control(2, "interpret", interpretation=_eval_request(x2)))
-            q2 = await v.expect(w.ControlReply, lambda m: m.request_id == 2)
-            assert q2.status == "queued"
-            r2 = await v.expect(w.ControlReply, lambda m: m.request_id == 2 and m.status != "queued")
-            assert r2.status == "ok", r2.error
-            assert r2.result["step"] == paused_step
+                x2 = torch.full((1, 1, 28, 28), 1.25, dtype=torch.float32)
+                await v.send(w.Control(2, "interpret", interpretation=_eval_request(x2)))
+                q2 = await v.expect(w.ControlReply, lambda m: m.request_id == 2)
+                assert q2.status == "queued"
+                r2 = await v.expect(w.ControlReply, lambda m: m.request_id == 2 and m.status != "queued")
+                assert r2.status == "ok", r2.error
+                assert r2.result["step"] == paused_step
 
-            second_snaps = {}
-            for name, sid in sub_ids.items():
-                prev_seq = first_snaps[name].seq
-                second_snaps[name] = await v.expect(
-                    w.Snapshot, lambda m, s=sid, ps=prev_seq: m.sub == s and m.seq > ps
-                )
-            assert np.allclose(second_snaps["eval.input"].data.array(), 1.25, atol=1e-5)
-            with torch.no_grad():
-                expected_conv1 = model.conv1(x2)[0].numpy()
-            assert np.allclose(_untile(second_snaps["eval.conv1.act"]), expected_conv1, atol=1e-5)
-            assert owner.n == paused_step and train_steps == steps_at_pause
+                second_snaps = {}
+                for name, sid in sub_ids.items():
+                    prev_seq = first_snaps[name].seq
+                    second_snaps[name] = await v.expect(
+                        w.Snapshot, lambda m, s=sid, ps=prev_seq: m.sub == s and m.seq > ps
+                    )
+                assert np.allclose(second_snaps["eval.input"].data.array(), 1.25, atol=1e-5)
+                with torch.no_grad():
+                    expected_conv1 = model.conv1(x2)[0].numpy()
+                assert np.allclose(_untile(second_snaps["eval.conv1.act"]), expected_conv1, atol=1e-5)
+                assert owner.n == paused_step and loop.count == steps_at_pause
 
-            assert (await v.control("resume")).status == "ok"
-            await until(progress, lambda: train_steps > steps_at_pause + 1)
+                assert (await v.control("resume")).status == "ok"
+                await loop.until(lambda: loop.count > steps_at_pause + 1)
 
     try:
         run(go())
     finally:
-        stop.set()
-        owner._release()
-        if thread.is_alive():
-            thread.join()
         handle.remove()
         server.close()
         caliper.close()
@@ -708,7 +665,7 @@ def test_unmodified_mnist_subprocess_paused_eval(tmp_path):
                 started.set()
         started.set()  # EOF also ends the wait for the stream.
 
-    reader = threading.Thread(target=_read_stdout, daemon=True)
+    reader = RunThread(_read_stdout, started.set)
     reader.start()
 
     try:
@@ -809,8 +766,7 @@ def test_unmodified_mnist_subprocess_paused_eval(tmp_path):
         assert "steps=1" in output, output
     finally:
         end_processes(proc)
-        if reader.is_alive():
-            reader.join()
+        reader.join()
 
 
 def test_run_eval_binary_section_3x512x512_round_trip(eval_env):

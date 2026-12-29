@@ -3,14 +3,13 @@ from __future__ import annotations
 
 import asyncio
 import json
-import threading
 
 import numpy as np
 import pytest
 import torch
 import torch.nn as nn
 import torch.nn.functional as F
-from test_net_controls import NATIVE, Viewer, run, until
+from test_net_controls import NATIVE, Loop, Viewer, run, until
 from watch_eval_cases import (
     EVAL_CAPS,
     _eval_request,
@@ -35,17 +34,13 @@ def test_scores_reply_reaches_a_late_subscriber_while_paused(eval_env):
     optimizer = torch.optim.Adadelta(model.parameters(), lr=1.0)
     handle = caliper.watch(model, optimizer, activations=False, groups=False)
     server = caliper._server
-    stop = threading.Event()
-    progress = threading.Condition()
 
-    def loop():
-        while not stop.is_set():
-            loss = F.nll_loss(model(torch.randn(4, 1, 28, 28)), torch.randint(0, 10, (4,)))
-            optimizer.zero_grad(set_to_none=True)
-            loss.backward()
-            optimizer.step()
+    def train(_):
+        loss = F.nll_loss(model(torch.randn(4, 1, 28, 28)), torch.randint(0, 10, (4,)))
+        optimizer.zero_grad(set_to_none=True)
+        loss.backward()
+        optimizer.step()
 
-    thread = threading.Thread(target=loop, daemon=True)
     fill = (0.0 - MNIST_MEAN[0]) / MNIST_STD[0]
     request = _scores_request(torch.rand(1, 1, 28, 28), reply="scores", tag=530,
                               expand={"occlude": {"size": 6, "stride": 1, "fill": fill}})
@@ -55,40 +50,36 @@ def test_scores_reply_reaches_a_late_subscriber_while_paused(eval_env):
 
     async def go():
         async with Viewer(server, EVAL_CAPS) as v:
-            thread.start()
-            await v.state(lambda m: m.run["state"] == "running")
-            assert (await v.control("pause")).status == "ok"
-            paused = (await v.state(lambda m: m.run["state"] == "paused")).run["step"]
-            await v.send(w.Control(41, "interpret", interpretation=request))
-            reply = await v.expect(w.ControlReply, lambda m: m.request_id == 41 and m.status != "queued")
-            assert reply.status == "ok", reply.error
-            assert reply.result["tag"] == 530 and reply.result["step"] == paused
-            assert reply.result["sources"] == ["eval.reply"] and reply.result["input_shape"] == [530, 1, 28, 28]
-            views = await v.expect(w.Views, lambda m: "eval.reply" in {e["name"] for e in m.views})
-            assert not any(e["name"].startswith("eval.") and e["name"] != "eval.reply" for e in views.views)
-            await v.send(w.Subscribe(1, "eval.reply", 301, max_rate=1000.0))
-            assert (await v.expect(w.ViewReply, lambda m: m.sub == 1)).error is None
-            first = await v.expect(w.Snapshot, lambda m: m.sub == 1)
-            snap = first.data.array()
-            assert snap.shape == (530, 12)
-            assert np.all(snap[:, 0] == 530) and np.all(snap[:, 1] == paused)
-            # A longer reply on the same subscription keeps every row.
-            await v.send(w.Control(42, "interpret", interpretation=affine))
-            reply = await v.expect(w.ControlReply, lambda m: m.request_id == 42 and m.status != "queued")
-            assert reply.status == "ok", reply.error
-            snap = (await v.expect(w.Snapshot, lambda m: m.sub == 1 and m.seq > first.seq)).data.array()
-            assert snap.shape == (776, 12)
-            assert np.all(snap[:, 0] == 776) and np.all(snap[:, 1] == paused)
-            assert eval_env.n == paused
-            assert (await v.control("resume")).status == "ok"
+            with Loop(train, step=False):
+                await v.state(lambda m: m.run["state"] == "running")
+                assert (await v.control("pause")).status == "ok"
+                paused = (await v.state(lambda m: m.run["state"] == "paused")).run["step"]
+                await v.send(w.Control(41, "interpret", interpretation=request))
+                reply = await v.expect(w.ControlReply, lambda m: m.request_id == 41 and m.status != "queued")
+                assert reply.status == "ok", reply.error
+                assert reply.result["tag"] == 530 and reply.result["step"] == paused
+                assert reply.result["sources"] == ["eval.reply"] and reply.result["input_shape"] == [530, 1, 28, 28]
+                views = await v.expect(w.Views, lambda m: "eval.reply" in {e["name"] for e in m.views})
+                assert not any(e["name"].startswith("eval.") and e["name"] != "eval.reply" for e in views.views)
+                await v.send(w.Subscribe(1, "eval.reply", 301, max_rate=1000.0))
+                assert (await v.expect(w.ViewReply, lambda m: m.sub == 1)).error is None
+                first = await v.expect(w.Snapshot, lambda m: m.sub == 1)
+                snap = first.data.array()
+                assert snap.shape == (530, 12)
+                assert np.all(snap[:, 0] == 530) and np.all(snap[:, 1] == paused)
+                # A longer reply on the same subscription keeps every row.
+                await v.send(w.Control(42, "interpret", interpretation=affine))
+                reply = await v.expect(w.ControlReply, lambda m: m.request_id == 42 and m.status != "queued")
+                assert reply.status == "ok", reply.error
+                snap = (await v.expect(w.Snapshot, lambda m: m.sub == 1 and m.seq > first.seq)).data.array()
+                assert snap.shape == (776, 12)
+                assert np.all(snap[:, 0] == 776) and np.all(snap[:, 1] == paused)
+                assert eval_env.n == paused
+                assert (await v.control("resume")).status == "ok"
 
     try:
         run(go())
     finally:
-        stop.set()
-        eval_env._release()
-        if thread.is_alive():
-            thread.join()
         handle.remove()
 
 
@@ -284,17 +275,13 @@ def test_keyed_replies_reach_late_subscribers_of_each_view_while_paused(eval_env
     optimizer = torch.optim.Adadelta(model.parameters(), lr=1.0)
     handle = caliper.watch(model, optimizer, activations=False, groups=False)
     server = caliper._server
-    stop = threading.Event()
-    progress = threading.Condition()
 
-    def loop():
-        while not stop.is_set():
-            loss = F.nll_loss(model(torch.randn(4, 1, 28, 28)), torch.randint(0, 10, (4,)))
-            optimizer.zero_grad(set_to_none=True)
-            loss.backward()
-            optimizer.step()
+    def train(_):
+        loss = F.nll_loss(model(torch.randn(4, 1, 28, 28)), torch.randint(0, 10, (4,)))
+        optimizer.zero_grad(set_to_none=True)
+        loss.backward()
+        optimizer.step()
 
-    thread = threading.Thread(target=loop, daemon=True)
     fill = (0.0 - MNIST_MEAN[0]) / MNIST_STD[0]
     scan = _keyed(torch.rand(1, 1, 28, 28), "scan", 530, expand={"occlude": {"size": 6, "stride": 1, "fill": fill}})
     grid = {"dx": [-3, -1.5, 0, 1.5, 3], "dy": [-3, -1.5, 0, 1.5, 3],
@@ -304,37 +291,33 @@ def test_keyed_replies_reach_late_subscribers_of_each_view_while_paused(eval_env
 
     async def go():
         async with Viewer(server, EVAL_CAPS) as v:
-            thread.start()
-            await v.state(lambda m: m.run["state"] == "running")
-            assert (await v.control("pause")).status == "ok"
-            paused = (await v.state(lambda m: m.run["state"] == "paused")).run["step"]
-            await v.send(w.Control(41, "interpret", interpretation=scan))
-            await v.send(w.Control(42, "interpret", interpretation=land))
-            replies = {}
-            while len(replies) < 2:
-                reply = await v.expect(w.ControlReply, lambda m: m.request_id in (41, 42) and m.status != "queued")
-                replies[reply.request_id] = reply
-            for name, (tag, rid) in names.items():
-                assert replies[rid].status == "ok", replies[rid].error
-                assert replies[rid].result["tag"] == tag and replies[rid].result["step"] == paused
-                assert replies[rid].result["sources"] == [name]
-            views = await v.expect(w.Views, lambda m: set(names) <= {e["name"] for e in m.views})
-            assert "eval.reply" not in {e["name"] for e in views.views}
-            # Both replies came before these subscriptions: each view keeps its own last reply.
-            for sub, name in enumerate(names, start=1):
-                await v.send(w.Subscribe(sub, name, 301, max_rate=1000.0))
-                assert (await v.expect(w.ViewReply, lambda m, s=sub: m.sub == s)).error is None
-            for sub, (name, (tag, _)) in enumerate(names.items(), start=1):
-                snap = (await v.expect(w.Snapshot, lambda m, s=sub: m.sub == s)).data.array()
-                assert snap.shape == (tag, 12)
-                assert np.all(snap[:, 0] == tag) and np.all(snap[:, 1] == paused)
-            assert (await v.control("resume")).status == "ok"
+            with Loop(train, step=False):
+                await v.state(lambda m: m.run["state"] == "running")
+                assert (await v.control("pause")).status == "ok"
+                paused = (await v.state(lambda m: m.run["state"] == "paused")).run["step"]
+                await v.send(w.Control(41, "interpret", interpretation=scan))
+                await v.send(w.Control(42, "interpret", interpretation=land))
+                replies = {}
+                while len(replies) < 2:
+                    reply = await v.expect(w.ControlReply, lambda m: m.request_id in (41, 42) and m.status != "queued")
+                    replies[reply.request_id] = reply
+                for name, (tag, rid) in names.items():
+                    assert replies[rid].status == "ok", replies[rid].error
+                    assert replies[rid].result["tag"] == tag and replies[rid].result["step"] == paused
+                    assert replies[rid].result["sources"] == [name]
+                views = await v.expect(w.Views, lambda m: set(names) <= {e["name"] for e in m.views})
+                assert "eval.reply" not in {e["name"] for e in views.views}
+                # Both replies came before these subscriptions: each view keeps its own last reply.
+                for sub, name in enumerate(names, start=1):
+                    await v.send(w.Subscribe(sub, name, 301, max_rate=1000.0))
+                    assert (await v.expect(w.ViewReply, lambda m, s=sub: m.sub == s)).error is None
+                for sub, (name, (tag, _)) in enumerate(names.items(), start=1):
+                    snap = (await v.expect(w.Snapshot, lambda m, s=sub: m.sub == s)).data.array()
+                    assert snap.shape == (tag, 12)
+                    assert np.all(snap[:, 0] == tag) and np.all(snap[:, 1] == paused)
+                assert (await v.control("resume")).status == "ok"
 
     try:
         run(go())
     finally:
-        stop.set()
-        eval_env._release()
-        if thread.is_alive():
-            thread.join()
         handle.remove()
