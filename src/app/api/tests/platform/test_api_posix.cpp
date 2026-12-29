@@ -29,6 +29,7 @@
 
 #include <algorithm>
 #include <atomic>
+#include <cerrno>
 #include <chrono>
 #include <cstdlib>
 #include <cstring>
@@ -332,9 +333,12 @@ struct FakeApp {
             }
         });
     }
-    ~FakeApp() {
+    void stop_frames() {
         stop.store(true);
         if (frame.joinable()) frame.join();
+    }
+    ~FakeApp() {
+        stop_frames();
         server->stop();
     }
     uint16_t port() const { return server->port(); }
@@ -551,11 +555,20 @@ TEST_CASE("api: a call the frame thread does not answer times out, and waiting c
 }
 
 TEST_CASE("api: the frame deadline does not end a capture whose pixels the app already gave") {
-    std::promise<void> encoding, release;
+    struct Signal {
+        int fd[2] = {-1, -1};
+        ~Signal() {
+            for (int f : fd)
+                if (f >= 0) ::close(f);
+        }
+    } encoding;
+    REQUIRE(::pipe(encoding.fd) == 0);
+    std::promise<void> release;
     caliper_api::Options o;
     o.frame_timeout_ms = 1000;
     o.encode_png = [&](const uint8_t*, uint32_t, uint32_t, std::string* out) {
-        encoding.set_value();
+        ::close(encoding.fd[1]);
+        encoding.fd[1] = -1;
         release.get_future().wait();
         *out = "PNG held";
         return true;
@@ -571,13 +584,17 @@ TEST_CASE("api: the frame deadline does not end a capture whose pixels the app a
     };
     // The frame thread answers the capture, and the encoder holds the pixels.
     const int capture = send_get("/v0/capture.png");
-    auto held = encoding.get_future();
-    while (held.wait_for(std::chrono::milliseconds(2)) != std::future_status::ready && !sock_readable(capture)) {}
-    const bool taken = held.wait_for(std::chrono::seconds(0)) == std::future_status::ready;
+    // The encoder closes its writer. An early capture reply must also end this wait.
+    pollfd events[]{{encoding.fd[0], POLLIN, 0}, {capture, POLLIN, 0}};
+    int ready;
+    do {
+        ready = ::poll(events, 2, -1);
+    } while (ready < 0 && errno == EINTR);
+    const bool taken = ready > 0 && (events[0].revents & POLLHUP);
     if (!taken) release.set_value();
     REQUIRE_MESSAGE(taken, "the capture ended before the app gave its pixels");
     // A later call that no frame takes. Its 504 proves that the server checked the deadlines after both passed.
-    app.frames_on.store(false);
+    app.stop_frames();
     const int later = send_get("/v0/instruments");
     const Response unanswered = parse_response(read_all(later));
     ::close(later);
@@ -1692,7 +1709,9 @@ TEST_CASE("api: a command waits for the frame thread like every call, and stoppi
     const int a = send_command(port, "loader.delete", "{\"id\":\"x\"}", "X-Caliper-Origin: mcp\r\n");
     REQUIRE_MESSAGE(wait_until([&] { return app->server->stats().commands_held == 1; }, [&] { return sock_readable(a); }),
                     "the command was answered or closed before it was held");
-    std::this_thread::sleep_for(std::chrono::milliseconds(400));
+    // The later 504 proves that the server checked expiration past the held command's deadline.
+    app->stop_frames();
+    CHECK(http(port, "GET", "/v0/instruments", bearer()).status == 504);
     CHECK(app->server->stats().commands_held == 1);
     app.reset();
     const Response r = parse_response(read_all(a));
