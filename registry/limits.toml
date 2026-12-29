@@ -4258,6 +4258,16 @@ copies = [
     { file = "src/agent/mcp/tools.h", pattern = 'static constexpr std::size_t max_description_chars = (?P<value>\d+);' },
 ]
 
+[limit.launch_log_max_line_kib]
+summary = "Maximum size in KiB of one line that the app reads from the launch log."
+source = "Input bound. Measure line lengths and peak reader memory across instrument launches."
+status = "active"
+class = "input_safety"
+value = 1024
+copies = [
+    { file = "src/app/alive/load_log.cpp", pattern = 'constexpr std::size_t kMaxLineBytes = (?P<value>\d+) \* 1024;' },
+]
+
 [limit.acp_max_message_bytes]
 summary = "Maximum byte length of one newline-delimited ACP JSON-RPC message."
 source = "8 MiB line cap shared by acp/acp_client.h and acp/jsonrpc.h."

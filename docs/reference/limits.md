@@ -425,6 +425,7 @@ Input safety bounds reject malformed files, oversized frames, and abusive reques
 | `mcp_max_resource_file_bytes` | `4194304` | None | Maximum file byte size served by Caliper MCP under caliper://docs/ or caliper://sdk/. | 4 MiB resource file cap in ResourceOptions inside mcp/resources.h. |
 | `mcp_max_resource_files` | `5000` | None | Maximum files listed per folder by the Caliper MCP resource store. | Directory scan bound of 5,000 files in ResourceOptions inside mcp/resources.h. |
 | `mcp_max_resource_depth` | `16` | None | Maximum folder traversal depth for the Caliper MCP resource store. | 16-level directory recursion bound in ResourceOptions inside mcp/resources.h. |
+| `launch_log_max_line_kib` | `1024` | None | Maximum size in KiB of one line that the app reads from the launch log. | Input bound. Measure line lengths and peak reader memory across instrument launches. |
 | `acp_max_message_bytes` | `8388608` | None | Maximum byte length of one newline-delimited ACP JSON-RPC message. | 8 MiB line cap shared by acp/acp_client.h and acp/jsonrpc.h. |
 | `acp_max_json_depth` | `128` | None | Maximum JSON nesting depth accepted on an ACP JSON-RPC stream. | 128-level parser guard in JsonRpcOptions inside acp/jsonrpc.h. |
 | `acp_max_pending_calls` | `1024` | None | Maximum pending outbound RPC requests tracked simultaneously by JsonRpcPeer. | 1,024-call map bound in JsonRpcOptions inside acp/jsonrpc.h. |
