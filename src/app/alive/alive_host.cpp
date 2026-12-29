@@ -293,9 +293,7 @@ std::vector<std::string> AliveHost::cached_live_sources_for_blueprint(const Aliv
         }
     }
 
-    // A larger cache avoids more blueprint reads but retains more source lists.
-    constexpr std::size_t kTabSourceCacheThresholdEntries = 256;
-    if (tab_source_cache_.size() > kTabSourceCacheThresholdEntries) {
+    if (tab_source_cache_.size() > 256) {
         tab_source_cache_.clear();
     }
     const auto res = tab_source_cache_.insert_or_assign(key, std::move(entry));
