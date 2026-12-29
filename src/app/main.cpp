@@ -80,7 +80,7 @@ int main(int argc, char** argv) {
     if (cl.command == Command::Dev) {
         std::error_code ec;
         if (!std::filesystem::is_directory(cl.instrument_dirs.front(), ec)) {
-            std::fprintf(stderr, "caliper: not a folder: %s\n",
+            std::fprintf(stderr, "%s%s\n", caliper_host::kNotFolder,
                          cl.instrument_dirs.front().c_str());
             return 1;
         }
