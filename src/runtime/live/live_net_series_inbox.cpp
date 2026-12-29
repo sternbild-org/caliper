@@ -7,7 +7,6 @@
 #include <algorithm>
 #include <cmath>
 #include <cstring>
-#include <functional>
 #include <utility>
 
 namespace caliper_live {
@@ -41,12 +40,34 @@ SeriesDelta NetSeriesInbox::decode(const wire::Series& s, bool timelines_listed)
 
 void NetSeriesInbox::push(SeriesDelta delta, uint64_t stamp) {
     const uint64_t end = delta.start + delta.values.size();
-    series_stamp = stamp;
     if (delta.replace_from) {
-        // Append offsets can go back across a restart. Only a step can cut this suffix.
-        pending.push_back(std::move(delta));
+        if (!series_tail_valid(*delta.replace_from, delta.steps, delta.values.size())) return;
+        series_stamp = stamp;
+        // Fold complete revisions while the frame thread is busy. Keep the earliest cut,
+        // even if a later update replaces every pending sample.
+        if (pending.empty() || !pending.back().replace_from) {
+            pending.clear();
+            pending_end = 0;
+            pending.push_back(std::move(delta));
+        } else {
+            auto& tail = pending.back();
+            const auto cut = std::lower_bound(tail.steps.begin(), tail.steps.end(), *delta.replace_from);
+            tail.values.resize(cut - tail.steps.begin());
+            tail.steps.erase(cut, tail.steps.end());
+            tail.steps.insert(tail.steps.end(), delta.steps.begin(), delta.steps.end());
+            tail.values.insert(tail.values.end(), delta.values.begin(), delta.values.end());
+            tail.replace_from = std::min(*tail.replace_from, *delta.replace_from);
+        }
+        auto& tail = pending.back();
+        if (tail.steps.size() >= kSeriesRing) {
+            tail.steps.erase(tail.steps.begin(), tail.steps.end() - kSeriesRing);
+            tail.values.erase(tail.values.begin(), tail.values.end() - kSeriesRing);
+            tail.replace_from = 0;  // All earlier samples left the window, even after a rewind.
+        }
         return;
     }
+    series_stamp = stamp;
+    if (!pending.empty() && pending.back().replace_from) pending.clear();
     pending_end = std::max(pending_end, end);
     pending.push_back(std::move(delta));
     // Values below the window of the newest end can never show: drop them,
@@ -68,10 +89,7 @@ bool NetSeriesInbox::apply(const NetDevice& device, const std::deque<SeriesDelta
     // Reject an incomplete revision before any write to the line visible in this frame.
     for (const auto& d : deltas) {
         if (!d.replace_from) continue;
-        if (*d.replace_from < 0 || d.steps.empty() || d.steps.size() != d.values.size() ||
-            d.steps.front() < *d.replace_from ||
-            std::adjacent_find(d.steps.begin(), d.steps.end(), std::greater_equal<int64_t>()) != d.steps.end())
-            return false;
+        if (!series_tail_valid(*d.replace_from, d.steps, d.values.size())) return false;
     }
     if (!ring) {
         if (!ring.allocate(device, M * sizeof(float))) return false;

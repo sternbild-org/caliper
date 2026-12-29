@@ -28,3 +28,20 @@ TEST_CASE("an incomplete step update leaves the old series intact across a resta
     REQUIRE(inbox.steps(0, 2, &steps));
     CHECK(steps == std::vector<int64_t>{0, 3});
 }
+
+TEST_CASE("a slow frame keeps the earliest cut of several complete updates") {
+    using namespace caliper_live;
+    NetSeriesInbox inbox;
+    inbox.push({0, {1, 2}, {3, 8}, 2}, 1);
+    inbox.push({0, {3}, {7}, 7}, 2);
+    inbox.push({0, {4}, {7}, 7}, 3);
+    inbox.push({0, {5}, {}, 1}, 4);
+    std::deque<SeriesDelta> deltas;
+    uint64_t stamp = 0;
+    inbox.drain(deltas, stamp);
+    REQUIRE(deltas.size() == 1);
+    CHECK(stamp == 3);
+    CHECK(deltas.front().replace_from == 2);
+    CHECK(deltas.front().steps == std::vector<int64_t>{3, 7});
+    CHECK(deltas.front().values == std::vector<float>{1, 4});
+}

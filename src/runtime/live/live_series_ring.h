@@ -16,6 +16,8 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
+#include <functional>
+#include <vector>
 
 namespace caliper_live {
 
@@ -39,6 +41,11 @@ inline void series_step_ring_apply(int64_t* step_ring, uint64_t M, uint64_t prev
     const uint64_t newest = std::max(prev_total, end);
     const uint64_t lo = std::max<uint64_t>(start, newest > M ? newest - M : 0);
     for (uint64_t i = lo; i < end; ++i) step_ring[i % M] = steps ? steps[i - start] : INT64_MIN;
+}
+
+inline bool series_tail_valid(int64_t from, const std::vector<int64_t>& steps, size_t count) {
+    return from >= 0 && count && steps.size() == count && steps.front() >= from &&
+           std::adjacent_find(steps.begin(), steps.end(), std::greater_equal<int64_t>()) == steps.end();
 }
 
 // A complete step update replaces one suffix. The count is independent of the distance between steps.
