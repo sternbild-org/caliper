@@ -45,9 +45,11 @@ If you quit with **Don’t Save**, the instrument file keeps its saved contents.
 
 ## Project Tabs
 
-The tabs in the top bar are the saved instruments of the project, in the order of the workspace. For a demo, the default instrument comes first. The other parts follow in the order of the demo. Saved copies follow the demo parts. The tab of the current instrument has a teal overline, a teal-tinted surface, and a parchment label. A tab shows a dot when its instrument has unsaved changes. When the tabs do not fit, the strip scrolls.
+The tabs in the top bar are the saved instruments of the project, in the order of the workspace. For a demo, the default instrument comes first. The other parts follow in the order of the demo. Saved copies follow the demo parts.
 
-A teal dot after the name of a tab marks live data that is newer than the data that the app window showed of the instrument. A diamond there marks lost snapshots, and its tooltip gives their count. The browser page of the person has the dots of the app window, also when it opens during a run.
+The tab of the current instrument has a teal overline, a teal-tinted surface, and a parchment label. A tab shows a dot when its instrument has unsaved changes. When the tabs do not fit, the strip scrolls.
+
+A teal dot after the tab name marks live data newer than the data the app window showed for that instrument. A diamond there marks lost snapshots, and its tooltip gives their count. The browser page of the person has the dots of the app window, also when it opens during a run.
 
 A project opens on the instrument that was open in it. When that instrument is gone, or no instrument was open, the project opens on its first tab. A project with no saved instrument shows the sentence "This project has no instruments." and **New Instrument**.
 
@@ -65,11 +67,17 @@ Every successful `instrument.open` shows the blueprint page. It makes no differe
 
 One exception applies when a library instrument's page is showing. An agent never ends your running library instrument, so the blueprint opens in the session and the library instrument's page stays. Activity says `agent opened` with the blueprint's title and how to reach it. The status bar names the blueprint as `instrument <title> open`. Click **Home**, then open the project to show the blueprint.
 
-In all other cases, the page of the instrument shown before goes, as with Home. The blueprint runtime draws the blueprint in the work area, from the data that the workspace's loaders made. The page bar holds Home. The tab of the open instrument names the page. When no tab names it, as with a new instrument before its first save, the page bar shows the title. The status bar shows the renderer and the device, the workspace's folder name, and the numbers of panels and sources. It adds `unsaved` when the open blueprint changed since it was saved. The jobs tray keeps its place above the status bar. The window's title becomes `Caliper - <title>`, and the Activity pane shows an `open` line.
+In all other cases, the page of the instrument shown before goes, as with Home. The blueprint runtime draws the blueprint in the work area, from the data that the workspace's loaders made. The page bar holds Home. The tab of the open instrument names the page. When no tab names it, as with a new instrument before its first save, the page bar shows the title.
 
-A click inside a panel focuses it, and its frame turns bronze. Press Esc to clear a panel's focus. Click **Home** to go to the landing screen. Click **Build** in the page bar to open the builder pane. **New Instrument** and **+** start a new blueprint in build mode. Files dropped on the window are imported into the workspace and shown there ([Builder Pane](builder-pane.md)). Click **Open in browser** to open the saved instrument in your default browser. It starts [Caliper API](../agents/http-api.md#app-startup) on loopback when the HTTP interface does not run.
+The status bar shows the renderer and the device, the workspace's folder name, and the numbers of panels and sources. It adds `unsaved` when the open blueprint changed since it was saved. The jobs tray keeps its place above the status bar. The window's title becomes `Caliper - <title>`, and the Activity pane shows an `open` line.
 
-The page reads the open blueprint again after each command that changes the workspace, so a later edit from any origin shows at the next frame. It reads a panel's data again only when the panel changed or a loader ran. A panel over a source that the app serves (a view of the attached live session, a feed channel or a metric) also reads again when its data has a new generation. A new snapshot of the view gives a new generation.
+A click inside a panel focuses it, and its frame turns bronze. Press Esc to clear a panel's focus. Click **Home** to go to the landing screen.
+
+Click **Build** in the page bar to open the builder pane. **New Instrument** and **+** start a new blueprint in build mode. Files dropped on the window are imported into the workspace and shown there ([Builder Pane](builder-pane.md)).
+
+Click **Open in browser** to open the saved instrument in your default browser. It starts [Caliper API](../agents/http-api.md#app-startup) on loopback when the HTTP interface does not run.
+
+The page reads the open blueprint again after each command that changes the workspace. Thus the next frame shows a later edit from any origin. It reads a panel's data again only when the panel changed or a loader ran. For a source that the app serves, the panel also reads again when its data has a new generation. These sources are views of the attached live session, feed channels and metrics. A new snapshot of the view gives a new generation.
 
 A live session that you attach, from the live page or with `--url`, stays attached while the blueprint page shows. It stays attached after Home and on every other page, so its views keep feeding the blueprint's `live:` sources. Click **Detach** on the live page to detach. The app also detaches when you attach another session or quit. The blueprint's live panels then show their offline state. When the session's script ends, its sources keep their last data.
 
@@ -79,7 +87,7 @@ The instrument is `ACTIVE` in the list while its page shows, and `READY` again a
 
 The app refreshes its workspace catalog after each successful `instrument.save`, `instrument.copy`, `instrument.rename`, or `instrument.remove`. Undo and redo of a file change also refresh the catalog. If a rename publishes the new folder but cannot remove the old one, the app refreshes the catalog and logs both IDs. The next frame shows the change in `app.instruments` and makes it available to `app.launch`, even while a library instrument runs.
 
-In place of a library instrument's epoch, services and binary, the Inspector shows a blueprint-based instrument's kind, the blueprint's format version, its numbers of panels and sources, and its blueprint file. The file is relative to the workspace for an instrument saved there, and otherwise has the home folder written `~`.
+For a library instrument, the Inspector shows the epoch, services and binary. For a blueprint-based instrument, it shows the kind, blueprint format version, numbers of panels and sources, and blueprint file. The file is relative to the workspace for an instrument saved there, and otherwise has the home folder written `~`.
 
 `CALIPER_HOME_AFTER` goes Home from the blueprint page as from other pages. `caliper shot` draws the same page ([`caliper shot`](../reference/shot-and-serve-commands.md#caliper-shot)). `panel.render` draws one panel of the open blueprint on a canvas of its own. With `--api`, a saved instrument of the workspace also opens in Caliper Web at the link that the app prints: `http://127.0.0.1:<port>/v0/blueprint?token=<viewer token>&instrument=<id>` ([Caliper API](../agents/http-api.md#get-v0blueprint)). The browser page draws the same layout and look from the data that the app sends.
 
