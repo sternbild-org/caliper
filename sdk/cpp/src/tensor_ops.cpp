@@ -878,7 +878,7 @@ std::optional<std::vector<int64_t>> dim_sizes_for_kind(int64_t kind, const std::
 }
 
 PreparedSnapshot prepare_image_rgba(const TensorView& cpu, bool allow_gray, bool raw,
-                                    uint32_t* out_source_channels) {
+                                    uint32_t* out_channels) {
     if (cpu.empty()) throw std::invalid_argument("image: empty tensor");
     if (cpu.shape.size() == 2) {
         if (!allow_gray) throw std::invalid_argument("image: expected (H, W, 3|4) or (3|4, H, W) color image");
@@ -898,19 +898,14 @@ PreparedSnapshot prepare_image_rgba(const TensorView& cpu, bool allow_gray, bool
             s.data[i * 4 + 2] = g[i];
             s.data[i * 4 + 3] = 255;
         }
-        if (out_source_channels) *out_source_channels = 1;
+        if (out_channels) *out_channels = 1;
         return s;
     }
     if (cpu.shape.size() == 3) {
         const int ch = image_channel_axis(cpu.shape, cpu.dtype == DType::U8);
-        if (ch == 2) {
-            if (out_source_channels) *out_source_channels = static_cast<uint32_t>(cpu.shape[2]);
-            return make_image_rgba_from_hwc(cpu, raw);
-        }
-        if (ch == 0) {
-            if (out_source_channels) *out_source_channels = static_cast<uint32_t>(cpu.shape[0]);
-            return make_image_rgba_from_chw(cpu, raw);
-        }
+        if (out_channels) *out_channels = 4;
+        if (ch == 2) return make_image_rgba_from_hwc(cpu, raw);
+        if (ch == 0) return make_image_rgba_from_chw(cpu, raw);
     }
     throw std::invalid_argument(allow_gray ? "image: expected (H, W), (H, W, 3|4), or (3|4, H, W)"
                                            : "image: expected (H, W, 3|4) or (3|4, H, W)");

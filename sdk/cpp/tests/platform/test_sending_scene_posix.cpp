@@ -260,3 +260,27 @@ TEST_CASE("a converted segmentation mask carries the width of its class IDs") {
     CHECK(kept.resources.at("info") == fixture_resource("image_segmentation_bundle_info"));
     CHECK(kept.resources.at("pixels") == fixture_resource("image_segmentation_bundle_pixels"));
 }
+
+TEST_CASE("a converted RGB image carries the channel count of its pixels") {
+    SceneViewer to;
+    // The colors of the fixture without their alpha. The packer converts the image to RGBA.
+    std::vector<uint8_t> pixels = fixture_resource("image_color_bundle_pixels");
+    REQUIRE(pixels.size() == 2 * 3 * 4);
+    std::vector<uint8_t> rgb;
+    for (size_t i = 0; i < pixels.size(); i += 4) {
+        rgb.insert(rgb.end(), {pixels[i], pixels[i + 1], pixels[i + 2]});
+        pixels[i + 3] = 255;
+    }
+    REQUIRE(to.scene.image("rgb", caliper::TensorView::from_vector(rgb, {2, 3, 3})));
+    const auto color = to.next();
+    CHECK(color.words("info")[2] == 4);
+    CHECK(color.resources.at("info") == fixture_resource("image_color_bundle_info"));
+    CHECK(color.resources.at("pixels") == pixels);
+
+    // A gray image keeps its one channel, and its value repeats in red, green and blue.
+    const std::vector<uint8_t> gray = {9, 200};
+    REQUIRE(to.scene.image("gray", caliper::TensorView::from_vector(gray, {1, 2})));
+    const auto single = to.next();
+    CHECK(single.words("info")[2] == 1);
+    CHECK(single.resources.at("pixels") == std::vector<uint8_t>{9, 9, 9, 255, 200, 200, 200, 255});
+}

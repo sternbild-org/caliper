@@ -72,8 +72,10 @@ std::vector<int32_t> copy_to_i32(const TensorView& cpu);
 std::vector<uint16_t> copy_to_u16(const TensorView& cpu);
 
 // Snapshot builders (matching sdk/python/caliper/_convert.py).
+// `out_channels` receives the channels of the converted pixels: 1 for a gray image, whose value repeats in red,
+// green and blue, and 4 for each other image.
 PreparedSnapshot prepare_image_rgba(const TensorView& cpu, bool allow_gray, bool raw,
-                                    uint32_t* out_source_channels = nullptr);
+                                    uint32_t* out_channels = nullptr);
 PreparedSnapshot prepare_points(const TensorView& xyz_cpu, const TensorView* aux_cpu,
                                 std::optional<int> classes, int32_t colormap, std::optional<double> vmin,
                                 std::optional<double> vmax, bool pad_z_to_3);
