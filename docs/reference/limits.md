@@ -282,6 +282,7 @@ Input safety bounds reject malformed files, oversized frames, and abusive reques
 | `blueprint_max_transforms` | `16` | None | Maximum transform steps chained on one blueprint source. | Blueprint format bound in src/core/blueprint/blueprint.h. |
 | `blueprint_max_y_bindings` | `16` | None | Maximum Y series bindings on one blueprint series panel. | Blueprint format bound in src/core/blueprint/blueprint.h. |
 | `blueprint_max_columns` | `256` | None | Maximum columns bound on one blueprint table panel. | Blueprint format bound in src/core/blueprint/blueprint.h. |
+| `blueprint_max_reduce_axes` | `8` | None | Maximum number of axes in one blueprint reduction. | Blueprint validation requires distinct axes. A tensor has at most eight axes, as specified by `kMaxRank` in `src/core/blueprint/blueprint.h`. |
 | `blueprint_max_layout_depth` | `8` | None | Maximum nesting depth of split and tab containers in a blueprint layout. | Blueprint format bound in src/core/blueprint/blueprint.h. |
 | `blueprint_max_layout_nodes` | `256` | None | Maximum total nodes in a blueprint layout tree. | Blueprint format bound in src/core/blueprint/blueprint.h. |
 | `blueprint_max_layout_children` | `64` | None | Maximum direct children in one blueprint split or tabs layout container. | Blueprint format bound in src/core/blueprint/blueprint.h. |
