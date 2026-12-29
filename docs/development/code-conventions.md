@@ -236,7 +236,7 @@ Never use semicolons or contractions. Join clauses with approved connectors (`an
 
 These rules keep the documentation correct and in one place:
 
-- **Same pull request.** A change to behavior or structure changes its reference page in the same pull request. A pull request that changes no page states why in its description. [Generated Files and Manual Mirrors](#generated-files-and-manual-mirrors) gives the rule for generated reference pages.
+- **Same pull request.** A change to behavior or structure changes its reference page in the same pull request. [Documentation Changes](#documentation-changes) gives the rule for a commit trailer. [Generated Files and Manual Mirrors](#generated-files-and-manual-mirrors) gives the rule for generated reference pages.
 - **One home per kind of document.** The docs site lives under `docs/`, in one folder per area. A page covers one topic, has a lowercase hyphenated file name, and sits in the folder of its area. Only `instruments/services/` goes deeper. Each `index.md` introduces its section, and a `.nav.yml` file sets the order of a folder.
 - **Repository root.** Among documents, the root holds only `README.md`, `CONTRIBUTING.md`, `AGENTS.md`, `CLAUDE.md`, `LICENSE` and `NOTICE`. Every other document goes in `docs/`.
 - **Living pages.** Tutorials, guides, references and explanations describe the current code. They hold no status tables, schedules or history. The [Plan](../roadmap/plan.md) is the only place for order and status.
@@ -309,7 +309,19 @@ For a session group in `registry/commands.toml`, the check compares the verb and
 
 An unknown command or option fails the check. If a shell variable supplies the command name, the check cannot resolve the call. The report counts each recipe with one or more unchecked calls once.
 
-If you change an included source, check the selected text and the instructions around it. Run its test and correct the page in the same pull request. If no page needs an edit, give the reason in the commit trailer `Docs-Unchanged: <reason>`.
+If you change an included source, check the selected text and the instructions around it. Run its test and correct the page in the same pull request. If the page needs no change, give the reason in a [commit trailer](#documentation-changes).
+
+### Documentation Changes
+
+Check the related pages when a pull request changes a file that a page in `docs/` names. If none of those pages change, add a Git trailer to one commit in the pull request. Use `Docs-Unchanged: <reason>`. Replace `<reason>` with an explanation of why the pages still apply.
+
+The Docs check excludes a file if only Dependabot changed it in the commit range. Dependabot writes no trailer, and a push by a person stops its updates to that branch. The check reads the `dependabot` row of `registry/names.toml` at the event base. Without that row, the check excludes no file on this basis. An invalid row stops the check.
+
+The check uses the author of each commit except merges. If another author also changed the file, the check includes it. A clean merge of `main` adds no author. The check includes a file if the merge itself changes it to resolve a conflict.
+
+Run `python3 tools/docs/check_doc_changes.py --base origin/main` with the full Git history. The check compares `HEAD` with the merge base. It lists each changed file that an inline path names, with the page and line number. It reads the original pages and the new or changed pages. Thus the report keeps the original references after a move or deletion. A directory name does not identify its files.
+
+The command reads trailers in `origin/main..HEAD`. In CI, the event supplies the base and head. The Docs check reads one range for the full merge group.
 
 ## Commits and Pull Requests
 

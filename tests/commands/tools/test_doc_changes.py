@@ -3,14 +3,17 @@
 Each case owns its temporary repository. Git errors fail the case.
 """
 
+import tomllib
 import unittest
-from contextlib import chdir, redirect_stdout
+from contextlib import chdir, redirect_stderr, redirect_stdout
 from io import StringIO
 from pathlib import Path
+from subprocess import CalledProcessError
 from tempfile import TemporaryDirectory
 
 from tools.boundaries.git_base import git
 from tools.docs import check_doc_changes as check
+from tools.registry.registry import NAMES_REGISTRY_REL, dependabot_pair
 
 
 class DocumentationChanges(unittest.TestCase):
@@ -27,11 +30,99 @@ class DocumentationChanges(unittest.TestCase):
         self.page.write_text("See `src/item.py:1` and `src/`.\n")
         self.base = self.commit()
 
-    def commit(self, message="Fixture"):
+    def commit(self, message="Fixture", *, author=None):
         git(self.root, "add", ".")
+        identity = [f"--author=Fixture <{author}>"] if author else []
         git(self.root, "-c", "user.name=Fixture", "-c", "user.email=", "-c", "commit.gpgsign=false",
-            "commit", "--allow-empty", "-qm", message)
+            "commit", "--allow-empty", "-qm", message, *identity)
         return git(self.root, "rev-parse", "HEAD").decode().strip()
+
+    def add_registry(self):
+        registry = self.root / NAMES_REGISTRY_REL
+        registry.parent.mkdir(exist_ok=True)
+        registry.write_bytes((Path(__file__).resolve().parents[3] / NAMES_REGISTRY_REL).read_bytes())
+        pair = dependabot_pair(tomllib.loads(registry.read_text()))
+        self.assertIsNotNone(pair)
+        return b"@".join(pair).decode()
+
+    def test_only_dependabot_changed_the_named_file(self):
+        bot = self.add_registry()
+        base = self.commit()
+        self.source.write_text("value = 2\n")
+        self.commit(author=bot)
+        self.source.write_text("value = 3\n")
+        self.commit(author=bot)
+        with chdir(self.root), redirect_stdout(StringIO()):
+            self.assertEqual(check.main(["--base", base]), 0)
+
+    def test_another_author_keeps_only_the_shared_file_in_the_check(self):
+        bot = self.add_registry()
+        other = self.root / "src/other.py"
+        self.page.write_text("See `src/item.py` and `src/other.py`.\n")
+        base = self.commit()
+        self.source.write_text("value = 2\n")
+        other.touch()
+        self.commit(author=bot)
+        self.source.write_text("value = 3\n")
+        result = check.impact(self.root, base, self.commit())
+        self.assertEqual(result.files, {"src/item.py"})
+        self.assertTrue(result.requires_reason)
+
+    def test_merge_of_the_base_does_not_add_an_author(self):
+        bot = self.add_registry()
+        start = self.commit()
+        (self.root / "upstream").touch()
+        base = self.commit()
+        git(self.root, "checkout", "-q", "--detach", start)
+        self.source.write_text("value = 2\n")
+        self.commit(author=bot)
+        git(self.root, "-c", "user.name=Fixture", "-c", "user.email=", "merge", "--no-commit", base)
+        self.assertFalse(check.impact(self.root, base, self.commit()).files)
+
+    def test_conflict_resolution_keeps_the_file_in_the_check(self):
+        bot = self.add_registry()
+        start = self.commit()
+        self.source.write_text("value = 2\n")
+        base = self.commit()
+        git(self.root, "checkout", "-q", "--detach", start)
+        self.source.write_text("value = 3\n")
+        self.commit(author=bot)
+        with self.assertRaises(CalledProcessError):
+            git(self.root, "-c", "user.name=Fixture", "-c", "user.email=", "merge", "--no-commit", base)
+        self.assertTrue(git(self.root, "ls-files", "-u", "--", "src/item.py"))
+        # Even a resolution that takes one parent differs from the automatic merge.
+        self.source.write_text("value = 3\n")
+        self.assertTrue(check.impact(self.root, base, self.commit()).requires_reason)
+
+    def test_registry_row_at_the_head_cannot_exempt_its_author(self):
+        registry = self.root / NAMES_REGISTRY_REL
+        registry.parent.mkdir()
+        registry.write_text("schema_version = 1\n")
+        base = self.commit()
+        bot = self.add_registry()
+        self.source.write_text("value = 2\n")
+        self.assertTrue(check.impact(self.root, base, self.commit(author=bot)).requires_reason)
+
+    def test_event_base_supplies_the_pair_when_the_branch_predates_the_registry(self):
+        bot = self.add_registry()
+        base = self.commit()
+        git(self.root, "checkout", "-q", "--detach", self.base)
+        self.source.write_text("value = 2\n")
+        self.assertFalse(check.impact(self.root, base, self.commit(author=bot)).files)
+
+    def test_invalid_base_row_stops_the_check_even_if_the_head_repairs_it(self):
+        registry = self.root / NAMES_REGISTRY_REL
+        registry.parent.mkdir()
+        registry.write_text('dependabot = { local = "incomplete" }\n')
+        base = self.commit()
+        bot = self.add_registry()
+        self.source.write_text("value = 2\n")
+        self.commit(author=bot)
+        errors = StringIO()
+        with chdir(self.root), redirect_stderr(errors), redirect_stdout(StringIO()):
+            self.assertEqual(check.main(["--base", base]), 2)
+        self.assertIn("registry/names.toml", errors.getvalue())
+        self.assertIn("Dependabot", errors.getvalue())
 
     def test_unrelated_page_does_not_cover_a_change_on_the_pull_request_branch(self):
         self.page.write_text("Upstream edit.\n")

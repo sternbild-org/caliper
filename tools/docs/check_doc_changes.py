@@ -9,6 +9,7 @@ import os
 import posixpath
 import subprocess
 import sys
+import tomllib
 from dataclasses import dataclass, field
 from itertools import batched, chain
 from pathlib import Path
@@ -18,6 +19,7 @@ if not __package__:
 
 from tools.boundaries.git_base import base_texts, git, resolve
 from tools.docs import check_doc_references as references
+from tools.registry.registry import NAMES_REGISTRY_REL, dependabot_pair
 
 TRAILER = "Docs-Unchanged"
 
@@ -45,6 +47,48 @@ def named_files(text: str) -> dict[str, set[int]]:
     return lines
 
 
+def dependabot_files(root: Path, base: str, head: str) -> set[str]:
+    """Return paths changed only by Dependabot in the event range."""
+    # Only the event base can identify Dependabot. Some old bases predate the registry.
+    if not git(root, "--no-replace-objects", "ls-tree", base, "--", NAMES_REGISTRY_REL):
+        return set()
+    registry = git(root, "--no-replace-objects", "show", f"{base}:{NAMES_REGISTRY_REL}")
+    try:
+        names = tomllib.loads(registry.decode())
+    except ValueError as error:
+        raise ValueError(f"Cannot read {NAMES_REGISTRY_REL} at the event base: {error}") from error
+    pair = dependabot_pair(names)
+    if pair is None:
+        return set()
+
+    # %ae gives the original author address, even when GitHub committed the update.
+    address = b"@".join(pair)
+    revisions = f"{base}..{head}"
+    records = git(root, "log", "--no-merges", "-z", "--format=%H%x00%ae", revisions, "--")
+    updates, others = [], []
+    for commit, author in batched(records.split(b"\0")[:-1], 2):
+        (updates if author == address else others).append(commit)
+    if not updates:
+        return set()
+
+    def paths(commits: list[bytes]) -> set[str]:
+        if not commits:
+            return set()
+        files = git(
+            root, "diff-tree", "--stdin", "--root", "-r", "--no-commit-id", "--no-renames",
+            "--name-only", "-z", stdin=b"\n".join(commits) + b"\n",
+        )
+        return set(os.fsdecode(files).split("\0")[:-1])
+
+    # Compare each merge with Git's automatic merge. A clean merge contributes no
+    # changes, but a conflict resolution counts even if it chooses one parent.
+    resolutions = git(
+        root, "log", "--merges", "--remerge-diff", "--format=", "--no-renames",
+        "--name-only", "-z", revisions, "--",
+    )
+    return paths(updates) - paths(others) - set(os.fsdecode(resolutions).split("\0")[:-1])
+
+
 def impact(root: Path, base: str, head: str) -> Impact:
     # Exclude changes that belong only to the base branch.
     start = git(root, "merge-base", base, head).decode().strip()
@@ -56,6 +100,7 @@ def impact(root: Path, base: str, head: str) -> Impact:
         old, new, *_ = header.removeprefix(":").split()
         if old.startswith("100") or new.startswith("100"):
             changed.add(path)
+    changed -= dependabot_files(root, base, head)
     locations = set()
 
     # Read old references before a move or deletion and new references in changed pages.
