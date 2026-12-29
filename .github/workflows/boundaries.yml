@@ -71,9 +71,11 @@ jobs:
           node-version: '26'
       - name: Check Caliper JS Imports
         run: |
-          # The import and test checks share ESLint. Run no package lifecycle scripts.
+          # The package also has Pyright and the ESLint of the test design check. Run no package lifecycle scripts.
           npm ci --prefix tools/boundaries/web --ignore-scripts
           python -m tools.boundaries.check web
+      - name: Check Acceptance Calls
+        run: tools/boundaries/web/node_modules/.bin/pyright --project tests/pyright.json
       - name: Check Platform Conditions
         run: python -m tools.boundaries.check platform
       - name: Check Test Design

@@ -161,7 +161,7 @@ std::string reference_value_type(const AdditionsCheck& c, const Reference& r, co
 void check_bound_text(const AdditionsCheck& c, const BoundText& t, const std::string& path, const char* format_key,
                       const std::vector<std::string>& extra) {
     const std::string fp = key_path(path, "fields");
-    if (t.fields.size() > limits::kFormatFields)
+    if (t.fields.size() > text::kMaxFields)
         c.sink.error(caliper_codes::kBlueprintBadFormat,
                      fp + " has " + std::to_string(t.fields.size()) + " fields, and a bound text has at most 16.", fp);
     std::vector<std::string> names = extra;

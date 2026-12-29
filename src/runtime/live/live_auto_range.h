@@ -15,7 +15,7 @@ public:
     bool resolve(const CaliperLiveSnapshot& s, float* lo, float* hi, std::string* why);
     void resolve(const caliper_live::Snapshot& s, float* lo, float* hi);
 
-    // The source resolves a slot before publication. Only a typed AUTO apply
+    // The source resolves a slot before publication. Only a typed apply
     // establishes a fallback for later typed snapshots.
     void set_slot(float lo, float hi) {
         vmin_ = lo;

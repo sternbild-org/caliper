@@ -119,6 +119,8 @@ int main(int argc, char** argv) {
         return 2;
     }
 
+    // The process owns both ends of this pipe, and its exit closes them. A handler that started on another thread can
+    // still write after the loop below ends, and no call waits for such a handler.
     int wake[2];
     // A full pipe already contains a stop. A signal handler must never wait for space.
     if (::pipe(wake) != 0 || ::fcntl(wake[1], F_SETFL, O_NONBLOCK) < 0 ||
@@ -242,10 +244,9 @@ int main(int argc, char** argv) {
         }
     }
 
+    // One more stop signal does not interrupt a call of the shutdown.
     std::signal(SIGTERM, SIG_IGN);
     std::signal(SIGINT, SIG_IGN);
-    ::close(wake[0]);
-    ::close(wake[1]);
     remove_api_file(api_file);
     session.queue().shutdown(End(EndReason::shutdown, "The owner of the session ended."));
     server.stop();
