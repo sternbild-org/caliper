@@ -53,7 +53,7 @@ class LinuxUninstallTest(unittest.TestCase):
         result = subprocess.run(["sh", script or self.entry, *args], cwd=self.home,
                                 env=self.env, text=True, capture_output=True, umask=umask)
         self.assertEqual(result.returncode == 0, success, result.stderr)
-        return result.stdout
+        return result.stdout if success else result.stderr
 
     def test_installed_uninstall_keeps_user_files_and_links_after_upgrade(self):
         user = [self.put(self.prefix / "bin/assets/fonts/mine"),
@@ -117,6 +117,17 @@ class LinuxUninstallTest(unittest.TestCase):
 
         self.invoke("--no-modify-path")
         self.assertEqual(_files(self.runtime / "wheels"), {"caliper-2.whl", other.name})
+        script = self.runtime / "install.sh"
+        recorded = self.runtime / "wheels/caliper-2.whl"
+        log = self.home / "uv.log"
+        self.env["UV_MOCK_LOG"] = str(log)
+        self.invoke("--runtime-only", script=script)
+        self.assertIn(f" {recorded}|", log.read_text())
+        self.assertNotIn(other.name, log.read_text())
+
+        recorded.unlink()
+        error = self.invoke("--runtime-only", script=script, success=False)
+        self.assertIn(f"expected one Caliper wheel in {other.parent}", error)
         self.assertEqual(other.read_text(), "original")
 
     def test_uninstall_after_interrupted_upgrade_removes_both_releases(self):

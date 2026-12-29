@@ -1018,6 +1018,7 @@ resolve_linux_layout() {
     fi
     PREFIX=${SOURCE_RUNTIME%/share/caliper}
     RUNTIME_DIR="$SOURCE_RUNTIME"
+    read_linux_record
   else
     if [ -z "$PREFIX" ]; then
       # The XDG user layout pairs ~/.local/bin with ~/.local/share.
@@ -1031,7 +1032,17 @@ resolve_linux_layout() {
   fi
   CALIPER_EXE="$PREFIX/bin/caliper"
   [ -x "$SOURCE_RUNTIME/bin/uv" ] || die "bundled uv is missing from $SOURCE_RUNTIME/bin"
-  set -- "$SOURCE_RUNTIME"/wheels/caliper-*.whl
+  if [ "$RUNTIME_ONLY" -eq 1 ] && [ -f "$RECEIPT" ]; then
+    # A partial upgrade can record two wheels even if only one reached disk.
+    _recorded=$(LC_ALL=C awk -v RS='\0' '
+      /^share\/caliper\/wheels\/caliper-[^/]*\.whl$/ { name = $0; count++ }
+      END { if (count == 1) print name }
+    ' "$TMP_DIR/previous")
+    set --
+    if [ -n "$_recorded" ]; then set -- "$PREFIX/$_recorded"; fi
+  else
+    set -- "$SOURCE_RUNTIME"/wheels/caliper-*.whl
+  fi
   [ "$#" -eq 1 ] && [ -f "$1" ] || die "expected one Caliper wheel in $SOURCE_RUNTIME/wheels"
   wheel="$1"
 }
@@ -1115,13 +1126,17 @@ linux_package_paths() {
   PREFIX=$(realpath -m -- "$PREFIX")
   [ "$PREFIX" != / ] || die 'refusing the root directory as an installation prefix'
   RUNTIME_DIR="$PREFIX/share/caliper"
+  # Both lists need the same byte order for comm, regardless of the locale.
+  LC_ALL=C
+  export LC_ALL
+  read_linux_record
+}
+
+read_linux_record() {
   RECEIPT="$RUNTIME_DIR/.install-files"
   RECORD_FORMAT='Caliper install files v1'
   _tmp_base=$(realpath -e -- "${TMPDIR:-/tmp}")
   TMP_DIR=$(mktemp -d "$_tmp_base/caliper-install.XXXXXX")
-  # Both lists need the same byte order for comm, regardless of the locale.
-  LC_ALL=C
-  export LC_ALL
   : > "$TMP_DIR/previous"
   if [ -e "$RECEIPT" ]; then
     [ -f "$RECEIPT" ] && [ "$(head -n 1 -- "$RECEIPT")" = "$RECORD_FORMAT" ] ||

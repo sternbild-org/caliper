@@ -26,6 +26,8 @@ To upgrade, close Caliper. Extract the new archive in a separate folder. Run the
 
 An upgrade removes obsolete recorded files inside the prefix and keeps the record for files in linked folders outside it. It keeps your own files in the same folders. If the installation has no record, the first upgrade keeps the old files except for the previous Caliper wheel.
 
+To repair the private runtime, run the installed script with `--runtime-only`. The installation record must name exactly one Caliper wheel, and that file must exist. Without a record, the wheels folder must contain exactly one Caliper wheel.
+
 ## Removal
 
 Run `sh "$HOME/.local/share/caliper/install.sh" --uninstall` to remove the default installation. For another prefix, use its installed script. The installer removes its profile block, its private Python runtime and the files in its record. This includes package files that you edit. It keeps user data. Add `--purge` to delete the Caliper data folder and all its contents, including imported files.
