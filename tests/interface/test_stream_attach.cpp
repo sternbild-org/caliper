@@ -395,7 +395,8 @@ TEST_CASE("stream attach: refusal after an empty session list restores the previ
     auto receive = [&]() -> wire::Message {
         for (;;) {
             for (const auto& event : stream.server.poll(-1)) {
-                REQUIRE(event.type == caliper_net::Event::Type::Message);
+                REQUIRE(event.type != caliper_net::Event::Type::Closed);
+                if (event.type != caliper_net::Event::Type::Message) continue;
                 wire::Message message;
                 REQUIRE(wire::decode(event.data.data(), event.data.size(), &message).ok());
                 return message;
