@@ -84,3 +84,838 @@ These formats describe data that a person writes, a user saves or another progra
 | 63. Benchmark frames | 4 | [WebSocket](https://www.rfc-editor.org/rfc/rfc6455.html) | Keep | WebSocket carries bytes but does not define the comparison header, section lengths or alignment that the benchmark viewer reads. |
 | 64. Demo scenes, latent paths, attribution and training data | 3,483 | [NumPy NPY](https://numpy.org/doc/stable/reference/generated/numpy.lib.format.html) | Keep | Arrays alone do not relate model steps to layer geometry, words, sample groups and images in the site views. |
 | 65. Refusals and Python loader errors | 18 | [HTTP Problem Details](https://www.rfc-editor.org/rfc/rfc9457.html) | Keep | An HTTP status alone omits job and session IDs and cannot distinguish a script error from a process failure. |
+
+## Pinned Versions
+
+The source file gives the version. The updater column identifies the tool that changes it. A step number starts at one and includes local actions. A lock file can contain more than one release of a package. A number in parentheses distinguishes these entries.
+
+Dependabot reads `.github/dependabot.yml` for actions, submodules and the root Python project. The ignore rules protect the instrument ABI and the Python dependencies that need a coordinated change. The hosted image selects the default compiler. The Linux sanitizer jobs also select Clang. Neither selection fixes an exact compiler release.
+
+After a dependency change, use `python tools/docs/bound_tables.py --write` to update the table. The Docs check compares each row with the declarations in the Git index and the source files. It does not read commands from a workflow or script.
+
+<!-- BEGIN generated pins versions -->
+| Source File | Pin | Updater |
+|---|---|---|
+| `.github/actions/compiler-cache/action.yml` | `runs step 1 mozilla-actions/sccache-action` | Dependabot |
+| `.github/actions/compiler-cache/action.yml` | `runs step 1 version` | Manual |
+| `.github/actions/compiler-cache/action.yml` | `runs step 3 actions/cache/restore` | Dependabot |
+| `.github/actions/emscripten/action.yml` | `runs step 1 actions/setup-java` | Dependabot |
+| `.github/actions/emscripten/action.yml` | `runs step 1 java-version` | Manual |
+| `.github/actions/main-cache/action.yml` | `runs step 1 actions/cache` | Dependabot |
+| `.github/actions/main-cache/action.yml` | `runs step 2 actions/cache/restore` | Dependabot |
+| `.github/actions/package-macos/action.yml` | `runs step 5 actions/setup-python` | Dependabot |
+| `.github/actions/package-macos/action.yml` | `runs step 5 python-version` | Manual |
+| `.github/actions/package-macos/action.yml` | `runs step 6 actions/setup-node` | Dependabot |
+| `.github/actions/package-macos/action.yml` | `runs step 6 node-version` | Manual |
+| `.github/actions/pip-cache/action.yml` | `runs step 1 actions/setup-python` | Dependabot |
+| `.github/actions/pip-cache/action.yml` | `runs step 1 python-version` | Manual |
+| `.github/actions/pip-cache/action.yml` | `runs step 3 actions/cache/restore` | Dependabot |
+| `.github/actions/save-cache/action.yml` | `runs step 1 actions/cache/save` | Dependabot |
+| `.github/actions/save-cache/action.yml` | `runs step 3 actions/upload-artifact` | Dependabot |
+| `.github/actions/source-cache/action.yml` | `runs step 2 actions/cache/restore` | Dependabot |
+| `.github/actions/submodule-cache/action.yml` | `runs step 3 actions/cache/restore` | Dependabot |
+| `.github/actions/test-python/action.yml` | `runs step 1 actions/setup-python` | Dependabot |
+| `.github/actions/test-python/action.yml` | `runs step 1 python-version` | Manual |
+| `.github/actions/test-python/action.yml` | `runs step 2 actions/cache/restore` | Dependabot |
+| `.github/actions/upload-report/action.yml` | `runs step 1 actions/upload-artifact` | Dependabot |
+| `.github/workflows/boundaries.yml` | `boundaries runs-on` | Manual |
+| `.github/workflows/boundaries.yml` | `boundaries step 1 actions/checkout` | Dependabot |
+| `.github/workflows/boundaries.yml` | `boundaries step 2 actions/setup-python` | Dependabot |
+| `.github/workflows/boundaries.yml` | `boundaries step 2 python-version` | Manual |
+| `.github/workflows/boundaries.yml` | `boundaries step 8 actions/setup-node` | Dependabot |
+| `.github/workflows/boundaries.yml` | `boundaries step 8 node-version` | Manual |
+| `.github/workflows/build.yml` | `linux runs-on` | Manual |
+| `.github/workflows/build.yml` | `linux step 13 actions/setup-node` | Dependabot |
+| `.github/workflows/build.yml` | `linux step 13 node-version` | Manual |
+| `.github/workflows/build.yml` | `linux step 2 actions/checkout` | Dependabot |
+| `.github/workflows/build.yml` | `macos runs-on` | Manual |
+| `.github/workflows/build.yml` | `macos-debug runs-on` | Manual |
+| `.github/workflows/build.yml` | `macos-debug step 2 actions/checkout` | Dependabot |
+| `.github/workflows/build.yml` | `macos-debug step 3 actions/setup-python` | Dependabot |
+| `.github/workflows/build.yml` | `macos-debug step 3 python-version` | Manual |
+| `.github/workflows/build.yml` | `macos-image runs-on` | Manual |
+| `.github/workflows/build.yml` | `macos-image step 1 actions/checkout` | Dependabot |
+| `.github/workflows/build.yml` | `macos-long runs-on` | Manual |
+| `.github/workflows/build.yml` | `macos-long step 14 actions/setup-node` | Dependabot |
+| `.github/workflows/build.yml` | `macos-long step 14 node-version` | Manual |
+| `.github/workflows/build.yml` | `macos-long step 2 actions/checkout` | Dependabot |
+| `.github/workflows/build.yml` | `macos-package runs-on` | Manual |
+| `.github/workflows/build.yml` | `macos-package step 2 actions/checkout` | Dependabot |
+| `.github/workflows/build.yml` | `macos-release runs-on` | Manual |
+| `.github/workflows/build.yml` | `macos-release step 2 actions/checkout` | Dependabot |
+| `.github/workflows/build.yml` | `macos-release step 25 actions/setup-node` | Dependabot |
+| `.github/workflows/build.yml` | `macos-release step 25 node-version` | Manual |
+| `.github/workflows/build.yml` | `reach runs-on` | Manual |
+| `.github/workflows/build.yml` | `reach step 1 actions/checkout` | Dependabot |
+| `.github/workflows/build.yml` | `reach step 3 actions/download-artifact` | Dependabot |
+| `.github/workflows/build.yml` | `sender runs-on` | Manual |
+| `.github/workflows/build.yml` | `sender step 1 actions/checkout` | Dependabot |
+| `.github/workflows/build.yml` | `windows runs-on` | Manual |
+| `.github/workflows/build.yml` | `windows step 2 actions/checkout` | Dependabot |
+| `.github/workflows/build.yml` | `windows step 3 ilammy/msvc-dev-cmd` | Dependabot |
+| `.github/workflows/build.yml` | `workflow ACCEPTANCE_TORCH_VERSION` | Manual |
+| `.github/workflows/build.yml` | `workflow LIBTORCH_VERSION` | Manual |
+| `.github/workflows/docs.yml` | `check runs-on` | Manual |
+| `.github/workflows/docs.yml` | `check step 1 actions/checkout` | Dependabot |
+| `.github/workflows/docs.yml` | `docs runs-on` | Manual |
+| `.github/workflows/identity.yml` | `identity runs-on` | Manual |
+| `.github/workflows/identity.yml` | `identity step 1 actions/checkout` | Dependabot |
+| `.github/workflows/identity.yml` | `identity step 3 actions/setup-python` | Dependabot |
+| `.github/workflows/identity.yml` | `identity step 3 python-version` | Manual |
+| `.github/workflows/interp.yml` | `fixture matrix os 1` | Manual |
+| `.github/workflows/interp.yml` | `fixture matrix os 2` | Manual |
+| `.github/workflows/interp.yml` | `fixture step 2 actions/checkout` | Dependabot |
+| `.github/workflows/layout.yml` | `layout runs-on` | Manual |
+| `.github/workflows/layout.yml` | `layout step 1 actions/checkout` | Dependabot |
+| `.github/workflows/linux-wheel.yml` | `linux-wheel runs-on` | Manual |
+| `.github/workflows/linux-wheel.yml` | `linux-wheel step 1 actions/checkout` | Dependabot |
+| `.github/workflows/linux-wheel.yml` | `linux-wheel step 5 actions/upload-artifact` | Dependabot |
+| `.github/workflows/pages.yml` | `deploy runs-on` | Manual |
+| `.github/workflows/pages.yml` | `deploy step 1 actions/checkout` | Dependabot |
+| `.github/workflows/pages.yml` | `deploy step 7 actions/configure-pages` | Dependabot |
+| `.github/workflows/pages.yml` | `deploy step 8 actions/upload-pages-artifact` | Dependabot |
+| `.github/workflows/pages.yml` | `deploy step 9 actions/deploy-pages` | Dependabot |
+| `.github/workflows/queue.yml` | `save step 1 actions/checkout` | Dependabot |
+| `.github/workflows/queue.yml` | `save step 2 actions/download-artifact` | Dependabot |
+| `.github/workflows/queue.yml` | `save step 3 actions/setup-python` | Dependabot |
+| `.github/workflows/queue.yml` | `save step 3 python-version` | Manual |
+| `.github/workflows/queue.yml` | `save step 5 actions/cache/save` | Dependabot |
+| `.github/workflows/queue.yml` | `scope runs-on` | Manual |
+| `.github/workflows/queue.yml` | `scope step 1 actions/checkout` | Dependabot |
+| `.github/workflows/release.yml` | `macos-arm64 runs-on` | Manual |
+| `.github/workflows/release.yml` | `macos-arm64 step 1 actions/checkout` | Dependabot |
+| `.github/workflows/release.yml` | `macos-arm64 step 6 actions/upload-artifact` | Dependabot |
+| `.github/workflows/release.yml` | `upload runs-on` | Manual |
+| `.github/workflows/release.yml` | `upload step 1 actions/download-artifact` | Dependabot |
+| `.github/workflows/release.yml` | `workflow LIBTORCH_VERSION` | Manual |
+| `.github/workflows/sanitizers.yml` | `asan runs-on` | Manual |
+| `.github/workflows/sanitizers.yml` | `asan-all runs-on` | Manual |
+| `.github/workflows/sanitizers.yml` | `asan-all step 2 actions/checkout` | Dependabot |
+| `.github/workflows/sanitizers.yml` | `linux-asan runs-on` | Manual |
+| `.github/workflows/sanitizers.yml` | `linux-asan step 11 CC` | Manual |
+| `.github/workflows/sanitizers.yml` | `linux-asan step 11 CXX` | Manual |
+| `.github/workflows/sanitizers.yml` | `linux-asan step 2 actions/checkout` | Dependabot |
+| `.github/workflows/sanitizers.yml` | `linux-asan step 6 actions/setup-python` | Dependabot |
+| `.github/workflows/sanitizers.yml` | `linux-asan step 6 python-version` | Manual |
+| `.github/workflows/sanitizers.yml` | `linux-tsan runs-on` | Manual |
+| `.github/workflows/sanitizers.yml` | `linux-tsan step 11 CC` | Manual |
+| `.github/workflows/sanitizers.yml` | `linux-tsan step 11 CXX` | Manual |
+| `.github/workflows/sanitizers.yml` | `linux-tsan step 2 actions/checkout` | Dependabot |
+| `.github/workflows/sanitizers.yml` | `linux-tsan step 6 actions/setup-python` | Dependabot |
+| `.github/workflows/sanitizers.yml` | `linux-tsan step 6 python-version` | Manual |
+| `.github/workflows/sanitizers.yml` | `tsan runs-on` | Manual |
+| `.github/workflows/sanitizers.yml` | `tsan-all runs-on` | Manual |
+| `.github/workflows/sanitizers.yml` | `tsan-all step 2 actions/checkout` | Dependabot |
+| `.github/workflows/sanitizers.yml` | `workflow ACCEPTANCE_TORCH_VERSION` | Manual |
+| `.github/workflows/sanitizers.yml` | `workflow LIBTORCH_VERSION` | Manual |
+| `.github/workflows/shaders.yml` | `regenerate runs-on` | Manual |
+| `.github/workflows/shaders.yml` | `regenerate step 1 actions/checkout` | Dependabot |
+| `.github/workflows/site.yml` | `check runs-on` | Manual |
+| `.github/workflows/site.yml` | `check step 1 actions/checkout` | Dependabot |
+| `.github/workflows/unused.yml` | `membership runs-on` | Manual |
+| `.github/workflows/unused.yml` | `membership step 1 actions/checkout` | Dependabot |
+| `.github/workflows/unused.yml` | `membership step 2 actions/setup-python` | Dependabot |
+| `.github/workflows/unused.yml` | `membership step 2 python-version` | Manual |
+| `.github/workflows/unused.yml` | `membership step 3 actions/download-artifact` | Dependabot |
+| `.github/workflows/unused.yml` | `scope runs-on` | Manual |
+| `.github/workflows/unused.yml` | `scope step 1 actions/checkout` | Dependabot |
+| `.github/workflows/unused.yml` | `sources matrix os 1` | Manual |
+| `.github/workflows/unused.yml` | `sources matrix os 2` | Manual |
+| `.github/workflows/unused.yml` | `sources matrix os 3` | Manual |
+| `.github/workflows/unused.yml` | `sources step 1 actions/checkout` | Dependabot |
+| `.github/workflows/unused.yml` | `sources step 12 actions/upload-artifact` | Dependabot |
+| `.github/workflows/unused.yml` | `sources step 2 actions/setup-python` | Dependabot |
+| `.github/workflows/unused.yml` | `sources step 2 python-version` | Manual |
+| `.github/workflows/unused.yml` | `sources step 4 ilammy/msvc-dev-cmd` | Dependabot |
+| `.github/workflows/unused.yml` | `unused runs-on` | Manual |
+| `.github/workflows/unused.yml` | `unused step 1 actions/checkout` | Dependabot |
+| `.github/workflows/unused.yml` | `unused step 2 actions/setup-python` | Dependabot |
+| `.github/workflows/unused.yml` | `unused step 2 python-version` | Manual |
+| `.github/workflows/unused.yml` | `unused step 4 actions/setup-node` | Dependabot |
+| `.github/workflows/unused.yml` | `unused step 4 node-version` | Manual |
+| `.github/workflows/web.yml` | `views runs-on` | Manual |
+| `.github/workflows/web.yml` | `views step 10 actions/setup-node` | Dependabot |
+| `.github/workflows/web.yml` | `views step 10 node-version` | Manual |
+| `.github/workflows/web.yml` | `views step 15 actions/upload-artifact` | Dependabot |
+| `.github/workflows/web.yml` | `views step 2 actions/checkout` | Dependabot |
+| `.github/workflows/web.yml` | `views step 25 actions/upload-artifact` | Dependabot |
+| `.github/workflows/web.yml` | `views step 9 actions/setup-python` | Dependabot |
+| `.github/workflows/web.yml` | `views step 9 python-version` | Manual |
+| `.github/workflows/web.yml` | `wheel runs-on` | Manual |
+| `.github/workflows/web.yml` | `wheel step 1 actions/checkout` | Dependabot |
+| `.github/workflows/web.yml` | `wheel step 10 actions/upload-artifact` | Dependabot |
+| `.github/workflows/web.yml` | `wheel step 5 actions/setup-python` | Dependabot |
+| `.github/workflows/web.yml` | `wheel step 5 python-version` | Manual |
+| `.github/workflows/web.yml` | `wheel step 6 actions/download-artifact` | Dependabot |
+| `.github/workflows/wgsl.yml` | `build matrix include 1 os` | Manual |
+| `.github/workflows/wgsl.yml` | `build matrix include 2 os` | Manual |
+| `.github/workflows/wgsl.yml` | `build step 1 actions/checkout` | Dependabot |
+| `.github/workflows/wgsl.yml` | `build step 13 actions/upload-artifact` | Dependabot |
+| `.github/workflows/wgsl.yml` | `build step 3 actions/setup-python` | Dependabot |
+| `.github/workflows/wgsl.yml` | `build step 3 python-version` | Manual |
+| `.github/workflows/wgsl.yml` | `build step 7 ilammy/msvc-dev-cmd` | Dependabot |
+| `.github/workflows/wgsl.yml` | `publish runs-on` | Manual |
+| `.github/workflows/wgsl.yml` | `publish step 1 actions/checkout` | Dependabot |
+| `.github/workflows/wgsl.yml` | `publish step 2 actions/download-artifact` | Dependabot |
+| `.gitmodules` | `third_party/ImGuiColorTextEdit` | Dependabot |
+| `.gitmodules` | `third_party/ImGuiFileDialog` | Dependabot |
+| `.gitmodules` | `third_party/ImTerm` | Dependabot |
+| `.gitmodules` | `third_party/duckdb` | Dependabot |
+| `.gitmodules` | `third_party/glfw` | Dependabot |
+| `.gitmodules` | `third_party/glm` | Dependabot |
+| `.gitmodules` | `third_party/imgui` | Manual |
+| `.gitmodules` | `third_party/implot` | Manual |
+| `.gitmodules` | `third_party/implot3d` | Manual |
+| `package-lock.json` | `@emnapi/core` | npm update |
+| `package-lock.json` | `@emnapi/runtime` | npm update |
+| `package-lock.json` | `@emnapi/wasi-threads` | npm update |
+| `package-lock.json` | `@esbuild/aix-ppc64` | npm update |
+| `package-lock.json` | `@esbuild/android-arm` | npm update |
+| `package-lock.json` | `@esbuild/android-arm64` | npm update |
+| `package-lock.json` | `@esbuild/android-x64` | npm update |
+| `package-lock.json` | `@esbuild/darwin-arm64` | npm update |
+| `package-lock.json` | `@esbuild/darwin-x64` | npm update |
+| `package-lock.json` | `@esbuild/freebsd-arm64` | npm update |
+| `package-lock.json` | `@esbuild/freebsd-x64` | npm update |
+| `package-lock.json` | `@esbuild/linux-arm` | npm update |
+| `package-lock.json` | `@esbuild/linux-arm64` | npm update |
+| `package-lock.json` | `@esbuild/linux-ia32` | npm update |
+| `package-lock.json` | `@esbuild/linux-loong64` | npm update |
+| `package-lock.json` | `@esbuild/linux-mips64el` | npm update |
+| `package-lock.json` | `@esbuild/linux-ppc64` | npm update |
+| `package-lock.json` | `@esbuild/linux-riscv64` | npm update |
+| `package-lock.json` | `@esbuild/linux-s390x` | npm update |
+| `package-lock.json` | `@esbuild/linux-x64` | npm update |
+| `package-lock.json` | `@esbuild/netbsd-arm64` | npm update |
+| `package-lock.json` | `@esbuild/netbsd-x64` | npm update |
+| `package-lock.json` | `@esbuild/openbsd-arm64` | npm update |
+| `package-lock.json` | `@esbuild/openbsd-x64` | npm update |
+| `package-lock.json` | `@esbuild/openharmony-arm64` | npm update |
+| `package-lock.json` | `@esbuild/sunos-x64` | npm update |
+| `package-lock.json` | `@esbuild/win32-arm64` | npm update |
+| `package-lock.json` | `@esbuild/win32-ia32` | npm update |
+| `package-lock.json` | `@esbuild/win32-x64` | npm update |
+| `package-lock.json` | `@napi-rs/wasm-runtime` | npm update |
+| `package-lock.json` | `@nodelib/fs.scandir` | npm update |
+| `package-lock.json` | `@nodelib/fs.stat` | npm update |
+| `package-lock.json` | `@nodelib/fs.walk` | npm update |
+| `package-lock.json` | `@oxc-parser/binding-android-arm-eabi` | npm update |
+| `package-lock.json` | `@oxc-parser/binding-android-arm64` | npm update |
+| `package-lock.json` | `@oxc-parser/binding-darwin-arm64` | npm update |
+| `package-lock.json` | `@oxc-parser/binding-darwin-x64` | npm update |
+| `package-lock.json` | `@oxc-parser/binding-freebsd-x64` | npm update |
+| `package-lock.json` | `@oxc-parser/binding-linux-arm-gnueabihf` | npm update |
+| `package-lock.json` | `@oxc-parser/binding-linux-arm-musleabihf` | npm update |
+| `package-lock.json` | `@oxc-parser/binding-linux-arm64-gnu` | npm update |
+| `package-lock.json` | `@oxc-parser/binding-linux-arm64-musl` | npm update |
+| `package-lock.json` | `@oxc-parser/binding-linux-ppc64-gnu` | npm update |
+| `package-lock.json` | `@oxc-parser/binding-linux-riscv64-gnu` | npm update |
+| `package-lock.json` | `@oxc-parser/binding-linux-riscv64-musl` | npm update |
+| `package-lock.json` | `@oxc-parser/binding-linux-s390x-gnu` | npm update |
+| `package-lock.json` | `@oxc-parser/binding-linux-x64-gnu` | npm update |
+| `package-lock.json` | `@oxc-parser/binding-linux-x64-musl` | npm update |
+| `package-lock.json` | `@oxc-parser/binding-openharmony-arm64` | npm update |
+| `package-lock.json` | `@oxc-parser/binding-wasm32-wasi` | npm update |
+| `package-lock.json` | `@oxc-parser/binding-win32-arm64-msvc` | npm update |
+| `package-lock.json` | `@oxc-parser/binding-win32-ia32-msvc` | npm update |
+| `package-lock.json` | `@oxc-parser/binding-win32-x64-msvc` | npm update |
+| `package-lock.json` | `@oxc-project/types` | npm update |
+| `package-lock.json` | `@oxc-resolver/binding-android-arm-eabi` | npm update |
+| `package-lock.json` | `@oxc-resolver/binding-android-arm64` | npm update |
+| `package-lock.json` | `@oxc-resolver/binding-darwin-arm64` | npm update |
+| `package-lock.json` | `@oxc-resolver/binding-darwin-x64` | npm update |
+| `package-lock.json` | `@oxc-resolver/binding-freebsd-x64` | npm update |
+| `package-lock.json` | `@oxc-resolver/binding-linux-arm-gnueabihf` | npm update |
+| `package-lock.json` | `@oxc-resolver/binding-linux-arm-musleabihf` | npm update |
+| `package-lock.json` | `@oxc-resolver/binding-linux-arm64-gnu` | npm update |
+| `package-lock.json` | `@oxc-resolver/binding-linux-arm64-musl` | npm update |
+| `package-lock.json` | `@oxc-resolver/binding-linux-ppc64-gnu` | npm update |
+| `package-lock.json` | `@oxc-resolver/binding-linux-riscv64-gnu` | npm update |
+| `package-lock.json` | `@oxc-resolver/binding-linux-riscv64-musl` | npm update |
+| `package-lock.json` | `@oxc-resolver/binding-linux-s390x-gnu` | npm update |
+| `package-lock.json` | `@oxc-resolver/binding-linux-x64-gnu` | npm update |
+| `package-lock.json` | `@oxc-resolver/binding-linux-x64-musl` | npm update |
+| `package-lock.json` | `@oxc-resolver/binding-openharmony-arm64` | npm update |
+| `package-lock.json` | `@oxc-resolver/binding-wasm32-wasi` | npm update |
+| `package-lock.json` | `@oxc-resolver/binding-wasm32-wasi/node_modules/@napi-rs/wasm-runtime` | npm update |
+| `package-lock.json` | `@oxc-resolver/binding-win32-arm64-msvc` | npm update |
+| `package-lock.json` | `@oxc-resolver/binding-win32-x64-msvc` | npm update |
+| `package-lock.json` | `@playwright/test` | npm update |
+| `package-lock.json` | `@tybys/wasm-util` | npm update |
+| `package-lock.json` | `@types/node` | npm update |
+| `package-lock.json` | `@typescript/typescript-aix-ppc64` | npm update |
+| `package-lock.json` | `@typescript/typescript-darwin-arm64` | npm update |
+| `package-lock.json` | `@typescript/typescript-darwin-x64` | npm update |
+| `package-lock.json` | `@typescript/typescript-freebsd-arm64` | npm update |
+| `package-lock.json` | `@typescript/typescript-freebsd-x64` | npm update |
+| `package-lock.json` | `@typescript/typescript-linux-arm` | npm update |
+| `package-lock.json` | `@typescript/typescript-linux-arm64` | npm update |
+| `package-lock.json` | `@typescript/typescript-linux-loong64` | npm update |
+| `package-lock.json` | `@typescript/typescript-linux-mips64el` | npm update |
+| `package-lock.json` | `@typescript/typescript-linux-ppc64` | npm update |
+| `package-lock.json` | `@typescript/typescript-linux-riscv64` | npm update |
+| `package-lock.json` | `@typescript/typescript-linux-s390x` | npm update |
+| `package-lock.json` | `@typescript/typescript-linux-x64` | npm update |
+| `package-lock.json` | `@typescript/typescript-netbsd-arm64` | npm update |
+| `package-lock.json` | `@typescript/typescript-netbsd-x64` | npm update |
+| `package-lock.json` | `@typescript/typescript-openbsd-arm64` | npm update |
+| `package-lock.json` | `@typescript/typescript-openbsd-x64` | npm update |
+| `package-lock.json` | `@typescript/typescript-sunos-x64` | npm update |
+| `package-lock.json` | `@typescript/typescript-win32-arm64` | npm update |
+| `package-lock.json` | `@typescript/typescript-win32-x64` | npm update |
+| `package-lock.json` | `@webgpu/types` | npm update |
+| `package-lock.json` | `braces` | npm update |
+| `package-lock.json` | `esbuild` | npm update |
+| `package-lock.json` | `fast-glob` | npm update |
+| `package-lock.json` | `fastq` | npm update |
+| `package-lock.json` | `fd-package-json` | npm update |
+| `package-lock.json` | `fill-range` | npm update |
+| `package-lock.json` | `formatly` | npm update |
+| `package-lock.json` | `get-tsconfig` | npm update |
+| `package-lock.json` | `glob-parent` | npm update |
+| `package-lock.json` | `is-extglob` | npm update |
+| `package-lock.json` | `is-glob` | npm update |
+| `package-lock.json` | `is-number` | npm update |
+| `package-lock.json` | `jiti` | npm update |
+| `package-lock.json` | `knip` | npm update |
+| `package-lock.json` | `merge2` | npm update |
+| `package-lock.json` | `micromatch` | npm update |
+| `package-lock.json` | `micromatch/node_modules/picomatch` | npm update |
+| `package-lock.json` | `minimist` | npm update |
+| `package-lock.json` | `oxc-parser` | npm update |
+| `package-lock.json` | `oxc-resolver` | npm update |
+| `package-lock.json` | `picocolors` | npm update |
+| `package-lock.json` | `picomatch` | npm update |
+| `package-lock.json` | `playwright` | npm update |
+| `package-lock.json` | `playwright-core` | npm update |
+| `package-lock.json` | `queue-microtask` | npm update |
+| `package-lock.json` | `resolve-pkg-maps` | npm update |
+| `package-lock.json` | `reusify` | npm update |
+| `package-lock.json` | `run-parallel` | npm update |
+| `package-lock.json` | `sdk/js` | Local project manifest |
+| `package-lock.json` | `smol-toml` | npm update |
+| `package-lock.json` | `strip-json-comments` | npm update |
+| `package-lock.json` | `to-regex-range` | npm update |
+| `package-lock.json` | `tslib` | npm update |
+| `package-lock.json` | `typescript` | npm update |
+| `package-lock.json` | `unbash` | npm update |
+| `package-lock.json` | `undici-types` | npm update |
+| `package-lock.json` | `walk-up-path` | npm update |
+| `package-lock.json` | `yaml` | npm update |
+| `package-lock.json` | `zod` | npm update |
+| `package.json` | `devDependencies @playwright/test` | npm install |
+| `package.json` | `devDependencies @webgpu/types` | npm install |
+| `package.json` | `devDependencies knip` | npm install |
+| `package.json` | `devDependencies playwright-core` | npm install |
+| `pyproject.toml` | `build nanobind` | Dependabot |
+| `pyproject.toml` | `build scikit-build-core` | Dependabot |
+| `pyproject.toml` | `extra agent anthropic` | Dependabot |
+| `pyproject.toml` | `extra agent openai` | Dependabot |
+| `pyproject.toml` | `extra agent pydantic-ai-slim` | Dependabot |
+| `pyproject.toml` | `extra docs griffelib` | Dependabot |
+| `pyproject.toml` | `extra docs mkdocs` | Dependabot |
+| `pyproject.toml` | `extra docs mkdocs-autorefs` | Dependabot |
+| `pyproject.toml` | `extra docs mkdocs-awesome-nav` | Dependabot |
+| `pyproject.toml` | `extra docs mkdocs-gen-files` | Dependabot |
+| `pyproject.toml` | `extra docs mkdocs-material` | Dependabot |
+| `pyproject.toml` | `extra docs mkdocstrings` | Dependabot |
+| `pyproject.toml` | `extra docs mkdocstrings-python` | Dependabot |
+| `pyproject.toml` | `extra docs mpmath` | Dependabot |
+| `pyproject.toml` | `extra docs pymdown-extensions` | Dependabot |
+| `pyproject.toml` | `extra docs ruff` | Dependabot |
+| `pyproject.toml` | `extra docs sternbild-docs` | Manual |
+| `pyproject.toml` | `extra examples torch` | Manual |
+| `pyproject.toml` | `extra interp circuit-tracer` | Manual |
+| `pyproject.toml` | `extra interp nnsight` | Dependabot |
+| `pyproject.toml` | `extra interp sae-lens` | Dependabot |
+| `pyproject.toml` | `extra interp torch` | Manual |
+| `pyproject.toml` | `extra interp transformer-lens` | Dependabot outside the excluded versions |
+| `pyproject.toml` | `extra interp transformers` | Dependabot |
+| `pyproject.toml` | `extra site playwright` | Dependabot |
+| `pyproject.toml` | `extra test agent-client-protocol` | Dependabot |
+| `pyproject.toml` | `extra test anthropic` | Dependabot |
+| `pyproject.toml` | `extra test circuit-tracer` | Manual |
+| `pyproject.toml` | `extra test nnsight` | Dependabot |
+| `pyproject.toml` | `extra test openai` | Dependabot |
+| `pyproject.toml` | `extra test pydantic-ai-slim` | Dependabot |
+| `pyproject.toml` | `extra test pytest` | Dependabot |
+| `pyproject.toml` | `extra test pytest-xdist` | Dependabot |
+| `pyproject.toml` | `extra test sae-lens` | Dependabot |
+| `pyproject.toml` | `extra test torch` | Manual |
+| `pyproject.toml` | `extra test transformer-lens` | Dependabot outside the excluded versions |
+| `pyproject.toml` | `extra test transformers` | Dependabot |
+| `pyproject.toml` | `extra torch torch` | Manual |
+| `pyproject.toml` | `group coverage coverage` | Dependabot |
+| `pyproject.toml` | `group unused vulture` | Dependabot |
+| `pyproject.toml` | `requires-python` | Manual |
+| `registry/demos.toml` | `circuit_trace commit` | Manual |
+| `registry/demos.toml` | `circuit_trace python_version` | Manual |
+| `registry/demos.toml` | `stable_diffusion commit` | Manual |
+| `registry/demos.toml` | `stable_diffusion python_version` | Manual |
+| `registry/examples.toml` | `circuit_trace commit` | Manual |
+| `registry/examples.toml` | `stable_diffusion commit` | Manual |
+| `registry/versions.toml` | `arrow_ipc_library` | Manual with the archive hash |
+| `registry/versions.toml` | `libtorch` | Manual with the archive hash |
+| `registry/versions.toml` | `luau` | Manual with the archive hash |
+| `sdk/js/package.json` | `devDependencies @types/node` | npm install |
+| `sdk/js/package.json` | `devDependencies esbuild` | npm install |
+| `sdk/js/package.json` | `devDependencies typescript` | npm install |
+| `src/agent/sidecar/pyproject.toml` | `project anthropic` | Manual |
+| `src/agent/sidecar/pyproject.toml` | `project openai` | Manual |
+| `src/agent/sidecar/pyproject.toml` | `project pydantic-ai-slim` | Manual |
+| `src/agent/sidecar/pyproject.toml` | `requires-python` | Manual |
+| `src/agent/sidecar/requirements.lock` | `annotated-types` | uv export |
+| `src/agent/sidecar/requirements.lock` | `anthropic` | uv export |
+| `src/agent/sidecar/requirements.lock` | `anyio` | uv export |
+| `src/agent/sidecar/requirements.lock` | `docstring-parser` | uv export |
+| `src/agent/sidecar/requirements.lock` | `genai-prices` | uv export |
+| `src/agent/sidecar/requirements.lock` | `griffelib` | uv export |
+| `src/agent/sidecar/requirements.lock` | `h11` | uv export |
+| `src/agent/sidecar/requirements.lock` | `httpcore2` | uv export |
+| `src/agent/sidecar/requirements.lock` | `httpx2` | uv export |
+| `src/agent/sidecar/requirements.lock` | `httpx2-jsfetch` | uv export |
+| `src/agent/sidecar/requirements.lock` | `idna` | uv export |
+| `src/agent/sidecar/requirements.lock` | `jiter` | uv export |
+| `src/agent/sidecar/requirements.lock` | `logfire-api` | uv export |
+| `src/agent/sidecar/requirements.lock` | `numpy` | uv export |
+| `src/agent/sidecar/requirements.lock` | `openai` | uv export |
+| `src/agent/sidecar/requirements.lock` | `opentelemetry-api` | uv export |
+| `src/agent/sidecar/requirements.lock` | `pillow` | uv export |
+| `src/agent/sidecar/requirements.lock` | `pydantic` | uv export |
+| `src/agent/sidecar/requirements.lock` | `pydantic-ai-slim` | uv export |
+| `src/agent/sidecar/requirements.lock` | `pydantic-core` | uv export |
+| `src/agent/sidecar/requirements.lock` | `pydantic-graph` | uv export |
+| `src/agent/sidecar/requirements.lock` | `sniffio` | uv export |
+| `src/agent/sidecar/requirements.lock` | `truststore` | uv export |
+| `src/agent/sidecar/requirements.lock` | `typing-extensions` | uv export |
+| `src/agent/sidecar/requirements.lock` | `typing-inspection` | uv export |
+| `src/agent/sidecar/requirements.lock` | `websockets` | uv export |
+| `src/agent/sidecar/uv.lock` | `annotated-types` | uv lock --upgrade |
+| `src/agent/sidecar/uv.lock` | `anthropic` | uv lock --upgrade |
+| `src/agent/sidecar/uv.lock` | `anyio` | uv lock --upgrade |
+| `src/agent/sidecar/uv.lock` | `caliper-agent-runtime` | Local project manifest |
+| `src/agent/sidecar/uv.lock` | `docstring-parser` | uv lock --upgrade |
+| `src/agent/sidecar/uv.lock` | `genai-prices` | uv lock --upgrade |
+| `src/agent/sidecar/uv.lock` | `griffelib` | uv lock --upgrade |
+| `src/agent/sidecar/uv.lock` | `h11` | uv lock --upgrade |
+| `src/agent/sidecar/uv.lock` | `httpcore2` | uv lock --upgrade |
+| `src/agent/sidecar/uv.lock` | `httpx2` | uv lock --upgrade |
+| `src/agent/sidecar/uv.lock` | `httpx2-jsfetch` | uv lock --upgrade |
+| `src/agent/sidecar/uv.lock` | `idna` | uv lock --upgrade |
+| `src/agent/sidecar/uv.lock` | `jiter` | uv lock --upgrade |
+| `src/agent/sidecar/uv.lock` | `logfire-api` | uv lock --upgrade |
+| `src/agent/sidecar/uv.lock` | `numpy` | uv lock --upgrade |
+| `src/agent/sidecar/uv.lock` | `openai` | uv lock --upgrade |
+| `src/agent/sidecar/uv.lock` | `opentelemetry-api` | uv lock --upgrade |
+| `src/agent/sidecar/uv.lock` | `pillow` | uv lock --upgrade |
+| `src/agent/sidecar/uv.lock` | `pydantic` | uv lock --upgrade |
+| `src/agent/sidecar/uv.lock` | `pydantic-ai-slim` | uv lock --upgrade |
+| `src/agent/sidecar/uv.lock` | `pydantic-core` | uv lock --upgrade |
+| `src/agent/sidecar/uv.lock` | `pydantic-graph` | uv lock --upgrade |
+| `src/agent/sidecar/uv.lock` | `sniffio` | uv lock --upgrade |
+| `src/agent/sidecar/uv.lock` | `truststore` | uv lock --upgrade |
+| `src/agent/sidecar/uv.lock` | `typing-extensions` | uv lock --upgrade |
+| `src/agent/sidecar/uv.lock` | `typing-inspection` | uv lock --upgrade |
+| `src/agent/sidecar/uv.lock` | `websockets` | uv lock --upgrade |
+| `src/compute/wgsl/Cargo.lock` | `arrayvec` | cargo update |
+| `src/compute/wgsl/Cargo.lock` | `autocfg` | cargo update |
+| `src/compute/wgsl/Cargo.lock` | `bit-set` | cargo update |
+| `src/compute/wgsl/Cargo.lock` | `bit-vec` | cargo update |
+| `src/compute/wgsl/Cargo.lock` | `bitflags` | cargo update |
+| `src/compute/wgsl/Cargo.lock` | `bytemuck` | cargo update |
+| `src/compute/wgsl/Cargo.lock` | `bytemuck_derive` | cargo update |
+| `src/compute/wgsl/Cargo.lock` | `caliper-wgsl` | Local project manifest |
+| `src/compute/wgsl/Cargo.lock` | `cfg-if` | cargo update |
+| `src/compute/wgsl/Cargo.lock` | `cfg_aliases` | cargo update |
+| `src/compute/wgsl/Cargo.lock` | `codespan-reporting` | cargo update |
+| `src/compute/wgsl/Cargo.lock` | `crunchy` | cargo update |
+| `src/compute/wgsl/Cargo.lock` | `equivalent` | cargo update |
+| `src/compute/wgsl/Cargo.lock` | `foldhash` | cargo update |
+| `src/compute/wgsl/Cargo.lock` | `half` | cargo update |
+| `src/compute/wgsl/Cargo.lock` | `hashbrown` | cargo update |
+| `src/compute/wgsl/Cargo.lock` | `indexmap` | cargo update |
+| `src/compute/wgsl/Cargo.lock` | `libm` | cargo update |
+| `src/compute/wgsl/Cargo.lock` | `log` | cargo update |
+| `src/compute/wgsl/Cargo.lock` | `naga` | cargo update |
+| `src/compute/wgsl/Cargo.lock` | `naga-types` | cargo update |
+| `src/compute/wgsl/Cargo.lock` | `num-traits` | cargo update |
+| `src/compute/wgsl/Cargo.lock` | `once_cell` | cargo update |
+| `src/compute/wgsl/Cargo.lock` | `proc-macro2` | cargo update |
+| `src/compute/wgsl/Cargo.lock` | `quote` | cargo update |
+| `src/compute/wgsl/Cargo.lock` | `rustc-hash` | cargo update |
+| `src/compute/wgsl/Cargo.lock` | `spirv` | cargo update |
+| `src/compute/wgsl/Cargo.lock` | `syn (1)` | cargo update |
+| `src/compute/wgsl/Cargo.lock` | `syn (2)` | cargo update |
+| `src/compute/wgsl/Cargo.lock` | `thiserror` | cargo update |
+| `src/compute/wgsl/Cargo.lock` | `thiserror-impl` | cargo update |
+| `src/compute/wgsl/Cargo.lock` | `unicode-ident` | cargo update |
+| `src/compute/wgsl/Cargo.lock` | `unicode-width` | cargo update |
+| `src/compute/wgsl/Cargo.lock` | `zerocopy` | cargo update |
+| `src/compute/wgsl/Cargo.lock` | `zerocopy-derive` | cargo update |
+| `src/compute/wgsl/Cargo.toml` | `dependencies naga` | cargo add |
+| `tests/support/headless/requirements.txt` | `anywidget` | Manual |
+| `tests/support/headless/requirements.txt` | `ipykernel` | Manual |
+| `tests/support/headless/requirements.txt` | `jupyterlab` | Manual |
+| `tests/support/headless/requirements.txt` | `nbclient` | Manual |
+| `tests/support/headless/requirements.txt` | `nbformat` | Manual |
+| `tests/support/headless/requirements.txt` | `notebook` | Manual |
+| `tests/support/headless/requirements.txt` | `numpy` | Manual |
+| `tests/support/headless/requirements.txt` | `pillow` | Manual |
+| `tests/support/headless/requirements.txt` | `playwright` | Manual |
+| `tests/support/headless/requirements.txt` | `pytest` | Manual |
+| `tests/support/headless/requirements.txt` | `websockets` | Manual |
+| `tools/boundaries/python/requirements.txt` | `import-linter` | Manual |
+| `tools/boundaries/python/requirements.txt` | `ruff` | Manual |
+| `tools/boundaries/web/package-lock.json` | `@eslint-community/eslint-utils` | npm update |
+| `tools/boundaries/web/package-lock.json` | `@eslint-community/eslint-utils/node_modules/eslint-visitor-keys` | npm update |
+| `tools/boundaries/web/package-lock.json` | `@eslint-community/regexpp` | npm update |
+| `tools/boundaries/web/package-lock.json` | `@eslint/config-array` | npm update |
+| `tools/boundaries/web/package-lock.json` | `@eslint/config-array/node_modules/brace-expansion` | npm update |
+| `tools/boundaries/web/package-lock.json` | `@eslint/config-array/node_modules/minimatch` | npm update |
+| `tools/boundaries/web/package-lock.json` | `@eslint/config-helpers` | npm update |
+| `tools/boundaries/web/package-lock.json` | `@eslint/core` | npm update |
+| `tools/boundaries/web/package-lock.json` | `@eslint/eslintrc` | npm update |
+| `tools/boundaries/web/package-lock.json` | `@eslint/eslintrc/node_modules/brace-expansion` | npm update |
+| `tools/boundaries/web/package-lock.json` | `@eslint/eslintrc/node_modules/minimatch` | npm update |
+| `tools/boundaries/web/package-lock.json` | `@eslint/js` | npm update |
+| `tools/boundaries/web/package-lock.json` | `@eslint/object-schema` | npm update |
+| `tools/boundaries/web/package-lock.json` | `@eslint/plugin-kit` | npm update |
+| `tools/boundaries/web/package-lock.json` | `@humanfs/core` | npm update |
+| `tools/boundaries/web/package-lock.json` | `@humanfs/node` | npm update |
+| `tools/boundaries/web/package-lock.json` | `@humanfs/types` | npm update |
+| `tools/boundaries/web/package-lock.json` | `@humanwhocodes/module-importer` | npm update |
+| `tools/boundaries/web/package-lock.json` | `@humanwhocodes/retry` | npm update |
+| `tools/boundaries/web/package-lock.json` | `@rtsao/scc` | npm update |
+| `tools/boundaries/web/package-lock.json` | `@types/estree` | npm update |
+| `tools/boundaries/web/package-lock.json` | `@types/json-schema` | npm update |
+| `tools/boundaries/web/package-lock.json` | `@types/json5` | npm update |
+| `tools/boundaries/web/package-lock.json` | `@typescript-eslint/parser` | npm update |
+| `tools/boundaries/web/package-lock.json` | `@typescript-eslint/project-service` | npm update |
+| `tools/boundaries/web/package-lock.json` | `@typescript-eslint/scope-manager` | npm update |
+| `tools/boundaries/web/package-lock.json` | `@typescript-eslint/tsconfig-utils` | npm update |
+| `tools/boundaries/web/package-lock.json` | `@typescript-eslint/types` | npm update |
+| `tools/boundaries/web/package-lock.json` | `@typescript-eslint/typescript-estree` | npm update |
+| `tools/boundaries/web/package-lock.json` | `@typescript-eslint/visitor-keys` | npm update |
+| `tools/boundaries/web/package-lock.json` | `@unrs/resolver-binding-android-arm-eabi` | npm update |
+| `tools/boundaries/web/package-lock.json` | `@unrs/resolver-binding-android-arm64` | npm update |
+| `tools/boundaries/web/package-lock.json` | `@unrs/resolver-binding-darwin-arm64` | npm update |
+| `tools/boundaries/web/package-lock.json` | `@unrs/resolver-binding-darwin-x64` | npm update |
+| `tools/boundaries/web/package-lock.json` | `@unrs/resolver-binding-freebsd-x64` | npm update |
+| `tools/boundaries/web/package-lock.json` | `@unrs/resolver-binding-linux-arm-gnueabihf` | npm update |
+| `tools/boundaries/web/package-lock.json` | `@unrs/resolver-binding-linux-arm-musleabihf` | npm update |
+| `tools/boundaries/web/package-lock.json` | `@unrs/resolver-binding-linux-arm64-gnu` | npm update |
+| `tools/boundaries/web/package-lock.json` | `@unrs/resolver-binding-linux-arm64-musl` | npm update |
+| `tools/boundaries/web/package-lock.json` | `@unrs/resolver-binding-linux-loong64-gnu` | npm update |
+| `tools/boundaries/web/package-lock.json` | `@unrs/resolver-binding-linux-loong64-musl` | npm update |
+| `tools/boundaries/web/package-lock.json` | `@unrs/resolver-binding-linux-ppc64-gnu` | npm update |
+| `tools/boundaries/web/package-lock.json` | `@unrs/resolver-binding-linux-riscv64-gnu` | npm update |
+| `tools/boundaries/web/package-lock.json` | `@unrs/resolver-binding-linux-riscv64-musl` | npm update |
+| `tools/boundaries/web/package-lock.json` | `@unrs/resolver-binding-linux-s390x-gnu` | npm update |
+| `tools/boundaries/web/package-lock.json` | `@unrs/resolver-binding-linux-x64-gnu` | npm update |
+| `tools/boundaries/web/package-lock.json` | `@unrs/resolver-binding-linux-x64-musl` | npm update |
+| `tools/boundaries/web/package-lock.json` | `@unrs/resolver-binding-openharmony-arm64` | npm update |
+| `tools/boundaries/web/package-lock.json` | `@unrs/resolver-binding-win32-arm64-msvc` | npm update |
+| `tools/boundaries/web/package-lock.json` | `@unrs/resolver-binding-win32-ia32-msvc` | npm update |
+| `tools/boundaries/web/package-lock.json` | `@unrs/resolver-binding-win32-x64-msvc` | npm update |
+| `tools/boundaries/web/package-lock.json` | `acorn` | npm update |
+| `tools/boundaries/web/package-lock.json` | `acorn-jsx` | npm update |
+| `tools/boundaries/web/package-lock.json` | `ajv` | npm update |
+| `tools/boundaries/web/package-lock.json` | `ansi-styles` | npm update |
+| `tools/boundaries/web/package-lock.json` | `argparse` | npm update |
+| `tools/boundaries/web/package-lock.json` | `array-buffer-byte-length` | npm update |
+| `tools/boundaries/web/package-lock.json` | `array-includes` | npm update |
+| `tools/boundaries/web/package-lock.json` | `array.prototype.findlastindex` | npm update |
+| `tools/boundaries/web/package-lock.json` | `array.prototype.flat` | npm update |
+| `tools/boundaries/web/package-lock.json` | `array.prototype.flatmap` | npm update |
+| `tools/boundaries/web/package-lock.json` | `arraybuffer.prototype.slice` | npm update |
+| `tools/boundaries/web/package-lock.json` | `async-function` | npm update |
+| `tools/boundaries/web/package-lock.json` | `available-typed-arrays` | npm update |
+| `tools/boundaries/web/package-lock.json` | `balanced-match` | npm update |
+| `tools/boundaries/web/package-lock.json` | `brace-expansion` | npm update |
+| `tools/boundaries/web/package-lock.json` | `call-bind` | npm update |
+| `tools/boundaries/web/package-lock.json` | `call-bind-apply-helpers` | npm update |
+| `tools/boundaries/web/package-lock.json` | `call-bound` | npm update |
+| `tools/boundaries/web/package-lock.json` | `callsites` | npm update |
+| `tools/boundaries/web/package-lock.json` | `chalk` | npm update |
+| `tools/boundaries/web/package-lock.json` | `color-convert` | npm update |
+| `tools/boundaries/web/package-lock.json` | `color-name` | npm update |
+| `tools/boundaries/web/package-lock.json` | `concat-map` | npm update |
+| `tools/boundaries/web/package-lock.json` | `cross-spawn` | npm update |
+| `tools/boundaries/web/package-lock.json` | `data-view-buffer` | npm update |
+| `tools/boundaries/web/package-lock.json` | `data-view-byte-length` | npm update |
+| `tools/boundaries/web/package-lock.json` | `data-view-byte-offset` | npm update |
+| `tools/boundaries/web/package-lock.json` | `debug` | npm update |
+| `tools/boundaries/web/package-lock.json` | `deep-is` | npm update |
+| `tools/boundaries/web/package-lock.json` | `define-data-property` | npm update |
+| `tools/boundaries/web/package-lock.json` | `define-properties` | npm update |
+| `tools/boundaries/web/package-lock.json` | `doctrine` | npm update |
+| `tools/boundaries/web/package-lock.json` | `dunder-proto` | npm update |
+| `tools/boundaries/web/package-lock.json` | `es-abstract` | npm update |
+| `tools/boundaries/web/package-lock.json` | `es-abstract-get` | npm update |
+| `tools/boundaries/web/package-lock.json` | `es-define-property` | npm update |
+| `tools/boundaries/web/package-lock.json` | `es-errors` | npm update |
+| `tools/boundaries/web/package-lock.json` | `es-object-atoms` | npm update |
+| `tools/boundaries/web/package-lock.json` | `es-set-tostringtag` | npm update |
+| `tools/boundaries/web/package-lock.json` | `es-shim-unscopables` | npm update |
+| `tools/boundaries/web/package-lock.json` | `es-to-primitive` | npm update |
+| `tools/boundaries/web/package-lock.json` | `escape-string-regexp` | npm update |
+| `tools/boundaries/web/package-lock.json` | `eslint` | npm update |
+| `tools/boundaries/web/package-lock.json` | `eslint-import-context` | npm update |
+| `tools/boundaries/web/package-lock.json` | `eslint-import-resolver-node` | npm update |
+| `tools/boundaries/web/package-lock.json` | `eslint-import-resolver-node/node_modules/debug` | npm update |
+| `tools/boundaries/web/package-lock.json` | `eslint-import-resolver-typescript` | npm update |
+| `tools/boundaries/web/package-lock.json` | `eslint-module-utils` | npm update |
+| `tools/boundaries/web/package-lock.json` | `eslint-module-utils/node_modules/debug` | npm update |
+| `tools/boundaries/web/package-lock.json` | `eslint-plugin-import` | npm update |
+| `tools/boundaries/web/package-lock.json` | `eslint-plugin-import/node_modules/brace-expansion` | npm update |
+| `tools/boundaries/web/package-lock.json` | `eslint-plugin-import/node_modules/debug` | npm update |
+| `tools/boundaries/web/package-lock.json` | `eslint-plugin-import/node_modules/minimatch` | npm update |
+| `tools/boundaries/web/package-lock.json` | `eslint-plugin-import/node_modules/semver` | npm update |
+| `tools/boundaries/web/package-lock.json` | `eslint-plugin-playwright` | npm update |
+| `tools/boundaries/web/package-lock.json` | `eslint-plugin-playwright/node_modules/globals` | npm update |
+| `tools/boundaries/web/package-lock.json` | `eslint-scope` | npm update |
+| `tools/boundaries/web/package-lock.json` | `eslint-visitor-keys` | npm update |
+| `tools/boundaries/web/package-lock.json` | `eslint/node_modules/brace-expansion` | npm update |
+| `tools/boundaries/web/package-lock.json` | `eslint/node_modules/minimatch` | npm update |
+| `tools/boundaries/web/package-lock.json` | `espree` | npm update |
+| `tools/boundaries/web/package-lock.json` | `esquery` | npm update |
+| `tools/boundaries/web/package-lock.json` | `esrecurse` | npm update |
+| `tools/boundaries/web/package-lock.json` | `estraverse` | npm update |
+| `tools/boundaries/web/package-lock.json` | `esutils` | npm update |
+| `tools/boundaries/web/package-lock.json` | `fast-deep-equal` | npm update |
+| `tools/boundaries/web/package-lock.json` | `fast-json-stable-stringify` | npm update |
+| `tools/boundaries/web/package-lock.json` | `fast-levenshtein` | npm update |
+| `tools/boundaries/web/package-lock.json` | `fdir` | npm update |
+| `tools/boundaries/web/package-lock.json` | `file-entry-cache` | npm update |
+| `tools/boundaries/web/package-lock.json` | `find-up` | npm update |
+| `tools/boundaries/web/package-lock.json` | `flat-cache` | npm update |
+| `tools/boundaries/web/package-lock.json` | `flatted` | npm update |
+| `tools/boundaries/web/package-lock.json` | `for-each` | npm update |
+| `tools/boundaries/web/package-lock.json` | `fsevents` | npm update |
+| `tools/boundaries/web/package-lock.json` | `function-bind` | npm update |
+| `tools/boundaries/web/package-lock.json` | `function.prototype.name` | npm update |
+| `tools/boundaries/web/package-lock.json` | `functions-have-names` | npm update |
+| `tools/boundaries/web/package-lock.json` | `generator-function` | npm update |
+| `tools/boundaries/web/package-lock.json` | `get-intrinsic` | npm update |
+| `tools/boundaries/web/package-lock.json` | `get-proto` | npm update |
+| `tools/boundaries/web/package-lock.json` | `get-symbol-description` | npm update |
+| `tools/boundaries/web/package-lock.json` | `get-tsconfig` | npm update |
+| `tools/boundaries/web/package-lock.json` | `glob-parent` | npm update |
+| `tools/boundaries/web/package-lock.json` | `globals` | npm update |
+| `tools/boundaries/web/package-lock.json` | `globalthis` | npm update |
+| `tools/boundaries/web/package-lock.json` | `gopd` | npm update |
+| `tools/boundaries/web/package-lock.json` | `has-bigints` | npm update |
+| `tools/boundaries/web/package-lock.json` | `has-flag` | npm update |
+| `tools/boundaries/web/package-lock.json` | `has-property-descriptors` | npm update |
+| `tools/boundaries/web/package-lock.json` | `has-proto` | npm update |
+| `tools/boundaries/web/package-lock.json` | `has-symbols` | npm update |
+| `tools/boundaries/web/package-lock.json` | `has-tostringtag` | npm update |
+| `tools/boundaries/web/package-lock.json` | `hasown` | npm update |
+| `tools/boundaries/web/package-lock.json` | `ignore` | npm update |
+| `tools/boundaries/web/package-lock.json` | `import-fresh` | npm update |
+| `tools/boundaries/web/package-lock.json` | `imurmurhash` | npm update |
+| `tools/boundaries/web/package-lock.json` | `internal-slot` | npm update |
+| `tools/boundaries/web/package-lock.json` | `is-array-buffer` | npm update |
+| `tools/boundaries/web/package-lock.json` | `is-async-function` | npm update |
+| `tools/boundaries/web/package-lock.json` | `is-bigint` | npm update |
+| `tools/boundaries/web/package-lock.json` | `is-boolean-object` | npm update |
+| `tools/boundaries/web/package-lock.json` | `is-bun-module` | npm update |
+| `tools/boundaries/web/package-lock.json` | `is-callable` | npm update |
+| `tools/boundaries/web/package-lock.json` | `is-core-module` | npm update |
+| `tools/boundaries/web/package-lock.json` | `is-data-view` | npm update |
+| `tools/boundaries/web/package-lock.json` | `is-date-object` | npm update |
+| `tools/boundaries/web/package-lock.json` | `is-document.all` | npm update |
+| `tools/boundaries/web/package-lock.json` | `is-extglob` | npm update |
+| `tools/boundaries/web/package-lock.json` | `is-finalizationregistry` | npm update |
+| `tools/boundaries/web/package-lock.json` | `is-generator-function` | npm update |
+| `tools/boundaries/web/package-lock.json` | `is-glob` | npm update |
+| `tools/boundaries/web/package-lock.json` | `is-map` | npm update |
+| `tools/boundaries/web/package-lock.json` | `is-negative-zero` | npm update |
+| `tools/boundaries/web/package-lock.json` | `is-number-object` | npm update |
+| `tools/boundaries/web/package-lock.json` | `is-regex` | npm update |
+| `tools/boundaries/web/package-lock.json` | `is-set` | npm update |
+| `tools/boundaries/web/package-lock.json` | `is-shared-array-buffer` | npm update |
+| `tools/boundaries/web/package-lock.json` | `is-string` | npm update |
+| `tools/boundaries/web/package-lock.json` | `is-symbol` | npm update |
+| `tools/boundaries/web/package-lock.json` | `is-typed-array` | npm update |
+| `tools/boundaries/web/package-lock.json` | `is-weakmap` | npm update |
+| `tools/boundaries/web/package-lock.json` | `is-weakref` | npm update |
+| `tools/boundaries/web/package-lock.json` | `is-weakset` | npm update |
+| `tools/boundaries/web/package-lock.json` | `isarray` | npm update |
+| `tools/boundaries/web/package-lock.json` | `isexe` | npm update |
+| `tools/boundaries/web/package-lock.json` | `js-yaml` | npm update |
+| `tools/boundaries/web/package-lock.json` | `json-buffer` | npm update |
+| `tools/boundaries/web/package-lock.json` | `json-schema-traverse` | npm update |
+| `tools/boundaries/web/package-lock.json` | `json-stable-stringify-without-jsonify` | npm update |
+| `tools/boundaries/web/package-lock.json` | `json5` | npm update |
+| `tools/boundaries/web/package-lock.json` | `keyv` | npm update |
+| `tools/boundaries/web/package-lock.json` | `levn` | npm update |
+| `tools/boundaries/web/package-lock.json` | `locate-path` | npm update |
+| `tools/boundaries/web/package-lock.json` | `lodash.merge` | npm update |
+| `tools/boundaries/web/package-lock.json` | `math-intrinsics` | npm update |
+| `tools/boundaries/web/package-lock.json` | `minimatch` | npm update |
+| `tools/boundaries/web/package-lock.json` | `minimist` | npm update |
+| `tools/boundaries/web/package-lock.json` | `ms` | npm update |
+| `tools/boundaries/web/package-lock.json` | `napi-postinstall` | npm update |
+| `tools/boundaries/web/package-lock.json` | `natural-compare` | npm update |
+| `tools/boundaries/web/package-lock.json` | `node-exports-info` | npm update |
+| `tools/boundaries/web/package-lock.json` | `node-exports-info/node_modules/semver` | npm update |
+| `tools/boundaries/web/package-lock.json` | `object-inspect` | npm update |
+| `tools/boundaries/web/package-lock.json` | `object-keys` | npm update |
+| `tools/boundaries/web/package-lock.json` | `object.assign` | npm update |
+| `tools/boundaries/web/package-lock.json` | `object.entries` | npm update |
+| `tools/boundaries/web/package-lock.json` | `object.fromentries` | npm update |
+| `tools/boundaries/web/package-lock.json` | `object.groupby` | npm update |
+| `tools/boundaries/web/package-lock.json` | `object.values` | npm update |
+| `tools/boundaries/web/package-lock.json` | `optionator` | npm update |
+| `tools/boundaries/web/package-lock.json` | `own-keys` | npm update |
+| `tools/boundaries/web/package-lock.json` | `p-limit` | npm update |
+| `tools/boundaries/web/package-lock.json` | `p-locate` | npm update |
+| `tools/boundaries/web/package-lock.json` | `parent-module` | npm update |
+| `tools/boundaries/web/package-lock.json` | `path-exists` | npm update |
+| `tools/boundaries/web/package-lock.json` | `path-key` | npm update |
+| `tools/boundaries/web/package-lock.json` | `path-parse` | npm update |
+| `tools/boundaries/web/package-lock.json` | `picomatch` | npm update |
+| `tools/boundaries/web/package-lock.json` | `possible-typed-array-names` | npm update |
+| `tools/boundaries/web/package-lock.json` | `prelude-ls` | npm update |
+| `tools/boundaries/web/package-lock.json` | `punycode` | npm update |
+| `tools/boundaries/web/package-lock.json` | `pyright` | npm update |
+| `tools/boundaries/web/package-lock.json` | `reflect.getprototypeof` | npm update |
+| `tools/boundaries/web/package-lock.json` | `regexp.prototype.flags` | npm update |
+| `tools/boundaries/web/package-lock.json` | `resolve` | npm update |
+| `tools/boundaries/web/package-lock.json` | `resolve-from` | npm update |
+| `tools/boundaries/web/package-lock.json` | `resolve-pkg-maps` | npm update |
+| `tools/boundaries/web/package-lock.json` | `safe-array-concat` | npm update |
+| `tools/boundaries/web/package-lock.json` | `safe-push-apply` | npm update |
+| `tools/boundaries/web/package-lock.json` | `safe-regex-test` | npm update |
+| `tools/boundaries/web/package-lock.json` | `semver` | npm update |
+| `tools/boundaries/web/package-lock.json` | `set-function-length` | npm update |
+| `tools/boundaries/web/package-lock.json` | `set-function-name` | npm update |
+| `tools/boundaries/web/package-lock.json` | `set-proto` | npm update |
+| `tools/boundaries/web/package-lock.json` | `shebang-command` | npm update |
+| `tools/boundaries/web/package-lock.json` | `shebang-regex` | npm update |
+| `tools/boundaries/web/package-lock.json` | `side-channel` | npm update |
+| `tools/boundaries/web/package-lock.json` | `side-channel-list` | npm update |
+| `tools/boundaries/web/package-lock.json` | `side-channel-map` | npm update |
+| `tools/boundaries/web/package-lock.json` | `side-channel-weakmap` | npm update |
+| `tools/boundaries/web/package-lock.json` | `stable-hash-x` | npm update |
+| `tools/boundaries/web/package-lock.json` | `stop-iteration-iterator` | npm update |
+| `tools/boundaries/web/package-lock.json` | `string.prototype.trim` | npm update |
+| `tools/boundaries/web/package-lock.json` | `string.prototype.trimend` | npm update |
+| `tools/boundaries/web/package-lock.json` | `string.prototype.trimstart` | npm update |
+| `tools/boundaries/web/package-lock.json` | `strip-bom` | npm update |
+| `tools/boundaries/web/package-lock.json` | `strip-json-comments` | npm update |
+| `tools/boundaries/web/package-lock.json` | `supports-color` | npm update |
+| `tools/boundaries/web/package-lock.json` | `supports-preserve-symlinks-flag` | npm update |
+| `tools/boundaries/web/package-lock.json` | `tinyglobby` | npm update |
+| `tools/boundaries/web/package-lock.json` | `ts-api-utils` | npm update |
+| `tools/boundaries/web/package-lock.json` | `tsconfig-paths` | npm update |
+| `tools/boundaries/web/package-lock.json` | `type-check` | npm update |
+| `tools/boundaries/web/package-lock.json` | `type-fest` | npm update |
+| `tools/boundaries/web/package-lock.json` | `typed-array-buffer` | npm update |
+| `tools/boundaries/web/package-lock.json` | `typed-array-byte-length` | npm update |
+| `tools/boundaries/web/package-lock.json` | `typed-array-byte-offset` | npm update |
+| `tools/boundaries/web/package-lock.json` | `typed-array-length` | npm update |
+| `tools/boundaries/web/package-lock.json` | `typescript` | npm update |
+| `tools/boundaries/web/package-lock.json` | `unbox-primitive` | npm update |
+| `tools/boundaries/web/package-lock.json` | `unrs-resolver` | npm update |
+| `tools/boundaries/web/package-lock.json` | `uri-js` | npm update |
+| `tools/boundaries/web/package-lock.json` | `which` | npm update |
+| `tools/boundaries/web/package-lock.json` | `which-boxed-primitive` | npm update |
+| `tools/boundaries/web/package-lock.json` | `which-builtin-type` | npm update |
+| `tools/boundaries/web/package-lock.json` | `which-collection` | npm update |
+| `tools/boundaries/web/package-lock.json` | `which-typed-array` | npm update |
+| `tools/boundaries/web/package-lock.json` | `word-wrap` | npm update |
+| `tools/boundaries/web/package-lock.json` | `yocto-queue` | npm update |
+| `tools/boundaries/web/package.json` | `devDependencies @typescript-eslint/parser` | npm install |
+| `tools/boundaries/web/package.json` | `devDependencies eslint` | npm install |
+| `tools/boundaries/web/package.json` | `devDependencies eslint-import-resolver-typescript` | npm install |
+| `tools/boundaries/web/package.json` | `devDependencies eslint-plugin-import` | npm install |
+| `tools/boundaries/web/package.json` | `devDependencies eslint-plugin-playwright` | npm install |
+| `tools/boundaries/web/package.json` | `devDependencies pyright` | npm install |
+| `tools/boundaries/web/package.json` | `devDependencies typescript` | npm install |
+| `tools/shaders/naga-driver/Cargo.lock` | `arrayvec` | cargo update |
+| `tools/shaders/naga-driver/Cargo.lock` | `autocfg` | cargo update |
+| `tools/shaders/naga-driver/Cargo.lock` | `bit-set` | cargo update |
+| `tools/shaders/naga-driver/Cargo.lock` | `bit-vec` | cargo update |
+| `tools/shaders/naga-driver/Cargo.lock` | `bitflags` | cargo update |
+| `tools/shaders/naga-driver/Cargo.lock` | `bytemuck` | cargo update |
+| `tools/shaders/naga-driver/Cargo.lock` | `bytemuck_derive` | cargo update |
+| `tools/shaders/naga-driver/Cargo.lock` | `caliper-naga-driver` | Local project manifest |
+| `tools/shaders/naga-driver/Cargo.lock` | `cfg-if` | cargo update |
+| `tools/shaders/naga-driver/Cargo.lock` | `cfg_aliases` | cargo update |
+| `tools/shaders/naga-driver/Cargo.lock` | `codespan-reporting` | cargo update |
+| `tools/shaders/naga-driver/Cargo.lock` | `crunchy` | cargo update |
+| `tools/shaders/naga-driver/Cargo.lock` | `equivalent` | cargo update |
+| `tools/shaders/naga-driver/Cargo.lock` | `foldhash` | cargo update |
+| `tools/shaders/naga-driver/Cargo.lock` | `half` | cargo update |
+| `tools/shaders/naga-driver/Cargo.lock` | `hashbrown` | cargo update |
+| `tools/shaders/naga-driver/Cargo.lock` | `indexmap` | cargo update |
+| `tools/shaders/naga-driver/Cargo.lock` | `libm` | cargo update |
+| `tools/shaders/naga-driver/Cargo.lock` | `log` | cargo update |
+| `tools/shaders/naga-driver/Cargo.lock` | `naga` | cargo update |
+| `tools/shaders/naga-driver/Cargo.lock` | `naga-types` | cargo update |
+| `tools/shaders/naga-driver/Cargo.lock` | `num-traits` | cargo update |
+| `tools/shaders/naga-driver/Cargo.lock` | `once_cell` | cargo update |
+| `tools/shaders/naga-driver/Cargo.lock` | `proc-macro2` | cargo update |
+| `tools/shaders/naga-driver/Cargo.lock` | `quote` | cargo update |
+| `tools/shaders/naga-driver/Cargo.lock` | `rustc-hash` | cargo update |
+| `tools/shaders/naga-driver/Cargo.lock` | `spirv` | cargo update |
+| `tools/shaders/naga-driver/Cargo.lock` | `syn (1)` | cargo update |
+| `tools/shaders/naga-driver/Cargo.lock` | `syn (2)` | cargo update |
+| `tools/shaders/naga-driver/Cargo.lock` | `thiserror` | cargo update |
+| `tools/shaders/naga-driver/Cargo.lock` | `thiserror-impl` | cargo update |
+| `tools/shaders/naga-driver/Cargo.lock` | `unicode-ident` | cargo update |
+| `tools/shaders/naga-driver/Cargo.lock` | `unicode-width` | cargo update |
+| `tools/shaders/naga-driver/Cargo.lock` | `zerocopy` | cargo update |
+| `tools/shaders/naga-driver/Cargo.lock` | `zerocopy-derive` | cargo update |
+| `tools/shaders/naga-driver/Cargo.toml` | `dependencies naga` | cargo add |
+| `web/package.json` | `dependencies @caliper/view` | npm install |
+| `web/package.json` | `devDependencies esbuild` | npm install |
+| `web/package.json` | `devDependencies typescript` | npm install |
+| `web/wasm/emscripten-version.txt` | `emscripten` | Manual |
+| `web/wasm/test/package-lock.json` | `playwright-core` | npm update |
+| `web/wasm/test/package.json` | `devDependencies playwright-core` | npm install |
+<!-- END generated pins versions -->
+
+### Manual Updates
+
+The files below contain pins in commands or platform conditions. Review these rows when you change the commands. For each archive with a hash, update the version and the hash together. The bootstrap installer must also work without a checkout of the repository.
+
+<!-- by hand: These pins occur in scripts, CMake commands or conditional branches without a separate declaration. -->
+| Source File | Pin | Updater |
+|---|---|---|
+| `cmake/Dependencies.cmake` | curl | Manual with SHA-256 |
+| `cmake/Dependencies.cmake` | doctest | Manual with SHA-256 |
+| `cmake/Dependencies.cmake` | glslang | Manual with SHA-256 |
+| `cmake/Dependencies.cmake` | LibTorch for Linux CPU | Manual with SHA-256 |
+| `cmake/Dependencies.cmake` | LibTorch for macOS ARM64 | Manual with SHA-256 |
+| `cmake/Dependencies.cmake` | LibTorch for Windows Release CPU | Manual with SHA-256 |
+| `cmake/Dependencies.cmake` | LibTorch for Windows Debug | Manual |
+| `cmake/Dependencies.cmake` | LibTorch for CUDA on Linux and Windows | Manual |
+| `cmake/Dependencies.cmake` | Luau | Manual with SHA-256 |
+| `cmake/Dependencies.cmake` | nlohmann_json | Manual with SHA-256 |
+| `cmake/Dependencies.cmake` | Sternbild tokens | Manual with SHA-256 |
+| `cmake/Dependencies.cmake` | tomlplusplus | Manual with SHA-256 |
+| `cmake/Dependencies.cmake` | volk | Manual with SHA-256 |
+| `cmake/Dependencies.cmake` | Vulkan headers | Manual with SHA-256 |
+| `cmake/Dependencies.cmake` | zlib | Manual with SHA-256 |
+| `src/runtime/instrument_process/arrow.cmake` | Apache Arrow | Manual with SHA-512 |
+| `tools/boundaries/includes/install.sh` | Chromium checkdeps | Manual with the content hash |
+| `tools/boundaries/check_windows_includes.py` | MSVC compatibility level | Manual |
+| `tools/package/install.sh` | uv bootstrap archive | Manual with SHA-256 |
+| `tools/package/install.sh` | CUDA torch wheel | Manual with torchvision |
+| `tools/package/install.sh` | CUDA torchvision wheel | Manual with torch |
+| `tools/package/install.sh` | Private Python interpreter | Manual |
+| `tools/package/linux-wheel.sh` | manylinux image | Manual |
+| `tools/package/linux-wheel.sh` | Python image | Manual with the root Python requirement |
+| `tools/package/package_linux.py` | CPython wheel ABI | Manual |
+| `tools/package/package_macos.py` | Private Python interpreter | Manual |
+| `tools/package/package_macos.py` | Minimum macOS release | Manual |
+| `src/compute/wgsl/prebuilt.cmake` | WGSL prebuilt library | Manual with the SHA-256 of each published archive |
+| `src/compute/wgsl/prebuilt.cmake` | Naga | Manual with both Cargo manifests |
+| `third_party/imnodes/README.md` | imnodes | Manual |
+| `third_party/miniaudio/README.md` | miniaudio | Manual with the Git blob hash |
+| `third_party/stb/README.md` | stb headers | Manual |
+| `site/vendor/` | GSAP folder and source | Manual |
+| `site/vendor/` | Three.js folder and source | Manual |
