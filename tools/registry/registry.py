@@ -375,6 +375,9 @@ NAMES_RETIRED_SKIP_REL: frozenset[str] = frozenset(
         # tools/package/build_web.py copies these bundles from web/, which the scan reads, and checks that they match.
         "sdk/python/caliper/_web",
         "web/docs-embed/caliper-replay.js",
+        # generate.py in that folder writes these refusals from the texts of the Python codec, which the scan reads, and
+        # sdk/python/tests/test_wire.py checks that they match.
+        "tests/support/fixtures/wire_v3/refusals.json",
         NAMES_REGISTRY_REL,  # The source of every retired word.
         NAMES_DOC_REL,  # Generated from the registry, and it lists every retired word.
         # The tests of tools/site_lists.py hold a copy of registry/names.toml as a fixture.
@@ -913,6 +916,7 @@ def validate_env(data: dict[str, Any]) -> None:
             allowed_areas = ", ".join(ENV_AREAS)
             raise ValueError(f"{ctx}.area must be one of {allowed_areas}, got {area!r}")
 
+        # Only names that standalone tools use need a binding outside the product libraries.
         bindings = entry.get("bindings", [])
         if not isinstance(bindings, list) or any(item not in ("cmake", "python", "shell") for item in bindings):
             raise ValueError(f"{ctx}.bindings must be a list of supported tool bindings")
@@ -2146,6 +2150,11 @@ def _retired_scan_reads(skip_rel: frozenset[str]) -> Callable[[str], bool]:
     return reads
 
 
+def _retired_files(root: pathlib.Path) -> Iterator[tuple[str, str]]:
+    """Native registry checks read every selected file without the documentation packages."""
+    return git_base.tree_texts(root, _retired_scan_reads(_retired_skip_rel()))
+
+
 def _retired_tree_texts(root: pathlib.Path, issues: list[str] | None = None) -> Iterator[tuple[str, str]]:
     """Count a verified copy only at its source. Keep line numbers for diagnostics."""
     from tools.docs import bound_tables
@@ -2154,7 +2163,7 @@ def _retired_tree_texts(root: pathlib.Path, issues: list[str] | None = None) -> 
         issues = []
     scanned = set()
     pages = []
-    for path, text in git_base.tree_texts(root, _retired_scan_reads(_retired_skip_rel())):
+    for path, text in _retired_files(root):
         scanned.add(path)
         if path.startswith("docs/") and path.endswith(".md"):
             pages.append((path, text))
@@ -2329,7 +2338,7 @@ def check_retired_names(root: pathlib.Path, retired: dict[str, Any]) -> list[str
     """Fail on a use of a retired word outside its allowed paths, for an entry with no rename."""
     final = {entry_id: entry for entry_id, entry in retired.items() if not entry.get("renaming")}
     issues: list[str] = []
-    uses = _scan_retired_texts(_retired_tree_texts(root, issues), final)
+    uses = _scan_retired_texts(_retired_files(root), final)
     for entry_id, entry in final.items():
         for rel_file, hit in sorted(uses[entry_id].items()):
             if not _path_is_allowed(rel_file, entry.get("allowed_paths", [])):
@@ -2903,9 +2912,11 @@ def render_limits_python(data: dict[str, Any]) -> str:
     """Render the fixed limits that declare a copy in the Caliper Py binding."""
     lines = [f"# {gen_banner('limits')}", ""]
     for limit_id, entry in data["limit"].items():
+        # A retired or derived limit cannot supply a current constant at generation time.
         if entry["status"] != "active" or "value" not in entry:
             continue
         if any(copy["file"] == LIMITS_PYTHON_REL for copy in entry["copies"]):
+            # The binding imports uppercase names. Python literals preserve the declared types.
             lines.append(f"{limit_id.upper()} = {entry['value']!r}")
     return "\n".join(lines) + "\n"
 
@@ -3196,6 +3207,7 @@ HANDLERS: dict[str, RegistryHandler] = {
         validate=validate_limits,
         full_targets=(
             FullTarget(rel=LIMITS_DOC_REL, render=render_limits_page),
+            # Check the complete module so that a removed copy cannot leave a stale constant.
             FullTarget(rel=LIMITS_PYTHON_REL, render=render_limits_python),
         ),
         check_copies=check_limits_copies,

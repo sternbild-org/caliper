@@ -1,3 +1,4 @@
+// Checks audio frames and metadata against the protocol fixtures.
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';

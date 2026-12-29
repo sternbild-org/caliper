@@ -390,6 +390,11 @@ void SessionImpl::init_hooks() {
         SceneOptions so;
         so.is_3d = true;
         self->scene(scene_name, so);
+        TensorView rows = positions;
+        if (!self->scene_is_3d(scene_name)) {   // the script made a 2-D scene, which takes the first two columns
+            rows.strides = effective_strides(positions);
+            rows.shape[1] = 2;
+        }
         if (part == CALIPER_NET_PART_LINES) {
             SceneLinesOptions lo;
             lo.colors = colors;
@@ -398,7 +403,7 @@ void SessionImpl::init_hooks() {
             lo.vmin = vmin;
             lo.vmax = vmax;
             lo.rate_hz = 0.0;
-            self->scene_lines(scene_name, entity, positions, lo);
+            self->scene_lines(scene_name, entity, rows, lo);
         } else {
             ScenePointsOptions po;
             po.colors = colors;
@@ -408,7 +413,7 @@ void SessionImpl::init_hooks() {
             po.vmin = vmin;
             po.vmax = vmax;
             po.rate_hz = 0.0;
-            self->scene_points(scene_name, entity, positions, po);
+            self->scene_points(scene_name, entity, rows, po);
         }
     };
     pc.clear_geometry = [weak](const std::string& scene_name, const std::string& entity) {
@@ -1041,6 +1046,15 @@ void SessionImpl::handle_subscribe(ConnId conn, const wire::Subscribe& msg) {
 
     {
         std::lock_guard<std::mutex> lk(mu_);
+        const auto held = std::distance(subs_.lower_bound({conn, 0}), subs_.upper_bound({conn, UINT32_MAX}));
+        if (held >= CALIPER_NET_MAX_SUBSCRIPTIONS && !subs_.count({conn, msg.sub})) {
+            Json err = Json::object();
+            err.set("code", CALIPER_NET_ERR_LIMIT);
+            err.set("message", "at most " + std::to_string(CALIPER_NET_MAX_SUBSCRIPTIONS) + " subscriptions per connection");
+            reply.error = std::move(err);
+            if (net_) net_->send_message(conn, reply);
+            return;
+        }
         drop_sub_locked(conn, msg.sub);
         if (net_) net_->sub_close(conn, msg.sub);
 

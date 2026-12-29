@@ -1,4 +1,4 @@
-// The viewer checks the parts of a scene, the items that the default budget keeps, and the removal of a subtree.
+// The viewer checks the parts of a scene, the packed values, the default budget and the removal of a subtree.
 // A call refuses a batch above the maximum sizes, and it checks its arguments before the rate of the entity.
 #include <caliper/caliper.hpp>
 #include "protocol/net/wire.h"
@@ -9,9 +9,12 @@
 #include <doctest/doctest.h>
 
 #include <array>
+#include <climits>
 #include <cstdint>
 #include <cstring>
+#include <fstream>
 #include <functional>
+#include <iterator>
 #include <limits>
 #include <map>
 #include <numeric>
@@ -19,6 +22,75 @@
 #include <string>
 #include <utility>
 #include <vector>
+
+namespace {
+
+// The bytes of a resource of the shared 3.2 fixtures. Caliper Py packs them, and the tests of the native reader
+// (caliper_live_tests and caliper_live_net_values_tests) restore the source arrays from them.
+std::vector<uint8_t> fixture_resource(const std::string& name) {
+    std::ifstream file(std::string(CALIPER_WIRE_FIXTURES_DIR) + "/v3_2/resource_scene_" + name + ".bin", std::ios::binary);
+    REQUIRE(file.good());
+    const std::vector<uint8_t> frame((std::istreambuf_iterator<char>(file)), std::istreambuf_iterator<char>());
+    wire::Message message;
+    REQUIRE(wire::decode(frame.data(), frame.size(), &message).ok());
+    const auto& resource = std::get<wire::Resource>(message);
+    return {resource.data.data, resource.data.data + resource.data.size};
+}
+
+// A subscriber to a 3-D scene. It gives each update with the resources that came before it.
+struct SceneViewer {
+    Run sess;
+    caliper::Scene scene;
+    caliper_test::TestViewer viewer;
+
+    SceneViewer() : scene(open(sess)) {
+        REQUIRE(viewer.connect(sess.stream_url()));
+        wire::Subscribe sub;
+        sub.sub = 1;
+        sub.view = "scene";
+        sub.request_id = 1;
+        REQUIRE(viewer.send(sub));
+        REQUIRE(viewer.wait_for<wire::SceneClear>(nullptr, [](const wire::SceneClear& c) { return c.reset; }));
+    }
+    ~SceneViewer() {
+        viewer.close();
+        sess.close();
+    }
+
+    // The bytes of each resource of one update.
+    struct Batch {
+        std::map<std::string, std::vector<uint8_t>> resources;
+
+        std::vector<uint32_t> words(const std::string& id) const {
+            const std::vector<uint8_t>& bytes = resources.at(id);
+            std::vector<uint32_t> out(bytes.size() / 4);
+            if (!out.empty()) std::memcpy(out.data(), bytes.data(), bytes.size());
+            return out;
+        }
+    };
+
+    Batch next() {
+        Batch out;
+        for (;;) {
+            caliper_test::ReceivedFrame frame;
+            REQUIRE(viewer.wait_for_any(&frame));
+            if (std::holds_alternative<wire::SceneUpdate>(frame.msg)) return out;
+            if (const auto* r = std::get_if<wire::Resource>(&frame.msg))
+                out.resources[r->resource].assign(r->data.data, r->data.data + r->data.size);
+        }
+    }
+
+private:
+    static caliper::Scene open(Run& sess) {
+        caliper::ServeOptions opts;
+        opts.port = 0;
+        opts.script = "packed_scene_test";
+        sess.serve(opts);
+        return sess.scene("scene", true);
+    }
+};
+
+}  // namespace
 
 TEST_CASE("a scene call refuses a batch above a maximum and names the count and the maximum") {
     Run session;
@@ -580,4 +652,91 @@ TEST_CASE("Scene packs all 3.2 piece primitives and clear removes state") {
 
     viewer.close();
     sess.close();
+}
+
+TEST_CASE("an index out of range goes to the last vertex") {
+    SceneViewer to;
+    // The x coordinate of vertex k is 10 + k.
+    const std::vector<float> positions = {10, 0, 0, 11, 0, 0, 12, 0, 0, 13, 0, 0};
+    const auto vertices = caliper::TensorView::from_vector(positions, {4, 3});
+
+    const std::vector<int32_t> edges = {-1, 1, 2, 99, INT_MIN, 0};
+    caliper::SceneLinesOptions lines;
+    lines.mode = CALIPER_NET_LINES_EDGES;
+    lines.indices = caliper::TensorView::from_vector(edges, {3, 2});
+    REQUIRE(to.scene.lines("edges", vertices, lines));
+    const auto edge_batch = to.next();
+    CHECK(edge_batch.words("picks") == std::vector<uint32_t>{3, 1, 2, 3, 3, 0});
+    const std::vector<uint32_t> segments = edge_batch.words("segments");
+    REQUIRE(segments.size() == 3 * 8);
+    std::vector<float> ends;
+    for (size_t i = 0; i < segments.size(); i += 4) {
+        float x = 0.0f;
+        std::memcpy(&x, &segments[i], sizeof(x));
+        ends.push_back(x);
+    }
+    CHECK(ends == std::vector<float>{13, 11, 12, 13, 13, 10});
+
+    const std::vector<int32_t> triangles = {0, -1, 1, 2, 7, INT_MIN};
+    caliper::SceneMeshOptions mesh;
+    mesh.indices = caliper::TensorView::from_vector(triangles, {2, 3});
+    REQUIRE(to.scene.mesh("mesh", vertices, mesh));
+    CHECK(to.next().words("faces") == std::vector<uint32_t>{0, 3, 1, 2, 3, 3});
+}
+
+TEST_CASE("edges without a vertex give no segment") {
+    SceneViewer to;
+    const std::vector<float> positions;
+    const std::vector<int32_t> edges = {0, 1};
+    caliper::SceneLinesOptions lines;
+    lines.mode = CALIPER_NET_LINES_EDGES;
+    lines.indices = caliper::TensorView::from_vector(edges, {1, 2});
+    REQUIRE(to.scene.lines("edges", caliper::TensorView::from_vector(positions, {0, 3}), lines));
+    const auto batch = to.next();
+    CHECK(batch.words("segments").empty());
+    CHECK(batch.words("picks").empty());
+    CHECK(batch.words("source_indices") == std::vector<uint32_t>{0, 1});
+}
+
+TEST_CASE("a converted segmentation mask carries the width of its class IDs") {
+    SceneViewer to;
+    // The mask of the fixture, as i32. The packer converts it to u16.
+    const std::vector<int32_t> wide = {0, 300, 65535, 7};
+    REQUIRE(to.scene.segmentation("wide", caliper::TensorView::from_vector(wide, {2, 2})));
+    const auto converted = to.next();
+    CHECK(converted.words("info")[3] == 2);
+    CHECK(converted.resources.at("info") == fixture_resource("image_segmentation_u16_bundle_info"));
+    CHECK(converted.resources.at("pixels") == fixture_resource("image_segmentation_u16_bundle_pixels"));
+
+    // A u8 mask keeps its width.
+    const std::vector<uint8_t> narrow = {0, 1, 1, 2, 2, 0};
+    REQUIRE(to.scene.segmentation("narrow", caliper::TensorView::from_vector(narrow, {2, 3})));
+    const auto kept = to.next();
+    CHECK(kept.words("info")[3] == 1);
+    CHECK(kept.resources.at("info") == fixture_resource("image_segmentation_bundle_info"));
+    CHECK(kept.resources.at("pixels") == fixture_resource("image_segmentation_bundle_pixels"));
+}
+
+TEST_CASE("a converted RGB image carries the channel count of its pixels") {
+    SceneViewer to;
+    // The colors of the fixture without their alpha. The packer converts the image to RGBA.
+    std::vector<uint8_t> pixels = fixture_resource("image_color_bundle_pixels");
+    REQUIRE(pixels.size() == 2 * 3 * 4);
+    std::vector<uint8_t> rgb;
+    for (size_t i = 0; i < pixels.size(); i += 4) {
+        rgb.insert(rgb.end(), {pixels[i], pixels[i + 1], pixels[i + 2]});
+        pixels[i + 3] = 255;
+    }
+    REQUIRE(to.scene.image("rgb", caliper::TensorView::from_vector(rgb, {2, 3, 3})));
+    const auto color = to.next();
+    CHECK(color.words("info")[2] == 4);
+    CHECK(color.resources.at("info") == fixture_resource("image_color_bundle_info"));
+    CHECK(color.resources.at("pixels") == pixels);
+
+    // A gray image keeps its one channel, and its value repeats in red, green and blue.
+    const std::vector<uint8_t> gray = {9, 200};
+    REQUIRE(to.scene.image("gray", caliper::TensorView::from_vector(gray, {1, 2})));
+    const auto single = to.next();
+    CHECK(single.words("info")[2] == 1);
+    CHECK(single.resources.at("pixels") == std::vector<uint8_t>{9, 9, 9, 255, 200, 200, 200, 255});
 }

@@ -642,6 +642,11 @@ TEST_CASE("the manifest check refuses each breach with its code") {
     std::swap(p.draw->passes[1], p.draw->passes[2]);  // the bloom reads glow before a pass draws it
     CHECK(code_of(p) == cp::kProgramTargetCycle);
     p = arcs_piece();
+    p.draw->passes[2].reads = {"glow", "missing"};
+    const cp::Verdict unknown = cp::check_piece_manifest(p);
+    CHECK_MESSAGE(unknown.code == cp::kProgramUnknownResource, unknown.message);
+    CHECK(unknown.where == "draw.passes[2].reads[1]");
+    p = arcs_piece();
     p.draw->pick->fields.push_back("missing");
     CHECK(code_of(p) == cp::kProgramBadPick);
     p = arcs_piece();

@@ -90,7 +90,8 @@ TEST_CASE("cli: wrong command lines are usage errors") {
     CHECK(parse({"dev"}).error == "dev takes one folder");
     CHECK(parse({"dev", "a", "b"}).error == "dev takes one folder");
     CHECK(parse({"check"}).error == "check takes one folder");
-    CHECK(parse({"install", "a", "b"}).error == "install takes one folder");
+    CHECK(parse({"install"}).error == "install takes one folder or manifest file");
+    CHECK(parse({"install", "a", "b"}).error == "install takes one folder or manifest file");
     CHECK(parse({"new"}).error == "new takes a name and an optional folder");
     CHECK(parse({"new", "a", "b", "c"}).error == "new takes a name and an optional folder");
     CHECK(parse({"info", "x"}).error == "info takes no operands");
@@ -675,8 +676,25 @@ TEST_CASE("cli: install copies passing instruments into the user folder, or noth
     CHECK(no.err == "caliper: nothing installed; 1 of 2 instruments do not pass the checks\n");
     CHECK_FALSE(fs::exists(t.path / "user" / "b.caliper.toml"));
 
-    CHECK(run({"install", "https://example.com/x.zip"}, ctx).code == 2);
+    const Run url = run({"install", "https://example.com/x.zip"}, ctx);
+    CHECK(url.code == 2);
+    CHECK(url.err == "caliper: install takes a local folder or manifest file, not https://example.com/x.zip\n");
     CHECK(run({"install", t.str("user").c_str()}, ctx).code == 1);   // onto itself
+}
+
+TEST_CASE("cli: install takes one manifest of a folder with other instruments, as its usage says") {
+    CHECK(std::string(usage_text()).find("caliper install <folder|manifest>\n") != std::string::npos);
+    TempDir t("install-manifest");
+    const CliContext ctx = context(t);
+    fake_instrument(t.path / "build", "a", "x.a", "1.0.0");
+    fake_instrument(t.path / "build", "b", "x.b", "1.0.0");
+    const Run r = run({"install", t.str("build/b.caliper.toml").c_str()}, ctx);
+    REQUIRE_MESSAGE(r.code == 0, r.err);
+    CHECK(r.out.find("installed x.b 1.0.0 in " + t.str("user") + "\n") != std::string::npos);
+    CHECK(fs::exists(t.path / "user" / "b.caliper.toml"));
+    CHECK(fs::exists(t.path / "user" / instrument_library_name("b")));
+    CHECK(r.out.find("x.a") == std::string::npos);
+    CHECK_FALSE(fs::exists(t.path / "user" / "a.caliper.toml"));
 }
 
 TEST_CASE("cli: new derives an id, a stem and names from one argument") {
