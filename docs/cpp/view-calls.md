@@ -62,7 +62,11 @@ bool series(const float* values, size_t count, const std::string& name, const Se
 bool series(const TensorView& values, const std::string& name, const SeriesOptions& opts = {});
 ```
 
-Appends one scalar or a batch of float values to a named curve. With a network sender active, the call appends values to its ring buffer. The buffer retains up to `kSeriesNetworkRetain` floats by default. `SeriesOptions` accepts `rate_hz` (paces local shared-memory publication) and `items` (item space name for series steps).
+The default x axis is the append index. Pass one scalar or a batch of floats. The network ring retains up to `kSeriesNetworkRetain` floats by default. Use `SeriesOptions::rate_hz` for the local publication rate and `items` for the item space.
+
+Set `SeriesOptions::step` to a nonnegative `int64_t` for one sample at a run step. The default is `std::nullopt`. A gap adds no samples. A repeated or lower step replaces the samples at that step and all later steps. A reader that retains the line across a restart applies the same rule. This call does not advance the run.
+
+The first call for a name sets its axis for the life of the process. A change of axis, a negative step or a step with a different value count causes `std::invalid_argument`.
 
 ## `histogram`
 

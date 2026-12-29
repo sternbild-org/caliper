@@ -69,7 +69,7 @@ public:
     void set_view_epoch(const std::string& name, uint64_t epoch);
     bool publish_snapshot(const std::string& name, const PreparedSnapshot& snap, uint64_t stamp_ns);
     bool append_series(const std::string& name, const float* values, size_t count, uint64_t stamp_ns,
-                       bool publish = true);
+                       bool publish, std::optional<int64_t> step);
     void remove_view(const std::string& name);
     bool publish_audio_snapshot(const std::string& name, const PreparedSnapshot& snap, uint64_t stamp_ns,
                                 uint32_t sample_rate);

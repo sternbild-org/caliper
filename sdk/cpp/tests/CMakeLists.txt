@@ -29,7 +29,7 @@ if(WIN32)
 endif()
 
 # The portable format tests need no canvas or embed runtime.
-add_executable(caliper_cpp_wire_tests test_cpp_wire.cpp test_cpp_program_rate.cpp test_png.cpp test_rgba_image.cpp)
+add_executable(caliper_cpp_wire_tests test_cpp_wire.cpp test_cpp_series_step.cpp test_cpp_program_rate.cpp test_png.cpp test_rgba_image.cpp)
 target_link_libraries(caliper_cpp_wire_tests PRIVATE Caliper::Caliper caliper_net caliper_test_support)
 target_include_directories(caliper_cpp_wire_tests PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}
@@ -71,6 +71,7 @@ if(UNIX)
     target_sources(caliper_cpp_sending_tests PRIVATE "${_host_tests}/test_sending_posix.cpp"
         "${_host_tests}/test_sending_data_views_posix.cpp"
         "${_host_tests}/test_sending_local_views_posix.cpp"
+        "${_host_tests}/test_series_step_posix.cpp"
         "${_host_tests}/test_sending_scene_posix.cpp"
         "${_host_tests}/test_sending_selection_posix.cpp"
         "${_host_tests}/test_call_epoch_posix.cpp"
@@ -161,6 +162,7 @@ endif()
 if(CALIPER_WITH_TORCH)
     add_executable(caliper_cpp_torch_tests
         test_cpp_torch.cpp
+        test_torch_series_step.cpp
         test_cpp_audio.cpp
     )
     target_compile_definitions(caliper_cpp_torch_tests PRIVATE CALIPER_TEST_WITH_TORCH=1)
