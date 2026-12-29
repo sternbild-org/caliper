@@ -191,7 +191,7 @@ bool scene_piece_arrays(const wire::SceneUpdate& u, uint32_t dims, std::vector<w
         const std::string m = mode ? mode->as_string() : "segments";
         const auto* per = u.params.find("color_per");
         const std::string p = per ? per->as_string() : "vertex";
-        const auto* lengths = buffer("source_strip_lengths", 4, CALIPER_NET_MAX_BATCH_POINTS);
+        const auto* lengths = buffer("source_strip_lengths", 4, CALIPER_NET_MAX_BATCH_ITEMS);
         const auto* indices = buffer("source_indices", 8, CALIPER_NET_MAX_BATCH_POINTS);
         int64_t color_rows = n;
         if (m == "strips") {

@@ -1,11 +1,16 @@
-// Check the lifetime and order of a scene batch across the thread handoff.
+// Check the lifetime and order of a scene batch across the thread handoff, and the largest batch in the piece form.
+#include "caliper/live_net.h"
 #include "runtime/live/live_net_scene_inbox.h"
+#include "runtime/live/scene_piece_form.h"
 
 #include <doctest/doctest.h>
 
+#include <cstddef>
+#include <cstdint>
 #include <memory>
 #include <string>
 #include <variant>
+#include <vector>
 
 using caliper_live::NetSceneInbox;
 using caliper_live::SceneQueue;
@@ -46,4 +51,39 @@ TEST_CASE("a scene reset replaces queued messages but cannot restart a stopped v
     inbox.stop();
     inbox.push({}, reset, {});
     CHECK_FALSE(inbox.take(&batch));
+}
+
+TEST_CASE("a line batch in the piece form has at most the maximum number of strips") {
+    using caliper_net::Json;
+    using caliper_net::wire::Section;
+    constexpr int64_t most = CALIPER_NET_MAX_BATCH_ITEMS;
+    // Each strip has one vertex, and one segment row joins each vertex to the next one.
+    const std::vector<int32_t> lengths(size_t(most) + 1, 1);
+    const std::vector<uint8_t> zeros(size_t(most) * 32);
+    const auto strips_of = [&](int64_t strips) {
+        caliper_net::wire::SceneUpdate update;
+        update.part = "lines";
+        update.piece = Json::object();
+        update.piece.set("name", "lines");
+        update.piece.set("version", int64_t(1));
+        update.params = Json::object();
+        update.params.set("mode", CALIPER_NET_LINES_STRIPS);
+        update.names = {"positions", "strip_lengths"};
+        const auto resource = [&](const char* name, int64_t rows, int64_t stride, const void* data) {
+            update.paired.push_back(
+                Section::make(name, CALIPER_NET_DTYPE_U8, {rows, stride}, data, size_t(rows * stride)));
+        };
+        resource("segments", strips - 1, 32, zeros.data());
+        resource("info", 1, 12, zeros.data());
+        resource("picks", strips - 1, 8, zeros.data());
+        resource("source_positions", strips, 8, zeros.data());
+        resource("source_strip_lengths", strips, 4, lengths.data());
+        std::vector<Section> arrays;
+        std::vector<std::vector<uint8_t>> owned;
+        std::string why;
+        const bool accepted = caliper_live::scene_piece_arrays(update, 2, &arrays, &owned, &why);
+        return accepted ? "accepted" : why;
+    };
+    CHECK(strips_of(most) == "accepted");
+    CHECK(strips_of(most + 1) == "line strips need source lengths");
 }
