@@ -129,7 +129,19 @@ void set_rgba_param(Json& params, const std::array<uint8_t, 4>& c) {
     params.set("color", std::move(arr));
 }
 
-void set_labels_param(Json& params, const std::vector<std::string>& labels) {
+// A scene call refuses a batch that each viewer refuses. The text names the count and the maximum.
+void check_count(const char* call, int64_t count, const char* what, int64_t most) {
+    if (count > most)
+        throw std::invalid_argument(std::string("scene.") + call + ": " + std::to_string(count) + " " + what +
+                                    ", more than the maximum of " + std::to_string(most));
+}
+
+void check_side(const char* call, int64_t height, int64_t width) {
+    check_count(call, std::max(height, width), "pixels on a side", CALIPER_NET_MAX_IMAGE_SIDE);
+}
+
+void set_labels_param(Json& params, const char* call, const std::vector<std::string>& labels) {
+    check_count(call, int64_t(labels.size()), "labels", CALIPER_NET_MAX_LABELS);
     if (labels.empty()) return;
     Json arr = Json::array();
     for (const auto& s : labels) {
@@ -555,6 +567,7 @@ SceneBatch build_boxes_batch(const std::string& scene, const std::string& path, 
     if (half_sizes_cpu.shape != centers_cpu.shape)
         throw std::invalid_argument("scene.boxes: half_sizes shape must match centers");
     const int64_t n = centers_cpu.shape[0];
+    check_count("boxes", n, "centers", CALIPER_NET_MAX_BATCH_ITEMS);
     std::vector<float> centers = copy_to_f32(centers_cpu);
     std::vector<float> halves = copy_to_f32(half_sizes_cpu);
 
@@ -610,7 +623,7 @@ SceneBatch build_boxes_batch(const std::string& scene, const std::string& path, 
     b.params.set("fill", opts.fill);
     if (opts.color.has_value()) set_rgba_param(b.params, *opts.color);
     if (opts.width.has_value()) b.params.set("width", *opts.width);
-    set_labels_param(b.params, opts.labels);
+    set_labels_param(b.params, "boxes", opts.labels);
     set_bbox_stats(b.params, centers, n, dims, nullptr);
 
     b.names = {"centers", "half_sizes"};
@@ -630,6 +643,7 @@ SceneBatch build_points_batch(const std::string& scene, const std::string& path,
     if (positions_cpu.shape.size() != 2 || positions_cpu.shape[1] != dims)
         throw std::invalid_argument("scene.points: positions must be (N, D)");
     const int64_t count = positions_cpu.shape[0];
+    check_count("points", count, "positions", CALIPER_NET_MAX_BATCH_POINTS);
     std::vector<float> pos = copy_to_f32(positions_cpu);
 
     const bool has_cols = opts.colors.has_value() && !opts.colors->empty();
@@ -688,7 +702,7 @@ SceneBatch build_points_batch(const std::string& scene, const std::string& path,
     b.is_static = opts.is_static;
     if (opts.color.has_value()) set_rgba_param(b.params, *opts.color);
     if (opts.radius.has_value()) b.params.set("radius", *opts.radius);
-    set_labels_param(b.params, opts.labels);
+    set_labels_param(b.params, "points", opts.labels);
     if (has_vals) set_color_range_params(b.params, opts.cmap, opts.vmin, opts.vmax);
     set_bbox_stats(b.params, pos, n, dims, has_vals ? &vals : nullptr);
     b.axes = kept_axes("point", count, n);
@@ -711,6 +725,7 @@ SceneBatch build_lines_batch(const std::string& scene, const std::string& path, 
     if (positions_cpu.shape.size() != 2 || positions_cpu.shape[1] != dims)
         throw std::invalid_argument("scene.lines: positions must be (N, D)");
     int64_t n = positions_cpu.shape[0];
+    check_count("lines", n, "positions", CALIPER_NET_MAX_BATCH_POINTS);
     std::vector<float> pos = copy_to_f32(positions_cpu);
 
     const std::string mode = opts.mode.empty() ? CALIPER_NET_LINES_SEGMENTS : opts.mode;
@@ -725,8 +740,9 @@ SceneBatch build_lines_batch(const std::string& scene, const std::string& path, 
     if (mode == CALIPER_NET_LINES_EDGES) {
         if (!opts.indices.has_value() || opts.indices->shape.size() != 2 || opts.indices->shape[1] != 2)
             throw std::invalid_argument("scene.lines(edges): requires (E, 2) indices");
-        indices = copy_to_i32(*opts.indices);
         const int64_t e = opts.indices->shape[0];
+        check_count("lines", e, "edges", CALIPER_NET_MAX_BATCH_POINTS);
+        indices = copy_to_i32(*opts.indices);
         const bool per_edge = opts.color_per == CALIPER_NET_COLOR_PER_EDGE;
         if (per_edge) color_rows = e;
         for (int64_t i = 0; i < e; ++i) {
@@ -744,6 +760,7 @@ SceneBatch build_lines_batch(const std::string& scene, const std::string& path, 
     } else if (mode == CALIPER_NET_LINES_STRIPS) {
         if (!opts.strip_lengths.has_value() || opts.strip_lengths->empty())
             throw std::invalid_argument("scene.lines(strips): requires strip_lengths");
+        check_count("lines", opts.strip_lengths->numel(), "strips", CALIPER_NET_MAX_BATCH_ITEMS);
         strip_lens = copy_to_i32(*opts.strip_lengths);
         int64_t total = 0;
         std::vector<int64_t> ends;
@@ -866,6 +883,7 @@ SceneBatch build_arrows_batch(const std::string& scene, const std::string& path,
     if (vectors_cpu.shape != origins_cpu.shape)
         throw std::invalid_argument("scene.arrows: vectors shape must match origins");
     const int64_t n = origins_cpu.shape[0];
+    check_count("arrows", n, "origins", CALIPER_NET_MAX_BATCH_ITEMS);
     std::vector<float> orig = copy_to_f32(origins_cpu);
     std::vector<float> vecs = copy_to_f32(vectors_cpu);
 
@@ -927,6 +945,7 @@ SceneBatch build_mesh_batch(const std::string& scene, const std::string& path, i
     if (positions_cpu.shape.size() != 2 || positions_cpu.shape[1] != dims)
         throw std::invalid_argument("scene.mesh: positions must be (N, D)");
     const int64_t n = positions_cpu.shape[0];
+    check_count("mesh", n, "positions", CALIPER_NET_MAX_BATCH_POINTS);
     std::vector<float> pos = copy_to_f32(positions_cpu);
 
     const bool has_idx = opts.indices.has_value() && !opts.indices->empty();
@@ -954,6 +973,7 @@ SceneBatch build_mesh_batch(const std::string& scene, const std::string& path, i
         const bool ok_1d = (is.size() == 1 && (is[0] % 3) == 0);
         if (!ok_2d && !ok_1d)
             throw std::invalid_argument("scene.mesh: indices must have shape (T, 3) or 1-D length divisible by 3");
+        check_count("mesh", opts.indices->numel() / 3, "triangles", CALIPER_NET_MAX_BATCH_POINTS);
     } else if ((n % 3) != 0) {
         throw std::invalid_argument("scene.mesh: unindexed vertex count must be a multiple of 3");
     }
@@ -994,6 +1014,7 @@ SceneBatch build_mesh_batch(const std::string& scene, const std::string& path, i
             img.shape[2] != 4) {
             throw std::invalid_argument("scene.mesh: texture must be an RGB or RGBA image");
         }
+        check_side("mesh", img.shape[0], img.shape[1]);
         const uint32_t h = static_cast<uint32_t>(img.shape[0]);
         const uint32_t w = static_cast<uint32_t>(img.shape[1]);
         tex_res.bytes = std::move(img.data);
@@ -1057,6 +1078,7 @@ SceneBatch build_image_batch(const std::string& scene, const std::string& path,
         img.shape[2] != 4) {
         throw std::invalid_argument("scene.image: expected (H, W), (H, W, 3|4), or (3|4, H, W)");
     }
+    check_side("image", img.shape[0], img.shape[1]);
     const uint32_t h = static_cast<uint32_t>(img.shape[0]);
     const uint32_t w = static_cast<uint32_t>(img.shape[1]);
     std::vector<uint8_t> rgba = std::move(img.data);
@@ -1098,6 +1120,7 @@ SceneBatch build_depth_batch(const std::string& scene, const std::string& path,
                              const std::string& program_id, uint64_t seq, uint64_t stamp_ns, uint64_t step,
                              const TensorView& pixels_cpu, const SceneDepthOptions& opts) {
     if (pixels_cpu.shape.size() != 2) throw std::invalid_argument("scene.depth: expected (H, W)");
+    check_side("depth", pixels_cpu.shape[0], pixels_cpu.shape[1]);
     const uint32_t h = static_cast<uint32_t>(pixels_cpu.shape[0]);
     const uint32_t w = static_cast<uint32_t>(pixels_cpu.shape[1]);
     const float scale = static_cast<float>(
@@ -1165,6 +1188,7 @@ SceneBatch build_segmentation_batch(const std::string& scene, const std::string&
                                     uint64_t step, const TensorView& pixels_cpu,
                                     const SceneSegmentationOptions& opts) {
     if (pixels_cpu.shape.size() != 2) throw std::invalid_argument("scene.segmentation: expected (H, W)");
+    check_side("segmentation", pixels_cpu.shape[0], pixels_cpu.shape[1]);
     const uint32_t h = static_cast<uint32_t>(pixels_cpu.shape[0]);
     const uint32_t w = static_cast<uint32_t>(pixels_cpu.shape[1]);
     std::vector<uint16_t> raw = copy_to_u16(pixels_cpu);
@@ -1213,6 +1237,7 @@ SceneBatch build_camera_batch(const std::string& scene, const std::string& path,
                               uint64_t stamp_ns, uint64_t step, const SceneCameraOptions& opts) {
     if (opts.fx <= 0 || opts.fy <= 0 || opts.width < 1 || opts.height < 1)
         throw std::invalid_argument("scene.camera: fx, fy, width, height must be positive");
+    check_side("camera", opts.height, opts.width);
     SceneBatch b;
     b.scene = scene;
     b.path = path;

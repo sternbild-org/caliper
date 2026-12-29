@@ -1,4 +1,5 @@
 // The viewer checks the parts of a scene, the items that the default budget keeps, and the removal of a subtree.
+// A call refuses a batch above the maximum sizes.
 #include <caliper/caliper.hpp>
 #include "protocol/net/wire.h"
 #include "sending_support.h"
@@ -11,8 +12,109 @@
 #include <cstring>
 #include <map>
 #include <numeric>
+#include <stdexcept>
 #include <string>
 #include <vector>
+
+TEST_CASE("a scene call refuses a batch above a maximum and names the count and the maximum") {
+    Run session;
+    auto scene = session.scene("room", true);
+    // Each call has an entity of its own, thus the rate of an entity skips none.
+    int entities = 0;
+    const auto answer = [&](const auto& call) -> std::string {
+        try {
+            return call("entity" + std::to_string(++entities)) ? "accepted" : "skipped";
+        } catch (const std::invalid_argument& error) {
+            return error.what();
+        }
+    };
+    constexpr int64_t most_points = CALIPER_NET_MAX_BATCH_POINTS, most_items = CALIPER_NET_MAX_BATCH_ITEMS;
+    const std::vector<float> zeros(size_t(most_points + 1) * 3);
+    const std::vector<int32_t> ids(size_t(most_points + 1) * 3), ones(size_t(most_items + 1), 1);
+    const auto rows = [&](int64_t count) { return caliper::TensorView::from_vector(zeros, {count, 3}); };
+    const auto lines = [&](const char* mode, int64_t vertices, const std::vector<int32_t>& numbers,
+                           std::vector<int64_t> shape) {
+        return answer([&](auto path) {
+            caliper::SceneLinesOptions options;
+            options.mode = mode;
+            (shape.size() == 1 ? options.strip_lengths : options.indices) =
+                caliper::TensorView::from_vector(numbers, shape);
+            return scene.lines(path, rows(vertices), options);
+        });
+    };
+    const auto mesh = [&](int64_t vertices, int64_t triangles, int64_t side = 0) {
+        return answer([&](auto path) {
+            caliper::SceneMeshOptions options;
+            options.indices = caliper::TensorView::from_vector(ids, {triangles, 3});
+            if (side) options.uvs = caliper::TensorView::from_vector(zeros, {vertices, 2});
+            if (side) options.texture = caliper::TensorView::from_vector(zeros, {side, 1, 3});
+            return scene.mesh(path, rows(vertices), options);
+        });
+    };
+    const std::vector<int32_t> whole = {int32_t(most_points + 1)}, whole_at_most = {int32_t(most_points)};
+
+    CHECK(answer([&](auto path) { return scene.points(path, rows(most_points + 1)); }) ==
+          "scene.points: 4194305 positions, more than the maximum of 4194304");
+    CHECK(lines(CALIPER_NET_LINES_STRIPS, most_points + 1, whole, {1}) ==
+          "scene.lines: 4194305 positions, more than the maximum of 4194304");
+    CHECK(lines(CALIPER_NET_LINES_STRIPS, most_items + 1, ones, {most_items + 1}) ==
+          "scene.lines: 1048577 strips, more than the maximum of 1048576");
+    CHECK(lines(CALIPER_NET_LINES_EDGES, 2, ids, {most_points + 1, 2}) ==
+          "scene.lines: 4194305 edges, more than the maximum of 4194304");
+    CHECK(answer([&](auto path) { return scene.arrows(path, rows(most_items + 1), rows(most_items + 1)); }) ==
+          "scene.arrows: 1048577 origins, more than the maximum of 1048576");
+    CHECK(answer([&](auto path) { return scene.boxes(path, rows(most_items + 1), rows(most_items + 1)); }) ==
+          "scene.boxes: 1048577 centers, more than the maximum of 1048576");
+    CHECK(mesh(most_points + 1, 1) == "scene.mesh: 4194305 positions, more than the maximum of 4194304");
+    CHECK(mesh(3, most_points + 1) == "scene.mesh: 4194305 triangles, more than the maximum of 4194304");
+
+    const auto labels = [&](size_t count, bool points) {
+        return answer([&](auto path) {
+            const auto at = rows(int64_t(count));
+            const std::vector<std::string> names(count, "name");
+            if (points) {
+                caliper::ScenePointsOptions options;
+                options.labels = names;
+                return scene.points(path, at, options);
+            } else {
+                caliper::SceneBoxesOptions options;
+                options.labels = names;
+                return scene.boxes(path, at, at, options);
+            }
+        });
+    };
+    CHECK(labels(4097, true) == "scene.points: 4097 labels, more than the maximum of 4096");
+    CHECK(labels(4097, false) == "scene.boxes: 4097 labels, more than the maximum of 4096");
+    CHECK(labels(CALIPER_NET_MAX_LABELS, true) == "accepted");
+
+    const auto pixels = [&](int64_t height, int64_t width) {
+        return caliper::TensorView::from_vector(zeros, {height, width});
+    };
+    const int64_t side = CALIPER_NET_MAX_IMAGE_SIDE;
+    const auto camera = [&](int64_t width, int64_t height) {
+        return answer([&](auto path) {
+            caliper::SceneCameraOptions options;
+            options.fx = options.fy = 1.0;
+            options.width = int(width), options.height = int(height);
+            return scene.camera(path, options);
+        });
+    };
+    CHECK(answer([&](auto path) { return scene.image(path, pixels(side + 1, 1)); }) ==
+          "scene.image: 8193 pixels on a side, more than the maximum of 8192");
+    CHECK(answer([&](auto path) { return scene.depth(path, pixels(1, side + 1)); }) ==
+          "scene.depth: 8193 pixels on a side, more than the maximum of 8192");
+    CHECK(answer([&](auto path) { return scene.segmentation(path, pixels(side + 1, 1)); }) ==
+          "scene.segmentation: 8193 pixels on a side, more than the maximum of 8192");
+    CHECK(mesh(3, 1, side + 1) == "scene.mesh: 8193 pixels on a side, more than the maximum of 8192");
+    CHECK(camera(1, side + 1) == "scene.camera: 8193 pixels on a side, more than the maximum of 8192");
+    CHECK(answer([&](auto path) { return scene.image(path, pixels(1, side)); }) == "accepted");
+    CHECK(camera(side, side) == "accepted");
+
+    // The largest batches still fit their resources.
+    CHECK(answer([&](auto path) { return scene.points(path, rows(most_points)); }) == "accepted");
+    CHECK(lines(CALIPER_NET_LINES_STRIPS, most_points, whole_at_most, {1}) == "accepted");
+    CHECK(answer([&](auto path) { return scene.boxes(path, rows(most_items), rows(most_items)); }) == "accepted");
+}
 
 TEST_CASE("the default budget of a scene keeps the items of the wire vectors") {
     const Json cases = read_json(fixtures_dir() / "v3_2" / "scene_budget.json");
