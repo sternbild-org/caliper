@@ -163,10 +163,10 @@ The link carries a single-use launch code, which the page exchanges for a browse
 <!-- by hand: BuilderPane::keys in builder_pane.cpp, blueprint_page.cpp and blueprint_shortcuts.cpp handle these keys according to the current focus. -->
 | Key | Action |
 |---|---|
-| ⌘Z, ⇧⌘Z | Undo and redo, unless a text field has the keyboard; on the blueprint page too |
+| ⌘Z, ⇧⌘Z | Undo and redo in the Builder pane and on the blueprint page unless a text field has the keyboard. |
 | ⌘S | Save |
 | ⏎ | Add the selection, in Sources |
-| ⌫, Delete | Remove the focused panel; on the blueprint page too |
+| ⌫, Delete | Remove the focused panel. These keys also work on the blueprint page. |
 | ⌘K | Open the inline prompt or the page command input ([Caliper AI](../agents/inline-chat.md)) |
 | ⌘F | Focus the page command input to find a panel |
 | Esc | Cancel a drag or close the active editor or prompt. Clear the focused source or panel. |

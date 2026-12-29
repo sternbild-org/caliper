@@ -29,7 +29,7 @@ A scene is one live view: a tree of entities, named by entity paths, in one 2-D 
 | `space` | string | `"3d"` or `"2d"`. Default `"3d"` |
 | `up` | string | The axis a 3-D view keeps upright when it opens: `"+x"`, `"-x"`, `"+y"`, `"-y"`, `"+z"` or `"-z"`. In 2-D, the direction of y on screen, `"-y"` (image pixels) or `"+y"` (a plot). Default `"+y"` in 3-D and `"-y"` in 2-D |
 | `units` | string | A unit note for display, at most 15 bytes. Nothing is converted. Default `"m"` |
-| `view_camera` | object or string, optional | The camera a 3-D view opens on: an object with any of `target` (3 numbers), `distance` (above 0), `azimuth` and `elevation` (degrees, the elevation from −89 to 89), the orbit's angles read against `up`; or the entity path of a camera to look through. A viewer ignores a `view_camera` it cannot read, and one in a 2-D scene, and opens on the fit |
+| `view_camera` | object or string, optional | In 3-D, this optional key can specify the initial camera with an object or an entity path. The path identifies the camera to look through. The object can specify any of `target` (3 numbers), `distance` (above 0), `azimuth` and `elevation`. The orbit angles use degrees relative to `up`. Elevation ranges from −89 to 89 degrees. If the viewer cannot read `view_camera` or the scene is 2-D, it ignores the key and opens on the fit. |
 
 An **entity path** is 0 to 16 segments of `[A-Za-z0-9_.-]{1,63}` joined by `/`, at most 255 bytes, with no segment `.` or `..`. The empty path is the root, the scene's own space. An entity holds at most one batch of each part, and logging a part again at the same path replaces it.
 
@@ -52,7 +52,7 @@ A subscription to a scene takes the default data view only: `data_view` absent, 
 {"budget":{"max_extent":1024,"max_items":100000,"max_points":100000,"max_vertices":1000000},"entities":{"exclude":[],"include":["**"]}}
 ```
 
-Any other data view is answered with `bad_data_view`. The producer applies the budget to points and to line segments by stride sampling, with every array of the batch sampled alike, and then sends `axes` with the batch, as a points snapshot does ([Payload axes](data-view-messages.md#payload-axes)); the other parts travel whole.
+Any other data view is answered with `bad_data_view`. The producer applies the budget to points and line segments by stride sampling. It samples every array of the batch alike. It then sends `axes` with the batch, as a points snapshot does ([Payload axes](data-view-messages.md#payload-axes)). The other parts travel whole.
 
 ## Message Types
 
@@ -68,7 +68,7 @@ Any other data view is answered with `bad_data_view`. The producer applies the b
 | `0x0079` | `recording_open` | viewer to server | none | `views` or `error` |
 | `0x007a` | `cursor` | viewer to server | none | `time_state` |
 | `0x007b` | `time_state` | server to viewer | none | |
-| `0x0080` | `program` | viewer to producer or hub, hub to producer; for `resources`, also producer to viewer or hub, hub to viewer | `wgsl`, or `common`, `derive` and `draw` | `program_state` or `error`, from a producer only |
+| `0x0080` | `program` | A viewer sends to a producer or hub, and a hub sends to a producer. For `resources`, a producer can also send to a viewer or hub, and a hub to a viewer. | `wgsl`, or `common`, `derive` and `draw` | `program_state` or `error`, from a producer only |
 | `0x0081` | `program_state` | producer to viewer or hub, hub to viewer | none | |
 | `0x0082` | `resource` | producer to viewer or hub, hub to viewer | `resource` | |
 <!-- END checked wire_protocol messages -->
@@ -88,7 +88,9 @@ Every scene message has the keys `sub`, `view`, `seq` and `stamp_ns`, and may ca
 
 ### Stamp
 
-A **stamp** is T signed 64-bit integers, one per timeline in the order of their ids, from 1 to 8 (`CALIPER_NET_MAX_TIMELINES`) of them; the value −2<sup>63</sup> (`CALIPER_NET_STAMP_ABSENT`) means absent on that timeline. A scene message carries its stamp in the section `stamp`, i64 (T,), written after every other section; SCENE_TRANSFORMS may instead carry `stamps`, i64 (K, T), one stamp per entity transform. A message with `static` true carries neither. The senders of `caliper.serve()`, C++ `Session`, and the hub announce `timelines`. They declare the timelines `step` (sequence) and `time` (time, with an epoch) in VIEWS when the peer announces `timelines`. Each sender stamps every SNAPSHOT and every SERIES value with the checkpoint step at the call and the wall time in nanoseconds. A snapshot or series value thus keeps its own step when it arrives later. The in-process and shared-memory senders declare no timelines and send no stamp. A receiver checks a stamp and keeps it with the message.
+A **stamp** contains T signed 64-bit integers, one per timeline in the order of their ids. T ranges from 1 to 8 (`CALIPER_NET_MAX_TIMELINES`). The value −2<sup>63</sup> (`CALIPER_NET_STAMP_ABSENT`) means absent on that timeline. A scene message carries its stamp in the last section, `stamp`, i64 (T,). SCENE_TRANSFORMS may instead carry `stamps`, i64 (K, T), with one stamp per entity transform. A message with `static` true carries neither.
+
+The senders of `caliper.serve()`, C++ `Session`, and the hub announce `timelines`. They declare the timelines `step` (sequence) and `time` (time, with an epoch) in VIEWS when the peer announces `timelines`. Each sender stamps every SNAPSHOT and every SERIES value with the checkpoint step at the call and the wall time in nanoseconds. A snapshot or series value thus keeps its own step when it arrives later. The in-process and shared-memory senders declare no timelines and send no stamp. A receiver checks a stamp and keeps it with the message.
 
 The hub forwards `VIEWS.timelines` and retains SERIES stamps for viewers that announce `timelines`. Caliper App and Caliper Viewer use the stamped steps. The runner also announces `timelines`, and `RunConnection` reads the step from the snapshot stamp.
 
@@ -102,7 +104,7 @@ One part of one entity. `section_count` is 0 to 8.
 | `path` | string | The entity path |
 | `part` | string | `points`, `lines`, `arrows`, `boxes`, `mesh`, `image` or `camera` |
 | `axes` | array of objects, optional | For a batch the budget sampled, the payload axis of its item dim, as in SNAPSHOT |
-| `items` | string, optional | The item space of 3.1 whose items the batch's rows are; only to a peer with `selection` |
+| `items` | string, optional | The rows of the batch are items in this 3.1 item space. Send this key only to a peer with `selection`. |
 | `split` | object, optional | A piece of a split update ([Split updates](#split-updates)) |
 
 The sections and keys of each part, with N items and D = 3 in a 3-D scene or 2 in a 2-D scene and under a camera, in the order a sender writes them:
@@ -110,19 +112,19 @@ The sections and keys of each part, with N items and D = 3 in a 3-D scene or 2 i
 <!-- BEGIN checked wire_protocol scene-parts -->
 | Part | Sections | Keys | Layout |
 |---|---|---|---|
-| `points` | `positions, colors, values, class_ids, radii` | `color, radius, labels, colormap, flags, vmin, vmax, stats` | `positions` f32 (N, D); `colors` u8 (N, 4); `values` f32 (N,); `class_ids` i32 (N,); `radii` f32 (N,) |
-| `lines` | `positions, strip_lengths, indices, colors, values` | `mode, color_per, color, width, colormap, flags, vmin, vmax, stats` | `positions` f32 (V, D); `strip_lengths` i32 (S,) for strips or `indices` i32 (E, 2) for edges; `colors` u8 (V, 4), (S, 4) or (E, 4); `values` f32 (V,), (S,) or (E,) |
-| `arrows` | `origins, vectors, colors, values` | `color, width, colormap, flags, vmin, vmax, stats` | `origins` f32 (N, D); `vectors` f32 (N, D); `colors` u8 (N, 4); `values` f32 (N,) |
-| `boxes` | `centers, half_sizes, rotations, colors, class_ids` | `color, labels, fill, width, stats` | `centers` f32 (N, D); `half_sizes` f32 (N, D); `rotations` f32 (N, 4), 3-D only; `colors` u8 (N, 4); `class_ids` i32 (N,) |
-| `mesh` | `positions, indices, normals, colors, values, uvs, texture` | `color, colormap, flags, vmin, vmax, stats` | `positions` f32 (V, D); `indices` i32 (T, 3); `normals` f32 (V, 3); `colors` u8 (V, 4); `values` f32 (V,); `uvs` f32 (V, 2); `texture` u8 (H, W, 4) |
-| `image` | `pixels` | `form, opacity, scale, cloud, colormap, flags, vmin, vmax, format, stats` | `pixels`: u8 (H, W, 4) or (H, W) for `color`; f32 or u16 (H, W) for `depth`; u16 or u8 (H, W) for `segmentation`; u8 (B,) for `encoded` |
+| `points` | `positions, colors, values, class_ids, radii` | `color, radius, labels, colormap, flags, vmin, vmax, stats` | `positions` f32 (N, D), `colors` u8 (N, 4), `values` f32 (N,), `class_ids` i32 (N,), `radii` f32 (N,) |
+| `lines` | `positions, strip_lengths, indices, colors, values` | `mode, color_per, color, width, colormap, flags, vmin, vmax, stats` | `positions` uses f32 (V, D). Strips use `strip_lengths` i32 (S,). Edges use `indices` i32 (E, 2). `colors` uses u8 (V, 4), (S, 4) or (E, 4). `values` uses f32 (V,), (S,) or (E,). |
+| `arrows` | `origins, vectors, colors, values` | `color, width, colormap, flags, vmin, vmax, stats` | `origins` f32 (N, D), `vectors` f32 (N, D), `colors` u8 (N, 4), `values` f32 (N,) |
+| `boxes` | `centers, half_sizes, rotations, colors, class_ids` | `color, labels, fill, width, stats` | `centers` f32 (N, D), `half_sizes` f32 (N, D), `rotations` f32 (N, 4) in 3-D only, `colors` u8 (N, 4), `class_ids` i32 (N,) |
+| `mesh` | `positions, indices, normals, colors, values, uvs, texture` | `color, colormap, flags, vmin, vmax, stats` | `positions` f32 (V, D), `indices` i32 (T, 3), `normals` f32 (V, 3), `colors` u8 (V, 4), `values` f32 (V,), `uvs` f32 (V, 2), `texture` u8 (H, W, 4) |
+| `image` | `pixels` | `form, opacity, scale, cloud, colormap, flags, vmin, vmax, format, stats` | `pixels` for `color` use u8 (H, W, 4) or (H, W). For `depth` they use f32 or u16 (H, W). For `segmentation` they use u16 or u8 (H, W). For `encoded` they use u8 (B,). |
 | `camera` | `none` | `fx, fy, cx, cy, width, height, convention, plane_distance` | none |
 <!-- END checked wire_protocol scene-parts -->
 
 <!-- by hand: The SceneUpdateMsg interface in sdk/js/protocol/messages.ts supplies the types of the part parameters. -->
 | Key | Type | Meaning |
 |---|---|---|
-| `mode` | string | Lines, required: `segments`, where vertices 2k and 2k + 1 form segment k and V is even; `strips`, where `strip_lengths` gives the vertices of each strip, each length at least 1 and their sum V; or `edges`, where row k of `indices` is edge k from vertex `indices[k, 0]` to vertex `indices[k, 1]` |
+| `mode` | string | Lines require a `mode` of `segments`, `strips` or `edges`. In `segments`, V is even and vertices 2k and 2k + 1 form segment k. In `strips`, `strip_lengths` gives the vertex count of each strip. Each count is at least 1 and the counts add up to V. In `edges`, row k of `indices` gives edge k from vertex `indices[k, 0]` to vertex `indices[k, 1]`. |
 | `color_per` | string | For lines, this optional key specifies what the rows of `colors` and `values` belong to. The default is `vertex`. Use `strip` only for strips and `edge` only for edges. |
 | `color` | array | This optional color applies to all items. The array is `[r, g, b, a]` with four integers from 0 to 255. |
 | `radius` | number | This optional key gives one radius for all points, in scene units. The value must be greater than 0. `radii` gives one radius per point. If both keys are absent, points appear as discs of a few pixels. |
@@ -147,7 +149,11 @@ The sections and keys of each part, with N items and D = 3 in a 3-D scene or 2 i
 | `plane_distance` | number | This optional key gives the distance of the image plane in front of the camera, in scene units. The value must be greater than 0. |
 | `stats` | array | This key is optional. The producer computes `[values min, values max, x min, x max, y min, y max, z min, z max]` on its device. The z entries are 0 in 2-D. The values entries are 0 when `values` is absent. The array for a depth image is `[min, max]` of its depths in scene units. A non-finite entry is null. |
 
-The first array of each part is required, and so are `vectors` of arrows, `half_sizes` of boxes, `strip_lengths` of strips and `indices` of edges; the other sections are optional. An item's color comes from `colors`, else from `values` through the colormap, else from its class id, else from `color`, else from the viewer's default; `colors` and `values` together are refused, and a mesh takes at most one of `colors`, `values` and `uvs`, with `uvs` and `texture` together or not at all. A mesh without `indices` takes each three vertices as a triangle, so V is a multiple of 3. Index values are never checked by a receiver: an index out of range draws as the last vertex, by the index-clamp contract. An image and a texture are at most 8,192 pixels on a side. A camera part carries no array. N, V, T and E are at most 4,194,304 for points, vertices, triangles and edges, and N and S at most 1,048,576 for arrows, boxes and strips.
+Each part requires its first array. Arrows also require `vectors`, boxes require `half_sizes`, strips require `strip_lengths` and edges require `indices`. The other sections are optional.
+
+The first available source determines the color of an item. In order, the sources are `colors`, `values` through the colormap, the class id, `color` and the viewer's default. The decoder refuses a part with both `colors` and `values`. A mesh takes at most one of `colors`, `values` and `uvs`. It takes `uvs` and `texture` together or neither.
+
+A mesh without `indices` takes each three vertices as a triangle, so V is a multiple of 3. Index values are never checked by a receiver: an index out of range draws as the last vertex, by the index-clamp contract. An image and a texture are at most 8,192 pixels on a side. A camera part carries no array. N, V, T and E are at most 4,194,304 for points, vertices, triangles and edges, and N and S at most 1,048,576 for arrows, boxes and strips.
 
 ### Piece Form
 
@@ -177,7 +183,7 @@ The resources hold the bytes that the piece's derive half writes, and the produc
 | `boxes@1` | `names` | Label text. The update also carries labels in its metadata. | 64 |
 | `depth@1` | `pixels` | Scaled f32 bits in an `r32uint` texture | 4 |
 | `depth@1` | `info` | Size, identity pose, finite range | 96 |
-| `image@1` | `pixels` | The texels of an `rgba8unorm` texture whose `width` and `height` are the image's, one packed RGBA a pixel, row by row; a gray image repeats its value in red, green, and blue with alpha 255 | 4 |
+| `image@1` | `pixels` | The `rgba8unorm` texture has the `width` and `height` of the image. Its texels hold one packed RGBA per pixel in row order. A gray image repeats its value in red, green, and blue with alpha 255. | 4 |
 | `image@1` | `info` | The width, the height, the channels (1 or 4) and 0 as u32, then the identity as four columns of four f32 | 80 |
 | `lines@1` | `segments` | Expanded endpoints with color bits | 32 |
 | `lines@1` | `picks` | Source indices | 8 |
@@ -187,7 +193,7 @@ The resources hold the bytes that the piece's derive half writes, and the produc
 | `mesh@1` | `info` | Alpha flag | 4 |
 | `mesh@1` | `faces` | Clamped indices | 4 |
 | `mesh@1` | `tex` | RGBA texture | 4 |
-| `points@1` | `points` | x, y and z as f32 (z is 0 in 2-D), the radius as f32 (the row's from `radii`, else `radius`, else 1), then a u32: the packed RGBA of `colors` (r, g, b and a from the low byte), else the bits of the f32 of `values`, else the class id of `class_ids`, else the bits of a NaN; then the row as u32 and 8 bytes of zero | 32 |
+| `points@1` | `points` | The first three f32 values are x, y and z (z is 0 in 2-D). The f32 radius takes the first available value from the row in `radii`, `radius` or 1. The next u32 takes the first available source. Packed RGBA from `colors` comes first (r, g, b and a from the low byte). Next come the f32 bits from `values`, the class id from `class_ids` and the bits of a NaN, in order. The row as u32 and 8 zero bytes follow. | 32 |
 | `segmentation@1` | `pixels` | Class IDs in an `r32uint` texture | 4 |
 | `segmentation@1` | `palette` | 65,536 class colors | 4 |
 | `segmentation@1` | `info` | Size and identity pose | 80 |
@@ -240,20 +246,30 @@ A scene has one class table. The table of a message replaces it whole, and an em
 
 ## Scene State for a New Subscription
 
-When a subscription to a scene opens, the producer first sends the scene's state, each message with `state` true: SCENE_CLEAR with `path` `""` and `reset` true; SCENE_CLASSES, when the scene has a class table; SCENE_TRANSFORMS of every entity that has an entity transform, the static ones and the others in separate messages; then a SCENE_UPDATE of every camera and every batch it holds, in the byte order of their paths and, within a path, in the order of the parts in the table above. It holds the class table, the entity transforms, the cameras and every static item, which it copies once at the call even while nothing is attached, and the newest batch it still has of each other entity part, which exists only for the batches it sent while some subscription was open. A viewer draws an entity whose batch was not held from its next update.
+When a subscription to a scene opens, the producer first sends the scene's state. Each message has `state` true. The producer sends SCENE_CLEAR with `path` `""` and `reset` true. It then sends SCENE_CLASSES if the scene has a class table. Next, the producer sends all entity transforms in SCENE_TRANSFORMS messages. It sends static entity transforms separately from the others.
+
+Finally, the producer sends a SCENE_UPDATE for each camera and each batch it holds. It uses the byte order of their paths. Within a path, the producer uses the order of the parts in the table above. It holds the class table, the entity transforms, the cameras and every static item, which it copies once at the call even while nothing is attached, and the newest batch it still has of each other entity part, which exists only for the batches it sent while some subscription was open. A viewer draws an entity whose batch was not held from its next update.
 
 ## Flow Control
 
 The rules of [Flow control](wire-protocol.md#flow-control) hold, with these additions:
 
 - Per subscription, a sender keeps at most one pending SCENE_UPDATE for each entity path and part, which a newer one replaces. Pending entity transforms merge into one SCENE_TRANSFORMS, the newest per path and the static ones apart, and a newer SCENE_CLASSES replaces a pending one.
-- A scene's state goes before any later message of that scene, and a SCENE_CLEAR is never dropped; it drops the pending updates and entity transforms it clears that were queued before it.
+- The sender sends a scene's state before any later message of that scene. It never drops a SCENE_CLEAR. SCENE_CLEAR drops the pending updates and entity transforms that it clears if they entered the queue before it.
 - `max_rate` applies to each entity part of a scene. Entity transforms, cameras, class tables and clears are not limited.
 - Among pending data, series go first, then scene messages, then snapshots. The native sender in Caliper Py queues its scene messages as control frames, with at most two frames queued at once. Thus they still coalesce in the producer while a viewer drains slowly.
 
 ## Hub Forwarding
 
-The hub announces `scenes` to producers and viewers. It removes the views of kind 6 from the VIEWS it sends to a viewer without `scenes`, and refuses that viewer's SUBSCRIBE to one with `unknown_view`. It forwards the scene messages to the viewers of the producer subscription, rewriting `sub` and sharing the payload sections, with the flow control above per viewer. Of the messages that go to a viewer in order, clears and states, it keeps at most 2 × `CALIPER_NET_MAX_BATCHES` waiting: a reset drops what waits before it, and past that bound the hub's own state replaces what waits. For a late viewer it keeps, per producer subscription, the newest batch of each entity part, the class table and the newest entity transform of each entity, a clear removing what it clears and a reset all of it, and sends them as the scene's state, opened by its own SCENE_CLEAR with `reset`. A viewer's pending entity transforms merge into one SCENE_TRANSFORMS, the newest per entity, and a camera and a class table are not held to the viewer's `max_rate`. The hub puts the pieces of a split update together before it forwards them, and then sends and keeps them as one update, in order and replaced only as a whole; it drops a piece whose piece 0 it does not hold. The hub announces `scene_pieces` to producers and viewers. It keeps the newest RESOURCE version of each scene program apart from its program route, and the update in the piece form that names it takes it into one bundle, which the hub then forwards, keeps, replaces and clears as one update, the RESOURCE frames first and as they came. It drops an update whose versions did not come before it. It sends a bundle only to a viewer that announced `scene_pieces`. What it keeps counts toward its budget of retained bytes. Over that budget, or past `CALIPER_NET_MAX_BATCHES` batches of one scene, it forgets a scene's state, even one that viewers watch; they keep receiving the scene, and when a later viewer subscribes, the hub subscribes again at the producer, whose fresh state reaches that viewer.
+The hub announces `scenes` to producers and viewers. It removes the views of kind 6 from the VIEWS it sends to a viewer without `scenes`, and refuses that viewer's SUBSCRIBE to one with `unknown_view`. It forwards the scene messages to the viewers of the producer subscription, rewriting `sub` and sharing the payload sections, with the flow control above per viewer. Of the messages that go to a viewer in order, clears and states, it keeps at most 2 × `CALIPER_NET_MAX_BATCHES` waiting: a reset drops what waits before it, and past that bound the hub's own state replaces what waits.
+
+For a late viewer it keeps, per producer subscription, the newest batch of each entity part, the class table and the newest entity transform of each entity, a clear removing what it clears and a reset all of it, and sends them as the scene's state, opened by its own SCENE_CLEAR with `reset`. A viewer's pending entity transforms merge into one SCENE_TRANSFORMS, the newest per entity, and a camera and a class table are not held to the viewer's `max_rate`.
+
+The hub assembles the pieces of a split update before it forwards them. It sends and keeps the pieces in order as one update. It replaces only the whole update. It drops a piece if it does not hold piece 0 of that update.
+
+The hub announces `scene_pieces` to producers and viewers. It keeps the newest RESOURCE version of each scene program apart from its program route, and the update in the piece form that names it takes it into one bundle, which the hub then forwards, keeps, replaces and clears as one update, the RESOURCE frames first and as they came. It drops an update whose versions did not come before it. It sends a bundle only to a viewer that announced `scene_pieces`.
+
+What it keeps counts toward its budget of retained bytes. The hub forgets a scene's state when the hub exceeds that budget or the scene exceeds `CALIPER_NET_MAX_BATCHES` batches. This also applies to a scene that viewers watch. Those viewers continue to receive the scene. When a later viewer subscribes, the hub subscribes again at the producer. The fresh state from the producer reaches that viewer.
 
 ## Limits
 
@@ -337,21 +353,21 @@ Where the draft of 3.2 is silent or ambiguous, this version reads it as follows:
 |---|---|
 | The number of values of a stamp | From 1 to `CALIPER_NET_MAX_TIMELINES` |
 | `labels` | Always an array: one string for all items, or one per item |
-| `stats` | Accepted on every part but `camera`, since the scene view fits its camera to the bounds; a depth image's are its range in scene units |
-| Image keys | One list for every form; a receiver uses the keys that apply to the form |
+| `stats` | Every part except `camera` accepts `stats` because the scene view fits its camera to the bounds. For a depth image, `stats` gives the depth range in scene units. |
+| Image keys | All forms share one list. A receiver uses the keys that apply to the form. |
 | `format` of an encoded image and `convention` of a camera | Required, as the draft lists them without "optional" |
 | `cx` and `cy` of a camera | Required. Caliper Py fills the image center |
 | An entry of the class table | `id`, `label`, and `color` are all required. Caliper Py fills a color from the categorical palette when the script gives none |
 | `normals` of a mesh | (V, 3) in every space |
 | An empty class table, an empty batch | Well formed: they empty the table or remove the part |
-| The keys `first` and `rows` of `split` | Objects from array names to rows, so that a piece names the arrays it holds; the stamp is not cut and travels whole in every piece |
-| The order of the pieces | A sender sends piece 0 first; a receiver drops a piece of an update whose piece 0 it does not hold |
-| CURSOR | A missing or wrong `request_id` or `op` is `bad_request`; any other field of the op, `bad_cursor`. Fields of other ops are dropped, and `count` of `step` is required |
+| The keys `first` and `rows` of `split` | `first` maps the names of the arrays in this piece to their first row indices. In piece 0, `rows` maps every array name in the update to its total row count. Each piece carries the whole stamp. |
+| The order of the pieces | A sender sends piece 0 first. A receiver drops a piece if it does not hold piece 0 of that update. |
+| CURSOR | A missing or wrong `request_id` or `op` gives `bad_request`. For other fields of the op, an invalid field or a missing required field gives `bad_cursor`. The receiver drops fields of other ops. The `step` op requires `count`. |
 | A decimated series | `indices` and `decimated` go together, and its values need not follow `start` one by one |
-| `static` and stamps | A static item carries no stamp section; TEXT and CONTROLS carry no `static`, as drafted |
+| `static` and stamps | A static item carries no stamp section. As in the draft, TEXT and CONTROLS carry no `static`. |
 | TIME_STATE | `cursor` is always written, null while following and stamp text otherwise |
 | An empty snapshot | Carries no section at all |
-| An image's `opacity`, `scale` and `cloud` when absent | The scene view takes the scene model's defaults: opacity 1, or 0.5 for segmentation; scale 1 for f32 depths and 0.001 for u16; a cloud for a depth image under a camera |
+| An image's `opacity`, `scale` and `cloud` when absent | The scene view uses the defaults of the scene model. Opacity is 1, or 0.5 for segmentation. Scale is 1 for f32 depths and 0.001 for u16 depths. For a depth image under a camera, the scene view also draws a point cloud. |
 
 ## Timelines, Text Logs, Bar Charts and Recordings
 
@@ -360,15 +376,17 @@ The codecs build all of these parts of the draft. Senders and the hub send timel
 <!-- BEGIN checked wire_protocol timeline-capabilities -->
 | Capability | Adds |
 |---|---|
-| `timelines` | The VIEWS key `timelines`; the section `stamp` of SNAPSHOT and CONTROLS, `stamp` or `stamps` of SERIES and TEXT; the key `static` of SNAPSHOT |
+| `timelines` | VIEWS adds the `timelines` key. SNAPSHOT and CONTROLS add the `stamp` section. SERIES and TEXT add the `stamp` or `stamps` section. SNAPSHOT also adds the `static` key. |
 | `text` | The kind `text` (7) and TEXT |
 | `bars` | The kind `bars` (8), a SNAPSHOT of that kind |
-| `recordings` | RECORDINGS, RECORDING_OPEN, CURSOR and TIME_STATE; the session key `recording`; the VIEWS key `recorded`; the keys `cursor` and `empty` of data messages; the SERIES section `indices` and key `decimated` |
+| `recordings` | This capability adds RECORDINGS, RECORDING_OPEN, CURSOR and TIME_STATE. It adds the session key `recording` and the VIEWS key `recorded`. Data messages add the keys `cursor` and `empty`. SERIES adds the `indices` section and the `decimated` key. |
 <!-- END checked wire_protocol timeline-capabilities -->
 
 ### Timelines and Stamps
 
-VIEWS may carry `timelines`: 2 to 8 objects `{"name", "kind", "epoch"}` in the order of their ids, `name` 1 to 63 bytes of `[A-Za-z0-9_.-]` and unique, `kind` `sequence` or `time`, `epoch` an optional boolean; the first two are `step` (sequence) and `time` (time). A stamp has one value per timeline. SNAPSHOT and CONTROLS take the section `stamp` i64 (T,); SERIES takes `stamps` i64 (M, T), a stamp per value, or `stamp` i64 (T,) for all; a SNAPSHOT with `static` true carries no stamp. **Stamp text**, where a stamp value travels in metadata, is decimal digits with an optional leading minus, at most 20 characters, within the signed 64-bit range, such as `"1763200000123456789"`.
+VIEWS may carry `timelines` with 2 to 8 objects `{"name", "kind", "epoch"}` in the order of their ids. Each `name` is unique and contains 1 to 63 bytes of `[A-Za-z0-9_.-]`. The `kind` is `sequence` or `time`. The optional `epoch` is a boolean. The first two timelines are `step` (sequence) and `time` (time).
+
+A stamp has one value per timeline. SNAPSHOT and CONTROLS take the `stamp` section i64 (T,). SERIES takes `stamps` i64 (M, T) for one stamp per value or `stamp` i64 (T,) for all values. A SNAPSHOT with `static` true carries no stamp. **Stamp text**, where a stamp value travels in metadata, is decimal digits with an optional leading minus, at most 20 characters, within the signed 64-bit range, such as `"1763200000123456789"`.
 
 ### `text`
 
@@ -383,7 +401,7 @@ New lines of a text log of kind 7, appended as a series' values are. `section_co
 | `total` | The number of lines appended so far |
 | `stamp_ns` | As in SERIES |
 | `text` | Section u8 (L,). The lines' UTF-8 bytes, concatenated |
-| `offsets` | Section i32 (M + 1,). Line i is bytes `offsets[i]` to `offsets[i + 1]`; `offsets[0]` is 0, `offsets[M]` is L, and they never decrease |
+| `offsets` | Section i32 (M + 1,). Line i starts at byte `offsets[i]` and ends just before byte `offsets[i + 1]`. The offsets never decrease, with `offsets[0]` equal to 0 and `offsets[M]` equal to L. |
 | `levels` | Section u8 (M,). 0 debug, 1 info, 2 warning, 3 error |
 | `dropped` | Optional: lines before `start` that the sender no longer held |
 | `stamp` | Section i64 (T,). One stamp for all lines |
@@ -409,7 +427,9 @@ An update whose frame would pass 64 MiB travels as 2 to 16 SCENE_UPDATE pieces w
 | `first` | An object from the name of each array section of this piece to the first row of the whole array that it holds |
 | `rows` | Piece 0 only: an object from the name of each array of the update to its rows |
 
-A piece holds a contiguous range of rows of some arrays, cut along their first axis, and the stamp whole; piece 0 carries the part's keys. The codecs check a piece's `split` and that `first` names exactly its arrays, and put the update together: `SplitUpdates` in Python and TypeScript and `wire::SplitUpdates` in C++ allocate each array when its first rows arrive, refuse a whole update over 512 MiB (`CALIPER_NET_MAX_UPDATE_BYTES`), overlapping rows, a piece twice or a piece that differs from piece 0, and check the whole update as an unsplit one once every piece and row has arrived. A newer update of the same entity part discards an incomplete one, and at most 2 incomplete updates are held per subscription, the oldest going first. In Caliper Py, `caliper._wire.split_update` creates these pieces for array-form updates and recording fixtures. Production senders use RESOURCE parts.
+A piece holds a contiguous range of rows along the first axis of each array it includes. Each piece carries the whole stamp. Piece 0 carries the part's keys.
+
+The codecs check a piece's `split` and that `first` names exactly its arrays, and put the update together: `SplitUpdates` in Python and TypeScript and `wire::SplitUpdates` in C++ allocate each array when its first rows arrive, refuse a whole update over 512 MiB (`CALIPER_NET_MAX_UPDATE_BYTES`), overlapping rows, a piece twice or a piece that differs from piece 0, and check the whole update as an unsplit one once every piece and row has arrived. A newer update of the same entity part discards an incomplete one, and at most 2 incomplete updates are held per subscription, the oldest going first. In Caliper Py, `caliper._wire.split_update` creates these pieces for array-form updates and recording fixtures. Production senders use RESOURCE parts.
 
 ### Recording Messages
 
@@ -418,11 +438,13 @@ A piece holds a contiguous range of rows of some arrays, cut along their first a
 |---|---|
 | RECORDINGS | `recordings`: at most 1,024 objects with `id` (1 to 63 bytes of `[A-Za-z0-9._-]`), `title`, `script`, `bytes`, `items`, `created_unix_ms` and `ended_unix_ms` (integers or null), `complete`, and `timelines`, each `{"name", "kind", "epoch", "min", "max"}` with `min` and `max` as stamp text |
 | RECORDING_OPEN | `request_id` (uint32) and `recording`, a recording's id |
-| CURSOR | `request_id`, `op` (`seek`, `play`, `pause`, `step` or `follow`); `seek` takes `timeline` and `value` (stamp text); `play` takes `timeline`, and optionally `speed` (1/16 to 64), `pace` (`recorded` or `even`) and `loop` (`[start, end]` as stamp text, start ≤ end, or null); `step` takes `timeline` and `count` (−1,000 to 1,000, not 0) |
-| TIME_STATE | `session`, `generation` (uint32), `state` (`following`, `paused` or `playing`), `timeline`, `cursor` (stamp text, null exactly while following), `ranges` (an object from timeline names to `[min, max]` stamp text), `live`; optionally `request_id`, `speed`, `pace` and `loop` |
+| CURSOR | CURSOR carries `request_id` and `op` (`seek`, `play`, `pause`, `step` or `follow`). `seek` takes `timeline` and `value` (stamp text). `play` takes `timeline` and optionally `speed` (1/16 to 64), `pace` (`recorded` or `even`) and `loop`. The `loop` value is null or an array of two stamp text values `[start, end]` with start ≤ end. `step` takes `timeline` and `count` (−1,000 to 1,000, except 0). |
+| TIME_STATE | TIME_STATE carries `session`, `generation` (uint32), `state` (`following`, `paused` or `playing`), `timeline`, `cursor`, `ranges` and `live`. The cursor is null while the state is `following` and holds stamp text in all other states. The `ranges` object maps each timeline name to an array of two stamp text values `[min, max]`. Optional keys are `request_id`, `speed`, `pace` and `loop`. |
 <!-- END checked wire_protocol recordings -->
 
-A session in SESSIONS may carry `recording`, `{"id", "seekable", "complete"}`. A view in VIEWS may carry `recorded`, at most 64 resolved data views. SNAPSHOT, SERIES, TEXT and the scene messages may carry `cursor`, the generation of the TIME_STATE they answer; a SNAPSHOT with `empty` true carries no section; SERIES may carry the section `indices` i64 (M,), the absolute index of each value of a decimated series, with the key `decimated`, the bucket size.
+A session in SESSIONS may carry `recording`, `{"id", "seekable", "complete"}`. A view in VIEWS may carry `recorded`, at most 64 resolved data views. SNAPSHOT, SERIES, TEXT and the scene messages may carry `cursor`, the generation of the TIME_STATE they answer. A SNAPSHOT with `empty` true carries no section.
+
+SERIES may carry the `indices` section i64 (M,) with the `decimated` key. The section gives the absolute index of each value in a decimated series. The key gives the bucket size.
 
 ## GPU Programs and Interventions
 

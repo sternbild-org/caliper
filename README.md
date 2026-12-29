@@ -276,7 +276,7 @@ Caliper uses the open-source libraries in this table. Each library in `third_par
 | [stb](https://github.com/nothings/stb) | MIT / public domain | Sean Barrett and contributors | Use, modify, and distribute freely. |
 | [toml++](https://github.com/marzer/tomlplusplus) | MIT | Mark Gillard | Use, modify, and distribute freely provided the license notice is included. |
 | [JSON for Modern C++](https://github.com/nlohmann/json) | MIT | 2013-2026 Niels Lohmann | Use, modify, and distribute freely provided the license notice is included. |
-| [Luau](https://github.com/luau-lang/luau) | MIT | 2019-2026 Roblox Corporation; 1994-2019 Lua.org, PUC-Rio | Use, modify, and distribute freely provided the license notice is included. |
+| [Luau](https://github.com/luau-lang/luau) | MIT | 2019-2026 Roblox Corporation and 1994-2019 Lua.org, PUC-Rio | Use, modify, and distribute freely provided the license notice is included. |
 | [doctest](https://github.com/doctest/doctest) | MIT | Viktor Kirilov | Use, modify, and distribute freely provided the license notice is included. |
 | [nanobind](https://github.com/wjakob/nanobind) | BSD 3-Clause | Wenzel Jakob | Use, modify, and distribute freely provided the license notice is included and the project name is not used for endorsement. |
 | [zlib](https://github.com/madler/zlib) | Zlib | Jean-loup Gailly and Mark Adler | Use, modify, and distribute freely with no attribution required in binaries. |
@@ -285,8 +285,8 @@ Caliper uses the open-source libraries in this table. Each library in `third_par
 | [volk](https://github.com/zeux/volk) | MIT | Arseny Kapoulkine | Use, modify, and distribute freely provided the license notice is included. |
 | [glslang](https://github.com/KhronosGroup/glslang) | BSD 3-Clause (with other permissive licenses for some files) | The Khronos Group and contributors | Use, modify, and distribute freely provided the license notices are included. |
 | [Naga](https://github.com/gfx-rs/wgpu) | MIT or Apache 2.0 | 2025 The gfx-rs developers | Use, modify, and distribute freely provided the license notice is included. |
-| [IBM Plex Sans Condensed](https://github.com/IBM/plex) | SIL OFL 1.1 | 2017 IBM Corp. | Use, embed, and redistribute freely; the font may not be sold on its own. |
-| [Source Code Pro](https://github.com/adobe-fonts/source-code-pro) | SIL OFL 1.1 | 2010, 2012 Adobe Systems Incorporated | Use, embed, and redistribute freely; the font may not be sold on its own. |
-| [elkjs](https://github.com/kieler/elkjs) | EPL 2.0 (dual-licensed EPL 2.0 or GPL 3.0 or later; used under EPL 2.0) | 2017-2021 Kiel University and others | Use, modify, and distribute provided the license text is included and changes to the files are published under the same license. |
+| [IBM Plex Sans Condensed](https://github.com/IBM/plex) | SIL OFL 1.1 | 2017 IBM Corp. | You may use, embed, and redistribute the font freely. You must not sell the font on its own. |
+| [Source Code Pro](https://github.com/adobe-fonts/source-code-pro) | SIL OFL 1.1 | 2010, 2012 Adobe Systems Incorporated | You may use, embed, and redistribute the font freely. You must not sell the font on its own. |
+| [elkjs](https://github.com/kieler/elkjs) | EPL 2.0 (dual license under EPL 2.0 or GPL 3.0 or later). Caliper uses elkjs under EPL 2.0. | 2017-2021 Kiel University and others | Use, modify, and distribute provided the license text is included and changes to the files are published under the same license. |
 
 The shader generator (`naga-driver`) and the runtime WGSL compiler (`caliper-wgsl`) both use Naga 31.0.1. Cargo fetches the Naga license files from crates.io. The shader generator produces the MSL and SPIR-V files that ship with the source. The `release` preset builds the runtime compiler with Cargo. To build without Rust, set `-DCALIPER_WGSL_FROM_SOURCE=OFF`. To include the runtime compiler, set `CALIPER_WGSL_LIBRARY` to the full path of a prebuilt static library. See [CMake Presets and Options](docs/development/setup-and-build.md#cmake-presets-and-options).
