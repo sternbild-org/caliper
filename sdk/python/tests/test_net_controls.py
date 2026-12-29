@@ -48,11 +48,18 @@ def ctl(monkeypatch):
     c = C.Controls()
     monkeypatch.setattr(C, "CONTROLS", c)
     monkeypatch.setattr(caliper, "_CTL", c)
-    monkeypatch.setattr(C, "WAIT_POLL_S", 0.01)
     yield c
     with c.lock:
         c.state = C.RUN_RUNNING
         c.cond.notify_all()
+
+
+@pytest.fixture
+def timers(ctl, monkeypatch):
+    """Let the test fire each callback after the viewer receives the reply."""
+    armed = []
+    monkeypatch.setattr(ctl._timers, "at", lambda when, fn, *args: armed.append((fn, args)))
+    return armed
 
 
 @pytest.fixture
@@ -306,8 +313,7 @@ def test_a_watch_connection_changes_nothing_in_the_run(make_server, ctl, monkeyp
 # ---------------------------------------------------------------------------
 # pause, resume, step, values, actions
 # ---------------------------------------------------------------------------
-def test_without_a_checkpoint(server, ctl, monkeypatch):
-    monkeypatch.setattr(C, "ACTION_WAIT_S", 0.3)
+def test_without_a_checkpoint(server, ctl, timers):
     p = caliper.param("lr", 2e-3, min=1e-4, max=1e-1)
     caliper.action("save", lambda: "saved")
 
@@ -319,6 +325,9 @@ def test_without_a_checkpoint(server, ctl, monkeypatch):
             assert r.status == "ok" and p.value == 0.01           # at once: no checkpoint
             r = await v.control("run", name="save")
             assert r.status == "queued"
+            (expire, args), = timers
+            assert expire == ctl._expire
+            expire(*args)
             last = await v.expect(w.ControlReply, lambda m: m.request_id == r.request_id)
             assert last.status == "error" and last.error["code"] == w.ERR_TIMEOUT
     run(go())
@@ -749,10 +758,9 @@ def test_only_the_pump_hands_over_the_final_controls(server, monkeypatch):
     assert owners == [server._thread]
 
 
-def test_step_stays_cheap_with_a_viewer(server, ctl, monkeypatch):
+def test_step_stays_cheap_with_a_viewer(server, ctl, monkeypatch, timers):
     # With a viewer attached, an ordinary step only counts the step and reads one flag. The
     # periodic report is the timer's call to ctl._report, which the test makes itself.
-    monkeypatch.setattr(C, "RUN_REPORT_S", 3600.0)
     checkpoints = []
     checkpoint = ctl.checkpoint
 
@@ -779,7 +787,9 @@ def test_step_stays_cheap_with_a_viewer(server, ctl, monkeypatch):
             assert len(checkpoints) == done
             assert ctl.counters["controls_out"] == sent
             # A due report makes the next step a checkpoint that sends the latest step.
-            ctl._report()
+            (report, args), = timers
+            assert report == ctl._report
+            report(*args)
             assert ctl.busy is True
             caliper.step()
             assert checkpoints[done:] == [ctl.n - 1]
