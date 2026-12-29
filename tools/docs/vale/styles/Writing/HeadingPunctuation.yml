@@ -1,0 +1,17 @@
+# Code Conventions, Documentation. Titles, headings, and table headers use declarative Title Case noun phrases without initial articles, `Your`, colons, questions, or mini-sentences.
+extends: existence
+message: Use a noun phrase without a colon or a question.
+level: warning
+scope: [heading, table.header]
+nonword: true
+raw: ['[:?]']
+tests:
+  - name: Noun phrase
+    input: '# File Types'
+    want: ''
+  - name: Colon
+    input: '# Files: Types'
+    contains: Writing.HeadingPunctuation
+  - name: Question
+    input: '# Which File?'
+    contains: Writing.HeadingPunctuation

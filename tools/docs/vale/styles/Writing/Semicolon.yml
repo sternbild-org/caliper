@@ -1,0 +1,13 @@
+# Code Conventions, Documentation. Never use semicolons or contractions.
+extends: existence
+message: Use a period or an approved connector.
+level: warning
+nonword: true
+raw: [';']
+tests:
+  - name: Two sentences
+    input: Open the file. Read the table.
+    want: ''
+  - name: Semicolon
+    input: Open the file; read the table.
+    contains: Writing.Semicolon

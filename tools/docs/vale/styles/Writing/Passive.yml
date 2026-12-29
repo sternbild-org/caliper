@@ -1,0 +1,17 @@
+# Code Conventions, Documentation. Write in active voice and simple tenses (present, past, or future) with no perfect or progressive verb forms.
+extends: sequence
+message: Check for passive voice. Name the actor and use active voice.
+level: warning
+tokens:
+  - pattern: '(?:am|are|was|were|be|been|being|is)'
+  - tag: VBN
+    pattern: '^[a-z]+$'
+  # Without by, this sequence also matches states such as 'is paused'.
+  - pattern: by
+tests:
+  - name: Active voice
+    input: The app reads the file.
+    want: ''
+  - name: Passive voice
+    input: The file is read by the app.
+    contains: Writing.Passive

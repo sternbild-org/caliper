@@ -1,0 +1,16 @@
+# Code Conventions, Documentation. Write in active voice and simple tenses (present, past, or future) with no perfect or progressive verb forms.
+extends: sequence
+message: Use a simple tense in place of the perfect form.
+level: warning
+tokens:
+  - pattern: '(?:have|has|had)'
+  # A named field or a fixed value is usually the object of have.
+  - tag: VBN
+    pattern: '^(?!(?:named|fixed)$)[a-z]+$'
+tests:
+  - name: Simple past
+    input: The app opened the file.
+    want: ''
+  - name: Perfect form
+    input: The app has opened the file.
+    contains: Writing.Perfect

@@ -1,0 +1,19 @@
+# Code Conventions, Documentation. Never use semicolons or contractions.
+extends: existence
+message: Write the full words for '%s'.
+level: warning
+ignorecase: true
+tokens:
+  - '[a-z]+n[''’]t'
+  - '(?:I|you|we|they|he|she|it|that|there|what|who|where|when|how)[''’](?:d|ll|m|re|s|ve)'
+  - 'let[''’]s'
+tests:
+  - name: Possessive noun
+    input: The file’s name does not change.
+    want: ''
+  - name: Negative contraction
+    input: The name doesn't change.
+    contains: Writing.Contraction
+  - name: Curly apostrophe
+    input: It’s a file.
+    contains: Writing.Contraction

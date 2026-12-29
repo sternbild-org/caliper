@@ -1,0 +1,18 @@
+# Code Conventions, Documentation. Keep descriptive sentences to at most 25 words, procedural sentences to at most 20 words, and noun clusters to at most three words.
+extends: existence
+message: Use at most 20 words in a step.
+level: warning
+scope: sentence
+nonword: true
+# Direct instructions start with an imperative. Do not count isolated punctuation or masked code.
+# After the verb, 20 to 24 more words put the step over 20. SentenceLength
+# covers 26 words and above. Run and Stop can also name controls.
+raw:
+  - '^(?:Add|Build|Call|Check|Choose|Click|Close|Configure|Copy|Create|Delete|Do|Enter|Follow|Install|Keep|Move|Open|Pass|Press|Put|Read|Remove|Replace|Save|Select|Set|Start|Type|Use|Write|(?:Run|Stop)(?=\s+(?:the |a |an |this |each |your |\*)))(?:\s+[^\p{L}\p{N}]*[\p{L}\p{N}]\S*){20,24}[^\p{L}\p{N}]*$'
+tests:
+  - name: Instruction at the limit
+    input: Select the first file in the list on the left side of the window and open it in the editor.
+    want: ''
+  - name: Long instruction
+    input: Select the first file in the list on the left side of the window and open it in the text editor.
+    contains: Writing.StepLength

@@ -1,0 +1,15 @@
+# Code Conventions, Documentation. Limit paragraphs to at most six sentences with a topic sentence first.
+extends: occurrence
+message: Use at most six sentences in a paragraph.
+level: warning
+scope: paragraph
+# The exclamation marks at the start of a Markdown admonition do not end a sentence.
+token: '(?<![.?!])(?<=\S)[.?!]+(?=\s|$)'
+max: 6
+tests:
+  - name: Six sentences
+    input: Open the file. Read it. Select a row. Copy it. Save the copy. Close the file.
+    want: ''
+  - name: Seven sentences
+    input: Open the file. Read it. Select a row. Copy it. Save the copy. Close the file. Exit the app.
+    contains: Writing.Paragraph

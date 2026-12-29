@@ -1,0 +1,23 @@
+# Code Conventions, Documentation. Titles, headings, and table headers use declarative Title Case noun phrases without initial articles, `Your`, colons, questions, or mini-sentences.
+extends: existence
+message: Remove the initial '%s'.
+level: warning
+scope: [heading, table.header]
+nonword: true
+ignorecase: true
+raw: ['^(?:a|an|the|your)(?=\s|$)']
+tests:
+  - name: Noun phrase
+    input: '# Application Window'
+    want: ''
+  - name: Article
+    input: '## The Application Window'
+    contains: Writing.HeadingStart
+  - name: Your
+    input: |
+      | Your File | Name |
+      |---|---|
+    contains: Writing.HeadingStart
+  - name: Initial letter
+    input: '## A/B Comparison'
+    want: ''

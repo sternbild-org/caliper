@@ -1,0 +1,16 @@
+# Code Conventions, Documentation. Write in active voice and simple tenses (present, past, or future) with no perfect or progressive verb forms.
+extends: sequence
+message: Use a simple tense in place of the progressive form.
+level: warning
+tokens:
+  - pattern: '(?:am|are|was|were|be|been|is)'
+  # In descriptions of data, missing and pending usually describe a state.
+  - tag: VBG
+    pattern: '^(?!(?:missing|pending)$)[a-z]+$'
+tests:
+  - name: State
+    input: The file is missing.
+    want: ''
+  - name: Progressive form
+    input: The app is reading the file.
+    contains: Writing.Progressive

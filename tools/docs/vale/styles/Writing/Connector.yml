@@ -1,0 +1,22 @@
+# Code Conventions, Documentation. Never use `however`, `therefore`, `so that`, or causal `since`.
+extends: existence
+message: Replace '%s' with an approved connector.
+level: warning
+ignorecase: true
+tokens:
+  - however
+  - therefore
+  - 'so\s+that'
+tests:
+  - name: Approved connector
+    input: The file is empty. Thus the list is empty.
+    want: ''
+  - name: However
+    input: However, the file is empty.
+    contains: Writing.Connector
+  - name: Therefore
+    input: The file is empty. Therefore the list is empty.
+    contains: Writing.Connector
+  - name: So that
+    input: Open the file so that you can read it.
+    contains: Writing.Connector

@@ -1,0 +1,15 @@
+# Code Conventions, Documentation. Keep descriptive sentences to at most 25 words, procedural sentences to at most 20 words, and noun clusters to at most three words.
+extends: occurrence
+message: Use at most 25 words in a description or 20 in a step.
+level: warning
+scope: sentence
+# Count each space-delimited word once. Vale masks code with asterisks.
+token: '\S*[\p{L}\p{N}]\S*'
+max: 25
+tests:
+  - name: Description at the limit
+    input: The file contains a list of all the names that the user can select from the menu on the left side of the main window.
+    want: ''
+  - name: Long description
+    input: The file contains a list of all the names that the user can select from the menu on the left side of the main application window.
+    contains: Writing.SentenceLength
