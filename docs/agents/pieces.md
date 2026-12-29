@@ -558,7 +558,7 @@ The draw runtime cannot stop a pass that runs on the GPU. A draw that goes over 
 <!-- by hand: See Draw::frame_ms in src/compute/programs/piece.h and the warning check in src/runtime/draw/draw_runtime.cpp. -->
 | Condition | Result |
 |---|---|
-| A program omits `frame_ms` and the median GPU time of its last three frames exceeds the measured interval between panel frames | `program.draw_over_time` warning |
+| A program without `frame_ms` has no active warning, and its [median draw time](../development/graphics-and-pieces.md#runtime-wgsl-sandbox-and-piece-composition) exceeds the median interval between panel frames | `program.draw_over_time` warning |
 | A program is over `frame_ms` on 30 frames in a row | `program.draw_over_time` warning, naming the costliest pass |
 | A frame is not done 1 s after its submit | The frame is late. The view keeps its last picture, and the program submits no new frame until the late frame is done |
 | Heavy frames in a row of a workspace or inline piece took more than 1 s of GPU time together | `program.draw_over_time` warning |
