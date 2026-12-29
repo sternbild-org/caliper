@@ -36,6 +36,25 @@ typedef enum CaliperNetKind {
         self.assertEqual(messages.read("kinds", self.root).rows, [("Image", "11"), ("Series", "7")])
         self.assertEqual(messages.read("extensions", self.root).rows, [("Audio", "23")])
 
+    def test_message_ids_use_the_base_enum_without_extensions_or_comments(self):
+        self.header.write_text("""
+typedef enum CaliperNetMessageType {
+    CALIPER_NET_MSG_SNAPSHOT = 48, /* CALIPER_NET_MSG_OLD = 0 */
+    CALIPER_NET_MSG_HELLO = 0x0001
+} CaliperNetMessageType;
+#define CALIPER_NET_MSG_TEXT 0x0074u
+""")
+        self.assertEqual(messages.read("types", self.root).rows,
+                         [("0x0030", "snapshot"), ("0x0001", "hello")])
+
+    def test_detail_limits_follow_the_quantities_in_the_table(self):
+        self.header.write_text("""
+#define CALIPER_NET_DETAIL_TEXT_MAX 80u
+#define CALIPER_NET_MAX_DETAIL_FIELDS 3u
+#define CALIPER_NET_MAX_DETAIL_ITEMS 8u
+""")
+        self.assertEqual(messages.read("detail-limits", self.root).rows, [("8",), ("3",), ("80",)])
+
     def test_flag_values_must_be_literals_on_each_read(self):
         self.header.write_text("#define CALIPER_NET_SNAP_RAW 0x10u\n")
         self.assertEqual(messages.read("flags", self.root).rows, [("CALIPER_NET_SNAP_RAW", "16")])

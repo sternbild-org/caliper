@@ -218,7 +218,7 @@ When a peer sends [BYE](connection-messages.md#bye), it closes the WebSocket nex
 
 Every message is one frame, and [Wire Frames](wire-frames.md) defines the frame.
 
-<!-- by hand: Comments on CaliperNetMessageType in sdk/c/include/caliper/live_net.h give the message directions. -->
+<!-- BEGIN checked messages types -->
 | Id | Name | Direction | Sections | Answer |
 |---|---|---|---|---|
 | `0x0001` | `hello` | client to server | none | `welcome` |
@@ -241,6 +241,7 @@ Every message is one frame, and [Wire Frames](wire-frames.md) defines the frame.
 | `0x0051` | `control` | viewer to producer or hub, hub to producer | none | `control_reply` |
 | `0x0052` | `control_reply` | producer to viewer or hub, hub to viewer | none | |
 | `0x0060` | `selection` | producer to viewer or hub, hub to viewer | none | |
+<!-- END checked messages types -->
 
 The types from `0x0050` are additions of 3.1. A sender sends CONTROLS, CONTROL and CONTROL_REPLY only to a peer that announced the capability `controls`. It sends SELECTION only to a peer that announced `selection` ([Versioning](#versioning)). Type 0 is never sent. A known message sent in the wrong direction, or before HELLO and WELCOME, is a protocol error (4000). A receiver ignores a message of an unknown type.
 

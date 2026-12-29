@@ -19,16 +19,16 @@ def number(symbol: str, value: str) -> int:
     return int(value.rstrip("uU"), 0)
 
 
-def kinds(header: str) -> list[tuple[str, str]]:
-    enum = re.search(r"typedef\s+enum\s+CaliperNetKind\s*\{([^}]*)\}", header)
+def enum_members(header: str, name: str, prefix: str) -> list[tuple[str, int]]:
+    enum = re.search(rf"typedef\s+enum\s+{name}\s*\{{([^}}]*)\}}", header)
     if not enum:
-        raise ValueError(f"{HEADER}: missing CaliperNetKind")
+        raise ValueError(f"{HEADER}: missing {name}")
     rows = []
     for entry in enum[1].strip().removesuffix(",").split(","):
-        match = re.fullmatch(r"CALIPER_NET_KIND_(\w+)\s*=\s*(\S+)", entry.strip())
+        match = re.fullmatch(rf"CALIPER_NET_{prefix}_(\w+)\s*=\s*(\S+)", entry.strip())
         if not match:
-            raise ValueError(f"{HEADER}: invalid CaliperNetKind member {entry!r}")
-        rows.append((match[1].capitalize(), str(number(*match.groups()))))
+            raise ValueError(f"{HEADER}: invalid {name} member {entry!r}")
+        rows.append((match[1], number(*match.groups())))
     return rows
 
 
@@ -71,8 +71,17 @@ def read(name: str, root: Path) -> Table:
     if name == "connections" or name == "states":
         rows = states(defines, "RUN_LIVE" if name == "connections" else "RUN_NONE")
         return Table(("State",), rows, [HEADER], code={"State"})
+    if name == "types":
+        members = enum_members(header, "CaliperNetMessageType", "MSG")
+        rows = [(f"0x{value:04x}", key.lower()) for key, value in members]
+        return Table(("Id", "Name"), rows, [HEADER], code={"Id", "Name"})
     if name == "kinds":
-        return Table(("Kind", "Id"), kinds(header), [HEADER])
+        members = enum_members(header, "CaliperNetKind", "KIND")
+        return Table(("Kind", "Id"), [(k.capitalize(), str(v)) for k, v in members], [HEADER])
+    if name == "detail-limits":
+        keys = ("MAX_DETAIL_ITEMS", "MAX_DETAIL_FIELDS", "DETAIL_TEXT_MAX")
+        rows = [(str(number(key, defines.get(key, ""))),) for key in keys]
+        return Table(("Maximum",), rows, [HEADER])
     if name == "extensions":
         rows = [(key.removeprefix("KIND_").capitalize(), str(number(key, value)))
                 for key, value in defines.items() if key.startswith("KIND_")]
