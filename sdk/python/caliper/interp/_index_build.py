@@ -6,15 +6,14 @@ from __future__ import annotations
 
 import hashlib
 import json
-import os
 from pathlib import Path
-import shutil
 
 import numpy as np
 import torch
 
 from .. import _device
 from .._autorelease_mac import autorelease_scope as _device_scope
+from .._whole_file import whole_directory, whole_file
 
 INDEX_VERSION = 1
 TOP_EXAMPLES = 16
@@ -187,10 +186,6 @@ def build_index(
     out_dir = root / "index"
     if out_dir.exists():
         raise ValueError("the dictionary already has an index folder")
-    staging = root / "index.tmp"
-    if staging.exists():
-        shutil.rmtree(staging)
-    staging.mkdir(parents=True)
 
     vocab = _vocab_size(model)
     n_layers = int(dictionary.metadata["layers"])
@@ -200,8 +195,8 @@ def build_index(
     doc_records = []
     total_tokens = 0
 
-    try:
-        with _TopTable(staging, n_layers, n_latents) as top, (staging / "tokens.bin").open("wb") as tok_out:
+    with whole_directory(out_dir) as staging:
+        with _TopTable(staging, n_layers, n_latents) as top, whole_file(staging / "tokens.bin") as tok_out:
             for item in documents:
                 check("document")
                 if not isinstance(item, (tuple, list)) or len(item) != 2:
@@ -243,7 +238,7 @@ def build_index(
             top.flush()
 
         doc_arr = np.array(doc_records, dtype=_DOCUMENT) if doc_records else np.empty((0,), dtype=_DOCUMENT)
-        with (staging / "documents.bin").open("wb") as doc_out:
+        with whole_file(staging / "documents.bin") as doc_out:
             doc_out.write(doc_arr.tobytes())
 
         check("before completion")
@@ -267,10 +262,6 @@ def build_index(
             "files": file_hashes,
             "index_hash": index_hash,
         }
-        (staging / "index.json").write_text(_json(manifest) + "\n", encoding="utf-8")
-        os.replace(staging, out_dir)
-        return manifest
-    except BaseException:
-        if staging.exists():
-            shutil.rmtree(staging, ignore_errors=True)
-        raise
+        with whole_file(staging / "index.json", encoding="utf-8") as output:
+            output.write(_json(manifest) + "\n")
+    return manifest

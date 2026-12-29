@@ -812,6 +812,12 @@ test('a cursor keeps only the fields of its op', () => {
   expect([ok.speed, ok.loop]).toEqual([0.0625, undefined]);
 });
 
+test('each text line keeps U+FEFF at its start', () => {
+  const lines = ['\ufefffirst', 'second', '\ufeffthird'];
+  const back = decode(encode(textFromLines(1, 'log', 0, 3, 5, lines, [1, 1, 1]), PROTOCOL_MINOR_3_2)) as TextMsg;
+  expect(textLines(back)).toEqual(lines);
+});
+
 test('text rules', () => {
   const enc = (m: TextMsg) => encode(m, PROTOCOL_MINOR_3_2);
   const t = textFromLines(1, 'log', 0, 2, 5, ['x'.repeat(TEXT_LINE_MAX), 'é'.repeat(3)], [0, 3]);

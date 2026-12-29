@@ -15,10 +15,12 @@ import unicodedata
 from dataclasses import dataclass
 from pathlib import Path
 
+# A direct script call needs the checkout root to import the shared source list.
 if str(Path(__file__).resolve().parents[2]) not in sys.path:
     sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 from tools.boundaries.native_source import SOURCE_SUFFIXES
 
+# Assets and recordings can contain sequences that look like paths. Keep their bytes intact.
 BINARY_SUFFIXES = {
     ".bin", ".calrec", ".jpg", ".mp4", ".npy", ".npz", ".png", ".safetensors",
     ".ttf", ".webm", ".webp", ".woff", ".woff2",
@@ -54,12 +56,14 @@ class Rule:
 
 
 def git(*args, data=None):
+    # A tracked name can contain a wildcard or begin with Git pathspec syntax.
     return subprocess.run(
         ["git", "--literal-pathspecs", *args], input=data, stdout=subprocess.PIPE, check=True
     ).stdout
 
 
 def validate_path(path):
+    # Each field must name one checkout path in Git notation. Tabs and line breaks delimit the rules.
     parts = path.split("/")
     if any(not part or part.casefold() == ".git" or part in {".", ".."} for part in parts):
         raise MoveError(f"Invalid path {path!r}")
@@ -79,6 +83,7 @@ def read_rules(filename):
         pattern = None
         if kind == "rename":
             pattern = re.compile(source)
+            # Validate replacement groups even when the pattern matches no tracked path.
             pattern.sub(target, "")
         elif kind == "prefix":
             if not source.endswith("/") or not target.endswith("/"):
@@ -93,6 +98,7 @@ def read_rules(filename):
 
 
 def index_entries():
+    # NUL separates arbitrary Git names. Only stage zero gives one source per path.
     result = {}
     for record in git("ls-files", "--stage", "-z").split(b"\0")[:-1]:
         header, path = record.decode("utf-8").split("\t", 1)
@@ -105,6 +111,7 @@ def index_entries():
 
 
 def folded(path):
+    # A case-insensitive volume can also treat composed and decomposed names as the same path.
     return unicodedata.normalize("NFD", path).casefold()
 
 
@@ -122,6 +129,7 @@ def expand(entries, rules, *, protected=()):
                 break
         else:
             new = old
+        # Each placement has one final name. Two rename rules would make it depend on their order.
         matched = [rule for rule in renames if rule.pattern.fullmatch(new)]
         if len(matched) > 1:
             raise MoveError(f"Ambiguous rename for {old} on lines " +
@@ -131,6 +139,7 @@ def expand(entries, rules, *, protected=()):
             used.add(rule.number)
             new = rule.pattern.sub(rule.target, new)
         validate_path(new)
+        # The move covers project sources. Vendor trees and submodules (mode 160000) use separate updates.
         if new != old and (old in protected or old.startswith("third_party/") or
                            new.startswith("third_party/") or entries[old] == "160000"):
             raise MoveError(f"Protected path cannot move: {old}")
@@ -148,6 +157,7 @@ def expand(entries, rules, *, protected=()):
             spelling = parent.as_posix()
             if path_spellings.setdefault(folded(spelling), spelling) != spelling:
                 raise MoveError(f"Folder spelling collision at {parent}")
+    # A stale source or a prefix that hides a later rule can silently omit a requested move.
     unused = [str(rule.number) for rule in rules if rule.number not in used]
     if unused:
         raise MoveError("Unused rules on lines " + ", ".join(unused))
@@ -181,6 +191,7 @@ class References:
         return self.files.get(path, self.folders.get(path))
 
     def include(self, old, spelling, quoted):
+        # Quoted includes search the source directory before the project include roots.
         local = join(posixpath.dirname(old), spelling)
         if quoted and local in self.files:
             resolved = local
@@ -197,6 +208,7 @@ class References:
         elif resolved == dest:
             return spelling
         if dest.startswith("src/"):
+            # Native targets already put src/ on the include path.
             return dest[4:]
         return relpath(dest, new_dir) if quoted else dest
 
@@ -240,6 +252,7 @@ class References:
         return token
 
     def cmake_roots(self, old, text):
+        # Resolve only known checkout roots and literal aliases for tracked folders.
         parent = posixpath.dirname(old) or "."
         current = parent if old.endswith("CMakeLists.txt") else "."
         roots = dict.fromkeys(("CMAKE_SOURCE_DIR", "PROJECT_SOURCE_DIR", "CALIPER_ROOT",
@@ -281,6 +294,7 @@ class References:
         def replace(match):
             token = match[0]
             if token.startswith("/") and old == ".gitignore":
+                # A leading slash anchors the pattern at the directory of the ignore file.
                 return "/" + self.literal(token[1:], old)
             if "/" not in token and "." not in token:
                 return token
@@ -295,6 +309,7 @@ class References:
         parts = []
         end = 0
         for match in CMAKE_VARIABLE_PATH.finditer(content):
+            # A following variable or generator expression can change the last path component.
             suffix = content[match.end():]
             value = match[0] if suffix.startswith(("${", "$<")) else self.cmake_variable(match, old, roots)
             parts += [PATH.sub(replace, content[end:match.start()]), value]
@@ -330,6 +345,7 @@ class References:
         if Path(old).suffix in SOURCE_SUFFIXES:
             for match in INCLUDE.finditer(text):
                 special.append((match.start(), match.end(), self.replace_include(old, match)))
+            # Test names identify cases in filters and reports, even when a name resembles a path.
             for match in re.finditer(r'^\s*TEST_(?:CASE|SUITE)\s*\(\s*"(?:[^"\\]|\\.)*"', text, re.MULTILINE):
                 special.append((match.start(), match.end(), match[0]))
         for match in REPO_LINK.finditer(text):
@@ -350,9 +366,12 @@ class References:
 
 
 def clean_checkout(entries):
+    # The move stages its result. Keep other edits and untracked paths out of that result.
+    # Submodule contents belong to a separate index.
     status = git("status", "--porcelain=v1", "-z", "--untracked-files=all", "--ignore-submodules=all")
     if status:
         raise MoveError("The checkout has staged, modified or untracked paths")
+    # Only H denotes an ordinary cached entry. Special flags can hide changes from status.
     flags = git("ls-files", "-v", "-z").split(b"\0")[:-1]
     if any(flag[:1] != b"H" for flag in flags):
         raise MoveError("The index has paths with special checkout flags")
@@ -364,6 +383,7 @@ def clean_checkout(entries):
 
 
 def check_destinations(moves):
+    # Git status omits ignored files. Even an old folder can contain files outside the move.
     moving = {folded(path): os.lstat(path) for path in moves}
     old_folders = {folded(str(parent)) for old in moves for parent in Path(old).parents}
 
@@ -393,10 +413,12 @@ def apply(entries, mapping, rules, protected):
     refs = References(mapping, rules)
     changes = {}
     for old, new in mapping.items():
+        # Rewrite only regular files, including executables. A symlink can point outside the move.
         if (entries[old] not in {"100644", "100755"} or old in protected or
                 old.startswith("third_party/") or Path(old).suffix.lower() in BINARY_SUFFIXES):
             continue
         original = Path(old).read_bytes()
+        # ASCII control bytes below space, except text whitespace, can indicate binary data.
         if any(byte < 32 and byte not in b"\t\r\n\f" for byte in original):
             continue
         try:
@@ -407,6 +429,7 @@ def apply(entries, mapping, rules, protected):
         if updated != text:
             changes[new] = original, updated.encode("utf-8")
 
+    # The scan can take time. Recheck the paths before the first change.
     # Move every source out of the way first. This also handles swaps and
     # case-only renames on case-insensitive filesystems.
     clean_checkout(entries)
@@ -430,6 +453,7 @@ def apply(entries, mapping, rules, protected):
                 raise MoveError(f"Path changed after preflight: {path}. Inspect the staged changes.")
             Path(path).write_bytes(content)
         if changes:
+            # A large move can exceed the command line size. NUL separates the names on stdin.
             git("add", "--pathspec-from-file=-", "--pathspec-file-nul",
                 data=b"".join(path.encode("utf-8") + b"\0" for path in changes))
     except (OSError, subprocess.CalledProcessError) as error:
@@ -444,6 +468,7 @@ def main():
     parser.add_argument("--apply", action="store_true", help="Stage the moves and path updates in a clean checkout")
     args = parser.parse_args()
     try:
+        # All rule paths start at the checkout root, where Git reports an empty prefix.
         if git("rev-parse", "--show-prefix") != b"\n":
             raise MoveError("Run from the repository root")
         entries = index_entries()

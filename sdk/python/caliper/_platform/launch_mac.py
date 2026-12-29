@@ -4,9 +4,9 @@ from __future__ import annotations
 import importlib.util
 import json
 import os
-from pathlib import Path
 import sys
-import threading
+from pathlib import Path
+
 CALIPER_DATA_DIR = "CALIPER_DATA_DIR"
 
 _STAMP_VERSION = 1
@@ -141,16 +141,15 @@ def mark_torch_verified(stamp_path: str | os.PathLike[str] | None = None) -> boo
     assert isinstance(entries, dict)
     entries[sys.prefix] = identity
 
-    tmp = dest.parent / f".{dest.name}.{os.getpid()}.{threading.get_ident()}.tmp"
     try:
+        # The launcher loads this file by path before it imports the package.
+        path = Path(__file__).parents[1] / "_whole_file.py"
+        spec = importlib.util.spec_from_file_location("_caliper_whole_file", path)
+        writer = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(writer)
         dest.parent.mkdir(parents=True, exist_ok=True)
-        tmp.write_text(json.dumps(data, indent=2, sort_keys=True) + "\n", encoding="utf-8")
-        os.replace(tmp, dest)
+        with writer.whole_file(dest, encoding="utf-8") as output:
+            output.write(json.dumps(data, indent=2, sort_keys=True) + "\n")
         return True
     except OSError:
-        try:
-            if tmp.exists():
-                tmp.unlink()
-        except OSError:
-            pass
         return False
