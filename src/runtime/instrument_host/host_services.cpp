@@ -1,6 +1,7 @@
 #include "runtime/instrument_host/host_services.h"
 #include "runtime/instrument_host/negotiation.h"
 #include "core/jobs/job_system.h"
+#include "protocol/caliper_codes.gen.h"
 #include "core/platform/device_query.h"
 #include "core/stores/metrics_store.h"
 #include "core/stores/feed_store.h"
@@ -170,7 +171,8 @@ const char* met_last_error(void) {
     // thread-local holder honors "valid until the next metrics.v1_1 call on the
     // same thread" (mirrors data.v1's last_error).
     static thread_local std::string held;
-    held = g_metrics_open ? g_metrics.last_error() : "metrics store is not open";
+    if (const char* reason = store_errors().metrics) return reason;
+    held = g_metrics.last_error();
     return held.c_str();
 }
 const CaliperMetricsV1_1 kMetrics11 = {sizeof(CaliperMetricsV1_1),
@@ -244,7 +246,8 @@ const char* dat_last_error(void) {
     // thread-local holder honors "valid until the next data.v1 call on the
     // same thread" without cross-thread stomping.
     static thread_local std::string held;
-    held = g_data_open ? g_data.last_error() : "data store is not open";
+    if (const char* reason = store_errors().data) return reason;
+    held = g_data.last_error();
     return held.c_str();
 }
 const CaliperDataV1 kData = {sizeof(CaliperDataV1), &dat_query,
@@ -362,6 +365,18 @@ const CaliperTensorBridgeV1_2 kBridge12 = {sizeof(CaliperTensorBridgeV1_2),
     &br_update_texture_from_alloc};
 
 } // namespace
+
+StoreErrors store_errors() {
+    const auto closed = [](const char* name) {
+        return std::string(caliper_codes::kDataUnavailable) + ": " + name + " store is not open";
+    };
+    static const auto metrics = closed("metrics");
+    static const auto artifacts = closed("artifact");
+    static const auto data = closed("data");
+    return {g_metrics_open ? nullptr : metrics.c_str(),
+            g_artifacts_open ? nullptr : artifacts.c_str(),
+            g_data_open ? nullptr : data.c_str()};
+}
 
 void services_init() {
     // Open the metrics store; on failure log and carry on (the table is vended

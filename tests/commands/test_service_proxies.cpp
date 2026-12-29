@@ -12,6 +12,9 @@
 #include <arrow/table.h>
 
 #include "core/stores/feed_store.h"
+#include "protocol/base/app_paths.h"
+#include "protocol/caliper_codes.gen.h"
+#include "../support/platform/test_proc_posix.h"
 #include "runtime/instrument_host/host_services.h"
 #include "core/jobs/job_events.h"
 #include "core/jobs/job_system.h"
@@ -26,6 +29,7 @@
 #include <chrono>
 #include <condition_variable>
 #include <cstdio>
+#include <cstdlib>
 #include <filesystem>
 #include <fstream>
 #include <future>
@@ -349,6 +353,85 @@ void check_feed_read(const ServiceTables<CaliperFeedV1>& feed, const char* id,
     }
 }
 } // namespace
+
+TEST_CASE("service proxies: a second host reports each store held by the first") {
+    const char* held = std::getenv("CALIPER_TEST_HELD_RUN");
+    AppData data;
+    if (!held) caliper::set_app_data_dir_override(data.root.string());
+    caliper_host::services_init();
+    struct Shutdown {
+        ~Shutdown() {
+            caliper_host::services_shutdown();
+            caliper::set_app_data_dir_override("");
+        }
+    } shutdown;
+
+    const ServiceTables<CaliperMetricsV1_1> metrics(CALIPER_METRICS_V1_1);
+    const ServiceTables<CaliperArtifactsV1> artifacts(CALIPER_ARTIFACTS_V1);
+    const ServiceTables<CaliperDataV1> datasets(CALIPER_DATA_V1);
+    if (!held) {
+        const auto run = metrics.direct->begin_run("experiment", "owner");
+        REQUIRE(run != 0);
+        char digest[65]{};
+        REQUIRE(artifacts.direct->put("seed", "a", 1, run, digest));
+        REQUIRE(read_table(datasets.direct->query, "CREATE TABLE inputs AS SELECT 1 AS x"));
+        const auto* options = doctest::getContextOptions();
+        Proc second;
+        REQUIRE(second.start(options->binary_name.c_str(), {std::string("--test-case=") + options->currentTest->m_name},
+                             {"CALIPER_DATA_DIR=" + data.root.string(), "CALIPER_TEST_HELD_RUN=" + std::to_string(run)}));
+        const int status = second.wait();
+        CHECK_MESSAGE(status == 0, second.text);
+        CHECK(artifacts.direct->exists("seed"));
+        CHECK(read_table(metrics.direct->query, "SELECT * FROM scalars")->num_rows() == 0);
+        return;
+    }
+
+    ServiceSession session;
+    std::async(std::launch::async, [&] {
+        const auto run = std::stoull(held);
+        const auto refused = [](const std::string& reason, const char* store) {
+            CHECK(reason.find(caliper_codes::kDataUnavailable) == 0);
+            CHECK(reason.find(store) != std::string::npos);
+        };
+        for (auto op : {ipc::Op::begin_run, ipc::Op::scalar, ipc::Op::histogram, ipc::Op::image,
+                        ipc::Op::hparams, ipc::Op::end_run, ipc::Op::put, ipc::Op::path_of, ipc::Op::exists}) {
+            CAPTURE(static_cast<int>(op));
+            ipc::Message request{op};
+            request.id = run;
+            request.name = op == ipc::Op::hparams ? "{}" : "seed";
+            if (op == ipc::Op::image) {
+                request.shape[0] = request.shape[1] = request.shape[2] = 1;
+                request.bytes = {1};
+            }
+            if (op == ipc::Op::histogram) request.bytes.resize(sizeof(float));
+            const auto reply = ipc::call(std::move(request));
+            CHECK(reply.op == ipc::Op::error);
+            const bool artifact = op == ipc::Op::put || op == ipc::Op::path_of || op == ipc::Op::exists;
+            refused(reply.text, artifact ? "artifact" : "metrics");
+        }
+        StreamOutput result;
+        for (auto api : {metrics.direct, metrics.proxy}) {
+            CHECK(api->begin_run("experiment", "blocked") == 0);
+            CHECK_FALSE(api->query("SELECT * FROM runs", &result.stream));
+            refused(api->last_error(), "metrics");
+        }
+        for (auto api : {datasets.direct, datasets.proxy}) {
+            CHECK_FALSE(api->query("SELECT * FROM inputs", &result.stream));
+            refused(api->last_error(), "data store");
+            CHECK_FALSE(api->register_dataset("blocked", "inputs"));
+            refused(api->last_error(), "data store");
+            CHECK_FALSE(api->open_dataset("inputs", &result.stream));
+            refused(api->last_error(), "data store");
+        }
+        for (auto api : {artifacts.direct, artifacts.proxy}) {
+            char digest[65]{};
+            CHECK_FALSE(api->put("blocked", "b", 1, run, digest));
+            CHECK_FALSE(api->exists("seed"));
+            CHECK(api->path_of("seed") == nullptr);
+        }
+        CHECK(ipc::client_connected());
+    }).get();
+}
 
 TEST_CASE("service proxies: metrics persist the same run and payloads over IPC") {
     AppStores stores;

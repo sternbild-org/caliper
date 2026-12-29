@@ -28,6 +28,14 @@ A revision of a service is a new id with a `_N` suffix after the version, for ex
 
 The metrics read revision also permits calls from a host UI thread outside the instrument frame.
 
+## Unavailable Stores
+
+A service table can exist when its store did not open. The service channel returns `data.unavailable` and the store name for each request to that store. A closed store does not disconnect the instrument.
+
+The metrics and data queries return `false`. Call `last_error()` on the same thread for the code and reason. The data service also reports this error for `register_dataset` and `open_dataset`.
+
+The other results can report a failure without a reason. The metrics call `begin_run` returns zero. The artifact calls `put` and `exists` return `false`, and `path_of` returns `NULL`. The void metrics calls cannot return the failure to the instrument.
+
 ## Companion Types
 
 The services pass data in two interchange types instead of framework types. These are [`CaliperTensor`](../tensor-and-arrow-headers.md#tensor-header) for tensors and the [Arrow C data interface](../tensor-and-arrow-headers.md#arrow-header) for tables. Neither type depends on a framework, thus the service headers contain no torch or DuckDB type.

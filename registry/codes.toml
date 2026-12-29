@@ -1960,11 +1960,12 @@ copies = [
 ]
 
 [entries."data.unavailable"]
-summary = "The workspace DuckDB store is unavailable for `data.query` execution."
+summary = "A DuckDB store for a workspace query or an instrument service is unavailable."
 source = "src/core/session/session_catalog.cpp"
 status = "active"
 copies = [
     { file = "src/core/session/session_catalog.cpp", pattern = '\bcaliper_codes::kDataUnavailable\b' },
+    { file = "src/runtime/instrument_host/host_services.cpp", pattern = '\bcaliper_codes::kDataUnavailable\b' },
 ]
 
 # --- entity.* ---

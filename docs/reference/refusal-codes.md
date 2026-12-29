@@ -364,7 +364,7 @@ Codes under `data.*` originate from `src/core/session/session_catalog.cpp`.
 | `data.not_select` | `src/core/session/session_catalog.cpp` | A `data.query` SQL statement is not a single read-only `SELECT` query. |
 | `data.sql_error` | `src/core/session/session_catalog.cpp` | DuckDB rejects or fails to execute the SQL statement in `data.query`. |
 | `data.timeout` | `src/core/session/session_catalog.cpp` | DuckDB interrupts the `data.query` SQL statement after the silence timeout elapses. |
-| `data.unavailable` | `src/core/session/session_catalog.cpp` | The workspace DuckDB store is unavailable for `data.query` execution. |
+| `data.unavailable` | `src/core/session/session_catalog.cpp` | A DuckDB store for a workspace query or an instrument service is unavailable. |
 
 ### Scene Entities
 
