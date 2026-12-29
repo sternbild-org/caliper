@@ -431,6 +431,10 @@ jobs:
           npm ci
           npm run build
           npx playwright install chromium-headless-shell
+      # The fixtures step installs esbuild and the test Python already has jsonschema.
+      - name: Caliper Net Message Fields
+        if: ${{ !cancelled() && steps.fixtures.outcome == 'success' }}
+        run: '"$RUNNER_TEMP/acceptance-py/bin/python" -m pytest -q -p no:cacheprovider tests/commands/test_message_fields.py'
       - if: ${{ !cancelled() && steps.pymods.outcome == 'success' && steps.fixtures.outcome == 'success' }}
         name: Stage browser acceptance assets
         id: browser-assets

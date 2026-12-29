@@ -13,8 +13,6 @@ SELECTIONS = (
 
 
 if __name__ == "__main__":
-    # The wire metadata test bundles the Caliper JS encoder with the pinned esbuild.
-    subprocess.run(["npm", "ci", "--workspace", "sdk/js", "--no-audit", "--no-fund"], check=True)
     # Each selection needs a fresh process. Report skip reasons and reject unknown marks.
     for paths, marker, workers in SELECTIONS:
         subprocess.run(

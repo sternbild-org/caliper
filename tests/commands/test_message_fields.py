@@ -5,16 +5,17 @@ import subprocess
 from copy import deepcopy
 from pathlib import Path
 
+import pytest
 from jsonschema import Draft202012Validator, ValidationError
 from referencing import Resource
 
 from caliper import _wire as wire
 from tools.registry import registry
 
-ROOT = Path(__file__).resolve().parents[3]
+ROOT = Path(__file__).resolve().parents[2]
 FIXTURES = ROOT / "tests/support/fixtures/wire_v3"
 HARNESS = ROOT / "tests/support/wire_messages"
-# The declarations for these two messages belong to the control rights work.
+# These two messages have no declaration yet.
 EXCLUDED = {"welcome", "controls"}
 
 
@@ -29,11 +30,15 @@ def examples():
 
 def encode_messages(folder, cases):
     """Use the same inputs and minor versions for the three typed encoders."""
+    esbuild = ROOT / "node_modules/.bin/esbuild"
+    if not esbuild.is_file():
+        pytest.fail("Run `npm ci` at the repository root to install esbuild for the Caliper JS encoder.", pytrace=False)
+
     build = folder / "build"
     subprocess.run(["cmake", "-S", HARNESS, "-B", build, "-G", "Ninja"], check=True)
     subprocess.run(["cmake", "--build", build, "--target", "encode_messages"], check=True)
     script = build / "encode.mjs"
-    subprocess.run([ROOT / "node_modules/.bin/esbuild", HARNESS / "encode.ts", "--bundle",
+    subprocess.run([esbuild, HARNESS / "encode.ts", "--bundle",
                     "--platform=node", "--format=esm", f"--outfile={script}"], check=True)
     for name in cases:
         for language in ("cpp", "js", "py"):
