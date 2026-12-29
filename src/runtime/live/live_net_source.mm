@@ -42,12 +42,6 @@
 namespace caliper_live {
 namespace {
 
-// The program epochs of every stream of this process, so that an attachment to
-// another stream is a new epoch for the app's sync of programs
-// (live_programs.h) even when that stream's own count would repeat the last
-// stream's: a switch back to a run that the app showed before sends its
-// programs again.
-std::atomic<uint64_t> g_program_epochs{0};
 std::atomic<uint64_t> g_control_connections{0};
 
 namespace wire = caliper_net::wire;
@@ -73,6 +67,45 @@ Controls parse_controls(const wire::Controls& c) {
     out.refuses_control = !c.control.value_or(true);
     return out;
 }
+
+// The source mutex guards the mailbox on the network and frame threads.
+// All streams share an atomic counter. A switch to another stream renews
+// the epoch even when both streams have the same local attachment count.
+class NetProgramMailbox {
+public:
+    void set_available(bool available) { server_programs_ = available; }
+    bool available() const { return server_programs_; }
+    void renew_on_attach() { program_fresh_ = true; }
+    uint64_t epoch() const { return program_epoch_; }
+
+    void attach(const std::string& session) {
+        if (program_fresh_ || program_session_ != session) {
+            program_epoch_ = ++program_epochs_;
+            program_fresh_ = false;
+            program_session_ = session;
+        }
+    }
+
+    void push(ProgramAnswer&& answer) {
+        if (program_answers_.size() >= kMaxProgramAnswers) program_answers_.pop_front();
+        program_answers_.push_back(std::move(answer));
+    }
+
+    std::vector<ProgramAnswer> take() {
+        std::vector<ProgramAnswer> out(program_answers_.begin(), program_answers_.end());
+        program_answers_.clear();
+        return out;
+    }
+
+private:
+    static constexpr size_t kMaxProgramAnswers = 64;   // answers the frame thread has not read
+    inline static std::atomic<uint64_t> program_epochs_{0};
+    bool server_programs_ = false;
+    bool program_fresh_ = false;
+    uint64_t program_epoch_ = 0;
+    std::string program_session_;
+    std::deque<ProgramAnswer> program_answers_;
+};
 
 bool single_evaluation(const std::string& name) {
     return name.rfind("eval.own1.", 0) == 0;
@@ -376,7 +409,7 @@ public:
         std::string no;
         if (failed_ || !connected_ || !attached_) no = "not attached to a session";
         else if (ended_) no = "the session has ended";
-        else if (!server_programs_) no = "the server takes no programs";
+        else if (!program_mailbox_.available()) no = "the server takes no programs";
         else if (!welcome_control_) no = "the server does not let this viewer control (a hub needs --allow-control)";
         else if (controls_.refuses_control) no = kSessionRefusesControl;
         else if (!has_cap(session_caps_, CALIPER_NET_CAP_PROGRAMS))
@@ -387,7 +420,7 @@ public:
 
     uint64_t program_epoch() override {
         std::lock_guard<std::mutex> g(mu_);
-        return program_epoch_;
+        return program_mailbox_.epoch();
     }
 
     uint32_t send_program(wire::Program msg) override {
@@ -440,17 +473,12 @@ public:
 
     std::vector<ProgramAnswer> take_program_answers() override {
         std::lock_guard<std::mutex> g(mu_);
-        std::vector<ProgramAnswer> out(program_answers_.begin(), program_answers_.end());
-        program_answers_.clear();
-        return out;
+        return program_mailbox_.take();
     }
-
-    static constexpr size_t kMaxProgramAnswers = 64;   // answers the frame thread has not read
 
     void push_program_answer(ProgramAnswer a) {
         std::lock_guard<std::mutex> g(mu_);
-        if (program_answers_.size() >= kMaxProgramAnswers) program_answers_.pop_front();
-        program_answers_.push_back(std::move(a));
+        program_mailbox_.push(std::move(a));
     }
 
     std::vector<ControlReply> take_control_replies() override {
@@ -1179,11 +1207,11 @@ private:
         server_selection_ = has_cap(w.capabilities, CALIPER_NET_CAP_SELECTION);
         // A hub says whether it forwards them. A producer states its own in the session list, which can change.
         const bool own = w.role == CALIPER_NET_ROLE_PRODUCER;
-        server_programs_ = own || has_cap(w.capabilities, CALIPER_NET_CAP_PROGRAMS);
+        program_mailbox_.set_available(own || has_cap(w.capabilities, CALIPER_NET_CAP_PROGRAMS));
         resource_inbox_.set_available(own || has_cap(w.capabilities, CALIPER_NET_CAP_RESOURCES));
         resource_parts_.reset();
         scene_inbox_.clear();
-        program_fresh_ = true;   // a new connection: the next attachment is a new epoch
+        program_mailbox_.renew_on_attach();
         controls_points_fresh_ = true;   // a new connection must not inherit pre-disconnect points
         welcome_control_ = w.control.value_or(false);
         // A server that is itself the producer (caliper.serve()) names its own
@@ -1583,11 +1611,7 @@ private:
             NetPublication::set_offers(next, v);
             selection_state_.publish_axes(std::move(axes));
             publication_.publish(next, probes.rows, receiver_, session_id_);
-            if (program_fresh_ || program_session_ != session_id_) {
-                program_epoch_ = ++g_program_epochs;   // the script may hold none of the programs sent before
-                program_fresh_ = false;
-                program_session_ = session_id_;
-            }
+            program_mailbox_.attach(session_id_);
             if (!connection_) connection_ = ++g_control_connections;
             attached_ = true;
             ever_attached_ = true;
@@ -1812,10 +1836,7 @@ private:
     std::vector<std::string> producer_caps_;  // network thread, fallback for a direct producer
     std::vector<std::string> session_caps_ CALIPER_GUARDED_BY(mu_);
     // 3.2 draft, GPU programs; guarded by mu_.
-    bool server_programs_ CALIPER_GUARDED_BY(mu_) = false, program_fresh_ CALIPER_GUARDED_BY(mu_) = false;
-    uint64_t program_epoch_ CALIPER_GUARDED_BY(mu_) = 0;
-    std::string program_session_ CALIPER_GUARDED_BY(mu_);
-    std::deque<ProgramAnswer> program_answers_ CALIPER_GUARDED_BY(mu_);
+    NetProgramMailbox program_mailbox_ CALIPER_GUARDED_BY(mu_);
     NetResourceInbox resource_inbox_ CALIPER_GUARDED_BY(mu_);
     NetResourceInbox::Parts resource_parts_;   // network thread only
     ScenePieceInbox scene_inbox_;           // scene programs' versions until their update (network thread)
