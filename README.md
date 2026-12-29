@@ -61,14 +61,14 @@ The hub relays the snapshot over WebSocket with the Caliper Net protocol. Calipe
 
 ## Platforms
 
-Caliper App runs on Apple Silicon Macs, and Caliper Web runs in a browser. Linux `aarch64` supports headless CUDA streaming through `caliper._netio` and `libcaliper_cpp.so`, verified on NVIDIA GB10. On integrated Linux GPUs, context-free `libcuda.so.1` probes enforce shared-pool memory budgets after cgroup limits. Linux has no desktop views.
+Caliper App runs on Apple Silicon Macs, and Caliper Web runs in a browser. Linux `aarch64` supports headless CUDA streaming through `caliper._netio` and `libcaliper_cpp.so`, verified on NVIDIA GB10. On integrated Linux GPUs, context-free `libcuda.so.1` probes enforce shared-pool memory budgets after cgroup limits. A native Linux build of Caliper App uses [Vulkan](docs/reference/cli.md#app-startup) for desktop views.
 
 | Platform | Graphics and Compute | Status |
 |---|---|---|
 | Apple Silicon Mac, macOS 14 Sonoma or later | Metal | Supported |
 | Web browser (Caliper Web) | WebGPU and Canvas 2D | Supported |
 | Windows with an NVIDIA GPU | Vulkan and CUDA | Source build only |
-| Linux on arm64 | CUDA (headless Python and C++ streams) | Supported (headless) |
+| Linux on arm64 | Vulkan and CUDA | Desktop app from source and headless Python and C++ streams |
 
 ## Installation
 
