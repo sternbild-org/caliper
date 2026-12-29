@@ -11,6 +11,7 @@ nav:
   - Guides:
       - Tensor Views: tensor-views.md
       - Model Watching: model-watching.md
+      - Trainer Callbacks: trainer-callbacks.md
       - Caliper Viewer Attachment: script-attachment.md
       - Network Streams: stream-links.md
       - Script Control: script-control.md

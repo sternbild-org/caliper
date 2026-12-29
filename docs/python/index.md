@@ -35,6 +35,7 @@ Each guide shows one focused task with short code snippets:
 
 - [Tensor Views](tensor-views.md): Publish heatmaps, series, 3-D point clouds, and histograms from a training step.
 - [Model Watching](model-watching.md): Attach `caliper.watch()` to a PyTorch model and optimizer.
+- [Trainer Callbacks](trainer-callbacks.md) describes the callbacks for Lightning and Hugging Face Trainer.
 - [Caliper Viewer Attachment](script-attachment.md): Connect Caliper App, Caliper Viewer (`caliper-viewer`), an in-process window, or notebook widgets.
 - [Network Streams](stream-links.md): Stream from one script with `caliper.serve()` or route multiple runs through `caliper serve`.
 - [Script Control](script-control.md): Add checkpoints, live parameters, actions, pauses, and linked selections.
