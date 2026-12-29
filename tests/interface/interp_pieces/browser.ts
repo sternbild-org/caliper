@@ -1,8 +1,8 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import type { Expect } from '@playwright/test';
+import type { Expect, Page } from '@playwright/test';
 import { appSideMissing, decodePng, recordParityMetrics, REPO, WEB, serve } from '../../support/browser/util.js';
-import { mockApp, openBlueprint, PAGE_CANVAS, pageState, VIEWS_FILES, waitForBlueprintDraw, type MockApp } from '../../../web/test/blueprint-mock.js';
+import { mockApp, openBlueprint, PAGE_CANVAS, VIEWS_FILES, waitForBlueprintDraw, type MockApp, type PageState } from '../../../web/test/blueprint-mock.js';
 import { ColorStats, pixelDeltaE, sameColor, DELTA_E_JND } from '../../../web/test/color.js';
 
 // The rules of web/test/draw_parity.spec.ts, without a bloom: an interior pixel has the same color in
@@ -49,9 +49,16 @@ function compare(size: number, app: Uint8Array, aIds: Uint32Array, web: Uint8Arr
     idMismatch, color };
 }
 
+type Draw = PageState['page'];
+
+async function drawUntil(page: Page, ready: (draw: Draw) => boolean): Promise<Draw> {
+  for (;;) {
+    const draw = await waitForBlueprintDraw(page, {});
+    if (ready(draw.page)) return draw.page;
+  }
+}
+
 export function registerInterpPieceTests(test: typeof import('@playwright/test').test, expect: Expect) {
-  // Playwright uses zero for a wait that ends on publication.
-  expect = expect.configure({ timeout: 0 });
   for (const variant of ['', 'density', 'density_narrow', 'narrow_cells', 'connected_cells', 'exposure', 'sparse_graph']) test(
     `interpretation pieces preserve native colors and picks in the browser${variant ? ` (${variant})` : ''}`, { tag: '@long' }, async ({ page }, info) => {
     test.skip(info.project.name === 'canvas2d', 'Piece draws require WebGPU.');
@@ -216,8 +223,8 @@ export function registerInterpPieceTests(test: typeof import('@playwright/test')
       await page.setViewportSize({ width: 1600, height: 800 });
       await page.mouse.move(1, 1);
       await openBlueprint(page, 'layout-test');
-      const layout = async () => {
-        const panel = (await pageState(page))?.page?.panels?.[id];
+      const layout = (draw: Draw) => {
+        const panel = draw.panels?.[id];
         const rect = panel?.sceneRect;
         const labels: SceneLabel[] = panel?.labels ?? [];
         return {
@@ -226,9 +233,8 @@ export function registerInterpPieceTests(test: typeof import('@playwright/test')
             [l.text, l.x0 - rect.x, l.y0 - rect.y, l.x1 - rect.x, l.y1 - rect.y]) : [],
         };
       };
-      await expect.poll(async () => (await layout()).labels.length).toBe(count);
-      const check = async () => {
-        const state = await layout();
+      const check = (draw: Draw) => {
+        const state = layout(draw);
         expect(state.cameraMode).toBe('panzoom');
         expect(state.labels).toHaveLength(count);
         const ys = new Set(state.labels.map((l) => l[2]));
@@ -253,15 +259,19 @@ export function registerInterpPieceTests(test: typeof import('@playwright/test')
         }
         return state;
       };
-      const before = await check();
+      const initial = await drawUntil(page, (draw) => layout(draw).labels.length === count);
+      expect(layout(initial).labels.length).toBe(count);
+      const before = check(initial);
       await page.screenshot({ path: info.outputPath(`${id}-panel.png`) });
       await page.setViewportSize({ width: 1000, height: 640 });
-      await expect.poll(async () => {
-        const s = await layout();
+      const resized = (draw: Draw) => {
+        const s = layout(draw);
         return s.width > 0 && s.width < before.width && s.labels.length === count &&
           s.labels.every((l) => l[3] <= s.width && l[4] <= s.height);
-      }).toBe(true);
-      await check();
+      };
+      const smaller = await drawUntil(page, resized);
+      expect(resized(smaller)).toBe(true);
+      check(smaller);
       await page.screenshot({ path: info.outputPath(`${id}-resized.png`) });
     });
   }
@@ -281,9 +291,9 @@ export function registerInterpPieceTests(test: typeof import('@playwright/test')
     await page.setViewportSize({ width: 800, height: 640 });
     await page.mouse.move(1, 1);
     await openBlueprint(page, 'hover-test');
-    const facts = async () => (await pageState(page))?.page;
-    const labels = async () => ((await facts())?.panels?.[panel]?.labels ?? []).map((l: SceneLabel) => l.text);
-    await expect.poll(labels).toContain('label 36');
+    const labels = (draw: Draw): string[] => (draw.panels?.[panel]?.labels ?? []).map((l: SceneLabel) => l.text);
+    const initial = await drawUntil(page, (draw) => labels(draw).includes('label 36'));
+    expect(labels(initial)).toContain('label 36');
 
     // The fixture supplies every feature disc, less the selected one with a different color.
     const nodes = program.resources.find((r: { resource: string }) => r.resource === 'nodes');
@@ -294,8 +304,7 @@ export function registerInterpPieceTests(test: typeof import('@playwright/test')
     for (let i = 0; i < nodes.count; ++i)
       if (nodeBytes.readUInt32LE(i * nodes.stride + 20) === 1 && i !== selected) ++discs;
     const canvas = page.locator(PAGE_CANVAS);
-    const draw = await waitForBlueprintDraw(page, {});
-    const scene = draw.page.panels[panel].sceneRect;
+    const scene = initial.panels[panel].sceneRect;
     const bounds = (await canvas.boundingBox())!;
     const clip = { x: bounds.x + Math.round(scene.x), y: bounds.y + Math.round(scene.y),
       width: Math.floor(scene.w), height: Math.floor(scene.h) };
@@ -303,31 +312,37 @@ export function registerInterpPieceTests(test: typeof import('@playwright/test')
     expect(centers).toHaveLength(discs);
     console.log(`[${info.project.name}] hover discs: ${centers.length} components of the mask, ${discs} feature discs in the fixture`);
 
-    const hoverLabels = async () => (await labels()).filter((s: string) => /^label (3[2-9]|4[0-7])$/.test(s) && s !== 'label 36');
+    const nodeLabels = (draw: Draw) => labels(draw).filter((s) => /^label (3[2-9]|4[0-7])$/.test(s));
+    const hoverLabels = (draw: Draw) => nodeLabels(draw).filter((s) => s !== 'label 36');
     const point = (i: number) => ({ x: clip.x + centers[i].x, y: clip.y + centers[i].y });
     const a = point(0), b = point(1);
     await page.mouse.move(a.x, a.y);
-    await expect.poll(hoverLabels).toHaveLength(1);
-    const first = (await hoverLabels())[0];
+    const overA = await drawUntil(page, (draw) => hoverLabels(draw).length === 1);
+    expect(hoverLabels(overA)).toHaveLength(1);
+    const first = hoverLabels(overA)[0];
     await page.mouse.move(b.x, b.y);
-    await expect.poll(hoverLabels).toHaveLength(1);
-    await expect.poll(async () => (await hoverLabels())[0]).not.toBe(first);
-    const second = (await hoverLabels())[0];
-    expect((await facts()).picks).toEqual({});
-    expect((await facts()).states.selected_node).toBe(selected);
+    const overB = await drawUntil(page, (draw) => hoverLabels(draw).length === 1 && hoverLabels(draw)[0] !== first);
+    expect(hoverLabels(overB)).toHaveLength(1);
+    const second = hoverLabels(overB)[0];
+    expect(second).not.toBe(first);
+    expect(overB.picks).toEqual({});
+    expect(overB.states.selected_node).toBe(selected);
     await page.screenshot({ path: info.outputPath('hover-node.png') });
     await page.mouse.move(1, 1);
-    await expect.poll(hoverLabels).toHaveLength(0);
-    expect(await labels()).toContain('label 36');
+    const outside = await drawUntil(page, (draw) => hoverLabels(draw).length === 0);
+    expect(hoverLabels(outside)).toHaveLength(0);
+    expect(labels(outside)).toContain('label 36');
     await page.screenshot({ path: info.outputPath('hover-exit.png') });
     await page.mouse.click(b.x, b.y);
-    await expect.poll(async () => Object.keys((await facts()).picks)).toEqual([panel]);
-    const picked = (await facts()).picks[panel];
+    const clicked = await drawUntil(page, (draw) => !!draw.picks[panel]);
+    expect(Object.keys(clicked.picks)).toEqual([panel]);
+    const picked = clicked.picks[panel];
     expect(second).toBe(`label ${32 + picked.item}`);
     expect(Object.fromEntries(picked.program_fields).index).toBe(picked.item);
-    expect((await facts()).states.selected_node).toBe(picked.item);
+    expect(clicked.states.selected_node).toBe(picked.item);
     await page.mouse.move(1, 1);
-    await expect.poll(async () => (await labels()).filter((s: string) => /^label (3[2-9]|4[0-7])$/.test(s))).toEqual([second]);
+    const chosen = await drawUntil(page, (draw) => nodeLabels(draw).length === 1 && nodeLabels(draw)[0] === second);
+    expect(nodeLabels(chosen)).toEqual([second]);
     expect(app.requests.filter((r) => !r.name.startsWith('GET ') && !['instrument.list', 'page.snapshot'].includes(r.name))).toEqual([]);
   });
 }
