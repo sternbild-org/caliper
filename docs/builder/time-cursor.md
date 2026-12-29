@@ -32,7 +32,9 @@ transform = [
 ]
 ```
 
-The app keeps the value after the longest run of steps from the start that read no reference. A source without references thus keeps its final value. It keeps one value for each step, and a later value of a step replaces an earlier one. The step comes from the stamp of the snapshot. The network transport retains stamped snapshots and published resources before the next display frame.
+The app keeps the value after the longest run of steps from the start that read no reference. A source without references thus keeps its final value. It keeps one value for each step, and a later value of a step replaces an earlier one. The step comes from the stamp of the snapshot.
+
+The network transport retains stamped snapshots and published resources before the next display frame.
 Point history keeps older values when a source changes shape. A window uses only the newest contiguous run with one shape.
 Thus arrivals between frames remain available within the history limits.
 
@@ -70,7 +72,7 @@ Inactive runs share the same total budget and resource limit with the active run
 When that data exceeds either limit, Caliper evicts the oldest inactive run.
 Caliper retains at most 16 inactive runs.
 
-When the requested steps need more than the budget, the app shortens the largest rings first. `cursor.get` gives the depth that each source keeps. A source that keeps fewer steps than requested has a `note` that names the source and the limits and suggests a reduce step before the kept value. `history` on a source whose root is not a live tensor is `blueprint.history_not_allowed`, and a value outside the range is `blueprint.out_of_range`.
+When the requested steps need more than the budget, the app shortens the largest rings first. `cursor.get` gives the depth that each source keeps. A source that keeps fewer steps than requested has a `note`. It names the source and the limits and suggests a reduce step before the kept value. `history` on a source whose root is not a live tensor is `blueprint.history_not_allowed`, and a value outside the range is `blueprint.out_of_range`.
 
 Over `caliper.serve()`, each value of a live series carries the step at which the script logged it. A source over a live series that states `history` keeps each value at its own step. For an unstamped series, that source keeps the newest value at the arrival step. A window over that source then gives the values with their steps. A series without `history` keeps nothing in step history, and the series panel draws its ring as before.
 
@@ -80,7 +82,9 @@ A chart over a stamped series shows the recorded scalar values from step 0 (the 
 
 A step identifies a sample within a run. A late sample can fill a gap or replace a value at the same step. It does not remove later steps from this source or any other source. Caliper trims the history of each source to its depth after each group of samples.
 
-The sender identifies the run. The history changes when the owner selects another run or replaces the attachment. A script that starts a new run must give it a new identity. A smaller step on the same attachment cannot state the end of a run. Behind a stream link, the session names the run. Thus two sessions of one hub have two histories, and so have two scripts that serve the same address one after the other. A connection that comes back to its session continues the history of that session.
+The sender identifies the run. The history changes when the owner selects another run or replaces the attachment. A script that starts a new run must give it a new identity. A smaller step on the same attachment cannot state the end of a run.
+
+Behind a stream link, the session names the run. Thus two sessions of one hub have two histories, and so have two scripts that serve the same address one after the other. A connection that comes back to its session continues the history of that session.
 
 The catalog entry of the series (`catalog.describe`) gives the reason when step history lacks values.
 
@@ -106,7 +110,9 @@ The step `window` stacks the kept steps of another source. It is the first step 
 | `x` | `extension` | No | Extensions |
 <!-- END checked schemas fields transform_window -->
 
-`steps` excludes `start` and `stop`, and a window with both is `blueprint.bad_transform`. When `start`, `stop` and `steps` are absent, the window holds every kept step. A window never holds a step after the cursor. While the cursor follows the run, a window ends at the newest step that its source shows. Before the source has its first data, the window waits with it. A window over a tensor source gives a tensor with shape (W, ...) in step order. A window binds as the columns `step` and `value`, such as `x = "loss_window.step"`.
+`steps` excludes `start` and `stop`, and a window with both is `blueprint.bad_transform`. When `start`, `stop` and `steps` are absent, the window holds every kept step. A window never holds a step after the cursor. While the cursor follows the run, a window ends at the newest step that its source shows. Before the source has its first data, the window waits with it.
+
+A window over a tensor source gives a tensor with shape (W, ...) in step order. A window binds as the columns `step` and `value`, such as `x = "loss_window.step"`.
 
 ## Cursor
 
@@ -136,7 +142,9 @@ The command description of `latest` refers to a kept step. The two descriptions 
 
 The command `cursor.set` accepts a speed from 0.1 to 1,000 steps per second.
 
-The cursor starts live, and it moves to each new step. During playback it moves through the available range. When windows show different instruments, the play starts at the earliest step that one of them shows. An instrument whose steps start later shows its first one until the play comes to it. It becomes live at the newest step. A held cursor stays at its step. Step back and step forward move between available steps. A request outside the range goes to the nearest available step. The result gives the applied step.
+The cursor starts live, and it moves to each new step. During playback it moves through the available range. When windows show different instruments, the play starts at the earliest step that one of them shows. An instrument whose steps start later shows its first one until the play comes to it. It becomes live at the newest step.
+
+A held cursor stays at its step. Step back and step forward move between available steps. A request outside the range goes to the nearest available step. The result gives the applied step.
 
 All instruments share one cursor, and each instrument reads it within the steps that it keeps. If an instrument does not keep the held step, it shows its first available step. If a required source has no sample, the instrument shows the newest step. Neither case moves the cursor for the other instruments. Thus the held step returns when the first instrument opens again. Step back and step forward start at the step that the window shows.
 
@@ -166,7 +174,9 @@ The browser session shows the same cursor as Caliper App. The session applies cu
 
 ## Transport Control
 
-The control kind `transport` binds `cursor`. It shows, from left to right, a step back, Play or Hold, a step forward, Live, a speed menu and the step as text. The speed menu shows only when the cursor is placed, in a hold or in a replay. While the view follows the live run, the control reserves its place and draws no menu. The text reads "No kept steps yet", "Live <step>", "Playing <step> / <latest>" during playback, or "Held <step> / <latest>" in a hold. The option `speed` sets the speed at open, with a default of 10. With `keys = true`, the default, Space plays or holds, the arrow keys step, Home goes to the first kept step and End goes live.
+The control kind `transport` binds `cursor`. It shows, from left to right, a step back, Play or Hold, a step forward, Live, a speed menu and the step as text. The speed menu shows only when the cursor is placed, in a hold or in a replay. While the view follows the live run, the control reserves its place and draws no menu. The text reads "No kept steps yet", "Live <step>", "Playing <step> / <latest>" during playback, or "Held <step> / <latest>" in a hold.
+
+The option `speed` sets the speed at open, with a default of 10. With `keys = true`, the default, Space plays or holds, the arrow keys step, Home goes to the first kept step and End goes live.
 
 ## Run Pause and Cursor
 
@@ -174,4 +184,6 @@ The pause of the run and the cursor are two things. A pause stops the script at 
 
 ## Cursor Events
 
-A step or a change between live, play and hold adds a `cursor` event. A speed change alone sends no event. [Events](../agents/run-control-and-events.md#events) lists its keys. A move by a command, a step or a key adds the change `moved`. When a held cursor leaves the kept steps of every source, it moves to the first kept step and adds the change `clamped`. A move by play or by a new live step adds no event, because such moves would push the decisions out of the event history. [Scene and State Tools](../agents/scene-and-state-tools.md#cursor-commands) lists the commands.
+A step or a change between live, play and hold adds a `cursor` event. A speed change alone sends no event. [Events](../agents/run-control-and-events.md#events) lists its keys.
+
+A move by a command, a step or a key adds the change `moved`. When a held cursor leaves the kept steps of every source, it moves to the first kept step and adds the change `clamped`. A move by play or by a new live step adds no event, because such moves would push the decisions out of the event history. [Scene and State Tools](../agents/scene-and-state-tools.md#cursor-commands) lists the commands.
