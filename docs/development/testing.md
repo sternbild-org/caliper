@@ -841,7 +841,7 @@ cmake --build build/schema-suite
 ctest --test-dir build/schema-suite --output-on-failure
 ```
 
-CTest reads one file from `tests/draft2020-12/` for each validation keyword of the command layer. The registry expands local references first. Annotations do not affect the verdict. A missing file, an empty group, a refused schema or a different verdict fails the test. A group can use keywords outside the command subset. The report identifies these groups for review.
+CTest reads one file from the `draft2020-12` folder of the supplied suite for each validation keyword of the command layer. The registry expands local references first. Annotations do not affect the verdict. A missing file, an empty group, a refused schema or a different verdict fails the test. A group can use keywords outside the command subset. The report identifies these groups for review.
 
 ## Builder Suites
 
