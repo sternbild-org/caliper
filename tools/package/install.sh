@@ -1177,7 +1177,6 @@ resolve_mac_layout() {
 # name and the package paths are relative to the current directory.
 is_linux_package() {
   case "$SCRIPT_ORIGIN" in
-    install_linux_package.sh|*/install_linux_package.sh) return 0 ;;
     */*) _dir=${SCRIPT_ORIGIN%/*} ;;
     *) _dir=. ;;
   esac
