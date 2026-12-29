@@ -9,16 +9,15 @@
 // the Caliper app's side (live_attach.h): the session list, and a hosted core
 // inside a host that owns its renderer and ImGui contexts, as main.cpp does.
 //
-// Compiled as ObjC++ with ARC (tests/CMakeLists.txt). GPU cases skip when the
-// offscreen attach fails (headless CI): counted and reported as Skipped, a
-// failure under CALIPER_REQUIRE_GPU=1 (../support/gpu_skip.h), like the embed suite.
+// The GPU cases follow the skip rule of support/gpu_skip.h. With CALIPER_REQUIRE_GPU=1, a missing device fails.
 #define DOCTEST_CONFIG_IMPLEMENT
 #include <doctest/doctest.h>
 #include "../support/gpu_skip.h"
 #include "../support/live_viewer.h"
 #include "../support/other_process.h"
 
-#import <Metal/Metal.h>
+#include "session_device.h"
+#include "runtime/embed/embed_core.h"
 
 #include <caliper/embed.h>
 #include <caliper/live.h>
@@ -324,18 +323,10 @@ TEST_CASE("live/shm: a GPU write through the client's buffer lands in the mapped
     CaliperLiveSegmentInfo info = seg_info(seg);
     auto* base = (uint8_t*)info.host_ptr;
 
-    id<MTLBuffer> buf = (__bridge id<MTLBuffer>)info.mtl_buffer;
-    if (buf == nil || caliper_test::force_no_gpu()) {
-        CALIPER_NOTE_NO_GPU("no Metal device");
+    if (caliper_test::force_no_gpu() || !live_test::can_write(info)) {
+        CALIPER_NOTE_NO_GPU("no device for the shared slot");
     } else {
-        CHECK((uint8_t*)buf.contents == base);
-        id<MTLCommandQueue> q = [buf.device newCommandQueue];
-        id<MTLCommandBuffer> cb = [q commandBuffer];
-        id<MTLBlitCommandEncoder> bl = [cb blitCommandEncoder];
-        [bl fillBuffer:buf range:NSMakeRange((NSUInteger)info.slot_offset[2], 4096) value:0x5A];
-        [bl endEncoding];
-        [cb commit];
-        [cb waitUntilCompleted];
+        live_test::fill_slot(info, info.slot_offset[2], 4096, 0x5A);
         bool all = true;
         for (int i = 0; i < 4096; ++i) all = all && base[info.slot_offset[2] + i] == 0x5A;
         CHECK(all);
@@ -383,7 +374,7 @@ TEST_CASE("live/viewer: offscreen core attaches, heatmap byte-exact, second publ
     CaliperViewInfo vi = view_info(core, "ramp");
     CHECK(std::string(vi.path) == "compute-imported");
     CHECK(vi.imported == 1);
-    CHECK(vi.device == CALIPER_DEV_METAL);
+    CHECK(vi.device == live_test::segment_device);
     CHECK(vi.width == W);
     CHECK(vi.height == H);
     CHECK(vi.updates == 1);
@@ -945,9 +936,8 @@ TEST_CASE("live/points: (N,3) + labels through a segment; two claims until the s
     // view layer's read_done) the client must avoid both.
     {
         caliper_core_live_detach(core);   // one reader at a time
-        id<MTLDevice> dev = MTLCreateSystemDefaultDevice();
         std::string err;
-        auto src = caliper_test::attach(g_root.dir, s, (__bridge void*)dev, &err);
+        auto src = caliper_test::attach(g_root.dir, s, core->renderer->native_device(), &err);
         REQUIRE_MESSAGE(src, err);
         const auto* points = src.view("pts");
         REQUIRE(points);
@@ -1161,7 +1151,7 @@ TEST_CASE("live/series+histogram: one never-claimed slot copied at apply; histog
 // live/app: the attach of the Caliper app (src/runtime/live/live_attach.h)
 // without a window. The session list over real session files; then the app's
 // own arrangement: a host that owns the renderer, the ImGui contexts and the
-// services (here an offscreen Metal canvas instead of the GLFW window) and
+// services (here an offscreen canvas instead of the GLFW window) and
 // attaches through a hosted core, drawing the views inside its own frames.
 // ===========================================================================
 namespace {
@@ -1177,7 +1167,7 @@ struct AppHost {
 
     AppHost(int W, int H) : w(W), h(H) {
         caliper_host::core_create_ui_context();
-        renderer = caliper_host::make_metal_renderer();
+        renderer = caliper_host::core_select_renderer(nullptr);
         ok = !caliper_test::force_no_gpu() && renderer &&
              renderer->canvas_init(nullptr, caliper_host::HostRenderer::CANVAS_OFFSCREEN, W, H);
         caliper_host::services_set_renderer(renderer.get());
@@ -1407,7 +1397,7 @@ TEST_CASE("live/app: attach through a hosted core, views live, session ended kee
           "frames, detach") {
     const int W = 64, H = 48;
     AppHost host(160, 120);
-    if (!host.ok) CALIPER_SKIP_NO_GPU("no Metal device for the offscreen canvas");
+    if (!host.ok) CALIPER_SKIP_NO_GPU("no device for the offscreen canvas");
 
     const std::string s = test_session("h");
     CaliperLiveClientDesc d{};
@@ -1532,7 +1522,7 @@ TEST_CASE("live/app: attach through a hosted core, views live, session ended kee
 
 TEST_CASE("live/app: detach clears the heartbeat at once; the script keeps running") {
     AppHost host(96, 96);
-    if (!host.ok) CALIPER_SKIP_NO_GPU("no Metal device for the offscreen canvas");
+    if (!host.ok) CALIPER_SKIP_NO_GPU("no device for the offscreen canvas");
     const std::string s = test_session("j");
     CaliperLiveClient* c = open_client(s);
     REQUIRE(c != nullptr);
@@ -1559,7 +1549,7 @@ TEST_CASE("live/app: detach clears the heartbeat at once; the script keeps runni
 
 TEST_CASE("live/app: a refusal by the script ends the attach with its reason") {
     AppHost host(96, 96);
-    if (!host.ok) CALIPER_SKIP_NO_GPU("no Metal device for the offscreen canvas");
+    if (!host.ok) CALIPER_SKIP_NO_GPU("no device for the offscreen canvas");
     const std::string s = test_session("q");
     CaliperLiveClient* c = open_client(s);
     REQUIRE(c != nullptr);
@@ -1610,7 +1600,7 @@ int show_one(const char* root, const char* token) {
 
 TEST_CASE("live/app: a killed script is lost, and its last frame stays") {
     AppHost host(160, 120);
-    if (!host.ok) CALIPER_SKIP_NO_GPU("no Metal device for the offscreen canvas");
+    if (!host.ok) CALIPER_SKIP_NO_GPU("no device for the offscreen canvas");
     const std::string s = test_session("k");
     caliper_test::OtherProcess script("--show-one", g_root.dir, s);
     script.expect_reply();
