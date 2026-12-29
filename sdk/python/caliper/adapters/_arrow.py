@@ -14,7 +14,7 @@ from threading import BoundedSemaphore
 import numpy as np
 import pyarrow as pa
 
-_VERSION = b"1"
+_VERSION = b"1-draft"
 _FIELDS = pa.schema(
     [
         ("step", pa.int64()),

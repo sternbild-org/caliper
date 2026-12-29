@@ -26,7 +26,7 @@ def test_checkpoint_owns_the_input_options_and_outputs(tmp_path, monkeypatch):
     with pa.ipc.open_file(path) as reader:
         assert reader.num_record_batches == 1
         assert reader.schema.metadata == {
-            b"caliper:recording:version": b"1",
+            b"caliper:recording:version": b"1-draft",
             b"run": b"first",
             b"seed": b"1",
         }

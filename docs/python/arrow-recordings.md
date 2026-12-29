@@ -5,11 +5,14 @@ figure: none
 
 # Arrow Recordings
 
-The optional adapter writes named host tensors to an [Arrow IPC file](format.md). Install `pyarrow` in the environment of the script.
-The base package does not import it. The adapter uses private interfaces for the prototype.
-A session supplies tensors from host memory and completed evaluations at a checkpoint, before the step number changes.
+The optional Python adapter serves a script that hosts its own session. It writes named host tensors to an [Arrow IPC file](format.md).
+Version 1 is a draft. Install `pyarrow` in the environment of the script. The base package does not import it.
+The adapter uses private interfaces. Caliper App and container sessions need a separate native writer.
 
 ## Step Capture
+
+Capture is off by default. Before the run, show the inputs and ask the person who starts the script to select capture.
+The session supplies host tensors and completed evaluations at a checkpoint before the step number changes.
 
 The caller copies the bytes of each tensor in C order and encodes the evaluation options as JSON.
 It can reuse the tensors after the call. A worker builds the record batch, compresses it with Zstandard and writes it to a new file.
@@ -17,7 +20,7 @@ The caller never waits for a disk write in the loop. A device transfer to host m
 
 Choose `capacity` from the available memory and the largest step. It counts accepted steps that still need a write, including the active write.
 Allow extra memory for the Arrow buffers. If no slot is free, `BufferError` identifies the step that the recorder refused.
-The caller can stop capture and report the error while the run continues.
+Stop capture at the first refusal and report the reason. The run can continue.
 Exit the context after the loop to drain accepted steps. A worker error reaches the next submission or the context exit.
 
 ## File Access

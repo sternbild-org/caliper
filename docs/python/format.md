@@ -5,27 +5,35 @@ figure: none
 
 # Arrow Recording Format
 
-Version 1 uses an Arrow IPC file with Zstandard compression. The schema metadata holds three UTF-8 strings.
-`caliper:recording:version` is `1`, `run` identifies the run, and `seed` is a decimal integer or an empty string for an unknown seed.
-A reader rejects an absent or unknown version before it returns data.
+**Version 1 is a draft.** It stays provisional until the Python and native writers can each read the file of the other.
+A script that hosts its own session uses the Python writer. Caliper App and a container need the native writer.
 
-Each record batch holds one step. Step numbers increase and can have gaps. Each tensor has one row with five fields.
+## Common Rules for Both Writers
 
-<!-- by hand: The fields define the file format. -->
+1. Write an Arrow IPC file with Zstandard compression. Use the same UTF-8 schema metadata at the start and in the footer.
+   Set `caliper:recording:version` to `1-draft`, `run` to the run ID and `seed` to a decimal integer or an empty string for an unknown seed.
+   Readers reject a missing or unknown version before they return data. This includes the unmarked value `1`.
+2. Write one batch per step in strictly increasing order. Gaps are valid. Repeat the step number on each row.
+   Use the nullable fields below in this order. A step without tensors has one row with only `step` present.
+3. Flush each complete batch. Close with the Arrow footer. After a process stops without a footer, read the stream from byte 8.
+   Return only complete batches. Report the last step, the offset after its batch, the file size and the absence of a valid footer.
+   Resume at that offset if more bytes arrive. Never substitute another step.
+
+<!-- by hand: The field descriptions specify the representation of each tensor. -->
 | Field | Arrow Type | Value |
 |---|---|---|
 | `step` | int64 | Step number |
-| `name` | utf8 | Unique name within the step |
-| `shape` | list<int64> | Axis lengths in order, or an empty list for a scalar |
-| `dtype` | utf8 | NumPy `dtype.str` for a Boolean, integer, floating-point or complex value, including byte order |
-| `data` | large_binary | C-order bytes, including zero bytes for an empty tensor |
+| `name` | utf8 | Nonempty, unique name within the step |
+| `shape` | list<int64> | Axis lengths in order, or `[]` for a scalar |
+| `dtype` | utf8 | NumPy `dtype.str` with byte order, type and size |
+| `data` | large_binary | C-order bytes, zero bytes for an empty tensor |
 
-A step without tensors has one row with only `step` present. The other four fields are null.
+Use Boolean, integer, floating-point or complex values. Preserve the byte order in `dtype`.
+For example, `>i2` identifies a big-endian signed integer of two bytes.
 
-Each evaluation has a prefix `eval.N.` with a zero-based index within the step. The `x` row holds the input before expansion.
-The `request` row holds UTF-8 JSON as a vector of uint8 values. It contains the request options in `params`, the `result` metadata,
-the `single` flag and the ordered output names in `roles`. Each role has one tensor row with the same prefix.
+## Evaluation Rows
 
-The footer indexes complete batches. Before close, a reader starts at byte 8, after the Arrow signature and padding.
-It reads the schema and complete batches as a stream. It reports the end of the last complete message and the file size.
-A valid footer marks the end of the file.
+After the named tensors, write each evaluation under `eval.N.`. Start at zero in each step.
+The `request` row holds UTF-8 JSON as a uint8 vector. It contains the options in `params`, the `result` metadata,
+the Boolean `single` and the ordered output names in `roles`.
+Write the input before expansion as `x`, then one tensor per role in that order. Use the same prefix for all these rows.
