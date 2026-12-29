@@ -29,12 +29,13 @@ TEST_CASE("the stand-in host reviews the origins --review names and prints each 
         REQUIRE(line["review"].is_object());
         CHECK(line["review"]["diff"].get<std::string>().find("+id = \"" + args["id"].get<std::string>() + "\"") !=
               std::string::npos);
-        const auto line_cursor = post("events.wait", {{"snapshot", true}, {"kinds", {"approval"}}}, "mcp")
-                                     .at("result").at("cursor");
+        const auto snapshot = post("events.wait", {{"snapshot", true}, {"kinds", {"approval"}}}, "mcp")
+                                     .at("result");
         const std::string answer = decision + " " + line["approval"].get<std::string>() + "\n";
         CHECK(host->write_stdin_all(answer.data(), answer.size(), -1) == acp::IoStatus::ok);
         CHECK(reply["error"]["approval"] == line["approval"]);
-        const json page = post("events.wait", {{"cursor", line_cursor}, {"kinds", {"approval"}}, {"follow", true}}, "mcp");
+        const json page = post("events.wait", {{"cursor", snapshot.at("cursor")}, {"session", snapshot.at("session")},
+                                              {"kinds", {"approval"}}, {"follow", true}}, "mcp");
         const auto& events = page.at("result").at("events");
         REQUIRE(events.size() == 1);
         CHECK(events.front()["approval"] == line["approval"]);

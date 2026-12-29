@@ -1,6 +1,6 @@
 #include "protocol/net/platform/discovery.h"
 
-#include <fstream>
+#include "protocol/base/write_file.h"
 
 namespace caliper_net {
 
@@ -11,9 +11,7 @@ bool check_token_access(const std::string&, std::string*) {
 
 bool write_private_file(const std::string& path, const std::string& text) {
     // The parent directory supplies the access control list.
-    std::ofstream file(path, std::ios::binary | std::ios::trunc);
-    file << text;
-    return static_cast<bool>(file);
+    return caliper::write_complete_file(path, text);
 }
 
 }

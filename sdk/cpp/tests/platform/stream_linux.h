@@ -1,3 +1,4 @@
+// Records CUDA writes and host reads for the Caliper C++ stream tests.
 #pragma once
 #include "torch_support.h"
 #include "test_viewer_helper.h"

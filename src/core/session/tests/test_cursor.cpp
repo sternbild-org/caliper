@@ -1,6 +1,7 @@
 // The session tests of the cursor commands and the cursor events
 // (design/instrument-interface.md, Cursor Commands and Cursor Events).
 #include <doctest/doctest.h>
+#include <limits>
 
 #include <core/session/history.h>
 #include <core/session/interactive_commands.h>
@@ -135,4 +136,39 @@ TEST_CASE("the cursor commands pass the table's schemas through the session") {
     // Each command added its event to the session's ring.
     const EventRead read = s->events().read(0, EventFilter{{EventKind::cursor}, {}}, 16);
     CHECK(read.events.size() == 2);
+}
+
+TEST_CASE("cursor playback advances one step per tick past the precision of a double") {
+    // Caliper Net permits signed 64-bit stamps beyond consecutive integers in a double.
+    constexpr auto first = std::int64_t{1} << std::numeric_limits<double>::digits;
+    constexpr auto last = first + 4;
+    Fixture f;
+    for (auto step = first; step <= last; ++step) f.history.append("live:act", step, one(1));
+    REQUIRE(f.run("cursor.set", {{"step", first}, {"playing", true}, {"speed", 1}}).ok);
+    REQUIRE(f.history.cursor().step == first);
+
+    for (auto expected = first + 1; expected <= last; ++expected) {
+        f.history.tick(1.0);
+        const CursorState cursor = f.history.cursor();
+        CHECK(cursor.step == expected);
+        CHECK(cursor.playing == (expected < last));
+        CHECK(cursor.live == (expected == last));
+    }
+}
+
+TEST_CASE("forward cursor steps stop at the last kept step for the largest signed count") {
+    Fixture f;
+    for (int step : {10, 20}) f.history.append("live:act", step, one(1));
+    constexpr auto count = std::numeric_limits<std::int64_t>::max();
+
+    // The cursor.step schema in registry/commands.toml permits at most 1,000 steps in either direction.
+    REQUIRE(f.run("cursor.step", {{"count", 1000}}).ok);
+    CHECK(f.run("cursor.step", {{"count", 1001}}).error.code == "command.invalid_args");
+    CHECK(f.run("cursor.step", {{"count", count}}).error.code == "command.invalid_args");
+    REQUIRE(f.run("cursor.step", {{"count", -1000}}).ok);
+    REQUIRE(f.history.cursor().step == 10);
+
+    // The first call starts at 10, and the second call starts at the last kept step.
+    REQUIRE(f.history.step_cursor(count).step == 20);
+    CHECK(f.history.step_cursor(count).step == 20);
 }

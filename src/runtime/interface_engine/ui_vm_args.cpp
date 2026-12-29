@@ -11,22 +11,20 @@
 
 namespace caliper_ui {
 
-double check_finite_number(lua_State* state, int idx, const char* what, NanSource source) {
+double check_finite_number(lua_State* state, int idx, const char* what) {
     const double v = luaL_checknumber(state, idx);
     if (!std::isfinite(v)) {
-        if (source == NanSource::Record) {
-            if (UiVm::Impl* self = UiVm::Impl::from_state(state))
-                self->record_nan_source(what);
-        }
+        if (UiVm::Impl* self = UiVm::Impl::from_state(state))
+            self->record_nan_source(what);
         luaL_error(state, "%s must be a finite number", what);
     }
     return v;
 }
 
-double opt_finite_number(lua_State* state, int idx, double def, const char* what, NanSource source) {
+double opt_finite_number(lua_State* state, int idx, double def, const char* what) {
     if (lua_isnoneornil(state, idx))
         return def;
-    return check_finite_number(state, idx, what, source);
+    return check_finite_number(state, idx, what);
 }
 
 bool is_finite_float_double(double v) {

@@ -2,6 +2,7 @@
 
 On macOS, on Windows and on Linux with Vulkan, a compatible device path can avoid a copy through the CPU. Six steps make up that native bridge path, and the table compares the platforms. Instrument code stays the same on each platform, and only the layers underneath differ. Linux builds also support headless CUDA streams over Caliper Net and local CUDA slots, as [Linux CUDA Streaming](#linux-cuda-streaming) explains.
 
+<!-- by hand: LibTorch supplies the storage. The adapters in sdk/instrument/include/caliper/adapters and the Metal and Vulkan renderers select the transfer and texture paths. -->
 | Step | macOS · Metal | Windows and Linux · Vulkan + CUDA |
 |---|---|---|
 | `torch::Device` | `torch::kMPS` | `torch::kCUDA` |

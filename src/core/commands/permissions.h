@@ -77,6 +77,9 @@
 namespace caliper_builder {
 
 enum class AgentMode { ask, accept_edits, read_only, allow_all };
+// Each mode, in the order in which the app shows them.
+inline constexpr AgentMode kAgentModes[] = {AgentMode::ask, AgentMode::accept_edits, AgentMode::read_only,
+                                            AgentMode::allow_all};
 
 // "ask", "accept_edits", "read_only", "allow_all".
 const char* agent_mode_name(AgentMode mode);

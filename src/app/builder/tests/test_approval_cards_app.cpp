@@ -99,11 +99,12 @@ TEST_CASE("approval cards: an outside agent's panel.create over MCP waits in the
             REQUIRE(page["events"].size() == 1);
             CHECK(page["events"][0]["approval"] == id);
             CHECK(page["events"][0]["state"] == "requested");
-            return page.at("cursor");
+            return page;
         };
-        const auto answer = [&](int message, const json& cursor, const std::string& id, const std::string& state) {
+        const auto answer = [&](int message, const json& previous, const std::string& id, const std::string& state) {
             const json page = child.call(message, "events_wait",
-                                         {{"cursor", cursor}, {"kinds", {"approval"}}, {"follow", true}})
+                                         {{"cursor", previous.at("cursor")}, {"session", previous.at("session")},
+                                          {"kinds", {"approval"}}, {"follow", true}})
                                   .at("structuredContent");
             REQUIRE(page["events"].size() == 1);
             CHECK(page["events"][0]["approval"] == id);

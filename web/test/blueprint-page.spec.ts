@@ -588,6 +588,27 @@ test.describe('HTML Page States', () => {
     expect(app.requests[1].args).toEqual({ job: 1, snapshot: true });
   });
 
+  test('the list job takes a fresh snapshot after a workspace change', async ({ page }) => {
+    await mockApp(page, { snapshots: {}, requests: [] });
+    const { events } = instrumentList({ next: 'Next' }, 'viewer');
+    const { session, cursor } = events.result;
+    const started = { ...events.result, events: [{ kind: 'job', job: 1, state: 'started', end: '' }] };
+    const queries: Json[] = [];
+    await page.route('**/v0/commands/events.wait', route => {
+      queries.push(route.request().postDataJSON());
+      if (queries.length === 1) return route.fulfill({ json: { ...events, result: started } });
+      if (queries.length === 2) return route.fulfill({ json: {
+        ok: false, error: { code: 'events.other_session', session: 'next-session' },
+      } });
+      return route.fulfill({ json: { ...events, result: { ...events.result, session: 'next-session' } } });
+    });
+    await page.goto(`${ORIGIN}/v0/blueprint?token=${TOKEN}`);
+    await expect(page.locator('#list a')).toHaveText(['Next']);
+    expect(queries).toEqual([
+      { job: 1, snapshot: true }, { job: 1, session, cursor, follow: true }, { job: 1, snapshot: true },
+    ]);
+  });
+
   for (const last of [
     { name: 'a failed', state: 'failed', end: 'error' },
     { name: 'a cancelled', state: 'cancelled', end: 'shutdown' },

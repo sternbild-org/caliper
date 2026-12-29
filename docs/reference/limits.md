@@ -156,7 +156,7 @@ Input safety bounds reject malformed files, oversized frames, and abusive reques
 | `wire_max_bins` | `65536` | None | Maximum bin count in a histogram snapshot or blueprint histogram panel. | 65,536-bin cap shared by sdk/c/include/caliper/live_net.h and blueprint/blueprint.h. |
 | `wire_series_retain_min` | `4096` | None | Minimum retained value count that a producer keeps per live series view. | Caliper Net wire protocol v3 retention floor in sdk/c/include/caliper/live_net.h. |
 | `wire_series_max_values` | `262144` | None | Maximum scalar values carried in one SERIES message. | 262,144 float32 values equal 1 MiB of payload in sdk/c/include/caliper/live_net.h. |
-| `wire_max_event_indices` | `32768` | None | Maximum item indices carried in one viewer EVENT selection list. | Caliper Net wire protocol v3 event bound in sdk/c/include/caliper/live_net.h and live_views_draw.cpp. |
+| `wire_max_event_indices` | `32768` | None | Maximum item indices carried in one viewer EVENT selection list. | Caliper Net wire protocol v3 event bound in sdk/c/include/caliper/live_net.h and live_point_selection.cpp. |
 | `wire_default_rate_hz` | `60` | None | Default subscription frame rate limit in hertz. | Matches standard 60 Hz display refresh in sdk/c/include/caliper/live_net.h. |
 | `wire_limit_rate_hz` | `240` | None | Maximum subscription frame rate in hertz allowed by the Caliper Net wire protocol. | Matches high-refresh 240 Hz displays in sdk/c/include/caliper/live_net.h. |
 | `wire_max_queued_events` | `256` | None | Maximum unread viewer events a producer buffers per connection before oldest-event drop. | Caliper Net wire protocol v3 event queue bound in sdk/c/include/caliper/live_net.h and sdk/python/src/_netio.cpp. |
@@ -308,9 +308,9 @@ Input safety bounds reject malformed files, oversized frames, and abusive reques
 | `blueprint_max_state_choices` | `1024` | None | Maximum allowed choices declared on one blueprint state variable. | Blueprint state bound in src/core/blueprint/state.h. |
 | `blueprint_max_state_list_items` | `256` | None | Maximum items stored in one list-typed blueprint state variable. | Blueprint state bound in src/core/blueprint/state.h. |
 | `blueprint_slider_abs_max` | `1000000000000000` | None | Maximum absolute numeric magnitude allowed for blueprint slider bounds and values. | Prevents ImGui slider range overflow and int64 conversion failure across validate.cpp and blueprint_controls.cpp. |
-| `blueprint_bound_text_max_chars` | `1024` | None | Maximum template and formatted output character count for bound text panels. | Bound text formatter caps in src/core/text/bound_text.cpp. |
-| `blueprint_bound_text_max_fields` | `16` | None | Maximum bound fields referenced inside one bound text format string. | Bound text formatter cap in src/core/text/bound_text.cpp. |
-| `blueprint_bound_text_max_precision` | `20` | None | Maximum decimal precision digits allowed in a bound text format specifier. | Bound text formatter cap in src/core/text/bound_text.cpp. |
+| `blueprint_bound_text_max_chars` | `1024` | None | Maximum template and formatted output character count for bound text panels. | Bound text formatter caps in src/core/text/bound_text.h. |
+| `blueprint_bound_text_max_fields` | `16` | None | Maximum bound fields referenced inside one bound text format string. | Bound text formatter cap in src/core/text/bound_text.h. |
+| `blueprint_bound_text_max_precision` | `20` | None | Maximum decimal precision digits allowed in a bound text format specifier. | Bound text formatter cap in src/core/text/bound_text.h. |
 | `piece_max_fields` | `16` | None | Maximum fields declared inside one piece resource struct layout. | Piece manifest cap shared by blueprint/piece.h and producer_runtime.inc. |
 | `piece_buffer_count_max` | `33554432` | None | Maximum elements declared in one piece buffer resource. | 128 MiB WebGPU storage binding divided by 4-byte elements equals 33,554,432. |
 | `piece_private_resource_bytes` | `67108864` | None | Maximum byte size of one private derive resource or draw-half buffer. | 64 MiB cap shared by blueprint/piece.h and producer_runtime.inc. |

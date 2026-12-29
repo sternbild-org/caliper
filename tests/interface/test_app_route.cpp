@@ -429,11 +429,11 @@ TEST_CASE("app route: the API file's token is an outside agent's, mcp, so its bl
         CHECK(env["ok"] == false);
         REQUIRE(env["error"]["code"] == "command.needs_approval");
         const auto id = env.at("error").at("approval");
-        json cursor = 0;
+        json query{{"kinds", {"approval"}}, {"follow", true}};
         for (;;) {
-            const json page = command(port, file_token, "events.wait",
-                                      {{"kinds", {"approval"}}, {"cursor", cursor}, {"follow", true}}).at("result");
-            cursor = page.at("cursor");
+            const json page = command(port, file_token, "events.wait", query).at("result");
+            query["cursor"] = page.at("cursor");
+            query["session"] = page.at("session");
             const auto& events = page.at("events");
             if (std::any_of(events.begin(), events.end(), [&](const json& event) {
                     return event.at("approval") == id && event.at("state") == "denied";
@@ -534,7 +534,7 @@ struct RunHost {
     Proc p;
     uint16_t port = 0;
     std::string token;   // the outside agent's, whose cards the decisions file approves
-    json cursor = 0;
+    json run_events_query{{"kinds", {"run"}}};
 
     RunHost(const std::string& name, const std::string& exe) : t(name) {
         fs::create_directories(t.path / "ws/scripts");
@@ -565,10 +565,11 @@ struct RunHost {
     json approved(const std::string& name, const json& args) const {
         const json asked = command(port, token, name, args);
         REQUIRE_MESSAGE(asked["error"]["code"] == "command.needs_approval", name << ": " << asked.dump());
-        json next = 0;
+        json query{{"kinds", {"approval"}}, {"follow", true}};
         for (;;) {
-            const json page = ok(port, token, "events.wait", {{"kinds", {"approval"}}, {"cursor", next}, {"follow", true}});
-            next = page.at("cursor");
+            const json page = ok(port, token, "events.wait", query);
+            query["cursor"] = page.at("cursor");
+            query["session"] = page.at("session");
             for (const json& event : page.at("events"))
                 if (event.at("approval") == asked["error"]["approval"] && event.at("state") == "allowed") return run();
         }
@@ -581,7 +582,9 @@ struct RunHost {
             if (r["state"] == state) return r;
             REQUIRE_MESSAGE(r["state"] != "failed", r.dump());
             REQUIRE_MESSAGE(r["state"] != "exited", r.dump());
-            cursor = ok(port, token, "events.wait", {{"cursor", cursor}, {"kinds", {"run"}}})["cursor"];
+            const json page = ok(port, token, "events.wait", run_events_query);
+            run_events_query["cursor"] = page.at("cursor");
+            run_events_query["session"] = page.at("session");
         }
     }
 };

@@ -1,9 +1,8 @@
 #pragma once
-// The catalog: the providers that each origin implements, and Catalog, which
-// merges them (design/catalog.md).
+// Catalog merges the sources that each provider offers.
 //
 // A CatalogProvider lists, describes and samples the sources of one origin
-// (loader outputs, live views, feed channels, metrics, or an in-memory set for
+// (loader outputs, streams, feed channels, metrics, or an in-memory set for
 // tests). Catalog holds up to 32 providers, each with a unique name and a
 // priority, and asks them on every call; it keeps no cache. It checks every
 // entry a provider gives with the strict rules of catalog_entry.h and drops a
@@ -16,6 +15,7 @@
 // Catalog is thread-safe. A provider must be safe to call from any thread.
 // No function here throws.
 #include <core/catalog/catalog_entry.h>
+#include <core/command_keys.gen.h>
 #include <core/error.h>
 
 #include <nlohmann/json.hpp>
@@ -34,11 +34,11 @@ namespace caliper_builder {
 struct CatalogFilter {
     std::optional<CatalogKind> kind;
     std::string prefix;       // matched against the start of the name, case-sensitive
-    std::size_t limit = 100;  // 1 to 1000
+    std::size_t limit = cmd::CatalogListArgs::kLimitDefault;
 };
 
 struct CatalogSampleRequest {
-    std::size_t limit = 20;            // rows of a tabular source, 1 to 1000
+    std::size_t limit = cmd::CatalogSampleArgs::kLimitDefault;  // rows of a tabular source
     std::vector<std::int64_t> start;   // per axis of a tensor; empty means zeros
     std::vector<std::int64_t> count;   // per axis of a tensor; empty means the default box
 };
@@ -46,9 +46,9 @@ struct CatalogSampleRequest {
 // The bounds of samples and lists.
 struct CatalogSampleLimits {
     static constexpr std::size_t max_list = 1000;
-    static constexpr std::size_t default_list = 100;
+    static constexpr std::size_t default_list = cmd::CatalogListArgs::kLimitDefault;
     static constexpr std::size_t max_rows = 1000;
-    static constexpr std::size_t default_rows = 20;
+    static constexpr std::size_t default_rows = cmd::CatalogSampleArgs::kLimitDefault;
     static constexpr std::size_t max_cell_bytes = 1024;
     static constexpr std::size_t max_sample_json = 4u << 20;  // 4 MiB
     static constexpr std::int64_t max_slice_axis = 64;

@@ -22,6 +22,7 @@ title = "Now"
 options = { format = "Step {step:,d}  Token {token:d}  Value {value:.3f}", fields = { step = { state = "cursor", field = "step" }, token = { state = "token" }, value = { selection = "world", entity = "terrain", field = "value" } } }
 ```
 
+<!-- by hand: The parser and formatter in src/core/text/bound_text.cpp interpret the formats and compute the output for the sample value. -->
 | Format | Output for 12345.678 |
 |---|---|
 | `d`, `,d` | `12346`, `12,346` |

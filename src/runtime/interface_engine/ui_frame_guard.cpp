@@ -1,5 +1,6 @@
 // A caught Luau error leaves the budget failure in effect until recovery.
 #include "runtime/interface_engine/ui_frame_guard.h"
+#include "core/command_keys.gen.h"
 
 #include "lualib.h"
 
@@ -8,6 +9,8 @@
 #include <utility>
 
 namespace caliper_ui {
+
+namespace cmd = caliper_builder::cmd;
 
 UiFrameGuard::UiFrameGuard(const UiFrameLimits& limits) : limits(limits) {}
 
@@ -199,22 +202,22 @@ void UiFrameGuard::report(UiFrameResult& out, std::uint64_t readback, std::size_
         const double ratio = limit > 0 ? static_cast<double>(used) / static_cast<double>(limit) : 0.0;
         out.guard_usage[key] = UiGuardEntry{used, limit, ratio};
     };
-    rec("memory_bytes", out.peak_memory_bytes, limits.max_memory_bytes);
-    rec("frame_host_bytes", out.frame_host_bytes, limits.max_frame_host_bytes);
-    rec("source_bytes", loaded_source_bytes, limits.max_source_bytes);
-    rec("scene_views", out.scene_views_drawn, limits.max_scene_views);
-    rec("tensor_values", out.tensor_values_max_used, limits.max_tensor_values);
-    rec("table_rows", out.table_rows_max_used, limits.max_table_rows);
-    rec("resource_elements", out.resource_elements_max_used, limits.max_resource_elements);
-    rec("pick_mask_bytes", mask_bytes(readback), limits.max_pick_mask_bytes);
-    rec("commands", counts.commands_count, limits.max_commands);
-    rec("cmd_array_values", out.cmd_array_values_max_used, limits.max_cmd_array_values);
-    rec("cmd_buffer_bytes", out.cmd_buffer_bytes_used, limits.max_cmd_buffer_bytes);
-    rec("anim_channels", anim_channels, limits.max_anim_channels);
-    rec("area_depth", area_depth_max_used, limits.max_area_depth);
-    rec("source_texture_side", source_texture_side_max_used, limits.max_source_texture_side);
-    rec("source_texture_texels", source_texture_texels_max_used, limits.max_source_texture_texels);
-    rec("source_scene_points", source_scene_points_max_used, limits.max_source_scene_points);
+    rec(cmd::GuardUsage::kMemoryBytes, out.peak_memory_bytes, limits.max_memory_bytes);
+    rec(cmd::GuardUsage::kFrameHostBytes, out.frame_host_bytes, limits.max_frame_host_bytes);
+    rec(cmd::GuardUsage::kSourceBytes, loaded_source_bytes, limits.max_source_bytes);
+    rec(cmd::GuardUsage::kSceneViews, out.scene_views_drawn, limits.max_scene_views);
+    rec(cmd::GuardUsage::kTensorValues, out.tensor_values_max_used, limits.max_tensor_values);
+    rec(cmd::GuardUsage::kTableRows, out.table_rows_max_used, limits.max_table_rows);
+    rec(cmd::GuardUsage::kResourceElements, out.resource_elements_max_used, limits.max_resource_elements);
+    rec(cmd::GuardUsage::kPickMaskBytes, mask_bytes(readback), limits.max_pick_mask_bytes);
+    rec(cmd::GuardUsage::kCommands, counts.commands_count, limits.max_commands);
+    rec(cmd::GuardUsage::kCmdArrayValues, out.cmd_array_values_max_used, limits.max_cmd_array_values);
+    rec(cmd::GuardUsage::kCmdBufferBytes, out.cmd_buffer_bytes_used, limits.max_cmd_buffer_bytes);
+    rec(cmd::GuardUsage::kAnimChannels, anim_channels, limits.max_anim_channels);
+    rec(cmd::GuardUsage::kAreaDepth, area_depth_max_used, limits.max_area_depth);
+    rec(cmd::GuardUsage::kSourceTextureSide, source_texture_side_max_used, limits.max_source_texture_side);
+    rec(cmd::GuardUsage::kSourceTextureTexels, source_texture_texels_max_used, limits.max_source_texture_texels);
+    rec(cmd::GuardUsage::kSourceScenePoints, source_scene_points_max_used, limits.max_source_scene_points);
 }
 
 void UiFrameGuard::consume(lua_State* state, std::size_t count, std::size_t limit,
