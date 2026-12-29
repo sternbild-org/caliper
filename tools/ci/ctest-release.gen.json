@@ -91,6 +91,9 @@
     "tests/interface/gfx/platform/test_vulkan_tensors_linux.cpp": [
       "caliper_gfx_tests"
     ],
+    "tests/interface/gfx/test_texture_transfers.cpp": [
+      "caliper_gfx_texture_tests"
+    ],
     "tests/interface/gfx/vulkan_graphics.cpp": [
       "caliper_vulkan_graphics_tests"
     ],
