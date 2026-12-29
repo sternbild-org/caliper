@@ -283,6 +283,9 @@
     "caliper_jobs_tests_long": [],
     "caliper_launch_stages_py": [],
     "caliper_layout_tests": [],
+    "caliper_linux_desktop_acceptance": [
+      "acceptance"
+    ],
     "caliper_live_camera_tests": [],
     "caliper_live_catalog_audio_tests": [],
     "caliper_live_components_tests": [],

@@ -1413,7 +1413,11 @@ if(NOT WIN32 AND CALIPER_WITH_BUILDER AND _acceptance_python)
                 "${CMAKE_CURRENT_SOURCE_DIR}/acceptance/platforms/installed_linux.py" "${CALIPER_PACKAGED_LINUX}"
                 "${CMAKE_CURRENT_SOURCE_DIR}/acceptance/eval_reply_linux.py"
                 "${CMAKE_CURRENT_BINARY_DIR}/eval-reply-linux-captures")
-            set_tests_properties(caliper_eval_reply_linux_acceptance PROPERTIES
+            add_test(NAME caliper_linux_desktop_acceptance COMMAND "${_acceptance_python}" -B
+                "${CMAKE_CURRENT_SOURCE_DIR}/acceptance/platforms/installed_linux.py" "${CALIPER_PACKAGED_LINUX}"
+                "${CMAKE_CURRENT_SOURCE_DIR}/interface/installed_desktop_linux.py"
+                "${CMAKE_CURRENT_BINARY_DIR}/linux-desktop-captures")
+            set_tests_properties(caliper_eval_reply_linux_acceptance caliper_linux_desktop_acceptance PROPERTIES
                 LABELS "mnist;ui;acceptance;packaged" RESOURCE_LOCK "gpu;mnist" SKIP_RETURN_CODE 77 TIMEOUT 0)
         else()
             message(STATUS "No CALIPER_PACKAGED_LINUX archive. Installed Linux acceptance tests are not registered.")

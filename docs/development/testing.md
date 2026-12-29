@@ -413,6 +413,7 @@ The table covers the Linux release, CPU and sender configurations. The Build sum
 | `caliper_jobs_tests_long` | Native release |
 | `caliper_launch_stages_py` | Native release |
 | `caliper_layout_tests` | Native release |
+| `caliper_linux_desktop_acceptance` | Local real model (Linux) |
 | `caliper_live_camera_tests` | Native release |
 | `caliper_live_catalog_audio_tests` | Native release |
 | `caliper_live_components_tests` | Native release |
@@ -530,6 +531,8 @@ Set `CALIPER_MNIST_DATA_DIR` to the cache that contains `MNIST/raw`. The default
 Each entry installs the [Linux archive](../introduction/installation.md#linux-desktop-archive) with MNIST in a temporary folder and uses the installed Python interpreter. The installer needs network access or the offline packages that `INSTALL.md` lists in the archive. The entry removes the installation on exit.
 
 `caliper_eval_reply_linux_acceptance` uses the same checks as the Mac package. It checks scores, steps, request tags and unchanged activation values. The results are in `tests/eval-reply-linux-captures` under the build folder.
+
+`caliper_linux_desktop_acceptance` opens the hidden app on the X11 display. It launches MNIST and presses Run. After training, the driver checks the data on each of the five tabs. It saves one picture per tab in `tests/linux-desktop-captures` under the build folder.
 
 ## Local Real-Model Gate
 
