@@ -34,7 +34,7 @@
 //
 // Activity. Every command the journal records, that is every mutating command
 // that ran or was denied (not a dry run), becomes one Activity line, with the
-// event "<origin> command" (ui, builder, agent, mcp or api), its name as the
+// event "<origin> command" (command_origin_name() gives the origin), its name as the
 // object and, when it failed, its error code as the detail, or what let it
 // run without a card ("allowed by accept_edits"), and one "[session]" line on
 // standard error.

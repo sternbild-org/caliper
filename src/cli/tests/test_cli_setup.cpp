@@ -70,14 +70,53 @@ TEST_CASE("cli setup: parses setup subcommand, flags, operands and errors") {
           "--workspace applies only to starting the app, dev, shot and list");
     CHECK(parse({"setup", "--api"}).error == "--api applies only to starting the app, dev and shot");
 
-    CHECK(std::string(usage_text()).find("caliper setup [<feature>...] [--list] [--python] [--json]\n") !=
-          std::string::npos);
-
     const char* win_msg = windows_unavailable(bare);
     REQUIRE(win_msg != nullptr);
     CHECK(std::string(win_msg) == "caliper setup");
     CHECK(std::string(windows_unavailable(py)) == "caliper setup");
     CHECK(std::string(windows_unavailable(feats)) == "caliper setup");
+}
+
+// A form of the usage lists its options and operands, and square brackets mark the optional ones.
+TEST_CASE("cli setup: the parser accepts exactly the command lines that the usage describes") {
+    const std::vector<std::string> options = {"--list", "--python", "--json", "--remove"};
+    using Words = std::set<std::string>;
+    std::set<Words> described;
+    std::istringstream usage(usage_text());
+    for (std::string line; std::getline(usage, line);) {
+        const std::string verb = "caliper setup";
+        const auto at = line.find(verb);
+        if (at == std::string::npos) continue;
+        std::istringstream parts(line.substr(at + verb.size()));
+        std::vector<Words> lines = {{}};
+        for (std::string part; parts >> part;) {
+            const bool optional = part.front() == '[';
+            if (optional) part = part.substr(1, part.size() - 2);
+            const std::string word = part == "<feature>..." ? "torch" : part;
+            const std::vector<Words> without = lines;
+            for (Words& words : lines) words.insert(word);
+            if (optional) lines.insert(lines.end(), without.begin(), without.end());
+        }
+        described.insert(lines.begin(), lines.end());
+    }
+    REQUIRE_FALSE(described.empty());
+
+    for (unsigned given = 0; given < 1u << options.size(); ++given) {
+        for (const bool feature : {false, true}) {
+            Words words;
+            for (size_t i = 0; i < options.size(); ++i)
+                if (given & 1u << i) words.insert(options[i]);
+            if (feature) words.insert("torch");
+            std::vector<const char*> args = {"setup"};
+            std::string call = "setup";
+            for (const std::string& word : words) {
+                args.push_back(word.c_str());
+                call += " " + word;
+            }
+            CAPTURE(call);
+            CHECK(parse(args).error.empty() == (described.count(words) == 1));
+        }
+    }
 }
 
 TEST_CASE("cli setup: feature catalog lists torch, examples, interp and notebook") {
