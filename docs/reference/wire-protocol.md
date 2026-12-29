@@ -429,7 +429,7 @@ The folder `tests/support/fixtures/wire_v3` holds test data that every codec imp
 | `section_encoding/<name>.bin` | One SERIES frame with the optional section key `encoding` absent, `null` and 0. Each decoder gives the same section for the three |
 | `invalid/<name>.bin` | A frame every decoder rejects |
 | `invalid/expect.json` | For each invalid frame, the reason and the close code |
-| `refusals.json` | Messages that the codecs of Caliper Py and Caliper JS refuse in the same words, with the code and the text of each refusal |
+| `refusals.json` | Messages that the codecs of Caliper Py and Caliper JS refuse in the same words, with the code and the text of each refusal. The native reader gives the same codes |
 
 The folder has one frame per message type, a few more for sections and options, and a set of frames to reject. The 3.0 frames keep minor 0, as a 3.0 sender wrote them, so an implementation that knows only 3.0 keeps passing. An implementation that encodes a decoded frame again to compare bytes uses the minor version of the frame. It reads `v3_1/` after it implements 3.1. A 3.0 decoder finds those frames well formed, with the new types unknown to it. The [worked example](wire-frames.md#worked-example) decodes one of these frames by hand.
 
