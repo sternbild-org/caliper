@@ -577,6 +577,7 @@ Tuning constants record measured thresholds and capacities for graphics, layout,
 | `gfx_uniform_align_bytes` | `256` | None | Byte alignment required for GPU uniform offsets, storage offsets, and texture copy rows. | Matches the WebGPU 256-byte uniform, storage, and copy-row alignment requirement. |
 | `metal_precompiled_cache_max` | `8` | None | Maximum precompiled Metal shader libraries cached in memory. | 8-entry LRU cache bound in src/compute/gfx/metal_backend.mm. |
 | `vulkan_swapchain_min_images` | `3` | None | Minimum Vulkan swapchain image count requested for triple-buffered presentation. | Triple-buffering count of 3 images in src/runtime/renderer/platform/vulkan_renderer_win.cpp. |
+| `audio_clip_slots` | `2` | None | Number of slots that the audio engine uses to publish clips. | AudioEngine::set_clip uses a double buffer. The control thread fills one slot while the audio callback reads the other. |
 | `telemetry_feed_period_ms` | `100` | None | Sampling interval in milliseconds for OS CPU, memory, and GPU telemetry feeds. | 10 Hz (100 ms) sampling cadence in feed_provider_mac.mm and feed_provider_win.cpp. |
 | `operator_surface_default_cells` | `32768` | None | Default output cell count for the built-in surface operator kernel. | 32,768-cell default in src/compute/programs/operator_kernels.h. |
 | `operator_path_default_points` | `65536` | None | Default output point count for the built-in path operator kernel. | 65,536-point default in src/compute/programs/operator_kernels.h. |

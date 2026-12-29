@@ -4800,6 +4800,16 @@ copies = [
     { file = "src/runtime/renderer/platform/vulkan_renderer_win.cpp", pattern = 'static constexpr uint32_t kMinImageCount = (?P<value>\d+);' },
 ]
 
+[limit.audio_clip_slots]
+summary = "Number of slots that the audio engine uses to publish clips."
+source = "AudioEngine::set_clip uses a double buffer. The control thread fills one slot while the audio callback reads the other."
+status = "active"
+class = "tuning"
+value = 2
+copies = [
+    { file = "src/runtime/audio/audio_engine.cpp", pattern = '^    static constexpr int kClipSlots = (?P<value>\d+);$' },
+]
+
 [limit.telemetry_feed_period_ms]
 summary = "Sampling interval in milliseconds for OS CPU, memory, and GPU telemetry feeds."
 source = "10 Hz (100 ms) sampling cadence in feed_provider_mac.mm and feed_provider_win.cpp."

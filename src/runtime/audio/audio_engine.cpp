@@ -113,6 +113,7 @@ struct PublishedClip {
 struct AudioEngine::Impl {
     explicit Impl(ClockNow now_ns) : now_ns_(now_ns) {}
 
+    static constexpr int kClipSlots = 2;
     static constexpr std::uint64_t kSeekFrameBits = 40u;
     static constexpr std::uint64_t kSeekFrameMask = (std::uint64_t{1} << kSeekFrameBits) - 1u;
     static constexpr std::uint32_t kSeekGenMask = 0x00FFFFFFu;
@@ -450,7 +451,7 @@ struct AudioEngine::Impl {
     ma_device device_{};
 
     std::uint64_t next_clip_id_ = 1;
-    std::shared_ptr<const PublishedClip> slots_[2];
+    std::shared_ptr<const PublishedClip> slots_[kClipSlots];
     std::shared_ptr<const PublishedClip> current_entry_;
     mutable std::vector<RetiredClip> retired_;
     std::uint32_t expected_seek_gen_ = 0;
@@ -458,7 +459,7 @@ struct AudioEngine::Impl {
     mutable double paused_position_s_ = 0.0;
 
     // Lock-free shared atomics between control thread and real-time audio callback.
-    std::atomic<const PublishedClip*> slot_ptrs_[2]{{nullptr}, {nullptr}};
+    std::atomic<const PublishedClip*> slot_ptrs_[kClipSlots]{{nullptr}, {nullptr}};
     std::atomic<std::uint32_t> active_slot_{0};
     std::atomic<std::uint64_t> cb_epoch_{0};
     std::atomic<std::uint64_t> transport_state_{0};
