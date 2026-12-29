@@ -44,11 +44,14 @@ def main() -> int:
     ap.add_argument("--build-dir", default=os.path.join(ROOT, "build", "netio"), help="default: build/netio")
     args = ap.parse_args()
     build = args.build_dir
-    gen = ["-G", "Ninja"] if shutil.which("ninja") else []
-    cfg = ["cmake", "-S", os.path.join(ROOT, "sdk", "python", "netio"), "-B", build, *gen,
-           f"-DPython_EXECUTABLE={sys.executable}", "-DCMAKE_BUILD_TYPE=Release"]
-    subprocess.run(cfg, check=True)
-    subprocess.run(["cmake", "--build", build], check=True)
+    source = os.path.join(ROOT, "sdk", "python", "netio")
+    env = dict(os.environ, NETIO_BUILD_DIR=os.path.abspath(build))
+    # Schema 2 requires a generator. Keep CMake's platform default without Ninja.
+    cfg = ["cmake", "--preset", "netio"] if shutil.which("ninja") else [
+        "cmake", "-S", source, "-B", env["NETIO_BUILD_DIR"], "-DCMAKE_BUILD_TYPE=Release",
+    ]
+    subprocess.run([*cfg, f"-DPython_EXECUTABLE={sys.executable}"], cwd=source, env=env, check=True)
+    subprocess.run(["cmake", "--build", "--preset", "netio"], cwd=source, env=env, check=True)
     built = glob.glob(os.path.join(build, "out", "_netio*"))
     if not built:
         print("the build produced no module", file=sys.stderr)

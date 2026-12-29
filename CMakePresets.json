@@ -147,6 +147,19 @@
       "name": "windows",
       "inherits": ["release", "sccache"],
       "cacheVariables": {"CMAKE_DISABLE_PRECOMPILE_HEADERS": "ON"}
+    },
+    {
+      "name": "package",
+      "inherits": "optimized",
+      "binaryDir": "$env{PACKAGE_BUILD_DIR}",
+      "description": "The package tool supplies the work folder and the deployment target. The Python runtime supplies Torch.",
+      "cacheVariables": {
+        "CMAKE_OSX_DEPLOYMENT_TARGET": "$env{MACOSX_DEPLOYMENT_TARGET}",
+        "CALIPER_PACKAGE_BUILD": "ON",
+        "CALIPER_WITH_TORCH": "OFF",
+        "BUILD_TESTS": "OFF",
+        "CALIPER_WGSL_FROM_SOURCE": "ON"
+      }
     }
   ],
   "buildPresets": [
@@ -187,7 +200,14 @@
         "caliper_no_image_tests"
       ]
     },
-    {"name": "linux-python", "inherits": "release-notorch", "configurePreset": "linux"}
+    {"name": "linux-python", "inherits": "release-notorch", "configurePreset": "linux"},
+    {"name": "package", "hidden": true, "configurePreset": "package", "jobs": 0},
+    {"name": "package-app", "inherits": "package", "targets": ["caliper-bundle"]},
+    {
+      "name": "package-cpp",
+      "inherits": "package",
+      "targets": ["caliper_cpp", "caliper_producer_shared", "caliper_embed"]
+    }
   ],
   "testPresets": [
     {

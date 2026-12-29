@@ -1,0 +1,14 @@
+{
+  "version": 2,
+  "configurePresets": [
+    {
+      "name": "netio",
+      "generator": "Ninja",
+      "binaryDir": "$env{NETIO_BUILD_DIR}",
+      "cacheVariables": { "CMAKE_BUILD_TYPE": "Release" }
+    }
+  ],
+  "buildPresets": [
+    { "name": "netio", "configurePreset": "netio" }
+  ]
+}

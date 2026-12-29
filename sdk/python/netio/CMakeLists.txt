@@ -1,8 +1,7 @@
 # tools/package/build_netio.py builds the native sender of caliper.serve() in isolation.
 # It puts the module in sdk/python/caliper/ for PYTHONPATH=sdk/python.
 #
-#   cmake -S sdk/python/netio -B build/netio -G Ninja -DPython_EXECUTABLE=.venv/bin/python
-#   cmake --build build/netio
+#   .venv/bin/python tools/package/build_netio.py
 cmake_minimum_required(VERSION 3.20)
 # For macOS 14.0 (Sonoma) or later, as the core build (before project()).
 include(${CMAKE_CURRENT_SOURCE_DIR}/../../../cmake/CaliperMacOSTarget.cmake)
