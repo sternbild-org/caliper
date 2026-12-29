@@ -3399,7 +3399,7 @@ status = "active"
 class = "input_safety"
 value = 2048
 copies = [
-    { file = "src/runtime/live/ui_scene_host.cpp", pattern = 'kMaxCachedSourceTextures = (?P<value>\d+);' },
+    { file = "src/runtime/live/source_texture_cache.cpp", pattern = 'kMaxCachedSourceTextures = (?P<value>\d+);' },
 ]
 
 [limit.ui_source_texture_transient_entries]
@@ -3409,7 +3409,7 @@ status = "active"
 class = "input_safety"
 value = 32
 copies = [
-    { file = "src/runtime/live/ui_scene_host.cpp", pattern = 'kMaxTransientSourceTextures = (?P<value>\d+);' },
+    { file = "src/runtime/live/source_texture_cache.cpp", pattern = 'kMaxTransientSourceTextures = (?P<value>\d+);' },
 ]
 
 [limit.ui_source_texture_cache_bytes]
@@ -3419,7 +3419,7 @@ status = "active"
 class = "input_safety"
 value = 67108864
 copies = [
-    { file = "src/runtime/live/ui_scene_host.cpp", pattern = 'kSourceTextureCacheBytes = (?P<value>\d+);' },
+    { file = "src/runtime/live/source_texture_cache.cpp", pattern = 'kSourceTextureCacheBytes = (?P<value>\d+);' },
 ]
 
 [limit.piece_ui_plot_points_max]
@@ -3585,7 +3585,7 @@ copies = [
 
 [limit.piece_ui_source_texture_texels_max]
 summary = "Maximum total source texture texels read by ui.image, canvas.image, or plot.heatmap during one UI panel frame."
-source = "One RGBA8 texture of 16,777,216 texels fills kSourceTextureCacheBytes (64 MiB) in src/runtime/live/ui_scene_host.cpp, and that cache refuses a larger source texture."
+source = "One RGBA8 texture of 16,777,216 texels fills kSourceTextureCacheBytes (64 MiB) in src/runtime/live/source_texture_cache.cpp, and that cache refuses a larger source texture."
 status = "active"
 class = "input_safety"
 value = 16777216
