@@ -22,10 +22,15 @@
 //   fallback-text  text that replaces the notice above the screenshot
 
 import { ReplaySource, resolvePageUrl } from './client/replay.js';
+import { PLAY_LABEL } from './views/base.js';
 import { CaliperView, define as defineView } from './element.js';
 import { kindName } from './protocol/messages.js';
 import { C, FONT_MONO, FONT_TEXT } from './views/theme.js';
 import { hasAdapter, preloadWasm, wasmKinds } from './wasm.js';
+
+const OBSERVED_ATTRIBUTES = [
+  'src', 'wasm-base', 'fallback', 'fallback-text', 'alt', 'views', 'height', 'step',
+] as const;
 
 defineView();
 
@@ -99,7 +104,7 @@ function parseInitialStep(raw: string | null): 'first' | 'last' | number {
 
 export class CaliperReplay extends HTMLElement {
   static get observedAttributes(): string[] {
-    return ['src', 'wasm-base', 'fallback', 'fallback-text', 'alt', 'views', 'height', 'step'];
+    return [...OBSERVED_ATTRIBUTES];
   }
 
   private readonly root: ShadowRoot;
@@ -261,7 +266,7 @@ export class CaliperReplay extends HTMLElement {
     tag.textContent = 'WebGPU';
 
     p.play.type = 'button';
-    p.play.textContent = 'Play';
+    p.play.textContent = PLAY_LABEL;
     p.play.addEventListener('click', () => this.replay?.togglePlay());
     p.reset.type = 'button';
     p.reset.textContent = 'Reset';
@@ -433,7 +438,7 @@ export class CaliperReplay extends HTMLElement {
     p.transport.hidden = false;
     p.range.max = String(steps.length - 1);
     p.range.value = String(r.stepIndex);
-    p.play.textContent = r.playing ? 'Pause' : 'Play';
+    p.play.textContent = r.playing ? 'Pause' : PLAY_LABEL;
     const last = steps[steps.length - 1];
     p.step.textContent = `Step ${r.currentStep} / ${last}`;
     // The widest label sets the width, so the range bar stays still while playback adds digits.

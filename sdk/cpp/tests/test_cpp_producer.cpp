@@ -1,9 +1,8 @@
 // test_cpp_producer.cpp: lazy dlopen of libcaliper_producer.dylib, zero-copy
 // MTLBuffer publish(), WGSL confusion-matrix compute kernel execution,
 // PROGRAM_STATE, program.<id> snapshot output, rebind, and removal.
-#define DOCTEST_CONFIG_IMPLEMENT_WITH_MAIN
-#include <doctest/doctest.h>
-#include "../../../tests/support/test_notice.h"
+#define DOCTEST_CONFIG_IMPLEMENT
+#include "../../../tests/support/gpu_skip.h"
 
 #include <caliper/caliper.hpp>
 
@@ -14,10 +13,16 @@
 #include "test_metal_buf.h"
 #include "test_viewer_helper.h"
 
+#include <unistd.h>
+
+#include <algorithm>
 #include <array>
 #include <cmath>
+#include <cstdio>
 #include <cstring>
-#include <iostream>
+#include <exception>
+#include <functional>
+#include <memory>
 #include <string>
 #include <vector>
 
@@ -103,22 +108,133 @@ wire::Program make_confusion_program(uint32_t req_id) {
     return p;
 }
 
+// Four points: row k is at (w[k], 2 w[k], 3 w[k]), with the color and the value of its index.
+wire::Program points_program(uint32_t request_id, const char* id, const char* scene) {
+    wire::Program p;
+    p.request_id = request_id;
+    p.op = CALIPER_NET_PROGRAM_SET;
+    p.id = id;
+    p.scene = scene;
+    p.wgsl = R"wgsl(
+@group(0) @binding(0) var<storage, read> w: array<f32>;
+@group(0) @binding(1) var<storage, read_write> positions: array<f32>;
+@group(0) @binding(2) var<storage, read_write> colors: array<u32>;
+@group(0) @binding(3) var<storage, read_write> values: array<f32>;
+@group(0) @binding(4) var<storage, read_write> count: atomic<u32>;
+
+@compute @workgroup_size(4)
+fn rows(@builtin(global_invocation_id) id: vec3<u32>) {
+    let k = id.x;
+    positions[k * 3u] = w[k];
+    positions[k * 3u + 1u] = 2.0 * w[k];
+    positions[k * 3u + 2u] = 3.0 * w[k];
+    colors[k] = k;
+    values[k] = f32(k);
+    atomicAdd(&count, 1u);
+}
+)wgsl";
+    p.sha256 = caliper_host::sha256_hex(p.wgsl->data(), p.wgsl->size());
+    const std::string text = R"({"inputs": [{"var": "w", "source": "live:weights"}],
+        "output": {"kind": "geometry", "part": "points", "max_count": 4, "arrays": ["positions", "colors", "values"]},
+        "limits": {"every": 1}, "workgroups": [1, 1, 1]})";
+    std::string error;
+    REQUIRE(Json::parse(text.data(), text.size(), &p.declaration, &error));
+    return p;
+}
+
+bool no_device() { return caliper_test::force_no_gpu() || !caliper_test::metal_available(); }
+
+struct ServedRun {
+    caliper::Session session;
+
+    ServedRun() {
+        caliper::ServeOptions options;
+        options.port = 0;
+        options.script = "producer_test";
+        options.control = true;
+        options.programs = true;
+        session.serve(options);
+        REQUIRE(session.serving());
+    }
+};
+
+// A run with the tensor `weights`, and a viewer with control.
+struct ProgramRun : ServedRun {
+    const std::vector<float> weights{1.0f, 2.0f, 3.0f, 4.0f};
+    caliper_test::TestViewer viewer;
+
+    ProgramRun() {
+        auto buffer = caliper_test::make_metal_buffer(weights.data(), weights.size() * sizeof(float));
+        REQUIRE(buffer.mtl_buffer != nullptr);
+        session.publish("weights", caliper::TensorView::from_metal(buffer.mtl_buffer, 0, caliper::DType::F32, {4}, {},
+                                                                   buffer.owner));
+        REQUIRE(viewer.connect(caliper::detail::control_stream_url(session)));
+    }
+
+    void install(uint32_t request_id, const char* id, const char* scene) {
+        REQUIRE(viewer.send(points_program(request_id, id, scene)));
+        wire::ProgramState state;
+        REQUIRE(viewer.wait_for<wire::ProgramState>(
+            &state, [&](const wire::ProgramState& s) { return s.request_id.value_or(0) == request_id; }));
+        INFO(state.programs.dump());
+        REQUIRE(state.programs.at(state.programs.size() - 1).find("state")->as_string() != "refused");
+    }
+
+    // Waits until each program runs and has at least `runs` passes.
+    void wait_runs(int64_t runs) {
+        REQUIRE(viewer.wait_for<wire::ProgramState>(nullptr, [&](const wire::ProgramState& s) {
+            for (const Json& program : s.programs.items()) {
+                int64_t count = 0;
+                const Json* passes = program.find("runs");
+                if (!passes || !passes->get_i64(&count) || count < runs) return false;
+                CHECK(program.find("state")->as_string() == "running");
+            }
+            return true;
+        }));
+    }
+
+    void wait_scene(const std::string& name) {
+        REQUIRE(viewer.wait_for<wire::Views>(nullptr, [&](const wire::Views& views) {
+            return std::any_of(views.list.begin(), views.list.end(), [&](const auto& view) {
+                return view.name == name && view.kind == CALIPER_NET_KIND_SCENE;
+            });
+        }));
+    }
+};
+
+// The text that `call` writes to the standard error.
+std::string stderr_of(const std::function<void()>& call) {
+    std::unique_ptr<FILE, decltype(&std::fclose)> file(std::tmpfile(), &std::fclose);
+    REQUIRE(file);
+    std::fflush(stderr);
+    const int saved = dup(STDERR_FILENO);
+    REQUIRE(saved >= 0);
+    REQUIRE(dup2(fileno(file.get()), STDERR_FILENO) == STDERR_FILENO);
+    std::exception_ptr error;
+    try {
+        call();
+    } catch (...) {
+        error = std::current_exception();
+    }
+    std::fflush(stderr);
+    dup2(saved, STDERR_FILENO);
+    close(saved);
+    if (error) std::rethrow_exception(error);
+
+    std::rewind(file.get());
+    std::string text;
+    char part[4096];
+    while (const size_t size = std::fread(part, 1, sizeof part, file.get())) text.append(part, size);
+    return text;
+}
+
 }  // namespace
 
 TEST_CASE("lazy GPU producer loads on PROGRAM, executes WGSL confusion kernel over MTLBuffer, and supports rebind") {
-    if (!caliper_test::metal_available()) {
-        std::cout << "GPU test skipped: no Metal device\n";
-        return;
-    }
+    if (no_device()) CALIPER_SKIP_NO_GPU("no Metal device");
 
-    caliper::Session sess;
-    caliper::ServeOptions serve_opts;
-    serve_opts.port = 0;
-    serve_opts.script = "producer_test";
-    serve_opts.control = true;
-    serve_opts.programs = true;
-    sess.serve(serve_opts);
-    REQUIRE(sess.serving());
+    ServedRun run;
+    auto& sess = run.session;
 
     // Producer runtime must NOT be loaded before any PROGRAM arrives.
     CHECK_FALSE(sess.producer_loaded());
@@ -250,6 +366,82 @@ TEST_CASE("lazy GPU producer loads on PROGRAM, executes WGSL confusion kernel ov
     REQUIRE(viewer.wait_for<wire::ProgramState>(
         &ps_empty, [](const wire::ProgramState& ps) { return ps.programs.size() == 0; }));
 
+    // The producer receives the buffer count of a piece without a change. These elements hold 512 MiB. The producer
+    // refuses them before it allocates, and its message names the bytes.
+    const auto parsed = [](const std::string& text) {
+        Json value;
+        std::string error;
+        REQUIRE(Json::parse(text.data(), text.size(), &value, &error));
+        return value;
+    };
+    wire::Program piece;
+    piece.request_id = 4;
+    piece.op = CALIPER_NET_PROGRAM_SET;
+    piece.id = "p";
+    piece.piece = parsed(R"({"name":"p","version":1,"hash":"sha256:)" + std::string(64, '0') + R"("})");
+    piece.manifest = parsed(R"({"resources":[{"id":"r","kind":"buffer","element":"vec4<f32>","count":33554432}],)"
+                            R"("derive":{"passes":[{"entry":"run","writes":["r"]}]}})");
+    piece.derive = "@compute @workgroup_size(1) fn run() {}";
+    REQUIRE(viewer.send(piece));
+    wire::ProgramState ps_piece;
+    REQUIRE(viewer.wait_for<wire::ProgramState>(
+        &ps_piece, [](const wire::ProgramState& ps) { return ps.request_id.value_or(0) == 4; }));
+    REQUIRE(ps_piece.programs.size() == 1);
+    const Json& refused = ps_piece.programs.at(0);
+    CHECK(refused.find("state")->as_string() == "refused");
+    REQUIRE(refused.find("error")->is_object());
+    CHECK(refused.find("error")->find("code")->as_string() == "program.bad_resource");
+    CHECK(refused.find("error")->find("message")->as_string().find("536870912") != std::string::npos);
+
     viewer.close();
     sess.close();
 }
+
+TEST_CASE("a step continues when a view cannot take the output of a program") {
+    if (no_device()) CALIPER_SKIP_NO_GPU("no Metal device");
+    ProgramRun run;
+    REQUIRE(run.session.show(caliper::TensorView::from_vector(run.weights), "room"));
+    run.install(1, "first", "room");
+    run.install(2, "second", "hall");
+
+    std::string text;
+    REQUIRE_NOTHROW(text = stderr_of([&] { run.session.step(); }));
+    CHECK(text == "caliper: publishing the output of program first failed: "
+                  "\"view 'room' already exists and is not a scene\"\n");
+    run.wait_runs(1);
+    run.wait_scene("hall");
+
+    // The script reads the reason one time.
+    REQUIRE_NOTHROW(text = stderr_of([&] { run.session.step(); }));
+    CHECK(text.empty());
+    run.wait_runs(2);
+
+    // The program publishes when the name is free.
+    run.session.remove("room");
+    REQUIRE_NOTHROW(run.session.step());
+    run.wait_scene("room");
+}
+
+TEST_CASE("the geometry of a program takes the space of its scene and the colors before the values") {
+    if (no_device()) CALIPER_SKIP_NO_GPU("no Metal device");
+    ProgramRun run;
+    caliper::SceneOptions flat;
+    flat.is_3d = false;
+    run.session.scene("flat", flat);
+    run.install(1, "first", "flat");
+    REQUIRE_NOTHROW(run.session.step());
+
+    wire::Subscribe sub;
+    sub.sub = 1;
+    sub.request_id = 2;
+    sub.view = "flat";
+    REQUIRE(run.viewer.send(sub));
+    wire::SceneUpdate update;
+    REQUIRE(run.viewer.wait_for<wire::SceneUpdate>(&update));
+    CHECK(update.path == "programs/first");
+    CHECK(update.names == std::vector<std::string>{"positions", "colors"});
+    // The range of the values, then of x and y, and no z.
+    CHECK(update.params.find("stats")->dump() == "[0.0,0.0,1.0,4.0,2.0,8.0,0.0,0.0]");
+}
+
+CALIPER_GPU_TEST_MAIN()

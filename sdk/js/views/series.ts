@@ -5,7 +5,9 @@
 
 import { PALETTE } from '../colors/colormap.js';
 import type { SeriesMsg, SnapshotMsg } from '../protocol/messages.js';
-import { toggle, type LinkAxis, type LiveView, type ViewHost } from './base.js';
+import {
+  NO_2D_CONTEXT, FOLLOW_TITLE, LOG_Y_TITLE, toggle, type LinkAxis, type LiveView, type ViewHost,
+} from './base.js';
 import { seriesInfo } from './info.js';
 import { attachGestures } from './interact.js';
 import { drawAxes, fitCanvas, Plot2D } from './plot.js';
@@ -84,16 +86,16 @@ export class SeriesView implements LiveView {
     this.canvas.className = 'data';
     const ctx = this.canvas.getContext('2d', { alpha: false });
     const octx = host.overlay.getContext('2d');
-    if (!ctx || !octx) throw new Error('no 2d context');
+    if (!ctx || !octx) throw new Error(NO_2D_CONTEXT);
     this.ctx = ctx;
     this.octx = octx;
     host.body.prepend(this.canvas);
-    toggle(host, 'log', 'Log scale for y', false, (on) => {
+    toggle(host, 'log', LOG_Y_TITLE, false, (on) => {
       this.plot.logY = on;
       this.autoY = true;
       host.request('data');
     });
-    this.followBtn = toggle(host, 'follow', 'Follow the newest values', true, (on) => {
+    this.followBtn = toggle(host, 'follow', FOLLOW_TITLE, true, (on) => {
       this.follow = on;
       if (on) this.autoY = true;
       host.request('data');
