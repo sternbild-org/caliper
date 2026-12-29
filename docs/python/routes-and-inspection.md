@@ -18,7 +18,7 @@ Routes can skip a snapshot because of a rate limit or a lack of space. Immediate
 
 If `caliper.window()` opens before the first view call, no session opens. Call `caliper.session()` as well to have both.
 
-View calls return `True` if at least one route took a snapshot. They return `False` when every route skipped it (rate limit, all slots busy, nothing attached). In the synchronous offscreen mode they return a [`ShowStats`][caliper.ShowStats].
+View calls return `True` if at least one route took a snapshot. They return `False` when every route skipped it (rate limit, all slots busy, nothing attached). In the synchronous offscreen mode, they return a [`ShowStats`][caliper.ShowStats] when that route takes a snapshot.
 
 Name, colormap and range arguments are checked on every call. Checks on the tensor itself (shape, label count, bins) run when a snapshot is built. Thus a bad shape raises only when something is attached.
 
@@ -46,7 +46,7 @@ Name, colormap and range arguments are checked on every call. Checks on the tens
 
 ## Inspection and Test Helpers
 
-These calls read the in-process core. They raise `RuntimeError` without a `window()` or `offscreen()`, except where noted. Arrays are numpy. `view_info(name)` also returns the copy counters `copies`, `copy_bytes`, `last_copies` and `last_copy_bytes` ([Copy Counters and Frame Statistics](../instruments/rendering.md#copy-counters-and-frame-statistics)). `live_view_info(name)` returns the same counters.
+These calls inspect or control the in-process core. Except where noted, they raise `RuntimeError` without a `window()` or `offscreen()`, but the removal helper delegates to `remove()` across all routes. Arrays are numpy. `view_info(name)` also returns the copy counters `copies`, `copy_bytes`, `last_copies` and `last_copy_bytes` ([Copy Counters and Frame Statistics](../instruments/rendering.md#copy-counters-and-frame-statistics)). `live_view_info(name)` returns the same counters.
 
 ::: caliper.stats
 
