@@ -329,7 +329,7 @@ void CaliperApp::configure_workspace_session(caliper_host::AppSession::Options s
     // panel.render draws on an offscreen canvas that shares this
     // window's font atlas, made on the first call between two frames.
     session_->set_panel_renderer(caliper_host::BlueprintPage::make_panel_renderer(
-        [this] { return session_->session(); }, blueprint_page_.get()));
+        [this] { return session_->session(); }, {}, blueprint_page_.get()));
     // The approval cards: a strip above the jobs tray on every page, and
     // a mark on the blueprint page's panel that a waiting edit changes. A
     // test decides through CALIPER_TEST_APPROVALS, read only when hidden.

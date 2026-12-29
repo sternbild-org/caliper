@@ -24,6 +24,9 @@ struct SceneShot {
     double frame_ms = 0.0;
 };
 
+// The refusal of `subject`, such as "The scene", that names the failed stage and its reason.
+std::string scene_shot_refusal(SceneShotError error, const std::string& subject, const std::string& why);
+
 SceneShot draw_entity_scene(const BlueprintRuntime::SceneLayer& open,
                             const caliper_builder::blueprint::Panel& panel, const caliper_builder::PanelData& data,
                             int width, int height, SceneShotMode mode,

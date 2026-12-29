@@ -365,7 +365,7 @@ int run_shot(const CommandLine& cl) {
 #endif
         // panel.render draws on a canvas that shares this canvas's font atlas.
         s.session->set_panel_renderer(BlueprintPage::make_panel_renderer(
-            [&s] { return s.session->session(); }, s.blueprint_page.get()));
+            [&s] { return s.session->session(); }, {}, s.blueprint_page.get()));
         // A blueprint-based instrument needs the workspace, also the default one.
         if (blueprint_shot) s.session->ensure_open();
     }

@@ -7,7 +7,6 @@
 #include <limits>
 #include <map>
 #include <mutex>
-#include <thread>
 #include <utility>
 
 #include "compute/device/cuda/platform/host_pages.h"
@@ -92,7 +91,6 @@ struct CudaStorage::Impl {
     cu::CUcontext context = nullptr;
     int ordinal = -1;
     std::array<uint8_t, 16> uuid{};
-    std::thread::id thread = std::this_thread::get_id();
     std::map<uint64_t, std::weak_ptr<CudaAllocation>> allocations;  // by CUDA address, until collection frees them
     mutable std::mutex retired_mutex;
     CudaAllocation* retired = nullptr;
@@ -139,16 +137,14 @@ std::shared_ptr<CudaStorage> CudaStorage::create(int device_ordinal, std::string
 int CudaStorage::device_ordinal() const { return impl_->ordinal; }
 const std::array<uint8_t, 16>& CudaStorage::uuid() const { return impl_->uuid; }
 
-bool CudaStorage::check_thread(std::string* error) const {
-    if (std::this_thread::get_id() != impl_->thread)
-        return fail(error, "The CUDA storage call must use its owner thread.");
+bool CudaStorage::check_open(std::string* error) const {
     if (impl_->closed) return fail(error, "The CUDA storage owner is closed.");
     return true;
 }
 
 std::shared_ptr<Allocation> CudaStorage::allocate(uint64_t logical_bytes, uint64_t host_alignment,
                                                    std::string* error) {
-    if (!check_thread(error) || !collect(error)) return {};
+    if (!check_open(error) || !collect(error)) return {};
     uint64_t allocation_bytes = 0;
     void* host = allocate_host_pages(logical_bytes, host_alignment, &allocation_bytes, error);
     if (!host) return {};
@@ -176,7 +172,7 @@ std::shared_ptr<Allocation> CudaStorage::allocate(uint64_t logical_bytes, uint64
 bool CudaStorage::resolve(const TensorView& view, ViewRange* range, std::string* error) {
     ViewRange checked;
     *range = {};
-    if (!check_thread(error) || !validate_cuda_view(view, impl_->ordinal, &checked, error)) return false;
+    if (!check_open(error) || !validate_cuda_view(view, impl_->ordinal, &checked, error)) return false;
     CurrentContext current(*impl_->driver, impl_->context, error);
     if (!current) return false;
     // PyTorch with expandable segments maps one tensor in several ranges, each
@@ -196,7 +192,7 @@ bool CudaStorage::resolve(const TensorView& view, ViewRange* range, std::string*
 }
 
 bool CudaStorage::synchronize(std::string* error) {
-    if (!check_thread(error)) return false;
+    if (!check_open(error)) return false;
     CurrentContext current(*impl_->driver, impl_->context, error);
     return current && cuda_ok(*impl_->driver, impl_->driver->cuCtxSynchronize(), "cuCtxSynchronize", error);
 }
@@ -209,7 +205,7 @@ void CudaStorage::retire(CudaAllocation* allocation) noexcept {
 }
 
 bool CudaStorage::collect(std::string* error) {
-    if (!check_thread(error)) return false;
+    if (!check_open(error)) return false;
     const auto keep_alive = shared_from_this();
     CudaAllocation* retired = nullptr;
     {
@@ -248,7 +244,7 @@ bool CudaStorage::collect(std::string* error) {
 
 bool CudaStorage::close(std::string* error) {
     if (impl_->closed) return true;
-    if (!check_thread(error) || !collect(error)) return false;
+    if (!check_open(error) || !collect(error)) return false;
     // A final deleter can run between the weak reference expiry and its queue insertion.
     // Registry entries leave only after collection frees their pages.
     if (!impl_->allocations.empty()) return fail(error, "CUDA storage still has allocation owners or pending releases.");
@@ -273,7 +269,7 @@ size_t CudaStorage::live_allocations() const {
 
 bool CudaStorage::check_copy(const std::shared_ptr<Allocation>& allocation, uint64_t offset,
                             uint64_t bytes, std::string* error) const {
-    if (!check_thread(error)) return false;
+    if (!check_open(error)) return false;
     const auto found = allocation ? impl_->allocations.find(allocation->info().device_base)
                                   : impl_->allocations.end();
     if (found == impl_->allocations.end() || found->second.lock() != allocation ||

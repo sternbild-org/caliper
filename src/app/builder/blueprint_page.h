@@ -49,6 +49,7 @@
 // a stub that never opens, so the app builds and behaves as before.
 // ============================================================================
 #include "app/api/command_gateway.h"
+#include "runtime/blueprint_runtime/scene_layer.h"
 #include <core/error.h>
 #include <core/session/page_tab.h>
 
@@ -366,9 +367,11 @@ public:
     // without the builder. With the app's builder session, a panel's
     // annotations, cursor line and bound texts read its values.
     // `session` gives the adopted session on the frame thread, or null.
+    // Entity scenes use the given layer or the renderer's offscreen canvas.
     // `page` supplies this window's mixed scene views and ends the binding at shutdown.
     static std::shared_ptr<PanelRenderSeam> make_panel_renderer(
-        std::function<caliper_builder::Session*()> session = nullptr, BlueprintPage* page = nullptr);
+        std::function<caliper_builder::Session*()> session = nullptr, SceneLayer scene_layer = nullptr,
+        BlueprintPage* page = nullptr);
 
     struct Impl;
 

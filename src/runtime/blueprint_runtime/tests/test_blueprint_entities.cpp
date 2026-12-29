@@ -4373,9 +4373,7 @@ TEST_CASE("scene panel: live points survive the addition of a blueprint entity" 
         marks.catalog = "live:marks";
         page->resolved.sources.push_back(std::move(marks));
         for (const char* id : {"world", "other"}) {
-            blueprint::Panel panel;
-            panel.id = id;
-            panel.primitive = blueprint::Primitive::scene;
+            blueprint::Panel panel{id, blueprint::Primitive::scene};
             panel.bind[blueprint::kSceneSlot].bindings = {"live:model"};
             panel.options.scene.axes = false;
             if (mixed && panel.id == "world") {
@@ -4469,9 +4467,7 @@ struct MixedScenePanel {
         page->resolved.sources.push_back(std::move(marks));
         for (const char* id : {"world", "other"}) {
             if (!sibling && std::string(id) == "other") break;
-            blueprint::Panel panel;
-            panel.id = id;
-            panel.primitive = blueprint::Primitive::scene;
+            blueprint::Panel panel{id, blueprint::Primitive::scene};
             panel.bind[blueprint::kSceneSlot].bindings = {"live:model"};
             panel.options.scene.axes = false;
             blueprint::Entity entity;

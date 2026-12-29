@@ -388,13 +388,21 @@ CommandOutput Session::Impl::piece_cmd(const CommandContext& ctx) {
             return piece_command(checks, {inv, descriptor}, draft, root, PieceLibrary::builtin(), pinned, &control);
         });
     }
+    update_moved_pins = false;
     if (ctx.invocation.name != "piece.update" || !args.contains("base_version"))
         return piece_command(checks, ctx, open_copy(), workspace);
 
     std::lock_guard<std::mutex> lock(doc_mutex);
-    auto after = doc ? doc->blueprint : blueprint::Blueprint{};
-    auto out = update_workspace_piece(checks, args, workspace, PieceLibrary::builtin(), after, resolver());
-    if (!out.error && doc && after != doc->blueprint) out.undo = change_blueprint(std::move(after), false);
+    const std::optional<Reviewed> shown = take_reviewed(ctx.invocation);
+    PieceEdit e = plan_piece_update(checks, workspace, PieceLibrary::builtin(),
+                                    doc ? doc->blueprint : blueprint::Blueprint{}, args, resolver());
+    if (shown)
+        if (Error changed = reviewed_conflict(*shown, e.error, e.after)) return CommandOutput::fail(changed);
+    if (!e.error) e.error = write_piece_edit(workspace, e);
+    if (e.error) return CommandOutput::fail(e.error);
+    auto out = CommandOutput::ok(std::move(e.result));
+    update_moved_pins = doc && e.after != doc->blueprint;
+    if (update_moved_pins) out.undo = change_blueprint(std::move(e.after), false);
     return out;
 }
 
@@ -408,8 +416,13 @@ CommandOutput Session::Impl::piece_save(const CommandContext& ctx) {
         return out;
     };
     if (!doc) return quiet(no_open_blueprint());
-    PieceSave saved = save_inline_piece(checks, workspace, doc->blueprint, ctx.invocation.args, dry);
+    const std::optional<Reviewed> shown = dry ? std::nullopt : take_reviewed(ctx.invocation);
+    PieceEdit saved = plan_piece_save(checks, workspace, doc->blueprint, ctx.invocation.args);
+    if (shown)
+        if (Error changed = reviewed_conflict(*shown, saved.error, saved.after)) return CommandOutput::fail(changed);
+    if (!saved.error && !dry) saved.error = write_piece_edit(workspace, saved);
     if (saved.error) return quiet(CommandOutput::fail(saved.error));
+    saved.result[cmd::PieceSaveResult::kApplied] = !dry;
     if (dry || saved.after == doc->blueprint) return CommandOutput::unchanged(std::move(saved.result));
     return CommandOutput::ok(std::move(saved.result), change_blueprint(std::move(saved.after), false));
 }
@@ -976,7 +989,9 @@ Session::Open Session::open(LuauChecks checks, const std::string& workspace, Ses
                 if (app) app(e);
                 return;
             }
-            note_journal_event(*ring, e, self->open_instrument_id());
+            // A version that no program pins changes the workspace alone.
+            if (e.event != event_verb::kDo || e.name != "piece.update" || self->update_moved_pins)
+                note_journal_event(*ring, e, self->open_instrument_id());
             // The drain owns the program host and the journal, including job replies.
             self->reset_instruments();
             if (app) app(e);

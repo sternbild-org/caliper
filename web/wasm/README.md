@@ -304,7 +304,7 @@ export CALIPER_PYTHON=/tmp/py/bin/python
   node cross_origin.mjs --build ../build --out /tmp/shots/cross-origin.png)
 
 # The element with these views and without them, the TypeScript bundle, and the packaged files
-npm ci && npx playwright install chromium-headless-shell && npm run build:test &&
+npm ci && npx playwright install chromium-headless-shell && npm run build &&
   npm run test:browser --workspaces -- --project=swiftshader --project=canvas2d
 "$CALIPER_PYTHON" tools/package/build_web.py --check --no-install
 CALIPER_REQUIRE_WEB_VIEWS=1 PYTHONPATH=sdk/python "$CALIPER_PYTHON" -m pytest --noconftest \

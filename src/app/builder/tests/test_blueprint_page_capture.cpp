@@ -353,7 +353,7 @@ TEST_CASE("a retained panel renderer refuses calls after its page or session clo
     auto renderer = BlueprintPage::make_panel_renderer([&] {
         ++reads;
         return fixture.app.session();
-    }, &fixture.page);
+    }, {}, &fixture.page);
     fixture.app.set_panel_renderer(renderer);
     SUBCASE("the page closes") { fixture.page.shutdown(); }
     SUBCASE("the session closes") { fixture.app.close(); }
@@ -433,7 +433,7 @@ TEST_CASE("a mixed scene capture uses the window camera and keeps a staged orbit
         auto& session = *fixture.app.session();
         fixture.page.set_live_core([&] { return live.core; });
         fixture.app.set_panel_renderer(BlueprintPage::make_panel_renderer(
-            [&] { return fixture.app.session(); }, &fixture.page));
+            [&] { return fixture.app.session(); }, {}, &fixture.page));
         ok(session, "blueprint.new");
         ok(session, "blueprint.set_text", {{"text", mixed_trace_document("Visible Mixed Scene")}});
         fixture.page.enter(fixture.app);

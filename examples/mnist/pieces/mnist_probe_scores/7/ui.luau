@@ -363,10 +363,10 @@ local function accuracy_line(label: string, value: number): string
 end
 
 -- An accuracy of the demo script at the cursor of this window, and the probe step of that value. Two windows can have
--- two cursors, thus no state holds these values.
+-- two cursors, thus no state holds these values. A live series ends at the source step. A held cursor gives one value.
 local function accuracy_at_cursor(slot: string): (number, number)
 	local value = sources.tensor(slot)
-	return if value then value.values[1] or -1 else -1, sources.tensor_step(slot) or -1
+	return if value then value.values[#value.values] or -1 else -1, sources.tensor_step(slot) or -1
 end
 
 -- The standard progress bar with the real fraction and one line with the counts.

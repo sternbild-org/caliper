@@ -11,6 +11,17 @@
 
 namespace caliper_host {
 
+std::string scene_shot_refusal(SceneShotError error, const std::string& subject, const std::string& why) {
+    const char* failed = "";
+    switch (error) {
+        case SceneShotError::none: return {};
+        case SceneShotError::setup: failed = " cannot be drawn off screen: "; break;
+        case SceneShotError::draw: failed = " could not be drawn: "; break;
+        case SceneShotError::read: failed = " could not be read back: "; break;
+    }
+    return subject + failed + why + ".";
+}
+
 SceneShot draw_entity_scene(const BlueprintRuntime::SceneLayer& open,
                             const caliper_builder::blueprint::Panel& panel, const caliper_builder::PanelData& data,
                             int width, int height, SceneShotMode mode,

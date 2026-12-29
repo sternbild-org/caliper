@@ -2402,6 +2402,7 @@ bool BlueprintRuntime::shared_scene_layer(caliper_gfx::Backend** backend,
 namespace {
 
 std::optional<std::string> live_binding(const blueprint::Panel& panel) {
+    if (panel.primitive != blueprint::Primitive::scene) return {};
     const auto slot = panel.bind.find(blueprint::kSceneSlot);
     if (slot == panel.bind.end() || slot->second.bindings.empty()) return {};
     return blueprint::live_scene_name(slot->second.bindings.front());
@@ -2422,7 +2423,7 @@ caliper_live_views::SceneView* live_input(CaliperCore* core, const std::string& 
 }  // namespace
 
 bool BlueprintRuntime::mixed_scene(const blueprint::Panel& panel) {
-    return panel.primitive == blueprint::Primitive::scene && !panel.entities.empty() && live_binding(panel).has_value();
+    return !panel.entities.empty() && live_binding(panel).has_value();
 }
 
 std::shared_ptr<caliper_live_views::SceneView> BlueprintRuntime::open_entity_view(std::string* why) {
