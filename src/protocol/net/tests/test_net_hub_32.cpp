@@ -2028,3 +2028,136 @@ TEST_CASE("net/hub 3.2: same-session re-attach sends no stale CONTROLS after its
     CHECK(after_reattach.back()->interventions.find("points")->size() == 2);
     CHECK(h.hub->stats().overflow_closes == 0);
 }
+
+namespace {
+
+struct StepProducer : SceneProducer {
+    explicit StepProducer(uint64_t process) : pid(process) {}
+    uint64_t pid;
+    void on_open() override {
+        wire::Hello h;
+        h.role = CALIPER_NET_ROLE_PRODUCER;
+        h.capabilities = {CALIPER_NET_CAP_TIMELINES, CALIPER_NET_CAP_SERIES_STEPS};
+        h.session = wire::Identity{"steps", "loss.py", pid, pid}.to_json();
+        send(h);
+    }
+    void part(uint64_t start, uint64_t total, int64_t cut, int64_t step, float value) {
+        wire::Series msg;
+        msg.view = "loss";
+        msg.sub = subs.begin()->first;
+        msg.start = start;
+        msg.total = total;
+        msg.replace_from = cut;
+        msg.values = wire::Section::make("values", CALIPER_NET_DTYPE_F32, {1}, &value, sizeof value);
+        msg.steps = wire::Section::make("steps", CALIPER_NET_DTYPE_I64, {1}, &step, sizeof step);
+        send(msg);
+    }
+};
+
+std::vector<int64_t> coordinates(const wire::Series& m) {
+    REQUIRE(m.steps);
+    std::vector<int64_t> out(m.steps->shape[0]);
+    std::memcpy(out.data(), m.steps->data, m.steps->size);
+    return out;
+}
+
+}  // namespace
+
+TEST_CASE("net/hub: complete step replacements, legacy appends and a process restart") {
+    Runner hub;
+    World32 world(hub);
+    auto start = [&](StepProducer& p) {
+        REQUIRE(p.connect(hub.url()));
+        world.peers.push_back(&p);
+        REQUIRE(world.until([&] { return !p.subs.empty(); }));
+        REQUIRE(std::find(p.hub_caps.begin(), p.hub_caps.end(), CALIPER_NET_CAP_SERIES_STEPS) != p.hub_caps.end());
+    };
+    auto join = [&](std::vector<std::string> caps) {
+        auto v = scene_viewer(world, hub, std::move(caps));
+        subscribe(*v, 1, "loss");
+        REQUIRE(world.until([&] { return reply_of(*v, 1) != nullptr; }));
+        return v;
+    };
+    StepProducer producer(1);
+    start(producer);
+    auto viewer = join({CALIPER_NET_CAP_SERIES_STEPS});
+    auto old = join({CALIPER_NET_CAP_TIMELINES});
+    auto plain = join({});
+    producer.part(0, 2, 2, 2, 1);
+    producer.part(1, 2, 2, 17, 2);
+    REQUIRE(world.until([&] { return viewer->last<wire::Series>() && old->last<wire::Series>() && plain->last<wire::Series>(); }));
+    CHECK(coordinates(*viewer->last<wire::Series>()) == std::vector<int64_t>{2, 17});
+    CHECK_FALSE(plain->last<wire::Series>()->steps);
+    CHECK_FALSE(plain->last<wire::Series>()->stamps);
+    producer.part(2, 4, 9, 9, 3);
+    sync(world, producer);
+    auto during = join({CALIPER_NET_CAP_SERIES_STEPS});
+    REQUIRE(world.until([&] { return during->last<wire::Series>() != nullptr; }));
+    CHECK(coordinates(*during->last<wire::Series>()) == std::vector<int64_t>{2, 17});
+    producer.part(3, 4, 9, 17, 4);
+    REQUIRE(world.until([&] { return old->last<wire::Series>()->total == 4 && viewer->last<wire::Series>()->total == 4; }));
+    CHECK(viewer->last<wire::Series>()->replace_from == 9);
+    CHECK(coordinates(*viewer->last<wire::Series>()) == std::vector<int64_t>{9, 17});
+    const auto* legacy = old->last<wire::Series>();
+    CHECK(legacy->start == 2);
+    CHECK_FALSE(legacy->steps);
+    REQUIRE(legacy->stamps);
+    std::vector<int64_t> stamps(4);
+    REQUIRE(legacy->stamps->size == stamps.size() * sizeof(int64_t));
+    std::memcpy(stamps.data(), legacy->stamps->data, legacy->stamps->size);
+    CHECK(stamps == std::vector<int64_t>{9, CALIPER_NET_STAMP_ABSENT, 17, CALIPER_NET_STAMP_ABSENT});
+    auto late = join({CALIPER_NET_CAP_SERIES_STEPS});
+    REQUIRE(world.until([&] { return late->last<wire::Series>() != nullptr; }));
+    CHECK(coordinates(*late->last<wire::Series>()) == std::vector<int64_t>{2, 9, 17});
+
+    producer.send(wire::Bye{CALIPER_NET_BYE_NORMAL, "done"});
+    world.peers.erase(world.peers.begin());
+    ++world.ends;
+    REQUIRE(world.until([&] {
+        producer.poll();
+        return !hub.end_line(0).empty();
+    }));
+    StepProducer restart(2);
+    start(restart);
+    restart.part(0, 1, 9, 9, 5);
+    sync(world, restart);
+    auto after = join({CALIPER_NET_CAP_SERIES_STEPS});
+    REQUIRE(world.until([&] { return after->last<wire::Series>() != nullptr; }));
+    CHECK(coordinates(*after->last<wire::Series>()) == std::vector<int64_t>{2, 9});
+    restart.part(1, 2, 9, 9, 6);
+    REQUIRE(world.until([&] { return after->all<wire::Series>().size() == 2; }));
+    const auto& equal = *after->last<wire::Series>();
+    CHECK(coordinates(equal) == std::vector<int64_t>{9});
+    CHECK(equal.replace_from == 9);
+    float value;
+    std::memcpy(&value, equal.values.data, sizeof value);
+    CHECK(value == 6);
+}
+
+TEST_CASE("net/hub: an index producer stays by index for a step viewer") {
+    Runner hub;
+    World32 world(hub);
+    SceneProducer producer;
+    REQUIRE(producer.connect(hub.url()));
+    world.peers.push_back(&producer);
+    REQUIRE(world.until([&] { return !producer.subs.empty(); }));
+    REQUIRE(std::find(producer.hub_caps.begin(), producer.hub_caps.end(), CALIPER_NET_CAP_SERIES_STEPS) !=
+            producer.hub_caps.end());
+    auto viewer = scene_viewer(world, hub, {CALIPER_NET_CAP_SERIES_STEPS, CALIPER_NET_CAP_TIMELINES});
+    subscribe(*viewer, 1, "loss");
+    REQUIRE(world.until([&] { return reply_of(*viewer, 1) != nullptr; }));
+    float value = 1;
+    int64_t stamp[] = {17, 1};
+    wire::Series m;
+    m.view = "loss";
+    m.sub = producer.subs.begin()->first;
+    m.total = 1;
+    m.values = wire::Section::make("values", CALIPER_NET_DTYPE_F32, {1}, &value, sizeof value);
+    m.stamps = wire::Section::make("stamps", CALIPER_NET_DTYPE_I64, {1, 2}, stamp, sizeof stamp);
+    producer.send(m);
+    REQUIRE(world.until([&] { return viewer->last<wire::Series>() != nullptr; }));
+    const auto& received = *viewer->last<wire::Series>();
+    CHECK_FALSE(received.steps);
+    REQUIRE(received.stamps);
+    CHECK(std::memcmp(received.stamps->data, stamp, sizeof stamp) == 0);
+}

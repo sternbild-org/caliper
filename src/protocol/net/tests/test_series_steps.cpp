@@ -1,5 +1,6 @@
 #include <doctest/doctest.h>
 
+#include "protocol/net/series_steps.h"
 #include "protocol/net/wire.h"
 
 #include <cstring>
@@ -63,4 +64,48 @@ TEST_CASE("net/series: refuse a mismatched, negative, duplicate or decreasing st
         CHECK(error.status == DecodeResult::Status::BadMessage);
         CHECK(error.error_code == CALIPER_NET_ERR_BAD_REQUEST);
     }
+}
+
+TEST_CASE("net/series: pending cuts survive ring loss, split delivery and upstream rewinds") {
+    StepHistory h;
+    StepCursor viewer, relay;
+    uint64_t next = 0;
+    for (int64_t step : {2, 17, 9, 17}) {
+        viewer.replace(step);
+        relay.replace(step);
+        h.append(step, {step, (float)step}, 4);
+    }
+    wire::Series m;
+    relay.prepare(h, 0, 4, 0, true, false, true);
+    relay.part(m, 4);
+    CHECK(m.total == 2);
+    CHECK(m.replace_from == 2);
+    relay.sent(m, next);
+    relay.prepare(h, next, 4, 0, true, false, true);
+    relay.part(m, 4);
+    CHECK(m.start == 2);
+    CHECK(m.replace_from == 9);
+
+    next = 0;
+    viewer.prepare(h, next, 4, 0, true, false);
+    viewer.part(m, 2);
+    CHECK(m.start == 1);
+    CHECK(m.total == 4);
+    viewer.sent(m, next);
+    CHECK(next == 0);
+    for (int64_t step : {9, 12, 13, 14, 15}) {
+        viewer.replace(step);
+        h.append(step, {step, 0}, 4);
+    }
+    viewer.part(m, 2);
+    CHECK(m.start == 3);
+    CHECK(m.total == 4);
+    CHECK(m.replace_from == 2);
+    viewer.sent(m, next);
+    CHECK(next == 4);
+    viewer.prepare(h, next, 9, 0, true, false);
+    viewer.part(m, 4);
+    CHECK(m.replace_from == 9);
+    CHECK(m.total == 9);
+    CHECK(h.line.front().step == 12);
 }

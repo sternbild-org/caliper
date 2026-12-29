@@ -403,6 +403,8 @@ void Hub::Impl::join(Session& s, Peer& p, VSub& v, Channel& ch) {
     if (v.series) {
         v.backfill = backfill_of(ch.resolved);
         v.next = 0;
+        if (auto h = s.series.find(v.view); h != s.series.end() && h->second.steps)
+            v.step_cursor.backfill(*h->second.steps, v.backfill);
         // Zero excludes history at subscription, not the first live value.
         if (v.backfill == 0) {
             auto h = s.series.find(v.view);

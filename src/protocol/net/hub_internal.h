@@ -8,6 +8,7 @@
 #include "protocol/net/http_door.h"
 #include "protocol/net/json.h"
 #include "protocol/net/peer_heartbeat.h"
+#include "protocol/net/series_steps.h"
 #include "protocol/net/wire.h"
 #include "protocol/net/ws.h"
 #include "protocol/net/ws_server.h"
@@ -130,8 +131,21 @@ struct History {
     uint64_t first = 0;
     uint64_t total = 0;              // the producer's count of appended values
     uint64_t stamp_ns = 0;
-    uint64_t end() const { return first + v.size(); }
-    size_t bytes() const { return v.size() * sizeof(float) + stamps.size() * sizeof(int64_t); }
+    std::optional<StepHistory> steps;
+    bool restarting = false;
+    struct Parts {
+        uint32_t sub;
+        uint64_t next, total;
+        int64_t cut;
+        std::deque<StepHistory::Sample> rows;
+    };
+    std::optional<Parts> parts;
+
+    uint64_t end() const { return steps ? total : first + v.size(); }
+    size_t bytes() const {
+        return v.size() * sizeof(float) + stamps.size() * sizeof(int64_t) +
+               (steps ? steps->bytes() : 0) + (parts ? parts->rows.size() * sizeof(StepHistory::Sample) : 0);
+    }
 };
 
 struct SubKey {
@@ -340,6 +354,7 @@ struct VSub {
     bool sent_any = false;
     SnapPtr pending;                 // latest wins
     uint64_t next = 0;               // series: next absolute index to send
+    StepCursor step_cursor;
     uint64_t backfill = std::numeric_limits<uint64_t>::max();
     // 3.2 draft, a scene: messages sent first and in order (clears and states),
     // each with whether it goes as state; then the newest batch of each entity
@@ -391,6 +406,7 @@ struct Peer {
     bool cap_resources = false;      // 3.2 draft: the viewer announced "resources"
     bool cap_scene_pieces = false;   // 3.2 draft: the viewer announced "scene_pieces"
     bool cap_timelines = false;      // 3.2 draft: the viewer announced "timelines"
+    bool cap_series_steps = false;
     bool cap_audio = false;          // 3.2 draft: the viewer announced "audio" (and allow_audio)
     // RESOURCEs waiting for the send queue: the newest of each "<program>/<resource>", with the order
     // in which it began to wait, so that a resource with frequent versions holds no other back.

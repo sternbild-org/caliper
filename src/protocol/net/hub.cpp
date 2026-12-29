@@ -212,7 +212,7 @@ wire::Welcome Hub::Impl::hub_welcome(bool client_has_controls, bool client_has_f
                       CALIPER_NET_CAP_FINISHED_RUNS,
                       CALIPER_NET_CAP_SESSION_CONTROL,
                       CALIPER_NET_CAP_SESSION_CAPABILITIES,
-                      CALIPER_NET_CAP_TIMELINES};
+                      CALIPER_NET_CAP_TIMELINES, CALIPER_NET_CAP_SERIES_STEPS};
     if (client_has_full_occlusion) w.capabilities.push_back(CALIPER_NET_CAP_EVAL_FULL_OCCLUDE);
     if (opt.allow_audio) w.capabilities.push_back(CALIPER_NET_CAP_AUDIO);
     Json sw = Json::object();
@@ -253,6 +253,7 @@ void Hub::Impl::on_hello(Peer& p, const wire::Hello& h) {
     p.cap_resources = has_cap(h.capabilities, CALIPER_NET_CAP_RESOURCES);
     p.cap_scene_pieces = p.cap_scenes && has_cap(h.capabilities, CALIPER_NET_CAP_SCENE_PIECES);
     p.cap_timelines = has_cap(h.capabilities, CALIPER_NET_CAP_TIMELINES);
+    p.cap_series_steps = has_cap(h.capabilities, CALIPER_NET_CAP_SERIES_STEPS);
     p.cap_audio = opt.allow_audio && has_cap(h.capabilities, CALIPER_NET_CAP_AUDIO);
     wire::Welcome w = hub_welcome(p.cap_controls, p.cap_eval_full_occlude);
     if (p.cap_session_ends) w.capabilities.push_back(CALIPER_NET_CAP_SESSION_ENDS);

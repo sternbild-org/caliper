@@ -547,48 +547,58 @@ bool Hub::Impl::send_series(Peer& p, Session& s, VSub& v) {
     if (h.end() <= start) return false;
     constexpr size_t kSeriesMetaSlack = 1024;
     const bool send_stamps = p.cap_timelines && h.stamp_width > 0;
-    const size_t elem_bytes = sizeof(float) + (send_stamps ? h.stamp_width * sizeof(int64_t) : 0);
+    const size_t width = h.steps ? (p.cap_series_steps ? 1 : p.cap_timelines ? 2 : 0)
+                                 : (send_stamps ? h.stamp_width : 0);
+    const size_t elem_bytes = sizeof(float) + width * sizeof(int64_t);
+    if (h.steps)
+        v.step_cursor.prepare(*h.steps, start, h.end(), h.stamp_ns, p.cap_series_steps, p.cap_timelines);
     const size_t max_payload = opt.max_queued_bytes > kSeriesMetaSlack + kWsFrameOverhead
                                    ? opt.max_queued_bytes - kSeriesMetaSlack - kWsFrameOverhead
                                    : elem_bytes;
     uint64_t max_vals = std::min<uint64_t>(CALIPER_NET_SERIES_MAX_VALUES,
                                            std::max<size_t>(1, max_payload / elem_bytes));
     for (;;) {
-        const uint64_t stop = std::min<uint64_t>(h.end(), start + max_vals);
-        if (stop <= start) return false;
-        const size_t count = (size_t)(stop - start);
-        std::vector<float> vals(count);
-        for (size_t i = 0; i < count; ++i) vals[i] = h.v[(size_t)(start - h.first) + i];
+        std::vector<float> vals;
         std::vector<int64_t> stamps;
         wire::Series m;
         m.sub = v.sub;
         m.view = v.view;
-        m.start = start;
-        m.total = std::max(h.total, stop);
-        m.stamp_ns = h.stamp_ns;
-        m.values = wire::Section::make("values", CALIPER_NET_DTYPE_F32, {(int64_t)count}, vals.data(),
-                                       count * sizeof(float));
-        if (send_stamps) {
-            stamps.resize(count * h.stamp_width);
-            const size_t base = (size_t)(start - h.first) * h.stamp_width;
-            for (size_t i = 0; i < stamps.size(); ++i) stamps[i] = h.stamps[base + i];
-            m.stamps = wire::Section::make("stamps", CALIPER_NET_DTYPE_I64,
-                                           {(int64_t)count, (int64_t)h.stamp_width}, stamps.data(),
-                                           stamps.size() * sizeof(int64_t));
+        if (h.steps) {
+            v.step_cursor.part(m, max_vals);
+        } else {
+            const uint64_t stop = std::min<uint64_t>(h.end(), start + max_vals);
+            const size_t count = (size_t)(stop - start);
+            vals.resize(count);
+            for (size_t i = 0; i < count; ++i) vals[i] = h.v[(size_t)(start - h.first) + i];
+            m.start = start;
+            m.total = std::max(h.total, stop);
+            m.stamp_ns = h.stamp_ns;
+            m.values = wire::Section::make("values", CALIPER_NET_DTYPE_F32, {(int64_t)count}, vals.data(),
+                                           count * sizeof(float));
+            if (send_stamps) {
+                stamps.resize(count * h.stamp_width);
+                const size_t base = (size_t)(start - h.first) * h.stamp_width;
+                for (size_t i = 0; i < stamps.size(); ++i) stamps[i] = h.stamps[base + i];
+                m.stamps = wire::Section::make("stamps", CALIPER_NET_DTYPE_I64,
+                                               {(int64_t)count, (int64_t)h.stamp_width}, stamps.data(),
+                                               stamps.size() * sizeof(int64_t));
+            }
         }
+        const uint64_t count = m.values.shape[0];
         std::vector<uint8_t> b;
         if (!wire::encode(m, &b)) return false;
-        if (b.size() + kWsFrameOverhead > opt.max_queued_bytes && stop - start > 1) {
-            max_vals = std::max<uint64_t>(1, (stop - start) / 2);
+        if (b.size() + kWsFrameOverhead > opt.max_queued_bytes && count > 1) {
+            max_vals = std::max<uint64_t>(1, count / 2);
             continue;
         }
         if (!can_queue(p.conn, b.size()) || !server.send(p.conn, std::make_shared<const Bytes>(std::move(b)))) {
             ++c.backpressured;
             return false;
         }
-        v.next = stop;
+        if (h.steps) v.step_cursor.sent(m, v.next);
+        else v.next = start + count;
         ++c.series_out;
-        c.series_values_out += stop - start;
+        c.series_values_out += count;
         return true;
     }
 }
