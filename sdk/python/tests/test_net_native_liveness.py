@@ -512,10 +512,9 @@ def test_a_connected_session_tells_the_hub_that_a_watch_started_or_ended(monkeyp
 
 
 @pytest.mark.parametrize("step_hub", [False, True])
-def test_native_series_upstream(monkeypatch, step_hub):
+def test_native_series_upstream(step_hub):
     from caliper._net_native import NativeServer
 
-    monkeypatch.setenv("CALIPER_SESSION", "0")
     producer = NativeServer(port=None)
     ring = producer.ring
     ring._view("loss", w.Kind.SERIES, 0, w.Kind.SERIES, {"sources": []})
