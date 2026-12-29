@@ -144,6 +144,7 @@
     "caliper_builder_pane": [],
     "caliper_builder_pane_gpu": [],
     "caliper_catalog_providers_tests": [],
+    "caliper_catalog_providers_tests_gpu": [],
     "caliper_chart_history_acceptance": [
       "acceptance"
     ],
@@ -230,6 +231,7 @@
     ],
     "caliper_draw_parity_tests": [],
     "caliper_embed_tests": [],
+    "caliper_embed_tests_gpu": [],
     "caliper_embed_version_example": [],
     "caliper_export_tests": [],
     "caliper_finished_stock_acceptance": [
@@ -280,7 +282,6 @@
     "caliper_launch_stages_py": [],
     "caliper_layout_tests": [],
     "caliper_live_camera_tests": [],
-    "caliper_live_catalog_audio_tests": [],
     "caliper_live_components_tests": [],
     "caliper_live_net_values_tests": [],
     "caliper_live_panels_tests": [],
