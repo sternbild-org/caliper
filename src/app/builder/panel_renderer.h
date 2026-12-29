@@ -2,9 +2,9 @@
 // ============================================================================
 // panel_renderer.h: the seam of panel.render (app_session.h). The app
 // implements PanelRenderSeam over the blueprint runtime's OffscreenPanelRenderer
-// (blueprint_page.h) and gives it to AppSession::set_panel_renderer(). It is not
-// called PanelRenderer, the name of the runtime's own interface
-// (blueprint_runtime/blueprint_offscreen.h), which returns a PNG rather than a result.
+// (blueprint_page.h) and gives it to AppSession::set_panel_renderer().
+// PanelRenderer in runtime/blueprint_runtime/offscreen_panel_renderer.h
+// returns a PNG. PanelRenderSeam returns the command result.
 // The session has already found the panel in the open blueprint and resolved its
 // data (caliper_builder::Session::resolve()), which may carry a resolve error
 // that the renderer draws as the panel's state. render_panel() runs on the

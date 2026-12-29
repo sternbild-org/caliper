@@ -9,6 +9,7 @@
 #include "app/builder/save_prompt.h"
 #include "app/chat/chat_conversation.h"
 #include "app/pages/instrument_page.h"
+#include "app/pages/host_status_items.h"
 #include "app/pages/landing_screen.h"
 #include "compute/gfx/recording_backend.h"
 #include "blueprint_test_workspace.h"
@@ -34,7 +35,7 @@
 #include <string>
 #include <vector>
 
-// BlueprintPage::draw_bars() asks for the items that every page shares (normally from landing_screen.cpp).
+// BlueprintPage::draw_bars() asks for the items that every page shares (normally from host_status_items.cpp).
 std::vector<caliper_ui::StatusItem> host_status_items(const char*) { return {}; }
 
 // The headless target does not draw Landing. The Live script uses its page items.
