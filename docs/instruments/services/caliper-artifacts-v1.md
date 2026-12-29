@@ -32,6 +32,7 @@ The artifacts index opens with its own DuckDB thread count and memory limit. Set
 
 !!! warning "`path_of` returns a host-owned string, valid only until your next call"
     The `const char*` from `path_of` points at host-owned storage. It stays valid until the next `artifacts.v1` call. Copy it into a `std::string` at once if you call the service again before you use it.
+
     The app keeps this storage per thread. Thus two threads that call `path_of` get independent buffers. A second call on the same thread still overwrites the first. Resolve `path_of` on a job thread and copy the returned path.
 
 ### C++ Sugar
