@@ -279,7 +279,9 @@ A piece reads the state variables, parameter values, resources, picks and cursor
 
 The ink of Stroke Evidence belongs to the pad of the app window. A browser page sends pen input with `stroke.input`, and the session puts all pen input into one order. The frame snapshot gives the pad the input that it did not paint yet. After the draw, `Session::set_page_ink` takes the ink with the last input that it has, and the next snapshot gives this ink to each window of the person. A page paints its own input over the ink until the ink has it (`PagePen` in `src/runtime/blueprint_runtime/page_pen.h`). Two windows can draw at the same time. For each open stroke the pad also keeps the ink without that stroke, thus a cancel removes one stroke and keeps the other one.
 
-The queue numbers each command that it completes, except a command with the effect `read`. A refused command also gets a number. Each frame has the number of the last command that it includes. A window keeps the value that its newest `state.set` asked for until a frame includes that command, or until the command fails. During that time its pieces read this value and not the older value of the frame. A window sends no command for a value that it has, and it does not send a refused value again while the piece asks for the same value.
+The queue numbers each command that it completes, except a command with the effect `read`. A refused command also gets a number. Each frame has the number of the last command that it includes. A window keeps the value that its newest `state.set` asked for until a frame includes that command, or until the command fails. During that time its pieces read this value and not the older value of the frame.
+
+A window sends no command for a value that it has. It does not send a refused value again while the piece repeats the request and the value in the frame stays the same.
 
 The cursor has the same rule for the transport and for a step slider. The next request of the window starts from the cursor that it asked for. The other parts of a piece read the cursor of the frame.
 
