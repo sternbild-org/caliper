@@ -158,6 +158,7 @@ Never edit generated artifacts by hand. Update the canonical source file, run it
 | `src/compute/programs/piece.h`, `src/compute/programs/pieces.h`, `src/compute/programs/piece_checks.cpp`, `src/core/blueprint/schema/caliper-blueprint-v4.schema.json` | `python3 tools/docs/generate_piece_reference.py --write` and `--check` | [Piece Format](../reference/piece-format.md) (`docs/reference/piece-format.md`) |
 | `pyproject.toml`, `.gitmodules`, `cmake/Dependencies.cmake`, `sdk/js/package.json`, `web/wasm/emscripten-version.txt` | Built during `mkdocs build` through `mkdocs-gen-files` (`docs-theme/gen_packages_reference.py` and `tools/docs/generate_packages_reference.py`) | [Packages and Dependencies](../reference/packages-and-dependencies.md) (generated at build time, not committed) |
 | `sdk/js/`, `web/src/`, `web/wasm/` | `python3 tools/package/build_web.py` (`--check`) and `python3 tools/package/build_wasm.py` (or `tools/package/fetch_wasm.py`) | `sdk/python/caliper/_web/` (five committed TypeScript bundles, plus git-ignored `caliper-views-loader.js`, `caliper-views.js`, `caliper-views.wasm`, with `sdk/python/caliper/_web/blueprint.html` embedded by CMake) |
+| `tests/commands/wgsl_host/expected_f32.py` | `python3 tests/commands/wgsl_host/expected_f32.py` and `python3 -m unittest tests/commands/tools/test_wgsl_devices.py` | The `f32` results of `defined.functions`, `defined.vectors` and `row_norms.measure` in `tests/commands/wgsl_host/expected.json` |
 | `tests/support/fixtures/wire_v3/generate.py` | `python3 tests/support/fixtures/wire_v3/generate.py` and `--check` | Golden Caliper Net wire-protocol frames (`.bin` and `.json`) under `tests/support/fixtures/wire_v3/` |
 
 Run `python3 tools/registry/registry.py --write` to update registry outputs. Run `python3 tools/registry/registry.py --check` to check them. The generated [Registry](../reference/registry.md) index lists the registry files and their outputs.
@@ -258,7 +259,7 @@ In a C or C++ header, read declarations at file, namespace or class scope. Use e
 
 In Python and TypeScript, use module declarations for literal assignments, signatures and class fields. Use the syntax tree for Python. In CMake, read only top-level `option()` and cache variable declarations. Exclude computed values and commands inside conditions, functions and loops.
 
-Never take a fact from a comment, a docstring or the body of a function, method or getter. This rule includes return values, local constants and help text. It also applies to temporary checks.
+Never take a fact from a comment, a docstring or the body of a function, method or getter. This rule includes return values, local constants and help text. It also applies to temporary checks. The [Module Map](module-map.md) reader alone uses the top comment or the module docstring as the only source of the purpose and the contract of a component.
 
 Use a generated block when the source supplies all cells. Use a checked block when you must add prose. Put each marker on a separate line with the table between the two markers.
 

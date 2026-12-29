@@ -392,7 +392,7 @@ Layout starts the transfer once because it runs on every push to `main`. The tra
 
 **LibTorch.** `actions/cache` stores `~/.cache/caliper/libtorch` under a key with `LIBTORCH_VERSION` from `build.yml`. Both `LIBTORCH_VERSION` and `PYTORCH_VERSION` in `cmake/Dependencies.cmake` track the `libtorch` entry in `registry/versions.toml`, and `tools/registry/registry.py` checks both copies.
 
-**Dependency archives.** `.github/actions/source-cache` stores the folder in `CALIPER_SOURCE_CACHE_DIR` under a key per job with the hash of the three files that pin the archives. [Run Failures](#run-failures) states when a job downloads an archive in spite of the cache.
+**Dependency archives.** Jobs across workflows share a source cache for each runner operating system and architecture. Each restore counts as a use when GitHub selects caches for eviction. [Run Failures](#run-failures) describes cache selection and downloads.
 
 **Submodules.** `.github/actions/submodule-cache` stores `.git/modules` under a key with the hash of the pinned submodule commits and sets `CALIPER_KEEP_SUBMODULE_GIT=1`. Then `init-submodules.sh` keeps that folder, checks out each pinned commit from it, and fetches only a commit that it lacks. Jobs that use this action initialize all nine submodules. They share a key per operating system, architecture and set of pins. Only successful jobs on trusted refs can save the cache. The script ends with a line for each submodule that is not at its pinned commit.
 
@@ -464,13 +464,13 @@ The summary at the end of a job counts all compiles of the job, because `SCCACHE
 - The Apache Arrow release source archive from the Apache archive server (`src/runtime/instrument_process/arrow.cmake`), checked with the SHA-512 that Apache publishes. It is 17.8 MB, vendors flatbuffers, and has no other download.
 - The archive of the pinned commit of the Sternbild design token repository, for jobs that configure Caliper App, Caliper JS, the wheel, or the WGSL library.
 
-The build jobs keep these archives in one folder for the whole job. The local action `.github/actions/source-cache` sets `CALIPER_SOURCE_CACHE_DIR` to that folder, and `caliper_declare_archive` in `cmake/Dependencies.cmake` downloads each archive into it once and gives `FetchContent` the local file. Each workflow and job has its own cache, because jobs fetch different archives and a cache key is written once. The action restores the newest cache of the job with the same pins at the start of the job, else the newest cache of the job. The key includes the workflow, job, operating system, architecture, run ID and attempt. It also includes a hash of `cmake/Dependencies.cmake`, `cmake/SternbildTokens.cmake` and `src/runtime/instrument_process/arrow.cmake`. The action saves the source cache near the end of the job only if prior steps succeeded and the job added an archive.
+The action `.github/actions/source-cache` sets `CALIPER_SOURCE_CACHE_DIR` to one folder for all configure steps of the job. The function `caliper_declare_archive` in `cmake/Dependencies.cmake` checks each required archive against its hash and gives `FetchContent` the local file.
 
-A complete cache with the same pins avoids a second download of those archives. Every configure in the job unpacks the same archives, including the second build folder, the Python extensions, the WebAssembly build, and the wheel. A job makes a download although the store has source caches in these cases:
+The action first looks for the newest cache for the runner operating system, architecture and pin hash. The hash covers `cmake/Dependencies.cmake`, `cmake/SternbildTokens.cmake` and `src/runtime/instrument_process/arrow.cmake`. If no cache matches the pins, the action tries the newest cache for that system. If no shared cache exists, it tries the old prefix for the workflow and job on that system.
 
-- No cache has the name of the workflow and the job. A new or renamed job has this case until the first save on `main`. The Release job always has it, because a run for a tag or by hand saves no cache.
-- A pin is different from the pins of the last saved cache of the job. Then the job restores that cache and downloads only the changed archives.
-- GitHub removed the cache, because no job read it for seven days or because the store was above its limit (see [Caches](#caches)).
+Only a successful job that adds an archive can supply the full folder for a save. A push to `main` saves it directly. A merge group uses [Cache Transfer](#cache-transfer). The key includes the run ID, attempt, job ID and any shard name because GitHub cannot replace a cache.
+
+Two parallel jobs can each add a different archive to a copy of the same folder. A restore takes only the newest match. If a later job needs the other archive, it downloads that archive and keeps the first one. The next save from that job includes both archives. A change of pins or [cache eviction](#caches) can also require a download.
 
 The first configure of the job then downloads the archives that are absent. Each archive gets up to three attempts. A new attempt follows a connection error, a timeout, or an HTTP answer that `curl --retry` lists as temporary, for example 504. The wait is one second before the second attempt and two seconds before the third. A `Retry-After` header in seconds replaces the wait. If the third attempt fails, the configure fails, thus a longer failure of the archive server still stops the job.
 

@@ -38,7 +38,7 @@
  *   numbered separately, each from 0, in (group, binding) order across the
  *   module. Buffer indices stay below metal_vertex_buffer_base. The index
  *   just below it is the sizes buffer: one 32-bit byte size for each storage
- *   buffer binding, in (group, binding) order, as the host binds the range of
+ *   buffer binding, in (group, binding) order, as the caller binds the range of
  *   each. The MSL reads the size of each binding that ends in a runtime-sized
  *   array from it, for arrayLength() and for the bounds checks. SPIR-V keeps
  *   each group and binding as its descriptor set and binding.
@@ -49,7 +49,7 @@
  *   (CALIPER_WGSL_BOUNDS_CHECKED), an index out of range into a uniform or
  *   storage buffer, and a texel load out of range, read zero, and a store out
  *   of range is skipped (Naga's ReadZeroSkipWrite). A runtime-sized array is
- *   checked against the size in the sizes buffer, thus the host must bind the
+ *   checked against the size in the sizes buffer, thus the caller must bind the
  *   true size of each range, at least the binding's size. Fixed-size arrays,
  *   vectors and matrices in function, private and workgroup memory are
  *   clamped into range (Restrict), as WGSL specifies. A texture store has no
@@ -206,7 +206,7 @@ typedef struct caliper_wgsl_entry_point {
      *  point uses, at most UINT32_MAX; else 0. Each declaration counts by
      *  the layout of WGSL, rounded up to 16 bytes, as WebGPU compares it
      *  with maxComputeWorkgroupStorageSize. The MSL takes each such
-     *  declaration as a threadgroup argument whose memory the host gives
+     *  declaration as a threadgroup argument whose memory the caller gives
      *  at dispatch. */
     uint32_t workgroup_memory;
 } caliper_wgsl_entry_point;
