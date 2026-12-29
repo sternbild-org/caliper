@@ -943,7 +943,7 @@ endif()
 if(TARGET caliper_vulkan_backend)
     target_link_libraries(caliper_gfx_tests PRIVATE caliper_vulkan_backend caliper_device)
     target_sources(caliper_gfx_tests PRIVATE interface/gfx/platform/gfx_tensor_bridge_linux_win.cpp
-        interface/gfx/platform/test_import_linux_win.cpp)
+        interface/gfx/platform/test_import_linux_win.cpp support/gfx/platform/cuda_block_linux_win.cpp)
     if(WIN32)
         target_sources(caliper_gfx_tests PRIVATE support/gfx/platform/cuda_block_win.cpp
             interface/gfx/platform/test_buffer_path_win.cpp)
@@ -986,22 +986,44 @@ if(TARGET caliper_picture_device AND TARGET caliper_draw_host)
     caliper_long_cases(caliper_gfx_scene_tests)
 endif()
 
+# Tensor memory for offscreen cores. The SDK already supplies the Metal shared buffer.
+if(APPLE)
+    add_library(caliper_picture_buffer STATIC support/gfx/platform/picture_buffer_mac.mm
+        ../sdk/cpp/tests/test_metal_buf.mm)
+    target_include_directories(caliper_picture_buffer PRIVATE "${CMAKE_SOURCE_DIR}/sdk/cpp/tests")
+    target_compile_options(caliper_picture_buffer PRIVATE -fobjc-arc)
+    set_target_properties(caliper_picture_buffer PROPERTIES OBJCXX_STANDARD 17 OBJCXX_STANDARD_REQUIRED ON)
+    target_link_libraries(caliper_picture_buffer PRIVATE "-framework Metal" "-framework Foundation")
+elseif(TARGET caliper_picture_device AND TARGET CUDA::cudart)
+    add_library(caliper_picture_buffer STATIC support/gfx/platform/picture_buffer_linux.cpp
+        support/gfx/platform/cuda_block_linux.cpp support/gfx/platform/cuda_block_linux_win.cpp)
+    target_link_libraries(caliper_picture_buffer PRIVATE CUDA::cudart caliper_device)
+endif()
+if(TARGET caliper_picture_buffer)
+    target_include_directories(caliper_picture_buffer PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}" PRIVATE "${CMAKE_SOURCE_DIR}/src")
+    target_link_libraries(caliper_picture_buffer PUBLIC caliper::sdk PRIVATE caliper_test_support)
+    target_compile_features(caliper_picture_buffer PRIVATE cxx_std_17)
+endif()
+
 # caliper_gfx_texture_tests: the texture path's rows of the graphics suite (tests/interface/gfx/
-# gfx_texture_path.mm). Each case puts a tensor into a texture through the tensor bridge, an embed
+# gfx_texture_path.cpp). Each case puts a tensor into a texture through the tensor bridge, an embed
 # view or a heatmap or image live view of an offscreen core and reads it back, against the
 # committed record of tests/support/gfx/references/texture_path.txt and the CPU reference. Labelled gfx
-# with caliper_gfx_tests; skips (77) without a Metal device.
-if(APPLE)
-    add_executable(caliper_gfx_texture_tests interface/gfx/gfx_texture_path.mm)
-    target_link_libraries(caliper_gfx_texture_tests PRIVATE caliper_test_support libcaliper caliper::sdk)
+# with caliper_gfx_tests; skips (77) without a GPU.
+if(TARGET caliper_picture_buffer)
+    add_executable(caliper_gfx_texture_tests interface/gfx/gfx_texture_path.cpp)
+    target_link_libraries(caliper_gfx_texture_tests PRIVATE caliper_test_support libcaliper caliper::sdk
+        caliper_picture_buffer caliper_picture_device)
     target_include_directories(caliper_gfx_texture_tests PRIVATE ${CMAKE_SOURCE_DIR}/src
         ${CMAKE_SOURCE_DIR}/third_party/stb)
     target_compile_definitions(caliper_gfx_texture_tests PRIVATE CALIPER_TEST_SOURCE_ROOT="${CMAKE_SOURCE_DIR}")
     set_target_properties(caliper_gfx_texture_tests PROPERTIES CXX_STANDARD 20 CXX_STANDARD_REQUIRED ON)
-    set_source_files_properties(interface/gfx/gfx_texture_path.mm PROPERTIES COMPILE_OPTIONS "-fobjc-arc")
     add_test(NAME caliper_gfx_texture_tests COMMAND caliper_gfx_texture_tests)
     set_tests_properties(caliper_gfx_texture_tests PROPERTIES LABELS "gfx;long" TIMEOUT 0 SKIP_RETURN_CODE 77 RESOURCE_LOCK gpu ENVIRONMENT
         "CALIPER_DATA_DIR=${CMAKE_CURRENT_BINARY_DIR}/app-data/caliper_gfx_texture_tests")
+    if(NOT APPLE)
+        set_property(TEST caliper_gfx_texture_tests APPEND PROPERTY LABELS spark)
+    endif()
 endif()
 
 # ---------------------------------------------------------------------------
