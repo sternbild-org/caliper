@@ -4,7 +4,7 @@
 // shared Metal buffers on Apple and host memory on Linux.
 //
 // THE CONNECTION. A network thread, created by open_net_source() and joined by
-// the destructor, owns the WebSocket (net/ws.h). It sends HELLO as a viewer,
+// the destructor, owns the WebSocket (net/ws_client.h). It sends HELLO as a viewer,
 // expects WELCOME, follows SESSIONS (the server attaches it to its one live
 // session; with `session` set it sends ATTACH for that one), subscribes to
 // every view of the VIEWS list with the view's default data view, answers
