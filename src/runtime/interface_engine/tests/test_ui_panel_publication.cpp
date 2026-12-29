@@ -1,5 +1,6 @@
 // A linked placement changes the count when the new picture becomes visible.
 #include "runtime/interface_engine/ui_imgui.h"
+#include "runtime/interface_engine/ui_panel_host.h"
 #include "runtime/interface_engine/ui_live.h"
 #include "../../../../tests/support/headless_landing_ui.h"
 

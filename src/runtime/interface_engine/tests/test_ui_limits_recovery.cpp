@@ -2,6 +2,7 @@
 #include "runtime/ui/sternbild_theme.h"
 #include "runtime/interface_engine/ui_foreign_review_card.h"
 #include "runtime/interface_engine/ui_imgui.h"
+#include "runtime/interface_engine/ui_panel_host.h"
 #include "runtime/interface_engine/ui_imgui_internal.h"
 #include "runtime/interface_engine/ui_limits.h"
 #include "runtime/interface_engine/ui_vm.h"

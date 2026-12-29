@@ -296,6 +296,7 @@ add_executable(caliper_ui_tests
     ../src/runtime/interface_engine/tests/test_ui_panel_loading.cpp
     ../src/runtime/interface_engine/tests/test_ui_piece_frame.cpp
     ../src/runtime/interface_engine/tests/test_ui_panel_publication.cpp
+    ../src/runtime/interface_engine/tests/test_ui_panel_host.cpp
     ../src/runtime/interface_engine/tests/test_ui_imgui_key_marks.cpp
     ../src/runtime/interface_engine/tests/test_ui_text_layout.cpp
     ../src/runtime/interface_engine/tests/test_ui_piece_body.cpp

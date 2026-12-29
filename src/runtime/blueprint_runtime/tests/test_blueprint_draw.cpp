@@ -6,6 +6,7 @@
 #include "protocol/env_gen.h"
 #include "runtime/interface_engine/ui_foreign_review_card.h"
 #include "runtime/interface_engine/ui_imgui.h"
+#include "runtime/interface_engine/ui_panel_host.h"
 #include "runtime/blueprint_runtime/blueprint_offscreen.h"
 #include "runtime/blueprint_runtime/blueprint_runtime.h"
 #include "runtime/blueprint_runtime/instrument_draw.h"
