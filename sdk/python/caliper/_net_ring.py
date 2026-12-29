@@ -379,7 +379,7 @@ class NetRing:
 
     # -- the registry (training thread writes, network thread reads) -----------
     def _view(self, name: str, kind: int, now: float, sig=None,
-              offer: dict | None = None, registry_entry=None) -> ViewState:
+              offer: dict | None = None, registry_entry=None, *, by_step=False) -> ViewState:
         v = self.views.get(name)
         if v is None or v.kind != kind:
             v = ViewState(name, self._next_id, kind)
@@ -396,7 +396,7 @@ class NetRing:
                 if kind == KIND_SERIES:
                     # The state enters with the view, in one change of the list. A viewer can subscribe
                     # as soon as the pump announces the view, and without a state it gets no values.
-                    self.series[name] = SeriesState(name, v)
+                    self.series[name] = SeriesState(name, v, by_step=by_step)
                 self.views_version += 1
             self.next_due = 0.0
             self._wake()
@@ -866,14 +866,14 @@ class NetRing:
         """Retain one series call: a number or a tensor of values. Returns True
         while a viewer watches the series."""
         while (s := self.series.get(name)) is None:     # again when another thread forgets it at once
-            self._view(name, KIND_SERIES, time.perf_counter(), KIND_SERIES, {"sources": []})
+            self._view(name, KIND_SERIES, time.perf_counter(), KIND_SERIES, {"sources": []},
+                       by_step=step is not None)
         if step is None:
             step = getattr(self._immediate, "step", None)
             if step is None:
                 step = _run_step()
             wall_ns = time.time_ns()
         else:
-            s.by_step = True
             wall_ns = _wire.STAMP_ABSENT
         stamp_step = _wire.STAMP_ABSENT if step is None else step
         cls = value.__class__

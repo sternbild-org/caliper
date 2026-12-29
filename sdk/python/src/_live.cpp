@@ -22,6 +22,7 @@
 // destructor if nobody consumed it. So a torch tensor keeps the mapping (and
 // the MTLBuffer) alive however long it lives, even past remove_view/close.
 #include <nanobind/nanobind.h>
+#include <nanobind/ndarray.h>
 #include <nanobind/stl/optional.h>
 #include <nanobind/stl/string.h>
 #include <nanobind/stl/pair.h>
@@ -228,6 +229,19 @@ public:
             throw std::runtime_error(live_error("publish_slot"));
     }
 
+    void publish_series(uint64_t stamp_ns, int64_t cut, const std::vector<int64_t>& steps,
+                        nb::ndarray<const float, nb::ndim<1>, nb::c_contig, nb::device::cpu> values) {
+        if (values.size() != steps.size()) throw std::invalid_argument("one step per series value required");
+        CaliperLiveSeriesPublish p{};
+        p.base.struct_size = sizeof p;
+        p.base.stamp_ns = stamp_ns;
+        p.axis = {steps.data(), cut};
+        p.values = values.data();
+        p.count = steps.size();
+        if (!caliper_live_segment_publish_slot(seg_, 0, &p.base))
+            throw std::runtime_error(live_error("publish_series"));
+    }
+
     // (viewer_reading_slot, viewer_prev_slot), -1 = free. seq_cst loads.
     std::tuple<int64_t, int64_t> claims() const {
         uint32_t r = CALIPER_LIVE_SLOT_NONE, p = CALIPER_LIVE_SLOT_NONE;
@@ -384,12 +398,14 @@ public:
 
     Segment* add_view(const std::string& name, uint32_t kind, const std::string& dtype,
                       std::vector<int64_t> shape, uint32_t slots, int64_t aux_count,
-                      std::optional<std::pair<int, int>> stream_device) {
+                      std::optional<std::pair<int, int>> stream_device, bool by_step) {
         check();
         if (stream_device && (kind == CALIPER_LIVE_KIND_SERIES || !stream_slots_supported(stream_device->first, stream_device->second)))
             throw std::invalid_argument("stream live slots require a supported device and a snapshot view");
-        CaliperLiveViewDesc v{};
-        v.struct_size = sizeof v;
+        CaliperLiveSeriesDesc desc{};
+        auto& v = desc.base;
+        v.struct_size = by_step ? sizeof desc : sizeof v;
+        desc.by_step = by_step;
         v.name = name.c_str();
         v.kind = kind;
         if (dtype == "float32") v.dtype = CALIPER_DT_F32;
@@ -525,6 +541,7 @@ NB_MODULE(_live, m) {
         .def("acquire", &Segment::acquire, "slot index, or -1 when busy (drop this snapshot)")
         .def("publish", &Segment::publish, "slot"_a, "stamp_ns"_a, "colormap"_a, "flags"_a,
              "vmin"_a, "vmax"_a)
+        .def("publish_series", &Segment::publish_series)
         .def("publish_slot", &Segment::publish_slot, "slot"_a, "stamp_ns"_a, "colormap"_a, "flags"_a,
              "vmin"_a, "vmax"_a, "series_total"_a = 0, "points_dims"_a = 0, "label_count"_a = 0,
              "stats_count"_a = 0, "Publish a slot the caller chose (its GPU writes completed).")
@@ -550,7 +567,7 @@ NB_MODULE(_live, m) {
         .def("attached", &Client::attached,
              "True while a viewer heartbeat is younger than ATTACH_WINDOW_NS (one atomic load + clock read).")
         .def("add_view", &Client::add_view, "name"_a, "kind"_a, "dtype"_a, "shape"_a, "slots"_a = 0,
-             "aux_count"_a = 0, "_stream_device"_a = nb::none(), nb::rv_policy::take_ownership)
+             "aux_count"_a = 0, "_stream_device"_a = nb::none(), "by_step"_a = false, nb::rv_policy::take_ownership)
         .def("remove_view", &Client::remove_view, "segment"_a)
         .def("viewer", &Client::viewer)
         .def("close", &Client::close)

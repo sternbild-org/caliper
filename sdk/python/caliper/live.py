@@ -321,8 +321,9 @@ class SessionTransport:
         view's segment on first use (and recreates it if the spec changed)."""
         import torch
         dev, stream_device = _device.slot(spec.device)
+        by_step = getattr(spec, "by_step", False)
         key = (int(spec.kind), tuple(int(d) for d in spec.shape), _dtype_name(spec.dtype), dev,
-               tuple(spec.aux_shape) if spec.aux_shape else None, int(spec.slots))
+               tuple(spec.aux_shape) if spec.aux_shape else None, int(spec.slots), by_step)
         with _ring.LOCK, self._lock:
             v = self._views.get(name)
             if v is not None and v.key != key:
@@ -332,9 +333,12 @@ class SessionTransport:
             if created:
                 aux = int(spec.aux_shape[0]) if spec.aux_shape else 0
                 seg = self._client.add_view(name, key[0], key[2], list(key[1]), key[5], aux,
-                                            _stream_device=stream_device)
+                                            _stream_device=stream_device, by_step=by_step)
                 v = self._views[name] = _View(name, key, seg)
             try:
+                if by_step and role == _ring.ROLE_PAYLOAD:
+                    # The client owns the legacy ring. Stage the ordered suffix separately.
+                    return torch.empty(shape, dtype=dtype, device=_device.HOST)
                 cap = v.segment.region(role, int(slot), dev, [int(d) for d in shape], _dtype_name(dtype))
                 return torch.from_dlpack(cap)
             except BaseException:
@@ -381,6 +385,13 @@ class SessionTransport:
             v = self._views.get(name)
             generation = getattr(slot, "generation", None)
             if v is None or (generation is not None and v is not generation):
+                return
+            if meta.series_steps is not None:
+                from bisect import bisect_left
+                first = bisect_left(meta.series_steps, meta.series_from)
+                v.segment.publish_series(meta.stamp_ns, meta.series_from, meta.series_steps[first:],
+                                         slot.payload[first:meta.series_total].numpy())
+                v.published += 1
                 return
             idx = slot.index if hasattr(slot, "index") else int(slot)
             v.segment.publish_slot(idx, int(meta.stamp_ns), int(meta.colormap), _snap_flags(int(meta.flags)),

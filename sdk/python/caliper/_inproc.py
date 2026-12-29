@@ -117,7 +117,7 @@ class WindowTransport:
             name, meta.kind, i, b[(name, i, ROLE_PAYLOAD)], list(p.shape), _dtype_name(p.dtype),
             aux, slot.aux.shape[0] if aux is not None else 0, b.get((name, i, ROLE_STATS)),
             meta.stats_count, meta.colormap, meta.vmin, meta.vmax, meta.flags, meta.series_total,
-            meta.points_dims, meta.label_count, meta.seq, meta.stamp_ns)
+            meta.points_dims, meta.label_count, meta.seq, meta.stamp_ns, meta.series_steps or ())
 
     def remove(self, name: str) -> None:
         for k in [k for k in self._bufs if k[0] == name]:

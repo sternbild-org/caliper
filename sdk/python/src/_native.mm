@@ -261,11 +261,21 @@ public:
                       const SharedBuffer* aux, int64_t aux_n, const SharedBuffer* stats,
                       int stats_count, int colormap, float vmin, float vmax, uint32_t flags,
                       uint64_t series_total, int points_dims, int label_count, uint64_t seq,
-                      uint64_t stamp_ns) {
+                      uint64_t stamp_ns, std::vector<int64_t> series_steps) {
         check_live();
         auto s = SnapshotSlots::prepare(name, kind, slot, payload, shape, dtype, aux, aux_n,
                                         stats, stats_count, colormap, vmin, vmax, flags,
                                         series_total, points_dims, label_count, seq, stamp_ns);
+        if (!series_steps.empty()) {
+            if (kind != CALIPER_LIVE_KIND_SERIES || s.dtype != CALIPER_DT_F32 || s.ndim != 1 ||
+                series_steps.size() != series_total || series_total > uint64_t(s.shape[0]) ||
+                !s.payload->host_pointer)
+                throw std::invalid_argument("publish_live: expected one step per series sample");
+            // A series slot has no claim. Own both arrays before a periodic draw can queue them.
+            const auto* values = static_cast<const float*>(s.payload->host_pointer);
+            s.series_values.assign(values, values + series_total);
+            s.series_steps = std::move(series_steps);
+        }
         if (rendering()) {
             slots_.enqueue(std::move(s));
             return;
@@ -642,7 +652,7 @@ NB_MODULE(_native, m) {
         .def("publish_live", &Core::publish_live, "name"_a, "kind"_a, "slot"_a, "payload"_a,
              "shape"_a, "dtype"_a, "aux"_a.none(), "aux_n"_a, "stats"_a.none(), "stats_count"_a,
              "colormap"_a, "vmin"_a, "vmax"_a, "flags"_a, "series_total"_a, "points_dims"_a,
-             "label_count"_a, "seq"_a, "stamp_ns"_a)
+             "label_count"_a, "seq"_a, "stamp_ns"_a, "series_steps"_a = std::vector<int64_t>{})
         .def("reading_slots", &Core::reading_slots, "name"_a)
         .def("reading_slot", &Core::reading_slot, "name"_a)
         .def("forget", &Core::forget, "name"_a)

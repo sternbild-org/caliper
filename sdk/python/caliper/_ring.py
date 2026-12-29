@@ -70,6 +70,7 @@ class SnapshotMeta:
     label_count: int = 0      # POINTS: categorical classes in aux, 0 = continuous
     stats_count: int = 2      # floats of stats that are meaningful
     series_steps: tuple[int, ...] | None = None
+    series_from: int | None = None
 
 
 @dataclass
@@ -80,7 +81,8 @@ class ViewSpec:
     dtype: Any                # torch dtype of the payload
     device: Any               # torch.device the producer writes from
     aux_shape: tuple | None = None   # (N,) for points with labels
-    slots: int = 3            # SERIES uses 1 (append-only ring, never claimed)
+    slots: int = 3            # SERIES uses 1 (never claimed)
+    by_step: bool = False
 
 
 class Transport(Protocol):
@@ -229,6 +231,7 @@ class _View:
     total: int = 0                              # SERIES: values appended
     queued_total: int = 0                       # append count at the last snapshot, including rewinds
     window: StepWindow | None = None
+    cut: int | None = None     # first changed step since the previous snapshot
     samples: Any = None                         # device ring separate from a pending step snapshot
 
 
@@ -359,7 +362,7 @@ class SnapshotRing:
         a snapshot when due. Returns True if a snapshot was taken."""
         v = self._views.get(name)
         if v is None or v.spec.kind != KIND_SERIES or not self._current(name, v):
-            v = self._create_series(name, sp.device)
+            v = self._create_series(name, sp.device, sp.step is not None)
         elif _device.of(v.spec.device).host and not _device.of(sp.device).host:
             v = self._upgrade_series(name, v, sp.device)
         slot = v.slots[0]
@@ -368,9 +371,11 @@ class SnapshotRing:
             sp.append(slot.payload, v.total % cap)
         else:
             if v.window is None:
-                v.samples = slot.payload.new_empty(slot.payload.shape)
+                import torch
+                v.samples = torch.empty(slot.payload.shape, device=sp.device, dtype=slot.payload.dtype)
                 v.window = StepWindow(cap)
             sp.append(v.samples, v.window.append(sp.step))
+            v.cut = sp.step if v.cut is None else min(v.cut, sp.step)
         v.total += sp.count
         self.counters["appended"] += sp.count
         if v.pending:
@@ -393,14 +398,15 @@ class SnapshotRing:
             count = len(steps)
             start = v.window.start
             first = min(count, slot.payload.shape[0] - start)
-            slot.payload[:first].copy_(v.samples[start:start + first])
+            slot.payload[:first].copy_(v.samples[start:start + first], non_blocking=True)
             if first < count:
-                slot.payload[first:count].copy_(v.samples[:count - first])
+                slot.payload[first:count].copy_(v.samples[:count - first], non_blocking=True)
         ev = slot.event
         if ev is not None:
             ev.record()
         meta = SnapshotMeta(KIND_SERIES, 0, 0, time.monotonic_ns(), series_total=count,
-                            stats_count=0, series_steps=steps)
+                            stats_count=0, series_steps=steps, series_from=v.cut)
+        v.cut = None
         v.queued_total = v.total
         v.pending.append((0, meta, ev))
         self._pending.add(name)
@@ -516,7 +522,7 @@ class SnapshotRing:
             v.pending.popleft()
         return False
 
-    def _create(self, name, kind, key, shape, dtype, device, aux_shape, nslots, init) -> _View:
+    def _create(self, name, kind, key, shape, dtype, device, aux_shape, nslots, init, by_step=False) -> _View:
         """(Re)allocate a view's slots through the transport."""
         import torch
         old = self._views.pop(name, None)
@@ -524,7 +530,7 @@ class SnapshotRing:
             self._pending.discard(name)
             self._retire(name, old)
             self.counters["recreated"] += 1
-        spec = ViewSpec(kind, tuple(shape), dtype, device, aux_shape, slots=nslots)
+        spec = ViewSpec(kind, tuple(shape), dtype, device, aux_shape, slots=nslots, by_step=by_step)
         tr = self.transport
         slots = []
         try:
@@ -548,22 +554,24 @@ class SnapshotRing:
         self.counters["allocs"] += 1
         return v
 
-    def _create_series(self, name: str, device) -> _View:
+    def _create_series(self, name: str, device, by_step: bool) -> _View:
         import torch
         from ._convert import SERIES_CAPACITY
         shape = (SERIES_CAPACITY,)
         return self._create(name, KIND_SERIES, (KIND_SERIES, shape, device), shape,
-                            torch.float32, device, None, 1, None)
+                            torch.float32, device, None, 1, None, by_step)
 
     def _upgrade_series(self, name: str, v: _View, device) -> _View:
         """A CPU series that receives device values moves to the device (one
         host-to-device copy of its history) instead of reading values back."""
         old_payload, total, seq, last = v.slots[0].payload, v.total, v.seq, v.last
-        nv = self._create_series(name, device)
+        nv = self._create_series(name, device, v.spec.by_step)
         nv.slots[0].payload.copy_(old_payload)
         nv.total, nv.queued_total = total, v.queued_total
         if v.window is not None:
             nv.window = v.window
+            # A new segment has no prefix. Its first publication includes the whole line.
+            nv.cut = v.window.steps[0]
             nv.samples = v.samples.to(device)
         nv.seq, nv.last = seq, last
         return nv

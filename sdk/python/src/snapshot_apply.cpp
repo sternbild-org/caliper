@@ -138,8 +138,16 @@ bool SnapshotApply::apply_live(CaliperCore* core, const LiveSnap& s, std::string
         a.strides[0] = 1;
         a.device = caliper::device::require_adapter(caliper::device::Export::NativeBuffer).kind();
     }
-    CaliperLiveSnapshot snap{};
+    CaliperLiveSeriesSnapshot update{};
+    auto& snap = update.base;
     snap.struct_size = sizeof snap;
+    if (!s.series_steps.empty()) {
+        t.data = const_cast<float*>(s.series_values.data());
+        t.shape[0] = s.series_values.size();
+        t.device = CALIPER_DEV_CPU;
+        snap.struct_size = sizeof update;
+        update.axis = {s.series_steps.data(), 0};  // The slot holds the whole line.
+    }
     snap.name = s.name.c_str();
     snap.kind = s.kind;
     snap.data = &t;

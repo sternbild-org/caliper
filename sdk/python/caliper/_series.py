@@ -1,4 +1,4 @@
-"""Host coordinates for local and retained series samples."""
+"""Axis selection and host coordinates for local series samples."""
 from __future__ import annotations
 
 from collections import deque
@@ -11,7 +11,7 @@ _lock = Lock()
 
 def check_axis(name: str, value, step: int | None) -> None:
     if step is not None:
-        # SERIES stamp sections hold signed 64-bit integers. Never read a step from a device.
+        # SERIES steps sections hold signed 64-bit integers. Never read a step from a device.
         if type(step) is not int or not 0 <= step < 1 << 63:
             raise ValueError(f"series {name!r} needs a nonnegative signed 64-bit integer step")
         if not isinstance(value, (int, float)) or isinstance(value, bool):
