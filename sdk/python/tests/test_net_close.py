@@ -94,7 +94,7 @@ def _block_writes(server, viewer):
     the two socket buffers together. A buffer with a set size does not grow, thus the block does
     not depend on the limits of the kernel. The test cannot reach the socket of the native sender,
     and there the frame is only larger than the default limit of a send buffer. Return the call that
-    publishes the frame."""
+    publishes the frame, and the size of the frame."""
     big = torch.randn(2048, 2048, device=DEV)
     show = lambda: caliper.show(big, name="big", rate=0)  # noqa: E731
     viewer.send(w.Hello("viewer"))
@@ -111,14 +111,14 @@ def _block_writes(server, viewer):
     viewer.send(w.Subscribe(1, "big", 1, max_rate=240.0, data_view={"budget": {"max_extent": 2048}}))
     viewer.expect(lambda m: isinstance(m, w.ViewReply) and m.sub == 1, "the subscription")
     assert show()
-    return show
+    return show, big.nbytes
 
 
 @pytest.mark.parametrize("end_request", ["abort", "second-stop"])
 def test_an_abort_drops_output_that_the_peer_blocks(server, mode, end_request):
     port = server.port
     with ThreadPoolExecutor() as pool, RawViewer(server) as viewer:
-        show = _block_writes(server, viewer)
+        show, size = _block_writes(server, viewer)
         run(_wait_for_stall(server, show, replacements=1))
         if end_request == "second-stop":
             with pytest.raises(SystemExit):
@@ -139,7 +139,11 @@ def test_an_abort_drops_output_that_the_peer_blocks(server, mode, end_request):
         closing.result()                     # the peer stays open until the abort takes effect
     end = server.stats()["last_close"]
     assert end["requested_reason"] == (w.BYE_CANCELLED if end_request == "second-stop" else w.BYE_NORMAL)
-    assert end["delivery"] == "lost" and end["unsent_bytes"] > 0
+    limit = "" if mode == "python" else (
+        f" A kernel that permits a send buffer larger than the frame of {size} bytes can take the whole output."
+        " On such a kernel this is a limit of the test and not a fault of the sender.")
+    assert end["delivery"] == "lost" and end["unsent_bytes"] > 0, (
+        f"the output left before the abort: delivery {end['delivery']}, unsent_bytes {end['unsent_bytes']}.{limit}")
     _assert_ended(server, port)
 
 
