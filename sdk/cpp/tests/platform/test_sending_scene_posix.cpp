@@ -284,3 +284,25 @@ TEST_CASE("a converted RGB image carries the channel count of its pixels") {
     CHECK(single.words("info")[2] == 1);
     CHECK(single.resources.at("pixels") == std::vector<uint8_t>{9, 9, 9, 255, 200, 200, 200, 255});
 }
+
+TEST_CASE("Scene points refuse a zero common radius before publication") {
+    SceneViewer to;
+    const std::vector<float> position{1, 2, 3};
+    const auto points = caliper::TensorView::from_vector(position, {1, 3});
+    caliper::ScenePointsOptions opts;
+    opts.radius = 0.0;
+    REQUIRE_THROWS_AS(to.scene.points("invalid", points, opts), std::invalid_argument);
+
+    opts.radius = 0.5;
+    REQUIRE(to.scene.points("explicit", points, opts));
+    wire::SceneUpdate update;
+    REQUIRE(to.viewer.wait_for(&update));
+    CHECK(update.path == "explicit");
+    REQUIRE(update.params.find("radius"));
+    CHECK(update.params.find("radius")->as_double() == *opts.radius);
+
+    REQUIRE(to.scene.points("default", points));
+    REQUIRE(to.viewer.wait_for(&update));
+    CHECK(update.path == "default");
+    CHECK_FALSE(update.params.find("radius"));
+}

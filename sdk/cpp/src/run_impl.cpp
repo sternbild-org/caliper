@@ -3275,7 +3275,10 @@ bool Scene::boxes(const std::string& path, const TensorView& centers, const Tens
 
 bool Scene::points(const std::string& path, const TensorView& positions, const ScenePointsOptions& opts) {
     auto sess = impl_ ? impl_->session.lock() : nullptr;
-    return sess && sess->scene_points(impl_->name, path, positions, opts);
+    if (!sess) return false;
+    if (opts.radius && (!std::isfinite(*opts.radius) || *opts.radius <= 0.0))
+        throw std::invalid_argument("scene.points: radius must be finite and positive");
+    return sess->scene_points(impl_->name, path, positions, opts);
 }
 
 bool Scene::lines(const std::string& path, const TensorView& positions, const SceneLinesOptions& opts) {

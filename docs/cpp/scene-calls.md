@@ -128,6 +128,8 @@ Static batches (`is_static = true`) bypass rate limits and persist across non-st
 | `SceneSegmentationOptions` | `rate_hz` | `std::optional<double>` | `unset` |
 <!-- END generated interfaces group SceneBoxesOptions SceneSegmentationOptions -->
 
+If you set `ScenePointsOptions::radius`, use a finite number greater than zero. `Scene::points()` throws `std::invalid_argument` before it publishes an invalid radius. This rule also applies when you supply individual radii.
+
 Every optional tensor field above uses `std::optional<TensorView>`, optional colors use `std::optional<std::array<uint8_t, 4>>`, and optional scalars use `std::optional<double>`.
 
 ## Cameras, Transforms, Classes, and Clears
