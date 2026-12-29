@@ -11,6 +11,7 @@
 
 #include "runtime/blueprint_runtime/tests/blueprint_test_canvas.h"
 #include "runtime/blueprint_runtime/tests/blueprint_test_data.h"
+#include "runtime/blueprint_runtime/tests/blueprint_test_workspace.h"
 
 #include <doctest/doctest.h>
 
@@ -202,6 +203,81 @@ TEST_CASE("a bound evaluation text reads the live reply when its raw history exc
     cb::blueprint::BoundText text;
     text.fields["score"] = std::string("score");
     CHECK(blueprint_bound_text_values(text, host).at("score") == json(7.0));
+}
+
+TEST_CASE("a bound text shows the last numeric table cell at the cursor in the published frame") {
+    namespace cb = caliper_builder;
+    namespace bp = cb::blueprint;
+    const auto ws = fresh_dir("bound-text-column");
+    write_parquet(ws + "/data/scores.parquet",
+                  "SELECT * FROM (VALUES (1, 17), (3, 42)) AS scores(step, score) ORDER BY step");
+    cb::SessionOptions options;
+    options.registry.check_results = true;
+    auto opened = cb::Session::open(caliper_ui::luau_checks(), ws, options);
+    REQUIRE_MESSAGE(opened.error.ok(), opened.error.message);
+    auto session = std::move(opened.session);
+    ok(*session, "data.import", {{"paths", {"data/scores.parquet"}}});
+    ok(*session, "blueprint.new");
+    ok(*session, "source.add", {{"id", "metrics"}, {"catalog", "table:scores"}});
+    ok(*session, "source.add", {{"id", "query"}, {"sql", "SELECT step, score FROM scores ORDER BY step"}});
+    const auto readout = [&](const char* id, const char* binding) {
+        bp::Panel panel{id, bp::Primitive::text};
+        auto& text = panel.options.bound_text.emplace();
+        text.format = "Score {v:d}";
+        text.fields["v"] = std::string(binding);
+        ok(*session, "panel.create", cb::panel_command_args(panel));
+    };
+    readout("score", "metrics.score");
+    readout("missing", "query.absent");
+    bp::Panel control{"control", bp::Primitive::text};
+    control.bind["value"].bindings = {"query.absent"};
+    ok(*session, "panel.create", cb::panel_command_args(control));
+    ok(*session, "instrument.save", {{"id", "report"}});
+    session->publish_frame();
+    while (session->has_command_jobs()) {
+        session->queue().wait_for_work();
+        session->queue().drain();
+    }
+    const auto stable = session->publish_frame();
+    CHECK(session->publish_frame() == stable);
+    CHECK_FALSE(session->has_command_jobs());
+
+    const auto shown = session->open_blueprint();
+    REQUIRE(shown);
+    const auto* score = shown->blueprint.find_panel("score");
+    REQUIRE(score);
+    REQUIRE(score->options.bound_text);
+    const auto check = [&](json cursor, int expected) {
+        cb::CommandInvocation invocation;
+        invocation.name = "page.snapshot";
+        invocation.args = cursor;
+        invocation.origin = cb::CommandOrigin::ui;
+        const auto answer = session->follow_job(session->invoke(std::move(invocation)));
+        REQUIRE_MESSAGE(answer.ok, answer.error.message);
+        const auto page = cb::page_snapshot_from_json(cb::command_result_value(answer));
+        REQUIRE_MESSAGE(page.ok(), page.why);
+        REQUIRE(page.snapshot.frame);
+        cursor["panel"] = "score";
+        const auto reply = ok(*session, "panel.data", cursor);
+        CHECK(reply.at("data").at("fields").at("v") == expected);
+        std::vector<cb::CommandInvocation> commands;
+        const BlueprintFrameInput input{shown->blueprint, *page.snapshot.frame, commands};
+        CHECK(blueprint_bound_text_string(*score->options.bound_text, input) == "Score " + std::to_string(expected));
+        cursor["panel"] = "control";
+        const auto reference = ok(*session, "panel.data", cursor).at("error");
+        REQUIRE(reference.at("code") == "resolve.unknown_column");
+        cursor["panel"] = "missing";
+        const auto missing = ok(*session, "panel.data", cursor);
+        CHECK(missing.contains("error"));
+        if (missing.contains("error")) CHECK(missing.at("error") == reference);
+        REQUIRE(page.snapshot.frame->panels.size() == 3);
+        const auto& error = page.snapshot.frame->panels.at(1)->error;
+        CHECK(error.code == reference.at("code"));
+        CHECK(error.where == reference.at("where"));
+        CHECK(error.message == reference.at("message"));
+    };
+    check(json::object(), 42);
+    check({{"cursor_step", 2}}, 17);
 }
 
 TEST_SUITE("gpu") {

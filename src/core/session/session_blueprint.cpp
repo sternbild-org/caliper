@@ -61,7 +61,7 @@ json pair_field_or_value(const json& v, const std::optional<std::string>& field)
 }
 
 json resolve_bound_text_fields(const blueprint::Blueprint& s, const blueprint::BoundText& bt, const ViewerInputs& in,
-                               RunControl* run, DataSources* sources) {
+                               RunControl* run, DataSources* sources, const BoundColumns& columns) {
     json fields = json::object();
     std::optional<RunState> run_state;
     for (const auto& [field_name, field_spec] : bt.fields) {
@@ -110,7 +110,9 @@ json resolve_bound_text_fields(const blueprint::Blueprint& s, const blueprint::B
         } else {
             const std::string& source = std::get<std::string>(field_spec);
             json v = nullptr;
-            if (in.history) {
+            if (const auto it = columns.find(source); it != columns.end()) {
+                if (it->second.tensor.valid()) v = it->second.tensor.element(0);
+            } else if (in.history) {
                 const CursorState cursor = in.cursor();
                 if (auto kept = kept_value_at(*in.history, &s, source, cursor.step, sources)) {
                     const TensorData& t = kept->second;
@@ -1158,6 +1160,8 @@ CommandOutput Session::Impl::panel_data(const CommandContext& ctx) {
     json ui_step;
     json cursor_info;
     json text_fields;
+    Error column_error;
+    PanelInputReader read;
     bool is_ui = false;
     std::string digest;
     if (panel->primitive == blueprint::Primitive::scene) {
@@ -1203,8 +1207,16 @@ CommandOutput Session::Impl::panel_data(const CommandContext& ctx) {
         if (in.run_state) ui_hash_input += "\nrun_state=" + *in.run_state;
         generation ^= std::hash<std::string>{}(ui_hash_input);
     } else if (is_bound_text) {
-        text_fields = resolve_bound_text_fields(s, *panel->options.bound_text, in, run_control.load(), &sources);
+        BoundColumns columns;
+        const PanelInputReader input = [&](const auto& root, const auto& select, auto version, PanelQuery query) {
+            if (!read) read = text_reader(s, ctx.invocation);
+            return read(root, select, version, std::move(query));
+        };
+        column_error = resolve_bound_columns(s, *panel, *store, options.resolve, sources, chain, input, columns);
+        text_fields = resolve_bound_text_fields(s, *panel->options.bound_text, in, run_control.load(), &sources, columns);
         generation ^= std::hash<std::string>{}(text_fields.dump());
+        if (column_error)
+            generation ^= std::hash<std::string>{}(column_error.code + "\n" + column_error.where + "\n" + column_error.message);
     }
     RunState attached_run;
     if (RunControl* rc = run_control.load()) attached_run = rc->state();
@@ -1218,8 +1230,9 @@ CommandOutput Session::Impl::panel_data(const CommandContext& ctx) {
         (run_text ? run_text->title : std::string()) + "\n" + failure);
     const std::string version = panel_data_version(s, id, revision, generation);
     if (str_arg(args, "known") == version) return CommandOutput::ok(panel_data_unchanged(s, id, version));
-    json r = panel_data_result(s, resolve_panel(s, id, *store, options.resolve, &sources, &chain), revision, {}, attached_run.attached,
-                               awaited.state, failure);
+    auto data = resolve_panel(s, id, *store, options.resolve, &sources, &chain, read ? &read : nullptr);
+    if (!data.error) data.error = std::move(column_error);
+    json r = panel_data_result(s, data, revision, {}, attached_run.attached, awaited.state, failure);
     r["version"] = version;
     if (is_ui) {
         if (r["data"].is_object()) {

@@ -333,12 +333,21 @@ struct PageInputs {
         return *inputs;
     }
 
-    static std::shared_ptr<const PanelData> resolve(const std::shared_ptr<PageInputs>& inputs, CommandJobs& jobs,
-            const blueprint::Blueprint& bp, const std::string& id, LoaderStore& store, const ResolveLimits& limits,
-            DataSources& sources, const ChainContext& chain) {
-        bool waiting = false;
-        const PanelInputReader read = [&](const std::string& root, const std::string& select, std::uint64_t generation,
-                                     PanelQuery query) -> std::shared_ptr<const PanelInput> {
+    static Mix key(const std::string& version, const std::string& workspace, const std::string& instrument,
+                   std::uint64_t document, std::uint64_t revision) {
+        Mix m;
+        m.str(version);
+        m.str(workspace);
+        m.str(instrument);
+        m.u64(document);
+        m.u64(revision);
+        return m;
+    }
+
+    static PanelInputReader reader(const std::shared_ptr<PageInputs>& inputs, CommandJobs& jobs, LoaderStore& store,
+                                   bool* waiting = nullptr) {
+        return [inputs, &jobs, &store, waiting](const std::string& root, const std::string& select,
+                                                std::uint64_t generation, PanelQuery query) {
             auto& slot = inputs->slots[{root, select}];
             if (!slot || slot->generation != generation) {
                 slot = std::make_shared<Slot>(Slot{generation, {}});
@@ -363,9 +372,16 @@ struct PageInputs {
                     ++owner->replies;
                 });
             }
-            if (!slot->data) waiting = true;
+            if (waiting && !slot->data) *waiting = true;
             return slot->data;
         };
+    }
+
+    static std::shared_ptr<const PanelData> resolve(const std::shared_ptr<PageInputs>& inputs, CommandJobs& jobs,
+            const blueprint::Blueprint& bp, const std::string& id, LoaderStore& store, const ResolveLimits& limits,
+            DataSources& sources, const ChainContext& chain) {
+        bool waiting = false;
+        const auto read = reader(inputs, jobs, store, &waiting);
         auto data = resolve_panel(bp, id, store, limits, &sources, &chain, &read);
         if (waiting) {
             // A scene can have several entities. Keep every partial result
@@ -379,6 +395,26 @@ struct PageInputs {
         return std::make_shared<const PanelData>(std::move(data));
     }
 };
+
+PanelInputReader Session::Impl::text_reader(const blueprint::Blueprint& bp, const CommandInvocation& request) {
+    const std::string name = str_arg(request.args, "instrument");
+    Mix version;
+    version.str(blueprint::to_snapshot_text(bp));
+    const auto revision = catalog->revision();
+    std::lock_guard<std::mutex> lock(doc_mutex);
+    const bool open = doc && (name.empty() || doc->instrument_id == name);
+    const auto& document = open ? doc : saved_doc;
+    Mix key = PageInputs::key(version.hex(), events->session(), open ? doc->instrument_id.value_or("") : name,
+                              document ? document->id : 0, revision);
+    key.str(open ? history.run() : std::string());
+    // A command for a different saved version must not evict a window's pending query.
+    auto& page = !request.preview.empty() ? preview_inputs : !open ? saved_inputs :
+                 name.empty() && doc->staged ? staged_inputs : working->inputs;
+    const bool current = name.empty() && request.preview.empty();
+    auto& slots = current || (page && page->scope == key.h) ? page : text_inputs;
+    PageInputs::select(slots, key);
+    return PageInputs::reader(slots, *jobs, *store);
+}
 
 // What one reading of the shown instrument keeps between frames: the blueprint part of the document
 // that it last read, the data of each panel with the key it was resolved under, so that a panel whose
@@ -621,12 +657,7 @@ PageRead Session::Impl::read_page(PageSnapshotCache& c, const ShownDocument& sho
             if (evaluation) retained.str(evaluation_frame_id(evaluation->frame));
         }
     }
-    Mix m;
-    m.str(pb.version);
-    m.str(events->session());
-    m.str(pb.instrument);
-    m.u64(d->id);
-    m.u64(revision);
+    Mix m = PageInputs::key(pb.version, events->session(), pb.instrument, d->id, revision);
     const std::string run = steps ? history.run() : std::string();
     Mix input_scope = m;
     input_scope.str(run);
@@ -655,12 +686,20 @@ PageRead Session::Impl::read_page(PageSnapshotCache& c, const ShownDocument& sho
         for (auto& [kept, version] : steps->resources_at(pb.program_pins, at_step, resource_frames))
             resources.push_back({std::move(kept), std::move(version)});
     std::vector<SnapshotKeptValue> text_values;
-    // A label can name an evaluation with no history. Its newest reply applies even at a held cursor.
-    if (steps)
-        for (const std::string& source : pb.text_sources)
+    bool has_columns = false;
+    for (const auto& source : pb.text_sources) {
+        if (auto generation = bound_column_generation(resolved, source, sources)) {
+            has_columns = true;
+            m.u64(*generation);
+            continue;
+        }
+        // A label can name an evaluation with no history. Its newest reply applies even at a held cursor.
+        if (steps) {
             if (auto v = kept_value_at(*steps, &resolved, source, chain.cursor_step, &sources);
                 v && v->second.sample_rate_hz() == 0)
                 text_values.push_back({source, v->first, std::move(v->second)});
+        }
+    }
     RunControl* const control = state ? run_control.load() : nullptr;
     std::optional<RunState> run_state;
     std::string run_attachment;
@@ -834,6 +873,26 @@ PageRead Session::Impl::read_page(PageSnapshotCache& c, const ShownDocument& sho
                 return generations[i] != panel_generation(resolved, bp->panels[i].id, sources, &chain);
             }))
             for (const auto i : reused) f.panels[i] = resolve(bp->panels[i].id);
+        // Reduce columns only for a new frame. The cursor, source generations and worker
+        // replies above also invalidate a frame when a column is its only table input.
+        if (has_columns) {
+            BoundColumns columns;
+            const auto read = PageInputs::reader(slots, *jobs, *store);
+            for (std::size_t i = 0; i < resolved.panels.size(); ++i) {
+                const auto& panel = resolved.panels[i];
+                if (!panel.options.bound_text && panel.annotations.empty()) continue;
+                Error error = resolve_bound_columns(resolved, panel, *store, options.resolve, sources, chain, read, columns);
+                if (error && !f.panels[i]->error) {
+                    // Keep a field error out of the ordinary slot cache.
+                    auto copy = std::make_shared<PanelData>(*f.panels[i]);
+                    copy->error = std::move(error);
+                    f.panels[i] = std::move(copy);
+                }
+            }
+            for (const auto& [source, column] : columns) {
+                if (column.tensor.valid()) text_values.push_back({source, chain.cursor_step, column.tensor});
+            }
+        }
         for (const auto& data : f.panels) {
             m.u64(data->generation);
             m.u64(data->error.code == caliper_codes::kResolveBusy);

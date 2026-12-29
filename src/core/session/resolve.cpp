@@ -13,6 +13,7 @@
 #include <core/blueprint/format.h>
 
 #include <algorithm>
+#include <cstring>
 #include <exception>
 #include <map>
 #include <set>
@@ -36,6 +37,13 @@ Binding split_binding(const std::string& b) {
     const auto dot = b.find('.');
     if (dot == std::string::npos) return {b, {}};
     return {b.substr(0, dot), b.substr(dot + 1)};
+}
+
+std::optional<Binding> text_column(const blueprint::Blueprint& bp, const std::string& name) {
+    // An exact source name takes precedence over the column form, as in check_bound_text.
+    Binding parts = split_binding(name);
+    if (parts.column.empty() || bp.find_source(name)) return std::nullopt;
+    return parts;
 }
 
 enum class RootKind { tensor, table, sql, served_tensor, served_table, unavailable };
@@ -448,6 +456,35 @@ public:
         return out;
     }
 
+    Error text_columns(const blueprint::Panel& panel, BoundColumns& columns) {
+        Error error;
+        const auto read = [&](const blueprint::BoundText& text) {
+            for (const auto& [name, field] : text.fields) {
+                const auto* binding = std::get_if<std::string>(&field);
+                if (!binding) continue;
+                const auto parts = text_column(blueprint_, *binding);
+                if (!parts) continue;
+                auto [it, added] = columns.try_emplace(*binding);
+                TensorResult& column = it->second;
+                if (added) {
+                    SlotData data;
+                    data.binding = *binding;
+                    data.source = parts->source;
+                    data.column = parts->column;
+                    // Read the table with its optional step column, even for a live cursor.
+                    // A private cursor reuses this input after the worker replies.
+                    bool served = false;
+                    column.error = fill(panel, data, &served, &column.tensor);
+                }
+                if (!error && column.error) error = column.error;
+            }
+        };
+        if (panel.options.bound_text) read(*panel.options.bound_text);
+        for (const auto& annotation : panel.annotations)
+            if (annotation.text) read(*annotation.text);
+        return error;
+    }
+
     TensorResult run_source(std::string_view source_id) {
         TensorResult out;
         Chain chain = chain_of(std::string(source_id));
@@ -632,11 +669,12 @@ private:
         return s && keeps_no_history(blueprint_, *s);
     }
 
-    Error fill(const blueprint::Panel& panel, SlotData& data, bool* served) {
+    Error fill(const blueprint::Panel& panel, SlotData& data, bool* served, TensorData* last = nullptr) {
         Chain chain = chain_of(data.source);
         if (chain.error) return chain.error;
         *served = is_served(chain.kind);
         if (chain.kind == RootKind::tensor || chain.kind == RootKind::served_tensor) {
+            if (last) return {};
             ChainValue v;
             if (Error err = value_of(chain, &v, &data.generation, panel.primitive == blueprint::Primitive::ui))
                 return err;
@@ -679,24 +717,17 @@ private:
         // While the cursor is held, a table with a step column shows its rows
         // up to the cursor (design/instrument-interface.md, Latest at the
         // Cursor: a series shows the points up to the cursor).
-        QueryResult held;
-        if (chain_.history && !chain_.cursor_live) {
-            std::optional<std::size_t> step_column;
+        std::optional<std::size_t> step_column;
+        if (chain_.history && !chain_.cursor_live)
             for (std::size_t c = 0; c < q->columns.size(); ++c)
                 if (q->columns[c].name == "step") step_column = c;
-            if (step_column) {
-                held.columns = q->columns;
-                held.truncated = q->truncated;
-                held.rows = json::array();
-                for (const auto& row : q->rows) {
-                    const json cell = row.is_array() && *step_column < row.size() ? row[*step_column] : json();
-                    if (cell.is_number() && cell.get<double>() > static_cast<double>(chain_.cursor_step)) continue;
-                    held.rows.push_back(row);
-                }
-                q = &held;
-                data.step = chain_.cursor_step;
-                data.snapshot_step = data.step;
-            }
+        const auto after_cursor = [&](const json& row) {
+            return step_column && row.is_array() && *step_column < row.size() && row[*step_column].is_number() &&
+                   row[*step_column].get<double>() > static_cast<double>(chain_.cursor_step);
+        };
+        if (step_column) {
+            data.step = chain_.cursor_step;
+            data.snapshot_step = data.step;
         }
         auto column_index = [&](const std::string& name, std::size_t* out) -> Error {
             for (std::size_t c = 0; c < q->columns.size(); ++c)
@@ -712,10 +743,22 @@ private:
         if (!data.column.empty()) {
             std::size_t c = 0;
             if (Error err = column_index(data.column, &c)) return err;
+            if (last) {
+                // A null cell in the last row gives a dash, even if an earlier row has a number.
+                const auto row = std::find_if_not(q->rows.rbegin(), q->rows.rend(), after_cursor);
+                if (row == q->rows.rend() || !row->is_array() || c >= row->size() || !(*row)[c].is_number()) return {};
+                const double value = (*row)[c].get<double>();
+                auto scalar = TensorData::allocate(DType::f64, {});
+                if (scalar.error) return scalar.error;
+                std::memcpy(scalar.tensor.mutable_data(), &value, sizeof value);
+                *last = std::move(scalar.tensor);
+                return {};
+            }
             data.kind = SlotData::Kind::column;
             data.columns = {q->columns[c]};
             data.values = json::array();
-            for (const auto& row : q->rows) data.values.push_back(row.is_array() && c < row.size() ? row[c] : json());
+            for (const auto& row : q->rows)
+                if (!after_cursor(row)) data.values.push_back(row.is_array() && c < row.size() ? row[c] : json());
             return {};
         }
         data.kind = SlotData::Kind::table;
@@ -732,6 +775,7 @@ private:
         for (std::size_t c : picked) data.columns.push_back(q->columns[c]);
         data.values = json::array();
         for (const auto& row : q->rows) {
+            if (after_cursor(row)) continue;
             json kept = json::array();
             for (std::size_t c : picked) kept.push_back(row.is_array() && c < row.size() ? row[c] : json());
             data.values.push_back(std::move(kept));
@@ -1228,6 +1272,21 @@ std::uint64_t panel_generation(const blueprint::Blueprint& s, std::string_view p
     }
     return panel_mix(served, held.generation(generation), history, chain,
                      reference_versions(s, *panel, bindings, chain, &sources));
+}
+
+std::optional<std::uint64_t> bound_column_generation(const blueprint::Blueprint& bp, const std::string& binding,
+                                                     const DataSources& sources) {
+    const auto parts = text_column(bp, binding);
+    if (!parts) return std::nullopt;
+    const Chain chain = chain_of(bp, parts->source, &sources);
+    return chain.kind == RootKind::served_table ? sources.generation(chain.catalog) : 0;
+}
+
+Error resolve_bound_columns(const blueprint::Blueprint& bp, const blueprint::Panel& panel, LoaderStore& store,
+                            const ResolveLimits& limits, DataSources& sources, const ChainContext& chain,
+                            const PanelInputReader& reader, BoundColumns& columns) {
+    PanelResolver resolver(bp, store, limits, &sources, &chain, &reader);
+    return resolver.text_columns(panel, columns);
 }
 
 PanelData resolve_panel(const blueprint::Blueprint& s, std::string_view panel_id, LoaderStore& store,

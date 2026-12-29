@@ -333,6 +333,17 @@ using PanelQuery = std::function<PanelInput(LoaderStore&, JobControl*)>;
 using PanelInputReader = std::function<std::shared_ptr<const PanelInput>(
     const std::string&, const std::string&, std::uint64_t, PanelQuery)>;
 
+// Each numeric text field takes one scalar from the last visible row.
+// A page shares one result per binding across its panels and annotations.
+using BoundColumns = std::map<std::string, TensorResult>;
+Error resolve_bound_columns(const blueprint::Blueprint& bp, const blueprint::Panel& panel, LoaderStore& store,
+                            const ResolveLimits& limits, DataSources& sources, const ChainContext& chain,
+                            const PanelInputReader& reader, BoundColumns& columns);
+// A source without a column uses step history instead. A stored table changes
+// with the catalog revision. Only a served table has its own generation.
+std::optional<std::uint64_t> bound_column_generation(const blueprint::Blueprint& bp, const std::string& binding,
+                                                     const DataSources& sources);
+
 // `sources` may be null, and then every served root answers
 // resolve.unavailable.
 // `chain` gives the references their values and the cursor its kept steps

@@ -503,6 +503,8 @@ struct Session::Impl {
     // page.snapshot (session_page_snapshot.cpp), with what it keeps between snapshots and the
     // panel notices of the instrument page (Session::note_page_command).
     CommandOutput page_snapshot(const CommandContext& ctx);
+    PanelInputReader text_reader(const blueprint::Blueprint& bp, const CommandInvocation& request);
+    std::shared_ptr<PageInputs> text_inputs;  // A saved or preview version that no page shows.
     ShownDocument shown_document();
     // The document and the state of `instrument` when a window shows it. An empty ID names the app window.
     ShownDocument shown_page(const std::string& instrument);
