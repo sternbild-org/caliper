@@ -748,7 +748,7 @@ void LandingScreen::draw(const Context& ctx) {
     // cursor does not also walk through the rows; the command bar's ↑ ↓
     // buttons add their step.
     if (section_ != Section::sessions && !popup) {
-        const bool field = command_active_;
+        const bool field = editor_.active();
         const ImGuiID owner = ImGui::GetID("##landing_keys");
         ImGui::SetKeyOwner(ImGuiKey_UpArrow, owner);
         ImGui::SetKeyOwner(ImGuiKey_DownArrow, owner);
@@ -840,8 +840,7 @@ void LandingScreen::draw(const Context& ctx) {
         // shows the whole list again (JetBrains' Welcome screen comes back
         // with an empty search). While the line has the keyboard its own text
         // wins over the buffer, so it reloads the cleared one.
-        command_.clear();
-        if (ImGuiInputTextState* line = ImGui::GetInputTextState(command_id_)) line->ReloadUserBufAndMoveToEnd();
+        editor_.clear_after_open();
         if (ctx.open_project_folder) ctx.open_project_folder(folder);
     }
     if (!pending_remove_recent_.empty()) {
@@ -870,6 +869,58 @@ void LandingScreen::log(std::string event, std::string object,
 // ============================================================================
 // Command bar
 // ============================================================================
+
+LandingCommandEditor::Input LandingCommandEditor::draw(const char* hint, float field_width) {
+    const ImGuiID command_id = ImGui::GetID("##command");
+    command_id_ = command_id;
+    const bool was_active = ImGui::GetActiveID() == command_id;
+    const bool esc = ImGui::IsKeyPressed(ImGuiKey_Escape, false);
+    if (focus_command_) {
+        ImGui::SetKeyboardFocusHere();
+        focus_command_ = false;
+    }
+    ImGui::PushStyleColor(ImGuiCol_FrameBg, IM_COL32_BLACK_TRANS);
+    ImGui::PushStyleColor(ImGuiCol_FrameBgHovered, IM_COL32_BLACK_TRANS);
+    ImGui::PushStyleColor(ImGuiCol_FrameBgActive, IM_COL32_BLACK_TRANS);
+    ImGui::PushStyleVar(ImGuiStyleVar_FrameBorderSize, 0.0f);
+    ImGui::PushStyleVar(ImGuiStyleVar_FramePadding,
+                        ImVec2(0.0f, ImGui::GetStyle().FramePadding.y));
+    ImGui::SetNextItemWidth(field_width);
+    // One focus mark only: the teal rule under the line, not ImGui's nav
+    // rectangle that ⌘K's keyboard focus would draw around it.
+    ImGui::PushStyleColor(ImGuiCol_NavCursor, IM_COL32_BLACK_TRANS);
+    auto resize = [](ImGuiInputTextCallbackData* data) {
+        if (data->EventFlag == ImGuiInputTextFlags_CallbackResize) {
+            auto& text = static_cast<LandingCommandEditor*>(data->UserData)->command_;
+            text.resize(static_cast<size_t>(data->BufTextLen));
+            data->Buf = text.data();
+        }
+        return 0;
+    };
+    const bool entered = caliper_ui::ControlPress::item("command:search", "##command", [&](auto id) {
+        return ImGui::InputTextWithHint(id, hint, command_.data(), command_.capacity() + 1,
+                                        ImGuiInputTextFlags_EnterReturnsTrue | ImGuiInputTextFlags_CallbackResize,
+                                        resize, this);
+    });
+    command_active_ = ImGui::IsItemActive();
+    ImGui::PopStyleVar(2);
+    ImGui::PopStyleColor(4);
+    return {entered, esc, was_active};
+}
+
+void LandingCommandEditor::clear() {
+    command_.clear();
+}
+
+void LandingCommandEditor::cancel() {
+    clear();
+    command_active_ = false;
+}
+
+void LandingCommandEditor::clear_after_open() {
+    clear();
+    if (ImGuiInputTextState* line = ImGui::GetInputTextState(command_id_)) line->ReloadUserBufAndMoveToEnd();
+}
 
 // Command bar of key buttons (Bloomberg command line and function keys): the
 // line searches or filters the shown section's list as you type and Enter
@@ -953,7 +1004,7 @@ void LandingScreen::draw_command_bar(int running_jobs) {
     // ImGuiMod_Ctrl is the Command key there and one chord serves both.
     if (!any_popup_open() && (ImGui::IsKeyChordPressed(ImGuiMod_Ctrl | ImGuiKey_K) ||
                              ImGui::IsKeyChordPressed(ImGuiMod_Ctrl | ImGuiKey_F)))
-        focus_command_ = true;
+        editor_.request_focus();
 
     // The rail shows the logo, so the bar starts with the command line.
     sternbild::command_bar_begin(extra_rows);
@@ -968,32 +1019,7 @@ void LandingScreen::draw_command_bar(int running_jobs) {
 
     // The field is a ruled fill-in line (SPEC §6.4): no box, no fill, only a
     // 1 px rule under the text that turns teal while editing.
-    const ImGuiID command_id = ImGui::GetID("##command");
-    command_id_ = command_id;
-    const bool was_active = ImGui::GetActiveID() == command_id;
-    const bool esc = ImGui::IsKeyPressed(ImGuiKey_Escape, false);
-    if (focus_command_) {
-        ImGui::SetKeyboardFocusHere();
-        focus_command_ = false;
-    }
-    ImGui::PushStyleColor(ImGuiCol_FrameBg, IM_COL32_BLACK_TRANS);
-    ImGui::PushStyleColor(ImGuiCol_FrameBgHovered, IM_COL32_BLACK_TRANS);
-    ImGui::PushStyleColor(ImGuiCol_FrameBgActive, IM_COL32_BLACK_TRANS);
-    ImGui::PushStyleVar(ImGuiStyleVar_FrameBorderSize, 0.0f);
-    ImGui::PushStyleVar(ImGuiStyleVar_FramePadding,
-                        ImVec2(0.0f, ImGui::GetStyle().FramePadding.y));
-    ImGui::SetNextItemWidth(field_width);
-    // One focus mark only: the teal rule under the line, not ImGui's nav
-    // rectangle that ⌘K's keyboard focus would draw around it.
-    ImGui::PushStyleColor(ImGuiCol_NavCursor, IM_COL32_BLACK_TRANS);
-    const bool entered = caliper_ui::ControlPress::item("command:search", "##command", [&](auto id) {
-        return ImGui::InputTextWithHint(id, hint, command_.data(), command_.capacity() + 1,
-                                        ImGuiInputTextFlags_EnterReturnsTrue | ImGuiInputTextFlags_CallbackResize,
-                                        grow_string, &command_);
-    });
-    command_active_ = ImGui::IsItemActive();
-    ImGui::PopStyleVar(2);
-    ImGui::PopStyleColor(4);
+    const auto input = editor_.draw(hint, field_width);
     remember_item("command:search");
     sternbild::item_help(kFindKey);
     {
@@ -1001,11 +1027,11 @@ void LandingScreen::draw_command_bar(int running_jobs) {
         const ImVec2 mx = ImGui::GetItemRectMax();
         sternbild::rule_h(ImGui::GetWindowDrawList(), std::floor(mn.x),
                           std::floor(mx.x), std::floor(mx.y) - 1.0f,
-                          command_active_ ? col::focus_indicator : col::rule);
+                          editor_.active() ? col::focus_indicator : col::rule);
     }
     ImGui::PopFont();
 
-    if (entered) {
+    if (input.entered) {
         enter_requested_ = true;
         enter_from_command_ = true;
     }
@@ -1013,11 +1039,10 @@ void LandingScreen::draw_command_bar(int running_jobs) {
     // for the list (ImGui's own Esc only reverts the edit). With the field
     // idle, Esc still clears a standing filter, so one key always returns to
     // the full list.
-    if (esc && was_active) {
-        command_.clear();
-        command_active_ = false;
-    } else if (esc && !command_.empty() && !ImGui::GetIO().WantTextInput && !any_popup_open()) {
-        command_.clear();
+    if (input.escape && input.was_active) {
+        editor_.cancel();
+    } else if (input.escape && !editor_.text().empty() && !ImGui::GetIO().WantTextInput && !any_popup_open()) {
+        editor_.clear();
     }
 
     // Keep the regular bar right-aligned. Wrapped actions start below search.
@@ -1087,7 +1112,7 @@ void LandingScreen::draw_command_bar(int running_jobs) {
     // ⌘K: focus the command line (applied next frame, like the chord).
     if (wrap ? command_action.same_line : (has_live_ || show_jobs))
         ImGui::SameLine(0.0f, metric::gap);
-    if (sternbild::key_button(key(kKeyCommand), "Command")) focus_command_ = true;
+    if (sternbild::key_button(key(kKeyCommand), "Command")) editor_.request_focus();
     // ↑ ↓: move the selection of the shown list one row, as the arrows do.
     if (updown_fits) {
         const bool any = section_ == Section::projects      ? !recent_shown_.empty()
@@ -1105,10 +1130,10 @@ void LandingScreen::draw_command_bar(int running_jobs) {
     // esc: clear the filter, as Esc does from the line. With no filter there
     // is nothing to clear, and it says so.
     if (!wrap || clear_action.same_line) ImGui::SameLine(0.0f, clear_action.gap);
-    const bool can_clear = !command_.empty();
+    const bool can_clear = !editor_.text().empty();
     if (sternbild::key_button(key(kKeyEscape), "Clear", can_clear,
                               can_clear ? nullptr : "no filter to clear"))
-        command_.clear();
+        editor_.clear();
     // ⌘, Agent: the widget agent's settings, the landing's way in to them.
     if (agent_settings_) {
         if (!wrap || agent_action.same_line) ImGui::SameLine(0.0f, agent_action.gap);
@@ -1128,7 +1153,7 @@ void LandingScreen::rebuild_rows(const Context& ctx) {
     // Space-separated terms, all of which must appear (case-insensitive) in
     // the name, id or tag: "embed train" narrows the way a terminal filter
     // does; a single term is a plain substring match.
-    const std::vector<std::string> terms = split_filter_terms(command_);
+    const std::vector<std::string> terms = split_filter_terms(editor_.text());
 
     rows_.clear();
     for (int i = 0; i < loader.count(); ++i) {
@@ -1176,7 +1201,7 @@ void LandingScreen::rebuild_rows(const Context& ctx) {
 }
 
 void LandingScreen::rebuild_demo_rows(const Context& ctx) {
-    const std::vector<std::string> terms = split_filter_terms(command_);
+    const std::vector<std::string> terms = split_filter_terms(editor_.text());
     demo_rows_.clear();
     demo_row_ids_.clear();
     for (size_t i = 0; i < ctx.demos.size(); ++i) {
@@ -1226,7 +1251,7 @@ void LandingScreen::rebuild_recent(const Context& ctx) {
             row.exists = row.exists || row.open;
         }
     }
-    const std::vector<std::string> terms = split_filter_terms(command_);
+    const std::vector<std::string> terms = split_filter_terms(editor_.text());
     recent_shown_.clear();
     recent_text_.clear();
     for (size_t i = 0; i < recent_.size(); ++i) {
@@ -1397,8 +1422,8 @@ void LandingScreen::draw_projects(const Context& ctx, float x0, float y0, float 
     const auto mnist = std::find_if(ctx.demos.begin(), ctx.demos.end(), [](const DemoEntry& entry) {
         return is_mnist_demo(entry.demo);
     });
-    const bool show_demo = command_.empty() && mnist != ctx.demos.end();
-    const bool show_run = command_.empty() && (ctx.run_preview || has_live_);
+    const bool show_demo = editor_.text().empty() && mnist != ctx.demos.end();
+    const bool show_run = editor_.text().empty() && (ctx.run_preview || has_live_);
     const bool overview = show_demo || show_run;
     const float width = std::max(1.0f, x1 - x0 + 2.0f * inset);
     const float height = std::max(1.0f, y1 - y0);
@@ -1556,7 +1581,7 @@ void LandingScreen::draw_recent(const Context& ctx, bool overview) {
     const float text_x0 = heading_at.x;
     const float text_x1 = heading_at.x + ImGui::GetContentRegionAvail().x;
     const std::string all = std::to_string(recent_.size());
-    const std::string count = split_filter_terms(command_).empty()
+    const std::string count = split_filter_terms(editor_.text()).empty()
                                   ? (recent_.size() == 1 ? std::string("1 project") : all + " projects")
                                   : std::to_string(recent_shown_.size()) + " of " + all +
                                         (recent_.size() == 1 ? " project" : " projects");
@@ -1604,7 +1629,7 @@ void LandingScreen::draw_recent(const Context& ctx, bool overview) {
     }
 
     if (recent_shown_.empty()) {
-        const std::string message = recent_.empty() ? "No recent projects." : "No projects match \"" + command_ + "\".";
+        const std::string message = recent_.empty() ? "No recent projects." : "No projects match \"" + editor_.text() + "\".";
         cell_wrapped(message.c_str(), ui, font_size::ui, col::secondary);
         if (recent_.empty()) remember_item("empty:sentence");
         return;
@@ -1766,7 +1791,7 @@ void LandingScreen::draw_demos(const Context& ctx) {
         ImGui::PopID();
     }
     if (demo_rows_.empty())
-        empty_row(ctx.demos.empty() ? "No demos." : ("No demos match \"" + command_ + "\".").c_str());
+        empty_row(ctx.demos.empty() ? "No demos." : ("No demos match \"" + editor_.text() + "\".").c_str());
     sternbild::end_table();
 }
 
@@ -1824,7 +1849,7 @@ void LandingScreen::draw_sessions(const Context& ctx) {
     // The section's keys, claimed like the other lists' so ImGui's nav cursor
     // does not also act on them. While a field has the keys, they are its own.
     bool attach = false, row_opened = false;   // the button or Enter, which cancel an attach, and a double-click
-    if (!any_popup_open() && !stream_link_active_ && !command_active_) {
+    if (!any_popup_open() && !stream_link_active_ && !editor_.active()) {
         const ImGuiID owner = ImGui::GetID("##session_keys");
         for (const ImGuiKey k : {ImGuiKey_UpArrow, ImGuiKey_DownArrow, ImGuiKey_Enter, ImGuiKey_KeypadEnter})
             ImGui::SetKeyOwner(k, owner);
@@ -2112,7 +2137,7 @@ void LandingScreen::draw_instruments(const Context& ctx) {
             ImGui::PopID();
         }
         if (shown.empty())
-            empty_row(("No instruments match \"" + command_ + "\".").c_str());
+            empty_row(("No instruments match \"" + editor_.text() + "\".").c_str());
         sternbild::end_table();
     }
     scroll_to_selected_ = false;

@@ -61,6 +61,30 @@ struct BlueprintInstrumentFacts {
     std::string error;
 };
 
+// The frame thread owns the command text and the ImGui edit state.
+class LandingCommandEditor {
+public:
+    struct Input {
+        bool entered;
+        bool escape;
+        bool was_active;
+    };
+
+    const std::string& text() const { return command_; }
+    bool active() const { return command_active_; }
+    void request_focus() { focus_command_ = true; }
+    Input draw(const char* hint, float field_width);
+    void clear();
+    void cancel();
+    void clear_after_open();
+
+private:
+    std::string command_;            // command-line text (searches projects, filters demos and instruments)
+    unsigned int command_id_ = 0;    // the command line's ImGuiID, for its edit state
+    bool focus_command_ = false;     // ⌘K / Ctrl+K: focus the command line
+    bool command_active_ = false;    // the command line is being edited
+};
+
 class LandingScreen {
 public:
     // The rail's sections, in rail order.
@@ -222,7 +246,7 @@ public:
 
     // The command line's text, as the line holds it (the hidden input
     // driver's `command-line` step reads it).
-    const std::string& command_text() const { return command_; }
+    const std::string& command_text() const { return editor_.text(); }
 
     // The section the rail shows, and a change of it.
     Section section() const { return section_; }
@@ -329,7 +353,7 @@ private:
     // The status bar's newest event, cut to `room`, and the Event Log window
     // it opens and closes (landing_screen.cpp, Event Log).
     void draw_event_log(float room);
-    // Filters the loader by command_ and sorts by the table's sort spec.
+    // Filters the loader by the command text and sorts by the table's sort spec.
     void rebuild_rows(const Context& ctx);
     void rebuild_demo_rows(const Context& ctx);
     void rebuild_recent(const Context& ctx);
@@ -354,9 +378,7 @@ private:
     std::function<void()> show_live_;
     bool pending_show_live_ = false; // F5 / Live page: the live page after the frame
     bool pending_run_action_ = false;
-    std::string command_;            // command-line text (searches projects, filters demos and instruments)
-    unsigned int command_id_ = 0;    // the command line's ImGuiID, for its edit state
-    bool focus_command_ = false;     // ⌘K / Ctrl+K: focus the command line
+    LandingCommandEditor editor_;
     LandingEventLog log_;
 
     std::vector<int> rows_;          // visible loader indices, filtered + sorted
@@ -371,7 +393,6 @@ private:
     int project_instruments_ = 0;    // the open project's own instruments, which Instruments leaves out
     int sort_column_ = 3;            // Instruments sort column (TAG) ...
     bool sort_descending_ = false;   // ... and direction, from the table spec
-    bool command_active_ = false;    // the command line is being edited
     bool enter_requested_ = false;   // Enter on the command line or a list
     bool enter_from_command_ = false;
     bool scroll_to_selected_ = false;  // keyboard moved the selection
