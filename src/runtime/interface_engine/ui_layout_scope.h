@@ -14,7 +14,8 @@ public:
     void check_table(lua_State* state) const;
     void check_tab_bar(lua_State* state) const;
     void enter() { ++nesting_; }
-    void leave() { --nesting_; }
+    bool leave(const UiLayoutScope& entry, bool surfaces_match);
+    const char* error() const { return error_; }
     bool controls_match(const UiLayoutScope& entry) const;
 
     bool table_open() const { return tables_ > 0; }
@@ -46,6 +47,7 @@ private:
     int disabled_ = 0;
     int areas_ = 0;
     int nesting_ = 0;
+    const char* error_ = nullptr;
 };
 
 }  // namespace caliper_ui

@@ -268,20 +268,11 @@ struct LayoutScopeGuard {
     }
 
     ~LayoutScopeGuard() {
-        self->layout.leave();
-        if (!self || !self->active_backend)
-            return;
-
-        // Only close the enclosing layout scope when inner immediate-mode scopes
-        // remain balanced; on an uncaught mid-plot or mid-table fault, UiPanelHost
-        // unwinds all open ImGui/ImPlot stacks in LIFO order via UiCheckpoint.
-        if (self->draw.plot_open() == saved_plot_open &&
-            self->draw.scene_open() == saved_scene_open &&
-            self->draw.explicit_canvas() == saved_canvas_explicit_scope &&
-            self->layout.controls_match(entry) &&
-            self->layout.area_depth() == entry.area_depth()) {
+        const bool surfaces_match = self->draw.plot_open() == saved_plot_open &&
+                                    self->draw.scene_open() == saved_scene_open &&
+                                    self->draw.explicit_canvas() == saved_canvas_explicit_scope;
+        if (self->layout.leave(entry, surfaces_match) && self->active_backend)
             end_fn();
-        }
     }
 };
 

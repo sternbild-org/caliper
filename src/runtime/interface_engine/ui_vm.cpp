@@ -380,6 +380,8 @@ std::size_t saturating_add(std::size_t a, std::size_t b) {
 void UiVm::Impl::require_frame(lua_State* state, bool reserve_text) {
     if (!active_backend || !active_input)
         luaL_error(state, "UI piece host API may only be called inside draw(ctx)");
+    if (layout.error())
+        luaL_error(state, "%s", layout.error());
     if (guard.host_exceeded())
         luaL_error(state, "UI piece frame exceeded its native memory limit");
     // Count what the previous host call allocated. C library functions such as table.sort can call
@@ -612,6 +614,8 @@ UiDiagnostic UiVm::Impl::classify_runtime_error(int rc, lua_State* err_state) {
         d.message = !guard.error().empty() ? guard.error() : raw_msg;
     } else {
         d.code = caliper_codes::kProgramUiError;
+        if (rc == LUA_OK && layout.error())
+            raw_msg = layout.error();
         d.message = raw_msg.empty() ? "UI piece runtime error." : raw_msg;
     }
     return d;
@@ -914,7 +918,9 @@ UiFrameResult UiVm::frame(const UiFrameInput& input, UiBackend& backend) {
     out.frame_host_bytes = impl_->frame_native_bytes(/*exact=*/true);
     if (rc == LUA_OK && out.frame_host_bytes > impl_->limits.max_frame_host_bytes)
         impl_->guard.reject_host_memory();
-    if (impl_->interrupted() || rc != LUA_OK || impl_->memory.exceeded || impl_->guard.exceeded() || impl_->guard.host_exceeded()) {
+    if (impl_->interrupted() || rc != LUA_OK || impl_->layout.error() || impl_->memory.exceeded ||
+        impl_->guard.exceeded() || impl_->guard.host_exceeded()) {
+        out.error = impl_->classify_runtime_error(rc, impl_->T);
         if (impl_->draw.scene_open()) {
             backend.scene_abort();
         }
@@ -930,7 +936,6 @@ UiFrameResult UiVm::frame(const UiFrameInput& input, UiBackend& backend) {
         impl_->path.reset();
         impl_->gestures.cancel_active_capture();
         impl_->gestures.end_frame();
-        out.error = impl_->classify_runtime_error(rc, impl_->T);
         impl_->diagnostic = out.error;
         out.frame_ms = std::chrono::duration<double, std::milli>(
                            caliper_ui::UiClock::now() - impl_->frame_start)

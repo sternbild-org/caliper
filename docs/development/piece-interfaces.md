@@ -94,7 +94,9 @@ Luau cannot pause a callback that a non-yieldable C function invokes, such as a 
 
 ### Layout and Widgets
 
-The `ui` module provides Dear ImGui layout helpers and controls styled through `sternbild::apply_style()` (`src/runtime/ui/sternbild_theme.h`). Callback helpers (`ui.row(fn)`, `ui.column(fn)`, `ui.group(fn)`, `ui.indent(w, fn)`, and `ui.scroll(id, w, h, fn)`) open and close Dear ImGui scopes automatically. Value controls return the updated values and a `changed` boolean. Buttons return a single boolean that indicates a click.
+The `ui` module provides Dear ImGui layout helpers and controls styled through `sternbild::apply_style()` (`src/runtime/ui/sternbild_theme.h`). The callback helpers open and close their own Dear ImGui scopes. These helpers include `ui.row`, `ui.column`, `ui.group`, `ui.field_row`, `ui.indent` and `ui.scroll`. Close each explicit scope, such as a table, before the callback returns. An unbalanced scope causes a frame error (`program.ui_error`), even if the script uses `pcall`.
+
+Value controls return the updated values and a `changed` boolean. Buttons return a single boolean that indicates a click.
 
 Small tensors render inline through `ui.image(id, data, opts?)`, which accepts a `TensorData` table or a flat number array with dimensions. The function maps scalar values through a built-in colormap into RGBA8 pixels. It returns a read-only `ImageInput` table with hover, click, drag, modifier, and zero-based `tex_x` and `tex_y` texel coordinates.
 

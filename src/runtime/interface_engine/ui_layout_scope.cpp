@@ -34,6 +34,18 @@ bool UiLayoutScope::controls_match(const UiLayoutScope& entry) const {
            tab_items_ == entry.tab_items_ && disabled_ == entry.disabled_;
 }
 
+bool UiLayoutScope::leave(const UiLayoutScope& entry, bool surfaces_match) {
+    --nesting_;
+    // Only the frame checkpoint can unwind these scopes in order. A Luau pcall
+    // can catch a script error, so keep the first mismatch until the frame ends.
+    if (error_) return false;
+    if (tables_ != entry.tables_)
+        error_ = "Unbalanced table scope in layout callback.";
+    else if (!controls_match(entry) || areas_ != entry.areas_ || !surfaces_match)
+        error_ = "Unbalanced scope in layout callback.";
+    return !error_;
+}
+
 void UiLayoutScope::end_table(UiBackend& backend) {
     if (table_open()) {
         --tables_;
