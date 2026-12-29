@@ -1320,7 +1320,7 @@ if(TARGET caliper_builder_session)
             target_link_libraries(caliper_app_route_tests PRIVATE caliper_builder_test_main caliper_test_support
                 caliper_builder_acp caliper_builder_duckdb)
             target_include_directories(caliper_app_route_tests PRIVATE ${CMAKE_SOURCE_DIR}/tests
-                ${CMAKE_SOURCE_DIR}/src/agent/mcp/tests ${CMAKE_SOURCE_DIR}/src/core/session/tests
+                ${CMAKE_SOURCE_DIR}/src/core/session/tests
                 ${CMAKE_SOURCE_DIR}/third_party/stb)
             # The Linux feed source has the same interface but supplies no channels.
             target_compile_definitions(caliper_app_route_tests PRIVATE CALIPER_MCP_EXE="$<TARGET_FILE:caliper-mcp>"
