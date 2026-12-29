@@ -20,8 +20,8 @@ from tools.navigation.module_map import module_path
 def registrations(inventory):
     """Use CTest names and the collector's pytest, Playwright and Node selections."""
     tests = set()
-    for section in ("native", "scripts"):
-        for file, names in inventory[section].items():
+    for sources in (inventory["native"], inventory.get("scripts", {})):
+        for file, names in sources.items():
             if any(name in inventory["tests"] for name in names):
                 tests.add(Path(file))
     for case, jobs in inventory.get("suites", {}).items():
@@ -96,8 +96,13 @@ def file_report(builds, folder, tracked):
     tests = set()
     collector = False
     complete = bool(folder)
-    for job in check_reach.JOBS if folder else ():
-        path = folder / f"{job}.json"
+    # The release inventory also covers native tests that need a local device.
+    inventories = [Path("tools/ci/ctest-release.gen.json")] if builds else []
+    if folder:
+        inventories.extend(folder / f"{job}.json" for job in check_reach.JOBS)
+    else:
+        print("Gap in test registrations: no hosted Reach of Checks inventories")
+    for path in inventories:
         if not path.is_file():
             print(f"Gap in test registrations: {path}")
             complete = False
@@ -106,8 +111,6 @@ def file_report(builds, folder, tracked):
         tests.update(registrations(inventory))
         collector |= "suites" in inventory
 
-    if not folder:
-        print("Gap in test registrations: no Reach of Checks inventories")
     files = set()
     for build in builds:
         # A path list is the portable output of check_cmake_membership.py --build.

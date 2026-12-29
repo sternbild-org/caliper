@@ -259,6 +259,7 @@ python -m tools.ci.report_test_runs --reach inventories --build members/Linux.tx
 ```
 
 Repeat `--build` for other platforms.
+For native builds, the report also reads the [release inventory](testing.md#inventory-update) for tests that need a local device.
 The report lists product files by module in `src/`, `sdk/` and `web/`.
 It uses the wheel packages and the TypeScript projects for package sources.
 The test inventories supply the CTest registrations and the pytest, Node and Playwright selections.
