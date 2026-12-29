@@ -147,8 +147,13 @@ void DesktopMenu::dispatch() {
         state.restoring = true;
         return;
     }
+    const bool active = focus.field == ui.ActiveId &&
+        (!focus.field || (ui.ActiveIdIsAlive == focus.field && ui.ActiveIdWindow &&
+                          ui.ActiveIdWindow->ID == focus.window));
+    // InputText skips Shortcut on its activation frame. Let the same field
+    // register its routes before the next NewFrame assigns the chord.
+    if (valid && active && state.restoring && ui.ActiveIdIsJustActivated) return;
     const auto& item = *std::exchange(state.pending, nullptr);
-    const bool active = focus.field == ui.ActiveId;
     state.focus.reset();
     state.restoring = false;
     if (!valid || !active || !state.enabled(item.action)) return;

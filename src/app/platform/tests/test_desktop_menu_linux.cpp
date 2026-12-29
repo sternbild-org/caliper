@@ -19,6 +19,7 @@ struct Page {
     ImGuiContext* ui = ImGui::CreateContext();
     std::optional<Menu> menu;
     std::string panel = "loss";
+    std::string selection = "curve";
     std::optional<Action> picked;
     char text[32]{};
     ImGuiID field = 0;
@@ -34,7 +35,7 @@ struct Page {
         ui->IO.BackendFlags |= ImGuiBackendFlags_RendererHasTextures;
         ui->IO.DisplaySize = {640, 480};
         menu.emplace(nullptr, [this](Action) { return ui->OpenPopupStack.empty(); });
-        menu->target = [this] { return Menu::Target{panel}; };
+        menu->target = [this] { return Menu::Target{panel, selection}; };
         menu->unbound = [this](Action action) { picked = action; };
         draw();
     }
@@ -64,7 +65,8 @@ struct Page {
     void open(const char* group) {
         auto* bar = ImGui::FindWindowByName("##MainMenuBar");
         REQUIRE(bar);
-        ImGui::ActivateItemByID(bar->GetID(group));
+        // BeginMenuBar adds a scope to the bar window.
+        ImGui::ActivateItemByID(ImHashStr(group, 0, bar->GetID("##MenuBar")));
         draw();
         REQUIRE_FALSE(ui->OpenPopupStack.empty());
     }
@@ -139,15 +141,17 @@ TEST_CASE("Edit undoes text without a panel undo") {
     page.draw();
     REQUIRE(ImGui::GetActiveID() == page.field);
     page.draw();
+    page.draw();
     CHECK(std::string(page.text).empty());
     CHECK_FALSE(page.panel_undo);
 }
 
-TEST_CASE("a different panel cannot take a pending command") {
+TEST_CASE("a pending command needs the same panel and selection") {
     Page page;
     page.open("View");
     page.select(Action::command);
-    page.panel = "accuracy";
+    SUBCASE("a different panel") { page.panel = "accuracy"; }
+    SUBCASE("a deleted selection") { page.selection.clear(); }
     page.draw();
     CHECK(page.command.empty());
 }
@@ -156,8 +160,10 @@ TEST_CASE("a field that disappears cannot pass its undo to the panel") {
     Page page;
     page.edit();
     page.open("Edit");
-    page.show_field = false;
     page.select(Action::undo);
+    SUBCASE("before restoration") { page.show_field = false; }
+    SUBCASE("after restoration") { page.draw(); page.show_field = false; }
+    page.draw();
     page.draw();
     page.draw();
     CHECK_FALSE(page.panel_undo);
