@@ -4020,6 +4020,17 @@ copies = [
     { file = "src/core/catalog/catalog.h", pattern = 'static constexpr std::size_t max_sample_json = 4u << 20;' },
 ]
 
+[limit.catalog_max_slice_axis]
+summary = "Maximum values along one axis of a tensor slice in a catalog sample."
+source = "Input bound. Measure the requested counts per axis and peak sample memory for catalog queries."
+status = "active"
+class = "input_safety"
+value = 64
+copies = [
+    { file = "src/core/catalog/catalog.h", pattern = 'static constexpr std::int64_t max_slice_axis = (?P<value>\d+);' },
+    { file = "registry/commands.toml", pattern = '"count": \{"type": "array", "maxItems": 8, "items": \{"type": "integer", "minimum": 0, "maximum": (?P<value>\d+)\}' },
+]
+
 [limit.catalog_max_slice_values]
 summary = "Maximum tensor elements returned in one catalog.sample slice."
 source = "4,096-element slice cap in CatalogSampleLimits (catalog/catalog.h)."
@@ -4028,6 +4039,86 @@ class = "input_safety"
 value = 4096
 copies = [
     { file = "src/core/catalog/catalog.h", pattern = 'static constexpr std::int64_t max_slice_values = (?P<value>\d+);' },
+]
+
+[limit.catalog_max_name_bytes]
+summary = "Bytes in a catalog name, title or list prefix."
+source = "Input bound. Measure name, title and prefix lengths and peak memory per entry across catalog providers."
+status = "active"
+class = "input_safety"
+value = 256
+copies = [
+    { file = "src/core/catalog/catalog_entry.h", pattern = 'static constexpr std::size_t max_name = (?P<value>\d+);' },
+]
+
+[limit.catalog_max_origin_bytes]
+summary = "Bytes in one text value of a catalog origin."
+source = "Input bound. Measure origin value lengths and peak memory per entry across catalog providers."
+status = "active"
+class = "input_safety"
+value = 1024
+copies = [
+    { file = "src/core/catalog/catalog_entry.h", pattern = 'static constexpr std::size_t max_origin_value = (?P<value>\d+);' },
+]
+
+[limit.catalog_max_columns]
+summary = "Columns in a catalog entry."
+source = "Input bound. Measure column counts and peak memory per entry across catalog providers."
+status = "active"
+class = "input_safety"
+value = 4096
+copies = [
+    { file = "src/core/catalog/catalog_entry.h", pattern = 'static constexpr std::size_t max_columns = (?P<value>\d+);' },
+]
+
+[limit.catalog_max_column_name_bytes]
+summary = "Bytes in a catalog column name."
+source = "Input bound. Measure column name lengths and peak memory per entry across catalog providers."
+status = "active"
+class = "input_safety"
+value = 256
+copies = [
+    { file = "src/core/catalog/catalog_entry.h", pattern = 'static constexpr std::size_t max_column_name = (?P<value>\d+);' },
+]
+
+[limit.catalog_max_column_type_bytes]
+summary = "Bytes in a catalog column type."
+source = "Input bound. Measure column type lengths and peak memory per entry across catalog providers."
+status = "active"
+class = "input_safety"
+value = 1024
+copies = [
+    { file = "src/core/catalog/catalog_entry.h", pattern = 'static constexpr std::size_t max_column_type = (?P<value>\d+);' },
+]
+
+[limit.catalog_max_rank]
+summary = "Axes in a catalog tensor."
+source = "Input bound. Measure tensor ranks and peak memory per entry across catalog providers."
+status = "active"
+class = "input_safety"
+value = 8
+copies = [
+    { file = "src/core/catalog/catalog_entry.h", pattern = 'static constexpr std::size_t max_rank = (?P<value>\d+);' },
+]
+
+[limit.catalog_max_warnings]
+summary = "Warnings in one catalog entry."
+source = "Input bound. Measure warning counts and peak memory per entry across catalog providers."
+status = "active"
+class = "input_safety"
+value = 16
+copies = [
+    { file = "src/core/catalog/catalog_entry.h", pattern = 'static constexpr std::size_t max_warnings = (?P<value>\d+);' },
+]
+
+[limit.catalog_max_warning_bytes]
+summary = "Bytes in one catalog warning."
+source = "Input bound. Measure warning lengths and peak memory per entry across catalog providers."
+status = "active"
+class = "input_safety"
+value = 1024
+copies = [
+    { file = "src/core/catalog/catalog_entry.h", pattern = 'static constexpr std::size_t max_warning = (?P<value>\d+);' },
 ]
 
 [limit.catalog_max_providers]

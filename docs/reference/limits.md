@@ -405,7 +405,16 @@ Input safety bounds reject malformed files, oversized frames, and abusive reques
 | `catalog_max_sample_rows` | `1000` | None | Maximum table rows returned by one catalog.sample call. | Catalog sample bound in CatalogSampleLimits (catalog/catalog.h). |
 | `catalog_max_cell_bytes` | `1024` | None | Maximum UTF-8 bytes kept for one string cell in catalog.sample output. | 1,024-byte cell cap in CatalogSampleLimits (catalog/catalog.h). |
 | `catalog_max_sample_json_bytes` | `4194304` | None | Maximum serialized JSON bytes returned by one catalog.sample response. | 4 MiB sample cap in CatalogSampleLimits (catalog/catalog.h). |
+| `catalog_max_slice_axis` | `64` | None | Maximum values along one axis of a tensor slice in a catalog sample. | Input bound. Measure the requested counts per axis and peak sample memory for catalog queries. |
 | `catalog_max_slice_values` | `4096` | None | Maximum tensor elements returned in one catalog.sample slice. | 4,096-element slice cap in CatalogSampleLimits (catalog/catalog.h). |
+| `catalog_max_name_bytes` | `256` | None | Bytes in a catalog name, title or list prefix. | Input bound. Measure name, title and prefix lengths and peak memory per entry across catalog providers. |
+| `catalog_max_origin_bytes` | `1024` | None | Bytes in one text value of a catalog origin. | Input bound. Measure origin value lengths and peak memory per entry across catalog providers. |
+| `catalog_max_columns` | `4096` | None | Columns in a catalog entry. | Input bound. Measure column counts and peak memory per entry across catalog providers. |
+| `catalog_max_column_name_bytes` | `256` | None | Bytes in a catalog column name. | Input bound. Measure column name lengths and peak memory per entry across catalog providers. |
+| `catalog_max_column_type_bytes` | `1024` | None | Bytes in a catalog column type. | Input bound. Measure column type lengths and peak memory per entry across catalog providers. |
+| `catalog_max_rank` | `8` | None | Axes in a catalog tensor. | Input bound. Measure tensor ranks and peak memory per entry across catalog providers. |
+| `catalog_max_warnings` | `16` | None | Warnings in one catalog entry. | Input bound. Measure warning counts and peak memory per entry across catalog providers. |
+| `catalog_max_warning_bytes` | `1024` | None | Bytes in one catalog warning. | Input bound. Measure warning lengths and peak memory per entry across catalog providers. |
 | `catalog_max_providers` | `32` | None | Maximum catalog providers registered simultaneously inside one Catalog. | 32-provider bound in CatalogSampleLimits (catalog/catalog.h). |
 | `mcp_max_message_bytes` | `8388608` | None | Maximum byte length of one Caliper MCP JSON-RPC line or command table payload. | 8 MiB message bound shared by mcp/server.h and mcp/app_client.h. |
 | `mcp_max_in_flight` | `32` | None | Maximum concurrent Caliper MCP requests active on worker threads. | Matches the 32 command slots in Caliper API (mcp/server.h). |
