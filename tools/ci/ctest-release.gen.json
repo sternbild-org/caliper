@@ -42,17 +42,132 @@
     "src/compute/producer/tests/test_producer_cuda.cpp": [
       "caliper_producer_tests"
     ],
+    "src/runtime/live/live_scene.cpp": [
+      "caliper_depth_match",
+      "caliper_depth_match_behavior",
+      "caliper_frustum_match",
+      "caliper_frustum_match_behavior",
+      "caliper_gfx_scene_tests",
+      "caliper_gfx_scene_tests_long",
+      "caliper_image_match",
+      "caliper_image_match_behavior",
+      "caliper_scene_parity_app",
+      "caliper_segmentation_match",
+      "caliper_segmentation_match_behavior"
+    ],
+    "src/runtime/live/scene_legacy.cpp": [
+      "caliper_depth_match",
+      "caliper_depth_match_behavior",
+      "caliper_frustum_match",
+      "caliper_frustum_match_behavior",
+      "caliper_gfx_scene_tests",
+      "caliper_gfx_scene_tests_long",
+      "caliper_image_match",
+      "caliper_image_match_behavior",
+      "caliper_scene_parity_app",
+      "caliper_segmentation_match",
+      "caliper_segmentation_match_behavior"
+    ],
+    "src/runtime/live/scene_piece_form.cpp": [
+      "caliper_depth_match",
+      "caliper_depth_match_behavior",
+      "caliper_frustum_match",
+      "caliper_frustum_match_behavior",
+      "caliper_gfx_scene_tests",
+      "caliper_gfx_scene_tests_long",
+      "caliper_image_match",
+      "caliper_image_match_behavior",
+      "caliper_scene_parity_app",
+      "caliper_segmentation_match",
+      "caliper_segmentation_match_behavior"
+    ],
     "tests/acceptance/gfx/vulkan_slot.cpp": [
       "caliper_vulkan_slot_acceptance"
     ],
     "tests/commands/wgsl_host/devices.cpp": [
       "caliper_wgsl_devices"
     ],
+    "tests/interface/arrows_match/test_arrows_match.cpp": [
+      "caliper_arrows_match",
+      "caliper_arrows_match_behavior"
+    ],
+    "tests/interface/boxes_match/test_boxes_match.cpp": [
+      "caliper_boxes_match",
+      "caliper_boxes_match_behavior"
+    ],
+    "tests/interface/depth_match/test_depth_match.cpp": [
+      "caliper_depth_match",
+      "caliper_depth_match_behavior"
+    ],
+    "tests/interface/draw_parity/dashboard_parity_app.cpp": [
+      "caliper_draw_parity_dashboard_app"
+    ],
+    "tests/interface/draw_parity/draw_parity_app.cpp": [
+      "caliper_draw_parity_app"
+    ],
+    "tests/interface/draw_parity/scene_parity_app.cpp": [
+      "caliper_scene_parity_app"
+    ],
+    "tests/interface/frustum_match/test_frustum_match.cpp": [
+      "caliper_frustum_match",
+      "caliper_frustum_match_behavior"
+    ],
+    "tests/interface/gfx/gfx_pieces.cpp": [
+      "caliper_gfx_scene_tests",
+      "caliper_gfx_scene_tests_long"
+    ],
+    "tests/interface/gfx/gfx_scene_piece_form.cpp": [
+      "caliper_gfx_scene_tests",
+      "caliper_gfx_scene_tests_long"
+    ],
+    "tests/interface/gfx/gfx_scene_view.cpp": [
+      "caliper_gfx_scene_tests",
+      "caliper_gfx_scene_tests_long"
+    ],
     "tests/interface/gfx/platform/test_vulkan_tensors_linux.cpp": [
       "caliper_gfx_tests"
     ],
     "tests/interface/gfx/vulkan_graphics.cpp": [
       "caliper_vulkan_graphics_tests"
+    ],
+    "tests/interface/image_match/test_image_match.cpp": [
+      "caliper_image_match",
+      "caliper_image_match_behavior"
+    ],
+    "tests/interface/interp_pieces/test_dense_cells.cpp": [
+      "caliper_interp_piece_gpu"
+    ],
+    "tests/interface/interp_pieces/test_exposure.cpp": [
+      "caliper_interp_piece_gpu"
+    ],
+    "tests/interface/interp_pieces/test_gpu.cpp": [
+      "caliper_interp_piece_gpu"
+    ],
+    "tests/interface/lines_match/test_lines_match.cpp": [
+      "caliper_lines_match",
+      "caliper_lines_match_behavior"
+    ],
+    "tests/interface/mesh_match/test_mesh_match.cpp": [
+      "caliper_mesh_match",
+      "caliper_mesh_match_behavior"
+    ],
+    "tests/interface/path_match/test_path_match.cpp": [
+      "caliper_path_match",
+      "caliper_path_match_behavior"
+    ],
+    "tests/interface/points_match/test_points_cues.cpp": [
+      "caliper_points_match"
+    ],
+    "tests/interface/points_match/test_points_match.cpp": [
+      "caliper_points_match"
+    ],
+    "tests/interface/segmentation_match/test_segmentation_match.cpp": [
+      "caliper_segmentation_match",
+      "caliper_segmentation_match_behavior"
+    ],
+    "tests/interface/surface_match/test_surface_match.cpp": [
+      "caliper_surface_match",
+      "caliper_surface_match_behavior"
     ],
     "tests/interface/test_instrument_start.cpp": [
       "caliper_instrument_start_tests"
@@ -62,6 +177,13 @@
     ],
     "tests/interface/test_occluded_window_linux.cpp": [
       "caliper_no_image_tests"
+    ],
+    "tests/interface/ui_parity/ui_parity_app.cpp": [
+      "caliper_ui_parity_app"
+    ],
+    "tests/support/gfx/gfx_main.cpp": [
+      "caliper_gfx_scene_tests",
+      "caliper_gfx_scene_tests_long"
     ],
     "tests/support/test_main.cpp": [
       "caliper_instrument_surface_tests",
@@ -121,6 +243,12 @@
     "caliper_app_session_hidden": [],
     "caliper_approval_cards": [],
     "caliper_approval_cards_app": [],
+    "caliper_arrows_match": [
+      "spark"
+    ],
+    "caliper_arrows_match_behavior": [
+      "spark"
+    ],
     "caliper_artifact_service_tests": [],
     "caliper_audio_wire_tests": [],
     "caliper_audio_wire_tests_gpu": [],
@@ -133,6 +261,15 @@
     "caliper_blueprint_runtime_gpu_exemplars": [],
     "caliper_blueprint_runtime_gpu_gallery": [],
     "caliper_blueprint_runtime_gpu_long": [],
+    "caliper_boxes_match": [
+      "spark"
+    ],
+    "caliper_boxes_match_behavior": [
+      "spark"
+    ],
+    "caliper_browser_parity": [
+      "spark"
+    ],
     "caliper_browser_run_again_acceptance": [
       "acceptance"
     ],
@@ -211,6 +348,12 @@
       "acceptance"
     ],
     "caliper_demo_workspace_tests": [],
+    "caliper_depth_match": [
+      "spark"
+    ],
+    "caliper_depth_match_behavior": [
+      "spark"
+    ],
     "caliper_device_cuda": [
       "device"
     ],
@@ -228,6 +371,12 @@
     "caliper_device_test_adapter": [
       "device"
     ],
+    "caliper_draw_parity_app": [
+      "spark"
+    ],
+    "caliper_draw_parity_dashboard_app": [
+      "spark"
+    ],
     "caliper_draw_parity_tests": [],
     "caliper_embed_tests": [],
     "caliper_embed_version_example": [],
@@ -238,8 +387,20 @@
     "caliper_finished_stock_early_acceptance": [
       "acceptance"
     ],
+    "caliper_frustum_match": [
+      "spark"
+    ],
+    "caliper_frustum_match_behavior": [
+      "spark"
+    ],
     "caliper_gfx_cuda_tests": [],
     "caliper_gfx_draw_tests": [],
+    "caliper_gfx_scene_tests": [
+      "spark"
+    ],
+    "caliper_gfx_scene_tests_long": [
+      "spark"
+    ],
     "caliper_gfx_tests": [],
     "caliper_gfx_vulkan_tests": [
       "spark"
@@ -255,6 +416,12 @@
     ],
     "caliper_hub_tests": [],
     "caliper_hub_tests_long": [],
+    "caliper_image_match": [
+      "spark"
+    ],
+    "caliper_image_match_behavior": [
+      "spark"
+    ],
     "caliper_instrument_acceptance": [
       "acceptance"
     ],
@@ -273,12 +440,21 @@
     "caliper_instrument_tests": [],
     "caliper_interp_hover_tests": [],
     "caliper_interp_piece_contracts": [],
+    "caliper_interp_piece_gpu": [
+      "spark"
+    ],
     "caliper_intervention_limit": [],
     "caliper_job_events": [],
     "caliper_jobs_tests": [],
     "caliper_jobs_tests_long": [],
     "caliper_launch_stages_py": [],
     "caliper_layout_tests": [],
+    "caliper_lines_match": [
+      "spark"
+    ],
+    "caliper_lines_match_behavior": [
+      "spark"
+    ],
     "caliper_live_camera_tests": [],
     "caliper_live_catalog_audio_tests": [],
     "caliper_live_components_tests": [],
@@ -295,6 +471,12 @@
       "acceptance"
     ],
     "caliper_machine_budget_tests": [],
+    "caliper_mesh_match": [
+      "spark"
+    ],
+    "caliper_mesh_match_behavior": [
+      "spark"
+    ],
     "caliper_mnist_agent_acceptance": [
       "acceptance"
     ],
@@ -311,12 +493,21 @@
       "acceptance"
     ],
     "caliper_pages_tests": [],
+    "caliper_path_match": [
+      "spark"
+    ],
+    "caliper_path_match_behavior": [
+      "spark"
+    ],
     "caliper_piece_commands_tests": [],
     "caliper_piece_path_acceptance": [
       "acceptance"
     ],
     "caliper_platform_tests": [],
     "caliper_platform_tests_gpu": [],
+    "caliper_points_match": [
+      "spark"
+    ],
     "caliper_producer_tests": [
       "spark"
     ],
@@ -333,9 +524,18 @@
     "caliper_runner": [],
     "caliper_runs_panel": [],
     "caliper_runs_panel_shot": [],
+    "caliper_scene_parity_app": [
+      "spark"
+    ],
     "caliper_scene_tests": [],
     "caliper_sdk_install": [],
     "caliper_sdk_mnist_install": [],
+    "caliper_segmentation_match": [
+      "spark"
+    ],
+    "caliper_segmentation_match_behavior": [
+      "spark"
+    ],
     "caliper_shell_tests": [],
     "caliper_shown_programs_tests": [],
     "caliper_side_by_side_runs": [],
@@ -343,6 +543,12 @@
     "caliper_side_chat_app": [],
     "caliper_side_chat_gpu": [],
     "caliper_stores_tests": [],
+    "caliper_surface_match": [
+      "spark"
+    ],
+    "caliper_surface_match_behavior": [
+      "spark"
+    ],
     "caliper_system_tests": [],
     "caliper_tensor_bridge_tests": [],
     "caliper_test_data_guard": [],
@@ -350,6 +556,9 @@
     "caliper_theme_colors_script": [],
     "caliper_thread_stacks": [],
     "caliper_torch_tests": [
+      "spark"
+    ],
+    "caliper_ui_parity_app": [
       "spark"
     ],
     "caliper_ui_sliced_tests": [],
