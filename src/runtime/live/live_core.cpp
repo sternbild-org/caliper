@@ -456,19 +456,21 @@ int poll_scene(CaliperCore* core, CaliperLiveState* L, View& v) {
 
 int attach_impl(CaliperCore* core, const std::string& token, const std::string& root) {
     if (!caliper_live::valid_session(token.c_str())) {
-        core->fail("live_attach: session must be 1..20 chars of [A-Za-z0-9._-]");
+        core->fail(std::string(caliper_live::kAttachPrefix) + "session must be 1..20 chars of [A-Za-z0-9._-]");
         return 0;
     }
     if (!core->canvas_ready || !core->renderer) {
-        core->fail("live_attach: attach a canvas first (the renderer's device exists only after attach_canvas)");
+        core->fail(std::string(caliper_live::kAttachPrefix) +
+                   "attach a canvas first (the renderer's device exists only after attach_canvas)");
         return 0;
     }
     if (core->live && core->live->attached) {
-        core->fail("live_attach: already attached to '" + core->live->session + "'; detach first");
+        core->fail(std::string(caliper_live::kAttachPrefix) +
+                   "already attached to '" + core->live->session + "'; detach first");
         return 0;
     }
     if (!core->renderer->native_device()) {
-        core->fail("live_attach: the active renderer has no device for live views");
+        core->fail(std::string(caliper_live::kAttachPrefix) + "the active renderer has no device for live views");
         return 0;
     }
     if (!core->live) core->live = new CaliperLiveState();
@@ -496,7 +498,7 @@ int attach_impl(CaliperCore* core, const std::string& token, const std::string& 
               ", viewer v" + std::to_string(CALIPER_LIVE_PROTOCOL_VERSION) + ")";
     teardown_attached(core, L);
     if (!L->picker_enabled) destroy_state(core);   // a picker stays up
-    core->fail("live_attach: " + err);
+    core->fail(caliper_live::kAttachPrefix + err);
     return 0;
 }
 
@@ -525,7 +527,7 @@ bool complete_attach(CaliperCore* core, CaliperLiveState* L) {
     teardown_attached(core, L);
     L->picker_error = err;
     if (!L->picker_enabled) destroy_state(core);   // a picker stays up
-    core->fail("live_attach: " + err);
+    core->fail(caliper_live::kAttachPrefix + err);
     return false;
 }
 
@@ -551,15 +553,17 @@ void tap_scene_event(CaliperCore* core, uint32_t kind, const caliper_live_views:
 
 int attach_url_impl(CaliperCore* core, const std::string& url, std::unique_ptr<caliper_live::NetSource> net = {}) {
     if (!core->canvas_ready || !core->renderer) {
-        core->fail("live_attach_url: attach a canvas first (the renderer's device exists only after attach_canvas)");
+        core->fail(std::string(caliper_live::kAttachUrlPrefix) +
+                   "attach a canvas first (the renderer's device exists only after attach_canvas)");
         return 0;
     }
     if (core->live && core->live->attached) {
-        core->fail("live_attach_url: already attached to '" + core->live->session + "'; detach first");
+        core->fail(std::string(caliper_live::kAttachUrlPrefix) +
+                   "already attached to '" + core->live->session + "'; detach first");
         return 0;
     }
     if (!core->renderer->native_device()) {
-        core->fail(std::string("live_attach_url: ") + caliper_live::kStreamDeviceError);
+        core->fail(std::string(caliper_live::kAttachUrlPrefix) + caliper_live::kStreamDeviceError);
         return 0;
     }
     std::string err;
@@ -571,7 +575,7 @@ int attach_url_impl(CaliperCore* core, const std::string& url, std::unique_ptr<c
         net = caliper_live::open_net_source(url, core->renderer->native_device(), &err, core->live_retention,
                                             core->live_producer_runs);
         if (!net || net->wait_ready(kNetAttachWaitMs, &err) == caliper_live::NetSource::Ready::Failed) {
-            core->fail("live_attach_url: " + err);
+            core->fail(caliper_live::kAttachUrlPrefix + err);
             return 0;
         }
     }
@@ -902,7 +906,7 @@ bool caliper_live::Attachment::adopt_stream(caliper_host::HostRenderer* renderer
                                             std::unique_ptr<NetSource> source, std::string* err) {
     return attach_with(renderer, [&](CaliperCore* core, const char*) {
         return attach_url_impl(core, url, std::move(source));
-    }, url, "live_attach_url: ", err);
+    }, url, caliper_live::kAttachUrlPrefix, err);
 }
 
 // ---------------------------------------------------------------------------
@@ -921,7 +925,8 @@ extern "C" int caliper_core_live_attach_in(CaliperCore* core, const char* sessio
 extern "C" int caliper_core_live_attach_url(CaliperCore* core, const char* url) {
     if (!core) return 0;
     if (!url || !url[0]) {
-        core->fail("live_attach_url: url must be a ws:// or http:// stream link on 127.0.0.1");
+        core->fail(std::string(caliper_live::kAttachUrlPrefix) +
+                   "url must be a ws:// or http:// stream link on 127.0.0.1");
         return 0;
     }
     return attach_url_impl(core, url);

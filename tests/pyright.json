@@ -1,0 +1,12 @@
+{
+  // The calls of the acceptance drivers against their helpers. Basic mode has other findings here.
+  "include": ["acceptance", "support"],
+  // A driver adds these folders to its import path at run time.
+  "extraPaths": ["../sdk/python", "../sdk/python/tests", "../tools", "../tools/package", "support", "acceptance", "acceptance/programmable_graphics"],
+  // The interpreter and the system of the check must not decide which branches it reads.
+  "pythonVersion": "3.12",
+  "pythonPlatform": "All",
+  "typeCheckingMode": "off",
+  "reportCallIssue": "error",
+  "reportUndefinedVariable": "error"
+}

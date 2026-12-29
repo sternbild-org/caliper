@@ -26,6 +26,16 @@ class NativeTablesReader(unittest.TestCase):
         self.assertEqual(native_tables.read("resource uris", self.root).rows,
                          [("local://first",), ("local://folder/<path>",)])
 
+    def test_agent_titles_and_commands_follow_preset_order(self):
+        self.source("agent/acp/agents.cpp", """
+const std::vector<AgentPreset> presets = {
+    {"z", "Last", {"run", "-v", "two words"}, "first hint"},
+    {"a", "First", {"other"}, "second hint"},
+};
+""")
+        self.assertEqual(native_tables.read("agent presets", self.root).rows,
+                         [("Last", "run -v 'two words'"), ("First", "other")])
+
     def test_unknown_enumerators_cannot_disappear_from_the_table(self):
         self.source("compute/live/discovery.h", "enum class SessionState { New, NEXT(State) };")
         with self.assertRaisesRegex(ValueError, "SessionState"):

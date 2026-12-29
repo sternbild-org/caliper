@@ -406,16 +406,10 @@ private:
         std::set<std::string> names;
         for (std::size_t i = 0; i < p_.imports.size(); ++i) {
             std::string name;
-            if (!is_import(p_.imports[i], &name) || lib_module(p_.imports[i]).empty()) {
-                std::string known;
-                for (std::string_view m : lib_modules()) known += (known.empty() ? "" : ", ") + std::string(m);
-                return fail(kPieceUnknownImport,
-                            "There is no lib module " + quote(p_.imports[i]) + "; the lib modules are " + known + ".",
-                            at("imports", i));
-            }
+            if (!is_import(p_.imports[i], &name) || lib_module(p_.imports[i]).empty())
+                return fail(kPieceUnknownImport, unknown_import(p_.imports[i]), at("imports", i));
             if (!names.insert(name).second)
-                return fail(kPieceBadManifest, "The piece imports the module " + name + " twice; import one version.",
-                            at("imports", i));
+                return fail(kPieceBadManifest, second_import(name), at("imports", i));
         }
         std::set<std::pair<std::string, std::uint32_t>> deps;
         for (std::size_t i = 0; i < p_.depends.size(); ++i) {
@@ -631,7 +625,8 @@ private:
             for (std::size_t k = 0; k < pass.reads.size(); ++k) {
                 const std::string& r = pass.reads[k];
                 if (!targets.count(r))
-                    return fail(kProgramBadPass, "The pass reads " + quote(r) + ", which is no target of the piece.",
+                    return fail(kProgramUnknownResource,
+                                "The pass reads " + quote(r) + ", which is no target of the piece.",
                                 at(where + ".reads", k));
                 if (!reads.insert(r).second)
                     return fail(kProgramBadPass, "The pass names " + quote(r) + " twice in reads.", at(where + ".reads", k));

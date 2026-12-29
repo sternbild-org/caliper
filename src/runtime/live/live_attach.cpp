@@ -21,7 +21,6 @@ namespace caliper_live {
 namespace {
 constexpr uint64_t kRelistNs = 1000ull * 1000 * 1000;   // the list refreshes once a second
 constexpr uint64_t kStatsNs = 1000ull * 1000 * 1000;    // fps / latency over the last second
-constexpr const char* kAttachPrefix = "live_attach: ";
 }  // namespace
 
 // ---- row text ------------------------------------------------------------------
@@ -160,7 +159,7 @@ bool Attachment::attach(caliper_host::HostRenderer* renderer, const std::string&
 
 bool Attachment::attach_url(caliper_host::HostRenderer* renderer, const std::string& url,
                             std::string* err, std::function<bool()> producer_runs) {
-    return attach_with(renderer, &caliper_core_live_attach_url, url, "live_attach_url: ", err, std::move(producer_runs));
+    return attach_with(renderer, &caliper_core_live_attach_url, url, kAttachUrlPrefix, err, std::move(producer_runs));
 }
 
 bool Attachment::attach_with(caliper_host::HostRenderer* renderer, const std::function<int(CaliperCore*, const char*)>& go,

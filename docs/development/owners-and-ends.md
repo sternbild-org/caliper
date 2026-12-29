@@ -18,6 +18,7 @@ The wire protocol names five reasons in BYE. They are `normal`, `cancelled`, `sh
 
 The session sequence is the thread that drains the command queue: the frame thread in Caliper App, and one thread in a headless host.
 
+<!-- by hand: No declaration states the owner and the end of each object of a session. -->
 | Thing | Owner | End Statement Today | End From a Loss or From Time |
 |---|---|---|---|
 | Session | `AppSession` in Caliper App (`src/app/builder/app_session.cpp`), or the main function of a headless session | The `session` event with the end reason, as the last event of the session. The command `session.close` starts the close as a queue item, and the event follows the end of the last job. | Caliper App submits the command for a workspace change and for quit. Home retains the open document and the attachment. |
@@ -65,6 +66,7 @@ A worker is a thread that an object starts for its own work. The table gives eac
 
 ## Runs
 
+<!-- by hand: No declaration states the owner and the end of each run and process. -->
 | Thing | Owner | End Statement Today | End From a Loss or From Time |
 |---|---|---|---|
 | Managed run | `ModelRunner` | The kernel supplies the exit status. The final run event states `exited` or `failed` and gives the reason in `end`. | A start fails after 120 s without a link file. |
@@ -101,6 +103,7 @@ A worker is a thread that an object starts for its own work. The table gives eac
 | Hub at its stop | `Hub` | Close drains each peer. App quit requests abort with `shutdown`. A workspace change requests abort with `replaced` for viewers only. | An abort can lose output. The listener and producers remain active across a workspace change. |
 | Caliper API request | `Server` | The HTTP answer | A call that the frame did not answer in 5,000 ms gets 504. After the frame takes a command, the server waits for the result. A dropped connection releases its event wait. |
 | Stand-in command server request | `CommandServer` | The HTTP answer | The queue answers each command. A follow ends when the socket becomes readable. |
+| Stop pipe of the stand-in host | The process, through `src/core/session/platform/api_stand_in_posix.cpp` | The exit of the process. A signal handler can still write on another thread after the main loop ends, thus no thread closes the pipe. | None |
 | Caliper MCP input | The MCP client | The end of the standard input | The end of the input is the stop signal of the server. The server then waits 2,000 ms for calls that run. |
 | Instrument frame socket | `MetalSession` or `VulkanSession` | The half close asks the child to end | A failed read ends the child loop. |
 | Instrument service socket | `Server` in `service_server.cpp` | None | A failed read or a store call past 10,000 ms ends the lane. |
@@ -161,6 +164,7 @@ The column Orderly End says if the release runs only in a destructor, in an exit
 
 ### Objects Across Processes
 
+<!-- by hand: No declaration states the creator, the release and the remains of each shared object. -->
 | Object | Creator and Owner | Release | Orderly End | Left by a Killed Process |
 |---|---|---|---|---|
 | Control segment of a shared memory run, a POSIX segment without a name | The script (`src/compute/live/live_client.cpp`) | The close of the client, from the exit handler of Caliper Py or a destructor. The viewer holds a second reference through its descriptor and its mapping. | Yes | Nothing. The kernel frees the pages when the viewer lets them go. |
@@ -199,6 +203,7 @@ Three facts of these tables bear on memory that no living process owns. A proces
 
 A process that gets SIGKILL as the first step runs no release of its own. The table gives the first step that each owner sends today, and what the process does with it.
 
+<!-- by hand: No declaration states the first step of each owner and the reaction of the process. -->
 | Process | First Step of the Owner | Reaction of the Process |
 |---|---|---|
 | Managed run script | The stop action at the checkpoint of the script, then SIGTERM, then SIGKILL (`src/core/runner/model_runner.cpp`) | On POSIX, Caliper Py handles SIGTERM when the main thread opens a route and the script uses the default signal action. The interpreter runs the exit handler that closes the routes. |

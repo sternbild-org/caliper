@@ -1,4 +1,4 @@
-// live_attach.h: "Attach to process" for a host that owns its window and its
+// live_attach.h: the attach to a live session for a host that owns its window and its
 // renderer (the Caliper app's landing and live page; host-internal C++).
 //
 // Two pieces, both thin over the live core so the protocol lives in one place:
@@ -43,6 +43,9 @@ namespace caliper_live {
 
 class RunControls;
 class NetSource;
+
+// How a host names an attached session whose script has gone, in its window title and its log.
+inline const char* ended_session_words(bool lost) { return lost ? "session lost" : "session ended"; }
 
 // The name of the run that a stream link shows: the link without its query, which holds the access token, and the
 // session that answers there. One address can serve one session after another, and a hub serves several at a time, thus
@@ -149,6 +152,10 @@ private:
     std::string error_;
     uint64_t listed_ns_ = 0;   // CLOCK_UPTIME_RAW of the last listing, 0 = never
 };
+
+// Starts each message of the two attach calls of the embed interface. Attachment::reason() takes it away.
+inline constexpr char kAttachPrefix[] = "live_attach: ";
+inline constexpr char kAttachUrlPrefix[] = "live_attach_url: ";
 
 class Attachment {
 public:

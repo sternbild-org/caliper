@@ -1,3 +1,4 @@
+// Collects workspace piece pins and required history depths from saved instrument blueprints.
 #pragma once
 
 #include <core/error.h>

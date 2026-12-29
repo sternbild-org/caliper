@@ -1,3 +1,4 @@
+// Checks offscreen gesture replay, linked panel updates and gallery images.
 #include "runtime/blueprint_runtime/tests/exemplar_test_support.h"
 using namespace exemplar_test;
 

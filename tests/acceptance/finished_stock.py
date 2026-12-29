@@ -23,8 +23,8 @@ from hashlib import sha256
 
 import numpy as np
 
-from agent_instrument import Fail, Mcp, ROOT, Session, build_parser
-from platforms.desktop import NoGpu, check_gpu, check_renderer, stock_runtime
+from agent_instrument import Fail, Mcp, Session, build_parser
+from platforms.desktop import NoGpu, check_renderer, check_stock_gpu, stock_runtime
 from caliper._net import redact
 from class_separation_instrument import Fail as ClassHistoryFail, check_probe_history
 from api_start import api_args
@@ -305,25 +305,20 @@ def wait_spatial_measurements(s: Session, step: int) -> dict:
     states = {}
 
     def completed():
-        nonlocal states
-        states = {item["id"]: item["value"] for item in s.call("state_get", {"ids": ids})["states"]}
-        if any(states.get(key) != value for key, value in expected.items()):
-            return None
-        if states["sr_digit"] != states["probe_digit"] or states["sr_wrong"] < 0:
-            return None
-        return states if 0.0 <= states["sr_grid_value"] <= 1.0 else None
-
-    # The grid submits the next digit only after the previous reply. The
-    # number of frames per reply depends on the producer and display.
-    while True:
-        if result := completed():
-            return result
+        states.update((item["id"], item["value"]) for item in s.call("state_get", {"ids": ids})["states"])
+        if (all(states.get(key) == value for key, value in expected.items())
+                and states["sr_digit"] == states["probe_digit"] and states["sr_wrong"] >= 0
+                and 0.0 <= states["sr_grid_value"] <= 1.0):
+            return states
         run = s.call("run_state")
         if not run.get("attached") or run.get("state") not in ("paused", "finished") or run.get("step") != step:
             raise Fail(f"Spatial Robustness lost the held model at step {step}: {run.get('state')}, "
-                       f"step {run.get('step')}; observed={json.dumps(states)}")
-        reply = s.call("events_wait", {**event_position(s.cursor, s.event_session), "kinds": ["state", "run"]})
-        s.cursor, s.event_session = reply["cursor"], reply["session"]
+                       f"step {run.get('step')}")
+        return None
+
+    # The grid submits the next digit only after the previous reply. The
+    # number of frames per reply depends on the producer and display.
+    return s.until(f"complete Spatial Robustness result at step {step}", completed, seen=states)
 
 
 def spatial_reply(data: dict, slot: str, expected_rows: int, step: int) -> np.ndarray:
@@ -871,6 +866,7 @@ def stock_session(args, work: Path, captures: Path, frame_log: Path | None = Non
 
             run = before_app_exit(tasks.submit(start), app_done, app_log)
             s.run = run["id"]
+            s.needs_programs = True
             print(f"Stock run {run['id']} attached at event cursor {s.cursor}", flush=True)
             (work / "started").touch()  # The UI script checks that the launch needs no approval.
             yield s, run, runs_dir / run["id"]
@@ -972,7 +968,7 @@ def run_acceptance(arguments) -> int:
     try:
         if not (Path(arguments.data_dir).expanduser() / "MNIST/raw").exists():
             raise Fail("cached MNIST dataset not found")
-        check_gpu(arguments.python, dict(os.environ, PYTHONPATH=str(ROOT / "sdk/python")), Fail, ())
+        check_stock_gpu(arguments, Fail)
         report = main(arguments)
     except NoGpu as exc:
         if os.environ.get("CALIPER_REQUIRE_GPU") == "1":

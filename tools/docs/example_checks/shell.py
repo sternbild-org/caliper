@@ -115,6 +115,13 @@ def invocation_arguments(options, args):
     return flags, operands
 
 
+def operands_fit(options, parts, operands):
+    arguments = [part for part in parts if part not in options]
+    required = sum(not part.startswith("[") for part in arguments)
+    variadic = any("..." in part for part in arguments)
+    return len(operands) >= required and (variadic or len(operands) <= len(arguments))
+
+
 def check_invocation(cli, args):
     options = cli["options"]
     flags, operands = invocation_arguments(options, args)
@@ -129,12 +136,13 @@ def check_invocation(cli, args):
         raise ValueError(f"unknown Caliper CLI command {verb}")
     # Help is both an invocation and an option. It needs no operands or required flags.
     standalone = flags.intersection(row["verb"] for row in invocations)
-    # A required flag selects a more specific form of the same verb.
+    # A required flag, and then the operands, select the form of the same verb.
     forms = [row for row in entries if set(row.get("required", [])) <= flags]
     if not forms and not standalone:
         missing = set(entries[0]["required"]) - flags
         raise ValueError(f"caliper {verb} needs {min(missing)}")
-    entry = max(forms or entries, key=lambda row: len(row.get("required", [])))
+    entry = max(forms or entries,
+                key=lambda row: (len(row.get("required", [])), operands_fit(options, row["parts"], operands)))
     if actions := entry.get("actions"):
         action = operands.pop(0) if operands else next(k for k, v in actions.items() if v.get("default"))
         if action not in actions:
@@ -150,10 +158,7 @@ def check_invocation(cli, args):
         raise ValueError(f"unknown Caliper CLI option {min(extra)} for caliper {verb}".rstrip())
     if standalone:
         return True
-    arguments = [part for part in parts if part not in options]
-    required = sum(not part.startswith("[") for part in arguments)
-    variadic = any("..." in part for part in arguments)
-    if len(operands) < required or (not variadic and len(operands) > len(arguments)):
+    if not operands_fit(options, parts, operands):
         raise ValueError(f"wrong number of operands for caliper {verb}".rstrip())
     return True
 

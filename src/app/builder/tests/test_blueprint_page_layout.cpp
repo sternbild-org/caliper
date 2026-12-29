@@ -10,6 +10,7 @@
 #include "app/chat/chat_conversation.h"
 #include "app/pages/instrument_page.h"
 #include "app/pages/landing_screen.h"
+#include "compute/gfx/recording_backend.h"
 #include "blueprint_test_workspace.h"
 #include "core/source_gate.h"
 #include "runtime/instrument_host/instrument_loader.h"
@@ -27,7 +28,9 @@
 #include <imgui_internal.h>
 
 #include <filesystem>
+#include <fstream>
 #include <initializer_list>
+#include <memory>
 #include <string>
 #include <vector>
 
@@ -71,6 +74,48 @@ TEST_CASE("run status: a source that no run can give keeps its own text in a pan
             while (ui.new_glyphs);
             CHECK(drawn_words(area) == "SourceUnavailableNodataforthesourceloss.");
         }
+}
+
+// The recording backend draws without a GPU. A target larger than its limit fails the draw, and a wait that it does
+// not support fails the read after the draw.
+TEST_CASE("panel.render: a refusal of an entity scene names the stage that failed") {
+    const std::filesystem::path ws = blueprint_test::fresh_dir("entity-scene-stages");
+    write_instrument(ws, "board", "Board");
+    std::ofstream(ws / "instruments/board/board.blueprint.toml", std::ios::app)
+        << "[[source]]\nid = 'points'\ncatalog = 'live:points'\n"
+           "[[panel]]\nid = 'world'\nprimitive = 'scene'\n"
+           "[[panel.entity]]\npath = 'cloud'\ndraw = 'points'\nbind = { positions = 'points' }\n";
+    HeadlessPageUi ui;
+    PageSession fixture(ws);
+    fixture.open("board");
+    fixture.app.set_panel_renderer(BlueprintPage::make_panel_renderer(
+        [&] { return fixture.app.session(); },
+        [](std::unique_ptr<caliper_gfx::Backend>* owned, caliper_gfx::Backend** gfx,
+           const caliper_gfx::ProgramDesc** programs, std::string*) {
+            auto caps = caliper_gfx::RecordingBackend::default_caps();
+            caps.bits &= ~caliper_gfx::kCapBlockingWait;
+            caps.limits.max_texture_dimension_2d = 256;
+            auto recording = std::make_unique<caliper_gfx::RecordingBackend>(caps);
+            recording->set_auto_complete(false);
+            *gfx = recording.get();
+            *owned = std::move(recording);
+            *programs = nullptr;
+            return true;
+        }));
+    const auto refusal = [&](int width) {
+        caliper_builder::CommandInvocation render;
+        render.name = "panel.render";
+        render.args = {{"id", "world"}, {"width", width}, {"height", 200}};
+        auto pending = fixture.app.session()->queue().submit(std::move(render));
+        const auto result = fixture.answer(pending);
+        CHECK_FALSE(result.ok);
+        CHECK(result.error.code == "panel.render_failed");
+        return result.error.message;
+    };
+    const std::string read = refusal(256);
+    CHECK_MESSAGE(read.rfind("The scene could not be read back: ", 0) == 0, read);
+    const std::string draw = refusal(257);
+    CHECK_MESSAGE(draw.rfind("The scene could not be drawn: ", 0) == 0, draw);
 }
 
 TEST_CASE("run control: one named control of the page bar starts the first run and a new run") {
