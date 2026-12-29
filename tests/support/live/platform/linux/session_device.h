@@ -10,6 +10,13 @@ namespace live_test {
 
 inline constexpr auto segment_device = CALIPER_DEV_CPU;
 
+inline bool can_write(const CaliperLiveSegmentInfo&) {
+    int count = 0;
+    const auto status = cudaGetDeviceCount(&count);
+    REQUIRE_MESSAGE((status == cudaSuccess || status == cudaErrorNoDevice), cudaGetErrorString(status));
+    return count > 0;
+}
+
 inline void fill_slot(const CaliperLiveSegmentInfo& info, size_t offset, size_t length, uint8_t value) {
     REQUIRE(cudaHostRegister(info.host_ptr, info.segment_bytes, cudaHostRegisterMapped) == cudaSuccess);
     struct Mapping {
