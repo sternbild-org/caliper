@@ -1,3 +1,4 @@
+// Checks device detection and the memory attributes of each selected CUDA device.
 #include "../../../../tests/support/gpu_skip.h"
 #include "core/platform/device_query.h"
 #include "compute/device/cuda/cuda_driver.h"

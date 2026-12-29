@@ -310,6 +310,48 @@ TEST_CASE("connect() streams views and 3.2 piece scenes through caliper_net::Hub
     sess.close();
 }
 
+TEST_CASE("a newer class table replaces the one that waits for a subscriber") {
+    Run sess;
+    caliper::ServeOptions serve_opts;
+    serve_opts.port = 0;
+    serve_opts.script = "class_table_test";
+    sess.serve(serve_opts);
+    auto scene = sess.scene("scene", true);
+    caliper_test::TestViewer viewer;
+    REQUIRE(viewer.connect(sess.stream_url()));
+    wire::Subscribe sub;
+    sub.sub = 1;
+    sub.view = "scene";
+    sub.request_id = 1;
+    REQUIRE(viewer.send(sub));
+    REQUIRE(viewer.wait_for<wire::SceneClear>(nullptr, [](const wire::SceneClear& c) { return c.reset; }));
+
+    // The viewer reads nothing before the last call. The images hold more bytes than the connection takes, thus
+    // both tables wait in the session.
+    const std::vector<uint8_t> texels(2048 * 2048 * 4, 7);
+    caliper::SceneImageOptions fill;
+    fill.is_static = true;
+    for (int i = 0; i < 4; ++i)
+        REQUIRE(scene.image("fill/" + std::to_string(i), caliper::TensorView::from_vector(texels, {2048, 2048, 4}), fill));
+    REQUIRE(scene.classes({{5, "car", {}}, {6, "road", {}}}));
+    REQUIRE(scene.classes({{5, "tree", {}}}, /*is_static=*/true));
+    REQUIRE(scene.clear("end"));
+
+    std::vector<std::string> tables;
+    for (;;) {
+        caliper_test::ReceivedFrame frame;
+        REQUIRE(viewer.wait_for_any(&frame));
+        if (const auto* c = std::get_if<wire::SceneClasses>(&frame.msg)) tables.push_back(c->classes.dump());
+        if (const auto* c = std::get_if<wire::SceneClear>(&frame.msg); c && c->path == "end") break;
+    }
+    REQUIRE(tables.size() == 1);
+    CHECK(tables[0].find("tree") != std::string::npos);
+    CHECK(tables[0].find("car") == std::string::npos);
+
+    viewer.close();
+    sess.close();
+}
+
 TEST_CASE("run controls: disconnect releases the last upstream route and retains a listener pause") {
     bool keep_listener = false;
     SUBCASE("A connect-only session loses its last route") {}

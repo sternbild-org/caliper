@@ -10,6 +10,8 @@
 #include <string>
 #include <vector>
 
+namespace caliper_live_views { class SceneView; }
+
 namespace caliper_host {
 
 // A check measures the last frame after the scene settles. A panel request draws once.
@@ -25,6 +27,7 @@ struct SceneShot {
 SceneShot draw_entity_scene(const BlueprintRuntime::SceneLayer& open,
                             const caliper_builder::blueprint::Panel& panel, const caliper_builder::PanelData& data,
                             int width, int height, SceneShotMode mode,
-                            const std::function<BlueprintLiveHost()>& annotations, std::string& why);
+                            const std::function<BlueprintLiveHost()>& annotations, std::string& why,
+                            const std::function<void(caliper_live_views::SceneView&)>& camera = {});
 
 }  // namespace caliper_host

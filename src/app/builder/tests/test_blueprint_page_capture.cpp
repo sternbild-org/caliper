@@ -1,4 +1,4 @@
-// A second connection receives the page contents from the same frame as the window.
+// Page captures and scene shots use the view of the requested instrument.
 #include "app/api/command_gateway.h"
 #include "app/builder/app_session.h"
 #include "app/builder/blueprint_page.h"
@@ -14,12 +14,15 @@
 #include "core/session/page_snapshot.h"
 #include "core/session/runner_commands.h"
 #include "core/session/session.h"
+#include "protocol/caliper_codes.gen.h"
+#include "runtime/blueprint_runtime/blueprint_offscreen_canvas.h"
 #include "runtime/live/live_attach.h"
 #include "runtime/loading/loading_run.h"
 #include "runtime/loading/workspace_loading.h"
 #include "runtime/ui/sternbild_theme.h"
 #include "runtime/ui/work_area.h"
 #include "support/builder/page_session.h"
+#include "support/gpu_skip.h"
 
 #include <doctest/doctest.h>
 #include <imgui.h>
@@ -191,4 +194,147 @@ TEST_CASE("a second connection reads why a run failed, and no line of its output
     CHECK(list.result().dump().find("exit code 2") != std::string::npos);
     CHECK(list.result().dump().find("private marker") == std::string::npos);
     session.set_model_runner(nullptr);
+}
+
+namespace {
+
+std::string trace_document(const std::string& title) {
+    namespace bp = caliper_builder::blueprint;
+    bp::Blueprint draft;
+    draft.instrument.title = title;
+    bp::Source coords;
+    coords.id = "coords";
+    coords.sql = "SELECT CAST(-1 AS DOUBLE) AS x, CAST(0 AS DOUBLE) AS y, CAST(0 AS DOUBLE) AS z "
+                 "UNION ALL SELECT 0, 1, 0 UNION ALL SELECT 1, 0, 1";
+    draft.sources.push_back(coords);
+    bp::Panel panel{"world", bp::Primitive::scene};
+    bp::Entity trace;
+    trace.path = "trace";
+    trace.draw = bp::DrawKind::lines;
+    for (const std::string axis : {"x", "y", "z"}) trace.slots[axis] = "coords." + axis;
+    trace.options = {{"mode", "strip"}, {"width_px", 4.0}};
+    panel.entities.push_back(trace);
+    draft.panels.push_back(panel);
+    return bp::to_toml(draft);
+}
+
+void stage_trace(caliper_builder::Session& session) {
+    blueprint_test::ok(session, "blueprint.new", {{"staged", true}});
+    blueprint_test::ok(session, "blueprint.set_text", {{"staged", true}, {"text", trace_document("Staged Trace")}});
+}
+
+void draw_trace(PageSession& fixture, BlueprintOffscreen& canvas) {
+    auto draw = [&] {
+        fixture.app.frame();
+        fixture.app.session()->publish_frame();
+        std::vector<std::uint8_t> pixels;
+        std::string why;
+        const bool drawn = canvas.render(1, [&](const ImRect&) {
+            fixture.page.draw(fixture.app, "headless", nullptr, false, nullptr, false, nullptr, true);
+        }, &pixels, &why);
+        REQUIRE_MESSAGE(drawn, why);
+    };
+    draw();
+    fixture.finish_jobs();
+    draw();
+    REQUIRE(fixture.page.scene_ready("world"));
+}
+
+}  // namespace
+
+TEST_CASE("a staged scene uses the requested orbit in its next image and camera preset" * doctest::test_suite("gpu")) {
+    using blueprint_test::ok;
+    PageSession fixture(blueprint_test::fresh_dir("staged-camera"));
+    auto& session = *fixture.app.session();
+    fixture.app.set_panel_renderer(BlueprintPage::make_panel_renderer([&session] { return &session; }));
+    stage_trace(session);
+    const auto image = [&] { return ok(session, "panel.render", {{"id", "world"}}).at("png_base64"); };
+    const auto original = image();
+    const auto initial = ok(session, "camera.get", {{"panel", "world"}}).at("orbit");
+    CHECK(initial.at("distance").get<double>() > 0.0);
+    const nlohmann::json orbit = {{"target", {0, 0, 0}}, {"distance", 5}, {"azimuth", 55}, {"elevation", 20}};
+    const auto moved = ok(session, "camera.set", {{"panel", "world"}, {"orbit", orbit}});
+    CHECK(moved.at("orbit") == orbit);
+    CHECK(ok(session, "camera.get", {{"panel", "world"}}).at("orbit") == orbit);
+    const auto changed = image();
+    CHECK(changed != original);
+    ok(session, "camera.save", {{"panel", "world"}, {"name", "side"}});
+    ok(session, "camera.set", {{"panel", "world"}, {"orbit", initial}});
+    CHECK(image() == original);
+    ok(session, "camera.set", {{"panel", "world"}, {"view", "side"}});
+    CHECK(image() == changed);
+    CHECK(session.open_blueprint_staged());
+}
+
+TEST_CASE("reveal uses the document camera after an offscreen move" * doctest::test_suite("gpu")) {
+    using blueprint_test::ok;
+    std::string why;
+    auto canvas = BlueprintOffscreen::create(960, 600, 1.0f, &why);
+    if (!canvas) {
+        CALIPER_NOTE_NO_GPU("no offscreen canvas: " << why);
+        return;
+    }
+    canvas->with_context([&] {
+        PageSession fixture(blueprint_test::fresh_dir("camera-reveal"));
+        auto& session = *fixture.app.session();
+        fixture.app.set_panel_renderer(BlueprintPage::make_panel_renderer([&session] { return &session; }));
+        stage_trace(session);
+        const auto original = session.open_blueprint()->text;
+        const auto initial = ok(session, "camera.get", {{"panel", "world"}}).at("orbit");
+        nlohmann::json orbit = {{"target", {0, 0, 0}}, {"distance", 9}, {"azimuth", -35}, {"elevation", 30}};
+        ok(session, "camera.set", {{"panel", "world"}, {"orbit", orbit}});
+        CHECK(ok(session, "camera.get", {{"panel", "world"}}).at("orbit").at("distance") == 9.0);
+        REQUIRE(ok(session, "blueprint.check", {{"reveal", true}}).at("revealed") == true);
+        CHECK(session.displayed_open_blueprint()->text == original);
+        fixture.page.enter(fixture.app);
+        draw_trace(fixture, *canvas);
+        const auto shown = ok(session, "camera.get", {{"panel", "world"}}).at("orbit");
+        CHECK(shown.at("azimuth") == initial.at("azimuth"));
+        CHECK(shown.at("elevation") == initial.at("elevation"));
+        CHECK(shown.at("distance") != orbit.at("distance"));
+    });
+}
+
+TEST_CASE("a staged panel never moves the visible scene with the same name" * doctest::test_suite("gpu")) {
+    using blueprint_test::ok;
+    std::string why;
+    auto canvas = BlueprintOffscreen::create(960, 600, 1.0f, &why);
+    if (!canvas) {
+        CALIPER_NOTE_NO_GPU("no offscreen canvas: " << why);
+        return;
+    }
+    canvas->with_context([&] {
+        PageSession fixture(blueprint_test::fresh_dir("camera-other"));
+        auto& session = *fixture.app.session();
+        fixture.app.set_panel_renderer(BlueprintPage::make_panel_renderer([&session] { return &session; }));
+        ok(session, "blueprint.new");
+        ok(session, "blueprint.set_text", {{"text", trace_document("Visible Trace")}});
+        fixture.page.enter(fixture.app);
+        draw_trace(fixture, *canvas);
+        const auto visible = ok(session, "camera.get", {{"panel", "world"}});
+        BlueprintPage::ScenePanelProbe before, after;
+        REQUIRE(fixture.page.scene_probe("world", &before));
+
+        ok(session, "blueprint.new", {{"staged", true}});
+        caliper_builder::CommandInvocation missing;
+        missing.origin = caliper_builder::CommandOrigin::ui;
+        missing.name = "camera.get";
+        missing.args = {{"panel", "world"}};
+        const auto refused = session.invoke(std::move(missing));
+        REQUIRE_FALSE(refused.ok);
+        CHECK(refused.error.code == caliper_codes::kPanelNotFound);
+
+        ok(session, "blueprint.set_text", {{"staged", true}, {"text", trace_document("Staged Trace")}});
+        const nlohmann::json orbit = {{"target", {0, 0, 0}}, {"distance", 5}, {"azimuth", 55}, {"elevation", 20}};
+        ok(session, "camera.set", {{"panel", "world"}, {"orbit", orbit}});
+        draw_trace(fixture, *canvas);
+        CHECK(ok(session, "camera.get", {{"panel", "world"}}).at("orbit") == orbit);
+        REQUIRE(fixture.page.scene_probe("world", &after));
+        CHECK(after.drawn == before.drawn);
+
+        ok(session, "history.undo", {{"steps", 2}});
+        draw_trace(fixture, *canvas);
+        CHECK_FALSE(session.open_blueprint_staged());
+        CHECK(ok(session, "camera.get", {{"panel", "world"}}) == visible);
+    });
 }

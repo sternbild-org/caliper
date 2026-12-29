@@ -13871,7 +13871,7 @@
         ],
         "type": "object"
       },
-      "summary": "Returns the orbit camera of a scene panel and the views that the panel saved. The panel must be a scene panel. It changes nothing."
+      "summary": "Returns the orbit and camera presets of a 3D scene panel. While an instrument is staged, this command reads its scene of entities, even if another instrument shows a panel with the same name. Before the first move, the orbit uses the starting camera and fit of panel.render at its default size. After a move, the command returns the staged orbit. A missing panel gives panel.not_found. Without a staged instrument, it reads the scene view of the open page."
     },
     {
       "agents": true,
@@ -13992,7 +13992,7 @@
         ],
         "type": "object"
       },
-      "summary": "Moves the orbit camera of a scene panel to a saved view by name, or to the orbit that you give, and returns the orbit. A name that the panel did not save fails with camera.unknown_view. It changes the session and not the workspace, so it has no undo step."
+      "summary": "Moves a 3D scene camera to a preset or an orbit and returns the orbit. An unknown preset gives camera.unknown_view. In a staged instrument this command moves only the offscreen camera of a scene with entities. The next panel.render uses that orbit. Reveal uses the starting camera of the document. To keep the move at reveal, use camera.save and select that preset as the starting camera in the document. Without a staged instrument, this command moves the scene view of the open page. The move has no undo step."
     },
     {
       "agents": true,
@@ -14087,7 +14087,7 @@
         ],
         "type": "object"
       },
-      "summary": "If review is necessary, command.needs_approval returns the approval ID at once. Read the decision with events.wait and the output with approval.result. Saves the current camera of a scene panel as a view with a name, in the option views of the panel, and replaces the view with the same name. A panel holds at most 16 views. Undo restores the views. The result holds the change as a diff; with dry_run true the change is only checked and not applied."
+      "summary": "If review is necessary, command.needs_approval returns the approval ID at once. Read the decision with events.wait and the output with approval.result. Saves the current orbit as a named view of a 3D scene panel. A staged instrument saves the orbit of its offscreen scene of entities. Otherwise the orbit comes from the scene view of the open page. The starting camera option stays the same. A view with the same name is replaced. A panel holds at most 16 views. Undo restores the views. The result gives the diff. With dry_run true the command checks the change and leaves the views intact."
     },
     {
       "agents": true,
@@ -19270,6 +19270,7 @@
         "additionalProperties": false,
         "properties": {
           "headers": {
+            "default": true,
             "description": "Whether the result carries the generated headers; true when absent.",
             "type": "boolean"
           },
@@ -20294,7 +20295,7 @@
             "type": "string"
           },
           "match": {
-            "description": "Only the pieces whose names match this glob, such as glow_*; every piece when absent.",
+            "description": "Only the pieces whose names match this glob, such as glow_*. A text without * or ? finds each name that contains it. Every piece when absent.",
             "maxLength": 64,
             "minLength": 1,
             "type": "string"

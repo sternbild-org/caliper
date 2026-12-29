@@ -10,6 +10,7 @@
 #if CALIPER_WITH_BUILDER
 #include "app/api/session_gateway.h"
 #include "app/api/snapshot_encoder.h"
+#include "app/builder/agent_settings.h"   // the words of the permissions
 #include "app/builder/panel_renderer.h"
 
 #include <core/commands/command.h>
@@ -1138,9 +1139,16 @@ struct AppSession::Impl {
 
     cb::CommandOutput camera_command(const std::string& name, const json& args) {
         AppSession::CameraSeam seam;
+        std::shared_ptr<PanelRenderSeam> offscreen;
         {
             std::lock_guard<std::mutex> lock(renderer_m);
             seam = camera_seam;
+            offscreen = renderer;
+        }
+        // A visible page can have a different instrument with the same panel id.
+        if (auto* session = ready_session(); session && session->open_blueprint_staged()) {
+            if (!offscreen) return failed(caliper_codes::kCommandNotAvailable, name + " needs the offscreen renderer.");
+            return offscreen->staged_camera(*session, name, args);
         }
         if (!seam)
             return failed(caliper_codes::kCommandNotAvailable, name + " needs the blueprint page of the app, which is not open.");
@@ -1740,7 +1748,7 @@ namespace {
 
 // The words of a rule, as the notice and the Settings note name it.
 std::string rule_words(const caliper_builder::AgentRule& r) {
-    return r.command + " for " + (r.agent == "mcp" ? std::string("MCP clients") : r.agent);
+    return r.command + " for " + (r.agent == "mcp" ? std::string(kMcpAgentsLabel) : r.agent);
 }
 
 // The notice's lines from one change, in the order of
@@ -1748,7 +1756,7 @@ std::string rule_words(const caliper_builder::AgentRule& r) {
 // and Revoke show only on a line that the file still holds.
 std::vector<std::pair<std::string, std::string>> notice_lines(const caliper_builder::AgentPermissionsChange& c) {
     namespace cb = caliper_builder;
-    auto who = [](cb::AgentPrincipal p) { return p == cb::AgentPrincipal::mcp ? "MCP clients" : "Side chat"; };
+    auto who = [](cb::AgentPrincipal p) { return p == cb::AgentPrincipal::mcp ? kMcpAgentsLabel : kChatAgentLabel; };
     std::vector<std::pair<std::string, std::string>> out;
     for (std::size_t i = 0; i < c.modes.size(); ++i) {
         const cb::AgentPermissionsChange::Mode& m = c.modes[i];
@@ -1766,7 +1774,7 @@ std::vector<std::pair<std::string, std::string>> notice_lines(const caliper_buil
                                     : r.command == "app.launch"      ? "can start native code"
                                                                      : "can run Python")
                              : "Always allow " + rule_words(r),
-                         held ? "Revoke" : "");
+                         held ? kRevokeRule : "");
     }
     for (const cb::AgentRule& r : c.removed) out.emplace_back("Removed: Always allow " + rule_words(r), "");
     return out;
@@ -1778,7 +1786,7 @@ std::string allow_all_status(const caliper_builder::FramePermissions& s) {
     namespace cb = caliper_builder;
     std::vector<std::string> on, kept;
     for (const auto& who : {std::pair<cb::AgentPrincipal, const char*>{cb::AgentPrincipal::chat, "side chat"},
-                            std::pair<cb::AgentPrincipal, const char*>{cb::AgentPrincipal::mcp, "MCP clients"}}) {
+                            std::pair<cb::AgentPrincipal, const char*>{cb::AgentPrincipal::mcp, kMcpAgentsLabel}}) {
         if (s.agent_mode(who.first) == cb::AgentMode::allow_all) on.push_back(who.second);
         else if (s.saved_agent_mode(who.first) == cb::AgentMode::allow_all) kept.push_back(who.second);
     }
@@ -1814,8 +1822,8 @@ std::string permission_save_note(const caliper_builder::FramePermissions& s) {
     // A mode in use that the file does not hold: after a failed save, and
     // also once a reload cleared the message of a save that errors refused.
     std::string kept;
-    for (const auto& who : {std::pair<cb::AgentPrincipal, const char*>{cb::AgentPrincipal::chat, "Side chat"},
-                            std::pair<cb::AgentPrincipal, const char*>{cb::AgentPrincipal::mcp, "MCP clients"}}) {
+    for (const auto& who : {std::pair<cb::AgentPrincipal, const char*>{cb::AgentPrincipal::chat, kChatAgentLabel},
+                            std::pair<cb::AgentPrincipal, const char*>{cb::AgentPrincipal::mcp, kMcpAgentsLabel}}) {
         const cb::AgentMode saved = s.saved_agent_mode(who.first);
         if (saved != s.agent_mode(who.first))
             kept += std::string(" The file still says ") + cb::agent_mode_label(saved) + " for " + who.second +
@@ -1869,7 +1877,7 @@ void AppSession::start(Options options, Hooks hooks) {
     impl_->detach = std::move(hooks.detach);
     impl_->stop_instrument = std::move(hooks.stop_instrument);
     if (!impl_->opt.chosen && impl_->opt.script.empty()) return;
-    const std::string why = "the builder is not in this build";
+    const std::string why = kNoBuilder;
     std::ostream& o = hooks.err ? *hooks.err : std::cerr;
     o << "[session] workspace not opened: " << impl_->opt.workspace << ": " << why << std::endl;
     if (hooks.log) hooks.log("workspace not opened", shown_path(impl_->opt.workspace), why);
@@ -1895,7 +1903,7 @@ caliper_builder::Session* AppSession::wait_open(std::chrono::milliseconds) { ret
 caliper_builder::Session* AppSession::session() { return nullptr; }
 bool AppSession::opening() const { return false; }
 bool AppSession::restored_document() const { return false; }
-std::string AppSession::open_error() const { return "the builder is not in this build"; }
+std::string AppSession::open_error() const { return kNoBuilder; }
 const std::string& AppSession::workspace() const { return impl_->opt.workspace; }
 bool AppSession::has_command_jobs() const { return false; }
 bool AppSession::script_running() const { return false; }

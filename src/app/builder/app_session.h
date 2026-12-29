@@ -89,6 +89,11 @@
 #include <map>
 #endif
 
+namespace caliper_host {
+// What the app and its script driver say of an action that needs the builder.
+inline constexpr const char* kNoBuilder = "the builder is not in this build";
+}
+
 namespace caliper_builder {
 namespace blueprint { struct Blueprint; }
 enum class AppPage;
