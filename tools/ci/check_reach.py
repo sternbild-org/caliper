@@ -373,7 +373,11 @@ def inventory(build, profile, write, cpu_build=None):
             executables.setdefault(name, [name])
         native = defaultdict(set)
         sources = set(tracked("*.cpp", "*.mm"))
-        local = set(compilation_units(build)) - set(compilation_units(cpu_build))
+        # A hosted job covers a source only when the CPU build also registers a test of its target.
+        hosted = set(json.loads(Path("tools/ci/ctest-linux.gen.json").read_text())["tests"])
+        local = set(compilation_units(build))
+        local.difference_update((source, target) for source, target in compilation_units(cpu_build)
+                                if hosted.intersection(executables.get(target, ())))
         for source, target in local:
             if source in sources and target in executables:
                 native[source].update(executables[target])
@@ -416,7 +420,7 @@ def record(build):
     registered = registrations(listing)
     scripts = defaultdict(list)
     sidecar = {}
-    executables = executable_tests(listing, build)
+    trees = {build: executable_tests(listing, build)}
     for test in listing["tests"]:
         name = test["name"]
         for arg in test.get("command", []):
@@ -429,14 +433,18 @@ def record(build):
                 elif path.is_dir() and "pytest" in test["command"]:
                     sidecar[path.relative_to(Path.cwd()).as_posix()] = name
     results = read_results(temp / "ctest-junit")
-    for project in (temp / "instruments/build").glob("*"):
+    # The build of the examples against the installed SDK has a tree and a CTest listing for each project.
+    for project in (temp / "instruments/build").resolve().glob("*"):
         results.update(read_results(project))
+        listing = subprocess.check_output(["ctest", "--test-dir", project, "--show-only=json-v1"])
+        trees[project] = executable_tests(json.loads(listing), project)
     if not registered or not any(state == "passed" for state, _ in results.values()):
         raise SystemExit(f"No CTest inventory or results from {job}")
     native = defaultdict(list)
-    for source, target in compilation_units(build):
-        if target in executables:
-            native[source].extend(executables[target])
+    for tree, executables in trees.items():
+        for source, target in compilation_units(tree):
+            if target in executables:
+                native[source].extend(executables[target])
     for name, (state, reason) in results.items():
         if state == "not run" and not re.search(r"GPU|Metal|MPS|Vulkan|renderer", reason, re.I):
             raise SystemExit(f"{name} skipped without a hardware reason: {reason}")
@@ -456,6 +464,9 @@ def report(folder):
         rows[name]
     scripts = defaultdict(set)
     sources = defaultdict(set)
+    absent = [job for job in JOBS if not (folder / f"{job}.json").is_file()]
+    if absent:
+        raise SystemExit(f"No inventory from {', '.join(absent)}. A failed upload does not fail its job. Run that job again.")
     for job, platform in JOBS.items():
         data = json.loads((folder / f"{job}.json").read_text())
         for script, names in data["scripts"].items():

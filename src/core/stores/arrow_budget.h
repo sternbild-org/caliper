@@ -1,3 +1,4 @@
+// The Arrow budget checks that the column buffers fit in the space left in a message.
 #pragma once
 
 #include "protocol/caliper_codes.gen.h"

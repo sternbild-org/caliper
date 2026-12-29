@@ -365,6 +365,11 @@ def render_markdown(parsed: dict) -> str:
             ]
         )
         for pname, pspec in props.items():
+            # Show the item type and bounds of a referenced list in its own row.
+            if pspec.get("$ref", "").startswith("#/$defs/"):
+                target = defs[pspec["$ref"].removeprefix("#/$defs/")]
+                if target.get("type") == "array":
+                    pspec = target
             req_str = "Yes" if pname in req else "No"
             lines.append(
                 "| %s | %s | %s | %s |"
@@ -443,7 +448,7 @@ def render_markdown(parsed: dict) -> str:
             or code_str.startswith("program.resource_")
             or code_str.startswith("program.draw_")
             or code_str.startswith("program.ui_")
-            or code_str == "program.browser_refused"
+            or cname == "kProgramBrowserRefused"
         ):
             stage = "Host runtime"
         else:

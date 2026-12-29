@@ -1,8 +1,7 @@
 name: Source Cache
 description: >-
-  Keeps the downloaded dependency archives of one job in one folder, restored at the start of the job and saved at
-  the end. cmake/Dependencies.cmake reads the folder from CALIPER_SOURCE_CACHE_DIR, so every configure of the job
-  unpacks the same archives and, after one run has saved the cache, downloads nothing.
+  Share dependency archives across workflows on the same runner OS and architecture.
+  CMake reads CALIPER_SOURCE_CACHE_DIR and downloads only the archives it lacks.
 inputs:
   mode:
     description: restore at the start of the job, save at the end of the job.
@@ -10,8 +9,7 @@ inputs:
 runs:
   using: composite
   steps:
-    # One cache per workflow and job. Jobs fetch different sets of archives, and a key is written once, so a key
-    # shared by several jobs would keep the archives of whichever job saved first.
+    # GitHub evicts the least recently used caches first. All jobs on a system can reuse the same archives.
     - id: scope
       if: inputs.mode == 'restore'
       shell: bash
@@ -19,18 +17,22 @@ runs:
         # Hash all three pin files to refresh the cache when a dependency archive changes.
         PINS: ${{ hashFiles('cmake/Dependencies.cmake', 'cmake/SternbildTokens.cmake', 'src/runtime/instrument_process/arrow.cmake') }}
       run: |
-        scope=$(printf '%s-%s' "$GITHUB_WORKFLOW" "$GITHUB_JOB" | tr -c 'A-Za-z0-9_\n-' '-')
-        prefix="sources-$scope-$RUNNER_OS-$RUNNER_ARCH-"
+        prefix="sources-$RUNNER_OS-$RUNNER_ARCH-"
+        pinned="$prefix$PINS-"
         echo "prefix=$prefix" >> "$GITHUB_OUTPUT"
-        echo "pinned=$prefix$PINS-" >> "$GITHUB_OUTPUT"
-        # Restore and save are separate calls. Carry the exact key across them.
-        echo "CALIPER_SOURCE_CACHE_KEY=$prefix$PINS-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT" >> "$GITHUB_ENV"
+        echo "pinned=$pinned" >> "$GITHUB_OUTPUT"
+        scope=$(printf '%s-%s' "$GITHUB_WORKFLOW" "$GITHUB_JOB" | tr -c 'A-Za-z0-9_\n-' '-')
+        echo "legacy=sources-$scope-$RUNNER_OS-$RUNNER_ARCH-" >> "$GITHUB_OUTPUT"
+        # Keys are immutable. Parallel jobs can add different archives, and sanitizer shards share a job ID.
+        writer="$GITHUB_JOB${SHARD:+-$SHARD}"
+        echo "CALIPER_SOURCE_CACHE_KEY=$pinned$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT-$writer" >> "$GITHUB_ENV"
         dir="${RUNNER_TEMP//\\//}/caliper-sources"
         mkdir -p "$dir"
         echo "CALIPER_SOURCE_CACHE_DIR=$dir" >> "$GITHUB_ENV"
-    # The primary key holds the run, so it never matches and the restore takes the newest cache of the job whose
-    # pins are the same, else the newest cache of the job. A changed pin thus downloads only what changed.
-    - if: ${{ inputs.mode == 'restore' }}
+    # Prefer the same pins. Other pins can supply unchanged archives. Until the first system save,
+    # the job can still read its own cache.
+    - id: restore
+      if: ${{ inputs.mode == 'restore' }}
       uses: actions/cache/restore@v6
       with:
         path: ${{ runner.temp }}/caliper-sources
@@ -38,12 +40,22 @@ runs:
         restore-keys: |
           ${{ steps.scope.outputs.pinned }}
           ${{ steps.scope.outputs.prefix }}
-    # The list of archives after the restore. The save runs only when the job added an archive, so a warm run
-    # that fetched nothing saves nothing, and a run that fetched more writes a new, larger cache.
-    - if: ${{ inputs.mode == 'restore' }}
+          ${{ steps.scope.outputs.legacy }}
+    # Save the whole folder only after an addition to the shared set. A job that needs an archive absent from
+    # the newest parallel save adds it to the restored set, even if another job supplied it under an older key.
+    # A copy from the old job cache is not in the shared set yet, thus all its archives are additions.
+    - id: before
+      if: ${{ inputs.mode == 'restore' }}
       shell: bash
-      run: ls -1 "$CALIPER_SOURCE_CACHE_DIR" | sort > "$RUNNER_TEMP/caliper-sources.before"
-    # Only a merge group or a fallback push needs an archive for main, as in save-cache.
+      env:
+        MATCHED: ${{ steps.restore.outputs.cache-matched-key }}
+        PREFIX: ${{ steps.scope.outputs.prefix }}
+      run: |
+        : > "$RUNNER_TEMP/caliper-sources.before"
+        if [[ "$MATCHED" == "$PREFIX"* ]]; then
+          ls -1 "$CALIPER_SOURCE_CACHE_DIR" | sort > "$RUNNER_TEMP/caliper-sources.before"
+        fi
+    # Only a merge group or a push to main can supply shared files through save-cache.
     # The default success condition excludes failed downloads. Each file here is a complete archive, because
     # caliper_declare_archive gives a download its final name only after the check of its hash.
     - if: >-

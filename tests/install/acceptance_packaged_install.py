@@ -1447,7 +1447,7 @@ def _step_mnist_and_finder_app(
             "CALIPER_AGENT_OFFLINE": "1",
             "CALIPER_WINDOW_SIZE": "960x600",
             "CALIPER_TEST_BLUEPRINT_UI": (
-                "patience event; page live; catalog live:loss; press page:chat; press chat:input; "
+                "page live; catalog live:loss; press page:chat; press chat:input; "
                 "type Inspect live stream; key enter; chat item stop - DONE; quit"
             ),
         }
@@ -1791,7 +1791,7 @@ def _step_disk_image_route(
     caliper_exe = installed_app / "Contents" / "MacOS" / "caliper"
 
     setup_ui_script = (
-        "patience event; page landing; "
+        "page landing; "
         "setup until offered; "
         "setup skip cli; "
         "setup install python; "

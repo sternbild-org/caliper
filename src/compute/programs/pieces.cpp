@@ -429,6 +429,16 @@ Verdict check_piece_file(const blueprint::Piece& piece, std::string_view relativ
 
 // ---- imports and hash
 
+std::string unknown_import(std::string_view import) {
+    std::string known;
+    for (std::string_view m : lib_modules()) known += (known.empty() ? "" : ", ") + std::string(m);
+    return "There is no lib module " + quote(import.substr(0, 64)) + "; the lib modules are " + known + ".";
+}
+
+std::string second_import(std::string_view name) {
+    return "The piece imports the module " + std::string(name) + " twice; import one version.";
+}
+
 Resolved resolve_imports(const blueprint::Piece& piece) {
     Resolved r;
     std::map<std::string, std::set<std::string>> items;  // by module name
@@ -439,17 +449,11 @@ Resolved resolve_imports(const blueprint::Piece& piece) {
         std::string name;
         const std::string_view text = split_import(import, &name) ? lib_module(import) : std::string_view();
         if (text.empty()) {
-            std::string known;
-            for (std::string_view m : lib_modules()) known += (known.empty() ? "" : ", ") + std::string(m);
-            r.verdict = fail(kPieceUnknownImport,
-                             "There is no lib module " + quote(import.substr(0, 64)) + "; the lib modules are " +
-                                 known + ".",
-                             where);
+            r.verdict = fail(kPieceUnknownImport, unknown_import(import), where);
             return r;
         }
         if (items.count(name)) {
-            r.verdict = fail(kPieceBadManifest, "The piece imports the module " + name + " twice; import one version.",
-                             where);
+            r.verdict = fail(kPieceBadManifest, second_import(name), where);
             return r;
         }
         items[name] = module_items(text, name);

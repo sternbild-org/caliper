@@ -23,6 +23,7 @@ from .._codes_gen import INTERVENE_UNKNOWN_DICTIONARY
 from .._env_gen import CALIPER_AGENT_OFFLINE
 from .._interpret_protocol import MAX_STRING, text as _valid_text
 from .._intervention_protocol import InterventionError, internal_forward
+from .._trace_defaults_gen import TRACE_BATCH_SIZE, TRACE_DESIRED_LOGIT_PROB, TRACE_MAX_N_LOGITS
 from ._features import DictionaryView, _FeatureHook, _FeatureLayerGroup
 from ._graph import (
     Graph,
@@ -857,10 +858,10 @@ class Backend:
         self,
         prompt: str,
         *,
-        max_n_logits: int = 10,
-        desired_logit_prob: float = 0.95,
+        max_n_logits: int = TRACE_MAX_N_LOGITS,
+        desired_logit_prob: float = TRACE_DESIRED_LOGIT_PROB,
         max_feature_nodes: int | None = 5000,
-        batch_size: int | None = None,
+        batch_size: int | None = TRACE_BATCH_SIZE,
         update_interval: int = 8,
         node_threshold: float | None = None,
         edge_threshold: float | None = None,

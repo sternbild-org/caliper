@@ -17,7 +17,7 @@ runs:
     - id: sccache
       uses: ./.github/actions/compiler-cache
       with:
-        # Release uses a different job ID but builds the same package as macos-package.
+        # The archive, disk image and release jobs compile the same binaries and share a cache key.
         configuration: macos-package
     # Build at the package minimum. Node 26 produced the browser bundles in run 50759850306.
     - uses: actions/setup-python@v7
@@ -46,13 +46,11 @@ runs:
     # A failed package never reaches the release upload. Keep only the evidence.
     - name: Upload disk image evidence
       if: failure() && inputs.disk-image != 'false'
-      uses: actions/upload-artifact@v7
+      uses: ./.github/actions/upload-report
       with:
         # The CI guide names this artifact. The packager writes disk-image.log in the output directory.
         name: macos-package-image
         path: ${{ runner.temp }}/dist/disk-image.log
-        # Failures before image creation have no image log.
-        if-no-files-found: ignore
     # Both jobs use the same compiler key. Only the required job supplies the archive.
     - if: inputs.disk-image == 'false'
       uses: ./.github/actions/save-compiler-cache

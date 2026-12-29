@@ -1,6 +1,7 @@
 #pragma once
 
 #include "runtime/interface_engine/ui_imgui_look.h"
+#include "runtime/interface_engine/ui_panel_status.h"
 #include "runtime/interface_engine/ui_vm.h"
 
 #include <imgui.h>
@@ -15,38 +16,9 @@
 #include <string_view>
 #include <vector>
 
-namespace caliper_host { struct LoadSurface; }
-
 namespace caliper_ui {
 
 class UiPieceInput;
-
-void draw_load_surface(ImVec2 rect_min, ImVec2 rect_max,
-                       const caliper_host::LoadSurface& surface, const UiLookColors& look);
-
-void draw_ui_loading_state(ImVec2 rect_min, ImVec2 rect_max,
-                           const caliper::SourceGate& gate, const UiLookColors& look,
-                           const caliper::LoadStage* work = nullptr, bool held = false);
-
-// Marks a retained complete frame that belongs to another step than the one requested:
-// a plate in the panel's bottom right corner names the frame's step and the current stage.
-// Panels with a title strip show the same mark there instead (blueprint_runtime.cpp).
-void draw_ui_held_mark(ImVec2 rect_min, ImVec2 rect_max, std::int64_t shown_step,
-                       const caliper::LoadStage& stage, const UiLookColors& look, ImDrawList* dl = nullptr);
-
-void draw_ui_error_card(
-    ImVec2 rect_min,
-    ImVec2 rect_max,
-    const UiDiagnostic& diag,
-    const UiLookColors& look,
-    std::string_view heading = "UI piece error");
-
-void draw_ui_slow_frame_mark(
-    ImVec2 rect_min,
-    ImVec2 rect_max,
-    double frame_ms,
-    const UiLookColors& look,
-    ImDrawList* draw_list = nullptr);
 
 struct UiWidgetRect {
     std::string kind;                  // "button", "slider", "checkbox", "toggle", "range", "combo", "segmented", "plot", "canvas", etc.
@@ -74,21 +46,6 @@ bool draw_ui_foreign_review_card(
     std::vector<UiWidgetRect>* widgets_out = nullptr,
     const std::string& panel_id = {});
 
-struct UiTextItem {
-    std::string text;
-    float x0 = 0.0f;
-    float y0 = 0.0f;
-    float x1 = 0.0f;
-    float y1 = 0.0f;
-    float clip_x0 = 0.0f;
-    float clip_y0 = 0.0f;
-    float clip_x1 = 0.0f;
-    float clip_y1 = 0.0f;
-    int region_id = 0;
-    bool check_vertical_clip = true;
-    bool allow_outside_viewport = false;
-};
-
 struct UiPlot3DView {
     std::string id;
     std::array<float, 4> rect = {};
@@ -106,6 +63,7 @@ struct UiAreaLinkRegion {
 };
 
 struct UiPanelDrawOutput {
+    void mark_other_step(caliper::LoadStage stage);
     caliper::SourceGate source_gate;
     bool loading = false;
     bool empty_state = false;

@@ -1,4 +1,5 @@
 #include <agent/acp/acp_client.h>
+#include "core/command_keys.gen.h"
 
 #include "protocol/caliper_codes.gen.h"
 #include "core/jobs/progress_watchdog.h"
@@ -196,7 +197,9 @@ json event_to_json(const AcpEvent& ev) {
         case AcpEventKind::plan: {
             json entries = json::array();
             for (const auto& e : ev.plan)
-                entries.push_back({{"content", e.content}, {"priority", e.priority}, {"status", e.status}});
+                entries.push_back({{cmd::ChatPlanEntry::kContent, e.content},
+                                   {cmd::ChatPlanEntry::kPriority, e.priority},
+                                   {cmd::ChatPlanEntry::kStatus, e.status}});
             j["entries"] = std::move(entries);
             break;
         }

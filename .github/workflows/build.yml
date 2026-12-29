@@ -145,11 +145,10 @@ jobs:
           ctest --preset release --no-tests=error --test-output-size-passed 0 --test-output-size-failed 0 --output-junit "$RUNNER_TEMP/ctest-junit/cpp.xml" --parallel "$ncpu" -V -LE '^(long|manual)$' \
             -E '^(builder_agent_py|caliper_(instrument|hub|hosted_runs|gpu_programs|instrument_building|programmable_graphics|dashboard_viewer|browser_session|piece_path|mnist_agent|mnist_ui_piece|class_separation|node_editor_mnist|chart_history|browser_run_again|demo_run_again|finished_stock|finished_stock_early|m17_demo)_acceptance)$'
       - if: failure()
-        uses: actions/upload-artifact@v7
+        uses: ./.github/actions/upload-report
         with:
           name: macos-cpp-ctest-log
           path: cmake-build-release/Testing/Temporary/LastTest.log
-          if-no-files-found: ignore
       # These external projects build against the installed packages.
       - uses: ./.github/actions/sdk-instruments
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
@@ -187,11 +186,10 @@ jobs:
             exit 1
           fi
       - if: failure()
-        uses: actions/upload-artifact@v7
+        uses: ./.github/actions/upload-report
         with:
           name: macos-agent-ctest-log
           path: cmake-build-release/Testing/Temporary/LastTest.log
-          if-no-files-found: ignore
       # The Python group. The native sender and the three extension modules go into sdk/python/caliper here,
       # after the C++ tests and builder_agent_py ran without them, as they did in separate jobs.
       - if: ${{ !cancelled() && steps.build.outcome == 'success' }}
@@ -502,13 +500,13 @@ jobs:
           HF_HUB_OFFLINE: '1'
           CALIPER_TEST_NO_WINDOW: '1'
         run: '"$RUNNER_TEMP/acceptance-py/bin/python" tools/ci/check_reach.py record cmake-build-release'
+      # Only the job reach reads the inventory. It is no required check, and it names each inventory that is absent.
       - &inventory
-        uses: actions/upload-artifact@v7
+        uses: ./.github/actions/upload-report
         with:
           name: inventory-${{ github.job }}
           path: ${{ runner.temp }}/${{ github.job }}.json
-          # The report needs all five inventories. Fail here if the job wrote no file.
-          if-no-files-found: error
+          if-no-files-found: warn
           retention-days: 1  # Consumed within this run.
       # main-cache requests a handoff only for a queue miss after the job populates the cache.
       - if: steps.libtorch.outputs.handoff-key != ''
@@ -630,11 +628,10 @@ jobs:
           ctest --preset release --no-tests=error --test-output-size-passed 0 --test-output-size-failed 0 --output-junit "$RUNNER_TEMP/ctest-junit/cpp.xml" --parallel "$ncpu" -V -L '^long$' \
             -E '^(caliper_draw_parity_dashboard_app|caliper_ui_parity_app)$'
       - if: failure()
-        uses: actions/upload-artifact@v7
+        uses: ./.github/actions/upload-report
         with:
           name: macos-long-ctest-log
           path: cmake-build-release/Testing/Temporary/LastTest.log
-          if-no-files-found: ignore
       - *browser-node
       - *emscripten-pin
       - *restore-pr-views
@@ -772,13 +769,12 @@ jobs:
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
       - if: ${{ !cancelled() && steps.pixel-parity.outcome != 'skipped' }}
-        uses: actions/upload-artifact@v7
+        uses: ./.github/actions/upload-report
         with:
           name: macos-parity-metrics
           path: ${{ runner.temp }}/draw-parity-captures/parity-metrics-*.json
-          if-no-files-found: ignore
       - if: failure()
-        uses: actions/upload-artifact@v7
+        uses: ./.github/actions/upload-report
         with:
           name: macos-draw-parity
           path: |
@@ -792,7 +788,6 @@ jobs:
             ${{ runner.temp }}/instrument-page-parity-native.log
             ${{ runner.temp }}/dashboard-parity-browser.log
             ${{ runner.temp }}/ui-parity-browser.log
-          if-no-files-found: ignore
       # These cases need only the module. The GPU lasso and the fixed heatmaps draw on SwiftShader, and the
       # retained-memory soak and the same heatmaps draw on the GPU of the machine.
       - name: Long Browser Cases on SwiftShader
@@ -923,11 +918,10 @@ jobs:
         run: >-
           ctest --preset release --no-tests=error --test-output-size-passed 0 --test-output-size-failed 0 --output-junit "$(cygpath -m "$RUNNER_TEMP")/ctest-junit/windows.xml" -V -LE '^(long|manual)$'
       - if: ${{ failure() }}
-        uses: actions/upload-artifact@v7
+        uses: ./.github/actions/upload-report
         with:
           name: windows-ctest-log
           path: cmake-build-release/Testing/Temporary/LastTest.log
-          if-no-files-found: ignore
       - uses: ./.github/actions/sdk-instruments
         id: starter
       # The starter project adds the last objects.
@@ -942,13 +936,7 @@ jobs:
       # Keep the native job name in the file so all jobs can share one artifact directory.
       - shell: bash
         run: python tools/ci/check_reach.py record cmake-build-release
-      - uses: actions/upload-artifact@v7
-        with:
-          name: inventory-${{ github.job }}
-          path: ${{ runner.temp }}/${{ github.job }}.json
-          # The report needs all five inventories. Fail here if the job wrote no file.
-          if-no-files-found: error
-          retention-days: 1  # Consumed within this run.
+      - *inventory
       # main-cache requests a handoff only for a queue miss after the job populates the cache.
       - if: steps.libtorch.outputs.handoff-key != ''
         uses: ./.github/actions/save-cache
@@ -971,9 +959,11 @@ jobs:
       # upper layers absent even from the compiler's include search path.
       # The compute fixture reads registry/devices.toml to add its test device,
       # and it imports the device generator from tools/registry.
+      # A local action must be in the checkout.
       - uses: actions/checkout@v7
         with:
           sparse-checkout: |
+            .github/actions/upload-report
             cmake
             registry
             src/protocol
@@ -988,8 +978,14 @@ jobs:
             third_party/imgui
             third_party/implot
             third_party/implot3d
+            .github/actions/source-cache
       # The instrument wrappers use all three UI contexts, even headless.
       - run: git submodule update --init third_party/imgui third_party/implot third_party/implot3d
+      # The checkout has no src/runtime/instrument_process/arrow.cmake, thus the pin hash in the key differs.
+      # The restore then takes the newest cache of this system. The linux job saves the full folder.
+      - uses: ./.github/actions/source-cache
+        with:
+          mode: restore
       - name: Sender Dependencies
         run: |
           # The preset uses Ninja. The wheel build requirements in
@@ -1129,13 +1125,7 @@ jobs:
       # Keep the native job name in the file so all jobs can share one artifact directory.
       - shell: bash
         run: python3 tools/ci/check_reach.py record build/linux
-      - uses: actions/upload-artifact@v7
-        with:
-          name: inventory-${{ github.job }}
-          path: ${{ runner.temp }}/${{ github.job }}.json
-          # The report needs all five inventories. Fail here if the job wrote no file.
-          if-no-files-found: error
-          retention-days: 1  # Consumed within this run.
+      - *inventory
 
   reach:
     # Linux requires sender. All five inventories must describe the same revision.

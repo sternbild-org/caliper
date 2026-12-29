@@ -84,6 +84,8 @@ The [local real-model gate](testing.md#local-real-model-gate) of Testing runs ou
 
 The `macos-long` job uploads the parity metrics. On failure it also uploads the available captures.
 
+An upload fails a required check only if a package or the site needs the artifact. The action `.github/actions/upload-report` does each other upload. If the upload fails, the job gets a warning and keeps the result of its tests. The `reach` job then fails and names the absent inventory. Only the `views` job fails if the upload of its WebAssembly files fails, because the wheel and Deploy Pages use these files.
+
 ## Reach of Checks
 
 The [bound tables](code-conventions.md#bound-tables) show the preset and test selections. The Docs check compares each row with the declarations. A selection does not prove a pass. The Build summary gives the results for the current revision.
@@ -111,7 +113,7 @@ The reader takes the preset names from `CMakePresets.json` and the job names fro
 
 [CTest Selection](testing.md#ctest-selection) lists the registrations and the commands that update the lists. The Linux jobs compare the lists with the configured trees before the report. Each new registration needs a row. Update the list and its table in the same change.
 
-The jobs `macos-release`, `macos-long`, `windows`, `linux` and `sender` run `tools/ci/check_reach.py record` with their build folders. Each job saves the CTest registrations, compilation units and JUnit results. The report joins these inventories because the platforms register different tests. A hardware skip requires a local GPU check. A missing software dependency fails the job.
+The jobs `macos-release`, `macos-long`, `windows`, `linux` and `sender` run `tools/ci/check_reach.py record` with their build folders. Each job saves the CTest registrations, compilation units and JUnit results. It also saves them for each example that the job builds against the installed SDK. The report joins these inventories because the platforms register different tests. A hardware skip requires a local GPU check. A missing software dependency fails the job.
 
 The `macos-release` job asks pytest and Playwright for their cases. It reads the unittest cases without imports because some tools need packages from other jobs. It also checks the browser projects, Node inputs, WebAssembly scripts, Rust tests and commands in local actions.
 
@@ -152,7 +154,7 @@ The `macos-debug` job builds the full `debug` preset because the default Arrow c
 
 The `macos-long` job runs the CTest entries with the label `long` and the browser cases with the tag `@long`. It has the configure step and the release build of `macos-release`. Thus it reads the same compiler archive, and it saves none. One CTest step runs the entries with `-L '^long$'`. The pixel comparison step then runs `caliper_draw_parity_dashboard_app` and `caliper_ui_parity_app`, because the browser cases read their output. Two more steps run the browser cases that need only the module. The first step uses SwiftShader, and the second step uses the GPU of the machine.
 
-Each Playwright command fails if no case ran successfully (`web/check-results.mjs`). The job `views` runs the cases without the tag, and both of its projects have such cases. Each command of `macos-long` names files with a tagged case, and earlier steps of the same job supply the inputs of that case. Thus no command has a selection in which each case skips.
+Each Playwright command fails if no case ran successfully (`web/check-results.mjs`). The job `views` runs cases without the tag in each of its three projects. Each command of `macos-long` names files with a tagged case, and earlier steps of the same job supply the inputs of that case. Thus no command has a selection in which each case skips.
 
 The required check `macos` runs no build. It reads the results of `macos-release`, `macos-debug`, `macos-long` and `macos-package`, and it passes if the four jobs pass. It also passes if the scope job excludes the change and the four jobs skip. A canceled run gives no result.
 
@@ -237,7 +239,7 @@ The `GPU suites` step passes `--require-gpu` with the job's part (`blueprint` or
 
 An absent report directory fails the job. Under ASan, the checker classifies only deliberate zero-page signals in `test_crash_guard.cpp` as expected crash-guard signals. Each unexpected report keeps its full stack trace and first Caliper frame in the job summary. `tools/sanitizers/sanitize-summary.py` also lists each distinct report with its first Caliper frame in the job summary.
 
-Each shard attempts to upload its reports, logs, and JUnit files even if a test fails. A canceled run skips the upload. The artifacts are `sanitizer-linux-asan`, `sanitizer-linux-tsan`, `sanitizer-asan-main`, `sanitizer-asan-blueprint`, `sanitizer-tsan-main`, `sanitizer-tsan-blueprint`, and `sanitizer-tsan-stress`. On the Mac, an upload failure raises a warning and leaves the shard result unchanged because the checks already read the local files.
+Each shard attempts to upload its reports, logs, and JUnit files even if a test fails. A canceled run skips the upload. The artifacts are `sanitizer-linux-asan`, `sanitizer-linux-tsan`, `sanitizer-asan-main`, `sanitizer-asan-blueprint`, `sanitizer-tsan-main`, `sanitizer-tsan-blueprint`, and `sanitizer-tsan-stress`. A failed upload gives a warning and does not change the result, because the checks already read the local files.
 
 [Sanitizers and Thread Safety](testing.md#sanitizers-and-thread-safety) gives the suites that the `stress` shard repeats. The shard runs one pass and one repeat. This gives the threads another chance to change order without a time budget. A failed pass or a report fails the shard.
 
@@ -320,6 +322,7 @@ Run the commands from the repository root in a Python environment.
 | C and C++ includes | `sh tools/boundaries/includes/install.sh` | `python -m tools.boundaries.check includes` |
 | Caliper Py imports | `python -m pip install -r tools/boundaries/python/requirements.txt` | `python -m tools.boundaries.check python` |
 | Caliper JS imports | `npm ci --prefix tools/boundaries/web --ignore-scripts` | `python -m tools.boundaries.check web` |
+| Acceptance calls | `npm ci --prefix tools/boundaries/web --ignore-scripts` | `tools/boundaries/web/node_modules/.bin/pyright --project tests/pyright.json` |
 | Platform conditions | Python standard library | `python -m tools.boundaries.check platform` |
 | Test design | `npm ci --prefix tools/boundaries/web --ignore-scripts` and Ruff from `pyproject.toml` | `python -m tools.boundaries.check_test_design` |
 
@@ -341,6 +344,12 @@ Ruff checks the import order of new Python files with rule group `I`.
 The ESLint rule `import/no-restricted-paths` checks [TypeScript imports](code-conventions.md#file-placement-and-includes) across the entire Caliper JS package.
 The linter has a separate lock file because the parser needs TypeScript 5 and the web build uses TypeScript 7.
 The import plugin supports ESLint through version 9.
+
+Pyright reads `tests/acceptance` and `tests/support`. It compares each call with the signature of the function, and it finds names without a definition.
+The hosted jobs skip the drivers that need a supported GPU. Thus only this check finds a call that a change of a helper breaks there.
+A driver adds folders to its import path at run time, and `tests/pyright.json` names the same folders.
+The job does not install the packages of the drivers, such as PyTorch and Playwright. Pyright gives a warning for each absent package and does not check the calls into it.
+The check does not find an import of a name that a helper does not define.
 
 The [platform check](system-architecture.md#architecture-properties) examines preprocessor conditions in native sources and tests.
 It counts each directive once, even when a condition spans lines or names more than one platform.
@@ -393,11 +402,13 @@ The module check requires a draw, a snapshot update and a pixel comparison for e
 
 The browser job checks the types and runs the Node tests of Caliper JS and Caliper Web separately.
 
-These checks also cover independent mounts and access from another origin. The Playwright tests run in two steps on a hosted macOS runner without a GPU.
+These checks also cover independent mounts and access from another origin. The Playwright tests run in three steps on a hosted macOS runner without a GPU.
 
 The first step runs the `swiftshader` project on the SwiftShader WebGPU software adapter, one test at a time. It excludes the `codec`, `controls` and `e2e` specifications in CI. The other specifications cover WebAssembly views, renderer selection, fallback, 3-D points, colormap shaders, linked selection and pixel readback.
 
-The second step runs the `canvas2d` project with WebGPU off and two workers. It includes the protocol tests. The job also checks the committed bundles and runs the Python asset and WebAssembly script tests.
+The second step runs the seek and clip cases in the `audio` project. These cases wait for changes to the player or the cursor. The other audio cases require a minimum frame count.
+
+The third step runs the `canvas2d` project with WebGPU off and two workers. It includes the protocol tests. The job also checks the committed bundles and runs the Python asset and WebAssembly script tests.
 
 `tests/support/browser/playwright.ts` applies this split when `CI` is set. Outside CI the SwiftShader exclusions do not apply. The `webgpu` project uses the local GPU. The `macos-long` job selects it for the WebAssembly memory test and the fixed heatmaps. The `audio` project selects only the audio specification. Failed runs upload Playwright HTML reports, screenshots, and traces in `browser-views-report`.
 
@@ -421,7 +432,7 @@ Layout starts the transfer once because it runs on every push to `main`. The tra
 
 **LibTorch.** `actions/cache` stores `~/.cache/caliper/libtorch` under a key with `LIBTORCH_VERSION` from `build.yml`. Both `LIBTORCH_VERSION` and `PYTORCH_VERSION` in `cmake/Dependencies.cmake` track the `libtorch` entry in `registry/versions.toml`, and `tools/registry/registry.py` checks both copies.
 
-**Dependency archives.** `.github/actions/source-cache` stores the folder in `CALIPER_SOURCE_CACHE_DIR` under a key per job with the hash of the three files that pin the archives. [Run Failures](#run-failures) states when a job downloads an archive in spite of the cache.
+**Dependency archives.** Jobs across workflows share a source cache for each runner operating system and architecture. Each restore counts as a use when GitHub selects caches for eviction. [Run Failures](#run-failures) describes cache selection and downloads.
 
 **Submodules.** `.github/actions/submodule-cache` stores `.git/modules` under a key with the hash of the pinned submodule commits and sets `CALIPER_KEEP_SUBMODULE_GIT=1`. Then `init-submodules.sh` keeps that folder, checks out each pinned commit from it, and fetches only a commit that it lacks. Jobs that use this action initialize all nine submodules. They share a key per operating system, architecture and set of pins. Only successful jobs on trusted refs can save the cache. The script ends with a line for each submodule that is not at its pinned commit.
 
@@ -464,7 +475,7 @@ The archives `tsan-blueprint` of an older job have no reader. A restore takes on
 
 **Cost in the merge queue.** On a miss, the producer packs and uploads the objects after its last compile. Later tests in that job wait for the transfer. The debug measurement above gives an estimate of one set of objects before compression. The local cache limit includes space for restored objects. To measure the cost, compare the full duration of the same job and its pack and upload times across runs.
 
-**Size and eviction.** Before a save, `save-compiler-cache` removes each object that the job did not use. Without this step, each archive keeps the objects of old commits until it reaches the limit. The step prints the count and the size of the objects that stay. The repository can keep 20 GB of caches. GitHub evicts the entries with the oldest use when the caches exceed this limit.
+**Size and eviction.** Before a save, `save-compiler-cache` removes each object that the job did not use. Without this step, each archive keeps the objects of old commits until it reaches the limit. The step prints the count and the size of the objects that stay. The repository can keep 40 GB of caches (the cache limit of the repository settings on 28 December 2026). GitHub evicts the entries with the oldest use when the caches exceed this limit.
 
 **Cache invalidation causes:**
 
@@ -493,13 +504,13 @@ The summary at the end of a job counts all compiles of the job, because `SCCACHE
 - The Apache Arrow release source archive from the Apache archive server (`src/runtime/instrument_process/arrow.cmake`), checked with the SHA-512 that Apache publishes. It is 17.8 MB, vendors flatbuffers, and has no other download.
 - The archive of the pinned commit of the Sternbild design token repository, for jobs that configure Caliper App, Caliper JS, the wheel, or the WGSL library.
 
-The build jobs keep these archives in one folder for the whole job. The local action `.github/actions/source-cache` sets `CALIPER_SOURCE_CACHE_DIR` to that folder, and `caliper_declare_archive` in `cmake/Dependencies.cmake` downloads each archive into it once and gives `FetchContent` the local file. Each workflow and job has its own cache, because jobs fetch different archives and a cache key is written once. The action restores the newest cache of the job with the same pins at the start of the job, else the newest cache of the job. The key includes the workflow, job, operating system, architecture, run ID and attempt. It also includes a hash of `cmake/Dependencies.cmake`, `cmake/SternbildTokens.cmake` and `src/runtime/instrument_process/arrow.cmake`. The action saves the source cache near the end of the job only if prior steps succeeded and the job added an archive.
+The action `.github/actions/source-cache` sets `CALIPER_SOURCE_CACHE_DIR` to one folder for all configure steps of the job. The function `caliper_declare_archive` in `cmake/Dependencies.cmake` checks each required archive against its hash and gives `FetchContent` the local file.
 
-A complete cache with the same pins avoids a second download of those archives. Every configure in the job unpacks the same archives, including the second build folder, the Python extensions, the WebAssembly build, and the wheel. A job makes a download although the store has source caches in these cases:
+The action first looks for the newest cache for the runner operating system, architecture and pin hash. The hash covers `cmake/Dependencies.cmake`, `cmake/SternbildTokens.cmake` and `src/runtime/instrument_process/arrow.cmake`. If no cache matches the pins, the action tries the newest cache for that system. If no shared cache exists, it tries the old prefix for the workflow and job on that system. The checkout of the `sender` job has no `arrow.cmake`, thus its pin hash never matches and it always takes the newest cache for its system.
 
-- No cache has the name of the workflow and the job. A new or renamed job has this case until the first save on `main`. The Release job always has it, because a run for a tag or by hand saves no cache.
-- A pin is different from the pins of the last saved cache of the job. Then the job restores that cache and downloads only the changed archives.
-- GitHub removed the cache, because no job read it for seven days or because the store was above its limit (see [Caches](#caches)).
+Only a successful job that adds an archive to the shared set can supply the full folder for a save. All archives from the old prefix are additions, thus a job that restores them can supply the first shared cache of its system. The `sender` job saves none, because the `linux` job follows it and uses the same archives. A push to `main` saves it directly. A merge group uses [Cache Transfer](#cache-transfer). The key includes the run ID, attempt, job ID and any shard name because GitHub cannot replace a cache.
+
+Two parallel jobs can each add a different archive to a copy of the same folder. A restore takes only the newest match. If a later job needs the other archive, it downloads that archive and keeps the first one. The next save from that job includes both archives. A change of pins or [cache eviction](#caches) can also require a download.
 
 The first configure of the job then downloads the archives that are absent. Each archive gets up to three attempts. A new attempt follows a connection error, a timeout, or an HTTP answer that `curl --retry` lists as temporary, for example 504. The wait is one second before the second attempt and two seconds before the third. A `Retry-After` header in seconds replaces the wait. If the third attempt fails, the configure fails, thus a longer failure of the archive server still stops the job.
 

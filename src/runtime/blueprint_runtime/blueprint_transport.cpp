@@ -9,6 +9,7 @@
 // store, so that references to the state `cursor` and the panels that read
 // kept steps follow it. A hold never pauses the run.
 #include "runtime/blueprint_runtime/blueprint_transport.h"
+#include "core/events_gen.h"
 #include "runtime/blueprint_runtime/component_kit.h"
 #include "runtime/ui/sternbild_theme.h"
 
@@ -25,6 +26,8 @@
 
 namespace caliper_host {
 
+namespace event_field = caliper_builder::event_field;
+
 namespace cb = caliper_builder;
 namespace blueprint = caliper_builder::blueprint;
 
@@ -38,8 +41,12 @@ void moved(BlueprintLiveHost& host, const cb::CursorState& c, const char* change
     cb::Event e;
     e.kind = cb::EventKind::cursor;
     e.origin = "ui";
-    e.fields = {{"change", change},      {"step", c.step},       {"first", c.first},
-                {"latest", c.latest},    {"playing", c.playing}, {"speed", c.speed}};
+    e.fields = {{event_field::kChange, change},
+                {event_field::kStep, c.step},
+                {event_field::kFirst, c.first},
+                {event_field::kLatest, c.latest},
+                {event_field::kPlaying, c.playing},
+                {event_field::kSpeed, c.speed}};
     host.events->push(std::move(e));
 }
 

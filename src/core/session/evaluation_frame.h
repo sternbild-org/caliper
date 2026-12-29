@@ -1,3 +1,4 @@
+// An evaluation frame selects the visible tensor for each lane of a page.
 #pragma once
 
 #include <core/session/intervene_commands.h>
