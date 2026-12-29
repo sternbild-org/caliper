@@ -110,7 +110,7 @@ http://127.0.0.1:<port>/v0/blueprint?token=<launch code>&instrument=<id>
 
 When the app runs with `CALIPER_AUDIO=1`, the link ends with `&audio=1`, and the page can play the sound of the instrument.
 
-The link carries a single-use launch code, never your session token, the token from `api.json` or the viewer token. The page exchanges the code once for the [browser session](#browser-session), which acts as you do in the app. Before starting the HTTP interface, the app refuses in a build without Caliper Web or for an invalid workspace instrument id. A valid id starts with a lowercase letter followed by at most 63 lowercase letters, digits, `_`, or `-`. If the browser fails to launch, the code ends at once, and an HTTP interface started only for this request stops again.
+The link carries a single-use launch code, never your session token, the token from `api.json` or the viewer token. The page exchanges the code once for the [browser session](#browser-session), which acts as you do in the app. Before starting the HTTP interface, the app refuses in a build without Caliper Web or the WebAssembly views, and for an invalid workspace instrument id. A valid id starts with a lowercase letter followed by at most 63 lowercase letters, digits, `_`, or `-`. If the browser fails to launch, the code ends at once, and an HTTP interface started only for this request stops again.
 
 The code is dead after its exchange, after 60 seconds, and when a new link replaces it. The app hands the link to the browser in its own process through Launch Services, thus the code is on no command line that other programs can read. Open in browser runs on macOS only, because the other systems open a link from a command line. A program on this machine that reads the link before the page uses it, for example from a browser history, can exchange the code first. Your page then exchanges the same code a second time, which the app refuses, and that second exchange ends the session that the first one opened. Your page shows Access refused. After the exchange or the 60 seconds, the link opens nothing.
 
@@ -401,7 +401,7 @@ Returns the state of a pending or decided approval `{id}`. `state` takes one of 
 - `decided` after a decision, while the registry retains the response. Only `approval.result` returns command output.
 - `unknown` for an unknown or evicted id.
 
-A pending approval also reports the command `name`, `origin`, and `review`. For a blueprint edit under review, `review` holds `{"diff", "warnings"}`: the unified diff of canonical blueprint text and validator warnings. For a pending `run.start`, only the browser session that sent the request receives `{"interpreter": {"path", "source"}}`. Other requests for that review receive null.
+A pending approval also reports the command `name`, `origin`, and `review`. For a blueprint edit under review, `review` holds `{"diff", "warnings"}`: the unified diff of canonical blueprint text and validator warnings. For a `piece.update` that moves a pin, `diff` also holds the unified diffs of the piece files, and `warnings` holds the warnings of the piece checks. For `piece.save`, `warnings` holds these warnings too. For a pending `run.start`, only the browser session that sent the request receives `{"interpreter": {"path", "source"}}`. Other requests for that review receive null.
 
 <!-- output: GET /v0/approvals/{id} -->
 ```json

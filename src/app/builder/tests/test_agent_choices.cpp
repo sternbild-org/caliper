@@ -4,6 +4,7 @@
 #include "app/builder/inline_chat_acp.h"
 #include "app/builder/inline_chat_app.h"
 #include "support/agent_settings_fixture.h"
+#include "support/platform/test_proc_posix.h"
 #include "support/scoped_env.h"
 
 #include <agent/sidecar/key_store.h>
@@ -217,6 +218,26 @@ TEST_CASE("agent settings: widget-agent.json holds the choice and never a key") 
     CHECK(d.providers.empty());
     // A missing file is the defaults.
     CHECK(read_agent_settings((fs::path(dir) / "missing.json").string(), &d));
+}
+
+TEST_CASE("agent settings: a write that fails at the close keeps the previous file") {
+    const std::string path = (fs::path(tmp_dir("late-failure")) / "settings.json").string();
+    AgentSettingsData d;
+    d.preset = "ollama";
+    d.providers["ollama"].model = "first-model";
+    REQUIRE(write_agent_settings(path, d));
+    const std::string before = read_text(path);
+    d.providers["ollama"].model = "second-model";
+    std::string why;
+    bool written;
+    {
+        const caliper_test::FileSizeLimit limit(8);
+        written = write_agent_settings(path, d, &why);
+    }
+    CHECK_FALSE(written);
+    CHECK(why == "cannot write settings.json");
+    CHECK(read_text(path) == before);
+    CHECK_FALSE(fs::exists(path + ".tmp"));
 }
 
 TEST_CASE("agent settings: the sidecar's start-up options") {

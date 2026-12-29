@@ -1,3 +1,5 @@
+// Runs instrument queries and dataset operations on a persistent store connection.
+// Each service worker owns its session and holds the store lock during a query.
 #pragma once
 #include "core/stores/data_store.h"
 #include "core/stores/remote_query.h"
