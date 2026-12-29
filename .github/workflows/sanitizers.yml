@@ -92,10 +92,7 @@ jobs:
         name: Build
         run: >-
           tools/sanitizers/sanitize.sh "$GITHUB_WORKSPACE" "$SANITIZER" build
-          -DCMAKE_C_COMPILER_LAUNCHER=sccache -DCMAKE_CXX_COMPILER_LAUNCHER=sccache
-          -DCMAKE_OBJC_COMPILER_LAUNCHER=sccache -DCMAKE_OBJCXX_COMPILER_LAUNCHER=sccache
-          -DCALIPER_SANITIZER_PLATFORM_ONLY=ON
-          -DCALIPER_ACCEPTANCE_PYTHON="$ACCEPTANCE_PYTHON"
+          --preset macos-"$SANITIZER" -DCALIPER_ACCEPTANCE_PYTHON="$ACCEPTANCE_PYTHON"
       # Save after compilation because later test failures leave valid objects. The shards build the same
       # objects under one key, thus one shard saves them.
       - if: env.SHARD == 'main'
@@ -132,7 +129,7 @@ jobs:
             --reports-dir "cmake-build-$SANITIZER/sanitizer-reports-$GPU_STEP" \
             --require-gpu "$GPU_PART" \
             --ctest-exit-code "$rc"
-      # The stress shard repeats the suites of the threaded modules (tools/sanitizers/sanitize.sh, STRESS_LABELS).
+      # The stress shard repeats the suites of the threaded modules (the sanitizer-stress preset).
       # Stop on a failed pass or report. Even a plain assertion needs review here
       # because a single ASan or macOS pass can miss failures under repetition.
       - name: Stress suites
@@ -250,16 +247,9 @@ jobs:
       # use the interpreter that passed the import check above.
       - id: build
         name: Headless Build
-        env:
-          # Cargo uses only the locked WGSL crates that linux-dependencies fetched when CARGO_NET_OFFLINE is true.
-          CARGO_NET_OFFLINE: 'true'
-          CC: clang
-          CXX: clang++
         run: >-
           tools/sanitizers/sanitize.sh "$GITHUB_WORKSPACE" "$SANITIZER" build
-          -DCMAKE_C_COMPILER_LAUNCHER=sccache -DCMAKE_CXX_COMPILER_LAUNCHER=sccache
-          -DENABLE_JEMALLOC=OFF -DCALIPER_WITH_SECRET_SERVICE=OFF
-          -DCALIPER_BUILDER_TEST_PYTHON="$AGENT_PYTHON"
+          --preset linux-"$SANITIZER" -DCALIPER_BUILDER_TEST_PYTHON="$AGENT_PYTHON"
       - uses: ./.github/actions/save-compiler-cache
         with:
           key: ${{ steps.sccache.outputs.save-key }}
