@@ -21,11 +21,33 @@ python3.12 -m pip download --only-binary=:all: --dest mnist-wheels \
   'torch==2.15.0+cu132' 'torchvision==0.29.1+cu132'
 ```
 
-Copy `mnist-wheels` into the extracted release folder on the offline computer. Make sure that Python 3.12 is on `PATH`. From the extracted folder, run this command instead of the first command.
+The wheels do not include the MNIST images and labels. For an offline first run, download the four data files from the TorchVision mirror. Use curl and gzip in the extracted release folder.
+
+```sh
+(
+  set -e
+  mkdir -p mnist-data/MNIST/raw
+  cd mnist-data/MNIST/raw
+  for name in train-images-idx3-ubyte train-labels-idx1-ubyte \
+              t10k-images-idx3-ubyte t10k-labels-idx1-ubyte
+  do
+    curl -fL "https://ossci-datasets.s3.amazonaws.com/mnist/$name.gz" -o "$name.gz"
+    gzip -d "$name.gz"
+  done
+)
+```
+
+Copy `mnist-wheels` and `mnist-data` into the extracted release folder on the offline computer. Make sure that Python 3.12 is on `PATH`. From the extracted folder, run this command instead of the first command.
 
 ```sh
 UV_OFFLINE=1 UV_PYTHON_DOWNLOADS=never UV_FIND_LINKS="$PWD/mnist-wheels" \
   sh install.sh --demos mnist
+```
+
+For an offline run, set the data folder in the terminal that starts Caliper. Use the folder that contains `MNIST/raw`.
+
+```sh
+export CALIPER_MNIST_DATA_DIR="$PWD/mnist-data"
 ```
 
 Start the application from your desktop session.
