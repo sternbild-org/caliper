@@ -126,6 +126,12 @@ def read(name: str, root: Path) -> Table:
     if operation == "methods" and owner:
         columns = (f"Method on `{owner}`", "Return Type")
         rows = list(_calls((root / source).read_text(encoding="utf-8"), owner))
+    elif name == "attachments embed Core":
+        columns = ("Attachment Call",)
+        # The two canvas attachments do not connect a live session.
+        rows = [(f"core.{call}",) for call, _ in _calls((root / source).read_text(encoding="utf-8"), owner)
+                if call.startswith(("attach(", "attach_"))
+                and not call.startswith(("attach_window(", "attach_offscreen("))]
     elif operation == "entry_points" and not owner:
         columns = ("Entry Point",)
         source = Path(f"sdk/instrument/include/caliper/adapters/{header}.hpp")

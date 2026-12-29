@@ -65,6 +65,21 @@ private:
         self.assertEqual(read("methods torch WatchHandle", self.root).rows,
                          [("reset()", "void"), ("operator bool()", "bool")])
 
+    def test_live_attachments_use_public_parameters_and_exclude_canvas_calls(self):
+        self.header("sdk/cpp/include/caliper/embed.hpp", """
+class Core {
+public:
+    bool attach_window(void* window);
+    bool attach_pid(int process, const std::string& root = "") { return true; }
+    bool attach(const Session& session);
+    bool attach_offscreen(int width);
+private:
+    bool attach_live(int descriptor);
+};
+""")
+        self.assertEqual(read("attachments embed Core", self.root).rows,
+                         [("core.attach_pid(process, root)",), ("core.attach(session)",)])
+
     def test_adapter_calls_exclude_detail_functions(self):
         self.header("sdk/instrument/include/caliper/adapters/torch.hpp", """
 namespace caliper::adapters {

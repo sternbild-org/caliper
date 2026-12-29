@@ -40,13 +40,14 @@ When a window resizes or changes display DPI, call `core.resize(width, height, s
 
 On macOS, a core can display data from an active `caliper::Session`, a Caliper Py process, or a `caliper serve` hub (Windows hosts push views directly through `view_tensor()` and `show_*()`):
 
-<!-- by hand: A section comment in sdk/cpp/include/caliper/embed.hpp separates live attachments from canvas calls. -->
+<!-- BEGIN checked cpp_headers attachments embed Core -->
 | Attachment Call | Source |
 |---|---|
-| `core.attach_session(name, data_root)` | Attaches to a macOS POSIX shared-memory live session by its token. `data_root` is the data folder of the session, or empty for the default one |
+| `core.attach_session(session_name, data_root)` | Attaches to a macOS POSIX shared-memory live session by its token. `data_root` is the data folder of the session, or empty for the default one |
 | `core.attach_pid(pid, data_root)` | Finds and attaches to the local macOS session opened by a process ID |
 | `core.attach_url(url)` | Accepts a `ws://` stream link or an `http://` page link with a valid token on `127.0.0.1` or `localhost`. The WebSocket path must be `/v3/stream`. |
 | `core.attach(session)` | Attaches via WebSocket when `session.serving()` is true, else via POSIX shared memory when `session.local_open()` is true |
+<!-- END checked cpp_headers attachments embed Core -->
 
 When a live stream attaches, `core.frame()` polls the stream automatically before each render pass. You can also call `core.poll()` explicitly, pause live updates with `core.set_paused(true)`, inspect metrics with `core.live_status()`, and disconnect with `core.detach()`.
 
