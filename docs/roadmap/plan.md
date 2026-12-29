@@ -111,7 +111,7 @@ Each module gets one test target, and the shared test executable `caliper_tests`
 
     12. **Python and Web Boundaries.** The import cycle between `caliper` and `caliper.interp` goes. `web/src` splits, and its public part, Caliper JS, moves into `sdk/`.
     13. **Tools Folders.** Each file in `tools/` sits in a purpose folder, with no loose file at the root of `tools/`. [Module Map](../development/module-map.md#caliper-py-interpretability-and-tools) lists these folders. `tools/docs/check_doc_references.py` checks each tool path in the docs, and the suites in `tests/commands/tools/` test the scripts in CI.
-    14. **Workflow and Build Values.** Each number, condition and option in the workflows, the composite actions, the CMake presets and the tools gets its reason beside it, or it goes. Examples are cache sizes, worker counts, path filters and runner versions. One pull request covers the full set because each separate review requires a complete hosted run and a merge queue run. Separate commits group the workflows and tools. The pull request lists the removed values and the reasons for the other values. Hosted checks verify the result.
+    14. **Workflow and Build Values.** Done. Each number, condition and option in the workflows, the composite actions, the CMake presets and the tools gets its reason beside it, or it goes. Examples are cache sizes, worker counts, path filters and runner versions. One pull request covers the full set because each separate review requires a complete hosted run and a merge queue run. Separate commits group the workflows and tools. The pull request lists the removed values and the reasons for the other values. Hosted checks verify the result.
     15. **Sanitizers on Linux.** The unit suites of the headless layers run under ASan and TSan on Linux runners, and the required checks `asan` and `tsan` include their results. The Mac sanitizer job keeps the Mac platform files and the Metal backend.
     16. **Reach of Checks.** Done. The [preset table](../development/ci.md#preset-selection) and [test table](../development/testing.md#ctest-selection) use the bound tables tool. The Docs check rejects a missing row. The Build report checks the jobs and local gates of each platform. The site check resolves local links across both published trees. The [external link check](../development/ci.md#documentation-checks) runs locally. Each new preset, test or link needs a check.
         The required `linux` check runs the same Caliper Py tests as `macos-release`. A failure in either pytest call fails the job.
@@ -280,28 +280,27 @@ The widget library is the center of the former `ui_vm_widgets.cpp` input. Layout
 <!-- by hand: The full source read determines the components, their owners and the order of the work. -->
 | Component | Files | State It Owns | Thread | Step |
 |---|---|---|---|---|
-| Session Control Inspection | `live_control_inspection` | None. Each call returns its own control snapshot. | Any | Move |
-| Run Reclamation | `live_run_reclamation` | One cleanup claim and the identities for removal of session records, controls and views | Caller | Owner First |
-| Live Stream Discovery | `live_stream_discovery` | Host identity and open records for one scan. The owner operation removes stale stream records. | Caller | Owner First |
-| Run Discovery | `discovery` | One data root string per thread | Caller | Owner First |
+| Run Reclamation | `live_run_reclamation` (done) | One claim on the session folder for each call. It removes the token, socket and record files of a dead session. | Caller | Owner First |
+| Live Stream Discovery | `live_stream_discovery` (done) | Host identity and open records for one scan. The owner operation removes stale stream records. | Caller | Owner First |
+| Run Discovery | `discovery` (done) | One data root string per thread | Caller | Owner First |
 
-The split follows Platform Conditions. Session Control Inspection returns a snapshot for each call. The cleanup operation checks the identity of the control before removal. Live Stream Discovery removes stale stream records independently of session cleanup.
+The split follows Platform Conditions. The cleanup operation reads the lock of the token file again under the folder lock before removal. Live Stream Discovery removes stale stream records independently of session cleanup.
 
-The scan for runs stays in `discovery`. Its step is Owner First because the scan writes two runtime vectors and the C interface writes the shared live error. Each runtime owner takes the scan result and updates its own vector. The error owner supplies operations to set, clear and read the error. The remaining interface then forms the center.
+The scan for runs stays in `discovery`. Each runtime owner takes the scan result and updates its own vector. The owner of the live error supplies operations to set, clear and read the error, and the C interface uses them.
 
 **`src/compute/live/shared_source.h`**
 
 <!-- by hand: The rows follow the reader's ownership and dependency order. -->
 | Component | Files | State It Owns | Thread | Step |
 |---|---|---|---|---|
-| View Segment Check | `live_view_segment_check` | None | Any | Move |
-| Reader Control | `live_reader_control` | Session and producer identity, control mapping, admission, mode, borrowed stream adapter, viewer PID and heartbeat | Reader | Owner First |
-| View Mapping | `live_view_mapping` | View metadata, checked layout, segment mapping, local and shared slot claims and draw counters | Reader | Owner First |
-| Shared Source | `shared_source` | Last table generation, mapped views, device handle and borrowed adapter | Reader | Center |
+| View Segment Check | `live_view_segment_check` (done) | None | Any | Move |
+| Reader Control | `live_reader_control` (done) | Session and producer identity, control mapping, admission, mode, borrowed stream adapter and heartbeat | Reader | Owner First |
+| View Mapping | `live_view_mapping` (done) | View metadata, checked layout, segment mapping, local and shared slot claims and draw counters | Reader | Owner First |
+| Shared Source | `shared_source` (done) | Last table generation, mapped views, device handle and borrowed adapter | Reader | Center |
 
 The split follows Platform Conditions. Reader means the frame thread in the embed core or the caller thread in a standalone reader. The open operation stays in `live_run.cpp`. After admission, View Segment Check compares the table entry with the mapped header.
 
-A Linux stream read retains its mapping, claim and admission until destruction, even after the read completes or the source closes. If the drain fails, they remain until process exit. Detach clears the matching heartbeat. The last admission clears the matching viewer PID before it releases the lock.
+A Linux stream read retains its mapping, claim and admission until destruction, even after the read completes or the source closes. If the drain fails, they remain until process exit. Detach clears the heartbeat of an admitted viewer. The end of the last admission ends the connection, and the producer then clears the claims and the viewer PID.
 
 **`src/runtime/live/ui_scene_host.cpp`**
 
@@ -314,7 +313,7 @@ This input is in the runtime layer, in the module `live`.
 | Content Digest | `scene_digest` (done) | None | Any | Move |
 | Viewport Overlays | `viewport_overlays` (done) | None | Frame | Move |
 | Viewport Projection | `viewport_projection` (done) | None | Any | Move |
-| Source Texture Cache | `source_texture_cache` | Textures, retired textures, byte budget and colormap pipeline | Frame | Owner First |
+| Source Texture Cache | `source_texture_cache` (done) | Textures, retired textures, byte budget and colormap pipeline | Frame | Owner First |
 | Staged Marks | `staged_marks` (done) | Marks of a viewport with their digests and paths. The row ends two copies of the source digest and the bounds. | Frame | Owner First |
 | Viewport Picks | `viewport_picks` (done) | Click pick, hover pick and their requests | Frame | Owner First |
 | Key Masks | `viewport_key_masks` (done) | Masks and highlights. The row ends a build switch that changes the fields of a type. | Frame | Owner First |
@@ -354,9 +353,9 @@ This input is in the runtime layer, in the module `live`.
 | Event Details | `live_panel_events` (done) | Item under the pointer, last hover report and its time. The panels also write them today. | Frame | Owner First |
 | Point Selection | `live_point_selection` (done) | Selected points and their version. The row ends the copies of the clear code, two of them in `live_views.cpp`. | Frame | Owner First |
 | Panel Gesture | `live_panel_gesture` (done) | Open gesture. The row ends two copies of the lasso step. | Frame | Owner First |
-| Panel Chrome | `live_panel_chrome` | Placement and geometry report. The row ends the repeated transfer of the placement in `live_panel_store.cpp` and a second copy of the tile rules in `embed_views.cpp`. | Frame | Owner First |
+| Panel Chrome | `live_panel_chrome` (done) | Placement and geometry report. The panel store transfers the placement on replacement. Tensor windows and live panels share one tile cursor. | Frame | Owner First |
 | Numeric Plots | `live_plots` | Plot buffers, pan, zoom, follow and log switches, draw request, and the step and bin selection | Frame | Owner First |
-| Image and Heatmap Panel | `live_images` | Image zoom and cell selection | Frame | Owner First |
+| Image and Heatmap Panel | `live_images` (done) | Image zoom and cell selection | Frame | Owner First |
 | Scene Panel | `live_scene_panel` | Click and hover of the scene. It writes the gesture today. | Frame | Owner First |
 | Points Panel | `live_points_panel` (done) | Hover cache, drawn selection, rotation and depth switches, and the requests for a fit and a redraw | Frame | Owner First |
 | Panel Dispatch | `live_views_draw`, with a new header (done) | None. The header ends a second declaration in `blueprint_runtime.cpp`. | Frame | Center |
@@ -370,9 +369,9 @@ The file `live_panel_store.cpp` also writes the switches and requests of Numeric
 |---|---|---|---|---|
 | Control Values | `live_net_control_decode` (done) | None | Any | Move |
 | Selection Mapping | `live_net_selection_map` (done) | None | Any | Move |
-| Outbound Requests | `live_net_outbox` | Queue of outgoing requests and shared control and program request ID | Frame enqueues. Network drains. The queue has a lock and the ID is atomic. | Owner First |
+| Outbound Requests | `live_net_outbox` (done) | Queue of outgoing requests and shared control and program request ID | Frame enqueues. Network drains. The queue has a lock and the ID is atomic. | Owner First |
 | Linked Selections | `live_net_selection_state` (done) | Received selections, their version and the published item axes | Network and Frame, guarded | Owner First |
-| Program Mailbox | `live_net_program_mailbox` | Server program flag, attachment epoch, its renewal state and queued program answers | Network and Frame, guarded. The process epoch counter is atomic. | Owner First |
+| Program Mailbox | `live_net_program_mailbox` (done) | Server program flag, attachment epoch, its renewal state and queued program answers | Network and Frame, guarded. The process epoch counter is atomic. | Owner First |
 | Resource Inbox | `live_net_resource_inbox` (done) | Server resource flag, partial resource versions, refusal count and complete resources in first arrival order | Network for parts. Network and Frame, guarded, for complete resources. | Owner First |
 | Scene Inbox | `live_net_scene_inbox` (done) | Split scene updates, scene program resources that await their update, and batches with reset and stop state | Network for assembly. Network and Frame, guarded, for batches. | Owner First |
 | Snapshot Slots | `live_net_snapshot_slots` (done) | Slot storage and metadata, current and previous claims, published slot, last loss, producer sequence, drop count and network event context | Network fills and publishes. Frame claims. The handoff is guarded. | Owner First |
@@ -553,9 +552,9 @@ The screen gives the form its start folder. The form returns a request to open a
 | WebSocket Output | `ws_output` (done) | Output buffers, fragment position, byte and message counts, discarded bytes and send receipts | Caller | Owner First |
 | HTTP Exchange | `ws_exchange` (done) | Partial header and body, request, key, status and excess bytes | Caller | Owner First |
 | WebSocket Reader | `ws_reader` (done) | Partial frame, mask position, control payload and message fragments | Caller | Owner First |
-| WebSocket Connection | `ws_connection` | Socket, phase, deadlines, input receipt, close record and event order | Caller | Owner First |
-| WebSocket Client | `ws_client` | One connection, options, poll object and pending events | Caller. Another thread can call `wake`. | Owner First |
-| WebSocket Server | `ws_server` | Listener, connections, next ID, options, poll object, shutdown request and pending events | Caller. Another thread can call `wake` or `abort_shutdown`. | Center |
+| WebSocket Connection | `ws_connection` (done) | Socket, phase, deadlines, input receipt, close record and event order | Caller | Owner First |
+| WebSocket Client | `ws_client` (done) | One connection, options, poll object and pending events | Caller. Another thread can call `wake`. | Owner First |
+| WebSocket Server | `ws_server` (done) | Listener, connections, next ID, options, poll object, shutdown request and pending events | Caller. Another thread can call `wake` or `abort_shutdown`. | Center |
 
 The client and server each have a header. Callers include the header of each endpoint that they use. Both headers include `ws.h`, which keeps the common values, options and events.
 
