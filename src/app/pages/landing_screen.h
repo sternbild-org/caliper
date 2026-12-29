@@ -44,6 +44,7 @@
 #include "app/pages/landing_projects_view.h"
 #include "app/pages/landing_recent_model.h"
 #include "app/pages/landing_session_model.h"
+#include "app/pages/landing_status_view.h"
 #include "app/pages/recent_workspaces.h"
 #include "protocol/caliper_versions.gen.h"
 
@@ -269,7 +270,7 @@ public:
     bool choose_folder(const std::string& folder);
     // The entry that the status bar's left shows, as "event  object", "" for
     // none, and the number of entries the Event Log lists.
-    const std::string& status_event() const { return status_event_; }
+    const std::string& status_event() const { return status_.status_event(); }
     size_t log_size() const { return log_.lines().size(); }
     // The newest log entry's detail text, or "" when the log is empty.
     std::string last_activity_detail() const { return log_.lines().empty() ? std::string() : log_.lines().back().detail; }
@@ -286,10 +287,6 @@ private:
     void draw_rail(const Context& ctx, float x0, float y0, float x1, float y1);
     void remember_item(const std::string& name);
     void remember_rect(const std::string& name);
-    void draw_status_bar(const Context& ctx);
-    // The status bar's newest event, cut to `room`, and the Event Log window
-    // it opens and closes (landing_screen.cpp, Event Log).
-    void draw_event_log(float room);
     void keep_selections(const Context& ctx);
     void step_list(int step);
     void activate(const Context& ctx);
@@ -313,7 +310,5 @@ private:
     int last_frame_ = -1;            // ImGui frame of the previous draw()
     LandingProjectsView projects_view_;
     float content_rect_[4] = {0, 0, 0, 0};   // the area right of the rail, for the folder dialog
-    bool event_log_open_ = false;    // the Event Log window shows
-    std::string status_event_;       // status_event(), set each frame
-    float status_facts_w_ = 0.0f;    // the status bar's facts, measured last frame
+    LandingStatusView status_;
 };
