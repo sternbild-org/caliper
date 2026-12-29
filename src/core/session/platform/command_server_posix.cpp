@@ -689,9 +689,7 @@ Error CommandServer::start() {
     addr.sin_family = AF_INET;
     addr.sin_port = htons(im.options.port);
     addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
-    // A larger queue accepts more connection bursts but uses more socket memory.
-    constexpr int kPendingConnections = 64;
-    if (::bind(fd, reinterpret_cast<sockaddr*>(&addr), sizeof addr) != 0 || ::listen(fd, kPendingConnections) != 0) {
+    if (::bind(fd, reinterpret_cast<sockaddr*>(&addr), sizeof addr) != 0 || ::listen(fd, 64) != 0) {
         ::close(fd);
         return Error(caliper_codes::kServerPortTaken,
                      "The port " + std::to_string(im.options.port) + " cannot be bound on 127.0.0.1.");

@@ -627,10 +627,7 @@ struct StepHistory::Impl {
             for (const auto& [id, ring] : oldest) total -= ring.values.bytes();
             saved_instruments.pop_front();
         }
-        // More inactive runs keep older steps available but use more of the history budget.
-        constexpr std::size_t kMaxInactiveRuns = 16;
-        while (!inactive.empty() &&
-               (total > budget_bytes || published > kHistoryResourceBytes || inactive.size() > kMaxInactiveRuns)) {
+        while (!inactive.empty() && (total > budget_bytes || published > kHistoryResourceBytes || inactive.size() > 16)) {
             total -= inactive.front().second->bytes();
             published -= inactive.front().second->resource_bytes;
             inactive.pop_front();
