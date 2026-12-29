@@ -481,19 +481,6 @@ void clipped_text(const char* text, ImFont* face, float size, ImU32 colour, floa
     ImGui::PopFont();
 }
 
-// A folder as the start screen shows it: the home folder written "~", as VS
-// Code's recent list does.
-std::string tilde(const std::string& path) {
-    const char* home = std::getenv(caliper::platform::home_variable());
-    if (!home || !*home) return path;
-    const std::string h = std::filesystem::path(home).lexically_normal().string();
-    if (path == h) return "~";
-    if (path.size() > h.size() && path.compare(0, h.size(), h) == 0 &&
-        (path[h.size()] == '/' || path[h.size()] == '\\'))
-        return "~" + path.substr(h.size());
-    return path;
-}
-
 // The Event Log's When column: relative, coarse, recomputed every frame, so it
 // never needs a clock and never shows a time zone (VS Code Output, Datadog logs).
 std::string ago(double seconds) {
@@ -520,6 +507,114 @@ double now_epoch() {
 // ============================================================================
 // Frame
 // ============================================================================
+
+// A folder as the start screen shows it: the home folder written "~", as VS
+// Code's recent list does.
+std::string LandingRecentModel::display_path(const std::string& path) {
+    const char* home = std::getenv(caliper::platform::home_variable());
+    if (!home || !*home) return path;
+    const std::string h = std::filesystem::path(home).lexically_normal().string();
+    if (path == h) return "~";
+    if (path.size() > h.size() && path.compare(0, h.size(), h) == 0 &&
+        (path[h.size()] == '/' || path[h.size()] == '\\'))
+        return "~" + path.substr(h.size());
+    return path;
+}
+
+// The recent projects as Projects lists them: each folder's name, its parent
+// with the home folder written "~", whether it is there (checked when the list
+// changes and when the screen appears, not every frame), whether it is the
+// open project, and which rows the command line matches (every term, in any
+// case, in the name or the path), as the person types.
+void LandingRecentModel::rebuild(const std::vector<caliper_host::RecentProject>* recent, uint64_t revision,
+                                 const std::string& open_project, const std::string& command) {
+    namespace fs = std::filesystem;
+    const bool changed = recent_revision_ != revision || !recent;
+    if (changed) {
+        recent_revision_ = revision;
+        recent_.clear();
+        if (recent) {
+            for (const caliper_host::RecentProject& p : *recent) {
+                Row row;
+                row.path = p.path;
+                const fs::path path(p.path);
+                row.name = path.filename().string();
+                if (row.name.empty()) row.name = p.path;
+                row.parent = display_path(path.parent_path().string());
+                std::error_code ec;
+                row.exists = fs::is_directory(path, ec);
+                recent_.push_back(std::move(row));
+            }
+        }
+    }
+    // Which row is the open project, worked out again when the list or the
+    // project changes (it reads the disk). The open project is there: the
+    // session makes a new --workspace folder after the list has checked it.
+    if (changed || recent_open_for_ != open_project) {
+        recent_open_for_ = open_project;
+        for (Row& row : recent_) {
+            row.open = !open_project.empty() && caliper_host::same_project(row.path, open_project);
+            row.exists = row.exists || row.open;
+        }
+    }
+    const std::vector<std::string> terms = split_filter_terms(command);
+    recent_shown_.clear();
+    recent_text_.clear();
+    for (size_t i = 0; i < recent_.size(); ++i) {
+        if (!matches_filter_terms(terms, recent_[i].name + '\n' + recent_[i].path)) continue;
+        recent_shown_.push_back(i);
+        if (!recent_text_.empty()) recent_text_ += ',';
+        recent_text_ += recent_[i].name;
+        if (recent_[i].open) recent_text_ += ":OPEN";
+        else if (!recent_[i].exists) recent_text_ += ":NOT FOUND";
+    }
+}
+
+void LandingRecentModel::keep_selection(const std::string& open_project) {
+    // The project that just opened takes the selection; otherwise a hidden or
+    // missing selection goes to the open project, else the top row.
+    const bool opened = open_project != open_project_;
+    open_project_ = open_project;
+    bool visible = false;
+    std::string open_row;
+    for (const size_t i : recent_shown_) {
+        visible = visible || recent_[i].path == selected_project_;
+        if (recent_[i].open) open_row = recent_[i].path;
+    }
+    if (opened && !open_row.empty()) selected_project_ = open_row;
+    else if (!visible)
+        selected_project_ = !open_row.empty()       ? open_row
+                            : recent_shown_.empty() ? std::string()
+                                                    : recent_[recent_shown_.front()].path;
+    // select_project(), once its row is listed.
+    if (!pending_project_select_.empty()) {
+        for (const size_t i : recent_shown_) {
+            if (!caliper_host::same_project(recent_[i].path, pending_project_select_)) continue;
+            selected_project_ = recent_[i].path;
+            pending_project_select_.clear();
+            break;
+        }
+    }
+}
+
+// A recent project opens when its folder is there; the open project shows its
+// workspace again.
+void LandingRecentModel::open(const Row& row) {
+    selected_project_ = row.path;
+    if (row.exists) pending_open_project_ = row.path;
+}
+
+std::string LandingRecentModel::take_open() {
+    return std::exchange(pending_open_project_, {});
+}
+
+std::string LandingRecentModel::take_remove() {
+    return std::exchange(pending_remove_recent_, {});
+}
+
+std::string LandingRecentModel::take_reveal() {
+    return std::exchange(pending_show_in_finder_, {});
+}
 
 bool LandingScreen::item_rect(const std::string& name, float rect[4]) const {
     return observations_.item_rect(name, rect);
@@ -558,8 +653,10 @@ void LandingScreen::step_list(int step) {
     switch (section()) {
         case Section::projects: {
             std::vector<std::string> paths;
-            for (const size_t i : recent_shown_) paths.push_back(recent_[i].path);
-            move(paths, selected_project_);
+            for (const size_t i : projects_.shown()) paths.push_back(projects_.rows()[i].path);
+            std::string selected = projects_.selected();
+            move(paths, selected);
+            projects_.select(selected);
             break;
         }
         case Section::demos: move(demo_row_ids_, selected_demo_); break;
@@ -582,11 +679,11 @@ void LandingScreen::activate(const Context& ctx) {
     };
     switch (section()) {
         case Section::projects: {
-            const RecentRow* row = nullptr;
-            for (const size_t i : recent_shown_)
-                if (recent_[i].path == selected_project_) row = &recent_[i];
-            if (!row && !recent_shown_.empty()) row = &recent_[recent_shown_.front()];
-            if (row) open_project(*row);
+            const LandingRecentModel::Row* row = nullptr;
+            for (const size_t i : projects_.shown())
+                if (projects_.rows()[i].path == projects_.selected()) row = &projects_.rows()[i];
+            if (!row && !projects_.shown().empty()) row = &projects_.rows()[projects_.shown().front()];
+            if (row) projects_.open(*row);
             break;
         }
         case Section::demos:
@@ -613,21 +710,14 @@ void LandingScreen::activate_demo(const DemoEntry& entry, const Context& ctx) {
     if (ctx.launch_demo) pending_demo_launch_ = entry.demo.id;
 }
 
-// A recent project opens when its folder is there; the open project shows its
-// workspace again.
-void LandingScreen::open_project(const RecentRow& row) {
-    selected_project_ = row.path;
-    if (row.exists) pending_open_project_ = row.path;
-}
-
 // The folder dialog starts in the selected project's parent folder when it is
 // there, else in the home folder (JetBrains' Open starts beside the last
 // project).
 std::string LandingScreen::dialog_start() const {
     namespace fs = std::filesystem;
     std::error_code ec;
-    for (const RecentRow& row : recent_) {
-        if (row.path != selected_project_) continue;
+    for (const LandingRecentModel::Row& row : projects_.rows()) {
+        if (row.path != projects_.selected()) continue;
         const fs::path parent = fs::path(row.path).parent_path();
         if (!parent.empty() && fs::is_directory(parent, ec)) return parent.string();
     }
@@ -658,30 +748,7 @@ void LandingScreen::keep_selections(const Context& ctx) {
     if (std::find(demo_row_ids_.begin(), demo_row_ids_.end(), selected_demo_) == demo_row_ids_.end())
         selected_demo_ = demo_row_ids_.empty() ? std::string() : demo_row_ids_.front();
 
-    // The project that just opened takes the selection; otherwise a hidden or
-    // missing selection goes to the open project, else the top row.
-    const bool opened = ctx.open_project != open_project_;
-    open_project_ = ctx.open_project;
-    bool visible = false;
-    std::string open_row;
-    for (const size_t i : recent_shown_) {
-        visible = visible || recent_[i].path == selected_project_;
-        if (recent_[i].open) open_row = recent_[i].path;
-    }
-    if (opened && !open_row.empty()) selected_project_ = open_row;
-    else if (!visible)
-        selected_project_ = !open_row.empty()       ? open_row
-                            : recent_shown_.empty() ? std::string()
-                                                    : recent_[recent_shown_.front()].path;
-    // select_project(), once its row is listed.
-    if (!pending_project_select_.empty()) {
-        for (const size_t i : recent_shown_) {
-            if (!caliper_host::same_project(recent_[i].path, pending_project_select_)) continue;
-            selected_project_ = recent_[i].path;
-            pending_project_select_.clear();
-            break;
-        }
-    }
+    projects_.keep_selection(ctx.open_project);
 }
 
 void LandingScreen::draw(const Context& ctx) {
@@ -689,7 +756,7 @@ void LandingScreen::draw(const Context& ctx) {
     // The landing (re)appears on the first frame and after every Home: the
     // recent projects' folders are checked again then.
     const int frame = ImGui::GetFrameCount();
-    if (last_frame_ < 0 || frame - last_frame_ > 1) recent_revision_ = ~uint64_t(0);
+    if (last_frame_ < 0 || frame - last_frame_ > 1) projects_.invalidate();
     last_frame_ = frame;
 
     const int count = ctx.loader ? ctx.loader->count() : 0;
@@ -733,7 +800,7 @@ void LandingScreen::draw(const Context& ctx) {
         project_instruments_ = 0;
     }
     rebuild_demo_rows(ctx);
-    rebuild_recent(ctx);
+    projects_.rebuild(ctx.recent, ctx.recent_revision, ctx.open_project, editor_.text());
     keep_selections(ctx);
 
     const bool popup = any_popup_open();
@@ -827,9 +894,7 @@ void LandingScreen::draw(const Context& ctx) {
         if (ctx.connect_run) ctx.connect_run();
         else if (ctx.reopen_run_workspace) ctx.reopen_run_workspace();
     }
-    if (!pending_open_project_.empty()) {
-        const std::string folder = std::move(pending_open_project_);
-        pending_open_project_.clear();
+    if (const std::string folder = projects_.take_open(); !folder.empty()) {
         // The search that found the project ends with its opening, so Home
         // shows the whole list again (JetBrains' Welcome screen comes back
         // with an empty search). While the line has the keyboard its own text
@@ -837,14 +902,10 @@ void LandingScreen::draw(const Context& ctx) {
         editor_.clear_after_open();
         if (ctx.open_project_folder) ctx.open_project_folder(folder);
     }
-    if (!pending_remove_recent_.empty()) {
-        const std::string folder = std::move(pending_remove_recent_);
-        pending_remove_recent_.clear();
+    if (const std::string folder = projects_.take_remove(); !folder.empty()) {
         if (ctx.remove_recent) ctx.remove_recent(folder);
     }
-    if (!pending_show_in_finder_.empty()) {
-        const std::string folder = std::move(pending_show_in_finder_);
-        pending_show_in_finder_.clear();
+    if (const std::string folder = projects_.take_reveal(); !folder.empty()) {
         if (ctx.show_in_finder) ctx.show_in_finder(folder);
     }
 }
@@ -1054,7 +1115,7 @@ void LandingScreen::draw_command_bar(int running_jobs) {
     if (sternbild::key_button(key(kKeyCommand), "Command")) editor_.request_focus();
     // ↑ ↓: move the selection of the shown list one row, as the arrows do.
     if (updown_fits) {
-        const bool any = section() == Section::projects      ? !recent_shown_.empty()
+        const bool any = section() == Section::projects      ? !projects_.shown().empty()
                          : section() == Section::demos       ? !demo_row_ids_.empty()
                          : section() == Section::instruments ? !instrument_rows_.empty()
                                                             : false;
@@ -1152,54 +1213,6 @@ void LandingScreen::rebuild_demo_rows(const Context& ctx) {
         }
         demo_rows_.push_back(i);
         demo_row_ids_.push_back(d.id);
-    }
-}
-
-// The recent projects as Projects lists them: each folder's name, its parent
-// with the home folder written "~", whether it is there (checked when the list
-// changes and when the screen appears, not every frame), whether it is the
-// open project, and which rows the command line matches (every term, in any
-// case, in the name or the path), as the person types.
-void LandingScreen::rebuild_recent(const Context& ctx) {
-    namespace fs = std::filesystem;
-    const bool changed = recent_revision_ != ctx.recent_revision || !ctx.recent;
-    if (changed) {
-        recent_revision_ = ctx.recent_revision;
-        recent_.clear();
-        if (ctx.recent) {
-            for (const caliper_host::RecentProject& p : *ctx.recent) {
-                RecentRow row;
-                row.path = p.path;
-                const fs::path path(p.path);
-                row.name = path.filename().string();
-                if (row.name.empty()) row.name = p.path;
-                row.parent = tilde(path.parent_path().string());
-                std::error_code ec;
-                row.exists = fs::is_directory(path, ec);
-                recent_.push_back(std::move(row));
-            }
-        }
-    }
-    // Which row is the open project, worked out again when the list or the
-    // project changes (it reads the disk). The open project is there: the
-    // session makes a new --workspace folder after the list has checked it.
-    if (changed || recent_open_for_ != ctx.open_project) {
-        recent_open_for_ = ctx.open_project;
-        for (RecentRow& row : recent_) {
-            row.open = !ctx.open_project.empty() && caliper_host::same_project(row.path, ctx.open_project);
-            row.exists = row.exists || row.open;
-        }
-    }
-    const std::vector<std::string> terms = split_filter_terms(editor_.text());
-    recent_shown_.clear();
-    recent_text_.clear();
-    for (size_t i = 0; i < recent_.size(); ++i) {
-        if (!matches_filter_terms(terms, recent_[i].name + '\n' + recent_[i].path)) continue;
-        recent_shown_.push_back(i);
-        if (!recent_text_.empty()) recent_text_ += ',';
-        recent_text_ += recent_[i].name;
-        if (recent_[i].open) recent_text_ += ":OPEN";
-        else if (!recent_[i].exists) recent_text_ += ":NOT FOUND";
     }
 }
 
@@ -1392,7 +1405,7 @@ void LandingScreen::draw_projects(const Context& ctx, float x0, float y0, float 
             if (show_demo) draw_featured_demo(*mnist, ctx);
             if (show_run) draw_run_preview(ctx);
             if (show_demo) draw_demo_questions(mnist->demo);
-            if (!overview && recent_.empty()) draw_no_projects(ctx);
+            if (!overview && projects_.rows().empty()) draw_no_projects(ctx);
             else draw_recent(ctx, overview);
         }
         ImGui::EndChild();
@@ -1519,11 +1532,11 @@ void LandingScreen::draw_recent(const Context& ctx, bool overview) {
     // The rows' text keeps the heading's left edge and the buttons' right edge.
     const float text_x0 = heading_at.x;
     const float text_x1 = heading_at.x + ImGui::GetContentRegionAvail().x;
-    const std::string all = std::to_string(recent_.size());
+    const std::string all = std::to_string(projects_.rows().size());
     const std::string count = split_filter_terms(editor_.text()).empty()
-                                  ? (recent_.size() == 1 ? std::string("1 project") : all + " projects")
-                                  : std::to_string(recent_shown_.size()) + " of " + all +
-                                        (recent_.size() == 1 ? " project" : " projects");
+                                  ? (projects_.rows().size() == 1 ? std::string("1 project") : all + " projects")
+                                  : std::to_string(projects_.shown().size()) + " of " + all +
+                                        (projects_.rows().size() == 1 ? " project" : " projects");
     const char* open_refusal = ctx.open_project_folder ? nullptr : "projects are not available in this build";
     const char* attach_refusal = ctx.sessions && ctx.attach ? nullptr : "live sessions are not available in this build";
     if (overview) {
@@ -1542,9 +1555,9 @@ void LandingScreen::draw_recent(const Context& ctx, bool overview) {
             ImGui::EndDisabled();
             sternbild::item_help(disabled_reason ? nullptr : shortcut, disabled_reason);
         };
-        action("New Project", recent_.empty() ? "empty:new-project" : "button:new-project",
+        action("New Project", projects_.rows().empty() ? "empty:new-project" : "button:new-project",
                [&] { new_project_open_ = true; }, nullptr, nullptr, true);
-        action("Open Project", recent_.empty() ? "empty:open-project" : "button:open-project",
+        action("Open Project", projects_.rows().empty() ? "empty:open-project" : "button:open-project",
                [&] { open_dialog_ = true; }, kOpenProjectKey, open_refusal);
         action("Attach Session", "button:attach-session", [&] { navigation_.request_sessions(); },
                kAttachSessionKey, attach_refusal);
@@ -1568,10 +1581,10 @@ void LandingScreen::draw_recent(const Context& ctx, bool overview) {
         heading_done(heading_at);
     }
 
-    if (recent_shown_.empty()) {
-        const std::string message = recent_.empty() ? "No recent projects." : "No projects match \"" + editor_.text() + "\".";
+    if (projects_.shown().empty()) {
+        const std::string message = projects_.rows().empty() ? "No recent projects." : "No projects match \"" + editor_.text() + "\".";
         cell_wrapped(message.c_str(), ui, font_size::ui, col::secondary);
-        if (recent_.empty()) remember_item("empty:sentence");
+        if (projects_.rows().empty()) remember_item("empty:sentence");
         return;
     }
     // A row: the name line and the path line with a space-s1 gap, and space-s2
@@ -1595,16 +1608,16 @@ void LandingScreen::draw_recent(const Context& ctx, bool overview) {
     }
     if (open) {
         ImDrawList* dl = ImGui::GetWindowDrawList();
-        for (const size_t i : recent_shown_) {
-            const RecentRow& row = recent_[i];
-            const bool selected = row.path == selected_project_;
+        for (const size_t i : projects_.shown()) {
+            const LandingRecentModel::Row& row = projects_.rows()[i];
+            const bool selected = row.path == projects_.selected();
             ImGui::PushID(row.path.c_str());
             ImGui::PushStyleColor(ImGuiCol_Header, col::selection_surface);
             ImGui::PushStyleColor(ImGuiCol_HeaderHovered, selected ? col::selection_surface : col::plate_hover);
             ImGui::PushStyleColor(ImGuiCol_HeaderActive, selected ? col::selection_surface : col::plate_hover);
             if (caliper_ui::pressed("recent:" + row.name,
                     ImGui::Selectable("##recent", selected, ImGuiSelectableFlags_AllowDoubleClick, ImVec2(0.0f, row_h))))
-                selected_project_ = row.path;
+                projects_.select(row.path);
             ImGui::PopStyleColor(3);
             const bool double_clicked = ImGui::IsItemHovered() && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left);
             remember_item("recent:" + row.name);
@@ -1616,25 +1629,25 @@ void LandingScreen::draw_recent(const Context& ctx, bool overview) {
             const bool menu_open = ImGui::BeginPopupContextItem("##recent_menu");
             ImGui::PopStyleVar();
             if (menu_open) {
-                selected_project_ = row.path;
+                projects_.select(row.path);
                 const bool can_open = row.exists && ctx.open_project_folder;
                 if (caliper_ui::ControlPress::item("menu:open", "Open",
                         [&](auto id) { return ImGui::MenuItem(id, nullptr, false, can_open); }, can_open))
-                    open_project(row);
+                    projects_.open(row);
                 remember_item("menu:open");
                 if (ctx.show_in_finder) {
                     if (caliper_ui::ControlPress::item("menu:show-in-finder", "Show in Finder",
-                            [&](auto id) { return ImGui::MenuItem(id, nullptr, false, row.exists); }, row.exists)) pending_show_in_finder_ = row.path;
+                            [&](auto id) { return ImGui::MenuItem(id, nullptr, false, row.exists); }, row.exists)) projects_.request_reveal(row.path);
                     remember_item("menu:show-in-finder");
                 }
                 ImGui::Separator();
                 if (caliper_ui::ControlPress::item("menu:remove-recent", "Remove from Recent Projects",
-                        [&](auto id) { return ImGui::MenuItem(id); })) pending_remove_recent_ = row.path;
+                        [&](auto id) { return ImGui::MenuItem(id); })) projects_.request_remove(row.path);
                 remember_item("menu:remove-recent");
                 sternbild::menu_end();
                 ImGui::EndPopup();
             }
-            if (double_clicked) open_project(row);
+            if (double_clicked) projects_.open(row);
             if (selected && navigation_.scroll_requested()) ImGui::SetScrollHereY(0.5f);
             // The selected row's bar, as the other lists draw it.
             if (selected) dl->AddRectFilled(ImVec2(std::floor(mn.x), std::floor(mn.y)), ImVec2(std::floor(mn.x) + 2.0f, std::floor(mx.y)),
@@ -1660,7 +1673,7 @@ void LandingScreen::draw_recent(const Context& ctx, bool overview) {
             ImGui::RenderTextEllipsis(dl, ImVec2(x, ny), ImVec2(x + w, ny + name_h), x + w, row.name.c_str(), nullptr, nullptr);
             ImGui::PopStyleColor();
             ImGui::PopFont();
-            const std::string shown = tilde(row.path);
+            const std::string shown = LandingRecentModel::display_path(row.path);
             ImGui::PushFont(ui, font_size::ui_small);
             ImGui::PushStyleColor(ImGuiCol_Text, col::secondary);
             const float py = std::floor(ny + name_h + tokens::space::s1);
@@ -2550,7 +2563,7 @@ void LandingScreen::take_folder_answer() {
     folder_answer_.reset();
     chosen_folder_.clear();
     if (folder.empty()) return;   // Cancel
-    if (what == FolderFor::open_project) pending_open_project_ = caliper_host::project_folder(folder);
+    if (what == FolderFor::open_project) projects_.request_open(caliper_host::project_folder(folder));
     else new_location_ = folder;
 }
 
@@ -2613,7 +2626,7 @@ void LandingScreen::draw_folder_dialog(FolderFor what) {
     folder_for_ = FolderFor::none;
     chosen_folder_.clear();
     if (chosen.empty()) return;
-    if (what == FolderFor::open_project) pending_open_project_ = caliper_host::project_folder(chosen);
+    if (what == FolderFor::open_project) projects_.request_open(caliper_host::project_folder(chosen));
     else new_location_ = chosen;
 }
 

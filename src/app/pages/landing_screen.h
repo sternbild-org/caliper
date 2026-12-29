@@ -64,6 +64,52 @@ struct BlueprintInstrumentFacts {
     std::string error;
 };
 
+// The frame thread owns the project rows, selection and deferred requests.
+class LandingRecentModel {
+public:
+    // A recent project as Projects lists it this frame.
+    struct Row {
+        std::string path;
+        std::string name;     // the folder name
+        std::string parent;   // the parent folder, the home folder written "~"
+        bool exists = true;
+        bool open = false;
+    };
+
+    const std::vector<Row>& rows() const { return recent_; }
+    const std::vector<size_t>& shown() const { return recent_shown_; }
+    const std::string& text() const { return recent_text_; }
+    const std::string& selected() const { return selected_project_; }
+    void select(const std::string& path) { selected_project_ = path; }
+    void select_when_visible(const std::string& path) { pending_project_select_ = path; }
+    void invalidate() { recent_revision_ = ~uint64_t(0); }
+
+    static std::string display_path(const std::string& path);
+    void rebuild(const std::vector<caliper_host::RecentProject>* recent, uint64_t revision,
+                 const std::string& open_project, const std::string& command);
+    void keep_selection(const std::string& open_project);
+    void open(const Row& row);
+    void request_open(const std::string& folder) { pending_open_project_ = folder; }
+    void request_remove(const std::string& path) { pending_remove_recent_ = path; }
+    void request_reveal(const std::string& path) { pending_show_in_finder_ = path; }
+    std::string take_open();
+    std::string take_remove();
+    std::string take_reveal();
+
+private:
+    std::string selected_project_;   // folder of the selected recent project
+    std::string pending_project_select_;   // select_project(): applied once the row is listed
+    std::string open_project_;       // open project of the last frame
+    std::vector<Row> recent_;  // the recent projects, with existence and openness
+    std::vector<size_t> recent_shown_;   // of which those the command line matches
+    std::string recent_text_;        // recent_rows()
+    uint64_t recent_revision_ = ~uint64_t(0);   // revision at the last rebuild
+    std::string recent_open_for_;    // project at the last check of open flags
+    std::string pending_open_project_;     // a folder to open as the workspace after the frame
+    std::string pending_remove_recent_;    // a folder to take off the recent list after the frame
+    std::string pending_show_in_finder_;   // a folder to show in Finder after the frame
+};
+
 class LandingScreen {
 public:
     using Section = LandingNavigation::Section;
@@ -248,17 +294,17 @@ public:
         navigation_.request_scroll();
     }
     // The selected recent project's folder, or "".
-    const std::string& selected_project() const { return selected_project_; }
+    const std::string& selected_project() const { return projects_.selected(); }
     // Shows Projects with that recent project selected, from the next frame
     // on (the launch's newest project whose folder is gone).
     void select_project(const std::string& folder) {
         navigation_.show(Section::projects);
-        pending_project_select_ = folder;
+        projects_.select_when_visible(folder);
         navigation_.request_scroll();
     }
     // The recent projects the last frame listed, as "name" or "name:STATUS"
     // (OPEN, NOT FOUND) joined by commas (the driver's `landing recent` step).
-    const std::string& recent_rows() const { return recent_text_; }
+    const std::string& recent_rows() const { return projects_.text(); }
     // The built-in demos Demos listed in the last frame, by demo id.
     const std::vector<std::string>& demo_rows() const { return demo_row_ids_; }
     std::string row_status_text(const std::string& id) const {
@@ -281,14 +327,6 @@ public:
     const std::string& inspector_requires_text() const { return observations_.inspector_text(); }
 
 private:
-    // A recent project as Projects lists it this frame.
-    struct RecentRow {
-        std::string path;
-        std::string name;     // the folder name
-        std::string parent;   // the parent folder, the home folder written "~"
-        bool exists = true;
-        bool open = false;
-    };
     // What the folder dialog answers.
     enum class FolderFor { none, open_project, location };
 
@@ -333,22 +371,18 @@ private:
     // Filters the loader by the command text and sorts by the table's sort spec.
     void rebuild_rows(const Context& ctx);
     void rebuild_demo_rows(const Context& ctx);
-    void rebuild_recent(const Context& ctx);
     void keep_selections(const Context& ctx);
     const DemoEntry* find_selected_demo(const Context& ctx) const;
     void step_list(int step);
     void activate(const Context& ctx);
     void activate_demo(const DemoEntry& entry, const Context& ctx);
-    void open_project(const RecentRow& row);
     std::string dialog_start() const;
 
     LandingNavigation navigation_;
+    LandingRecentModel projects_;
     int sel_instrument_ = -1;        // loader index of the selected instrument (Instruments)
     int pending_select_ = -2;        // select(): resolved on the next draw; -2 for none
     std::string selected_demo_;      // built-in demo id of the selected demo row
-    std::string selected_project_;   // folder of the selected recent project
-    std::string pending_project_select_;   // select_project(): applied once the row is listed
-    std::string open_project_;       // Context::open_project of the last frame
     std::function<void()> agent_settings_;   // Context::agent_settings, for the command bar
     bool has_live_ = false;          // Context::live was set this frame ...
     LiveSession live_;               // ... and is this, for the command bar
@@ -360,11 +394,6 @@ private:
     std::vector<int> instrument_rows_;  // of which the installed instruments, in Instruments
     std::vector<size_t> demo_rows_;  // visible indices into Context::demos, filtered
     std::vector<std::string> demo_row_ids_;  // visible built-in demo ids, in order
-    std::vector<RecentRow> recent_;  // the recent projects, with existence and openness
-    std::vector<size_t> recent_shown_;   // of which those the command line matches
-    std::string recent_text_;        // recent_rows()
-    uint64_t recent_revision_ = ~uint64_t(0);   // Context::recent_revision when recent_ was built
-    std::string recent_open_for_;    // Context::open_project when recent_'s open flags were set
     int project_instruments_ = 0;    // the open project's own instruments, which Instruments leaves out
     int sort_column_ = 3;            // Instruments sort column (TAG) ...
     bool sort_descending_ = false;   // ... and direction, from the table spec
@@ -373,9 +402,6 @@ private:
     std::string pending_demo_update_;
     std::string pending_demo_launch_;      // ready built-in demo id to launch after frame
     std::string pending_install_feature_;  // missing Python feature id to install after frame
-    std::string pending_open_project_;     // a folder to open as the workspace after the frame
-    std::string pending_remove_recent_;    // a folder to take off the recent list after the frame
-    std::string pending_show_in_finder_;   // a folder to show in Finder after the frame
     LandingObservations observations_;
     // Sessions: the selection is the session token, so a relist keeps it.
     std::string session_selected_;
