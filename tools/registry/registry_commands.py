@@ -46,10 +46,12 @@ CALLERS = ("viewer", "session")
 TEXT_KEYS = ("job_summary_prefix", "job_by_step_summary_suffix", "approval_brief_suffix",
              "approval_summary_prefix")
 
+DRAFT = "https://json-schema.org/draft/2020-12/schema"
+ANNOTATIONS = ("description", "title", "default")
 # The command layer refuses each other keyword (src/core/commands/schema.h).
 SCHEMA_KEYWORDS = frozenset({
     "type", "properties", "required", "additionalProperties", "oneOf", "anyOf", "items", "minItems", "maxItems", "enum",
-    "minimum", "maximum", "minLength", "maxLength", "pattern", "description", "title", "default",
+    "minimum", "maximum", "minLength", "maxLength", "pattern", *ANNOTATIONS,
 })
 # A command, a refusal code or a probe in a text, such as layout.locked.
 DOTTED_WORD = re.compile(r"[a-z][a-z0-9_]*\.[a-z][a-z0-9_]*")
@@ -141,11 +143,11 @@ def attach(root: pathlib.Path, data: dict[str, Any]) -> dict[str, Any]:
     return out
 
 
-def _parse_json(text: Any, where: str) -> Any:
+def _parse_json(text: Any, data: dict[str, Any], where: str) -> Any:
     if not isinstance(text, str):
         _fail(where, "must be JSON text in a string")
     try:
-        return json.loads(text)
+        return json.loads(_references(text, data, where))
     except json.JSONDecodeError as exc:
         _fail(where, f"is not valid JSON ({exc.msg} at line {exc.lineno}, column {exc.colno})")
     return None
@@ -176,8 +178,8 @@ def _references(text: str, data: dict[str, Any], where: str) -> str:
     return REFERENCE_RE.sub(value, text)
 
 
-def _derived_fragments(data: dict[str, Any]) -> dict[str, Any]:
-    """The fragments that come from a list of names: the probes and the event kinds.
+def _derived_definitions(data: dict[str, Any]) -> dict[str, Any]:
+    """The definitions that come from a list of names: the probes and the event kinds.
 
     A filter can name every registered kind, because a reader must be able to
     request any kind.
@@ -208,7 +210,7 @@ def patch_of(schema: dict[str, Any]) -> dict[str, Any]:
         # A field without a type already accepts the null that removes it.
         if "type" not in prop and "anyOf" not in prop:
             return prop
-        notes = {key: prop.pop(key) for key in ("description", "title", "default") if key in prop}
+        notes = {key: prop.pop(key) for key in ANNOTATIONS if key in prop}
         choices = [patch_of(form) if "properties" in form else form
                    for form in prop.get("anyOf", [prop])]
         if not any(form.get("type") == "null" for form in choices):
@@ -224,56 +226,56 @@ def patch_of(schema: dict[str, Any]) -> dict[str, Any]:
     return out
 
 
-def expand(node: Any, fragments: dict[str, Any], where: str, depth: int = 0) -> Any:
-    """Put each fragment in the place of its `$use` or `$patch` reference.
-
-    The other keys of the referring object are laid over the fragment.
-    """
-    if depth > 32:  # CommandSchemaLimits::max_schema_depth: the command layer refuses a deeper schema.
-        _fail(where, "a fragment nests too deeply")
-    if isinstance(node, dict):
-        for key in ("$use", "$patch"):
-            if key not in node:
-                continue
-            name = node[key]
-            if not isinstance(name, str) or name not in fragments:
-                _fail(where, f"no fragment is named {name!r}")
-            out = expand(fragments[name], fragments, where, depth + 1)
-            if key == "$patch":
-                out = patch_of(out)
-            for other, value in node.items():
-                if other != key:
-                    out[other] = expand(value, fragments, where, depth + 1)
-            return out
-        return {key: expand(value, fragments, where, depth + 1) for key, value in node.items()}
-    if isinstance(node, list):
-        return [expand(item, fragments, where, depth + 1) for item in node]
-    return node
+def _narrows(key: str, bound: Any, original: Any) -> bool:
+    # A sibling of $ref must also satisfy the original constraint. Only replace
+    # bounds that we can compare directly. In particular, patterns have no such order.
+    if type(bound) not in (int, float) or type(original) not in (int, float):
+        return False
+    if key in ("maxLength", "maxItems", "maximum"):
+        return bound < original
+    return key in ("minLength", "minItems", "minimum") and bound > original
 
 
-def check_schema(node: Any, where: str) -> None:
-    """Refuse a schema outside the type model of the table.
-
-    Each node has one of these forms: a value of any type (no `type`), a
-    choice (`oneOf` or `anyOf`), or a single JSON type. A keyword must
-    constrain one of the types that the node admits, because a keyword for
-    another type has no effect and hides a fault of the author.
-    """
+def _expand(node: Any, where: str, definitions: dict[str, Any], used: dict[str, Any],
+            depth: int = 0) -> dict[str, Any]:
+    """Check the command subset and expand references only at schema positions."""
+    if depth > 32:  # CommandSchemaLimits::max_schema_depth in the command layer.
+        _fail(where, "a schema nests too deeply")
     if not isinstance(node, dict):
         _fail(where, "a schema is an object")
-    unknown = sorted(set(node) - SCHEMA_KEYWORDS)
+    unknown = sorted(set(node) - SCHEMA_KEYWORDS - {"$ref"})
     if unknown:
         _fail(where, f"uses {', '.join(unknown)}, which the command layer does not read")
+
+    def child(schema: Any, path: str) -> dict[str, Any]:
+        return _expand(schema, path, definitions, used, depth + 1)
+
+    if "$ref" in node:
+        ref = node["$ref"]
+        match = re.fullmatch(r"#/\$defs/([\w.-]+)", ref) if isinstance(ref, str) else None
+        if not match or match[1] not in definitions:
+            _fail(where, f"{ref!r} must refer to a local definition in #/$defs/")
+        name = match[1]
+        used[name] = definitions[name]
+        out = child(used[name], f"{where} -> {name}")
+        for key, value in node.items():
+            if key == "$ref":
+                continue
+            if key not in ANNOTATIONS and not _narrows(key, value, out.get(key)):
+                _fail(where, f"{key} must narrow the bound in {ref}")
+            out[key] = value
+        return out
+
+    out = dict(node)
     if "type" in node and not isinstance(node["type"], str):
         _fail(where, "use anyOf with one type per branch")
     for key in ("oneOf", "anyOf"):
         if key not in node:
             continue
-        if set(node) - {key, "description", "title", "default"} or not isinstance(node[key], list) or len(node[key]) < 2:
+        if set(node) - {key, *ANNOTATIONS} or not isinstance(node[key], list) or len(node[key]) < 2:
             _fail(where, "a choice has two or more alternatives and no constraints of its own")
-        for index, alternative in enumerate(node[key]):
-            check_schema(alternative, f"{where}.{key}[{index}]")
-        return
+        out[key] = [child(form, f"{where}.{key}[{index}]") for index, form in enumerate(node[key])]
+        return out
     types = node_types(node)
     for name in types:
         if name not in JSON_TYPES:
@@ -281,18 +283,31 @@ def check_schema(node: Any, where: str) -> None:
     for keyword, owners in KEYWORD_TYPES.items():
         if keyword in node and types and not set(owners) & set(types):
             _fail(where, f"{keyword} applies to {' or '.join(owners)}, and the node admits {' or '.join(types)}")
-    if not types and set(node) - {"description", "title", "default"}:
+    if not types and set(node) - set(ANNOTATIONS):
         _fail(where, "a value of any type takes no constraint")
-    for key, value in node.get("properties", {}).items():
-        check_schema(value, f"{where}.{key}")
+    if "properties" in node:
+        out["properties"] = {key: child(value, f"{where}.{key}") for key, value in node["properties"].items()}
     if isinstance(node.get("additionalProperties"), dict):
-        check_schema(node["additionalProperties"], f"{where}.*")
+        out["additionalProperties"] = child(node["additionalProperties"], f"{where}.*")
     if "items" in node:
-        check_schema(node["items"], f"{where}[]")
+        out["items"] = child(node["items"], f"{where}[]")
     missing = sorted(set(node.get("required", [])) - set(node.get("properties", {})))
     # An open object can require a key that it leaves without a schema.
     if missing and node.get("additionalProperties") is not True:
         _fail(where, f"requires {', '.join(missing)}, which it does not describe")
+    return out
+
+
+def check_schema(node: Any, where: str, definitions: dict[str, Any] | None = None, *,
+                 document: bool = False, arguments: bool = False) -> dict[str, Any]:
+    """Return a checked schema for the command layer or a self-contained JSON Schema document."""
+    used: dict[str, Any] = {}
+    expanded = _expand(node, where, definitions or {}, used)
+    if arguments and node_types(expanded) != ["object"]:
+        _fail(where, "the arguments are one object")
+    if document:
+        return {"$schema": DRAFT, **node, "$defs": used}
+    return expanded
 
 
 def node_types(node: dict[str, Any]) -> list[str]:
@@ -306,8 +321,10 @@ def _release(version: str) -> tuple[int, ...]:
 
 def validate(data: dict[str, Any]) -> None:
     """Check the form of the table. `build` checks the schemas."""
-    if not isinstance(data.get("fragments"), dict):
-        _fail("fragments", "must be a table of JSON texts")
+    if not isinstance(data.get("defs"), dict):
+        _fail("defs", "must be a table of JSON texts")
+    if not isinstance(data.get("patches"), dict):
+        _fail("patches", "must map each patch name to its source definition")
     probes = data.get("probes")
     if not isinstance(probes, dict) or not probes or any(
         not PROBE_RE.match(name) or not isinstance(text, str) or not text.strip() for name, text in probes.items()
@@ -366,27 +383,38 @@ def validate(data: dict[str, Any]) -> None:
                 _fail(where, f"a claim names one of {', '.join(RESOURCES)} as shared or exclusive")
 
 
-def _fragments(data: dict[str, Any]) -> dict[str, Any]:
-    fragments = {name: _parse_json(_references(text, data, f"fragment {name}"), f"fragment {name}")
-                 for name, text in data["fragments"].items()}
-    derived = _derived_fragments(data)
-    clash = sorted(set(fragments) & set(derived))
-    if clash:
-        _fail("fragments", f"the generator makes {', '.join(clash)} from a list of names")
-    return fragments | derived
+def _definitions(data: dict[str, Any]) -> dict[str, Any]:
+    definitions = _derived_definitions(data)
+    for name, text in data["defs"].items():
+        where = f"definition {name}"
+        if name in definitions:
+            _fail(where, "the generator supplies this definition")
+        definitions[name] = _parse_json(text, data, where)
+    for name, source in data["patches"].items():
+        where = f"patch {name}"
+        if name in definitions:
+            _fail(where, "the name is already in use")
+        if not isinstance(source, str) or source not in definitions:
+            _fail(where, f"unknown source definition {source!r}")
+        schema = check_schema(definitions[source], where, definitions)
+        if schema.get("type") != "object":
+            _fail(where, "a merge patch needs an object definition")
+        definitions[name] = patch_of(schema)
+    return definitions
 
 
-def fragment_schemas(data: dict[str, Any]) -> dict[str, Any]:
-    """Each fragment as a complete schema, by its name."""
-    fragments = _fragments(data)
-    return {name: expand(schema, fragments, f"fragment {name}") for name, schema in fragments.items()}
+def fragment_schemas(data: dict[str, Any], *, documents: bool = False) -> dict[str, Any]:
+    """Check every definition, including those that no command uses."""
+    definitions = _definitions(data)
+    return {name: check_schema(node, f"definition {name}", definitions, document=documents)
+            for name, node in definitions.items()}
 
 
 def render_piece_lists(data: dict[str, Any]) -> str:
-    """Use the command fragments for the three pass lists in the blueprint schema."""
-    fragments = fragment_schemas(data)
-    derive = fragments["piece_derive"]["properties"]["passes"]["items"]["properties"]
-    draw = fragments["piece_draw_pass"]["properties"]
+    """Use the command definitions for the three pass lists in the blueprint schema."""
+    definitions = fragment_schemas(data)
+    derive = definitions["piece_derive"]["properties"]["passes"]["items"]["properties"]
+    draw = definitions["piece_draw_pass"]["properties"]
     lists = {"piece_derive_writes": derive["writes"], "piece_draw_writes": draw["writes"],
              "piece_draw_reads": draw["reads"]}
     lines = []
@@ -396,13 +424,13 @@ def render_piece_lists(data: dict[str, Any]) -> str:
     return "\n".join(lines) + "\n"
 
 
-def build(data: dict[str, Any]) -> list[Command]:
-    """The complete commands in table order.
+def build(data: dict[str, Any], *, documents: bool = False) -> list[Command]:
+    """The complete commands in table order, with expanded schemas or draft 2020-12 documents.
 
     Agents get their strict tools by table order (docs/development/command-addition.md).
     Thus the order of the rows is a fact of the table.
     """
-    fragments = _fragments(data)
+    definitions = _definitions(data)
     texts = data["texts"]
     product = data["_versions"]["entries"]["product"]["value"]
     codes = set(data["_codes"]["entries"])
@@ -410,20 +438,13 @@ def build(data: dict[str, Any]) -> list[Command]:
     for row in data["commands"]:
         name = row["name"]
 
-        def schema(key: str, default: Any = None) -> Any:
-            if key not in row:
-                return json.loads(json.dumps(default))
-            where = f"{name} {key}"
-            value = expand(_parse_json(_references(row[key], data, where), where), fragments, where)
-            check_schema(value, where)
-            return value
+        def schema(key: str, node: Any) -> dict[str, Any]:
+            return check_schema(node, f"{name} {key}", definitions, document=documents, arguments=key == "args")
 
-        args = schema("args", NO_ARGS)  # A command without parameters takes the closed empty object.
-        if node_types(args) != ["object"] or "oneOf" in args:
-            _fail(f"{name} args", "the arguments are one object")
-        result = schema("result")
-        examples = [_parse_json(_references(text, data, f"{name} example"), f"{name} example")
-                    for text in row["examples"]]
+        # A command without parameters takes the closed empty object.
+        args = schema("args", _parse_json(row["args"], data, f"{name} args") if "args" in row else NO_ARGS)
+        result = _parse_json(row["result"], data, f"{name} result")
+        examples = [_parse_json(text, data, f"{name} example") for text in row["examples"]]
         effect = row["effect"]
         destructive = row["destructive"]
         agents = row.get("agents", True)
@@ -436,16 +457,18 @@ def build(data: dict[str, Any]) -> list[Command]:
         # effect. A row states `review` only when its rule differs.
         needs_approval = row.get("review", destructive or effect in ("run", "edit"))
         job_result = None
+        receipt = {"$ref": "#/$defs/job_receipt"}
         if job == "always":
             # A job returns its ID before the worker has a value. The end
             # event of the job carries the value in the original schema.
-            job_result, result = result, fragments["job_receipt"]
+            job_result, result = schema("job_result", result), receipt
             summary = texts["job_summary_prefix"] + summary
         elif job == "by_step":
             # The result has one of two forms: the complete value, or the
             # receipt of the job whose end event carries that value.
-            job_result, result = result, {"oneOf": [result, fragments["job_receipt"]]}
+            job_result, result = schema("job_result", result), {"oneOf": [result, receipt]}
             summary = summary + texts["job_by_step_summary_suffix"]
+        result = schema("result", result)
         if agents and needs_approval:
             if not brief.endswith("."):
                 _fail(f"{name} brief", "is one sentence with a period")

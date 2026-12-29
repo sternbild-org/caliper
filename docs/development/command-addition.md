@@ -4,16 +4,21 @@ Caliper routes all UI actions, Caliper MCP tools, Caliper API calls, and agent e
 
 ## Minimal Command Workflow
 
-The command table in `registry/commands.toml` has one `[[commands]]` row per registered command. The table stores shared schema fragments in `[fragments]`. The comment at the top of the file explains each key of a row.
+The command table in `registry/commands.toml` has one `[[commands]]` row per registered command. The comment at the top of the file explains each key of a row.
+
+The argument and result schemas use JSON Schema draft 2020-12. Put shared definitions in `[defs]`. For example, `{"$ref": "#/$defs/id"}` selects the `id` definition. A reference and the keywords beside it apply together. You can add `description`, `title` or `default`, or tighten a numeric bound in the definition.
+
+In `[patches]`, give each merge patch a name and the name of its source object. For example, `panel_bind_patch = "bind"` supplies the definition at `#/$defs/panel_bind_patch`. The generator substitutes values from versions, defaults and limits before it reads JSON. Each document includes the definitions it needs in `$defs`. The command layer receives the expanded schemas.
 
 Follow these steps to add a minimal read or session command:
 
-1. Append the row at the end of `registry/commands.toml`, and add its shared schema pieces to `[fragments]`.
+1. Append the row at the end of `registry/commands.toml`.
 2. Run `python3 tools/registry/registry.py --write` to update the outputs in [Generated Files and Manual Mirrors](code-conventions.md#generated-files-and-manual-mirrors). This step needs no build.
 3. Implement the handler in a domain file under `src/core/session/` such as `session_catalog.cpp` or `session_blueprint.cpp`.
 4. Bind the command inside `Session::Impl::bind_all()` in `src/core/session/session.cpp`.
 5. Update any affected flag checks in `src/core/commands/tests/test_command_table.cpp` and permission checks in `src/core/commands/tests/test_permissions.cpp`.
 6. Run `python3 tools/registry/registry.py --check` to verify the generated outputs.
+7. With the documentation dependencies, run `python3 -m unittest tests.commands.tools.test_registry_command_schemas` to check the documents and examples.
 
 ## Transport and Agent Exposure
 

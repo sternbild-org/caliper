@@ -4,7 +4,7 @@ schema_version = 1
 [envelope]
 seq = { type = "integer", minimum = 1, description = "Event number. Zero marks the cursor before the first event." }
 time = { type = "string", description = "UTC time in ISO 8601 format with milliseconds." }
-kind = { "$use" = "event_kind", description = "What happened." }
+kind = { "$ref" = "#/$defs/event_kind", description = "What happened." }
 panel = { anyOf = [{ type = "string" }, { type = "null" }], description = "Panel or control ID, or null outside a panel." }
 view = { anyOf = [{ type = "string" }, { type = "null" }], description = "Stream name for a pick or selection, or null." }
 origin = { type = "string", enum = ["ui", "builder", "agent", "mcp", "api", "viewer", "script"], description = "Source of the event. The app reports host state as ui." }

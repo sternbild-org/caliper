@@ -4,12 +4,11 @@
 # (src/core/commands/command_table.json) and the rows that the C++ command
 # layer compiles (src/core/commands/command_rows.gen.h), and it checks them.
 #
-# A schema is JSON text in the JSON Schema subset that the command layer reads
-# (src/core/commands/schema.h). {"$use": "<name>"} puts a fragment in that
-# place, and {"$patch": "<name>"} puts its merge patch there. The other keys
-# of that object are laid over the fragment. ${versions.<entry>} takes the
-# value of an entry of registry/versions.toml. ${limits.<entry>} takes the
-# value of an active fixed limit from registry/limits.toml.
+# Each schema uses JSON Schema draft 2020-12. A reference such as
+# {"$ref": "#/$defs/id"} selects a shared definition. An annotation or a
+# tighter bound can accompany the reference. The generator substitutes
+# ${versions.<entry>}, ${defaults.<entry>} and ${limits.<entry>} before it
+# reads JSON. It expands the definitions for the command layer (src/core/commands/schema.h).
 #
 # Keys of a row:
 #   name, brief, summary, result, examples   Each row states them.
@@ -93,7 +92,7 @@ page = { title = "Page Snapshot Commands", summary = "Page commands read the sna
 session = { title = "Session Commands", summary = "The session command closes the session of the open workspace." }
 
 # The semantic probes of a decoder layer, in the order in which a model lists them. The names make
-# the fragment probe of the schemas and the constants of Caliper Py. The producer in Caliper Py
+# the probe definition of the schemas and the constants of Caliper Py. The producer in Caliper Py
 # (sdk/python/caliper/_ablate.py) gives each probe the hook of the model that it reads.
 [probes]
 resid_pre = "The residual stream before the layer."
@@ -102,9 +101,17 @@ attn_pattern = "The attention pattern after the softmax. No intervention can cha
 mlp_in = "The input of the MLP."
 mlp_out = "The output of the MLP."
 
-# Shared pieces of the schemas. The generator adds the fragment probe from [probes], and
+# Each merge patch takes its fields from the named object.
+[patches]
+source_patch = "source"
+panel_bind_patch = "bind"
+panel_options_patch = "options"
+control_options_patch = "control_options"
+program_patch = "program"
+
+# The generator adds probe from [probes], and
 # event, event_kind and event_filter from registry/events.toml.
-[fragments]
+[defs]
 id = '''{"type": "string", "pattern": "^[a-z][a-z0-9_-]{0,63}$", "minLength": 1, "maxLength": 64}'''
 catalog_id = '''
 {"type": "string", "pattern": "^(table|tensor|live|feed|metric|run):.+$", "minLength": 3,
@@ -161,8 +168,8 @@ catalog_entry = '''
              "description": "table: a DuckDB table or view, such as a loader made; tensor: a tensor read from a file, an image or an audio clip; live: a live view of the attached live session; feed: a channel of live telemetry; metric: a run and tag of logged metrics; run: a series of a managed run of the model runner, run:<run id>/<view>."},
     "name": {"type": "string", "description": "The name part of the id. For a table it is the table's name in SQL."},
     "title": {"type": "string", "description": "A name for a person."},
-    "origin": {"$use": "origin", "description": "Where the source comes from: a loader and its file, a database table, a live view, a feed channel, or a metrics run and tag."},
-    "columns": {"anyOf": [{"type": "array", "items": {"$use": "column"}}, {"type": "null"}], "description": "For a table, feed or metric, its columns with their DuckDB types; null for a tensor or live view."},
+    "origin": {"$ref": "#/$defs/origin", "description": "Where the source comes from: a loader and its file, a database table, a live view, a feed channel, or a metrics run and tag."},
+    "columns": {"anyOf": [{"type": "array", "items": {"$ref": "#/$defs/column"}}, {"type": "null"}], "description": "For a table, feed or metric, its columns with their DuckDB types; null for a tensor or live view."},
     "rows": {"anyOf": [{"type": "integer"}, {"type": "null"}], "description": "For a table, feed or metric, its number of rows, or null when it is not known; null for a tensor or live view."},
     "dtype": {"anyOf": [{"type": "string", "enum": ["u8", "i8", "u16", "i16", "u32", "i32", "u64", "i64", "f16", "f32", "f64", "bool"]}, {"type": "null"}],
       "description": "For a tensor or live view, its element type; null for a tabular source, and for a live view before its first snapshot."},
@@ -182,8 +189,8 @@ catalog_sample = '''
   "properties": {
     "id": {"type": "string", "description": "The source id."},
     "kind": {"type": "string", "enum": ["table", "tensor", "live", "feed", "metric", "run"], "description": "The source's kind."},
-    "columns": {"anyOf": [{"type": "array", "items": {"$use": "column"}}, {"type": "null"}], "description": "For a tabular source, its columns, in the order of each row's cells; null otherwise."},
-    "rows": {"anyOf": [{"type": "array", "items": {"type": "array", "items": {"$use": "cell"}}}, {"type": "null"}],
+    "columns": {"anyOf": [{"type": "array", "items": {"$ref": "#/$defs/column"}}, {"type": "null"}], "description": "For a tabular source, its columns, in the order of each row's cells; null otherwise."},
+    "rows": {"anyOf": [{"type": "array", "items": {"type": "array", "items": {"$ref": "#/$defs/cell"}}}, {"type": "null"}],
       "description": "For a tabular source, the rows given, each a list of cells in column order: a table's first rows, a feed's newest, a metric's last by step. NaN and infinities are the strings nan, inf and -inf; dates are ISO 8601 strings; nested values are their JSON text. Null otherwise."},
     "total_rows": {"anyOf": [{"type": "integer"}, {"type": "null"}], "description": "The source's row count when it is known, else null."},
     "truncated": {"type": "boolean", "description": "Whether the source has more rows than were given."},
@@ -236,15 +243,15 @@ transform = '''
   "type": "object", "additionalProperties": false, "required": ["op"],
   "properties": {
     "op": {"type": "string", "enum": ["slice", "reduce", "normalise", "window", "surface", "path"], "description": "slice selects along one axis; reduce reduces over axes; normalise rescales values; window keeps a range of the source's recent steps as a new leading axis; surface turns a tensor of rank 2 into a height field of geometry; path turns a tensor of rows into a polyline of geometry."},
-    "axis": {"anyOf": [{"type": "integer", "minimum": -8, "maximum": 7}, {"type": "array", "items": {"$use": "axis"}, "minItems": 1, "maxItems": 8}],
+    "axis": {"anyOf": [{"type": "integer", "minimum": -8, "maximum": 7}, {"type": "array", "items": {"$ref": "#/$defs/axis"}, "minItems": 1, "maxItems": 8}],
       "description": "The axis, from -8 to 7, counting from 0 (negative counts from the end). Required for slice and reduce; reduce also takes a list of 1 to 8 axes. normalise without an axis covers the whole tensor."},
-    "index": {"anyOf": [{"type": "integer", "minimum": -9007199254740991, "maximum": 9007199254740991}, {"type": "object", "$use": "reference"}],
+    "index": {"anyOf": [{"type": "integer", "minimum": -9007199254740991, "maximum": 9007199254740991}, {"$ref": "#/$defs/reference"}],
       "description": "slice: the one index to keep, negative counting from the end; it drops the axis. Not with start, stop or step. A number or a reference."},
-    "start": {"anyOf": [{"type": "integer", "minimum": -9007199254740991, "maximum": 9007199254740991}, {"type": "object", "$use": "reference"}],
+    "start": {"anyOf": [{"type": "integer", "minimum": -9007199254740991, "maximum": 9007199254740991}, {"$ref": "#/$defs/reference"}],
       "description": "slice: the first index, Python style, negative allowed; window: the first step number, included. A number or a reference."},
-    "stop": {"anyOf": [{"type": "integer", "minimum": -9007199254740991, "maximum": 9007199254740991}, {"type": "object", "$use": "reference"}],
+    "stop": {"anyOf": [{"type": "integer", "minimum": -9007199254740991, "maximum": 9007199254740991}, {"$ref": "#/$defs/reference"}],
       "description": "slice: the index to stop before, Python style; window: the last step number, included. A number or a reference."},
-    "steps": {"anyOf": [{"type": "integer", "minimum": 1, "maximum": 65536}, {"type": "object", "$use": "reference"}],
+    "steps": {"anyOf": [{"type": "integer", "minimum": 1, "maximum": 65536}, {"$ref": "#/$defs/reference"}],
       "description": "window: the last N kept steps up to the cursor; not with start or stop. A number or a reference."},
     "step": {"type": "integer", "minimum": 1, "maximum": 9007199254740991, "description": "slice: the step, at least 1."},
     "fn": {"type": "string", "enum": ["mean", "sum", "min", "max", "std", "var", "norm", "argmax", "argmin", "entropy"],
@@ -260,50 +267,50 @@ source = '''
 {
   "type": "object", "additionalProperties": false, "required": ["id"],
   "properties": {
-    "id": {"$use": "id", "description": "The source's id in this blueprint, which panels bind."},
-    "catalog": {"$use": "catalog_id", "maxLength": 256, "description": "A catalog source id, from catalog.list, such as live:attn.weights or table:run42_metrics."},
+    "id": {"$ref": "#/$defs/id", "description": "The source's id in this blueprint, which panels bind."},
+    "catalog": {"$ref": "#/$defs/catalog_id", "maxLength": 256, "description": "A catalog source id, from catalog.list, such as live:attn.weights or table:run42_metrics."},
     "sql": {"type": "string", "minLength": 1, "maxLength": 65536, "description": "One read-only SELECT (DuckDB SQL) over the workspace's tables, named as in data.query."},
-    "from": {"$use": "id", "description": "The id of another source of this blueprint that this one derives from, usually through transforms."},
-    "transform": {"type": "array", "maxItems": 16, "items": {"$use": "transform"}, "description": "Up to 16 tensor transforms applied in order; only for tensor-shaped data."},
+    "from": {"$ref": "#/$defs/id", "description": "The id of another source of this blueprint that this one derives from, usually through transforms."},
+    "transform": {"type": "array", "maxItems": 16, "items": {"$ref": "#/$defs/transform"}, "description": "Up to 16 tensor transforms applied in order; only for tensor-shaped data."},
     "history": {"type": "integer", "minimum": 0, "maximum": 65536, "description": "The steps the app keeps for a source whose root is a live tensor, from 0 to 65536; 64 when absent for such a source without from."}}}'''
 bind = '''
 {
   "type": "object", "required": [],
-  "additionalProperties": {"anyOf": [{"type": "string", "minLength": 1, "maxLength": 320, "pattern": "^[a-z][a-z0-9_-]{0,63}([.].+)?$"}, {"type": "object", "$use": "reference"}],
+  "additionalProperties": {"anyOf": [{"type": "string", "minLength": 1, "maxLength": 320, "pattern": "^[a-z][a-z0-9_-]{0,63}([.].+)?$"}, {"$ref": "#/$defs/reference"}],
     "description": "ui: a named slot binding (up to 16 slots whose names match id) read by ui.luau through sources.series, sources.tensor or sources.table."},
   "properties": {
-    "x": {"anyOf": [{"type": "string", "minLength": 1, "maxLength": 320, "pattern": "^[a-z][a-z0-9_-]{0,63}([.].+)?$"}, {"type": "object", "$use": "reference"}],
+    "x": {"anyOf": [{"type": "string", "minLength": 1, "maxLength": 320, "pattern": "^[a-z][a-z0-9_-]{0,63}([.].+)?$"}, {"$ref": "#/$defs/reference"}],
       "description": "series: the x values, a binding such as loss.step; points: the x coordinates. A reference to a text state whose choices are source ids also works."},
-    "y": {"anyOf": [{"type": "string", "minLength": 1, "maxLength": 320, "pattern": "^[a-z][a-z0-9_-]{0,63}([.].+)?$"}, {"type": "array", "items": {"$use": "binding"}, "minItems": 1, "maxItems": 16}, {"type": "object", "$use": "reference"}],
+    "y": {"anyOf": [{"type": "string", "minLength": 1, "maxLength": 320, "pattern": "^[a-z][a-z0-9_-]{0,63}([.].+)?$"}, {"type": "array", "items": {"$ref": "#/$defs/binding"}, "minItems": 1, "maxItems": 16}, {"$ref": "#/$defs/reference"}],
       "description": "series: one binding or a list of 1 to 16 bindings drawn as lines; points: the y coordinates. A reference to a text state whose choices are source ids also works."},
-    "z": {"anyOf": [{"type": "string", "minLength": 1, "maxLength": 320, "pattern": "^[a-z][a-z0-9_-]{0,63}([.].+)?$"}, {"type": "object", "$use": "reference"}],
+    "z": {"anyOf": [{"type": "string", "minLength": 1, "maxLength": 320, "pattern": "^[a-z][a-z0-9_-]{0,63}([.].+)?$"}, {"$ref": "#/$defs/reference"}],
       "description": "points: the z coordinates, for a 3-D cloud. A reference to a text state whose choices are source ids also works."},
-    "color": {"anyOf": [{"type": "string", "minLength": 1, "maxLength": 320, "pattern": "^[a-z][a-z0-9_-]{0,63}([.].+)?$"}, {"type": "object", "$use": "reference"}],
+    "color": {"anyOf": [{"type": "string", "minLength": 1, "maxLength": 320, "pattern": "^[a-z][a-z0-9_-]{0,63}([.].+)?$"}, {"$ref": "#/$defs/reference"}],
       "description": "points: a value per point that sets its colour through the colormap. A reference to a text state whose choices are source ids also works."},
-    "size": {"anyOf": [{"type": "string", "minLength": 1, "maxLength": 320, "pattern": "^[a-z][a-z0-9_-]{0,63}([.].+)?$"}, {"type": "object", "$use": "reference"}],
+    "size": {"anyOf": [{"type": "string", "minLength": 1, "maxLength": 320, "pattern": "^[a-z][a-z0-9_-]{0,63}([.].+)?$"}, {"$ref": "#/$defs/reference"}],
       "description": "points: a value per point that sets its size. A reference to a text state whose choices are source ids also works."},
-    "positions": {"anyOf": [{"type": "string", "minLength": 1, "maxLength": 320, "pattern": "^[a-z][a-z0-9_-]{0,63}([.].+)?$"}, {"type": "object", "$use": "reference"}],
+    "positions": {"anyOf": [{"type": "string", "minLength": 1, "maxLength": 320, "pattern": "^[a-z][a-z0-9_-]{0,63}([.].+)?$"}, {"$ref": "#/$defs/reference"}],
       "description": "points: a tensor of shape [n, 2] or [n, 3], instead of x, y and z. A reference to a text state whose choices are source ids also works."},
-    "values": {"anyOf": [{"type": "string", "minLength": 1, "maxLength": 320, "pattern": "^[a-z][a-z0-9_-]{0,63}([.].+)?$"}, {"type": "object", "$use": "reference"}],
+    "values": {"anyOf": [{"type": "string", "minLength": 1, "maxLength": 320, "pattern": "^[a-z][a-z0-9_-]{0,63}([.].+)?$"}, {"$ref": "#/$defs/reference"}],
       "description": "heatmap: a rank-2 tensor; histogram: the values to count; image: a tensor [H, W], [H, W, 3] or [H, W, 4]. A reference to a text state whose choices are source ids also works."},
-    "rows": {"anyOf": [{"type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[a-z][a-z0-9_-]{0,63}$"}, {"type": "object", "$use": "reference"}],
+    "rows": {"anyOf": [{"type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[a-z][a-z0-9_-]{0,63}$"}, {"$ref": "#/$defs/reference"}],
       "description": "table: the id of a tabular source whose rows are shown. A reference to a text state whose choices are source ids also works."},
-    "value": {"anyOf": [{"type": "string", "minLength": 1, "maxLength": 320, "pattern": "^[a-z][a-z0-9_-]{0,63}([.].+)?$"}, {"type": "object", "$use": "reference"}],
+    "value": {"anyOf": [{"type": "string", "minLength": 1, "maxLength": 320, "pattern": "^[a-z][a-z0-9_-]{0,63}([.].+)?$"}, {"$ref": "#/$defs/reference"}],
       "description": "text: a column, shown as its last value, or a tensor of one element. A reference to a text state whose choices are source ids also works."},
-    "scene": {"anyOf": [{"type": "string", "minLength": 6, "maxLength": 256, "pattern": "^live:.+$"}, {"type": "object", "$use": "reference"}],
+    "scene": {"anyOf": [{"type": "string", "minLength": 6, "maxLength": 256, "pattern": "^live:.+$"}, {"$ref": "#/$defs/reference"}],
       "description": "scene: the live scene of the attached script, as live:<scene name>, such as live:model; catalog.list names the scenes. A reference to a text state whose choices are source ids also works."}}}'''
 options = '''
 {
   "type": "object", "additionalProperties": false, "required": [],
   "properties": {
-    "x_label": {"$use": "label", "description": "series, heatmap, points and histogram: the label of the x axis."},
-    "y_label": {"$use": "label", "description": "series, heatmap, points and histogram: the label of the y axis."},
-    "z_label": {"$use": "label", "description": "points: the label of the z axis."},
-    "x_range": {"anyOf": [{"type": "array", "items": {"type": "number"}, "minItems": 2, "maxItems": 2}, {"type": "object", "$use": "reference"}],
+    "x_label": {"$ref": "#/$defs/label", "description": "series, heatmap, points and histogram: the label of the x axis."},
+    "y_label": {"$ref": "#/$defs/label", "description": "series, heatmap, points and histogram: the label of the y axis."},
+    "z_label": {"$ref": "#/$defs/label", "description": "points: the label of the z axis."},
+    "x_range": {"anyOf": [{"type": "array", "items": {"type": "number"}, "minItems": 2, "maxItems": 2}, {"$ref": "#/$defs/reference"}],
       "description": "series: a fixed x range, [min, max] with min below max, or a reference to a range."},
-    "y_range": {"anyOf": [{"type": "array", "items": {"type": "number"}, "minItems": 2, "maxItems": 2}, {"type": "object", "$use": "reference"}],
+    "y_range": {"anyOf": [{"type": "array", "items": {"type": "number"}, "minItems": 2, "maxItems": 2}, {"$ref": "#/$defs/reference"}],
       "description": "series: a fixed y range, [min, max] with min below max, or a reference to a range."},
-    "range": {"anyOf": [{"type": "array", "items": {"type": "number"}, "minItems": 2, "maxItems": 2}, {"type": "object", "$use": "reference"}],
+    "range": {"anyOf": [{"type": "array", "items": {"type": "number"}, "minItems": 2, "maxItems": 2}, {"$ref": "#/$defs/reference"}],
       "description": "heatmap and image: the values at the ends of the colormap; histogram: the binned range; [min, max] with min below max, or a reference to a range."},
     "x_log": {"type": "boolean", "description": "series: a log scale on the x axis."},
     "y_log": {"type": "boolean", "description": "series: a log scale on the y axis; histogram: on the counts."},
@@ -345,28 +352,28 @@ panel = '''
 {
   "type": "object", "additionalProperties": false, "required": ["id", "primitive", "title", "bind", "options"],
   "properties": {
-    "id": {"$use": "id", "description": "The panel's id."},
+    "id": {"$ref": "#/$defs/id", "description": "The panel's id."},
     "primitive": {"type": "string", "enum": ["series", "heatmap", "points", "histogram", "table", "image", "text", "scene", "ui"], "description": "What the panel draws."},
     "title": {"anyOf": [{"type": "string"}, {"type": "null"}], "description": "The panel's title, or null when it has none."},
     "closable": {"type": "boolean", "description": "Whether the person or a command can close or remove the panel; true when absent."},
-    "bind": {"$use": "bind", "description": "The panel's bindings, by slot."},
-    "options": {"$use": "options", "description": "The panel's options."}}}'''
+    "bind": {"$ref": "#/$defs/bind", "description": "The panel's bindings, by slot."},
+    "options": {"$ref": "#/$defs/options", "description": "The panel's options."}}}'''
 layout = '''
 {
   "type": "object", "additionalProperties": false, "required": ["root", "nodes"],
   "properties": {
-    "root": {"$use": "id", "description": "The id of the top node, or of the one panel or control when the layout is a single leaf."},
+    "root": {"$ref": "#/$defs/id", "description": "The id of the top node, or of the one panel or control when the layout is a single leaf."},
     "nodes": {"type": "array", "maxItems": 256, "description": "The nodes of the layout, in any order. Each splits its space between its children or shows them as tabs.",
               "items": {"type": "object", "additionalProperties": false, "required": ["id", "split", "children"],
                         "properties": {
-                          "id": {"$use": "id", "description": "The node's id; it must not be a panel's or a control's id."},
+                          "id": {"$ref": "#/$defs/id", "description": "The node's id; it must not be a panel's or a control's id."},
                           "split": {"type": "string", "enum": ["horizontal", "vertical", "tabs"], "description": "horizontal puts the children side by side, vertical one above another, tabs in tabs."},
                           "ratio": {"anyOf": [{"type": "number", "minimum": 0.05, "maximum": 0.95}, {"type": "null"}],
                             "description": "For a split of exactly two children, the share of the first, from 0.05 to 0.95; null for an even split and for tabs."},
                           "shares": {"type": "array", "minItems": 2, "maxItems": 64, "items": {"type": "number", "minimum": 0}, "description": "One positive share for each child of a split, in place of ratio; each child first gets its minimum and the rest goes by the shares."},
                           "mins": {"description": "A JSON object that gives a panel or control child, by its id, its minimum size as [columns, lines] of the text scale, each an integer from 4 to 400."},
                           "title": {"anyOf": [{"type": "string", "minLength": 1, "maxLength": 256}, {"type": "null"}], "description": "The node's tab label when it is a child of tabs, or null."},
-                          "children": {"type": "array", "minItems": 1, "maxItems": 64, "items": {"$use": "id"}, "description": "Panel ids, control ids and node ids, in order: 2 to 64 for a split, 1 to 64 for tabs; each node is used once."}}}}}}'''
+                          "children": {"type": "array", "minItems": 1, "maxItems": 64, "items": {"$ref": "#/$defs/id"}, "description": "Panel ids, control ids and node ids, in order: 2 to 64 for a split, 1 to 64 for tabs; each node is used once."}}}}}}'''
 # Controls (design/instruments.md, Control Table).
 control_bind = '''
 {"type": "string", "minLength": 5, "maxLength": 320, "pattern": "^(param:.{1,63}|action:.{1,63}|run:pause|value|state:[a-z][a-z0-9_-]{0,63}|cursor)$",
@@ -375,9 +382,9 @@ control_options = '''
 {
   "type": "object", "additionalProperties": false, "required": [],
   "properties": {
-    "min": {"anyOf": [{"type": "number"}, {"type": "object", "$use": "reference"}],
+    "min": {"anyOf": [{"type": "number"}, {"$ref": "#/$defs/reference"}],
       "description": "slider: the low end of the range, a number or a reference to a control, a selection or a state such as the cursor's first; with param:, the parameter's own minimum when absent."},
-    "max": {"anyOf": [{"type": "number"}, {"type": "object", "$use": "reference"}],
+    "max": {"anyOf": [{"type": "number"}, {"$ref": "#/$defs/reference"}],
       "description": "slider: the high end of the range, above min, a number or a reference to a control, a selection or a state such as the cursor's latest; with param:, the parameter's own maximum when absent."},
     "step": {"type": "number", "minimum": 0, "description": "slider: the step between values, above 0; continuous when absent."},
     "log": {"type": "boolean", "description": "slider: a log scale, which needs min above 0; with param:, the parameter's own scale when absent."},
@@ -388,12 +395,12 @@ control = '''
 {
   "type": "object", "additionalProperties": false, "required": ["id", "kind", "title", "bind", "options"],
   "properties": {
-    "id": {"$use": "id", "description": "The control's id."},
+    "id": {"$ref": "#/$defs/id", "description": "The control's id."},
     "kind": {"type": "string", "enum": ["slider", "button", "transport"], "description": "What the control is."},
     "title": {"anyOf": [{"type": "string"}, {"type": "null"}], "description": "The control's title, or null when it has none."},
     "closable": {"type": "boolean", "description": "Whether the person or a command can close or remove the control; true when absent."},
     "bind": {"type": "string", "description": "The control's target, such as param:lr."},
-    "options": {"$use": "control_options", "description": "The control's options."}}}'''
+    "options": {"$ref": "#/$defs/control_options", "description": "The control's options."}}}'''
 run_param = '''
 {
   "type": "object", "additionalProperties": false, "required": ["name", "type", "value", "pending"],
@@ -435,7 +442,7 @@ run_entry = '''
     "state": {"type": "string", "enum": ["starting", "running", "paused", "finished", "exited", "failed"], "description": "starting until the script's stream answers, then running, paused or finished. The process enters exited or failed when it ends."},
     "script": {"type": "string", "description": "The script: its path in the workspace for a managed run, its name for the person's script."},
     "args": {"type": "array", "items": {"type": "string"}, "description": "The script's arguments."},
-    "params": {"$use": "run_params", "description": "The parameter values the run started with, or for a fork the values it changed."},
+    "params": {"$ref": "#/$defs/run_params", "description": "The parameter values the run started with, or for a fork the values it changed."},
     "parent": {"anyOf": [{"type": "string"}, {"type": "null"}], "description": "The run a fork started from, or null."},
     "step": {"anyOf": [{"type": "integer"}, {"type": "null"}], "description": "The step of the run's latest checkpoint, or null before its first."},
     "exit_code": {"anyOf": [{"type": "integer"}, {"type": "null"}], "description": "The process's exit code once it ended, a signal as its negative number; null while it runs."},
@@ -466,8 +473,8 @@ program_output = '''
   "type": "object", "additionalProperties": false, "required": ["kind"],
   "properties": {
     "kind": {"type": "string", "enum": ["geometry", "pixels", "tensor"], "description": "geometry writes arrays that a scene panel draws as one entity; pixels writes an RGBA8 image that the live view program.<id> carries; tensor writes an array of f32 values with the given shape that a source can read."},
-    "panel": {"$use": "id", "description": "geometry: the scene panel whose scene gets the entity."},
-    "entity": {"$use": "entity_path", "description": "geometry: the entity path; programs/<id> when absent."},
+    "panel": {"$ref": "#/$defs/id", "description": "geometry: the scene panel whose scene gets the entity."},
+    "entity": {"$ref": "#/$defs/entity_path", "description": "geometry: the entity path; programs/<id> when absent."},
     "part": {"type": "string", "enum": ["points", "lines"], "description": "geometry: points draws one point for each item; lines draws one segment for each two items; points when absent."},
     "max_count": {"type": "integer", "minimum": 1, "maximum": 1000000, "description": "geometry: the most items; the program adds the valid count to count, a var<storage, read_write> atomic<u32>."},
     "arrays": {"type": "array", "minItems": 1, "maxItems": 4, "items": {"type": "string", "enum": ["positions", "colors", "values", "radii"]}, "description": "geometry: the arrays the program writes, each a var<storage, read_write> of that name: positions array<f32> with 3 for each item (necessary), colors array<u32> (RGBA8 from pack4x8unorm), values array<f32>, radii array<f32> (points only)."},
@@ -491,18 +498,18 @@ program = '''
 {
   "type": "object", "additionalProperties": false, "required": ["id"],
   "properties": {
-    "id": {"$use": "id", "maxLength": 55, "description": "The program's id, unique among programs, at most 55 characters, because its pixels output is the live view program.<id>."},
+    "id": {"$ref": "#/$defs/id", "maxLength": 55, "description": "The program's id, unique among programs, at most 55 characters, because its pixels output is the live view program.<id>."},
     "title": {"type": "string", "minLength": 1, "maxLength": 256, "description": "The program's label."},
     "wgsl": {"type": "string", "minLength": 1, "maxLength": 65536, "description": "The WGSL source with a compute entry point, at most 64 KiB, with no enable, requires or diagnostic directive."},
     "entry": {"type": "string", "pattern": "^[A-Za-z_][A-Za-z0-9_]{0,62}$", "description": "The compute entry point; the one compute entry point when absent."},
-    "inputs": {"type": "array", "maxItems": 8, "items": {"$use": "program_input"}, "description": "The tensors the program reads, at most 8."},
-    "output": {"$use": "program_output", "description": "The program's one output."},
-    "limits": {"$use": "program_limits", "description": "The program's limits."},
+    "inputs": {"type": "array", "maxItems": 8, "items": {"$ref": "#/$defs/program_input"}, "description": "The tensors the program reads, at most 8."},
+    "output": {"$ref": "#/$defs/program_output", "description": "The program's one output."},
+    "limits": {"$ref": "#/$defs/program_limits", "description": "The program's limits."},
     "workgroups": {"type": "array", "minItems": 3, "maxItems": 3, "items": {"type": "integer", "minimum": 1, "maximum": 65535}, "description": "The workgroup counts x, y and z of the dispatch; from max_count or the image size and the entry's workgroup size when absent."},
     "params": {"description": "A JSON object that gives each of the program's named parameters, at most 16 names, a number or a binding reference to a control, a selection or a state; the WGSL reads them by name."},
-    "piece": {"$use": "piece_pin", "description": "An instance of a piece: the pinned piece. Such a program has none of wgsl, entry, inputs, output, limits and workgroups; a mix is program.form_mixed."},
-    "bind": {"$use": "piece_bind"},
-    "panel": {"$use": "id", "description": "An instance: the scene or ui panel that the piece draws into; necessary when the piece draws or runs a UI script."}}}'''
+    "piece": {"$ref": "#/$defs/piece_pin", "description": "An instance of a piece: the pinned piece. Such a program has none of wgsl, entry, inputs, output, limits and workgroups; a mix is program.form_mixed."},
+    "bind": {"$ref": "#/$defs/piece_bind"},
+    "panel": {"$ref": "#/$defs/id", "description": "An instance: the scene or ui panel that the piece draws into; necessary when the piece draws or runs a UI script."}}}'''
 # Pieces (design/programmable-graphics.md, Piece Manifest and Program
 # Instances): the manifest, the pin and the bindings of an instance, which
 # the piece commands, program.create, program.patch and the blueprint take.
@@ -512,9 +519,9 @@ piece_resource = '''{"type": "object", "additionalProperties": false, "required"
 piece_derive = '''{"type": "object", "additionalProperties": false, "required": ["passes"], "properties": {"passes": {"type": "array", "minItems": 1, "maxItems": 8, "items": {"type": "object", "additionalProperties": false, "required": ["entry"], "properties": {"entry": {"type": "string", "pattern": "^[A-Za-z_][A-Za-z0-9_]{0,62}$", "description": "The compute entry point of derive.wgsl; never main."}, "workgroups": {"type": "array", "minItems": 3, "maxItems": 3, "items": {"type": "integer", "minimum": 1, "maximum": 65535}, "description": "The workgroup counts x, y and z; [1, 1, 1] when absent."}, "writes": {"type": "array", "maxItems": 8, "items": {"type": "string", "pattern": "^[a-z][a-z0-9_]{0,31}$"}, "description": "The resources that the pass changes; a published resource that no pass names is sent after the first run only."}}}, "description": "The compute passes, run in this order in one submit at a pass of the shared cadence."}, "time_ms": {"type": "number", "minimum": 0.01, "maximum": 50, "description": "The wish for the GPU time of one run of all passes in milliseconds. Slower runs lower the rate (program.slow_pass), never a stop."}, "memory_mb": {"type": "integer", "minimum": 1, "maximum": 512, "description": "The budget of the resources and the bound tensors in MiB; 64 when absent."}, "every": {"type": "integer", "minimum": 1, "maximum": 10000, "description": "The fewest steps between two runs; the shared cadence may run it less often, never more often."}}}'''
 piece_draw_pass = '''{"type": "object", "additionalProperties": false, "required": ["kind"], "properties": {"kind": {"type": "string", "enum": ["compute", "render"], "description": "compute: a dispatch that may write draw buffers; render: a draw into target \"host\" or an offscreen target."}, "entry": {"type": "string", "pattern": "^[A-Za-z_][A-Za-z0-9_]{0,62}$", "description": "compute: the compute entry point of draw.wgsl."}, "workgroups": {"type": "array", "minItems": 3, "maxItems": 3, "items": {"type": "integer", "minimum": 1, "maximum": 65535}, "description": "compute: the workgroup counts; [1, 1, 1] when absent."}, "writes": {"type": "array", "maxItems": 4, "items": {"type": "string", "pattern": "^[a-z][a-z0-9_]{0,31}$"}, "description": "compute: the draw buffers that the pass changes."}, "vertex": {"type": "string", "pattern": "^[A-Za-z_][A-Za-z0-9_]{0,62}$", "description": "render: the vertex entry point; absent for a full-screen triangle drawn by the prelude's caliper_fullscreen."}, "fragment": {"type": "string", "pattern": "^[A-Za-z_][A-Za-z0-9_]{0,62}$", "description": "render: the fragment entry point."}, "target": {"type": "string", "pattern": "^[a-z][a-z0-9_]{0,31}$", "description": "render: host, the scene panel's color, ID and depth, or an offscreen target; host when absent."}, "reads": {"type": "array", "maxItems": 4, "items": {"type": "string", "pattern": "^[a-z][a-z0-9_]{0,31}$"}, "description": "Offscreen targets that the pass samples; an earlier pass of the frame wrote them, and the pass never reads its own target."}, "instances": {"anyOf": [{"type": "integer"}, {"type": "string"}],
   "description": "render: the instance count from 1 to 4194304, or the id of a buffer resource or buffer input whose valid count at the cursor is the count; 1 when absent."}, "vertices": {"type": "integer", "minimum": 1, "maximum": 65536, "description": "render: the vertices of one instance; 3 for a full-screen triangle, necessary with vertex."}, "indices": {"type": "string", "pattern": "^[a-z][a-z0-9_]{0,31}$", "description": "render with a vertex entry and a list topology: a published buffer resource or buffer input of u32 elements, whose valid elements the pass draws as an index buffer; each index is the vertex_index of the vertex entry, whose reads are bounds-checked. vertices then counts nothing."}, "topology": {"type": "string", "enum": ["triangle_list", "triangle_strip", "line_list", "line_strip", "point_list"], "description": "render: the topology; triangle_list when absent."}, "blend": {"type": "string", "enum": ["opaque", "alpha", "additive"], "description": "render: the color blend; opaque into host and additive into an offscreen target when absent. The ID never blends."}, "depth": {"type": "string", "enum": ["none", "test", "write"], "description": "render into host: none, a less-or-equal test, or the test with a write; write with a vertex entry and none for a full-screen triangle when absent. Offscreen targets have no depth."}, "pick": {"type": "boolean", "description": "render into host: the fragment returns CaliperPicked and writes pick::id(item) at location 1, which the pick readback reads; false when absent."}}}'''
-piece_draw = '''{"type": "object", "additionalProperties": false, "required": ["passes"], "properties": {"camera": {"type": "string", "enum": ["orbit", "pan_zoom", "none"], "description": "The built-in camera of the panel: orbit in 3-D, pan_zoom in 2-D, or none for clip space; orbit when absent."}, "buffers": {"type": "array", "maxItems": 4, "items": {"type": "object", "additionalProperties": false, "required": ["id", "count"], "properties": {"id": {"type": "string", "pattern": "^[a-z][a-z0-9_]{0,31}$", "description": "The buffer's id, unique among the piece's inputs, resources and draw buffers."}, "element": {"type": "string", "enum": ["f32", "i32", "u32", "vec2<f32>", "vec4<f32>", "vec2<u32>", "vec4<u32>"], "description": "a plain element type; give either element, or struct with fields."}, "struct": {"type": "string", "pattern": "^[A-Z][A-Za-z0-9_]{0,31}$", "description": "the name of the struct that the composer generates from fields."}, "fields": {"type": "array", "minItems": 1, "maxItems": 16, "items": {"type": "string", "pattern": "^[a-z_][a-z0-9_]{0,31}: (f32|i32|u32|vec2<f32>|vec4<f32>|vec2<u32>|vec4<u32>)$"}, "description": "the struct's fields in order, each written name: type."}, "count": {"type": "integer", "minimum": 1, "maximum": 33554432, "description": "The elements."}, "reset": {"type": "string", "enum": ["install", "cursor", "resource"], "description": "When the buffer returns to zero besides an install and a new run: install only, also when the cursor moves by a command, a key or the transport, or also when a resource changes version; install when absent."}}}, "description": "Buffers that the draw half keeps between frames."}, "targets": {"type": "array", "maxItems": 4, "items": {"type": "object", "additionalProperties": false, "required": ["id"], "properties": {"id": {"type": "string", "pattern": "^[a-z][a-z0-9_]{0,31}$", "description": "The target's id, which the draw half samples as texture_2d<f32>."}, "scale": {"type": "number", "minimum": 0.25, "maximum": 1, "description": "The size against target \"host\": 1, 0.5 or 0.25; 1 when absent."}, "clear": {"type": "array", "minItems": 4, "maxItems": 4, "items": {"type": "number", "minimum": 0, "maximum": 1}, "description": "The color at the start of each frame; transparent black when absent."}}}, "description": "Offscreen rgba8unorm targets, such as a glow for a bloom."}, "passes": {"type": "array", "minItems": 1, "maxItems": 16, "items": {"$use": "piece_draw_pass"}, "description": "The passes of one frame, in this order."}, "pick": {"type": "object", "additionalProperties": false, "required": ["resource", "fields"], "properties": {"position": {"type": "string", "pattern": "^[A-Za-z_][A-Za-z0-9_]{0,62}$", "description": "Optional function with signature fn(item: u32) -> vec4<f32> for GPU brush and lasso, with world xyz and a positive validity flag in w."}, "resource": {"type": "string", "pattern": "^[a-z][a-z0-9_]{0,31}$", "description": "A buffer resource with a struct."}, "fields": {"type": "array", "minItems": 1, "maxItems": 8, "items": {"type": "string", "pattern": "^[a-z_][a-z0-9_]{0,31}$"}, "description": "The struct's fields that the pick event carries, in this order; its first four integer fields are the tensor indices of the linked selection."}}, "description": "The item map: a picked item is an element index of the resource."}, "text": {"type": "object", "additionalProperties": false, "required": ["anchors"], "properties": {"anchors": {"type": "string", "pattern": "^[a-z][a-z0-9_]{0,31}$", "description": "A buffer resource with a struct; one label at each valid element."}, "position": {"type": "string", "pattern": "^[a-z_][a-z0-9_]{0,31}$", "description": "The vec4<f32> field whose xyz is the label's world position; position when absent."}, "string": {"type": "string", "pattern": "^[a-z_][a-z0-9_]{0,31}$", "description": "The u32 field that indexes strings; string when absent."}, "priority": {"type": "string", "pattern": "^[a-z_][a-z0-9_]{0,31}$", "description": "An f32 field; a label of a higher priority wins an overlap."}, "strings": {"type": "array", "maxItems": 4096, "items": {"type": "string", "maxLength": 64}, "description": "The texts of the labels."}, "strings_from": {"type": "string", "pattern": "^[a-z][a-z0-9_]{0,31}$", "description": "A published buffer with at most 8224 strings, each with at most 64 bytes of u32 fields. Its stride or first zero byte ends each UTF-8 string. Invalid UTF-8 hides the label."}, "align": {"type": "string", "enum": ["placed", "left", "right", "center"], "description": "placed: the placer chooses one of eight places around the anchor; left, right and center pin each label at its anchor with the start, the end or the middle of its text there. placed when absent."}, "hover": {"type": "object", "additionalProperties": false, "required": ["anchor"], "properties": {"anchor": {"type": "integer", "minimum": 0, "maximum": 511, "description": "The anchor index for the local hover label."}, "string_offset": {"type": "integer", "minimum": 0, "maximum": 4095, "description": "The string index offset for a local item hit. Zero when absent."}}, "description": "A local item hit selects this label's text."}, "selected": {"type": "object", "additionalProperties": false, "required": ["anchor", "param"], "properties": {"anchor": {"type": "integer", "minimum": 0, "maximum": 511, "description": "The anchor index for the selected label."}, "param": {"type": "string", "pattern": "^[a-z][a-z0-9_]{0,31}$", "description": "An i32 or u32 draw parameter with the selected item index."}, "string_offset": {"type": "integer", "minimum": 0, "maximum": 4095, "description": "The string index offset for a selected item. Zero when absent."}}, "description": "The current draw parameter selects this label from the shown item map."}}, "description": "Labels that the viewer draws and places."}, "frame_ms": {"type": "number", "minimum": 0.1, "maximum": 16, "description": "The most GPU time of the draw half in one frame in milliseconds. Over it on 30 frames in a row, the program records a warning and keeps drawing."}, "memory_mb": {"type": "integer", "minimum": 1, "maximum": 512, "description": "The budget of the resources, buffer inputs, draw buffers and targets in the viewer, in MiB; 64 when absent."}}}'''
+piece_draw = '''{"type": "object", "additionalProperties": false, "required": ["passes"], "properties": {"camera": {"type": "string", "enum": ["orbit", "pan_zoom", "none"], "description": "The built-in camera of the panel: orbit in 3-D, pan_zoom in 2-D, or none for clip space; orbit when absent."}, "buffers": {"type": "array", "maxItems": 4, "items": {"type": "object", "additionalProperties": false, "required": ["id", "count"], "properties": {"id": {"type": "string", "pattern": "^[a-z][a-z0-9_]{0,31}$", "description": "The buffer's id, unique among the piece's inputs, resources and draw buffers."}, "element": {"type": "string", "enum": ["f32", "i32", "u32", "vec2<f32>", "vec4<f32>", "vec2<u32>", "vec4<u32>"], "description": "a plain element type; give either element, or struct with fields."}, "struct": {"type": "string", "pattern": "^[A-Z][A-Za-z0-9_]{0,31}$", "description": "the name of the struct that the composer generates from fields."}, "fields": {"type": "array", "minItems": 1, "maxItems": 16, "items": {"type": "string", "pattern": "^[a-z_][a-z0-9_]{0,31}: (f32|i32|u32|vec2<f32>|vec4<f32>|vec2<u32>|vec4<u32>)$"}, "description": "the struct's fields in order, each written name: type."}, "count": {"type": "integer", "minimum": 1, "maximum": 33554432, "description": "The elements."}, "reset": {"type": "string", "enum": ["install", "cursor", "resource"], "description": "When the buffer returns to zero besides an install and a new run: install only, also when the cursor moves by a command, a key or the transport, or also when a resource changes version; install when absent."}}}, "description": "Buffers that the draw half keeps between frames."}, "targets": {"type": "array", "maxItems": 4, "items": {"type": "object", "additionalProperties": false, "required": ["id"], "properties": {"id": {"type": "string", "pattern": "^[a-z][a-z0-9_]{0,31}$", "description": "The target's id, which the draw half samples as texture_2d<f32>."}, "scale": {"type": "number", "minimum": 0.25, "maximum": 1, "description": "The size against target \"host\": 1, 0.5 or 0.25; 1 when absent."}, "clear": {"type": "array", "minItems": 4, "maxItems": 4, "items": {"type": "number", "minimum": 0, "maximum": 1}, "description": "The color at the start of each frame; transparent black when absent."}}}, "description": "Offscreen rgba8unorm targets, such as a glow for a bloom."}, "passes": {"type": "array", "minItems": 1, "maxItems": 16, "items": {"$ref": "#/$defs/piece_draw_pass"}, "description": "The passes of one frame, in this order."}, "pick": {"type": "object", "additionalProperties": false, "required": ["resource", "fields"], "properties": {"position": {"type": "string", "pattern": "^[A-Za-z_][A-Za-z0-9_]{0,62}$", "description": "Optional function with signature fn(item: u32) -> vec4<f32> for GPU brush and lasso, with world xyz and a positive validity flag in w."}, "resource": {"type": "string", "pattern": "^[a-z][a-z0-9_]{0,31}$", "description": "A buffer resource with a struct."}, "fields": {"type": "array", "minItems": 1, "maxItems": 8, "items": {"type": "string", "pattern": "^[a-z_][a-z0-9_]{0,31}$"}, "description": "The struct's fields that the pick event carries, in this order; its first four integer fields are the tensor indices of the linked selection."}}, "description": "The item map: a picked item is an element index of the resource."}, "text": {"type": "object", "additionalProperties": false, "required": ["anchors"], "properties": {"anchors": {"type": "string", "pattern": "^[a-z][a-z0-9_]{0,31}$", "description": "A buffer resource with a struct; one label at each valid element."}, "position": {"type": "string", "pattern": "^[a-z_][a-z0-9_]{0,31}$", "description": "The vec4<f32> field whose xyz is the label's world position; position when absent."}, "string": {"type": "string", "pattern": "^[a-z_][a-z0-9_]{0,31}$", "description": "The u32 field that indexes strings; string when absent."}, "priority": {"type": "string", "pattern": "^[a-z_][a-z0-9_]{0,31}$", "description": "An f32 field; a label of a higher priority wins an overlap."}, "strings": {"type": "array", "maxItems": 4096, "items": {"type": "string", "maxLength": 64}, "description": "The texts of the labels."}, "strings_from": {"type": "string", "pattern": "^[a-z][a-z0-9_]{0,31}$", "description": "A published buffer with at most 8224 strings, each with at most 64 bytes of u32 fields. Its stride or first zero byte ends each UTF-8 string. Invalid UTF-8 hides the label."}, "align": {"type": "string", "enum": ["placed", "left", "right", "center"], "description": "placed: the placer chooses one of eight places around the anchor; left, right and center pin each label at its anchor with the start, the end or the middle of its text there. placed when absent."}, "hover": {"type": "object", "additionalProperties": false, "required": ["anchor"], "properties": {"anchor": {"type": "integer", "minimum": 0, "maximum": 511, "description": "The anchor index for the local hover label."}, "string_offset": {"type": "integer", "minimum": 0, "maximum": 4095, "description": "The string index offset for a local item hit. Zero when absent."}}, "description": "A local item hit selects this label's text."}, "selected": {"type": "object", "additionalProperties": false, "required": ["anchor", "param"], "properties": {"anchor": {"type": "integer", "minimum": 0, "maximum": 511, "description": "The anchor index for the selected label."}, "param": {"type": "string", "pattern": "^[a-z][a-z0-9_]{0,31}$", "description": "An i32 or u32 draw parameter with the selected item index."}, "string_offset": {"type": "integer", "minimum": 0, "maximum": 4095, "description": "The string index offset for a selected item. Zero when absent."}}, "description": "The current draw parameter selects this label from the shown item map."}}, "description": "Labels that the viewer draws and places."}, "frame_ms": {"type": "number", "minimum": 0.1, "maximum": 16, "description": "The most GPU time of the draw half in one frame in milliseconds. Over it on 30 frames in a row, the program records a warning and keeps drawing."}, "memory_mb": {"type": "integer", "minimum": 1, "maximum": 512, "description": "The budget of the resources, buffer inputs, draw buffers and targets in the viewer, in MiB; 64 when absent."}}}'''
 piece_ui = '''{"type": "object", "additionalProperties": false, "required": [], "properties": {"frame_ms": {"type": "number", "minimum": 0.01, "maximum": 16, "description": "The most CPU time of the UI script in one frame in milliseconds; 4 when absent."}}}'''
-piece = '''{"type": "object", "additionalProperties": false, "required": ["name"], "properties": {"name": {"type": "string", "pattern": "^[a-z][a-z0-9_]{0,31}$", "description": "The piece's name, at most 32 characters; its workspace folder is pieces/<name>/<version>/."}, "version": {"type": "integer", "minimum": 1, "maximum": 1000000, "description": "The piece's version; 1 when absent. A saved version never changes."}, "description": {"type": "string", "maxLength": 256, "description": "One line that says what the piece draws or publishes."}, "inputs": {"type": "array", "maxItems": 8, "items": {"$use": "piece_input"}, "description": "The typed inputs that an instance binds."}, "params": {"type": "array", "maxItems": 16, "items": {"$use": "piece_param"}, "description": "The parameters, which become controls when an instance gives no value."}, "resources": {"type": "array", "maxItems": 8, "items": {"$use": "piece_resource"}, "description": "The resources that the derive half writes; the published ones are outputs."}, "imports": {"type": "array", "maxItems": 8, "items": {"type": "string", "pattern": "^[a-z][a-z0-9_]{0,31}@[1-9][0-9]{0,5}$"}, "description": "Lib modules by name and version, such as colormap@1, whose items the WGSL calls as colormap::magma."}, "depends": {"type": "array", "maxItems": 8, "items": {"type": "object", "additionalProperties": false, "required": ["name", "version"], "properties": {"name": {"type": "string", "pattern": "^[a-z][a-z0-9_]{0,31}$", "description": "The piece's name."}, "version": {"type": "integer", "minimum": 1, "maximum": 1000000, "description": "Its version."}}}, "description": "Pieces whose outputs feed this piece's buffer inputs, or that are drawn with it."}, "derive": {"$use": "piece_derive", "description": "The derive half, which runs in the training script; absent for a piece that only draws or runs a UI script."}, "draw": {"$use": "piece_draw", "description": "The draw half, which runs in the viewer every frame; absent for a piece that only publishes or runs a UI script."}, "ui": {"$use": "piece_ui", "description": "The UI script half, which runs in a ui panel every frame; absent for a GPU-only piece."}, "sample": {"type": "array", "maxItems": 8, "items": {"type": "object", "additionalProperties": false, "required": ["input", "shape"], "properties": {"input": {"type": "string", "pattern": "^[a-z][a-z0-9_]{0,31}$", "description": "A tensor or buffer input of the piece."}, "shape": {"type": "array", "minItems": 1, "maxItems": 8, "items": {"type": "integer", "minimum": 1}, "description": "The sample's shape; its file is sample/<input>.bin, raw little-endian elements."}, "data": {"type": "string", "maxLength": 1398104, "description": "The file's bytes in base64, when a command writes it; at most 1 MiB for all samples."}}}, "description": "A small input for the preview."}, "hash": {"type": "string", "pattern": "^sha256:[0-9a-f]{64}$", "description": "The piece's hash over its canonical manifest and its resolved source files; Caliper App computes it, and a given value must match."}, "files": {"type": "object", "additionalProperties": false, "required": [], "properties": {"common": {"type": "string", "maxLength": 65536, "description": "common.wgsl: structs, constants and functions that both halves include."}, "derive": {"type": "string", "maxLength": 65536, "description": "derive.wgsl: the derive half's compute entry points."}, "draw": {"type": "string", "maxLength": 65536, "description": "draw.wgsl: the draw half's entry points."}, "ui": {"type": "string", "maxLength": 262144, "description": "ui.luau: the sandboxed Luau script for a ui panel."}}, "description": "The WGSL and Luau files of the piece; WGSL files carry no binding and no directive, because the prelude, the composer and the imports declare the rest."}}}'''
+piece = '''{"type": "object", "additionalProperties": false, "required": ["name"], "properties": {"name": {"type": "string", "pattern": "^[a-z][a-z0-9_]{0,31}$", "description": "The piece's name, at most 32 characters; its workspace folder is pieces/<name>/<version>/."}, "version": {"type": "integer", "minimum": 1, "maximum": 1000000, "description": "The piece's version; 1 when absent. A saved version never changes."}, "description": {"type": "string", "maxLength": 256, "description": "One line that says what the piece draws or publishes."}, "inputs": {"type": "array", "maxItems": 8, "items": {"$ref": "#/$defs/piece_input"}, "description": "The typed inputs that an instance binds."}, "params": {"type": "array", "maxItems": 16, "items": {"$ref": "#/$defs/piece_param"}, "description": "The parameters, which become controls when an instance gives no value."}, "resources": {"type": "array", "maxItems": 8, "items": {"$ref": "#/$defs/piece_resource"}, "description": "The resources that the derive half writes; the published ones are outputs."}, "imports": {"type": "array", "maxItems": 8, "items": {"type": "string", "pattern": "^[a-z][a-z0-9_]{0,31}@[1-9][0-9]{0,5}$"}, "description": "Lib modules by name and version, such as colormap@1, whose items the WGSL calls as colormap::magma."}, "depends": {"type": "array", "maxItems": 8, "items": {"type": "object", "additionalProperties": false, "required": ["name", "version"], "properties": {"name": {"type": "string", "pattern": "^[a-z][a-z0-9_]{0,31}$", "description": "The piece's name."}, "version": {"type": "integer", "minimum": 1, "maximum": 1000000, "description": "Its version."}}}, "description": "Pieces whose outputs feed this piece's buffer inputs, or that are drawn with it."}, "derive": {"$ref": "#/$defs/piece_derive", "description": "The derive half, which runs in the training script; absent for a piece that only draws or runs a UI script."}, "draw": {"$ref": "#/$defs/piece_draw", "description": "The draw half, which runs in the viewer every frame; absent for a piece that only publishes or runs a UI script."}, "ui": {"$ref": "#/$defs/piece_ui", "description": "The UI script half, which runs in a ui panel every frame; absent for a GPU-only piece."}, "sample": {"type": "array", "maxItems": 8, "items": {"type": "object", "additionalProperties": false, "required": ["input", "shape"], "properties": {"input": {"type": "string", "pattern": "^[a-z][a-z0-9_]{0,31}$", "description": "A tensor or buffer input of the piece."}, "shape": {"type": "array", "minItems": 1, "maxItems": 8, "items": {"type": "integer", "minimum": 1}, "description": "The sample's shape; its file is sample/<input>.bin, raw little-endian elements."}, "data": {"type": "string", "maxLength": 1398104, "description": "The file's bytes in base64, when a command writes it; at most 1 MiB for all samples."}}}, "description": "A small input for the preview."}, "hash": {"type": "string", "pattern": "^sha256:[0-9a-f]{64}$", "description": "The piece's hash over its canonical manifest and its resolved source files; Caliper App computes it, and a given value must match."}, "files": {"type": "object", "additionalProperties": false, "required": [], "properties": {"common": {"type": "string", "maxLength": 65536, "description": "common.wgsl: structs, constants and functions that both halves include."}, "derive": {"type": "string", "maxLength": 65536, "description": "derive.wgsl: the derive half's compute entry points."}, "draw": {"type": "string", "maxLength": 65536, "description": "draw.wgsl: the draw half's entry points."}, "ui": {"type": "string", "maxLength": 262144, "description": "ui.luau: the sandboxed Luau script for a ui panel."}}, "description": "The WGSL and Luau files of the piece; WGSL files carry no binding and no directive, because the prelude, the composer and the imports declare the rest."}}}'''
 piece_pin = '''{"type": "object", "additionalProperties": false, "required": ["name"], "properties": {"name": {"type": "string", "pattern": "^[a-z][a-z0-9_]{0,31}$", "description": "The piece's name."}, "version": {"type": "integer", "minimum": 1, "maximum": 1000000, "description": "The piece's version; 1 when absent."}, "hash": {"type": "string", "pattern": "^sha256:[0-9a-f]{64}$", "description": "The piece's hash. The editor writes it when absent; a piece whose hash differs refuses the program with piece.hash_mismatch."}, "from": {"type": "string", "enum": ["library", "workspace", "inline"], "description": "The piece's source: the built-in library (the default), the workspace's pieces folder, or the blueprint's inline pieces."}}}'''
 piece_bind = '''{"description": "A JSON object that binds each input of the piece by name, at most 8: live:<tensor> for a tensor input, program:<id>/<resource> for a buffer input that reads another program's published buffer. An input unbound, or bound to another dtype, rank or layout, is piece.bad_binding."}'''
 piece_summary = '''{"type": "object", "additionalProperties": false, "required": ["name", "version", "from", "description", "hash", "draws", "derives", "inputs", "params", "outputs", "pinned_by"], "properties": {"name": {"type": "string", "description": "The piece's name."}, "version": {"type": "integer", "description": "Its version."}, "from": {"type": "string", "enum": ["library", "workspace", "inline"], "description": "library, workspace or inline in the open blueprint."}, "description": {"type": "string", "description": "Its one line."}, "hash": {"type": "string", "description": "Its hash."}, "draws": {"type": "boolean", "description": "Whether it has a draw half."}, "derives": {"type": "boolean", "description": "Whether it has a derive half."}, "inputs": {"type": "array", "items": {"type": "string"}, "description": "Its inputs' names."}, "params": {"type": "array", "items": {"type": "string"}, "description": "Its parameters' names."}, "outputs": {"type": "array", "items": {"type": "string"}, "description": "Its published resources' ids."}, "instruments": {"type": "array", "items": {"type": "string"}, "description": "Saved instrument IDs that pin this workspace version, in alphabetical order. Present for workspace pieces."}, "pinned_by": {"type": "array", "items": {"type": "string"}, "description": "The programs of the open blueprint that pin this version."}}}'''
@@ -564,7 +571,7 @@ program_status = '''
       "description": "The column in the source, or 0."}}, "required": ["code", "message", "line", "column"], "additionalProperties": false}, {"type": "null"}],
       "description": "The active warning while running, such as program.over_budget, or null."},
     "sha256": {"type": "string", "description": "The SHA-256 of the source that runs, in hex; empty when none runs."},
-    "piece": {"$use": "piece_pin", "description": "An instance: its pin; absent for another program."},
+    "piece": {"$ref": "#/$defs/piece_pin", "description": "An instance: its pin; absent for another program."},
     "draw": {"anyOf": [{"type": "object", "properties": {"state": {"type": "string", "enum": ["waiting", "review", "compiled", "running", "refused", "stopped"],
       "description": "The draw half's state in the viewer: review in a foreign blueprint without a review of the piece's hash."}, "frame_ms": {"anyOf": [{"type": "number"}, {"type": "null"}],
       "description": "The GPU time of its last frame in milliseconds, or null."}, "frame_limit_ms": {"type": "number",
@@ -593,7 +600,7 @@ intervention_point = '''
     "head": {"anyOf": [{"type": "integer"}, {"type": "null"}], "description": "The head's index, or null for a module."},
     "type": {"type": "string", "description": "The module's class name, such as Linear or MultiheadAttention."},
     "shape": {"anyOf": [{"type": "array", "items": {"type": "integer"}}, {"type": "null"}], "description": "The shape of the module's last output, or null before the first step."},
-    "probe": {"$use": "probe", "description": "The optional semantic form. attn_pattern is read-only."},
+    "probe": {"$ref": "#/$defs/probe", "description": "The optional semantic form. attn_pattern is read-only."},
     "layer": {"type": "integer", "minimum": 0, "description": "The optional decoder layer index, from zero."},
     "pattern": {"anyOf": [{"type": "string", "enum": ["softmax"]}, {"type": "null"}], "description": "The optional attention pattern form, or null for another semantic probe."}}}'''
 guard_entry = '''
@@ -603,22 +610,22 @@ guard_entry = '''
   "ratio": {"type": "number", "minimum": 0.0, "description": "Peak usage divided by limit."}}}'''
 guard_usage = '''
 {"type": "object", "additionalProperties": false, "required": [], "properties": {
-  "memory_bytes": {"$use": "guard_entry", "description": "Peak Luau VM heap bytes against the per-VM memory guard."},
-  "frame_host_bytes": {"$use": "guard_entry", "description": "Native bytes that one frame allocated (draw lists, textures, staged scene data, widget records, state values) against the frame host memory guard."},
-  "source_bytes": {"$use": "guard_entry", "description": "Loaded ui.luau UTF-8 source bytes against the source size guard."},
-  "scene_views": {"$use": "guard_entry", "description": "Highest per-frame embedded scene viewport count against the scene viewport guard."},
-  "tensor_values": {"$use": "guard_entry", "description": "Highest tensor element count exposed through sources.tensor against the tensor value guard."},
-  "table_rows": {"$use": "guard_entry", "description": "Highest table row count exposed through sources.table against the table row guard."},
-  "resource_elements": {"$use": "guard_entry", "description": "Highest resource element count exposed through sources.resource against the resource element guard."},
-  "commands": {"$use": "guard_entry", "description": "Highest per-frame outbound cmd.run count against the command count guard."},
-  "cmd_array_values": {"$use": "guard_entry", "description": "Highest flat numeric command array length against the command array guard."},
-  "cmd_buffer_bytes": {"$use": "guard_entry", "description": "Highest per-frame binary command buffer bytes against the command buffer guard."},
-  "anim_channels": {"$use": "guard_entry", "description": "Peak retained animation channels against the LRU capacity."},
-  "area_depth": {"$use": "guard_entry", "description": "Highest nested area depth against the area guard."},
-  "source_texture_side": {"$use": "guard_entry", "description": "Largest source texture dimension against the texture side guard."},
-  "source_texture_texels": {"$use": "guard_entry", "description": "Largest source texture count against the texel guard."},
-  "source_scene_points": {"$use": "guard_entry", "description": "Largest source scene batch against the vertex guard."},
-  "pick_mask_bytes": {"$use": "guard_entry", "description": "Cumulative mask exports, GPU readbacks, and CPU mask bytes against the frame guard."}}}'''
+  "memory_bytes": {"$ref": "#/$defs/guard_entry", "description": "Peak Luau VM heap bytes against the per-VM memory guard."},
+  "frame_host_bytes": {"$ref": "#/$defs/guard_entry", "description": "Native bytes that one frame allocated (draw lists, textures, staged scene data, widget records, state values) against the frame host memory guard."},
+  "source_bytes": {"$ref": "#/$defs/guard_entry", "description": "Loaded ui.luau UTF-8 source bytes against the source size guard."},
+  "scene_views": {"$ref": "#/$defs/guard_entry", "description": "Highest per-frame embedded scene viewport count against the scene viewport guard."},
+  "tensor_values": {"$ref": "#/$defs/guard_entry", "description": "Highest tensor element count exposed through sources.tensor against the tensor value guard."},
+  "table_rows": {"$ref": "#/$defs/guard_entry", "description": "Highest table row count exposed through sources.table against the table row guard."},
+  "resource_elements": {"$ref": "#/$defs/guard_entry", "description": "Highest resource element count exposed through sources.resource against the resource element guard."},
+  "commands": {"$ref": "#/$defs/guard_entry", "description": "Highest per-frame outbound cmd.run count against the command count guard."},
+  "cmd_array_values": {"$ref": "#/$defs/guard_entry", "description": "Highest flat numeric command array length against the command array guard."},
+  "cmd_buffer_bytes": {"$ref": "#/$defs/guard_entry", "description": "Highest per-frame binary command buffer bytes against the command buffer guard."},
+  "anim_channels": {"$ref": "#/$defs/guard_entry", "description": "Peak retained animation channels against the LRU capacity."},
+  "area_depth": {"$ref": "#/$defs/guard_entry", "description": "Highest nested area depth against the area guard."},
+  "source_texture_side": {"$ref": "#/$defs/guard_entry", "description": "Largest source texture dimension against the texture side guard."},
+  "source_texture_texels": {"$ref": "#/$defs/guard_entry", "description": "Largest source texture count against the texel guard."},
+  "source_scene_points": {"$ref": "#/$defs/guard_entry", "description": "Largest source scene batch against the vertex guard."},
+  "pick_mask_bytes": {"$ref": "#/$defs/guard_entry", "description": "Cumulative mask exports, GPU readbacks, and CPU mask bytes against the frame guard."}}}'''
 intervention_spec = '''{"type": "object", "additionalProperties": false, "required": ["point"], "properties": {"point": {"type": "string", "description": "The point name from intervene.points.", "minLength": 1, "maxLength": 255}, "op": {"type": "string", "description": "The legacy discriminator. Supply op or kind. Steer stays reserved.", "enum": ["ablate", "add", "scale", "clamp", "patch", "steer"]}, "kind": {"type": "string", "description": "The operation discriminator. It must equal op when both are present.", "enum": ["ablate", "add", "scale", "clamp", "patch", "steer"]}, "from_step": {"anyOf": [{"type": "integer", "minimum": 0, "maximum": 9007199254740991}, {"type": "null"}], "description": "The first step, or null for the next step."}, "until_step": {"anyOf": [{"type": "integer", "minimum": 0, "maximum": 9007199254740991}, {"type": "null"}], "description": "The exclusive end step, or null until cleared."}, "positions": {"type": "array", "description": "Selected token positions. Omission selects all, and an empty list selects none.", "maxItems": 32, "items": {"type": "integer", "minimum": 0, "maximum": 31}}, "vector": {"anyOf": [{"type": "array", "items": {"type": "number"}, "minItems": 1, "maxItems": 16384}, {"type": "object", "properties": {"source": {"type": "string", "minLength": 1, "maxLength": 255,
   "description": "Blueprint source ID, bound UI slot name, or catalog tensor ID supplying the vector."}}, "required": ["source"], "additionalProperties": false}],
   "description": "The add vector (a finite number array, a source slot reference {\"source\": \"<slot>\"}, or an out-of-band float32 buffer). Its length must match the point width."}, "coefficient": {"type": "number", "description": "The finite coefficient for add."}, "feature": {"type": "integer", "description": "The feature for scale or clamp.", "minimum": 0, "maximum": 2147483647}, "multiplier": {"type": "number", "description": "The finite multiplier for scale."}, "value": {"type": "number", "description": "The finite activation for clamp."}, "source_prompt": {"type": "string", "description": "The clean patch source, at most 4096 UTF-8 bytes and 32 model tokens.", "minLength": 1, "maxLength": 4096}, "source_position": {"type": "integer", "description": "The one source position, or matching positions when absent.", "minimum": 0, "maximum": 31}, "dictionary": {"type": "string", "description": "The configured dictionary identifier for scale or clamp.", "minLength": 1, "maxLength": 255}}}'''
@@ -665,7 +672,7 @@ cursor_source = '''
     "bytes": {"type": "integer", "description": "The size of the kept steps in bytes."},
     "note": {"anyOf": [{"type": "string"}, {"type": "null"}], "description": "Why the source keeps fewer steps than it asks for, or null."}}}'''
 # What a blueprint edit returns besides its own fields.
-warnings = '''{"type": "array", "items": {"$use": "diagnostic"}, "description": "What the validator warns about, such as blueprint.not_portable for a source that cannot run in Caliper Web."}'''
+warnings = '''{"type": "array", "items": {"$ref": "#/$defs/diagnostic"}, "description": "What the validator warns about, such as blueprint.not_portable for a source that cannot run in Caliper Web."}'''
 diff = '''{"type": "string", "description": "The change as a unified diff of the blueprint's canonical TOML text, before and after; empty when the text does not change."}'''
 applied = '''{"type": "boolean", "description": "Whether the change was applied: to the open blueprint, or to the preview when the call names one; false for a dry run."}'''
 preview_id = '''{"type": "string", "pattern": "^[a-z][a-z0-9_-]{0,63}$", "minLength": 1, "maxLength": 64, "description": "The preview's id, from preview.begin."}'''
@@ -833,7 +840,7 @@ args = '''
 result = '''
 {"type": "object", "additionalProperties": false, "required": ["entries", "truncated", "warnings"],
   "properties": {
-    "entries": {"type": "array", "items": {"$use": "catalog_entry"}, "description": "The matching sources, sorted by id."},
+    "entries": {"type": "array", "items": {"$ref": "#/$defs/catalog_entry"}, "description": "The matching sources, sorted by id."},
     "truncated": {"type": "boolean", "description": "Whether more sources matched than limit."},
     "warnings": {"type": "array", "items": {"type": "string"}, "description": "Notes about the catalog itself, such as an origin that failed to answer or an id offered twice."}}}'''
 examples = ['''{"kind": "tensor", "limit": 50}''']
@@ -851,10 +858,10 @@ summary = """\
     Web, and any warnings. The id comes from catalog.list."""
 args = '''
 {"type": "object", "additionalProperties": false, "required": ["id"],
-  "properties": {"id": {"$use": "catalog_id", "description": "The source id, <kind>:<name>, from catalog.list."}}}'''
+  "properties": {"id": {"$ref": "#/$defs/catalog_id", "description": "The source id, <kind>:<name>, from catalog.list."}}}'''
 result = '''
 {"type": "object", "additionalProperties": false, "required": ["entry"],
-  "properties": {"entry": {"$use": "catalog_entry", "description": "The source."}}}'''
+  "properties": {"entry": {"$ref": "#/$defs/catalog_entry", "description": "The source."}}}'''
 examples = ['''{"id": "live:attn.weights"}''']
 
 [[commands]]
@@ -873,11 +880,11 @@ summary = """\
 args = '''
 {"type": "object", "additionalProperties": false, "required": ["id"],
   "properties": {
-    "id": {"$use": "catalog_id", "description": "The source id, <kind>:<name>, from catalog.list."},
+    "id": {"$ref": "#/$defs/catalog_id", "description": "The source id, <kind>:<name>, from catalog.list."},
     "limit": {"type": "integer", "minimum": 1, "maximum": 1000, "default": 20, "description": "For a tabular source, the most rows to give, from 1 to 1000; 20 when absent."},
     "start": {"type": "array", "maxItems": 8, "items": {"type": "integer", "minimum": 0}, "description": "For a tensor-shaped source, the box's first index on each axis, one per axis; zeros when absent."},
     "count": {"type": "array", "maxItems": 8, "items": {"type": "integer", "minimum": 0, "maximum": 64}, "description": "For a tensor-shaped source, the box's size on each axis, one per axis, each at most 64 and at most 4096 values in all; as many as fit when absent."}}}'''
-result = '''{"$use": "catalog_sample"}'''
+result = '''{"$ref": "#/$defs/catalog_sample"}'''
 examples = ['''{"id": "tensor:attn_weights", "start": [0, 0, 0, 0], "count": [1, 1, 8, 8]}''']
 
 # data
@@ -905,8 +912,8 @@ args = '''
 result = '''
 {"type": "object", "additionalProperties": false, "required": ["columns", "rows", "total_rows", "next_cursor", "truncated", "elapsed_ms"],
   "properties": {
-    "columns": {"type": "array", "items": {"$use": "column"}, "description": "The result's columns, in order."},
-    "rows": {"type": "array", "items": {"type": "array", "items": {"$use": "cell"}}, "description": "The rows, each a list of cells in column order. NaN and infinities are the strings nan, inf and -inf; dates are ISO 8601 strings; nested values are their JSON text."},
+    "columns": {"type": "array", "items": {"$ref": "#/$defs/column"}, "description": "The result's columns, in order."},
+    "rows": {"type": "array", "items": {"type": "array", "items": {"$ref": "#/$defs/cell"}}, "description": "The rows, each a list of cells in column order. NaN and infinities are the strings nan, inf and -inf; dates are ISO 8601 strings; nested values are their JSON text."},
     "total_rows": {"type": "integer", "minimum": 0, "description": "Total rows produced by the SELECT across all pages."},
     "next_cursor": {"anyOf": [{"type": "integer", "minimum": 0}, {"type": "null"}], "description": "Cursor to pass to the next data.query call when more rows remain, or null at the end."},
     "truncated": {"type": "boolean", "description": "Whether more rows remain after this page (true when next_cursor is non-null)."},
@@ -943,7 +950,7 @@ result = '''
           "id": {"type": "string", "description": "The new loader's id, for the loader commands."},
           "path": {"type": "string", "description": "The file it reads."},
           "reader": {"type": "string", "description": "The reader chosen, such as parquet or safetensors."},
-          "outputs": {"$use": "loader_outputs", "description": "The catalog ids of the sources it made, such as table:metrics."},
+          "outputs": {"$ref": "#/$defs/loader_outputs", "description": "The catalog ids of the sources it made, such as table:metrics."},
           "ran": {"type": "boolean", "description": "Whether it ran."}}}},
     "refused": {"type": "array", "description": "One entry for each path that was refused.",
       "items": {"type": "object", "additionalProperties": false, "required": ["path", "code", "message"],
@@ -975,7 +982,7 @@ result = '''
         "reader": {"type": "string", "description": "The reader it uses, such as csv or npz."},
         "path": {"type": "string", "description": "The file or glob it reads, relative to the workspace."},
         "status": {"type": "string", "enum": ["never_run", "ok", "failed"], "description": "How its last run went."},
-        "outputs": {"$use": "loader_outputs", "description": "The catalog ids of the sources it made."},
+        "outputs": {"$ref": "#/$defs/loader_outputs", "description": "The catalog ids of the sources it made."},
         "updated_at": {"anyOf": [{"type": "string"}, {"type": "null"}], "description": "When its recipe last changed, in UTC ISO 8601."}}}}}}'''
 examples = ['''{}''']
 
@@ -991,7 +998,7 @@ summary = """\
     sources it made. The id comes from loader.list."""
 args = '''
 {"type": "object", "additionalProperties": false, "required": ["id"],
-  "properties": {"id": {"$use": "id", "description": "The loader's id, from loader.list."}}}'''
+  "properties": {"id": {"$ref": "#/$defs/id", "description": "The loader's id, from loader.list."}}}'''
 result = '''
 {"type": "object", "additionalProperties": false, "required": ["id", "title", "text", "reader", "path", "status", "last_run", "outputs"],
   "properties": {
@@ -1007,7 +1014,7 @@ result = '''
       "description": "The error code of a failed run, or null."}, "elapsed_ms": {"anyOf": [{"type": "number"}, {"type": "null"}],
       "description": "How long it took, in milliseconds, or null when it is not known, as after the workspace was reopened."}}, "required": ["at", "ok", "error", "elapsed_ms"], "additionalProperties": false}, {"type": "null"}],
       "description": "Its last run, or null when it never ran."},
-    "outputs": {"$use": "loader_outputs", "description": "The catalog ids of the sources it made."}}}'''
+    "outputs": {"$ref": "#/$defs/loader_outputs", "description": "The catalog ids of the sources it made."}}}'''
 examples = ['''{"id": "run42-metrics"}''']
 
 [[commands]]
@@ -1037,7 +1044,7 @@ result = '''
 {"type": "object", "additionalProperties": false, "required": ["id", "outputs"],
   "properties": {
     "id": {"type": "string", "description": "The new loader's id, from its recipe."},
-    "outputs": {"$use": "loader_outputs", "description": "The catalog ids of the sources it made; empty when it did not run."}}}'''
+    "outputs": {"$ref": "#/$defs/loader_outputs", "description": "The catalog ids of the sources it made; empty when it did not run."}}}'''
 examples = ['''{"text": "caliper_loader = 0\n[loader]\nid = \"run42-metrics\"\ntitle = \"Run 42 metrics\"\n[input]\npath = \"data/run42/*.parquet\"\n[[output]]\nname = \"run42_metrics\"\n", "run": true}''']
 
 [[commands]]
@@ -1058,14 +1065,14 @@ summary = """\
 args = '''
 {"type": "object", "additionalProperties": false, "required": ["id", "text"],
   "properties": {
-    "id": {"$use": "id", "description": "The loader's id, from loader.list."},
+    "id": {"$ref": "#/$defs/id", "description": "The loader's id, from loader.list."},
     "text": {"type": "string", "minLength": 1, "maxLength": 65536, "description": "The new recipe as TOML text."},
     "run": {"type": "boolean", "default": false, "description": "Whether to run the loader at once; false when absent."}}}'''
 result = '''
 {"type": "object", "additionalProperties": false, "required": ["id", "outputs"],
   "properties": {
     "id": {"type": "string", "description": "The loader's id."},
-    "outputs": {"$use": "loader_outputs", "description": "The catalog ids of the sources it made; empty when it did not run."}}}'''
+    "outputs": {"$ref": "#/$defs/loader_outputs", "description": "The catalog ids of the sources it made; empty when it did not run."}}}'''
 examples = ['''{"id": "run42-metrics", "text": "caliper_loader = 0\n[loader]\nid = \"run42-metrics\"\ntitle = \"Run 42\"\n[input]\npath = \"data/run42/*.parquet\"\n[[output]]\nname = \"run42_metrics\"\nsql = \"SELECT step, loss FROM input WHERE step > 0\"\n"}''']
 
 [[commands]]
@@ -1084,7 +1091,7 @@ summary = """\
     needs the person's approval. The id comes from loader.list."""
 args = '''
 {"type": "object", "additionalProperties": false, "required": ["id"],
-  "properties": {"id": {"$use": "id", "description": "The loader's id, from loader.list."}}}'''
+  "properties": {"id": {"$ref": "#/$defs/id", "description": "The loader's id, from loader.list."}}}'''
 result = '''
 {"type": "object", "additionalProperties": false, "required": ["id", "outputs", "elapsed_ms"],
   "properties": {
@@ -1115,13 +1122,13 @@ summary = """\
 args = '''
 {"type": "object", "additionalProperties": false, "required": ["id"],
   "properties": {
-    "id": {"$use": "id", "description": "The loader's id, from loader.list."},
+    "id": {"$ref": "#/$defs/id", "description": "The loader's id, from loader.list."},
     "keep_outputs": {"type": "boolean", "default": false, "description": "Whether to keep the sources it made; false when absent."}}}'''
 result = '''
 {"type": "object", "additionalProperties": false, "required": ["id", "removed"],
   "properties": {
     "id": {"type": "string", "description": "The deleted loader's id."},
-    "removed": {"$use": "loader_outputs", "description": "The catalog ids of the sources removed with it."}}}'''
+    "removed": {"$ref": "#/$defs/loader_outputs", "description": "The catalog ids of the sources removed with it."}}}'''
 examples = ['''{"id": "run42-metrics"}''']
 
 # blueprint
@@ -1173,7 +1180,7 @@ result = '''
 {"type": "object", "additionalProperties": false, "required": ["path", "warnings"],
   "properties": {
     "path": {"type": "string", "description": "The file opened, relative to the workspace."},
-    "warnings": {"type": "array", "items": {"$use": "diagnostic"}, "description": "What the validator warns about, such as a source with no wire form."}}}'''
+    "warnings": {"type": "array", "items": {"$ref": "#/$defs/diagnostic"}, "description": "What the validator warns about, such as a source with no wire form."}}}'''
 examples = ['''{"path": "instruments/attention-entropy/attention-entropy.blueprint.toml"}''']
 
 [[commands]]
@@ -1192,7 +1199,7 @@ summary = """\
     error: make one with blueprint.new or open one with blueprint.open or instrument.open. It changes nothing."""
 args = '''
 {"type": "object", "additionalProperties": false, "required": [],
-  "properties": {"instrument": {"$use": "id", "description": "A saved instrument's id, from instrument.list; the open blueprint when absent."}}}'''
+  "properties": {"instrument": {"$ref": "#/$defs/id", "description": "A saved instrument's id, from instrument.list; the open blueprint when absent."}}}'''
 result = '''
 {"type": "object", "additionalProperties": false, "required": ["open"],
   "properties": {
@@ -1223,13 +1230,13 @@ args = '''
   "properties": {
     "text": {"type": "string", "minLength": 1, "maxLength": 262144, "description": "The whole blueprint as TOML text, with caliper_blueprint = ${versions.blueprint_format}, an optional [instrument] table, [[source]] and [[panel]] tables and a [layout] table."},
     "staged": {"type": "boolean", "description": "Hold the blueprint offscreen until blueprint.check passes cleanly, so the person never sees an unchecked draft; false when absent."},
-    "dry_run": {"$use": "dry_run"}}}'''
+    "dry_run": {"$ref": "#/$defs/dry_run"}}}'''
 result = '''
 {"type": "object", "additionalProperties": false, "required": ["warnings", "diff", "applied"],
   "properties": {
-    "warnings": {"$use": "warnings"},
-    "diff": {"$use": "diff"},
-    "applied": {"$use": "applied"}}}'''
+    "warnings": {"$ref": "#/$defs/warnings"},
+    "diff": {"$ref": "#/$defs/diff"},
+    "applied": {"$ref": "#/$defs/applied"}}}'''
 examples = ['''{"text": "caliper_blueprint = ${versions.blueprint_format}\n[instrument]\ntitle = \"Loss\"\n[[source]]\nid = \"loss\"\nsql = \"SELECT step, loss FROM run42_metrics ORDER BY step\"\n[[panel]]\nid = \"loss\"\nprimitive = \"series\"\nbind = { x = \"loss.step\", y = [\"loss.loss\"] }\n[layout]\nchildren = [\"loss\"]\n"}''']
 
 [[commands]]
@@ -1252,8 +1259,8 @@ result = '''
 {"type": "object", "additionalProperties": false, "required": ["valid", "errors", "warnings"],
   "properties": {
     "valid": {"type": "boolean", "description": "Whether the blueprint has no errors."},
-    "errors": {"type": "array", "items": {"$use": "diagnostic"}, "description": "The errors, in the order of the text."},
-    "warnings": {"type": "array", "items": {"$use": "diagnostic"}, "description": "The warnings, such as blueprint.not_portable for a source that cannot run in Caliper Web."}}}'''
+    "errors": {"type": "array", "items": {"$ref": "#/$defs/diagnostic"}, "description": "The errors, in the order of the text."},
+    "warnings": {"type": "array", "items": {"$ref": "#/$defs/diagnostic"}, "description": "The warnings, such as blueprint.not_portable for a source that cannot run in Caliper Web."}}}'''
 examples = ['''{}''']
 
 [[commands]]
@@ -1309,7 +1316,7 @@ result = '''
     "total_frame_ms": {"type": "number", "description": "Sum of settle-frame render times across all panels, in milliseconds."},
     "peak_heap_bytes": {"type": "integer", "minimum": 0, "description": "Total peak Luau VM heap bytes across all UI panels during the check."},
     "heap_growth_bytes": {"type": "integer", "description": "Net post-GC Luau VM heap delta across settle frames across all UI panels, in bytes."},
-    "guard_usage": {"$use": "guard_usage", "description": "Highest observed usage of each UI runaway guard across all panels."},
+    "guard_usage": {"$ref": "#/$defs/guard_usage", "description": "Highest observed usage of each UI runaway guard across all panels."},
     "panels": {"type": "array", "description": "Per-panel render images and runtime/layout telemetry.",
       "items": {"type": "object", "additionalProperties": false,
         "required": ["id", "primitive", "width", "height", "png_base64", "frame_ms", "peak_heap_bytes", "heap_growth_bytes", "guard_usage", "runtime_error", "missing_sources", "empty_sources", "nan_sources", "clipped_text", "overlapping_text"],
@@ -1322,7 +1329,7 @@ result = '''
           "frame_ms": {"type": "number", "description": "Settle-frame render time for this panel, in milliseconds."},
           "peak_heap_bytes": {"type": "integer", "minimum": 0, "description": "Peak Luau VM heap bytes for this panel during the check."},
           "heap_growth_bytes": {"type": "integer", "description": "Net post-GC Luau VM heap delta across settle frames for this panel, in bytes."},
-          "guard_usage": {"$use": "guard_usage", "description": "Highest observed usage of each UI runaway guard for this panel."},
+          "guard_usage": {"$ref": "#/$defs/guard_usage", "description": "Highest observed usage of each UI runaway guard for this panel."},
           "runtime_error": {"type": "string", "description": "Runtime or piece error message for this panel, or empty when none."},
           "sources_ready": {"type": "integer", "minimum": 0, "description": "Sources ready for the candidate step."},
           "sources_bound": {"type": "integer", "minimum": 0, "description": "Sources required by the panel."},
@@ -1600,20 +1607,20 @@ summary = """\
 args = '''
 {"type": "object", "additionalProperties": false, "required": ["id"],
   "properties": {
-    "id": {"$use": "id", "description": "The source's id in this blueprint, which panels bind."},
-    "catalog": {"$use": "catalog_id", "maxLength": 256, "description": "A catalog source id, from catalog.list, such as live:attn.weights or table:run42_metrics."},
+    "id": {"$ref": "#/$defs/id", "description": "The source's id in this blueprint, which panels bind."},
+    "catalog": {"$ref": "#/$defs/catalog_id", "maxLength": 256, "description": "A catalog source id, from catalog.list, such as live:attn.weights or table:run42_metrics."},
     "sql": {"type": "string", "minLength": 1, "maxLength": 65536, "description": "One read-only SELECT (DuckDB SQL) over the workspace's tables, named as in data.query."},
-    "from": {"$use": "id", "description": "The id of another source of this blueprint that this one derives from, usually through transforms."},
-    "transform": {"type": "array", "maxItems": 16, "items": {"$use": "transform"}, "description": "Up to 16 tensor transforms applied in order; only for tensor-shaped data."},
+    "from": {"$ref": "#/$defs/id", "description": "The id of another source of this blueprint that this one derives from, usually through transforms."},
+    "transform": {"type": "array", "maxItems": 16, "items": {"$ref": "#/$defs/transform"}, "description": "Up to 16 tensor transforms applied in order; only for tensor-shaped data."},
     "history": {"type": "integer", "minimum": 0, "maximum": 65536, "description": "The steps the app keeps for a source whose root is a live tensor, from 0 to 65536; 64 when absent for such a source without from."},
-    "dry_run": {"$use": "dry_run"}}}'''
+    "dry_run": {"$ref": "#/$defs/dry_run"}}}'''
 result = '''
 {"type": "object", "additionalProperties": false, "required": ["id", "warnings", "diff", "applied"],
   "properties": {
     "id": {"type": "string", "description": "The source's id."},
-    "warnings": {"$use": "warnings"},
-    "diff": {"$use": "diff"},
-    "applied": {"$use": "applied"}}}'''
+    "warnings": {"$ref": "#/$defs/warnings"},
+    "diff": {"$ref": "#/$defs/diff"},
+    "applied": {"$ref": "#/$defs/applied"}}}'''
 examples = ['''{"id": "entropy", "from": "attn", "transform": [{"op": "reduce", "axis": 3, "fn": "entropy"}, {"op": "reduce", "axis": 2, "fn": "mean"}]}''']
 
 [[commands]]
@@ -1631,16 +1638,16 @@ summary = """\
 args = '''
 {"type": "object", "additionalProperties": false, "required": ["id", "patch"],
   "properties": {
-    "id": {"$use": "id", "description": "The source's id in the open blueprint."},
-    "patch": {"$patch": "source", "description": "The keys to change: catalog, sql, from, transform or history; null removes one."},
-    "dry_run": {"$use": "dry_run"}}}'''
+    "id": {"$ref": "#/$defs/id", "description": "The source's id in the open blueprint."},
+    "patch": {"$ref": "#/$defs/source_patch", "description": "The keys to change: catalog, sql, from, transform or history; null removes one."},
+    "dry_run": {"$ref": "#/$defs/dry_run"}}}'''
 result = '''
 {"type": "object", "additionalProperties": false, "required": ["source", "warnings", "diff", "applied"],
   "properties": {
-    "source": {"$use": "source", "description": "The source as it is now, or would be after a dry run."},
-    "warnings": {"$use": "warnings"},
-    "diff": {"$use": "diff"},
-    "applied": {"$use": "applied"}}}'''
+    "source": {"$ref": "#/$defs/source", "description": "The source as it is now, or would be after a dry run."},
+    "warnings": {"$ref": "#/$defs/warnings"},
+    "diff": {"$ref": "#/$defs/diff"},
+    "applied": {"$ref": "#/$defs/applied"}}}'''
 examples = ['''{"id": "entropy", "patch": {"transform": [{"op": "reduce", "axis": 3, "fn": "entropy"}]}}''']
 
 [[commands]]
@@ -1657,15 +1664,15 @@ summary = """\
 args = '''
 {"type": "object", "additionalProperties": false, "required": ["id"],
   "properties": {
-    "id": {"$use": "id", "description": "The source's id in the open blueprint."},
-    "dry_run": {"$use": "dry_run"}}}'''
+    "id": {"$ref": "#/$defs/id", "description": "The source's id in the open blueprint."},
+    "dry_run": {"$ref": "#/$defs/dry_run"}}}'''
 result = '''
 {"type": "object", "additionalProperties": false, "required": ["id", "warnings", "diff", "applied"],
   "properties": {
     "id": {"type": "string", "description": "The removed source's id."},
-    "warnings": {"$use": "warnings"},
-    "diff": {"$use": "diff"},
-    "applied": {"$use": "applied"}}}'''
+    "warnings": {"$ref": "#/$defs/warnings"},
+    "diff": {"$ref": "#/$defs/diff"},
+    "applied": {"$ref": "#/$defs/applied"}}}'''
 examples = ['''{"id": "loss"}''']
 
 # panel
@@ -1686,28 +1693,28 @@ summary = """\
 args = '''
 {"type": "object", "additionalProperties": false, "required": ["id", "primitive"],
   "properties": {
-    "id": {"$use": "id", "description": "The new panel's id."},
+    "id": {"$ref": "#/$defs/id", "description": "The new panel's id."},
     "primitive": {"type": "string", "enum": ["series", "heatmap", "points", "histogram", "table", "image", "text", "scene", "ui"], "description": "What the panel draws. Required slots: series y; heatmap values; points x and y, or positions; histogram values; table rows; image values; text none; scene scene; ui none (optional named series slots)."},
     "title": {"type": "string", "minLength": 1, "maxLength": 256, "description": "The panel's title; the id when absent."},
     "closable": {"type": "boolean", "description": "Whether the panel can be closed or removed; true when absent."},
-    "bind": {"$use": "bind", "description": "The bindings by slot: a blueprint source id, or <source>.<column> for one column of a tabular source."},
+    "bind": {"$ref": "#/$defs/bind", "description": "The bindings by slot: a blueprint source id, or <source>.<column> for one column of a tabular source."},
     "entity": {"type": "array", "maxItems": 256, "items": {"description": "An entity table, a JSON object."}, "description": "scene: the entities of the panel's scene, as a list of entity tables."},
     "annotation": {"type": "array", "maxItems": 256, "items": {"description": "An annotation table, a JSON object."}, "description": "The annotations of the panel, as a list of annotation tables."},
-    "options": {"$use": "options", "description": "The primitive's options."},
+    "options": {"$ref": "#/$defs/options", "description": "The primitive's options."},
     "place": {"type": "object", "additionalProperties": false, "required": ["target", "where"],
               "description": "Where to put the panel, next to another panel of the layout.",
               "properties": {
-                "target": {"$use": "id", "description": "The id of a panel already in the layout."},
+                "target": {"$ref": "#/$defs/id", "description": "The id of a panel already in the layout."},
                 "where": {"type": "string", "enum": ["beside", "above", "below", "tabbed"], "description": "beside puts it to the right of the target; tabbed shows both in tabs."},
                 "ratio": {"type": "number", "minimum": 0.05, "maximum": 0.95, "default": 0.5, "description": "The share of the space the new panel gets; 0.5 when absent."}}},
-    "dry_run": {"$use": "dry_run"}}}'''
+    "dry_run": {"$ref": "#/$defs/dry_run"}}}'''
 result = '''
 {"type": "object", "additionalProperties": false, "required": ["id", "warnings", "diff", "applied"],
   "properties": {
     "id": {"type": "string", "description": "The new panel's id."},
-    "warnings": {"$use": "warnings"},
-    "diff": {"$use": "diff"},
-    "applied": {"$use": "applied"}}}'''
+    "warnings": {"$ref": "#/$defs/warnings"},
+    "diff": {"$ref": "#/$defs/diff"},
+    "applied": {"$ref": "#/$defs/applied"}}}'''
 examples = ['''{"id": "heat", "primitive": "heatmap", "title": "Entropy per layer and head", "bind": {"values": "entropy"}, "options": {"colormap": "viridis", "x_label": "Head", "y_label": "Layer"}}''']
 
 [[commands]]
@@ -1725,27 +1732,27 @@ summary = """\
 args = '''
 {"type": "object", "additionalProperties": false, "required": ["id", "patch"],
   "properties": {
-    "id": {"$use": "id", "description": "The panel's id in the open blueprint."},
+    "id": {"$ref": "#/$defs/id", "description": "The panel's id in the open blueprint."},
     "patch": {"type": "object", "additionalProperties": false, "required": [],
               "description": "The keys to change; null removes one.",
               "properties": {
                 "title": {"anyOf": [{"type": "string", "minLength": 1, "maxLength": 256}, {"type": "null"}], "description": "The panel's title."},
                 "closable": {"anyOf": [{"type": "boolean"}, {"type": "null"}], "description": "Whether the panel can be closed or removed; null restores the default (true)."},
                 "primitive": {"type": "string", "enum": ["series", "heatmap", "points", "histogram", "table", "image", "text", "scene", "ui"], "description": "What the panel draws."},
-                "bind": {"$patch": "bind", "description": "Slots to bind, or null to unbind one."},
-                "options": {"$patch": "options", "description": "Options to set, or null to clear one."},
+                "bind": {"$ref": "#/$defs/panel_bind_patch", "description": "Slots to bind, or null to unbind one."},
+                "options": {"$ref": "#/$defs/panel_options_patch", "description": "Options to set, or null to clear one."},
                 "entity": {"anyOf": [{"type": "array", "items": {"description": "An entity table, a JSON object."}, "maxItems": 256}, {"type": "null"}],
                   "description": "scene: the entities of the scene; the list replaces the panel's own, and null removes them."},
                 "annotation": {"anyOf": [{"type": "array", "items": {"description": "An annotation table, a JSON object."}, "maxItems": 256}, {"type": "null"}],
                   "description": "The annotations of the panel; the list replaces the panel's own, and null removes them."}}},
-    "dry_run": {"$use": "dry_run"}}}'''
+    "dry_run": {"$ref": "#/$defs/dry_run"}}}'''
 result = '''
 {"type": "object", "additionalProperties": false, "required": ["panel", "warnings", "diff", "applied"],
   "properties": {
-    "panel": {"$use": "panel", "description": "The panel as it is now, or would be after a dry run."},
-    "warnings": {"$use": "warnings"},
-    "diff": {"$use": "diff"},
-    "applied": {"$use": "applied"}}}'''
+    "panel": {"$ref": "#/$defs/panel", "description": "The panel as it is now, or would be after a dry run."},
+    "warnings": {"$ref": "#/$defs/warnings"},
+    "diff": {"$ref": "#/$defs/diff"},
+    "applied": {"$ref": "#/$defs/applied"}}}'''
 examples = ['''{"id": "heat", "patch": {"title": "Entropy", "options": {"colormap": "magma", "y_label": null}}}''']
 
 [[commands]]
@@ -1763,15 +1770,15 @@ summary = """\
 args = '''
 {"type": "object", "additionalProperties": false, "required": ["id"],
   "properties": {
-    "id": {"$use": "id", "description": "The panel's id in the open blueprint."},
-    "dry_run": {"$use": "dry_run"}}}'''
+    "id": {"$ref": "#/$defs/id", "description": "The panel's id in the open blueprint."},
+    "dry_run": {"$ref": "#/$defs/dry_run"}}}'''
 result = '''
 {"type": "object", "additionalProperties": false, "required": ["id", "warnings", "diff", "applied"],
   "properties": {
     "id": {"type": "string", "description": "The removed panel's id."},
-    "warnings": {"$use": "warnings"},
-    "diff": {"$use": "diff"},
-    "applied": {"$use": "applied"}}}'''
+    "warnings": {"$ref": "#/$defs/warnings"},
+    "diff": {"$ref": "#/$defs/diff"},
+    "applied": {"$ref": "#/$defs/applied"}}}'''
 examples = ['''{"id": "heat"}''']
 
 [[commands]]
@@ -1788,10 +1795,10 @@ summary = """\
 args = '''
 {"type": "object", "additionalProperties": false, "required": ["id"],
   "properties": {
-    "id": {"$use": "id", "description": "The panel's id in the open blueprint."},
+    "id": {"$ref": "#/$defs/id", "description": "The panel's id in the open blueprint."},
     "width": {"type": "integer", "minimum": 64, "maximum": 4096, "default": 800, "description": "The image's width in pixels; 800 when absent."},
     "height": {"type": "integer", "minimum": 64, "maximum": 4096, "default": 500, "description": "The image's height in pixels; 500 when absent."}}}'''
-result = '''{"$use": "png"}'''
+result = '''{"$ref": "#/$defs/png"}'''
 examples = ['''{"id": "heat", "width": 640, "height": 400}''']
 
 [[commands]]
@@ -1811,8 +1818,8 @@ summary = """\
 args = '''
 {"type": "object", "additionalProperties": false, "required": ["panel"],
   "properties": {
-    "panel": {"$use": "id", "description": "The panel's id in the blueprint."},
-    "instrument": {"$use": "id", "description": "A saved instrument's id, from instrument.list; the open blueprint when absent."},
+    "panel": {"$ref": "#/$defs/id", "description": "The panel's id in the blueprint."},
+    "instrument": {"$ref": "#/$defs/id", "description": "A saved instrument's id, from instrument.list; the open blueprint when absent."},
     "cursor_step": {"anyOf": [{"type": "integer", "minimum": -9007199254740991, "maximum": 9007199254740991}, {"type": "null"}],
       "description": "Read at this viewer's step without moving the app cursor. Null follows the latest publication. Omit to use the app cursor."},
     "known": {"type": "string", "maxLength": 64, "description": "The version of the data you have, from an earlier answer."}}}'''
@@ -1865,18 +1872,18 @@ summary = """\
 args = '''
 {"type": "object", "additionalProperties": false, "required": ["panel", "target", "where"],
   "properties": {
-    "panel": {"$use": "id", "description": "The id of the panel, or of the control, to place."},
-    "target": {"$use": "id", "description": "The id of the panel or control to place it next to."},
+    "panel": {"$ref": "#/$defs/id", "description": "The id of the panel, or of the control, to place."},
+    "target": {"$ref": "#/$defs/id", "description": "The id of the panel or control to place it next to."},
     "where": {"type": "string", "enum": ["beside", "above", "below", "tabbed"], "description": "Where to place it, relative to the target."},
     "ratio": {"type": "number", "minimum": 0.05, "maximum": 0.95, "default": 0.5, "description": "The share of the space the placed panel gets; 0.5 when absent."},
-    "dry_run": {"$use": "dry_run"}}}'''
+    "dry_run": {"$ref": "#/$defs/dry_run"}}}'''
 result = '''
 {"type": "object", "additionalProperties": false, "required": ["layout", "warnings", "diff", "applied"],
   "properties": {
-    "layout": {"$use": "layout", "description": "The whole layout as it is now, or would be after a dry run."},
-    "warnings": {"$use": "warnings"},
-    "diff": {"$use": "diff"},
-    "applied": {"$use": "applied"}}}'''
+    "layout": {"$ref": "#/$defs/layout", "description": "The whole layout as it is now, or would be after a dry run."},
+    "warnings": {"$ref": "#/$defs/warnings"},
+    "diff": {"$ref": "#/$defs/diff"},
+    "applied": {"$ref": "#/$defs/applied"}}}'''
 examples = ['''{"panel": "loss", "target": "heat", "where": "below", "ratio": 0.4}''']
 
 [[commands]]
@@ -1897,15 +1904,15 @@ summary = """\
 args = '''
 {"type": "object", "additionalProperties": false, "required": ["layout"],
   "properties": {
-    "layout": {"$use": "layout", "description": "The new layout."},
-    "dry_run": {"$use": "dry_run"}}}'''
+    "layout": {"$ref": "#/$defs/layout", "description": "The new layout."},
+    "dry_run": {"$ref": "#/$defs/dry_run"}}}'''
 result = '''
 {"type": "object", "additionalProperties": false, "required": ["layout", "warnings", "diff", "applied"],
   "properties": {
-    "layout": {"$use": "layout", "description": "The layout as it is now, or would be after a dry run."},
-    "warnings": {"$use": "warnings"},
-    "diff": {"$use": "diff"},
-    "applied": {"$use": "applied"}}}'''
+    "layout": {"$ref": "#/$defs/layout", "description": "The layout as it is now, or would be after a dry run."},
+    "warnings": {"$ref": "#/$defs/warnings"},
+    "diff": {"$ref": "#/$defs/diff"},
+    "applied": {"$ref": "#/$defs/applied"}}}'''
 examples = ['''{"layout": {"root": "main", "nodes": [{"id": "main", "split": "horizontal", "ratio": 0.6, "children": ["heat", "right"]}, {"id": "right", "split": "vertical", "ratio": null, "children": ["mean", "loss"]}]}}''']
 
 [[commands]]
@@ -1924,14 +1931,14 @@ args = '''
 {"type": "object", "additionalProperties": false, "required": ["locked"],
   "properties": {
     "locked": {"type": "boolean", "description": "Whether to lock the layout (true) or unlock it (false)."},
-    "dry_run": {"$use": "dry_run"}}}'''
+    "dry_run": {"$ref": "#/$defs/dry_run"}}}'''
 result = '''
 {"type": "object", "additionalProperties": false, "required": ["locked", "warnings", "diff", "applied"],
   "properties": {
     "locked": {"type": "boolean", "description": "Whether the layout is locked now, or would be after a dry run."},
-    "warnings": {"$use": "warnings"},
-    "diff": {"$use": "diff"},
-    "applied": {"$use": "applied"}}}'''
+    "warnings": {"$ref": "#/$defs/warnings"},
+    "diff": {"$ref": "#/$defs/diff"},
+    "applied": {"$ref": "#/$defs/applied"}}}'''
 examples = ['''{"locked": true}''']
 
 # preview
@@ -1955,9 +1962,9 @@ summary = """\
 args = '''
 {"type": "object", "additionalProperties": false, "required": [],
   "properties": {
-    "id": {"$use": "preview_id", "description": "The new preview's id; one is made when absent."},
-    "panel": {"$use": "id", "description": "A panel of the open blueprint that the preview is about, from blueprint.get."},
-    "source": {"$use": "id", "description": "A source of the open blueprint that the preview is about, from blueprint.get; give panel or source, not both."}}}'''
+    "id": {"$ref": "#/$defs/preview_id", "description": "The new preview's id; one is made when absent."},
+    "panel": {"$ref": "#/$defs/id", "description": "A panel of the open blueprint that the preview is about, from blueprint.get."},
+    "source": {"$ref": "#/$defs/id", "description": "A source of the open blueprint that the preview is about, from blueprint.get; give panel or source, not both."}}}'''
 result = '''
 {"type": "object", "additionalProperties": false, "required": ["id", "panel", "source"],
   "properties": {
@@ -1980,14 +1987,14 @@ summary = """\
     call fails with history.conflict. It changes nothing."""
 args = '''
 {"type": "object", "additionalProperties": false, "required": ["id"],
-  "properties": {"id": {"$use": "preview_id"}}}'''
+  "properties": {"id": {"$ref": "#/$defs/preview_id"}}}'''
 result = '''
 {"type": "object", "additionalProperties": false, "required": ["id", "edits", "diff", "warnings", "panel", "source"],
   "properties": {
     "id": {"type": "string", "description": "The preview's id."},
     "edits": {"type": "integer", "description": "How many edits the preview holds."},
     "diff": {"type": "string", "description": "The stacked change as a unified diff of the blueprint's canonical TOML text, from the open blueprint to the preview; empty when they are the same."},
-    "warnings": {"$use": "warnings"},
+    "warnings": {"$ref": "#/$defs/warnings"},
     "panel": {"anyOf": [{"type": "string"}, {"type": "null"}], "description": "The panel the preview is scoped to, or null."},
     "source": {"anyOf": [{"type": "string"}, {"type": "null"}], "description": "The source the preview is scoped to, or null."}}}'''
 examples = ['''{"id": "widget-1"}''']
@@ -2009,14 +2016,14 @@ summary = """\
     history.conflict and nothing changes."""
 args = '''
 {"type": "object", "additionalProperties": false, "required": ["id"],
-  "properties": {"id": {"$use": "preview_id"}}}'''
+  "properties": {"id": {"$ref": "#/$defs/preview_id"}}}'''
 result = '''
 {"type": "object", "additionalProperties": false, "required": ["id", "edits", "diff", "warnings"],
   "properties": {
     "id": {"type": "string", "description": "The preview's id."},
     "edits": {"type": "integer", "description": "How many edits were applied."},
-    "diff": {"$use": "diff"},
-    "warnings": {"$use": "warnings"}}}'''
+    "diff": {"$ref": "#/$defs/diff"},
+    "warnings": {"$ref": "#/$defs/warnings"}}}'''
 examples = ['''{"id": "widget-1"}''']
 
 [[commands]]
@@ -2031,7 +2038,7 @@ summary = """\
     as if the preview had never been made."""
 args = '''
 {"type": "object", "additionalProperties": false, "required": ["id"],
-  "properties": {"id": {"$use": "preview_id"}}}'''
+  "properties": {"id": {"$ref": "#/$defs/preview_id"}}}'''
 result = '''
 {"type": "object", "additionalProperties": false, "required": ["id", "edits"],
   "properties": {
@@ -2061,7 +2068,7 @@ summary = """\
 args = '''
 {"type": "object", "additionalProperties": false, "required": [],
   "properties": {
-    "id": {"$use": "id", "description": "The instrument's id; when absent, uses the open instrument's id if saved or opened, or derives one from the blueprint's title (the id dashboard when untitled)."},
+    "id": {"$ref": "#/$defs/id", "description": "The instrument's id; when absent, uses the open instrument's id if saved or opened, or derives one from the blueprint's title (the id dashboard when untitled)."},
     "document_id": {"type": "integer", "minimum": 1, "description": "The open document identity to save; refuses the save if another document is open."},
     "manifest_id": {"type": "string", "pattern": "^[a-z0-9-]+([.][a-z0-9-]+)*$", "minLength": 1, "maxLength": 128,
                     "description": "The manifest id to write, lowercase reverse-DNS such as ai.caliperapp.circuit-trace; when absent, the saved manifest's id for an overwrite and local.<id> otherwise."},
@@ -2090,8 +2097,8 @@ summary = """\
     approval. Undo removes the copy."""
 args = '''
 {"type":"object","additionalProperties":false,"required":["from","id"],
-  "properties":{"from":{"$use":"id","description":"The saved source id."},"id":{"$use":"id","description":"The new workspace id."},"title":{"type":"string","minLength":1,"maxLength":256,"description":"The display name of the copy. When absent, the copy keeps the source title."}}}'''
-result = '''{"type":"object","additionalProperties":false,"required":["id"],"properties":{"id":{"$use":"id","description":"The instrument workspace id."}}}'''
+  "properties":{"from":{"$ref":"#/$defs/id","description":"The saved source id."},"id":{"$ref":"#/$defs/id","description":"The new workspace id."},"title":{"type":"string","minLength":1,"maxLength":256,"description":"The display name of the copy. When absent, the copy keeps the source title."}}}'''
+result = '''{"type":"object","additionalProperties":false,"required":["id"],"properties":{"id":{"$ref":"#/$defs/id","description":"The instrument workspace id."}}}'''
 examples = ['''{"from":"dashboard","id":"my_tour"}''']
 
 [[commands]]
@@ -2109,8 +2116,8 @@ summary = """\
     approval. Undo restores the old folder and files."""
 args = '''
 {"type":"object","additionalProperties":false,"required":["id","to"],
-  "properties":{"id":{"$use":"id","description":"The saved source id."},"to":{"$use":"id","description":"The new workspace id."}}}'''
-result = '''{"type":"object","additionalProperties":false,"required":["id"],"properties":{"id":{"$use":"id","description":"The instrument workspace id."}}}'''
+  "properties":{"id":{"$ref":"#/$defs/id","description":"The saved source id."},"to":{"$ref":"#/$defs/id","description":"The new workspace id."}}}'''
+result = '''{"type":"object","additionalProperties":false,"required":["id"],"properties":{"id":{"$ref":"#/$defs/id","description":"The instrument workspace id."}}}'''
 examples = ['''{"id":"my_tour","to":"digit_view"}''']
 
 [[commands]]
@@ -2125,8 +2132,8 @@ claims = { workspace_files = "exclusive" }
 brief = "Deletes a saved workspace blueprint instrument."
 summary = """\
     Removes a saved blueprint instrument from the workspace. An agent needs approval. Undo restores both files."""
-args = '''{"type":"object","additionalProperties":false,"required":["id"],"properties":{"id":{"$use":"id","description":"The instrument workspace id."}}}'''
-result = '''{"type":"object","additionalProperties":false,"required":["id"],"properties":{"id":{"$use":"id","description":"The instrument workspace id."}}}'''
+args = '''{"type":"object","additionalProperties":false,"required":["id"],"properties":{"id":{"$ref":"#/$defs/id","description":"The instrument workspace id."}}}'''
+result = '''{"type":"object","additionalProperties":false,"required":["id"],"properties":{"id":{"$ref":"#/$defs/id","description":"The instrument workspace id."}}}'''
 examples = ['''{"id":"digit_view"}''']
 
 [[commands]]
@@ -2144,13 +2151,13 @@ summary = """\
     can be edited. Undo returns to the blueprint that was open before."""
 args = '''
 {"type": "object", "additionalProperties": false, "required": ["id"],
-  "properties": {"id": {"$use": "id", "description": "The instrument's id, from instrument.list."}}}'''
+  "properties": {"id": {"$ref": "#/$defs/id", "description": "The instrument's id, from instrument.list."}}}'''
 result = '''
 {"type": "object", "additionalProperties": false, "required": ["id", "title", "warnings"],
   "properties": {
     "id": {"type": "string", "description": "The instrument's id."},
     "title": {"type": "string", "description": "The instrument's title."},
-    "warnings": {"type": "array", "items": {"$use": "diagnostic"}, "description": "What the validator warns about."}}}'''
+    "warnings": {"type": "array", "items": {"$ref": "#/$defs/diagnostic"}, "description": "What the validator warns about."}}}'''
 examples = ['''{"id": "attention-entropy"}''']
 
 [[commands]]
@@ -2171,7 +2178,7 @@ summary = """\
 args = '''{"type":"object","additionalProperties":false,"required":[],"properties":{"include_occupied":{"type":"boolean","description":"Include all occupied workspace IDs, even when an entry has no saved blueprint."}}}'''
 result = '''
 {"type": "object", "additionalProperties": false, "required": ["instruments"],
-  "properties": {"occupied_ids":{"type":"array","items":{"$use":"id"},"description":"Occupied IDs when requested, sorted by ID."}, "instruments": {"type": "array", "description": "The saved instruments, sorted by id.",
+  "properties": {"occupied_ids":{"type":"array","items":{"$ref":"#/$defs/id"},"description":"Occupied IDs when requested, sorted by ID."}, "instruments": {"type": "array", "description": "The saved instruments, sorted by id.",
     "items": {"type": "object", "additionalProperties": false, "required": ["id", "title", "path", "updated_at", "origin", "read_only", "dirty"],
       "properties": {
         "id": {"type": "string", "description": "The instrument's id."},
@@ -2195,10 +2202,10 @@ brief = "Withdraws a pending command before the person decides."
 summary = "Cancel a request that came in on the same connection. The app window can cancel each request. The approval event reports cancelled. This operation grants no permission."
 args = '''
 {"type": "object", "additionalProperties": false, "required": ["approval"],
-  "properties": {"approval": {"$use": "id", "description": "The ID from command.needs_approval."}}}'''
+  "properties": {"approval": {"$ref": "#/$defs/id", "description": "The ID from command.needs_approval."}}}'''
 result = '''
 {"type": "object", "additionalProperties": false, "required": ["approval"],
-  "properties": {"approval": {"$use": "id", "description": "The ID of the cancelled request."}}}'''
+  "properties": {"approval": {"$ref": "#/$defs/id", "description": "The ID of the cancelled request."}}}'''
 examples = ['''{"approval": "ap-1"}''']
 
 [[commands]]
@@ -2212,7 +2219,7 @@ brief = "Reads the command result for an approval ID after the decision."
 summary = "After an approval event, read the original command response by approval ID. The result can report an error even if the person allowed the command. A replacement ID refers to a new review. This read never waits. Only the connection that sent the command and the app window can read the response."
 args = '''
 {"type": "object", "additionalProperties": false, "required": ["approval"],
-  "properties": {"approval": {"$use": "id", "description": "The ID from command.needs_approval."}}}'''
+  "properties": {"approval": {"$ref": "#/$defs/id", "description": "The ID from command.needs_approval."}}}'''
 result = '''
 {"type": "object", "additionalProperties": false, "required": ["response"],
   "properties": {"response": {"type": "object", "description": "The original command response.",
@@ -2295,26 +2302,26 @@ summary = """\
 args = '''
 {"type": "object", "additionalProperties": false, "required": ["id", "kind", "bind"],
   "properties": {
-    "id": {"$use": "id", "description": "The new control's id; panels and controls share one set of ids."},
+    "id": {"$ref": "#/$defs/id", "description": "The new control's id; panels and controls share one set of ids."},
     "kind": {"type": "string", "enum": ["slider", "button", "transport"], "description": "slider sets a number in a range; button acts once when pressed; transport binds cursor and draws the step controls."},
     "title": {"type": "string", "minLength": 1, "maxLength": 256, "description": "The control's label; the id when absent."},
     "closable": {"type": "boolean", "description": "Whether the control can be closed or removed; true when absent."},
-    "bind": {"$use": "control_bind"},
-    "options": {"$use": "control_options", "description": "The control's options."},
+    "bind": {"$ref": "#/$defs/control_bind"},
+    "options": {"$ref": "#/$defs/control_options", "description": "The control's options."},
     "place": {"type": "object", "additionalProperties": false, "required": ["target", "where"],
               "description": "Where to put the control, next to a panel or control of the layout.",
               "properties": {
-                "target": {"$use": "id", "description": "The id of a panel or control already in the layout."},
+                "target": {"$ref": "#/$defs/id", "description": "The id of a panel or control already in the layout."},
                 "where": {"type": "string", "enum": ["beside", "above", "below", "tabbed"], "description": "beside puts it to the right of the target; tabbed shows both in tabs."},
                 "ratio": {"type": "number", "minimum": 0.05, "maximum": 0.95, "default": 0.5, "description": "The share of the space the new control gets; 0.5 when absent."}}},
-    "dry_run": {"$use": "dry_run"}}}'''
+    "dry_run": {"$ref": "#/$defs/dry_run"}}}'''
 result = '''
 {"type": "object", "additionalProperties": false, "required": ["id", "warnings", "diff", "applied"],
   "properties": {
     "id": {"type": "string", "description": "The new control's id."},
-    "warnings": {"$use": "warnings"},
-    "diff": {"$use": "diff"},
-    "applied": {"$use": "applied"}}}'''
+    "warnings": {"$ref": "#/$defs/warnings"},
+    "diff": {"$ref": "#/$defs/diff"},
+    "applied": {"$ref": "#/$defs/applied"}}}'''
 examples = ['''{"id": "lr", "kind": "slider", "title": "Learning rate", "bind": "param:lr", "options": {"log": true}, "place": {"target": "world", "where": "below", "ratio": 0.15}}''']
 
 [[commands]]
@@ -2332,23 +2339,23 @@ summary = """\
 args = '''
 {"type": "object", "additionalProperties": false, "required": ["id", "patch"],
   "properties": {
-    "id": {"$use": "id", "description": "The control's id in the open blueprint."},
+    "id": {"$ref": "#/$defs/id", "description": "The control's id in the open blueprint."},
     "patch": {"type": "object", "additionalProperties": false, "required": [],
               "description": "The keys to change; null removes one.",
               "properties": {
                 "kind": {"type": "string", "enum": ["slider", "button", "transport"], "description": "What the control is."},
                 "title": {"anyOf": [{"type": "string", "minLength": 1, "maxLength": 256}, {"type": "null"}], "description": "The control's label."},
                 "closable": {"anyOf": [{"type": "boolean"}, {"type": "null"}], "description": "Whether the control can be closed or removed; null restores the default (true)."},
-                "bind": {"$use": "control_bind"},
-                "options": {"$patch": "control_options", "description": "Options to set, or null to clear one."}}},
-    "dry_run": {"$use": "dry_run"}}}'''
+                "bind": {"$ref": "#/$defs/control_bind"},
+                "options": {"$ref": "#/$defs/control_options_patch", "description": "Options to set, or null to clear one."}}},
+    "dry_run": {"$ref": "#/$defs/dry_run"}}}'''
 result = '''
 {"type": "object", "additionalProperties": false, "required": ["control", "warnings", "diff", "applied"],
   "properties": {
-    "control": {"$use": "control", "description": "The control as it is now, or would be after a dry run."},
-    "warnings": {"$use": "warnings"},
-    "diff": {"$use": "diff"},
-    "applied": {"$use": "applied"}}}'''
+    "control": {"$ref": "#/$defs/control", "description": "The control as it is now, or would be after a dry run."},
+    "warnings": {"$ref": "#/$defs/warnings"},
+    "diff": {"$ref": "#/$defs/diff"},
+    "applied": {"$ref": "#/$defs/applied"}}}'''
 examples = ['''{"id": "lr", "patch": {"title": "Learning rate", "options": {"min": 0.0001, "max": 0.1}}}''']
 
 [[commands]]
@@ -2366,15 +2373,15 @@ summary = """\
 args = '''
 {"type": "object", "additionalProperties": false, "required": ["id"],
   "properties": {
-    "id": {"$use": "id", "description": "The control's id in the open blueprint."},
-    "dry_run": {"$use": "dry_run"}}}'''
+    "id": {"$ref": "#/$defs/id", "description": "The control's id in the open blueprint."},
+    "dry_run": {"$ref": "#/$defs/dry_run"}}}'''
 result = '''
 {"type": "object", "additionalProperties": false, "required": ["id", "warnings", "diff", "applied"],
   "properties": {
     "id": {"type": "string", "description": "The removed control's id."},
-    "warnings": {"$use": "warnings"},
-    "diff": {"$use": "diff"},
-    "applied": {"$use": "applied"}}}'''
+    "warnings": {"$ref": "#/$defs/warnings"},
+    "diff": {"$ref": "#/$defs/diff"},
+    "applied": {"$ref": "#/$defs/applied"}}}'''
 examples = ['''{"id": "lr"}''']
 
 # state, selection, entity, annotation, cursor and camera (design/instrument-interface.md, Commands)
@@ -2393,7 +2400,7 @@ summary = """\
 args = '''
 {"type": "object", "additionalProperties": false, "required": ["id", "type"],
   "properties": {
-    "id": {"$use": "id", "description": "The new state variable's id; cursor is reserved."},
+    "id": {"$ref": "#/$defs/id", "description": "The new state variable's id; cursor is reserved."},
     "type": {"type": "string", "enum": ["number", "integer", "boolean", "text", "range", "list"], "description": "The type of the value. A list holds texts."},
     "title": {"type": "string", "minLength": 1, "maxLength": 256, "description": "The label that a control or a legend shows; the id when absent."},
     "default": {"description": "The starting value, a JSON value of the type; 0, false, the first choice, an empty text, [min, max] or an empty list when absent."},
@@ -2401,14 +2408,14 @@ args = '''
     "max": {"type": "number", "description": "The high bound of a number, an integer or a range."},
     "choices": {"type": "array", "minItems": 1, "maxItems": 1024, "items": {"description": "One allowed value."}, "description": "The allowed values of a text or an integer, or the allowed items of a list, from 1 to 1024."},
     "x": {"description": "An extension table, a JSON object."},
-    "dry_run": {"$use": "dry_run"}}}'''
+    "dry_run": {"$ref": "#/$defs/dry_run"}}}'''
 result = '''
 {"type": "object", "additionalProperties": false, "required": ["id", "warnings", "diff", "applied"],
   "properties": {
     "id": {"type": "string", "description": "The new state variable's id."},
-    "warnings": {"$use": "warnings"},
-    "diff": {"$use": "diff"},
-    "applied": {"$use": "applied"}}}'''
+    "warnings": {"$ref": "#/$defs/warnings"},
+    "diff": {"$ref": "#/$defs/diff"},
+    "applied": {"$ref": "#/$defs/applied"}}}'''
 examples = ['''{"id": "token", "type": "integer", "title": "Token", "default": 0, "min": 0, "max": 63}''']
 
 [[commands]]
@@ -2425,16 +2432,16 @@ summary = """\
 args = '''
 {"type": "object", "additionalProperties": false, "required": ["id", "set"],
   "properties": {
-    "id": {"$use": "id", "description": "The state variable's id in the open blueprint."},
+    "id": {"$ref": "#/$defs/id", "description": "The state variable's id in the open blueprint."},
     "set": {"description": "The keys to change, a JSON object with keys of a state variable such as title, default, min, max and choices."},
-    "dry_run": {"$use": "dry_run"}}}'''
+    "dry_run": {"$ref": "#/$defs/dry_run"}}}'''
 result = '''
 {"type": "object", "additionalProperties": false, "required": ["id", "warnings", "diff", "applied"],
   "properties": {
     "id": {"type": "string", "description": "The state variable's id."},
-    "warnings": {"$use": "warnings"},
-    "diff": {"$use": "diff"},
-    "applied": {"$use": "applied"}}}'''
+    "warnings": {"$ref": "#/$defs/warnings"},
+    "diff": {"$ref": "#/$defs/diff"},
+    "applied": {"$ref": "#/$defs/applied"}}}'''
 examples = ['''{"id": "token", "set": {"max": 127}}''']
 
 [[commands]]
@@ -2452,15 +2459,15 @@ summary = """\
 args = '''
 {"type": "object", "additionalProperties": false, "required": ["id"],
   "properties": {
-    "id": {"$use": "id", "description": "The state variable's id in the open blueprint."},
-    "dry_run": {"$use": "dry_run"}}}'''
+    "id": {"$ref": "#/$defs/id", "description": "The state variable's id in the open blueprint."},
+    "dry_run": {"$ref": "#/$defs/dry_run"}}}'''
 result = '''
 {"type": "object", "additionalProperties": false, "required": ["id", "warnings", "diff", "applied"],
   "properties": {
     "id": {"type": "string", "description": "The removed state variable's id."},
-    "warnings": {"$use": "warnings"},
-    "diff": {"$use": "diff"},
-    "applied": {"$use": "applied"}}}'''
+    "warnings": {"$ref": "#/$defs/warnings"},
+    "diff": {"$ref": "#/$defs/diff"},
+    "applied": {"$ref": "#/$defs/applied"}}}'''
 examples = ['''{"id": "token"}''']
 
 [[commands]]
@@ -2480,9 +2487,9 @@ summary = """\
 args = '''
 {"type": "object", "additionalProperties": false, "required": ["id", "value"],
   "properties": {
-    "id": {"$use": "id", "description": "The state variable's id."},
+    "id": {"$ref": "#/$defs/id", "description": "The state variable's id."},
     "value": {"description": "The new value, a JSON value of the variable's type."},
-    "instrument": {"$use": "acting_instrument"}}}'''
+    "instrument": {"$ref": "#/$defs/acting_instrument"}}}'''
 result = '''
 {"type": "object", "additionalProperties": false, "required": ["value", "previous"],
   "properties": {
@@ -2504,8 +2511,8 @@ summary = """\
 args = '''
 {"type": "object", "additionalProperties": false, "required": [],
   "properties": {
-    "ids": {"type": "array", "minItems": 1, "maxItems": 256, "items": {"$use": "id"}, "description": "Only these state variables; every variable when absent."},
-    "instrument": {"$use": "acting_instrument"}}}'''
+    "ids": {"type": "array", "minItems": 1, "maxItems": 256, "items": {"$ref": "#/$defs/id"}, "description": "Only these state variables; every variable when absent."},
+    "instrument": {"$ref": "#/$defs/acting_instrument"}}}'''
 result = '''
 {"type": "object", "additionalProperties": false, "required": ["states"],
   "properties": {
@@ -2536,9 +2543,9 @@ summary = """\
 args = '''
 {"type": "object", "additionalProperties": false, "required": ["id", "value"],
   "properties": {
-    "id": {"$use": "id", "description": "The control's id in the open blueprint."},
+    "id": {"$ref": "#/$defs/id", "description": "The control's id in the open blueprint."},
     "value": {"description": "The new numeric value for a slider control."},
-    "instrument": {"$use": "acting_instrument"}}}'''
+    "instrument": {"$ref": "#/$defs/acting_instrument"}}}'''
 result = '''
 {"type": "object", "additionalProperties": false, "required": ["value"],
   "properties": {
@@ -2561,13 +2568,13 @@ summary = """\
 args = '''
 {"type": "object", "additionalProperties": false, "required": ["panel"],
   "properties": {
-    "panel": {"$use": "id", "description": "The panel's id in the open blueprint."},
-    "entity": {"$use": "entity_path", "description": "The entity of the item to pick."},
+    "panel": {"$ref": "#/$defs/id", "description": "The panel's id in the open blueprint."},
+    "entity": {"$ref": "#/$defs/entity_path", "description": "The entity of the item to pick."},
     "index": {"type": "integer", "minimum": 0, "description": "The item's index in the entity."},
-    "program": {"$use": "id", "description": "A program of the panel whose item to pick, in place of an entity."},
+    "program": {"$ref": "#/$defs/id", "description": "A program of the panel whose item to pick, in place of an entity."},
     "item": {"type": "integer", "minimum": 0, "maximum": 4294967295, "description": "The element of the program's item map to pick, at the cursor."},
     "clear": {"type": "boolean", "description": "Whether to clear the selection of the panel; false when absent."},
-    "instrument": {"$use": "acting_instrument"}}}'''
+    "instrument": {"$ref": "#/$defs/acting_instrument"}}}'''
 result = '''
 {"type": "object", "additionalProperties": false, "required": ["fields"],
   "properties": {
@@ -2588,8 +2595,8 @@ summary = """\
 args = '''
 {"type": "object", "additionalProperties": false, "required": ["panel"],
   "properties": {
-    "panel": {"$use": "id", "description": "The panel's id in the open blueprint."},
-    "instrument": {"$use": "acting_instrument"}}}'''
+    "panel": {"$ref": "#/$defs/id", "description": "The panel's id in the open blueprint."},
+    "instrument": {"$ref": "#/$defs/acting_instrument"}}}'''
 result = '''
 {"type": "object", "additionalProperties": false, "required": ["fields"],
   "properties": {
@@ -2610,16 +2617,16 @@ summary = """\
 args = '''
 {"type": "object", "additionalProperties": false, "required": ["panel", "entity"],
   "properties": {
-    "panel": {"$use": "id", "description": "The scene panel's id in the open blueprint."},
+    "panel": {"$ref": "#/$defs/id", "description": "The scene panel's id in the open blueprint."},
     "entity": {"description": "The entity table, a JSON object with a path and the other keys of an entity."},
-    "dry_run": {"$use": "dry_run"}}}'''
+    "dry_run": {"$ref": "#/$defs/dry_run"}}}'''
 result = '''
 {"type": "object", "additionalProperties": false, "required": ["panel", "warnings", "diff", "applied"],
   "properties": {
     "panel": {"type": "string", "description": "The panel's id."},
-    "warnings": {"$use": "warnings"},
-    "diff": {"$use": "diff"},
-    "applied": {"$use": "applied"}}}'''
+    "warnings": {"$ref": "#/$defs/warnings"},
+    "diff": {"$ref": "#/$defs/diff"},
+    "applied": {"$ref": "#/$defs/applied"}}}'''
 examples = ['''{"panel": "world", "entity": {"path": "markers/origin", "draw": "points"}}''']
 
 [[commands]]
@@ -2636,16 +2643,16 @@ summary = """\
 args = '''
 {"type": "object", "additionalProperties": false, "required": ["panel", "path"],
   "properties": {
-    "panel": {"$use": "id", "description": "The scene panel's id in the open blueprint."},
-    "path": {"$use": "entity_path", "description": "The entity's path."},
-    "dry_run": {"$use": "dry_run"}}}'''
+    "panel": {"$ref": "#/$defs/id", "description": "The scene panel's id in the open blueprint."},
+    "path": {"$ref": "#/$defs/entity_path", "description": "The entity's path."},
+    "dry_run": {"$ref": "#/$defs/dry_run"}}}'''
 result = '''
 {"type": "object", "additionalProperties": false, "required": ["panel", "warnings", "diff", "applied"],
   "properties": {
     "panel": {"type": "string", "description": "The panel's id."},
-    "warnings": {"$use": "warnings"},
-    "diff": {"$use": "diff"},
-    "applied": {"$use": "applied"}}}'''
+    "warnings": {"$ref": "#/$defs/warnings"},
+    "diff": {"$ref": "#/$defs/diff"},
+    "applied": {"$ref": "#/$defs/applied"}}}'''
 examples = ['''{"panel": "world", "path": "markers/origin"}''']
 
 [[commands]]
@@ -2662,16 +2669,16 @@ summary = """\
 args = '''
 {"type": "object", "additionalProperties": false, "required": ["panel", "annotation"],
   "properties": {
-    "panel": {"$use": "id", "description": "The panel's id in the open blueprint."},
+    "panel": {"$ref": "#/$defs/id", "description": "The panel's id in the open blueprint."},
     "annotation": {"description": "The annotation table, a JSON object with an id, a kind and the keys of that kind."},
-    "dry_run": {"$use": "dry_run"}}}'''
+    "dry_run": {"$ref": "#/$defs/dry_run"}}}'''
 result = '''
 {"type": "object", "additionalProperties": false, "required": ["panel", "warnings", "diff", "applied"],
   "properties": {
     "panel": {"type": "string", "description": "The panel's id."},
-    "warnings": {"$use": "warnings"},
-    "diff": {"$use": "diff"},
-    "applied": {"$use": "applied"}}}'''
+    "warnings": {"$ref": "#/$defs/warnings"},
+    "diff": {"$ref": "#/$defs/diff"},
+    "applied": {"$ref": "#/$defs/applied"}}}'''
 examples = ['''{"panel": "loss", "annotation": {"id": "floor", "kind": "threshold", "axis": "y", "value": 0.1, "text": "Floor"}}''']
 
 [[commands]]
@@ -2688,16 +2695,16 @@ summary = """\
 args = '''
 {"type": "object", "additionalProperties": false, "required": ["panel", "id"],
   "properties": {
-    "panel": {"$use": "id", "description": "The panel's id in the open blueprint."},
-    "id": {"$use": "id", "description": "The annotation's id in the panel."},
-    "dry_run": {"$use": "dry_run"}}}'''
+    "panel": {"$ref": "#/$defs/id", "description": "The panel's id in the open blueprint."},
+    "id": {"$ref": "#/$defs/id", "description": "The annotation's id in the panel."},
+    "dry_run": {"$ref": "#/$defs/dry_run"}}}'''
 result = '''
 {"type": "object", "additionalProperties": false, "required": ["panel", "warnings", "diff", "applied"],
   "properties": {
     "panel": {"type": "string", "description": "The panel's id."},
-    "warnings": {"$use": "warnings"},
-    "diff": {"$use": "diff"},
-    "applied": {"$use": "applied"}}}'''
+    "warnings": {"$ref": "#/$defs/warnings"},
+    "diff": {"$ref": "#/$defs/diff"},
+    "applied": {"$ref": "#/$defs/applied"}}}'''
 examples = ['''{"panel": "loss", "id": "floor"}''']
 
 [[commands]]
@@ -2714,12 +2721,12 @@ summary = """\
 args = '''
 {"type": "object", "additionalProperties": false, "required": [],
   "properties": {
-    "instrument": {"$use": "id", "description": "The saved instrument whose kept steps give the range. The one of the app window when absent."}}}'''
+    "instrument": {"$ref": "#/$defs/id", "description": "The saved instrument whose kept steps give the range. The one of the app window when absent."}}}'''
 result = '''
 {"type": "object", "additionalProperties": false, "required": ["cursor", "sources"],
   "properties": {
-    "cursor": {"$use": "cursor_state", "description": "The cursor."},
-    "sources": {"type": "array", "maxItems": 256, "items": {"$use": "cursor_source"}, "description": "The sources that keep steps."}}}'''
+    "cursor": {"$ref": "#/$defs/cursor_state", "description": "The cursor."},
+    "sources": {"type": "array", "maxItems": 256, "items": {"$ref": "#/$defs/cursor_source"}, "description": "The sources that keep steps."}}}'''
 examples = ['''{}''']
 
 [[commands]]
@@ -2742,11 +2749,11 @@ args = '''
     "live": {"type": "boolean", "description": "Whether the cursor follows the newest step."},
     "playing": {"type": "boolean", "description": "Whether the cursor plays forward."},
     "speed": {"type": "number", "minimum": 0.1, "maximum": 1000, "description": "The play speed in steps per second, from 0.1 to 1000."},
-    "instrument": {"$use": "id", "description": "The saved instrument whose kept steps give the range and the next step. The one of the app window when absent. The cursor stays one for the session."}}}'''
+    "instrument": {"$ref": "#/$defs/id", "description": "The saved instrument whose kept steps give the range and the next step. The one of the app window when absent. The cursor stays one for the session."}}}'''
 result = '''
 {"type": "object", "additionalProperties": false, "required": ["cursor"],
   "properties": {
-    "cursor": {"$use": "cursor_state", "description": "The cursor after the move."}}}'''
+    "cursor": {"$ref": "#/$defs/cursor_state", "description": "The cursor after the move."}}}'''
 examples = ['''{"step": 120, "live": false}''']
 
 [[commands]]
@@ -2765,11 +2772,11 @@ args = '''
 {"type": "object", "additionalProperties": false, "required": ["count"],
   "properties": {
     "count": {"type": "integer", "minimum": -1000, "maximum": 1000, "description": "How many kept steps to move, from -1000 to 1000 and not 0."},
-    "instrument": {"$use": "id", "description": "The saved instrument whose kept steps give the range and the next step. The one of the app window when absent. The cursor stays one for the session."}}}'''
+    "instrument": {"$ref": "#/$defs/id", "description": "The saved instrument whose kept steps give the range and the next step. The one of the app window when absent. The cursor stays one for the session."}}}'''
 result = '''
 {"type": "object", "additionalProperties": false, "required": ["cursor"],
   "properties": {
-    "cursor": {"$use": "cursor_state", "description": "The cursor after the move."}}}'''
+    "cursor": {"$ref": "#/$defs/cursor_state", "description": "The cursor after the move."}}}'''
 examples = ['''{"count": -1}''']
 
 [[commands]]
@@ -2785,12 +2792,12 @@ summary = """\
 args = '''
 {"type": "object", "additionalProperties": false, "required": ["panel"],
   "properties": {
-    "panel": {"$use": "id", "description": "The scene panel's id in the open blueprint."}}}'''
+    "panel": {"$ref": "#/$defs/id", "description": "The scene panel's id in the open blueprint."}}}'''
 result = '''
 {"type": "object", "additionalProperties": false, "required": ["orbit", "views"],
   "properties": {
-    "orbit": {"$use": "orbit", "description": "The camera now."},
-    "views": {"type": "array", "maxItems": 16, "items": {"$use": "camera_view"}, "description": "The saved views, at most 16."}}}'''
+    "orbit": {"$ref": "#/$defs/orbit", "description": "The camera now."},
+    "views": {"type": "array", "maxItems": 16, "items": {"$ref": "#/$defs/camera_view"}, "description": "The saved views, at most 16."}}}'''
 examples = ['''{"panel": "world"}''']
 
 [[commands]]
@@ -2807,13 +2814,13 @@ summary = """\
 args = '''
 {"type": "object", "additionalProperties": false, "required": ["panel"],
   "properties": {
-    "panel": {"$use": "id", "description": "The scene panel's id in the open blueprint."},
+    "panel": {"$ref": "#/$defs/id", "description": "The scene panel's id in the open blueprint."},
     "view": {"type": "string", "minLength": 1, "maxLength": 64, "description": "The name of a saved view; not with orbit."},
-    "orbit": {"$use": "orbit", "description": "The orbit to move to; not with view."}}}'''
+    "orbit": {"$ref": "#/$defs/orbit", "description": "The orbit to move to; not with view."}}}'''
 result = '''
 {"type": "object", "additionalProperties": false, "required": ["orbit"],
   "properties": {
-    "orbit": {"$use": "orbit", "description": "The camera after the move."}}}'''
+    "orbit": {"$ref": "#/$defs/orbit", "description": "The camera after the move."}}}'''
 examples = ['''{"panel": "world", "view": "overview"}''']
 
 [[commands]]
@@ -2830,16 +2837,16 @@ summary = """\
 args = '''
 {"type": "object", "additionalProperties": false, "required": ["panel", "name"],
   "properties": {
-    "panel": {"$use": "id", "description": "The scene panel's id in the open blueprint."},
+    "panel": {"$ref": "#/$defs/id", "description": "The scene panel's id in the open blueprint."},
     "name": {"type": "string", "minLength": 1, "maxLength": 64, "description": "The view's name."},
-    "dry_run": {"$use": "dry_run"}}}'''
+    "dry_run": {"$ref": "#/$defs/dry_run"}}}'''
 result = '''
 {"type": "object", "additionalProperties": false, "required": ["panel", "warnings", "diff", "applied"],
   "properties": {
     "panel": {"type": "string", "description": "The panel's id."},
-    "warnings": {"$use": "warnings"},
-    "diff": {"$use": "diff"},
-    "applied": {"$use": "applied"}}}'''
+    "warnings": {"$ref": "#/$defs/warnings"},
+    "diff": {"$ref": "#/$defs/diff"},
+    "applied": {"$ref": "#/$defs/applied"}}}'''
 examples = ['''{"panel": "world", "name": "overview"}''']
 
 # run (design/instruments.md)
@@ -2858,7 +2865,7 @@ summary = """\
 args = '''
 {"type": "object", "additionalProperties": false, "required": [],
   "properties": {
-    "run": {"$use": "run_id", "description": "The run to read: a managed run's id from run.list, or user for the person's own script; the attached script when absent. The app keeps the run that it shows."}}}'''
+    "run": {"$ref": "#/$defs/run_id", "description": "The run to read: a managed run's id from run.list, or user for the person's own script; the attached script when absent. The app keeps the run that it shows."}}}'''
 result = '''
 {"type": "object", "additionalProperties": false, "required": ["attached", "control", "state", "params", "actions"],
   "properties": {
@@ -2866,11 +2873,11 @@ result = '''
     "script": {"type": "string", "description": "The attached script's name; absent when none is attached."},
     "control": {"type": "boolean", "description": "Whether the app may pause the run, set its parameters and run its actions."},
     "why_not": {"type": "string", "description": "When control is false, the reason in one sentence, such as a stream started without control."},
-    "state": {"$use": "run_state_name"},
+    "state": {"$ref": "#/$defs/run_state_name"},
     "step": {"anyOf": [{"type": "integer"}, {"type": "null"}], "description": "The step of the script's last report, which is the step of its newest data at that time, or null before the first. A running script does not report at each step. readout.step in the frame of page.snapshot holds the step that the bars of the app show."},
     "steps_left": {"anyOf": [{"type": "integer"}, {"type": "null"}], "description": "While stepping, the steps left before the run pauses again; null otherwise."},
-    "params": {"type": "array", "maxItems": 64, "items": {"$use": "run_param"}, "description": "The parameters the script registered, in its order."},
-    "actions": {"type": "array", "maxItems": 64, "items": {"$use": "run_action"}, "description": "The actions the script registered, in its order."}}}'''
+    "params": {"type": "array", "maxItems": 64, "items": {"$ref": "#/$defs/run_param"}, "description": "The parameters the script registered, in its order."},
+    "actions": {"type": "array", "maxItems": 64, "items": {"$ref": "#/$defs/run_action"}, "description": "The actions the script registered, in its order."}}}'''
 examples = ['''{}''']
 
 [[commands]]
@@ -2892,7 +2899,7 @@ args = '''
     "name": {"type": "string", "minLength": 1, "maxLength": 63, "description": "The parameter's name, from run.state."},
     "value": {"anyOf": [{"type": "number"}, {"type": "integer"}, {"type": "boolean"}, {"type": "string"}],
       "description": "The value must match the parameter type. Text accepts at most 4096 UTF-8 bytes without NUL. A choice accepts one listed value."},
-    "run": {"$use": "run_id", "description": "The run to act on: a managed run's id from run.list, or user for the person's own script; the attached script when absent. The app switches to a run it does not show."}}}'''
+    "run": {"$ref": "#/$defs/run_id", "description": "The run to act on: a managed run's id from run.list, or user for the person's own script; the attached script when absent. The app switches to a run it does not show."}}}'''
 result = '''
 {"type": "object", "additionalProperties": false, "required": ["name", "value", "pending"],
   "properties": {
@@ -2917,7 +2924,7 @@ args = '''
 {"type": "object", "additionalProperties": false, "required": ["name"],
   "properties": {
     "name": {"type": "string", "minLength": 1, "maxLength": 63, "description": "The action's name, from run.state."},
-    "run": {"$use": "run_id", "description": "The run to act on: a managed run's id from run.list, or user for the person's own script; the attached script when absent. The app switches to a run it does not show."}}}'''
+    "run": {"$ref": "#/$defs/run_id", "description": "The run to act on: a managed run's id from run.list, or user for the person's own script; the attached script when absent. The app switches to a run it does not show."}}}'''
 result = '''
 {"type": "object", "additionalProperties": false, "required": ["name", "queued"],
   "properties": {
@@ -2942,12 +2949,12 @@ args = '''
   "properties": {
     "op": {"type": "string", "enum": ["pause", "resume", "step"], "description": "pause stops at the next step; resume runs on; step runs count steps, then pauses."},
     "count": {"type": "integer", "minimum": 1, "maximum": 1000000, "default": 1, "description": "step: the number of steps to run; 1 when absent."},
-    "run": {"$use": "run_id", "description": "The run to act on: a managed run's id from run.list, or user for the person's own script; the attached script when absent. The app switches to a run it does not show."}}}'''
+    "run": {"$ref": "#/$defs/run_id", "description": "The run to act on: a managed run's id from run.list, or user for the person's own script; the attached script when absent. The app switches to a run it does not show."}}}'''
 result = '''
 {"type": "object", "additionalProperties": false, "required": ["op", "state"],
   "properties": {
     "op": {"type": "string", "description": "The request sent."},
-    "state": {"$use": "run_state_name"}}}'''
+    "state": {"$ref": "#/$defs/run_state_name"}}}'''
 examples = ['''{"op": "pause"}''']
 
 # model runner (design/hosted-runs.md)
@@ -2966,7 +2973,7 @@ summary = """\
 result = '''
 {"type": "object", "additionalProperties": false, "required": ["runs"],
   "properties": {
-    "runs": {"type": "array", "items": {"$use": "run_entry"}, "description": "The runs, managed runs first in the order of their start."}}}'''
+    "runs": {"type": "array", "items": {"$ref": "#/$defs/run_entry"}, "description": "The runs, managed runs first in the order of their start."}}}'''
 examples = ['''{}''']
 
 [[commands]]
@@ -2983,11 +2990,11 @@ summary = """\
     dictionary, and prompt. The two forms cannot mix fields. Both forms require review unless permission applies. \
     The result has state starting when the process starts. A runner event through events.wait, or run.list, \
     reports later state changes."""
-args = '''{"type": "object", "additionalProperties": false, "required": [], "properties": {"script": {"type": "string", "minLength": 1, "maxLength": 1024, "description": "The script's path relative to the workspace, with / between folders and no ., .. or link in it, such as scripts/train.py, so that the review card names the file that runs; another path to a file of the workspace fails with run.script_refused, whose message gives the path to use."}, "args": {"type": "array", "maxItems": 64, "items": {"type": "string", "maxLength": 256}, "description": "The script's command-line arguments, each at most 256 bytes and at most 1024 bytes in all, so that the review card shows them in full; none when absent."}, "params": {"$use": "run_params"}, "id": {"$use": "run_id", "description": "The new run's id, unique in the workspace; the script's file name and a number, such as train-1, when absent."}, "kind": {"type": "string", "description": "The run kind. Script is the default.", "enum": ["script", "inference"]}, "model": {"type": "string", "description": "The local inference model resource, at most 1024 UTF-8 bytes.", "minLength": 1, "maxLength": 1024}, "dictionary": {"type": "string", "description": "The local inference dictionary resource, at most 1024 UTF-8 bytes.", "minLength": 1, "maxLength": 1024}, "prompt": {"type": "string", "description": "The initial inference prompt, at most 4096 UTF-8 bytes.", "minLength": 1, "maxLength": 4096}}}'''
+args = '''{"type": "object", "additionalProperties": false, "required": [], "properties": {"script": {"type": "string", "minLength": 1, "maxLength": 1024, "description": "The script's path relative to the workspace, with / between folders and no ., .. or link in it, such as scripts/train.py, so that the review card names the file that runs; another path to a file of the workspace fails with run.script_refused, whose message gives the path to use."}, "args": {"type": "array", "maxItems": 64, "items": {"type": "string", "maxLength": 256}, "description": "The script's command-line arguments, each at most 256 bytes and at most 1024 bytes in all, so that the review card shows them in full; none when absent."}, "params": {"$ref": "#/$defs/run_params"}, "id": {"$ref": "#/$defs/run_id", "description": "The new run's id, unique in the workspace; the script's file name and a number, such as train-1, when absent."}, "kind": {"type": "string", "description": "The run kind. Script is the default.", "enum": ["script", "inference"]}, "model": {"type": "string", "description": "The local inference model resource, at most 1024 UTF-8 bytes.", "minLength": 1, "maxLength": 1024}, "dictionary": {"type": "string", "description": "The local inference dictionary resource, at most 1024 UTF-8 bytes.", "minLength": 1, "maxLength": 1024}, "prompt": {"type": "string", "description": "The initial inference prompt, at most 4096 UTF-8 bytes.", "minLength": 1, "maxLength": 4096}}}'''
 result = '''
 {"type": "object", "additionalProperties": false, "required": ["run"],
   "properties": {
-    "run": {"$use": "run_entry", "description": "The run as run.list gives it."}}}'''
+    "run": {"$ref": "#/$defs/run_entry", "description": "The run as run.list gives it."}}}'''
 examples = ['''{"script": "train.py", "args": ["--epochs", "5"], "params": [{"name": "lr", "value": 0.01}]}''']
 
 [[commands]]
@@ -3001,11 +3008,11 @@ frame_thread = true
 review = false
 brief = "Refuses with run.fork_unavailable."
 summary = "Refuses with run.fork_unavailable before any approval card, and starts no run."
-args = '''{"type": "object", "additionalProperties": false, "required": ["run"], "properties": {"run": {"$use": "run_id", "description": "The parent: a managed run in the running, paused, or finished state."}, "params": {"$use": "run_params", "description": "The parameters that change in the fork; the checkpoint holds the others."}, "id": {"$use": "run_id", "description": "The fork's id, unique in the workspace; the parent's script name and a number when absent."}, "step": {"type": "integer", "minimum": 0, "description": "Start from the parent's newest kept checkpoint at or before this step, in place of its next checkpoint."}, "interventions": {"type": "array", "maxItems": 16, "description": "Interventions that the fork applies before its first step, each as intervene.set takes it.", "items": {"$use": "intervention_spec"}}}}'''
+args = '''{"type": "object", "additionalProperties": false, "required": ["run"], "properties": {"run": {"$ref": "#/$defs/run_id", "description": "The parent: a managed run in the running, paused, or finished state."}, "params": {"$ref": "#/$defs/run_params", "description": "The parameters that change in the fork; the checkpoint holds the others."}, "id": {"$ref": "#/$defs/run_id", "description": "The fork's id, unique in the workspace; the parent's script name and a number when absent."}, "step": {"type": "integer", "minimum": 0, "description": "Start from the parent's newest kept checkpoint at or before this step, in place of its next checkpoint."}, "interventions": {"type": "array", "maxItems": 16, "description": "Interventions that the fork applies before its first step, each as intervene.set takes it.", "items": {"$ref": "#/$defs/intervention_spec"}}}}'''
 result = '''
 {"type": "object", "additionalProperties": false, "required": ["run"],
   "properties": {
-    "run": {"$use": "run_entry", "description": "The run as run.list gives it."}}}'''
+    "run": {"$ref": "#/$defs/run_entry", "description": "The run as run.list gives it."}}}'''
 examples = ['''{"run": "train-1", "params": [{"name": "lr", "value": 0.001}]}''']
 
 [[commands]]
@@ -3023,12 +3030,12 @@ summary = """\
 args = '''
 {"type": "object", "additionalProperties": false, "required": ["run"],
   "properties": {
-    "run": {"$use": "run_id", "description": "The managed run to stop."},
+    "run": {"$ref": "#/$defs/run_id", "description": "The managed run to stop."},
     "kill_after_s": {"type": "number", "minimum": 0, "maximum": 600, "default": 10, "description": "How long the run has to end by itself, in seconds; 10 when absent, 0 to end the process at once."}}}'''
 result = '''
 {"type": "object", "additionalProperties": false, "required": ["run"],
   "properties": {
-    "run": {"$use": "run_entry", "description": "The run as run.list gives it."}}}'''
+    "run": {"$ref": "#/$defs/run_entry", "description": "The run as run.list gives it."}}}'''
 examples = ['''{"run": "train-1", "kill_after_s": 30}''']
 
 [[commands]]
@@ -3044,7 +3051,7 @@ summary = """\
 args = '''
 {"type": "object", "additionalProperties": false, "required": ["run"],
   "properties": {
-    "run": {"$use": "run_id", "description": "The managed run."},
+    "run": {"$ref": "#/$defs/run_id", "description": "The managed run."},
     "lines": {"type": "integer", "minimum": 1, "maximum": 200, "default": 50, "description": "How many of the last lines; 50 when absent, at most 200."}}}'''
 result = '''
 {"type": "object", "additionalProperties": false, "required": ["run", "lines"],
@@ -3072,7 +3079,7 @@ summary = """\
 args = '''{"type": "object", "additionalProperties": false, "required": [], "properties": {"values": {"anyOf": [{"type": "array", "items": {"type": "number"}, "minItems": 1, "maxItems": 4194304}, {"type": "object", "properties": {"source": {"type": "string", "minLength": 1, "maxLength": 255,
   "description": "Values are in model input space: what the training script gives the model after its own normalization. Names the blueprint source ID, bound UI slot, or catalog tensor ID that supplies the evaluation tensor."}}, "required": ["source"], "additionalProperties": false}],
   "description": "Values are in model input space: what the training script gives the model after its own normalization. Accepts 1 to 4,194,304 row-major finite float32 elements, a {\"source\": \"<slot>\"} reference, or a binary float32 buffer from cmd.run."}, "source": {"type": "string", "minLength": 1, "maxLength": 255, "description": "Values are in model input space: what the training script gives the model after its own normalization. Names the blueprint source ID, bound UI slot, or catalog tensor ID whose float32 tensor supplies the evaluation input."}, "shape": {"type": "array", "minItems": 1, "maxItems": 8, "items": {"type": "integer", "minimum": 1, "maximum": 4194304}, "description": "Optional tensor dimensions, from 1 to 8 positive integers whose product matches the input element count; defaults to the source tensor shape or [len(values)]."}, "request_id": {"type": "integer", "minimum": 1, "maximum": 4294967295, "description": "Poll a prior request of this command without another model evaluation."}, "reply": {"type": "string", "enum": ["full", "scores"], "default": "full", "description": "full publishes the input, the output, the scores and each module activation; scores publishes only the view eval.reply of shape [rows, 2 + classes]: the tag, the model step (-1 before the first step) and the log-probabilities of each row, with no module hooks."}, "tag": {"type": "integer", "minimum": 0, "maximum": 16777215, "description": "With reply scores, a number copied into column 0 of each row of eval.reply and into the result, which names the request that a reply answers; 0 when absent."}, "key": {"type": "string", "maxLength": 52, "description": "With reply scores, the requester of the request, such as one panel, never one request: its reply is the view eval.reply.<key>, and a newer request replaces only the waiting request of the same key. A view name, [A-Za-z0-9_][A-Za-z0-9_.-]*, of 1 to 52 bytes, so that eval.reply.<key> fits the 63-byte view name limit; an empty key is refused. Without a key the reply is eval.reply."}, "expand": {"type": "object", "additionalProperties": false, "required": [], "properties": {"occlude": {"type": "object", "additionalProperties": false, "required": ["size", "stride", "fill"], "properties": {"size": {"type": "integer", "minimum": 1, "description": "The side of the square in pixels, at most the input height and width."}, "stride": {"type": "integer", "minimum": 1, "description": "The step between square origins in pixels."}, "fill": {"type": "number", "description": "Values are in model input space: what the training script gives the model after its own normalization. Gives the fill value of the covered square."}}, "description": "Row 0 is the input, then one row for each square origin, oy outer and ox inner, from 0 to H - size and W - size in steps of stride, on every channel."}, "affine": {"type": "object", "additionalProperties": false, "required": ["dx", "dy", "angles", "fill"], "properties": {"dx": {"type": "array", "minItems": 1, "maxItems": 512, "items": {"type": "number"}, "description": "Translations in pixels; positive moves right."}, "dy": {"type": "array", "minItems": 1, "maxItems": 512, "items": {"type": "number"}, "description": "Translations in pixels; positive moves down."}, "angles": {"type": "array", "minItems": 1, "maxItems": 512, "items": {"type": "number"}, "description": "Rotations about the center in degrees; positive turns counterclockwise as displayed."}, "fill": {"type": "number", "description": "Values are in model input space: what the training script gives the model after its own normalization. Gives the fill value of samples outside the input."}}, "description": "Row 0 is the natural input, then one row for each grid point, dx outer, dy middle and angles inner: the image padded by half its size, a bilinear rotation about the center, a separate bilinear translation and a crop to the center, as in the reference code of Engstrom and others."}}, "description": "With reply scores and a [1, C, H, W] input, one of occlude or affine, which builds the evaluated batch on the model device; the batch holds at most 4,194,304 values, and a scores reply at most 4,096 rows."},
-    "instrument": {"$use": "id", "description": "The shown instrument whose sources a source name reads. The open blueprint when absent."}}}'''
+    "instrument": {"$ref": "#/$defs/id", "description": "The shown instrument whose sources a source name reads. The open blueprint when absent."}}}'''
 result = '''{"type": "object", "additionalProperties": false, "required": ["request_id", "pending", "result"], "properties": {"request_id": {"type": "integer", "minimum": 1, "maximum": 4294967295, "description": "The transport request ID."}, "pending": {"type": "boolean", "description": "True until the deferred reply arrives."}, "result": {"anyOf": [{"type": "object", "additionalProperties": true}, {"type": "null"}], "description": "The bounded evaluation summary, or null while pending."}}}'''
 examples = ['''{"shape": [1, 1, 2, 2], "values": [0.0, 0.5, 0.5, 1.0]}''']
 
@@ -3121,15 +3128,15 @@ args = '''
     "job": {"type":"integer","minimum":1,"description":"Positive ID from the command receipt. Omit for all jobs."},
     "snapshot": {"type": "boolean", "description": "Return pending approvals and current job and app states at one cursor. Omit for changes after a cursor."},
     "follow": {"type": "boolean", "description": "Wait until a matching event or session close. This takes precedence over timeout_s. A snapshot always answers immediately."},
-    "kinds": {"$use": "event_filter", "description": "Only these kinds. Omit for all kinds."},
-    "panels": {"type": "array", "minItems": 1, "maxItems": 64, "items": {"$use": "id"}, "description": "Only events of these panels or controls; events of every panel and of none when absent."},
+    "kinds": {"$ref": "#/$defs/event_filter", "description": "Only these kinds. Omit for all kinds."},
+    "panels": {"type": "array", "minItems": 1, "maxItems": 64, "items": {"$ref": "#/$defs/id"}, "description": "Only events of these panels or controls; events of every panel and of none when absent."},
     "timeout_s": {"type": "number", "minimum": 0, "maximum": 60, "default": 10, "description": "How long to wait for a first event, in seconds, at most 60; 10 when absent, 0 to answer at once."},
     "limit": {"type": "integer", "minimum": 1, "maximum": 256, "default": 64, "description": "The most events returned; 64 when absent."}}}'''
 result = '''
 {"type": "object", "additionalProperties": false, "required": ["session", "events", "cursor", "lost", "more"],
   "properties": {
     "session": {"type": "string", "description": "The session that the events belong to, to pass to the next call with the cursor."},
-    "events": {"type": "array", "items": {"$use": "event"}, "description": "Matching events in sequence order. The limit does not apply to a snapshot or to an answer with the session event, because each must be complete."},
+    "events": {"type": "array", "items": {"$ref": "#/$defs/event"}, "description": "Matching events in sequence order. The limit does not apply to a snapshot or to an answer with the session event, because each must be complete."},
     "cursor": {"type": "integer", "minimum": 0, "description": "The cursor to pass to the next call: past every event this call looked at, matching or not."},
     "lost": {"type": "integer", "minimum": 0, "description": "Number of discarded sequence positions after the cursor through the last eviction of a requested kind. Zero means no history loss."},
     "more": {"type": "boolean", "description": "Whether more matching events wait after cursor, beyond limit."}}}'''
@@ -3157,28 +3164,28 @@ summary = """\
 args = '''
 {"type": "object", "additionalProperties": false, "required": ["id"],
   "properties": {
-    "id": {"$use": "id", "description": "The new program's id, unique among programs."},
+    "id": {"$ref": "#/$defs/id", "description": "The new program's id, unique among programs."},
     "title": {"type": "string", "minLength": 1, "maxLength": 256, "description": "The program's label; the id when absent."},
     "wgsl": {"type": "string", "minLength": 1, "maxLength": 65536, "description": "The WGSL source with a compute entry point, at most 64 KiB, with no enable, requires or diagnostic directive. It may declare var<uniform> caliper: CaliperFrame, a struct of 8 u32 and f32 fields (step, pass_index, max_count, width, height, time_s, every, pad)."},
     "entry": {"type": "string", "pattern": "^[A-Za-z_][A-Za-z0-9_]{0,62}$", "description": "The compute entry point; the one compute entry point when absent."},
-    "inputs": {"type": "array", "maxItems": 8, "items": {"$use": "program_input"}, "description": "The tensors the program reads, at most 8."},
-    "output": {"$use": "program_output", "description": "The program's one output."},
-    "limits": {"$use": "program_limits", "description": "The program's limits; the defaults when absent."},
+    "inputs": {"type": "array", "maxItems": 8, "items": {"$ref": "#/$defs/program_input"}, "description": "The tensors the program reads, at most 8."},
+    "output": {"$ref": "#/$defs/program_output", "description": "The program's one output."},
+    "limits": {"$ref": "#/$defs/program_limits", "description": "The program's limits; the defaults when absent."},
     "workgroups": {"type": "array", "minItems": 3, "maxItems": 3, "items": {"type": "integer", "minimum": 1, "maximum": 65535}, "description": "The workgroup counts x, y and z of the dispatch; from max_count or the image size and the entry's workgroup size when absent."},
     "params": {"description": "A JSON object that gives each of the program's named parameters, at most 16 names, a number or a binding reference to a control, a selection or a state; the WGSL reads them by name."},
-    "dry_run": {"$use": "dry_run"},
-    "piece": {"$use": "piece_pin", "description": "An instance of a piece: the pinned piece, in place of wgsl, inputs and output."},
-    "bind": {"$use": "piece_bind"},
-    "panel": {"$use": "id", "description": "An instance: the scene or ui panel that the piece draws into; necessary when the piece draws or runs a UI script."},
-    "inline": {"$use": "piece", "description": "A whole piece that joins the blueprint's inline pieces in the same step; without piece, the program pins it from inline."}}}'''
+    "dry_run": {"$ref": "#/$defs/dry_run"},
+    "piece": {"$ref": "#/$defs/piece_pin", "description": "An instance of a piece: the pinned piece, in place of wgsl, inputs and output."},
+    "bind": {"$ref": "#/$defs/piece_bind"},
+    "panel": {"$ref": "#/$defs/id", "description": "An instance: the scene or ui panel that the piece draws into; necessary when the piece draws or runs a UI script."},
+    "inline": {"$ref": "#/$defs/piece", "description": "A whole piece that joins the blueprint's inline pieces in the same step; without piece, the program pins it from inline."}}}'''
 result = '''
 {"type": "object", "additionalProperties": false, "required": ["id", "messages", "warnings", "diff", "applied"],
   "properties": {
     "id": {"type": "string", "description": "The new program's id."},
-    "messages": {"type": "array", "items": {"$use": "compiler_message"}, "description": "The compiler's and the sandbox's warnings; an error refuses the edit instead."},
-    "warnings": {"$use": "warnings"},
-    "diff": {"$use": "diff"},
-    "applied": {"$use": "applied"}}}'''
+    "messages": {"type": "array", "items": {"$ref": "#/$defs/compiler_message"}, "description": "The compiler's and the sandbox's warnings; an error refuses the edit instead."},
+    "warnings": {"$ref": "#/$defs/warnings"},
+    "diff": {"$ref": "#/$defs/diff"},
+    "applied": {"$ref": "#/$defs/applied"}}}'''
 examples = ['''{"id": "rows", "title": "Rows of the first layer", "wgsl": "@group(0) @binding(0) var<storage, read> w: array<f32>;\n@group(0) @binding(1) var<storage, read_write> positions: array<f32>;\n@group(0) @binding(2) var<storage, read_write> count: atomic<u32>;\n@compute @workgroup_size(64) fn run(@builtin(global_invocation_id) id: vec3<u32>) {\n  let i = id.x;\n  if (i >= 256u) { return; }\n  positions[3u * i] = w[3u * i];\n  positions[3u * i + 1u] = w[3u * i + 1u];\n  positions[3u * i + 2u] = w[3u * i + 2u];\n  atomicAdd(&count, 1u);\n}\n", "inputs": [{"var": "w", "source": "live:layers.0.weight"}], "output": {"kind": "geometry", "panel": "world", "part": "points", "max_count": 256, "arrays": ["positions"]}, "limits": {"every": 10}}''']
 
 [[commands]]
@@ -3197,17 +3204,17 @@ summary = """\
 args = '''
 {"type": "object", "additionalProperties": false, "required": ["id", "patch"],
   "properties": {
-    "id": {"$use": "id", "description": "The program's id in the open blueprint."},
-    "patch": {"$patch": "program", "description": "The keys to change; null removes one."},
-    "dry_run": {"$use": "dry_run"}}}'''
+    "id": {"$ref": "#/$defs/id", "description": "The program's id in the open blueprint."},
+    "patch": {"$ref": "#/$defs/program_patch", "description": "The keys to change; null removes one."},
+    "dry_run": {"$ref": "#/$defs/dry_run"}}}'''
 result = '''
 {"type": "object", "additionalProperties": false, "required": ["program", "messages", "warnings", "diff", "applied"],
   "properties": {
-    "program": {"$use": "program", "description": "The program as it is now, or would be after a dry run."},
-    "messages": {"type": "array", "items": {"$use": "compiler_message"}, "description": "The compiler's and the sandbox's warnings; an error refuses the edit instead."},
-    "warnings": {"$use": "warnings"},
-    "diff": {"$use": "diff"},
-    "applied": {"$use": "applied"}}}'''
+    "program": {"$ref": "#/$defs/program", "description": "The program as it is now, or would be after a dry run."},
+    "messages": {"type": "array", "items": {"$ref": "#/$defs/compiler_message"}, "description": "The compiler's and the sandbox's warnings; an error refuses the edit instead."},
+    "warnings": {"$ref": "#/$defs/warnings"},
+    "diff": {"$ref": "#/$defs/diff"},
+    "applied": {"$ref": "#/$defs/applied"}}}'''
 examples = ['''{"id": "rows", "patch": {"limits": {"every": 20}, "output": {"max_count": 512}}}''']
 
 [[commands]]
@@ -3224,15 +3231,15 @@ summary = """\
 args = '''
 {"type": "object", "additionalProperties": false, "required": ["id"],
   "properties": {
-    "id": {"$use": "id", "description": "The program's id in the open blueprint."},
-    "dry_run": {"$use": "dry_run"}}}'''
+    "id": {"$ref": "#/$defs/id", "description": "The program's id in the open blueprint."},
+    "dry_run": {"$ref": "#/$defs/dry_run"}}}'''
 result = '''
 {"type": "object", "additionalProperties": false, "required": ["id", "warnings", "diff", "applied"],
   "properties": {
     "id": {"type": "string", "description": "The removed program's id."},
-    "warnings": {"$use": "warnings"},
-    "diff": {"$use": "diff"},
-    "applied": {"$use": "applied"}}}'''
+    "warnings": {"$ref": "#/$defs/warnings"},
+    "diff": {"$ref": "#/$defs/diff"},
+    "applied": {"$ref": "#/$defs/applied"}}}'''
 examples = ['''{"id": "rows"}''']
 
 [[commands]]
@@ -3254,7 +3261,7 @@ args = '''
 result = '''
 {"type": "object", "additionalProperties": false, "required": ["programs"],
   "properties": {
-    "programs": {"type": "array", "maxItems": 16, "items": {"$use": "program_status"}, "description": "The programs, in the blueprint's order."}}}'''
+    "programs": {"type": "array", "maxItems": 16, "items": {"$ref": "#/$defs/program_status"}, "description": "The programs, in the blueprint's order."}}}'''
 examples = ['''{"id": "rows"}''']
 
 # pieces and programmable graphics (design/programmable-graphics.md, Commands)
@@ -3271,8 +3278,8 @@ summary = """\
     stays legal. Follow docs/agents/instrument-design.md and docs/reference/ui-call-card.md. Check every piece \
     before blueprint.check with gestures, sizes, and bad-data probes. Returns messages with file, line, column, \
     hash, and generated headers. It changes nothing."""
-args = '''{"type": "object", "additionalProperties": false, "required": ["piece"], "properties": {"piece": {"$use": "piece", "description": "The piece, as piece.update takes it."}, "headers": {"type": "boolean", "description": "Whether the result carries the generated headers; true when absent."}}}'''
-result = '''{"type": "object", "additionalProperties": false, "required": ["ok", "hash", "messages", "passes", "headers"], "properties": {"ok": {"type": "boolean", "description": "Whether the manifest and every pass pass the checks."}, "hash": {"anyOf": [{"type": "string"}, {"type": "null"}], "description": "The piece's hash, or null when the manifest or an import is refused."}, "messages": {"type": "array", "items": {"$use": "compiler_message"}, "description": "The messages, errors first; each names the file in its message, and line and column are in that file."}, "passes": {"type": "array", "items": {"type": "object", "additionalProperties": false, "required": ["half", "index", "ok"], "properties": {"half": {"type": "string", "enum": ["derive", "draw"], "description": "The half of the pass."}, "index": {"type": "integer", "minimum": 0, "description": "The pass's index in its half."}, "ok": {"type": "boolean", "description": "Whether the pass compiled and passed its checks."}}}, "description": "One item for each pass, the derive passes first."}, "headers": {"type": "object", "additionalProperties": false, "required": ["derive", "draw"], "properties": {"derive": {"type": "string", "description": "The derive half's generated header."}, "draw": {"type": "string", "description": "The draw half's generated header for its first pass."}}, "description": "The generated headers, or empty texts when headers is false."}}}'''
+args = '''{"type": "object", "additionalProperties": false, "required": ["piece"], "properties": {"piece": {"$ref": "#/$defs/piece", "description": "The piece, as piece.update takes it."}, "headers": {"type": "boolean", "description": "Whether the result carries the generated headers; true when absent."}}}'''
+result = '''{"type": "object", "additionalProperties": false, "required": ["ok", "hash", "messages", "passes", "headers"], "properties": {"ok": {"type": "boolean", "description": "Whether the manifest and every pass pass the checks."}, "hash": {"anyOf": [{"type": "string"}, {"type": "null"}], "description": "The piece's hash, or null when the manifest or an import is refused."}, "messages": {"type": "array", "items": {"$ref": "#/$defs/compiler_message"}, "description": "The messages, errors first; each names the file in its message, and line and column are in that file."}, "passes": {"type": "array", "items": {"type": "object", "additionalProperties": false, "required": ["half", "index", "ok"], "properties": {"half": {"type": "string", "enum": ["derive", "draw"], "description": "The half of the pass."}, "index": {"type": "integer", "minimum": 0, "description": "The pass's index in its half."}, "ok": {"type": "boolean", "description": "Whether the pass compiled and passed its checks."}}}, "description": "One item for each pass, the derive passes first."}, "headers": {"type": "object", "additionalProperties": false, "required": ["derive", "draw"], "properties": {"derive": {"type": "string", "description": "The derive half's generated header."}, "draw": {"type": "string", "description": "The draw half's generated header for its first pass."}}, "description": "The generated headers, or empty texts when headers is false."}}}'''
 examples = ['''{"piece": {"name": "uv_field", "draw": {"camera": "none", "passes": [{"kind": "render", "fragment": "fs"}]}, "files": {"draw": "@fragment fn fs(in: CaliperFullscreen) -> @location(0) vec4<f32> { return vec4<f32>(in.uv, 0.0, 1.0); }"}}}''']
 
 [[commands]]
@@ -3291,7 +3298,7 @@ summary = """\
     of the open blueprint that pin it. Workspace rows list readable saved instruments. An incomplete scan returns \
     usage_warning."""
 args = '''{"type": "object", "additionalProperties": false, "required": [], "properties": {"from": {"type": "string", "enum": ["library", "workspace", "inline"], "description": "Only the pieces of this source; every source when absent."}, "match": {"type": "string", "minLength": 1, "maxLength": 64, "description": "Only the pieces whose names match this glob, such as glow_*; every piece when absent."}}}'''
-result = '''{"type": "object", "additionalProperties": false, "required": ["pieces", "modules"], "properties": {"usage_warning": {"type": "string", "description": "Why saved instrument usage is incomplete. Absent after a complete scan."}, "modules": {"type": "array", "items": {"type": "string"}, "description": "The lib modules that a piece imports, as <name>@<version>, such as colormap@1."}, "pieces": {"type": "array", "items": {"$use": "piece_summary"}, "description": "The pieces, library first, then workspace and inline, by name and version."}}}'''
+result = '''{"type": "object", "additionalProperties": false, "required": ["pieces", "modules"], "properties": {"usage_warning": {"type": "string", "description": "Why saved instrument usage is incomplete. Absent after a complete scan."}, "modules": {"type": "array", "items": {"type": "string"}, "description": "The lib modules that a piece imports, as <name>@<version>, such as colormap@1."}, "pieces": {"type": "array", "items": {"$ref": "#/$defs/piece_summary"}, "description": "The pieces, library first, then workspace and inline, by name and version."}}}'''
 examples = ['''{"from": "library"}''']
 
 [[commands]]
@@ -3306,7 +3313,7 @@ summary = """\
     blueprint that pin it. The newest version of the first source that has the name when version and from are \
     absent. It changes nothing."""
 args = '''{"type": "object", "additionalProperties": false, "required": ["name"], "properties": {"name": {"type": "string", "pattern": "^[a-z][a-z0-9_]{0,31}$", "description": "The piece's name."}, "version": {"type": "integer", "minimum": 1, "maximum": 1000000, "description": "The version; the newest when absent."}, "from": {"type": "string", "enum": ["library", "workspace", "inline"], "description": "The source; library, then workspace, then inline when absent."}}}'''
-result = '''{"type": "object", "additionalProperties": false, "required": ["piece", "from", "path", "pinned_by"], "properties": {"piece": {"$use": "piece", "description": "The piece, with its files and its hash."}, "from": {"type": "string", "enum": ["library", "workspace", "inline"], "description": "Its source."}, "path": {"anyOf": [{"type": "string"}, {"type": "null"}], "description": "The piece's folder relative to the workspace, pieces/<name>/<version>; null for a library or inline piece."}, "pinned_by": {"type": "array", "items": {"type": "string"}, "description": "The programs of the open blueprint that pin this version."}}}'''
+result = '''{"type": "object", "additionalProperties": false, "required": ["piece", "from", "path", "pinned_by"], "properties": {"piece": {"$ref": "#/$defs/piece", "description": "The piece, with its files and its hash."}, "from": {"type": "string", "enum": ["library", "workspace", "inline"], "description": "Its source."}, "path": {"anyOf": [{"type": "string"}, {"type": "null"}], "description": "The piece's folder relative to the workspace, pieces/<name>/<version>; null for a library or inline piece."}, "pinned_by": {"type": "array", "items": {"type": "string"}, "description": "The programs of the open blueprint that pin this version."}}}'''
 examples = ['''{"name": "points"}''']
 
 [[commands]]
@@ -3323,8 +3330,8 @@ summary = """\
     Extracts an inline piece of the open blueprint into the workspace as pieces/<name>/<version>/ and pins the \
     programs that used it to the workspace piece, in one undo step of the blueprint. A version that exists is \
     piece.exists. It checks the piece first."""
-args = '''{"type": "object", "additionalProperties": false, "required": ["name"], "properties": {"name": {"type": "string", "pattern": "^[a-z][a-z0-9_]{0,31}$", "description": "The inline piece's name."}, "version": {"type": "integer", "minimum": 1, "maximum": 1000000, "description": "The version to write; the inline piece's own when absent."}, "dry_run": {"$use": "dry_run"}}}'''
-result = '''{"type": "object", "additionalProperties": false, "required": ["name", "version", "hash", "path", "programs", "messages", "applied"], "properties": {"name": {"type": "string", "description": "The piece's name."}, "version": {"type": "integer", "description": "The version written."}, "hash": {"type": "string", "description": "Its hash."}, "path": {"anyOf": [{"type": "string"}, {"type": "null"}], "description": "The piece's folder relative to the workspace, pieces/<name>/<version>; null for a library or inline piece."}, "programs": {"type": "array", "items": {"type": "string"}, "description": "The programs that now pin the workspace piece."}, "messages": {"type": "array", "items": {"$use": "compiler_message"}, "description": "The messages, errors first; each names the file in its message, and line and column are in that file."}, "applied": {"$use": "applied"}}}'''
+args = '''{"type": "object", "additionalProperties": false, "required": ["name"], "properties": {"name": {"type": "string", "pattern": "^[a-z][a-z0-9_]{0,31}$", "description": "The inline piece's name."}, "version": {"type": "integer", "minimum": 1, "maximum": 1000000, "description": "The version to write; the inline piece's own when absent."}, "dry_run": {"$ref": "#/$defs/dry_run"}}}'''
+result = '''{"type": "object", "additionalProperties": false, "required": ["name", "version", "hash", "path", "programs", "messages", "applied"], "properties": {"name": {"type": "string", "description": "The piece's name."}, "version": {"type": "integer", "description": "The version written."}, "hash": {"type": "string", "description": "Its hash."}, "path": {"anyOf": [{"type": "string"}, {"type": "null"}], "description": "The piece's folder relative to the workspace, pieces/<name>/<version>; null for a library or inline piece."}, "programs": {"type": "array", "items": {"type": "string"}, "description": "The programs that now pin the workspace piece."}, "messages": {"type": "array", "items": {"$ref": "#/$defs/compiler_message"}, "description": "The messages, errors first; each names the file in its message, and line and column are in that file."}, "applied": {"$ref": "#/$defs/applied"}}}'''
 examples = ['''{"name": "digit_ring"}''']
 
 [[commands]]
@@ -3356,8 +3363,8 @@ summary = """\
     Writes a new version of a workspace piece after it passes the checks: the version must be above every saved \
     one, and the next one when absent. With base_version, matching workspace pins in the open blueprint move to \
     the new version in one undo step."""
-args = '''{"type": "object", "additionalProperties": false, "required": ["piece"], "properties": {"base_version": {"type": "integer", "minimum": 1, "maximum": 1000000, "description": "Move open blueprint pins from this workspace version and inherit its matching samples. Omit to write the piece alone."}, "piece": {"$use": "piece", "description": "The piece, with its manifest and files."}}}'''
-result = '''{"type": "object", "additionalProperties": false, "required": ["name", "version", "hash", "path", "messages"], "properties": {"name": {"type": "string", "description": "The piece's name."}, "version": {"type": "integer", "description": "The version written."}, "hash": {"type": "string", "description": "Its hash."}, "path": {"anyOf": [{"type": "string"}, {"type": "null"}], "description": "The piece's folder relative to the workspace, pieces/<name>/<version>; null for a library or inline piece."}, "messages": {"type": "array", "items": {"$use": "compiler_message"}, "description": "The messages, errors first; each names the file in its message, and line and column are in that file."}}}'''
+args = '''{"type": "object", "additionalProperties": false, "required": ["piece"], "properties": {"base_version": {"type": "integer", "minimum": 1, "maximum": 1000000, "description": "Move open blueprint pins from this workspace version and inherit its matching samples. Omit to write the piece alone."}, "piece": {"$ref": "#/$defs/piece", "description": "The piece, with its manifest and files."}}}'''
+result = '''{"type": "object", "additionalProperties": false, "required": ["name", "version", "hash", "path", "messages"], "properties": {"name": {"type": "string", "description": "The piece's name."}, "version": {"type": "integer", "description": "The version written."}, "hash": {"type": "string", "description": "Its hash."}, "path": {"anyOf": [{"type": "string"}, {"type": "null"}], "description": "The piece's folder relative to the workspace, pieces/<name>/<version>; null for a library or inline piece."}, "messages": {"type": "array", "items": {"$ref": "#/$defs/compiler_message"}, "description": "The messages, errors first; each names the file in its message, and line and column are in that file."}}}'''
 examples = ['''{"piece": {"name": "uv_field", "draw": {"camera": "none", "passes": [{"kind": "render", "fragment": "fs"}]}, "files": {"draw": "@fragment fn fs(in: CaliperFullscreen) -> @location(0) vec4<f32> { return vec4<f32>(in.uv, 0.0, 1.0); }"}}}''']
 
 [[commands]]
@@ -3388,7 +3395,7 @@ summary = """\
     Reads elements of a published resource of a program at a step, as the app's step history keeps it: the step \
     of the version, its valid count, and each element's fields as numbers. It lets an agent check what its derive \
     half wrote. It changes nothing."""
-args = '''{"type": "object", "additionalProperties": false, "required": ["id", "resource"], "properties": {"id": {"$use": "id", "maxLength": 55, "description": "The program's id."}, "resource": {"type": "string", "pattern": "^[a-z][a-z0-9_]{0,31}$", "description": "The resource's id."}, "step": {"type": "integer", "minimum": 0, "description": "The newest version at or before this step; the cursor's step when absent."}, "first": {"type": "integer", "minimum": 0, "description": "The first element; 0 when absent."}, "count": {"type": "integer", "minimum": 1, "maximum": 1024, "description": "The elements to read; 16 when absent."}}}'''
+args = '''{"type": "object", "additionalProperties": false, "required": ["id", "resource"], "properties": {"id": {"$ref": "#/$defs/id", "maxLength": 55, "description": "The program's id."}, "resource": {"type": "string", "pattern": "^[a-z][a-z0-9_]{0,31}$", "description": "The resource's id."}, "step": {"type": "integer", "minimum": 0, "description": "The newest version at or before this step; the cursor's step when absent."}, "first": {"type": "integer", "minimum": 0, "description": "The first element; 0 when absent."}, "count": {"type": "integer", "minimum": 1, "maximum": 1024, "description": "The elements to read; 16 when absent."}}}'''
 result = '''{"type": "object", "additionalProperties": false, "required": ["id", "resource", "step", "count", "elements", "kept"], "properties": {"id": {"type": "string", "description": "The program's id."}, "resource": {"type": "string", "description": "The resource's id."}, "step": {"anyOf": [{"type": "integer"}, {"type": "null"}], "description": "The step of the version, or null when no version is kept."}, "count": {"type": "integer", "minimum": 0, "description": "The valid elements of the version."}, "elements": {"type": "array", "maxItems": 1024, "items": {"type": "array", "items": {"type": "number"}}, "description": "Each element read, as the numbers of its fields in their order; a vector field gives one number for each component."}, "kept": {"type": "object", "additionalProperties": false, "required": ["versions", "first", "last"], "properties": {"versions": {"type": "integer", "minimum": 0, "description": "The count of kept versions."}, "first": {"anyOf": [{"type": "integer"}, {"type": "null"}], "description": "The step of the oldest kept version."}, "last": {"anyOf": [{"type": "integer"}, {"type": "null"}], "description": "The step of the newest kept version."}}, "description": "The versions that the step history keeps."}}}'''
 examples = ['''{"id": "tower_arcs", "resource": "arcs", "count": 4}''']
 
@@ -3509,7 +3516,7 @@ args = '''
 result = '''
 {"type": "object", "additionalProperties": false, "required": ["points", "step"],
   "properties": {
-    "points": {"type": "array", "items": {"$use": "intervention_point"}, "description": "The points, in the model's order."},
+    "points": {"type": "array", "items": {"$ref": "#/$defs/intervention_point"}, "description": "The points, in the model's order."},
     "step": {"anyOf": [{"type": "integer"}, {"type": "null"}], "description": "The script's step, or null before the first."}}}'''
 examples = ['''{"match": "blocks.0.*"}''']
 
@@ -3528,7 +3535,7 @@ summary = """\
     Caliper Py checks for connections that can control the run. If it detects none for ${limits.py_programs_linger_s} seconds, it ends all pending and active interventions. \
     For a managed run, the model runner has a separate connection. Detach in Caliper App leaves interventions in place while that connection can control the run. \
     When the attached app detects a new active intervention, a run event of change intervene reports its step. intervene.points lists the points."""
-args = '''{"$use": "intervention_spec"}'''
+args = '''{"$ref": "#/$defs/intervention_spec"}'''
 result = '''
 {"type": "object", "additionalProperties": false, "required": ["point", "op", "pending"],
   "properties": {
@@ -3574,7 +3581,7 @@ args = '''{"type": "object", "additionalProperties": false, "required": [], "pro
 result = '''
 {"type": "object", "additionalProperties": false, "required": ["interventions"],
   "properties": {
-    "interventions": {"type": "array", "items": {"$use": "intervention"}, "description": "The interventions, oldest first."}}}'''
+    "interventions": {"type": "array", "items": {"$ref": "#/$defs/intervention"}, "description": "The interventions, oldest first."}}}'''
 examples = ['''{}''']
 
 # The side chat (docs/agents/side-chat.md): the person's conversation with
@@ -3603,7 +3610,7 @@ result = '''
   "properties": {
     "header": {"type": "object", "additionalProperties": false, "required": ["state", "agent", "version", "agent_mode", "tag", "stalled", "note", "caliper_mode"], "description": "What the chat's header shows.",
       "properties": {
-        "state": {"$use": "chat_state"},
+        "state": {"$ref": "#/$defs/chat_state"},
         "agent": {"type": "string", "description": "The chosen agent's name, or empty."},
         "version": {"type": "string", "description": "The agent's version, or empty."},
         "agent_mode": {"type": "string", "description": "The agent's own mode id, such as default or plan, or empty."},
@@ -3676,7 +3683,7 @@ args = '''
 result = '''
 {"type": "object", "additionalProperties": false, "required": ["state"],
   "properties": {
-    "state": {"$use": "chat_state"}}}'''
+    "state": {"$ref": "#/$defs/chat_state"}}}'''
 examples = ['''{"text": "Plot the loss of each layer while it trains."}''']
 
 [[commands]]
@@ -3694,7 +3701,7 @@ summary = """\
 result = '''
 {"type": "object", "additionalProperties": false, "required": ["state"],
   "properties": {
-    "state": {"$use": "chat_state"}}}'''
+    "state": {"$ref": "#/$defs/chat_state"}}}'''
 examples = ['''{}''']
 
 [[commands]]
@@ -3832,7 +3839,7 @@ args = '''
 result = '''
 {"type": "object", "additionalProperties": false, "required": ["steps", "can_undo", "can_redo"],
   "properties": {
-    "steps": {"type": "array", "items": {"$use": "step_summary"}, "description": "One summary for each step undone, in the order undone."},
+    "steps": {"type": "array", "items": {"$ref": "#/$defs/step_summary"}, "description": "One summary for each step undone, in the order undone."},
     "can_undo": {"type": "boolean", "description": "Whether a step is left to undo."},
     "can_redo": {"type": "boolean", "description": "Whether a step is left to redo."}}}'''
 examples = ['''{"steps": 1}''']
@@ -3857,7 +3864,7 @@ args = '''
 result = '''
 {"type": "object", "additionalProperties": false, "required": ["steps", "can_undo", "can_redo"],
   "properties": {
-    "steps": {"type": "array", "items": {"$use": "step_summary"}, "description": "One summary for each step redone, in the order redone."},
+    "steps": {"type": "array", "items": {"$ref": "#/$defs/step_summary"}, "description": "One summary for each step redone, in the order redone."},
     "can_undo": {"type": "boolean", "description": "Whether a step is left to undo."},
     "can_redo": {"type": "boolean", "description": "Whether a step is left to redo."}}}'''
 examples = ['''{"steps": 1}''']
@@ -3881,8 +3888,8 @@ result = '''
 {
   "type": "object", "additionalProperties": false, "required": ["undo", "redo", "can_undo", "can_redo"],
   "properties": {
-    "undo": {"type": "array", "items": {"$use": "step_summary"}, "description": "The steps that history.undo would undo, newest first."},
-    "redo": {"type": "array", "items": {"$use": "step_summary"}, "description": "The steps that history.redo would redo, the next one first."},
+    "undo": {"type": "array", "items": {"$ref": "#/$defs/step_summary"}, "description": "The steps that history.undo would undo, newest first."},
+    "redo": {"type": "array", "items": {"$ref": "#/$defs/step_summary"}, "description": "The steps that history.redo would redo, the next one first."},
     "can_undo": {"type": "boolean", "description": "Whether a step is left to undo."},
     "can_redo": {"type": "boolean", "description": "Whether a step is left to redo."}}}'''
 examples = ['''{"limit": 20}''']
@@ -3980,8 +3987,8 @@ result = '''
           "code": {"type": "string", "description": "The error code of a command that did not run."},
           "message": {"type": "string", "description": "Why the command did not run."},
           "approval": {"type": "string", "description": "The ID of the new card, when the content of the first one changed."}}}},
-    "link": {"$use": "status_item", "description": "The link of the app with the script, as the status bar of the app window says it: the device, the backend and the route. It is present with tabs."},
-    "agent": {"$use": "status_item", "description": "What the agent of the side chat does, as the status bar of the app window says it. It is absent without an agent."},
+    "link": {"$ref": "#/$defs/status_item", "description": "The link of the app with the script, as the status bar of the app window says it: the device, the backend and the route. It is present with tabs."},
+    "agent": {"$ref": "#/$defs/status_item", "description": "What the agent of the side chat does, as the status bar of the app window says it. It is absent without an agent."},
     "tabs_busy": {"type": "boolean", "description": "True while the app window takes no press on a tab, because an instrument opens or a dialog waits. It is absent otherwise."},
     "save": {"type": "object", "additionalProperties": false, "required": ["id", "name", "state"],
       "description": "The question about the unsaved changes of the open instrument, which waits for the person. It is absent without a question.",
@@ -4072,11 +4079,11 @@ summary = """\
 args = '''
 {"type": "object", "additionalProperties": false, "required": ["panel", "id", "x", "y"],
   "properties": {
-    "panel": {"$use": "id", "description": "The panel that contains the annotation."},
-    "id": {"$use": "id", "description": "The annotation that the person clicked."},
+    "panel": {"$ref": "#/$defs/id", "description": "The panel that contains the annotation."},
+    "id": {"$ref": "#/$defs/id", "description": "The annotation that the person clicked."},
     "x": {"type": "number", "description": "The horizontal position in data units."},
     "y": {"type": "number", "description": "The vertical position in data units."},
-    "instrument": {"$use": "acting_instrument"}}}'''
+    "instrument": {"$ref": "#/$defs/acting_instrument"}}}'''
 result = '''{"type": "object", "additionalProperties": false, "required": [], "properties": {}}'''
 examples = ['''{"panel": "loss", "id": "peak", "x": 5, "y": 1.25}''']
 
@@ -4094,11 +4101,11 @@ summary = """\
 args = '''
 {"type": "object", "additionalProperties": false, "required": ["panel", "kind", "fields"],
   "properties": {
-    "panel": {"$use": "id", "description": "The panel that received the input."},
+    "panel": {"$ref": "#/$defs/id", "description": "The panel that received the input."},
     "kind": {"type": "string", "enum": ["pick", "select"], "description": "The type of selection event."},
     "view": {"type": "string", "description": "The name of the stream."},
     "fields": {"description": "The event fields from the displayed frame."},
-    "instrument": {"$use": "acting_instrument"}}}'''
+    "instrument": {"$ref": "#/$defs/acting_instrument"}}}'''
 result = '''{"type": "object", "additionalProperties": false, "required": [], "properties": {}}'''
 examples = ['''{"panel": "world", "kind": "pick", "fields": {"entity": "terrain", "index": 3}}''']
 
@@ -4118,7 +4125,7 @@ summary = """\
     window and its browser session have this command."""
 args = '''
 {"type": "object", "additionalProperties": false, "required": ["id"],
-  "properties": {"id": {"$use": "id", "description": "The instrument of the tab."}}}'''
+  "properties": {"id": {"$ref": "#/$defs/id", "description": "The instrument of the tab."}}}'''
 result = '''
 {"type": "object", "additionalProperties": false, "required": ["id"],
   "properties": {"id": {"type": "string", "description": "The instrument that opens after the question."}}}'''
@@ -4165,7 +4172,7 @@ args = '''
 {"type": "object", "additionalProperties": false, "required": ["window", "panel", "gesture", "action"],
   "properties": {
     "window": {"type": "string", "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$", "description": "The ID that the page gives itself. Each page has its own gestures."},
-    "panel": {"$use": "id", "description": "The panel of the pad."},
+    "panel": {"$ref": "#/$defs/id", "description": "The panel of the pad."},
     "gesture": {"type": "integer", "minimum": 1, "maximum": 9007199254740991, "description": "The number of the gesture or of the button press in this page. It grows, and input for a closed gesture changes nothing."},
     "action": {"type": "string", "enum": ["ink", "release", "cancel", "clear", "center", "stamp"], "description": "What the person did. A cancel removes the gesture. The last three are button presses."},
     "erase": {"type": "boolean", "description": "Whether the points of ink erase."},
@@ -4173,6 +4180,6 @@ args = '''
     "points": {"type": "array", "minItems": 1, "description": "The next points of the gesture in cells, x and y, for ink.",
       "items": {"type": "array", "minItems": 2, "maxItems": 2, "items": {"type": "number", "minimum": 0, "maximum": 28}}},
     "digit": {"type": "integer", "minimum": 0, "maximum": 9, "description": "The digit of a stamp."},
-    "instrument": {"$use": "acting_instrument"}}}'''
+    "instrument": {"$ref": "#/$defs/acting_instrument"}}}'''
 result = '''{"type": "object", "additionalProperties": false, "required": [], "properties": {}}'''
 examples = ['''{"window": "w1", "panel": "draw_pad", "gesture": 2, "action": "ink", "radius": 1.95, "points": [[13.25, 7.5], [13.4, 8.1]]}''']

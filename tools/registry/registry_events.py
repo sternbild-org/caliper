@@ -120,8 +120,16 @@ def codec(data: dict[str, Any]) -> str:
                 lines.append(f'    {{{enum}::{val.title()}, "{val}"}},')
             lines.extend(["})", ""])
         lines.extend([f"NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE({kind.title()}Event, " + ", ".join(fields) + ")", ""])
+    # kEventSchema exposes the original event reference spelling. Keep its
+    # serialized form stable while the command documents use JSON Schema.
+    fields = {**data["envelope"], **public_fields(data)}
+    kind = dict(fields["kind"])
+    ref = kind.pop("$ref", None)
+    if not isinstance(ref, str) or not ref.startswith("#/$defs/"):
+        raise ValueError("registry/events.toml: envelope.kind must refer to a local definition")
+    fields["kind"] = {"$use": ref.removeprefix("#/$defs/"), **kind}
     schema = {"type": "object", "additionalProperties": False, "required": list(data["envelope"]),
-              "properties": {**data["envelope"], **public_fields(data)}}
+              "properties": fields}
     lines.extend(['inline constexpr char kEventSchema[] = R"json(',
                   json.dumps(schema, indent=2), ')json";', "", "}  // namespace caliper_builder", ""])
     return "\n".join(lines)

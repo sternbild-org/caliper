@@ -267,7 +267,9 @@ def frozen_panels(root):
 
 def cursor(root):
     registry = tomllib.loads((root / COMMANDS).read_text(encoding="utf-8"))
-    state = json.loads(registry["fragments"]["cursor_state"])
+    # The retired-name check uses this reader on both sides of the rename.
+    definitions = registry["defs"] if "defs" in registry else registry["fragments"]
+    state = json.loads(definitions["cursor_state"])
     rows = [(key, prop["type"], "Yes" if key in state["required"] else "No", prop["description"])
             for key, prop in state["properties"].items()]
     return Table(("Field", "Type", "Required", "Command Description"), rows, [COMMANDS], {"Field", "Type"})
