@@ -141,7 +141,9 @@ private:
         std::uint64_t dismissal = 0;
         std::optional<UiStagedScan> scan;
 
-        bool input_changed(const UiFrameInput& now, const caliper::SourceGate& gate) const {
+        bool input_changed(const UiFrameInput& now, const caliper::SourceGate& gate, UiSliderMotion slider) const {
+            // The handle can move before the script writes any panel input.
+            if (slider.dx != 0) return true;
             const auto& before = *sources;
             // The worker can draw the same inputs again for an animation. Its frame
             // number, progress and completion time say nothing about these pixels.
@@ -815,9 +817,10 @@ void UiLivePanel::Placement::commit(UiPanelDrawOutput& out, const UiFrameInput& 
         panel->promote(anchor.origin, anchor.surface, now, out);
         if (frame_count) *frame_count = out.frames;
     }
-    anchor.move_slider(panel->input_.sliders.motion());
+    const auto slider = panel->input_.sliders.motion();
+    anchor.move_slider(slider);
     const auto gate = caliper::source_gate(now.bound_sources, cursor_step(now));
-    out.input_changed = mark_previous || panel->shown_.input_changed(now, gate);
+    out.input_changed = mark_previous || panel->shown_.input_changed(now, gate, slider);
     // A new draw can publish pixels that still belong to the previous evaluation.
     if (mark_previous) {
         if (!publish) {
@@ -1153,8 +1156,9 @@ UiPanelDrawOutput LiveWorker::draw(ImVec2 min, ImVec2 max, const UiFrameInput& i
         }
         if (placement->uploaded) out.loading = out.running = false;
     } else if (!hidden && !out.error_card && shown_.pixels.valid()) {
-        if (shown_.pixels.replay(anchor, min, clip, surface, input_.sliders.motion())) {
-            out.input_changed = shown_.input_changed(input, window_gate);
+        const auto slider = input_.sliders.motion();
+        if (shown_.pixels.replay(anchor, min, clip, surface, slider)) {
+            out.input_changed = shown_.input_changed(input, window_gate, slider);
             out.kept_last_good_frame = !out.published;
             if (!stopped) {
                 project(shown_.pixels, min, surface, true);
