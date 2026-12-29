@@ -101,7 +101,7 @@ bool DemoEnvironment::create(const DemoSpec& demo, const DemoInstallOptions& opt
 bool DemoEnvironment::install_packages(const DemoSpec& demo, const DemoInstallOptions& opts,
                                        std::ostream& out, std::ostream& err) const {
     if (demo_cancelled(opts)) {
-        err << "caliper: cancelled\n";
+        err << kDemoCancelled;
         return false;
     }
     // uv does not compile bytecode by default; pip does. The app starts its agents with
