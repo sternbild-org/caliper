@@ -836,10 +836,15 @@ TEST_CASE("live/attach: the script's answer completes the attach; attach by pid;
 #if defined(CALIPER_HAVE_DRAW)
 TEST_CASE("live/points: (N,3) + labels through a segment; two claims until the superseded read retired") {
     std::string no_gpu;
-    CaliperCore* core = offscreen_core(128, 128, &no_gpu);
+    // The core must release its slot claims before the client closes the segment.
+    std::unique_ptr<CaliperLiveClient, decltype(&caliper_live_client_close)> client(nullptr, caliper_live_client_close);
+    const std::unique_ptr<CaliperCore, decltype(&caliper_core_shutdown)> owner(
+        offscreen_core(128, 128, &no_gpu), caliper_core_shutdown);
+    CaliperCore* core = owner.get();
     if (!core) CALIPER_SKIP_NO_GPU("no embeddable GPU: " << no_gpu);
     const std::string s = test_session("p");
-    CaliperLiveClient* c = open_client(s);
+    client.reset(open_client(s));
+    CaliperLiveClient* c = client.get();
     REQUIRE(c != nullptr);
     const int N = 1 << 18;   // enough points that a frame stays on the GPU for a while
     CaliperLiveViewDesc v{};
@@ -1060,9 +1065,6 @@ TEST_CASE("live/points: (N,3) + labels through a segment; two claims until the s
     size_t lit = 0;
     for (size_t i = 0; i < px.size(); i += 4) lit += (px[i] | px[i + 1] | px[i + 2]) != 0;
     CHECK(lit > 0);   // the ring of points was drawn
-
-    caliper_core_shutdown(core);
-    caliper_live_client_close(c);
 }
 #endif  // CALIPER_HAVE_DRAW
 
