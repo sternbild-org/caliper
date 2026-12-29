@@ -503,7 +503,7 @@ inline constexpr const char* k46_args[] = {
     R"json({"additionalProperties":false,"properties":{},"required":[],"type":"object"})json",
 };
 inline constexpr const char* k46_result[] = {
-    R"json({"additionalProperties":false,"properties":{"height":{"description":"The image height in pixels.","type":"integer"},"png_base64":{"description":"The PNG image, base64-encoded.","type":"string"},"unsettled":{"description":"IDs of panels that need data or show an earlier result.","items":{"type":"string"},"type":"array"},"width":{"description":"The image width in pixels.","type":"integer"}},"required":["png_base64","width","height","unsettled"],"type":"object"})json",
+    R"json({"additionalProperties":false,"properties":{"height":{"description":"The image height in pixels.","type":"integer"},"png_base64":{"description":"The PNG image, base64-encoded.","type":"string"},"unsettled":{"description":"The list names panels that need data or show an earlier result. It includes visible UI panels whose picture uses earlier inputs.","items":{"type":"string"},"type":"array"},"width":{"description":"The image width in pixels.","type":"integer"}},"required":["png_base64","width","height","unsettled"],"type":"object"})json",
 };
 inline constexpr const char* k46_examples[] = {
     R"json([{}])json",

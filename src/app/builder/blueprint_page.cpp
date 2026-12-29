@@ -275,6 +275,7 @@ struct BlueprintPage::Impl {
     // last frame drew them: "panel:<id>", "remove:<id>" (the × on a panel's
     // strip) and "menu:remove" (Remove panel in a panel's menu).
     std::map<std::string, ImRect> items;
+    std::vector<std::string> changed_inputs;
     bool layout_settled = false;
     std::string remove_request;   // the × clicked this frame, removed after drawing
     std::string menu_request;     // a panel right-clicked this frame
@@ -1260,6 +1261,7 @@ struct BlueprintPage::Impl {
         for (const auto& lp : runtime->layout().panels) {
             items["panel:" + lp.id] = ImRect(ImVec2(lp.rect.x, lp.rect.y), ImVec2(lp.rect.right(), lp.rect.bottom()));
             if (const auto uo = runtime->ui_panel_output(lp.id)) {
+                if (uo->input_changed) changed_inputs.push_back(lp.id);
                 for (const auto& w : uo->widgets) {
                     if (!w.label.empty()) {
                         const ImRect wr(ImVec2(w.rect[0], w.rect[1]),
@@ -1525,6 +1527,7 @@ BlueprintPage::Result BlueprintPage::draw(AppSession& session, const char* rende
     // The hidden driver must not see an old popup, bar or skipped pane.
     im.layout_settled = false;
     im.items.clear();
+    im.changed_inputs.clear();
     if (im.builder) im.builder->clear_item_rects();
     const bool tab_names_page =
         prompt && !im.from_file && im.has_blueprint && prompt->instruments.tabs.has(im.instrument_id);
@@ -1743,6 +1746,8 @@ std::optional<cb::PageInk> BlueprintPage::page_ink() const {
 }
 
 bool BlueprintPage::audio_playing() const { return impl_->runtime && impl_->runtime->audio_playing(); }
+
+const std::vector<std::string>& BlueprintPage::changed_ui_inputs() const { return impl_->changed_inputs; }
 
 std::string BlueprintPage::source_frame_json() const {
     nlohmann::json out = nlohmann::json::object();
@@ -2032,6 +2037,10 @@ std::string BlueprintPage::scene_panel_at(float, float) const { return {}; }
 const BlueprintRuntime* BlueprintPage::stroke_runtime() const { return nullptr; }
 std::optional<caliper_builder::PageInk> BlueprintPage::page_ink() const { return std::nullopt; }
 std::string BlueprintPage::source_frame_json() const { return "{}"; }
+const std::vector<std::string>& BlueprintPage::changed_ui_inputs() const {
+    static const std::vector<std::string> empty;
+    return empty;
+}
 bool BlueprintPage::item_rect(const std::string&, float*) const { return false; }
 bool BlueprintPage::layout_settled(const SavePrompt*) const { return false; }
 bool BlueprintPage::panel_rect(const std::string&, float*) const { return false; }
