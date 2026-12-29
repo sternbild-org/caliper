@@ -281,6 +281,7 @@ def test_condition3_device_trap_tensor_zero_work_when_off(isolated_env, monkeypa
         caliper.audio("bad_rate", trap_mono, 4000)
 
 
+@pytest.mark.gpu
 @pytest.mark.skipif(
     not (torch.backends.mps.is_available() or torch.cuda.is_available()),
     reason="no MPS or CUDA accelerator available",

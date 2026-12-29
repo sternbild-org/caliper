@@ -64,7 +64,7 @@ def _due(ring):
             g.last = -math.inf
 
 
-@pytest.mark.gpu
+@pytest.mark.gpu(device="cuda")
 @requires_cuda
 def test_a_graph_capture_stays_whole_while_the_pump_asks_for_a_copy(server, cuda_capture, held_question):
     weights = torch.arange(6.0, device="cuda").reshape(2, 3)

@@ -21,6 +21,7 @@ except ImportError:
     ABI = 0
 
 pytestmark = [
+    pytest.mark.gpu,
     needs_device,
     pytest.mark.skipif(
         ABI < 2,
