@@ -375,6 +375,9 @@ NAMES_RETIRED_SKIP_REL: frozenset[str] = frozenset(
         # tools/package/build_web.py copies these bundles from web/, which the scan reads, and checks that they match.
         "sdk/python/caliper/_web",
         "web/docs-embed/caliper-replay.js",
+        # generate.py in that folder writes these refusals from the texts of the Python codec, which the scan reads, and
+        # sdk/python/tests/test_wire.py checks that they match.
+        "tests/support/fixtures/wire_v3/refusals.json",
         NAMES_REGISTRY_REL,  # The source of every retired word.
         NAMES_DOC_REL,  # Generated from the registry, and it lists every retired word.
         # The tests of tools/site_lists.py hold a copy of registry/names.toml as a fixture.
