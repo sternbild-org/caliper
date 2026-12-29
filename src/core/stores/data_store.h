@@ -20,6 +20,8 @@
 
 namespace caliper_host {
 
+inline constexpr char kInvalidDatasetName[] = "dataset name must be an identifier: ";
+
 class DataStore {
 public:
     DataStore();

@@ -39,7 +39,7 @@ static std::string sql_quote(const std::string& s) {
 std::string dataset_registration_sql(const std::string& name, const std::string& uri,
                                      bool temporary) {
     if (!is_identifier(name)) {
-        set_error("dataset name must be an identifier: " + name);
+        set_error(kInvalidDatasetName + name);
         return {};
     }
     // Views over the readers keep registration cheap and the source fresh.
@@ -133,7 +133,7 @@ bool DataStore::register_dataset(const std::string& name, const std::string& uri
 
 bool DataStore::open_dataset(const std::string& name, ArrowArrayStream* out) {
     if (!is_identifier(name)) {
-        set_error("dataset name must be an identifier: " + name);
+        set_error(kInvalidDatasetName + name);
         return false;
     }
     return query("SELECT * FROM " + name, out);

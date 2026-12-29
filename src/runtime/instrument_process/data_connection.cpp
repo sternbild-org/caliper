@@ -170,7 +170,7 @@ bool DataStore::RemoteSession::register_dataset(const std::string& name, const s
 
 bool DataStore::RemoteSession::open_dataset(const std::string& name, const RemoteArrowConsumer& consume) {
     if (!is_identifier(name)) {
-        set_error("dataset name must be an identifier: " + name);
+        set_error(kInvalidDatasetName + name);
         return false;
     }
     return query("SELECT * FROM " + name, consume);
