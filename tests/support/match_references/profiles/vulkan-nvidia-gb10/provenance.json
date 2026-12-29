@@ -1,0 +1,548 @@
+{
+  "profile": "vulkan-nvidia-gb10",
+  "environment": {
+    "backend": "Vulkan",
+    "adapter": "NVIDIA GB10",
+    "driver_version": "580.159.03",
+    "os": "Ubuntu",
+    "os_version": "24.04",
+    "architecture": "arm64"
+  },
+  "selection": {
+    "match": [
+      "adapter",
+      "driver_version"
+    ],
+    "unknown_environment": "base references",
+    "metadata": "base references",
+    "comparison_tolerances": "unchanged",
+    "unlisted_case": "base reference",
+    "missing_listed_image": "test failure"
+  },
+  "source": {
+    "renderer": "library pieces",
+    "capture": "the picture of the piece in each suite",
+    "runs": 2,
+    "equal_between_runs": true
+  },
+  "causes": {
+    "conversion": "The unrounded colors of both adapters agree within 0.02 levels. The target stores the other of the two nearest levels, which the Vulkan specification permits.",
+    "position": "The Metal picture gets the Vulkan value of the pixel, or passes it, when the picture moves by 1/256 pixel.",
+    "flat_faces": "The piece computes the light of a flat face from the derivatives of the position. Vulkan gives each pixel the light of its own triangle. Metal also uses the positions of adjacent triangles at an edge. Where four pixels are in one triangle, both adapters give the same light.",
+    "texture_weights": "The adapters round the weights of the texture filter differently. The unrounded colors differ by less than one level.",
+    "equal_depth": "A node and a line of zero length at its center have the same depth. The rounding of the depth selects one of them."
+  },
+  "cases": [
+    {
+      "file": "arrows/color-012.png",
+      "case": "1,048,576 arrows",
+      "differ": 2,
+      "inside": 0,
+      "largest_gap": 208,
+      "causes": {
+        "position": 2
+      },
+      "png_sha256": "3869ea54d2bb5b705aeeb589754214f4ca076d936c97ffcbe35edacdbac87ae1"
+    },
+    {
+      "file": "boxes/rig-001.png",
+      "case": "fill",
+      "differ": 35,
+      "inside": 35,
+      "largest_gap": 1,
+      "causes": {
+        "conversion": 35
+      },
+      "png_sha256": "18b88dc747fb6fc48fdcaa398b948ee5c4d68ab6ffa52b906f19de6005747182"
+    },
+    {
+      "file": "boxes/rig-002.png",
+      "case": "translucent",
+      "differ": 587,
+      "inside": 508,
+      "largest_gap": 1,
+      "causes": {
+        "conversion": 587
+      },
+      "png_sha256": "cee56ff225e3d06b862dbf08a277676bf1694f6f621eac9c9f07db301650da94"
+    },
+    {
+      "file": "boxes/rig-004.png",
+      "case": "classes",
+      "differ": 936,
+      "inside": 888,
+      "largest_gap": 1,
+      "causes": {
+        "conversion": 936
+      },
+      "png_sha256": "a4eb73c85d0918d0e77b66080cb1cba55766d53e2a9b64e7e27ac80489fae350"
+    },
+    {
+      "file": "boxes/rig-005.png",
+      "case": "u8_colors",
+      "differ": 587,
+      "inside": 508,
+      "largest_gap": 1,
+      "causes": {
+        "conversion": 587
+      },
+      "png_sha256": "cee56ff225e3d06b862dbf08a277676bf1694f6f621eac9c9f07db301650da94"
+    },
+    {
+      "file": "boxes/rig-006.png",
+      "case": "classes_i32",
+      "differ": 931,
+      "inside": 884,
+      "largest_gap": 1,
+      "causes": {
+        "conversion": 931
+      },
+      "png_sha256": "94409e8801ce5a48db3c31e377cefbecb0644f3578f91e37897824dadc83e9ef"
+    },
+    {
+      "file": "boxes/rig-007.png",
+      "case": "classes_u16",
+      "differ": 924,
+      "inside": 880,
+      "largest_gap": 1,
+      "causes": {
+        "conversion": 924
+      },
+      "png_sha256": "f96302bc8d0fd1e16fef8c0ae455b7acbcb189fd3a32d8740064d1a1e4d1b2c9"
+    },
+    {
+      "file": "boxes/rig-009.png",
+      "case": "2d",
+      "differ": 1155,
+      "inside": 1007,
+      "largest_gap": 1,
+      "causes": {
+        "conversion": 1155
+      },
+      "png_sha256": "b178340fe3c491c527100716146fb3b66714dfcd91e0d53de89a0d3fda6318d5"
+    },
+    {
+      "file": "boxes/rig-016.png",
+      "case": "capacity",
+      "differ": 655,
+      "inside": 637,
+      "largest_gap": 1,
+      "causes": {
+        "conversion": 655
+      },
+      "png_sha256": "0f009c42c049714d3d1600b5eba2aa20bccc317e6239e6bdb54c4a527334136e"
+    },
+    {
+      "file": "scene_view/compare-002.png",
+      "case": "edges",
+      "differ": 22,
+      "inside": 0,
+      "largest_gap": 197,
+      "causes": {
+        "conversion": 21,
+        "equal_depth": 1
+      },
+      "png_sha256": "0e0fec408b1347b4f9be39e147d71d1ad066efd662e6eb0b9f4b21956a86fb20"
+    },
+    {
+      "file": "scene_view/compare-003.png",
+      "case": "mesh",
+      "differ": 913,
+      "inside": 804,
+      "largest_gap": 1,
+      "causes": {
+        "conversion": 913
+      },
+      "png_sha256": "35942c975b40ccf8d13b77bbbd64a03cf78b0c39937b77723c14883e2999dc2f"
+    },
+    {
+      "file": "scene_view/compare-005.png",
+      "case": "through",
+      "differ": 3246,
+      "inside": 601,
+      "largest_gap": 1,
+      "causes": {
+        "conversion": 3246
+      },
+      "png_sha256": "9edf234917948a521e4dd4cd01e8bc192c7c50de889f68bdb2efa21618954681"
+    },
+    {
+      "file": "scene_view/compare-007.png",
+      "case": "through-pieces",
+      "differ": 3310,
+      "inside": 621,
+      "largest_gap": 1,
+      "causes": {
+        "conversion": 3310
+      },
+      "png_sha256": "b1d13fcabe6fd0ace118283c066a27ed72226d418decdd4022816c066409c0ea"
+    },
+    {
+      "file": "scene_view/compare-008.png",
+      "case": "through-late",
+      "differ": 2387,
+      "inside": 495,
+      "largest_gap": 1,
+      "causes": {
+        "conversion": 2387
+      },
+      "png_sha256": "7dd0dd3cdc4030955d53d055aa821907447b5897aed7c5a176252c5d1e432ecd"
+    },
+    {
+      "file": "scene_view/compare-009.png",
+      "case": "demo",
+      "differ": 8359,
+      "inside": 1464,
+      "largest_gap": 4,
+      "causes": {
+        "conversion": 1778,
+        "position": 196,
+        "flat_faces": 6385
+      },
+      "png_sha256": "71bec094d77f25f096f93d8ea9a127c6773deb8bcf86f8cc7644b5681f261737"
+    },
+    {
+      "file": "scene_view/compare-010.png",
+      "case": "boxes-selected",
+      "differ": 2121,
+      "inside": 2079,
+      "largest_gap": 1,
+      "causes": {
+        "conversion": 2121
+      },
+      "png_sha256": "6530093be78d540e240882894ddb9d4e781ee9d78bb9ec5cbb7f552eb5ea707c"
+    },
+    {
+      "file": "scene_view/compare-012.png",
+      "case": "through-selected",
+      "differ": 815,
+      "inside": 17,
+      "largest_gap": 1,
+      "causes": {
+        "conversion": 815
+      },
+      "png_sha256": "5de7a4fe97a9e8d5438f2141d2ee4f31fa6604dc60481649a10c760f521dbc00"
+    },
+    {
+      "file": "lines/color-000.png",
+      "case": "strips, values through viridis",
+      "differ": 197,
+      "inside": 32,
+      "largest_gap": 1,
+      "causes": {
+        "conversion": 197
+      },
+      "png_sha256": "faa50bfe426af92c6b34091aecf3b607866cfa7b86b4e1bd02764ab41dde180c"
+    },
+    {
+      "file": "lines/color-003.png",
+      "case": "segments, RGBA at each vertex",
+      "differ": 310,
+      "inside": 126,
+      "largest_gap": 1,
+      "causes": {
+        "conversion": 310
+      },
+      "png_sha256": "6f4ec76b747dccaa1fb2505bb4bfd02cd1c584d0eb9390746d4cbe2c7a5db816"
+    },
+    {
+      "file": "lines/color-007.png",
+      "case": "edges, values of the vertices through greys, automatic range",
+      "differ": 236,
+      "inside": 71,
+      "largest_gap": 1,
+      "causes": {
+        "conversion": 236
+      },
+      "png_sha256": "3cc5a8bb44697a67f44376e4bc77396f4440b6cbe6439dd2c6bf4800c8b4e552"
+    },
+    {
+      "file": "lines/color-009.png",
+      "case": "strip, a NaN coordinate and a NaN value, automatic range",
+      "differ": 222,
+      "inside": 58,
+      "largest_gap": 11,
+      "causes": {
+        "conversion": 221,
+        "position": 1
+      },
+      "png_sha256": "5aa890f0e4159cd1bd6eebc4dd041671d5994c0be7d6cb2ad7c589153724600a"
+    },
+    {
+      "file": "mesh/rig-000.png",
+      "case": "lit_rgba",
+      "differ": 1362,
+      "inside": 383,
+      "largest_gap": 1,
+      "causes": {
+        "conversion": 1344,
+        "position": 18
+      },
+      "png_sha256": "cf921ee209b07f6d91e07446346b20de5eacdded3f80c256aa46b5c729da2a61"
+    },
+    {
+      "file": "mesh/rig-001.png",
+      "case": "u8_rgba",
+      "differ": 3740,
+      "inside": 1040,
+      "largest_gap": 1,
+      "causes": {
+        "conversion": 3706,
+        "position": 34
+      },
+      "png_sha256": "30fa9ca594283378e786f1c23139c7fda7639f50d721f87a9536e5c7636530c5"
+    },
+    {
+      "file": "mesh/rig-003.png",
+      "case": "textured_alpha",
+      "differ": 6997,
+      "inside": 0,
+      "largest_gap": 2,
+      "causes": {
+        "conversion": 1509,
+        "position": 1180,
+        "texture_weights": 4308
+      },
+      "png_sha256": "e02facbcb127082949d274bd85468fd39fa12aa298b9e142652bdd603ad9f298"
+    },
+    {
+      "file": "mesh/rig-004.png",
+      "case": "flat_values",
+      "differ": 3668,
+      "inside": 0,
+      "largest_gap": 12,
+      "causes": {
+        "conversion": 951,
+        "position": 139,
+        "flat_faces": 2578
+      },
+      "png_sha256": "5c171215083fe132fa326dc95857b52d35e2c5b3fb699eec8ac2353fd31819f8"
+    },
+    {
+      "file": "mesh/rig-005.png",
+      "case": "one_rgba",
+      "differ": 1227,
+      "inside": 572,
+      "largest_gap": 1,
+      "causes": {
+        "conversion": 1227
+      },
+      "png_sha256": "64c7adba584d828471a09e149fff0d4df5c1510aea5bc5f4d8a89dde388da1db"
+    },
+    {
+      "file": "mesh/rig-006.png",
+      "case": "flat_color",
+      "differ": 3429,
+      "inside": 237,
+      "largest_gap": 14,
+      "causes": {
+        "conversion": 1074,
+        "position": 26,
+        "flat_faces": 2329
+      },
+      "png_sha256": "19e2cd7a3df0eee5752e73dcce0730f86626f088f2c88f2dbd11cd44239d5ab7"
+    },
+    {
+      "file": "mesh/rig-007.png",
+      "case": "translucent",
+      "differ": 4288,
+      "inside": 0,
+      "largest_gap": 20,
+      "causes": {
+        "conversion": 1780,
+        "position": 284,
+        "flat_faces": 2224
+      },
+      "png_sha256": "0f47d3c4eadbaaff6c2e559f0a2b58496a7ce054c358dcd96fe8b8fa7836d72a"
+    },
+    {
+      "file": "mesh/rig-008.png",
+      "case": "flat_alpha",
+      "differ": 6341,
+      "inside": 206,
+      "largest_gap": 10,
+      "causes": {
+        "conversion": 3200,
+        "position": 201,
+        "flat_faces": 2940
+      },
+      "png_sha256": "32e3de35150585a7673c8b40bdd987597b1102d758b76ef98177b75f6b397f44"
+    },
+    {
+      "file": "mesh/rig-009.png",
+      "case": "clamp_nan",
+      "differ": 1276,
+      "inside": 721,
+      "largest_gap": 1,
+      "causes": {
+        "conversion": 1276
+      },
+      "png_sha256": "db6bc19c3c1e037cce1f0a79e1f01b6bb9824c33a2a661fa9afc85d570239adc"
+    },
+    {
+      "file": "mesh/rig-013.png",
+      "case": "capacity",
+      "differ": 1203,
+      "inside": 211,
+      "largest_gap": 2,
+      "causes": {
+        "conversion": 1160,
+        "position": 43
+      },
+      "png_sha256": "fcd144c247ab8630df5194de9bc46b2f34d22b2f1e177610da67dd5d28dd50a3"
+    },
+    {
+      "file": "path/color-000.png",
+      "case": "40 rows, the default columns",
+      "differ": 371,
+      "inside": 186,
+      "largest_gap": 1,
+      "causes": {
+        "conversion": 371
+      },
+      "png_sha256": "cbfdfbabc09d34db9736c9f49dfe81e831fcb8e5dd67847e66bf49f3c2ac442b"
+    },
+    {
+      "file": "path/color-001.png",
+      "case": "300 rows, the default columns",
+      "differ": 107,
+      "inside": 6,
+      "largest_gap": 1,
+      "causes": {
+        "conversion": 107
+      },
+      "png_sha256": "800dee923145d430bbf94db1dabf48b6c238322661a6cf1195d0717ea68acf52"
+    },
+    {
+      "file": "path/color-003.png",
+      "case": "300 rows, one translucent color",
+      "differ": 1,
+      "inside": 0,
+      "largest_gap": 31,
+      "causes": {
+        "position": 1
+      },
+      "png_sha256": "b993bfcc3f0a205c02d4054a18dfc34e7b418a6cd5313de577934b3b5affdd78"
+    },
+    {
+      "file": "path/color-005.png",
+      "case": "300 rows, a fixed start",
+      "differ": 146,
+      "inside": 15,
+      "largest_gap": 1,
+      "causes": {
+        "conversion": 146
+      },
+      "png_sha256": "3a3c3fab6aedbb0914717f9c3249d0bba35b0b1be205f3c48241521eb42f17bc"
+    },
+    {
+      "file": "path/color-006.png",
+      "case": "300 rows, width 1.5 at a pixel ratio of 2",
+      "differ": 118,
+      "inside": 1,
+      "largest_gap": 1,
+      "causes": {
+        "conversion": 118
+      },
+      "png_sha256": "90b7bb4c29cc448f9705cec572b2b7dbe6d6ae8e9fff4927cc4955395cc936b4"
+    },
+    {
+      "file": "path/color-007.png",
+      "case": "1,100 rows, max_points 50",
+      "differ": 296,
+      "inside": 88,
+      "largest_gap": 1,
+      "causes": {
+        "conversion": 296
+      },
+      "png_sha256": "1e565500fb38e7c94e9c6b376eb545eaa8a9191d01a5bc5610ecb823cbb06980"
+    },
+    {
+      "file": "path/color-008.png",
+      "case": "200 rows of 2 columns",
+      "differ": 254,
+      "inside": 24,
+      "largest_gap": 1,
+      "causes": {
+        "conversion": 254
+      },
+      "png_sha256": "f586c46be84f344e11f12d37bf9c3aedf8b419b7fafb120672e73ae54287d09d"
+    },
+    {
+      "file": "path/color-009.png",
+      "case": "200 rows of 5 columns, columns 4, 0 and 2",
+      "differ": 298,
+      "inside": 58,
+      "largest_gap": 1,
+      "causes": {
+        "conversion": 298
+      },
+      "png_sha256": "3b466b0f59197ae04a1811eff41effd90de04473f4e1c4830adc56d83bb38281"
+    },
+    {
+      "file": "path/color-010.png",
+      "case": "200 rows of 5 columns, columns 1 and 3, z 0",
+      "differ": 40,
+      "inside": 6,
+      "largest_gap": 1,
+      "causes": {
+        "conversion": 40
+      },
+      "png_sha256": "57cc09984b3309e5314314c5696321674829b508bcdd49ffa914a7d3266d71b7"
+    },
+    {
+      "file": "path/color-011.png",
+      "case": "a NaN coordinate",
+      "differ": 374,
+      "inside": 176,
+      "largest_gap": 1,
+      "causes": {
+        "conversion": 374
+      },
+      "png_sha256": "8c3357bfae6e6a262acd1f7bede464d87b31dd70efa55b7cf2c1169248638553"
+    },
+    {
+      "file": "path/color-012.png",
+      "case": "two rows",
+      "differ": 103,
+      "inside": 62,
+      "largest_gap": 1,
+      "causes": {
+        "conversion": 103
+      },
+      "png_sha256": "cfa6415bc318dcbb2221502a208303594580d2013e070a51b3a3b7a87dee8c7c"
+    },
+    {
+      "file": "points/rig-000.png",
+      "case": "cues rgba",
+      "differ": 411,
+      "inside": 218,
+      "largest_gap": 1,
+      "causes": {
+        "conversion": 411
+      },
+      "png_sha256": "f781242dd411195f69f78e5e1a7be5cb73cfab9db4ae0c6f0bbe5249d4f8c174"
+    },
+    {
+      "file": "points/rig-001.png",
+      "case": "cues viridis",
+      "differ": 176,
+      "inside": 76,
+      "largest_gap": 1,
+      "causes": {
+        "conversion": 176
+      },
+      "png_sha256": "218fe27af50ede81cc4a1d35263651ea4635620fe3fa5589d8d893f2e6f2b066"
+    },
+    {
+      "file": "surface/depth-000.png",
+      "case": "coords",
+      "differ": 6594,
+      "largest_depth_gap": 1.335e-05,
+      "causes": {
+        "position": 6594
+      },
+      "png_sha256": "20c68a4a65d840f1cc0385d59805ad8b0da9cf10a16c12abeb42b6761d8c1c31"
+    }
+  ]
+}

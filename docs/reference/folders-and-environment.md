@@ -225,7 +225,7 @@ Caliper CLI reads `CALIPER_API_TOKEN` for session commands when you omit `--api-
 | `CALIPER_TEST_INSTRUMENT_DIR` | `path` | Unset | Runs the headless acceptance case in `caliper_instrument_host_tests` on the built instruments in this folder. When unset, that case skips. |
 | `CALIPER_GFX_RECORD` | `path` | Unset | Writes texture reference hashes and transfer facts from `caliper_gfx_texture_tests` to this file. |
 | `CALIPER_GFX_REFERENCES` | `path` | `tests/support/gfx/references/texture_path.txt` | Names the texture reference file that `caliper_gfx_texture_tests` reads in place of `tests/support/gfx/references/texture_path.txt`. |
-| `CALIPER_GFX_CAPTURE_DIR` | `path` | Unset | Sets the output folder where `caliper_gfx_tests`, `caliper_gfx_views_tests`, and `caliper_gfx_texture_tests` write PNG readback captures. When unset, they write nothing. |
+| `CALIPER_GFX_CAPTURE_DIR` | `path` | Unset | Sets the output folder where `caliper_gfx_tests`, `caliper_gfx_scene_tests`, `caliper_gfx_views_tests`, and `caliper_gfx_texture_tests` write PNG readback captures. When unset, they write nothing. |
 | `CALIPER_GFX_POINTS_CASES` | `string` | Unset | Filters `caliper_gfx_views_tests` to run only points-view cases whose names contain this substring. |
 | `CALIPER_SLOW_TESTS` | `bool` | Unset | Runs the `slow` CTest targets `caliper_colormap_exhaustive` and `caliper_colormap_gpu_exhaustive` when equal to `1`. When unset, both exit with code 77. |
 | `CALIPER_TEST_THREADS` | `int` | `6` | Sets the CPU thread count for `caliper_colormap_exhaustive` and `caliper_colormap_gpu_exhaustive`, from 1 to 6. |

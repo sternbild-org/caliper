@@ -9,7 +9,7 @@
 // the series as their lines, the scene panels' instances of pieces with the newest version of
 // each published resource, and the control's state. <pieces> holds the workspace pieces that
 // the blueprint pins (tests/interface/draw_parity/pieces). The tool draws the blueprint with the app's blueprint runtime into an
-// offscreen canvas on Metal, from that data only: the series through a panel source that gives
+// offscreen canvas, from that data only: the series through a panel source that gives
 // the recorded lines as the window sources' tensors, the programs through the app's draw host
 // with the recorded resources in a step history. No script runs and nothing trains.
 //
@@ -30,8 +30,8 @@
 //   - paused_cover.rgba: the run paused before any panel has data, which covers the whole instrument.
 // Each has its page.snapshot answer (snapshot_paused.json, snapshot_paused_cover.json) and its facts in report.json
 // ("paused" and "paused_cover": the layout, whether the instrument is covered, and the run status shown).
-// Without a Metal device it writes <out>/skipped.txt and exits 77, which ctest counts as
-// skipped. Exit 1 on anything else that fails.
+// Without a canvas it writes <out>/skipped.txt and exits 77, which ctest counts as skipped. Exit 1 on
+// anything else that fails.
 #include "runtime/blueprint_runtime/blueprint_layout.h"
 #include "runtime/blueprint_runtime/blueprint_offscreen.h"
 #include "runtime/blueprint_runtime/blueprint_runtime.h"
@@ -43,8 +43,6 @@
 
 #include "core/stores/export_service.h"
 #include "runtime/live/live_views_scene.h"   // DrawnLabel
-#include "compute/gfx/metal_backend.h"
-#include "gpu/shaders/generated/programs_metal.h"
 
 #include <core/session/history.h>
 #include <core/session/page_snapshot.h>
@@ -258,20 +256,6 @@ private:
     bool pending_;
 };
 
-caliper_host::BlueprintRuntime::SceneLayer canvas_layer(caliper_host::BlueprintOffscreen* c) {
-    return [c](std::unique_ptr<caliper_gfx::Backend>* owned, caliper_gfx::Backend** gfx,
-               const caliper_gfx::ProgramDesc** programs, std::string* why) {
-        *owned = caliper_gfx::make_metal_backend(c->native_device(), c->native_queue());
-        if (!*owned) {
-            *why = "no Metal backend";
-            return false;
-        }
-        *gfx = owned->get();
-        *programs = caliper_gfx::shaders::kMetalPrograms;
-        return true;
-    };
-}
-
 int skip(const fs::path& out, const std::string& why) {
     write_file(out / "skipped.txt", why.data(), why.size());
     std::printf("skipped: %s\n", why.c_str());
@@ -357,8 +341,11 @@ int main(int argc, char** argv) {
 
     std::string why;
     std::unique_ptr<caliper_host::BlueprintOffscreen> c = caliper_host::BlueprintOffscreen::create(W, H, 1.0f, &why);
-    if (!c) return skip(out, "no Metal device (" + why + ")");
-    if (!c->native_device()) return skip(out, "no Metal device (the canvas has no device)");
+    if (!c) return skip(out, why);
+    if (!c->scene_layer()) {
+        std::fprintf(stderr, "The canvas has no scene backend.\n");
+        return 1;
+    }
 
     FixtureSource source(answers);
     const std::string wss = ws.string();
@@ -383,7 +370,7 @@ int main(int argc, char** argv) {
     auto rtp = std::make_unique<caliper_host::BlueprintRuntime>(c->textures());
     caliper_host::BlueprintRuntime& rt = *rtp;
     caliper_host::ProjectLoading load;
-    rt.set_scene_layer(canvas_layer(c.get()));
+    rt.set_scene_layer(c->scene_layer());
     rt.set_source(&source);
     rt.set_instrument_state(&values, &history);
     rt.set_blueprint(s);
@@ -494,7 +481,7 @@ int main(int argc, char** argv) {
         caliper_builder::StepHistory& h = pending ? empty : history;
         caliper_host::BlueprintRuntime r(c->textures());
         caliper_host::ProjectLoading l;
-        r.set_scene_layer(canvas_layer(c.get()));
+        r.set_scene_layer(c->scene_layer());
         r.set_source(&psrc);
         r.set_instruments(nullptr, &paused);
         r.set_instrument_state(&values, &h);

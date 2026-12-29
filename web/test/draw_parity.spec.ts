@@ -1,5 +1,5 @@
 // The pixel comparison between the app and the browser module (design/programmable-graphics.md,
-// Pixel Comparison). The app's side (tests/interface/draw_parity/draw_parity_app.mm, ctest
+// Pixel Comparison). The app's side (tests/interface/draw_parity/draw_parity_app.cpp, ctest
 // caliper_draw_parity_app) wrote a fixture of wire frames, two instances of pieces
 // (attention_field and ring_arcs) as PROGRAM sets and one recorded version of each resource
 // as RESOURCE, and drew it with the app's draw runtime on its Metal device. Here the WebAssembly
