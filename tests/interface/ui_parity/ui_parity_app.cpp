@@ -1,9 +1,9 @@
-// caliper_ui_parity_app: native offscreen Metal renderer for the UI piece
+// caliper_ui_parity_app: native offscreen renderer for the UI piece
 // parity comparison against the browser's blueprint page (web/test/session_ui_parity.spec.ts).
 //
 //   caliper_ui_parity_app <out> [--size WxH]
 //
-// Renders four blueprints offscreen on Metal at 800 by 550 (default) using
+// Renders four blueprints offscreen at 800 by 550 (default) using
 // BlueprintRuntime + UiPanelHost:
 //   1. healthy: exercises ui.text, ui.text_muted, ui.text_mono, ui.slider,
 //      ui.row, ui.checkbox, ui.button, ui.segmented, ui.progress_bar,
@@ -35,7 +35,8 @@
 // The report gives the layout rectangles, widget bounds, actions, states and errors
 // for the comparisons in web/test/session_ui_parity.spec.ts.
 //
-// Exits 77 and writes <out>/skipped.txt when no Metal device is available.
+// Without a canvas it writes <out>/skipped.txt and exits 77, which ctest counts as skipped. Exit 1 on
+// anything else that fails.
 #include "runtime/ui/control_press.h"
 #include "runtime/blueprint_runtime/blueprint_layout.h"
 #include "runtime/blueprint_runtime/blueprint_offscreen.h"
@@ -977,8 +978,7 @@ int main(int argc, char** argv) {
 
     std::string why;
     std::unique_ptr<caliper_host::BlueprintOffscreen> c = caliper_host::BlueprintOffscreen::create(W, H, 1.0f, &why);
-    if (!c) return skip(out, "no Metal device (" + why + ")");
-    if (!c->native_device()) return skip(out, "no Metal device (the canvas has no device)");
+    if (!c) return skip(out, why);
 
     // ---- 1. Healthy UI piece: before and after the Boost press ----
     const blueprint::Blueprint bp_healthy = make_healthy_blueprint();

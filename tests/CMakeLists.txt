@@ -12,8 +12,68 @@ function(caliper_match_behavior name)
     endforeach()
 endfunction()
 
+# A comparison of library pieces on the device of the pictures. SOURCES are relative to the calling folder.
+# REFERENCES names the folder of its saved images. BEHAVIOR gives the cases of the suite "behavior" an entry of
+# their own. SCENE_VIEW compiles the scene view in, as libcaliper compiles it.
+function(caliper_match_suite name)
+    cmake_parse_arguments(PARSE_ARGV 1 arg "BEHAVIOR;REFERENCES;SCENE_VIEW" "" "SOURCES;LIBRARIES")
+    set(_libraries caliper_draw caliper_draw_host caliper_scene caliper_net ${arg_LIBRARIES})
+    foreach(_target caliper_picture_device ${_libraries})
+        if(NOT TARGET ${_target})
+            return()
+        endif()
+    endforeach()
+    set(_test caliper_${name}_match)
+    if(arg_SCENE_VIEW)
+        list(APPEND arg_SOURCES ${CALIPER_SCENE_VIEW_SOURCES})
+    endif()
+    add_executable(${_test}_tests ${arg_SOURCES})
+    target_include_directories(${_test}_tests PRIVATE
+        "${CMAKE_SOURCE_DIR}/src" "${CMAKE_SOURCE_DIR}/third_party/stb" "${CMAKE_SOURCE_DIR}/tests")
+    target_link_libraries(${_test}_tests PRIVATE ${_libraries} caliper_tensor_bridge caliper::sdk
+        caliper_picture_device caliper_test_support)
+    set_target_properties(${_test}_tests PROPERTIES CXX_STANDARD 17 CXX_STANDARD_REQUIRED ON)
+    set(_labels gfx ${name}_match long)
+    if(NOT APPLE)
+        list(APPEND _labels spark)
+    endif()
+    set(_cases)
+    if(arg_BEHAVIOR)
+        set(_cases --test-suite-exclude=behavior)
+    endif()
+    add_test(NAME ${_test} COMMAND ${_test}_tests ${_cases})
+    set_tests_properties(${_test} PROPERTIES LABELS "${_labels}" SKIP_RETURN_CODE 77 TIMEOUT 0 RESOURCE_LOCK gpu)
+    if(arg_REFERENCES)
+        # The original renderer supplied these fixed reference images.
+        target_compile_definitions(${_test}_tests PRIVATE CALIPER_MATCH_SUITE="${name}")
+        set_tests_properties(${_test} PROPERTIES ENVIRONMENT
+            "CALIPER_MATCH_REFERENCES=${CMAKE_SOURCE_DIR}/tests/support/match_references")
+    endif()
+    if(arg_BEHAVIOR)
+        caliper_match_behavior(${_test})
+    endif()
+endfunction()
+
 # doctest is declared and fetched in cmake/Dependencies.cmake.
 caliper_fetch_doctest()
+
+# The device of the pictures (tests/support/gfx/picture_device.h). It exists where the draw side has a graphics
+# backend and the producer runtime has a compute device: Metal on macOS, and Vulkan with CUDA on Linux.
+if(TARGET caliper_producer AND APPLE)
+    add_library(caliper_picture_device STATIC support/gfx/platform/picture_device_mac.mm)
+    target_compile_options(caliper_picture_device PRIVATE -fobjc-arc)
+    set_target_properties(caliper_picture_device PROPERTIES OBJCXX_STANDARD 17 OBJCXX_STANDARD_REQUIRED ON)
+    target_link_libraries(caliper_picture_device PRIVATE
+        "-framework Metal" "-framework MetalPerformanceShaders" "-framework Foundation")
+elseif(TARGET caliper_producer AND CALIPER_TEST_VULKAN_CUDA AND CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    add_library(caliper_picture_device STATIC support/gfx/platform/picture_device_linux.cpp)
+    target_link_libraries(caliper_picture_device PRIVATE volk::volk)
+endif()
+if(TARGET caliper_picture_device)
+    target_include_directories(caliper_picture_device PRIVATE "${CMAKE_SOURCE_DIR}/src" "${CMAKE_CURRENT_SOURCE_DIR}")
+    target_compile_features(caliper_picture_device PRIVATE cxx_std_17)
+    target_link_libraries(caliper_picture_device PUBLIC caliper_producer caliper_gfx caliper_device caliper_test_support)
+endif()
 
 # Windows has no rpath: a test binary that links libtorch (or dlopens a torch
 # instrument) finds c10.dll / torch_cpu.dll only beside itself or on PATH. Without
@@ -414,6 +474,9 @@ add_test(NAME caliper_gpu_skip_tests COMMAND caliper_gpu_skip_tests)
 # The skips of the test have no device, also on a lane that requires one.
 set_tests_properties(caliper_gpu_skip_tests PROPERTIES TIMEOUT 0 ENVIRONMENT "CALIPER_REQUIRE_GPU=0")
 caliper_headless_test(caliper_gpu_skip_tests)
+
+caliper_module_tests(desktop_menu SOURCES ../src/app/platform/tests/test_desktop_menu.cpp
+    LIBS caliper_shortcuts)
 
 # Login-shell environment loader at startup (src/app/platform/login_shell_env.h):
 # tests Finder-like minimal env, shell banner filtering, caller precedence, and hang guard.
@@ -869,18 +932,6 @@ if(APPLE)
     target_include_directories(caliper_gfx_tests PRIVATE ${CMAKE_SOURCE_DIR}/third_party/stb)
     set_source_files_properties(interface/gfx/platform/gfx_layer_mac.cpp PROPERTIES
         COMPILE_OPTIONS "-x;objective-c++;-fobjc-arc")
-    # The scene view's rows: scenes from wire protocol 3.2 messages, applied to the live views'
-    # scene view (src/runtime/live/live_scene.cpp, compiled in here as libcaliper compiles it).
-    # A scene view draws its shapes with the library pieces, which only a build with the builder part has.
-    if(CALIPER_WITH_BUILDER)
-        target_sources(caliper_gfx_tests PRIVATE interface/gfx/platform/gfx_scene_view_mac.cpp interface/gfx/platform/gfx_scene_piece_form_mac.cpp
-            ${CALIPER_SCENE_VIEW_SOURCES})
-        target_link_libraries(caliper_gfx_tests PRIVATE caliper_scene caliper_net)
-        target_compile_definitions(caliper_gfx_tests PRIVATE CALIPER_TEST_SOURCE_ROOT="${CMAKE_SOURCE_DIR}")
-        set_source_files_properties(interface/gfx/platform/gfx_scene_view_mac.cpp interface/gfx/platform/gfx_scene_piece_form_mac.cpp PROPERTIES
-            COMPILE_OPTIONS "-x;objective-c++;-fobjc-arc")
-        set_source_files_properties(interface/gfx/platform/gfx_scene_view_mac.cpp PROPERTIES COMPILE_DEFINITIONS "CALIPER_MATCH_SUITE=\"scene_view\"")
-    endif()
     # The colormap by keys through the layer: the texture path's compute form and the points'
     # vertex stage, from layer and imported buffers, against map_f32_to_rgba8.
     target_sources(caliper_gfx_tests PRIVATE interface/gfx/platform/gfx_colormap_mac.cpp)
@@ -914,6 +965,28 @@ endif()
 add_test(NAME caliper_gfx_tests COMMAND caliper_gfx_tests --test-suite-exclude=long)
 set_tests_properties(caliper_gfx_tests PROPERTIES LABELS "gfx" TIMEOUT 0 SKIP_RETURN_CODE 77 COST 24 RESOURCE_LOCK gpu
     ENVIRONMENT "CALIPER_MATCH_REFERENCES=${CMAKE_SOURCE_DIR}/tests/support/match_references")
+
+# caliper_gfx_scene_tests: the scene view's rows of the graphics suite, offscreen on the device of the pictures.
+# Scenes from wire protocol 3.2 messages go to the live views' scene view, which draws its shapes with the library
+# pieces. The rows of the examples draw programs in the same view.
+if(TARGET caliper_picture_device AND TARGET caliper_draw_host)
+    add_executable(caliper_gfx_scene_tests support/gfx/gfx_main.cpp interface/gfx/gfx_scene_view.cpp
+        interface/gfx/gfx_scene_piece_form.cpp interface/gfx/gfx_pieces.cpp ${CALIPER_SCENE_VIEW_SOURCES})
+    target_include_directories(caliper_gfx_scene_tests PRIVATE "${CMAKE_SOURCE_DIR}/src" "${CMAKE_CURRENT_SOURCE_DIR}"
+        "${THIRD_PARTY_DIR}/stb")
+    target_link_libraries(caliper_gfx_scene_tests PRIVATE caliper_draw_host caliper_scene caliper_net
+        caliper_tensor_bridge caliper::sdk caliper_picture_device)
+    target_compile_definitions(caliper_gfx_scene_tests PRIVATE CALIPER_TEST_SOURCE_ROOT="${CMAKE_SOURCE_DIR}"
+        CALIPER_MATCH_SUITE="scene_view")
+    set_target_properties(caliper_gfx_scene_tests PROPERTIES CXX_STANDARD 20 CXX_STANDARD_REQUIRED ON)
+    add_test(NAME caliper_gfx_scene_tests COMMAND caliper_gfx_scene_tests --test-suite-exclude=long)
+    set_tests_properties(caliper_gfx_scene_tests PROPERTIES LABELS gfx TIMEOUT 0 SKIP_RETURN_CODE 77 RESOURCE_LOCK gpu
+        ENVIRONMENT "CALIPER_MATCH_REFERENCES=${CMAKE_SOURCE_DIR}/tests/support/match_references")
+    if(NOT APPLE)
+        set_property(TEST caliper_gfx_scene_tests APPEND PROPERTY LABELS spark)
+    endif()
+    caliper_long_cases(caliper_gfx_scene_tests)
+endif()
 
 # caliper_gfx_texture_tests: the texture path's rows of the graphics suite (tests/interface/gfx/
 # gfx_texture_path.mm). Each case puts a tensor into a texture through the tensor bridge, an embed
@@ -1550,7 +1623,6 @@ foreach(_mixed_test caliper_ui_tests caliper_ui_soak_tests)
 endforeach()
 # Each long case of the two graphics programs draws with the library pieces.
 if(APPLE AND CALIPER_WITH_BUILDER)
-    caliper_long_cases(caliper_gfx_tests)
     caliper_long_cases(caliper_gfx_views_tests)
 endif()
 

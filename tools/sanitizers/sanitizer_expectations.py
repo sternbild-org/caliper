@@ -104,6 +104,7 @@ CTEST_NOTRUN_ERROR_PREFIXES = (
 
 REQUIRED_GPU_SUITE_MARKERS: dict[str, tuple[str, ...]] = {
     "caliper_gfx_tests": ("[gfx] renderer: metal", "[renderer] metal"),
+    "caliper_gfx_scene_tests": ("[pictures] metal",),
     "caliper_shader_tests": ("compute pipelines",),
     "caliper_blueprint_runtime_gpu": (
         "[blueprint] renderer: metal",

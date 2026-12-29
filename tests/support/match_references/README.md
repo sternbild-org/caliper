@@ -14,7 +14,22 @@ The helper reads the case list in `provenance.json`. Each listed case requires i
 
 This profile contains nine PNGs whose decoded pixels differ from the base images. The [diagnostic run](https://github.com/sternbild-org/caliper/actions/runs/45192181014) captured the original renderer at `55bb4f7a` twice on macOS 15.8.2. All 27 original PNGs were identical between runs. The current mesh and graphics suites passed against those originals, and all captured comparisons had zero different pixels. The profile copies only the first original captures.
 
-The adjacent `provenance.json` records the source commits, environment, checksums, and test results. The original graphics suite had failures in its old piece path. These failures did not affect its built-in captures. A new environment profile requires the same comparison against the original renderer and separate image review.
+The adjacent `provenance.json` records the source commits, environment, checksums, and test results. The original graphics suite had failures in its old piece path. These failures did not affect its built-in captures.
+
+The profile `profiles/vulkan-nvidia-gb10` holds pictures of the library pieces from the Vulkan adapter `NVIDIA GB10` with driver `580.159.03`. The helper requires the exact adapter name and the exact driver version. Thus another adapter, a software adapter or another driver uses the base references. The profile has only the cases that do not pass against their base image. For each of these cases, `provenance.json` states the number of pixels that differ from the base image, the largest gap and the number of pixels of each cause.
+
+## Requirements for a New Profile
+
+On a system that runs the original renderer, a new profile requires the same comparison against the original renderer and separate image review.
+
+The original renderer never ran on Vulkan. On such a system, the measured cause of each difference takes the place of that comparison:
+
+1. Two runs of the suites give the same bytes for each picture of the profile.
+2. A run with a floating-point target gives the colors before their conversion to eight bits. The reference system draws the same cases into the same type of target.
+3. The reference system draws each case again with the picture moved by 1/256 pixel in eight directions. This shows the pixels whose center lies on an edge.
+4. Each pixel that differs has one of the causes in `provenance.json`. A profile must not hold a case that has a difference without a cause.
+
+These pictures come from the pieces themselves. They show a later change of a piece, but they do not compare it with the original renderer. The base references on Metal continue to do that comparison.
 
 ## Fixture Order
 

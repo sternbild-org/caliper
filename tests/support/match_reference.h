@@ -67,12 +67,14 @@ inline std::string next_name(const char* kind) {
     return std::string(CALIPER_MATCH_SUITE) + "/" + kind + b;
 }
 
-const std::string& os_build();
+// The build of the system that draws: the macOS build, or the version of the NVIDIA driver on Linux.
+const std::string& system_build();
 
 inline const char* profile(const char* adapter, const std::string& build) {
     if (adapter && std::strcmp(adapter, "Apple Paravirtual device") == 0 &&
         (build == "24H232" || build == "24H241"))
         return "metal-paravirtual-24H232";
+    if (adapter && std::strcmp(adapter, "NVIDIA GB10") == 0 && build == "580.159.03") return "vulkan-nvidia-gb10";
     return "";
 }
 
@@ -83,7 +85,7 @@ inline std::vector<std::uint8_t> picture(const char* kind, std::uint32_t width, 
     names()[kind] = name;
     std::filesystem::path file = std::filesystem::path(root()) / name;
     // Select the captured environment before decoding pixels. Unlisted cases retain their base image.
-    const char* selected = profile(adapter, os_build());
+    const char* selected = profile(adapter, system_build());
     if (*selected) {
         const auto directory = std::filesystem::path(root()) / "profiles" / selected;
         std::ifstream manifest(directory / "provenance.json");
