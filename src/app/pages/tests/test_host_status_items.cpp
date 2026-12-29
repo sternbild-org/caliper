@@ -7,7 +7,7 @@
 
 #include <string>
 
-TEST_CASE("the shared status puts the host note after the renderer and device") {
+TEST_CASE("the shared status puts the note after the renderer and device") {
     using caliper_ui::StatusFact;
     set_host_status_note([] { return std::string("host note"); });
     const auto items = host_status_items("metal");

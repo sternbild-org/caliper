@@ -30,7 +30,7 @@ public:
     const std::string& chosen_folder() const { return chosen_folder_; }
     bool choose_folder(const std::string& folder);
     void request_folder(const caliper_host::FolderChooser& choose, FolderFor what, const std::string& start);
-    // Only Open Project returns a folder for the screen to open.
+    // Return a folder only when the screen must open it.
     std::optional<std::string> take_folder_answer();
     std::optional<std::string> finish_dialog(FolderFor what, const std::string& chosen);
 

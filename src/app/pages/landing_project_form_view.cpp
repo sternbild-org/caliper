@@ -1,4 +1,4 @@
-// Draw the location dialog inside the modal and Open Project after the modal.
+// Draw the location dialog inside the modal and the workspace chooser after it.
 #include "app/pages/landing_project_form_view.h"
 
 #include "app/pages/landing_controls.h"

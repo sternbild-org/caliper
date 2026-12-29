@@ -8,7 +8,7 @@ TEST_CASE("Home shows the latest ordinary event while the log retains later acti
     CHECK(log.newest_event() == nullptr);
     log.append({1.0, "open", "First", {}, LandingEventLog::Kind::own});
     CHECK(log.newest_event() == nullptr);
-    log.append({2.0, "scan", "projects", "two found"});
+    log.append({2.0, "scan", "folders", "two found"});
     log.append({3.0, "open", "Second", "project", LandingEventLog::Kind::own});
 
     REQUIRE(log.lines().size() == 3);

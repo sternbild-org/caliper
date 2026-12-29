@@ -17,7 +17,7 @@ struct LandingProjectFormView {
     const float (&content_rect)[4];
     std::function<std::string()> dialog_start;
 
-    // Return the selected folder only for an Open Project request.
+    // Return the selected folder only for a request to open a workspace.
     std::optional<std::string> draw() const;
 
 private:

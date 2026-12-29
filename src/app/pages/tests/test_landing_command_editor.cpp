@@ -11,7 +11,7 @@ TEST_CASE("a project open clears the active command and reloads its edit buffer"
     LandingCommandEditor editor;
     auto draw = [&] {
         ImGui::Begin("Command");
-        editor.draw("Search Projects", 320.0f);
+        editor.draw("Search", 320.0f);
         ImGui::End();
     };
     ui.frame(draw);
