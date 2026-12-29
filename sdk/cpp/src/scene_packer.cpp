@@ -210,6 +210,39 @@ bool clear_removes(const SceneClearItem& c, const std::string& path, bool item_s
     return clear_reaches(c, path) && (c.is_static || !item_static);
 }
 
+template <class Map, class Pred>
+void erase_entries(Map& map, Pred gone) {
+    for (auto it = map.begin(); it != map.end();) it = gone(*it) ? map.erase(it) : std::next(it);
+}
+
+// Takes the entity transforms of the next SCENE_TRANSFORMS out of `waiting`: the static ones before the others, in
+// the order of their paths, and at most CALIPER_NET_MAX_TRANSFORMS.
+SharedBytes take_scene_transforms(uint32_t sub, const std::string& view,
+                                  std::map<std::string, SceneTransformItem>& waiting, bool state) {
+    wire::SceneTransforms m;
+    m.sub = sub;
+    m.view = view;
+    m.is_static = std::any_of(waiting.begin(), waiting.end(), [](const auto& t) { return t.second.is_static; });
+    m.state = state;
+    std::vector<float> mats;
+    for (auto it = waiting.begin(); it != waiting.end() && m.paths.size() < CALIPER_NET_MAX_TRANSFORMS;) {
+        const SceneTransformItem& t = it->second;
+        if (t.is_static != m.is_static) {
+            ++it;
+            continue;
+        }
+        m.seq = std::max(m.seq, t.seq);
+        m.stamp_ns = std::max(m.stamp_ns, t.stamp_ns);
+        m.paths.push_back(t.path);
+        mats.insert(mats.end(), t.matrix.begin(), t.matrix.end());
+        it = waiting.erase(it);
+    }
+    m.matrices = wire::Section::make("matrices", CALIPER_NET_DTYPE_F32,
+                                     {static_cast<int64_t>(m.paths.size()), 16}, mats.data(),
+                                     mats.size() * sizeof(float));
+    return caliper_net::NetSender::encode_message(m);
+}
+
 }  // namespace
 
 void check_resource(const PackedResource& res) {
@@ -330,29 +363,6 @@ std::vector<SharedBytes> encode_scene_batch(uint32_t sub, const std::string& vie
     return frames;
 }
 
-SharedBytes encode_scene_transforms(uint32_t sub, const std::string& view,
-                                    const std::vector<SceneTransformItem>& items, bool is_static,
-                                    bool state) {
-    if (items.empty()) return nullptr;
-    wire::SceneTransforms m;
-    m.sub = sub;
-    m.view = view;
-    m.is_static = is_static;
-    m.state = state;
-    std::vector<float> mats;
-    mats.reserve(items.size() * 16);
-    for (const auto& t : items) {
-        m.seq = std::max(m.seq, t.seq);
-        m.stamp_ns = std::max(m.stamp_ns, t.stamp_ns);
-        m.paths.push_back(t.path);
-        mats.insert(mats.end(), t.matrix.begin(), t.matrix.end());
-    }
-    m.matrices = wire::Section::make("matrices", CALIPER_NET_DTYPE_F32,
-                                     {static_cast<int64_t>(items.size()), 16}, mats.data(),
-                                     mats.size() * sizeof(float));
-    return caliper_net::NetSender::encode_message(m);
-}
-
 SharedBytes encode_scene_classes(uint32_t sub, const std::string& view, const SceneClassesItem& item,
                                  bool state) {
     wire::SceneClasses m;
@@ -379,6 +389,72 @@ SharedBytes encode_scene_clear(uint32_t sub, const std::string& view, const Scen
     m.state = state;
     m.reset = reset;
     return caliper_net::NetSender::encode_message(m);
+}
+
+void SceneSub::offer(const SceneBatchPtr& batch) {
+    if (!piece_form && batch->part != CALIPER_NET_PART_CAMERA) return;
+    WaitingBatch& waiting = batches[{batch->path, batch->part}];
+    if (!waiting.batch) waiting.since = batch->seq;
+    waiting.batch = batch;
+}
+
+void SceneSub::offer(const SceneTransformItem& item) { transforms[item.path] = item; }
+
+void SceneSub::offer(const SceneClassesItem& item) { classes = item; }
+
+void SceneSub::offer(const SceneClearItem& item) {
+    erase_entries(batches,
+                  [&](const auto& b) { return clear_removes(item, b.first.first, b.second.batch->is_static); });
+    erase_entries(transforms, [&](const auto& t) { return clear_removes(item, t.first, t.second.is_static); });
+    state.push_back(encode_scene_clear(sub, view, item, /*state=*/false));
+}
+
+bool SceneSub::waits() const {
+    return !rest.empty() || !state.empty() || classes || !transforms.empty() || !batches.empty();
+}
+
+SharedBytes SceneSub::next(uint64_t now, uint64_t* next_split_version, uint64_t* due_ns) {
+    const auto put_batch = [&](const SceneBatch& batch, bool is_state) {
+        for (auto& f : encode_scene_batch(sub, view, batch, is_state, piece_form, next_split_version))
+            rest.push_back(std::move(f));
+    };
+    for (;;) {
+        while (!rest.empty()) {
+            SharedBytes f = std::move(rest.front());
+            rest.pop_front();
+            if (f) return f;
+        }
+        if (!state.empty()) {
+            const auto item = std::move(state.front());
+            state.pop_front();
+            if (const auto* batch = std::get_if<SceneBatchPtr>(&item)) put_batch(**batch, /*state=*/true);
+            else rest.push_back(std::get<SharedBytes>(item));
+            continue;
+        }
+        if (classes) {
+            rest.push_back(encode_scene_classes(sub, view, *classes, /*state=*/false));
+            classes.reset();
+            continue;
+        }
+        if (!transforms.empty()) {
+            rest.push_back(take_scene_transforms(sub, view, transforms, /*state=*/false));
+            continue;
+        }
+        auto first = batches.end();
+        for (auto it = batches.begin(); it != batches.end(); ++it) {
+            const auto sent = last_sent_ns.find(it->first);
+            if (it->first.second != CALIPER_NET_PART_CAMERA && sent != last_sent_ns.end() &&
+                now - sent->second < interval_ns) {
+                *due_ns = std::min(*due_ns, sent->second + interval_ns);
+            } else if (first == batches.end() || it->second.since < first->second.since) {
+                first = it;
+            }
+        }
+        if (first == batches.end()) return nullptr;
+        last_sent_ns[first->first] = now;
+        put_batch(*first->second.batch, /*state=*/false);
+        batches.erase(first);
+    }
 }
 
 Json SceneRecord::info_json() const {
@@ -415,74 +491,39 @@ int SceneRecord::dims_at(const std::string& path) const {
 }
 
 void SceneRecord::apply_clear(const SceneClearItem& c) {
-    for (auto it = held_batches.begin(); it != held_batches.end();) {
-        if (clear_removes(c, it->first.first, false)) it = held_batches.erase(it);
-        else ++it;
-    }
-    for (auto it = static_batches.begin(); it != static_batches.end();) {
-        if (clear_removes(c, it->first.first, true)) it = static_batches.erase(it);
-        else ++it;
-    }
-    for (auto it = cameras.begin(); it != cameras.end();) {
-        if (clear_removes(c, it->first, it->second.is_static)) it = cameras.erase(it);
-        else ++it;
-    }
-    for (auto it = transforms.begin(); it != transforms.end();) {
-        if (clear_removes(c, it->first, it->second.is_static)) it = transforms.erase(it);
-        else ++it;
-    }
+    erase_entries(held_batches, [&](const auto& b) { return clear_removes(c, b.first.first, false); });
+    erase_entries(static_batches, [&](const auto& b) { return clear_removes(c, b.first.first, true); });
+    erase_entries(cameras, [&](const auto& b) { return clear_removes(c, b.first, b.second->is_static); });
+    erase_entries(transforms, [&](const auto& t) { return clear_removes(c, t.first, t.second.is_static); });
 }
 
-std::vector<SharedBytes> SceneRecord::initial_state_frames(uint32_t sub, bool piece_form, uint64_t stamp_ns,
-                                                           uint64_t* next_split_version) const {
-    std::vector<SharedBytes> frames;
+void SceneRecord::offer_state(SceneSub& to, uint64_t stamp_ns) const {
     SceneClearItem rst;
     rst.path = "";
     rst.seq = seq;
     rst.stamp_ns = stamp_ns;
     rst.recursive = false;
     rst.is_static = false;
-    if (SharedBytes f = encode_scene_clear(sub, name, rst, /*state=*/true, /*reset=*/true))
-        frames.push_back(std::move(f));
+    to.state.push_back(encode_scene_clear(to.sub, name, rst, /*state=*/true, /*reset=*/true));
 
-    if (classes.has_value()) {
-        if (SharedBytes f = encode_scene_classes(sub, name, *classes, /*state=*/true))
-            frames.push_back(std::move(f));
-    }
+    if (classes) to.state.push_back(encode_scene_classes(to.sub, name, *classes, /*state=*/true));
 
-    for (bool st : {true, false}) {
-        std::vector<SceneTransformItem> grp;
-        for (const auto& [p, t] : transforms) {
-            if (t.is_static == st) grp.push_back(t);
-        }
-        std::sort(grp.begin(), grp.end(), [](const auto& a, const auto& b) { return a.path < b.path; });
-        for (size_t k = 0; k < grp.size(); k += CALIPER_NET_MAX_TRANSFORMS) {
-            std::vector<SceneTransformItem> chunk(
-                grp.begin() + static_cast<std::ptrdiff_t>(k),
-                grp.begin() + static_cast<std::ptrdiff_t>(std::min(grp.size(), k + CALIPER_NET_MAX_TRANSFORMS)));
-            if (SharedBytes f = encode_scene_transforms(sub, name, chunk, st, /*state=*/true))
-                frames.push_back(std::move(f));
-        }
-    }
+    auto left = transforms;
+    while (!left.empty()) to.state.push_back(take_scene_transforms(to.sub, name, left, /*state=*/true));
 
-    std::vector<const SceneBatch*> batches;
-    std::map<std::pair<std::string, std::string>, const SceneBatch*> merged;
-    for (const auto& [k, b] : static_batches) merged[k] = &b;
+    std::map<EntityPart, SceneBatchPtr> merged = static_batches;
     for (const auto& [k, b] : held_batches) {
-        auto it = merged.find(k);
-        if (it == merged.end() || it->second->seq < b.seq) merged[k] = &b;
+        SceneBatchPtr& newest = merged[k];
+        if (!newest || newest->seq < b->seq) newest = b;
     }
-    for (const auto& [p, b] : cameras) merged[{p, CALIPER_NET_PART_CAMERA}] = &b;
+    for (const auto& [p, b] : cameras) merged[{p, CALIPER_NET_PART_CAMERA}] = b;
+    std::vector<SceneBatchPtr> batches;
     for (const auto& [k, b] : merged) batches.push_back(b);
-    std::sort(batches.begin(), batches.end(), [](const SceneBatch* a, const SceneBatch* b) {
+    std::sort(batches.begin(), batches.end(), [](const SceneBatchPtr& a, const SceneBatchPtr& b) {
         if (a->path != b->path) return a->path < b->path;
         return part_order(a->part) < part_order(b->part);
     });
-    for (const SceneBatch* b : batches) {
-        auto bfs = encode_scene_batch(sub, name, *b, /*state=*/true, piece_form, next_split_version);
-        for (auto& f : bfs) frames.push_back(std::move(f));
-    }
-    return frames;
+    to.state.insert(to.state.end(), batches.begin(), batches.end());
 }
 
 // ---- Exact binary packers matching sdk/python/caliper/_scene_pieces.py ----------

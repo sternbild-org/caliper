@@ -7,6 +7,7 @@
 #include "support/live_viewer.h"
 #include "support/other_process.h"
 #include <map>
+#include <set>
 
 namespace {
 
@@ -22,6 +23,93 @@ struct ScriptThread {
         for (auto* viewer : viewers) viewer->close();
         run.close();
         if (thread.joinable()) thread.join();
+    }
+};
+
+// A session that serves a scene, and a viewer with a subscription to it.
+struct WatchedScene {
+    Run session;
+    caliper::Scene scene;
+    caliper_test::TestViewer viewer;
+
+    explicit WatchedScene(std::optional<double> max_rate = std::nullopt) {
+        caliper::ServeOptions options;
+        options.port = 0;
+        options.script = "scene_test";
+        session.serve(options);
+        scene = session.scene("scene", true);
+        REQUIRE(viewer.connect(session.stream_url()));
+        subscribe(1, max_rate);
+    }
+
+    void subscribe(uint32_t sub, std::optional<double> max_rate = std::nullopt) {
+        wire::Subscribe message;
+        message.sub = sub;
+        message.view = "scene";
+        message.request_id = sub;
+        message.max_rate = max_rate;
+        REQUIRE(viewer.send(message));
+        REQUIRE(viewer.wait_for<wire::SceneClear>(
+            nullptr, [&](const wire::SceneClear& c) { return c.reset && c.sub == sub; }));
+    }
+
+    // The viewer reads nothing before next(). The images hold more bytes than the connection takes, thus each later
+    // item waits in the session.
+    void fill() {
+        const std::vector<uint8_t> texels(2048 * 2048 * 4, 7);
+        caliper::SceneImageOptions options;
+        options.is_static = true;
+        for (int i = 0; i < 4; ++i)
+            REQUIRE(scene.image("fill/" + std::to_string(i),
+                                caliper::TensorView::from_vector(texels, {2048, 2048, 4}), options));
+    }
+
+    void point(const std::string& path, double radius, bool is_static = false) {
+        const std::vector<float> position = {0.0f, 0.0f, 0.0f};
+        caliper::ScenePointsOptions options;
+        options.radius = radius;
+        options.is_static = is_static;
+        options.rate_hz = 0.0;
+        REQUIRE(scene.points(path, caliper::TensorView::from_vector(position, {1, 3}), options));
+    }
+
+    void camera(const std::string& path, double focal) {
+        caliper::SceneCameraOptions options;
+        options.fx = options.fy = focal;
+        options.width = options.height = 1;
+        REQUIRE(scene.camera(path, options));
+    }
+
+    void move(const std::string& path, float x, bool is_static = false) {
+        REQUIRE(scene.transform(path, {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, x, 0, 0, 1}, is_static));
+    }
+
+    // Reads up to the camera "end", which the case sets last, and writes one line for each item of the scene.
+    std::vector<std::string> items() {
+        std::vector<std::string> out;
+        for (;;) {
+            caliper_test::ReceivedFrame frame;
+            REQUIRE(viewer.wait_for_any(&frame));
+            if (const auto* c = std::get_if<wire::SceneClasses>(&frame.msg))
+                out.push_back("classes " + c->classes.dump());
+            if (const auto* c = std::get_if<wire::SceneClear>(&frame.msg)) out.push_back("clear " + c->path);
+            if (const auto* t = std::get_if<wire::SceneTransforms>(&frame.msg)) {
+                std::string line = t->is_static ? "static transforms" : "transforms";
+                for (size_t i = 0; i < t->paths.size(); ++i) {
+                    float x = 0.0f;
+                    std::memcpy(&x, t->matrices.data + (i * 16 + 12) * sizeof(float), sizeof(x));
+                    line += " " + t->paths[i] + "=" + std::to_string(std::lround(x));
+                }
+                out.push_back(line);
+            }
+            if (const auto* u = std::get_if<wire::SceneUpdate>(&frame.msg)) {
+                if (u->path == "end") return out;
+                if (const Json* value = u->params.find(u->part == CALIPER_NET_PART_CAMERA ? "fx" : "radius")) {
+                    const std::string number = std::to_string(std::lround(value->as_double()));
+                    out.push_back(u->part + " " + u->path + "=" + number);
+                }
+            }
+        }
     }
 };
 
@@ -311,45 +399,96 @@ TEST_CASE("connect() streams views and 3.2 piece scenes through caliper_net::Hub
 }
 
 TEST_CASE("a newer class table replaces the one that waits for a subscriber") {
-    Run sess;
-    caliper::ServeOptions serve_opts;
-    serve_opts.port = 0;
-    serve_opts.script = "class_table_test";
-    sess.serve(serve_opts);
-    auto scene = sess.scene("scene", true);
-    caliper_test::TestViewer viewer;
-    REQUIRE(viewer.connect(sess.stream_url()));
-    wire::Subscribe sub;
-    sub.sub = 1;
-    sub.view = "scene";
-    sub.request_id = 1;
-    REQUIRE(viewer.send(sub));
-    REQUIRE(viewer.wait_for<wire::SceneClear>(nullptr, [](const wire::SceneClear& c) { return c.reset; }));
+    WatchedScene watched;
+    watched.fill();
+    REQUIRE(watched.scene.classes({{5, "car", {}}, {6, "road", {}}}));
+    REQUIRE(watched.scene.classes({{5, "tree", {}}}, /*is_static=*/true));
+    watched.camera("end", 1);
+    const auto items = watched.items();
+    REQUIRE(items.size() == 1);
+    CHECK(items[0].find("tree") != std::string::npos);
+    CHECK(items[0].find("car") == std::string::npos);
+}
 
-    // The viewer reads nothing before the last call. The images hold more bytes than the connection takes, thus
-    // both tables wait in the session.
-    const std::vector<uint8_t> texels(2048 * 2048 * 4, 7);
-    caliper::SceneImageOptions fill;
-    fill.is_static = true;
-    for (int i = 0; i < 4; ++i)
-        REQUIRE(scene.image("fill/" + std::to_string(i), caliper::TensorView::from_vector(texels, {2048, 2048, 4}), fill));
-    REQUIRE(scene.classes({{5, "car", {}}, {6, "road", {}}}));
-    REQUIRE(scene.classes({{5, "tree", {}}}, /*is_static=*/true));
-    REQUIRE(scene.clear("end"));
-
-    std::vector<std::string> tables;
-    for (;;) {
-        caliper_test::ReceivedFrame frame;
-        REQUIRE(viewer.wait_for_any(&frame));
-        if (const auto* c = std::get_if<wire::SceneClasses>(&frame.msg)) tables.push_back(c->classes.dump());
-        if (const auto* c = std::get_if<wire::SceneClear>(&frame.msg); c && c->path == "end") break;
+TEST_CASE("the entity transforms that wait for a subscriber merge into the newest of each path") {
+    WatchedScene watched;
+    watched.fill();
+    watched.move("floor", 7, /*is_static=*/true);
+    for (int x = 1; x <= 3; ++x) {
+        watched.move("robot", static_cast<float>(x));
+        watched.move("robot/arm", static_cast<float>(10 * x));
     }
-    REQUIRE(tables.size() == 1);
-    CHECK(tables[0].find("tree") != std::string::npos);
-    CHECK(tables[0].find("car") == std::string::npos);
+    watched.camera("end", 1);
+    CHECK(watched.items() == std::vector<std::string>{"static transforms floor=7", "transforms robot=3 robot/arm=30"});
+}
 
-    viewer.close();
-    sess.close();
+TEST_CASE("a newer update replaces the one of its entity part that waits for a subscriber") {
+    WatchedScene watched;
+    watched.fill();
+    for (int k = 1; k <= 2; ++k) {
+        watched.camera("eye", 100 * k);
+        watched.point("wall", 10 * k, /*is_static=*/true);
+        watched.point("dust", k);
+    }
+    watched.camera("end", 1);
+    CHECK(watched.items() == std::vector<std::string>{"camera eye=200", "points wall=20", "points dust=2"});
+}
+
+TEST_CASE("a clear drops the updates and entity transforms that wait before it") {
+    WatchedScene watched;
+    watched.fill();
+    watched.move("robot", 1);
+    watched.move("robot/base", 2, /*is_static=*/true);
+    watched.point("robot/body", 3);
+    watched.point("robot/frame", 4, /*is_static=*/true);
+    watched.point("dust", 5);
+    REQUIRE(watched.scene.clear("robot"));
+    watched.move("robot/arm", 6);
+    watched.camera("end", 1);
+    CHECK(watched.items() ==
+          std::vector<std::string>{"clear robot", "static transforms robot/base=2", "transforms robot/arm=6",
+                                   "points robot/frame=4", "points dust=5"});
+}
+
+TEST_CASE("the newest update of an entity part waits until the subscription can take it") {
+    WatchedScene watched(/*max_rate=*/10.0);
+    watched.point("dust", 1);
+    watched.point("dust", 2);
+    watched.point("dust", 3);
+    // The time between two pings is longer than the interval of the subscription. Thus the second ping ends a wait for
+    // an update that does not come.
+    double newest = 0.0;
+    for (int pings = 0; newest != 3.0 && pings < 2;) {
+        caliper_test::ReceivedFrame frame;
+        REQUIRE(watched.viewer.wait_for_any(&frame));
+        if (std::holds_alternative<wire::Ping>(frame.msg)) ++pings;
+        if (const auto* u = std::get_if<wire::SceneUpdate>(&frame.msg)) newest = u->params.find("radius")->as_double();
+    }
+    CHECK(newest == 3.0);
+}
+
+TEST_CASE("each of two subscriptions of a connection receives a batch of a scene as a whole") {
+    WatchedScene watched;
+    watched.subscribe(2);
+    watched.fill();
+    // Each subscription receives the resources of the image and then its update.
+    std::map<uint32_t, int> images;
+    std::set<std::pair<std::string, uint32_t>> parts;
+    while (images[1] + images[2] < 8) {
+        caliper_test::ReceivedFrame frame;
+        REQUIRE(watched.viewer.wait_for_any(&frame));
+        if (const auto* r = std::get_if<wire::Resource>(&frame.msg)) {
+            CHECK(parts.insert({r->program + " " + r->resource, r->split ? r->split->part : 0}).second);
+        }
+        if (const auto* u = std::get_if<wire::SceneUpdate>(&frame.msg)) {
+            CHECK(parts == std::set<std::pair<std::string, uint32_t>>{
+                               {*u->program + " info", 0}, {*u->program + " pixels", 0}, {*u->program + " pixels", 1}});
+            parts.clear();
+            ++images[u->sub];
+        }
+    }
+    CHECK(images[1] == 4);
+    CHECK(images[2] == 4);
 }
 
 TEST_CASE("a scene refuses a batch that its resource cannot hold before a viewer subscribes") {

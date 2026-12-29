@@ -145,6 +145,8 @@ bool Scene::clear(const std::string& path = "", bool recursive = true, bool is_s
 - `classes()` publishes the sorted class table (`SceneClassEntry` holds `int32_t id = 0`, `std::string label`, and `std::optional<std::array<uint8_t, 4>> color`). Entries with no explicit color pick from a 16-entry palette by `id % 16`.
 - `clear()` removes entities at `path` (and descendants when `recursive` is `true`). Static items stay unless `is_static` is `true`.
 
+The session keeps the items that a slow viewer cannot take yet in a queue for each subscription. In this queue, a newer batch replaces the batch of the same entity and part, and a newer transform replaces the transform of the same entity. A clear drops the batches and transforms that it removes. The `max_rate` of the subscription holds for each part of an entity, and the newest batch waits until it can go. [Flow Control](../reference/wire-protocol-3-2.md#flow-control) gives the full rules.
+
 The fields of `SceneCameraOptions` configure a pinhole camera.
 
 <!-- BEGIN checked interfaces fields SceneCameraOptions -->

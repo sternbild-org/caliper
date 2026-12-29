@@ -249,7 +249,7 @@ The rules of [Flow control](wire-protocol.md#flow-control) hold, with these addi
 - Per subscription, a sender keeps at most one pending SCENE_UPDATE for each entity path and part, which a newer one replaces. Pending entity transforms merge into one SCENE_TRANSFORMS, the newest per path and the static ones apart, and a newer SCENE_CLASSES replaces a pending one.
 - A scene's state goes before any later message of that scene, and a SCENE_CLEAR is never dropped; it drops the pending updates and entity transforms it clears that were queued before it.
 - `max_rate` applies to each entity part of a scene. Entity transforms, cameras, class tables and clears are not limited.
-- Among pending data, series go first, then scene messages, then snapshots. The native sender in Caliper Py queues its scene messages as control frames, with at most two frames queued at once. Thus they still coalesce in the producer while a viewer drains slowly.
+- Among pending data, series go first, then scene messages, then snapshots. The native sender of Caliper Py and Caliper C++ queues its scene messages as control frames, with at most two frames queued at once. Thus they still coalesce in the producer while a viewer drains slowly.
 
 ## Hub Forwarding
 

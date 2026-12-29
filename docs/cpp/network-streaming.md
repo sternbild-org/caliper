@@ -16,7 +16,7 @@ flowchart LR
     pump -->|state updates| app
 ```
 
-Background threads perform socket reads and coalesced writes, and they encode snapshot and series frames. The caller thread encodes scene, control, and selection frames before it queues them. As a result, the producer loop never waits on a viewer.
+Background threads perform socket reads and coalesced writes, and they encode snapshot and series frames. The caller thread encodes control and selection frames before it queues them. It also encodes the scene frames that the connection takes at once. The pump thread of the session encodes the scene messages that wait. As a result, the producer loop never waits on a viewer.
 
 ## Direct Server and Hub Modes
 

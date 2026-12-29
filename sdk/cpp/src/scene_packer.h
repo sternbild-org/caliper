@@ -11,10 +11,12 @@
 #include <cstdint>
 #include <deque>
 #include <map>
+#include <memory>
 #include <mutex>
 #include <optional>
 #include <string>
 #include <utility>
+#include <variant>
 #include <vector>
 
 namespace caliper::detail {
@@ -54,6 +56,9 @@ struct SceneBatch {
     std::vector<PackedResource> resources;     // packed piece resources (empty for camera)
 };
 
+using SceneBatchPtr = std::shared_ptr<const SceneBatch>;
+using EntityPart = std::pair<std::string, std::string>;  // the path and the part of a batch
+
 struct SceneTransformItem {
     std::string path;
     uint64_t seq = 0;
@@ -77,14 +82,40 @@ struct SceneClearItem {
     bool is_static = false;
 };
 
+// What one subscription to a scene has still to send. The rules are in the part Flow Control of
+// docs/reference/wire-protocol-3-2.md, and SubQueue of caliper._net_scene is the same queue.
 struct SceneSub {
     caliper_net::ConnId conn = 0;
     uint32_t sub = 0;
+    std::string view;
     bool piece_form = false;
-    double interval_s = 0.0;
-    std::map<std::pair<std::string, std::string>, uint64_t> last_sent_ns;
-    std::deque<caliper_net::SharedBytes> pending_state;
-    caliper_net::SharedBytes classes;  // the frame of the newest class table, in pending_state while it waits
+    uint64_t interval_ns = 0;  // between two updates of one entity part, from max_rate
+    uint64_t last_turn = 0;    // the subscriptions of a connection take turns
+
+    // Puts an item in the queue. A newer batch, transform or class table replaces the one that waits.
+    void offer(const SceneBatchPtr& batch);
+    void offer(const SceneTransformItem& item);
+    void offer(const SceneClassesItem& item);
+    void offer(const SceneClearItem& item);
+
+    // Whether the rest of a batch waits. It goes before the frames of another subscription, which can use the same
+    // program.
+    bool in_batch() const { return !rest.empty(); }
+    bool waits() const;
+    // Takes the next frame out of the queue. Without one, *due_ns becomes the time of the first batch that waits for
+    // its interval, when that time comes before *due_ns.
+    caliper_net::SharedBytes next(uint64_t now, uint64_t* next_split_version, uint64_t* due_ns);
+
+    struct WaitingBatch {
+        uint64_t since = 0;  // the seq of the first batch that waited here
+        SceneBatchPtr batch;
+    };
+    std::deque<caliper_net::SharedBytes> rest;                               // the frames of a batch in work
+    std::deque<std::variant<caliper_net::SharedBytes, SceneBatchPtr>> state;  // the state of the scene, and the clears
+    std::optional<SceneClassesItem> classes;
+    std::map<std::string, SceneTransformItem> transforms;
+    std::map<EntityPart, WaitingBatch> batches;
+    std::map<EntityPart, uint64_t> last_sent_ns;
 };
 
 // Throws std::invalid_argument when a resource cannot hold the bytes of `res`.
@@ -101,10 +132,7 @@ std::vector<caliper_net::SharedBytes> encode_scene_batch(
     uint32_t sub, const std::string& view, const SceneBatch& batch, bool state, bool piece_form,
     uint64_t* next_split_version);
 
-// Encodes SCENE_TRANSFORMS, SCENE_CLASSES, SCENE_CLEAR.
-caliper_net::SharedBytes encode_scene_transforms(
-    uint32_t sub, const std::string& view, const std::vector<SceneTransformItem>& items, bool is_static,
-    bool state);
+// Encodes SCENE_CLASSES, SCENE_CLEAR.
 caliper_net::SharedBytes encode_scene_classes(
     uint32_t sub, const std::string& view, const SceneClassesItem& item, bool state);
 caliper_net::SharedBytes encode_scene_clear(
@@ -121,9 +149,9 @@ struct SceneRecord {
     uint64_t seq = 0;
 
     // Retained state for late subscribers
-    std::map<std::pair<std::string, std::string>, SceneBatch> static_batches;
-    std::map<std::pair<std::string, std::string>, SceneBatch> held_batches;
-    std::map<std::string, SceneBatch> cameras;
+    std::map<EntityPart, SceneBatchPtr> static_batches;
+    std::map<EntityPart, SceneBatchPtr> held_batches;
+    std::map<std::string, SceneBatchPtr> cameras;
     std::map<std::string, SceneTransformItem> transforms;
     std::optional<SceneClassesItem> classes;
 
@@ -136,8 +164,8 @@ struct SceneRecord {
     bool under_camera(const std::string& path) const;
     int dims_at(const std::string& path) const;
     void apply_clear(const SceneClearItem& c);
-    std::vector<caliper_net::SharedBytes> initial_state_frames(
-        uint32_t sub, bool piece_form, uint64_t stamp_ns, uint64_t* next_split_version) const;
+    // Puts the state of the scene in the queue of a new subscription.
+    void offer_state(SceneSub& to, uint64_t stamp_ns) const;
 };
 
 // Packing helpers for each scene primitive (CPU TensorViews expected).
