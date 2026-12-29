@@ -15,6 +15,7 @@
 #include <memory>
 #include <mutex>
 #include <optional>
+#include <set>
 #include <string>
 #include <utility>
 #include <variant>
@@ -157,6 +158,9 @@ struct SceneRecord {
     std::map<std::string, SceneTransformItem> transforms;
     std::optional<SceneClassesItem> classes;
 
+    // The root, each path that a call named, and the ancestors of these paths. A clear gives none back.
+    std::set<std::string> entities{""};
+
     // Active subscriptions
     std::vector<SceneSub> subs;
 
@@ -165,6 +169,9 @@ struct SceneRecord {
     uint64_t next_seq() { return ++seq; }
     bool under_camera(const std::string& path) const;
     int dims_at(const std::string& path) const;
+    // Counts an entity, or an entity with a batch of `part`. Throws std::invalid_argument above a maximum of the scene.
+    void admit_entity(const char* call, const std::string& path);
+    void admit_batch(const EntityPart& key);
     void apply_clear(const SceneClearItem& c);
     // Puts the state of the scene in the queue of a new subscription.
     void offer_state(SceneSub& to, uint64_t stamp_ns) const;

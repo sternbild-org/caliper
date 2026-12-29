@@ -8,6 +8,7 @@
 
 #include <doctest/doctest.h>
 
+#include <array>
 #include <cstdint>
 #include <cstring>
 #include <functional>
@@ -293,6 +294,61 @@ TEST_CASE("a static batch does not use the interval of the live batches of its e
     CHECK_FALSE(points(false));
     CHECK(points(true));
     CHECK_FALSE(points(false));
+}
+
+TEST_CASE("a scene refuses an entity or a batch above its maximum") {
+    Run session;
+    caliper::SceneOptions options;
+    options.rate_hz = 0.0;
+    auto scene = session.scene("room", options);
+    const auto row = zero_array({1, 3});
+    const auto points = [&](const std::string& path) { return scene.points(path, row); };
+    const auto refusal = [](const auto& call) -> std::string {
+        try {
+            return call() ? "accepted" : "skipped";
+        } catch (const std::invalid_argument& error) {
+            return error.what();
+        }
+    };
+
+    SUBCASE("The root and each ancestor of a path count as entities") {
+        const std::array<float, 16> matrix{1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1};
+        CHECK(points(""));
+        CHECK(points("arm/hand/finger"));
+        CHECK(scene.transform("tool", matrix));
+        // The root, three entities of the arm and the tool.
+        for (int i = 5; i < CALIPER_NET_MAX_ENTITIES - 1; ++i) CHECK(points("e" + std::to_string(i)));
+        CHECK(refusal([&] { return points("rig/left"); }) ==
+              "scene.points: 1025 entities with the root and each ancestor, more than the maximum of 1024");
+        CHECK(points("last"));
+        const char* above = ": 1025 entities with the root and each ancestor, more than the maximum of 1024";
+        CHECK(refusal([&] { return points("arm/hand/thumb"); }) == std::string("scene.points") + above);
+        CHECK(refusal([&] { return scene.transform("new", matrix); }) == std::string("scene.transform") + above);
+        CHECK(points("last"));
+        CHECK(scene.arrows("arm/hand", row, row));
+        CHECK(scene.transform("arm", matrix));
+        // The app keeps the entities of a clear, thus the producer counts them too.
+        CHECK(scene.clear("", /*recursive=*/true, /*is_static=*/true));
+        CHECK(refusal([&] { return points("new"); }) == std::string("scene.points") + above);
+        CHECK(points("e5"));
+    }
+    SUBCASE("A clear gives the room of its batches back") {
+        for (int i = 0; i < CALIPER_NET_MAX_BATCHES / 2; ++i) {
+            const std::string path = i ? "e" + std::to_string(i) : "";
+            CHECK(points(path));
+            CHECK(scene.arrows(path, row, row));
+        }
+        const auto boxes = [&] { return scene.boxes("e1", row, row); };
+        CHECK(refusal(boxes) == "scene.boxes: 2049 batches, more than the maximum of 2048");
+        CHECK(points("e1"));
+        caliper::ScenePointsOptions fixed;
+        fixed.is_static = true;
+        CHECK(scene.points("e2", row, fixed));
+        CHECK(scene.clear("e2"));
+        CHECK(boxes());
+        CHECK(refusal([&] { return scene.boxes("e2", row, row); }) ==
+              "scene.boxes: 2049 batches, more than the maximum of 2048");
+    }
 }
 
 TEST_CASE("the default budget of a scene keeps the items of the wire vectors") {

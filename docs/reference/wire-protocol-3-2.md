@@ -31,7 +31,7 @@ A scene is one live view: a tree of entities, named by entity paths, in one 2-D 
 | `units` | string | A unit note for display, at most 15 bytes. Nothing is converted. Default `"m"` |
 | `view_camera` | object or string, optional | The camera a 3-D view opens on: an object with any of `target` (3 numbers), `distance` (above 0), `azimuth` and `elevation` (degrees, the elevation from −89 to 89), the orbit's angles read against `up`; or the entity path of a camera to look through. A viewer ignores a `view_camera` it cannot read, and one in a 2-D scene, and opens on the fit |
 
-An **entity path** is 0 to 16 segments of `[A-Za-z0-9_.-]{1,63}` joined by `/`, at most 255 bytes, with no segment `.` or `..`. The empty path is the root, the scene's own space. An entity holds at most one batch of each part, and logging a part again at the same path replaces it.
+An **entity path** is 0 to 16 segments of `[A-Za-z0-9_.-]{1,63}` joined by `/`, at most 255 bytes, with no segment `.` or `..`. The empty path is the root, the scene's own space. An entity holds at most one batch of each part, and logging a part again at the same path replaces it. The entities of a scene are the root, each path that a message names, and each ancestor of such a path. A clear removes parts, and the entity stays.
 
 ## Dtype `u16`
 

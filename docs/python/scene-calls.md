@@ -64,7 +64,8 @@ host data), `indices` with `strip_lengths`, `uvs` without `texture`, rotations
 of 2-D boxes, a mesh without indices whose vertex count is not a multiple of 3,
 a batch over the limits (4,194,304 points, vertices, edges or triangles,
 1,048,576 arrows, boxes or strips, images of 8,192 pixels on a side, 1,024
-entities and 2,048 batches in a scene), and a part the entity cannot hold: a
+entities and 2,048 batches in a scene, where the root and each ancestor of a
+path [count as entities](../reference/wire-protocol-3-2.md#scene-kind)), and a part the entity cannot hold: a
 primitive at an entity that holds a camera, 3-D data under a camera, whose
 children live in its 2-D pixel space, and in a 3-D scene an image that is not
 under a camera logged before it. The checks run on each call. They read no value of a device tensor. An argument of the wrong type raises

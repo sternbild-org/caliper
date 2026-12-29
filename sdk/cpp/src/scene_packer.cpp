@@ -552,6 +552,31 @@ int SceneRecord::dims_at(const std::string& path) const {
     return (!is_3d || under_camera(path)) ? 2 : 3;
 }
 
+void SceneRecord::admit_entity(const char* call, const std::string& path) {
+    std::vector<std::string> added;
+    for (std::string at = path; !entities.count(at);) {
+        added.push_back(at);
+        const size_t slash = at.rfind('/');
+        at.resize(slash == std::string::npos ? 0 : slash);  // the root counts already
+    }
+    check_count(call, int64_t(entities.size() + added.size()), "entities with the root and each ancestor",
+                CALIPER_NET_MAX_ENTITIES);
+    entities.insert(added.begin(), added.end());
+}
+
+void SceneRecord::admit_batch(const EntityPart& key) {
+    const auto& [path, part] = key;
+    const bool known = part == CALIPER_NET_PART_CAMERA ? cameras.count(path) != 0
+                                                       : static_batches.count(key) || held_batches.count(key);
+    if (!known) {
+        const auto live = std::count_if(held_batches.begin(), held_batches.end(),
+                                        [&](const auto& b) { return !static_batches.count(b.first); });
+        check_count(part.c_str(), int64_t(cameras.size() + static_batches.size()) + live + 1, "batches",
+                    CALIPER_NET_MAX_BATCHES);
+    }
+    admit_entity(part.c_str(), path);
+}
+
 void SceneRecord::apply_clear(const SceneClearItem& c) {
     erase_entries(held_batches, [&](const auto& b) { return clear_removes(c, b.first.first, false); });
     erase_entries(static_batches, [&](const auto& b) { return clear_removes(c, b.first.first, true); });

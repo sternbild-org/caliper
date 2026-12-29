@@ -42,7 +42,7 @@ class SceneState:
         self.kinds: dict = {}             # path -> the parts it holds (a camera excludes primitives)
         self.last: dict = {}              # (path, part) -> (perf_counter, step) of its last snapshot
         self.batches: set = set()         # (path, part) logged so far
-        self.entities: set = set()        # paths logged so far
+        self.entities: set = {""}         # the root, the paths logged so far and their ancestors
         self.counters: dict = {}
 
     def info(self) -> dict:
@@ -73,13 +73,23 @@ class SceneState:
         """Count a new entity part against the scene's limits."""
         key = (path, part)
         if key not in self.batches:
-            if path not in self.entities and len(self.entities) >= _wire.MAX_ENTITIES:
-                raise ValueError(f"scene {self.name!r} holds {_wire.MAX_ENTITIES} entities, its limit")
             if len(self.batches) >= _wire.MAX_BATCHES:
-                raise ValueError(f"scene {self.name!r} holds {_wire.MAX_BATCHES} batches, its limit")
-            self.entities.add(path)
+                raise ValueError(f"{len(self.batches) + 1} batches, more than {_wire.MAX_BATCHES} in scene "
+                                 f"{self.name!r}")
+            self._admit_entity(path)
             self.batches.add(key)
         self.kinds.setdefault(path, set()).add(part)
+
+    def _admit_entity(self, path: str) -> None:
+        """Count `path` and its ancestors, as the entity tree of the app does. A clear gives no entity back."""
+        if path in self.entities:
+            return
+        segs = path.split("/")
+        entities = self.entities.union("/".join(segs[:k]) for k in range(1, len(segs) + 1))
+        if len(entities) > _wire.MAX_ENTITIES:
+            raise ValueError(f"{len(entities)} entities with the root and each ancestor, more than "
+                             f"{_wire.MAX_ENTITIES} in scene {self.name!r}")
+        self.entities = entities
 
     def apply_clear(self, c: Clear) -> None:
         """A clear removes what the producer keeps of the entities it reaches:
@@ -103,9 +113,7 @@ class SceneState:
             self.batches.discard(key)
 
     def retain_transform(self, path, static, m, events) -> Transform:
-        if path not in self.entities and len(self.entities) >= _wire.MAX_ENTITIES:
-            raise ValueError(f"scene {self.name!r} holds {_wire.MAX_ENTITIES} entities, its limit")
-        self.entities.add(path)
+        self._admit_entity(path)
         tr = Transform(self.name, path, self.next_seq(), time.monotonic_ns(), static, m, events)
         self.transforms[path] = tr
         return tr
@@ -125,7 +133,6 @@ class SceneState:
     def retain_batch(self, batch: Batch) -> None:
         # A clear can run while the caller copies tensors outside the lock.
         key = (batch.path, batch.part)
-        self.entities.add(batch.path)
         self.batches.add(key)
         self.kinds.setdefault(batch.path, set()).add(batch.part)
         self.static[key] = batch
@@ -178,7 +185,7 @@ def forget(name: str) -> None:
         st = SCENES.pop(name, None)
     if st is not None:
         with st.lock:
-            st.static, st.last, st.batches, st.entities = {}, {}, set(), set()
+            st.static, st.last, st.batches, st.entities = {}, {}, set(), {""}
             st.cameras, st.transforms, st.classes, st.kinds = {}, {}, None, {}
 
 

@@ -2796,8 +2796,9 @@ bool SessionImpl::emit_scene_batch(
     if (it == views_.end() || !it->second.scene) return false;
     // Another call can log the part while this call prepares its batch.
     if (limited(it->second)) return false;
-    if (has_rate) it->second.scene_last_emit[key] = {now, step.step};
     SceneRecord& sr = *it->second.scene;
+    sr.admit_batch(key);   // a refused call takes no room and no interval
+    if (has_rate) it->second.scene_last_emit[key] = {now, step.step};
 
     if (part == CALIPER_NET_PART_CAMERA) {
         sr.cameras[path] = batch;
@@ -2945,6 +2946,7 @@ bool SessionImpl::scene_transform(const std::string& name, const std::string& pa
     auto it = views_.find(name);
     if (it == views_.end() || !it->second.scene) return false;
     SceneRecord& sr = *it->second.scene;
+    sr.admit_entity("transform", path);
     SceneTransformItem item;
     item.path = path;
     item.seq = sr.next_seq();

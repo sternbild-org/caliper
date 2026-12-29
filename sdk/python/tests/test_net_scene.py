@@ -735,13 +735,47 @@ def test_call_refusals():
 
 
 def test_entity_limit():
+    """The root and each ancestor of a path count, as in the entity tree of the app."""
     sc = caliper.scene("many")
     pos = torch.zeros(1, 3)
-    for i in range(w.MAX_ENTITIES):
+    sc.points("", pos)
+    sc.points("arm/hand/finger", pos)
+    sc.transform("tool")                                 # a transform needs no batch to count
+    for i in range(5, w.MAX_ENTITIES - 1):               # after the root, three of the arm and the tool
         sc.points(f"e{i}", pos)
-    sc.lines("e0", torch.zeros(2, 3))                    # another part of a known entity is fine
-    with pytest.raises(ValueError, match="1024 entities"):
-        sc.points("one-more", pos)
+    above = "^1025 entities with the root and each ancestor, more than 1024 in scene 'many'$"
+    with pytest.raises(ValueError, match=above):
+        sc.points("rig/left", pos)
+    sc.points("last", pos)
+    with pytest.raises(ValueError, match=above):
+        sc.points("arm/hand/thumb", pos)
+    with pytest.raises(ValueError, match=above):
+        sc.transform("new")
+    sc.lines("last", torch.zeros(2, 3))                  # another part of a known entity is fine
+    sc.arrows("arm/hand", pos, pos)
+    sc.transform("arm")
+    sc.clear("", recursive=True, static=True)            # the app keeps the entities of a clear
+    with pytest.raises(ValueError, match=above):
+        sc.points("new", pos)
+    sc.points("e5", pos)
+
+
+def test_batch_limit():
+    sc = caliper.scene("many")
+    pos = torch.zeros(1, 3)
+    for i in range(w.MAX_BATCHES // 2):
+        path = f"e{i}" if i else ""
+        sc.points(path, pos)
+        sc.arrows(path, pos, pos)
+    above = "^2049 batches, more than 2048 in scene 'many'$"
+    with pytest.raises(ValueError, match=above):
+        sc.boxes("e1", pos, pos)
+    sc.points("e1", pos)
+    sc.points("e2", pos, static=True)
+    sc.clear("e2")                                       # the static points stay, and the arrows go
+    sc.boxes("e1", pos, pos)
+    with pytest.raises(ValueError, match=above):
+        sc.boxes("e2", pos, pos)
 
 
 # ---------------------------------------------------------------------------

@@ -32,7 +32,7 @@ The fields of `SceneOptions` configure a scene.
 
 ## Geometry Primitives
 
-Each method logs one part at entity `path` (empty string targets the scene root) and packs 3.2 piece resources split at 8 MiB. It returns `true` when accepted, or `false` if dropped by rate limit or removed scene. It throws `std::invalid_argument` when the part has more rows, more labels or more pixels on a side than a batch can hold, or when a resource of the part is above the byte limit of a resource ([Limits](../reference/wire-protocol-3-2.md#limits)). The budget of the default data view samples more than 100,000 points or segments by stride, with all arrays of the batch alike ([Scene Data View](../reference/wire-protocol-3-2.md#scene-data-view)). The other parts travel whole:
+Each method logs one part at entity `path` (empty string targets the scene root) and packs 3.2 piece resources split at 8 MiB. It returns `true` when accepted, or `false` if dropped by rate limit or removed scene. It throws `std::invalid_argument` when the part has more rows, more labels or more pixels on a side than a batch can hold, when it adds an entity or a batch above the maximum of a scene, or when a resource of the part is above the byte limit of a resource ([Limits](../reference/wire-protocol-3-2.md#limits)). The budget of the default data view samples more than 100,000 points or segments by stride, with all arrays of the batch alike ([Scene Data View](../reference/wire-protocol-3-2.md#scene-data-view)). The other parts travel whole:
 
 ```cpp
 bool Scene::boxes(const std::string& path, const TensorView& centers,
