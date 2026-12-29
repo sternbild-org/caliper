@@ -664,7 +664,8 @@ SceneBatch build_lines_batch(const std::string& scene, const std::string& path, 
         const int64_t e = opts.indices->shape[0];
         const bool per_edge = opts.color_per == CALIPER_NET_COLOR_PER_EDGE;
         if (per_edge) color_rows = e;
-        for (int64_t i = 0; i < e; ++i) {
+        const int64_t drawn = n > 0 ? e : 0;  // without a vertex an edge has no segment
+        for (int64_t i = 0; i < drawn; ++i) {
             const uint32_t a = clamped_vertex(indices[2 * i], n);
             const uint32_t b = clamped_vertex(indices[2 * i + 1], n);
             seg_ids.push_back({a, b});

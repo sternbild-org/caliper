@@ -213,3 +213,17 @@ TEST_CASE("an index out of range goes to the last vertex") {
     REQUIRE(to.scene.mesh("mesh", vertices, mesh));
     CHECK(to.next().words("faces") == std::vector<uint32_t>{0, 3, 1, 2, 3, 3});
 }
+
+TEST_CASE("edges without a vertex give no segment") {
+    SceneViewer to;
+    const std::vector<float> positions;
+    const std::vector<int32_t> edges = {0, 1};
+    caliper::SceneLinesOptions lines;
+    lines.mode = CALIPER_NET_LINES_EDGES;
+    lines.indices = caliper::TensorView::from_vector(edges, {1, 2});
+    REQUIRE(to.scene.lines("edges", caliper::TensorView::from_vector(positions, {0, 3}), lines));
+    const auto batch = to.next();
+    CHECK(batch.words("segments").empty());
+    CHECK(batch.words("picks").empty());
+    CHECK(batch.words("source_indices") == std::vector<uint32_t>{0, 1});
+}
