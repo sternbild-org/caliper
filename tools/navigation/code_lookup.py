@@ -190,7 +190,7 @@ class Server:
             # registrations here because TypeScript 7 can close its own watcher
             # while it still registers files after the reply.
             workspace_caps["didChangeWatchedFiles"] = {"dynamicRegistration": True}
-        # Request full diagnostics and the exact name range before a rename.
+        # State that this client can request diagnostics and the name range of a rename.
         text_caps = {"diagnostic": {}, "rename": {"prepareSupport": True}}
         if language == "cpp":
             # Request literal quick fixes to inspect the proposed edit without executing a command.

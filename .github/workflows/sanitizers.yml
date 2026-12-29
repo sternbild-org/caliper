@@ -246,7 +246,7 @@ jobs:
       # The sanitizer runtime must observe allocations and frees. DuckDB's
       # bundled jemalloc reuses blocks internally (run 50931961275). The
       # separate linux job tests its release build and GNOME keyring service.
-      # Cache the third-party C and C++ objects across runs. The headless loader and session tests
+      # Cache the C and C++ objects across runs. The headless loader and session tests
       # use the interpreter that passed the import check above.
       - id: build
         name: Headless Build

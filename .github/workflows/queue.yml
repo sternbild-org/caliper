@@ -36,7 +36,7 @@ jobs:
     runs-on: ubuntu-latest  # As in Build, the hosted image supplies Git, Python and the GitHub CLI.
     outputs:
       passed: ${{ steps.group.outputs.passed }}
-      # A verified push needs no repeat. Review events use the path match when the caller supplies a filter.
+      # A verified push needs no repeat. Review events use the path match when the caller supplies a filter or a workflow.
       selected: ${{ steps.group.outputs.passed != 'true' && steps.paths.outputs.match != 'false' }}
       # Build and Sanitizers exempt jobs only on an explicit negative result from native-scope or a verified push.
       native: ${{ steps.group.outputs.passed == 'true' && 'false' || steps.decide.outputs.native }}
@@ -72,7 +72,7 @@ jobs:
         run: |
           # Ruby on the GitHub Ubuntu image reads YAML anchors. Git checks both sides of renames.
           ruby -ryaml -e '
-            # Use the direct filter for required checks. Other callers supply a workflow with push paths.
+            # A caller gives its paths directly, or it names a workflow with push paths.
             paths = ENV.fetch("FILTER").split
             if paths.empty?
               # YAML 1.1 reads the trigger key on as true, as in test_wasm_scripts.py.

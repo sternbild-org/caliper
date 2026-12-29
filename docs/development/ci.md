@@ -145,7 +145,7 @@ The `macos-release` and `windows` jobs in `.github/workflows/build.yml` use thes
 1. Check out the repository and run `./init-submodules.sh`, which clears `third_party/` and build directories before submodule setup.
 2. Restore the shared LibTorch cache at `~/.cache/caliper/libtorch` and initialize `sccache`.
 3. Configure with `cmake --preset release`, `sccache` launchers, and external probe directories (`CALIPER_SDK_PROBE_DIR`, `CALIPER_EMBED_PROBE_DIR`, `CALIPER_CPP_PROBE_DIR`).
-4. Build with `cmake --build --preset release --parallel`. The core build compiles no instruments.
+4. Build with `cmake --build --preset release`. The core build compiles no instruments.
 5. Run CTest with `-LE '^(long|manual)$'`.
 6. Upload `Testing/Temporary/LastTest.log` on failure.
 7. Run the `sdk-instruments` action. It installs Caliper SDK and builds `examples/hello_world`. If the SDK includes LibTorch and the MNIST project exists, it also builds `examples/mnist`. The same script uses `caliper new demo-starter` and checks the new instrument against the installed SDK. The job requires its fixture test.
@@ -265,7 +265,7 @@ On a manual `workflow_dispatch` from `main` with `publish` enabled, an Ubuntu jo
 `.github/workflows/interp.yml` runs offline CPU interpretability fixtures on `macos-15` and `windows-latest`. Each job allocates isolated directories (`CALIPER_DATA_DIR`, `TMPDIR`) and sets offline flags (`CALIPER_AGENT_OFFLINE=1`, `CALIPER_TEST_RUN=1`, `HF_HUB_OFFLINE=1`, `HF_DATASETS_OFFLINE=1`, `HF_HUB_DISABLE_TELEMETRY=1`, `TOKENIZERS_PARALLELISM=false`). Both platforms run on each pull request that is ready for review. The job installs the dependencies and test extra from `pyproject.toml`. It runs the following command.
 
 ```sh
-python -m pytest -q -n auto --dist worksteal tests/commands/interp -m "not local_model and not gpu" --strict-markers
+python -m pytest -n auto --dist worksteal tests/commands/interp -m "not local_model and not gpu" --strict-markers
 ```
 
 ## Unused Code

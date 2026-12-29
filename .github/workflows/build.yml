@@ -164,6 +164,11 @@ jobs:
           "$RUNNER_TEMP/cpp-probe/sending_only-build/sending_only"
           "$RUNNER_TEMP/cpp-probe/with_embed-build/with_embed"
       # The agent group. Its ctest run comes before the Python modules go into sdk/python/caliper.
+      # CMake makes this target only with the session host and DuckDB, and its tests skip without it. A missing
+      # target fails here.
+      - if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        name: Check the Agent Conformance Program
+        run: cmake --build --preset release --target caliper-agent-conformance
       # Check the agent interpreter in isolation. A package from the user site or checkout could hide a missing dependency.
       - name: Check the agent Python for builder_agent_py
         id: agent_python_check
@@ -196,7 +201,7 @@ jobs:
         name: Build the native sender
         id: netio
         env:
-          # build_netio.py uses CMake defaults. The sender builds C++ and its Metal adapter builds Objective-C++.
+          # build_netio.py passes no compiler launcher, thus CMake reads it from the environment.
           CMAKE_CXX_COMPILER_LAUNCHER: sccache
         run: |
           "$RUNNER_TEMP/acceptance-py/bin/python" tools/package/build_netio.py
@@ -250,9 +255,6 @@ jobs:
         uses: actions/setup-node@v7
         with:
           node-version: '26'
-      # Worker contention affected the step benchmark in 9a333f4041. Run serial cases outside xdist.
-      # Distribute the other cases over the host CPUs. Idle workers can take queued cases from busy workers.
-      # Print each skip reason with -rs for the test report.
       - if: *python-ready
         name: Python tests of Caliper Py
         env:
@@ -314,7 +316,7 @@ jobs:
           PYTHONPATH: sdk/python
         run: |
           "$RUNNER_TEMP/acceptance-py/bin/python" -c "import caliper._netio"
-          "$RUNNER_TEMP/acceptance-py/bin/python" -m pytest -q -p no:cacheprovider tests/commands/interp/test_native_capability.py
+          "$RUNNER_TEMP/acceptance-py/bin/python" -m pytest -p no:cacheprovider tests/commands/interp/test_native_capability.py
       - if: *python-ready
         name: Interpretation Command Sidecar
         env:
@@ -333,7 +335,7 @@ jobs:
           mkdir -p "$TMPDIR" "$CALIPER_DATA_DIR"
           test -x "$CALIPER_INTERPRET_HOST"
           test -x "$CALIPER_MCP_EXE"
-          "$RUNNER_TEMP/acceptance-py/bin/python" -m pytest -q -p no:cacheprovider tests/commands/interp/test_command_sidecar.py
+          "$RUNNER_TEMP/acceptance-py/bin/python" -m pytest -p no:cacheprovider tests/commands/interp/test_command_sidecar.py
       # Separate named results for the cases that need only the native extensions.
       - name: Native acceptance
         if: *python-ready
@@ -487,7 +489,7 @@ jobs:
           PLAYWRIGHT_HTML_OPEN: never
         run: npx playwright test --project=swiftshader --grep-invert @long --reporter=list,./check-results.mjs test/interp_pieces.spec.ts
       # Every ctest step above wrote a JUnit file. A test that skipped did not run, and it is listed here as not run,
-      # never as passed. The summary rejects missing results.
+      # never as passed. The summary fails when no test ran.
       - &mac-ctest-summary
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         name: CTest summary
@@ -885,8 +887,9 @@ jobs:
         run: exit 1
       # Test the merge commit on both platforms.
       - uses: actions/checkout@v7
-      # Ninja needs the MSVC developer environment. Accept the install prompt and omit progress from the CI log.
+      # Ninja needs the MSVC developer environment.
       - uses: ilammy/msvc-dev-cmd@v1
+      # Accept the unattended install and omit progress updates from the job log.
       - run: choco install ninja -y --no-progress
       - uses: ./.github/actions/native-sources
         with:
@@ -1059,7 +1062,8 @@ jobs:
           # Catch new registrations before the job selects its CPU subset.
           python3 tools/ci/check_reach.py inventory "$BUILD_DIR" --profile linux
           grep -E '^(CALIPER_WITH_TORCH|CALIPER_WITH_BUILDER|USE_CUDA):' "$BUILD_DIR/CMakeCache.txt"
-      # Compile the no-image renderer test here. Its device suite needs Vulkan and CUDA to run it.
+      # The app link, the module suites, and the builder and Caliper C++ test binaries of the selections below.
+      # The renderer test without images only compiles here, because its suite needs Vulkan and CUDA.
       - name: Build
         id: build
         env: *offline
@@ -1088,8 +1092,7 @@ jobs:
             "$@" | tee "$job/doctest.log"
             grep -E '^\[doctest\] test cases: +[1-9][0-9]* *\|' "$job/doctest.log"
           }
-          # The summary reads the last lines of each test for case counts and skip reasons.
-          # Zero disables truncation for both outcomes. Each named selection must register tests.
+          # Each named selection must register tests.
           # Only Linux builds the setup, sensor, pressure and pipe cases in these suites, and the
           # CUDA backend cases, which use a recording adapter and need no device.
           ctest --test-dir "$BUILD_DIR" --no-tests=error --output-on-failure --output-junit "$RUNNER_TEMP/ctest-junit/modules.xml" -R '^(caliper_(cli|platform|machine_budget|system|gfx_cuda)_tests|builder_subprocess)$'

@@ -112,7 +112,7 @@ jobs:
           path: |
             wgsl-out/*.tar.gz
             wgsl-out/*.sha256
-          # The default warn accepts absent archive files, but publish requires the archive and its checksum.
+          # The default only warns when no file exists. The publish job reads this artifact.
           if-no-files-found: error
       # main-cache requests a handoff only on a queue miss. Cargo finishes the target before this step.
       - if: steps.cargo.outputs.handoff-key != ''

@@ -74,4 +74,4 @@ jobs:
       # Offline CPU fixtures exclude tests that require a model or GPU. Fail on an unknown marker.
       - name: CPU Fixture Checks
         # Distribute CPU fixtures across the host cores. Idle workers can take cases from longer queues.
-        run: python -m pytest -q -n auto --dist worksteal tests/commands/interp -m "not local_model and not gpu" --strict-markers
+        run: python -m pytest -n auto --dist worksteal tests/commands/interp -m "not local_model and not gpu" --strict-markers

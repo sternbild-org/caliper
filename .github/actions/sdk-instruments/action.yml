@@ -5,7 +5,7 @@ runs:
   steps:
     - shell: bash
       env:
-        # Ninja honors LINK_DEPENDS when the instrument manifest changes.
+        # The default generator on Windows ignores the compiler launchers below.
         CMAKE_GENERATOR: Ninja
         # The SDK script passes no launcher options. CMake reads the launchers from the environment.
         CMAKE_C_COMPILER_LAUNCHER: sccache
