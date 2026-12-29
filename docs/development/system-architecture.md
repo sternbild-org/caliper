@@ -70,7 +70,9 @@ The public C and C++ headers of Caliper SDK and Caliper C++ stand below every la
 
 [Test Structure](testing.md#test-structure) gives the folders of module tests, of tests that span modules and of shared fixtures. [Test Suite Design](testing.md#test-suite-design) gives the kinds of tests and their rules.
 
-Standard tools check the boundaries. Chromium `checkdeps` reads the `DEPS` files of each layer and its modules and checks each C and C++ include. The `PUBLIC_HEADER` property of each CMake target defines the public interface of its module. The include check reads this property. CMake target scope checks the links, because a layer target links only the targets that the table allows. Import Linter checks the layers of Caliper Py. The ESLint rule `import/no-restricted-paths` checks the boundary between `sdk/js/` and `web/`.
+Standard tools check the boundaries. Chromium `checkdeps` reads the `DEPS` files of each layer and its modules and checks each C and C++ include. The `PUBLIC_HEADER` property of each CMake target defines the public interface of its module. The include check reads this property. CMake target scope checks the links, because a layer target links only the targets that the table allows.
+
+Import Linter checks the layers of Caliper Py. The ESLint rule `import/no-restricted-paths` checks the boundary between `sdk/js/` and `web/`.
 
 The standard tools do not check platform conditions. The platform check in `tools/boundaries/platform/check.py` reads the preprocessor conditions of the native sources and rejects each condition on an OS or a GPU in shared code. It also rejects each read of the OS name in Python outside a platform package. [Code Conventions](code-conventions.md#file-placement-and-includes) gives the placement, include and import rules that follow from the layers.
 
@@ -127,7 +129,7 @@ The `host` adapter wraps CPU tensors in place. A view copies the data at upload.
 
 The public seam of the instrument side stays as it is. An instrument fills a `CaliperTensor`, whose `device` field is a `CaliperDeviceKind`, and passes it to the tensor bridge service ([Zero-Copy Tensors](../python/zero-copy-tensors.md)). The tensor bridge in `runtime` selects the adapter by that kind, and the live client and the producer select it in the same way. Thus each path of that page is one adapter with one graphics backend, and no condition in shared code selects a path.
 
-Shared code reaches an adapter only through the interface and the registry. A registry file, `registry/devices.toml`, lists the device kinds with the values of `CaliperDeviceKind`, which do not change, and it generates the kind tables of C++, Caliper Py and Caliper JS. CMake compiles an adapter folder only on a platform that has its device. Caliper Py finds the device of a tensor through the DLPack protocol in one module, and no other Python module names a device kind. One conformance suite runs against every registered adapter, and an adapter is complete when it passes that suite.
+Shared code reaches an adapter only through the interface and the registry. The registry file `registry/devices.toml` lists the device kinds with the fixed values of `CaliperDeviceKind`. It generates the kind tables of C++, Caliper Py and Caliper JS. CMake compiles an adapter folder only on a platform that has its device. Caliper Py finds the device of a tensor through the DLPack protocol in one module, and no other Python module names a device kind. One conformance suite runs against every registered adapter, and an adapter is complete when it passes that suite.
 
 ## Command Path
 
@@ -157,7 +159,15 @@ Data flows one way, from tensors to pixels. A Python run computes on its run thr
 
 The layers tell a contributor where new work goes. A new module or file goes into the lowest layer whose allowed dependencies cover all of its includes. A new generated table goes to the root of the lowest layer that uses it, and `registry/` is its only source.
 
-A file for one OS carries the OS in its name, such as `_mac`, `_win`, `_linux` or `_posix`. A new platform adds such files to the platform folder of `core` or `app`. A new graphics backend adds one file to the graphics layer in `compute`, named after its graphics interface, such as `metal_backend.mm`. A new GPU adds one device adapter folder, `src/compute/device/<name>/`, one row in the registry file, and a runner or a machine with that GPU for the conformance suite. It edits no shared file. The adapter declares its exports in the registry. A backend declares which mechanisms it accepts. A match permits direct import on the same device. Otherwise the adapter supplies host bytes for upload. An event orders a queue read after a producer write. A synchronous publisher needs no event. No folder on the include path takes the name of a graphics interface, because a folder named `vulkan` hides the system header `<vulkan/vulkan.h>`.
+A file for one OS carries the OS in its name, such as `_mac`, `_win`, `_linux` or `_posix`. A new platform adds such files to the platform folder of `core` or `app`.
+
+A new graphics backend adds one file to the graphics layer in `compute`, named after its graphics interface, such as `metal_backend.mm`. A new GPU adds one device adapter folder, `src/compute/device/<name>/`, and one row in the registry file. It also adds a runner or a machine with that GPU for the conformance suite. It edits no shared file.
+
+The adapter declares its exports in the registry. A backend declares which mechanisms it accepts. A match permits direct import on the same device. Otherwise the adapter supplies host bytes for upload.
+
+An event orders a queue read after a producer write. A synchronous publisher needs no event.
+
+No folder on the include path takes the name of a graphics interface, because a folder named `vulkan` hides the system header `<vulkan/vulkan.h>`.
 
 A new interface for other code, such as a language binding, goes to `sdk/<language>/`. It uses only `protocol`, `compute` and the public headers. It reaches a running app through Caliper API and Caliper Net, never through app internals.
 
