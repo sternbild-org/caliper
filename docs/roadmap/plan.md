@@ -856,6 +856,20 @@ Source Fault Text stays in `test_blueprint_page_layout.cpp` because the two file
 | Runtime Selection Passes | Draw Runtime | `test_draw_selection.cpp` | Center |
 | Retained Draw Resources | Draw Runtime | `test_draw_runtime.cpp` | Center |
 
+**`src/runtime/blueprint_runtime/tests/test_blueprint_draw.cpp`**
+
+<!-- by hand: Each group follows the subject that its cases prove. -->
+| Case Group | Component | Test File | Step |
+|---|---|---|---|
+| Panel Header Draw | Blueprint Runtime | `test_panel_titles.cpp` | Center |
+| UI Frame Titles | Blueprint Runtime | `test_panel_titles.cpp` | Center |
+| Page Cover | `instrument_draw` | `test_instrument_draw.cpp` | Follow |
+| Panel Loading Arbitration | Blueprint Runtime | `test_panel_loading.cpp` | Center |
+| Stock Panel Draw | Blueprint Runtime | `test_blueprint_draw.cpp` | Center |
+| Runtime Layout and Resolution | Blueprint Runtime | `test_blueprint_draw.cpp` | Center |
+| Texture Retirement | Blueprint Runtime | `test_blueprint_draw.cpp` | Center |
+| Slow Badge Mapping | Blueprint Runtime | `test_blueprint_draw.cpp` | Center |
+
 **`src/app/builder/tests/test_node_editor.cpp`**
 
 <!-- by hand: Each group follows the subject that its cases prove. -->
