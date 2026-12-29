@@ -138,6 +138,9 @@ public:
     }
     bool producer_alive() override {
         std::lock_guard<std::mutex> g(mu_);
+        return alive_locked();
+    }
+    bool alive_locked() const CALIPER_REQUIRES(mu_) {
         return !failed_ && !ended_ && (attached_ || !ever_attached_);
     }
     std::optional<double> rtt_ms() const override {
@@ -535,19 +538,6 @@ public:
     }
 
     // ---- NetSource ------------------------------------------------------------------------
-    // The body holds mu_ through std::unique_lock for the wait, which the analysis does not follow.
-    Ready wait_ready(int timeout_ms, std::string* err) override CALIPER_NO_THREAD_SAFETY_ANALYSIS {
-        std::unique_lock<std::mutex> g(mu_);
-        cv_.wait_for(g, std::chrono::milliseconds(std::max(0, timeout_ms)),
-                     [&]() CALIPER_REQUIRES(mu_) { return ever_attached_ || failed_; });
-        if (ever_attached_) return Ready::Attached;
-        if (failed_) {
-            if (err) *err = problem_;
-            return Ready::Failed;
-        }
-        return Ready::Pending;
-    }
-
     void accept_stream(std::shared_ptr<Retention> retention) override {
         std::lock_guard<std::mutex> g(mu_);
         retention_ = std::move(retention);
@@ -560,13 +550,27 @@ public:
         return !ever_attached_ && !failed_;
     }
 
-    bool answered() const override {
-        std::lock_guard<std::mutex> g(mu_);
-        return ever_attached_ || failed_ || no_session_;
+    // The analysis does not follow the lock across the condition wait.
+    FrameStatus receiver_status(int wait_ms) override CALIPER_NO_THREAD_SAFETY_ANALYSIS {
+        std::unique_lock<std::mutex> g(mu_);
+        if (wait_ms > 0)
+            cv_.wait_for(g, std::chrono::milliseconds(wait_ms),
+                         [&]() CALIPER_REQUIRES(mu_) { return ever_attached_ || failed_; });
+        return status_locked();
+    }
+
+    FrameStatus status_locked() const CALIPER_REQUIRES(mu_) {
+        const auto ready = ever_attached_ ? Ready::Attached : failed_ ? Ready::Failed : Ready::Pending;
+        return {ready, state_locked(), ready != Ready::Pending || no_session_, alive_locked(),
+                label_, script_, problem_, pid_, start_ms_, connected_ && !ended_ ? rtt_ms_ : std::nullopt};
     }
 
     AttachmentState attachment_state() const override {
         std::lock_guard<std::mutex> g(mu_);
+        return state_locked();
+    }
+
+    AttachmentState state_locked() const CALIPER_REQUIRES(mu_) {
         if (lost_) return AttachmentState::reconnecting;
         if (failed_ || ended_) return AttachmentState::ended;
         if (attached_) return AttachmentState::attached;

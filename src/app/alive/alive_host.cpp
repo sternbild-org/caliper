@@ -303,8 +303,9 @@ std::vector<std::string> AliveHost::cached_live_sources_for_blueprint(const Aliv
 void AliveHostFrameInput::read_network_attachment(CaliperCore* core) {
     const auto* net = dynamic_cast<const caliper_live::NetSource*>(caliper_live_stream(core));
     if (net) {
-        net_attachment = net->attachment_state();
-        net_problem = net->problem();
+        const auto& status = net->frame_status();
+        net_attachment = status.state;
+        net_problem = status.problem;
     } else {
         net_attachment.reset();
         net_problem.clear();

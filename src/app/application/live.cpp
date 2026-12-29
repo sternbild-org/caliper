@@ -137,6 +137,8 @@ bool CaliperApp::make_room_for(const std::string& session, Previous* previous, b
     if (session_->session()) previous->run = session_->session()->history().run();
     previous->managed_run.swap(live_managed_run_);
 #endif
+    // A second replacement must retain the last accepted session.
+    if (live_previous_) *previous = *live_previous_;
     live_.detach();
     note_live_events();   // "detached"
     return true;
@@ -239,8 +241,8 @@ void CaliperApp::attach_session_now(const std::string& token) {
     frame_tick_t_ = 0.0;
     page_ = AppPage::Live;
     set_live_title();
-    note_live_events();   // "attached"
     if (previous.attached) live_previous_ = std::make_shared<const Previous>(std::move(previous));
+    note_live_events();
 }
 
 // The script refused the attach, for example because another viewer has the
@@ -251,6 +253,7 @@ void CaliperApp::attach_refused() {
     providers_.detach(live_);
 #endif
     landing_.log("attach failed", live_script_, live_.refusal());
+    live_url_.clear();
     if (page_ == AppPage::Live) {
         page_ = AppPage::Landing;
         glfwSetWindowTitle(window_, app_window_title().c_str());
@@ -375,6 +378,7 @@ void CaliperApp::attach_stream_now(caliper_host::StreamAttachRequest request) {
         frame_tick_t_ = 0.0;
         if (!keep_page) page_ = AppPage::Live;
         if (page_ == AppPage::Live) set_live_title();
+        if (previous.attached) live_previous_ = std::make_shared<const Previous>(std::move(previous));
         note_live_events();
     };
     begin_stream(link, managed, request.intent == caliper_host::StreamAttachIntent::Explicit, std::move(finish));

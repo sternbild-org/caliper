@@ -92,18 +92,27 @@ public:
     static constexpr uint32_t kSeriesRing = 65536;   // series values a view holds
 
     enum class Ready { Attached, Pending, Failed };
-    // Waits up to timeout_ms for the first attachment (VIEWS of a session) or a
-    // final failure. Pending: connected, but no session yet, or still
-    // connecting. Failed: *err says why (unreachable, refused with an HTTP
-    // status, a protocol error).
-    virtual Ready wait_ready(int timeout_ms, std::string* err) = 0;
     // The window supplies the selected run's history when it accepts the stream.
     virtual void accept_stream(std::shared_ptr<Retention>) {}
     // True until the first attachment or a final failure.
     virtual bool pending() const = 0;
-    // The server gave its first answer: a session, a failure, or no session yet, which problem() explains.
-    virtual bool answered() const { return !pending(); }
     enum class AttachmentState { pending, attached, reconnecting, ended };
+    struct FrameStatus {
+        Ready ready = Ready::Pending;   // The first session can succeed even if it has already ended.
+        AttachmentState state = AttachmentState::pending;
+        bool answered = false;   // An empty session list is also an answer.
+        bool alive = false;
+        std::string session, script, problem;
+        int32_t pid = 0;
+        uint64_t start_ms = 0;
+        std::optional<double> rtt_ms;
+    };
+    // Only the frame thread updates this copy. Events and the host use the
+    // status of the last poll even if the receiver has a new answer.
+    // Only the first read from the C attach call waits for a session.
+    const FrameStatus& read_frame_status(int wait_ms = 0) { return frame_status_ = receiver_status(wait_ms); }
+    const FrameStatus& frame_status() const { return frame_status_; }
+
     // A single snapshot of producer attachment, independent of diagnostic text.
     virtual AttachmentState attachment_state() const = 0;
     // What the connection is doing, for a status line ("" when all is well).
@@ -130,6 +139,10 @@ public:
     }
     // The answers since the last call, oldest first. Frame thread.
     virtual std::vector<ProgramAnswer> take_program_answers() { return {}; }
+
+private:
+    virtual FrameStatus receiver_status(int wait_ms) = 0;
+    FrameStatus frame_status_;
 };
 
 // A window can cancel the initial connection. It selects the run only after the server answers.

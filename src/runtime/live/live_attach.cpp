@@ -133,14 +133,14 @@ void Attachment::begin_stream(caliper_host::HostRenderer* renderer, const std::s
 void Attachment::poll_stream() {
     if (!opening_) return;
     const bool stopped = producer_runs_ && !producer_runs_();
-    if (!stopped && !opening_->answered()) return;
+    const auto& status = opening_->read_frame_status();
+    if (!stopped && !status.answered) return;
     // The callback may detach the old core and collect its events here.
     auto ready = std::move(stream_ready_);
     auto source = std::move(opening_);
     producer_runs_ = {};
     if (stopped) return ready({}, "the process of the script has ended");
-    std::string err;
-    if (source->wait_ready(0, &err) == NetSource::Ready::Failed) return ready({}, std::move(err));
+    if (status.ready == NetSource::Ready::Failed) return ready({}, status.problem);
     ready(std::move(source), {});
 }
 
@@ -208,11 +208,12 @@ int Attachment::poll() {
     const auto* net = dynamic_cast<const NetSource*>(caliper_live_stream(core_));
     if (unanswered_ && !status_.pending) {
         unanswered_ = false;
-        if (!net || status_.alive) events_.push_back(Event::Attached);
+        // A refusal already returned above. A first session can end between polls.
+        events_.push_back(Event::Attached);
     }
     // A lost connection can resume. Only the source can distinguish
     // reconnection from a producer end.
-    const bool ended = net ? net->attachment_state() == NetSource::AttachmentState::ended : !status_.alive;
+    const bool ended = net ? net->frame_status().state == NetSource::AttachmentState::ended : !status_.alive;
     if (ended && !ended_) {
         ended_ = true;
         events_.push_back(Event::Ended);

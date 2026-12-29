@@ -94,6 +94,8 @@ While Caliper App waits for the server, the current page stays open and accepts 
 
 A server can answer before it has a session for the link. Caliper App then opens the live page, which shows the reason, for example `the server holds no live session yet`. When the producer starts, the Event Log reports the attachment with the script name and process ID. If a C++ instrument is open when the server answers, the instrument stays on the screen. Click **Home** and then **Live Page** to see the session.
 
+If the server refuses a replacement before the first session, the Event Log reports the failure once. Caliper App then tries to attach to the previous session again. If the session ends after attachment, its last frames stay on the live page.
+
 The file of `CALIPER_RUN_LINK_FILE` is such a file. To type the link at a prompt instead, see [SSH Stream Attachment](../reference/cli.md#ssh-stream-attachment).
 
 Both programs also take the link as an argument, `--url <link>`. Each user of the computer can read the arguments of a process, thus use this form only on a computer that you do not share.

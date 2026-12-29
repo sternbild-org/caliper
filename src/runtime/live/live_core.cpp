@@ -501,6 +501,13 @@ int attach_impl(CaliperCore* core, const std::string& token, const std::string& 
     return 0;
 }
 
+void refuse_pending(CaliperCore* core, CaliperLiveState* L, std::string err) {
+    teardown_attached(core, L);
+    L->picker_error = err;
+    if (!L->picker_enabled) destroy_state(core);   // a picker stays up
+    core->fail(caliper_live::kAttachPrefix + err);
+}
+
 // Take the answer of the script to a pending attach. False when the attach ended with a
 // refusal, whose reason is the core's last error.
 bool complete_attach(CaliperCore* core, CaliperLiveState* L) {
@@ -523,10 +530,7 @@ bool complete_attach(CaliperCore* core, CaliperLiveState* L) {
                          std::to_string(L->pid) + ")");
         return true;
     }
-    teardown_attached(core, L);
-    L->picker_error = err;
-    if (!L->picker_enabled) destroy_state(core);   // a picker stays up
-    core->fail(caliper_live::kAttachPrefix + err);
+    refuse_pending(core, L, err);
     return false;
 }
 
@@ -550,6 +554,15 @@ void tap_scene_event(CaliperCore* core, uint32_t kind, const caliper_live_views:
     if (it != event_taps().end() && it->second) it->second(e);
 }
 
+void apply_stream_status(CaliperLiveState* L, const caliper_live::NetSource::FrameStatus& status) {
+    L->pending = status.ready == caliper_live::NetSource::Ready::Pending;
+    L->session = status.session;
+    L->script = status.script;
+    L->pid = status.pid;
+    L->start_ms = status.start_ms;
+    L->client_alive = status.alive;
+}
+
 int attach_url_impl(CaliperCore* core, const std::string& url, std::unique_ptr<caliper_live::NetSource> net = {}) {
     if (!core->canvas_ready || !core->renderer) {
         core->fail(std::string(caliper_live::kAttachUrlPrefix) +
@@ -569,12 +582,18 @@ int attach_url_impl(CaliperCore* core, const std::string& url, std::unique_ptr<c
     caliper_live::StreamUrl link;
     if (caliper_live::parse_stream_url(url, &link, &err)) core->stream_token = link.token;
     if (net) {
+        // poll_stream captured the answer before the receiver could continue.
         net->accept_stream(core->live_retention);
     } else {
         net = caliper_live::open_net_source(url, core->renderer->native_device(), &err, core->live_retention,
                                             core->live_producer_runs);
-        if (!net || net->wait_ready(kNetAttachWaitMs, &err) == caliper_live::NetSource::Ready::Failed) {
+        if (!net) {
             core->fail(caliper_live::kAttachUrlPrefix + err);
+            return 0;
+        }
+        const auto& status = net->read_frame_status(kNetAttachWaitMs);
+        if (status.ready == caliper_live::NetSource::Ready::Failed) {
+            core->fail(caliper_live::kAttachUrlPrefix + status.problem);
             return 0;
         }
     }
@@ -583,12 +602,7 @@ int attach_url_impl(CaliperCore* core, const std::string& url, std::unique_ptr<c
     L->attached = true;
     L->net = net.get();
     L->source = std::move(net);
-    L->pending = L->net->pending();
-    L->session = L->source->label();
-    L->script = L->source->script();
-    L->pid = L->source->producer_pid();
-    L->start_ms = L->source->start_unix_ms();
-    L->client_alive = L->source->producer_alive();
+    apply_stream_status(L, L->net->frame_status());
     L->window_t0 = L->fps_t0 = caliper_live::now_ns();
     // What people do in the views (select, pick, hover) goes to the producer,
     // which shares a selection with every viewer (wire protocol 3.1). A
@@ -637,20 +651,19 @@ int poll_attached(CaliperCore* core, CaliperLiveState* L) {
         if (!L->source) return 0;
     }
     L->source->heartbeat();
-    L->client_alive = L->source->producer_alive();
-    L->client_lost = L->source->producer_lost();
-    if (L->net) {
-        // A stream learns its session (id, script, pid) after the attach, and
-        // may lose and regain it: refresh what the status shows.
-        L->pending = L->net->pending();
-        L->session = L->source->label();
-        L->script = L->source->script();
-        L->pid = L->source->producer_pid();
-        L->start_ms = L->source->start_unix_ms();
-        std::string problem = L->net->problem();
-        if (problem != L->net_problem) {
-            if (!problem.empty()) core->log(1, "live: " + problem);
-            L->net_problem = std::move(problem);
+    if (!L->net) {
+        L->client_alive = L->source->producer_alive();
+        L->client_lost = L->source->producer_lost();
+    } else {
+        const auto& status = L->net->read_frame_status();
+        if (status.ready == caliper_live::NetSource::Ready::Failed) {
+            refuse_pending(core, L, status.problem);
+            return -1;
+        }
+        apply_stream_status(L, status);
+        if (status.problem != L->net_problem) {
+            if (!status.problem.empty()) core->log(1, "live: " + status.problem);
+            L->net_problem = status.problem;
         }
         L->controls.update(L->source.get(), caliper_live::now_ns());
         L->controls.link_views(core, [L](const std::string& name) {
@@ -861,7 +874,7 @@ void draw_status(CaliperCore* core, CaliperLiveState* L, float lw, float lh) {
         ImGui::Text("updates %llu  skipped %llu  errors %llu", (unsigned long long)L->updates,
                     (unsigned long long)L->skipped, (unsigned long long)L->errors);
         if (L->net) {
-            if (const auto rtt = L->net->rtt_ms()) ImGui::Text("%.2f ms RTT", *rtt);
+            if (const auto rtt = L->net->frame_status().rtt_ms) ImGui::Text("%.2f ms RTT", *rtt);
         } else {
             ImGui::Text("step-to-screen ms  median %.2f  p95 %.2f  (last %zu)",
                         percentile(L->recent_lat, 0.5), percentile(L->recent_lat, 0.95), L->recent_lat.size());
@@ -1146,7 +1159,7 @@ caliper_live::Source* caliper_live_stream(CaliperCore* core) {
 
 std::optional<double> caliper_live_rtt_ms(CaliperCore* core) {
     if (!core || !core->live || !core->live->attached || !core->live->net) return std::nullopt;
-    return core->live->net->rtt_ms();
+    return core->live->net->frame_status().rtt_ms;
 }
 
 uint64_t caliper_live_view_key(CaliperCore* core, const char* name) {

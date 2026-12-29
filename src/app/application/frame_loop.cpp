@@ -158,7 +158,7 @@ void CaliperApp::run(const caliper_host::StopRequest& stop) {
             live_.poll();
             // The first answer from the producer supplies the name for the attachment event.
             const auto& status = live_.status();
-            if (awaiting_producer && !status.pending && status.alive) {
+            if (awaiting_producer && status.attached && !status.pending) {
                 live_script_ = live_display_text(status.script, live_display_text(status.session, live_script_));
                 live_pid_ = status.pid;
                 if (live) set_live_title();
