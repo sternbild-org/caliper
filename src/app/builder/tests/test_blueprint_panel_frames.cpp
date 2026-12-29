@@ -15,6 +15,9 @@
 #include "runtime/interface_engine/ui_clock.h"
 #include "support/builder/page_session.h"
 
+#include "core/commands/queue.h"
+#include "runtime/interface_engine/ui_live.h"
+#include <imgui.h>
 #include <doctest/doctest.h>
 #include <nlohmann/json.hpp>
 
@@ -134,4 +137,154 @@ history = 8)", R"({ value = "value" })");
     while (shown.at("shown_step") != step);
     CHECK(shown.at("marked_other_step") == false);
     caliper_ui::UiLiveWaitClock::current() = nullptr;
+}
+
+TEST_CASE("blueprint page: capture.frame names a UI panel held on an earlier state") {
+    namespace cb = caliper_builder;
+    constexpr ImU32 kOldColor = 0xFF228844u;
+    constexpr ImU32 kNewColor = 0xFF4455AAu;
+    const auto ws = script_panel_workspace("capture-held-ui-state", R"luau(
+--!strict
+return {
+    draw = function(_ctx: UiContext): ()
+        local phase = state.get("phase")
+        local drawn = state.get("drawn")
+        if phase == 1 and scene.begin("hold", 80, 40) then
+            scene.points("pts", { xs = { 0 }, ys = { 0 } })
+            local _ = scene.finish()
+        end
+        local _ = canvas.begin("swatch", 80, 40)
+        canvas.rect_filled(0, 0, 60, 30, if phase == 1 then 0xFF4455AA else 0xFF228844)
+        canvas.finish()
+        if drawn ~= phase then
+            state.set("drawn", phase)
+        end
+    end,
+}
+)luau", R"([[state]]
+id = "phase"
+type = "integer"
+default = 0
+[[state]]
+id = "drawn"
+type = "integer"
+default = -1)");
+
+    HeadlessPageUi ui;
+    std::optional<caliper_api::CaptureContent> requested;
+    AppSession::Hooks hooks;
+    hooks.request_capture = [&](auto content) { requested = content; };
+    hooks.encode_png = [](const std::uint8_t*, std::uint32_t w, std::uint32_t h, std::string* png) {
+        *png = "PNG:" + std::to_string(w) + "x" + std::to_string(h);
+        return true;
+    };
+    PageSession fixture(ws, {}, std::move(hooks));
+    fixture.open("board");
+    auto& session = *fixture.app.session();
+
+    const auto has_color = [](ImU32 color) {
+        const ImDrawData* data = ImGui::GetDrawData();
+        if (!data) return false;
+        for (const ImDrawList* list : data->CmdLists)
+            for (const ImDrawVert& v : list->VtxBuffer)
+                if (v.col == color) return true;
+        return false;
+    };
+    const auto draw_frame = [&] {
+        fixture.app.frame();
+        ui.frame(fixture.app, [&] { fixture.page.draw(fixture.app, "headless", nullptr); });
+        if (const auto out = fixture.page.stroke_runtime()->ui_panel_output("main"))
+            REQUIRE_MESSAGE(out->error.ok(), out->error.code << ": " << out->error.message);
+    };
+    const auto settled_on = [&](int expected) {
+        const auto out = fixture.page.stroke_runtime()->ui_panel_output("main");
+        const auto* host = fixture.page.stroke_runtime()->ui_panel_host("main");
+        const auto snap = session.frame_snapshot();
+        return out && out->published && host && !host->busy() && !host->has_ready_live_frame() &&
+               snap && snap->page && snap->page->states.at("drawn") == expected;
+    };
+
+    // Wait for the initial draw at phase = 0 to settle.
+    while (!settled_on(0)) draw_frame();
+    REQUIRE(has_color(kOldColor));
+    REQUIRE_FALSE(has_color(kNewColor));
+
+    // Change state to phase = 1 while the UI panel's ShownPanel data phase stays settled.
+    blueprint_test::ok(session, "state.set", {{"id", "phase"}, {"value", 1}});
+    const auto updated = session.publish_frame();
+    REQUIRE(updated);
+    REQUIRE(updated->page);
+    REQUIRE(updated->page->states.at("phase") == 1);
+    const cb::ShownPanel* shown = cb::shown_panel(*updated->page, "main");
+    REQUIRE(shown != nullptr);
+    REQUIRE(shown->phase() == cb::ShownPanel::Phase::settled);
+
+    // Arm capture.frame, then draw one frame without waiting on the worker.
+    // The worker blocks across the three scene service calls, so UiLivePanel replays phase = 0.
+    cb::CommandInvocation first_req;
+    first_req.origin = cb::CommandOrigin::mcp;
+    first_req.name = "capture.frame";
+    auto first_capture = session.queue().submit(std::move(first_req));
+    fixture.frames_until([&] { return requested.has_value(); });
+    requested.reset();
+
+    struct ScopedNoWait {
+        caliper_ui::UiLiveWaitClock clock;
+        caliper_ui::UiLiveWaitClock* prev = caliper_ui::UiLiveWaitClock::current();
+        ScopedNoWait() {
+            clock.on_await = [](auto) { return false; };
+            caliper_ui::UiLiveWaitClock::current() = &clock;
+        }
+        ~ScopedNoWait() { caliper_ui::UiLiveWaitClock::current() = prev; }
+    };
+    {
+        ScopedNoWait no_wait;
+
+        ui.frame(fixture.app, [&] { fixture.page.draw(fixture.app, "headless", nullptr); });
+        const auto held = fixture.page.stroke_runtime()->ui_panel_output("main");
+        const auto* host = fixture.page.stroke_runtime()->ui_panel_host("main");
+        REQUIRE(held.has_value());
+        REQUIRE_MESSAGE(held->error.ok(), held->error.code << ": " << held->error.message);
+        REQUIRE(host != nullptr);
+        REQUIRE_FALSE(held->published);
+        REQUIRE(held->kept_last_good_frame);
+        CHECK(held->input_changed);
+        REQUIRE(host->busy());
+        REQUIRE(has_color(kOldColor));
+        REQUIRE_FALSE(has_color(kNewColor));
+        fixture.app.capture_drawn(true, fixture.page.changed_ui_inputs());
+        fixture.app.capture_ready(1, 1, {0, 0, 0, 255});
+    }
+
+    const cb::CommandResult first_reply = fixture.answer(first_capture);
+    REQUIRE_MESSAGE(first_reply.ok, first_reply.error.message);
+    const nlohmann::json first_result = cb::command_result_value(first_reply);
+    CHECK(first_result.at("unsettled") == nlohmann::json::array({"main"}));
+
+    // Once the worker completes phase = 1, the drawn frame shows the new state and unsettled is empty.
+    while (!settled_on(1)) draw_frame();
+    REQUIRE(has_color(kNewColor));
+    REQUIRE_FALSE(has_color(kOldColor));
+
+    cb::CommandInvocation second_req;
+    second_req.origin = cb::CommandOrigin::mcp;
+    second_req.name = "capture.frame";
+    auto second_capture = session.queue().submit(std::move(second_req));
+    fixture.frames_until([&] { return requested.has_value(); });
+    requested.reset();
+    // With identical input a second busy draw replays the right picture.
+    {
+        ScopedNoWait no_wait;
+        ui.frame(fixture.app, [&] { fixture.page.draw(fixture.app, "headless", nullptr); });
+        const auto replay = fixture.page.stroke_runtime()->ui_panel_output("main");
+        REQUIRE(replay);
+        REQUIRE(replay->kept_last_good_frame);
+        CHECK_FALSE(replay->input_changed);
+    }
+    REQUIRE(has_color(kNewColor));
+    fixture.app.capture_drawn(true, fixture.page.changed_ui_inputs());
+    fixture.app.capture_ready(1, 1, {0, 0, 0, 255});
+    const cb::CommandResult second_reply = fixture.answer(second_capture);
+    REQUIRE_MESSAGE(second_reply.ok, second_reply.error.message);
+    CHECK(cb::command_result_value(second_reply).at("unsettled") == nlohmann::json::array());
 }
