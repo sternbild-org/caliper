@@ -482,7 +482,27 @@ class _StepHistory:
         self.total = self.stamp_ns = 0
         self.first_cut = None
 
-    def append(self, vals, stamp_ns, stamps):
+    def first(self):
+        return self.total - len(self.line)
+
+    def _slice(self, start, stop):
+        return itertools.islice(self.line, start - self.first(), stop - self.first())
+
+    def values(self, start, stop):
+        return self._np.fromiter((v for _, v in self._slice(start, stop)), self._np.float32, stop - start)
+
+    def _steps(self, start, stop):
+        return self._np.fromiter((s for s, _ in self._slice(start, stop)), self._np.int64, stop - start)
+
+    def stamps_slice(self, start, stop):
+        stamps = self._np.empty((stop - start, 2), dtype=self._np.int64)
+        stamps[:, 0] = self._steps(start, stop)
+        stamps[:, 1] = _wire.STAMP_ABSENT
+        return stamps
+
+    def append(self, vals, stamp_ns, stamps, *, by_step=True):
+        if not by_step or stamps is None:
+            raise ValueError("missing series steps")
         if not len(vals):
             return
         cut = None
@@ -513,27 +533,29 @@ class _StepHistory:
             cut = sub.cut if _wire.CAP_SERIES_STEPS in caps else None
             if cut is None:
                 count = min(self.total - sub.next, len(self.calls))
-                rows = list(itertools.islice(self.calls, len(self.calls) - count, None))
+                steps, values = zip(*itertools.islice(self.calls, len(self.calls) - count, None))
             else:
-                rows = list(itertools.takewhile(lambda row: row[0] >= cut, reversed(self.line)))
-                rows.reverse()
-            sub.update = (self.total, self.stamp_ns, cut, rows)
+                count = sum(1 for _ in itertools.takewhile(lambda row: row[0] >= cut, reversed(self.line)))
+                start = self.total - count
+                values = self.values(start, self.total)
+                steps = self._steps(start, self.total)
+            sub.update = (self.total, self.stamp_ns, cut, values, steps)
             sub.cut = None
-        total, stamp, cut, rows = sub.update
-        start = total - len(rows)
-        part = rows[:_wire.SERIES_MAX_VALUES]
-        del rows[:len(part)]
-        if not rows:
+        total, stamp, cut, values, steps = sub.update
+        start = total - len(values)
+        n = min(len(values), _wire.SERIES_MAX_VALUES)
+        if n == len(values):
             sub.next = total
             sub.update = None
-        steps, values = zip(*part)
-        msg = _wire.Series(sub.sub, sub.view, start, total, stamp, values)
+        else:
+            sub.update = (total, stamp, cut, values[n:], steps[n:])
+        msg = _wire.Series(sub.sub, sub.view, start, total, stamp, values[:n])
         if cut is not None:
-            msg.steps = np.asarray(steps, dtype=np.int64)
+            msg.steps = steps[:n]
             msg.replace_from = cut
         elif _wire.CAP_TIMELINES in caps:
-            msg.stamps = np.empty((len(part), 2), dtype=np.int64)
-            msg.stamps[:, 0] = steps
+            msg.stamps = np.empty((n, 2), dtype=np.int64)
+            msg.stamps[:, 0] = steps[:n]
             msg.stamps[:, 1] = _wire.STAMP_ABSENT
         return msg
 

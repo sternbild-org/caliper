@@ -65,7 +65,9 @@ def test_step_cut_survives_coalescence_and_eviction(monkeypatch):
     sub = _net.Sub(1, "loss", 1, w.Kind.SERIES, {}, 0, 0)
     caps = {"series_steps"}
     history.join(sub, SERIES_CAPACITY)
-    history.append([1, 2, 3, 4], 0, [(s, w.STAMP_ABSENT) for s in [2, 17, 9, 17]])
+    history.append([1, 2, 3, 4], 0, [(s, w.STAMP_ABSENT) for s in [2, 17, 9, 17]], by_step=True)
+    assert history.values(history.first(), history.total).tolist() == [1, 3, 4]
+    assert history.stamps_slice(history.first(), history.total)[:, 0].tolist() == [2, 9, 17]
     first = history.message(sub, caps)
     assert list(first.steps) == [2, 9, 17] and first.replace_from == 2
     history.append(range(SERIES_CAPACITY + 1), 0,
@@ -77,4 +79,4 @@ def test_step_cut_survives_coalescence_and_eviction(monkeypatch):
     assert a.replace_from == b.replace_from == 9 and a.steps[0] == 10
     assert a.start + len(a.values) == b.start and b.start + len(b.values) == a.total == b.total
     assert b.steps[-1] == 9 + SERIES_CAPACITY
-    assert history.message(sub, caps).values == (5,)
+    assert history.message(sub, caps).values.tolist() == [5]
