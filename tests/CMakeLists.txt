@@ -456,6 +456,15 @@ if(APPLE)
     endif()
 endif()
 
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    find_package(Python3 COMPONENTS Interpreter QUIET)
+    if(Python3_Interpreter_FOUND)
+        add_test(NAME caliper_uninstall_linux
+            COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/install/test_uninstall_linux.py")
+        set_tests_properties(caliper_uninstall_linux PROPERTIES LABELS "cli;packaging" TIMEOUT 0)
+    endif()
+endif()
+
 if(APPLE)
     # The native Python binding keeps its callbacks private. Exercise them
     # directly without a Python test hook or a window.

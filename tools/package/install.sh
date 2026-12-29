@@ -56,6 +56,7 @@ On Linux, --from selects an extracted release, a .tar.gz archive or a
 release directory. The desktop prefix defaults to $HOME/.local.
 Use --no-modify-path to leave the shell profile unchanged. Use --cli-only
 with the installed script to check the command without runtime setup.
+Use --uninstall to remove the recorded files and --purge to remove user data.
 With --linux-producer, add --demos mnist to start CUDA MNIST after installation.
 
 macOS Options:
@@ -406,7 +407,7 @@ update_profile_block() {
 }
 
 remove_profile_block() {
-  _zprofile="$HOME/.zprofile"
+  _zprofile="${1:-$HOME/.zprofile}"
   if [ ! -f "$_zprofile" ]; then
     return 0
   fi
@@ -636,7 +637,11 @@ is_identifiable_caliper_dir() {
       ;;
   esac
 
-  if [ "$_cand" = "$_home_norm" ] ||
+  # A Caliper marker in a shared home or XDG root cannot identify the whole folder.
+  if [ "$_cand" = "$(dirname "$_home_norm")" ] ||
+     [ "$_cand" = "$(normalize_path "${XDG_DATA_HOME:-$HOME/.local/share}")" ] ||
+     [ "$_cand" = "$(normalize_path "${XDG_CONFIG_HOME:-$HOME/.config}")" ] ||
+     [ "$_cand" = "$_home_norm" ] ||
      [ "$_cand" = "$_home_norm/Library" ] ||
      [ "$_cand" = "$_home_norm/Library/Application Support" ] ||
      [ "$_cand" = "$_home_norm/Library/Caches" ] ||
@@ -929,7 +934,8 @@ do_runtime_only() {
 
 linux_package_usage() {
   die 'usage: sh install.sh [--from <path>] [--prefix <dir>] [--features <list>] [--demos <list>] [--accept-license] [--no-models] [--no-modify-path]
-       sh <prefix>/share/caliper/install.sh --cli-only [--no-modify-path]'
+       sh <prefix>/share/caliper/install.sh --cli-only [--no-modify-path]
+       sh install.sh --uninstall [--prefix <dir>] [--purge]'
 }
 
 check_linux_commands() {
@@ -960,16 +966,15 @@ resolve_linux_source() {
     die "install source not found or unrecognized: $FROM_PATH"
   fi
 
-  TMP_DIR=$(mktemp -d "${TMPDIR:-/tmp}/caliper-install.XXXXXX")
-  /usr/bin/tar -xzf "$_archive" -C "$TMP_DIR"
-  set -- "$TMP_DIR"/Caliper-*-linux-aarch64
+  mkdir "$TMP_DIR/release"
+  /usr/bin/tar -xzf "$_archive" -C "$TMP_DIR/release"
+  set -- "$TMP_DIR/release"/Caliper-*-linux-aarch64
   [ "$#" -eq 1 ] && [ -d "$1" ] || die 'expected one Linux aarch64 release in the archive'
   SOURCE_DIR="$1"
 }
 
 resolve_linux_layout() {
-  [ -z "$APP_DIR_ARG" ] && [ "$UNINSTALL" -eq 0 ] && [ "$EMPTY_SELECTION" -eq 0 ] ||
-    linux_package_usage
+  [ -z "$APP_DIR_ARG" ] && [ "$EMPTY_SELECTION" -eq 0 ] || linux_package_usage
   if [ "$CLI_ONLY" -eq 1 ]; then
     [ -z "$FROM_PATH" ] && [ -z "$PREFIX" ] && [ -z "$FEATURES" ] || linux_package_usage
     case "$SOURCE_DIR" in
@@ -980,6 +985,19 @@ resolve_linux_layout() {
       *) linux_package_usage ;;
     esac
     return 0
+  fi
+  if [ "$UNINSTALL" -eq 1 ]; then
+    if [ -z "$PREFIX" ]; then
+      # Only the installed entry identifies its prefix without an argument.
+      case "$SOURCE_DIR" in
+        */share/caliper) PREFIX=${SOURCE_DIR%/share/caliper} ;;
+        *) linux_package_usage ;;
+      esac
+    fi
+    [ -n "${HOME:-}" ] && [ -n "$PREFIX" ] || linux_package_usage
+    APP_DATA_DIR=${CALIPER_DATA_DIR:-${XDG_DATA_HOME:-$HOME/.local/share}/caliper}
+    linux_package_paths
+    return
   fi
   # A dash at the start of a feature selects a setup option.
   case "$FEATURES" in
@@ -993,22 +1011,24 @@ resolve_linux_layout() {
     else
       SOURCE_RUNTIME="$SOURCE_DIR"
     fi
+    PREFIX=${SOURCE_RUNTIME%/share/caliper}
+    RUNTIME_DIR="$SOURCE_RUNTIME"
   else
     if [ -z "$PREFIX" ]; then
       # The XDG user layout pairs ~/.local/bin with ~/.local/share.
       [ -n "${HOME:-}" ] || die 'HOME is required for the default prefix'
       PREFIX="$HOME/.local"
     fi
+    linux_package_paths
     if [ -n "$FROM_PATH" ]; then resolve_linux_source; fi
     check_linux_commands
     SOURCE_RUNTIME="$SOURCE_DIR/share/caliper"
   fi
-  CALIPER_EXE="${SOURCE_RUNTIME%/share/caliper}/bin/caliper"
+  CALIPER_EXE="$PREFIX/bin/caliper"
   [ -x "$SOURCE_RUNTIME/bin/uv" ] || die "bundled uv is missing from $SOURCE_RUNTIME/bin"
   set -- "$SOURCE_RUNTIME"/wheels/caliper-*.whl
   [ "$#" -eq 1 ] && [ -f "$1" ] || die "expected one Caliper wheel in $SOURCE_RUNTIME/wheels"
   wheel="$1"
-  RUNTIME_DIR="$SOURCE_RUNTIME"
 }
 
 # Select the startup file for the login shell. Bash reads the first profile
@@ -1080,16 +1100,89 @@ linux_cli_only() {
 }
 
 stage_linux_package() {
-  BIN_DIR=$(realpath -ms -- "$PREFIX/bin")
-  case "$PREFIX" in
-    /*) ;;
-    *) PREFIX="./$PREFIX" ;;
-  esac
-  mkdir -p -- "$PREFIX"
-  PREFIX=$(CDPATH= cd -- "$PREFIX" && pwd -P)
-  RUNTIME_DIR="$PREFIX/share/caliper"
   mkdir -p -- "$RUNTIME_DIR"
-  CALIPER_EXE="$PREFIX/bin/caliper"
+}
+
+linux_package_paths() {
+  # Shell startup files use the path that the user knows, even if the home
+  # folder or bin is a link. File operations use the resolved prefix.
+  BIN_DIR=$(realpath -ms -- "$PREFIX/bin")
+  PREFIX=$(realpath -m -- "$PREFIX")
+  [ "$PREFIX" != / ] || die 'refusing the root directory as an installation prefix'
+  RUNTIME_DIR="$PREFIX/share/caliper"
+  RECEIPT="$RUNTIME_DIR/.install-files"
+  RECORD_FORMAT='Caliper install files v1'
+  _tmp_base=$(realpath -e -- "${TMPDIR:-/tmp}")
+  TMP_DIR=$(mktemp -d "$_tmp_base/caliper-install.XXXXXX")
+  # Both lists need the same byte order for comm, regardless of the locale.
+  LC_ALL=C
+  export LC_ALL
+  : > "$TMP_DIR/previous"
+  if [ -e "$RECEIPT" ]; then
+    [ -f "$RECEIPT" ] && [ "$(head -n 1 -- "$RECEIPT")" = "$RECORD_FORMAT" ] ||
+      die 'invalid Caliper installation record'
+    tail -n +2 -- "$RECEIPT" > "$TMP_DIR/previous"
+  fi
+}
+
+# Inspect only the package locations in this shared prefix. Do not follow
+# links inside the asset, example or help trees.
+linux_inventory() (
+  cd -- "$PREFIX"
+  set --
+  for item in bin/caliper bin/caliper-mcp bin/caliper-instrument-host bin/*.so bin/*.so.* \
+      bin/assets bin/instruments bin/web share/caliper/bin share/caliper/examples share/caliper/docs \
+      share/caliper/demos.json share/caliper/install.sh share/caliper/requirements.lock \
+      share/caliper/uv.lock share/caliper/wheels; do
+    if [ -e "$item" ] || [ -L "$item" ]; then set -- "$@" "$item"; fi
+  done
+  if [ "$#" -gt 0 ]; then
+    find "$@" \( -type f -o -type l \) -print0
+  fi
+)
+
+uninstall_linux_package() {
+  # Check the data override before the first removal, even for a shared prefix.
+  if [ "$PURGE" -eq 1 ] && [ -e "$APP_DATA_DIR" ]; then
+    [ -d "$APP_DATA_DIR" ] && is_identifiable_caliper_dir "$APP_DATA_DIR" ||
+      die 'cannot identify the Caliper data folder'
+  fi
+
+  if [ ! -f "$RECEIPT" ]; then
+    # A second call can purge retained data after the package is gone.
+    [ "$PURGE" -eq 1 ] && [ -d "$APP_DATA_DIR" ] &&
+      [ ! -e "$PREFIX/bin/caliper" ] && [ ! -e "$RUNTIME_DIR/install.sh" ] ||
+      die "no Caliper installation record at $PREFIX. Install the same release over it to write the record."
+  else
+    linux_inventory > "$TMP_DIR/live"
+    sort -zu "$TMP_DIR/live" > "$TMP_DIR/current"
+    comm -z -12 "$TMP_DIR/current" "$TMP_DIR/previous" > "$TMP_DIR/files"
+    (
+      cd -- "$PREFIX"
+      xargs -0r rm -- < "$TMP_DIR/files"
+      # Prune only empty parents of removed files, from the leaves up.
+      xargs -0r dirname -z -- < "$TMP_DIR/files" | sort -zru | xargs -0r rmdir -p -- 2>/dev/null || true
+    )
+    # Python and uv add files after installation. The whole runtime is private.
+    clean_managed_runtime_dir "$RUNTIME_DIR"
+    PROFILE_BEGIN="$PROFILE_BEGIN $BIN_DIR"
+    PROFILE_END="$PROFILE_END $BIN_DIR"
+    for _file in "$HOME/.profile" "$HOME/.bash_profile" "$HOME/.bash_login" \
+        "${ZDOTDIR:-$HOME}/.zshenv" "${XDG_CONFIG_HOME:-$HOME/.config}/fish/conf.d/caliper.fish"; do
+      if [ "$MODIFY_PATH" -eq 1 ] && [ -f "$_file" ] && grep -Fxq "$PROFILE_BEGIN" "$_file"; then
+        remove_profile_block "$_file"
+      fi
+    done
+    rm -- "$RECEIPT"
+    rmdir --ignore-fail-on-non-empty -- "$RUNTIME_DIR"
+  fi
+
+  if [ "$PURGE" -eq 1 ]; then
+    purge_caliper_dir "$APP_DATA_DIR"
+  else
+    report_kept_dir "$APP_DATA_DIR"
+  fi
+  log 'uninstalled Caliper'
 }
 
 install_cuda_mnist() {
@@ -1150,29 +1243,36 @@ setup_runtime() {
     --reinstall-package caliper "$@" "$wheel"
 }
 
-install_linux_files() {
+install_linux_files() (
   [ ! "$RUNTIME_DIR" -ef "$SOURCE_RUNTIME" ] || return 0
   mkdir -p -- "$PREFIX/bin" "$RUNTIME_DIR/wheels"
-  cp -a --remove-destination -- "$SOURCE_RUNTIME/bin" "$SOURCE_RUNTIME/examples" \
-    "$SOURCE_RUNTIME/demos.json" "$SOURCE_RUNTIME/install.sh" \
-    "$SOURCE_RUNTIME/requirements.lock" "$SOURCE_RUNTIME/uv.lock" "$RUNTIME_DIR/"
-  # Older archives lack the docs tree. Keep relative links intact when present.
-  if [ -d "$SOURCE_RUNTIME/docs" ]; then
-    cp -a --remove-destination -- "$SOURCE_RUNTIME/docs" "$RUNTIME_DIR/"
-  fi
+  cd -- "$SOURCE_DIR"
+  set -- share/caliper/bin share/caliper/examples share/caliper/demos.json \
+    share/caliper/install.sh share/caliper/requirements.lock share/caliper/uv.lock
+  # The same list drives the copy and its receipt, with help when present.
+  if [ -d share/caliper/docs ]; then set -- "$@" share/caliper/docs; fi
+  cp -a --remove-destination -- "$@" "$RUNTIME_DIR/"
   installed_wheel="$RUNTIME_DIR/wheels/${wheel##*/}"
   cp --remove-destination -- "$wheel" "$installed_wheel"
   for old_wheel in "$RUNTIME_DIR"/wheels/caliper-*.whl; do
     [ "$old_wheel" = "$installed_wheel" ] || rm -f -- "$old_wheel"
   done
-  cp -a --remove-destination -- "$SOURCE_DIR/bin/." "$PREFIX/bin/"
+  cp -a --remove-destination -- bin/. "$PREFIX/bin/"
+  # Record the source paths before optional setup can fail. Upgrades keep
+  # earlier package names. NUL separators preserve newlines in file names.
+  find bin "$@" "share/caliper/wheels/${wheel##*/}" \( -type f -o -type l \) -print0 > "$TMP_DIR/copied"
+  {
+    printf '%s\n' "$RECORD_FORMAT"
+    sort -zu "$TMP_DIR/previous" "$TMP_DIR/copied"
+  } > "$TMP_DIR/installed"
+  mv -T -- "$TMP_DIR/installed" "$RECEIPT"
   configure_linux_path
-}
+)
 
-run_linux_features() (
+run_linux_selections() (
   # Package feature names must not expand to files in the caller's directory.
   set -f
-  run_features "$@"
+  run_selections
 )
 
 report_linux_install() {
@@ -1356,6 +1456,15 @@ is_linux_package() {
     [ "$_entry" -ef "$_dir/../../share/caliper/install.sh" ]
 }
 
+run_selections() {
+  if [ -n "$FEATURES" ]; then
+    run_features "$CALIPER_EXE"
+  fi
+  if [ -n "$DEMOS" ]; then
+    run_demos "$CALIPER_EXE"
+  fi
+}
+
 do_install() {
   if [ "$RUNTIME_ONLY" -eq 0 ]; then
     "$STAGE_RELEASE"
@@ -1365,12 +1474,7 @@ do_install() {
     "$EXPOSE_COMMAND"
   fi
 
-  if [ -n "$FEATURES" ]; then
-    "$RUN_FEATURES" "$CALIPER_EXE"
-  fi
-  if [ -n "$DEMOS" ]; then
-    run_demos "$CALIPER_EXE"
-  fi
+  "$RUN_SELECTIONS"
   "$REPORT_INSTALL"
 }
 
@@ -1409,16 +1513,16 @@ main() {
     STAGE_RELEASE=stage_linux_package
     SETUP_RUNTIME=setup_runtime
     EXPOSE_COMMAND=install_linux_files
-    RUN_FEATURES=run_linux_features
+    RUN_SELECTIONS=run_linux_selections
     REPORT_INSTALL=report_linux_install
     COMMAND_ONLY=linux_cli_only
-    REMOVE_PACKAGE=linux_package_usage
+    REMOVE_PACKAGE=uninstall_linux_package
   else
     RESOLVE_LAYOUT=resolve_mac_layout
     STAGE_RELEASE=install_app_bundle
     SETUP_RUNTIME=setup_private_runtime
     EXPOSE_COMMAND=configure_mac_path
-    RUN_FEATURES=run_features
+    RUN_SELECTIONS=run_selections
     REPORT_INSTALL=report_mac_install
     COMMAND_ONLY=do_cli_only
     REMOVE_PACKAGE=do_uninstall
