@@ -1937,7 +1937,7 @@ bool SessionImpl::series_publish_f32(const InitialViewCall& initial, CallEpoch c
     const uint64_t now = mono_ns();
     const int64_t st = controls_->current_step();
     constexpr int64_t kMaxSafeInt = (int64_t(1) << 53) - 1;
-    const int64_t stamp_step = opts.step.value_or((st >= 0 && st <= kMaxSafeInt) ? st : CALIPER_NET_STAMP_ABSENT);
+    const int64_t stamp_step = (st >= 0 && st <= kMaxSafeInt) ? st : CALIPER_NET_STAMP_ABSENT;
     const int64_t stamp_wall = opts.step ? CALIPER_NET_STAMP_ABSENT : static_cast<int64_t>(wall_ns());
 
     bool views_changed = false;
@@ -1974,7 +1974,9 @@ bool SessionImpl::series_publish_f32(const InitialViewCall& initial, CallEpoch c
         vr.seq++;
         const bool local_pub = local_.is_open() && local_.append_series(name, values, count, now, publish_local, opts.step);
         const bool net_rec = net_ != nullptr;
-        if (net_) {
+        if (net_ && opts.step) {
+            net_->series_append_steps(name, values, count, now, &*opts.step);
+        } else if (net_) {
             std::vector<int64_t> stamps(count * 2);
             for (size_t i = 0; i < count; ++i) {
                 stamps[i * 2] = stamp_step;

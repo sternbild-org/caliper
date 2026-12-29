@@ -66,6 +66,8 @@ The default x axis is the append index. Pass one scalar or a batch of floats. Th
 
 Set `SeriesOptions::step` to a nonnegative `int64_t` for one sample at a run step. The default is `std::nullopt`. A gap adds no samples. A repeated or lower step replaces the samples at that step and all later steps. A reader that retains the line across a restart applies the same rule. This call does not advance the run.
 
+A step series keeps the last `kSeriesLocalCapacity` samples. A viewer with no step support receives the values in append order.
+
 The first call for a name sets its axis for the life of the process. A change of axis, a negative step or a step with a different value count causes `std::invalid_argument`.
 
 ## `histogram`

@@ -41,7 +41,9 @@ struct View {
     int ordinal = -1;
     std::vector<int64_t> shape;
     uint64_t total = 0;
-    std::deque<std::pair<int64_t, float>> series;
+    std::vector<int64_t> steps;
+    std::vector<float> samples;
+    int64_t cut = INT64_MAX;
     std::shared_ptr<Ring> ring;  // Only for a stream view.
 };
 
@@ -195,11 +197,13 @@ struct LocalShmClient::Impl {
         return caps.shared_segments && caps.stream_ordered;
     }
 
-    View* view(const std::string& name, const PreparedSnapshot& snap, int ordinal = -1) {
+    View* view(const std::string& name, const PreparedSnapshot& snap, int ordinal = -1, bool by_step = false) {
         if (!client || snap.shape.empty() || snap.shape.size() > 4 ||
             name.find('\0') != std::string::npos) return nullptr;
-        CaliperLiveViewDesc d{};
-        d.struct_size = sizeof d;
+        CaliperLiveSeriesDesc desc{};
+        auto& d = desc.base;
+        d.struct_size = by_step ? sizeof desc : sizeof d;
+        desc.by_step = by_step;
         d.name = name.c_str();
         d.kind = static_cast<uint32_t>(snap.kind);
         d.dtype = snap.dtype == CALIPER_NET_DTYPE_U8 ? CALIPER_DT_U8 : CALIPER_DT_F32;
@@ -488,25 +492,42 @@ bool LocalShmClient::append_series(const std::string& name, const float* values,
     PreparedSnapshot desc;
     desc.kind = CALIPER_LIVE_KIND_SERIES;
     desc.shape = {static_cast<int64_t>(kSeriesLocalCapacity)};
-    auto* v = impl_->view(name, desc);
+    auto* v = impl_->view(name, desc, -1, step.has_value());
     if (!v) return false;
-    auto* ring = reinterpret_cast<float*>(static_cast<uint8_t*>(v->info.host_ptr) + v->info.slot_offset[0]);
     if (step) {
-        auto& series = v->series;
-        while (!series.empty() && series.back().first >= *step) series.pop_back();
-        if (series.size() == kSeriesLocalCapacity) series.pop_front();
-        series.emplace_back(*step, values[0]);
+        // Rate-limited calls form one ordered suffix. Keep the earliest cut even on eviction.
+        auto& steps = v->steps;
+        auto& samples = v->samples;
+        v->cut = std::min(v->cut, *step);
+        const size_t keep = std::lower_bound(steps.begin(), steps.end(), *step) - steps.begin();
+        steps.resize(keep);
+        samples.resize(keep);
+        if (keep == kSeriesLocalCapacity) {
+            steps.erase(steps.begin());
+            samples.erase(samples.begin());
+        }
+        steps.push_back(*step);
+        samples.push_back(*values);
         if (!publish) return false;
-        v->total = series.size();
-        std::transform(series.begin(), series.end(), ring, [](const auto& sample) { return sample.second; });
-    } else {
-        const size_t n = std::min(count, kSeriesLocalCapacity);
-        v->total += count;
-        const size_t start = (v->total - n) % kSeriesLocalCapacity;
-        const size_t first = std::min(n, kSeriesLocalCapacity - start);
-        std::copy_n(values + (count - n), first, ring + start);
-        std::copy_n(values + (count - n) + first, n - first, ring);
+        CaliperLiveSeriesPublish update{};
+        update.base = metadata(desc, stamp_ns);
+        update.base.struct_size = sizeof update;
+        update.axis = {steps.data(), v->cut};
+        update.values = samples.data();
+        update.count = steps.size();
+        if (!caliper_live_segment_publish(v->segment, 0, &update.base)) return false;
+        steps.clear();
+        samples.clear();
+        v->cut = INT64_MAX;
+        return true;
     }
+    auto* ring = reinterpret_cast<float*>(static_cast<uint8_t*>(v->info.host_ptr) + v->info.slot_offset[0]);
+    const size_t n = std::min(count, kSeriesLocalCapacity);
+    v->total += count;
+    const size_t start = (v->total - n) % kSeriesLocalCapacity;
+    const size_t first = std::min(n, kSeriesLocalCapacity - start);
+    std::copy_n(values + (count - n), first, ring + start);
+    std::copy_n(values + (count - n) + first, n - first, ring);
     if (!publish) return false;
     auto m = metadata(desc, stamp_ns);
     m.series_total = v->total;

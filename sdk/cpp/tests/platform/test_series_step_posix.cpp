@@ -33,8 +33,19 @@ TEST_CASE("a local series replaces the tail and its repeated last sample") {
     REQUIRE(segment);
     const auto* base = static_cast<const uint8_t*>(segment.get());
     const auto* header = reinterpret_cast<const CaliperLiveSegmentHeader*>(base);
-    REQUIRE(header->slot[0].series_total == 2);
-    const auto* samples = reinterpret_cast<const float*>(base + header->slot_offset[0]);
+    // The original slot still serves a reader that expects appends.
+    REQUIRE(header->slot[0].series_total == 4);
+    const auto* legacy = reinterpret_cast<const float*>(base + header->slot_offset[0]);
+    CHECK(std::vector<float>(legacy, legacy + 4) == std::vector<float>{1, 2, 3, 4});
+    REQUIRE(header->struct_size == sizeof(CaliperLiveSeriesHeader));
+    const auto* series = reinterpret_cast<const CaliperLiveSeriesHeader*>(base);
+    REQUIRE(series->revision == header->seq);
+    REQUIRE(series->count == 2);
+    const auto layout = caliper_live::make_layout(header->payload_bytes, 0, 1, true);
+    const auto* steps = reinterpret_cast<const int64_t*>(base + layout.series_offset);
+    const auto* samples = reinterpret_cast<const float*>(steps + caliper::kSeriesLocalCapacity);
+    CHECK(steps[0] == 0);
+    CHECK(steps[1] == 7);
     CHECK(samples[0] == 1.f);
     CHECK(samples[1] == 4.f);
 }
