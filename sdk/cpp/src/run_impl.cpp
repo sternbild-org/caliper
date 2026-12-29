@@ -3014,7 +3014,11 @@ bool SessionImpl::scene_classes(const std::string& name, const std::vector<Scene
         for (auto& sub : sr.subs) {
             SharedBytes f = encode_scene_classes(sub.sub, sr.name, item, /*state=*/false);
             if (!f) continue;
-            if (sub.pending_state.empty() && net_->queued(sub.conn) < caliper_net::kSceneBacklog) {
+            const auto waits = std::find(sub.pending_state.begin(), sub.pending_state.end(), sub.classes);
+            sub.classes = f;
+            if (waits != sub.pending_state.end()) {
+                *waits = std::move(f);  // a newer table replaces the one that waits
+            } else if (sub.pending_state.empty() && net_->queued(sub.conn) < caliper_net::kSceneBacklog) {
                 net_->send_bytes(sub.conn, f->data(), f->size(), /*scene=*/true);
             } else {
                 sub.pending_state.push_back(std::move(f));

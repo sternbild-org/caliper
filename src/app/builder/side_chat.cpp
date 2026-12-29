@@ -10,6 +10,7 @@
 #include <agent/acp/acp_client.h>
 #include <core/commands/approval.h>
 #include <core/commands/command.h>
+#include <core/commands/permissions.h>
 #include <core/error.h>
 #include <core/session/context_bundle.h>
 #include <core/session/line_diff.h>
@@ -25,6 +26,7 @@
 #include <map>
 #include <memory>
 #include <mutex>
+#include <optional>
 #include <set>
 #include <string>
 #include <thread>
@@ -35,7 +37,11 @@ namespace caliper_host {
 
 namespace fs = std::filesystem;
 namespace acp = caliper_builder::acp;
+using caliper_builder::agent_mode_label;
+using caliper_builder::agent_mode_name;
+using caliper_builder::AgentMode;
 using caliper_builder::Error;
+using caliper_builder::kAgentModes;
 using nlohmann::json;
 using side_chat_detail::split_lines;
 using side_chat_detail::trimmed;
@@ -46,6 +52,13 @@ constexpr size_t kMaxItemText = 256u << 10;   // one message, thought or prompt 
 constexpr size_t kMaxItems = 4000;            // the conversation's items; the oldest go first
 constexpr size_t kMaxFaults = 200;
 constexpr int kStderrTail = 1;                // stderr lines shown when the agent exited, one elided
+
+// The mode that the header shows by its word, none for no word.
+std::optional<AgentMode> mode_of_word(const std::string& word) {
+    for (const AgentMode mode : kAgentModes)
+        if (word == agent_mode_label(mode)) return mode;
+    return std::nullopt;
+}
 
 void append_bounded(std::string* s, const std::string& more) {
     if (s->size() >= kMaxItemText) return;
@@ -598,8 +611,8 @@ void SideChat::applied(std::uint64_t seq, const std::string& command, const std:
     a.seq = seq;
     a.command = command;
     // What allowed it, as the header names modes and the cards name rules.
-    a.text = allowed_by == "accept_edits"   ? "Accept edits"
-             : allowed_by == "allow_all"    ? "Allow all"
+    const std::optional<AgentMode> mode = caliper_builder::agent_mode_from_name(allowed_by);
+    a.text = mode                           ? agent_mode_label(*mode)
              : allowed_by == "session_rule" ? "Rule for this session"
              : allowed_by == "saved_rule"   ? "Saved rule"
                                             : allowed_by;
@@ -656,19 +669,19 @@ void SideChat::set_permission_mode(const std::string& mode) {
 }
 
 void SideChat::cycle_permission_mode() {
-    const std::string now = permission_word();
-    set_permission_mode(now == "Ask" ? "accept_edits" : now == "Accept edits" ? "read_only" : "ask");
+    const std::optional<AgentMode> now = mode_of_word(permission_word());
+    set_permission_mode(agent_mode_name(now ? next_agent_mode(*now) : AgentMode::ask));
 }
 
 void SideChat::set_allow_all(bool on) {
-    const std::string word = permission_word();
+    const AgentMode now = mode_of_word(permission_word()).value_or(AgentMode::ask);
     if (on) {
-        set_permission_mode("allow_all");
-    } else if (word == "Allow all") {
-        set_permission_mode("ask");
+        set_permission_mode(agent_mode_name(AgentMode::allow_all));
+    } else if (now == AgentMode::allow_all) {
+        set_permission_mode(agent_mode_name(AgentMode::ask));
     } else if (!permission_note().empty()) {
         // After a failed save: save the mode the person chose again, never a looser one.
-        set_permission_mode(word == "Read only" ? "read_only" : word == "Accept edits" ? "accept_edits" : "ask");
+        set_permission_mode(agent_mode_name(now));
     }
 }
 
