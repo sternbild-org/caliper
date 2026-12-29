@@ -160,8 +160,9 @@ void iterate_nd(const std::vector<int64_t>& shape, const std::vector<int64_t>& s
     }
 }
 
-PreparedSnapshot make_heatmap_from_f32(const std::vector<float>& vals, int64_t h, int64_t w,
-                                       int32_t colormap, std::optional<double> vmin,
+// `source` holds the values of the heatmap before the tile and pool steps. The snapshot reports their range.
+PreparedSnapshot make_heatmap_from_f32(const std::vector<float>& vals, const std::vector<float>& source,
+                                       int64_t h, int64_t w, int32_t colormap, std::optional<double> vmin,
                                        std::optional<double> vmax, bool raw) {
     PreparedSnapshot s;
     s.kind = CALIPER_NET_KIND_HEATMAP;
@@ -173,13 +174,13 @@ PreparedSnapshot make_heatmap_from_f32(const std::vector<float>& vals, int64_t h
     s.data.resize(vals.size() * sizeof(float));
     if (!vals.empty()) std::memcpy(s.data.data(), vals.data(), s.data.size());
     double lo = 0.0, hi = 0.0;
-    finite_minmax(vals.data(), vals.size(), &lo, &hi);
+    finite_minmax(source.data(), source.size(), &lo, &hi);
     s.stats = {lo, hi};
     return s;
 }
 
-PreparedSnapshot make_mosaic_from_chw(const std::vector<float>& chw, int64_t c, int64_t h, int64_t w,
-                                      int32_t colormap, std::optional<double> vmin,
+PreparedSnapshot make_mosaic_from_chw(const std::vector<float>& chw, const std::vector<float>& source, int64_t c,
+                                      int64_t h, int64_t w, int32_t colormap, std::optional<double> vmin,
                                       std::optional<double> vmax, bool raw, int64_t* out_rows = nullptr,
                                       int64_t* out_cols = nullptr) {
     const int64_t cols = static_cast<int64_t>(isqrt_u64(static_cast<uint64_t>(c - 1))) + 1;
@@ -198,11 +199,7 @@ PreparedSnapshot make_mosaic_from_chw(const std::vector<float>& chw, int64_t c, 
             std::memcpy(dst, src, static_cast<size_t>(w) * sizeof(float));
         }
     }
-    PreparedSnapshot s = make_heatmap_from_f32(grid, mh, mw, colormap, vmin, vmax, raw);
-    double lo = 0.0, hi = 0.0;
-    finite_minmax(chw.data(), chw.size(), &lo, &hi);
-    s.stats = {lo, hi};
-    return s;
+    return make_heatmap_from_f32(grid, source, mh, mw, colormap, vmin, vmax, raw);
 }
 
 PreparedSnapshot make_image_rgba_from_hwc(const TensorView& cpu, bool raw) {
@@ -265,8 +262,58 @@ PreparedSnapshot make_image_rgba_from_chw(const TensorView& cpu, bool raw) {
     return s;
 }
 
+enum class ReduceOp { Mean, Sum, Max, Min, Norm };
+
+// The operation of a valid `reduce` or `pool` name. The pool names are three of the reduce names.
+ReduceOp reduce_op(const std::string& name) {
+    if (name == CALIPER_NET_REDUCE_SUM) return ReduceOp::Sum;
+    if (name == CALIPER_NET_REDUCE_MAX) return ReduceOp::Max;
+    if (name == CALIPER_NET_REDUCE_MIN) return ReduceOp::Min;
+    if (name == CALIPER_NET_REDUCE_NORM) return ReduceOp::Norm;
+    return ReduceOp::Mean;
+}
+
+// The result over the values of a reduced dim or of a pooled cell. A NaN value makes each result NaN,
+// as in Caliper Py (_reduce and _pool_axis of _dataview.py).
+class Reduction {
+public:
+    explicit Reduction(ReduceOp op) : op_(op) {}
+
+    void add(float v) {
+        const bool first = count_++ == 0;
+        switch (op_) {
+            case ReduceOp::Max:
+                if (first || v > extreme_ || std::isnan(v)) extreme_ = v;
+                break;
+            case ReduceOp::Min:
+                if (first || v < extreme_ || std::isnan(v)) extreme_ = v;
+                break;
+            case ReduceOp::Norm: sum_ += static_cast<double>(v) * static_cast<double>(v); break;
+            case ReduceOp::Mean:
+            case ReduceOp::Sum: sum_ += static_cast<double>(v); break;
+        }
+    }
+
+    float result() const {
+        switch (op_) {
+            case ReduceOp::Max:
+            case ReduceOp::Min: return extreme_;
+            case ReduceOp::Sum: return static_cast<float>(sum_);
+            case ReduceOp::Norm: return static_cast<float>(std::sqrt(sum_));
+            case ReduceOp::Mean: break;
+        }
+        return static_cast<float>(sum_ / static_cast<double>(count_));
+    }
+
+private:
+    ReduceOp op_;
+    double sum_ = 0.0;
+    float extreme_ = std::numeric_limits<float>::quiet_NaN();
+    int64_t count_ = 0;
+};
+
 std::vector<float> pool_2d_f32(const std::vector<float>& in, int64_t in_h, int64_t in_w, int64_t out_h,
-                               int64_t out_w, const std::string& op) {
+                               int64_t out_w, ReduceOp op) {
     if (in_h == out_h && in_w == out_w) return in;
     std::vector<float> out(static_cast<size_t>(out_h * out_w), 0.0f);
     for (int64_t oy = 0; oy < out_h; ++oy) {
@@ -275,30 +322,10 @@ std::vector<float> pool_2d_f32(const std::vector<float>& in, int64_t in_h, int64
         for (int64_t ox = 0; ox < out_w; ++ox) {
             const int64_t x0 = (ox * in_w) / out_w;
             const int64_t x1 = std::min(in_w, ((ox + 1) * in_w + out_w - 1) / out_w);
-            double acc = 0.0;
-            float best = (op == "max") ? -std::numeric_limits<float>::infinity()
-                                       : std::numeric_limits<float>::infinity();
-            int64_t cnt = 0;
-            for (int64_t y = y0; y < y1; ++y) {
-                for (int64_t x = x0; x < x1; ++x) {
-                    const float v = in[static_cast<size_t>(y * in_w + x)];
-                    if (std::isnan(v)) continue;
-                    if (op == "max") {
-                        if (v > best) best = v;
-                    } else if (op == "min") {
-                        if (v < best) best = v;
-                    } else {
-                        acc += static_cast<double>(v);
-                    }
-                    ++cnt;
-                }
-            }
-            float res = std::numeric_limits<float>::quiet_NaN();
-            if (cnt > 0) {
-                if (op == "max" || op == "min") res = best;
-                else res = static_cast<float>(acc / static_cast<double>(cnt));
-            }
-            out[static_cast<size_t>(oy * out_w + ox)] = res;
+            Reduction cell(op);
+            for (int64_t y = y0; y < y1; ++y)
+                for (int64_t x = x0; x < x1; ++x) cell.add(in[static_cast<size_t>(y * in_w + x)]);
+            out[static_cast<size_t>(oy * out_w + ox)] = cell.result();
         }
     }
     return out;
@@ -530,7 +557,7 @@ void slice_and_reduce_f32(const TensorView& cpu, const std::vector<std::string>&
         for (const auto& dn : dim_names) {
             const Json* opv = red->find(dn);
             if (!opv || !opv->is_string()) continue;
-            const std::string& op = opv->as_string();
+            const ReduceOp op = reduce_op(opv->as_string());
             auto it = std::find(cur_names.begin(), cur_names.end(), dn);
             if (it == cur_names.end()) continue;
             const size_t axis = static_cast<size_t>(it - cur_names.begin());
@@ -541,32 +568,10 @@ void slice_and_reduce_f32(const TensorView& cpu, const std::vector<std::string>&
             std::vector<float> next(static_cast<size_t>(outer * inner));
             for (int64_t o = 0; o < outer; ++o) {
                 for (int64_t in_i = 0; in_i < inner; ++in_i) {
-                    double acc = 0.0;
-                    float best = (op == CALIPER_NET_REDUCE_MAX) ? -std::numeric_limits<float>::infinity()
-                                                                : std::numeric_limits<float>::infinity();
-                    int64_t cnt = 0;
-                    for (int64_t a = 0; a < axis_len; ++a) {
-                        const float v = cur[static_cast<size_t>((o * axis_len + a) * inner + in_i)];
-                        if (std::isnan(v)) continue;
-                        if (op == CALIPER_NET_REDUCE_MAX) {
-                            if (v > best) best = v;
-                        } else if (op == CALIPER_NET_REDUCE_MIN) {
-                            if (v < best) best = v;
-                        } else if (op == CALIPER_NET_REDUCE_NORM) {
-                            acc += static_cast<double>(v) * static_cast<double>(v);
-                        } else {
-                            acc += static_cast<double>(v);
-                        }
-                        ++cnt;
-                    }
-                    float r = std::numeric_limits<float>::quiet_NaN();
-                    if (cnt > 0) {
-                        if (op == CALIPER_NET_REDUCE_MAX || op == CALIPER_NET_REDUCE_MIN) r = best;
-                        else if (op == CALIPER_NET_REDUCE_SUM) r = static_cast<float>(acc);
-                        else if (op == CALIPER_NET_REDUCE_NORM) r = static_cast<float>(std::sqrt(acc));
-                        else r = static_cast<float>(acc / static_cast<double>(cnt));
-                    }
-                    next[static_cast<size_t>(o * inner + in_i)] = r;
+                    Reduction along(op);
+                    for (int64_t a = 0; a < axis_len; ++a)
+                        along.add(cur[static_cast<size_t>((o * axis_len + a) * inner + in_i)]);
+                    next[static_cast<size_t>(o * inner + in_i)] = along.result();
                 }
             }
             cur = std::move(next);
@@ -831,13 +836,6 @@ std::vector<uint16_t> copy_to_u16(const TensorView& cpu) {
     return out;
 }
 
-bool is_image_hwc(const TensorView& tv) {
-    if (tv.shape.size() != 3) return false;
-    const int64_t c = tv.shape[2];
-    if (c != 3 && c != 4) return false;
-    return tv.dtype == DType::U8 || (tv.shape[0] != 1 && tv.shape[0] != 3 && tv.shape[0] != 4);
-}
-
 int image_channel_axis(const std::vector<int64_t>& shape, bool dtype_u8) {
     const size_t nd = shape.size();
     if (nd < 3) return -1;
@@ -872,7 +870,7 @@ std::optional<std::vector<int64_t>> dim_sizes_for_kind(int64_t kind, const std::
 }
 
 PreparedSnapshot prepare_image_rgba(const TensorView& cpu, bool allow_gray, bool raw,
-                                    uint32_t* out_source_channels) {
+                                    uint32_t* out_channels) {
     if (cpu.empty()) throw std::invalid_argument("image: empty tensor");
     if (cpu.shape.size() == 2) {
         if (!allow_gray) throw std::invalid_argument("image: expected (H, W, 3|4) or (3|4, H, W) color image");
@@ -892,68 +890,17 @@ PreparedSnapshot prepare_image_rgba(const TensorView& cpu, bool allow_gray, bool
             s.data[i * 4 + 2] = g[i];
             s.data[i * 4 + 3] = 255;
         }
-        if (out_source_channels) *out_source_channels = 1;
+        if (out_channels) *out_channels = 1;
         return s;
     }
     if (cpu.shape.size() == 3) {
         const int ch = image_channel_axis(cpu.shape, cpu.dtype == DType::U8);
-        if (ch == 2) {
-            if (out_source_channels) *out_source_channels = static_cast<uint32_t>(cpu.shape[2]);
-            return make_image_rgba_from_hwc(cpu, raw);
-        }
-        if (ch == 0) {
-            if (out_source_channels) *out_source_channels = static_cast<uint32_t>(cpu.shape[0]);
-            return make_image_rgba_from_chw(cpu, raw);
-        }
+        if (out_channels) *out_channels = 4;
+        if (ch == 2) return make_image_rgba_from_hwc(cpu, raw);
+        if (ch == 0) return make_image_rgba_from_chw(cpu, raw);
     }
     throw std::invalid_argument(allow_gray ? "image: expected (H, W), (H, W, 3|4), or (3|4, H, W)"
                                            : "image: expected (H, W, 3|4) or (3|4, H, W)");
-}
-
-PreparedSnapshot prepare_show(const TensorView& cpu, int32_t colormap, std::optional<double> vmin,
-                              std::optional<double> vmax, bool raw) {
-    if (cpu.empty()) throw std::invalid_argument("show: empty tensor");
-    TensorView t = cpu;
-    if (t.shape.empty()) {
-        t.shape = {1, 1};
-        t.strides = {1, 1};
-    } else if (t.shape.size() == 1) {
-        const auto st = effective_strides(t);
-        t.shape = {1, t.shape[0]};
-        t.strides = {st[0] * t.shape[1], st[0]};
-    } else if (t.shape.size() == 4) {
-        // item 0
-        const auto st = effective_strides(t);
-        t.shape = {t.shape[1], t.shape[2], t.shape[3]};
-        t.strides = {st[1], st[2], st[3]};
-    } else if (t.shape.size() > 4) {
-        // flatten leading dims into channels
-        std::vector<float> flat = copy_to_f32(t);
-        const int64_t h = t.shape[t.shape.size() - 2];
-        const int64_t w = t.shape[t.shape.size() - 1];
-        const int64_t c = static_cast<int64_t>(flat.size()) / (h * w);
-        if (c == 1) return make_heatmap_from_f32(flat, h, w, colormap, vmin, vmax, raw);
-        return make_mosaic_from_chw(flat, c, h, w, colormap, vmin, vmax, raw);
-    }
-
-    if (t.shape.size() == 2) {
-        std::vector<float> vals = copy_to_f32(t);
-        return make_heatmap_from_f32(vals, t.shape[0], t.shape[1], colormap, vmin, vmax, raw);
-    }
-    if (is_image_hwc(t)) return make_image_rgba_from_hwc(t, raw);
-    const int64_t c = t.shape[0];
-    const int64_t h = t.shape[1];
-    const int64_t w = t.shape[2];
-    if (c == 1) {
-        const auto st = effective_strides(t);
-        t.shape = {h, w};
-        t.strides = {st[1], st[2]};
-        std::vector<float> vals = copy_to_f32(t);
-        return make_heatmap_from_f32(vals, h, w, colormap, vmin, vmax, raw);
-    }
-    if (c == 3 || c == 4) return make_image_rgba_from_chw(t, raw);
-    std::vector<float> chw = copy_to_f32(t);
-    return make_mosaic_from_chw(chw, c, h, w, colormap, vmin, vmax, raw);
 }
 
 PreparedSnapshot prepare_points(const TensorView& xyz_cpu, const TensorView* aux_cpu,
@@ -1605,10 +1552,9 @@ PreparedSnapshot apply_data_view(const TensorView& cpu, const SourceDesc& src, i
     std::vector<std::string> cur_names;
     slice_and_reduce_f32(cpu, src.dims, src.sizes, st, 0, idx, red, &cur, &cur_shape, &cur_names);
 
-    const std::string pool_op =
-        (budget && budget->find("pool") && budget->find("pool")->is_string())
-            ? budget->find("pool")->as_string()
-            : std::string(CALIPER_NET_POOL_MEAN);
+    const ReduceOp pool_op = (budget && budget->find("pool") && budget->find("pool")->is_string())
+                                 ? reduce_op(budget->find("pool")->as_string())
+                                 : ReduceOp::Mean;
 
     // Step 3: tile or plain 2D + adaptive pool to budget.
     if (!tile_dim.empty()) {
@@ -1642,7 +1588,8 @@ PreparedSnapshot apply_data_view(const TensorView& cpu, const SourceDesc& src, i
             std::memcpy(tiled_chw.data() + static_cast<size_t>(t * out_rh * out_cw), pooled.data(),
                         pooled.size() * sizeof(float));
         }
-        PreparedSnapshot snap = make_mosaic_from_chw(tiled_chw, tc, out_rh, out_cw, colormap, vmin, vmax, raw);
+        PreparedSnapshot snap =
+            make_mosaic_from_chw(tiled_chw, cur, tc, out_rh, out_cw, colormap, vmin, vmax, raw);
         snap.axes = lay.axes;
         snap.tile = lay.tile;
         return snap;
@@ -1655,7 +1602,7 @@ PreparedSnapshot apply_data_view(const TensorView& cpu, const SourceDesc& src, i
     const int64_t out_h = lay.extent[0];
     const int64_t out_w = lay.extent[1];
     std::vector<float> pooled = pool_2d_f32(cur, in_h, in_w, out_h, out_w, pool_op);
-    PreparedSnapshot snap = make_heatmap_from_f32(pooled, out_h, out_w, colormap, vmin, vmax, raw);
+    PreparedSnapshot snap = make_heatmap_from_f32(pooled, cur, out_h, out_w, colormap, vmin, vmax, raw);
     snap.axes = lay.axes;
     return snap;
 }

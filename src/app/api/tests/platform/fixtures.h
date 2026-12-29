@@ -1,3 +1,4 @@
+// Locates the app executable for API tests on each supported platform.
 #pragma once
 #include <filesystem>
 

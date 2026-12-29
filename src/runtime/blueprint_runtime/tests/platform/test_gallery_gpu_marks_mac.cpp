@@ -1,3 +1,4 @@
+// Checks GPU mark selection, hover and mask publication across linked views.
 #include "runtime/blueprint_runtime/blueprint_runtime.h"
 #include "runtime/blueprint_runtime/tests/blueprint_test_canvas.h"
 #include "runtime/blueprint_runtime/tests/blueprint_test_data.h"

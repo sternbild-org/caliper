@@ -28,8 +28,10 @@ struct TensorSampleResult {
 
 // The default size of the slice on each axis: as many elements as fit the
 // limits (64 for rank 1 or 2, 16, 8, 5, 4, 3 and 2 for ranks 3 to 8), or the
-// axis's size when that is smaller.
-std::vector<std::int64_t> default_slice_count(const std::vector<std::int64_t>& shape);
+// elements from `start` to the end of the axis when these are fewer. A start
+// that check_catalog_sample_request() accepts; empty: the first element.
+std::vector<std::int64_t> default_slice_count(const std::vector<std::int64_t>& shape,
+                                              const std::vector<std::int64_t>& start = {});
 
 TensorSampleResult sample_tensor(CatalogDtype dtype, const std::vector<std::int64_t>& shape, const void* data,
                                  std::size_t size, const std::vector<std::int64_t>& start = {},

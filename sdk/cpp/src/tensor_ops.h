@@ -78,10 +78,10 @@ inline int64_t kept_index(int64_t i, int64_t count, int64_t size) { return i * c
 caliper_net::Json payload_axis(const std::string& dim, int64_t start, int64_t step, int64_t count, int64_t size);
 
 // Snapshot builders (matching sdk/python/caliper/_convert.py).
-PreparedSnapshot prepare_show(const TensorView& cpu, int32_t colormap, std::optional<double> vmin,
-                              std::optional<double> vmax, bool raw);
+// `out_channels` receives the channels of the converted pixels: 1 for a gray image, whose value repeats in red,
+// green and blue, and 4 for each other image.
 PreparedSnapshot prepare_image_rgba(const TensorView& cpu, bool allow_gray, bool raw,
-                                    uint32_t* out_source_channels = nullptr);
+                                    uint32_t* out_channels = nullptr);
 PreparedSnapshot prepare_points(const TensorView& xyz_cpu, const TensorView* aux_cpu,
                                 std::optional<int> classes, int32_t colormap, std::optional<double> vmin,
                                 std::optional<double> vmax, bool pad_z_to_3);
@@ -100,7 +100,6 @@ StreamPlan stream_points(const TensorView& xyz, const TensorView* aux, const Poi
 StreamPlan stream_histogram(const TensorView& tensor, const HistogramOptions& opts);
 
 // Data-view helpers (matching sdk/python/caliper/_dataview.py).
-bool is_image_hwc(const TensorView& tv);
 int image_channel_axis(const std::vector<int64_t>& shape, bool dtype_u8);
 std::optional<std::vector<int64_t>> dim_sizes_for_kind(int64_t kind, const std::vector<int64_t>& shape,
                                                        bool dtype_u8);
