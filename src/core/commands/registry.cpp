@@ -1,4 +1,5 @@
 #include <core/commands/registry.h>
+#include <core/command_keys.gen.h>
 #include <core/commands/command_table.h>
 #include <core/commands/queue.h>
 #include <core/commands/schema.h>
@@ -248,13 +249,24 @@ std::optional<CommandResult> CommandRegistry::approval_outcome(const std::string
 
 CommandOutput CommandRegistry::approval_result(const std::string& id, const CommandInvocation& caller) const {
     std::lock_guard<std::recursive_mutex> lock(mutex_);
+    // The public decision event identifies a card but grants no access to its output.
+    const auto not_allowed = [] {
+        return CommandOutput::fail(Error(caliper_codes::kCommandNotAllowed,
+            "Only the caller or the person can read this response.", "args.approval"));
+    };
     for (const auto& answer : answers_) {
         if (answer.id != id) continue;
-        // The public decision event identifies a card but grants no access to its output.
-        if (!answer.owner.allows(caller))
-            return CommandOutput::fail(Error(caliper_codes::kCommandNotAllowed,
-                "Only the caller or the person can read this response.", "args.approval"));
+        if (!answer.owner.allows(caller)) return not_allowed();
         return CommandOutput::ok({{"response", command_result_to_json(answer.result)}});
+    }
+    for (const auto& card : pending_) {
+        if (card.approval != id) continue;
+        if (!CommandOwner(card.invocation).allows(caller)) return not_allowed();
+        CommandOutput waits = CommandOutput::fail(Error(caliper_codes::kCommandNeedsApproval,
+            card.invocation.name + " still waits for the person's approval. Read the approval event with events.wait "
+                                   "for the decision.", "args.approval"));
+        waits.approval = id;
+        return waits;
     }
     return CommandOutput::fail(Error(caliper_codes::kCommandUnknownApproval,
         "No result is available for this approval ID.", "args.approval"));
@@ -784,7 +796,9 @@ CommandResult CommandRegistry::complete(CommandInvocation& inv, const Entry& ent
         const bool journal_this = record_request(inv, changed);
         if (out.error) {
             if (journal_this) journal_do(kept, false, out.error.code, allowed_by);
-            return CommandResult::failure(inv.id, out.error);
+            result = CommandResult::failure(inv.id, out.error);
+            result.approval = std::move(out.approval);
+            return result;
         }
         const std::uint64_t seq = journal_this ? journal_do(kept, true, {}, allowed_by) : 0;
         const bool history_changed = changed && (!out.undo.kind.empty() || history_.can_redo());
@@ -1091,9 +1105,9 @@ JobLeg CommandRegistry::advance_move(Move& m, JobControl* control, const Error& 
                 return end(CommandResult::failure(
                     m.inv.id, Error(undo ? caliper_codes::kHistoryNothingToUndo : caliper_codes::kHistoryNothingToRedo,
                                     undo ? "There is nothing to undo." : "There is nothing to redo.", "")), false);
-            return end(CommandResult::success(m.inv.id, json{{"steps", m.summaries},
-                                                             {"can_undo", history_.can_undo()},
-                                                             {"can_redo", history_.can_redo()}}), true);
+            return end(CommandResult::success(m.inv.id, json{{cmd::HistoryUndoResult::kSteps, m.summaries},
+                                                             {cmd::HistoryUndoResult::kCanUndo, history_.can_undo()},
+                                                             {cmd::HistoryUndoResult::kCanRedo, history_.can_redo()}}), true);
         }
         if (!m.rollback && m.at == step->records.size()) {
             // The whole step moved. Only now does the history move.
@@ -1240,10 +1254,10 @@ CommandResult CommandRegistry::run_history_list(const CommandInvocation& inv) {
     json redo = json::array();
     for (const auto& s : history_.undo_summaries(limit)) undo.push_back(history_step_summary_to_json(s));
     for (const auto& s : history_.redo_summaries(limit)) redo.push_back(history_step_summary_to_json(s));
-    return CommandResult::success(inv.id, json{{"undo", undo},
-                                               {"redo", redo},
-                                               {"can_undo", history_.can_undo()},
-                                               {"can_redo", history_.can_redo()}});
+    return CommandResult::success(inv.id, json{{cmd::HistoryListResult::kUndo, undo},
+                                               {cmd::HistoryListResult::kRedo, redo},
+                                               {cmd::HistoryListResult::kCanUndo, history_.can_undo()},
+                                               {cmd::HistoryListResult::kCanRedo, history_.can_redo()}});
 }
 
 }  // namespace caliper_builder

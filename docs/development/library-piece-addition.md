@@ -103,7 +103,7 @@ The step history has a separate memory budget. Its floor equals that fixed limit
 
 ## Piece Verification Suites
 
-Verify every new piece across manifest checks, native GPU execution, interpretability contracts, and browser WebGPU parity. Run `src/runtime/draw/tests/test_draw_runtime.cpp` for compile, reflection, budget, and pick checks on native hosts.
+Verify every new piece across manifest checks, native GPU execution, interpretability contracts, and browser WebGPU parity. Run `caliper_gfx_draw_tests` for native checks of compilation, reflection, budgets and picks. See `src/runtime/draw/tests/test_draw_programs.cpp` and `src/runtime/draw/tests/test_draw_selection.cpp`.
 
 Use a Mac with a Metal device that MPS supports. Set `CALIPER_DRAW_PARITY_DIR` to the fixture folder. Pass that folder to both `caliper_draw_parity_app` and `caliper_scene_parity_app`. Set `CALIPER_WASM_DIR` to the folder with the WebAssembly views. Then run `web/test/draw_parity.spec.ts` to compare the WebGPU images with the native images.
 

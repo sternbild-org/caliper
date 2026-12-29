@@ -1,3 +1,4 @@
+// InputQueue collects events for the next frame of an instrument surface.
 #pragma once
 
 #include "runtime/instrument_process/protocol.h"

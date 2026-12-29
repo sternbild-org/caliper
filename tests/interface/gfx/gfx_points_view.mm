@@ -422,8 +422,11 @@ bool draw_case(const Case& c, Result* out, const After& after = {}) {
     }
     core.frames(3);
     // A payload that the CPU cannot read reaches points@1 after its readback: frames until it drew.
-    if (caliper_live_views::View* kv = caliper_live_views::find(core.core, name); kv && kv->points && kv->points->scene)
-        while (kv->points->scene->pending()) core.frames(1);
+    if (const auto* kv = caliper_live_views::find(core.core, name)) {
+        const auto& holder = kv->buffers.holder();
+        if (holder && holder->scene)
+            while (holder->scene->pending()) core.frames(1);
+    }
     CaliperLiveViewInfo vi{};
     vi.struct_size = sizeof vi;
     REQUIRE(caliper_core_live_view_info(core.core, name, &vi) == 1);
@@ -434,8 +437,9 @@ bool draw_case(const Case& c, Result* out, const After& after = {}) {
                     caliper_core_last_error(core.core));
     caliper_live_views::View* v = caliper_live_views::find(core.core, name);
     REQUIRE(v != nullptr);
-    if (v->points && v->points->scene) {
-        const caliper_live_views::PointsScene& sc = *v->points->scene;
+    const auto& holder = v->buffers.holder();
+    if (holder && holder->scene) {
+        const caliper_live_views::PointsScene& sc = *holder->scene;
         out->drew_pieces = sc.drew_pieces();
         out->error = sc.error() + (sc.error_detail().empty() ? "" : " (" + sc.error_detail() + ")");
     }
@@ -628,7 +632,7 @@ void gestures(Core& core, const char* name, Result* out) {
     float px = cx, py = cy, best = INFINITY;
     const std::vector<float>& pos = out->payload.pos;
     for (size_t i = 0; i < out->payload.pos.size() / 3 && i < 200000; ++i) {
-        const float x = pos[3 * i], y = pos[3 * i + 1], z = v->dims == 3 ? pos[3 * i + 2] : 0.0f;
+        const float x = pos[3 * i], y = pos[3 * i + 1], z = v->buffers.dimensions() == 3 ? pos[3 * i + 2] : 0.0f;
         const float w = M[3] * x + M[7] * y + M[11] * z + M[15];
         if (!(w > 1e-6f)) continue;
         const float sx = a[0] + ((M[0] * x + M[4] * y + M[8] * z + M[12]) / w * 0.5f + 0.5f) * a[2];
@@ -686,11 +690,14 @@ void gestures(Core& core, const char* name, Result* out) {
     const float rw = a[2] * 0.15f, rh = a[3] * 0.15f;
     drag({{cx - rw, cy - rh}, {cx, cy}, {cx + rw, cy + rh}}, CALIPER_MOD_SHIFT | CALIPER_MOD_ALT);
     drag({{cx - rw, cy}, {cx, cy - rh}, {cx + rw * 1.5f, cy}, {cx, cy + rh * 0.8f}, {cx - rw, cy}}, CALIPER_MOD_SHIFT);
-    out->sel_count = v->sel_count;
+    out->sel_count = v->point_selection.count();
     // The picture with the selection drawn.
     core.frames(2);
-    if (caliper_live_views::View* kv = caliper_live_views::find(core.core, name); kv && kv->points && kv->points->scene)
-        while (kv->points->scene->pending()) core.frames(1);
+    if (const auto* kv = caliper_live_views::find(core.core, name)) {
+        const auto& holder = kv->buffers.holder();
+        if (holder && holder->scene)
+            while (holder->scene->pending()) core.frames(1);
+    }
     out->after_rgba.assign((size_t)out->width * out->height * 4, 0);
     REQUIRE(caliper_core_live_view_readback(core.core, name, out->after_rgba.data(), out->after_rgba.size()) == 1);
     caliper_live_views::set_event_sink(core.core, {});

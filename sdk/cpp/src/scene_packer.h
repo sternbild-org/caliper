@@ -84,6 +84,7 @@ struct SceneSub {
     double interval_s = 0.0;
     std::map<std::pair<std::string, std::string>, uint64_t> last_sent_ns;
     std::deque<caliper_net::SharedBytes> pending_state;
+    caliper_net::SharedBytes classes;  // the frame of the newest class table, in pending_state while it waits
 };
 
 // Encodes one PackedResource as 1 or more RESOURCE wire frames (splitting at 8 MiB).

@@ -671,7 +671,7 @@ void caliper_core_live_detach(CaliperCore* core);
  */
 int  caliper_core_live_poll(CaliperCore* core);
 /**
- * Enable or disable the session picker, which is the landing of "Attach to process". While it is enabled and the
+ * Enable or disable the session picker, the list from which a person attaches. While it is enabled and the
  * core is not attached, the poll refreshes the session list of `data_root`, with `NULL` for the default root, once
  * a second, and the frame draws it with an Attach button for each session. Detach in the status window returns to
  * the picker. Return 1 on success. Added in protocol v2.

@@ -1,0 +1,35 @@
+name: Upload a report
+description: Upload files that no package, site or required check reads. A failed upload gives a warning and does not change the result of the job.
+inputs:
+  name:
+    description: The name of the artifact.
+    required: true
+  path:
+    description: The files, one path or pattern on each line.
+    required: true
+  if-no-files-found:
+    description: Use warn when each run of the step has files, else ignore.
+    default: ignore
+  retention-days:
+    description: The days until GitHub removes the artifact. The default is the setting of the repository.
+    default: ''
+runs:
+  using: composite
+  steps:
+    # In run 50714332830 of Sanitizers and in run 52442285189 of Build, only the upload failed. Each test passed.
+    - id: upload
+      if: ${{ !cancelled() }}
+      continue-on-error: true
+      uses: actions/upload-artifact@v7
+      with:
+        name: ${{ inputs.name }}
+        path: ${{ inputs.path }}
+        if-no-files-found: ${{ inputs.if-no-files-found }}
+        retention-days: ${{ inputs.retention-days }}
+    # The outcome keeps the failure when continue-on-error makes the conclusion success.
+    - name: Warn about a failed upload
+      if: ${{ !cancelled() && steps.upload.outcome == 'failure' }}
+      shell: bash
+      env:
+        NAME: ${{ inputs.name }}
+      run: echo "::warning title=Report upload::The upload of $NAME failed. It does not change the result of this job. See the job log."

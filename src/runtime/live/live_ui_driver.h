@@ -15,8 +15,7 @@
 //   click <widget>        a click on "pause", "resume", "step", "action:<name>", "more"
 //   set <param> <text>    ctrl+click the parameter's slider or field, type <text>, Enter
 //   toggle <param>        a click on a boolean parameter's box
-//   disabled <widget>     wait until the widget is drawn disabled, and log its reason: a check of an
-//                         expected refusal, after which the script goes on
+//   disabled <widget>     check an expected refusal on the drawn bar and log its reason
 //   select <view>         a shift-drag across the top quarter of the view's image or plot area
 //   pick <view> <fx> <fy> a click at the fraction (fx, fy) of the view's data area (a scene's pick)
 //   hover <view> <fx> <fy> the pointer moves to that place, nothing pressed, and rests 10 frames
@@ -32,9 +31,8 @@
 //                         select step), then 3 more frames, which print the page's log line for it
 //   bar [<text>]          wait until the run state the bar wrote in the last frame starts
 //                         with <text> (any text without one), and log it: bar shows '<text>'
-// Three steps act on the blueprint page instead, through the hooks the app gives
-// (set_blueprint_hooks()), and wait up to kLongPatience frames, because they wait
-// for an agent in another process:
+// Four steps act on the blueprint page instead, through the hooks the app gives
+// (set_blueprint_hooks()):
 //   panel <id>            wait until the open blueprint's scene panel <id> draws its live scene
 //   pick_panel <id> <fx> <fy>
 //                         a pick at the fraction (fx, fy) of the scene panel's content
@@ -51,9 +49,10 @@
 //                         at (fx0, fy0) comes through the platform's callback (platform_button)
 // The app feeds the driver on the blueprint page only while the step is one of
 // these, `press`, `wait` or `leave`.
-// A pointer step whose target has not been drawn waits for it, up to kPatience frames,
-// then the script stops with an error. The target of `click`, `set` and `toggle` must also be
-// enabled. The error of a disabled target gives its reason, which the bar shows in the tooltip.
+// A step can wait for an agent, a script or another process. The driver logs each
+// reason once per step. A missing argument or a refusal stops the script.
+// A pointer action waits for an enabled control. The draw that takes the last
+// input decides the result, because access can change after the pointer aims.
 //
 // On the frame thread, call finish_draw() after the page and its overlays.
 // Call feed() before the next ImGui::NewFrame().
@@ -62,6 +61,7 @@
 #include "runtime/live/live_controls.h"
 #include "runtime/live/live_views_state.h"
 #include "runtime/ui/control_press.h"
+#include "runtime/ui/script_step.h"
 
 #include <imgui.h>
 
@@ -72,6 +72,8 @@
 #include <cstdlib>
 #include <cstring>
 #include <functional>
+#include <optional>
+#include <set>
 #include <sstream>
 #include <string>
 #include <utility>
@@ -81,9 +83,6 @@ namespace caliper_live {
 
 class UiDriver {
 public:
-    static constexpr int kPatience = 1200;   // frames a step waits for its target (20 s at 60 Hz)
-    static constexpr int kLongPatience = 10 * kPatience;   // a blueprint page step waits for an agent
-
     // What the steps on the blueprint page ask the app (src/app/application/frame_loop.cpp).
     struct BlueprintHooks {
         // Whether the open blueprint's scene panel `id` draws its live scene.
@@ -93,7 +92,8 @@ public:
         std::function<bool(const std::string& id, float u, float v)> scene_pick;
         // Whether a call of events.wait waits on the event ring; with a kind
         // ("pick"), one whose filter takes events of that kind ("" for any).
-        std::function<bool(const std::string& kind)> long_poll_held;
+        // Nothing when no event has that kind, thus no call can ever wait for it.
+        std::function<std::optional<bool>(const std::string& kind)> long_poll_held;
         // Where the scene panel `id` was drawn last (x, y, width, height in
         // points) and what it drew in words (BlueprintPage::scene_probe); false
         // before its first draw.
@@ -142,7 +142,10 @@ public:
         if (done()) return;
         const Step& s = steps_[at_];
         draw_ = {};
+        // A run state or a refusal has no answer until the bar has controls.
+        if ((s.verb == "disabled" || s.verb == "state") && (!rc || !rc->have())) return;
         draw_.complete = true;
+        draw_.refused = rc && rc->have() && !rc->access().allowed;
         if (s.verb == "press") {
             draw_.press = press_.answer(page, work);
             return;
@@ -155,7 +158,9 @@ public:
         } else if (s.verb == "panel" || s.verb == "pick_panel") {
             draw_.ready = blueprint_.scene_ready && blueprint_.scene_ready(s.a);
         } else if (s.verb == "held") {
-            draw_.ready = blueprint_.long_poll_held && blueprint_.long_poll_held(s.a);
+            const auto held = blueprint_.long_poll_held ? blueprint_.long_poll_held(s.a) : std::nullopt;
+            draw_.ready = held.value_or(false);
+            draw_.no_such_kind = !held;
         } else if (s.verb == "drag_panel") {
             draw_.ready = blueprint_.scene_probe && blueprint_.scene_probe(s.a, draw_.area, &draw_.text);
         } else if (phase_ == 0 && (s.verb == "where" || s.verb == "select" || s.verb == "pick" ||
@@ -189,6 +194,7 @@ public:
             press_.offer(s.name());
             return;
         }
+        if (const std::string error = step_error(s); !error.empty()) return fail(error);
         if (!std::exchange(draw_.complete, false)) return;
         ImGuiIO& io = ImGui::GetIO();
         ++frames_;
@@ -197,18 +203,14 @@ public:
             return;
         }
         if (s.verb == "panel" || s.verb == "pick_panel") {
-            const bool ready = draw_.ready;
-            if (ready && s.verb == "panel") {
-                next("panel " + s.a + " draws its scene");
-                return;
-            }
             float u = 0.5f, v = 0.5f;
-            if (ready && std::sscanf(s.b.c_str(), "%f %f", &u, &v) != 2) {
-                fail("pick_panel needs <id> <fx> <fy>");
-                return;
-            }
-            if (ready && blueprint_.scene_pick && blueprint_.scene_pick(s.a, u, v)) next("pick_panel " + s.a + " " + s.b);
-            else if (frames_ > kLongPatience) fail("the scene panel '" + s.a + "' never drew its scene");
+            if (s.verb == "pick_panel" && std::sscanf(s.b.c_str(), "%f %f", &u, &v) != 2)
+                return fail("pick_panel takes <id> <fx> <fy>");
+            if (!draw_.ready) return waits("the scene panel '" + s.a + "' does not draw its scene");
+            if (s.verb == "panel") return next("panel " + s.a + " draws its scene");
+            if (!blueprint_.scene_pick || !blueprint_.scene_pick(s.a, u, v))
+                return waits("the scene panel '" + s.a + "' takes no pick");
+            next("pick_panel " + s.a + " " + s.b);
             return;
         }
         if (s.verb == "drag_panel") {
@@ -216,9 +218,9 @@ public:
             return;
         }
         if (s.verb == "held") {
-            if (draw_.ready)
-                next("events.wait is held" + (s.a.empty() ? std::string() : " for " + s.a));
-            else if (frames_ > kLongPatience) fail("no call of events.wait was ever held");
+            if (draw_.no_such_kind) return fail("no event has the kind " + s.a);
+            if (!draw_.ready) return waits("no call of events.wait is held");
+            next("events.wait is held" + (s.a.empty() ? std::string() : " for " + s.a));
             return;
         }
         if (s.verb == "leave") {
@@ -227,30 +229,29 @@ public:
             return;
         }
         if (s.verb == "state") {
-            if (draw_.ready) next("run state " + s.a);
-            else if (frames_ > kPatience) fail("the run state never became " + s.a);
+            if (!draw_.ready) return waits("the run has a different state");
+            next("run state " + s.a);
             return;
         }
         if (s.verb == "selected") {
-            const bool arrived = phase_ > 0 || draw_.ready;
+            if (phase_ == 0 && !draw_.ready) return waits("no selection arrived");
             // phase_ counts the frames since the selection arrived: the controls log its line in the frame
             // that takes it, and the app prints that log, thus the step ends 3 frames later.
-            if (arrived && ++phase_ > 3) next("selection in " + s.a + " arrived");
-            else if (!arrived && frames_ > kPatience) fail("no selection in " + s.a + " ever arrived");
+            if (++phase_ > 3) next("selection in " + s.a + " arrived");
             return;
         }
         if (s.verb == "bar") {
             const std::string want = s.name();
             const std::string& shown = bar_state_text();
-            if (!shown.empty() && shown.compare(0, want.size(), want) == 0) next("bar shows '" + shown + "'");
-            else if (frames_ > kPatience) fail("the bar never showed '" + want + "'; it shows '" + shown + "'");
+            if (shown.empty() || shown.compare(0, want.size(), want) != 0) return waits("the bar does not show this text");
+            next("bar shows '" + shown + "'");
             return;
         }
         if (s.verb == "disabled") {
             const std::string held = held_back(s.name());
             const bool drawn = bar_widgets().count(s.name()) != 0;
             if (drawn && !held.empty()) next(held);
-            else if (frames_ > kPatience) fail(drawn ? "'" + s.name() + "' is enabled" : held);
+            else fail(drawn ? "'" + s.name() + "' is enabled" : held);
             return;
         }
         if (s.verb == "click" || s.verb == "toggle" || s.verb == "set") {
@@ -258,11 +259,12 @@ public:
             const std::string name = s.verb == "click" ? s.name() : "param:" + s.a;
             const std::string held = held_back(name);
             if (phase_ == 0) {
-                if (!held.empty()) {
-                    if (frames_ > kPatience) fail(held);
-                    return;
-                }
                 const auto it = bar_widgets().find(name);
+                if (it == bar_widgets().end()) return waits(held);
+                if (!held.empty()) {
+                    if (draw_.refused) return fail(held);
+                    return waits(held);
+                }
                 // A box is clicked at its left edge (a checkbox's square).
                 x_ = s.verb == "toggle" ? it->second.x0 + 6.0f : 0.5f * (it->second.x0 + it->second.x1);
                 y_ = 0.5f * (it->second.y0 + it->second.y1);
@@ -297,10 +299,7 @@ public:
         }
         if (s.verb == "where") {
             const std::string view = s.name();
-            if (!draw_.ready) {
-                if (frames_ > kPatience) fail("view '" + view + "' was never drawn");
-                return;
-            }
+            if (!draw_.ready) return waits("the view is not drawn");
             char buf[160];
             std::snprintf(buf, sizeof buf, "where %s area %.2f %.2f %.2f %.2f scale %.3f", view.c_str(), draw_.area[0],
                           draw_.area[1], draw_.area[2], draw_.area[3], draw_.scale);
@@ -310,11 +309,7 @@ public:
         if (s.verb == "select") {
             constexpr int kMoves = 8;
             if (phase_ == 0) {
-                const std::string view = s.name();
-                if (!draw_.ready) {
-                    if (frames_ > kPatience) fail("view '" + view + "' was never drawn");
-                    return;
-                }
+                if (!draw_.ready) return waits("the view is not drawn");
                 ax_ = draw_.area[0];
                 ay_ = draw_.area[1];
                 aw_ = draw_.area[2];
@@ -360,10 +355,7 @@ public:
         if (s.verb == "pick" || s.verb == "hover" || s.verb == "rect") {
             // The view's name is one word here; the fractions follow it.
             if (phase_ == 0) {
-                if (!draw_.ready) {
-                    if (frames_ > kPatience) fail("view '" + s.a + "' was never drawn");
-                    return;
-                }
+                if (!draw_.ready) return waits("the view is not drawn");
                 std::stringstream fr(s.b);
                 float f[4] = {0.5f, 0.5f, 0.5f, 0.5f};
                 for (float& x : f) fr >> x;
@@ -420,6 +412,20 @@ private:
         std::string name() const { return a + (b.empty() ? "" : " " + b); }
     };
 
+    // What stops a step before it waits: a missing word, or an app without the blueprint page.
+    std::string step_error(const Step& s) const {
+        static const caliper_ui::StepWords words = {
+            {"click", "<widget>"}, {"disabled", "<widget>"}, {"drag_panel", "<id>"}, {"hover", "<view>"},
+            {"panel", "<id>"}, {"pick", "<view>"},
+            {"pick_panel", "<id> <fx> <fy>"}, {"rect", "<view>"}, {"select", "<view>"}, {"selected", "<space>"},
+            {"set", "<param> <text>"}, {"state", "<run-state>"}, {"toggle", "<param>"}, {"wait", "<frames>"},
+            {"where", "<view>"}};
+        const bool scene = s.verb == "panel" || s.verb == "pick_panel" || s.verb == "drag_panel";
+        if ((scene && !blueprint_.scene_ready) || (s.verb == "held" && !blueprint_.long_poll_held))
+            return s.verb + ": the app has no blueprint page";
+        return caliper_ui::step_error(words, s.verb, s.name());
+    }
+
     // A drag across a scene panel of the blueprint page: phase 0 places the pointer, 1 presses,
     // 2 .. moves + 1 move it one step each frame, then the release and one frame after it. Each
     // frame from the press on logs the probe, which tells what the frame before drew.
@@ -442,10 +448,8 @@ private:
                 fail("drag_panel needs <id> <fx0> <fy0> <fx1> <fy1> <frames> [left|right|middle] [stale]");
                 return;
             }
-            if (!ready || rect[2] < 8.0f || rect[3] < 8.0f) {
-                if (frames_ > kLongPatience) fail("the scene panel '" + s.a + "' never drew its scene");
-                return;
-            }
+            if (!ready || rect[2] < 8.0f || rect[3] < 8.0f)
+                return waits("the scene panel '" + s.a + "' does not draw its scene");
             ax_ = rect[0] + f[0] * rect[2];
             ay_ = rect[1] + f[1] * rect[3];
             aw_ = rect[0] + f[2] * rect[2];   // the end of the drag
@@ -506,6 +510,11 @@ private:
         ++at_;
         phase_ = 0;
         frames_ = 0;
+        said_.clear();
+    }
+    void waits(const std::string& why) {
+        const Step& s = steps_[at_];
+        if (said_.insert(why).second) log_.push_back("waits: " + s.verb + (s.a.empty() ? "" : " " + s.name()) + ": " + why);
     }
     void fail(const std::string& why) {
         error_ = why;
@@ -513,7 +522,7 @@ private:
     }
 
     struct Draw {
-        bool complete = false, ready = false;
+        bool complete = false, ready = false, no_such_kind = false, refused = false;
         caliper_ui::ControlPress::Answer press;
         float area[4]{}, scale = 0;
         double window[4]{};
@@ -529,6 +538,7 @@ private:
     float x_ = 0, y_ = 0, ax_ = 0, ay_ = 0, aw_ = 0, ah_ = 0;
     std::string error_;
     std::vector<std::string> log_;
+    std::set<std::string> said_;   // what the current step already said that it waits for
     BlueprintHooks blueprint_;
     caliper_ui::ControlPress press_;
 };

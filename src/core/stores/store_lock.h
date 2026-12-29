@@ -1,3 +1,4 @@
+// StoreLock gives each caller access to a DuckDB store in request order.
 #pragma once
 
 #include <algorithm>

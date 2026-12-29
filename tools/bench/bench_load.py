@@ -22,7 +22,10 @@ from datetime import datetime
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / "tests" / "acceptance"))
+
+from tools.registry import env_gen  # noqa: E402
 
 from class_separation_instrument import (  # noqa: E402
     DEFAULT_DATA_DIR,
@@ -121,24 +124,26 @@ def hidden_session(args, work, ui):
         key: value for key, value in os.environ.items()
         if not key.startswith(("CALIPER_RUN_", "CALIPER_TEST_"))
         and key not in (
-            "CALIPER_API", "CALIPER_AUTOLAUNCH", "CALIPER_EXIT_AFTER",
-            "CALIPER_INSTRUMENT_PATH", "CALIPER_WORKSPACE", "CALIPER_EMBED_INSTRUMENTS",
+            "CALIPER_API", env_gen.CALIPER_AUTOLAUNCH, env_gen.CALIPER_EXIT_AFTER,
+            env_gen.CALIPER_INSTRUMENT_PATH, env_gen.CALIPER_WORKSPACE, "CALIPER_EMBED_INSTRUMENTS",
         )
     }
+    env.update({
+        env_gen.CALIPER_FRAME_LOG: str(work / "frames.tsv"),
+        env_gen.CALIPER_RUN_PYTHON: str(args.python),
+        env_gen.CALIPER_TEST_BLUEPRINT_UI: ui,
+        env_gen.CALIPER_WINDOW_SIZE: "1440x900",
+        env_gen.CALIPER_WORKSPACE: str(work / "workspace"),
+    })
     env.update(
         CALIPER_AGENT_OFFLINE="1",
         CALIPER_DATA_DIR=str(work / "data"),
-        CALIPER_FRAME_LOG=str(work / "frames.tsv"),
         CALIPER_HIDDEN="1",
         CALIPER_LOAD_LOG=str(work / "load.tsv"),
         CALIPER_MNIST_DATA_DIR=str(args.data_dir),
-        CALIPER_RUN_PYTHON=str(args.python),
         CALIPER_TEST_APPROVALS=str(approvals_path),
-        CALIPER_TEST_BLUEPRINT_UI=ui,
         CALIPER_TEST_NO_WINDOW="1",
         CALIPER_USER_INSTRUMENTS_DIR=str(work / "user"),
-        CALIPER_WINDOW_SIZE="1440x900",
-        CALIPER_WORKSPACE=str(work / "workspace"),
         PYTHONDONTWRITEBYTECODE="1",
         PYTHONPATH=os.pathsep.join(filter(None, (str(ROOT / "sdk" / "python"), env.get("PYTHONPATH")))),
     )
@@ -411,7 +416,7 @@ def scan_progress(session, tab, state, start_ns):
 
 def switch_pass(args, work, state, repeat, programs, rows):
     ui = "; ".join([
-        "patience event", "setup dismiss", "page landing",
+        "setup dismiss", "page landing",
         "press section:demos", "press demo:mnist", "touch launch.ready", "wait-file launch.go",
         "press demo-launch:mnist", "page blueprint", "tab class_separation", "press page:run", "cards 0", "touch launch.selected",
         *[action for tab in TABS for action in (
@@ -504,7 +509,7 @@ def rate_pass(args, work, repeat, rows):
     text, programs, origins = aggregate_programs({tab: blueprint_path(tab) for tab in TABS})
     trace = Trace(work / "load.tsv")
     load_start = os.getloadavg()[0]
-    with hidden_session(args, work, "patience event; setup dismiss; wait-file done; quit") as (
+    with hidden_session(args, work, "setup dismiss; wait-file done; quit") as (
         app, session,
     ):
         ws = work / "workspace"
