@@ -74,9 +74,9 @@ The strip displays eight rows of 25 tokens per page across pages `0` and `1`.
 Packed labels use 16 little-endian `uint32` words per token (at most 63 UTF-8 bytes plus a zero byte).
 Set `activation_max` from `feature.show` (`max(1e-6, maximum)`).
 
-`attribution_graph@1` binds `graph_counts`, `node_i`, `node_f`, `edge_i`, `edge_f`, and `label_text` to `live:trace.*`.
+`attribution_graph@1` binds `graph_counts` to `live:trace.counts` and binds `node_i`, `node_f`, `edge_i`, `edge_f`, and `label_text` to the matching `live:trace.*` sources.
 For graphs with at most 512 nodes and 8,192 edges, `trace.label_text` has shape `(544, 16)`. Larger graphs use `(8224, 16)`.
-For graphs above 512 nodes (up to 8,192 nodes), `trace.label_text` has shape `(8224, 16)`.
+Graphs above 512 nodes or 8,192 edges (up to 8,192 nodes and 262,144 edges) use shape `(8224, 16)`.
 
 ### Graph Density
 
@@ -104,7 +104,7 @@ Standalone traces without `Output` also publish baseline-only `live:trace.probs`
 
 The inference form of `run.start` launches a managed `HostedInference` process (`caliper.interp._hosted`) for a model, a dictionary and a prompt.
 Hosted inference registers parameters `prompt`, `selected_node`, `clamp`, `retrace`, and read-only parameters `clamp.status`, `output.baseline`, `output.steered`, `output.progress`, and `output.status`.
-It also registers actions `run`, `apply_clamp`, `reset`, and `generate`.
+It also registers actions `run`, `apply_clamp`, `reset`, and `generate`. When `CALIPER_PRESET_MANIFEST` names a manifest on a 26-layer transcoder with at least 16,384 latents, it also registers `dallas.cell<n>` preset actions.
 
 `run.fork` refuses with `run.fork_unavailable` for inference runs too.
 `trace.status` includes an `inference` dictionary with `prompt_hash`, `interventions_hash`, latest `comparison` top tokens, and `generation` token counts.
@@ -113,7 +113,7 @@ It also registers actions `run`, `apply_clamp`, `reset`, and `generate`.
 
 `caliper.param("prompt", "")` registers a free-text parameter under the `text_params` wire capability.
 Values accept up to 4,096 UTF-8 bytes without embedded NUL characters.
-The Caliper App run bar and `ui.input_text` widgets inside `primitive = "ui"` panels edit `param:prompt`.
+The Caliper App run bar edits `param:prompt` directly, while `ui.luau` updates it through `cmd.run("run.set_param", ...)` from a `ui.input_text` control.
 Read-only `ui.text_mono` widgets or bound-text `primitive = "text"` panels display `param:output.baseline`, `param:output.steered`, and `param:output.status`.
 When you press Return or leave the prompt field, the app retraces the graph, updates output bars, regenerates continuations, and refreshes examples at the next run boundary.
 
