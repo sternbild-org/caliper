@@ -900,6 +900,50 @@ TEST_CASE("net/wire: interpretation metadata preserves framing and rejects malfo
     CHECK(std::get<Control>(message).interpretation.dump() == request.interpretation.dump());
 }
 
+TEST_CASE("net/wire: control refusals name each operation that the reader accepts") {
+    auto refusal = [](uint16_t type, const std::string& metadata) {
+        const auto bytes = frame_of(type, metadata);
+        Message message;
+        const DecodeResult result = decode(bytes.data(), bytes.size(), &message);
+        CHECK(result.status == DecodeResult::Status::BadMessage);
+        return result.message;
+    };
+    const std::string unknown = refusal(CALIPER_NET_MSG_CONTROL, R"({"request_id":1,"op":"jump"})");
+    for (const char* op : {CALIPER_NET_OP_PAUSE, CALIPER_NET_OP_RESUME, CALIPER_NET_OP_STEP, CALIPER_NET_OP_SET,
+                           CALIPER_NET_OP_RUN, CALIPER_NET_OP_INTERVENE, CALIPER_NET_OP_INTERPRET}) {
+        CAPTURE(op);
+        CHECK_MESSAGE(unknown.find(op) != std::string::npos, unknown);
+    }
+    const std::string queued =
+        refusal(CALIPER_NET_MSG_CONTROL_REPLY, R"({"request_id":1,"op":"pause","status":"queued"})");
+    for (const char* op : {CALIPER_NET_OP_RUN, CALIPER_NET_OP_INTERPRET}) {
+        CAPTURE(op);
+        CHECK_MESSAGE(queued.find("'" + std::string(op) + "'") != std::string::npos, queued);
+        const auto bytes = frame_of(CALIPER_NET_MSG_CONTROL_REPLY,
+                                    "{\"request_id\":1,\"op\":\"" + std::string(op) + "\",\"status\":\"queued\"}");
+        Message message;
+        REQUIRE(decode_bytes(bytes, &message).ok());
+        CHECK(std::get<ControlReply>(message).op == op);
+        CHECK(std::get<ControlReply>(message).status == CALIPER_NET_STATUS_QUEUED);
+    }
+}
+
+TEST_CASE("net/wire: a set value can be text and its refusal says so") {
+    const std::string set = R"({"request_id":1,"op":"set","name":"prompt","value":)";
+    const std::string reply = R"({"request_id":1,"op":"set","status":"ok","name":"prompt","value":)";
+    Message message;
+    REQUIRE(decode_bytes(frame_of(CALIPER_NET_MSG_CONTROL, set + R"("free text"})"), &message).ok());
+    CHECK(std::get<Control>(message).value.as_string() == "free text");
+    REQUIRE(decode_bytes(frame_of(CALIPER_NET_MSG_CONTROL_REPLY, reply + R"("free text"})"), &message).ok());
+    CHECK(std::get<ControlReply>(message).value.as_string() == "free text");
+    for (const auto& bytes : {frame_of(CALIPER_NET_MSG_CONTROL, set + "{}}"),
+                              frame_of(CALIPER_NET_MSG_CONTROL_REPLY, reply + "{}}")}) {
+        const DecodeResult result = decode_bytes(bytes, &message);
+        CHECK(result.status == DecodeResult::Status::BadMessage);
+        CHECK_MESSAGE(result.message.find("text") != std::string::npos, result.message);
+    }
+}
+
 TEST_CASE("net/wire: interpretation encoding rejects invalid UTF-8 prompt bytes locally") {
     Control request;
     request.request_id = 1;
