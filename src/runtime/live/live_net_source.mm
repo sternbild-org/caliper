@@ -7,6 +7,8 @@
 #include "protocol/base/thread_safety.h"
 #include "protocol/base/load_log.h"
 #include "runtime/live/live_net_control_decode.h"
+#include "runtime/live/live_net_outbox.h"
+#include "runtime/live/live_net_program_mailbox.h"
 #include "runtime/live/live_net_publication.h"
 #include "runtime/live/live_net_resource_inbox.h"
 #include "runtime/live/live_net_scene_inbox.h"
@@ -24,6 +26,7 @@
 #include "protocol/net/peer_heartbeat.h"
 #include "protocol/net/wire.h"
 #include "protocol/net/ws.h"
+#include "protocol/net/ws_client.h"
 
 #include <algorithm>
 #include <atomic>
@@ -41,12 +44,6 @@
 namespace caliper_live {
 namespace {
 
-// The program epochs of every stream of this process, so that an attachment to
-// another stream is a new epoch for the app's sync of programs
-// (live_programs.h) even when that stream's own count would repeat the last
-// stream's: a switch back to a run that the app showed before sends its
-// programs again.
-std::atomic<uint64_t> g_program_epochs{0};
 std::atomic<uint64_t> g_control_connections{0};
 
 namespace wire = caliper_net::wire;
@@ -72,21 +69,6 @@ Controls parse_controls(const wire::Controls& c) {
     out.refuses_control = !c.control.value_or(true);
     return out;
 }
-
-// What the frame thread asks the network thread to send (the network thread
-// owns the socket and the subscriptions, and fills in what only it knows).
-struct Outgoing {
-    enum class Kind { Control, Event, ViewRequest, Unsubscribe, Program } kind = Kind::Control;
-    wire::Control control;
-    uint64_t connection = 0;
-    std::string eval_id, eval_view;
-    std::weak_ptr<EvaluationControl> watch;
-    std::shared_ptr<const Bytes> encoded_control;  // pre-encoded once on the caller thread
-    wire::Program program;     // Program
-    uint64_t key = 0;          // Event, ViewRequest: the view
-    std::string type;          // Event
-    Json body;                 // Event: detail; ViewRequest: the data view
-};
 
 bool single_evaluation(const std::string& name) {
     return name.rfind("eval.own1.", 0) == 0;
@@ -326,8 +308,7 @@ public:
             o.watch = watch;
         }
         o.kind = Outgoing::Kind::Control;
-        o.control.request_id = next_control_id_++;
-        if (o.control.request_id == 0) o.control.request_id = next_control_id_++;
+        o.control.request_id = outbox_.next_request_id();
         o.control.op = op;
         if (op == CALIPER_NET_OP_SET || op == CALIPER_NET_OP_RUN) o.control.name = name;
         if (op == CALIPER_NET_OP_SET) o.control.value = value;
@@ -391,7 +372,7 @@ public:
         std::string no;
         if (failed_ || !connected_ || !attached_) no = "not attached to a session";
         else if (ended_) no = "the session has ended";
-        else if (!server_programs_) no = "the server takes no programs";
+        else if (!program_mailbox_.available()) no = "the server takes no programs";
         else if (!welcome_control_) no = "the server does not let this viewer control (a hub needs --allow-control)";
         else if (controls_.refuses_control) no = kSessionRefusesControl;
         else if (!has_cap(session_caps_, CALIPER_NET_CAP_PROGRAMS))
@@ -402,15 +383,14 @@ public:
 
     uint64_t program_epoch() override {
         std::lock_guard<std::mutex> g(mu_);
-        return program_epoch_;
+        return program_mailbox_.epoch();
     }
 
     uint32_t send_program(wire::Program msg) override {
         if (!programs_ready(nullptr)) return 0;
         Outgoing o;
         o.kind = Outgoing::Kind::Program;
-        msg.request_id = next_control_id_++;
-        if (msg.request_id == 0) msg.request_id = next_control_id_++;
+        msg.request_id = outbox_.next_request_id();
         const uint32_t id = msg.request_id;
         o.program = std::move(msg);
         return enqueue(std::move(o)) ? id : 0;
@@ -456,17 +436,12 @@ public:
 
     std::vector<ProgramAnswer> take_program_answers() override {
         std::lock_guard<std::mutex> g(mu_);
-        std::vector<ProgramAnswer> out(program_answers_.begin(), program_answers_.end());
-        program_answers_.clear();
-        return out;
+        return program_mailbox_.take();
     }
-
-    static constexpr size_t kMaxProgramAnswers = 64;   // answers the frame thread has not read
 
     void push_program_answer(ProgramAnswer a) {
         std::lock_guard<std::mutex> g(mu_);
-        if (program_answers_.size() >= kMaxProgramAnswers) program_answers_.pop_front();
-        program_answers_.push_back(std::move(a));
+        program_mailbox_.push(std::move(a));
     }
 
     std::vector<ControlReply> take_control_replies() override {
@@ -586,15 +561,10 @@ public:
 
 private:
     // ---- 3.1 helpers -----------------------------------------------------------------------------
-    static constexpr size_t kMaxOutgoing = 1024;   // queued for the network thread
     static constexpr size_t kMaxReplies = 256;     // CONTROL_REPLYs the frame thread has not read
 
     bool enqueue(Outgoing o) {
-        {
-            std::lock_guard<std::mutex> g(out_mu_);
-            if (outbox_.size() >= kMaxOutgoing) return false;
-            outbox_.push_back(std::move(o));
-        }
+        if (!outbox_.push(std::move(o))) return false;
         client_->wake();
         return true;
     }
@@ -931,7 +901,7 @@ private:
             ever = ever_attached_;
         }
         if (local_failure && e.initiated_here) {
-            // ws.cpp retains the local close or reports the transport failure.
+            // ws_connection.cpp retains the local close or reports the transport failure.
             // It does not adopt the peer's reply text after a local close.
             std::string why = std::string(local_failure) + " (WebSocket close code " + std::to_string(e.code);
             if (!e.reason.empty() && e.reason != local_failure) why += ": " + e.reason;
@@ -946,12 +916,12 @@ private:
             if (!why.empty()) return fail_final(why);
             const auto& reason = e.reason;
             const bool io_error = reason.rfind("send: ", 0) == 0 || reason.rfind("recv: ", 0) == 0;
-            // ws.cpp rejects 1006 in peer frames and supplies local socket errors for this code.
+            // ws_connection.cpp rejects 1006 in peer frames and supplies local socket errors for this code.
             if (was_open && e.code == caliper_net::kCloseAbnormal)
                 return fail_final(io_error ? reason : "the connection ended without a close frame");
             if (was_open) return fail_final("the server closed the connection (code " + std::to_string(e.code) + ")");
 
-            // Before Open, ws.cpp supplies socket errors from strerror and fixed
+            // Before Open, ws_connection.cpp supplies socket errors from strerror and fixed
             // upgrade diagnostics. A refused HTTP status line can include peer text.
             why = "cannot connect to " + url_.display;
             if (reason.rfind("connect: ", 0) == 0 || io_error ||
@@ -1200,11 +1170,11 @@ private:
         server_selection_ = has_cap(w.capabilities, CALIPER_NET_CAP_SELECTION);
         // A hub says whether it forwards them. A producer states its own in the session list, which can change.
         const bool own = w.role == CALIPER_NET_ROLE_PRODUCER;
-        server_programs_ = own || has_cap(w.capabilities, CALIPER_NET_CAP_PROGRAMS);
+        program_mailbox_.set_available(own || has_cap(w.capabilities, CALIPER_NET_CAP_PROGRAMS));
         resource_inbox_.set_available(own || has_cap(w.capabilities, CALIPER_NET_CAP_RESOURCES));
         resource_parts_.reset();
         scene_inbox_.clear();
-        program_fresh_ = true;   // a new connection: the next attachment is a new epoch
+        program_mailbox_.renew_on_attach();
         controls_points_fresh_ = true;   // a new connection must not inherit pre-disconnect points
         welcome_control_ = w.control.value_or(false);
         // A server that is itself the producer (caliper.serve()) names its own
@@ -1267,11 +1237,7 @@ private:
     // What the frame thread queued, sent in order. Without an attached session
     // a CONTROL is answered here, as the server would, so no request waits.
     void drain_outbox() {
-        std::deque<Outgoing> out;
-        {
-            std::lock_guard<std::mutex> g(out_mu_);
-            out.swap(outbox_);
-        }
+        auto out = outbox_.take();
         const bool ready = welcomed_ && !session_id_.empty() && client_->state() == Client::State::Open;
         if (ready && resume_evaluations_) {
             std::lock_guard<std::mutex> g(mu_);
@@ -1608,11 +1574,7 @@ private:
             NetPublication::set_offers(next, v);
             selection_state_.publish_axes(std::move(axes));
             publication_.publish(next, probes.rows, receiver_, session_id_);
-            if (program_fresh_ || program_session_ != session_id_) {
-                program_epoch_ = ++g_program_epochs;   // the script may hold none of the programs sent before
-                program_fresh_ = false;
-                program_session_ = session_id_;
-            }
+            program_mailbox_.attach(session_id_);
             if (!connection_) connection_ = ++g_control_connections;
             attached_ = true;
             ever_attached_ = true;
@@ -1837,10 +1799,7 @@ private:
     std::vector<std::string> producer_caps_;  // network thread, fallback for a direct producer
     std::vector<std::string> session_caps_ CALIPER_GUARDED_BY(mu_);
     // 3.2 draft, GPU programs; guarded by mu_.
-    bool server_programs_ CALIPER_GUARDED_BY(mu_) = false, program_fresh_ CALIPER_GUARDED_BY(mu_) = false;
-    uint64_t program_epoch_ CALIPER_GUARDED_BY(mu_) = 0;
-    std::string program_session_ CALIPER_GUARDED_BY(mu_);
-    std::deque<ProgramAnswer> program_answers_ CALIPER_GUARDED_BY(mu_);
+    NetProgramMailbox program_mailbox_ CALIPER_GUARDED_BY(mu_);
     NetResourceInbox resource_inbox_ CALIPER_GUARDED_BY(mu_);
     NetResourceInbox::Parts resource_parts_;   // network thread only
     ScenePieceInbox scene_inbox_;           // scene programs' versions until their update (network thread)
@@ -1861,9 +1820,7 @@ private:
     std::deque<ControlReply> replies_ CALIPER_GUARDED_BY(mu_);
     NetSelectionState selection_state_ CALIPER_GUARDED_BY(mu_);
     // The frame thread's requests for the network thread.
-    std::mutex out_mu_;
-    std::deque<Outgoing> outbox_ CALIPER_GUARDED_BY(out_mu_);
-    std::atomic<uint32_t> next_control_id_{1};
+    NetOutbox outbox_;
 
     // Frame thread only.
     NetPublication::Frame frame_;

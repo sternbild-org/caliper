@@ -10,7 +10,7 @@ Each message gives the keys of its metadata. Keys marked optional may be absent.
 
 ## `subscribe`
 
-<!-- by hand: No schema declares the SUBSCRIBE fields and their defaults. -->
+<!-- BEGIN checked messages keys Subscribe -->
 | Key | Type | Meaning |
 |---|---|---|
 | `sub` | integer (uint32) | Chosen by the viewer. A `sub` that is already open is replaced, as if the viewer unsubscribed first |
@@ -18,6 +18,7 @@ Each message gives the keys of its metadata. Keys marked optional may be absent.
 | `request_id` | integer (uint32) | Chosen by the viewer, echoed by VIEW_REPLY |
 | `max_rate` | number, optional | The most messages per second for this subscription. Default 60. The producer treats a value over 240 as 240. It must be positive |
 | `data_view` | object, optional | The requested [data view](#data-views). Absent or `{}` means the default of the view |
+<!-- END checked messages keys Subscribe -->
 
 The producer answers with VIEW_REPLY. On success, the subscription is open and VIEW_REPLY carries the resolved data view. On failure, VIEW_REPLY carries an error and no subscription exists. A connection holds at most 256 subscriptions, and the producer answers one more with the error `limit`.
 
@@ -25,28 +26,30 @@ For a new or replacement subscription, `caliper.serve()` queues the last snapsho
 
 ## `unsubscribe`
 
-<!-- by hand: No schema declares the required subscription key and type of UNSUBSCRIBE. -->
+<!-- BEGIN checked messages keys Unsubscribe -->
 | Key | Type | Meaning |
 |---|---|---|
 | `sub` | integer (uint32) | The subscription to end. The producer ignores an unknown `sub` |
+<!-- END checked messages keys Unsubscribe -->
 
 The producer discards the pending snapshot and series values of the subscription. The last published snapshot stays available after all viewers disconnect. The producer discards it when the source changes shape, the script removes or replaces the view, or the producer closes.
 
 ## `view_request`
 
-<!-- by hand: No schema declares the required fields and types of a data view request. -->
+<!-- BEGIN checked messages keys ViewRequest -->
 | Key | Type | Meaning |
 |---|---|---|
 | `request_id` | integer (uint32) | Chosen by the viewer, echoed by VIEW_REPLY |
 | `sub` | integer (uint32) | An open subscription |
 | `view` | string | The name of its view |
 | `data_view` | object | The new data view |
+<!-- END checked messages keys ViewRequest -->
 
 A zoom, a pan at another resolution, or a choice of layer, head or slice is a view request. On success, the subscription switches to the new data view. On failure, it keeps the data view it had. Snapshots made under the old data view may still arrive after the reply. Each snapshot names its data view, so the viewer can tell them apart.
 
 ## `view_reply`
 
-<!-- by hand: No schema declares the reply fields for a successful or failed data view request. -->
+<!-- BEGIN checked messages keys ViewReply -->
 | Key | Type | Meaning |
 |---|---|---|
 | `request_id` | integer | The `request_id` of the SUBSCRIBE or VIEW_REQUEST it answers |
@@ -54,6 +57,7 @@ A zoom, a pan at another resolution, or a choice of layer, head or slice is a vi
 | `view` | string | The name of its view |
 | `data_view` | object | On success, the resolved data view |
 | `error` | object | On failure, `{"code", "message"}`, with a code from the [error codes](wire-protocol.md#error-codes): `unknown_view`, `unknown_subscription`, `bad_data_view`, `limit`, `not_attached`, `bad_request` or `internal` |
+<!-- END checked messages keys ViewReply -->
 
 A reply carries exactly one of `data_view` and `error`.
 

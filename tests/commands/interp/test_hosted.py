@@ -304,6 +304,46 @@ def test_prompt_change_retraces_regenerates_text_refreshes_examples_and_progress
             srv.close()
 
 
+def test_a_node_outside_the_trace_has_its_own_refusal_in_the_control_and_the_service(tmp_path, monkeypatch):
+    from caliper._net import current_server
+
+    run, _ctl, _published = _isolated_hosted(tmp_path, monkeypatch)
+
+    def query(node):
+        replies = []
+        run.service.submit({"version": 1, "method": "feature.show", "params": {"node": node}},
+                           lambda *reply: replies.append(reply))
+        run.service.step(1)
+        status, _result, error = replies[0]
+        assert status == "error"
+        return error["code"], error["message"]
+
+    def select(node):
+        run.selected.set(node)
+        with pytest.raises(ValueError) as refused:
+            run.update_controls()
+        return str(refused.value)
+
+    run.start()
+    try:
+        graph = run.service.graph
+        outside = len(graph.nodes)
+        other = next(i for i, node in enumerate(graph.nodes) if node["kind"] != "feature")
+        text = f"The trace has no node {outside}, because its {outside} nodes start at 0."
+        assert query(outside) == ("interpret.bad_request", text)
+        assert select(outside) == text
+        assert query(other) == ("interpret.not_feature", "The selected node is not a feature.")
+        assert select(other) == "The selected node is not a feature."
+        monkeypatch.setattr(run.service, "graph", None)
+        assert query(outside) == ("interpret.missing_trace", "No completed trace is available.")
+    finally:
+        run.close()
+        P.detach()
+        srv = current_server()
+        if srv is not None:
+            srv.close()
+
+
 def test_output_rows_are_readonly(tmp_path, monkeypatch):
     from caliper._net import current_server
 

@@ -10,7 +10,7 @@
 
 
 #include "protocol/env_gen.h"
-#include "mcp_child.h"
+#include "../../../../tests/support/mcp_child.h"
 #include "blueprint_test_workspace.h"
 #include "../../../../tests/support/api_start.h"
 #include "../../../../tests/support/app_renderer.h"
