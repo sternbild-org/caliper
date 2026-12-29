@@ -128,17 +128,30 @@ struct SliderPage {
     std::vector<std::int64_t> writes;
     ImRect track;
     float handle_width = 0;
+    bool delay_data = false;
+    bool expect_error = false;
+    std::string source;
+    UiFrameLimits limits;
 
     explicit SliderPage(bool integer = true, bool inline_value = false) {
         host.set_scene_provider(&scene);
-        UiFrameLimits limits;
         // Native display frames serve one scene request without a real-time wait.
         limits.quality_frame_ms = 0;
-        std::string source = R"luau(
+        source = R"luau(
 return { draw = function(_ctx: UiContext)
     local step = cursor.get().step
+    if state.get("hide") then return end
     local next, changed = ui.SLIDER("Step", step, 1, 9)
-    if changed and not state.get("refuse") then cursor.set(next) end
+    if state.get("count_ends") and ui.item_deactivated_after_edit() then
+        state.set("ends", state.get("ends") + 1)
+    end
+    if changed then
+        if state.get("refuse") then
+            if state.get("report") then state.set("reported", true) end
+        else
+            cursor.set(if state.get("adjust") then 6 else next)
+        end
+    end
     ui.button("Request " .. tostring(next) .. "##request")
     ui.text("Data Step " .. tostring(step))
     canvas.begin("Data", 420, 100)
@@ -149,6 +162,7 @@ return { draw = function(_ctx: UiContext)
         local ready = scene.world_to_pixels(0, 0, 0)
         while ready < 0 do ready = scene.world_to_pixels(0, 0, 0) end
         scene.finish()
+        if state.get("fail") then error("draw failed") end
     end
 end }
 )luau";
@@ -178,12 +192,17 @@ end }
         input.bound_sources = {{"data", "data", caliper::SourceState::ready, input.step}};
         auto out = host.draw(body_min, body_max, input, look);
         display.end();
-        REQUIRE_MESSAGE(out.error.ok(), out.error.message);
+        if (!expect_error) REQUIRE_MESSAGE(out.error.ok(), out.error.message);
         for (const auto& write : out.cursor_writes) {
             REQUIRE(write.step.has_value());
             writes.push_back(*write.step);
-            input.cursor.step = *write.step;
-            input.step = *write.step;
+            if (delay_data) {
+                input.page_cursor = input.cursor;
+                input.page_cursor->step = *write.step;
+            } else {
+                input.cursor.step = *write.step;
+                input.step = *write.step;
+            }
         }
         for (const auto& write : out.state_writes)
             input.states[write.id] = write.value;
@@ -228,6 +247,20 @@ end }
         }
         std::sort(vertices.begin(), vertices.end());
         return vertices;
+    }
+
+    // The number is text inside the track or to its right. Compare its
+    // glyphs with those of complete draws at the old and new steps.
+    std::vector<Vertex> number() const {
+        std::vector<Vertex> result;
+        for (const auto& vertex : picture()) {
+            const auto [x, y, u, v, color] = vertex;
+            if (y >= track.Min.y && y < track.Max.y && x >= track.Min.x &&
+                (u != ImGui::GetFontTexUvWhitePixel().x || v != ImGui::GetFontTexUvWhitePixel().y))
+                result.push_back(vertex);
+        }
+        REQUIRE_FALSE(result.empty());
+        return result;
     }
 
     void prepare() {
@@ -406,4 +439,136 @@ TEST_CASE("ui_piece: an uninterrupted slider drag preserves its cursor write seq
         CHECK(page.writes[0] == 2);
         CHECK(page.writes[1] == 8);
     }
+}
+
+TEST_CASE("ui_piece: an unrelated state write cannot accept a refused slider edit") {
+    SliderPage page;
+    page.input.states["refuse"] = page.input.states["report"] = true;
+    page.prepare();
+    page.pointer = page.at(8);
+    page.hold();
+    page.check_handle(8);
+    page.down = false;
+    page.draw();
+    page.scene.release();
+    page.publish();
+    CHECK(page.input.states.at("reported") == true);
+    CHECK(page.writes.empty());
+    page.check_handle(5);
+}
+
+TEST_CASE("ui_piece: a discarded slider edit cannot settle a newer handle") {
+    SliderPage page;
+    page.prepare();
+    page.pointer = page.at(2);
+    page.hold();
+    // The suspended script read hold. Its writes now belong to an old state.
+    page.input.states["hold"] = false;
+    page.pointer = page.at(8);
+    page.draw();
+    page.down = false;
+    page.draw();
+    page.scene.release();
+    page.publish();
+    CHECK(page.writes.empty());
+    page.check_handle(8);
+    page.publish();
+    page.check_handle(8);
+    page.publish();
+    CHECK(page.writes == std::vector<std::int64_t>{8});
+}
+
+TEST_CASE("ui_piece: only the handle shows the accepted step before the data reply") {
+    for (const bool inline_value : {true, false}) {
+        for (const bool adjust : {false, true}) {
+            CAPTURE(inline_value);
+            CAPTURE(adjust);
+            SliderPage page(true, inline_value);
+            page.input.states["adjust"] = adjust;
+            page.delay_data = true;
+            page.prepare();
+            const auto five = page.number();
+            page.pointer = page.at(8);
+            page.hold();
+            page.check_handle(8);
+            page.down = false;
+            page.draw();
+            page.scene.release();
+            const int accepted = adjust ? 6 : 8;
+            CHECK(page.publish().shown_step == 5);
+            REQUIRE(page.writes == std::vector<std::int64_t>{accepted});
+            page.check_handle(accepted);
+            CHECK(page.number() == five);
+            CHECK(page.publish().shown_step == 5);
+            page.check_handle(accepted);
+            CHECK(page.number() == five);
+            page.input.cursor = *page.input.page_cursor;
+            page.input.page_cursor.reset();
+            page.input.step = accepted;
+            CHECK(page.publish().shown_step == accepted);
+            page.check_handle(accepted);
+            CHECK(page.number() != five);
+            CHECK(page.writes.size() == 1);
+        }
+    }
+}
+
+TEST_CASE("ui_piece: release ends a suspended slider drag once") {
+    for (const bool inline_value : {true, false}) {
+        CAPTURE(inline_value);
+        SliderPage page(false, inline_value);
+        page.input.states["count_ends"] = true;
+        page.input.states["ends"] = 0;
+        page.prepare();
+        page.hold();
+        page.pointer = page.at(8);
+        page.draw();
+        page.down = false;
+        page.draw();
+        page.pointer = page.at(2);
+        page.draw();
+        page.scene.release();
+        page.publish();
+        page.publish();
+        CHECK(page.input.states.at("ends") == 1);
+        page.publish();
+        CHECK(page.input.states.at("ends") == 1);
+        CHECK(page.writes == std::vector<std::int64_t>{8});
+    }
+}
+
+TEST_CASE("ui_piece: a pending drag cannot reach a replacement slider with the same ID") {
+    SliderPage page;
+    page.prepare();
+    SUBCASE("the slider leaves the picture") {
+        page.input.states["hide"] = true;
+        page.publish();
+        page.input.states["hide"] = false;
+    }
+    SUBCASE("the script fails") {
+        page.input.states["fail"] = true;
+        page.hold();
+        page.pointer = page.at(8);
+        page.draw();
+        page.expect_error = true;
+        page.scene.release();
+        const auto failed = page.until([](const auto& out) { return !out.error.ok(); });
+        REQUIRE(failed.error_card);
+        page.expect_error = false;
+        page.input.states["hold"] = false;
+        page.host.set_piece("slider", "replacement", page.source, page.limits);
+    }
+    SUBCASE("a new piece replaces the suspended script") {
+        page.hold();
+        page.pointer = page.at(8);
+        page.draw();
+        page.scene.release();
+        page.host.set_piece("slider", "replacement", page.source, page.limits);
+    }
+    page.pointer = page.at(2);
+    page.publish();
+    page.down = false;
+    page.publish();
+    page.check_handle(5);
+    CHECK(page.writes.empty());
 }
