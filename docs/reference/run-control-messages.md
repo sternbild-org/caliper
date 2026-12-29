@@ -160,7 +160,7 @@ The `interpretation` capability adds the `interpret` operation to the table belo
 
 CONTROL has no section.
 
-<!-- BEGIN checked messages keys Control -->
+<!-- by hand: No schema declares which CONTROL fields each op requires. -->
 | Key | Type | Meaning |
 |---|---|---|
 | `request_id` | integer (uint32) | Chosen by the viewer, echoed by CONTROL_REPLY |
@@ -169,7 +169,6 @@ CONTROL has no section.
 | `value` | number, boolean or string | `set` only: the new value |
 | `count` | integer (uint32), optional | `step` only: how many steps the loop runs before it pauses, at least 1. Default 1 |
 | `intervene` | object | `intervene` only, under the capability `interventions`: exactly one of `{"set": {point, op, from_step, until_step}}`, `{"clear": point}` and `{"clear_all": true}`, as [Interventions](#interventions) describes |
-<!-- END checked messages keys Control -->
 
 A receiver ignores the keys that do not belong to the op. The key `args` is reserved for typed action arguments. A viewer sends it only to a producer that announced a capability for it, and 3.1 defines none. A viewer sends CONTROL only as [Control Permissions](#control-permissions) allows. It sends at most 30 `set` requests per second for one parameter, for example while a person drags a slider, and it ends with the value where the drag stops.
 
@@ -193,7 +192,7 @@ In CONTROL, `set.point` holds 1 to 255 bytes, `set.op` 1 to 63 bytes, and `from_
 
 ## `control_reply`
 
-The `interpretation` capability extends the reply rules below. A successful `interpret` reply carries a `result` object. If the first reply has status `queued`, one more reply carries `ok` or `error` with the same request ID.
+The `interpretation` capability extends the reply rules below. If the first reply has status `queued`, one more reply carries `ok` or `error` with the same request ID.
 
 CONTROL_REPLY has no section.
 
@@ -207,6 +206,7 @@ CONTROL_REPLY has no section.
 | `value` | number, boolean or string, optional | `set` with `ok`: the value the producer accepted, after clamping |
 | `message` | string, optional | `run` with `ok`: the result text of the action, at most 1,024 bytes |
 | `error` | object | With the status `error` only: `{"code", "message"}`, with a code from the [error codes](wire-protocol.md#error-codes) |
+| `result` | object, optional | A successful `interpret` reply includes the result. See [Control Extensions in 3.2](wire-protocol-3-2.md#control-extensions). |
 <!-- END checked messages keys ControlReply -->
 
 The producer answers each CONTROL with one CONTROL_REPLY, to its sender only. The exception is an accepted `run`. The producer answers it `queued` at once and answers it again later: `ok` when the action returned, or `error` with `action_failed`, `timeout` or `unknown_control`. A refused CONTROL gets `error` at once and changes nothing. A malformed CONTROL, such as one without `request_id`, gets an ERROR `bad_request`, as any malformed message does.

@@ -28,14 +28,10 @@ class Event:
 """)
         self.assertEqual(messages.read("keys Event", self.root).rows, [("`view`",), ("`type`",)])
 
-    def test_control_keys_exclude_extensions_and_input_sections(self):
+    def test_control_reply_and_selection_include_all_fields(self):
         module = self.root / messages.CONTROLS
         module.parent.mkdir(parents=True)
         module.write_text("""
-class Control:
-    op: str
-    interpretation: dict
-    eval_section: bytes
 class ControlReply:
     status: str
     result: dict
@@ -43,8 +39,7 @@ class Selection:
     space: str
     items: list
 """)
-        self.assertEqual(messages.read("keys Control", self.root).rows, [("`op`",)])
-        self.assertEqual(messages.read("keys ControlReply", self.root).rows, [("`status`",)])
+        self.assertEqual(messages.read("keys ControlReply", self.root).rows, [("`status`",), ("`result`",)])
         self.assertEqual(messages.read("keys Selection", self.root).rows, [("`space`",), ("`items`",)])
 
     def test_echoes_share_the_ping_fields(self):

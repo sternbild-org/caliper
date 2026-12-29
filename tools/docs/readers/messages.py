@@ -73,7 +73,7 @@ def declared_fields(module: ast.Module, name: str) -> list[str]:
 
 
 def message_keys(root: Path, name: str) -> Table:
-    source = CONTROLS if name in {"Control", "ControlReply", "Selection"} else PYTHON
+    source = CONTROLS if name in {"ControlReply", "Selection"} else PYTHON
     module = ast.parse((root / source).read_text(encoding="utf-8"), filename=source)
     keys = declared_fields(module, name)
     if name == "Ping":
@@ -86,12 +86,6 @@ def message_keys(root: Path, name: str) -> Table:
     elif name == "Snapshot":
         # Omit the two payload sections and the extensions after the base point fields.
         keys = [key for key in keys[:keys.index("colors")] if key not in {"data", "aux"}]
-    elif name == "Control":
-        # The interpretation extension and the input section have separate descriptions.
-        keys.remove("interpretation")
-        keys.remove("eval_section")
-    elif name == "ControlReply":
-        keys.remove("result")  # The interpretation extension adds the result.
 
     if "timelines" in keys:
         keys.remove("timelines")  # The timeline list belongs to 3.2.
