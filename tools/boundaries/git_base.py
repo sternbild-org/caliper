@@ -64,6 +64,12 @@ def tree_texts(root: Path, reads: Callable[[str], bool]) -> Iterator[tuple[str, 
 
 def base_texts(root: Path, commit: str, reads: Callable[[str], bool]) -> Iterator[tuple[str, str]]:
     """Yield the path and text of each file of a commit that the check reads."""
+    for path, data in base_blobs(root, commit, reads):
+        yield path, data.decode("utf-8", errors="replace")
+
+
+def base_blobs(root: Path, commit: str, reads: Callable[[str], bool]) -> Iterator[tuple[str, bytes]]:
+    """Keep the original bytes for readers that also use binary fixtures."""
     blobs: list[tuple[str, bytes]] = []
     for record in git(root, "ls-tree", "-r", "-z", "--full-tree", commit).split(b"\0"):
         if not record:
@@ -81,7 +87,7 @@ def base_texts(root: Path, commit: str, reads: Callable[[str], bool]) -> Iterato
         header_end = data.index(b"\n", pos)
         size = int(data[pos:header_end].split(b" ")[2])
         start = header_end + 1
-        yield path, data[start : start + size].decode("utf-8", errors="replace")
+        yield path, data[start : start + size]
         pos = start + size + 1
 
 

@@ -9,7 +9,7 @@
 // saved blueprint on disk must equal the fixture. The arguments of the build come
 // from the fixture through the session's conversions, so the test knows no
 // command's schema. POSIX only.
-#include "agent/mcp/tests/mcp_child.h"
+#include "../../../../tests/support/mcp_child.h"
 
 #include <core/platform/subprocess.h>
 #include <core/commands/command_table.h>
@@ -135,7 +135,8 @@ json job_result(McpChild& child, const json& receipt) {
         const auto& last = page.at("events").back();
         if (last.at("state") == "done") return last.at("result");
         REQUIRE_MESSAGE(!last.contains("code"), last.dump());
-        args = {{"job", receipt.at("job")}, {"follow", true}, {"cursor", page.at("cursor")}};
+        args = {{"job", receipt.at("job")}, {"follow", true}, {"cursor", page.at("cursor")},
+                {"session", page.at("session")}};
     }
 }
 
@@ -155,7 +156,8 @@ json call_with_approval(McpChild& child, Host& host, const json& id, const std::
                                      "events.wait");
     host.decide(asked, decision);
     const auto page = structured(child.call("answer", "events_wait",
-        {{"cursor", snapshot["cursor"]}, {"kinds", {"approval"}}, {"follow", true}}), "events.wait");
+        {{"cursor", snapshot.at("cursor")}, {"session", snapshot.at("session")}, {"kinds", {"approval"}},
+         {"follow", true}}), "events.wait");
     REQUIRE(page["events"].size() == 1);
     CHECK(page["events"][0]["approval"] == asked["approval"]);
     CHECK(page["events"][0]["state"] == (decision == "allow" ? "allowed" : "denied"));

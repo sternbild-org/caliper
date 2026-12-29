@@ -1,3 +1,4 @@
+// The caller stops the child process group before it collects the exit status of the child.
 #pragma once
 
 #include "core/platform/process_exit.h"

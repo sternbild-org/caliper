@@ -1,6 +1,6 @@
 #pragma once
 // The part of a stream file that depends on the platform. The app lists only a file in the form that
-// caliper.serve() writes there (src/compute/live/platform/discovery_*.cpp).
+// caliper.serve() writes there (src/compute/live/platform/live_stream_discovery_*.cpp).
 #include "protocol/net/json.h"
 
 namespace caliper_test {

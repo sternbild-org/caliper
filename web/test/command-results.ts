@@ -16,7 +16,7 @@ export function instrumentList(titles: Record<string, string>, origin: 'viewer' 
     job: receipt.result.job, command: 'instrument.list', label: 'instrument.list', state: 'done',
     progress: 1, message: '', reason: '', end: 'normal', result: { instruments } satisfies Commands['instrument.list']['value'],
   } satisfies CommandEvent;
-  const events = { id: 'api-2', ok: true, result: { cursor: event.seq, lost: 0, more: false, events: [event] } satisfies Commands['events.wait']['result'] };
+  const events = { id: 'api-2', ok: true, result: { session: 'fixture-session', cursor: event.seq, lost: 0, more: false, events: [event] } satisfies Commands['events.wait']['result'] };
   return { receipt, events };
 }
 

@@ -90,7 +90,7 @@ class DesktopApi:
             raise Failure("Caliper API did not publish the launched app's loopback endpoint")
         self.port = port
         self.headers = {"Authorization": f"Bearer {token}", "Content-Type": "application/json"}
-        self.cursor = 0
+        self.event_position = {}
 
     def request(self, path, args=None):
         connection = http.client.HTTPConnection("127.0.0.1", self.port)
@@ -106,7 +106,12 @@ class DesktopApi:
             connection.close()
 
     def call(self, command, **args):
-        reply = self.request(f"commands/{command}", args)
+        path = f"commands/{command}"
+        reply = self.request(path, args)
+        if (command == "events.wait" and "cursor" in args
+                and reply.get("error", {}).get("code") == "events.other_session"):
+            initial = {key: value for key, value in args.items() if key not in ("cursor", "session")}
+            reply = self.request(path, initial)
         if not reply["ok"]:
             raise Failure(f"{command} failed: {reply['error']}")
         return reply["result"]
@@ -114,8 +119,8 @@ class DesktopApi:
     def wait(self, kinds, check):
         result = check()
         while not result:
-            reply = self.call("events.wait", cursor=self.cursor, kinds=kinds)
-            self.cursor = reply["cursor"]
+            reply = self.call("events.wait", kinds=kinds, **self.event_position)
+            self.event_position = {"cursor": reply["cursor"], "session": reply["session"]}
             # An empty long poll has no bearing on readiness.
             if reply["events"] or reply["lost"]:
                 result = check()

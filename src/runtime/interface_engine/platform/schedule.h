@@ -1,3 +1,4 @@
+// Defines the live piece schedule and its frame clocks.
 #pragma once
 
 namespace caliper_ui {

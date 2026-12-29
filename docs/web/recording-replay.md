@@ -20,6 +20,8 @@ A `.calrec` file holds concatenated binary frames of the [Caliper Net](../refere
 
 For each view, `ReplaySource` supplies the latest snapshot at or before the selected step. The view stays empty before its first snapshot. If you move back to a step before that snapshot, the view hides the previous picture. Static recordings are read-only. The viewer sends no events over the network.
 
+A series view shows its samples up to the selected step, each at its absolute index. The gaps in a decimated series stay empty. The timeline holds only recorded steps, and a sample without a step shows with the sample before it. If no sample of a series has a step, the sample indices are the steps.
+
 ## Static Page Setup
 
 Serve four asset groups from your web root over `https://` or loopback `http://` (`127.0.0.1` or `localhost`):
@@ -60,6 +62,7 @@ Before `<caliper-replay>` fetches the recording or WebAssembly bundle, it checks
 
 In fallback mode, `<caliper-replay>` displays a clear notice above the `fallback` image (or the notice alone when `fallback` is unset). Set `fallback-text` to replace the default notice text.
 
+<!-- by hand: CaliperReplay in sdk/js/docs-embed.ts chooses a reason when a replay check fails. READY_DEADLINE_MS in that file sets the time limit. -->
 | Fallback Reason | Cause |
 |---|---|
 | `insecure-context` | The adapter check failed and the browser reports an insecure context. |

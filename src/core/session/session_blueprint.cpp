@@ -1,6 +1,7 @@
 // session_blueprint.cpp: open-blueprint, instrument save/list/open, and panel.data command
 // handlers of Session::Impl (session_internal.h).
 #include "protocol/base/load_log.h"
+#include <core/command_keys.gen.h>
 #include "protocol/caliper_codes.gen.h"
 #include "core/session/session_internal.h"
 #include "core/session/piece_usage.h"
@@ -153,7 +154,7 @@ CommandOutput Session::Impl::blueprint_new(const CommandContext& ctx) {
         if (e.code == caliper_codes::kBlueprintBadId) e.code = caliper_codes::kBlueprintInvalidId;
         return CommandOutput::fail(e);
     }
-    const bool staged = bool_arg(ctx.invocation.args, "staged", false);
+    const bool staged = bool_arg(ctx.invocation.args, cmd::BlueprintNewArgs::kStaged, false);
     next.staged = staged;
     next.staged_origin = ctx.invocation.origin;
     if (!staged) {
@@ -184,7 +185,7 @@ CommandOutput Session::Impl::open_loaded(LoadedBlueprint loaded, json result) {
     next.path = loaded.path;
     next.staged = false;
     next.display_working();
-    result["warnings"] = warnings_json(loaded.diagnostics);
+    result[cmd::InstrumentOpenResult::kWarnings] = warnings_json(loaded.diagnostics);
     return CommandOutput::ok(std::move(result), replace_document(std::move(next)));
 }
 
@@ -209,7 +210,8 @@ CommandOutput Session::Impl::instrument_open(const CommandContext& ctx) {
     LoadedBlueprint loaded = load_instrument(id, resolver(id));
     if (loaded.error) return CommandOutput::fail(loaded.error);
     const std::string fallback = loaded.manifest_name.empty() ? id : loaded.manifest_name;
-    json result{{"id", id}, {"title", loaded.blueprint.instrument.title.value_or(fallback)}};
+    json result{{cmd::InstrumentOpenResult::kId, id},
+                {cmd::InstrumentOpenResult::kTitle, loaded.blueprint.instrument.title.value_or(fallback)}};
     return open_loaded(std::move(loaded), std::move(result));
 }
 
@@ -312,17 +314,19 @@ CommandOutput Session::Impl::blueprint_validate(const CommandContext& ctx) {
     for (const auto& d : diagnostics)
         if (d.is_error()) errors.push_back(diagnostic_json(d));
     const bool valid = errors.empty();
-    return CommandOutput::ok({{"valid", valid}, {"errors", std::move(errors)}, {"warnings", warnings_json(diagnostics)}});
+    return CommandOutput::ok({{cmd::BlueprintValidateResult::kValid, valid},
+                              {cmd::BlueprintValidateResult::kErrors, std::move(errors)},
+                              {cmd::BlueprintValidateResult::kWarnings, warnings_json(diagnostics)}});
 }
 
 CommandOutput Session::Impl::blueprint_check(const CommandContext& ctx) {
     std::shared_ptr<SessionHost> h = current_host();
     if (!h) return fail(caliper_codes::kCommandNotBound, "blueprint.check needs the app.");
 
-    const int width = static_cast<int>(int_arg(ctx.invocation.args, "width", 1440));
-    const int height = static_cast<int>(int_arg(ctx.invocation.args, "height", 900));
-    const bool reveal = bool_arg(ctx.invocation.args, "reveal", true);
-    const bool has_text = ctx.invocation.args.contains("text");
+    const int width = static_cast<int>(int_arg(ctx.invocation.args, cmd::BlueprintCheckArgs::kWidth, 1440));
+    const int height = static_cast<int>(int_arg(ctx.invocation.args, cmd::BlueprintCheckArgs::kHeight, 900));
+    const bool reveal = bool_arg(ctx.invocation.args, cmd::BlueprintCheckArgs::kReveal, true);
+    const bool has_text = ctx.invocation.args.contains(cmd::BlueprintCheckArgs::kText);
 
     blueprint::Blueprint s;
     bool checking_open = false;
@@ -333,7 +337,8 @@ CommandOutput Session::Impl::blueprint_check(const CommandContext& ctx) {
     std::vector<blueprint::Diagnostic> ui_lint_diags;
 
     if (has_text) {
-        BlueprintTextCheck checked = check_blueprint_text(checks, str_arg(ctx.invocation.args, "text"), resolver());
+        BlueprintTextCheck checked =
+            check_blueprint_text(checks, str_arg(ctx.invocation.args, cmd::BlueprintCheckArgs::kText), resolver());
         static_diags = std::move(checked.diagnostics);
         schema_valid = !checked.error;
         if (schema_valid) s = std::move(checked.blueprint);
@@ -371,12 +376,12 @@ CommandOutput Session::Impl::blueprint_check(const CommandContext& ctx) {
     };
     auto make_lint_item = [](const blueprint::Diagnostic& d, const char* severity) -> json {
         const Error e = d.to_error();
-        return json{{"severity", severity},
-                    {"code", e.code},
-                    {"message", e.message},
-                    {"where", e.where},
-                    {"line", d.line},
-                    {"column", d.column}};
+        return json{{cmd::BlueprintCheckResult::kSeverity, severity},
+                    {cmd::BlueprintCheckResult::kCode, e.code},
+                    {cmd::BlueprintCheckResult::kMessage, e.message},
+                    {cmd::BlueprintCheckResult::kWhere, e.where},
+                    {cmd::BlueprintCheckResult::kLine, d.line},
+                    {cmd::BlueprintCheckResult::kColumn, d.column}};
     };
 
     json lint = json::array();
@@ -394,29 +399,31 @@ CommandOutput Session::Impl::blueprint_check(const CommandContext& ctx) {
 
     if (!schema_valid || s.panels.empty()) {
         return CommandOutput::ok({
-            {"ok", false},
-            {"staged", current_staged()},
-            {"revealed", false},
-            {"total_frame_ms", 0.0},
-            {"peak_heap_bytes", std::uint64_t(0)},
-            {"heap_growth_bytes", std::int64_t(0)},
-            {"guard_usage", json::object()},
-            {"panels", json::array()},
-            {"replay", json::array()},
-            {"runtime_errors", json::array()},
-            {"missing_sources", json::array()},
-            {"empty_sources", json::array()},
-            {"nan_values", json::array()},
-            {"clipped_text", json::array()},
-            {"overlapping_text", json::array()},
-            {"lint", std::move(lint)},
+            {cmd::BlueprintCheckResult::kOk, false},
+            {cmd::BlueprintCheckResult::kStaged, current_staged()},
+            {cmd::BlueprintCheckResult::kRevealed, false},
+            {cmd::BlueprintCheckResult::kTotalFrameMs, 0.0},
+            {cmd::BlueprintCheckResult::kPeakHeapBytes, std::uint64_t(0)},
+            {cmd::BlueprintCheckResult::kHeapGrowthBytes, std::int64_t(0)},
+            {cmd::BlueprintCheckResult::kGuardUsage, json::object()},
+            {cmd::BlueprintCheckResult::kPanels, json::array()},
+            {cmd::BlueprintCheckResult::kReplay, json::array()},
+            {cmd::BlueprintCheckResult::kRuntimeErrors, json::array()},
+            {cmd::BlueprintCheckResult::kMissingSources, json::array()},
+            {cmd::BlueprintCheckResult::kEmptySources, json::array()},
+            {cmd::BlueprintCheckResult::kNanValues, json::array()},
+            {cmd::BlueprintCheckResult::kClippedText, json::array()},
+            {cmd::BlueprintCheckResult::kOverlappingText, json::array()},
+            {cmd::BlueprintCheckResult::kLint, std::move(lint)},
         });
     }
 
     BlueprintCheckOptions check_opts;
-    check_opts.check_bad_data = bool_arg(ctx.invocation.args, "check_bad_data", false);
-    if (const auto sizes = ctx.invocation.args.find("sizes"); sizes != ctx.invocation.args.end()) {
-        if (!sizes->is_array() || sizes->empty() || sizes->size() > 4)
+    check_opts.check_bad_data = bool_arg(ctx.invocation.args, cmd::BlueprintCheckArgs::kCheckBadData, false);
+    if (const auto sizes = ctx.invocation.args.find(cmd::BlueprintCheckArgs::kSizes);
+        sizes != ctx.invocation.args.end()) {
+        if (!sizes->is_array() || sizes->size() < cmd::BlueprintCheckArgs::kSizesMinItems ||
+            sizes->size() > cmd::BlueprintCheckArgs::kSizesMaxItems)
             return fail(caliper_codes::kCommandInvalidArgs, "sizes must contain one to four window sizes.", "args.sizes");
         for (const auto& size : *sizes) {
             if (!size.is_array() || size.size() != 2 || !size[0].is_number_integer() || !size[1].is_number_integer() ||
@@ -425,11 +432,12 @@ CommandOutput Session::Impl::blueprint_check(const CommandContext& ctx) {
                             "Each size must be [width, height] within [320, 240] and [4096, 4096].", "args.sizes");
             check_opts.sizes.emplace_back(size[0].get<int>(), size[1].get<int>());
         }
-    } else if (bool_arg(ctx.invocation.args, "check_sizes", false)) {
+    } else if (bool_arg(ctx.invocation.args, cmd::BlueprintCheckArgs::kCheckSizes, false)) {
         check_opts.sizes = {{960, 600}, {1440, 900}};
     }
-    if (ctx.invocation.args.contains("gestures") && ctx.invocation.args["gestures"].is_array()) {
-        const json& arr = ctx.invocation.args["gestures"];
+    if (ctx.invocation.args.contains(cmd::BlueprintCheckArgs::kGestures) &&
+        ctx.invocation.args[cmd::BlueprintCheckArgs::kGestures].is_array()) {
+        const json& arr = ctx.invocation.args[cmd::BlueprintCheckArgs::kGestures];
         if (arr.size() > kBlueprintCheckGesturesMax) {
             return fail(caliper_codes::kCommandInvalidArgs,
                         "gestures may hold at most " + std::to_string(kBlueprintCheckGesturesMax) + " steps.",
@@ -443,10 +451,12 @@ CommandOutput Session::Impl::blueprint_check(const CommandContext& ctx) {
                             "args.gestures[" + std::to_string(idx) + "]");
             }
             BlueprintGestureStep gs;
-            gs.op = str_arg(item, "op");
-            if (gs.op != "move" && gs.op != "down" && gs.op != "up" && gs.op != "click" &&
-                gs.op != "drag" && gs.op != "wheel" && gs.op != "key" && gs.op != "wait" &&
-                gs.op != "settle") {
+            gs.op = str_arg(item, cmd::BlueprintCheckGesture::kOp);
+            if (gs.op != cmd::BlueprintCheckGesture::kOpMove && gs.op != cmd::BlueprintCheckGesture::kOpDown &&
+                gs.op != cmd::BlueprintCheckGesture::kOpUp && gs.op != cmd::BlueprintCheckGesture::kOpClick &&
+                gs.op != cmd::BlueprintCheckGesture::kOpDrag && gs.op != cmd::BlueprintCheckGesture::kOpWheel &&
+                gs.op != cmd::BlueprintCheckGesture::kOpKey && gs.op != cmd::BlueprintCheckGesture::kOpWait &&
+                gs.op != cmd::BlueprintCheckGesture::kOpSettle) {
                 return fail(caliper_codes::kCommandInvalidArgs,
                             "Unsupported gesture op '" + gs.op + "'.",
                             "args.gestures[" + std::to_string(idx) + "].op");
@@ -471,7 +481,9 @@ CommandOutput Session::Impl::blueprint_check(const CommandContext& ctx) {
             gs.fy = read_opt_num("fy");
             gs.fx2 = read_opt_num("fx2");
             gs.fy2 = read_opt_num("fy2");
-            gs.button = static_cast<int>(std::clamp<std::int64_t>(int_arg(item, "button", 0), 0, 2));
+            gs.button = static_cast<int>(std::clamp<std::int64_t>(int_arg(item, cmd::BlueprintCheckGesture::kButton, 0),
+                                                                  cmd::BlueprintCheckGesture::kButtonMinimum,
+                                                                  cmd::BlueprintCheckGesture::kButtonMaximum));
             gs.wheel_x = read_opt_num("wheel_x").value_or(0.0);
             gs.wheel_y = read_opt_num("wheel_y").value_or(0.0);
             gs.key = str_arg(item, "key");
@@ -482,7 +494,8 @@ CommandOutput Session::Impl::blueprint_check(const CommandContext& ctx) {
                 gs.frames = static_cast<int>(
                     std::clamp<std::int64_t>(item["frames"].get<std::int64_t>(), 1, max_frames));
             }
-            gs.dt = std::clamp(read_opt_num("dt").value_or(1.0 / 60.0), 0.001, 1.0);
+            gs.dt = std::clamp(read_opt_num(cmd::BlueprintCheckGesture::kDt).value_or(1.0 / 60.0),
+                               cmd::BlueprintCheckGesture::kDtMinimum, cmd::BlueprintCheckGesture::kDtMaximum);
             gs.expect_linked_change = bool_arg(item, "expect_linked_change", false);
             check_opts.gestures.push_back(std::move(gs));
         }
@@ -523,50 +536,77 @@ CommandOutput Session::Impl::blueprint_check(const CommandContext& ctx) {
     if (host_out.error) return host_out;
 
     const json& hr = host_out.result;
-    json panels = hr.contains("panels") && hr["panels"].is_array() ? hr["panels"] : json::array();
-    json replay = hr.contains("replay") && hr["replay"].is_array() ? hr["replay"] : json::array();
-    json runtime_errors =
-        hr.contains("runtime_errors") && hr["runtime_errors"].is_array() ? hr["runtime_errors"] : json::array();
-    json missing_sources =
-        hr.contains("missing_sources") && hr["missing_sources"].is_array() ? hr["missing_sources"] : json::array();
+    json panels = hr.contains(cmd::BlueprintCheckResult::kPanels) && hr[cmd::BlueprintCheckResult::kPanels].is_array()
+                      ? hr[cmd::BlueprintCheckResult::kPanels]
+                      : json::array();
+    json replay = hr.contains(cmd::BlueprintCheckResult::kReplay) && hr[cmd::BlueprintCheckResult::kReplay].is_array()
+                      ? hr[cmd::BlueprintCheckResult::kReplay]
+                      : json::array();
+    json runtime_errors = hr.contains(cmd::BlueprintCheckResult::kRuntimeErrors) &&
+                                  hr[cmd::BlueprintCheckResult::kRuntimeErrors].is_array()
+                              ? hr[cmd::BlueprintCheckResult::kRuntimeErrors]
+                              : json::array();
+    json missing_sources = hr.contains(cmd::BlueprintCheckResult::kMissingSources) &&
+                                   hr[cmd::BlueprintCheckResult::kMissingSources].is_array()
+                               ? hr[cmd::BlueprintCheckResult::kMissingSources]
+                               : json::array();
     json empty_sources =
-        hr.contains("empty_sources") && hr["empty_sources"].is_array() ? hr["empty_sources"] : json::array();
-    json nan_values = hr.contains("nan_values") && hr["nan_values"].is_array() ? hr["nan_values"] : json::array();
+        hr.contains(cmd::BlueprintCheckResult::kEmptySources) && hr[cmd::BlueprintCheckResult::kEmptySources].is_array()
+            ? hr[cmd::BlueprintCheckResult::kEmptySources]
+            : json::array();
+    json nan_values =
+        hr.contains(cmd::BlueprintCheckResult::kNanValues) && hr[cmd::BlueprintCheckResult::kNanValues].is_array()
+            ? hr[cmd::BlueprintCheckResult::kNanValues]
+            : json::array();
     json clipped_text =
-        hr.contains("clipped_text") && hr["clipped_text"].is_array() ? hr["clipped_text"] : json::array();
-    json overlapping_text =
-        hr.contains("overlapping_text") && hr["overlapping_text"].is_array() ? hr["overlapping_text"] : json::array();
-    const double total_frame_ms =
-        hr.contains("total_frame_ms") && hr["total_frame_ms"].is_number() ? hr["total_frame_ms"].get<double>() : 0.0;
+        hr.contains(cmd::BlueprintCheckResult::kClippedText) && hr[cmd::BlueprintCheckResult::kClippedText].is_array()
+            ? hr[cmd::BlueprintCheckResult::kClippedText]
+            : json::array();
+    json overlapping_text = hr.contains(cmd::BlueprintCheckResult::kOverlappingText) &&
+                                    hr[cmd::BlueprintCheckResult::kOverlappingText].is_array()
+                                ? hr[cmd::BlueprintCheckResult::kOverlappingText]
+                                : json::array();
+    const double total_frame_ms = hr.contains(cmd::BlueprintCheckResult::kTotalFrameMs) &&
+                                          hr[cmd::BlueprintCheckResult::kTotalFrameMs].is_number()
+                                      ? hr[cmd::BlueprintCheckResult::kTotalFrameMs].get<double>()
+                                      : 0.0;
     const std::uint64_t peak_heap_bytes =
-        hr.contains("peak_heap_bytes") && hr["peak_heap_bytes"].is_number_unsigned()
-            ? hr["peak_heap_bytes"].get<std::uint64_t>()
-            : (hr.contains("peak_heap_bytes") && hr["peak_heap_bytes"].is_number_integer()
-                   ? static_cast<std::uint64_t>(std::max<std::int64_t>(0, hr["peak_heap_bytes"].get<std::int64_t>()))
+        hr.contains(cmd::BlueprintCheckResult::kPeakHeapBytes) &&
+                hr[cmd::BlueprintCheckResult::kPeakHeapBytes].is_number_unsigned()
+            ? hr[cmd::BlueprintCheckResult::kPeakHeapBytes].get<std::uint64_t>()
+            : (hr.contains(cmd::BlueprintCheckResult::kPeakHeapBytes) &&
+                       hr[cmd::BlueprintCheckResult::kPeakHeapBytes].is_number_integer()
+                   ? static_cast<std::uint64_t>(
+                         std::max<std::int64_t>(0, hr[cmd::BlueprintCheckResult::kPeakHeapBytes].get<std::int64_t>()))
                    : std::uint64_t(0));
-    const std::int64_t heap_growth_bytes =
-        hr.contains("heap_growth_bytes") && hr["heap_growth_bytes"].is_number_integer()
-            ? hr["heap_growth_bytes"].get<std::int64_t>()
-            : std::int64_t(0);
+    const std::int64_t heap_growth_bytes = hr.contains(cmd::BlueprintCheckResult::kHeapGrowthBytes) &&
+                                                   hr[cmd::BlueprintCheckResult::kHeapGrowthBytes].is_number_integer()
+                                               ? hr[cmd::BlueprintCheckResult::kHeapGrowthBytes].get<std::int64_t>()
+                                               : std::int64_t(0);
     json guard_usage =
-        hr.contains("guard_usage") && hr["guard_usage"].is_object() ? hr["guard_usage"] : json::object();
+        hr.contains(cmd::BlueprintCheckResult::kGuardUsage) && hr[cmd::BlueprintCheckResult::kGuardUsage].is_object()
+            ? hr[cmd::BlueprintCheckResult::kGuardUsage]
+            : json::object();
     for (auto& p : panels) {
         if (!p.is_object()) continue;
-        if (!p.contains("peak_heap_bytes")) p["peak_heap_bytes"] = std::uint64_t(0);
-        if (!p.contains("heap_growth_bytes")) p["heap_growth_bytes"] = std::int64_t(0);
-        if (!p.contains("guard_usage")) p["guard_usage"] = json::object();
+        if (!p.contains(cmd::BlueprintCheckResult::kPeakHeapBytes))
+            p[cmd::BlueprintCheckResult::kPeakHeapBytes] = std::uint64_t(0);
+        if (!p.contains(cmd::BlueprintCheckResult::kHeapGrowthBytes))
+            p[cmd::BlueprintCheckResult::kHeapGrowthBytes] = std::int64_t(0);
+        if (!p.contains(cmd::BlueprintCheckResult::kGuardUsage))
+            p[cmd::BlueprintCheckResult::kGuardUsage] = json::object();
     }
-    if (hr.contains("lint") && hr["lint"].is_array()) {
-        for (const auto& item : hr["lint"]) {
+    if (hr.contains(cmd::BlueprintCheckResult::kLint) && hr[cmd::BlueprintCheckResult::kLint].is_array()) {
+        for (const auto& item : hr[cmd::BlueprintCheckResult::kLint]) {
             if (!item.is_object()) continue;
-            const std::string sev = item.value("severity", std::string("error"));
+            const std::string sev = item.value(cmd::BlueprintCheckResult::kSeverity, std::string("error"));
             lint.push_back({
-                {"severity", sev == "warning" ? "warning" : "error"},
-                {"code", item.value("code", std::string())},
-                {"message", item.value("message", std::string())},
-                {"where", item.value("where", std::string())},
-                {"line", item.value("line", 0)},
-                {"column", item.value("column", 0)},
+                {cmd::BlueprintCheckResult::kSeverity, sev == "warning" ? "warning" : "error"},
+                {cmd::BlueprintCheckResult::kCode, item.value(cmd::BlueprintCheckResult::kCode, std::string())},
+                {cmd::BlueprintCheckResult::kMessage, item.value(cmd::BlueprintCheckResult::kMessage, std::string())},
+                {cmd::BlueprintCheckResult::kWhere, item.value(cmd::BlueprintCheckResult::kWhere, std::string())},
+                {cmd::BlueprintCheckResult::kLine, item.value(cmd::BlueprintCheckResult::kLine, 0)},
+                {cmd::BlueprintCheckResult::kColumn, item.value(cmd::BlueprintCheckResult::kColumn, 0)},
             });
         }
     }
@@ -597,20 +637,22 @@ CommandOutput Session::Impl::blueprint_check(const CommandContext& ctx) {
             bool already_linted = false;
             for (const auto& item : lint) {
                 if (item.is_object() &&
-                    item.value("code", std::string()) == caliper_codes::kPieceUiLintSlowFrame &&
-                    item.value("where", std::string()) == where) {
+                    item.value(cmd::BlueprintCheckResult::kCode, std::string()) ==
+                        caliper_codes::kPieceUiLintSlowFrame &&
+                    item.value(cmd::BlueprintCheckResult::kWhere, std::string()) == where) {
                     already_linted = true;
                     break;
                 }
             }
             if (!already_linted) {
                 lint.push_back({
-                    {"severity", "warning"},
-                    {"code", caliper_codes::kPieceUiLintSlowFrame},
-                    {"message", blueprint::slow_frame_warning("Panel", pid, "host-reported", fms, cap)},
-                    {"where", where},
-                    {"line", 0},
-                    {"column", 0},
+                    {cmd::BlueprintCheckResult::kSeverity, "warning"},
+                    {cmd::BlueprintCheckResult::kCode, caliper_codes::kPieceUiLintSlowFrame},
+                    {cmd::BlueprintCheckResult::kMessage,
+                     blueprint::slow_frame_warning("Panel", pid, "host-reported", fms, cap)},
+                    {cmd::BlueprintCheckResult::kWhere, where},
+                    {cmd::BlueprintCheckResult::kLine, 0},
+                    {cmd::BlueprintCheckResult::kColumn, 0},
                 });
             }
         }
@@ -633,7 +675,9 @@ CommandOutput Session::Impl::blueprint_check(const CommandContext& ctx) {
 
     auto has_lint_error = [](const json& arr) -> bool {
         for (const auto& item : arr) {
-            if (!item.is_object() || item.value("severity", std::string("error")) != "warning") return true;
+            if (!item.is_object() ||
+                item.value(cmd::BlueprintCheckResult::kSeverity, std::string("error")) != "warning")
+                return true;
         }
         return false;
     };
@@ -670,23 +714,23 @@ CommandOutput Session::Impl::blueprint_check(const CommandContext& ctx) {
     }
 
     return CommandOutput::ok({
-        {"ok", ok},
-        {"staged", now_staged},
-        {"revealed", revealed},
-        {"total_frame_ms", total_frame_ms},
-        {"peak_heap_bytes", peak_heap_bytes},
-        {"heap_growth_bytes", heap_growth_bytes},
-        {"guard_usage", std::move(guard_usage)},
-        {"panels", std::move(panels)},
-        {"replay", std::move(replay)},
-        {"checks", hr.value("checks", json::array())},
-        {"runtime_errors", std::move(runtime_errors)},
-        {"missing_sources", std::move(missing_sources)},
-        {"empty_sources", std::move(empty_sources)},
-        {"nan_values", std::move(nan_values)},
-        {"clipped_text", std::move(clipped_text)},
-        {"overlapping_text", std::move(overlapping_text)},
-        {"lint", std::move(lint)},
+        {cmd::BlueprintCheckResult::kOk, ok},
+        {cmd::BlueprintCheckResult::kStaged, now_staged},
+        {cmd::BlueprintCheckResult::kRevealed, revealed},
+        {cmd::BlueprintCheckResult::kTotalFrameMs, total_frame_ms},
+        {cmd::BlueprintCheckResult::kPeakHeapBytes, peak_heap_bytes},
+        {cmd::BlueprintCheckResult::kHeapGrowthBytes, heap_growth_bytes},
+        {cmd::BlueprintCheckResult::kGuardUsage, std::move(guard_usage)},
+        {cmd::BlueprintCheckResult::kPanels, std::move(panels)},
+        {cmd::BlueprintCheckResult::kReplay, std::move(replay)},
+        {cmd::BlueprintCheckResult::kChecks, hr.value(cmd::BlueprintCheckResult::kChecks, json::array())},
+        {cmd::BlueprintCheckResult::kRuntimeErrors, std::move(runtime_errors)},
+        {cmd::BlueprintCheckResult::kMissingSources, std::move(missing_sources)},
+        {cmd::BlueprintCheckResult::kEmptySources, std::move(empty_sources)},
+        {cmd::BlueprintCheckResult::kNanValues, std::move(nan_values)},
+        {cmd::BlueprintCheckResult::kClippedText, std::move(clipped_text)},
+        {cmd::BlueprintCheckResult::kOverlappingText, std::move(overlapping_text)},
+        {cmd::BlueprintCheckResult::kLint, std::move(lint)},
     });
 }
 
@@ -762,7 +806,7 @@ CommandOutput Session::Impl::blueprint_edit(const CommandContext& ctx) {
     }
     std::lock_guard<std::mutex> lock(doc_mutex);
     json args = camera_args.is_null() ? ctx.invocation.args : camera_args;
-    const bool dry = bool_arg(args, "dry_run", false);
+    const bool dry = bool_arg(args, cmd::BlueprintSetTextArgs::kDryRun, false);
     if (!ctx.invocation.preview.empty()) return preview_edit(ctx, dry);
     auto refused = [dry](CommandOutput out) {
         out.no_effect = dry;
@@ -771,33 +815,21 @@ CommandOutput Session::Impl::blueprint_edit(const CommandContext& ctx) {
     if (!doc) return refused(no_open_blueprint());
     // An edit the person reviewed runs only as it was shown.
     const std::optional<Reviewed> shown = dry ? std::nullopt : take_reviewed(ctx.invocation);
-    if (shown && doc->id != shown->doc)
-        return fail(caliper_codes::kHistoryConflict,
-                    "Another blueprint was opened after the person was shown this change, so it was not applied; read "
-                    "the open blueprint and send the edit again.");
     BlueprintEdit e = edit_blueprint(doc->blueprint, ctx.invocation.name, args);
-    if (e.error && shown)
-        return fail(caliper_codes::kHistoryConflict,
-                    "The open blueprint changed after the person was shown this change, and it no longer applies: " +
-                        e.error.message + " (" + e.error.code + ")",
-                    e.error.where);
+    if (shown)
+        if (Error changed = reviewed_conflict(*shown, e.error, e.blueprint)) return CommandOutput::fail(changed);
     if (e.error) return refused(CommandOutput::fail(e.error));
     const std::string before_text = blueprint::to_toml(doc->blueprint);
     const std::string after_text = blueprint::to_toml(e.blueprint);
-    if (shown && change_lines(before_text, after_text) != shown->change)
-        return fail(caliper_codes::kHistoryConflict,
-                    "The open blueprint changed after the person was shown this change, and the change it would make "
-                    "now differs from the one they approved, so it was not applied; read the open blueprint and send "
-                    "the edit again.");
     const std::string label = blueprint_label();
     json result = std::move(e.result);
-    result["warnings"] = warnings_json(e.warnings);
-    result["diff"] = unified_line_diff(before_text, after_text, "a/" + label, "b/" + label);
-    result["applied"] = !dry;
+    result[cmd::BlueprintEditResult::kWarnings] = warnings_json(e.warnings);
+    result[cmd::BlueprintEditResult::kDiff] = unified_line_diff(before_text, after_text, "a/" + label, "b/" + label);
+    result[cmd::BlueprintEditResult::kApplied] = !dry;
     if (dry || e.blueprint == doc->blueprint) return CommandOutput::unchanged(std::move(result));
     const std::size_t bytes = 2 * (before_text.size() + after_text.size()) + 512;
     std::optional<bool> set_staged;
-    if (ctx.invocation.name == "blueprint.set_text" && bool_arg(args, "staged", false)) {
+    if (ctx.invocation.name == "blueprint.set_text" && bool_arg(args, cmd::BlueprintSetTextArgs::kStaged, false)) {
         set_staged = true;
     }
     CommandOutput out = CommandOutput::ok(
@@ -878,14 +910,16 @@ CommandOutput Session::Impl::instrument_save(const CommandContext& ctx) {
     if (!doc) return no_open_blueprint();
     const json& a = ctx.invocation.args;
     const auto& title = ctx.invocation.instrument_save_title;
-    if (!title.empty() && (ctx.invocation.origin != CommandOrigin::ui || !a.contains("id") || doc->instrument_id))
+    if (!title.empty() &&
+        (ctx.invocation.origin != CommandOrigin::ui || !a.contains(cmd::InstrumentSaveArgs::kId) || doc->instrument_id))
         return fail(caliper_codes::kCommandInvalidArgs, "The save dialog can name only a new instrument with an id.");
-    if (a.contains("document_id") && a.at("document_id").get<std::uint64_t>() != doc->id)
+    if (a.contains(cmd::InstrumentSaveArgs::kDocumentId) &&
+        a.at(cmd::InstrumentSaveArgs::kDocumentId).get<std::uint64_t>() != doc->id)
         return fail(caliper_codes::kHistoryConflict, "The open instrument changed.");
-    const std::string requested = str_arg(a, "id");
+    const std::string requested = str_arg(a, cmd::InstrumentSaveArgs::kId);
     // Only an explicit overwrite can replace an existing instrument.
-    const bool overwrite = bool_arg(a, "overwrite", false);
-    if (a.contains("id") && !valid_id(requested))
+    const bool overwrite = bool_arg(a, cmd::InstrumentSaveArgs::kOverwrite, false);
+    if (a.contains(cmd::InstrumentSaveArgs::kId) && !valid_id(requested))
         return fail(caliper_codes::kBlueprintInvalidId, "An instrument id matches [a-z][a-z0-9_-]{0,63}.", "args.id");
 
     auto gather = [](const DrainToken&, Impl& owner, const CommandContext& request,
@@ -899,8 +933,9 @@ CommandOutput Session::Impl::instrument_save(const CommandContext& ctx) {
         // Live sources belong to the drain. The worker receives their validation result.
         auto diagnostic = draft ? first_blueprint_error(blueprint::validate(owner.checks, saved, owner.resolver()).diagnostics) : Error{};
         auto digest = request.approved_digest ? std::make_optional(*request.approved_digest) : std::nullopt;
-        return std::make_tuple(std::move(draft), owner.ws(), inv.args, inv.origin, str_arg(inv.args, "id"),
-                               owner.options.scope_instrument_evaluations, overwrite, digest, diagnostic, std::move(saved));
+        return std::make_tuple(
+            std::move(draft), owner.ws(), inv.args, inv.origin, str_arg(inv.args, cmd::InstrumentSaveArgs::kId),
+            owner.options.scope_instrument_evaluations, overwrite, digest, diagnostic, std::move(saved));
     };
     return jobs->prepare(*ctx.drain, ctx, gather, [](auto values, JobControl& control) -> CommandJobs::Reply {
         auto [draft, root, a, origin, requested, scope, overwrite, digest, diagnostic, saved_blueprint] = std::move(values);
@@ -929,8 +964,8 @@ CommandOutput Session::Impl::instrument_save(const CommandContext& ctx) {
         // The manifest id is the one the caller names (the schema holds it to the
         // manifest's grammar). Without one, an overwrite keeps the saved manifest's
         // id and version, and a new instrument is local.<id>.
-        const bool named = a.contains("manifest_id");
-        std::string manifest_id = str_arg(a, "manifest_id");
+        const bool named = a.contains(cmd::InstrumentSaveArgs::kManifestId);
+        std::string manifest_id = str_arg(a, cmd::InstrumentSaveArgs::kManifestId);
         // A new local manifest starts at its initial version. Preserve an existing version.
         std::string version = "0.1.0";
         if (target.manifest) {
@@ -960,8 +995,10 @@ CommandOutput Session::Impl::instrument_save(const CommandContext& ctx) {
         else if (auto ec = caliper_workspace::write_regular(root, manifest.lexically_relative(root), manifest_data))
             return fail(caliper_codes::kInstrumentWriteFailed, "The manifest could not be written: " + ec.message(), manifest.lexically_relative(root).generic_u8string());
         const auto path = blueprint_file.lexically_relative(root).generic_u8string();
-        CommandJobs::Reply out = CommandOutput::ok({{"id", id}, {"manifest", manifest.lexically_relative(root).generic_u8string()},
-                                      {"blueprint", path}});
+        CommandJobs::Reply out = CommandOutput::ok(
+            {{cmd::InstrumentSaveResult::kId, id},
+             {cmd::InstrumentSaveResult::kManifest, manifest.lexically_relative(root).generic_u8string()},
+             {cmd::InstrumentSaveResult::kBlueprint, path}});
         // Read the saved blueprints on the worker. Only the drain owns the live rings.
         out.apply = [draft = draft, id, path, text, title = saved_blueprint.instrument.title,
                      depths = saved_history_depths(root.u8string(), scope)](const DrainToken&, Session::Impl& owner, CommandOutput&) mutable {
@@ -995,7 +1032,7 @@ CommandOutput Session::Impl::instrument_list(const CommandContext& ctx) {
         std::lock_guard<std::mutex> lock(owner.doc_mutex);
         // Occupied IDs serve the save dialog. Other callers need only the list.
         return std::make_tuple(owner.ws(), owner.doc ? std::make_shared<const Document>(*owner.doc) : nullptr,
-                               bool_arg(request.invocation.args, "include_occupied", false));
+                               bool_arg(request.invocation.args, cmd::InstrumentListArgs::kIncludeOccupied, false));
     };
     return jobs->prepare(*ctx.drain, ctx, gather, [](auto values, JobControl& control) -> CommandJobs::Reply {
         auto [root, draft, include_occupied] = std::move(values);
@@ -1026,13 +1063,15 @@ CommandOutput Session::Impl::instrument_list(const CommandContext& ctx) {
             if (status.type() != fs::file_type::not_found && (dec || !fs::is_regular_file(status))) continue;
             auto updated = fs::is_regular_file(status) ? file_mtime_utc(blueprint_path.u8string()) : std::nullopt;
             if (!updated) updated = file_mtime_utc(manifest.u8string());
-            found.push_back({{"id", id},
-                             {"title", m.name.empty() ? id : m.name},
-                             {"path", it->path().lexically_relative(root).generic_u8string()},
-                             {"origin", originals.count(id) ? "bundled" : "user"},
-                             {"read_only", originals.count(id) != 0},
-                             {"dirty", dirty == id},
-                             {"updated_at", updated ? json(*updated) : json(nullptr)}});
+            found.push_back(
+                {{"id", id},
+                 {"title", m.name.empty() ? id : m.name},
+                 {"path", it->path().lexically_relative(root).generic_u8string()},
+                 {cmd::InstrumentListResult::kOrigin, originals.count(id) ? cmd::InstrumentListResult::kOriginBundled
+                                                                          : cmd::InstrumentListResult::kOriginUser},
+                 {"read_only", originals.count(id) != 0},
+                 {"dirty", dirty == id},
+                 {"updated_at", updated ? json(*updated) : json(nullptr)}});
         }
         if (ec) return fail(caliper_codes::kSessionIo, "The instrument folders could not be listed.");
         std::sort(found.begin(), found.end(), [](const json& x, const json& y) { return x["id"] < y["id"]; });

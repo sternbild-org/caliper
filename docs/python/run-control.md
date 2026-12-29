@@ -87,6 +87,7 @@ If the last controller disconnects, Caliper Py can also end pending and active i
 
 Control permissions depend on the transport.
 
+<!-- by hand: No declaration maps each route to its default control policy. -->
 | Route | Default Control Policy | How to Change |
 |---|---|---|
 | Local shared-memory session | No control channel (view-only) | Use `caliper.serve()` or `caliper.connect()` |

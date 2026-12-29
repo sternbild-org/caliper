@@ -138,7 +138,9 @@ In another Mac terminal, enter this block in zsh or Bash. Paste the full HTTP li
 )
 ```
 
-On the Live page, select **Open MNIST Demo**. The button appears when the stream supplies the three Class Separation probes and permits evaluation and GPU programs. The app opens Class Separation without a local trainer. Use **Pause** and **Resume** to control the Spark. For a single step, pause the run and return to Home. Click **Live Page**, use **Step**, then select **Open MNIST Demo** again.
+On macOS and Linux, select **Open MNIST Demo** on the Live page. The button appears when the stream supplies the three Class Separation probes and permits evaluation and GPU programs. The app opens Class Separation for the selected session without a local trainer. If the selection changes while the save prompt is open, the app cancels the request.
+
+Use **Pause** and **Resume** to control the Spark. For a single step, pause the run and return to Home. Click **Live Page**, use **Step**, then select **Open MNIST Demo** again.
 
 Select **Home**, then **Projects**. While the run is active, **Current Run** shows the remote status, checkpoint, and available batch metrics. Select **Reopen Instrument** or **Reopen Workspace** to return to the same instrument.
 
@@ -243,6 +245,7 @@ Caliper Net wire protocol 3.2 handles backpressure locally through socket drain 
 
 ## Troubleshooting and Security
 
+<!-- by hand: No declaration maps the symptoms to their causes and remedies. -->
 | Symptom | Cause | Remedy |
 |---|---|---|
 | The Event Log says refused, nothing listens | No server binds that port | Verify the port in the printed link |

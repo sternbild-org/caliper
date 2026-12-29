@@ -26,7 +26,8 @@
 #include "runtime/ui/sternbild_theme.h"
 #include "runtime/ui/window_bars.h"
 #include "runtime/ui/work_area.h"
-#include "runtime/interface_engine/ui_imgui.h"   // draw_ui_loading_state
+#include "runtime/interface_engine/ui_imgui.h"
+#include "runtime/interface_engine/ui_panel_status.h"   // draw_ui_loading_state
 #include "runtime/interface_engine/ui_input.h"
 
 #include <core/commands/command.h>

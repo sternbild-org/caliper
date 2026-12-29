@@ -20,12 +20,17 @@ set(_cards_dir ${CMAKE_SOURCE_DIR}/src/app/builder)
 if(BUILD_TESTS AND TARGET doctest::doctest)
     add_executable(caliper_approval_cards_tests
         ${_cards_dir}/approval_cards.cpp
-        ${_cards_dir}/tests/test_approval_cards.cpp)
+        ${_cards_dir}/tests/test_approval_cards.cpp
+        ${_cards_dir}/tests/test_approval_decisions.cpp
+        ${_cards_dir}/tests/test_approval_review.cpp
+        ${_cards_dir}/tests/test_approval_details.cpp
+        ${CMAKE_SOURCE_DIR}/src/runtime/blueprint_runtime/tests/test_page_approval_cards.cpp
+        ${CMAKE_SOURCE_DIR}/src/runtime/blueprint_runtime/tests/test_approval_strip.cpp
+        ${CMAKE_SOURCE_DIR}/src/core/session/tests/test_approval_card.cpp)
     target_link_libraries(caliper_approval_cards_tests PRIVATE caliper_builder_test_main caliper_test_support
         caliper_widget_surface caliper_builder_duckdb caliper_builder_acp)
     target_include_directories(caliper_approval_cards_tests PRIVATE ${CMAKE_SOURCE_DIR}/src
-        ${CMAKE_SOURCE_DIR}/src/runtime/blueprint_runtime/tests ${CMAKE_SOURCE_DIR}/src/agent/mcp/tests
-        ${CMAKE_SOURCE_DIR}/tests)
+        ${CMAKE_SOURCE_DIR}/src/runtime/blueprint_runtime/tests ${CMAKE_SOURCE_DIR}/tests)
     target_compile_definitions(caliper_approval_cards_tests PRIVATE
         CALIPER_BLUEPRINT_FIXTURES="${CMAKE_SOURCE_DIR}/src/core/blueprint/tests/fixtures"
         CALIPER_BLUEPRINT_TEST_TMP="${CMAKE_CURRENT_BINARY_DIR}/approval-test-tmp")

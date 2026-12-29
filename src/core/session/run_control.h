@@ -27,6 +27,7 @@
 // This header is the interface of the run control: the commands are in
 // src/core/session/run_commands.cpp, and the app has its own
 // implementation.
+#include "core/names_gen.h"
 #include "protocol/caliper_codes.gen.h"
 #include <memory>
 
@@ -77,6 +78,12 @@ struct RunState {
     std::vector<RunAction> actions;
     bool stop_pending = false; // Only an unanswered cancellation blocks the next run transition.
 };
+
+// Why a control does nothing in Caliper Web: the page shows the run and never changes it.
+inline std::string web_only_reads() {
+    return std::string(caliper_names::kProductWebTitle) + " only reads: use " +
+           std::string(caliper_names::kProductAppTitle) + " to change this control.";
+}
 
 // A reading of the run, and the step that it was measured at.
 struct RunSample {

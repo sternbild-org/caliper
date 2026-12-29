@@ -13,3 +13,5 @@ class Table:
     rows: Sequence[Sequence[str]]
     sources: Sequence[str | Path]
     code: Collection[str] = ()
+    # Authored Markdown can contain literal angle brackets inside code spans.
+    markup: Collection[str] = ()
