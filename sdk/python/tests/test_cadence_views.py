@@ -766,14 +766,21 @@ def _subscribed_ring():
     return r, plan
 
 
-def test_the_gate_holds_snapshots_back_between_passes(monkeypatch):
+@pytest.fixture
+def ring_clock(monkeypatch):
+    """Only the test advances the ring clock between passes."""
+    sim = Sim(0, 0)
+    monkeypatch.setattr(_net_ring, "time", _RingClock(sim))
+    return sim
+
+
+def test_the_gate_holds_snapshots_back_between_passes(monkeypatch, ring_clock):
     seen = []
     monkeypatch.setattr(P, "views", lambda ring: seen.append(ring))
     r, plan = _subscribed_ring()
     r.changed()
     assert seen == [r] and r.registered
-    import time
-    now = time.perf_counter()
+    now = ring_clock.t
     r.views["v"].offer_t = now                    # the offer is fresh: no refresh is due
     r.views["v"].seen = now                       # and the view is called at each step
     r.step_tick(1, now)
@@ -781,48 +788,49 @@ def test_the_gate_holds_snapshots_back_between_passes(monkeypatch):
     assert not r.due("v", r.default_interval, now)
     r.open_pass(2)
     assert r.next_due == 0.0
-    assert r.due("v", r.default_interval, time.perf_counter())
+    assert r.due("v", r.default_interval, ring_clock.t)
     import torch
     t = torch.ones(4, 4)
-    assert r.take_call("v", plan, time.perf_counter(), (t, 0, None, None, False))
-    assert r.close_pass(2, time.perf_counter()) == 1
+    assert r.take_call("v", plan, ring_clock.t, (t, 0, None, None, False))
+    assert r.close_pass(2, ring_clock.t) == 1
     assert not r.gate_open and r.pending
-    r.step_tick(2, time.perf_counter())
-    assert not r.due("v", r.default_interval, time.perf_counter())
+    r.step_tick(2, ring_clock.t)
+    assert not r.due("v", r.default_interval, ring_clock.t)
 
 
-def test_a_whole_pass_takes_each_view_once_whatever_its_rate(monkeypatch):
-    import time
-
+def test_a_whole_pass_takes_each_view_once_whatever_its_rate(monkeypatch, ring_clock):
     import torch
     from caliper import _controls as C
     monkeypatch.setattr(P, "views", lambda ring: None)
     r, plan = _subscribed_ring()
     r.changed()
-    r.views["v"].groups["k"].interval = 1e6              # the rate of the subscription allows one snapshot
+    r.views["v"].groups["k"].interval = 2 * r.tick_interval  # The subscription skips alternate ticks.
     args = (torch.ones(4, 4), 0, None, None, False)
 
     def take():
-        return r.take_call("v", plan, time.perf_counter(), args)
+        return r.take_call("v", plan, ring_clock.t, args)
 
-    r.step_tick(1, time.perf_counter())
+    r.step_tick(1, ring_clock.t)
     r.open_pass(2)
     assert take()
-    r.close_pass(2, time.perf_counter())
+    ring_clock.t += ring_clock.pass_s
+    r.close_pass(2, ring_clock.t)
     r.open_pass(3)
     assert not take()
-    r.close_pass(3, time.perf_counter())
+    ring_clock.t += ring_clock.pass_s
+    r.close_pass(3, ring_clock.t)
     r.open_pass(4, whole=True)
     assert take() and not take()
-    r.close_pass(4, time.perf_counter())
+    ring_clock.t += ring_clock.pass_s
+    r.close_pass(4, ring_clock.t)
     # A pause during step 5 ends the wait of the view calls, and the next call opens the gate.
-    r.step_tick(4, time.perf_counter())
-    assert r.next_due > time.perf_counter()
+    r.step_tick(4, ring_clock.t)
+    assert r.next_due > ring_clock.t
     monkeypatch.setattr(C.CONTROLS, "state", C.RUN_PAUSING)
     r.hold_views()
     assert r.next_due == 0.0
     assert take() and not take()
-    r.close_pass(5, time.perf_counter())
+    r.close_pass(5, ring_clock.t)
     assert not r.gate_open and not r.gate_whole
 
 
@@ -901,8 +909,7 @@ def test_the_scene_colors_copy_nothing_from_the_host_after_the_first_time(monkey
     assert again.shape == (3, 3)
 
 
-def test_a_watched_float_series_wakes_the_sender_at_most_at_the_session_rate(monkeypatch):
-    import time
+def test_a_watched_float_series_wakes_the_sender_at_most_at_the_session_rate(monkeypatch, ring_clock):
     monkeypatch.setattr(P, "views", lambda ring: None)
     wakes = []
     r = _net_ring.NetRing(wake=lambda: wakes.append(1))
@@ -913,12 +920,10 @@ def test_a_watched_float_series_wakes_the_sender_at_most_at_the_session_rate(mon
         r.tap("lr", 0.1)
     assert len(wakes) == 50
     wakes.clear()
-    r.step_tick(1, time.perf_counter())          # under the pass gate
-    t0 = time.perf_counter()
+    r.step_tick(1, ring_clock.t)                # under the pass gate
     for _ in range(200):
         r.tap("lr", 0.1)
-    elapsed = time.perf_counter() - t0
-    assert len(wakes) <= 1 + elapsed / r.tick_interval
+    assert len(wakes) <= 1                       # all values arrive in the same tick
     assert len(r.series["lr"].q) == 251          # every value is kept for the sender
 
 
@@ -1015,11 +1020,10 @@ def test_a_view_called_at_each_step_keeps_to_the_passes(loop, monkeypatch):
     assert r2.counters["held"] == 0 and all(gate for k, _, gate in took2 if k > 0)
 
 
-def test_a_new_view_registers_while_the_pass_gate_is_closed(monkeypatch):
+def test_a_new_view_registers_while_the_pass_gate_is_closed(monkeypatch, ring_clock):
     """When a watched float series puts the ring under step_tick and keeps the pass gate closed,
     a brand-new view name still passes _route_attached so it registers in ring.views, while an
     already-registered view stays gated."""
-    import time
     import types
 
     import caliper
@@ -1027,13 +1031,13 @@ def test_a_new_view_registers_while_the_pass_gate_is_closed(monkeypatch):
     r = _net_ring.NetRing()
     r.tap("loss", 1.0)
     r.series["loss"].watched = True
-    now = time.perf_counter()
+    now = ring_clock.t
     r.step_tick(1, now)
     assert r.next_due > now
 
     tr = types.SimpleNamespace(
         n_attached=1,
-        attached=lambda: time.perf_counter() >= r.next_due,
+        attached=lambda: ring_clock.t >= r.next_due,
     )
     route = types.SimpleNamespace(transport=tr, ring=r)
     assert not tr.attached()
