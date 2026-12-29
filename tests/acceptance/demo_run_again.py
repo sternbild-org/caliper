@@ -74,6 +74,7 @@ from class_separation_instrument import (
     pids_of,
 )
 from api_start import api_args
+from app_wait import event_position
 from finished_stock import stroke_evidence_result
 from process_end import end_processes
 from stroke_evidence_proof import MNIST_MEAN, MNIST_STD
@@ -140,7 +141,6 @@ def browser_outcome(event):
 
 def browser_run_events(s: AgentSession, run: str, handoffs, clicked: Path | None = None,
                        on_launch: Callable[[dict], None] | None = None) -> dict:
-    cursor = s.cursor
     launch = finish = None
     click = None
     while True:
@@ -161,9 +161,8 @@ def browser_run_events(s: AgentSession, run: str, handoffs, clicked: Path | None
             if click is not None:
                 events["click"] = click
             return events
-        reply = s.call("events_wait", {"cursor": cursor, "kinds": ["run"]})
-        cursor = reply["cursor"]
-        s.cursor = cursor
+        reply = s.call("events_wait", {**event_position(s.cursor, s.event_session), "kinds": ["run"]})
+        s.cursor, s.event_session = reply["cursor"], reply["session"]
         if reply.get("lost"):
             raise Fail(f"The runner event sequence overflowed for {run}")
         for event in reply["events"]:
@@ -315,10 +314,10 @@ def drive(args: argparse.Namespace) -> dict:
         browser_steps = []
         replacement = [f"wait-file {work / 'run2_live'}", "cards 0", "item page:run absent"]
         kept_ink = ["press tab:stroke_evidence", "tab stroke_evidence"]
-        stop = [f"wait-file {work / 'run3_wanted'}", "press page:run", f"wait-file {work / 'run3_live'}", "item page:run absent",
-                "press page:stop", "item page:run present", "shot-event after-stop", f"touch {work / 'run3_stopped'}"]
+        stop = [f"wait-file {work / 'run3_wanted'}", "item page:run present", "press page:run", f"wait-file {work / 'run3_live'}",
+                "item page:stop present", "item page:run absent", "press page:stop", "item page:run present", "shot-event after-stop",
+                f"touch {work / 'run3_stopped'}"]
     ui_steps = [
-        "patience event",
         "setup dismiss",
         "press section:demos",
         "press demo:mnist",

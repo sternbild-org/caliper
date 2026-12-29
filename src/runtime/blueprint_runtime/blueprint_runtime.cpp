@@ -2,6 +2,7 @@
 // textures, the drawing of each primitive and the runtime that lays a blueprint
 // out and keeps its panels' data.
 #include "runtime/ui/control_press.h"
+#include "core/events_gen.h"
 #include "runtime/blueprint_runtime/blueprint_runtime.h"
 #include "runtime/blueprint_runtime/platform/frame_binding.h"
 #include "runtime/interface_engine/platform/schedule.h"
@@ -17,6 +18,7 @@
 #include "runtime/blueprint_runtime/blueprint_shortcuts.h"
 #include "runtime/blueprint_runtime/blueprint_transport.h"
 #include "runtime/blueprint_runtime/component_kit.h"
+#include "runtime/live/live_views_draw.h"
 #include "runtime/live/live_views_scene.h"   // a scene drawn into a scene panel's rectangle
 #include "runtime/live/live_scene.h"         // the scene view of a panel's entities
 #include "runtime/live/ui_scene_host.h"      // embedded GPU scene viewports inside ui panels
@@ -56,16 +58,10 @@
 #include <limits>
 #include <utility>
 
-// The live views' categorical palette (the scene core's, scene/scene.h) and
-// point sizes (live_views_draw.cpp), so a blueprint panel and a live view share them.
-namespace caliper_live_views {
-using caliper_scene::kPalette;
-float point_size_px(uint64_t n, float scale);
-}  // namespace caliper_live_views
-
 namespace caliper_host {
 
 namespace blueprint = caliper_builder::blueprint;
+namespace event_field = caliper_builder::event_field;
 using caliper_builder::PanelData;
 
 namespace {
@@ -972,12 +968,8 @@ caliper_ui::UiFrameInput build_ui_frame_input(
             input.page_cursor->step = page.step;
             input.page_cursor->live = page.live;
         }
-        if (kept.size() > caliper_ui::limits::kResourceElementsMax) {
-            const std::size_t start = kept.size() - caliper_ui::limits::kResourceElementsMax;
-            input.cursor.steps.assign(kept.begin() + static_cast<std::ptrdiff_t>(start), kept.end());
-        } else {
-            input.cursor.steps = kept;
-        }
+        constexpr std::size_t most = caliper_ui::limits::kResourceElementsMax;
+        input.cursor.steps.assign(kept.size() > most ? kept.end() - most : kept.begin(), kept.end());
         if (!kept.empty() || cur.latest > 0 || cur.step > 0)
             input.step = cur.live ? cur.latest : cur.step;
         const std::int64_t rstep = cur.live ? std::numeric_limits<std::int64_t>::max() : cur.step;
@@ -1989,7 +1981,8 @@ bool blueprint_scene_event(const char* type, const std::string& panel_id, const 
     ev.view = scene;
     ev.origin = "ui";
     if (ev.kind == caliper_builder::EventKind::select && fields.empty())
-        fields = {{"entities", nlohmann::json::array()}, {"truncated", false}};   // the selection was cleared
+        fields = {{event_field::kEntities, nlohmann::json::array()},
+                  {event_field::kTruncated, false}};   // the selection was cleared
     ev.fields = std::move(fields);
     *out = std::move(ev);
     return true;
@@ -2188,7 +2181,7 @@ void sync_program_pick(ProgramHost& p, const std::string& panel, const caliper_b
         ev.fields = fields;
     } else {
         ev.kind = caliper_builder::EventKind::select;
-        ev.fields = {{"entities", nlohmann::json::array()}};
+        ev.fields = {{event_field::kEntities, nlohmann::json::array()}};
     }
     note_program_pick(p, panel, ev);
 }
@@ -2251,7 +2244,7 @@ bool apply_ui_pick_write(ProgramHost& ph, const std::string& panel_id, const cal
                 ev.kind = caliper_builder::EventKind::select;
                 ev.panel = pid;
                 ev.origin = "ui";
-                ev.fields = {{"entities", nlohmann::json::array()}, {"truncated", false}};
+                ev.fields = {{event_field::kEntities, nlohmann::json::array()}, {event_field::kTruncated, false}};
                 events->push(std::move(ev));
             }
             sync_program_pick(ph, pid, values);
@@ -2319,12 +2312,12 @@ bool apply_ui_cursor_writes(ProgramHost& ph, const std::vector<caliper_ui::UiCur
         caliper_builder::Event ev;
         ev.kind = caliper_builder::EventKind::cursor;
         ev.origin = "ui";
-        ev.fields = {{"change", change},
-                     {"step", after.step},
-                     {"first", after.first},
-                     {"latest", after.latest},
-                     {"playing", after.playing},
-                     {"speed", after.speed}};
+        ev.fields = {{event_field::kChange, change},
+                     {event_field::kStep, after.step},
+                     {event_field::kFirst, after.first},
+                     {event_field::kLatest, after.latest},
+                     {event_field::kPlaying, after.playing},
+                     {event_field::kSpeed, after.speed}};
         events->push(std::move(ev));
     }
     return true;

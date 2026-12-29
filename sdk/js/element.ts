@@ -24,7 +24,7 @@
 // with details, the selection's item details show under the view it was made
 // in. docs/web/browser-elements.md has the whole interface.
 
-import { acquire, release } from './client/socket.js';
+import { acquire, LOG_PREFIX, NOT_CONNECTED, release } from './client/socket.js';
 import { ReplaySource } from './client/replay.js';
 import type { StreamClient, StreamListener } from './client/stream.js';
 import { PRODUCTS } from './names.gen.js';
@@ -43,6 +43,12 @@ import { SeriesView } from './views/series.js';
 import { hasAdapter, mountWasm, resolveWasmBase, wasmKinds, type WasmHandle } from './wasm.js';
 import { factsInfo, type ViewFacts } from './views/info.js';
 import { C, FONT_MONO, FONT_TEXT, fmt } from './views/theme.js';
+
+const enum RendererMode {
+  Default = 'auto',
+  Wasm = 'wasm',
+  TypeScript = 'ts',
+}
 
 const STYLE = `
 :host { display: block; height: var(--caliper-view-height, 320px); min-width: 220px; color: ${C.parchment};
@@ -86,6 +92,7 @@ select:focus-visible, input:focus-visible, button:focus-visible { outline: 1px s
 .plate[hidden], .wasm[hidden], canvas.overlay[hidden] { display: none; }
 .wasm { position: absolute; inset: 0; }
 .wasm.is-pending { visibility: hidden; }
+.before-first-snapshot :is(canvas, .info, .tip) { visibility: hidden; }
 .tip { position: absolute; z-index: 2; pointer-events: none; background: rgba(24, 23, 21, .94); border: 1px solid ${C.rule};
   border-radius: 4px; padding: 4px 7px; font: 11.5px/1.45 ${FONT_MONO}; color: ${C.parchment}; white-space: pre; }
 .msg { position: absolute; inset: 0; z-index: 2; display: flex; align-items: center; justify-content: center; padding: 16px;
@@ -549,15 +556,16 @@ export class CaliperView extends HTMLElement {
     const kind = this.kind();
     if (this.drawer || this.deciding || !kind) return;
     this.deciding = true;
-    const mode = this.getAttribute('renderer') ?? 'auto';
+    const mode = this.getAttribute('renderer') ?? RendererMode.Default;
     const src = this.getAttribute('src');
     const replay = this.client instanceof ReplaySource ? this.client : null;
     const base = resolveWasmBase(src ?? replay?.src ?? null, this.getAttribute('wasm-base'));
     let handle: WasmHandle | null = null;
-    const allowWasm = (!this.sourceProp || replay !== null) && !!base && this.names.length === 1 && (mode === 'auto' || mode === 'wasm');
+    const allowWasm = (!this.sourceProp || replay !== null) && !!base && this.names.length === 1
+      && (mode === RendererMode.Default || mode === RendererMode.Wasm);
     if (allowWasm) {
       const kinds = await wasmKinds(base);
-      const ok = !!kinds && kinds.includes(kind) && (mode === 'wasm' || (await hasAdapter()));
+      const ok = !!kinds && kinds.includes(kind) && (mode === RendererMode.Wasm || (await hasAdapter()));
       if (ok && gen === this.generation) {
         handle = replay ? await this.mountWasmReplay(gen, replay, base, kind) : await this.mountWasm(src!, base, kind);
       }
@@ -567,13 +575,13 @@ export class CaliperView extends HTMLElement {
       return;
     }
     this.deciding = false;
-    if (handle) {
-      this.useWasm(handle);
-      return;
-    }
-    this.parts.wasm.classList.remove('is-pending');
-    this.parts.wasm.hidden = true;
-    this.drawer = 'ts';
+    if (handle) this.useWasm(handle, kind);
+    else this.useElementViews(kind);
+  }
+
+  private useElementViews(kind: Kind): void {
+    this.releaseWasm();
+    this.drawer = RendererMode.TypeScript;
     // A scene is drawn only by the WebAssembly views on WebGPU (protocol 3.2 draft): the element's
     // own views do not draw scenes, so it subscribes to nothing and shows a notice in its place.
     if (kind !== 'scene') this.subscribe();
@@ -658,7 +666,7 @@ export class CaliperView extends HTMLElement {
     });
   }
 
-  private useWasm(handle: WasmHandle): void {
+  private useWasm(handle: WasmHandle, kind: Kind): void {
     this.wasm = handle;
     this.drawer = 'wasm';
     this.wasmTools(handle);
@@ -688,6 +696,9 @@ export class CaliperView extends HTMLElement {
         if (gen !== this.generation) return;
         requestAnimationFrame(() => finish());
       });
+    }, () => {
+      // A detached or replaced handle no longer owns this view.
+      if (this.wasm === handle) this.useElementViews(kind);
     });
     this.message('Waiting for data');
     this.status();
@@ -738,7 +749,7 @@ export class CaliperView extends HTMLElement {
     this.client = client;
     if (!client || !view) {
       this.status();
-      this.message(client ? 'No view given' : 'Not connected');
+      this.message(client ? 'No view given' : NOT_CONNECTED);
       return;
     }
     const listener: StreamListener = {
@@ -786,6 +797,8 @@ export class CaliperView extends HTMLElement {
   private syncScrubber(): void {
     const p = this.parts;
     const replay = this.client instanceof ReplaySource ? this.client : null;
+    // Before the first sample, no new snapshot replaces the previous picture.
+    p.plate.classList.toggle('before-first-snapshot', !!replay?.beforeFirstSnapshot(this.names[0]));
     const steps = replay?.steps ?? [];
     if (!replay || steps.length <= 1 || this.hasAttribute('no-scrubber')) {
       p.scrub.hidden = true;
@@ -805,19 +818,14 @@ export class CaliperView extends HTMLElement {
     this.subs = this.names.map((n, i) => client.subscribe(n, i === 0 ? this.wanted ?? undefined : undefined));
   }
 
-  private detach(): void {
+  private releaseWasm(): void {
     this.wasmPeerDetach?.();
     this.wasmPeerDetach = null;
-    this.unlistenTimeline?.();
-    this.unlistenTimeline = null;
-    this.parts.scrub.hidden = true;
-    this.parts.reconnect.hidden = true;
-    this.parts.retry.hidden = true;
     if (this.wasm) {
       try {
         this.wasm.destroy();
       } catch (e) {
-        console.warn('caliper-view:', e);
+        console.warn(LOG_PREFIX, e);
       }
       this.wasm = null;
       this.parts.info.textContent = '';
@@ -828,6 +836,15 @@ export class CaliperView extends HTMLElement {
     this.parts.wasm.classList.remove('is-pending');
     this.parts.wasm.hidden = true;
     this.parts.overlay.hidden = false;
+  }
+
+  private detach(): void {
+    this.releaseWasm();
+    this.unlistenTimeline?.();
+    this.unlistenTimeline = null;
+    this.parts.scrub.hidden = true;
+    this.parts.reconnect.hidden = true;
+    this.parts.retry.hidden = true;
     if (this.client) for (const s of this.subs) this.client.unsubscribe(s);
     this.subs = [];
     this.unlisten?.();

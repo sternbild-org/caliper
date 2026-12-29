@@ -6,6 +6,7 @@
 #include "support/blueprint_app.h"
 #include "support/gpu_skip.h"
 
+#include "agent/mcp/app_client.h"
 #include "app/builder/demo_files.h"
 #include "core/workspace/workspace_files.h"
 #include "browser_fixture.h"
@@ -109,7 +110,8 @@ caliper_builder::acp::SpawnOptions app_options(const std::string& exe, const std
              // The full page bar exposes Open in Browser outside the Actions menu.
              {caliper_env::kWindowSize, "1440x900"},
              {caliper_env::kAgentOffline, "1"},
-             {caliper_env::kTestBlueprintUi, "patience event; " + script}};
+             {caliper_env::kWebDir, views_dir(root)},
+             {caliper_env::kTestBlueprintUi, script}};
     o.env.insert(o.env.end(), env.begin(), env.end());
     o.env_remove = {caliper_env::kApi, caliper_env::kTestOpenUrl, caliper_env::kExitAfter};
     return o;
@@ -144,6 +146,7 @@ TEST_CASE("builder app: Open in browser hands the browser the link that the API 
             else ::unsetenv(caliper_env::kAudio);
         }
     } restore;
+    const ViewsEnv views(fresh_dir("builder-app-link-views"));
     caliper_host::AppApi api;
     start_api(api, "builder-app-link");
     for (const bool sound : {false, true}) {
@@ -179,6 +182,7 @@ TEST_CASE("builder app: only the API makes a link for the browser, and only for 
     static_assert(!std::is_default_constructible_v<BrowserLink>);
     static_assert(!std::is_constructible_v<BrowserLink, std::string>);
     static_assert(!std::is_constructible_v<BrowserLink, uint16_t, std::string, std::string, bool>);
+    const ViewsEnv views(fresh_dir("builder-app-link-ids-views"));
     caliper_host::AppApi api;
     std::string why;
     CHECK_FALSE(api.browser_link("training-run", &why).has_value());
@@ -193,6 +197,51 @@ TEST_CASE("builder app: only the API makes a link for the browser, and only for 
         CHECK_FALSE_MESSAGE(api.browser_link(bad, &why).has_value(), bad);
         CHECK_MESSAGE(why == "the instrument's id cannot be a link", bad);
     }
+}
+
+const std::string kNoViews =
+    "the app found no WebAssembly views. Run python3 tools/package/build_wasm.py, then build the app again";
+
+// The page of a build without the WebAssembly views draws no instrument, and it cannot tell why.
+TEST_CASE("builder app: Open in browser names the build command when the app finds no WebAssembly views") {
+    const std::string root = fresh_dir("builder-app-no-views");
+    const caliper_test::ScopedEnv empty_folder(caliper_env::kWebDir, root.c_str());
+    std::string why;
+    CHECK_FALSE(caliper_host::AppApi::viewer_link_possible("training-run", &why));
+    CHECK(why == kNoViews);
+    const ViewsEnv views(root);
+    CHECK(caliper_host::AppApi::viewer_link_possible("training-run", &why));
+}
+
+// A failed write of the API file does not stop the API, thus an absent file is no proof that no API runs.
+TEST_CASE("builder app: Caliper MCP names both causes of an absent API file while the API runs without its file") {
+    namespace fs = std::filesystem;
+    const fs::path root = fresh_dir("builder-app-no-api-file");
+    // No file can have a name in a link without a target. This also holds for the root user.
+    fs::create_directory_symlink(root / "absent", root / "data");
+    const std::string file = (root / "data" / "api.json").string();
+    caliper_host::AppApi api;
+    const std::string warning = "[api] cannot write " + file + "; outside agents cannot find the API\n";
+    CHECK(start_api_in(api, (root / "data").string()).rfind(warning, 0) == 0);
+    CHECK(api.running());
+    const auto refusal = [](const std::string& api_file) {
+        caliper_builder::mcp::AppClientOptions options;
+        options.api_file = api_file;
+        return caliper_builder::mcp::AppClient(options, {}).post("app.info", json::object()).error;
+    };
+    const auto absent = refusal(file);
+    CHECK(absent.code == "mcp.no_api_file");
+    CHECK(absent.where == file);
+    CHECK(absent.message ==
+          "No file exists at the path of the API file, " + file + ". Caliper API does not run, or it runs and could not "
+          "write the file. If it does not run, start the app with --api. If it runs, make the app-data folder writable or "
+          "select another folder with CALIPER_DATA_DIR, then start the app again. The program that reads the "
+          "file needs the same CALIPER_DATA_DIR.");
+
+    // A path that cannot be read is not an absent file.
+    const std::string loop = (root / "loop.json").string();
+    fs::create_symlink(loop, loop);
+    CHECK(refusal(loop).code == "mcp.bad_api_file");
 }
 
 // The browser's opener is started with the standard descriptors only: a
@@ -516,6 +565,52 @@ TEST_CASE("builder app: Open in browser stops the API it started when no link is
     CHECK(run.err.find("[browser] Caliper API stopped on 127.0.0.1:") != std::string::npos);
     CHECK(run.err.find("[ui] done") != std::string::npos);
     CHECK_FALSE(std::filesystem::exists(root + "/data/api.json"));
+}
+
+TEST_CASE("builder app: Open in browser of an app without WebAssembly views gives the reason and starts no API" *
+          doctest::test_suite("app")) {
+    const char* exe = caliper_test::app_executable();
+    if (!exe) return;
+    const std::string root = app_root("builder-app-browser-no-views");
+    saved_dashboard(root);
+    const auto options = app_options(exe, root, "page blueprint; tab ready run42-dashboard; press page:browser; quit",
+                                     {{caliper_env::kCommandScript, root + "/build.jsonl"},
+                                      {caliper_env::kTestOpenUrl, root + "/link.txt"}});
+    std::filesystem::remove_all(root + "/views");
+    const auto run = caliper_test::BlueprintApp(options).finish();
+    INFO(run.err);
+    REQUIRE(run.error.ok());
+    if (!caliper_test::app_renderer_ready(run.err, run.status.code)) return;
+    CHECK(run.status.success());
+    CHECK(run.err.find("[browser] not opened: " + kNoViews) != std::string::npos);
+    CHECK(run.err.find("[browser] Caliper API started") == std::string::npos);
+    CHECK_FALSE(std::filesystem::exists(root + "/link.txt"));
+}
+
+// The app at rest has no open work, thus a press step on a control that the page does not have ends the script.
+TEST_CASE("builder app: a press step on a missing control stops the script and names the controls of the page" *
+          doctest::test_suite("app")) {
+    const char* exe = caliper_test::app_executable();
+    if (!exe) return;
+    const std::string root = app_root("builder-app-press-missing");
+    std::string steps, stop = "[ui] stopped: press no-such-control: the ";
+    std::vector<caliper_builder::acp::EnvVar> env;
+    SUBCASE("the start screen") {
+        steps = "page landing; press section:demos; ";
+        stop += "landing";
+    }
+    SUBCASE("the page of a dashboard") {
+        saved_dashboard(root);
+        steps = "page blueprint; tab ready run42-dashboard; ";
+        env = {{caliper_env::kCommandScript, root + "/build.jsonl"}};
+        stop += "blueprint";
+    }
+    const auto run = run_app(exe, root, steps + "press no-such-control; quit", env);
+    INFO(run.err);
+    REQUIRE(run.error.ok());
+    if (!caliper_test::app_renderer_ready(run.err, run.status.code)) return;
+    CHECK(run.err.find(stop + " page has no such control, and the app has no open work. It has ") != std::string::npos);
+    CHECK(run.err.find("[ui] done") == std::string::npos);
 }
 
 // An agent that opens the dashboard the blueprint page already shows keeps its row

@@ -3,7 +3,7 @@
 
 Reads:
   - src/runtime/interface_engine/ui_defs.d.luau
-  - src/runtime/interface_engine/ui_vm.cpp
+  - src/runtime/interface_engine/ui_colormap.cpp
   - src/compute/programs/piece.h
   - src/compute/programs/pieces.h
   - src/compute/programs/piece_checks.cpp
@@ -20,11 +20,15 @@ Usage:
 from __future__ import annotations
 
 import argparse
-import html
 import json
 import pathlib
 import re
 import sys
+
+# A direct script call needs the checkout root to import the shared Markdown formatter.
+if str(pathlib.Path(__file__).resolve().parents[2]) not in sys.path:
+    sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[2]))
+from tools.registry.registry_markdown import md_cell as text_cell, md_code  # noqa: E402
 
 PIECE_H_REL = "src/compute/programs/piece.h"
 PIECES_H_REL = "src/compute/programs/pieces.h"
@@ -34,7 +38,8 @@ SCHEMA_REL = "src/core/blueprint/schema/caliper-blueprint-v4.schema.json"
 OUTPUT_REL = "docs/reference/piece-format.md"
 UI_DEFS_REL = "src/runtime/interface_engine/ui_defs.d.luau"
 CALL_CARD_REL = "docs/reference/ui-call-card.md"
-UI_VM_REL = "src/runtime/interface_engine/ui_vm.cpp"
+# The call card takes the colormap names from the same table as the Luau lookup.
+UI_VM_REL = "src/runtime/interface_engine/ui_colormap.cpp"
 
 LIMIT_RE = re.compile(
     r"^\s*inline constexpr\s+[A-Za-z0-9_:]+\s+(k[A-Za-z0-9_]+)\s*=\s*([^;]+);(?:\s*//\s*(.*))?$"
@@ -54,8 +59,7 @@ FAIL_CALL_RE = re.compile(r"\bfail\(\s*(k[A-Za-z0-9_]+)\b")
 
 
 def md_cell(text: str) -> str:
-    escaped = html.escape(" ".join(str(text).split()), quote=False)
-    return escaped.replace("|", "\\|").replace("[", "\\[").replace("]", "\\]")
+    return text_cell(text).replace("[", "\\[").replace("]", "\\]")
 
 
 def eval_cpp_expr(expr: str) -> str:
@@ -191,21 +195,21 @@ def parse_pieces_h(
 
 def format_schema_type(prop: dict) -> str:
     if "$ref" in prop:
-        return "`%s`" % prop["$ref"].split("/")[-1]
+        return md_code(prop["$ref"].split("/")[-1])
     t = prop.get("type")
     if isinstance(t, list):
-        t_str = " | ".join("`%s`" % x for x in t)
+        t_str = md_cell(" | ".join(md_code(x) for x in t))
     elif isinstance(t, str):
         if t == "array":
             items = prop.get("items", {})
             if "$ref" in items:
-                t_str = "array of `%s`" % items["$ref"].split("/")[-1]
+                t_str = "array of " + md_code(items["$ref"].split("/")[-1])
             elif "type" in items:
-                t_str = "array of `%s`" % items["type"]
+                t_str = "array of " + md_code(items["type"])
             else:
                 t_str = "array"
         else:
-            t_str = "`%s`" % t
+            t_str = md_code(t)
     else:
         t_str = "object"
     return t_str
@@ -214,9 +218,9 @@ def format_schema_type(prop: dict) -> str:
 def format_schema_constraints(prop: dict) -> str:
     parts: list[str] = []
     if "enum" in prop:
-        parts.append("enum: " + ", ".join("`%s`" % v for v in prop["enum"]))
+        parts.append("enum: " + ", ".join(md_code(v) for v in prop["enum"]))
     if "pattern" in prop:
-        parts.append("pattern `%s`" % prop["pattern"])
+        parts.append("pattern " + md_code(prop["pattern"]))
     if "minimum" in prop and "maximum" in prop:
         parts.append("range `%s` to `%s`" % (prop["minimum"], prop["maximum"]))
     elif "exclusiveMinimum" in prop and "maximum" in prop:
@@ -238,7 +242,7 @@ def format_schema_constraints(prop: dict) -> str:
     items = prop.get("items")
     if isinstance(items, dict):
         if "pattern" in items:
-            parts.append("item pattern `%s`" % items["pattern"])
+            parts.append("item pattern " + md_code(items["pattern"]))
         elif "maxLength" in items:
             parts.append("item max length `%s`" % items["maxLength"])
     if "description" in prop:
@@ -361,10 +365,15 @@ def render_markdown(parsed: dict) -> str:
             ]
         )
         for pname, pspec in props.items():
+            # Show the item type and bounds of a referenced list in its own row.
+            if pspec.get("$ref", "").startswith("#/$defs/"):
+                target = defs[pspec["$ref"].removeprefix("#/$defs/")]
+                if target.get("type") == "array":
+                    pspec = target
             req_str = "Yes" if pname in req else "No"
             lines.append(
-                "| `%s` | %s | %s | %s |"
-                % (pname, format_schema_type(pspec), req_str, format_schema_constraints(pspec))
+                "| %s | %s | %s | %s |"
+                % (md_code(pname), format_schema_type(pspec), req_str, format_schema_constraints(pspec))
             )
         lines.append("")
 
@@ -379,7 +388,7 @@ def render_markdown(parsed: dict) -> str:
         ]
     )
     for ename, vals in enums:
-        lines.append("| `%s` | %s |" % (ename, ", ".join("`%s`" % v for v in vals)))
+        lines.append("| %s | %s |" % (md_code(ename), ", ".join(md_code(v) for v in vals)))
     lines.append("")
 
     lines.extend(
@@ -394,7 +403,7 @@ def render_markdown(parsed: dict) -> str:
         ]
     )
     for cname, val_str, note in limits:
-        lines.append("| `%s` | `%s` | %s |" % (cname, val_str, md_cell(note or "Piece limit")))
+        lines.append("| %s | %s | %s |" % (md_code(cname), md_code(val_str), md_cell(note or "Piece limit")))
     lines.append("")
 
     lines.extend(
@@ -409,7 +418,7 @@ def render_markdown(parsed: dict) -> str:
         ]
     )
     for cname, val_str, note in bindings:
-        lines.append("| `%s` | `%s` | %s |" % (cname, val_str, md_cell(note or "Composer constant")))
+        lines.append("| %s | %s | %s |" % (md_code(cname), md_code(val_str), md_cell(note or "Composer constant")))
     lines.append("")
 
     lines.extend(
@@ -439,12 +448,12 @@ def render_markdown(parsed: dict) -> str:
             or code_str.startswith("program.resource_")
             or code_str.startswith("program.draw_")
             or code_str.startswith("program.ui_")
-            or code_str == "program.browser_refused"
+            or cname == "kProgramBrowserRefused"
         ):
             stage = "Host runtime"
         else:
             stage = "Composer and reflection"
-        lines.append("| `%s` | `%s` | %s | %s |" % (code_str, cname, stage, md_cell(note)))
+        lines.append("| %s | %s | %s | %s |" % (md_code(code_str), md_code(cname), stage, md_cell(note)))
     lines.append("")
 
     return "\n".join(lines)
@@ -485,8 +494,8 @@ def render_call_card(text: str, colormap_source: str) -> str:
         lines += ["## " + titles.get(module, module.replace("_", " ").title()), "",
                   "| Call or Token | Declaration |", "|---|---|"]
         for name, signature in fields:
-            signature = " ".join(signature.strip().rstrip(",").split())
-            lines.append("| `%s.%s%s` | `%s` |" % (module, name, "()" if "->" in signature else "", signature.replace("|", "\\|")))
+            call = f"{module}.{name}" + ("()" if "->" in signature else "")
+            lines.append(f"| {md_code(call)} | {md_code(signature.strip().rstrip(','))} |")
         lines.append("")
     lines += ["## Colormap Names", "",
               "These names apply to `theme.colormap()` and image, plot, and scene colormap options.",

@@ -159,9 +159,26 @@ EM_JS(void, caliper_listen, (), {
         var r = c.getBoundingClientRect();
         return e.clientX >= r.left && e.clientX <= r.right && e.clientY >= r.top && e.clientY <= r.bottom;
     }
-    function move(e) {
+    // The last place that the module received, in CSS pixels of the canvas. It is null when the module has no place.
+    var place = null;
+    function placeOf(e) {
         var r = c.getBoundingClientRect();
-        _caliper_input_pointer(e.clientX - r.left, e.clientY - r.top, src(e));
+        return [e.clientX - r.left, e.clientY - r.top];
+    }
+    function move(e) {
+        place = placeOf(e);
+        _caliper_input_pointer(place[0], place[1], src(e));
+    }
+    function leave() {
+        place = null;
+        _caliper_input_leave();
+    }
+    // A wheel event gives its place in whole pixels, and a pointer event gives fractions of a pixel. Less than one
+    // pixel between the two is no motion. A panel gives the wheel only to an item that it drew at the present place,
+    // thus a false motion here takes the turn away from the item.
+    function moved(e) {
+        var p = placeOf(e);
+        return place === null || Math.abs(p[0] - place[0]) >= 1 || Math.abs(p[1] - place[1]) >= 1;
     }
 
     var downButtons = 0;
@@ -176,6 +193,7 @@ EM_JS(void, caliper_listen, (), {
         downButtons = 0;
         if (id !== null && hasCapture(id)) c.releasePointerCapture(id);
         c.blur();
+        place = null;
         _caliper_input_reset();
     };
 
@@ -209,7 +227,7 @@ EM_JS(void, caliper_listen, (), {
                 try { c.releasePointerCapture(capturedPointerId); } catch (x) {}
             }
             capturedPointerId = null;
-            if (isCancel || !insideCanvas(e)) _caliper_input_leave();
+            if (isCancel || !insideCanvas(e)) leave();
         }
     }
 
@@ -229,13 +247,13 @@ EM_JS(void, caliper_listen, (), {
         if (e.buttons === 0 && downButtons !== 0) {
             move(e);
             releaseAll(mods(e));
-            if (!insideCanvas(e)) _caliper_input_leave();
+            if (!insideCanvas(e)) leave();
         } else if (downButtons === 0 && capturedPointerId === e.pointerId) {
             capturedPointerId = null;
         }
     });
     on("pointerleave", function(e) {
-        if (downButtons === 0 && !hasCapture(e.pointerId)) _caliper_input_leave();
+        if (downButtons === 0 && !hasCapture(e.pointerId)) leave();
     });
     onTarget(window, "pointermove", function(e) {
         if (downButtons === 0 || e.target === c || !isTracked(e)) return;
@@ -252,13 +270,13 @@ EM_JS(void, caliper_listen, (), {
     onTarget(window, "blur", function() {
         if (downButtons !== 0) {
             releaseAll(0);
-            _caliper_input_leave();
+            leave();
         }
     });
     on("contextmenu", function(e) { e.preventDefault(); });
     on("wheel", function(e) {
         var s = e.deltaMode === 1 ? 1 / 3 : e.deltaMode === 2 ? 3 : 1 / 100;
-        move(e);
+        if (moved(e)) move(e);
         if (_caliper_input_wheel(-e.deltaX * s, -e.deltaY * s)) e.preventDefault();
     }, {passive: false});
     function key(e, down) {
@@ -273,7 +291,8 @@ EM_JS(void, caliper_listen, (), {
     on("keydown", function(e) { key(e, 1); });
     on("keyup", function(e) { key(e, 0); });
     on("focus", function() { _caliper_input_focus(1); });
-    on("blur", function() { _caliper_input_focus(0); });
+    // Dear ImGui forgets the place of the pointer when the canvas loses the focus.
+    on("blur", function() { place = null; _caliper_input_focus(0); });
     if (!c.hasAttribute("tabindex")) c.tabIndex = 0;
     c.style.touchAction = "none";
     c.style.outline = "none";

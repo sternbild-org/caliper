@@ -1,33 +1,45 @@
+// What the live tests of both hosts share. The end of this file names the parts that each
+// host defines in platform/test_live_{mac,linux}.cpp.
 #pragma once
 
 #include "../../../../tests/support/gpu_skip.h"
-#include "../../../../tests/support/platform/test_proc_posix.h"
+#include "../../../../tests/support/live_viewer.h"
+#include "../../../../tests/support/other_process.h"
 
+#include "compute/live/discovery.h"
 #include "compute/live/live_shm.h"
 #include "compute/live/live_source.h"
 
 #include <algorithm>
 #include <atomic>
+#include <cstdlib>
 #include <filesystem>
+#include <fstream>
+#include <functional>
 #include <future>
 #include <iostream>
 #include <memory>
+#include <optional>
 #include <thread>
 #include <utility>
 
-#include <spawn.h>
-#include <sys/socket.h>
-#include <sys/wait.h>
+#include <sys/resource.h>
+#include <sys/un.h>
 
 using namespace caliper_live;
 
-#include <optional>
-
 namespace live_test {
 
+using caliper_test::transfer;
+using caliper_test::Viewer;
 using StreamDesc = CaliperLiveViewDesc;
-inline const char* test_program = nullptr;
 using Client = std::unique_ptr<CaliperLiveClient, decltype(&caliper_live_client_close)>;
+
+// Runs one time, before or after the next new segment of this process gets its size.
+inline std::function<void()> before_size, after_size;
+inline void reach(std::function<void()>& point) {
+    if (auto action = std::exchange(point, nullptr)) action();
+}
 
 struct Session {
     std::string root;
@@ -97,108 +109,55 @@ inline bool publish(CaliperLiveSegment* segment, float value, uint64_t series_to
     return caliper_live_segment_publish(segment, slot, &p) == 1;
 }
 
-inline bool transfer(int fd, char* byte, bool send) {
-    ssize_t n;
-    do { n = send ? write(fd, byte, 1) : read(fd, byte, 1); } while (n < 0 && errno == EINTR);
-    return n == 1;
-}
-
-char** spawn_environment();
-struct Producer {
-    explicit Producer(const Session& session) {
-        int channels[2];
-        REQUIRE(socketpair(AF_UNIX, SOCK_STREAM, 0, channels) == 0);
-        fd = channels[0];
-        posix_spawn_file_actions_t actions;
-        posix_spawn_file_actions_init(&actions);
-        posix_spawn_file_actions_addclose(&actions, channels[0]);
-        posix_spawn_file_actions_adddup2(&actions, channels[1], STDIN_FILENO);
-        posix_spawn_file_actions_adddup2(&actions, channels[1], STDOUT_FILENO);
-        posix_spawn_file_actions_addclose(&actions, channels[1]);
-        const char* args[] = {test_program, "--produce", session.root.c_str(), session.token.c_str(), nullptr};
-        char** environment = spawn_environment();
-        const int rc = posix_spawnp(&pid, test_program, &actions, nullptr,
-                                    const_cast<char* const*>(args), environment);
-        posix_spawn_file_actions_destroy(&actions);
-        close(channels[1]);
-        if (rc != 0) close(fd);
-        REQUIRE(rc == 0);
-    }
-
-    ~Producer() {
-        if (pid > 0) {
-            caliper_test::end_child(pid);
-            finish();
-        }
-        close(fd);
-    }
-
-    void expect_reply() {
-        char reply = 0;
-        REQUIRE(transfer(fd, &reply, false));
-        REQUIRE(reply == '!');
-    }
-
-    void send(char command) { REQUIRE(transfer(fd, &command, true)); }
-
-    int finish() {
-        int status = 0;
-        pid_t reaped;
-        do { reaped = waitpid(pid, &status, 0); } while (reaped < 0 && errno == EINTR);
-        pid = -1;
-        return reaped < 0 ? -1 : status;
-    }
-
-    int fd = -1;
-    pid_t pid = -1;
+struct Producer : caliper_test::OtherProcess {
+    explicit Producer(const Session& session, const char* role = "--produce")
+        : OtherProcess(role, session.root, session.token) {}
 };
 
-inline std::unique_ptr<Source> open_reader(const Session& test, void* device) {
+inline Viewer open_viewer(const Session& test, void* device) {
     std::string error;
-    auto reader = open_shm_source(test.token, device, &error, nullptr);
-    REQUIRE_MESSAGE(reader, error);
-    return reader;
+    Viewer viewer = caliper_test::attach(test.root, test.token, device, &error);
+    REQUIRE_MESSAGE(viewer, error);
+    return viewer;
 }
 
-inline std::string published_record(const Session& test) {
-    CaliperLiveSessionInfo entry{};
-    entry.struct_size = sizeof entry;
-    REQUIRE(caliper_live_list_sessions_in(test.root.c_str(), &entry, 1) == 1);
-    REQUIRE(entry.session == test.token);
-    return entry.path;
+inline SessionPaths files_of(const Session& test) { return session_paths(sessions_dir(test.root), test.token); }
+
+// What the folder of the sessions holds, without the lock of the folder.
+inline std::vector<std::string> session_files(const Session& test) {
+    std::vector<std::string> names;
+    for (const auto& entry : std::filesystem::directory_iterator(sessions_dir(test.root)))
+        if (entry.path().filename() != ".lock") names.push_back(entry.path().filename());
+    return names;
 }
 
-struct MappedControl {
-    explicit MappedControl(const std::string& token) {
-        fd = shm_open(ctl_name(token).c_str(), O_RDWR, 0);
-        REQUIRE(fd >= 0);
-        void* p = mmap(nullptr, ctl_bytes(), PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
-        REQUIRE(p != MAP_FAILED);
-        mapping = own_mapping(p, ctl_bytes());
-        ctl = static_cast<CaliperLiveControl*>(p);
-    }
-    ~MappedControl() { close(fd); }
-    int fd = -1;
-    std::shared_ptr<void> mapping;
-    CaliperLiveControl* ctl = nullptr;
-};
+inline int listed(const Session& test) { return caliper_live_list_sessions_in(test.root.c_str(), nullptr, 0); }
 
-inline bool shm_exists(const std::string& name) {
-    int fd = shm_open(name.c_str(), O_RDONLY, 0);
-    if (fd < 0) return false;
-    close(fd);
-    return true;
+inline SessionState listed_state(const Session& test) {
+    std::vector<SessionEntry> entries;
+    REQUIRE(list_runs(test.root, &entries, nullptr));
+    REQUIRE(entries.size() == 1);
+    return session_state(entries[0]);
 }
 
+// ---- each host defines these
+
+// False on macOS: a Metal buffer has no valid memory in a fork child. The buffers of
+// Linux are plain mappings.
+extern const bool kForkKeepsDevice;
 bool prepare_producer();
-int producer_command(char command, char& reply, Client& client, const char* token);
-std::optional<int> extra_command(int argc, char** argv);
+// Start a child of the producer that does the work and ends. The work returns and calls no
+// _exit(). The command 'c' makes a child without the fork handlers where the host has a call
+// for it.
+pid_t fork_producer(char command, const std::function<void()>& work);
+// True when no process can open a segment of this process by a name.
+bool segments_have_no_name();
+// The device of the viewer. False when the host needs one and has none.
 bool reader_device(std::shared_ptr<void>& device);
-void check_record(const SessionFile& record);
-void check_reader(const Session& test, Producer& child);
-void sync_removed(Source& reader, std::vector<SourceView>* views, const Snapshot& next);
-void check_legacy_record(const std::string& path);
-void check_replacement(Client& replacement, StreamDesc& d, const std::string& replacement_path,
-                       const SessionFile& reused);
+// The view that took the place of the one in `held`, after a check of the memory of `held`.
+const SourceView* replaced_view(Viewer& reader, const Snapshot& held);
+// The file names that a producer of version 2 gave its record on this host.
+std::vector<std::string> version_2_records(int32_t pid, const std::string& token);
+std::optional<int> extra_command(int argc, char** argv);
 
 }  // namespace live_test

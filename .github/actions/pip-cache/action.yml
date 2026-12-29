@@ -2,7 +2,7 @@ name: Python dependencies
 description: Install a project extra without a native wheel and cache its downloads.
 inputs:
   extra:
-    description: The test extra needs runtime dependencies. The docs tools stand alone.
+    description: Select the project extra for this job. Only the test extra also needs runtime dependencies.
     default: docs
 # Python wheels depend on the OS, machine and Python ABI. A manifest change can
 # reuse downloads but must populate a new immutable cache.
@@ -40,10 +40,8 @@ runs:
         PY
     # Only trusted builds can supply shared downloads. The v6 restore returns
     # its primary key even on a miss. An exact hit needs no second upload.
-    - if: >-
-        ${{ steps.restore.outputs.cache-hit != 'true' && github.ref == 'refs/heads/main' &&
-            github.event_name == 'push' }}
-      uses: actions/cache/save@v6
+    - if: steps.restore.outputs.cache-hit != 'true'
+      uses: ./.github/actions/save-cache
       with:
         path: ${{ steps.pip.outputs.path }}
         key: ${{ steps.restore.outputs.cache-primary-key }}

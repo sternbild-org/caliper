@@ -3,7 +3,7 @@
 #pragma once
 
 #include "compute/device/external_memory.h"
-#include "compute/producer/caliper_producer.h"
+#include "compute/device/tensor_layout.h"
 
 #include <array>
 #include <string>
@@ -48,8 +48,9 @@ struct TensorImport {
     ViewRange range;
 };
 
-// Final release can occur on any thread. Only the thread that opened storage
-// can drain device work and collect retired pages. close refuses live leases.
+// Final release can occur on any thread. The other calls come from one thread at a
+// time. A drain of the device ends a graph capture, thus the caller selects a thread
+// that captures none for synchronize, allocate, collect and close. close refuses live leases.
 struct Storage {
     virtual ~Storage() = default;
     virtual int device_ordinal() const = 0;

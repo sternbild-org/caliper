@@ -1,3 +1,4 @@
+// These tests check series history after late samples, stamp corrections and view restarts.
 // A stamp identifies a sample of the selected run, independent of arrival order.
 #include <doctest/doctest.h>
 
@@ -309,7 +310,9 @@ TEST_CASE("series history: a gap in the received series") {
     EXPECT_STATE(r, "act: 0=0 10=1 20=2 30=3 60=6 70=7 | quiet: | latest 70");
     const auto entry = r.catalog.describe("live:act");
     REQUIRE(entry.entry);
-    CHECK(entry.entry->warnings.empty());
+    REQUIRE(entry.entry->warnings.size() == 1);
+    CHECK(entry.entry->warnings.front().find("Step history omits") != std::string::npos);
+    CHECK(entry.entry->warnings.front().find("no step stamp") != std::string::npos);
 }
 
 TEST_CASE("series history: a late snapshot of another view on the receive thread") {

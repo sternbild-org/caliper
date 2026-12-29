@@ -1,29 +1,25 @@
 #pragma once
 // ============================================================================
 // runs_pane.h: the runs panel of Hosted Runs (design/hosted-runs.md), where
-// the person starts, forks and stops the managed runs of the workspace in the
+// the person starts and stops the managed runs of the workspace in the
 // app, without an agent and without MCP.
 //
 // What it shows: a popup over the page, a share of the window, with the runs
 // of the model runner (ModelRunner::list()) as a table, one row each: Id,
 // State, Script, Parent, Step and Detail (the exit code, "stopping" or why
-// the run failed), with Fork and Stop when the run state permits them. The second
+// the run failed), with Stop when the run state permits it. The second
 // table shows runs from the metrics store and their latest scalar points. Under
 // both tables, the form of a start: Script (a field, and the workspace's Python
 // scripts as choices), Arguments, Parameters ("lr=0.01 momentum=0.9") and Id,
-// which holds a free id from the script's name; Fork on a row turns the form
-// into the fork of that run, with its parameters to change.
+// which holds a free ID from the name of the script.
 //
-// The review card. A start and a fork go through the same command path as an
-// agent's: the commands run.start and run.fork, with the origin ui, through the
-// session's queue, so that the session checks the script, the id and the
-// parameters and the journal and the Activity pane see them. The session
-// parks a start or a fork on its card for every origin (design/hosted-runs.md,
-// Review Card), and the panel shows that one card, with the session's text
-// (caliper_builder::run_card_text()) and Approve and Cancel, which decide it
-// through the session's queue. The approval tray shows the same card, and
-// either decides it, so that the person confirms a start once. Stop sends
-// run.stop at once, as the person's own click.
+// The panel sends run.start with the origin ui through the session queue.
+// The session checks the script, ID and parameters. The journal and the
+// Activity pane record the command. The session puts each start on a review
+// card. The panel shows that card with the text from caliper_builder::run_card_text().
+// Approve and Cancel send the decision through the session queue. The approval
+// tray shows the same card. A person can decide in either place.
+// Stop sends run.stop at once.
 //
 // Three parts, as the other panes: the state (RunsPanel, with an action for
 // each click so that tests drive it without a window), the layout
@@ -83,11 +79,6 @@ bool parse_run_params(const std::string& text, nlohmann::json* pairs, std::strin
 // escape that the card does not write.
 bool split_run_args(const std::string& text, std::vector<std::string>* args, std::string* problem);
 
-// Parameters as the card shows them, which the Parameters field of a fork
-// holds and parse_run_params() reads back: "lr=0.05 mode=adam", from an object
-// of values by name or from the command table's pairs.
-using caliper_builder::run_params_text;
-
 // A free run id for a script, as the model runner chooses one: the file name
 // of the script in a-z, 0-9 and '-' (at most 32 bytes, else "run"), then '-'
 // and the smallest number from 1 that no run in `runs` has and that has no
@@ -121,7 +112,6 @@ struct RunsPanelLayoutInput {
     RunsRect area;                        // the work area the popup sits in
     int runs = 0;                         // hosted run rows
     int metric_rows = 0;
-    bool fork = false;                    // the form is a fork: no Script, no Arguments
     std::vector<std::string> scripts;     // the script choices, as their buttons read
     std::string card;                     // the card text; empty while no card is open
     bool problem = false;                 // a line for the last problem
@@ -136,15 +126,15 @@ struct RunsPanelLayout {
     float column_x[kColumns] = {};        // the left edge of each column
     float column_w[kColumns] = {};
     RunsRect hosted_rows, metric_header, metric_rows;
-    RunsRect fork, stop;                  // button positions relative to the top of a hosted row
+    RunsRect stop;                       // Position relative to the top of a hosted row
     RunsRect empty;                       // "No runs", when there are none
-    RunsRect form_title, cancel_fork;     // "Start" or "Fork <run>", and Cancel for a fork
+    RunsRect form_title;
     RunsRect script_label, script;
     std::vector<RunsRect> scripts;        // the script choices that fit on one row
     int scripts_folded = 0;
     RunsRect args_label, args;
     RunsRect params_label, params;
-    RunsRect id_label, id, go;            // go: Start or Fork, which opens the card
+    RunsRect id_label, id, go;            // Start opens the review card
     RunsRect card;                        // the card's frame
     std::vector<std::string> card_lines;  // its text, wrapped
     RunsRect approve, cancel;
@@ -180,13 +170,9 @@ public:
     void set_args(const std::string& text) { args_ = text; }
     void set_params(const std::string& text) { params_ = text; }
     void set_id(const std::string& id);             // the person's own id: no new suggestion
-    // Fork on a row: the form becomes the fork of `run`, with its parameters.
-    void begin_fork(const std::string& run);
-    void cancel_fork();
-    // Start or Fork under the form: checks the fields and sends run.start or
-    // run.fork with the origin ui; the session's card shows at the next
-    // frame() after the queue ran it. False with problem() when a field is
-    // wrong, and false while a command is in flight.
+    // Start checks the fields and sends run.start with the origin ui.
+    // The next frame after the queue processes the command shows the card.
+    // A field error sets problem(). A pending command also prevents a start.
     bool review();
     // Approve and Cancel on the card: approve or deny the session's card
     // through its queue. False when no card waits.
@@ -202,15 +188,12 @@ public:
     const std::string& args() const { return args_; }
     const std::string& params() const { return params_; }
     const std::string& id() const { return id_; }
-    const std::string& fork_of() const { return fork_of_; }   // "" for a start
     const std::string& card() const { return card_; }         // "" while no card waits
     const std::string& problem() const { return problem_; }
     bool busy() const { return pending_.valid() || !approval_.empty(); }            // a command in flight
-    // The id of the last run the panel started or forked, once its command
-    // answered.
+    // The ID of the last run that the panel started, after the command reply.
     const std::string& last_run() const { return last_run_; }
-    // Whether Fork and Stop apply to a run.
-    static bool can_fork(const caliper_builder::RunEntry& e);
+    // Whether the run permits Stop.
     static bool can_stop(const caliper_builder::RunEntry& e);
     // Every label, value and line the panel draws now, for tests and shots.
     std::vector<std::string> visible_text() const;
@@ -232,12 +215,10 @@ private:
     std::shared_ptr<const MetricsRunSnapshot> metrics_;
     std::vector<std::string> scripts_;
     std::string script_, args_, params_, id_;
-    std::string fork_of_;
     std::string card_;                 // the text of the session's card of the call in flight
     std::string approval_;            // until the decision or a new review
     std::optional<std::uint64_t> approval_cursor_;
     bool decided_ = false;             // the queue already has the decision
-    std::string card_script_;          // the parent script of a fork
     unsigned long sent_count_ = 0;
     std::string problem_;
     std::string last_run_;

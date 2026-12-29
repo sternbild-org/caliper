@@ -13,8 +13,14 @@ them byte for byte), the native NetSource, the hub and the TypeScript viewer.
   v3_1/<name>.bin      the frames that 3.1 adds (minor 1): its new messages and
   v3_1/<name>.json     the keys it adds to 3.0 messages. A 3.0 decoder finds
                        them well formed; their new types are unknown to it.
+  section_encoding/<name>.bin
+                       one SERIES frame with the optional section key encoding
+                       absent, null and zero. Each decoder gives the same
+                       section for the three.
   invalid/<name>.bin   a frame every decoder must reject
   invalid/expect.json  per invalid file: the reason and the close code
+  refusals.json        the messages that two codecs refuse in the same words, with
+                       the code and the text of each refusal (gen_refusals.py)
   v3_2/...             the protocol 3.2 draft's scenes subset (gen_v3_2.py)
 
 Run it from anywhere: ``python tests/support/fixtures/wire_v3/generate.py`` rewrites
@@ -37,6 +43,7 @@ import numpy as np  # noqa: E402
 
 from caliper import _wire as w  # noqa: E402
 
+import gen_refusals  # noqa: E402
 import gen_v3_2  # noqa: E402
 
 SESSION = {"id": "clp-4242-a1b2c3", "script": "train.py", "pid": 4242,
@@ -199,6 +206,19 @@ def _raw(type_: int, meta: bytes, sections: list[bytes] = (), *, major: int = w.
     return out
 
 
+def _series_with(encoding: bytes) -> bytes:
+    """A SERIES frame with the literal bytes `encoding` in the descriptor of its section."""
+    meta = (b'{"sections":[{"dtype":0,' + encoding + b'"name":"values","shape":[3]}],"start":0,"stamp_ns":1,'
+            b'"sub":3,"total":3,"view":"loss"}')
+    return bytes(_raw(w.MsgType.SERIES, meta, [np.array([1.0, 2.0, 3.0], dtype=np.float32).tobytes()]))
+
+
+def section_encoding_vectors() -> dict[str, bytes]:
+    return {"section_encoding/absent": _series_with(b""),
+            "section_encoding/null": _series_with(b'"encoding":null,'),
+            "section_encoding/zero": _series_with(b'"encoding":0,')}
+
+
 def invalid_vectors(valid: dict[str, bytes]) -> dict[str, tuple[bytes, str, int]]:
     ping, series = valid["ping"], valid["series"]
     P, M, B = w.CLOSE_PROTOCOL_ERROR, w.CLOSE_UNSUPPORTED_MAJOR, w.CLOSE_TOO_BIG
@@ -231,6 +251,9 @@ def invalid_vectors(valid: dict[str, bytes]) -> dict[str, tuple[bytes, str, int]
             w.MsgType.SERIES,
             b'{"sections":[{"dtype":0,"name":"values","shape":[4]}],"start":0,"stamp_ns":1,'
             b'"sub":3,"total":4,"view":"loss"}', [f32])), "malformed", P),
+        "section_encoding_text": (_series_with(b'"encoding":"0",'), "malformed", P),
+        "section_encoding_boolean": (_series_with(b'"encoding":false,'), "malformed", P),
+        "section_encoding_fraction": (_series_with(b'"encoding":0.5,'), "malformed", P),
     }
 
 
@@ -513,6 +536,8 @@ def render() -> dict[str, bytes]:
                                  lambda match: b'"values": [' + b' '.join(match[1].split()) + b']',
                                  description)
         files[f"{name}.json"] = description
+    for name, buf in section_encoding_vectors().items():
+        files[f"{name}.bin"] = buf
     expect = {}
     for name, (buf, reason, code) in invalid_vectors(valid).items():
         files[f"invalid/{name}.bin"] = buf
@@ -527,6 +552,8 @@ def render() -> dict[str, bytes]:
     files["replication_trace.json"] = (json.dumps(trace_cases(), indent=2, ensure_ascii=False) + "\n").encode("utf-8")
     files["eval_reply.json"] = (json.dumps(eval_reply_cases(), indent=2, ensure_ascii=False) + "\n").encode("utf-8")
     files["eval_full_occlude.json"] = _json(eval_full_occlude_cases())
+    refusals = [json.dumps(case, ensure_ascii=False) for case in gen_refusals.cases(files)]
+    files["refusals.json"] = ("[\n" + ",\n".join(refusals) + "\n]\n").encode("utf-8")
     return files
 
 

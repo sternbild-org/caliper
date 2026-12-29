@@ -4,6 +4,7 @@ from __future__ import annotations
 from . import _device
 
 from contextlib import ExitStack
+from threading import current_thread
 from time import perf_counter
 
 from . import _controls
@@ -137,6 +138,8 @@ def _at_step(step: int, *, control_work: bool = False, capture: bool = False) ->
         ring = _mod._VIEWS["ring"]
         last = state["step"]
         state["step"] = step
+        if last is not None and step != last + 1:
+            cad.renumbered()
         if last is not None and step <= last:        # the script numbered its steps again
             cad.restart()
             if marks is not None:
@@ -284,6 +287,8 @@ def _run_programs(due, step, now, immediate, changed, *, can_run=None):
     """Run the selected programs under the program lock and collect their output for publication."""
     from . import _programs as _mod
 
+    # A script can train on another thread than it watches, and a step can follow on a third one.
+    _mod._STATE["model_thread"] = current_thread()
     # The output queue can still hold tensors that alias the producer's buffers.
     if _mod._OUTPUT_DRAINING or _mod._OUTPUT_EVENTS:
         return [], []

@@ -35,7 +35,7 @@ While paused inside `caliper.step()`, the checkpoint continues to apply new para
 
 A finished managed run holds the weights from its last update, and its step is the number of its updates. No batch measured the final model, thus the newest value of `loss` has a step that is one lower. Call `caliper.finish()` before explicit cleanup if your script removes its watch. The app can evaluate the model at that step. With an optimizer, the call also tries to save `kept/checkpoint-<step>.pt` after the last update. The MNIST Stroke Evidence instrument binds stable `eval.single.*` sources and retains one evaluation per step for up to 64 steps. Batch evaluations from other instruments do not erase its history.
 
-When a run finishes, a viewer gets the data of the final step before the finished state. When a run pauses, the programs of the held step run before the run announces the paused state, so a viewer that sees the paused state reads their output for that step. In a run without a pace, the last frame of a `show`, `points` or `histogram` view can be from a step before the last step, and the view shows the step of that frame.
+When a run pauses or finishes, a viewer gets the data of the held step before the new state. The checkpoint reads the sources that `caliper.offer` registered and runs the programs of the held step. Then it announces the state, thus a viewer that sees it reads their output for that step. A stopped run also sends the offered sources of its last step. In a run without a pace, the last frame of a `show`, `points` or `histogram` view can be from an earlier step, and the view shows the step of that frame. See [Views of a Held Run](tensor-views.md#views-of-a-held-run).
 
 ## Parameters and Actions
 
@@ -81,16 +81,19 @@ Watched models expose live intervention points through `caliper._ablate.points(m
 
 Viewers and agents submit structured `intervene` controls supporting five operations: `ablate`, `add`, `scale`, `clamp`, and `patch`. Each intervention can include optional `from_step` and `until_step` bounds. At each step boundary, `Controls` activates due interventions, installs their PyTorch forward hooks, and retires expired interventions cleanly. `caliper._ablate.suspend(model)` suspends interventions for the full scope. `caliper._ablate.rows(model, indices)` limits interventions to specified batch rows.
 
+If the last controller disconnects, Caliper Py can also end pending and active interventions. [Intervention Commands](../agents/run-control-and-events.md#intervention-commands) explains the interval and the separate connection of a managed run.
+
 ## Permission Rules
 
 Control permissions depend on the transport.
 
+<!-- by hand: No declaration maps each route to its default control policy. -->
 | Route | Default Control Policy | How to Change |
 |---|---|---|
 | Local shared-memory session | No control channel (view-only) | Use `caliper.serve()` or `caliper.connect()` |
-| Direct `caliper.serve()` | Allowed for a client with the control token. Denied (`forbidden`) for a client with the printed link | [Attach with the right to control](stream-links.md#rights-of-a-link), or pass `caliper.serve(control=False)` to deny every client |
+| Direct `caliper.serve()` | Allowed for a client with the control token. Denied (`forbidden`) for a client with the printed link | [Attach with the right to control](stream-links.md#rights-of-a-link), or pass `caliper.serve(control=False)` to deny every client, also through a hub |
 | Notebook panel of `caliper.controls()` | Allowed. The kernel gives the control token to the panel, and the notebook file never holds it | Use `caliper.serve(control=False)` before the panel |
-| `caliper serve` hub | Denied (`forbidden`) for all viewers | Start hub with `caliper serve --allow-control` |
+| `caliper serve` hub | Denied (`forbidden`) for all viewers | Start hub with `caliper serve --allow-control`, and use the link `url` of the [hub file](stream-links.md#controls-and-selections). The printed link only watches |
 | Caliper App `--api` hub | Denied (`forbidden`) for all viewers | Start the app with `--api --allow-control` |
 
 Every stream connection requires a loopback host and a valid access token. When control is disabled, viewers still inspect the run state, parameter values, actions, and interventions in read-only mode, and any mutation request receives `forbidden`. Linked selection (`caliper.items`) is observational rather than mutating, so viewers can select items regardless of `--allow-control`. Wire details appear in [Run Control Messages](../reference/run-control-messages.md), and Caliper Py call details appear in [Run Control Calls](run-control-calls.md).

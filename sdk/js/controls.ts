@@ -13,7 +13,7 @@
 // Events: caliper-controls-change (the state changed; detail: the CONTROLS message or
 // null) and caliper-reply (a reply to this element's request).
 
-import { acquire, release } from './client/socket.js';
+import { acquire, NO_CONTROLS, NOT_CONNECTED, release } from './client/socket.js';
 import type { StreamClient, StreamListener } from './client/stream.js';
 import { RunBar, sendControl } from './controls/run.js';
 import type { ActionInfo, ControlReplyMsg, ControlsMsg, ParamInfo, ParamValue } from './protocol/messages.js';
@@ -242,7 +242,7 @@ export class CaliperControls extends HTMLElement {
     const ctl = access.shown ? c?.controls ?? null : null;
     this.runBar.update();
     this.msg.hidden = !!ctl;
-    this.msg.textContent = !c ? 'Not connected' : c.state === 'connecting' ? 'Connecting' : 'The script has no controls';
+    this.msg.textContent = !c ? NOT_CONNECTED : c.state === 'connecting' ? 'Connecting' : NO_CONTROLS;
     this.runRow.hidden = !ctl;
     const params = ctl?.params ?? [], actions = ctl?.actions ?? [];
     for (const name of this.textDrafts.keys()) {

@@ -17,7 +17,18 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  queue:
+    # Only the push can reuse a result. Reviews and merge groups keep the required check.
+    if: github.event_name == 'push'
+    permissions:
+      contents: read  # The scope job checks out the caller's revision.
+      actions: read  # GitHub Actions REST requires read access to verify the merge group.
+    uses: ./.github/workflows/queue.yml
+
   identity:
+    needs: queue
+    # GitHub skips dependents of skipped jobs by default. Only a verified push can omit this check.
+    if: ${{ !cancelled() && needs.queue.outputs.passed != 'true' }}
     runs-on: ubuntu-latest  # Git and isolated Python suffice to inspect both public trees.
     # The merge ref can contain a synthetic commit. Use the event endpoints for history.
     env:
@@ -30,9 +41,10 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
       - name: Verify commit identities
+        # Git --no-replace-objects disables replacement refs, thus commit checks read the real commit objects.
         run: |
           # Ignore checkout modules when Python imports the standard library.
-          python3 -I -B - <<'PY'
+          python3 -I - <<'PY'
           import os
           import re
           import subprocess
@@ -86,15 +98,10 @@ jobs:
       - uses: actions/setup-python@v7
         with:
           python-version: '3.12'
-      # A retired word must not gain uses against the event base. This required job runs on each
-      # pull request and merge group with the full history, thus the base commit is present. The
-      # step runs before the builds below, thus it reads the checkout alone.
-      - name: Check retired words
-        run: python -B tools/registry/registry.py --check-retired --base "$BASE_SHA"
       - name: Install documentation dependencies
         # Only the verified base can select packages for the build.
         run: |
-          python -I -B - <<'PY'
+          python -I - <<'PY'
           import os
           import subprocess
           import sys
@@ -113,6 +120,11 @@ jobs:
           except (KeyError, OSError, ValueError, TypeError, subprocess.CalledProcessError):
               sys.exit("::error::Cannot install the documentation dependencies.")
           PY
+      # A retired word must not gain uses against the event base. This required job runs on each
+      # pull request and merge group with the full history, thus the base commit is present.
+      # The Reach tables need PyYAML from MkDocs. Check the source tree before either build.
+      - name: Check retired words
+        run: python tools/registry/registry.py --check-retired --base "$BASE_SHA"
       - name: Check public output
         # Bash pipefail covers a failed history read. Pair each full ID with its raw message and
         # keep the runner environment and workflow commands out of the build.

@@ -8,10 +8,9 @@
 
 import { expect, test } from '@playwright/test';
 import { MSG } from '../protocol/messages.js';
-import { open, panel, panelState, param, second, state } from './pages.js';
-import { HAVE_PYTHON, startProducer, type Producer } from './producer.js';
-import path from 'node:path';
-import { drawn, serve, shotPath, snapshotsPass, WEB } from '../../../tests/support/browser/util.js';
+import { open, panel, panelState, param, second, state, STREAMS } from './pages.js';
+import { HAVE_PYTHON, startProducer, type Producer } from '../../../tests/support/browser/producer.js';
+import { drawn, JS_DIST, serve, shotPath, snapshotsPass } from '../../../tests/support/browser/util.js';
 
 test.skip(!HAVE_PYTHON, 'needs a Python with numpy and websockets (CALIPER_PYTHON)');
 
@@ -21,10 +20,10 @@ test.describe('run controls and the controls panel', () => {
 
   test('pause, step and resume from the panel reach every page, and every header shows the run state', async ({ page, browser }, info) => {
     prod = await startProducer(['--controls']);
-    await open(page, prod.url, 6);
-    const other = await second(browser, prod.url, ['embedding']);
+    await open(page, prod, STREAMS);
+    const other = await second(browser, prod, ['embedding']);
     try {
-      await expect(panel(page)).toBeVisible();
+      await expect(panel(page).locator('.run')).toBeVisible();
       await expect.poll(async () => (await state(page, 'loss')).run).toBe('running');
       const run = panel(page).locator('.run');
       await expect(run.locator('.badge')).toHaveText('running');
@@ -67,8 +66,8 @@ test.describe('run controls and the controls panel', () => {
         document.addEventListener(name, (e) => seen.push({ type: e.type, detail: (e as CustomEvent).detail }));
       }
     });
-    await open(page, prod.url, 6);
-    await expect(panel(page)).toBeVisible();
+    await open(page, prod, STREAMS);
+    await expect(panel(page).locator('.run')).toBeVisible();
     await expect.poll(async () => page.evaluate(() =>
       (window as unknown as { __controlsChangeEvents: { type: string; detail: unknown }[] }).__controlsChangeEvents.length,
     )).toBeGreaterThan(0);
@@ -89,7 +88,7 @@ test.describe('run controls and the controls panel', () => {
 
   test('a header with run-controls pauses and resumes too', async ({ page }) => {
     prod = await startProducer(['--controls']);
-    await open(page, prod.url, 6);
+    await open(page, prod, STREAMS);
     const loss = page.locator('caliper-view[view="loss"]');
     await expect(loss.locator('.run-toggle')).toBeHidden();
     await loss.evaluate((el) => el.setAttribute('run-controls', ''));
@@ -103,8 +102,8 @@ test.describe('run controls and the controls panel', () => {
 
   test('parameters show as a slider, a field, a toggle and a menu; a change shows pending, then applied, on every page', async ({ page, browser }, info) => {
     prod = await startProducer(['--controls', '--step-ms', '3000']);
-    await open(page, prod.url, 6);
-    const other = await second(browser, prod.url, ['embedding']);
+    await open(page, prod, STREAMS);
+    const other = await second(browser, prod, ['embedding']);
     try {
       const p = panel(page);
       await expect(p.locator('input[type="range"][data-param="lr"]')).toBeVisible();
@@ -161,7 +160,9 @@ test.describe('run controls and the controls panel', () => {
 
   test('an action shows queued and running, then its result to the page that ran it', async ({ page }) => {
     prod = await startProducer(['--controls']);
-    await open(page, prod.url, 6);
+    await open(page, prod, STREAMS);
+    const btn = panel(page).locator('button[data-action="save checkpoint"]');
+    await expect(btn).toBeVisible();
     const replies = await page.evaluateHandle(() => {
       const r: unknown[] = [];
       document.querySelector('caliper-controls')!.addEventListener('caliper-reply', (e) => r.push((e as CustomEvent).detail));
@@ -179,7 +180,6 @@ test.describe('run controls and the controls panel', () => {
         .observe(root, { subtree: true, childList: true, characterData: true, attributes: true });
       return r;
     });
-    const btn = panel(page).locator('button[data-action="save checkpoint"]');
     await btn.click();
     await expect(panel(page).locator('.action .note')).toHaveText(/^saved step \d+$/);
     await expect(btn).toHaveAttribute('aria-busy', 'false');
@@ -198,9 +198,8 @@ test.describe('run controls and the controls panel', () => {
   test('the notebook panel controls the run with the token of a custom message, and the page cannot read that token', async ({ page }) => {
     const token = 'control-token-of-this-test';
     prod = await startProducer(['--controls', '--control-token', token]);
-    const u = new URL(prod.url);
     // A blank page on another loopback origin, as a notebook front end is.
-    const front = await serve(path.join(WEB, 'test'), (name) => (name === '/' ? path.join(WEB, 'test', 'blank.html') : null));
+    const front = await serve(JS_DIST);
     await page.goto(front.origin);
     // The model of anywidget: two traits, and the custom messages of the kernel.
     const kernel = await page.evaluateHandle(async ({ origin, src }) => {
@@ -214,7 +213,7 @@ test.describe('run controls and the controls panel', () => {
       };
       const remove = mod.default.render({ model, el: document.getElementById('root') });
       return { traits, handlers, remove, send: (content: unknown) => { for (const h of handlers.get('msg:custom') ?? []) h(content); } };
-    }, { origin: u.origin, src: `ws://${u.host}/v3/stream?token=${u.searchParams.get('token')}` });
+    }, { origin: prod.origin, src: prod.ws });
     await expect.poll(async () => (await panelState(page)).access).toEqual({ shown: true, allowed: false, reason: 'This viewer may not control the run' });
     await kernel.evaluate((k, token) => k.send({ control_token: token }), token);
     await expect.poll(async () => (await panelState(page)).access?.allowed).toBe(true);
@@ -250,8 +249,8 @@ test.describe('run controls and the controls panel', () => {
 
   test('a viewer the producer refuses shows the controls but cannot use them', async ({ page }, info) => {
     prod = await startProducer(['--controls', '--read-only']);
-    await open(page, prod.url, 6);
-    await expect(panel(page)).toBeVisible();
+    await open(page, prod, STREAMS);
+    await expect(panel(page).locator('.run')).toBeVisible();
     const s = await panelState(page);
     expect(s.access).toEqual({ shown: true, allowed: false, reason: 'This viewer may not control the run' });
     for (const sel of ['.run-toggle', '.run-step', 'input[data-param="lr"]', 'button[data-param="augment"]', 'select[data-param="optimizer"]', 'button[data-action="save checkpoint"]']) {
@@ -282,9 +281,24 @@ test.describe('run controls and the controls panel', () => {
     await page.screenshot({ path: shotPath(info, 'controls-read-only') });
   });
 
+  test('behind a hub the controls are off for the session that refuses control and on for the other one', async ({ page }, info) => {
+    prod = await startProducer(['--controls', '--hub']);
+    const controls = ['.run-toggle', 'input[data-param="lr"]', 'button[data-param="augment"]', 'select[data-param="optimizer"]', 'button[data-action="save checkpoint"]'];
+    await open(page, prod, STREAMS, 'refuses');
+    await expect.poll(async () => (await panelState(page)).access).toEqual({ shown: true, allowed: false, reason: 'The script does not let viewers control the run' });
+    for (const sel of controls) await expect(panel(page).locator(sel).first(), sel).toBeDisabled();
+    await expect(panel(page).locator('.run .badge')).toHaveText('running');
+    await drawn(page);
+    await page.screenshot({ path: shotPath(info, 'controls-session-refuses') });
+    await open(page, prod, STREAMS, 'allows');
+    await expect.poll(async () => (await panelState(page)).access).toEqual({ shown: true, allowed: true, reason: '' });
+    for (const sel of controls) await expect(panel(page).locator(sel).first(), sel).toBeEnabled();
+    expect(prod.controls).toEqual([]);
+  });
+
   test('without a checkpoint the run controls wait for one, and parameters apply at once', async ({ page }) => {
     prod = await startProducer(['--controls', '--no-checkpoint']);
-    await open(page, prod.url, 6);
+    await open(page, prod, STREAMS);
     const p = panel(page);
     await expect(p.locator('.run-toggle')).toBeDisabled();
     await expect(p.locator('.run-toggle')).toHaveAttribute('title', 'The script has no checkpoint');
@@ -297,8 +311,9 @@ test.describe('run controls and the controls panel', () => {
 
   test('a 3.0 producer still works and shows no controls', async ({ page }) => {
     prod = await startProducer(['--v30']);
-    await open(page, prod.url, 6);
-    await expect(panel(page)).toBeHidden();
+    await open(page, prod, STREAMS);
+    await expect(panel(page).locator('.msg')).toHaveText('The script has no controls');
+    await expect(panel(page).locator('.run')).toBeHidden();
     const loss = page.locator('caliper-view[view="loss"]');
     await loss.evaluate((el) => el.setAttribute('run-controls', ''));
     // The stream goes on (two more snapshots) and still no run bar shows.

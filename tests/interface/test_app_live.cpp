@@ -215,9 +215,9 @@ std::vector<std::string> app_env(const Env& env, const TempDir& t, const std::st
             std::string(caliper_env::kTestBlueprintUi) + "=" + script};
 }
 
-// Skips the case without a Metal device; true when it runs.
-bool has_metal(Proc& app) {
-    const bool started = app.read_until("[renderer] metal\n");
+// Wait for the complete startup line of the backend that the app links.
+bool renderer_ready(Proc& app) {
+    const bool started = app.read_until("[renderer] " CALIPER_TEST_RENDERER "\n");
     return caliper_test::app_renderer_ready(app.text, started ? 0 : app.wait());
 }
 
@@ -271,7 +271,7 @@ void script_touches(Proc& app, const std::string& file) {
 
 }  // namespace
 
-TEST_CASE("app live: F4 lists a caliper.serve() stream from its stream file, and Enter attaches it without its link") {
+TEST_CASE("app live: F4 lists a caliper.serve() stream from its stream file, Enter attaches it without its link, and F5 shows it again") {
     const Env env = test_env();
     if (!env.ok) {
         MESSAGE(caliper_env::kTestCaliperExe << ", " << caliper_env::kTestProducerExe << " or "
@@ -291,8 +291,8 @@ TEST_CASE("app live: F4 lists a caliper.serve() stream from its stream file, and
     Proc app;
     REQUIRE(app.start(env.exe, {"--hidden", "--instruments", env.instruments, "--workspace", t.str("ws")},
                       app_env(env, t, "patience event;page landing;key f4;item session:attach present;"
-                                      "key enter;page live;quit")));
-    if (!has_metal(app)) {
+                                      "key enter;page live;press page:home;page landing;key f5;page live;quit")));
+    if (!renderer_ready(app)) {
         app.stop();
         app.wait();
         return;
@@ -313,7 +313,7 @@ TEST_CASE("app live: F4 lists a caliper.serve() stream from its stream file, and
 }
 
 TEST_CASE("app live: the stream stays attached across Home and the blueprint page until Detach, and a blueprint over live "
-          "sources keeps its data after Home and back (F5 opens Live Page)") {
+          "sources keeps its data after Home and back") {
     const Env env = test_env();
     if (!env.ok) return;
     TempDir t("home");
@@ -325,14 +325,14 @@ TEST_CASE("app live: the stream stays attached across Home and the blueprint pag
         "patience event;page live;item live:state present;press page:home;page landing;touch " + t.str("home") +
         ";wait-file " + t.str("blueprint-ready") + ";page blueprint;press page:home;page landing;touch " +
         t.str("home2") + ";wait-file " + t.str("back") +
-        ";page blueprint;press page:home;page landing;key f5;page live;press page:detach;page landing;touch " +
+        ";page blueprint;press page:home;page landing;press command:live;page live;press page:detach;page landing;touch " +
         t.str("detached");
     Proc app;
     REQUIRE(app.start(env.exe,
                       caliper_test::with_api(t.path, {"--hidden", "--instruments", env.instruments, "--url", "-",
                                                       "--workspace", t.str("ws")}),
                       app_env(env, t, script), link + "\n"));
-    if (!has_metal(app)) {
+    if (!renderer_ready(app)) {
         app.stop();
         app.wait();
         return;
@@ -392,21 +392,21 @@ TEST_CASE("app live: the stream stays attached while a second request waits and 
     fs::create_directories(t.str("user-instruments"));
     Proc first, second;
     const std::string link = start_producer(first, env);
-    // Only the second stream has a row in F4. Enter queues its URL while
-    // the workspace is busy. F5 returns to the first stream for Detach.
+    // Only the second stream has a row in Sessions. Enter queues its URL while
+    // the workspace is busy. The Live command returns to the first stream for Detach.
     start_producer(second, env, t.str("data"));
     REQUIRE(fs::exists(t.str("data/streams/" + std::to_string(second.pid) + ".json")));
     const std::string script =
         "patience event;page live;wait-file " + t.str("held") +
-        ";press page:home;page landing;key f4;item session:attach present;worker busy;key enter;page landing;"
-        "key f5;page live;worker busy;press page:detach;page landing;worker busy;touch " + t.str("detached") +
+        ";press page:home;page landing;press section:sessions;item session:attach present;worker busy;key enter;page landing;"
+        "press command:live;page live;worker busy;press page:detach;page landing;worker busy;touch " + t.str("detached") +
         ";worker idle;page landing;touch " + t.str("idle");
     Proc app;
     REQUIRE(app.start(env.exe,
                       caliper_test::with_api(t.path, {"--hidden", "--instruments", env.instruments, "--url", "-",
                                                       "--workspace", t.str("ws")}),
                       app_env(env, t, script), link + "\n"));
-    REQUIRE(has_metal(app));
+    REQUIRE(renderer_ready(app));
     REQUIRE_MESSAGE(app.read_until("[api] Instruments in a browser"), app.text);
     constexpr char attached_prefix[] = "[live] attached: ";
     const auto unexpected_attach = [&] {
@@ -450,7 +450,7 @@ TEST_CASE("app live: the stream stays attached while a second request waits and 
     REQUIRE_MESSAGE(fs::exists(t.str("idle")), "The script completed without the idle and Landing marker\n" << app.text);
     CHECK(live_entries(port, token).empty());
     // The script has finished, so missing evidence fails here. The initial URL
-    // can also defer during startup. Require the deferral after Enter and before F5.
+    // can also defer during startup. Require the deferral after Enter and before Live Page.
     const auto attached = app.text.find(attached_prefix);
     REQUIRE_MESSAGE(attached != std::string::npos, app.text);
     const auto label = attached + sizeof attached_prefix - 1;
@@ -459,11 +459,11 @@ TEST_CASE("app live: the stream stays attached while a second request waits and 
     const std::string first_detach = "[live] detached: " + app.text.substr(label, label_end - label) + '\n';
     const auto enter = app.text.find("[ui] pressed enter\n", attached);
     const auto deferred = app.text.find("[live] stream request deferred\n", enter);
-    const auto f5 = app.text.find("[ui] pressed f5\n", enter);
+    const auto live_page = app.text.find("[ui] pressed command:live\n", enter);
     const auto detached = app.text.find(first_detach, attached);
-    CHECK_MESSAGE((attached < enter && enter < deferred && deferred < f5 && f5 < detached &&
+    CHECK_MESSAGE((attached < enter && enter < deferred && deferred < live_page && live_page < detached &&
                    detached != std::string::npos),
-                  "Expected first attach, Enter, stream deferral, F5 and first detach in order");
+                  "Expected first attach, Enter, stream deferral, Live Page and first detach in order");
     REQUIRE_MESSAGE(app.stop(), "The app exited before test shutdown\n" << app.text);
     CHECK_MESSAGE(app.wait() == 0, app.text);
     CHECK_MESSAGE(!unexpected_attach(), "Unexpected live attachment or refusal\n" << app.text);
@@ -483,7 +483,7 @@ TEST_CASE("app live: a second stream replaces the first; a stream that ends whil
     Proc first;
     const std::string link = start_producer(first, env);
     const std::string script = "patience event;page live;press page:home;page landing;wait-file " + t.str("second-ready") +
-                               ";key f4;item session:attach present;key enter;page live;"
+                               ";press section:sessions;item session:attach present;key enter;page live;"
                                "press page:home;page landing;touch " +
                                t.str("home");
     Proc app;
@@ -491,7 +491,7 @@ TEST_CASE("app live: a second stream replaces the first; a stream that ends whil
                       caliper_test::with_api(t.path, {"--hidden", "--instruments", env.instruments, "--url", "-",
                                                       "--workspace", t.str("ws")}),
                       app_env(env, t, script), link + "\n"));
-    if (!has_metal(app)) {
+    if (!renderer_ready(app)) {
         app.stop();
         app.wait();
         return;
@@ -504,7 +504,7 @@ TEST_CASE("app live: a second stream replaces the first; a stream that ends whil
     REQUIRE(token.size() >= 22);
     REQUIRE(app_says(app, "[live] attached: attention_train.py (pid " + std::to_string(first.pid) + ")"));
 
-    // Only the second producer writes a stream file. F4 refreshes the list,
+    // Only the second producer writes a stream file. Sessions lists it,
     // and Enter replaces the first stream with the selected second stream.
     Proc second;
     start_producer(second, env, t.str("data"));
@@ -560,13 +560,13 @@ TEST_CASE("app live: a second session of the same hub is a run of its own, and i
     const auto session = [](const Proc& p) { return "attention-" + std::to_string(p.pid); };
     // The person enters the link of the second session on the page of the sessions.
     const std::string script = "patience event;wait-file " + t.str("ready") +
-                               ";press page:home;page landing;key f4;press session:link;type " + link + ";key enter";
+                               ";press page:home;page landing;press section:sessions;press session:link;type " + link + ";key enter";
     Proc app;
     REQUIRE(app.start(env.exe,
                       caliper_test::with_api(t.path, {"--hidden", "--instruments", env.instruments, "--url", "-",
                                                       "--workspace", t.str("ws")}),
                       app_env(env, t, script), hub + "&session=" + session(first) + "\n"));
-    if (!has_metal(app)) {
+    if (!renderer_ready(app)) {
         app.stop();
         app.wait();
         return;
@@ -620,13 +620,13 @@ TEST_CASE("app live: a second attach that fails leaves the attached stream attac
     row["stream_url"] = other.substr(0, other.find('?')) + "?token=short";
     REQUIRE((std::ofstream(file) << row).good());
     const std::string script = "patience event;page live;press page:home;page landing;wait-file " + t.str("ready") +
-                               ";key f4;worker idle;press session:attach";
+                               ";press section:sessions;worker idle;press session:attach";
     Proc app;
     REQUIRE(app.start(env.exe,
                       caliper_test::with_api(t.path, {"--hidden", "--instruments", env.instruments, "--url", "-",
                                                       "--workspace", t.str("ws")}),
                       app_env(env, t, script), link + "\n"));
-    if (!has_metal(app)) {
+    if (!renderer_ready(app)) {
         app.stop();
         app.wait();
         return;
@@ -673,7 +673,7 @@ TEST_CASE("app live: files dropped on the live page start a new blueprint beside
     const std::string script =
         "patience event;page live;drop " + t.str("runs_a.csv") +
         ";page blueprint;pane source table:runs_a;touch " + t.str("first") + ";wait-file " + t.str("next") +
-        ";press page:home;page landing;key f5;page live;drop " +
+        ";press page:home;page landing;press command:live;page live;drop " +
         t.str("runs_b.csv") + ";page blueprint;pane source table:runs_b;touch " + t.str("second") + ";wait-file " +
         t.str("saved") + ";press page:home;page landing;press command:live;page live;drop " + t.str("runs_c.csv") +
         ";page blueprint;pane source table:runs_c;touch " + t.str("third");
@@ -682,7 +682,7 @@ TEST_CASE("app live: files dropped on the live page start a new blueprint beside
                       caliper_test::with_api(t.path, {"--hidden", "--instruments", env.instruments, "--url", "-",
                                                       "--workspace", t.str("ws")}),
                       app_env(env, t, script), link + "\n"));
-    if (!has_metal(app)) {
+    if (!renderer_ready(app)) {
         app.stop();
         app.wait();
         return;
@@ -746,7 +746,7 @@ struct SaveApp {
     bool start(const Env& env, const TempDir& t, const std::string& script = {}) {
         REQUIRE(app.start(env.exe, caliper_test::with_api(t.path, {"--hidden", "--instruments", env.instruments, "--workspace", t.str("ws")}),
                           app_env(env, t, script)));
-        if (!has_metal(app)) {
+        if (!renderer_ready(app)) {
             app.stop();
             app.wait();
             return false;
@@ -782,10 +782,10 @@ void retitle(SaveApp& a, const std::string& from, const std::string& to) {
     ok(a.port, a.token, "blueprint.set_text", {{"text", text}});
 }
 
-// The project must accept Enter before F3 can create the draft.
+// Open the project before the page can create a draft.
 const std::string kNewDraft =
     "patience event;page landing;setup dismiss;landing section projects;worker idle;"
-    "key enter;page blueprint;key f3;item canvas present;";
+    "key enter;page blueprint;press page:new-instrument;item canvas present;";
 
 }  // namespace
 
@@ -933,7 +933,7 @@ TEST_CASE("app save: the Save dialog of a first save cannot start after the ques
     TempDir t("save-question-replaced");
     fs::create_directories(t.str("data"));
     fs::create_directories(t.str("user-instruments"));
-    const std::string script = kNewDraft + "key f3;save until;touch " + t.str("question") +
+    const std::string script = kNewDraft + "press page:new-instrument;save until;touch " + t.str("question") +
                                ";wait-file " + t.str("replaced") + ";save " + answer;
     SaveApp a;
     if (!a.start(env, t, script)) return;
@@ -960,7 +960,7 @@ TEST_CASE("app save: the Save dialog of a first save closes when another documen
     fs::create_directories(t.str("data"));
     fs::create_directories(t.str("user-instruments"));
     const std::string script = kNewDraft + "wait-file " + t.str("n1") +
-                               ";key f3;save until;save save;dialog Save Instrument;key cmd+a;type Mine;touch " +
+                               ";press page:new-instrument;save until;save save;dialog Save Instrument;key cmd+a;type Mine;touch " +
                                t.str("d1");
     SaveApp a;
     if (!a.start(env, t, script)) return;
@@ -1198,7 +1198,7 @@ TEST_CASE("app launch: the answer to an outside agent's launch over unsaved work
         REQUIRE(a.app.start(env.exe,
                             caliper_test::with_api(t.path, {"--hidden", "--instruments", env.instruments, "--workspace", t.str("ws")}),
                             e));
-        if (!has_metal(a.app)) {
+        if (!renderer_ready(a.app)) {
             a.app.stop();
             a.app.wait();
             return;
@@ -1294,12 +1294,11 @@ TEST_CASE("app launch: the answer to an outside agent's launch over unsaved work
             args["kinds"] = {"approval"};
             return json::parse(http(a.port, "POST", "/v0/commands/events.wait", a.token, args.dump()).body).at("result");
         };
-        auto cursor = approvals({{"snapshot", true}}).at("cursor");
+        auto page = approvals({{"snapshot", true}});
         std::ofstream(decisions, std::ios::app) << "deny instrument.open mcp\n";
         bool denied = false;
         while (!denied) {
-            const auto page = approvals({{"cursor", cursor}, {"follow", true}});
-            cursor = page.at("cursor");
+            page = approvals({{"cursor", page.at("cursor")}, {"session", page.at("session")}, {"follow", true}});
             for (const auto& event : page.at("events"))
                 if (event.at("approval") == id2) {
                     REQUIRE(event.at("state") == "denied");
@@ -1380,7 +1379,7 @@ TEST_CASE("app live: a capture for a script has the views of the live page and n
     Proc app;
     REQUIRE(app.start(env.exe, caliper_test::with_api(t.path, {"--hidden", "--instruments", env.instruments, "--url", "-",
                                                                "--workspace", t.str("ws")}), e, link + "\n"));
-    if (!has_metal(app)) return;
+    if (!renderer_ready(app)) return;
     REQUIRE_MESSAGE(app.read_until("[api] Instruments in a browser"), app.text);
     const uint16_t port = json::parse(std::ifstream(t.str("data/api.json"))).at("port").get<uint16_t>();
     REQUIRE_MESSAGE(script_ended(app), app.text);
@@ -1427,7 +1426,7 @@ TEST_CASE("app live: attention entropy per layer, from a live stream, on the blu
     Proc app;
     REQUIRE(app.start(env.exe, caliper_test::with_api(t.path, {"--hidden", "--instruments", env.instruments, "--url", "-",
                                                                "--workspace", t.str("ws")}), settings, link + "\n"));
-    if (!has_metal(app)) return;
+    if (!renderer_ready(app)) return;
     REQUIRE_MESSAGE(app.read_until("[api] Instruments in a browser"), app.text);
     const json api = json::parse(std::ifstream(t.str("data/api.json")));
     const uint16_t port = api.at("port").get<uint16_t>();

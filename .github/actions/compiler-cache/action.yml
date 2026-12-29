@@ -6,10 +6,12 @@ inputs:
       Name of the archive. The default is the job ID. The restore takes the newest archive whose name
       starts with this text and a hyphen.
     required: false
+    # An empty name isolates jobs by ID. A shared name lets two jobs reuse the same configuration.
     default: ''
 outputs:
   save-key:
     description: The primary key unless an exact archive already exists.
+    # The exact archive is immutable. A miss or a prefix hit needs a new archive under the primary key.
     value: ${{ steps.restore.outputs.cache-hit != 'true' && steps.restore.outputs.cache-primary-key || '' }}
 runs:
   using: composite
@@ -19,7 +21,9 @@ runs:
     - uses: mozilla-actions/sccache-action@v0.0.11
       with:
         version: v0.19.0
-    # Keep the preprocessed source in the object key, as with the remote backend.
+    # Direct mode compares the headers that an earlier compile read and skips the preprocessor. A header
+    # that a later commit adds, first on the include path or behind __has_include, then returns the old
+    # object. The merge queue decides on these builds, so the preprocessed source stays in each key.
     # At its limit, sccache removes the object with the oldest use, and the same build can need that object
     # later. Thus the limit must hold the restored objects and a full set of new ones. The macos-debug job needs
     # the most space. Its first hosted build (run 51662765477) had 1074 MiB of objects. Two sets need 2148 MiB,

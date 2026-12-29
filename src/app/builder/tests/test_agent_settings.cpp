@@ -383,6 +383,26 @@ TEST_CASE("agent settings: widget-agent.json holds the choice and never a key") 
     CHECK(read_agent_settings((fs::path(dir) / "missing.json").string(), &d));
 }
 
+TEST_CASE("agent settings: a write that fails at the close keeps the previous file") {
+    const std::string path = (fs::path(tmp_dir("late-failure")) / "settings.json").string();
+    AgentSettingsData d;
+    d.preset = "ollama";
+    d.providers["ollama"].model = "first-model";
+    REQUIRE(write_agent_settings(path, d));
+    const std::string before = read_text(path);
+    d.providers["ollama"].model = "second-model";
+    std::string why;
+    bool written;
+    {
+        const caliper_test::FileSizeLimit limit(8);
+        written = write_agent_settings(path, d, &why);
+    }
+    CHECK_FALSE(written);
+    CHECK(why == "cannot write settings.json");
+    CHECK(read_text(path) == before);
+    CHECK_FALSE(fs::exists(path + ".tmp"));
+}
+
 TEST_CASE("agent settings: the sidecar's start-up options") {
     const std::string dir = tmp_dir("launch");
     agent::MemoryKeyStore keys;
@@ -454,17 +474,40 @@ TEST_CASE("agent settings: the app's agent from the settings, and its environmen
     bool live = false;
     env.live_attached = [&live] { return live; };
     AcpWidgetAgentOptions o;
-    std::string why;
+    caliper_builder::Error why;
 
     // No settings and no test script: no provider in a hidden app.
     CHECK_FALSE(app_widget_agent_options(env, &o, &why));
-    CHECK_FALSE(why.empty());
+    CHECK(why.code == "chat.no_provider");
 
     // Ollama on loopback: no key, the GPU note while a run is live.
     AgentSettingsData d;
     d.preset = "ollama";
     d.providers["ollama"] = {"http://127.0.0.1:11434/v1", "local-model", ""};
     REQUIRE(write_agent_settings(env.settings_path, d));
+    // Each part that is missing has a code of its own. The provider comes first.
+    {
+        AppWidgetEnv part = env;
+        part.python.clear();
+        CHECK_FALSE(app_widget_agent_options(part, &o, &why));
+        CHECK(why.code == "chat.not_set_up");
+        part = env;
+        part.source = dir;   // a folder without the package
+        CHECK_FALSE(app_widget_agent_options(part, &o, &why));
+        CHECK(why.code == "chat.not_set_up");
+        part = env;
+        part.api_file.clear();
+        CHECK_FALSE(app_widget_agent_options(part, &o, &why));
+        CHECK(why.code == "chat.no_api");
+        part.api_error = {"chat.no_api_file", "cannot write the file"};
+        CHECK_FALSE(app_widget_agent_options(part, &o, &why));
+        CHECK(why.code == "chat.no_api_file");
+        CHECK(why.message == "cannot write the file");
+        part.python.clear();
+        part.settings_path.clear();
+        CHECK_FALSE(app_widget_agent_options(part, &o, &why));
+        CHECK(why.code == "chat.no_provider");
+    }
     REQUIRE(app_widget_agent_options(env, &o, &why));
     CHECK(o.keys == keys);
     CHECK(o.provider == "ollama");
@@ -495,7 +538,8 @@ TEST_CASE("agent settings: the app's agent from the settings, and its environmen
     d.preset = "anthropic";
     REQUIRE(write_agent_settings(env.settings_path, d));
     CHECK_FALSE(app_widget_agent_options(env, &o, &why));
-    CHECK(why == "No key");
+    CHECK(why.code == "chat.no_provider");
+    CHECK(why.message == "No key");
     REQUIRE(keys->set("anthropic", kKey).ok());
     REQUIRE(app_widget_agent_options(env, &o, &why));
     CHECK(o.key_required);

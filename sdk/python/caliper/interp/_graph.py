@@ -2,6 +2,17 @@
 from __future__ import annotations
 
 from .. import _device
+from .._codes_gen import INTERPRET_BAD_REQUEST, INTERPRET_NOT_FEATURE
+from .._interpret_protocol import Refused
+from .._trace_defaults_gen import (
+    TRACE_BATCH_SIZE,
+    TRACE_DESIRED_LOGIT_PROB,
+    TRACE_EDGE_LIMIT,
+    TRACE_EDGE_THRESHOLD,
+    TRACE_MAX_N_LOGITS,
+    TRACE_NODE_LIMIT,
+    TRACE_NODE_THRESHOLD,
+)
 
 from dataclasses import dataclass, field
 import json
@@ -19,10 +30,6 @@ LARGE_EDGE_CAP = 262144
 TOKEN_CAP = 32
 KINDS = {"token": 0, "feature": 1, "error": 2, "logit": 3}
 
-DEFAULT_NODE_THRESHOLD = 0.7
-DEFAULT_EDGE_THRESHOLD = 0.9
-SHOW_MORE_NODE_THRESHOLD = 0.78
-SHOW_MORE_EDGE_THRESHOLD = 0.93
 LAYOUT_PAIR_BUDGET = 50_000_000
 
 
@@ -46,23 +53,28 @@ def _validated_threshold(value, name: str) -> float:
 
 def resolve_pruning_thresholds(
     *,
-    show_more: bool = False,
     node_threshold: float | None = None,
     edge_threshold: float | None = None,
 ) -> tuple[float, float]:
     """Return validated ``(node_threshold, edge_threshold)`` for ``prune_graph``.
 
-    Uses published profile thresholds (``0.7`` node, ``0.9`` edge) by
-    default and relaxes them when ``show_more=True`` (``0.78`` node, ``0.93``
-    edge) unless explicit thresholds are provided.
+    Uses the attribution trace defaults from ``registry/commands.toml``
+    unless the caller supplies explicit thresholds.
     """
-    if type(show_more) is not bool:
-        raise ValueError("show_more must be a boolean")
-    default_node = SHOW_MORE_NODE_THRESHOLD if show_more else DEFAULT_NODE_THRESHOLD
-    default_edge = SHOW_MORE_EDGE_THRESHOLD if show_more else DEFAULT_EDGE_THRESHOLD
-    eff_node = default_node if node_threshold is None else _validated_threshold(node_threshold, "node_threshold")
-    eff_edge = default_edge if edge_threshold is None else _validated_threshold(edge_threshold, "edge_threshold")
+    eff_node = TRACE_NODE_THRESHOLD if node_threshold is None else _validated_threshold(node_threshold, "node_threshold")
+    eff_edge = TRACE_EDGE_THRESHOLD if edge_threshold is None else _validated_threshold(edge_threshold, "edge_threshold")
     return eff_node, eff_edge
+
+
+def feature_node(nodes: list[dict], row: int) -> dict:
+    """Return the record of the feature node at ``row`` of a graph, or refuse a row without one."""
+    if not 0 <= row < len(nodes):
+        raise Refused(INTERPRET_BAD_REQUEST,
+                      f"The trace has no node {row}, because its {len(nodes)} nodes start at 0.")
+    record = nodes[row]
+    if record["kind"] != "feature":
+        raise Refused(INTERPRET_NOT_FEATURE, "The selected node is not a feature.")
+    return record
 
 
 @dataclass
@@ -137,7 +149,6 @@ class Graph:
         max_edges: int = LARGE_EDGE_CAP,
         node_threshold: float | None = None,
         edge_threshold: float | None = None,
-        show_more: bool = False,
         feature_labels: dict[tuple[int, int], str] | None = None,
         settings: dict | None = None,
         memory=None,
@@ -146,7 +157,6 @@ class Graph:
         bounded_integer(max_nodes, "max_nodes", 1, LARGE_NODE_CAP)
         bounded_integer(max_edges, "max_edges", 0, LARGE_EDGE_CAP)
         eff_node_threshold, eff_edge_threshold = resolve_pruning_thresholds(
-            show_more=show_more,
             node_threshold=node_threshold,
             edge_threshold=edge_threshold,
         )
@@ -179,7 +189,6 @@ class Graph:
             merged_settings = {
                 "node_threshold": eff_node_threshold,
                 "edge_threshold": eff_edge_threshold,
-                "show_more": bool(show_more),
             }
             if settings is not None:
                 merged_settings.update(settings)
@@ -397,7 +406,7 @@ class Graph:
             _publish_many(values)
         return self
 
-    def read(self, *, node_offset=0, node_limit=128, edge_offset=0, edge_limit=256):
+    def read(self, *, node_offset=0, node_limit=TRACE_NODE_LIMIT, edge_offset=0, edge_limit=TRACE_EDGE_LIMIT):
         """Return bounded JSON records, totals, and completeness summary."""
         node_cap = int(self.tensors["trace.node_i"].shape[0])
         edge_cap = int(self.tensors["trace.edge_i"].shape[0])
@@ -507,19 +516,17 @@ class Tracer:
         max_targets: int = 5000,
         max_nodes: int = LARGE_NODE_CAP,
         max_edges: int = LARGE_EDGE_CAP,
-        max_n_logits: int = 10,
-        desired_logit_prob: float = 0.95,
+        max_n_logits: int = TRACE_MAX_N_LOGITS,
+        desired_logit_prob: float = TRACE_DESIRED_LOGIT_PROB,
         node_threshold: float | None = None,
         edge_threshold: float | None = None,
-        show_more: bool = False,
-        batch_size: int | None = None,
+        batch_size: int | None = TRACE_BATCH_SIZE,
         update_interval: int = 8,
     ) -> Graph:
         from ._feature_labels import label_graph_nodes
         from ._publish import _publication_scope
 
         eff_node_threshold, eff_edge_threshold = resolve_pruning_thresholds(
-            show_more=show_more,
             node_threshold=node_threshold,
             edge_threshold=edge_threshold,
         )
@@ -536,7 +543,6 @@ class Tracer:
                 float(desired_logit_prob),
                 eff_node_threshold,
                 eff_edge_threshold,
-                bool(show_more),
                 batch_size,
                 update_interval,
                 label_id,
@@ -559,7 +565,6 @@ class Tracer:
                 desired_logit_prob=desired_logit_prob,
                 node_threshold=eff_node_threshold,
                 edge_threshold=eff_edge_threshold,
-                show_more=bool(show_more),
                 batch_size=batch_size,
                 update_interval=update_interval,
                 trace_id=trace_id,

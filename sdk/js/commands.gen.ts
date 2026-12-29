@@ -513,6 +513,7 @@ export interface Transform {
   pool?: "mean" | "max" | "min";
   columns?: number[];
   max_points?: number;
+  x?: Record<string, unknown>;
 }
 
 export interface SourceAddArgs {
@@ -1515,6 +1516,7 @@ export interface JobCancelResult {
 }
 
 export interface EventsWaitArgs {
+  session?: string;
   cursor?: number;
   job?: number;
   snapshot?: boolean;
@@ -1603,6 +1605,7 @@ export interface CommandEvent {
 }
 
 export interface EventsWaitResult {
+  session: string;
   events: CommandEvent[];
   cursor: number;
   lost: number;

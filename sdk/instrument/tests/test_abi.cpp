@@ -33,6 +33,13 @@ static_assert(offsetof(CaliperInstrumentAPI, struct_size) == 0);
 static_assert(offsetof(CaliperInstrumentDescriptor, struct_size) == 0);
 static_assert(CALIPER_ABI_EPOCH == 4);
 
+// tests/install/abi_c_check.c includes each public header from C.
+extern "C" int caliper_abi_c_check_anchor(void);
+
+TEST_CASE("abi: C code reads the epoch of the C++ headers") {
+    CHECK(caliper_abi_c_check_anchor() == CALIPER_ABI_EPOCH);
+}
+
 TEST_CASE("abi: descriptor symbol name is fixed") {
     CHECK(std::string(CALIPER_DESCRIPTOR_SYMBOL) == "caliper_instrument_descriptor");
 }

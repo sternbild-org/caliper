@@ -1,6 +1,6 @@
 #pragma once
-// local_shm.h: pure C++17 Metal-free local shared-memory streaming client over
-// sdk/c/include/caliper/live.h (protocol v2). Links no GPU or Cocoa/Foundation frameworks.
+// local_shm.h: the local live session of the sender, over the common producer in
+// src/compute/live. It links no GPU or Cocoa/Foundation frameworks.
 #include "caliper/caliper.hpp"
 #include "tensor_ops.h"
 
@@ -48,13 +48,15 @@ public:
 
     std::string session() const;
     std::string session_file() const;
+    std::string data_dir() const;
     bool attached() const;
 
     static bool implicit_source(const OfferDesc& offer, const std::string& source);
-    // Whether a stream on this device can write the slots of the open session.
-    // A reader needs the session file, and the device must read pageable memory
-    // through the host page tables.
+    // Whether a stream on this device can write the slots of the open session. The
+    // device must read pageable memory through the host page tables.
     bool stream_ready(Device device) const;
+    // Let the calls of this thread to the device leave a graph capture of the host whole.
+    static void permit_captures(Device device);
     // Reserve a slot of the exact segment of the view before any device work.
     // The reservation keeps the segment, the slot, the publish metadata, the
     // generation of this client and the view epoch of the session. The result

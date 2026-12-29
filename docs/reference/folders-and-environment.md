@@ -6,6 +6,7 @@ Caliper App and Caliper Py each resolve a default app-data folder. It reads the 
 
 Caliper App can also write files in a workspace outside this folder.
 
+<!-- by hand: Platform code selects the default folder and its fallback without a path table. -->
 | OS | Folder |
 |---|---|
 | macOS | `~/Library/Application Support/Caliper/` |
@@ -16,9 +17,9 @@ Caliper App can also write files in a workspace outside this folder.
 
 A test or hidden run never uses the folder of the OS. These runs are the app with `--hidden` or `CALIPER_HIDDEN=1`, every process with a `CALIPER_TEST_*` variable that is set and not empty, and the test binaries.
 
-When a native test or hidden run requests the default path without an explicit data folder, the guard prints `caliper: <the run> has no data folder of its own and would use your app-data folder <folder>; set CALIPER_DATA_DIR to a folder of its own` on standard error. It then exits with code 1. Commands that do not request this path can bypass the check. The native guard also compares the components of the resolved paths. It rejects an explicit `CALIPER_DATA_DIR` if those components start with the full path of the OS default folder.
+When a native test or hidden run requests the default path without an explicit data folder, the guard prints `caliper: <the run> has no data folder of its own and would use your app-data folder <folder>; set CALIPER_DATA_DIR to a folder of its own` on standard error. It then exits with code 1. Commands that do not request this path can bypass the check. The native guard also compares the components of the resolved paths. It rejects an explicit `CALIPER_DATA_DIR` if those components start with the full path of the OS default folder. The text then says `was given a data folder inside your app-data folder, <folder>`.
 
-When a test or hidden run requests the OS default path, Caliper Py raises `caliper._net.AppDataRefused` with the same text. Calls to `caliper.serve()` and `caliper.connect()` can trigger this check. The guard checks the data path. It does not prevent an explicit connection to an active endpoint. Caliper Py accepts any nonempty explicit path.
+Caliper Py follows the same two rules in a test or hidden run, and it raises `caliper._net.AppDataRefused` with the same text. Calls to `caliper.serve()` and `caliper.connect()` can trigger this check. A call to `caliper.window()` or `caliper.offscreen()` checks an explicit `CALIPER_DATA_DIR`. The guard checks the data path. It does not prevent an explicit connection to an active endpoint.
 
 A visible app, the core of an embedding host and `caliper shot` are not test runs by themselves. Without `CALIPER_DATA_DIR`, `shot` keeps its stores and `api.json` in a temporary folder. It only reads the user instruments folder, so you can take a shot of your own instruments.
 
@@ -26,15 +27,16 @@ Caliper App creates the folder on first use. When `list` or `check` reads a sche
 
 The folder holds these items:
 
+<!-- by hand: No declaration maps the files of the app to their contents, writers and environment overrides. -->
 | Path | What it holds |
 |---|---|
 | `instruments/` | The user instruments folder: library instruments and their `.caliper.toml` manifests, plus installed blueprint instruments in `<stem>/` subfolders, unless `CALIPER_USER_INSTRUMENTS_DIR` names another folder. Caliper App searches this folder after development folders and before the `instruments/` folder next to the executable. The `caliper install` subcommand copies instruments into it. See [Caliper CLI](cli.md#search-order). |
 | `data/<id>/` | One folder per library instrument, named by the manifest `id`. Caliper App passes it to the instrument as `host.data_dir()`. For an instrument that declares `[data].schema`, `.caliper-data.toml` records the highest schema that has opened the folder. |
 | `hub.json` | By default, `caliper serve` tries to save the hub port and session token here with mode `0600`. `CALIPER_HUB_FILE` can select another path. A file error leaves the hub active. See [Shot and Serve Commands](shot-and-serve-commands.md#caliper-serve). |
-| `api.json` | The app and `caliper shot` try to save the [Caliper API](../agents/http-api.md) address and outside-agent token here with mode `0600`. The blueprint link is optional. The file omits the session token. Without `CALIPER_DATA_DIR`, `shot` uses its temporary folder. |
+| `api.json` | The app and `caliper shot` try to save the [Caliper API](../agents/http-api.md) address and outside-agent token here with mode `0600`. The blueprint link is optional. The file omits the session token. A file error leaves the HTTP interface active ([Connection File Failure](../agents/http-api.md#connection-file-failure)). Without `CALIPER_DATA_DIR`, `shot` uses its temporary folder. |
 | `api-agent-<pid>-<n>.json` | The Caliper API file for a chat or widget client. It omits `mcp_connection` and uses a dedicated token for reviewed commands. On POSIX, the app requests mode 0600. See [Caliper API](../agents/http-api.md#app-startup). |
 | `agent-permissions.json` | The modes and the saved rules for agent commands (mode 0600), with the lock file `agent-permissions.json.lock` beside it. You can write it by hand or from a script, and the app reloads it when it changes. See [Permissions File](../agents/side-chat.md#permissions-file). |
-| `live/` | The viewer lists the live session records in this folder. On Linux, producers and viewers use `.lock` to coordinate record updates and cleanup. See [Caliper Viewer Attachment](../python/script-attachment.md). |
+| `live/` | Each live session has a lock file, a socket and a record in this folder, and the viewer lists the records. Producers and viewers use `.lock` to coordinate cleanup. When the path of a socket is too long for the system, the socket is in a private folder `caliper-*` of `TMPDIR`. See [Caliper Viewer Attachment](../python/script-attachment.md). |
 | `streams/` | Each server writes a private JSON file (mode `0600`) with its stream link and token. The server removes the file on close. The app lists these streams in **Attach Session**. See [Stream Links](../python/stream-links.md). |
 | `run-links/` | One link file for each managed run that lives (mode `0600`, in a folder with mode `0700`). The link has the right to control the run. Caliper App sets its path in `CALIPER_RUN_LINK_FILE`, and it removes the file when the run ends. The name starts with the process ID of the app. See [Managed Runs](../agents/managed-runs.md#logs-and-files). |
 | `imgui.ini` | The saved window layout. Delete it to return to the default layouts. |
@@ -43,7 +45,7 @@ The folder holds these items:
 | `metrics.duckdb`, `data.duckdb`, `artifacts.duckdb` | The stores behind [`metrics.v1`](../instruments/services/caliper-metrics-v1.md), [`data.v1`](../instruments/services/caliper-data-v1.md) and [`artifacts.v1`](../instruments/services/caliper-artifacts-v1.md). |
 | `artifacts/` | The content-addressed files of `artifacts.v1`. |
 | `workspace/` | The builder's default workspace: its loaders, blueprints, saved blueprint-based instruments, the command journal `journal/commands.jsonl` and `workspace.duckdb`. The app creates it when the builder first needs it. `--workspace` or `CALIPER_WORKSPACE` names another folder in its place. See [Workspace](cli.md#workspace). |
-| `bin/`, `sdk/python/`, `venv/`, `wheels/` | The private Python 3.12 runtime of a packaged macOS install (`uv`, the managed interpreter, the virtual environment, and the bundled `caliper` wheel). `install.sh --uninstall` removes these four folders and keeps the user items above, while `install.sh --uninstall --purge` removes the whole app-data folder ([Uninstall](../introduction/installation.md#uninstall)). |
+| `bin/`, `python/`, `venv/`, `wheels/` | The private Python 3.12 runtime of a packaged macOS install (`uv`, the managed interpreter, the virtual environment, and the bundled `caliper` wheel). `install.sh --uninstall` removes these four folders and `.uv-cache/`, and it keeps the user items above. `install.sh --uninstall --purge` removes the whole app-data folder ([Uninstall](../introduction/installation.md#uninstall)). |
 
 A managed run ends when its app ends, also after a crash of the app. The next time that Caliper App opens a workspace, it removes the link files and the `api-agent-` files of an app that has ended. The name of each file holds the process ID of that app. If the system gave this ID to another process, the file stays until a later start. The tokens in these files give no right after the app ends.
 
@@ -53,7 +55,7 @@ Do not share one app-data folder between two containers. An app in one container
 
 Caliper uses `instruments/.staging/` inside the workspace for temporary instrument folders. A copy enters the catalog after Caliper publishes both files with one rename. When Caliper renames an instrument, it publishes the new folder before it moves the old folder into staging. An interruption between those moves leaves both instruments readable. To remove an instrument, Caliper moves its folder into staging and deletes it there.
 
-Caliper writes an ownership marker in each staging folder it creates. Before the first catalog scan, Caliper deletes only folders with its generated name and marker.
+Caliper writes an ownership marker in each staging folder it creates. When a session opens the workspace, Caliper deletes only folders with its generated name and marker. A catalog scan does not read the staging folder and changes nothing in it.
 
 ## Workspace Session Folder
 
@@ -71,7 +73,7 @@ If the state is corrupt, uses an unsupported version, or refers to a missing blo
 
 ## Instrument Host Location
 
-The macOS bundle contains `Contents/MacOS/caliper-instrument-host` beside `caliper`. In a build folder, the two programs also share a folder. Caliper App starts one separate host for each library instrument. The child uses the same instrument data folder as the app. For service requirements, debugger attachment, and restart instructions, see [Instrument Host Process](../instruments/instrument-debugging.md#instrument-host-process).
+The macOS bundle contains `Contents/MacOS/caliper-instrument-host` beside `caliper`. In a build folder, the two programs also share a folder. On macOS and Linux with Vulkan, Caliper App starts one separate host for each library instrument. On Windows and on Linux builds without Vulkan, Caliper App loads library instruments in process. The child uses the same instrument data folder as the app. For service requirements, debugger attachment, and restart instructions, see [Instrument Host Process](../instruments/instrument-debugging.md#instrument-host-process).
 
 ## Host Variables
 
@@ -81,7 +83,7 @@ The `caliper` executable reads these. The first six are development hooks.
 <!-- Generated by tools/registry/registry.py from registry/env.toml; do not edit by hand. -->
 | Variable | Type | Default | Summary |
 |---|---|---|---|
-| `CALIPER_AUTOLAUNCH` | `string` | Unset | Launches the instrument with the given manifest id at startup and skips the landing screen. |
+| `CALIPER_AUTOLAUNCH` | `string` | Unset | Opens the instrument with this manifest ID at startup. If `CALIPER_WORKSPACE` names the MNIST demo workspace, its instruments open as they do from Home. Select **Run** to start training. |
 | `CALIPER_AUTOATTACH` | `int` | Unset | Attaches once to the live session or `caliper.serve()` stream of the given process id when the landing screen lists it. |
 | `CALIPER_EXIT_AFTER` | `float` | Unset | Closes the Caliper App window normally after the given number of seconds and runs full teardown. |
 | `CALIPER_HOME_AFTER` | `float` | Unset | Returns to the landing screen once for each page kind after the given number of seconds. |
@@ -141,7 +143,7 @@ The `caliper` executable reads these. The first six are development hooks.
 
 On Linux and macOS, Caliper App reads `HOME` (on Windows, `USERPROFILE`) to shorten paths in the Event Log and find the app-data folder.
 
-Caliper does not read `CALIPER_API_TOKEN`. The shell examples in [Caliper API](../agents/http-api.md#worked-examples) use this name for your session token. Copy the token from the startup line of Caliper App into your shell, or read it from the file that you gave with `--api-token-file`, to run script commands without review ([Token File](../agents/http-api.md#token-file)). Caliper never writes that token to a file.
+Caliper CLI reads `CALIPER_API_TOKEN` for session commands when you omit `--api-token-file`, while Caliper App does not read it. The shell examples in [Caliper API](../agents/http-api.md#worked-examples) use this name for your session token. Copy the token from the startup line of Caliper App into your shell, or read it from the file that you gave with `--api-token-file`, to run script commands without review ([Token File](../agents/http-api.md#token-file)). Caliper never writes that token to a file.
 
 ## Renderer Variables
 
@@ -292,14 +294,16 @@ Progress watchdogs across Caliper App, Caliper MCP, workspace database queries, 
 
 The `caliper` executable writes these to stderr and, for the renderer, to the Event Log.
 
+<!-- by hand: No declaration maps each startup message to its trigger, destination and effect. -->
 | Line | Meaning |
 |---|---|
 | `[renderer] metal` or `[renderer] vulkan` | The backend that initialized. |
-| `caliper: the Vulkan renderer could not start (<reason>), and there is no fallback renderer until the WebGPU fallback through Dawn lands` | The platform's backend failed to start, for example when there is no Vulkan driver, and the app exits with 1 (Metal on macOS). [No Fallback Renderer](../instruments/rendering.md#no-fallback-renderer) gives the other refusals. |
+| `caliper: the Vulkan renderer could not start (<reason>), and there is no fallback renderer until the WebGPU fallback through Dawn lands` or `caliper: the Vulkan renderer could not start (<reason>)` | The platform backend failed to start, for example without a Vulkan driver, and the app exits with 1. On macOS, the line names Metal instead of Vulkan. On Linux, the line omits the Dawn fallback suffix. [No Fallback Renderer](../instruments/rendering.md#no-fallback-renderer) gives the other refusals. |
 | `[autolaunch] <id>` | `CALIPER_AUTOLAUNCH` matched an instrument and launched it. |
 
 On Windows the Vulkan renderer reports how each tensor update traveled. Each distinct message prints once, as `[vulkan] device path: <message>`:
 
+<!-- by hand: The renderer selects each diagnostic from the results of image creation and tensor updates. -->
 | Message | Meaning |
 |---|---|
 | `CUDA interop OK — zero-copy (kernel reads the tensor, writes the image)` | The CUDA kernel wrote the update straight into the Vulkan image. |

@@ -22,6 +22,7 @@ On Apple, the app uses Metal only to detect the device. On other systems, the ap
 
 A kind names a memory and compute domain, not a backend. `METAL` does not say "MPS" because it names the Metal memory and compute domain. This domain covers torch-MPS, MLX, and ggml-Metal (see [Excluded Boundary Types](../../development/compatibility-and-epochs.md#excluded-boundary-types)). "MPS" is a torch-specific backend name and must not appear in Instrument ABI. An instrument that uses libtorch maps `CALIPER_DEV_METAL` to `torch::kMPS` itself:
 
+<!-- fragment: Include the LibTorch header. Supply the Caliper device descriptor `device` in the instrument function. -->
 ```cpp
 torch::Device dev =
     device.kind == CALIPER_DEV_METAL && torch::hasMPS()

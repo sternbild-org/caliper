@@ -25,6 +25,7 @@ from __future__ import annotations
 
 import hashlib
 import struct
+from dataclasses import replace
 
 import numpy as np
 
@@ -343,6 +344,9 @@ def valid_vectors() -> dict[str, bytes]:
     msgs.update(_program_vectors())
     msgs.update(_resource_vectors())
     msgs.update(_scene_piece_vectors())
+    # Wire Frames, Metadata: a null optional hash means the same as an absent hash.
+    msgs["scene_update_points_piece_null_hash"] = replace(
+        msgs["scene_update_points_piece"], piece=dict(SCENE_PIECE_PIN, hash=None))
     msgs.update(_scene_bundles(msgs))
     out = {f"v3_2/{name}": w.encode(m, minor=M) for name, m in msgs.items()}
     # A split update: 20 coloured points in five pieces of at most 600 bytes, with a stamp.
@@ -702,6 +706,7 @@ def _program_vectors() -> dict:
                                                  intervene={"clear_all": True}),
         "control_reply_intervene": w.ControlReply(21, w.OP_INTERVENE, w.STATUS_ERROR, error={
             "code": "intervene.unknown_point", "message": "The model has no point blocks.9."}),
+        "controls_refused": w.Controls({"state": w.RUN_RUNNING, "step": 8}, [], [], control=False),
         "controls_interventions": w.Controls(
             {"state": w.RUN_RUNNING, "step": 1200, "steps_left": 0}, [], [],
             interventions={
@@ -832,6 +837,7 @@ def _program_invalid() -> dict:
         "control_intervene_step": (intervene({"set": {"point": "a", "op": "ablate",
                                                       "from_step": -1}}), bad),
         "control_intervene_op": (intervene({"set": {"point": "a"}}), bad),
+        "controls_control_kind": (_meta_frame(CS, {"run": run, "params": [], "actions": [], "control": 0}), bad),
         "controls_interventions_kind": (controls(points=[dict(point, kind="layer")]), bad),
         "controls_interventions_active": (controls(active=[active] * 65), bad),
         "controls_interventions_shape": (controls(points=[dict(point, shape=[1] * 9)]), bad),
@@ -909,6 +915,8 @@ def _scene_piece_invalid() -> dict:
         "scene_update_piece_section": (_frame("points", "p", {"positions": CLOUD, **stamp}, **key), bad),
         "scene_update_piece_wrong": (_frame("points", "p", stamp, **dict(
             key, piece=dict(SCENE_PIECE_PIN, name="lines"))), bad),
+        "scene_update_piece_boolean_hash": (_frame("points", "p", stamp, **dict(
+            key, piece=dict(SCENE_PIECE_PIN, hash=False))), bad),
         "scene_update_piece_arrays": (_frame("points", "p", stamp, **dict(key, arrays=["values"])), bad),
         "scene_update_piece_split": (_frame("points", "p", stamp, **dict(
             key, split={"update": 1, "piece": 0, "pieces": 2, "rows": {"positions": 3},
@@ -1117,16 +1125,17 @@ def _resource_split_invalid(resource, bad) -> dict:
 
 def _scene_bundles(messages):
     """Each scene part in the same layout that the Python network sender writes."""
-    from types import SimpleNamespace
-    from dataclasses import replace
     from caliper import _scene_pieces
+    from caliper._scene_records import Batch
+
     out = {}
     for index, (name, message) in enumerate(list(messages.items()), 100):
         if not isinstance(message, w.SceneUpdate) or not message.arrays or message.program or message.part == "camera":
             continue
         if message.params.get("form") == "encoded":
             continue
-        batch = SimpleNamespace(part=message.part, arrays=message.arrays, params=message.params, packed=None)
+        batch = Batch(message.view, message.path, message.part, message.seq, message.stamp_ns,
+                      message.static, message.params, tensors={}, stats=None, arrays=message.arrays)
         piece = _scene_pieces.route(batch)
         names, resources = _scene_pieces.pack(batch, piece)
         program = f"scene.{index}"

@@ -15,6 +15,7 @@ import shutil
 import subprocess
 import sys
 import time
+from collections import Counter
 from concurrent.futures import FIRST_COMPLETED, Future, ThreadPoolExecutor, wait
 from contextlib import contextmanager
 from dataclasses import dataclass
@@ -22,12 +23,13 @@ from hashlib import sha256
 
 import numpy as np
 
-from agent_instrument import Fail, Mcp, ROOT, Session, build_parser
-from platforms.desktop import NoGpu, check_gpu, check_renderer, stock_runtime
+from agent_instrument import Fail, Mcp, Session, build_parser
+from platforms.desktop import NoGpu, check_renderer, check_stock_gpu, stock_runtime
 from caliper._net import redact
 from class_separation_instrument import Fail as ClassHistoryFail, check_probe_history
-from mnist_exemplars import check_morph_frames, decode_values
 from api_start import api_args
+from app_wait import event_position
+from panel_values import decode_values
 from process_end import end_processes
 
 SPATIAL_DIGITS = 512
@@ -158,6 +160,16 @@ def tensor_value(data: dict, name: str) -> tuple[tuple[int, ...], np.ndarray]:
     if tensor.get("truncated"):
         raise Fail(f"{name} is truncated")
     return tuple(tensor["shape"]), decode_values(tensor["values"]).copy()
+
+
+def check_test_images(data: dict, data_dir: Path) -> None:
+    """Compare the labels and the image pages of a probe panel with the files of the data set."""
+    raw = data_dir / "MNIST/raw"
+    labels = np.frombuffer((raw / "t10k-labels-idx1-ubyte").read_bytes(), np.uint8, SPATIAL_DIGITS, 8)
+    np.testing.assert_array_equal(tensor_value(data, "labels")[1], labels)
+    pixels = np.frombuffer((raw / "t10k-images-idx3-ubyte").read_bytes(), np.uint8, SPATIAL_DIGITS * 784, 16)
+    shown = np.concatenate([tensor_value(data, f"images_{page}")[1] for page in range(SPATIAL_DIGITS // 64)])
+    np.testing.assert_allclose(shown, pixels / 255, rtol=0, atol=1e-6)
 
 
 def check_morph_input(data: dict, row: np.ndarray) -> None:
@@ -293,25 +305,20 @@ def wait_spatial_measurements(s: Session, step: int) -> dict:
     states = {}
 
     def completed():
-        nonlocal states
-        states = {item["id"]: item["value"] for item in s.call("state_get", {"ids": ids})["states"]}
-        if any(states.get(key) != value for key, value in expected.items()):
-            return None
-        if states["sr_digit"] != states["probe_digit"] or states["sr_wrong"] < 0:
-            return None
-        return states if 0.0 <= states["sr_grid_value"] <= 1.0 else None
-
-    # The grid submits the next digit only after the previous reply. The
-    # number of frames per reply depends on the producer and display.
-    while True:
-        if result := completed():
-            return result
+        states.update((item["id"], item["value"]) for item in s.call("state_get", {"ids": ids})["states"])
+        if (all(states.get(key) == value for key, value in expected.items())
+                and states["sr_digit"] == states["probe_digit"] and states["sr_wrong"] >= 0
+                and 0.0 <= states["sr_grid_value"] <= 1.0):
+            return states
         run = s.call("run_state")
         if not run.get("attached") or run.get("state") not in ("paused", "finished") or run.get("step") != step:
             raise Fail(f"Spatial Robustness lost the held model at step {step}: {run.get('state')}, "
-                       f"step {run.get('step')}; observed={json.dumps(states)}")
-        reply = s.call("events_wait", {"cursor": s.cursor, "kinds": ["state", "run"]})
-        s.cursor = reply["cursor"]
+                       f"step {run.get('step')}")
+        return None
+
+    # The grid submits the next digit only after the previous reply. The
+    # number of frames per reply depends on the producer and display.
+    return s.until(f"complete Spatial Robustness result at step {step}", completed, seen=states)
 
 
 def spatial_reply(data: dict, slot: str, expected_rows: int, step: int) -> np.ndarray:
@@ -342,6 +349,19 @@ def spatial_curves(s: Session) -> dict[str, tuple[np.ndarray, np.ndarray]]:
     data = s.call("panel_data", {"panel": "robustness_chart"})["data"]["series"]
     return {name: (decode_values(data[name]["x"]), decode_values(data[name]["y"]))
             for name in ("natural", "random", "worst")}
+
+
+def check_digit_trace(steps: np.ndarray, pauses: tuple[int, ...]) -> None:
+    """The trace has the probe steps of the stock run (0, 1 and each even step) and the steps of the pauses.
+
+    A pause has a probe when it came before the views of its step, thus the trace can also be without that step.
+    """
+    shown = steps.tolist()
+    expected = sorted({0, 1, *range(2, 401, 2)} | set(pauses).intersection(shown))
+    if shown != expected:
+        missing, extra = Counter(expected) - Counter(shown), Counter(shown) - Counter(expected)
+        raise Fail(f"Class Separation final digit trace {shown[:5]}..{shown[-5:]} with the pauses {pauses} differs: "
+                   f"missing {list(missing.elements())}, extra {list(extra.elements())}")
 
 
 def check_class_logits(s: Session, held_step: int, paused: dict, held: dict) -> None:
@@ -467,9 +487,6 @@ def complete_frame(s: Session, name: str, panel: str, gesture: dict) -> dict:
         piece = data.get("ui_piece")
         if piece and (piece.get("state") != "ready" or piece.get("error")):
             raise Fail(f"{name}/{item['id']} has a UI error: {json.dumps(piece)}")
-    if name == "decision_boundary":
-        check_morph_frames(s, [])
-        return {"ok": True, "panels": []}
     check = s.call("blueprint_check", {"width": 1440, "height": 900, "gestures": [gesture]})
     empty_sources = check.get("empty_sources")
     # A fresh combined stroke leaves only the legacy replay binding empty.
@@ -489,11 +506,36 @@ def complete_frame(s: Session, name: str, panel: str, gesture: dict) -> dict:
     return check
 
 
-def drive(s: Session, run: dict, run_dir: Path, captures: Path, history_step: int | None,
+def check_producer(pid: int) -> None:
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError as error:
+        raise Fail(f"finished producer {pid} exited") from error
+
+
+def check_run_stayed_finished(s: Session, rid: str, pid: int) -> None:
+    """Read each state that the runner sent since the run finished, and the state now."""
+    while s.pace(0):
+        pass
+    if "run" in s.gaps:
+        raise Fail("the event ring dropped run events, thus a change of the finished run can be unseen")
+    states = [event["state"] for event in s.events
+              if event.get("kind") == "run" and event.get("change") == "runner" and event.get("run") == rid]
+    # The wait for the stock run can take the event of the finish. Each state in the list is then a later one.
+    later = states[states.index("finished") + 1:] if "finished" in states else states
+    run = s.runs()[rid]
+    if later or run["state"] != "finished" or run.get("step") != 400:
+        raise Fail(f"finished run changed state: {later}; {run}")
+    check_producer(pid)
+
+
+def drive(s: Session, run: dict, run_dir: Path, captures: Path, data_dir: Path, pauses: tuple[int, ...],
           early_values: dict) -> dict:
+    """Check the finished run. ``pauses`` has the steps where the test paused it, and the early values are of the last one."""
     rid = run["id"]
+    history_step = pauses[-1] if pauses else None
     if run["state"] != "finished" or run.get("step") != 400:
-        raise Fail(f"stock run did not finish at 400: {run}; {(run_dir / 'output.log').read_text()[-1200:]}")
+        raise Fail(f"stock run did not finish at 400: {run}; {redact((run_dir / 'output.log').read_text())[-1200:]}")
     if not (run_dir / "kept" / "checkpoint-400.pt").is_file():
         raise Fail("finished run did not retain its final weights at step 400")
     output = (run_dir / "output.log").read_text()
@@ -501,16 +543,15 @@ def drive(s: Session, run: dict, run_dir: Path, captures: Path, history_step: in
     if not match:
         raise Fail("stock output has no producer PID")
     pid = int(match.group(1))
-    try:
-        os.kill(pid, 0)
-    except ProcessLookupError as error:
-        raise Fail(f"finished producer {pid} exited") from error
+    check_producer(pid)
 
     specs = [
         ("class_separation", "class_projection", {"op": "drag", "panel": "class_projection",
             "fx": .7943925234, "fy": .4669867947, "fx2": .8273925234, "fy2": .4959867947, "frames": 4}),
         ("stroke_evidence", "conv_layers", {"op": "drag", "panel": "conv_layers", "fx": .12, "fy": .25, "fx2": .40, "fy2": .25, "frames": 4, "expect_linked_change": True}),
-        ("decision_boundary", "morph_stage", {"op": "drag", "panel": "morph_stage", "fx": .35, "fy": .49, "fx2": .65, "fy2": .49, "frames": 4, "expect_linked_change": True}),
+        ("decision_boundary", "morph_stage", {"op": "drag", "panel": "morph_stage",
+            "x": 1440 * (.28 + .72 * .35), "y": 230, "x2": 1440 * (.28 + .72 * .65), "y2": 230, "frames": 4,
+            "expect_linked_change": True}),
         ("digit_occlusion", "probe_stage", {"op": "drag", "panel": "probe_stage", "fx": .24, "fy": .42, "fx2": .33, "fy2": .48, "frames": 4, "expect_linked_change": True}),
         ("spatial_robustness", "landscape", {"op": "drag", "panel": "landscape", "fx": .18, "fy": .48, "fx2": .22, "fy2": .48, "frames": 4, "expect_linked_change": True}),
     ]
@@ -534,7 +575,9 @@ def drive(s: Session, run: dict, run_dir: Path, captures: Path, history_step: in
         def ready():
             data = s.call("panel_data", {"panel": panel}).get("data") or {}
             return data if all(k in data.get("tensors", {}) for k in required) else None
-        s.until(f"{name} complete model data", ready)
+        data = s.until(f"{name} complete model data", ready)
+        if name in ("digit_occlusion", "spatial_robustness"):
+            check_test_images(data, data_dir)
         stroke_result = None
         if name == "stroke_evidence":
             stroke_result = wait_stroke_evidence_result(s, 400)
@@ -604,11 +647,7 @@ def drive(s: Session, run: dict, run_dir: Path, captures: Path, history_step: in
             loss_vals = final_values["loss_y"][1]
             if not np.array_equal(loss_steps, batch_steps) or not np.isfinite(loss_vals).all():
                 raise Fail(f"Class Separation final loss is incomplete: {loss_steps[:5]}..{loss_steps[-5:]}, {loss_vals[-5:]}")
-            traj_steps = final_values["trajectory_x"][1]
-            # The step of the early pause has a probe too when the pause came before the views of that step.
-            held = {history_step}.intersection(traj_steps.astype(int).tolist())
-            if not np.array_equal(traj_steps, sorted({0, 1, *range(2, 401, 2), *held})):
-                raise Fail(f"Class Separation final digit trace is incomplete: {traj_steps[:5]}..{traj_steps[-5:]}")
+            check_digit_trace(final_values["trajectory_x"][1], pauses)
         elif spatial is not None:
             landscape = s.call("panel_data", {"panel": "landscape"})["data"]
             final_replies = spatial_replies(s, landscape, 400)
@@ -642,6 +681,7 @@ def drive(s: Session, run: dict, run_dir: Path, captures: Path, history_step: in
                 check_morph_input(data, rows[0])
         s.call("cursor_set", {"live": True})
         final_check = complete_frame(s, name, panel, gesture)
+        s.until(f"each panel of {name} shows its newest data", lambda: not s.call("capture_frame")["unsettled"])
         final_capture = s.capture(f"finished-{name}")
         history_capture = None
         replay = {"ok": True}
@@ -710,6 +750,7 @@ def drive(s: Session, run: dict, run_dir: Path, captures: Path, history_step: in
                          "check": final_check.get("ok") and replay.get("ok"), "step": 400}
         if spatial is not None:
             results[name]["measurements"] = spatial
+    check_run_stayed_finished(s, rid, pid)
     fork_reply = s.call("run_fork", {"run": rid, "id": "finished-stock-fork"}, allow_error=True)
     if not fork_reply.get("isError"):
         raise Fail(f"run_fork unexpectedly succeeded: {fork_reply}")
@@ -726,41 +767,16 @@ def drive(s: Session, run: dict, run_dir: Path, captures: Path, history_step: in
     return results
 
 
-def early_finish_drive(s: Session, run: dict, run_dir: Path, captures: Path) -> dict:
+def early_finish_drive(s: Session, run: dict, run_dir: Path, captures: Path, data_dir: Path) -> dict:
     rid = run["id"]
-    records = [{"time": time.time(), "run": run}]
-
-    def finished():
-        records.append({"time": time.time(), "run": s.runs()[rid]})
-        return records[-1]["run"]["state"] == "finished"
-
-    s.until("the early packaged run is finished", finished)
-    current = records[-1]["run"]
-    if current.get("step") != 400:
-        raise Fail(f"early packaged run did not stay finished: {current}")
+    s.until("the early packaged run is finished", lambda: s.runs()[rid]["state"] == "finished")
     output = (run_dir / "output.log").read_text()
     if "done  steps=400" not in output:
-        raise Fail(f"early packaged run has no final output: {output}")
-    match = re.search(r"stream \S+ \(pid (\d+)\)", output)
-    if not match:
-        raise Fail("early packaged run has no producer PID")
-    pid = int(match.group(1))
-    end = time.monotonic() + 10
-    while time.monotonic() < end:
-        current = s.runs()[rid]
-        records.append({"time": time.time(), "run": current})
-        if current["state"] != "finished" or current.get("step") != 400:
-            raise Fail(f"early finished run changed state: {current}")
-        try:
-            os.kill(pid, 0)
-        except ProcessLookupError as error:
-            raise Fail(f"early finished producer {pid} exited") from error
-        s.pace(.5)
+        raise Fail(f"early packaged run has no final output: {redact(output)}")
     capture = s.capture("early-finished")
-    instruments = drive(s, current, run_dir, captures, None, {})
-    (captures / "early-run-record.json").write_text(json.dumps(records, indent=2))
-    return {"check": True, "capture": capture, "records": len(records), "step": 400,
-            "instruments": instruments}
+    # Each instrument gives a complete capture at step 400 and evaluates the model of the finished producer.
+    instruments = drive(s, s.runs()[rid], run_dir, captures, data_dir, (), {})
+    return {"check": True, "capture": capture, "step": 400, "instruments": instruments}
 
 
 def stock_app_log(app: subprocess.Popen, path: Path, opened: Future) -> int:
@@ -805,8 +821,8 @@ def wait_stock_run(s: Session, runs_dir: Path) -> dict:
         # The runner opens its own connection before the app attaches. Follow the run events
         # from the same cursor and confirm the attachment in run.list, even after a gap in the ring.
         while True:
-            reply = s.call("events_wait", {"cursor": s.cursor, "kinds": ["run"]})
-            s.cursor = reply["cursor"]
+            reply = s.call("events_wait", {**event_position(s.cursor, s.event_session), "kinds": ["run"]})
+            s.cursor, s.event_session = reply["cursor"], reply["session"]
             if reply["events"] or reply.get("lost"):
                 break
 
@@ -818,7 +834,7 @@ def stock_session(args, work: Path, captures: Path, frame_log: Path | None = Non
     env = os.environ.copy()
     app_path, mcp_path, setup = stock_runtime(args, work, env)
     ui = "; ".join([
-        "patience event", *setup, "setup dismiss",
+        *setup, "setup dismiss",
         "press section:demos", "press demo:mnist", "press demo-launch:mnist",
         "page blueprint", "tab class_separation", "press page:run", f"wait-file {work / 'started'}", "cards 0",
         f"wait-file {work / 'finished'}", f"wait-file {work / 'end'}", "quit",
@@ -850,6 +866,7 @@ def stock_session(args, work: Path, captures: Path, frame_log: Path | None = Non
 
             run = before_app_exit(tasks.submit(start), app_done, app_log)
             s.run = run["id"]
+            s.needs_programs = True
             print(f"Stock run {run['id']} attached at event cursor {s.cursor}", flush=True)
             (work / "started").touch()  # The UI script checks that the launch needs no approval.
             yield s, run, runs_dir / run["id"]
@@ -869,11 +886,12 @@ def main(args) -> dict:
     work.mkdir(parents=True)
     captures = Path(args.capture_dir).resolve()
     captures.mkdir(parents=True, exist_ok=True)
+    data_dir = Path(args.data_dir).expanduser()
     frame_log = work / "frames.tsv"
     with stock_session(args, work, captures, None if args.early_finish else frame_log) as (s, run, run_dir):
         rid = run["id"]
         if args.early_finish:
-            results = {"early_finished": early_finish_drive(s, run, run_dir, captures)}
+            results = {"early_finished": early_finish_drive(s, run, run_dir, captures, data_dir)}
             (captures / "results.json").write_text(json.dumps(results, indent=2))
             return results
         s.until("first stock checkpoint", lambda: s.run_step(rid) >= 1, trains=True)
@@ -935,12 +953,12 @@ def main(args) -> dict:
                 return sources.get("accuracy") == 399 and sources.get("loss") == 399 and sources.get("probe_logits") == 400
 
             s.until("Class Separation final history", final_class_history)
-            kept = check_probe_history(s, Path(args.data_dir).expanduser(), frame_log, finished_step=400)
+            kept = check_probe_history(s, data_dir, frame_log, finished_step=400)
             (captures / "finished-class-history.json").write_text(json.dumps({
                 "first": kept[0], "last": kept[-1], "steps": len(kept), "visits": 2 * len(kept) - 1,
             }, indent=2))
             s.call("cursor_set", {"live": True})
-        results = drive(s, run, run_dir, captures, history_step, early_values)
+        results = drive(s, run, run_dir, captures, data_dir, (left_step, history_step), early_values)
         (captures / "results.json").write_text(json.dumps(results, indent=2))
         return results
 
@@ -950,7 +968,7 @@ def run_acceptance(arguments) -> int:
     try:
         if not (Path(arguments.data_dir).expanduser() / "MNIST/raw").exists():
             raise Fail("cached MNIST dataset not found")
-        check_gpu(arguments.python, dict(os.environ, PYTHONPATH=str(ROOT / "sdk/python")), Fail, ())
+        check_stock_gpu(arguments, Fail)
         report = main(arguments)
     except NoGpu as exc:
         if os.environ.get("CALIPER_REQUIRE_GPU") == "1":

@@ -17,7 +17,12 @@
 //! description (--reflect) is JSON: the bindings with their Metal indices, the entry points,
 //! their vertex inputs and fragment outputs, and the layout of every uniform block, which the
 //! generator turns into C++. A parse or validation error is printed with its source location
-//! and the exit status is 1. The output is a function of the input and the pinned Naga only.
+//! and the exit status is 1. The inputs are the WGSL source, the pinned Naga and the pack formulas.
+
+// The runtime and this driver need the same WGSL result for exact halves.
+// The native pack operations on Metal and Vulkan can round them differently.
+#[path = "../../../../src/compute/wgsl/src/pack.rs"]
+mod pack;
 
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
@@ -240,6 +245,10 @@ fn main() -> ExitCode {
         return fail("override declarations are not supported: Naga's MSL writer cannot declare them");
     }
     naga::compact::compact(&mut module, naga::compact::KeepUnused::No);
+    // Only modules with pack operations need new functions. Validate the module the writers receive.
+    if let Some(packed) = pack::with_formulas(&module) {
+        module = packed;
+    }
     let info: ModuleInfo = match validator.validate(&module) {
         Ok(i) => i,
         Err(e) => {
@@ -372,7 +381,8 @@ fn main() -> ExitCode {
             if let Some(rb) = var.binding {
                 binding_map.insert(
                     rb,
-                    spv::BindingInfo { descriptor_set: rb.group, binding: rb.binding, binding_array_size: None },
+                    // Preserve the WGSL group and binding. Naga supplies the other SPIR-V defaults.
+                    spv::BindingInfo { descriptor_set: rb.group, binding: rb.binding, ..Default::default() },
                 );
             }
         }
@@ -464,5 +474,5 @@ fn main() -> ExitCode {
 
 // The pinned version, as Cargo.toml requires it exactly.
 fn naga_version() -> &'static str {
-    "30.0.2"
+    "31.0.1"
 }

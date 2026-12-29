@@ -1,13 +1,17 @@
 #pragma once
+// JobControl coordinates cancellation and commit for a command job.
 // A command worker checks cancellation between operations. A running
 // library call can install an interrupt while its resource is alive.
 // The mutex orders cancellation, release of the interrupt and commit.
+#include "core/platform/process_control.h"
+
 #include <functional>
 #include <mutex>
+#include <utility>
 
 namespace caliper_builder {
 
-class JobControl {
+class JobControl : public acp::ProcessControl {
 public:
     bool cancel() {
         std::lock_guard<std::mutex> lock(mutex_);
@@ -17,7 +21,7 @@ public:
         return true;
     }
 
-    bool cancelled() const {
+    bool cancelled() const override {
         std::lock_guard<std::mutex> lock(mutex_);
         return cancelled_;
     }
@@ -31,7 +35,7 @@ public:
         return true;
     }
 
-    void interrupt_with(std::function<void()> fn) {
+    void interrupt_with(std::function<void()> fn) override {
         std::lock_guard<std::mutex> lock(mutex_);
         interrupt_ = std::move(fn);
         if (cancelled_ && interrupt_) interrupt_();

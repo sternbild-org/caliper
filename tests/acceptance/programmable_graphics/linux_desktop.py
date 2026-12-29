@@ -22,7 +22,7 @@ import tomllib
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from platforms.desktop import NoGpu, check_gpu, check_renderer
+from platforms.desktop import NoGpu, check_gpu, check_renderer, x11_session
 sys.path.append(str(Path(__file__).resolve().parents[2] / "support"))
 from api_start import api_args
 
@@ -90,7 +90,7 @@ class DesktopApi:
             raise Failure("Caliper API did not publish the launched app's loopback endpoint")
         self.port = port
         self.headers = {"Authorization": f"Bearer {token}", "Content-Type": "application/json"}
-        self.cursor = 0
+        self.event_position = {}
 
     def request(self, path, args=None):
         connection = http.client.HTTPConnection("127.0.0.1", self.port)
@@ -106,7 +106,12 @@ class DesktopApi:
             connection.close()
 
     def call(self, command, **args):
-        reply = self.request(f"commands/{command}", args)
+        path = f"commands/{command}"
+        reply = self.request(path, args)
+        if (command == "events.wait" and "cursor" in args
+                and reply.get("error", {}).get("code") == "events.other_session"):
+            initial = {key: value for key, value in args.items() if key not in ("cursor", "session")}
+            reply = self.request(path, initial)
         if not reply["ok"]:
             raise Failure(f"{command} failed: {reply['error']}")
         return reply["result"]
@@ -114,8 +119,8 @@ class DesktopApi:
     def wait(self, kinds, check):
         result = check()
         while not result:
-            reply = self.call("events.wait", cursor=self.cursor, kinds=kinds)
-            self.cursor = reply["cursor"]
+            reply = self.call("events.wait", kinds=kinds, **self.event_position)
+            self.event_position = {"cursor": reply["cursor"], "session": reply["session"]}
             # An empty long poll has no bearing on readiness.
             if reply["events"] or reply["lost"]:
                 result = check()
@@ -290,7 +295,7 @@ def main():
     parser.add_argument("--mnist-data", type=Path, default=Path(os.getenv(
         "CALIPER_MNIST_DATA_DIR", str(Path.home() / ".cache/caliper/mnist"))), help="Existing MNIST cache")
     args = parser.parse_args()
-    if sys.platform != "linux" or not os.environ.get("DISPLAY"):
+    if not x11_session():
         raise Failure("Run this driver in the Linux desktop session with DISPLAY set")
     app = args.app.resolve(strict=True)
     resources = app.parent.parent / "share/caliper"

@@ -1,3 +1,4 @@
+// The device service reports the CPU unless it finds exactly one kind of accelerator.
 #pragma once
 #include <caliper/services/device_v1.h>
 #include <cstdint>

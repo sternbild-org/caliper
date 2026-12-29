@@ -1,3 +1,4 @@
+// Converts tensor metadata and producer errors for the Python bindings.
 #pragma once
 #include <nanobind/nanobind.h>
 #include <nanobind/stl/array.h>
@@ -9,6 +10,7 @@
 
 #include "protocol/caliper_codes.gen.h"
 #include "dlpack.h"
+#include "dlpack_import.h"
 #include "compute/producer/caliper_producer.h"
 #include "compute/producer/caliper_producer_derive.h"
 
@@ -31,16 +33,6 @@
 #include <vector>
 
 namespace nb = nanobind;
-
-// DLPack >= 1.0 managed tensor, as in _native.mm (the vendored dlpack.h predates it).
-struct ProducerDLPackVersion { uint32_t major, minor; };
-struct ProducerDLManagedTensorVersioned {
-    ProducerDLPackVersion version;
-    void* manager_ctx;
-    void (*deleter)(ProducerDLManagedTensorVersioned* self);
-    uint64_t flags;
-    DLTensor dl_tensor;
-};
 
 namespace {
 
@@ -70,7 +62,7 @@ const DLTensor* tensor_of_capsule(nb::handle cap) {
     if (PyCapsule_IsValid(o, "dltensor"))
         return &static_cast<DLManagedTensor*>(PyCapsule_GetPointer(o, "dltensor"))->dl_tensor;
     if (PyCapsule_IsValid(o, "dltensor_versioned")) {
-        auto* m = static_cast<ProducerDLManagedTensorVersioned*>(PyCapsule_GetPointer(o, "dltensor_versioned"));
+        auto* m = static_cast<caliper_py::CaliperDLManagedTensorVersioned*>(PyCapsule_GetPointer(o, "dltensor_versioned"));
         if (m->version.major > 1) return nullptr;
         return &m->dl_tensor;
     }

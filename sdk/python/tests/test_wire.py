@@ -166,6 +166,17 @@ def test_later_minor_is_accepted():
     assert isinstance(u, w.Unknown) and u.type == 0x0777 and u.meta == {"future": True}
 
 
+@pytest.mark.parametrize("name", ["absent", "null", "zero"])
+def test_a_null_section_encoding_means_an_absent_one(name):
+    """The metadata rule of docs/reference/wire-frames.md for an optional key. Zero is the default value."""
+    buf = (FIXTURES / "section_encoding" / f"{name}.bin").read_bytes()
+    (values,) = w.decode_frame(buf).sections
+    assert (values.name, values.encoding) == ("values", w.Encoding.RAW)
+    assert values.array().tolist() == [1.0, 2.0, 3.0]
+    message = w.decode(buf)
+    assert isinstance(message, w.Series) and message.values.array().tolist() == [1.0, 2.0, 3.0]
+
+
 @pytest.mark.parametrize("name", sorted(EXPECT))
 def test_invalid_frame_rejected(name):
     buf = (FIXTURES / "invalid" / name).read_bytes()
@@ -540,6 +551,12 @@ def test_bad_data_view(dv):
     with pytest.raises(w.MessageError) as e:
         w.resolve_data_view(ATTN, dv)
     assert e.value.code == w.ERR_BAD_DATA_VIEW
+
+
+def test_a_view_without_a_source_has_no_data_view():
+    with pytest.raises(w.MessageError) as e:
+        w.resolve_data_view({**ATTN, "sources": []}, None)
+    assert (e.value.code, e.value.message) == (w.ERR_BAD_DATA_VIEW, f"view {ATTN['name']!r} offers no source")
 
 
 def test_budget_clamped():

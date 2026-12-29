@@ -7,7 +7,7 @@ kind: procedure
 Build Caliper from a local source checkout. This page gives the steps for Caliper App, Caliper Py and the Linux CUDA producer. Caliper includes two main parts.
 
 1. **Caliper App** provides the native desktop application and **Caliper CLI**. On macOS and Linux, use `caliper serve --assets <dir>` with the **Caliper Web** files.
-2. User scripts import **Caliper Py** (`caliper`) to publish live tensors. When Caliper Py prepares a CUDA snapshot, the training thread can wait for copies to the CPU.
+2. User scripts import **Caliper Py** (`caliper`) to publish live tensors. Caliper Py queues each snapshot on the device of its tensor.
 
 Every `caliper` subcommand runs through the app executable. The Caliper Py wheel installs the `caliper` Python package and **Caliper AI** (`caliper-agent`). The macOS wheel also includes **Caliper Viewer** (`caliper-viewer`). The Linux aarch64 training wheel includes the native network module `caliper._netio`.
 
@@ -15,6 +15,7 @@ Every `caliper` subcommand runs through the app executable. The Caliper Py wheel
 
 On Apple Silicon with macOS 14 or later, build a local package when you need the private Python environment. Install the [build requirements](#requirements), including `uv`. Use a fresh clone for `init-submodules.sh` because it removes existing submodules and build folders. Build the [WebAssembly views](../development/setup-and-build.md#webassembly-views) before you package the app.
 
+<!-- recipe -->
 ```sh
 ./init-submodules.sh
 python3 tools/package/build_wasm.py
@@ -37,6 +38,7 @@ You can skip either step on first open and run it later in **Settings** (**⌘,*
 
 Pass `--from` with the local package folder, its archive or its `Caliper.app` bundle. Pass `--prefix <dir>` to install into one folder. For a plain `caliper-bundle` build, use the bundled installer with `--cli-only --from` to link its executable. Use the package from [Local Package](#local-package) for `--runtime-only`.
 
+<!-- recipe -->
 ```sh
 sh tools/package/install.sh --from dist/macos --prefix "$HOME/.local/caliper"
 sh cmake-build-release/Caliper.app/Contents/Resources/install.sh \
@@ -46,6 +48,7 @@ sh /Applications/Caliper.app/Contents/Resources/install.sh --runtime-only
 
 Run the same install command to upgrade in place. An upgrade keeps workspace files, databases and settings in the [app-data folder](../reference/folders-and-environment.md#app-data-folder). Pass `--features <list>` to add Python features during setup. Pass `--no-modify-path` to keep `~/.zprofile` as it is.
 
+<!-- by hand: No declaration maps each component to the paths that the installer selects. -->
 | Component | Default Location | Prefix Location (`--prefix <dir>`) | Contents |
 |---|---|---|---|
 | **Caliper App** | `/Applications/Caliper.app` if `/Applications` is writable, else `~/Applications/Caliper.app` | `<prefix>/Applications/Caliper.app` | Bundle identifier `ai.caliperapp.caliper`. Holds `caliper`, `caliper-mcp`, house fonts, `Contents/PlugIns/`, and `Contents/Resources/install.sh`. |
@@ -58,6 +61,7 @@ On an NVIDIA DGX Spark, use DGX OS with its CUDA toolkit and driver. Install `uv
 
 In a private terminal on the Spark, change to the prepared checkout. Use a prefix that you own and reserve for this producer. Run this command to install Caliper Py and start MNIST on the GPU. Keep the output in this terminal because it includes a private stream link.
 
+<!-- recipe -->
 ```sh
 sh tools/package/install.sh --linux-producer --prefix "$HOME/.local/caliper-producer" --demos mnist
 ```
@@ -72,6 +76,7 @@ The example downloads the MNIST data if the cache is empty. After it prints the 
 
 Find the port in the link. In a Mac terminal, replace both instances of `8765` with that port and replace `ssh.example.invalid` with your SSH host.
 
+<!-- recipe -->
 ```sh
 ssh -N -o ExitOnForwardFailure=yes -L 127.0.0.1:8765:127.0.0.1:8765 ssh.example.invalid
 ```
@@ -80,6 +85,7 @@ Keep the tunnel open. In Caliper App on the Mac, click **Attach Session**, paste
 
 To start another run without installation, use the private interpreter in the Spark terminal. Use the new link and its port for the next connection.
 
+<!-- recipe -->
 ```sh
 "$HOME/.local/caliper-producer/share/caliper/venv/bin/python" \
   -I -m caliper.examples.mnist --mode app --device cuda
@@ -89,6 +95,7 @@ To start another run without installation, use the private interpreter in the Sp
 
 The base install stays small and adds optional Python stacks on demand into the private environment. Install features from Caliper CLI or open Caliper App Settings with **⌘,**. Choose **Command Line & Python** in the bundled app or **Python Features** without the installer. Select **Install**.
 
+<!-- recipe -->
 ```sh
 caliper setup examples
 caliper setup torch interp notebook
@@ -105,12 +112,14 @@ Four optional features are available:
 
 `caliper setup --python` prints the managed interpreter path, thus user scripts can run directly in that environment:
 
+<!-- recipe -->
 ```sh
 "$(caliper setup --python)" -m caliper.examples.mnist
 ```
 
 To remove an optional Python feature from the private environment, run `caliper setup --remove <feature>`:
 
+<!-- recipe -->
 ```sh
 caliper setup --remove interp
 caliper setup --remove examples notebook
@@ -142,6 +151,7 @@ Circuit Trace still requires its repository CLI because its pinned revision has 
 
 The terminal provides a second way to list, install, update, and remove demos:
 
+<!-- recipe -->
 ```sh
 caliper demo list
 caliper demo install circuit-trace
@@ -172,6 +182,7 @@ The package script applies an ad-hoc signature to the local app. Open the app fr
 
 Run the installer from the source checkout or from the installed `Caliper.app` bundle.
 
+<!-- recipe -->
 ```sh
 sh tools/package/install.sh --uninstall
 sh /Applications/Caliper.app/Contents/Resources/install.sh --uninstall
@@ -181,6 +192,7 @@ Use the path to your app if it is in a different folder. Pass the same `--prefix
 
 The uninstall removes the app, command link, caches, profile entry and private Python runtime. It keeps your files in the [app-data folder](../reference/folders-and-environment.md#app-data-folder). To delete that folder and its contents, add `--purge`.
 
+<!-- recipe -->
 ```sh
 sh tools/package/install.sh --uninstall --purge
 ```
@@ -191,22 +203,24 @@ Use these steps to build the native executable and wheel separately.
 
 ### Requirements
 
-Caliper builds on macOS and Windows with standard native toolchains. Every platform requires Git, CMake 3.20 or later, Ninja, Python 3.12 or later, and Rust (`cargo` and `rustc`). Rust compiles the runtime WGSL compiler inside Caliper App and Caliper Py, because GPU programs compile while the app and script run.
+Caliper builds on macOS and Windows with standard native toolchains. Every platform requires Git, CMake 3.20 or later, Ninja, and Python 3.12 or later. The native presets and the wheel build require Rust because they build the runtime WGSL compiler from source.
 
 macOS requires macOS 14 (Sonoma) or later on Apple Silicon, Xcode Command Line Tools, and the Metal compiler (`xcrun --find metal`). Windows requires Visual Studio 2022 (MSVC v143) in an x64 developer prompt and a Vulkan driver. An optional CUDA Toolkit enables CUDA tensor paths on Windows, while CMake fetches Vulkan headers, `volk`, and `glslang` automatically.
 
+<!-- by hand: This table compares the tools and dependencies required by each platform. -->
 | Platform or Tool | Requirement | Purpose |
 |---|---|---|
 | macOS | macOS 14 (Sonoma) or later on Apple Silicon, Xcode Command Line Tools, Metal compiler | Native Metal backend and PyTorch MPS |
 | Windows | Visual Studio 2022 (MSVC v143), Vulkan driver, optional CUDA Toolkit | Native Vulkan backend and optional CUDA interop |
 | Build tools | Git, CMake 3.20 or later, Ninja | Submodules, CMake presets, and native builds |
 | Python | Python 3.12 or later, `pip` or `uv` | Caliper Py and example scripts |
-| Rust | `cargo` and `rustc` | Runtime WGSL compiler in Caliper App and Caliper Py |
+| Rust | `cargo` and `rustc` when `CALIPER_WGSL_FROM_SOURCE=ON` | Build the runtime WGSL compiler from source |
 
 ### Caliper App
 
 Initialize all third-party Git submodules from the repository root before the first configure. Use a fresh clone for `init-submodules.sh` because it removes existing submodules and build folders. Run it on macOS or Git Bash. On Windows Command Prompt, run `init-submodules.bat`. Then configure and compile the `release` preset.
 
+<!-- recipe -->
 ```sh
 ./init-submodules.sh
 cmake --preset release
@@ -215,6 +229,7 @@ cmake --build --preset release
 
 The built executable lands at `cmake-build-release/caliper` on macOS and `cmake-build-release\caliper.exe` on Windows. Use the `release-notorch` preset instead when you need only the app and no LibTorch instruments or torch tests. That preset sets `CALIPER_WITH_TORCH=OFF` and skips the LibTorch download.
 
+<!-- recipe -->
 ```sh
 cmake --preset release-notorch
 cmake --build --preset release-notorch
@@ -222,6 +237,7 @@ cmake --build --preset release-notorch
 
 Authors who build C++ instruments against Caliper SDK (`caliper-sdk`) install the `sdk` component into a local prefix.
 
+<!-- recipe -->
 ```sh
 cmake --install cmake-build-release --prefix "$HOME/caliper-sdk" --component sdk
 ```
@@ -232,12 +248,14 @@ Caliper Py builds from the repository root through `scikit-build-core` and `nano
 
 To include the WebAssembly views in the wheel, build them before you build the wheel. See [WebAssembly Views](../development/setup-and-build.md#webassembly-views).
 
+<!-- recipe -->
 ```sh
 python tools/package/build_wasm.py
 ```
 
 Build a wheel with `uv` or install the package directly with `pip` from the repository root.
 
+<!-- recipe -->
 ```sh
 uv build --wheel
 pip install dist/caliper-*.whl
@@ -245,6 +263,7 @@ pip install dist/caliper-*.whl
 
 To install directly from a source checkout, run `pip install .` or install editable with extras.
 
+<!-- recipe -->
 ```sh
 pip install .
 pip install -e ".[examples]"
@@ -254,22 +273,26 @@ Select optional extras with bracket syntax, such as `pip install "caliper[exampl
 
 ### Optional Extras
 
-The root `pyproject.toml` file splits optional Python dependencies by workflow, and base installs stay small. User extras cover PyTorch, shipped examples, Jupyter notebooks, interpretability tools, and Caliper AI. The `[test]` and `[docs]` extras serve **Contributors only** and never ship as user runtime dependencies.
+The root `pyproject.toml` file splits optional Python dependencies by workflow, and base installs stay small. User extras cover PyTorch, shipped examples, Jupyter notebooks, interpretability tools, and Caliper AI. The `[test]`, `[docs]`, and `[site]` extras serve **Contributors only** and never ship as user runtime dependencies.
 
+<!-- BEGIN checked build extras -->
 | Extra | Audience | What It Adds | When to Install |
 |---|---|---|---|
 | `[torch]` | Users | PyTorch (`torch`) for tensor views and model hooks | Install when a script streams PyTorch tensors and PyTorch is absent |
 | `[examples]` | Users | PyTorch (`torch`) and `torchvision` | Install to run `python -m caliper.examples.mnist` and other shipped examples |
+| `[agent]` | Users | `pydantic-ai-slim[anthropic]`, `anthropic`, and `openai` for `caliper-agent` | Install to run Caliper AI from the command line |
+| `[site]` | **Contributors only** | Playwright for the site checks | Install to test the landing page in Chromium. |
+| `[docs]` | **Contributors only** | Pinned MkDocs, Material theme, `mkdocstrings`, `ruff`, and `sternbild-docs` | Install in a separate contributor environment to build and check docs |
+| `[test]` | **Contributors only** | `pytest`, schema validators, `pyarrow`, agent test packages, and interpretability packages | Install in a contributor environment to run repository test suites |
 | `[notebook]` | Users | `anywidget` interactive notebook widgets | Install to display Caliper JS views inside JupyterLab or notebook cells |
 | `[interp]` | Users | PyTorch, Hugging Face libraries, `transformer-lens`, `sae-lens`, `nnsight`, and attribution packages | Install for mechanistic interpretability captures, dictionary queries, and attribution graphs |
-| `[agent]` | Users | `pydantic-ai-slim[anthropic]`, `anthropic`, and `openai` for `caliper-agent` | Install to run Caliper AI from the command line |
-| `[test]` | **Contributors only** | `pytest`, schema validators, `pyarrow`, agent test packages, and interpretability packages | Install in a contributor environment to run repository test suites |
-| `[docs]` | **Contributors only** | Pinned MkDocs, Material theme, `mkdocstrings`, `ruff`, and `sternbild-docs` | Install in a separate contributor environment to build and check docs |
+<!-- END checked build extras -->
 
 ## Installation Check
 
 Verify an install from a local package in a terminal.
 
+<!-- recipe -->
 ```sh
 caliper info
 "$(caliper setup --python)" -c "import caliper; print(caliper.__version__)"
@@ -277,6 +300,7 @@ caliper info
 
 From the repository root, run these commands to verify a source build of Caliper App.
 
+<!-- recipe -->
 ```sh
 ./cmake-build-release/caliper info
 python -c "import caliper; print(caliper.__version__)"
@@ -286,6 +310,7 @@ python -c "import caliper; print(caliper.__version__)"
 
 For the Linux training build, activate the environment with the installed wheel. From outside the checkout, check that the package and native network module import successfully.
 
+<!-- recipe -->
 ```sh
 python -c "import caliper, caliper._netio; print(caliper.__version__)"
 ```

@@ -1,0 +1,194 @@
+// A second connection receives the page contents from the same frame as the window.
+#include "app/api/command_gateway.h"
+#include "app/builder/app_session.h"
+#include "app/builder/blueprint_page.h"
+#include "app/builder/tests/runs_pane_fake_runner.h"
+#include "app/builder/workspace_events.h"
+#include "app/pages/instrument_page.h"
+#include "app/pages/page_capture.h"
+#include "blueprint_test_workspace.h"
+#include "core/commands/command.h"
+#include "core/commands/queue.h"
+#include "core/session/events.h"
+#include "core/session/frame_snapshot.h"
+#include "core/session/page_snapshot.h"
+#include "core/session/runner_commands.h"
+#include "core/session/session.h"
+#include "runtime/live/live_attach.h"
+#include "runtime/loading/loading_run.h"
+#include "runtime/loading/workspace_loading.h"
+#include "runtime/ui/sternbild_theme.h"
+#include "runtime/ui/work_area.h"
+#include "support/builder/page_session.h"
+
+#include <doctest/doctest.h>
+#include <imgui.h>
+#include <imgui_internal.h>
+#include <nlohmann/json.hpp>
+
+#include <memory>
+#include <optional>
+#include <string>
+#include <utility>
+#include <vector>
+
+using namespace caliper_host;
+using blueprint_test::HeadlessPageUi;
+using blueprint_test::PageSession;
+using blueprint_test::write_live_panel;
+using blueprint_test::write_text_panel;
+
+TEST_CASE("a second connection captures only the instrument while the tray shows a failed job") {
+    namespace cb = caliper_builder;
+    const auto ws = blueprint_test::fresh_dir("capture-job");
+    write_text_panel(ws, "note");
+    HeadlessPageUi ui;
+    WorkspaceEvents events;
+    events.ring = std::make_shared<cb::EventRing>();
+    std::optional<caliper_api::CaptureContent> requested;
+    AppSession::Hooks hooks;
+    hooks.request_capture = [&](auto content) { requested = content; };
+    PageSession fixture(ws, events.ring, std::move(hooks));
+    fixture.open("board");
+    auto& session = *fixture.app.session();
+    cb::CommandInvocation query;
+    query.origin = cb::CommandOrigin::api;
+    query.connection = "first";
+    query.name = "data.query";
+    query.args = {{"sql", "SELECT * FROM private_job_marker"}};
+    auto receipt = session.queue().submit(std::move(query));
+    REQUIRE(fixture.answer(receipt).ok);
+    fixture.finish_jobs();
+    auto jobs = events.jobs();
+    JobsTray tray;
+    std::string reason;
+    tray.note_failures(jobs, [&](const auto& failure) { reason = failure.reason; });
+    REQUIRE(reason.find("private_job_marker") != std::string::npos);
+    tray.begin_frame(jobs, 0);
+    tray.begin_frame(jobs, JobsTrayPresence::kOpenDelay);
+    REQUIRE(tray.open());
+
+    // The approval mark shares the panel's draw list.
+    constexpr auto mark = IM_COL32(21, 97, 133, 255);
+    ImRect body;
+    fixture.page.set_panel_overlay([&](const auto&, const auto&, float x, float y, float w, float h, float header) {
+        body = ImRect(x, y + header, x + w, y + h);
+        ImGui::GetWindowDrawList()->AddRectFilled({x, y}, {x + w, y + h}, mark);
+    });
+    ui.frame(fixture.app, [&] { fixture.page.draw(fixture.app, "headless", &tray); });
+    cb::CommandInvocation request;
+    request.origin = cb::CommandOrigin::mcp;
+    request.connection = "second";
+    request.name = "capture.frame";
+    auto result = session.queue().submit(std::move(request));
+    fixture.frames_until([&] { return requested.has_value(); });
+    REQUIRE(requested == caliper_api::CaptureContent::page);
+    PageCapture capture;
+    ui.frame(fixture.app, [&] { fixture.page.draw(fixture.app, "headless", &tray, false, nullptr, false, &capture); });
+    const auto* window = ImGui::GetDrawData();
+    const auto* page = capture.compose(*window);
+    float bounds[4];
+    REQUIRE(fixture.page.item_rect("panel:note", bounds));
+    auto contains = [](const ImDrawData& data, auto match) {
+        for (const auto* list : data.CmdLists)
+            for (const auto& cmd : list->CmdBuffer)
+                for (unsigned i = 0; i < cmd.ElemCount; ++i)
+                    if (match(list->VtxBuffer[cmd.VtxOffset + list->IdxBuffer[cmd.IdxOffset + i]])) return true;
+        return false;
+    };
+    auto approval = [](const ImDrawVert& v) { return v.col == mark; };
+    auto below = [&](const ImDrawVert& v) { return v.pos.y > bounds[1] + bounds[3]; };
+    CHECK(contains(*window, approval));
+    CHECK(contains(*window, below));
+    // The Note glyphs come from the text piece. The panel title alone is not the instrument.
+    auto note = [&](const ImDrawVert& v) { return body.Contains(v.pos) && v.col == sternbild::col::parchment; };
+    REQUIRE(contains(*window, note));
+    CHECK(contains(*page, note));
+    CHECK_FALSE(contains(*page, approval));
+    CHECK_FALSE(contains(*page, below));
+    fixture.app.capture_ready(1, 1, {0, 0, 0, 255});
+    CHECK(fixture.answer(result).ok);
+}
+
+TEST_CASE("a second connection reads why a run failed, and no line of its output") {
+    namespace cb = caliper_builder;
+    const auto ws = blueprint_test::fresh_dir("capture-failed-run");
+    write_live_panel(ws, "loss");
+    HeadlessPageUi ui;
+    std::optional<caliper_api::CaptureContent> requested;
+    AppSession::Hooks hooks;
+    hooks.request_capture = [&](auto content) { requested = content; };
+    PageSession fixture(ws, {}, std::move(hooks));
+    fixture.open("board");
+    auto& session = *fixture.app.session();
+    runs_panel_test::FakeRunner runner;
+    session.set_model_runner(&runner);
+    const auto submit = [&](const char* name) {
+        cb::CommandInvocation request;
+        request.origin = cb::CommandOrigin::mcp;
+        request.connection = "second";
+        request.name = name;
+        return session.queue().submit(std::move(request));
+    };
+    // The triangles of the window, and those of the capture that the second connection gets.
+    struct Picture { std::vector<float> window, content; };
+    const auto flat = [](const ImDrawData& data) {
+        std::vector<float> out;
+        for (const auto* list : data.CmdLists)
+            for (const auto& cmd : list->CmdBuffer)
+                for (unsigned i = 0; i < cmd.ElemCount; ++i) {
+                    const auto& v = list->VtxBuffer[cmd.VtxOffset + list->IdxBuffer[cmd.IdxOffset + i]];
+                    out.insert(out.end(), {v.pos.x, v.pos.y, v.uv.x, v.uv.y});
+                }
+        return out;
+    };
+    const caliper_live::Attachment attachment;
+    const auto draw = [&](const std::string& last_line, int code) {
+        cb::RunEntry failed;
+        failed.id = "mnist-1";
+        failed.state = "failed";
+        failed.exit_code = code;
+        failed.exit_failure = "The script ended with exit code " + std::to_string(code);
+        failed.error = failed.exit_failure + "; run.logs shows its output.";
+        failed.last_line = last_line;
+        runner.runs = {failed};
+        LoadingRun run(session.run_control(), attachment, true, false, "failed", cb::run_failure(failed).app);
+        // The run bar of the browser page has no text that only the app window may show.
+        session.set_page_run_transition(cb::Session::PageRunTransition::failed, cb::run_failure(failed).shared,
+                                        *LoadingRun::readout());
+        CHECK(LoadingRun::failure().find(last_line) != std::string::npos);
+        const auto published = session.publish_frame();
+        REQUIRE(published->page->readout);
+        CHECK(published->page->readout->state == "failed");
+        CHECK(cb::page_snapshot_json({}, published->page.get(), cb::PageAudience::person).dump().find(last_line) ==
+              std::string::npos);
+        Picture picture;
+        // The first draw of a text can grow the glyph atlas.
+        for (int i = 0; i < 2; ++i) {
+            PageCapture capture;
+            ui.frame(fixture.app, [&] { fixture.page.draw(fixture.app, "headless", nullptr, false, nullptr, false, &capture); });
+            picture.window = flat(*ImGui::GetDrawData());
+            picture.content = flat(*capture.compose(*ImGui::GetDrawData()));
+        }
+        return picture;
+    };
+    // Both lines have the same letters, thus only their order can change the picture.
+    draw("private marker", 2);
+    const Picture first = draw("private marker", 1), second = draw("marker private", 1), other = draw("private marker", 2);
+    REQUIRE_FALSE(first.content.empty());
+    CHECK(first.window != second.window);     // the run bar gives the last line
+    CHECK(first.content == second.content);
+    CHECK(first.content != other.content);    // the panel gives how the script ended
+
+    auto capture = submit("capture.frame");
+    fixture.frames_until([&] { return requested.has_value(); });
+    CHECK(requested == caliper_api::CaptureContent::page);
+    fixture.app.capture_ready(1, 1, {0, 0, 0, 255});
+    CHECK(fixture.answer(capture).ok);
+    auto listed = submit("run.list");
+    const auto list = fixture.answer(listed);
+    REQUIRE(list.ok);
+    CHECK(list.result().dump().find("exit code 2") != std::string::npos);
+    CHECK(list.result().dump().find("private marker") == std::string::npos);
+    session.set_model_runner(nullptr);
+}

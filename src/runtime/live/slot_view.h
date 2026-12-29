@@ -1,18 +1,10 @@
-// A renderer can import a local publication directly. The image owns its
-// claim through hover and through the last UI submission that samples it.
+// A live view releases or retains its claim after the host accepts the frame.
 #pragma once
 
 #include "compute/live/live_source.h"
+#include "runtime/embed/slot_image.h"
 
 namespace caliper_live {
-
-struct SlotImage {
-    CaliperDeviceKind device;
-    const char* path;
-    const void* payload;
-    std::function<uint64_t()> sample;
-    std::function<const uint8_t*(std::string&)> pixels;
-};
 
 struct SlotView {
     virtual ~SlotView() = default;
@@ -26,8 +18,7 @@ struct SlotView {
 
 struct SlotSource {
     virtual ~SlotSource() = default;
-    virtual std::unique_ptr<Source> open(const std::string& session, const std::string& path,
-                                         std::string& error, OpenFail& fail) = 0;
+    virtual std::unique_ptr<Source> open(std::unique_ptr<SessionConnection> connection, std::string& error) = 0;
     virtual std::unique_ptr<SlotView> view() = 0;
 };
 

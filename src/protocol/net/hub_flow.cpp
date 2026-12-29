@@ -306,7 +306,7 @@ SharedBytes Hub::Impl::controls_for(const Peer& p, const Session& s, const Share
     } else {
         frame = s.controls;
     }
-    if ((p.cap_text_params && p.cap_finished_runs) || !frame) return frame;
+    if ((p.cap_text_params && p.cap_finished_runs && p.cap_session_control) || !frame) return frame;
     wire::Message message;
     if (wire::decode(frame->data(), frame->size(), &message).status != wire::DecodeResult::Status::Ok) return {};
     auto* controls = std::get_if<wire::Controls>(&message);
@@ -314,6 +314,7 @@ SharedBytes Hub::Impl::controls_for(const Peer& p, const Session& s, const Share
     const Json* state = controls->run.find("state");
     if (!p.cap_finished_runs && state && state->is_string() && state->as_string() == CALIPER_NET_RUN_FINISHED)
         controls->run.set("state", CALIPER_NET_RUN_PAUSED);
+    if (!p.cap_session_control) controls->control.reset();
     if (!p.cap_text_params) {
         Json params = Json::array();
         for (const auto& param : controls->params.items())

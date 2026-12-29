@@ -1,6 +1,6 @@
 // The hub of wire protocol v3 (src/protocol/net/hub.h) in ONE process: a Hub runs
 // on its own thread on 127.0.0.1, and fake producers and fake viewers, built
-// from the WebSocket client of net/ws.h and the codec of net/wire.h, talk to
+// from the WebSocket client of net/ws_client.h and the codec of net/wire.h, talk to
 // it from the test thread. The fake producer behaves as caliper.serve() does
 // on a hub connection (sdk/python/caliper/_net.py): it answers SUBSCRIBE with a
 // resolved data view, sends series backfill, snapshots for open
@@ -11,6 +11,7 @@
 #include "app/api/api_server.h"
 #include "protocol/net/http_door.h"
 #include "protocol/net/hub_internal.h"
+#include "protocol/net/ws_client.h"
 #include "../../support/test_temp.h"
 
 #include <algorithm>
@@ -904,7 +905,9 @@ const std::vector<std::string> kHubCaps = {CALIPER_NET_CAP_CONTROLS, CALIPER_NET
                                            CALIPER_NET_CAP_PROGRAMS, CALIPER_NET_CAP_INTERVENTIONS,
                                            CALIPER_NET_CAP_INTERPRETATION, CALIPER_NET_CAP_TEXT_PARAMS,
                                            CALIPER_NET_CAP_RESOURCES, CALIPER_NET_CAP_SCENE_PIECES,
-                                           CALIPER_NET_CAP_FINISHED_RUNS, CALIPER_NET_CAP_TIMELINES};
+                                           CALIPER_NET_CAP_FINISHED_RUNS, CALIPER_NET_CAP_SESSION_CONTROL,
+                                           CALIPER_NET_CAP_SESSION_CAPABILITIES,
+                                           CALIPER_NET_CAP_TIMELINES};
 
 bool has_items_key(const Json& views) {
     for (const Json& v : views.items()) {

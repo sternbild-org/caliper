@@ -260,6 +260,9 @@ class Subscriber(threading.Thread):
                 subscribed = False
                 for data in ws:
                     m = w.decode(data)
+                    if type(m) is w.Ping:
+                        ws.send(w.encode(w.Pong(m.nonce)))
+                        continue
                     if isinstance(m, w.Views) and not subscribed and any(v["name"] == "landscape" for v in m.views):
                         ws.send(w.encode(w.Subscribe(1, "landscape", 7, None, None)))
                         subscribed = True

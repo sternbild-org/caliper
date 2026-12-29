@@ -96,6 +96,18 @@ void CaliperApp::request_blueprint_open(const std::string& id, const caliper_api
 // Activity, and every instrument.open that succeeded shows the blueprint
 // page. Completed file commands also refresh the workspace's instrument list.
 void CaliperApp::note_blueprint_instruments() {
+#if CALIPER_WITH_BUILDER
+    // A recent demo reopens in reopen_at_launch. For an explicit launch,
+    // let Home accept or refuse the request once its feature check ends.
+    if (!launch_.reopen && !launch_.demo.empty()) {
+        for (const auto& item : build_landing_demos()) {
+            if (item.demo.id != launch_.demo || item.checking) continue;
+            launch_.demo.clear();
+            request_launch_demo(item.demo.id, std::exchange(pending_demo_instrument_, {}));
+            break;
+        }
+    }
+#endif
     // request_open replaces the page's open future. Consume the script's
     // own answer before a later launch can use that slot.
     if (mnist_script_open_inflight_) note_blueprint_open_answers();
@@ -148,7 +160,7 @@ void CaliperApp::refresh_workspace_instruments() {
     const int sel = landing_.selected_index();
     const std::string selected = sel >= 0 && sel < loader_->count() ? loader_->at(sel).manifest.id : "";
     const std::string shown = blueprint_entry_;
-    if (loader_->rescan_workspace(&active_instrument_) < 0) return;
+    loader_->rescan_workspace(&active_instrument_);
 #if CALIPER_WITH_BUILDER
     save_prompt_.instruments.set_catalog(*loader_, active_demo_ ? &*active_demo_ : nullptr);
 #endif
@@ -466,7 +478,7 @@ void CaliperApp::on_drop(std::vector<std::string> paths) {
     if (paths.empty()) return;
     if (!caliper_host::BlueprintPage::built()) {
         landing_.log("drop", std::to_string(paths.size()) + (paths.size() == 1 ? " file" : " files"),
-                     "the builder is not in this build");
+                     caliper_host::kNoBuilder);
         return;
     }
     // One drop makes one new try of a refused workspace. The frames that wait for it make none.

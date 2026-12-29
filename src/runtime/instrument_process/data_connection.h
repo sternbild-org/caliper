@@ -1,3 +1,5 @@
+// Runs instrument queries and dataset operations on a persistent store connection.
+// Each service worker owns its session and holds the store lock during a query.
 #pragma once
 #include "core/stores/data_store.h"
 #include "core/stores/remote_query.h"
@@ -15,7 +17,7 @@ public:
     bool open_dataset(const std::string& name, const RemoteArrowConsumer& consume);
 
 private:
-    bool connect();  // The caller holds the store mutex.
+    bool connect();  // The caller holds the store lock.
 
     struct Impl;
     DataStore& store_;

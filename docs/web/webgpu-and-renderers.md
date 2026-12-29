@@ -28,11 +28,13 @@ The TypeScript views inside `sdk/js/views/` draw heatmaps, images, point clouds,
 
 The element reads the kind from the `kind` attribute, the stream entry or the current snapshot. The element supports three modes through its `renderer` attribute:
 
+<!-- BEGIN checked browser renderer -->
 | Mode | Behavior |
 |---|---|
 | `auto` (default) | Tries WebAssembly for one supported view from a URL or replay. It needs an asset base, a loader and a WebGPU adapter. |
 | `wasm` | Uses the same source, asset and view requirements as `auto` but skips the adapter check. |
 | `ts` | Uses Canvas 2D for supported views and displays a notice for scenes. |
+<!-- END checked browser renderer -->
 
 With `renderer="ts"` or several series on one plate, the element selects the TypeScript renderer. It also selects this renderer for a custom source other than a replay or when it gets no WebAssembly handle. After the mount returns a handle, the element waits for readiness. A later failure does not trigger the same fallback.
 
@@ -54,20 +56,22 @@ The graphics layer reuses released power-of-two GPU buffers across snapshots and
 
 ## Package Bundles and Builds
 
-Caliper JS ships two sets of browser files under `sdk/python/caliper/_web/` (and `web/docs-embed/` for documentation replays):
+Caliper JS supplies browser files in `sdk/python/caliper/_web/` and a replay bundle in `web/docs-embed/` for the documentation.
 
+<!-- by hand: The esbuild.build() call in sdk/js/build.mjs contains the entryPoints map. -->
 | File | Source | Purpose |
 |---|---|---|
 | `caliper-view.js` | `sdk/js/index.ts` | Registers `<caliper-view>` and `<caliper-controls>`, and exports `connect`, `parseRecording`, and `ReplaySource`. |
 | `caliper-widget.js` | `sdk/js/widget.ts` | `anywidget` module for `caliper.widget()`. |
 | `caliper-controls-widget.js` | `sdk/js/controls-widget.ts` | `anywidget` module for `caliper.controls()`. |
-| `index.html` | `web/src/page/` | Viewer page with inline fonts and a script that imports `caliper-view.js`. |
-| `blueprint.html` | `web/src/blueprint/` | Instrument page host served by Caliper App at `/v0/blueprint`. It requires the WebAssembly module and WebGPU. |
 | `web/docs-embed/caliper-replay.js` | `sdk/js/docs-embed.ts` | Registers `<caliper-replay>` and `<caliper-view>` for static `.calrec` pages. |
-| `caliper-views-loader.js`, `caliper-views.js`, `caliper-views.wasm` | `web/wasm/` | WebAssembly views on WebGPU, built with Emscripten (`web/wasm/emscripten-version.txt`). The instrument page requires these files. |
+| `caliper-views-loader.js, caliper-views.js, caliper-views.wasm` | `web/wasm/` | WebAssembly views on WebGPU, built with Emscripten (`web/wasm/emscripten-version.txt`). The instrument page requires these files. |
+
+The build script `web/build.mjs` also assembles two HTML pages. The viewer `index.html` uses `web/src/page/`, inline fonts and a script that imports `caliper-view.js`. Caliper App serves `blueprint.html` from `web/src/blueprint/` at `/v0/blueprint`. This instrument page requires the WebAssembly module and WebGPU.
 
 In a source checkout, rebuild the TypeScript bundles with `tools/package/build_web.py` (requires Node.js and npm) and verify checked-in copies with `--check`:
 
+<!-- recipe -->
 ```sh
 python3 tools/package/build_web.py
 python3 tools/package/build_web.py --check --no-install
@@ -75,9 +79,12 @@ python3 tools/package/build_web.py --check --no-install
 
 Build the WebAssembly views with the pinned Emscripten release, or fetch the CI build into `sdk/python/caliper/_web/`:
 
+<!-- recipe -->
 ```sh
 python3 tools/package/build_wasm.py
 python3 tools/package/fetch_wasm.py
 ```
+
+If Caliper App finds no loader, **Open in browser** opens no page. Its tooltip and Activity then name `python3 tools/package/build_wasm.py`.
 
 Set `CALIPER_WEB_DIR` to point `caliper.serve()` or Caliper App at another folder of built assets, such as a local build output folder. The module uses no threads and no `SharedArrayBuffer`, so pages need no cross-origin isolation headers.

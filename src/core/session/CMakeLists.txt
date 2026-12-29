@@ -121,6 +121,7 @@ caliper_builder_add_tests(session KEEP_MAC
         tests/test_run_commands.cpp
         tests/test_runner_commands.cpp
         tests/test_program_commands.cpp
+        tests/test_program_pick.cpp
         tests/test_resource_commands.cpp
         tests/test_intervene_commands.cpp
         tests/test_line_diff.cpp
@@ -152,6 +153,11 @@ caliper_builder_add_tests(session KEEP_MAC
         tests/test_annotation_commands.cpp
     LIBS caliper_builder_session_host caliper_subprocess caliper_builder_duckdb)
 if(TARGET caliper_builder_session_tests)
+    # The editor tests compare the command error with each writer of the library.
+    if(TARGET caliper::wgsl)
+        target_sources(caliper_builder_session_tests PRIVATE tests/test_program_writers.cpp)
+        target_link_libraries(caliper_builder_session_tests PRIVATE caliper::wgsl)
+    endif()
     target_sources(caliper_builder_session_tests PRIVATE tests/platform/permissions_${_session_api}.cpp)
     # Only the Mac can interrupt the actual move with the immutable flag.
     if(APPLE)
@@ -179,4 +185,12 @@ if(TARGET caliper_builder_session_tests)
     target_compile_definitions(caliper_builder_session_tests PRIVATE
         CALIPER_BUILDER_HOST_EXE="$<TARGET_FILE:caliper-builder-host>"
         CALIPER_BUILDER_TEST_PYTHON="${CALIPER_BUILDER_TEST_PYTHON}")
+endif()
+# The stop test of the stand-in host is in the subprocess suite, because the hosted linux job runs that suite and does
+# not build the session suite.
+if(BUILD_TESTS AND CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    target_sources(caliper_builder_subprocess_tests PRIVATE tests/platform/test_stand_in_stop_linux.cpp)
+    add_dependencies(caliper_builder_subprocess_tests caliper-builder-host)
+    target_compile_definitions(caliper_builder_subprocess_tests PRIVATE
+        CALIPER_BUILDER_HOST_EXE="$<TARGET_FILE:caliper-builder-host>")
 endif()

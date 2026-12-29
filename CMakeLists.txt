@@ -37,6 +37,13 @@ if(CALIPER_STATIC_CRT)
 else()
     set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>DLL")
 endif()
+
+# MSVC reports C1128 when a translation unit needs more sections than the default
+# object format holds. /bigobj selects the format that has room for them.
+if(MSVC)
+    add_compile_options($<$<COMPILE_LANGUAGE:C,CXX>:/bigobj>)
+endif()
+
 set(BUILD_SHARED_LIBS OFF)
 
 # CUDA enabled
@@ -126,7 +133,8 @@ endif()
 # Definitions that change how ImGui, ImPlot or ImPlot3D are compiled. The
 # host's imgui target and every instrument's caliper::ui_stack get the same list,
 # and it is an input of the UI-stack hash (cmake/CaliperUiStack.cmake).
-set(CALIPER_UI_STACK_DEFINITIONS "IMGUI_USER_CONFIG=<caliper_imgui_config.h>")
+set(CALIPER_IMGUI_USER_CONFIG caliper_imgui_config.h)
+set(CALIPER_UI_STACK_DEFINITIONS "IMGUI_USER_CONFIG=<${CALIPER_IMGUI_USER_CONFIG}>")
 
 # This file handles all third-party dependencies
 # A normal build produces the app. A lower ceiling omits every target
@@ -165,7 +173,6 @@ if(NOT CALIPER_TEST_TIMEOUT_SCALE EQUAL 1)
     add_compile_definitions(CALIPER_TEST_TIMEOUT_SCALE=${CALIPER_TEST_TIMEOUT_SCALE})
 endif()
 
-# The runtime WGSL compiler, the imported target caliper::wgsl when its library is present.
 if(BUILD_TESTS)
     enable_testing()
     include(cmake/HeadlessTests.cmake)
@@ -175,8 +182,6 @@ add_subdirectory(src/protocol)
 if(CALIPER_TOP_LAYER STREQUAL "protocol")
     return()
 endif()
-
-include(cmake/CaliperWgsl.cmake)
 
 # ============================================================================
 # Caliper SDK (installable package, in-tree source)
@@ -188,7 +193,10 @@ include(cmake/CaliperWgsl.cmake)
 # caliper::sdk_testing and caliper_add_instrument() (sdk/instrument/cmake/caliper-sdk-config.cmake
 # lists what each holds). The core build uses the same targets and function.
 
+# A component install must supply the headers, sources and metadata together.
+set(CALIPER_SDK_COMPONENT sdk)
 include("${CMAKE_CURRENT_SOURCE_DIR}/cmake/caliper_versions.gen.cmake")
+include("${CMAKE_CURRENT_SOURCE_DIR}/cmake/caliper_env.gen.cmake")
 
 # The host's libtorch. The package records its version and location, and
 # caliper_add_instrument(... TORCH) links exactly that libtorch.
@@ -261,21 +269,22 @@ target_link_libraries(caliper_ui_stack INTERFACE
 # caliper_add_instrument(), shared with the installed package.
 include(sdk/instrument/cmake/CaliperAddInstrument.cmake)
 
-# ---- SDK install rules (component: sdk) ----
+# ---- SDK install rules ----
 include(CMakePackageConfigHelpers)
-install(DIRECTORY sdk/instrument/include/ DESTINATION include COMPONENT sdk)
-install(DIRECTORY sdk/instrument/testing/ DESTINATION include/caliper-testing COMPONENT sdk)
+install(DIRECTORY sdk/instrument/include/ DESTINATION include COMPONENT ${CALIPER_SDK_COMPONENT})
+install(DIRECTORY sdk/instrument/testing/ DESTINATION include/caliper-testing COMPONENT ${CALIPER_SDK_COMPONENT})
 install(FILES "${doctest_SOURCE_DIR}/doctest/doctest.h"
-    DESTINATION include/caliper-testing/doctest COMPONENT sdk)
+    DESTINATION include/caliper-testing/doctest COMPONENT ${CALIPER_SDK_COMPONENT})
 install(FILES "${doctest_SOURCE_DIR}/LICENSE.txt"
-    DESTINATION share/caliper-sdk/licenses RENAME doctest-LICENSE.txt COMPONENT sdk)
+    DESTINATION share/caliper-sdk/licenses RENAME doctest-LICENSE.txt COMPONENT ${CALIPER_SDK_COMPONENT})
 # ALIAS targets are build-tree-only; without EXPORT_NAME the installed export
 # would be caliper::caliper_sdk.
 set_target_properties(caliper_sdk PROPERTIES EXPORT_NAME sdk)
 set_target_properties(caliper_sdk_testing PROPERTIES EXPORT_NAME sdk_testing)
-install(TARGETS caliper_sdk caliper_sdk_testing EXPORT CaliperSDKTargets COMPONENT sdk)
+install(TARGETS caliper_sdk caliper_sdk_testing EXPORT CaliperSDKTargets
+        COMPONENT ${CALIPER_SDK_COMPONENT})
 install(EXPORT CaliperSDKTargets NAMESPACE caliper::
-        DESTINATION lib/cmake/caliper-sdk COMPONENT sdk)
+        DESTINATION lib/cmake/caliper-sdk COMPONENT ${CALIPER_SDK_COMPONENT})
 write_basic_package_version_file(
     "${CMAKE_BINARY_DIR}/caliper-sdk-config-version.cmake"
     VERSION ${CALIPER_SDK_VERSION} COMPATIBILITY SameMajorVersion)
@@ -289,26 +298,26 @@ install(FILES
     "${CMAKE_SOURCE_DIR}/sdk/instrument/cmake/CaliperAddInstrument.cmake"
     "${CMAKE_BINARY_DIR}/caliper-sdk-info.cmake"
     "${CMAKE_BINARY_DIR}/caliper-sdk-config-version.cmake"
-    DESTINATION lib/cmake/caliper-sdk COMPONENT sdk)
+    DESTINATION lib/cmake/caliper-sdk COMPONENT ${CALIPER_SDK_COMPONENT})
 install(FILES
     "${CMAKE_SOURCE_DIR}/examples/hello_world/CMakeLists.txt"
     "${CMAKE_SOURCE_DIR}/examples/hello_world/hello_world.caliper.toml"
     "${CMAKE_SOURCE_DIR}/examples/hello_world/hello_world.cpp"
-    DESTINATION share/caliper-sdk/examples/hello_world COMPONENT sdk)
+    DESTINATION share/caliper-sdk/examples/hello_world COMPONENT ${CALIPER_SDK_COMPONENT})
 install(FILES
     "${CMAKE_SOURCE_DIR}/examples/hello_world/tests/test_hello_world.cpp"
-    DESTINATION share/caliper-sdk/examples/hello_world/tests COMPONENT sdk)
+    DESTINATION share/caliper-sdk/examples/hello_world/tests COMPONENT ${CALIPER_SDK_COMPONENT})
 install(FILES
     "${CMAKE_SOURCE_DIR}/examples/mnist/CMakeLists.txt"
     "${CMAKE_SOURCE_DIR}/examples/mnist/mnist.caliper.toml"
     "${CMAKE_SOURCE_DIR}/examples/mnist/mnist_common.hpp"
     "${CMAKE_SOURCE_DIR}/examples/mnist/mnist.cpp"
     "${CMAKE_SOURCE_DIR}/examples/mnist/platform.cmake"
-    DESTINATION share/caliper-sdk/examples/mnist COMPONENT sdk)
+    DESTINATION share/caliper-sdk/examples/mnist COMPONENT ${CALIPER_SDK_COMPONENT})
 # The standalone instrument selects these headers at configure time. The other
 # platform files belong to the separate mnist_train program.
 install(DIRECTORY "${CMAKE_SOURCE_DIR}/examples/mnist/platform"
-    DESTINATION share/caliper-sdk/examples/mnist COMPONENT sdk
+    DESTINATION share/caliper-sdk/examples/mnist COMPONENT ${CALIPER_SDK_COMPONENT}
     FILES_MATCHING PATTERN "device_*.hpp" PATTERN "environment_*.hpp")
 
 # Host library: loader/negotiation logic, unit-testable without a renderer.
@@ -421,10 +430,17 @@ if(NOT MSVC)
 endif()
 
 # ============================================================================
+# Renderers validate the span of an imported tensor without the upload service.
+add_library(caliper_tensor_extent STATIC src/runtime/renderer/tensor_extent.cpp)
+target_include_directories(caliper_tensor_extent PUBLIC ${CMAKE_SOURCE_DIR}/src)
+target_link_libraries(caliper_tensor_extent PUBLIC caliper::sdk)
+target_compile_features(caliper_tensor_extent PUBLIC cxx_std_17)
+set_target_properties(caliper_tensor_extent PROPERTIES POSITION_INDEPENDENT_CODE ON)
+
 # The tensor bridge uploads the pixels from the shared CPU conversions.
 add_library(caliper_tensor_bridge STATIC src/runtime/tensor_bridge/tensor_bridge.cpp)
 target_include_directories(caliper_tensor_bridge PUBLIC ${CMAKE_SOURCE_DIR}/src)
-target_link_libraries(caliper_tensor_bridge PUBLIC caliper_colormaps caliper_device)
+target_link_libraries(caliper_tensor_bridge PUBLIC caliper_colormaps caliper_device PRIVATE caliper_tensor_extent)
 set_target_properties(caliper_tensor_bridge PROPERTIES
     CXX_STANDARD 17 CXX_STANDARD_REQUIRED ON POSITION_INDEPENDENT_CODE ON)
 
@@ -444,10 +460,11 @@ if(APPLE)
     target_include_directories(caliper_metal_backend PRIVATE
         ${CMAKE_SOURCE_DIR}/src)
     target_link_libraries(caliper_metal_backend
-        PUBLIC caliper::sdk caliper_tensor_bridge
+        PUBLIC caliper::sdk
                "-framework Metal" "-framework QuartzCore"
                "-framework Foundation" "-framework Cocoa"
-        PRIVATE caliper::ui_stack imgui_backends glfw caliper_gfx caliper_mouse_latency)
+        PRIVATE caliper::ui_stack imgui_backends glfw caliper_gfx caliper_mouse_latency
+                caliper_tensor_extent caliper_colormaps caliper_device)
     target_compile_definitions(caliper_metal_backend PUBLIC CALIPER_HAVE_METAL=1)
     set_source_files_properties(
         src/runtime/renderer/platform/metal_renderer_mac.mm
@@ -459,8 +476,11 @@ if(APPLE)
 endif()
 
 # ============================================================================
-# Vulkan renderer backend (Phase 4, Windows only today)
+# Vulkan renderer backend
 # ============================================================================
+# The Windows target below and the Linux renderer use the same ImGui backend.
+set(CALIPER_IMGUI_VULKAN_SOURCE "${THIRD_PARTY_DIR}/imgui/backends/imgui_impl_vulkan.cpp")
+
 # Sibling of the Metal backend: its own static lib holding the Vulkan
 # HostRenderer + the vendored ImGui Vulkan backend (compiled against volk, so
 # no Vulkan SDK / import lib is needed — vulkan-1.dll is loaded at runtime).
@@ -493,7 +513,7 @@ if(WIN32)
 
     add_library(caliper_vulkan_backend STATIC
         src/runtime/renderer/platform/vulkan_renderer_win.cpp
-        ${THIRD_PARTY_DIR}/imgui/backends/imgui_impl_vulkan.cpp
+        ${CALIPER_IMGUI_VULKAN_SOURCE}
     )
     add_dependencies(caliper_vulkan_backend caliper_shaders)
     target_include_directories(caliper_vulkan_backend PRIVATE
@@ -505,8 +525,9 @@ if(WIN32)
         PRIVATE IMGUI_IMPL_VULKAN_USE_VOLK
                 VK_USE_PLATFORM_WIN32_KHR)
     target_link_libraries(caliper_vulkan_backend
-        PUBLIC caliper::sdk caliper_tensor_bridge
-        PRIVATE caliper_device caliper_gfx volk::volk caliper::ui_stack imgui_backends glfw)
+        PUBLIC caliper::sdk
+        PRIVATE caliper_device caliper_gfx volk::volk caliper::ui_stack imgui_backends glfw
+                caliper_tensor_extent caliper_colormaps)
     set_target_properties(caliper_vulkan_backend PROPERTIES
         CXX_STANDARD 17 CXX_STANDARD_REQUIRED ON
         POSITION_INDEPENDENT_CODE ON)
@@ -533,10 +554,27 @@ set(CALIPER_LIVE_SOURCES
     src/runtime/live/live_controls.cpp
     src/runtime/live/live_programs.cpp
     src/runtime/live/stream_url.cpp)
+# The Linux renderer adds these sources from a different CMake directory.
+set(CALIPER_LIVE_VALUE_SOURCES
+    "${CMAKE_CURRENT_SOURCE_DIR}/src/runtime/live/live_net_control_decode.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/src/runtime/live/live_net_outbox.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/src/runtime/live/live_net_program_mailbox.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/src/runtime/live/live_net_publication.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/src/runtime/live/live_net_resource_inbox.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/src/runtime/live/live_net_scene_inbox.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/src/runtime/live/live_net_selection_map.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/src/runtime/live/live_net_selection_state.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/src/runtime/live/live_net_series_inbox.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/src/runtime/live/live_net_snapshot_slots.cpp")
+set(CALIPER_LIVE_ATTACH_SOURCES
+    ${CALIPER_LIVE_VALUE_SOURCES}
+    "${CMAKE_CURRENT_SOURCE_DIR}/src/runtime/live/live_attach.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/src/runtime/live/live_core.cpp")
+set(CALIPER_LIVE_NET_SOURCE "${CMAKE_CURRENT_SOURCE_DIR}/src/runtime/live/live_net_source.mm")
 if(APPLE)
     set(CALIPER_LIVE_OBJCXX_SOURCES
         src/runtime/live/platform/live_activity_mac.mm
-        src/runtime/live/live_net_source.mm
+        ${CALIPER_LIVE_NET_SOURCE}
     )
     set_source_files_properties(${CALIPER_LIVE_OBJCXX_SOURCES}
         PROPERTIES COMPILE_OPTIONS "-fobjc-arc")
@@ -545,9 +583,7 @@ if(APPLE)
     # on the mutex annotations of a libc++ that needs it, and a newer libc++ ignores it. A source property
     # reaches only the targets of this directory, thus a source of a target in a subdirectory needs the same
     # two calls in its own CMakeLists.txt.
-    set(CALIPER_THREAD_SAFETY_SOURCES
-        src/runtime/live/live_net_source.mm
-    )
+    set(CALIPER_THREAD_SAFETY_SOURCES ${CALIPER_LIVE_NET_SOURCE} src/runtime/live/live_net_outbox.cpp)
     if(CMAKE_OBJCXX_COMPILER_ID MATCHES "Clang")
         set_property(SOURCE ${CALIPER_THREAD_SAFETY_SOURCES} APPEND PROPERTY COMPILE_OPTIONS
             "-Wthread-safety" "-Werror=thread-safety")
@@ -555,8 +591,7 @@ if(APPLE)
             "_LIBCPP_ENABLE_THREAD_SAFETY_ANNOTATIONS")
     endif()
     list(APPEND CALIPER_LIVE_SOURCES
-        src/runtime/live/live_attach.cpp
-        src/runtime/live/live_core.cpp
+        ${CALIPER_LIVE_ATTACH_SOURCES}
         src/runtime/live/platform/viewer_mac.cpp
         ${CALIPER_LIVE_OBJCXX_SOURCES}
     )
@@ -635,11 +670,18 @@ if(APPLE AND CALIPER_BUILD_VIEWER)
     add_executable(caliper-viewer src/runtime/live/viewer_main.mm)
     set_source_files_properties(src/runtime/live/viewer_main.mm
         PROPERTIES COMPILE_OPTIONS "-fobjc-arc")
-    target_link_libraries(caliper-viewer PRIVATE libcaliper caliper::sdk
+    target_link_libraries(caliper-viewer PRIVATE libcaliper caliper::sdk caliper_signal_handler
         "-framework Cocoa" "-framework QuartzCore" "-framework Metal")
     set_target_properties(caliper-viewer PROPERTIES
         CXX_STANDARD 17 CXX_STANDARD_REQUIRED ON
         OBJCXX_STANDARD 17 OBJCXX_STANDARD_REQUIRED ON)
+
+    if(BUILD_TESTS)
+        caliper_module_tests(viewer_stop KEEP_MAC SOURCES src/runtime/live/tests/test_viewer_stop.mm
+            LIBS libcaliper caliper::sdk caliper_signal_handler "-framework Cocoa" "-framework QuartzCore" "-framework Metal")
+        set_source_files_properties(src/runtime/live/tests/test_viewer_stop.mm PROPERTIES COMPILE_OPTIONS "-fobjc-arc")
+        set_target_properties(caliper_viewer_stop_tests PROPERTIES OBJCXX_STANDARD 17 OBJCXX_STANDARD_REQUIRED ON)
+    endif()
 endif()
 
 # ============================================================================
@@ -683,7 +725,17 @@ if(CALIPER_WITH_BUILDER)
         CXX_STANDARD 17 CXX_STANDARD_REQUIRED ON POSITION_INDEPENDENT_CODE ON)
     target_link_libraries(libcaliper PUBLIC caliper_draw_host)
     if(BUILD_TESTS)
-        add_executable(caliper_gfx_draw_tests src/runtime/draw/tests/test_draw_runtime.cpp)
+        add_executable(caliper_gfx_draw_tests
+            src/runtime/draw/tests/test_draw_runtime.cpp
+            src/runtime/draw/tests/test_draw_passes.cpp
+            src/runtime/draw/tests/test_draw_programs.cpp
+            src/runtime/draw/tests/test_draw_completion.cpp
+            src/runtime/draw/tests/test_draw_selection.cpp
+            src/runtime/draw/tests/test_draw_text.cpp
+            src/runtime/draw/tests/test_draw_host.cpp
+            src/runtime/draw/tests/test_key_mask.cpp
+        )
+        target_include_directories(caliper_gfx_draw_tests PRIVATE ${CMAKE_SOURCE_DIR}/tests)
         target_link_libraries(caliper_gfx_draw_tests PRIVATE caliper_draw_host caliper_test_support)
         add_test(NAME caliper_gfx_draw_tests COMMAND caliper_gfx_draw_tests)
         set_tests_properties(caliper_gfx_draw_tests PROPERTIES LABELS "gfx" TIMEOUT 0)
@@ -787,7 +839,7 @@ endif()
 # the hub. Headless, like caliper_net, so the unit tests link it directly; the
 # app's side (src/app/api/app_api.cpp) is in the caliper executable.
 add_library(caliper_api STATIC src/app/api/api_server.cpp)
-target_link_libraries(caliper_api PUBLIC caliper_net PRIVATE caliper_audio_config)
+target_link_libraries(caliper_api PUBLIC caliper_net PRIVATE caliper_audio_config caliper_sha256)
 set_target_properties(caliper_api PROPERTIES
     CXX_STANDARD 17 CXX_STANDARD_REQUIRED ON POSITION_INDEPENDENT_CODE ON)
 
@@ -833,7 +885,7 @@ target_include_directories(caliper_desktop_settings PRIVATE "${CMAKE_CURRENT_BIN
 target_link_libraries(caliper_desktop_settings PUBLIC caliper_sternbild_ui caliper_workspace_files PRIVATE caliper_net)
 add_library(caliper_demo_workspace STATIC src/app/shell/demo_workspace.cpp src/app/builder/demo_files.cpp)
 target_link_libraries(caliper_demo_workspace PUBLIC caliper_app_paths
-    PRIVATE caliper_workspace_files caliper_wire caliper_sha256 tomlplusplus::tomlplusplus)
+    PRIVATE caliper_cli_setup caliper_workspace_files caliper_wire caliper_sha256 tomlplusplus::tomlplusplus)
 # File names use the C++20 char8_t and u8string types.
 target_compile_features(caliper_demo_workspace PRIVATE cxx_std_20)
 # A verified demo update compares the old blueprint with its canonical
@@ -866,6 +918,8 @@ target_compile_features(caliper_shortcuts PUBLIC cxx_std_17)
 # the same sources without a session or a loading UI.
 set(CALIPER_LANDING_SOURCES
     ${PROJECT_SOURCE_DIR}/src/app/pages/platform/recent_lock_${_recent_api}.cpp
+    ${PROJECT_SOURCE_DIR}/src/app/pages/landing_filter.cpp
+    ${PROJECT_SOURCE_DIR}/src/app/pages/demo_feature_guidance.cpp
     ${PROJECT_SOURCE_DIR}/src/app/pages/landing_screen.cpp
     ${PROJECT_SOURCE_DIR}/src/app/pages/recent_workspaces.cpp
     ${PROJECT_SOURCE_DIR}/src/app/pages/app_icon.cpp)
@@ -888,6 +942,8 @@ add_executable(caliper
     src/app/application/workspace.cpp
     ${CALIPER_LANDING_SOURCES}
     src/app/builder/instrument_actions.cpp
+    src/app/builder/save_prompt.cpp
+    src/app/builder/save_prompt_view.cpp
     src/app/builder/demo_navigation.cpp
     src/runtime/loading/workspace_loading.cpp
     src/app/pages/workspace_restore.cpp
@@ -942,7 +998,7 @@ target_include_directories(caliper PRIVATE ${THIRD_PARTY_DIR}/stb)
 # caliper_host_lib + ui_stack + the per-OS renderer backend) plus the UI/platform
 # libs it uses directly (imgui/glfw/implot chrome).
 target_link_libraries(caliper PRIVATE caliper_shortcuts caliper_desktop_settings caliper_demo_workspace caliper_process_start
-    libcaliper caliper_api caliper_cli caliper_blueprint_page caliper_audio_engine ${CALIPER_WINDOW_LIBS})
+    libcaliper caliper_api caliper_cli caliper_signal_handler caliper_blueprint_page caliper_audio_engine ${CALIPER_WINDOW_LIBS})
 if(WIN32)
     target_sources(caliper PRIVATE src/app/api/platform/startup_win.cpp)
 else()
@@ -1048,10 +1104,17 @@ if(BUILD_TESTS)
                 src/app/pages/tests/platform/test_session_rows_mac.cpp)
         endif()
     endif()
-    if(TARGET caliper_live_controls_tests AND CALIPER_WITH_BUILDER)
-        # The hidden app and the scripted input driver exercise the frame thread together.
-        target_sources(caliper_live_controls_tests PRIVATE tests/interface/test_stream_attach.cpp)
-        target_link_libraries(caliper_live_controls_tests PRIVATE nlohmann_json::nlohmann_json)
+    # Only the Mac and Linux display builds supply the network source in libcaliper.
+    if(APPLE OR (CMAKE_SYSTEM_NAME STREQUAL "Linux" AND TARGET caliper_vulkan_backend))
+        if(TARGET caliper_live_controls_tests AND CALIPER_WITH_BUILDER)
+            # The hidden app and the scripted input driver exercise the frame thread together.
+            target_sources(caliper_live_controls_tests PRIVATE tests/interface/test_stream_attach.cpp)
+            target_link_libraries(caliper_live_controls_tests PRIVATE nlohmann_json::nlohmann_json caliper_live_posix)
+        endif()
+        if(TARGET caliper_embed_tests)
+            target_sources(caliper_embed_tests PRIVATE
+                tests/interface/test_eval_reconnect.cpp tests/interface/test_stream_start.cpp)
+        endif()
     endif()
 
     # caliper_sdk_install: install the SDK component and build the probe and a
@@ -1099,11 +1162,6 @@ if(BUILD_TESTS)
         -P "${CMAKE_SOURCE_DIR}/tests/install/sdk_install_probe/run.cmake")
     set_tests_properties(caliper_sdk_install PROPERTIES LABELS "sdk" TIMEOUT 0 COST 68
         RESOURCE_LOCK cmake_install)
-
-    if(TARGET caliper_embed_tests AND (APPLE OR TARGET caliper_vulkan_backend))
-        target_sources(caliper_embed_tests PRIVATE
-            tests/interface/test_eval_reconnect.cpp tests/interface/test_stream_start.cpp)
-    endif()
 
     # caliper_embed_install: install the embed component alone to its own
     # prefix, check the installed tree and, on macOS, that the library exports
@@ -1170,7 +1228,16 @@ if(BUILD_TESTS)
             "${CMAKE_SOURCE_DIR}/tools/registry/registry.py" --check --root "${CMAKE_SOURCE_DIR}")
         add_test(NAME caliper_registry_script COMMAND "${Python3_EXECUTABLE}"
             "${CMAKE_SOURCE_DIR}/tests/commands/tools/test_registry.py")
+        add_test(NAME caliper_intervention_limit COMMAND "${Python3_EXECUTABLE}"
+            -m unittest tests.commands.tools.test_intervention_limit
+            WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}")
+        set_tests_properties(caliper_intervention_limit PROPERTIES LABELS "boundary" TIMEOUT 0)
         set_tests_properties(caliper_registry caliper_registry_script PROPERTIES LABELS "boundary" TIMEOUT 0)
+        # The native jobs can test the host services without Torch or a Python extension.
+        add_test(NAME caliper_python_host_services COMMAND "${Python3_EXECUTABLE}"
+            "${CMAKE_SOURCE_DIR}/sdk/python/tests/_platform/test_host_services.py")
+        set_tests_properties(caliper_python_host_services PROPERTIES LABELS "sdk" TIMEOUT 0
+            ENVIRONMENT "PYTHONPATH=${CMAKE_SOURCE_DIR}/sdk/python")
     else()
         message(STATUS "Python 3 not found: caliper_host_names_no_instrument is not registered")
     endif()
@@ -1183,9 +1250,9 @@ if(CALIPER_WITH_BUILDER)
     # The graphics integration tests need both the draw host and the app fixtures.
     if(BUILD_TESTS)
         # The graphics suite draws the two worked examples of pieces on Metal
-        # (tests/interface/gfx/gfx_pieces.cpp) in caliper_gfx_tests, which tests/ defines.
+        # (tests/interface/gfx/platform/gfx_pieces_mac.cpp) in caliper_gfx_tests, which tests/ defines.
         if(APPLE AND TARGET caliper_gfx_tests)
-            target_sources(caliper_gfx_tests PRIVATE ${CMAKE_SOURCE_DIR}/tests/interface/gfx/gfx_pieces.cpp)
+            target_sources(caliper_gfx_tests PRIVATE ${CMAKE_SOURCE_DIR}/tests/interface/gfx/platform/gfx_pieces_mac.cpp)
             target_link_libraries(caliper_gfx_tests PRIVATE caliper_draw_host)
         endif()
     endif()
@@ -1215,14 +1282,25 @@ include(cmake/CaliperPackage.cmake)
 # that its blueprint page and panel.render draw with, and Caliper API's command
 # gateway over the session, and app_session.cpp and blueprint_page.cpp hold the
 # session and the page instead of their stubs. Its tests drive the
-# session with a fake frame loop and the hidden app with a command script
-# (tests/commands/test_app_session.cpp); the second is POSIX only, as the hidden app's
-# other process tests are, and is skipped without a GPU device.
+# session with a fake frame loop. The POSIX process case drives the hidden app
+# with a command script (tests/commands/platform/test_session_hidden_posix.cpp).
+# The process case skips without a GPU device.
 if(TARGET caliper_builder_session)
     target_link_libraries(caliper PRIVATE caliper_builder_session caliper_blueprint_runtime caliper_api_session
         caliper_catalog_providers)
     if(BUILD_TESTS)
-        add_executable(caliper_app_session_tests tests/commands/test_app_session.cpp ${CALIPER_APP_SESSION_SOURCE})
+        add_executable(caliper_app_session_tests
+            tests/commands/test_app_session.cpp
+            tests/commands/test_session_jobs.cpp
+            tests/commands/test_session_navigation.cpp
+            tests/commands/test_session_documents.cpp
+            tests/commands/test_session_attached_runs.cpp
+            tests/commands/test_session_permissions.cpp
+            src/app/shell/tests/test_stream_attach.cpp
+            tests/support/app_fixture.cpp
+            tests/support/app_session_fixture.cpp
+            tests/support/app_session_run_link.cpp
+            ${CALIPER_APP_SESSION_SOURCE})
         if(NOT WIN32)
             target_sources(caliper_app_session_tests PRIVATE tests/commands/platform/test_session_hidden_posix.cpp)
         endif()
@@ -1244,7 +1322,7 @@ if(TARGET caliper_builder_session)
             target_link_libraries(caliper_app_route_tests PRIVATE caliper_builder_test_main caliper_test_support
                 caliper_builder_acp caliper_builder_duckdb)
             target_include_directories(caliper_app_route_tests PRIVATE ${CMAKE_SOURCE_DIR}/tests
-                ${CMAKE_SOURCE_DIR}/src/agent/mcp/tests ${CMAKE_SOURCE_DIR}/src/core/session/tests
+                ${CMAKE_SOURCE_DIR}/src/core/session/tests
                 ${CMAKE_SOURCE_DIR}/third_party/stb)
             # The Linux feed source has the same interface but supplies no channels.
             target_compile_definitions(caliper_app_route_tests PRIVATE CALIPER_MCP_EXE="$<TARGET_FILE:caliper-mcp>"
@@ -1253,27 +1331,22 @@ if(TARGET caliper_builder_session)
             add_dependencies(caliper_app_route_tests caliper caliper-mcp)
             add_test(NAME caliper_app_route COMMAND caliper_app_route_tests "--test-case-exclude=side by side*")
             set_tests_properties(caliper_app_route PROPERTIES LABELS "cli;builder" TIMEOUT 0 RESOURCE_LOCK gpu
-                ENVIRONMENT "CALIPER_TEST_CALIPER_EXE=$<TARGET_FILE:caliper>;CALIPER_AGENT_OFFLINE=1"
+                ENVIRONMENT "${CALIPER_ENV_TEST_CALIPER_EXE}=$<TARGET_FILE:caliper>;${CALIPER_ENV_AGENT_OFFLINE}=1"
                 SKIP_RETURN_CODE 77)
             # Each of the two hidden apps starts a managed run with the runner's Python fixture.
             if(_runner_python)
                 target_compile_definitions(caliper_app_route_tests PRIVATE ${_runner_test_definitions})
                 add_test(NAME caliper_side_by_side_runs COMMAND caliper_app_route_tests "--test-case=side by side*")
                 set_tests_properties(caliper_side_by_side_runs PROPERTIES LABELS "cli;builder" TIMEOUT 0 RESOURCE_LOCK gpu
-                    ENVIRONMENT "CALIPER_TEST_CALIPER_EXE=$<TARGET_FILE:caliper>;CALIPER_AGENT_OFFLINE=1")
+                    ENVIRONMENT "${CALIPER_ENV_TEST_CALIPER_EXE}=$<TARGET_FILE:caliper>;${CALIPER_ENV_AGENT_OFFLINE}=1")
             endif()
         endif()
-        # The acceptance case "plot attention entropy per layer while it
-        # trains" (tests/interface/test_app_live.cpp): the hidden app attached to the
-        # stream of caliper-attention-producer, a test tool with a hub of its
-        # own that streams a model's sharpening attention, and a blueprint over the
-        # live sources built and opened through Caliper API. macOS only, as
-        # the app's network source is.
-        if(APPLE AND TARGET caliper_net)
+        # The POSIX fixture needs the network source and a desktop renderer.
+        if(TARGET caliper_net AND (APPLE OR (CMAKE_SYSTEM_NAME STREQUAL "Linux" AND TARGET caliper_vulkan_backend)))
             add_executable(caliper-attention-producer tests/support/live_attention_producer.cpp
                 src/runtime/live/stream_url.cpp)
-            target_link_libraries(caliper-attention-producer PRIVATE caliper_net)
-            target_include_directories(caliper-attention-producer PRIVATE ${CMAKE_SOURCE_DIR}/src)
+            target_link_libraries(caliper-attention-producer PRIVATE caliper_net caliper_signal_handler)
+            target_include_directories(caliper-attention-producer PRIVATE ${CMAKE_SOURCE_DIR}/src ${CMAKE_SOURCE_DIR}/tests)
             set_target_properties(caliper-attention-producer PROPERTIES CXX_STANDARD 17 CXX_STANDARD_REQUIRED ON)
             add_executable(caliper_app_live_tests tests/interface/test_app_live.cpp)
             target_link_libraries(caliper_app_live_tests PRIVATE caliper_builder_test_main caliper_test_support
@@ -1286,26 +1359,39 @@ if(TARGET caliper_builder_session)
                 add_dependencies(caliper_app_live_tests hello_world)
             endif()
             # Each entry selects a group of hidden app cases that share a fixture.
-            foreach(_case IN ITEMS
-                    "live_entropy|app live: attention entropy per layer*"
-                    "live_capture|app live: a capture for a script*"
+            set(_app_live_cases
+                "live_entropy|app live: attention entropy per layer*"
+                "live_capture|app live: a capture for a script*"
+                "live_home_keeps|app live: the stream stays attached*"
+                "live_second_stream|app live: a second *"
+                "live_drop|app live: files dropped on the live page*"
+                "save_open|app save: opening another instrument*"
+                "restore|app restore: opening the project*"
+                "save_close|app save: closing the window*"
+                "launch_agent|app launch: an in-app agent's launch*"
+                "launch_reply|app launch: the answer to an outside agent's launch*")
+            # The cases of the keys F3, F4 and F5 need the File menu, which only the macOS app has.
+            if(APPLE)
+                set(_live_renderer metal)
+                target_sources(caliper-attention-producer PRIVATE tests/support/platform/stream_file_mac.cpp)
+                list(APPEND _app_live_cases
                     "live_f4_stream|app live: F4 lists a caliper.serve() stream*"
-                    "live_home_keeps|app live: the stream stays attached*"
-                    "live_second_stream|app live: a second *"
-                    "live_drop|app live: files dropped on the live page*"
                     "save_new|app save: F3 New Instrument over unsaved changes*"
-                    "save_dialog|app save: the Save dialog of a first save*"
-                    "save_open|app save: opening another instrument*"
-                    "restore|app restore: opening the project*"
-                    "save_close|app save: closing the window*"
-                    "launch_agent|app launch: an in-app agent's launch*"
-                    "launch_reply|app launch: the answer to an outside agent's launch*")
+                    "save_dialog|app save: the Save dialog of a first save*")
+            else()
+                set(_live_renderer vulkan)
+                target_sources(caliper-attention-producer PRIVATE tests/support/platform/stream_file_linux.cpp)
+                list(APPEND _app_live_cases
+                    "save_dialog|app save: the Save dialog of a first save keeps*,app save: the Save dialog of a first save cannot*,app save: the Save dialog of a first save closes*")
+            endif()
+            target_compile_definitions(caliper_app_live_tests PRIVATE CALIPER_TEST_RENDERER="${_live_renderer}")
+            foreach(_case IN LISTS _app_live_cases)
                 string(REPLACE "|" ";" _parts "${_case}")
                 list(GET _parts 0 _name)
                 list(GET _parts 1 _filter)
                 add_test(NAME caliper_app_${_name} COMMAND caliper_app_live_tests "--test-case=${_filter}")
                 set_tests_properties(caliper_app_${_name} PROPERTIES LABELS "cli;builder;live" TIMEOUT 0 RESOURCE_LOCK gpu
-                    ENVIRONMENT "CALIPER_TEST_CALIPER_EXE=$<TARGET_FILE:caliper>;CALIPER_TEST_PRODUCER_EXE=$<TARGET_FILE:caliper-attention-producer>;CALIPER_TEST_INSTRUMENTS=${CMAKE_BINARY_DIR}/instruments;CALIPER_AGENT_OFFLINE=1"
+                    ENVIRONMENT "${CALIPER_ENV_TEST_CALIPER_EXE}=$<TARGET_FILE:caliper>;${CALIPER_ENV_TEST_PRODUCER_EXE}=$<TARGET_FILE:caliper-attention-producer>;${CALIPER_ENV_TEST_INSTRUMENTS}=${CMAKE_BINARY_DIR}/instruments;${CALIPER_ENV_AGENT_OFFLINE}=1"
                     SKIP_RETURN_CODE 77)
             endforeach()
         endif()
@@ -1313,7 +1399,7 @@ if(TARGET caliper_builder_session)
             add_test(NAME caliper_app_session_hidden
                      COMMAND caliper_app_session_tests "--test-case=app session: the hidden app*")
             set_tests_properties(caliper_app_session_hidden PROPERTIES LABELS "cli;builder" TIMEOUT 0 RESOURCE_LOCK gpu
-                ENVIRONMENT "CALIPER_TEST_CALIPER_EXE=$<TARGET_FILE:caliper>;CALIPER_TEST_INSTRUMENTS=${CMAKE_BINARY_DIR}/instruments;CALIPER_AGENT_OFFLINE=1"
+                ENVIRONMENT "${CALIPER_ENV_TEST_CALIPER_EXE}=$<TARGET_FILE:caliper>;${CALIPER_ENV_TEST_INSTRUMENTS}=${CMAKE_BINARY_DIR}/instruments;${CALIPER_ENV_AGENT_OFFLINE}=1"
                 SKIP_RETURN_CODE 77)
         endif()
     endif()
@@ -1323,6 +1409,9 @@ if(TARGET caliper_builder_session)
     target_link_libraries(caliper PRIVATE caliper_runner)
     # The runs panel, caliper-runs-panel-shot and their tests.
     include(src/app/builder/runs_pane.cmake)
+else()
+    # SavePrompt stores CommandResult even when the app has no builder session.
+    target_link_libraries(caliper PRIVATE nlohmann_json::nlohmann_json)
 endif()
 
 if(TARGET caliper-instrument-host)

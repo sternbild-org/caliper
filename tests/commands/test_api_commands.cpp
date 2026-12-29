@@ -12,12 +12,15 @@
 #include "app/api/api_server.h"
 #include "app/api/session_gateway.h"
 #include "caliper/live_net.h"
+#include "protocol/base/sha256.h"
+#include "protocol/net/sha1.h"
 #include "protocol/net/wire.h"
 #include "protocol/net/ws.h"
+#include "protocol/net/ws_client.h"
 #include "../support/test_temp.h"
 
 #include "core/commands/tests/agent_exposure.h"
-#include "mcp_child.h"
+#include "../support/mcp_child.h"
 
 #include <core/commands/command_table.h>
 #include <core/session/runner_commands.h>
@@ -26,6 +29,7 @@
 
 #include <nlohmann/json.hpp>
 
+#include <algorithm>
 #include <atomic>
 #include <chrono>
 #include <cstdlib>
@@ -517,7 +521,7 @@ TEST_CASE("api commands: the viewer token opens the blueprint page and runs its 
             CHECK(last.at("result").at("instruments").size() == 1);
             break;
         }
-        query = {{"job", job}, {"cursor", events.at("cursor")}, {"follow", true}};
+        query = {{"job", job}, {"cursor", events.at("cursor")}, {"session", events.at("session")}, {"follow", true}};
     }
     CHECK_FALSE(as_viewer("events.wait", {{"snapshot", true}}).value().at("ok").get<bool>());
     const auto other = read_response(send_command(port, "instrument.list", json::object(), "api", "", "")).value();
@@ -602,6 +606,9 @@ struct StartRecorder final : caliper_builder::ModelRunner {
     caliper_builder::RunControl* control_of(const std::string&, caliper_builder::Error* error) override {
         *error = caliper_builder::Error(caliper_builder::kRunNotFound, "There is no run.");
         return nullptr;
+    }
+    caliper_builder::Error show_run(const std::string&) override {
+        return caliper_builder::Error(caliper_builder::kRunNotFound, "There is no run.");
     }
     size_t started() {
         std::lock_guard<std::mutex> g(mu);
@@ -1037,12 +1044,40 @@ TEST_CASE("api commands: the blueprint page's WebAssembly views come from one fo
     CHECK(read_response(send_request(port, "GET", "/v0/blueprint/api.json" + q, "")).status == 404);
     CHECK(read_response(send_request(port, "GET", "/v0/blueprint/../caliper-views.wasm" + q, "")).status != 200);
     CHECK(read_response(send_request(port, "GET", "/v0/blueprint/caliper-views.wasm", "")).status == 401);
-    // The page may load them and compile WebAssembly, from its own origin only.
+    // The page may load them and compile WebAssembly, from its own origin only. A page without a script runs none.
     const Response page = read_response(send_request(port, "GET", "/v0/blueprint" + q, ""));
     const std::string& csp = page.headers.at("content-security-policy");
-    CHECK(csp.find("script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval'") != std::string::npos);
+    CHECK(csp.find("script-src 'self' 'wasm-unsafe-eval';") != std::string::npos);
     CHECK(csp.find("connect-src 'self'") != std::string::npos);
     fs::remove_all(dir, ec);
+}
+
+TEST_CASE("api commands: the page policy names the hash of the script in the same answer and permits no other inline script") {
+    // The first hash is a fixed value: printf 'run()' | openssl dgst -sha256 -binary | base64.
+    std::vector<std::string> policies;
+    for (const std::string script : {"run()", "run(2)", "first()\r\nsecond()"}) {
+        CAPTURE(script);
+        caliper_api::Options o;
+        o.viewer_token = "api_viewer_token-0123456789abcdef";
+        o.blueprint_page_html = "<!doctype html><title>Blueprint</title><script type=\"module\">" + script + "</script>";
+        SessionApp app(o);
+        const Response page = read_response(send_request(app.port(), "GET", "/v0/blueprint?token=" + o.viewer_token, ""));
+        const std::string& policy = page.headers.at("content-security-policy");
+        const size_t at = policy.find("script-src ");
+        REQUIRE(at != std::string::npos);
+        const std::string scripts = policy.substr(at, policy.find(';', at) - at);
+        CHECK(scripts.find("unsafe-inline") == std::string::npos);
+        const size_t open = page.body.find("module\">") + 8;
+        std::string text = page.body.substr(open, page.body.find("</script>", open) - open);
+        text.erase(std::remove(text.begin(), text.end(), '\r'), text.end());   // a browser reads CRLF as LF
+        const std::string hex = caliper_host::sha256_hex(text.data(), text.size());
+        std::string digest;
+        for (size_t i = 0; i < hex.size(); i += 2) digest += static_cast<char>(std::stoi(hex.substr(i, 2), nullptr, 16));
+        CHECK(scripts == "script-src 'self' 'sha256-" + caliper_net::base64_encode(digest.data(), digest.size()) + "' 'wasm-unsafe-eval'");
+        policies.push_back(scripts);
+    }
+    CHECK(policies[0] == "script-src 'self' 'sha256-AvyuiL0SD1mVY3NNxR+V2uo+lhk6RMFrytWmRt6CrJQ=' 'wasm-unsafe-eval'");
+    CHECK(policies[0] != policies[1]);
 }
 
 TEST_CASE("api commands: a build without the views' files answers 404 for them") {
@@ -1081,8 +1116,9 @@ TEST_CASE("api commands: mcp and agent receive IDs before the person decides") {
     CHECK(command(port, "instrument.list", json::object(), "mcp")["result"]["instruments"].size() == 1);
     // Approved in the app, it runs and answers.
     CHECK(app.session->queue().approve(id).get().ok);
-    const json changes = command(port, "events.wait", {{"cursor", snapshot["cursor"]}, {"kinds", {"approval"}},
-                                                        {"follow", true}}, "api")["result"];
+    const json changes = command(port, "events.wait",
+                                 {{"cursor", snapshot["cursor"]}, {"session", snapshot["session"]},
+                                  {"kinds", {"approval"}}, {"follow", true}}, "api")["result"];
     REQUIRE(changes["events"].size() == 1);
     CHECK(changes["events"][0]["approval"] == id);
     CHECK(changes["events"][0]["state"] == "allowed");
@@ -1133,7 +1169,7 @@ TEST_CASE("api commands: each connection reads and cancels only its own jobs and
     caliper_test::follow_command_job(answer, [&](const json& query) { return as(own, "events.wait", query).at("result"); });
     CHECK(answer["result"]["rows"] == json::array({json::array({42})}));
     // A replay of the ring and a snapshot of the record.
-    for (const json& query : {json{{"job", job}, {"cursor", 0}}, json{{"job", job}, {"snapshot", true}}}) {
+    for (const json& query : {json{{"job", job}}, json{{"job", job}, {"snapshot", true}}}) {
         const json mine = as(own, "events.wait", query)["result"]["events"].back();
         CHECK(mine["state"] == "done");
         CHECK(mine["result"] == answer["result"]);

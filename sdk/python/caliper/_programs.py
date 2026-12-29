@@ -11,7 +11,8 @@ The facade keeps the cadence (``design/gpu-programs.md``, Cadence) by feedback o
 clock. At each step it puts a mark on torch's queue (:class:`caliper._adapter.StepMarks`), which
 also gives the queued work to the GPU, and it reads the marks that completed without a wait. From
 their completion times it measures the base step time ``b`` over the second half of each cycle
-between two passes and the overhead ``D`` that a pass adds to the first half, and it runs the
+between two passes and the overhead ``D`` that a pass adds to the first half, without the pattern
+of a loop that does more work in some steps (:mod:`caliper._step_pattern`), and it runs the
 programs every
 ``N = ceil(D / (0.04 * b))`` steps, moved by bounded factors, at least ``N_MIN`` and at most the
 steps of ``CEILING_S`` seconds. In training runs, when even that ceiling costs more than the share,
@@ -44,16 +45,18 @@ colors, operators and programs) keeps to one budget. The checkpoint before a ste
 that step is a pass: N steps after the last one and something due, a program by its ``every`` or
 a view by its own rate. The view calls of a pass step take their snapshots, and its checkpoint
 closes them with one event and runs the programs with one wait. The overhead ``D`` of a pass is
-at least the training thread's own time in its view calls plus the sender thread's time until the
-next pass, and while views are attached the passes keep to ``VIEWS_SHARE`` instead of ``SHARE``,
-because the viewer's own work on the snapshots costs the run about as much again. While the views' own work in a pass is
-cheap enough that a pass every ``FLOOR_S`` stays inside the share by itself, they get such a pass
-of their own when the cadence is slower (the floor), which the cadence does not count.
+at least the training thread's own time in its view calls plus the sender thread's time for what
+the pass gave to it (:meth:`caliper._net_ring.NetRing.sending`), and while views are attached the
+passes keep to ``VIEWS_SHARE`` instead of ``SHARE``, because the viewer's own work on the snapshots
+costs the run about as much again. While the views' own work in a pass is cheap enough that a pass
+every ``FLOOR_S`` stays inside the share by itself, they get such a pass of their own when the
+cadence is slower (the floor), which the cadence does not count.
 :func:`views_stats` gives the cadence of the views for their status.
 
 THREADS. The wire path may call :func:`install`, :func:`remove` and :func:`status` from any
 thread. One lock orders them with :func:`at_step` on the training thread, thus the runtime is
-never used from two threads at once. :data:`listeners` are called after the lock is released.
+never used from two threads at once. The training thread is the thread of the last pass, and before
+the first pass the thread of ``caliper.watch``. :data:`listeners` are called after the lock is released.
 :func:`install` compiles the program for the device before it takes the lock
 (``caliper._producer.prepare``, which uses no runtime and lets the GIL go), thus the compile under
 the lock takes the checks and the binder only, and the training thread never waits for the device
@@ -189,6 +192,7 @@ VIEWS_SHARE = 0.02      # the share while views are attached: the sender's and t
 N_MIN = 3               # a cycle keeps two steps without a pass, which the measurement needs
 BASE_SAMPLES = 9        # stretches without a pass in the median of the base step time b
 COST_SAMPLES = 8        # cycles in the trimmed mean of the overhead D
+PATTERN_STEPS = 500     # the last steps without a pass in which it looks for a pattern of the step times
 PACED_SAMPLES = 3       # passes before a paced run's N may rise: the smallest odd median that one
                         # slow pass cannot move
 CHANGE = 0.25           # N moves down only when it is more than this share above the wanted value
@@ -298,7 +302,6 @@ def _detach_locked():
     _STATE["model"] = None
     _STATE["model_thread"] = None
     _STATE["optimizer"] = None
-    _collect_stream()
 
 
 def _drop_act_hooks() -> None:
@@ -389,7 +392,7 @@ def _producer_module():
     if _STATE["mod"] is None:
         try:
             from . import _producer
-        except ImportError as e:
+        except (ImportError, OSError) as e:
             raise _Refused(PROGRAM_UNAVAILABLE,
                            f"The producer runtime caliper._producer cannot load here: {e}") from e
         have = getattr(_producer, "ABI_VERSION", None)
@@ -414,7 +417,11 @@ def _runtime():
 
 
 def _collect_stream():
-    """Free the registered pages without an owner on the thread that made them."""
+    """Wait for the device, then free the registered pages without an owner. The wait ends a graph
+    capture of the script, thus the pages stay for the next pass while the model runs on another thread."""
+    model_thread = _STATE["model_thread"]
+    if model_thread is not threading.current_thread() and model_thread in threading.enumerate():
+        return
     module = _STATE["mod"]
     collect = getattr(module, "collect_stream", None)
     if collect is not None:
@@ -450,7 +457,11 @@ def _refusal(e) -> _Refused:
 
 def _import(name: str, t) -> _Import:
     """The import of tensor ``t`` under ``name``, made again when its storage changed."""
-    caps = _device.tensor(t).capabilities
+    caps = _device.tensor(t).import_capabilities
+    if isinstance(caps, _device.RegistryUnavailable):
+        # Report the required producer first when both native dependencies fail.
+        _producer_module()
+        raise _Refused(PROGRAM_UNAVAILABLE, caps.message)
     if not (caps.object_buffer or caps.registered_storage):
         raise _Refused(PROGRAM_IMPORT_REFUSED,
                        f"The tensor {name} is on {t.device}. The producer needs importable device storage.")
@@ -474,8 +485,8 @@ def _import(name: str, t) -> _Import:
 
 
 def _release_unused() -> None:
-    """Release each import that no program binds. An older import of a name stays while a
-    program still binds it, thus programs that share an input compile again one by one."""
+    """Release each import that no program binds, and the pages without an owner. An older import of a name
+    stays while a program still binds it, thus programs that share an input compile again one by one."""
     used = {im.handle for p in _PROGS.values() for im in p.bound.values()}
     rt = _STATE["rt"]
     for h in [h for h in _LIVE if h not in used]:
@@ -484,6 +495,7 @@ def _release_unused() -> None:
             del _IMPORTS[im.name]
         if rt is not None:
             rt.release(h)
+    _collect_stream()
 
 
 def _check(p: _Program) -> None:

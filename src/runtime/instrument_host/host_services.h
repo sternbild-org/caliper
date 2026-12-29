@@ -1,3 +1,4 @@
+// The host service registry supplies the service tables that instruments request by ID.
 #pragma once
 #include <cstdint>
 #include <set>
@@ -5,6 +6,11 @@
 #include <caliper/services/log_v1.h>   // CaliperLogLevel (instrument log sink)
 
 namespace caliper_host {
+
+// The level of a number from an instrument. A number outside 0 to 3 is CALIPER_LOG_INFO (caliper/services/log_v1.h).
+inline CaliperLogLevel log_level(uint32_t value) {
+    return value <= CALIPER_LOG_ERROR ? static_cast<CaliperLogLevel>(value) : CALIPER_LOG_INFO;
+}
 
 // Instrument log routing (the ledgered de-singletonization).
 // caliper.log.v1 was a process-wide stderr singleton. Install a sink and every
@@ -34,9 +40,9 @@ const std::set<std::string>& service_ids();
 
 // Deterministic service teardown, called from the host's cleanup() BEFORE
 // main returns: joins all job workers, then closes the DuckDB-backed stores.
-// Leaving those to static destructors races DuckDB's own globals (undefined
-// cross-TU destruction order) and aborts in malloc at exit. After this call
-// every store-backed thunk no-ops; the tables themselves remain valid.
+// This is the only close of the stores, because no static destructor closes
+// one. After this call every store-backed thunk no-ops; the tables themselves
+// remain valid.
 void services_shutdown();
 
 // The process-wide job system backing caliper.jobs.v1 (§7.5); the host jobs

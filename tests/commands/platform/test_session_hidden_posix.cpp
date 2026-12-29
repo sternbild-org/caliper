@@ -1,7 +1,34 @@
-#include "../../support/api_start.h"
-#include "../../support/app_renderer.h"
-#include "../app_fixture.h"
-#include "../../support/platform/test_proc_posix.h"
+#include "agent/mcp/loopback_http.h"
+#include "core/blueprint/blueprint.h"
+#include "core/commands/command.h"
+#include "core/commands/journal.h"
+#include "core/session/session.h"
+#include "runtime/interface_engine/luau_checks.h"
+#include "support/api_start.h"
+#include "support/app_fixture.h"
+#include "support/app_renderer.h"
+#include "support/platform/test_proc_posix.h"
+
+#include <doctest/doctest.h>
+#include <nlohmann/json.hpp>
+#include <stb_image.h>
+
+#include <cstddef>
+#include <cstdlib>
+#include <filesystem>
+#include <sstream>
+#include <string>
+#include <vector>
+
+namespace cb = caliper_builder;
+namespace fs = std::filesystem;
+using nlohmann::json;
+using caliper_test::TempDir;
+using caliper_test::inv;
+using caliper_test::read_text;
+using caliper_test::unb64;
+using caliper_test::write_text;
+
 TEST_CASE("app session: the hidden app runs a command script on its workspace and closes it on SIGTERM") {
     const char* exe = caliper_test::app_executable();
     if (!exe) return;
@@ -110,6 +137,13 @@ TEST_CASE("app session: the hidden app runs a command script on its workspace an
         active = status == "ACTIVE";
         if (!active) {
             CAPTURE(instrument_rows.dump());
+            // The instrument process names the first failed operation of its service sockets on the standard error.
+            p.read_some(0);
+            std::string faults;
+            std::istringstream log(p.text);
+            for (std::string line; std::getline(log, line);)
+                if (line.rfind("[instrument] ", 0) == 0) faults += line + "\n";
+            CAPTURE(faults);
             // The script launched the instrument, so only PENDING can still become ACTIVE.
             REQUIRE_MESSAGE(status == "PENDING", "ai.caliperapp.hello-world is " << status);
             // The app is gone, so the status cannot change any more.
@@ -123,6 +157,8 @@ TEST_CASE("app session: the hidden app runs a command script on its workspace an
     REQUIRE(p.stop());   // the app still runs when the test stops it
     CHECK_MESSAGE(p.wait() == 0, p.text);
     CHECK(p.text.find("[session] workspace " + ws + " (--workspace) opened in ") != std::string::npos);
+    // The instrument runs in its own process, and the app names it in each log line.
+    CHECK(p.text.find("[INFO ] [ai.caliperapp.hello-world] hello_world.on_init") != std::string::npos);
     CHECK(p.text.find("[session] command loader.run (ui)") != std::string::npos);
     CHECK(p.text.find("[session] command instrument.save (ui)") != std::string::npos);
     CHECK(p.text.find("[session] workspace " + ws + " closed") != std::string::npos);

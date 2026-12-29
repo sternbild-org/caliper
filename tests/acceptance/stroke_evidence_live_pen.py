@@ -42,7 +42,7 @@ def ui_script(comparison, work):
     if not work.is_absolute() or any(c.isspace() or c == ";" for c in str(work)):
         raise ProofError("UI markers need an absolute work path without whitespace or semicolons")
     script = [
-        "patience event", "setup until offered", "setup skip cli", "setup install python",
+        "setup until offered", "setup skip cli", "setup install python",
         "setup until done", "setup install feature examples", "setup until done", "setup dismiss",
         "press section:demos", "press demo:mnist", "press demo-launch:mnist", "page blueprint",
         "press page:run",
@@ -266,14 +266,15 @@ def wait_stock_run(trace, session, state, run_id=None):
         return None
 
     print(f"Waiting for the stock model in {state}", flush=True)
-    cursor = 0
+    position = {}
     while True:
         trace.drain()
         if result := current():
             return result
         if trace.app.poll() is not None:
             raise ProofError(f"the app exited before the model entered {state}")
-        cursor = session.call("events_wait", {"cursor": cursor}).get("cursor", cursor)
+        page = session.call("events_wait", position)
+        position = {"cursor": page["cursor"], "session": page["session"]}
 
 
 def control_scrub(trace, session, live_final):

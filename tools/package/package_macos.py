@@ -5,10 +5,9 @@ Builds or accepts a prebuilt Caliper.app bundle, a Caliper C++ CMake package
 prefix, and a macosx_14_0_arm64 Python wheel, bundles the wheel, locked agent
 runtime requirements, and install.sh into Caliper.app/Contents/Resources/,
 re-signs and verifies the bundle and C++ libraries, checks the minimum macOS
-14.0 target on all Mach-O binaries and the wheel, builds and ad-hoc signs
-Caliper-macos-arm64.dmg with /usr/bin/hdiutil, and writes:
+14.0 target on all Mach-O binaries and the wheel, and writes:
 
-  - Caliper-macos-arm64.dmg
+  - Caliper-macos-arm64.dmg (unless --without-disk-image is set)
   - Caliper-macos-arm64.tar.gz
   - Caliper-cpp-macos-arm64.tar.gz
   - install.sh
@@ -27,16 +26,21 @@ from __future__ import annotations
 import argparse
 import hashlib
 import os
-import platform
+import plistlib
+import re
+import shlex
 import shutil
 import subprocess
 import sys
 import tempfile
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+from xml.parsers.expat import ExpatError
 
 if __package__:
-    from . import wasm_views
+    from . import package_platform, wasm_views
 else:
+    import package_platform
     import wasm_views
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -67,6 +71,10 @@ CPP_BUILD_TARGETS = ("caliper_cpp", "caliper_producer_shared", "caliper_embed")
 
 class PackageError(RuntimeError):
     """Raised when a packaging prerequisite, build step, or check fails."""
+
+    def __init__(self, message: str, *, exit_code: int = 1) -> None:
+        super().__init__(message)
+        self.exit_code = exit_code
 
 
 def _run(
@@ -297,10 +305,10 @@ def _validate_inputs(
     wheel: Path | None,
     cpp_prefix: Path | None = None,
 ) -> None:
-    if platform.system() != "Darwin" or platform.machine() != "arm64":
+    if not package_platform.builds_dmg:
         raise PackageError(
             f"package_macos.py requires Apple Silicon macOS (Darwin arm64), "
-            f"got {platform.system()} {platform.machine()}"
+            f"got {package_platform.host}"
         )
 
     for required in (
@@ -428,6 +436,59 @@ def _resign_and_verify(
     )
 
 
+def _record_image_failure(
+    failed: subprocess.CompletedProcess[bytes], dmg_out: Path, hdiutil: str
+) -> None:
+    """Keep the failed attempt and the files still open before stage cleanup."""
+    lines = [
+        f"+ {shlex.join(failed.args)} (exit {failed.returncode})",
+        failed.stdout.decode(errors="replace"),
+    ]
+
+    def probe(*cmd: str) -> bytes:
+        lines.append(f"+ {shlex.join(cmd)}")
+        try:
+            result = subprocess.run(cmd, capture_output=True)
+        except OSError as exc:
+            lines.append(str(exc))
+            return b""
+        lines.extend(data.decode(errors="replace") for data in (result.stdout, result.stderr) if data)
+        lines.append(f"exit {result.returncode}")
+        return result.stdout
+
+    # The attached image can have a temporary path and a numbered mount point.
+    info = probe(hdiutil, "info", "-plist")
+    paths = set()
+    volume = f"/Volumes/{DMG_VOLUME_NAME}"
+    mount_name = re.compile(rf"{re.escape(volume)}( [0-9]+)?")
+    try:
+        for image in plistlib.loads(info)["images"]:
+            backing = image.get("image-path")
+            for entity in image.get("system-entities", []):
+                mount = entity.get("mount-point")
+                if mount and (backing == str(dmg_out) or mount_name.fullmatch(mount)):
+                    paths.add(mount)
+                    if backing:
+                        paths.add(backing)
+    except (AttributeError, ExpatError, KeyError, TypeError, ValueError) as exc:
+        lines.append(f"Cannot read image list: {exc}")
+
+    # lsof treats a mount point as the entire file system and a file as one file.
+    if not paths:
+        paths.add(volume)
+    paths.add(str(dmg_out))
+    probe("lsof", "-nP", "--", *sorted(paths))
+    record = "\n".join(lines) + "\n"
+    print(record, end="", file=sys.stderr)
+    try:
+        with tempfile.TemporaryDirectory(dir=dmg_out.parent) as folder:
+            log = Path(folder) / "disk-image.log"
+            log.write_text(record, encoding="utf-8")
+            log.replace(dmg_out.parent / log.name)
+    except OSError as exc:
+        print(f"Cannot save disk image log: {exc}", file=sys.stderr)
+
+
 def _create_and_sign_dmg(staged_app: Path, work_dir: Path, out_dir: Path) -> Path:
     dmg_stage = work_dir / "dmg-stage"
     if dmg_stage.exists():
@@ -441,34 +502,47 @@ def _create_and_sign_dmg(staged_app: Path, work_dir: Path, out_dir: Path) -> Pat
     if dmg_out.exists():
         dmg_out.unlink()
 
-    _run(
-        [
-            "/usr/bin/hdiutil",
-            "create",
-            "-volname",
-            DMG_VOLUME_NAME,
-            "-srcfolder",
-            str(dmg_stage),
-            "-ov",
-            "-format",
-            "UDZO",
-            str(dmg_out),
-        ]
+    hdiutil = _find_tool("hdiutil", fallback="/usr/bin/hdiutil")
+
+    def log_output(reader: int) -> bytes:
+        output = bytearray()
+        with os.fdopen(reader, "rb") as stream:
+            for line in stream:
+                print(line.decode(errors="replace"), end="", flush=True)
+                output.extend(line)
+        return bytes(output)
+
+    def run_image_command(*args: str) -> None:
+        # A second attempt cannot show which operation failed on the first one.
+        cmd = [*args, str(dmg_out)]
+        print("+", shlex.join(cmd), flush=True)
+        try:
+            # Drain the shared pipe while the command runs, even if it never exits.
+            with ThreadPoolExecutor(max_workers=1) as logger:
+                reader, writer = os.pipe()
+                with os.fdopen(writer, "wb") as sink:
+                    output = logger.submit(log_output, reader)
+                    result = subprocess.run(cmd, stdout=sink, stderr=subprocess.STDOUT)
+                result.stdout = output.result()
+        except OSError as exc:
+            raise PackageError(f"failed to execute {cmd[0]}: {exc}") from exc
+        if result.returncode:
+            _record_image_failure(result, dmg_out, hdiutil)
+            raise PackageError(
+                f"command failed with exit code {result.returncode}: {shlex.join(cmd)}",
+                exit_code=result.returncode,
+            )
+
+    run_image_command(
+        hdiutil, "create", "-verbose", "-volname", DMG_VOLUME_NAME,
+        "-srcfolder", str(dmg_stage), "-ov", "-format", "UDZO",
     )
-    _run(["/usr/bin/xattr", "-cr", str(dmg_out)])
-    _run(
-        [
-            "/usr/bin/codesign",
-            "--force",
-            "--sign",
-            "-",
-            "--identifier",
-            BUNDLE_IDENTIFIER,
-            str(dmg_out),
-        ]
+    run_image_command("/usr/bin/xattr", "-cr")
+    run_image_command(
+        "/usr/bin/codesign", "--force", "--sign", "-", "--identifier", BUNDLE_IDENTIFIER
     )
-    _run(["/usr/bin/codesign", "--verify", "--verbose=2", str(dmg_out)])
-    _run(["/usr/bin/hdiutil", "verify", str(dmg_out)])
+    run_image_command("/usr/bin/codesign", "--verify", "--verbose=2")
+    run_image_command(hdiutil, "verify", "-verbose")
     return dmg_out
 
 
@@ -478,11 +552,15 @@ def _emit_release_artifacts(
     work_dir: Path,
     wheel: Path,
     out_dir: Path,
+    *,
+    disk_image: bool,
 ) -> Path:
     out_dir.mkdir(parents=True, exist_ok=True)
 
-    staged_app = stage_dir / "Caliper.app"
-    _create_and_sign_dmg(staged_app, work_dir, out_dir)
+    artifacts = [ARCHIVE_NAME, CPP_ARCHIVE_NAME, INSTALLER_NAME, wheel.name]
+    if disk_image:
+        image = _create_and_sign_dmg(stage_dir / "Caliper.app", work_dir, out_dir)
+        artifacts.insert(0, image.name)
 
     archive_path = out_dir / ARCHIVE_NAME
     tar_env = dict(os.environ)
@@ -521,10 +599,7 @@ def _emit_release_artifacts(
     if wheel.resolve() != wheel_dest.resolve():
         shutil.copy2(wheel, wheel_dest)
 
-    return write_sha256sums(
-        out_dir,
-        [DMG_NAME, ARCHIVE_NAME, CPP_ARCHIVE_NAME, INSTALLER_NAME, wheel.name],
-    )
+    return write_sha256sums(out_dir, artifacts)
 
 
 def package_release(
@@ -534,6 +609,7 @@ def package_release(
     wheel: Path | None = None,
     cpp_prefix: Path | None = None,
     skip_wasm: bool = False,
+    disk_image: bool = True,
     work_dir: Path | None = None,
     python_version: str = INSTALL_PYTHON,
 ) -> Path:
@@ -585,6 +661,7 @@ def package_release(
             resolved_work,
             resolved_wheel,
             resolved_out,
+            disk_image=disk_image,
         )
         print(f"package_macos: wrote release artifacts to {resolved_out}")
         print(f"package_macos: checksums written to {sums_path}")
@@ -603,10 +680,15 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         type=Path,
         required=True,
         help=(
-            "Output directory for Caliper-macos-arm64.dmg, "
-            "Caliper-macos-arm64.tar.gz, Caliper-cpp-macos-arm64.tar.gz, "
-            "install.sh, wheel, and SHA256SUMS."
+            "Output directory for the app and C++ archives, install.sh, wheel, "
+            "SHA256SUMS and, by default, Caliper-macos-arm64.dmg."
         ),
+    )
+    parser.add_argument(
+        "--without-disk-image",
+        dest="disk_image",
+        action="store_false",
+        help="Omit the disk image and its checksum for the required package check.",
     )
     parser.add_argument(
         "--app-bundle",
@@ -657,12 +739,13 @@ def main(argv: list[str] | None = None) -> int:
             wheel=args.wheel,
             cpp_prefix=args.cpp_prefix,
             skip_wasm=args.skip_wasm,
+            disk_image=args.disk_image,
             work_dir=args.work_dir,
             python_version=args.python,
         )
     except PackageError as exc:
         print(f"package_macos: error: {exc}", file=sys.stderr)
-        return 1
+        return exc.exit_code
     return 0
 
 

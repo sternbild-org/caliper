@@ -29,6 +29,20 @@ TEST_CASE("pieces: piece.check checks a piece alone and gives its hash and messa
     CHECK(has_code(r["messages"], "piece.hash_mismatch"));
 }
 
+TEST_CASE("pieces: piece.check gives the generated headers unless the call refuses them") {
+    auto s = piece_session("piece_check_headers");
+    const json& option = find_command_descriptor("piece.check")->args["properties"]["headers"];
+    REQUIRE(option.contains("default"));
+    CHECK(option["default"] == true);
+    const json absent = ok(*s, "piece.check", {{"piece", uv_field()}});
+    CHECK(absent["headers"]["draw"].get<std::string>().find("struct Params") != std::string::npos);
+    CHECK(absent["headers"]["derive"] == "");
+    CHECK(ok(*s, "piece.check", {{"piece", uv_field()}, {"headers", true}}) == absent);
+    json without = absent;
+    without["headers"] = {{"derive", ""}, {"draw", ""}};
+    CHECK(ok(*s, "piece.check", {{"piece", uv_field()}, {"headers", false}}) == without);
+}
+
 // A derive half of six tensor inputs, two counted resources and one plain resource: eleven
 // storage buffers, of which pass `a` binds eight and pass `b` four. With `wide`, pass `a` also
 // writes r2 and binds nine.
@@ -87,8 +101,8 @@ TEST_CASE("pieces: piece.check binds each derive pass alone, at most 8 storage b
         "fn copy(@builtin(local_invocation_index) i: u32) {\n    part[i] = w[i];\n    workgroupBarrier();\n"
         "    row[i] = part[63u - i];\n}\n";
     r = ok(*s, "piece.check", {{"piece", shared}});
-    CHECK(r["ok"] == false);
-    CHECK(has_code(r["messages"], "program.workgroup_memory"));
+    INFO(r.dump());
+    CHECK(r["ok"] == true);
     json drawn = {{"name", "sums"},
                   {"draw",
                    {{"camera", "none"},
@@ -98,24 +112,22 @@ TEST_CASE("pieces: piece.check binds each derive pass alone, at most 8 storage b
                       {{"kind", "render"}, {"fragment", "fs"}}}}}},
                   {"files",
                    {{"draw",
-                     "var<workgroup> part: array<f32, 64>;\n@compute @workgroup_size(64)\n"
+                     "var<workgroup> part: array<f32, 4096>;\n@compute @workgroup_size(64)\n"
                      "fn sum(@builtin(local_invocation_index) i: u32) {\n    part[i] = f32(i);\n"
                      "    workgroupBarrier();\n    acc[i] = part[63u - i];\n}\n"
                      "@fragment\nfn fs(in: CaliperFullscreen) -> @location(0) vec4<f32> {\n"
                      "    return vec4<f32>(acc[0], in.uv, 1.0);\n}\n"}}}};
     r = ok(*s, "piece.check", {{"piece", drawn}});
-    CHECK(r["ok"] == false);
-    REQUIRE(has_code(r["messages"], "program.workgroup_memory"));
-    for (const json& m : r["messages"])
-        if (m["code"] == "program.workgroup_memory") CHECK(m["where"] == "draw.passes[0]");
-    // The same pass without workgroup memory checks.
-    drawn["files"]["draw"] =
-        "@compute @workgroup_size(64)\nfn sum(@builtin(local_invocation_index) i: u32) {\n    acc[i] = f32(i);\n}\n"
-        "@fragment\nfn fs(in: CaliperFullscreen) -> @location(0) vec4<f32> {\n"
-        "    return vec4<f32>(acc[0], in.uv, 1.0);\n}\n";
-    r = ok(*s, "piece.check", {{"piece", drawn}});
     INFO(r.dump());
     CHECK(r["ok"] == true);
+    // One value more is over WebGPU's maxComputeWorkgroupStorageSize of 16,384 bytes.
+    std::string& over = drawn["files"]["draw"].get_ref<std::string&>();
+    over.replace(over.find("4096"), 4, "4097");
+    r = ok(*s, "piece.check", {{"piece", drawn}});
+    CHECK(r["ok"] == false);
+    REQUIRE(has_code(r["messages"], "program.over_web_limits"));
+    for (const json& m : r["messages"])
+        if (m["code"] == "program.over_web_limits") CHECK(m["where"] == "draw.passes[0]");
 }
 
 TEST_CASE("pieces: piece.update writes the next version, and saved versions never change") {
@@ -361,6 +373,28 @@ TEST_CASE("pieces: the library is read-only; piece.copy forks it into the worksp
     CHECK(err(*s, "piece.remove", {{"name", "nothing"}, {"version", 1}}) == "piece.not_found");
 }
 
+TEST_CASE("pieces: piece.list takes a glob or a part of the name") {
+    auto s = piece_session("piece_list_match");
+    for (const char* name : {"glow_red", "glow_blue", "my_glow_red", "uv_field"})
+        ok(*s, "piece.update", {{"piece", uv_field(name)}});
+    const auto names = [&](const std::string& match) {
+        std::set<std::string> out;
+        const json listed = ok(*s, "piece.list", {{"from", "workspace"}, {"match", match}});
+        for (const json& row : listed["pieces"]) out.insert(row["name"].get<std::string>());
+        return out;
+    };
+    using Names = std::set<std::string>;
+    // The pattern that the help of the command gives as its example.
+    const std::string help = find_command_descriptor("piece.list")->args["properties"]["match"]["description"];
+    REQUIRE(help.find("such as glow_*") != std::string::npos);
+    CHECK(names("glow_*") == Names{"glow_blue", "glow_red"});
+    CHECK(names("*_red") == Names{"glow_red", "my_glow_red"});
+    CHECK(names("glow_?ed") == Names{"glow_red"});
+    // A text without a wildcard finds each name that contains it.
+    CHECK(names("glow") == Names{"glow_blue", "glow_red", "my_glow_red"});
+    CHECK(names("blue*red").empty());
+}
+
 TEST_CASE("pieces: program.create pins a workspace piece with its hash and checks its bindings") {
     std::string ws;
     auto s = piece_session("piece_pins", &ws);
@@ -556,6 +590,163 @@ TEST_CASE("pieces: program.create with inline adds the piece, and piece.save ext
     CHECK(open.find_program("field")->piece->from == blueprint::PieceFrom::inline_piece);
     CHECK(err(*s, "piece.save", {{"name", "inline_field"}}) == "piece.exists");
     CHECK(err(*s, "piece.save", {{"name", "nothing"}}) == "piece.not_found");
+}
+
+TEST_CASE("pieces: an agent's piece.update waits for the person when it moves a pin of the open blueprint") {
+    std::string ws;
+    auto s = piece_session("piece_update_review", &ws);
+    ok(*s, "piece.update", {{"piece", uv_field()}});
+    ok(*s, "program.create", {{"id", "field"}, {"piece", {{"name", "uv_field"}, {"from", "workspace"}}}, {"panel", "world"}});
+    const auto version = [&] { return s->open_blueprint()->blueprint.find_program("field")->piece->version; };
+    const auto saved = [&](int n) { return fs::exists(ws + "/pieces/uv_field/" + std::to_string(n)); };
+    json next = uv_field();
+    std::string draw = kFieldDraw;
+    draw.replace(draw.find("params.gain"), 11, "params.gain * 0.5");
+    next["files"]["draw"] = draw;
+    const std::string before = s->open_blueprint()->text;
+
+    // A version that no program pins changes no open instrument, thus an agent writes its drafts at once.
+    CHECK(ok(*s, "piece.update", {{"piece", next}}, CommandOrigin::mcp)["version"] == 2);
+    CHECK(ok(*s, "piece.update", {{"piece", next}, {"base_version", 2}}, CommandOrigin::agent)["version"] == 3);
+    // An update that fails has nothing to show.
+    CHECK(err(*s, "piece.update", {{"piece", next}, {"base_version", 9}}, CommandOrigin::agent) == "piece.not_found");
+    CHECK(s->registry().pending_approvals().empty());
+    CHECK(s->open_blueprint()->text == before);
+
+    // The card shows the new pin and the change of the piece's files, and nothing is written before the answer.
+    const json move = {{"piece", next}, {"base_version", 1}};
+    const CommandResult denied = invoke(*s, "piece.update", move, CommandOrigin::mcp);
+    REQUIRE(denied.error.code == "command.needs_approval");
+    const auto pending = s->registry().pending_approvals();
+    REQUIRE(pending.size() == 1);
+    const std::string diff = pending[0].review.at("diff").get<std::string>();
+    INFO(diff);
+    CHECK(diff.rfind("--- a/blueprint.toml\n+++ b/blueprint.toml\n", 0) == 0);
+    CHECK(diff.find("--- a/pieces/uv_field/1/piece.toml\n+++ b/pieces/uv_field/4/piece.toml\n") != std::string::npos);
+    CHECK(diff.find("--- a/pieces/uv_field/1/draw.wgsl\n+++ b/pieces/uv_field/4/draw.wgsl\n") != std::string::npos);
+    CHECK(diff.find("\n-    return colormap::magma(in.uv.x * params.gain);\n") != std::string::npos);
+    CHECK(diff.find("\n+    return colormap::magma(in.uv.x * params.gain * 0.5);\n") != std::string::npos);
+    CHECK(pending[0].review.at("warnings").is_array());
+    CHECK_FALSE(saved(4));
+    CHECK(s->registry().deny(denied.approval).error.code == "command.denied");
+    CHECK_FALSE(saved(4));
+    CHECK(s->open_blueprint()->text == before);
+
+    const CommandResult asked = invoke(*s, "piece.update", move, CommandOrigin::agent);
+    REQUIRE(asked.error.code == "command.needs_approval");
+    const std::size_t steps = s->registry().history_state().undo.size();
+    const CommandResult approved = s->registry().approve(asked.approval);
+    REQUIRE_MESSAGE(approved.ok, approved.error.message);
+    CHECK(approved.result()["version"] == 4);
+    CHECK(saved(4));
+    CHECK(version() == 4);
+    CHECK(s->registry().history_state().undo.size() == steps + 1);
+    ok(*s, "history.undo");
+    CHECK(s->open_blueprint()->text == before);
+}
+
+TEST_CASE("pieces: an agent's piece.save waits for the person, and its dry run does not") {
+    std::string ws;
+    auto s = piece_session("piece_save_review", &ws);
+    ok(*s, "program.create", {{"id", "field"}, {"inline", uv_field("inline_field")}, {"panel", "world"}});
+    const std::string before = s->open_blueprint()->text;
+    CHECK(ok(*s, "piece.save", {{"name", "inline_field"}, {"dry_run", true}}, CommandOrigin::agent)["applied"] == false);
+    CHECK(err(*s, "piece.save", {{"name", "nothing"}}, CommandOrigin::agent) == "piece.not_found");
+    CHECK(s->registry().pending_approvals().empty());
+
+    const CommandResult asked = invoke(*s, "piece.save", {{"name", "inline_field"}}, CommandOrigin::agent);
+    REQUIRE(asked.error.code == "command.needs_approval");
+    const auto pending = s->registry().pending_approvals();
+    REQUIRE(pending.size() == 1);
+    const std::string diff = pending[0].review.at("diff").get<std::string>();
+    INFO(diff);
+    CHECK(diff.find("\n-[[piece]]\n") != std::string::npos);
+    CHECK(diff.find("inline_field") != std::string::npos);
+    CHECK_FALSE(fs::exists(ws + "/pieces/inline_field/1"));
+    CHECK(s->open_blueprint()->text == before);
+    REQUIRE(s->registry().approve(asked.approval).ok);
+    CHECK(fs::exists(ws + "/pieces/inline_field/1/draw.wgsl"));
+    CHECK(s->open_blueprint()->blueprint.pieces.empty());
+}
+
+TEST_CASE("pieces: an approved piece command writes only the change that the person was shown") {
+    std::string ws;
+    auto s = piece_session("piece_review_changed", &ws);
+    ok(*s, "piece.update", {{"piece", uv_field()}});
+    ok(*s, "program.create", {{"id", "field"}, {"piece", {{"name", "uv_field"}, {"from", "workspace"}}}, {"panel", "world"}});
+    ok(*s, "program.create", {{"id", "inline"}, {"inline", uv_field("inline_field")}, {"panel", "world"}});
+    json next = uv_field();
+    next["description"] = "Second version";
+    const CommandResult update = invoke(*s, "piece.update", {{"piece", next}, {"base_version", 1}}, CommandOrigin::agent);
+    const CommandResult save = invoke(*s, "piece.save", {{"name", "inline_field"}}, CommandOrigin::agent);
+    REQUIRE(update.error.code == "command.needs_approval");
+    REQUIRE(save.error.code == "command.needs_approval");
+
+    // An edit of another part of the blueprint leaves the shown change as it was. A new version takes the number
+    // that the card names, and an edit of the inline piece gives the save another content.
+    ok(*s, "panel.patch", {{"id", "world"}, {"patch", {{"title", "World"}}}});
+    ok(*s, "piece.update", {{"piece", next}});
+    std::string text = s->open_blueprint()->text;
+    const std::size_t at = text.find("description = \"A field of the uv coordinates\"");
+    REQUIRE(at != std::string::npos);
+    text.replace(at + 15, 7, "One field");
+    ok(*s, "blueprint.set_text", {{"text", text}});
+    const std::string before = s->open_blueprint()->text;
+    CHECK(s->registry().approve(update.approval).error.code == "history.conflict");
+    CHECK(s->registry().approve(save.approval).error.code == "history.conflict");
+    CHECK(s->open_blueprint()->text == before);
+    CHECK_FALSE(fs::exists(ws + "/pieces/uv_field/3"));
+    CHECK_FALSE(fs::exists(ws + "/pieces/inline_field"));
+
+    // Another open blueprint has the same pin and still is not the one that the card showed.
+    const CommandResult again = invoke(*s, "piece.update", {{"piece", next}, {"base_version", 1}}, CommandOrigin::agent);
+    REQUIRE(again.error.code == "command.needs_approval");
+    ok(*s, "blueprint.new");
+    ok(*s, "blueprint.set_text", {{"text", before}});
+    CHECK(s->registry().approve(again.approval).error.code == "history.conflict");
+    CHECK_FALSE(fs::exists(ws + "/pieces/uv_field/3"));
+}
+
+TEST_CASE("pieces: the agent modes decide on a move of a pin as they decide on an edit") {
+    std::string ws;
+    auto s = piece_session("piece_modes", &ws);
+    ok(*s, "piece.update", {{"piece", uv_field()}});
+    ok(*s, "program.create", {{"id", "field"}, {"piece", {{"name", "uv_field"}, {"from", "workspace"}}}, {"panel", "world"}});
+    json next = uv_field();
+    next["description"] = "Second version";
+    const json move = {{"piece", next}, {"base_version", 1}};
+    REQUIRE(s->set_agent_mode(AgentPrincipal::mcp, AgentMode::read_only).ok());
+    CHECK(err(*s, "piece.update", move, CommandOrigin::mcp) == "command.denied");
+    CHECK(err(*s, "piece.update", {{"piece", next}}, CommandOrigin::mcp) == "command.denied");
+    REQUIRE(s->set_agent_mode(AgentPrincipal::mcp, AgentMode::accept_edits).ok());
+    CHECK(ok(*s, "piece.update", move, CommandOrigin::mcp)["version"] == 2);
+    CHECK(s->open_blueprint()->blueprint.find_program("field")->piece->version == 2);
+    const JournalRead journal = read_journal(ws + "/journal/commands.jsonl");
+    REQUIRE_FALSE(journal.events.empty());
+    CHECK(journal.events.back().name == "piece.update");
+    CHECK(journal.events.back().allowed_by == "accept_edits");
+}
+
+TEST_CASE("pieces: a piece command that changes the open blueprint gives a blueprint event") {
+    auto s = piece_session("piece_events");
+    ok(*s, "piece.update", {{"piece", uv_field()}});
+    ok(*s, "program.create", {{"id", "field"}, {"piece", {{"name", "uv_field"}, {"from", "workspace"}}}, {"panel", "world"}});
+    ok(*s, "program.create", {{"id", "inline"}, {"inline", uv_field("inline_field")}, {"panel", "world"}});
+    const auto commands = [&](std::uint64_t after) {
+        std::vector<std::string> out;
+        for (const Event& e : s->events().read(after, EventFilter{{EventKind::blueprint}, {}}, EventRing::kCapacity).events)
+            out.push_back(event_json(e).at("command").get<std::string>());
+        return out;
+    };
+    const std::uint64_t cursor = s->events().read(0, {}, EventRing::kCapacity).cursor;
+    json next = uv_field();
+    next["description"] = "Second version";
+    ok(*s, "piece.update", {{"piece", next}});                      // no program pins the new version
+    ok(*s, "piece.update", {{"piece", next}, {"base_version", 2}});   // and none pins version 2
+    CHECK(commands(cursor).empty());
+    ok(*s, "piece.update", {{"piece", next}, {"base_version", 1}});
+    ok(*s, "piece.save", {{"name", "inline_field"}});
+    CHECK(commands(cursor) == std::vector<std::string>{"piece.update", "piece.save"});
 }
 
 TEST_CASE("pieces: a blueprint that pins a missing or changed piece opens, and its program is refused") {

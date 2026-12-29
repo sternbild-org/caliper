@@ -1242,7 +1242,7 @@ class McpClient:
         r = self.request("tools/call", {"name": tool, "arguments": arguments})
         if "result" not in r:
             raise Fail(f"{tool}: {r}")
-        self.last_answer = tool, command_answer(self.request, r["result"])
+        self.last_answer = tool, command_answer(self.request, r["result"], tool, arguments)
         return self.last_answer[1]
 
 
@@ -1301,14 +1301,16 @@ def run_web_viewer(s: AgentSession, url: str, project: str, shot_path: Path, log
             "node",
             str(HERE / "piece_interface_viewer.mjs"),
             "--web", str(ROOT / "web"),
-            "--url", url,
             "--project", project,
             "--shot", str(shot_path),
         ],
+        stdin=subprocess.PIPE,
         stdout=subprocess.PIPE,
         stderr=subprocess.STDOUT,
         text=True,
     )
+    with proc.stdin:
+        proc.stdin.write(url)
     log = BrowserLog(proc, log_path)
     try:
         out = s.until(f"the result of the browser page ({project})", lambda: log.next_result(Fail), seen=log.seen)
@@ -1321,8 +1323,8 @@ def run_web_viewer(s: AgentSession, url: str, project: str, shot_path: Path, log
 
 
 def drive(args) -> dict:
-    app_exe = args.app or find_built("caliper")
-    mcp_exe = args.mcp or find_built("caliper-mcp")
+    app_exe = args.app or find_built("caliper") or ""
+    mcp_exe = args.mcp or find_built("caliper-mcp") or ""
     for label, exe in (("caliper", app_exe), ("caliper-mcp", mcp_exe)):
         if not exe or not Path(exe).is_file():
             raise Fail(f"{label} binary is not built")

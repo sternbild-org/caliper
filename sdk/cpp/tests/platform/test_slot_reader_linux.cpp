@@ -1,6 +1,8 @@
+// Tests CUDA snapshot publication and lifetime with an independent local reader.
 #include <caliper/torch.hpp>
 #include "caliper/live.h"
 #include "compute/device/cuda/cuda_driver.h"
+#include <atomic>
 #include <c10/cuda/CUDACachingAllocator.h>
 #include <c10/cuda/CUDAStream.h>
 #include <cuda_runtime_api.h>
@@ -64,8 +66,9 @@ struct Reader {
         for (int target : {STDIN_FILENO, STDOUT_FILENO})
             posix_spawn_file_actions_adddup2(&actions, pair[1], target);
         posix_spawn_file_actions_addclose(&actions, pair[1]);
-        auto token = session.local_session(), file = session.local_session_file(), ordinal = std::to_string(device);
-        const char* args[] = {CALIPER_CPP_CUDA_READER, "--read-cuda", token.c_str(), file.c_str(),
+        const auto root = session.local_data_dir();
+        auto token = session.local_session(), ordinal = std::to_string(device);
+        const char* args[] = {CALIPER_CPP_CUDA_READER, "--read-cuda", root.c_str(), token.c_str(),
                               ordinal.c_str(), nullptr};
         int rc = posix_spawn(&pid, args[0], &actions, nullptr, const_cast<char* const*>(args), environ);
         posix_spawn_file_actions_destroy(&actions);
@@ -255,6 +258,64 @@ struct FailedCompletion final : caliper::detail::StreamWrite {
     std::unique_ptr<caliper::detail::StreamWrite> writer;
     std::shared_ptr<std::promise<void>> retired;
 };
+
+// Reports the first question for the end of a write after watch became true.
+// An unknown answer reports at once, because the thread then asks no more.
+struct Question {
+    std::atomic<bool> watch{false}, told{false};
+    std::promise<void> asked;
+    void after(caliper::detail::Completion state) {
+        const bool last = state == caliper::detail::Completion::Unknown;
+        if ((watch || last) && !told.exchange(true)) asked.set_value();
+    }
+};
+
+// The completion worker asks the write itself. The network pump asks its observation.
+struct AskedWrite final : caliper::detail::StreamWrite {
+    AskedWrite(std::unique_ptr<caliper::detail::StreamWrite> writer, std::shared_ptr<Question> worker,
+               std::shared_ptr<Question> pump)
+        : writer(std::move(writer)), worker(std::move(worker)), pump(std::move(pump)) {}
+
+    void enqueue(const caliper::detail::StreamSlot& slot, caliper::TensorView& source,
+                 caliper::TensorView* aux) override {
+        writer->enqueue(slot, source, aux);
+        auto* observation = source.to_cpu.target<caliper::detail::StreamObservation>();
+        REQUIRE(observation);
+        observation->query = [ask = observation->query, pump = pump] {
+            const auto state = ask();
+            pump->after(state);
+            return state;
+        };
+    }
+
+    caliper::detail::Completion query() noexcept override {
+        const auto state = writer->query();
+        worker->after(state);
+        return state;
+    }
+
+    std::unique_ptr<caliper::detail::StreamWrite> writer;
+    std::shared_ptr<Question> worker, pump;
+};
+
+void subscribe(caliper_test::TestViewer& viewer, uint32_t id, const char* view) {
+    wire::Subscribe sub;
+    sub.request_id = sub.sub = id;
+    sub.view = view;
+    REQUIRE(viewer.send(sub));
+    wire::ViewReply reply;
+    REQUIRE(viewer.wait_for<wire::ViewReply>(&reply, [&](const auto& r) { return r.sub == id; }));
+    REQUIRE(reply.error.is_null());
+}
+
+bool received(caliper_test::TestViewer& viewer, uint32_t id, float value) {
+    wire::Snapshot snap;
+    std::shared_ptr<const caliper_net::Bytes> raw;
+    if (!viewer.wait_for<wire::Snapshot>(&snap, [&](const auto& s) { return s.sub == id; }, &raw)) return false;
+    const Floats expected(4, value);
+    return snap.data.shape == std::vector<int64_t>{2, 2} &&
+           std::memcmp(snap.data.data, expected.data(), expected.size() * sizeof(float)) == 0;
+}
 
 // Index 0 of the allocator statistics is the aggregate of all pools.
 int64_t allocated_bytes(int ordinal) {
@@ -461,6 +522,8 @@ TEST_CASE("CUDA slot route keeps no work for a full ring and a held stream does 
     caliper::ShowOptions plain;
     plain.rate_hz = 0;
     const auto ones = torch::full({2, 2}, 1.f, device), twos = torch::full({2, 2}, 2.f, device);
+    // The other streams read the tensors only after the fills complete.
+    c10::cuda::getCurrentCUDAStream(ordinal).synchronize();
     auto emit = [&](const torch::Tensor& x, const char* view) {
         auto trace = std::make_shared<Observation>();
         REQUIRE(session.show(observe(x, trace), view, plain));
@@ -639,6 +702,8 @@ TEST_CASE("a CUDA slot write that fails before its event never blocks close_loca
     caliper::ShowOptions plain;
     plain.rate_hz = 0;
     auto x = torch::full({2, 2}, 1.f, device);
+    // The writer stream reads the tensor only after the fill completes.
+    c10::cuda::getCurrentCUDAStream(ordinal).synchronize();
     auto warm = std::make_shared<Observation>();
     {
         c10::StreamGuard current(writer.unwrap());
@@ -734,54 +799,93 @@ TEST_CASE("the network pump defers an incomplete CUDA observation and close() do
     caliper::ShowOptions plain;
     plain.rate_hz = 0;
     c10::StreamGuard current(writer.unwrap());
-    // Warm the allocator of the writer stream before a host function holds it.
-    REQUIRE(session.show(caliper::from_torch(torch::zeros({2, 2}, device)), "warm", plain));
+    // CUDA loads a kernel at its first launch, and a load can wait for a held
+    // stream. The call before the hold thus launches the kernels of the held
+    // calls. It also warms the allocator of the writer stream.
+    auto show_full = [&](float value, const char* view) {
+        return session.show(caliper::from_torch(torch::full({2, 2}, value, device)), view, plain);
+    };
+    REQUIRE(show_full(1, "warm"));
     writer.synchronize();
     session.remove("warm");
     REQUIRE(session.show(caliper::from_torch(torch::full({2, 2}, 5.f)), "host", plain));
 
     caliper_test::TestViewer viewer;
     REQUIRE(viewer.connect(session.stream_url()));
-    auto subscribe = [&](uint32_t id, const char* view) {
-        wire::Subscribe sub;
-        sub.request_id = sub.sub = id;
-        sub.view = view;
-        REQUIRE(viewer.send(sub));
-        wire::ViewReply reply;
-        REQUIRE(viewer.wait_for<wire::ViewReply>(&reply, [&](const auto& r) { return r.sub == id; }));
-        REQUIRE(reply.error.is_null());
-    };
-    auto received = [&](uint32_t id, float value) {
-        wire::Snapshot snap;
-        std::shared_ptr<const caliper_net::Bytes> raw;
-        if (!viewer.wait_for<wire::Snapshot>(&snap, [&](const auto& s) { return s.sub == id; }, &raw))
-            return false;
-        const Floats expected(4, value);
-        return snap.data.shape == std::vector<int64_t>{2, 2} &&
-               std::memcmp(snap.data.data, expected.data(), expected.size() * sizeof(float)) == 0;
-    };
     std::promise<void> closed;
     auto returned = closed.get_future();
     Joined closer;
     {
         // The stream is held before the first call of the view.
         WriterGate block(writer.stream());
-        REQUIRE(session.show(caliper::from_torch(torch::full({2, 2}, 3.f, device)), "heat", plain));
-        subscribe(1, "heat");
+        REQUIRE(show_full(3, "heat"));
+        subscribe(viewer, 1, "heat");
         // The late subscriber waits for the device. The pump still handles the next control.
-        subscribe(2, "host");
-        CHECK(received(2, 5));
+        subscribe(viewer, 2, "host");
+        CHECK(received(viewer, 2, 5));
     }
-    CHECK(received(1, 3));
+    CHECK(received(viewer, 1, 3));
     {
         WriterGate block(writer.stream());
-        REQUIRE(session.show(caliper::from_torch(torch::full({2, 2}, 4.f, device)), "late", plain));
-        subscribe(3, "late");
+        REQUIRE(show_full(4, "late"));
+        subscribe(viewer, 3, "late");
         closer.thread = std::thread([&] {
             session.close();
             closed.set_value();
         });
         returned.wait();
     }
+    viewer.close();
+}
+
+TEST_CASE("a graph capture of the script stays whole while the worker and the pump ask for a held write") {
+    const int ordinal = held_stream_device();
+    if (ordinal < 0) return;
+    Run session;
+    caliper::LocalOptions local;
+    local.data_dir = CALIPER_CPP_TEST_SCRATCH_DIR;
+    session.open_local(local);
+    session.serve();
+    const auto device = torch::TensorOptions().device(torch::kCUDA, ordinal).dtype(torch::kFloat);
+    const auto writer = c10::cuda::getStreamFromPool(false, ordinal);
+    caliper::ShowOptions plain;
+    plain.rate_hz = 0;
+    c10::StreamGuard current(writer.unwrap());
+    // The kernels load before the hold, as in the case above.
+    REQUIRE(session.show(caliper::from_torch(torch::full({2, 2}, 1.f, device)), "warm", plain));
+    auto input = caliper::from_torch(torch::full({2, 2}, 3.f, device));
+    const auto captured = torch::zeros({4}, device);
+    writer.synchronize();
+    session.remove("warm");
+
+    const auto worker = std::make_shared<Question>(), pump = std::make_shared<Question>();
+    auto* stage = input.to_cpu.target<caliper::detail::StreamStage>();
+    REQUIRE(stage);
+    stage->begin = [begin = stage->begin, worker, pump](const auto& source, const auto* aux) {
+        return std::make_unique<AskedWrite>(begin(source, aux), worker, pump);
+    };
+    caliper_test::TestViewer viewer;
+    REQUIRE(viewer.connect(session.stream_url()));
+    cudaStream_t model = nullptr;
+    REQUIRE(cudaStreamCreateWithFlags(&model, cudaStreamNonBlocking) == cudaSuccess);
+    cudaGraph_t graph = nullptr;
+    cudaError_t result = cudaErrorUnknown;
+    {
+        WriterGate block(writer.stream());
+        REQUIRE(session.show(input, "heat", plain));
+        subscribe(viewer, 1, "heat");
+        // The mode global refuses unsafe calls of each other thread.
+        REQUIRE(cudaStreamBeginCapture(model, cudaStreamCaptureModeGlobal) == cudaSuccess);
+        CHECK(cudaMemsetAsync(captured.data_ptr(), 0, captured.nbytes(), model) == cudaSuccess);
+        for (const auto& question : {worker, pump}) question->watch = true;
+        for (const auto& question : {worker, pump}) question->asked.get_future().wait();
+        result = cudaStreamEndCapture(model, &graph);
+    }
+    if (graph) cudaGraphDestroy(graph);
+    cudaStreamDestroy(model);
+    // After an unknown answer, the pump sends no snapshot. The case thus ends here.
+    REQUIRE(result == cudaSuccess);
+    CHECK(graph != nullptr);
+    CHECK(received(viewer, 1, 3));
     viewer.close();
 }

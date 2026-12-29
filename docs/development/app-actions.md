@@ -13,10 +13,11 @@ The last column names the callers of the command.
 A direct action has no command for clients to call.
 The table names the operation that needs a command in that case.
 
+<!-- by hand: No declaration maps each window action to its state change and its callers. -->
 | Action | Place of State Change | Command or Direct Operation | Callers |
 |---|---|---|---|
 | Launch from a row, Enter or the command line | `instruments.cpp`, `launch_from_landing` and `launch_instrument` | `app.launch` by manifest ID in an open session. Direct launch before a session. | Window. Caliper API and agents use the command. |
-| Automatic launch at startup | `application.cpp`, `launch_instrument` before session startup | Direct launch by index | Window |
+| Automatic launch at startup | `application.cpp`, `initialize`, and `instruments.cpp`, `note_blueprint_instruments` | Direct launch by index for ordinary instruments. Demo instruments use the Home action after the feature check. | Window |
 | Launch through the instrument route | `src/app/api/api_server.cpp`, `Route::Launch` | `app.launch`. The app opens a session first if none is open. | Caliper API and agents |
 | Restart a quarantined library | `instruments.cpp`, `restart_instrument` | Direct unload and restart | Window |
 | Open a saved instrument or select its tab | `instruments.cpp`, `request_blueprint_open`, and `frame_loop.cpp`, `finish_tab_input` | `instrument.open` | Window, Caliper API and agents |
@@ -71,6 +72,7 @@ Only the local window can submit a private queue item. No API token, browser ses
 An action before a session exists stays in the window because there is no session journal or client.
 The following table lists the intended replacements for direct calls. A name in this table is a journal name.
 
+<!-- by hand: No declaration maps each window input to its handler and its private queue item. -->
 | Window Input | Handler | Private Item |
 |---|---|---|
 | Run or Run Again in the page bar | `frame_loop.cpp`, `start_demo_run` | `window.run` |

@@ -24,13 +24,17 @@ websockets = pytest.importorskip("websockets")
 from websockets.asyncio.client import connect  # noqa: E402
 
 try:
-    from caliper import _netio  # noqa: F401
+    from caliper import _netio  # noqa: F401  The server fixture uses this probe to select the native scene piece tests.
     NATIVE = True
 except ImportError:
     NATIVE = False
 MODES = ["python", pytest.param("native", marks=pytest.mark.skipif(
     not NATIVE, reason="caliper._netio is not built (python tools/package/build_netio.py)"))]
 PIECES = (w.CAP_SCENES, w.CAP_SCENE_PIECES)
+
+
+def _batch(part, arrays, params, scene="s", path="", seq=1, stamp_ns=0, static=False, **kwargs):
+    return _scene.Batch(scene, path, part, seq, stamp_ns, static, params, {}, None, arrays=arrays, **kwargs)
 
 
 @pytest.fixture(autouse=True)
@@ -351,12 +355,11 @@ def test_every_library_layout_preserves_the_source_arrays():
 
 
 def test_lines_preserve_unused_vertices_and_singleton_strips():
-    from types import SimpleNamespace
     from scene_piece_reader import arrays
     positions = np.arange(15, dtype="<f4").reshape(5, 3)
     for extra, params in (({"indices": np.array([[0, 1]], "<i4")}, {"mode": "edges"}),
                           ({"strip_lengths": np.array([1, 3, 1], "<i4")}, {"mode": "strips"})):
-        batch = SimpleNamespace(part="lines", arrays={"positions": positions, **extra}, params=params, packed=None)
+        batch = _batch(part="lines", arrays={"positions": positions, **extra}, params=params, packed=None)
         names, packed = _scene_pieces.pack(batch, "lines")
         update = w.SceneUpdate(1, "s", 1, 0, "line", "lines", {}, params,
                                program="scene.1", piece=_scene_pieces.PINS["lines"], names=names,
@@ -371,13 +374,12 @@ def test_lines_preserve_unused_vertices_and_singleton_strips():
 @pytest.mark.parametrize("format", ["PNG", "JPEG"])
 def test_encoded_images_become_bounded_texture_resources(format):
     import io
-    from types import SimpleNamespace
     from PIL import Image
     image = Image.new("RGB", (7, 5), (240, 40, 80))
     stream = io.BytesIO()
     image.save(stream, format=format)
-    batch = SimpleNamespace(part="image", arrays={"pixels": np.frombuffer(stream.getvalue(), np.uint8)},
-                            params={"form": "encoded", "format": format.lower()}, packed=None)
+    batch = _batch(part="image", arrays={"pixels": np.frombuffer(stream.getvalue(), np.uint8)},
+                   params={"form": "encoded", "format": format.lower()}, packed=None)
     assert _scene_pieces.route(batch) == "image"
     assert batch.arrays["pixels"].shape == (5, 7, 4)
     assert batch.params == {"form": "color"}
@@ -388,13 +390,12 @@ def test_encoded_images_become_bounded_texture_resources(format):
 @pytest.mark.parametrize("format", ["PNG", "JPEG"])
 def test_encoded_images_refuse_malformed_and_oversize_headers(format):
     import io
-    from types import SimpleNamespace
     from PIL import Image
     stream = io.BytesIO()
     Image.new("RGB", (8193, 1)).save(stream, format=format)
     for data in (b"not an image", stream.getvalue()[:40], stream.getvalue()):
-        batch = SimpleNamespace(part="image", arrays={"pixels": np.frombuffer(data, np.uint8)},
-                                params={"form": "encoded", "format": format.lower()}, packed=None)
+        batch = _batch(part="image", arrays={"pixels": np.frombuffer(data, np.uint8)},
+                       params={"form": "encoded", "format": format.lower()}, packed=None)
         with pytest.raises(ValueError):
             _scene_pieces.route(batch)
 
@@ -418,11 +419,10 @@ def test_point_colors_preserve_class_ids_for_labels(server, device):
 
 @pytest.mark.parametrize("dtype,scale", [("<u2", .001), ("<f4", 2.5)])
 def test_depth_uses_one_scaled_texture(dtype, scale):
-    from types import SimpleNamespace
     from scene_piece_reader import arrays
     pixels = np.array([[0, 1], [100, 65535]], dtype=dtype)
-    batch = SimpleNamespace(part="image", arrays={"pixels": pixels}, params={"form": "depth", "scale": scale},
-                            packed=None, scene="depth", path="d", seq=1, stamp_ns=0, static=False, axes=None)
+    batch = _batch(part="image", arrays={"pixels": pixels}, params={"form": "depth", "scale": scale},
+                   packed=None, scene="depth", path="d", seq=1, stamp_ns=0, static=False, axes=None)
     frames = _scene_pieces.bundle(1, "depth", batch, False)
     resources = {r.resource: r for r in frames if isinstance(r, w.Resource)}
     assert set(resources) == {"pixels", "info"}

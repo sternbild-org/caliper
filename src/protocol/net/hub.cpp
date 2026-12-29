@@ -81,6 +81,7 @@ Options Hub::Impl::ws_options(const HubOptions& h) {
     o.max_queued_bytes = h.max_queued_bytes;
     o.max_connections = h.max_tcp_connections;
     o.body_limit = h.body_limit;
+    o.write_timeout_ms = h.write_timeout_ms;
     return o;
 }
 
@@ -209,6 +210,8 @@ wire::Welcome Hub::Impl::hub_welcome(bool client_has_controls, bool client_has_f
                       CALIPER_NET_CAP_RESOURCES,       // 3.2 draft: forwarded
                       CALIPER_NET_CAP_SCENE_PIECES,    // 3.2 draft: bundled per entity part
                       CALIPER_NET_CAP_FINISHED_RUNS,
+                      CALIPER_NET_CAP_SESSION_CONTROL,
+                      CALIPER_NET_CAP_SESSION_CAPABILITIES,
                       CALIPER_NET_CAP_TIMELINES};
     if (client_has_full_occlusion) w.capabilities.push_back(CALIPER_NET_CAP_EVAL_FULL_OCCLUDE);
     if (opt.allow_audio) w.capabilities.push_back(CALIPER_NET_CAP_AUDIO);
@@ -238,6 +241,7 @@ void Hub::Impl::on_hello(Peer& p, const wire::Hello& h) {
     p.cap_controls = has_cap(h.capabilities, CALIPER_NET_CAP_CONTROLS);
     p.cap_session_ends = has_cap(h.capabilities, CALIPER_NET_CAP_SESSION_ENDS);
     p.cap_finished_runs = p.cap_controls && has_cap(h.capabilities, CALIPER_NET_CAP_FINISHED_RUNS);
+    p.cap_session_control = p.cap_controls && has_cap(h.capabilities, CALIPER_NET_CAP_SESSION_CONTROL);
     p.cap_selection = has_cap(h.capabilities, CALIPER_NET_CAP_SELECTION);
     p.cap_scenes = has_cap(h.capabilities, CALIPER_NET_CAP_SCENES);
     p.cap_programs = has_cap(h.capabilities, CALIPER_NET_CAP_PROGRAMS);
@@ -635,10 +639,6 @@ bool Hub::listen(std::string* err) {
 uint16_t Hub::port() const { return impl_->server.port(); }
 const std::string& Hub::token() const { return impl_->opt.token; }
 
-std::string Hub::viewer_url() const {
-    return "http://127.0.0.1:" + std::to_string(port()) + "/?" CALIPER_NET_TOKEN_PARAM "=" + impl_->opt.token;
-}
-
 std::string Hub::stream_url() const {
     return "ws://127.0.0.1:" + std::to_string(port()) + impl_->opt.stream_path;
 }
@@ -739,14 +739,13 @@ bool write_hub_file(const std::string& path, const std::string& text, std::strin
     const fs::path p(path);
     if (p.has_parent_path()) fs::create_directories(p.parent_path(), ec);
     const std::string tmp = path + ".tmp" + std::to_string(caliper::platform::process_id());
-    if (!write_private_file(tmp, text, err)) return false;
-    fs::rename(tmp, p, ec);
-    if (ec) {
+    if (write_private_file(tmp, text)) {
+        fs::rename(tmp, p, ec);
+        if (!ec) return true;
         fs::remove(tmp, ec);
-        *err = "cannot write " + path;
-        return false;
     }
-    return true;
+    *err = "cannot write " + path;
+    return false;
 }
 
 void remove_hub_file(const std::string& path, const std::string& text) {

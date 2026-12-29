@@ -8,6 +8,7 @@ The interpretability runtime in Caliper Py (`sdk/python/caliper/interp/`) isolat
 
 `load_backend()` currently supports two model families, two sparse dictionary adapters, and two offline CPU test fixtures:
 
+<!-- by hand: In sdk/python/caliper/interp/_backend.py, load_backend selects the model, dictionary and load sequence. make_tiny_backend and make_tiny_sae_backend construct the offline fixtures. -->
 | Load Path | Model Class | Dictionary Class | Staging Rule |
 |---|---|---|---|
 | Transcoder circuit path | `TransformerLensReplacementModel` | `TranscoderSet` | Local HF model loads with `low_cpu_mem_usage=True` and `local_files_only=True`, and transcoders use `lazy_decoder=True` |
@@ -63,7 +64,7 @@ When no on-disk index exists, `LiveFeatureIndex` backs `show()`, `examples()`, a
 
 ## Attribution Graphs and Patching
 
-`Tracer` and `Graph` in `sdk/python/caliper/interp/_graph.py` wrap `Backend.attribute_and_prune()` over `circuit_tracer.attribute()`. `Backend.tokenize()` caps prompts at `TOKEN_CAP = 32` tokens. After attribution completes, the backend moves the graph to CPU, calls `_release_buffers()`, and runs `prune_graph()`. Default thresholds are `0.7` (node) and `0.9` (edge), or `0.78` and `0.93` when `show_more=True`.
+`Tracer` and `Graph` in `sdk/python/caliper/interp/_graph.py` wrap `Backend.attribute_and_prune()` over `circuit_tracer.attribute()`. `Backend.tokenize()` caps prompts at `TOKEN_CAP = 32` tokens. After attribution completes, the backend moves the graph to CPU, calls `_release_buffers()`, and runs `prune_graph()`. `sdk/python/caliper/_trace_defaults_gen.py` supplies the default pruning thresholds (`0.8` for nodes and `0.98` for edges) from the attribution trace command in `registry/commands.toml`.
 
 `Tracer` keeps a 16-entry LRU cache keyed by prompt, active intervention signature, limits, thresholds, and label identity. `Graph.build()` allocates fixed-capacity device tensors at two tiers: `(NODE_CAP = 512, EDGE_CAP = 8192)` or `(LARGE_NODE_CAP = 8192, LARGE_EDGE_CAP = 262144)`. `Graph.publish()` atomically publishes `live:trace.counts`, `trace.node_i`, `trace.node_f`, `trace.edge_i`, `trace.edge_f`, `trace.label_text`, `trace.probs`, `trace.logit_tokens`, and `trace.logit_label_text`. `Graph.read()` serves bounded JSON pages (up to 256 nodes and 256 edges per page) from CPU lists with no GPU readbacks.
 
@@ -81,7 +82,7 @@ The entry point `sdk/python/caliper/interp/_entry.py` starts `HostedInference` f
 `_hosted_resources.py` supplies `load_resources()` and `fixture_resources()`.
 `HostedInference.start()` registers `HostedService` from `_hosted_service.py` before the weights load.
 Thus viewers receive progress through `output.status` and `output.progress`.
-The service exposes parameters (`prompt`, `selected_node`, `clamp`, `retrace`, `show_more`) and actions (`run`, `generate`, `reset`, `apply_clamp`).
+The service exposes parameters (`prompt`, `selected_node`, `clamp`, `retrace`) and actions (`run`, `generate`, `reset`, `apply_clamp`).
 
 Managed runs and hosted inference use `checkpoint_metadata()` in `sdk/python/caliper/_inference_checkpoint.py` to check the same JSON format.
 The [product limits](../reference/limits.md) bound the size of the checkpoint and the number of values that the check visits.
@@ -89,6 +90,7 @@ At each step boundary, the run updates traces, output bars, examples and generat
 
 The deterministic CPU fixture suite in `tests/commands/interp/` (18 test files, zero network downloads) covers model families and interpretability. This command runs it:
 
+<!-- recipe -->
 ```bash
 pytest -q tests/commands/interp -m "not local_model and not gpu" --strict-markers
 ```

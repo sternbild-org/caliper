@@ -25,6 +25,7 @@ Both direct servers and hubs speak Caliper Net wire protocol 3.2 on `/v3/stream`
 
 Start an embedded server inside your program with `caliper::serve()` or `Session::serve()`:
 
+<!-- fragment: Place the server and output statements in a host function. Keep the session alive while the host publishes views. -->
 ```cpp
 #include <caliper/caliper.hpp>
 #include <iostream>
@@ -62,12 +63,14 @@ The mode of the private file protects the link from other users of the computer.
 
 Attach Caliper App or Caliper Viewer (`caliper-viewer`) to `stream_url()`. Put the link into a private file, or use the file of `CALIPER_RUN_LINK_FILE`. With `--url -`, the program reads the link from standard input:
 
+<!-- recipe -->
 ```sh
 caliper --url - < "$LINK_FILE"
 ```
 
 Run a headless verification check with Caliper Viewer (`caliper-viewer`):
 
+<!-- recipe -->
 ```sh
 caliper-viewer --headless --url - --exit-after 5 --stats < "$LINK_FILE"
 ```
@@ -80,12 +83,14 @@ In Caliper App, you can also click **Attach Session**, paste either `session.url
 
 Start a persistent `caliper serve` hub when several binaries stream at once or when you inspect runs after exit:
 
+<!-- recipe -->
 ```sh
 caliper serve --port 7340
 ```
 
-Pass `--allow-control` to `caliper serve` if viewers should pause sessions, change parameters, or run actions through the hub. Then connect your C++ program to the hub URL:
+Pass `--allow-control` to `caliper serve` if viewers should pause sessions, change parameters, or run actions through the hub. Such a viewer needs the link `url` of the hub file, because the printed link gives only the [right to watch](../python/stream-links.md#rights-of-a-link). Then connect your C++ program to the hub URL, with the key `token` of the hub file as `hub_token`:
 
+<!-- fragment: Include `<caliper/caliper.hpp>` and `<iostream>` in the host program. In a host function, supply a running hub URL and its `hub_token`. -->
 ```cpp
 caliper::ConnectOptions copts;
 copts.token = hub_token;
@@ -106,6 +111,7 @@ if (!session.wait_connected(5000)) {
 
 On macOS and Linux, a program can open a local POSIX shared-memory session alongside or instead of a WebSocket server:
 
+<!-- fragment: Include the Caliper C++ header and supply `session` in the host function that opens the local transport. -->
 ```cpp
 caliper::LocalOptions lopts;
 lopts.script = "trainer";
@@ -116,6 +122,7 @@ On macOS, **Sessions** in Caliper App lists that local session from its session 
 
 ## Error Reference
 
+<!-- by hand: No declaration maps the symptoms to their causes and remedies. -->
 | Symptom | Cause | Remedy |
 |---|---|---|
 | Connection refused | Port closed or program exited | Check `session.port()` and keep `Session` alive |

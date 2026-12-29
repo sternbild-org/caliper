@@ -31,7 +31,8 @@ produced by tools/package/package_macos.py without touching /Applications,
      data (workspace, database, and settings) while removing all installer
      files, --uninstall --purge removes the app-data folder completely, and a
      fresh-home uninstall leaves zero files behind.
-  7. Disk-image installation route: mount Caliper-macos-arm64.dmg with
+  7. Disk-image installation route (unless --without-disk-image is set):
+     mount Caliper-macos-arm64.dmg with
      `hdiutil attach -nobrowse` at a scratch mount point, copy Caliper.app into
      a scratch Applications directory under a temporary HOME, detach the image,
      drive First-Launch Setup and Settings headlessly, verify caliper CLI and
@@ -50,16 +51,18 @@ import re
 import shutil
 import subprocess
 import sys
-import threading
-import time
 import zipfile
+from contextlib import suppress
 from pathlib import Path
+from threading import Thread
 from typing import Any
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 SUPPORT = REPO_ROOT / "tests" / "support"
-sys.path.append(str(SUPPORT))
+sys.path += [str(SUPPORT), str(REPO_ROOT / "tests" / "acceptance")]
 from api_start import api_args
+from app_wait import redacted
+from platforms.desktop import AppLog, ProcessLog
 from process_end import end_processes
 
 CHECK_MACOS_MIN_SCRIPT = REPO_ROOT / "tools" / "ci" / "check_macos_min.py"
@@ -112,7 +115,6 @@ def _run(
     *,
     env: dict[str, str],
     cwd: Path | None = None,
-    timeout: float = 600.0,
     label: str | None = None,
 ) -> subprocess.CompletedProcess[str]:
     shown = label or " ".join(cmd)
@@ -124,14 +126,8 @@ def _run(
             env=env,
             text=True,
             capture_output=True,
-            timeout=timeout,
             check=False,
         )
-    except subprocess.TimeoutExpired as exc:
-        raise AcceptanceError(
-            f"command timed out after {timeout:.0f}s: {shown}\n"
-            f"stdout:\n{exc.stdout or ''}\nstderr:\n{exc.stderr or ''}"
-        ) from exc
     except OSError as exc:
         raise AcceptanceError(f"failed to run {shown}: {exc}") from exc
 
@@ -141,6 +137,75 @@ def _run(
             f"stdout:\n{proc.stdout}\nstderr:\n{proc.stderr}"
         )
     return proc
+
+
+class StreamLog(ProcessLog):
+    """The output of a training script, with the private link of its live stream."""
+
+    link: str | None = None
+
+    def __init__(self, process: subprocess.Popen[str], path: Path) -> None:
+        self.process = process
+        super().__init__(process, path)
+
+    def _public(self, line: str) -> str:
+        if self.link is None and (match := STREAM_URL_RE.search(line)):
+            self.link = match.group(1)
+        return redacted(line)
+
+    def check(self) -> None:
+        code = self.process.poll()
+        _assert(not code, f"the training script exited with code {code}:\n{_text(self)}")
+
+
+def _text(log: ProcessLog) -> str:
+    return redacted("\n".join(log.lines))
+
+
+def _run_ui_script(
+    cmd: list[str],
+    *,
+    env: dict[str, str],
+    log_path: Path,
+    label: str,
+    training: StreamLog | None = None,
+    link: str | None = None,
+) -> str:
+    """Run the hidden app until its interface script ends with `quit`, and return the output of the app.
+
+    A stopped script, a refused live stream, the end of the app and a failure of `training` end the wait.
+    The app reads the private `link` of its stream from the standard input (`--url -`).
+    """
+    _log(f"+ {label}")
+    app = subprocess.Popen(cmd, env=env, stdin=subprocess.PIPE if link else None, stdout=subprocess.PIPE,
+                           stderr=subprocess.STDOUT, text=True)
+    log = AppLog(app, log_path.parent, log_path.name)
+    if link:
+        with suppress(BrokenPipeError), app.stdin:   # the wait below names the early end of the app
+            app.stdin.write(link + "\n")
+    if training:
+        # The app can print nothing after this event, thus the event itself must wake the wait.
+        Thread(target=lambda: (training.process.wait(), log.wake())).start()
+
+    def script_done() -> bool:
+        if training:
+            training.check()
+        refused = next((line for line in log.lines if line.startswith("[live] attach failed:")), None)
+        _assert(refused is None, redacted(str(refused)))
+        return "[ui] done" in log.lines
+
+    try:
+        log.wait_for("the end of the interface script", script_done, AcceptanceError)
+        app.wait()
+    except AcceptanceError as exc:
+        raise AcceptanceError(f"{label}: {exc}\noutput:\n{_text(log)}") from exc
+    finally:
+        end_processes(app)
+        log.reader.join()
+    output = _text(log)
+    _assert(app.returncode == 0, f"{label} exited with code {app.returncode}\noutput:\n{output}")
+    _assert("[renderer] metal" in output, f"{label}: output missing '[renderer] metal':\n{output}")
+    return output
 
 
 def _resolve_uv_cache_dir(outer_home: Path) -> str | None:
@@ -185,17 +250,17 @@ def _sha256_file(path: Path) -> str:
     return digest.hexdigest()
 
 
-def _validate_dist_dir(dist_dir: Path) -> Path:
+def _validate_dist_dir(dist_dir: Path, *, disk_image: bool) -> Path:
     resolved = dist_dir.expanduser().resolve()
     _assert(resolved.is_dir(), f"--dist-dir does not exist: {resolved}")
-    required_files = (
-        "Caliper-macos-arm64.dmg",
+    artifacts = (
         "Caliper-macos-arm64.tar.gz",
         "Caliper-cpp-macos-arm64.tar.gz",
         "install.sh",
-        "SHA256SUMS",
     )
-    for name in required_files:
+    if disk_image:
+        artifacts = ("Caliper-macos-arm64.dmg", *artifacts)
+    for name in (*artifacts, "SHA256SUMS"):
         _assert((resolved / name).is_file(), f"--dist-dir is missing {name}: {resolved}")
     wheels = sorted(resolved.glob("caliper-*.whl"))
     _assert(len(wheels) >= 1, f"--dist-dir has no caliper-*.whl: {resolved}")
@@ -210,13 +275,7 @@ def _validate_dist_dir(dist_dir: Path) -> Path:
         name = parts[1].lstrip("*").removeprefix("./")
         sums_entries[name] = parts[0]
 
-    for expected_name in (
-        "Caliper-macos-arm64.dmg",
-        "Caliper-macos-arm64.tar.gz",
-        "Caliper-cpp-macos-arm64.tar.gz",
-        "install.sh",
-        wheels[0].name,
-    ):
+    for expected_name in (*artifacts, wheels[0].name):
         _assert(expected_name in sums_entries, f"SHA256SUMS missing entry for {expected_name}: {sums_entries}")
         actual = _sha256_file(resolved / expected_name)
         _assert(
@@ -224,10 +283,11 @@ def _validate_dist_dir(dist_dir: Path) -> Path:
             f"SHA-256 mismatch for {expected_name}: expected {sums_entries[expected_name]}, got {actual}",
         )
 
-    dmg_path = resolved / "Caliper-macos-arm64.dmg"
-    clean_env = {"PATH": CLEAN_PATH}
-    _run(["/usr/bin/codesign", "--verify", "--verbose=2", str(dmg_path)], env=clean_env)
-    _run(["/usr/bin/hdiutil", "verify", str(dmg_path)], env=clean_env)
+    if disk_image:
+        dmg_path = resolved / "Caliper-macos-arm64.dmg"
+        clean_env = {"PATH": CLEAN_PATH}
+        _run(["/usr/bin/codesign", "--verify", "--verbose=2", str(dmg_path)], env=clean_env)
+        _run(["/usr/bin/hdiutil", "verify", str(dmg_path)], env=clean_env)
     return resolved
 
 
@@ -490,7 +550,6 @@ def _step_cpp_package_check(dist_dir: Path, work_dir: Path) -> None:
             "TMPDIR": str(tmp_dir),
             "PATH": CLEAN_PATH,
         },
-        timeout=60.0,
         label="run sending_only",
     )
     _assert(
@@ -538,14 +597,8 @@ def _step_cpp_package_check(dist_dir: Path, work_dir: Path) -> None:
             },
             text=True,
             capture_output=True,
-            timeout=120.0,
             check=False,
         )
-    except subprocess.TimeoutExpired as exc:
-        raise AcceptanceError(
-            f"with_embed timed out after 120s\n"
-            f"stdout:\n{exc.stdout or ''}\nstderr:\n{exc.stderr or ''}"
-        ) from exc
     except OSError as exc:
         raise AcceptanceError(f"failed to run with_embed: {exc}") from exc
     embed_output = (embed_proc.stdout or "") + (embed_proc.stderr or "")
@@ -582,7 +635,6 @@ import json
 import os
 import subprocess
 import sys
-import time
 from pathlib import Path
 
 # The purge check must not find a copy of the test helper in the login user's cache.
@@ -617,13 +669,12 @@ def find_caliper_server(session_params):
     return None
 
 
-def mcp_request(proc, req_id, method, params, timeout=30.0):
+def mcp_request(proc, req_id, method, params):
     payload = {{"jsonrpc": "2.0", "id": req_id, "method": method, "params": params}}
     assert proc.stdin is not None and proc.stdout is not None
     proc.stdin.write(json.dumps(payload) + "\\n")
     proc.stdin.flush()
-    deadline = time.monotonic() + timeout
-    while time.monotonic() < deadline:
+    while True:
         line = proc.stdout.readline()
         if not line:
             stderr_text = proc.stderr.read() if proc.stderr is not None else ""
@@ -637,7 +688,6 @@ def mcp_request(proc, req_id, method, params, timeout=30.0):
             continue
         if isinstance(msg, dict) and msg.get("id") == req_id and "method" not in msg:
             return msg
-    raise TimeoutError(f"timed out waiting for MCP response to {{method}}")
 
 
 def mcp_notify(proc, method, params=None):
@@ -680,35 +730,18 @@ def query_live_catalog(server):
             raise RuntimeError(f"MCP initialize failed: {{init_resp}}")
         mcp_notify(proc, "notifications/initialized")
 
-        last_result = None
-        req_id = 2
-        deadline = time.monotonic() + 20.0
-        while time.monotonic() < deadline:
-            call_resp = mcp_request(
-                proc,
-                req_id,
-                "tools/call",
-                {{"name": "catalog_list", "arguments": {{}}}},
-            )
-            req_id += 1
-            last_result = call_resp.get("result")
-            if last_result is None:
-                raise RuntimeError(f"MCP catalog_list returned no result: {{call_resp}}")
-            serialized = json.dumps(last_result).lower()
-            if not last_result.get("isError") and ("live:" in serialized or "loss" in serialized):
-                return last_result
-            time.sleep(0.25)
-        return last_result
+        # The interface script waits for live:loss in the catalog before it sends the prompt.
+        call_resp = mcp_request(proc, 2, "tools/call", {{"name": "catalog_list", "arguments": {{}}}})
+        if call_resp.get("result") is None:
+            raise RuntimeError(f"MCP catalog_list returned no result: {{call_resp}}")
+        return call_resp["result"]
     finally:
         try:
             if proc.stdin is not None:
                 proc.stdin.close()
         except OSError:
             pass
-        try:
-            proc.wait(timeout=3.0)
-        except subprocess.TimeoutExpired:
-            end_processes(proc)
+        end_processes(proc)
 
 
 def main():
@@ -1303,7 +1336,7 @@ def _step_cli_and_setup(
         f"expected examples.installed=false before setup: {before}",
     )
 
-    _run(["caliper", "setup", "examples"], env=env, timeout=600.0)
+    _run(["caliper", "setup", "examples"], env=env)
 
     after_proc = _run(["caliper", "setup", "--json"], env=env)
     after = _parse_setup_json(after_proc.stdout)
@@ -1367,7 +1400,7 @@ def _step_mnist_and_finder_app(
         "--probe-every",
         "5",
         "--wait",
-        "60",
+        "inf",
         "--data-dir",
         str(mnist_data_dir),
     ]
@@ -1379,60 +1412,20 @@ def _step_mnist_and_finder_app(
         "CALIPER_DATA_DIR": str(app_data_dir),
     }
 
-    mnist_stdout_lines: list[str] = []
-    mnist_stderr_lines: list[str] = []
-    stream_url_holder: dict[str, str] = {}
-    stream_ready = threading.Event()
-
-    def _read_mnist_stdout(pipe: Any) -> None:
-        for line in pipe:
-            mnist_stdout_lines.append(line)
-            if "url" not in stream_url_holder:
-                match = STREAM_URL_RE.search(line)
-                if match:
-                    stream_url_holder["url"] = match.group(1)
-                    stream_ready.set()
-
-    def _read_mnist_stderr(pipe: Any) -> None:
-        for line in pipe:
-            mnist_stderr_lines.append(line)
-
-    mnist_proc: subprocess.Popen[str] | None = None
-    app_proc: subprocess.Popen[str] | None = None
+    _log(f"+ starting caliper.examples.mnist (--mode app --steps {steps})")
+    mnist_proc = subprocess.Popen(
+        mnist_cmd,
+        env=mnist_env,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT,
+        text=True,
+        bufsize=1,
+    )
+    mnist_log = StreamLog(mnist_proc, report_path.parent / "mnist.log")
 
     try:
-        _log(f"+ starting caliper.examples.mnist (--mode app --steps {steps})")
-        mnist_proc = subprocess.Popen(
-            mnist_cmd,
-            env=mnist_env,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
-            text=True,
-            bufsize=1,
-        )
-        t_out = threading.Thread(target=_read_mnist_stdout, args=(mnist_proc.stdout,), daemon=True)
-        t_err = threading.Thread(target=_read_mnist_stderr, args=(mnist_proc.stderr,), daemon=True)
-        t_out.start()
-        t_err.start()
-
-        deadline = time.monotonic() + 90.0
-        while not stream_ready.is_set() and time.monotonic() < deadline:
-            if mnist_proc.poll() is not None:
-                break
-            stream_ready.wait(timeout=0.2)
-
-        if "url" not in stream_url_holder:
-            end_processes(mnist_proc)
-            t_out.join(timeout=5.0)
-            t_err.join(timeout=5.0)
-            raise AcceptanceError(
-                "mnist.py did not print a stream URL before exiting or timing out\n"
-                f"stdout:\n{''.join(mnist_stdout_lines)}\n"
-                f"stderr:\n{''.join(mnist_stderr_lines)}"
-            )
-
-        stream_url = stream_url_holder["url"]
-        _log(f"Captured live stream URL from mnist.py (attached target ready)")
+        stream_url = mnist_log.wait_for("the stream link of mnist.py", lambda: mnist_log.link, AcceptanceError)
+        _log("Captured live stream URL from mnist.py (attached target ready)")
 
         caliper_exe = app_bundle / "Contents" / "MacOS" / "caliper"
         app_cmd = [
@@ -1453,75 +1446,29 @@ def _step_mnist_and_finder_app(
             "CALIPER_DATA_DIR": str(app_data_dir),
             "CALIPER_AGENT_OFFLINE": "1",
             "CALIPER_WINDOW_SIZE": "960x600",
-            "CALIPER_EXIT_AFTER": "90",
             "CALIPER_TEST_BLUEPRINT_UI": (
-                "patience event; page live; catalog live:loss; press page:chat; press chat:input; "
+                "page live; catalog live:loss; press page:chat; press chat:input; "
                 "type Inspect live stream; key enter; chat item stop - DONE; quit"
             ),
         }
 
-        _log("+ launching Caliper.app --hidden with Finder-like environment")
-        app_proc = subprocess.Popen(
+        app_output = _run_ui_script(
             app_cmd,
             env=app_env,
-            stdin=subprocess.PIPE,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
-            text=True,
+            log_path=report_path.parent / "live-app.log",
+            label="Caliper.app --hidden with Finder-like environment",
+            training=mnist_log,
+            link=stream_url,
         )
-        try:
-            app_stdout, app_stderr = app_proc.communicate(stream_url + "\n", timeout=120.0)
-        except subprocess.TimeoutExpired as exc:
-            end_processes(app_proc)
-            raise AcceptanceError(
-                f"Caliper.app timed out after 120s\nstdout:\n{exc.stdout or ''}\nstderr:\n{exc.stderr or ''}"
-            ) from exc
-
-        try:
-            mnist_rc = mnist_proc.wait(timeout=120.0)
-        except subprocess.TimeoutExpired as exc:
-            end_processes(mnist_proc)
-            t_out.join(timeout=5.0)
-            t_err.join(timeout=5.0)
-            raise AcceptanceError(
-                "mnist.py timed out after Caliper.app exited\n"
-                f"stdout:\n{''.join(mnist_stdout_lines)}\nstderr:\n{''.join(mnist_stderr_lines)}"
-            ) from exc
-
-        t_out.join(timeout=5.0)
-        t_err.join(timeout=5.0)
-        mnist_stdout = "".join(mnist_stdout_lines)
-        mnist_stderr = "".join(mnist_stderr_lines)
-
-        _assert(
-            app_proc.returncode == 0,
-            f"Caliper.app exited with code {app_proc.returncode}\n"
-            f"stdout:\n{app_stdout}\nstderr:\n{app_stderr}",
-        )
-        _assert(
-            mnist_rc == 0,
-            f"mnist.py exited with code {mnist_rc}\nstdout:\n{mnist_stdout}\nstderr:\n{mnist_stderr}",
-        )
+        mnist_rc = mnist_proc.wait()
+        mnist_log.reader.join()
+        mnist_output = _text(mnist_log)
+        _assert(mnist_rc == 0, f"mnist.py exited with code {mnist_rc}\noutput:\n{mnist_output}")
         expected_done = f"done  steps={steps}"
-        _assert(
-            expected_done in mnist_stdout,
-            f"mnist.py stdout missing {expected_done!r}:\n{mnist_stdout}\nstderr:\n{mnist_stderr}",
-        )
-        _assert(
-            "[renderer] metal" in app_stderr,
-            f"Caliper.app stderr missing '[renderer] metal':\n{app_stderr}",
-        )
-        _assert(
-            "[ui] done" in app_stderr,
-            f"Caliper.app stderr missing '[ui] done':\n{app_stderr}",
-        )
-        _assert(
-            "[ui] stopped" not in app_stderr,
-            f"Caliper.app UI script stopped early:\n{app_stderr}",
-        )
+        _assert(expected_done in mnist_output, f"mnist.py output missing {expected_done!r}:\n{mnist_output}")
         _assert(
             report_path.is_file(),
-            f"ACP stub did not write agent report at {report_path}\nCaliper.app stderr:\n{app_stderr}",
+            f"ACP stub did not write agent report at {report_path}\nCaliper.app output:\n{app_output}",
         )
 
         report = json.loads(report_path.read_text(encoding="utf-8"))
@@ -1573,7 +1520,8 @@ def _step_mnist_and_finder_app(
         )
         _log("MNIST live streaming, Finder-like login shell discovery, and bundled MCP verified")
     finally:
-        end_processes(app_proc, mnist_proc)
+        end_processes(mnist_proc)
+        mnist_log.reader.join()
 
 
 def _step_clean_uninstall(
@@ -1843,7 +1791,7 @@ def _step_disk_image_route(
     caliper_exe = installed_app / "Contents" / "MacOS" / "caliper"
 
     setup_ui_script = (
-        "patience event; page landing; "
+        "page landing; "
         "setup until offered; "
         "setup skip cli; "
         "setup install python; "
@@ -1866,25 +1814,16 @@ def _step_disk_image_route(
         "CALIPER_DATA_DIR": str(dmg_app_data),
         "CALIPER_AGENT_OFFLINE": "1",
         "CALIPER_WINDOW_SIZE": "960x720",
-        "CALIPER_EXIT_AFTER": "600",
         "CALIPER_TEST_BLUEPRINT_UI": setup_ui_script,
     }
     if uv_cache_dir:
         setup_env["UV_CACHE_DIR"] = uv_cache_dir
 
-    setup_proc = _run(
+    _run_ui_script(
         [str(caliper_exe), "--hidden", "--workspace", str(dmg_workspace)],
         env=setup_env,
-        timeout=660.0,
+        log_path=dmg_root / "setup-app.log",
         label="Caliper.app --hidden (headless First-Launch Setup + Settings CLI install)",
-    )
-    _assert(
-        "[renderer] metal" in setup_proc.stderr,
-        f"First-Launch Setup stderr missing '[renderer] metal':\n{setup_proc.stderr}",
-    )
-    _assert(
-        "[ui] done" in setup_proc.stderr and "[ui] stopped" not in setup_proc.stderr,
-        f"First-Launch Setup UI script did not complete cleanly:\n{setup_proc.stderr}",
     )
 
     first_launch_json = dmg_app_data / "first-launch.json"
@@ -2052,6 +1991,12 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         help="Release directory produced by tools/package/package_macos.py.",
     )
     parser.add_argument(
+        "--without-disk-image",
+        dest="disk_image",
+        action="store_false",
+        help="Check the archive installation without the disk image or its installation route.",
+    )
+    parser.add_argument(
         "--work-dir",
         type=Path,
         required=True,
@@ -2074,7 +2019,7 @@ def main(argv: list[str] | None = None) -> int:
 
     try:
         _check_clean_path()
-        dist_dir = _validate_dist_dir(args.dist_dir)
+        dist_dir = _validate_dist_dir(args.dist_dir, disk_image=args.disk_image)
         work_dir = _prepare_work_dir(args.work_dir, outer_home)
         if uv_cache_dir is None:
             fallback_uv_cache = work_dir / "uv-cache"
@@ -2145,12 +2090,13 @@ def main(argv: list[str] | None = None) -> int:
             login_agents_dir=login_agents_dir,
             uv_cache_dir=uv_cache_dir,
         )
-        _step_disk_image_route(
-            dist_dir=dist_dir,
-            work_dir=work_dir,
-            uv_cache_dir=uv_cache_dir,
-            mnist_data_dir=mnist_data_dir,
-        )
+        if args.disk_image:
+            _step_disk_image_route(
+                dist_dir=dist_dir,
+                work_dir=work_dir,
+                uv_cache_dir=uv_cache_dir,
+                mnist_data_dir=mnist_data_dir,
+            )
     except AcceptanceError as exc:
         print(f"[acceptance] FAILED: {exc}", file=sys.stderr, flush=True)
         return 1

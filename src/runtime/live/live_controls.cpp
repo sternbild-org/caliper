@@ -30,9 +30,9 @@ constexpr size_t kMaxLog = 256;
 std::map<std::string, WidgetRect> g_widgets;   // the bar's widgets, last frame
 std::string g_state_text;                      // the bar's run state, last frame
 
-void remember(const std::string& name) {
+void remember(const std::string& name, const std::string& why_not = {}) {
     const ImVec2 a = ImGui::GetItemRectMin(), b = ImGui::GetItemRectMax();
-    g_widgets[name] = WidgetRect{a.x, a.y, b.x, b.y};
+    g_widgets[name] = WidgetRect{a.x, a.y, b.x, b.y, why_not};
 }
 
 // A value as the bar writes it.
@@ -66,19 +66,21 @@ std::string reply_error(const ControlReply& r) {
 }
 
 // ---- look fallbacks ---------------------------------------------------------------------
-bool look_button(const ControlsLook& look, const std::string& name, const char* label, bool enabled, const char* reason) {
+// A button is enabled when `why_not` is empty. Otherwise its tooltip shows that reason.
+bool look_button(const ControlsLook& look, const std::string& name, const char* label, const std::string& why_not) {
+    const bool enabled = why_not.empty();
     bool clicked;
     if (look.button) {
-        clicked = look.button(label, enabled, reason);
+        clicked = look.button(label, enabled, why_not.c_str());
     } else {
         ImGui::BeginDisabled(!enabled);
         clicked = ImGui::Button(label);
         ImGui::EndDisabled();
-        if (!enabled && reason && *reason && ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
-            ImGui::SetTooltip("%s", reason);
+        if (!enabled && ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
+            ImGui::SetTooltip("%s", why_not.c_str());
     }
-    remember(name);
-    return enabled && caliper_ui::pressed(name, clicked);
+    remember(name, why_not);
+    return caliper_ui::pressed(name, enabled && clicked, enabled);
 }
 
 void look_label(const ControlsLook& look, const char* text) {
@@ -172,7 +174,7 @@ void draw_param(RunControls& rc, const ControlsLook& look, const ControlParam& p
             ImGui::PopStyleColor();
             const bool commit = ImGui::IsItemDeactivatedAfterEdit();
             if (moved || commit) request(rc, look, CALIPER_NET_OP_SET, p.name, Json(v), 0, !commit);
-            remember("slider:" + p.name);
+            remember("slider:" + p.name, why);
             ImGui::SameLine(0.0f, 4.0f);
             ImGui::SetNextItemWidth(kFieldW);
             int64_t e = v;
@@ -200,7 +202,7 @@ void draw_param(RunControls& rc, const ControlsLook& look, const ControlParam& p
             ImGui::PopStyleColor();
             const bool commit = ImGui::IsItemDeactivatedAfterEdit();
             if (moved || commit) request(rc, look, CALIPER_NET_OP_SET, p.name, Json(v), 0, !commit);
-            remember("slider:" + p.name);
+            remember("slider:" + p.name, why);
             ImGui::SameLine(0.0f, 4.0f);
             ImGui::SetNextItemWidth(kFieldW);
             double e = v;
@@ -213,7 +215,7 @@ void draw_param(RunControls& rc, const ControlsLook& look, const ControlParam& p
         }
     }
     ImGui::EndDisabled();
-    remember(name);
+    remember(name, why);
     if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) {
         std::string tip = p.help;
         if (!enabled) tip += (tip.empty() ? "" : "\n") + why;
@@ -242,7 +244,7 @@ void draw_action(RunControls& rc, const ControlsLook& look, const ControlAction&
     const bool busy = rc.action_busy(a);
     std::string why = rc.why_not(CALIPER_NET_OP_RUN, a.name.c_str());
     if (why.empty() && busy) why = a.running ? "it runs now" : "it waits for the script's next checkpoint";
-    if (look_button(look, "action:" + a.name, action_label(a), why.empty(), why.c_str()))
+    if (look_button(look, "action:" + a.name, action_label(a), why))
         request(rc, look, CALIPER_NET_OP_RUN, a.name);
     if (why.empty() && !a.help.empty() && ImGui::IsItemHovered()) ImGui::SetTooltip("%s", a.help.c_str());
     const RunControls::Result* r = rc.action_result(a.name);
@@ -611,10 +613,6 @@ void RunControls::update(Source* src, uint64_t now_ns) {
         item_axes_.clear();
         return;
     }
-    const ControlAccess access = src->control_access();
-    if (access.allowed != access_.allowed || access.why != access_.why)
-        log_.push_back(access.allowed ? "controls on" : "controls off: " + access.why);
-    access_ = access;
     // Replies first: each carries the CONTROLS version it arrived after, so a
     // CONTROLS read below confirms only what came after its reply.
     for (const ControlReply& r : src->take_control_replies()) on_reply(r);
@@ -637,6 +635,11 @@ void RunControls::update(Source* src, uint64_t now_ns) {
         locals_.clear();
         log_.push_back("controls gone");
     }
+    // CONTROLS can take the right to control, thus the access is read after it.
+    const ControlAccess access = src->control_access();
+    if (access.allowed != access_.allowed || access.why != access_.why)
+        log_.push_back(access.allowed ? "controls on" : "controls off: " + access.why);
+    access_ = access;
     // A value is confirmed by a CONTROLS that arrived after its `ok`.
     for (auto it = locals_.begin(); it != locals_.end();) {
         Local& l = it->second;
@@ -1176,17 +1179,17 @@ void draw_run_bar(RunControls& rc, const ControlsLook& look, float width) {
     const bool pausing = c.run_state == CALIPER_NET_RUN_PAUSING;
     if (paused || pausing) {
         const std::string why = rc.why_not(CALIPER_NET_OP_RESUME);
-        if (look_button(look, "resume", pausing ? "Stop" : "Resume", why.empty(), why.c_str()))
+        if (look_button(look, "resume", pausing ? "Stop" : "Resume", why))
             request(rc, look, CALIPER_NET_OP_RESUME);
     } else {
         std::string why = rc.why_not(CALIPER_NET_OP_PAUSE);
-        if (look_button(look, "pause", "Pause", why.empty(), why.c_str())) request(rc, look, CALIPER_NET_OP_PAUSE);
+        if (look_button(look, "pause", "Pause", why)) request(rc, look, CALIPER_NET_OP_PAUSE);
     }
     ImGui::SameLine();
     {
         const std::string why = rc.why_not(CALIPER_NET_OP_STEP);
         // One press advances one checkpoint.
-        if (look_button(look, "step", "Step", why.empty(), why.c_str())) request(rc, look, CALIPER_NET_OP_STEP, {}, {}, 1);
+        if (look_button(look, "step", "Step", why)) request(rc, look, CALIPER_NET_OP_STEP, {}, {}, 1);
     }
 
     // The parameters and actions that fit, then "+N more" for the rest.
@@ -1231,7 +1234,7 @@ void draw_run_bar(RunControls& rc, const ControlsLook& look, float width) {
         else ImGui::SameLine(0.0f, st.ItemSpacing.x * 2.0f);
         char label[32];
         std::snprintf(label, sizeof label, "+%zu more", items.size() - shown);
-        if (look_button(look, "more", label, true, nullptr)) ImGui::OpenPopup("##caliper_controls_more");
+        if (look_button(look, "more", label, {})) ImGui::OpenPopup("##caliper_controls_more");
         if (ImGui::BeginPopup("##caliper_controls_more")) {
             for (size_t i = shown; i < items.size(); ++i) {
                 if (items[i].p) draw_param(rc, look, *items[i].p);

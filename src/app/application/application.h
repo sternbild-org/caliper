@@ -117,6 +117,8 @@ private:
     void start_ui_drivers();
     void platform_button(int button, bool down, float x, float y);
     void record_blueprint_ui();
+    std::vector<caliper_ui::OpenWork> open_work() const;
+    const char* page_name() const;
     void feed_blueprint_ui();
     void give_ui_driver_blueprint_hooks();
 #if CALIPER_WITH_BUILDER
@@ -212,6 +214,7 @@ private:
     struct Previous;
     bool make_room_for(const std::string& session, Previous* previous, bool keep_page = false);
     void restore_previous(const Previous& p);
+    void attach_refused();
     void begin_stream(const std::string& link, const std::string& managed, bool cancels,
                       caliper_live::Attachment::StreamReady ready);
     void attach_session(const std::string& token);
@@ -263,14 +266,15 @@ private:
     caliper_host::JobsTray jobs_tray_;      // every page; failures kept until cleared
     caliper_host::InstrumentPage page_view_;  // the instrument page: bars, dock space, instrument
     bool popup_open_prev_ = false;    // a popup was open at the end of last frame
-    // F4 Attach to process: the live sessions the landing lists, the one
-    // attached session (hosted core) and what Activity names it by.
+    // The live sessions the landing lists (F4), the one attached session
+    // (hosted core) and what Activity names it by.
     caliper_live::SessionList sessions_;
     caliper_live::Attachment live_;
     caliper_host::StepRate step_rate_;   // of the attached run
     caliper_live::AttachmentRunLink run_link_{live_};   // the session's run control acts through it
     std::string live_script_;
     int32_t live_pid_ = 0;
+    std::shared_ptr<const Previous> live_previous_;   // while the script has not answered the attach
     bool pending_live_home_ = false;  // Home from the live page: the landing after render
     bool pending_detach_ = false;     // Detach on the live page: detach after render
     std::string live_url_;            // the attached stream's link (attach_stream), "" otherwise

@@ -1,8 +1,9 @@
 # Torch per Platform
 
-On macOS and Windows, a compatible device path can avoid a copy through the CPU. Six steps make up that native bridge path, and the table compares both platforms. Instrument code stays the same on both platforms, and only the layers underneath differ. On Linux, the tensor bridge has no CUDA interop path. Linux builds also support headless CUDA streams over Caliper Net and local CUDA slots, as [Linux CUDA Streaming](#linux-cuda-streaming) explains.
+On macOS, on Windows and on Linux with Vulkan, a compatible device path can avoid a copy through the CPU. Six steps make up that native bridge path, and the table compares the platforms. Instrument code stays the same on each platform, and only the layers underneath differ. Linux builds also support headless CUDA streams over Caliper Net and local CUDA slots, as [Linux CUDA Streaming](#linux-cuda-streaming) explains.
 
-| Step | macOS · Metal | Windows · Vulkan + CUDA |
+<!-- by hand: LibTorch supplies the storage. The adapters in sdk/instrument/include/caliper/adapters and the Metal and Vulkan renderers select the transfer and texture paths. -->
+| Step | macOS · Metal | Windows and Linux · Vulkan + CUDA |
 |---|---|---|
 | `torch::Device` | `torch::kMPS` | `torch::kCUDA` |
 | `at::Tensor` | storage in an `id<MTLBuffer>` | storage in CUDA device memory |
@@ -16,35 +17,37 @@ On macOS and Windows, a compatible device path can avoid a copy through the CPU.
 1. **`torch::Device`: where the tensor is created.** A compatible adapter can also copy data to the CPU. The direct device path requires the GPU that Caliper App uses to draw. [`caliper::Device::query`](services/caliper-device-v1.md) reports which GPU
    that is.
 2. **`at::Tensor`: the memory that holds the data.** On macOS this is a Metal buffer in memory that the CPU and GPU
-   share. On Windows it is CUDA memory on the graphics card.
+   share. On Windows and Linux it is CUDA memory.
 3. **`adapters::to_tensor`: how Caliper refers to that memory without a copy.** It wraps the existing buffer in a
    [`CaliperTensor`](tensor-and-arrow-headers.md#tensor-header) that holds the location, type and shape of the data.
 4. **`adapters::stream_to_tensor`: when it is safe to read.** The GPU runs torch work asynchronously, so an early read
    draws a half-written tensor. This step waits on torch's own MPS command queue or CUDA stream, not on the whole GPU.
    See [Adapters (torch)](adapters.md).
 5. **`ExportablePool::to_bridge`: how the memory crosses from torch to the graphics side.** On macOS, Metal uses the
-   buffer of torch directly. On Windows, the memory is allocated in a shareable form and imported into Vulkan once.
+   buffer of torch directly. On Windows and Linux, the memory is allocated in a shareable form and imported into Vulkan once.
 6. **`Bridge::texture_from_tensor_mapped`: what is drawn.** The GPU colormaps the tensor into a Metal texture or a
    Vulkan image. See [caliper.tensor_bridge.v1](services/caliper-tensor-bridge-v1.md).
 
 The instrument chooses how to synchronize the tensor and whether to use shared allocations. [MNIST Example](mnist-example.md) (`examples/mnist/`) uses CPU mosaics and `to_tensor`.
 
-## Windows Memory Sharing
+## CUDA Memory Sharing
 
 An instrument chooses one of two routes from a CUDA tensor to a Vulkan image for each tensor. An ordinary CUDA tensor can use the direct path without an exportable pool.
 
 - **An arbitrary tensor.** Any contiguous CUDA tensor from the default allocator of torch goes through
   `Bridge::texture_from_tensor_mapped` and `update_texture`. Caliper App loads a CUDA kernel into the context of torch.
   The kernel reads the tensor in place and writes the Vulkan image, so nothing is copied and the instrument does not change.
-  If the kernel path refuses the tensor, the app copies it inside VRAM. If that also fails, the bridge rejects the update
-  and does not copy the tensor to the CPU. See [Platform and Memory](../development/platform-and-memory.md#windows-vulkan-and-cuda-interoperability).
+  If the kernel path refuses the tensor on Windows, the app copies it inside VRAM. Linux has no such second path. When no
+  path takes the tensor, the bridge rejects the update and does not copy the tensor to the CPU. See the sections of
+  [Platform and Memory](../development/platform-and-memory.md#windows-vulkan-and-cuda-interoperability) for Windows and for
+  [Linux](../development/platform-and-memory.md#linux-vulkan-and-cuda-interoperability).
 - **The exportable pool.** Tensors from an `ExportablePool` live in `cuMemCreate` blocks with shareable handles. The
   app imports a block once. Later updates address the tensor as an allocation id and a byte offset.
 
 On macOS, neither route needs an allocator change because the storage of an MPS tensor is already an `MTLBuffer`.
 `ExportablePool` on MPS imports the own buffer of the tensor in the same process.
 
-`alloc_shared` also differs between the platforms. On Windows a successful device allocation lets CUDA kernels write the shared input buffer. Otherwise the bridge returns a CPU buffer. On macOS it returns a CPU vector in unified memory. CPU writers use it without a
+`alloc_shared` also differs between the platforms. On Windows and Linux a successful device allocation lets CUDA kernels write the shared input buffer. Otherwise the bridge returns a CPU buffer. On macOS it returns a CPU vector in unified memory. CPU writers use it without a
 copy, but a device writer goes through the normal update path. See
 [caliper.tensor_bridge.v1](services/caliper-tensor-bridge-v1.md#alloc_shared).
 
@@ -72,9 +75,9 @@ An instrument opts in after Caliper App grants `CALIPER_BRIDGE_CAP_IMPORT_ALLOC`
 3. **Call `to_bridge` on the frame thread only.** It imports the block of the tensor on first use and caches the import.
    It also releases imports that frees on other threads queued. The destructor of the pool does the same release, so
    destroy the pool on the frame thread.
-4. **Keep offsets 512-byte aligned.** Tensors from the allocator of torch already are. The f32 update path needs an
-   offset that is a multiple of the storage-buffer offset alignment of the device. The u8 path needs a multiple of
-   four. A misaligned offset returns `false`.
+4. **Keep offsets 512-byte aligned.** Tensors from the allocator of torch already are. The f32 update path on
+   Windows needs an offset that is a multiple of the storage-buffer offset alignment of the device. The u8 path and
+   both paths on Linux need a multiple of four. A misaligned offset returns `false`.
 5. **Fall back on any miss.** `to_bridge` returns `std::nullopt` for a tensor that is not pool-backed, for a freed
    block, and for an import that the app declined. It remembers a declined block. The update calls return `false` for an
    out-of-bounds window or a released allocation. In each case, use the ordinary `update_texture` or the CPU fallback.

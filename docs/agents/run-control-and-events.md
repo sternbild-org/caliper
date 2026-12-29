@@ -20,6 +20,7 @@ The commands `run.set_param`, `run.action` and `run.pause` have the effect class
 
 The app accepts a viewer control only through a stream that permits control. The hub checks access and reserves the request for the selected producer. The session records the command with origin `viewer`. If the viewer or its script disconnects before the command runs, the command fails with `run.not_attached`. The viewer receives the reason of a refusal as the message of the `forbidden` error. The blueprint viewer token still permits reads only.
 
+<!-- by hand: AgentSettings::draw() in src/app/builder/agent_settings.cpp holds the local names and words arrays. -->
 | Mode | A `run` command |
 |---|---|
 | Ask | Asks for a card |
@@ -57,7 +58,15 @@ An intervention changes a point of the model at a step boundary during a trainin
 
 Each module of `model.named_modules()` is a point, with its dotted name, such as `blocks.0.attn`. A module gives heads when it has an integer attribute `num_heads`, `n_heads` or `n_head`, and one child `nn.Linear` named `out_proj`, `o_proj`, `c_proj` or `proj` whose `in_features` divides by the head count. Each head is then a point `<module>#<h>`, such as `blocks.0.attn#3`. A module of the class `nn.MultiheadAttention` gives no heads, because it never calls its `out_proj`. Multiple `scale` and `clamp` interventions can share a layer on distinct features.
 
-`intervene.set` answers at once, and the script applies the intervention at its next step. A `run` event of change `intervene` then reports each applied change, with the `point`, the `op` and the `step`. The `op` is null when the interventions of the point were cleared. Only `intervene.set` and `intervene.clear` change the run and follow the [approval rules](#approval-rules). A rule allows one point, with the key `intervene.set:<point>` or `intervene.clear:<point>`, and no rule covers a request to clear all points.
+A successful `intervene.set` returns `pending: true`. The script checks the intervention at each checkpoint. It applies the intervention at the next eligible step. If you specify `from_step`, the step number must be at least that value. It removes the intervention when it processes `intervene.clear`. If you specify `until_step`, the intervention applies only to steps below that value.
+
+A controller is a connection that can control the run. When Caliper Py first detects no controllers, it starts a [5-second interval](../reference/limits.md#progress-watchdogs-and-waits). If a check detects a controller, Caliper Py resets the interval. Otherwise, the first check at or after the end of the interval ends all pending and active interventions.
+
+If you start the script and disconnect its only controller, this rule applies. For a [managed run](managed-runs.md), the model runner opens a separate connection. If that connection can still control the run, Detach in Caliper App leaves the interventions in place.
+
+When the attached app detects a change in active interventions, it sends a `run` event with `change: "intervene"`. The event gives the `point`, the `op` and the `step`. An `op` of `null` means that an intervention left the active set.
+
+Only `intervene.set` and `intervene.clear` change the run and follow the [approval rules](#approval-rules). A rule allows one point, with the key `intervene.set:<point>` or `intervene.clear:<point>`, and no rule covers a request to clear all points.
 
 [Model Interventions](../reference/refusal-codes.md#model-interventions) lists the codes of these commands. The codes of the run commands also apply.
 
@@ -75,7 +84,9 @@ The next `app` event shows the page without the attachment.
 
 The app keeps a separate history for each kind in one ring. The command `events.wait` returns the events after a cursor, and a call can select kinds and panels. An agent waits for an event after a change, and it does not poll the state. [Event Stream Commands](../reference/mcp-commands.md#event-stream-commands) lists the arguments. The table below lists the kinds, and the output schema of the tool `events_wait` describes each key.
 
-Pass the cursor of each result to the next call. The new cursor is past every event that the call looked at, also the events that did not match, thus the next call does not read them again. The result reports gaps for the requested kinds and indicates whether more matches remain. A gap can span events that other kinds still retain.
+On the first call, omit both `session` and `cursor`. On each later call, pass both values from the previous result. The cursor advances past every event that the call examined, including events outside the filter. The result reports gaps for the requested kinds and indicates whether more matches remain. A gap can span events that other kinds still retain.
+
+Each workspace session numbers its events from 1. A cursor thus has a meaning only in its own session. If the session ID is absent or different, the command returns `events.other_session` with the current identity in `error.session`. Then read again without a cursor.
 
 The call returns immediately if an event matches. Otherwise the caller waits while other commands run. A call can follow the events without a deadline, because a job can take an unknown time. A disconnect releases this wait. Any other call ends at its wait time, and Caliper MCP adds the transport margin. An event without a panel never matches a call that selects panels. Hovers never enter the ring.
 
@@ -84,7 +95,7 @@ A call can also ask for a snapshot of the [pending approvals, jobs and app state
 <!-- BEGIN generated event kinds -->
 | Kind | Cause | Fields |
 |---|---|---|
-| `pick` | A click on an item of a scene, or `selection.set` | `entity`, `primitive`, `index`, `row_id`, `position`, `pixel`, `fields`, `program`, `item`, `annotation`, `instrument` |
+| `pick` | A click on an item of a scene, or `selection.set` | `entity`, `primitive`, `index`, `row_id`, `position`, `pixel`, `fields`, `program`, `item`, `step`, `annotation`, `instrument` |
 | `select` | A selection in a scene, made or cleared | `entities`, `truncated`, `instrument` |
 | `control` | The session accepted a run control, a person completed an edit or `control.set` set a value | `control`, `bind`, `value`, `key`, `instrument` |
 | `run` | The attached script changed | `change`, `state`, `step`, `name`, `value`, `status`, `text`, `attached`, `script`, `run`, `parent`, `exit_code`, `end`, `error`, `point`, `op` |
@@ -124,7 +135,7 @@ The `job_result` schema describes the output of the command.
 
 After a receipt such as `{"job":12}`, call `events.wait` with `{"snapshot":true,"job":12}`.
 Read the current state first because the command can finish before you receive the ID.
-For an active job, pass the returned cursor with `"job":12` and `"follow":true`.
+For an active job, pass the returned `session` and `cursor` with `"job":12` and `"follow":true`.
 The request waits for the next event. If `lost` is positive, request a new snapshot.
 
 Each job has one end. Two clients can follow the same ID independently.
@@ -160,7 +171,7 @@ The answer of `events.wait` in that time depends on the call:
 - A snapshot returns the last states. Its cursor is before the `session` event.
 
 After the `session` event, a call with the cursor of that answer gets `command.shutdown`.
-A call that arrives after the release gets `command.shutdown`, or it reads the stream of the next workspace.
+After the release, the command returns `command.shutdown` until another workspace opens. A cursor from the previous session then gets `events.other_session`. A call without a cursor reads the new events.
 A client that needs the end of the session thus keeps one call open, with `"follow":true` and a filter that takes `session`.
 
 ### Answer Owner
@@ -172,6 +183,7 @@ No request can name an identity, and no response shows one.
 Two connections with the same origin and client name are thus two owners.
 The identity is random because a restarted server must not repeat an earlier one.
 
+<!-- by hand: No declaration maps each kind of client to its connection identity. -->
 | Client | Connection |
 |---|---|
 | Local window of the person | None. The person reads each answer and can stop each job. |
@@ -196,7 +208,7 @@ Call `events.wait` with `{"snapshot":true,"kinds":["approval"]}` for all pending
 Each request has `state` set to `requested`.
 For `run.set_param` and `run.action`, `target` names the parameter or the action. For every other command, `target` is empty.
 
-Pass the returned `cursor`, `"kinds":["approval"]` and `"follow":true` to `events.wait`.
+Pass the returned `session` and `cursor`, `"kinds":["approval"]` and `"follow":true` to `events.wait`.
 Match the `approval` ID on each event.
 Each request ends once with `allowed`, `denied` or `cancelled`.
 The registry sends `allowed` before the command starts because consent and execution have separate results.
@@ -206,5 +218,6 @@ If `replacement` names a new ID, follow that ID because the content now needs a 
 If the snapshot omits your ID, the command can already have a result.
 Read `approval.result` with `{"approval":"ap-3"}` for ID `ap-3`.
 Its `response` contains the original command result or error.
+Before the decision, the command gives `command.needs_approval` with the same ID in `error.approval`, thus the card still waits.
 Check `response.ok` even after `allowed` because execution can fail.
 If you lose events, request a new snapshot before you continue.

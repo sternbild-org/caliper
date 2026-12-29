@@ -1,3 +1,6 @@
+# The sandbox and producer use the runtime WGSL compiler when its library is present.
+include(cmake/CaliperWgsl.cmake)
+
 # The host, live reader and producer all use the device registry.
 add_subdirectory(src/compute/device)
 
@@ -23,16 +26,21 @@ if(APPLE)
     set_target_properties(caliper_gfx PROPERTIES OBJCXX_STANDARD 17 OBJCXX_STANDARD_REQUIRED ON)
     target_link_libraries(caliper_gfx PUBLIC "-framework Metal" "-framework Foundation")
 elseif(WIN32)
-    # Isolated Win32 NT handle RAII and Vulkan Win32 helpers (<windows.h> confined here).
+    # The Vulkan Win32 implementation keeps <windows.h> out of the graphics header.
     target_sources(caliper_gfx PRIVATE src/compute/gfx/platform/vulkan_win32.cpp)
     # Volk supplies the entry points. The platform header needs native handle types.
     set_source_files_properties(src/compute/gfx/platform/vulkan_win32.cpp PROPERTIES
         COMPILE_DEFINITIONS "VK_USE_PLATFORM_WIN32_KHR;WIN32_LEAN_AND_MEAN;NOMINMAX")
     target_compile_definitions(caliper_gfx PUBLIC VK_NO_PROTOTYPES)
-    target_link_libraries(caliper_gfx PUBLIC Vulkan::Headers PRIVATE volk::volk)
+    target_link_libraries(caliper_gfx PUBLIC Vulkan::Headers PRIVATE volk::volk caliper_device)
 elseif(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     # The compute backend of the producer. It reaches CUDA through the device adapter only.
     target_sources(caliper_gfx PRIVATE src/compute/gfx/cuda_backend.cpp)
+    if(BUILD_TESTS)
+        # The cases give the backend an adapter that records each launch, thus they need no device.
+        caliper_module_tests(gfx_cuda SOURCES src/compute/gfx/tests/test_cuda_backend.cpp
+            LIBS caliper_gfx caliper_device)
+    endif()
 endif()
 
 include("${CMAKE_CURRENT_LIST_DIR}/live/audio.cmake")
@@ -45,23 +53,27 @@ if(APPLE OR CMAKE_SYSTEM_NAME STREQUAL "Linux")
     else()
         set(_live_os linux)
     endif()
-    # The C++ sender needs session ownership without the reader or the Metal wrapper.
-    add_library(caliper_live_ownership STATIC src/compute/live/platform/ownership_${_live_os}.cpp)
-    target_include_directories(caliper_live_ownership PUBLIC ${CMAKE_SOURCE_DIR}/sdk/c/include)
-    target_link_libraries(caliper_live_ownership PUBLIC caliper::sdk caliper_app_paths)
-    # Both the sender and the Python module embed this private implementation.
-    set_target_properties(caliper_live_ownership PROPERTIES
-        CXX_STANDARD 17 CXX_STANDARD_REQUIRED ON POSITION_INDEPENDENT_CODE ON
-        CXX_VISIBILITY_PRESET hidden VISIBILITY_INLINES_HIDDEN ON)
     add_library(caliper_live_posix OBJECT
         src/compute/live/discovery.cpp
-        src/compute/live/platform/discovery_${_live_os}.cpp
-        src/compute/live/platform/reader_${_live_os}.cpp
-        src/compute/live/platform/publication_posix.cpp
-        src/compute/live/platform/publication_${_live_os}.cpp
         src/compute/live/live_client.cpp
-        src/compute/live/live_run.cpp)
-    target_link_libraries(caliper_live_posix PUBLIC caliper_live_ownership caliper_net caliper_audio_config caliper_device)
+        src/compute/live/live_reader_control.cpp
+        src/compute/live/live_run.cpp
+        src/compute/live/live_run_reclamation.cpp
+        src/compute/live/live_socket.cpp
+        src/compute/live/live_stream_discovery.cpp
+        src/compute/live/live_view_mapping.cpp
+        src/compute/live/live_view_segment_check.cpp
+        src/compute/live/platform/discovery_${_live_os}.cpp
+        src/compute/live/platform/live_socket_${_live_os}.cpp
+        src/compute/live/platform/live_stream_discovery_${_live_os}.cpp
+        src/compute/live/platform/process_identity_${_live_os}.cpp
+        src/compute/live/platform/publication_${_live_os}.cpp
+        src/compute/live/shared_source.cpp)
+    if(NOT APPLE)
+        target_sources(caliper_live_posix PRIVATE src/compute/live/platform/reader_linux.cpp)
+    endif()
+    target_link_libraries(caliper_live_posix PUBLIC
+        caliper::sdk caliper_app_paths caliper_net caliper_audio_config caliper_device)
     set_target_properties(caliper_live_posix PROPERTIES
         CXX_STANDARD 17 CXX_STANDARD_REQUIRED ON POSITION_INDEPENDENT_CODE ON)
 endif()
@@ -75,14 +87,25 @@ add_subdirectory(src/compute/producer)
 
 if(BUILD_TESTS)
     if(TARGET caliper_live_posix)
-        add_executable(caliper_live_posix_tests src/compute/live/tests/test_live_posix.cpp)
+        add_executable(caliper_live_posix_tests
+            src/compute/live/tests/test_discovery.cpp
+            src/compute/live/tests/test_live_posix.cpp
+            src/compute/live/tests/test_live_reader_control.cpp
+            src/compute/live/tests/test_live_run_reclamation.cpp
+            src/compute/live/tests/test_live_stream_discovery.cpp
+            src/compute/live/tests/test_live_view_mapping.cpp
+            src/compute/live/tests/test_live_view_segment_check.cpp
+            src/compute/live/tests/test_shared_source.cpp
+            tests/support/platform/stream_file_${_live_os}.cpp)
+        target_include_directories(caliper_live_posix_tests PRIVATE tests)
         target_link_libraries(caliper_live_posix_tests PRIVATE
             caliper_live_posix caliper_test_support)
         set_target_properties(caliper_live_posix_tests PROPERTIES CXX_STANDARD 17 CXX_STANDARD_REQUIRED ON)
         if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
-            # The reach check reads the source path of this local device test.
+            # The reach check reads the source paths of these local device tests.
             target_sources(caliper_live_posix_tests PRIVATE
-                "${CMAKE_SOURCE_DIR}/src/compute/live/tests/platform/test_live_linux.cpp")
+                "${CMAKE_SOURCE_DIR}/src/compute/live/tests/platform/test_live_linux.cpp"
+                "${CMAKE_SOURCE_DIR}/src/compute/live/tests/platform/test_live_cuda_linux.cpp")
             # The Python writer test loads this host function beside the POSIX reader.
             add_library(caliper_live_writer_hold MODULE tests/support/live_writer_hold.c)
             add_dependencies(caliper_live_posix_tests caliper_live_writer_hold)
@@ -102,7 +125,14 @@ if(BUILD_TESTS)
                     DEPENDS tests/support/live_cuda.cu VERBATIM)
                 target_sources(caliper_live_posix_tests PRIVATE "${_live_kernel}")
                 target_link_libraries(caliper_live_posix_tests PRIVATE CUDA::cudart)
-                target_compile_definitions(caliper_live_posix_tests PRIVATE CALIPER_TEST_LIVE_CUDA)
+            else()
+                # The CUDA reader needs the kernel. Without the CUDA toolkit the
+                # target lists its source as an input that no rule compiles.
+                set_source_files_properties(
+                    "${CMAKE_SOURCE_DIR}/src/compute/live/tests/platform/test_live_cuda_linux.cpp"
+                    PROPERTIES HEADER_FILE_ONLY TRUE)
+                # Only the Linux command parser accepts --read-cuda.
+                target_sources(caliper_live_posix_tests PRIVATE src/compute/live/tests/platform/reader_no_cuda_linux.cpp)
             endif()
         else()
             target_sources(caliper_live_posix_tests PRIVATE src/compute/live/tests/platform/test_live_mac.cpp)

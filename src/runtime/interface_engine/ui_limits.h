@@ -1,3 +1,4 @@
+// Defines UI resource limits and the shared display frame budget.
 #pragma once
 
 #include <cstddef>
@@ -5,6 +6,9 @@
 
 namespace caliper_ui {
 namespace limits {
+
+// A Luau number uses binary64. Above this value two adjacent integers can map to one number.
+inline constexpr double kMaxSafeInt = 9007199254740991.0;
 
 inline constexpr std::size_t kSourceBytesMax = 262144;
 inline constexpr std::size_t kMemoryBytesMax = 67108864;

@@ -1,10 +1,11 @@
+// Manages the private ImGui and ImPlot contexts of a UI piece.
 #pragma once
 
 #include "runtime/interface_engine/ui_imgui_internal.h"
 #include "runtime/interface_engine/ui_fonts.h"
+#include "runtime/interface_engine/ui_piece_context_scope.h"
 
 #include <implot_internal.h>
-#include <implot3d_internal.h>
 
 namespace caliper_ui {
 
@@ -21,8 +22,7 @@ struct PieceContext {
         if (!imgui) return;
         UiPieceContextScope parent;
         select();
-        ImPlot3D::DestroyContext(plots3d.context);
-        plots3d.context = nullptr;
+        plots3d.destroy();
         ImPlot::DestroyContext(implot);
         ImGui::DestroyContext(imgui);
     }
@@ -33,7 +33,7 @@ struct PieceContext {
         imgui = ImGui::CreateContext();
         ImGui::SetCurrentContext(imgui);
         implot = ImPlot::CreateContext();
-        plots3d.context = ImPlot3D::CreateContext();
+        plots3d.create();
         imgui->IO.IniFilename = nullptr;
         imgui->IO.LogFilename = nullptr;
     }
@@ -41,7 +41,7 @@ struct PieceContext {
     void select() const {
         ImGui::SetCurrentContext(imgui);
         ImPlot::SetCurrentContext(implot);
-        ImPlot3D::SetCurrentContext(plots3d.context);
+        plots3d.select();
     }
 
     void bind_plot_history(const std::shared_ptr<UiPlotAppearanceHistory>& history, ImGuiID body) {
@@ -93,18 +93,7 @@ struct PieceContext {
             implot->Style.Colormap = mapped;
             implot->InputMap = parent.implot->InputMap;
         }
-        if (parent.implot3d) {
-            auto& source = parent.implot3d->ColormapData;
-            auto& target = plots3d.context->ColormapData;
-            auto& style = plots3d.context->Style;
-            style = parent.implot3d->Style;
-            const auto colormap = style.Colormap;
-            const char* name = source.GetName(colormap);
-            int mapped = target.GetIndex(name);
-            if (mapped < 0)
-                mapped = target.Append(name, source.GetKeys(colormap), source.GetKeyCount(colormap), source.IsQual(colormap));
-            style.Colormap = mapped;
-        }
+        plots3d.prepare(parent.implot3d);
     }
 };
 

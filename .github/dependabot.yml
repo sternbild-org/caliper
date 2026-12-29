@@ -29,7 +29,7 @@ updates:
       actions:
         patterns: ["*"]
 
-  # The Python client (pyproject.toml, uv.lock).
+  # The Python client uses the root pyproject.toml.
   - package-ecosystem: "uv"
     directory: "/"
     schedule:
@@ -41,6 +41,8 @@ updates:
       python:
         patterns: ["*"]
     ignore:
+      # A higher torch minimum needs matching wheels in both test workflows and the Linux installers.
+      - dependency-name: "torch"
       # circuit-tracer (pinned in pyproject.toml) requires transformer-lens>=2.16.0,<4, and TransformerLens 4.4.1 requires transformers<5.24.
       - dependency-name: "transformer-lens"
         versions: [">=4.0.0"]

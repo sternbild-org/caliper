@@ -17,9 +17,10 @@
 #include "compute/gfx/gfx.h"
 #include "compute/device/device_adapter.h"
 #include "compute/device/storage.h"
+#include <compute/programs/piece.h>
 
 #if defined(CALIPER_PRODUCER_HAVE_WGSL)
-#include <caliper/wgsl.h>
+#include "compute/wgsl/include/caliper/wgsl.h"
 #endif
 #if defined(CALIPER_PRODUCER_HAVE_SANDBOX)
 #include <compute/programs/pieces.h>
@@ -70,9 +71,10 @@ constexpr const char* kUnknownResource = caliper_codes::kProgramUnknownResource;
 constexpr const char* kEntryStage = caliper_codes::kProgramEntryStage;
 constexpr const char* kBindingNotAllowed = caliper_codes::kProgramBindingNotAllowed;
 constexpr const char* kOverWebLimits = caliper_codes::kProgramOverWebLimits;
-constexpr const char* kWorkgroupMemory = caliper_codes::kProgramWorkgroupMemory;
 // The storage buffers that one derive pass binds, WebGPU's maxStorageBuffersPerShaderStage.
 constexpr uint32_t kPassStorageMax = 8;
+// The bytes of var<workgroup> that one derive pass uses, WebGPU's maxComputeWorkgroupStorageSize.
+constexpr uint32_t kPassWorkgroupBytesMax = 16384;
 constexpr size_t kParamsMax = 16;
 
 constexpr size_t kSourceBytes = 64 * 1024;
@@ -105,6 +107,9 @@ static_assert(kSourceBytes == pl::kProgramSourceBytes && kInputs == pl::kInputs 
                   kFrameBytes == pl::kFrameUniformBytes,
               "the runtime's limits are those of blueprint/program.h");
 #endif
+
+// The refusal of a create call without a place for the runtime.
+constexpr const char* kNoOutPointer = "The out pointer is NULL.";
 
 // The uniform `caliper` (design/gpu-programs.md, Frame Uniform).
 struct CaliperFrame {
@@ -145,7 +150,7 @@ caliper_producer_status fail(caliper_producer_error* e, caliper_producer_status 
         kDeviceLost, kUnavailable, kParamsMismatch, caliper_codes::kProgramDirectiveNotAllowed,
         caliper_codes::kProgramNeedsReview, kBadManifest, kBadBinding, kBadResource, kBadLayout, kBadPass,
         kUnknownResource, kEntryStage, kBindingNotAllowed, caliper_codes::kProgramReservedName,
-        caliper_codes::kPieceUnknownImport, kOverWebLimits, kWorkgroupMemory};
+        caliper_codes::kPieceUnknownImport, kOverWebLimits};
     for (const char* k : kKnown)
         if (code == k) return k;
     return caliper_codes::kProgramCompileFailed;
@@ -506,7 +511,7 @@ caliper_producer_status wgsl_refused(caliper_wgsl_error& we, const char* other, 
     return fail(error, CALIPER_PRODUCER_REFUSED, kCompileFailed, message, line, column);
 }
 
-// 4 and 5: the module, compiled with every buffer index and texel load checked (caliper/wgsl.h,
+// 4 and 5: the module, compiled with every buffer index and texel load checked (compute/wgsl/include/caliper/wgsl.h,
 // BOUNDS CHECKS): Metal has no robust buffer access, and a store past an output would land in
 // other memory of the process, such as a training tensor. Then the compute entry point: the one
 // named `want`, or the only one.
@@ -1389,8 +1394,7 @@ caliper_producer_status caliper_producer_compile_derive(caliper_producer* rt, co
             }
             caliper_wgsl_module* mod = owners.back().get();
 
-            // 4. The entry point of the pass: a compute entry with at most 256 invocations and no
-            // workgroup memory, which a Metal dispatch here does not give.
+            // 4. The entry point of the pass: a compute entry with at most 256 invocations.
             caliper_wgsl_entry_point ep{};
             if (caliper_wgsl_module_entry_point_count(mod) != 1 ||
                 caliper_wgsl_module_entry_point(mod, 0, &ep) != CALIPER_WGSL_OK || std::strcmp(ep.name, d->passes[i].entry))
@@ -1403,11 +1407,11 @@ caliper_producer_status caliper_producer_compile_derive(caliper_producer* rt, co
             if (uint64_t(sizes[i][0]) * sizes[i][1] * sizes[i][2] > kWorkgroupInvocations)
                 return fail(error, CALIPER_PRODUCER_REFUSED, kOverLimits,
                             std::string("The workgroup of ") + d->passes[i].entry + " has more than 256 invocations.");
-            if (ep.workgroup_memory > 0)
-                return fail(error, CALIPER_PRODUCER_REFUSED, kWorkgroupMemory,
+            if (ep.workgroup_memory > kPassWorkgroupBytesMax)
+                return fail(error, CALIPER_PRODUCER_REFUSED, kOverWebLimits,
                             std::string("The entry point ") + ep.name + " of " + where + " uses " +
-                                std::to_string(ep.workgroup_memory) + " bytes of var<workgroup>, which a pass of a "
-                                "piece cannot have.");
+                                std::to_string(ep.workgroup_memory) +
+                                " bytes of var<workgroup>; one derive pass uses at most 16384.");
 
             uint32_t storage = 0;
             for (size_t k = 0, n = caliper_wgsl_module_binding_count(mod); k < n; ++k) {

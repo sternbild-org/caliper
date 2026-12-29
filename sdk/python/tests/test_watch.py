@@ -157,7 +157,7 @@ from caliper import _scene                                     # noqa: E402
 from caliper import _watch_run as R                            # noqa: E402
 
 try:
-    from caliper import _netio  # noqa: F401
+    from caliper import _netio  # noqa: F401  The run_env fixture selects the native sender when this import succeeds.
     NATIVE = True
 except ImportError:
     NATIVE = False
@@ -468,7 +468,9 @@ with connect(sys.argv[1], max_size=None, compression=None) as ws:
     print("subscribed", flush=True)
     try:
         while True:
-            ws.recv()
+            msg = w.decode(ws.recv())
+            if type(msg) is w.Ping:
+                ws.send(w.encode(w.Pong(msg.nonce)))
     except Exception:
         pass
 """

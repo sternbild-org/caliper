@@ -26,7 +26,8 @@
 #include "runtime/ui/sternbild_theme.h"
 #include "runtime/ui/window_bars.h"
 #include "runtime/ui/work_area.h"
-#include "runtime/interface_engine/ui_imgui.h"   // draw_ui_loading_state
+#include "runtime/interface_engine/ui_imgui.h"
+#include "runtime/interface_engine/ui_panel_status.h"   // draw_ui_loading_state
 #include "runtime/interface_engine/ui_input.h"
 
 #include <core/commands/command.h>
@@ -564,7 +565,7 @@ caliper_ui::StatusItem run_item(Page& p) {
         in.run_state = "starting";
     } else if (readout) {
         in.run_state = readout->state;
-        in.producer_alive = caliper::run_phase(in.attached, readout->state) == caliper::RunPhase::live;
+        in.producer_alive = in.attached && caliper::run_phase(true, readout->state) == caliper::RunPhase::live;
         in.has_step = readout->step.has_value();
         in.step = readout->step.value_or(0);
         in.rate = readout->rate;
@@ -934,7 +935,7 @@ void page_runtime_draw() {
             // A saved instrument that the app does not have open: the banner of the page that this one
             // replaces, in the same words, over the panels' data as panel.data reads it. A panel without
             // data shows that page's state of such a panel, in its words, not a source's.
-            caliper_host::LoadingRun loading_run(&p.mirror.run(),
+            caliper_host::LoadingRun loading_run(&p.mirror.run(), p.mirror.load_state(),
                 caliper_host::LoadSurface{kInstrumentNotOpen, "shows data when it is open in the app",
                                           0, 0, false, true});
             ImRect shown = area;
@@ -955,11 +956,12 @@ void page_runtime_draw() {
             if (p.mirror.load_state() == caliper::kRunNotStarted) {
                 caliper::SourceGate gate;
                 gate.unavailable = true;
-                const auto phase = caliper::RunPhase::not_started;
-                no_data = {caliper::source_gate_title(gate, phase),
-                           p.person ? caliper::source_gate_detail(gate, phase) : kSelectRunInApp, 0, 0, false, true};
+                no_data = {caliper::source_gate_title(gate),
+                           p.person ? caliper::source_gate_detail(gate, caliper::RunPhase::not_started) : kSelectRunInApp,
+                           0, 0, false, true};
             }
-            caliper_host::LoadingRun loading_run(&p.mirror.run(), std::move(no_data), p.mirror.readout());
+            caliper_host::LoadingRun loading_run(&p.mirror.run(), p.mirror.load_state(), std::move(no_data),
+                                                 p.mirror.readout());
             std::optional<caliper_host::LoadSurface> status;
             caliper_host::InstrumentWindow window;
             if (caliper_host::ProjectLoading::live_sources(*blueprint)) {

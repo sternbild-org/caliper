@@ -4,6 +4,7 @@
 // (src/runtime/blueprint_runtime/blueprint_prepare.cpp), in the same order, so that the
 // page draws what the app draws.
 #include "protocol/caliper_codes.gen.h"
+#include <core/command_keys.gen.h>
 
 #include <core/session/panel_data.h>
 
@@ -149,8 +150,14 @@ struct Encoded {
     json bounds = json::array();
 };
 
-void mismatch(Encoded& e, const std::string& detail) { e.state = {{"kind", "mismatch"}, {"detail", detail}}; }
-void empty(Encoded& e, const std::string& detail) { e.state = {{"kind", "empty"}, {"detail", detail}}; }
+void mismatch(Encoded& e, const std::string& detail) {
+    e.state = {{cmd::PanelDataResult::kKind, cmd::PanelDataResult::kKindMismatch},
+               {cmd::PanelDataResult::kDetail, detail}};
+}
+void empty(Encoded& e, const std::string& detail) {
+    e.state = {{cmd::PanelDataResult::kKind, cmd::PanelDataResult::kKindEmpty},
+               {cmd::PanelDataResult::kDetail, detail}};
+}
 
 // ---- the primitives -------------------------------------------------------------
 
@@ -719,37 +726,48 @@ std::string panel_data_version(const blueprint::Blueprint& blueprint, const std:
 
 json panel_data_unchanged(const blueprint::Blueprint& blueprint, const std::string& panel_id, const std::string& version) {
     const blueprint::Panel* panel = blueprint.find_panel(panel_id);
-    return {{"panel", panel_id},
-            {"primitive", panel ? blueprint::to_string(panel->primitive) : ""},
-            {"version", version},
-            {"unchanged", true},
-            {"error", nullptr},
-            {"state", nullptr},
-            {"bounds", json::array()},
-            {"data", nullptr}};
+    return {{cmd::PanelDataResult::kPanel, panel_id},
+            {cmd::PanelDataResult::kPrimitive, panel ? blueprint::to_string(panel->primitive) : ""},
+            {cmd::PanelDataResult::kVersion, version},
+            {cmd::PanelDataResult::kUnchanged, true},
+            {cmd::PanelDataResult::kError, nullptr},
+            {cmd::PanelDataResult::kState, nullptr},
+            {cmd::PanelDataResult::kBounds, json::array()},
+            {cmd::PanelDataResult::kData, nullptr}};
 }
 
 json panel_data_result(const blueprint::Blueprint& blueprint, const PanelData& data, std::uint64_t catalog_revision,
-                       const PanelDataLimits& limits, caliper::RunPhase run, const std::string& run_failure) {
+                       const PanelDataLimits& limits, bool attached, const std::string& run_state,
+                       const std::string& run_failure) {
     const blueprint::Panel* panel = blueprint.find_panel(data.panel);
-    json out = {{"panel", data.panel},
-                {"primitive", panel ? blueprint::to_string(panel->primitive) : ""},
-                {"version", panel_data_version(blueprint, data.panel, catalog_revision, data.generation)},
-                {"unchanged", false},
-                {"error", nullptr},
-                {"state", nullptr},
-                {"bounds", json::array()},
-                {"data", nullptr}};
+    json out = {
+        {cmd::PanelDataResult::kPanel, data.panel},
+        {cmd::PanelDataResult::kPrimitive, panel ? blueprint::to_string(panel->primitive) : ""},
+        {cmd::PanelDataResult::kVersion, panel_data_version(blueprint, data.panel, catalog_revision, data.generation)},
+        {cmd::PanelDataResult::kUnchanged, false},
+        {cmd::PanelDataResult::kError, nullptr},
+        {cmd::PanelDataResult::kState, nullptr},
+        {cmd::PanelDataResult::kBounds, json::array()},
+        {cmd::PanelDataResult::kData, nullptr}};
     const auto gate = caliper::source_gate(data.sources);
-    const bool lost = !run_failure.empty() && !gate.complete();
-    out["source_gate"] = {{"ready", gate.ready}, {"total", gate.total}, {"complete", gate.complete()},
-                          {"unavailable", gate.unavailable}, {"step", gate.step ? json(*gate.step) : json(nullptr)},
-                          {"title", lost ? caliper::kRunFailedTitle : caliper::source_gate_title(gate, run)},
-                          {"detail", lost ? run_failure : caliper::source_gate_detail(gate, run)}};
+    std::optional<caliper::WaitText> text;
+    if (!gate.complete())
+        text = run_failure.empty() ? caliper::panel_wait_text(gate, attached, run_state)
+                                   : caliper::WaitText{caliper::kRunFailedTitle, run_failure};
+    out[cmd::PanelDataResult::kSourceGate] = {
+        {cmd::PanelDataResult::kReady, gate.ready},
+        {cmd::PanelDataResult::kTotal, gate.total},
+        {cmd::PanelDataResult::kComplete, gate.complete()},
+        {cmd::PanelDataResult::kUnavailable, gate.unavailable},
+        {cmd::PanelDataResult::kStep, gate.step ? json(*gate.step) : json(nullptr)},
+        {cmd::PanelDataResult::kTitle, text ? text->title : caliper::source_gate_title(gate)},
+        {cmd::PanelDataResult::kDetail, text ? text->detail : caliper::source_gate_detail(gate)}};
     if (data.error || !panel) {
         const Error err =
             data.error ? data.error : Error(caliper_codes::kPanelNotFound, "The blueprint has no panel " + data.panel + ".", "");
-        out["error"] = {{"code", err.code}, {"message", err.message}, {"where", err.where}};
+        out[cmd::PanelDataResult::kError] = {{cmd::Diagnostic::kCode, err.code},
+                                             {cmd::Diagnostic::kMessage, err.message},
+                                             {cmd::Diagnostic::kWhere, err.where}};
         return out;
     }
     Encoded e;
@@ -777,9 +795,9 @@ json panel_data_result(const blueprint::Blueprint& blueprint, const PanelData& d
         }
     } catch (const std::exception&) {   // memory: the page shows a data error
         e = {};
-        out["error"] = {{"code", caliper_codes::kPanelDataFailed},
-                        {"message", "The panel's data could not be encoded."},
-                        {"where", ""}};
+        out[cmd::PanelDataResult::kError] = {{cmd::Diagnostic::kCode, caliper_codes::kPanelDataFailed},
+                        {cmd::Diagnostic::kMessage, "The panel's data could not be encoded."},
+                        {cmd::Diagnostic::kWhere, ""}};
         return out;
     }
     if (e.data.is_object()) {
@@ -797,12 +815,13 @@ json panel_data_result(const blueprint::Blueprint& blueprint, const PanelData& d
                 e.data["bound_sources"].back()["parent_evaluation"] = source.parent_evaluation;
         }
     }
-    out["state"] = std::move(e.state);
-    out["bounds"] = std::move(e.bounds);
-    if (out["state"].is_null()) {
-        out["data"] = std::move(e.data);
+    out[cmd::PanelDataResult::kState] = std::move(e.state);
+    out[cmd::PanelDataResult::kBounds] = std::move(e.bounds);
+    if (out[cmd::PanelDataResult::kState].is_null()) {
+        out[cmd::PanelDataResult::kData] = std::move(e.data);
         json cursor = cursor_info(data);
-        if (!cursor.is_null() && out["data"].is_object()) out["data"]["cursor"] = std::move(cursor);
+        if (!cursor.is_null() && out[cmd::PanelDataResult::kData].is_object())
+            out[cmd::PanelDataResult::kData]["cursor"] = std::move(cursor);
     }
     return out;
 }

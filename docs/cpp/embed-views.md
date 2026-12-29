@@ -11,33 +11,7 @@ kind: procedure
 Include `<caliper/embed.hpp>`, create a `caliper::embed::Core`, and attach an offscreen canvas. Push a tensor view, then call `render_png()` to pump settle frames and write a PNG file:
 
 ```cpp
-#include <caliper/embed.hpp>
-#include <vector>
-
-int main() {
-    caliper::embed::Core core;
-    if (!core.attach_offscreen(640, 400)) {
-        return 1;
-    }
-
-    std::vector<float> grid(64 * 64);
-    for (int y = 0; y < 64; ++y) {
-        for (int x = 0; x < 64; ++x) {
-            grid[y * 64 + x] = static_cast<float>(x + y) / 126.0f;
-        }
-    }
-    auto tv = caliper::TensorView::from_vector(grid, {64, 64});
-
-    caliper::embed::EmbedViewOptions vopts;
-    vopts.cmap = "viridis";
-    vopts.vmin = 0.0f;
-    vopts.vmax = 1.0f;
-    vopts.raw = true;
-
-    core.view_tensor("ramp", tv, vopts);
-    core.render_png("ramp.png", /*settle_frames=*/3);
-    return 0;
-}
+--8<-- "examples/offscreen_png/main.cpp:example"
 ```
 
 Use `core.read_pixels()` when you want an in-memory `caliper::embed::RgbaImage` instead of a file. Use `core.view_readback("ramp")` to copy one tensor view texture without window chrome.
@@ -46,6 +20,7 @@ Use `core.read_pixels()` when you want an in-memory `caliper::embed::RgbaImage` 
 
 Push heatmaps, images, point clouds, series, and histograms directly on the frame thread with `show_*` helpers:
 
+<!-- fragment: Include `<caliper/embed.hpp>` and `<vector>`. Use a frame function with a core that has an attached canvas, and supply the weight tensor view `weight_tv`. -->
 ```cpp
 caliper::embed::LiveApplyOptions hopts;
 hopts.cmap = "magma";
@@ -66,6 +41,7 @@ When `hopts.vmin` and `hopts.vmax` stay unset, `show_heatmap()` computes finite 
 
 Pass your platform window handle (`NSView*` on macOS or `HWND` on Windows) to `attach_window()`. Forward toolkit events with `Core` input helpers and call `frame()` once per display tick:
 
+<!-- fragment: Include `<caliper/embed.hpp>` and `<iostream>`. Supply an initialized core, the native view handle, the framebuffer dimensions and its backing scale. Supply resize, pointer, button and scroll values in the host event handlers. Call `frame()` in the host loop. -->
 ```cpp
 // Physical pixel width and height, plus HiDPI backing scale factor.
 if (!core.attach_window(native_view_ptr, phys_w, phys_h, backing_scale)) {
@@ -89,6 +65,7 @@ Call `core.shutdown()` (or let `core` leave scope) before you destroy the native
 
 On macOS, use `core.attach(session)` with a `caliper::Session` object in the same process. For an external producer, use the session name or stream URL. `attach()` uses WebSocket when `session.serving()` is true, and it uses POSIX shared memory when `session.local_open()` is true:
 
+<!-- fragment: Include `<caliper/embed.hpp>`. Place the session and frame calls in a host function. -->
 ```cpp
 #include <chrono>
 #include <thread>

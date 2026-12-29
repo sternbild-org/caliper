@@ -2,11 +2,13 @@
 
 Every function here builds a :class:`Plan`: the payload layout of a view kind
 plus a ``write(slot)`` that fills a ring slot with torch ops queued on the
-tensor's own stream. Nothing here reads a value back: no ``.item()``,
-``.cpu()``, ``.numpy()``, ``.tolist()`` and no synchronize, so a snapshot of an
-device tensor is a handful of queued kernels and the training loop never waits for
-the GPU. CPU tensors are written with a plain ``copy_`` into the slot, which is
-CPU-readable shared memory (the one copy).
+calling thread's stream. Nothing here reads a value back: no ``.item()``,
+``.cpu()``, ``.numpy()``, ``.tolist()`` and no synchronize, so a snapshot of a
+device tensor is a handful of queued kernels and the training loop does not wait
+for the GPU. Two cases copy a tensor to host memory and wait: a device that has no
+adapter (_as_tensor) and a CUDA value of a local series (plan_series). CPU tensors
+are written with a plain ``copy_`` into the slot, which is CPU-readable shared
+memory (the one copy).
 
 Layouts (the payload a slot holds):
   * heatmap    (H, W) float32, colormapped; autoscale = ``aminmax(out=stats[0:2])``
@@ -32,6 +34,7 @@ CMAPS = dict(LIVE_COLORMAPS)
 """The colormaps of the view calls, as a dict from name to index."""
 SERIES_CAPACITY = 4096
 """Number of values a series view keeps: the last 4096 appended."""
+EMPTY_SERIES = "series: empty value"
 # The label_count field of the slot metadata is an int32_t (caliper/live.h).
 CLASSES_MAX = 2**31 - 1
 
@@ -79,18 +82,27 @@ class Plan:
 # ---------------------------------------------------------------------------
 # normalisation
 # ---------------------------------------------------------------------------
-def _as_tensor(t, *, stream=False):
+def _as_tensor(t):
+    """The value of a view call as a detached real tensor on its own device. Numbers and arrays stay
+    in host memory under each default device of torch."""
     import torch
     if not isinstance(t, torch.Tensor):
-        t = torch.as_tensor(t)
+        t = torch.as_tensor(t, device=_device.HOST)
     t = t.detach()
-    source = _device.tensor(t)
-    # A pointer on another device needs a host copy unless a stream owns the slot.
-    if not source.host and not source.capabilities.object_buffer and not (stream and source.capabilities.stream_ordered):
-        t = t.to(_device.HOST)
+    if not _device.of(t.device).host and not _device.queues_copies(t.device):
+        t = t.to(_device.HOST)                      # no event marks the end of a queued copy
+    _keep(t)
     if t.is_complex():
         t = t.abs()
     return t
+
+
+def _keep(t):
+    """Reserve the memory of a caller's tensor until the current stream has read it. The caller can
+    release a tensor of another stream after the call."""
+    import torch
+    if isinstance(t, torch.Tensor) and _device.uses_stream(t.device):
+        t.record_stream(_device.backend(t.device).current_stream(t.device))
 
 
 def _is_image_hwc(t) -> bool:
@@ -178,7 +190,7 @@ def _image_plan(x, raw):
                 write, init, flags=FLAG_RAW if raw else 0, stats_count=0)
 
 
-def plan_show(t, cm: int, vmin=None, vmax=None, raw: bool = False, *, stream=False) -> Plan:
+def plan_show(t, cm: int, vmin=None, vmax=None, raw: bool = False) -> Plan:
     """Map any tensor/array onto a heatmap or an RGBA image, on its own device.
 
     2-D -> heatmap; (H,W,3|4) and (C,H,W) with C in (3, 4) -> RGBA; (1,H,W) ->
@@ -186,7 +198,7 @@ def plan_show(t, cm: int, vmin=None, vmax=None, raw: bool = False, *, stream=Fal
     range from the channels); (N,C,H,W) -> item 0; more dims stacked as channels;
     0-/1-D -> a 1xN strip."""
     import torch
-    t = _as_tensor(t, stream=stream)
+    t = _as_tensor(t)
     if t.dtype == torch.bool:
         t = t.to(torch.uint8) if t.ndim == 3 and _is_image_hwc(t) else t.float()
     if t.ndim == 0:
@@ -241,17 +253,28 @@ def _upload(t, device):
     return out
 
 
-def plan_points(z, labels=None, classes=None, cm: int = 0, vmin=None, vmax=None, *, stream=False) -> Plan:
+def _given_on(value):
+    """The device on which a caller gives ``value``. Numbers and arrays are in host memory."""
+    import torch
+    return value.device if isinstance(value, torch.Tensor) else torch.device(_device.HOST)
+
+
+def check_labels_device(labels, points_on) -> None:
+    """Labels are on the device of the points or in host memory."""
+    labels_on = _given_on(labels)
+    if labels_on != points_on and not _device.of(labels_on).host:
+        raise ValueError(f"points: labels on {labels_on} but points on {points_on}")
+
+
+def plan_points(z, labels=None, classes=None, cm: int = 0, vmin=None, vmax=None) -> Plan:
     """(N, 2|3) positions -> (N, 3) float32 payload (z = 0 for 2-D input);
     labels (N,) -> aux float32 (cast on the device). ``classes`` = number of
     categorical labels 0..classes-1 (categorical palette); without it labels
     are colormapped over their range (stats[0:2], autoscaled unless vmin/vmax).
     stats[2:8] = per-axis (min, max), one aminmax on the device."""
     import torch
-    source_device = z.device if isinstance(z, torch.Tensor) else None
-    z = _as_tensor(z, stream=stream)
-    if source_device is None:
-        source_device = z.device
+    points_on = _given_on(z)
+    z = _as_tensor(z)
     if z.ndim != 2 or z.shape[1] not in (2, 3):
         raise ValueError(f"points: expected an (N, 2) or (N, 3) tensor, got shape {tuple(z.shape)}")
     if z.dtype != torch.float32:
@@ -261,21 +284,12 @@ def plan_points(z, labels=None, classes=None, cm: int = 0, vmin=None, vmax=None,
         raise ValueError("points: empty point set")
     lab = None
     if labels is not None:
-        lab = labels.detach() if isinstance(labels, torch.Tensor) else torch.as_tensor(labels)
-        lab = lab.reshape(-1)
+        check_labels_device(labels, points_on)
+        lab = _as_tensor(labels).reshape(-1)
         if lab.numel() != n:
             raise ValueError(f"points: {lab.numel()} labels for {n} points")
         if lab.device != z.device:
-            # Labels from the source device follow the points to the host.
-            if lab.device == source_device:
-                lab = lab.to(z.device)
-            elif _device.of(lab.device).host:
-                # Both pinned and pageable labels need an owned copy. A DLPack
-                # pin query here can wait for the caller's pending stream.
-                if not stream:
-                    lab = _upload(lab, z.device)
-            else:
-                raise ValueError(f"points: labels on {lab.device} but points on {source_device}")
+            lab = _upload(lab, z.device)
     if classes is not None:
         classes = int(classes)
         if classes < 1:
@@ -302,14 +316,7 @@ def plan_points(z, labels=None, classes=None, cm: int = 0, vmin=None, vmax=None,
             slot.payload[:, :2].copy_(z)
         torch.aminmax(z, dim=0, out=(slot.axis_min[:d], slot.axis_max[:d]))
         if lab is not None:
-            src = lab
-            if stream and _device.of(lab.device).host:
-                # Own the upload's host bytes even if the caller reuses its labels.
-                host = lab.clone()
-                slot.stream_inputs.append(host)
-                src = host.to(z.device, non_blocking=True)
-                slot.stream_inputs.append(src)
-            slot.aux.copy_(src)
+            slot.aux.copy_(lab)
             if auto:
                 torch.aminmax(slot.aux, out=(slot.lo, slot.hi))
 
@@ -326,7 +333,7 @@ def plan_points(z, labels=None, classes=None, cm: int = 0, vmin=None, vmax=None,
 _ONES: dict = {}
 
 
-def plan_histogram(t, bins: int = 64, *, stream=False) -> Plan:
+def plan_histogram(t, bins: int = 64) -> Plan:
     """(bins,) float32 counts of every element of ``t`` over [min, max]
     (constant data: [v - 1, v + 1], as torch.histc). The range is written to
     stats[0:2] by aminmax on the device.
@@ -339,7 +346,7 @@ def plan_histogram(t, bins: int = 64, *, stream=False) -> Plan:
     bins = int(bins)
     if not 1 <= bins <= 1 << 16:
         raise ValueError("histogram: bins must be in [1, 65536]")
-    x = _as_tensor(t, stream=stream)
+    x = _as_tensor(t)
     if x.dtype != torch.float32:
         x = x.float()
     x = x.reshape(-1)
@@ -408,9 +415,11 @@ def plan_series(value) -> SeriesPlan:
     if isinstance(value, (int, float)) and not isinstance(value, bool):
         return SeriesPlan(float(value), 1, torch.device(_device.HOST))
     v = _as_tensor(value)
+    if _device.uses_stream(v.device):
+        v = v.to(_device.HOST)      # a series slot has no claim that protects a later append of a stream
     v = v.reshape(-1)
     if v.numel() == 0:
-        raise ValueError("series: empty value")
+        raise ValueError(EMPTY_SERIES)
     if v.numel() > SERIES_CAPACITY:
         v = v[-SERIES_CAPACITY:]
     if v.dtype != torch.float32:

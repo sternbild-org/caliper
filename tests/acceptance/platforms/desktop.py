@@ -18,6 +18,12 @@ _RENDERER = {"darwin": "metal", "linux": "vulkan"}
 has_cuda_producer = sys.platform == "linux"
 MODEL_MODULES = ("torchvision", "caliper._netio")
 PROGRAM_MODULES = (*MODEL_MODULES, "caliper._producer", "numpy")
+SDK = str(Path(__file__).resolve().parents[3] / "sdk/python")
+
+
+def x11_session():
+    """The driver of the installed Linux package needs a desktop session of X11."""
+    return sys.platform == "linux" and bool(os.environ.get("DISPLAY"))
 
 
 class NoGpu(Exception):
@@ -97,6 +103,11 @@ class ProcessLog:
                 self._ended = True
                 self._news.notify_all()
 
+    def wake(self):
+        """Let a wait read its fact again, after an event that this log does not show."""
+        with self._news:
+            self._news.notify_all()
+
     def wait_for(self, what, found, fail):
         """Wait until `found` gives a value. The stop of the UI script or the end of the output ends the wait."""
         # The probe of check_gpu runs this file without the folder of this module.
@@ -175,23 +186,38 @@ class AppLog(ProcessLog):
         return self.api_file
 
 
+def stock_model(args, env):
+    """Set `env` for the interpreter that runs the stock model and return it.
+
+    macOS gives None, because the app installs that interpreter in its first launch.
+    """
+    env.pop("CALIPER_RUN_PYTHON", None)
+    source = env.pop("PYTHONPATH", None)
+    if sys.platform != "linux":
+        return None
+    python = Path(args.app).resolve().parent.parent / "share/caliper/venv/bin/python"
+    if not python.is_file():
+        python = env["CALIPER_RUN_PYTHON"] = args.python
+        env["PYTHONPATH"] = os.pathsep.join(filter(None, (SDK, source)))
+    return python
+
+
+def check_stock_gpu(args, fail):
+    """Probe the interpreter of the stock model before the app starts."""
+    env = os.environ.copy()
+    if python := stock_model(args, env):
+        return check_gpu(python, env, fail)
+    # The test interpreter can report only the device. A wait reports a module that the app did not install.
+    return check_gpu(args.python, dict(env, PYTHONPATH=SDK), fail, ())
+
+
 def stock_runtime(args, work, env):
     """Use the installed runtime when present and the build interpreter in Linux CTest."""
+    stock_model(args, env)
     if sys.platform == "linux":
-        app = Path(args.app).resolve()
-        runtime = app.parent.parent / "share/caliper/venv/bin/python"
-        if runtime.is_file():
-            env.pop("CALIPER_RUN_PYTHON", None)
-            env.pop("PYTHONPATH", None)
-        else:
-            env["CALIPER_RUN_PYTHON"] = args.python
-            sdk = str(Path(__file__).resolve().parents[3] / "sdk/python")
-            env["PYTHONPATH"] = os.pathsep.join(filter(None, (sdk, env.get("PYTHONPATH"))))
-        return app, Path(args.mcp).resolve(), []
+        return Path(args.app).resolve(), Path(args.mcp).resolve(), []
 
     from .mac_setup import offline_setup, packaged_app
-    env.pop("CALIPER_RUN_PYTHON", None)
-    env.pop("PYTHONPATH", None)
     if env.get("UV_OFFLINE", "").lower() in ("1", "true"):
         offline_setup(env, args.python)
     app, mcp = packaged_app(args, work)

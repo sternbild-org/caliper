@@ -1,15 +1,24 @@
 # Platform and Memory
 
-Caliper renders GPU-resident tensors without CPU staging on Apple Silicon Metal and Windows NVIDIA Vulkan. It also streams local snapshots over POSIX shared memory and enforces strict host and model memory caps. This page covers platform renderers, Windows hardware verification, shared-memory layout, runtime call costs, DuckDB sizing, and interpretability memory guards.
+Caliper renders GPU-resident tensors without CPU staging on Apple Silicon Metal and on NVIDIA Vulkan for Windows and Linux. It also streams local snapshots over POSIX shared memory and enforces strict host and model memory caps. This page covers platform renderers, Windows hardware verification, shared-memory layout, runtime call costs, DuckDB sizing, and interpretability memory guards.
+
+## Telemetry Interfaces
+
+A platform provider selects the sensors that it can read. The descriptions in `src/core/platform/system_feed.h` give each shared channel its identifier, name and unit. The provider registers the channels in the [feed store](../instruments/services/caliper-feed-v1.md) before it starts its sampler.
+
+The mouse recorder associates GLFW callbacks with ImGui events by event ID. It records when ImGui consumes an event and when the camera first changes. The platform adapter supplies the clock and any native event data.
+
+The renderer uses `FrameStatistics` for frame intervals, update counts and GPU times. The frame thread owns the counters. A completion handler keeps a reference to the GPU samples until the work ends. A reset starts a new measurement window and keeps the totals for the run.
 
 ## Metal Unified Memory
 
-Apple Silicon shares physical memory between the CPU and GPU. The Metal adapter checks each tensor range and retains its `MTLBuffer`. The buffer can have a byte offset. The renderer reads the same bytes for a colormap or blit pass. The adapter gives the CPU an address only for CPU-visible storage.
+Apple Silicon shares physical memory between the CPU and GPU. The Metal adapter checks each tensor range and retains its `MTLBuffer`. The buffer can have a byte offset. The renderer reads the same bytes for a colormap pass, an expansion of `u8` channels or a blit. The adapter gives the CPU an address only for CPU-visible storage.
 
 The Metal backend submits tensor updates and frame draws onto one `MTLCommandQueue`. Because Metal starts command buffers on one queue in commit order, draw passes always sample finished texels. Released resources stay alive until completion, and rapid re-updates serialize without per-texture sync objects. An `MTLSharedEvent` enters only when a stream-ordered producer passes a second queue in `CaliperTensor.stream`. See [Rendering](../instruments/rendering.md#metal-queue-commit-ordering) and [Zero-Copy Tensors](../python/zero-copy-tensors.md#sync-ladder) for the full handoff contract.
 
 Set `CALIPER_METAL_STATS` to any value to record frame intervals, command-buffer GPU times, and update counts per path. Metal reads `GPUStartTime` and `GPUEndTime` for texture updates, view draws, and frames. When `CALIPER_METAL_STATS` is unset, Metal omits statistics samples. Other completion handlers can still run. At shutdown, the renderer prints one summary line to stderr beside copy counters.
 
+<!-- output: Metal renderer at shutdown. -->
 ```text
 [metal] stats: 364 frames, ms p50 20.10 p99 21.21 max 348.49; updates compute 2 compute-imported 478;
 gpu ms update p50 0.014 p99 0.114 max 0.270 (480), view draw p50 0.119 p99 0.390 max 0.528 (239),
@@ -71,7 +80,7 @@ Producer CUDA work and Vulkan rendering run on separate queues, so the backend o
 
 On the buffer path, `retire()` still waits on the frame thread if one texture updates before its previous command buffer finishes. The direct path removes that wait completely. When a producer passes a non-NULL stream, the copy and signal run on that stream and the adapter skips its full-device drain. If a device lacks `timelineSemaphore` or Win32 external semaphores, the backend falls back to synchronous mode (`cuCtxSynchronize` and a fence-waited Vulkan submit). Synchronous mode disables the direct path and reports no stream-ordered handoff.
 
-An in-tree `glslang` compiles `colormap.comp` to SPIR-V through `caliper_compile_shader` in `CMakeLists.txt`. Other built-in shaders use the WGSL generation tools. At run time, `tools/shaders/caliper-wgsl/` wraps pinned Naga 30.0.2 behind `tools/shaders/caliper-wgsl/include/caliper/wgsl.h`. `caliper_wgsl_module_create()` validates WGSL, `caliper_wgsl_module_binding()` and `caliper_wgsl_module_entry_point()` reflect metadata, and `caliper_wgsl_translate_msl()` or `caliper_wgsl_translate_spirv()` translate entry points with bounded errors and panic isolation. Callers free owned outputs with `caliper_wgsl_buffer_free()`, `caliper_wgsl_error_free()`, and `caliper_wgsl_module_destroy()`. CMake exposes the library as `caliper::wgsl` via `CALIPER_WGSL_LIBRARY`, `CALIPER_WGSL_DOWNLOAD`, or `CALIPER_WGSL_FROM_SOURCE` (see [Setup and Build](setup-and-build.md#cmake-presets-and-options)).
+An in-tree `glslang` compiles `colormap.comp` to SPIR-V through `caliper_compile_shader` in `CMakeLists.txt`. Other built-in shaders use the WGSL generation tools. At run time, `src/compute/wgsl/` wraps pinned Naga 31.0.1 behind `src/compute/wgsl/include/caliper/wgsl.h`. `caliper_wgsl_module_create()` validates WGSL, `caliper_wgsl_module_binding()` and `caliper_wgsl_module_entry_point()` reflect metadata, and `caliper_wgsl_translate_msl()` or `caliper_wgsl_translate_spirv()` translate entry points with bounded errors and panic isolation. Callers free owned outputs with `caliper_wgsl_buffer_free()`, `caliper_wgsl_error_free()`, and `caliper_wgsl_module_destroy()`. CMake exposes the library as `caliper::wgsl` via `CALIPER_WGSL_LIBRARY`, `CALIPER_WGSL_DOWNLOAD`, or `CALIPER_WGSL_FROM_SOURCE` (see [Setup and Build](setup-and-build.md#cmake-presets-and-options)).
 
 ### Log Lines and Environment Switches
 
@@ -94,6 +103,68 @@ Two environment variables control Vulkan runtime behavior and telemetry:
 - `CALIPER_VULKAN_STATS`: Any value records frame intervals and update stalls and prints `[vulkan] stats: N frames, ms p50 .. p99 .. max ..; updates direct .. buffer ..; kernel waits on a frame ..; retire blocks .. (.. ms total)` at exit.
 
 Caliper has no fallback renderer. When Metal on macOS or Vulkan on Windows cannot start, the app prints the backend failure reason and exits with status 1 (see [Rendering](../instruments/rendering.md#no-fallback-renderer)). On WebGPU in Caliper Web (`src/runtime/renderer/webgpu_renderer.cpp`), Caliper destroys released textures once their last submit completes. It also releases texture views at frame end after ImGui drops bind groups and pools released point buffers by power-of-two capacity.
+
+## Linux Vulkan and CUDA Interoperability
+
+On Linux, the desktop renderer (`src/runtime/renderer/platform/linux_vulkan.cpp`) gives the tensor updates to `src/runtime/renderer/vulkan_tensors.cpp`, which contains no OS code. Three parts support that file:
+
+- **Shared Vulkan objects:** `src/compute/gfx/vulkan_share.cpp` makes the images, buffers and timeline semaphores that CUDA imports, and it imports the allocations that CUDA exports. `src/compute/gfx/platform/vulkan_handle.h` is the only part that knows the type of the OS handle.
+- **CUDA side:** `src/compute/device/cuda/cuda_interop.cpp` imports the objects and launches the kernels. `src/compute/device/cuda/platform/interop_linux.cpp` passes the file descriptors to the driver.
+- **Graphics layer:** The Vulkan backend takes a shared buffer as a native buffer, and a frame can wait for a value of a timeline semaphore.
+
+### Direct Images
+
+A CUDA kernel reads the tensor in place and writes an `RGBA8` image in memory of its own. The kernels of `cmap_direct.ptx` map `f32` values and copy `u8` pixels with four channels. The kernel of `src/compute/device/cuda/kernels/expand_u8.cu` expands `u8` pixels with one to three channels. The renderer first checks the shape, the strides, the alignment and the range of the tensor, because a bad read stops the CUDA context of the model.
+
+CUDA waits for each stream of its context when it loads a kernel. Thus the kernels load when the first renderer of a process pairs with the device, and each later renderer takes the same kernels. If the model already works, the start of the first renderer waits for it. No texture and no frame waits for this load.
+
+Each texture has at most two such images beside the texture of the graphics layer. When a frame drew the front image after its last write, the next update writes the other image and brings it to the front. The `ImTextureID` stays the same, and the draw replaces it with the descriptor of the front image. A CPU upload or an imported update brings the texture of the graphics layer to the front again.
+
+### Graph Captures of the Model
+
+`torch.cuda.graph` captures in the CUDA mode global by default. In this mode, CUDA refuses each call of another thread that it counts as unsafe, and the capture of the model is then invalid. Each import and each release of a shared object is such a call. The CUDA side sets its thread to the mode relaxed for these calls and then restores the mode of the thread. The Windows adapter does not set this mode.
+
+A question for the end of an event and the unload of a kernel are such calls too. The threads of Caliper Py and Caliper C++ that make them first set their own mode to relaxed, through the function `permit_captures` of the device adapter. These are the threads that publish snapshots, send them over the network, remove programs and call a details function. The thread of the script keeps its mode.
+
+The other calls of an update need no mode, because PyTorch captures on a non-blocking stream. A producer that captures on a blocking stream must give its tensors a stream of their own. Without one, an update runs on the default stream of CUDA. CUDA orders this stream with each blocking stream, and it ends the capture.
+
+### Event Order
+
+Each texture has one timeline semaphore, and the renderer has one for its frames. An update adds these steps to the stream of the producer, and the frame thread waits for none of them:
+
+1. Wait for the last value of the texture.
+2. Wait for the last frame that drew the target image, if that frame did not finish.
+3. Run the kernel.
+4. Signal the next value of the texture.
+
+The next frame waits on the GPU for the last value of each image that it draws. For an imported allocation with a stream, the stream signals the value and the Vulkan program waits for it. The objects of a released texture stay in use until its last value and its last frame are complete.
+
+If the stream of a texture stops before its signal, the frames that draw this texture do not finish. The Windows path has the same property.
+
+### Memory of Released Textures
+
+CUDA waits for each stream of its context when it frees a shared event, image or buffer, and the model cannot start new work in this time. Thus the renderer does not free the objects of a released texture at once. The next texture of the same width and height takes them, with a new descriptor. An instrument that makes a texture of the same size for each result never waits at a release.
+
+Two rules bound the memory of the unused objects:
+
+- **Highest use:** the textures in use and the unused objects together keep at most the memory that the textures needed at one time. When a texture gets a new image or shared memory and the sum is above this value, the renderer frees the oldest unused objects.
+- **Failed allocation:** when Vulkan or CUDA cannot allocate a shared object, the renderer frees all unused objects and tries once more. The CUDA allocator of PyTorch does the same with its cached blocks.
+
+Under each rule, the release waits for the queued work of the model. An instrument that changes the size of its textures can meet this wait. An update of a texture that already has its two images never does.
+
+### Linux Device Tests
+
+`caliper_gfx_tests` covers these paths on a Linux machine with a desktop session and an NVIDIA GPU. The cases `gfx/Vulkan+CUDA*` compare the pixels with the CPU reference. The cases `gfx/Linux tensors*` need a build with `-DCALIPER_TEST_VULKAN_CUDA=ON` and the CUDA toolkit. They hold a stream, check that no call waits for it, and check that the copy counters stay at zero.
+
+`caliper_gfx_vulkan_tests` covers the shared objects alone. It fails on each message of the validation layer. The graphics suite runs without the layer. [Pixel-Exact Graphics Suite](testing.md#pixel-exact-graphics-suite) gives the manual run with it.
+
+### Messages of the Validation Layer
+
+The Khronos validation layer (version 1.4.328.1) reports three messages for correct uses of shared objects on Linux. Test programs showed the cause of each one. They ran the same work twice and changed only the facts that the layer can see. The product code contains no change for these messages, and no tool filters them.
+
+- **`VUID-VkMemoryAllocateInfo-allocationSize-01742`:** Each import gets a duplicate of the file descriptor, because the driver takes the descriptor of a successful import and closes it. The duplicate can get the number of a descriptor that Vulkan exported before and that the process closed. The layer then compares the import with its record of the old export. With a duplicate at an unused number, the same import gave no message, and Vulkan read the correct values in both runs.
+- **`SYNC-HAZARD-READ-AFTER-WRITE`:** The layer does not track the signals of a semaphore after its export. It then finds no order between the layout change of an image and a copy that waits for the signal of this change. With the same two submissions and a semaphore without an export, it gave no message.
+- **`VUID-VkSubmitInfo-pSignalSemaphores-03242`:** The layer compares the value of a signal with the counter when it retires the submission. If the CPU waited for a later value of CUDA before that, the counter is already higher. When the CPU also waited for the first value, the same signals gave no message. In a run of the whole suite, the layer can report the same text with the name `UNASSIGNED-CoreChecks-unhandled-submit-error`.
 
 [](){#windows-verification}
 ## Windows Hardware Verification
@@ -121,6 +192,7 @@ Verify the test machine before you configure:
 
 Initialize submodules once with `./init-submodules.sh` in Git Bash or `init-submodules.bat` in Command Prompt. Then configure and build with `CALIPER_BUILD_INSTRUMENTS=ON` to compile `examples/hello_world` and `examples/mnist` inside the core build.
 
+<!-- recipe -->
 ```bat
 init-submodules.bat
 cmake --preset release -DCALIPER_BUILD_INSTRUMENTS=ON
@@ -147,12 +219,13 @@ Record the commit SHA, preset, tree cleanliness, GPU model, driver version, Wind
 [](){#live-session-layout}
 ## Live Shared-Memory Session Layout
 
-A local macOS live session connects a Caliper Py producer and a viewer through one JSON session file and POSIX shared-memory segments. Metal can wrap the mapped data pages in a shared `MTLBuffer` with `newBufferWithBytesNoCopy` for zero-copy reads. The control mapping holds metadata.
+A local live session connects a producer and a viewer on one computer through POSIX shared memory and a local socket. The producer runs Caliper Py or Caliper C++ on macOS or Linux. The control segment holds metadata, and each view has a segment for its tensors. On macOS, Metal wraps the mapped data pages in a shared `MTLBuffer` with `newBufferWithBytesNoCopy` for zero-copy reads.
 
 ```mermaid
 flowchart TB
-    file[("Session File")] -->|names| ctl[("Control Table")]
-    file -->|names| view[("View Segment")]
+    file[("Session File")] -->|lists| socket(Session Socket)
+    socket -->|descriptor| ctl[("Control Table")]
+    socket -->|descriptor on request| view[("View Segment")]
     ctl -->|up to 64 rows| row[View Row]
     view -->|first page| head[Header Page]
     head -->|then 3 slots, 1 for a series| slot[Slot]
@@ -161,43 +234,54 @@ flowchart TB
     slot -->|256 bytes| stats[Stats Region]
 ```
 
-### Session File
+### Session Files
 
-The client writes one JSON file per session in `<data_root>/live/`. Linux uses `session-<pid>-<token>.json` and adds a number before the extension if the name is in use. macOS uses `<pid>.json` and adds the session token for another session in the same process. The root resolves from client `data_dir` first, then `CALIPER_DATA_DIR`, and finally the Caliper App data directory (`~/Library/Application Support/Caliper` on macOS, or the Caliper C++ view part `data_dir`).
+The client keeps the files of its session in `<data_root>/live/`. The root resolves from client `data_dir` first, then `CALIPER_DATA_DIR`, and finally the Caliper App data directory (`~/Library/Application Support/Caliper` on macOS, or the Caliper C++ view part `data_dir`). Each name contains the token, with a `+` and the lowercase letter for each capital letter. Thus two tokens have different files on a disk that ignores case.
 
-The client writes the file atomically on open and on each view change, and removes it on close. The file records the PID, start time, session token, script name, views, and segment names. The list uses the Unix timestamp to sort records. Linux uses the locks to check ownership.
+<!-- by hand: the code builds the file names, and no declaration states the content of each file -->
+| File | Content |
+|---|---|
+| `session-<token>.lock` | Nothing. The lock on this file is the ownership of the token |
+| `session-<token>.sock` | The socket that a viewer connects to, or a link to it |
+| `session-<token>.json` | The PID, the start time, the token, the script name, the views and the viewer |
 
-### Shared Memory, Permissions, and Cleanup
+The session list reads the JSON file, and the client writes this file atomically after each change. A client can also write no JSON file. The list then omits the session, but the lock file and the socket still exist, and a viewer can attach to the token. On close, the client removes the files.
 
-The client creates page-aligned POSIX shared-memory segments with mode `0600` (same-user access only, as [Live Streaming](../python/live-streaming.md#security) states). The control segment `/<session>-ctl` stores a session header and up to 64 view rows guarded by a `generation` seqlock. The client writes `magic` last so a value of `0` signals startup in progress.
+### Session Ownership
 
-Each view owns one segment `/<session>-v<id>` that starts with a header page of atomic sync words. Three slots follow that header, or 1 ring slot for a series. Each slot holds a payload, an optional auxiliary region, and a 256-byte stats region. The client removes its segment names on close. Caliper Py also starts one helper process for each session (`sdk/python/caliper/_live_names.py`). The helper waits for the kernel to report the end of the script and then unlinks the names that are left. It has a process group of its own, because the owner of a run ends the whole group of the script. The Caliper C++ sender has no helper. If its client dies, the next session list checks the owner of each view before it removes the name (see [Session Ownership on Linux](#session-ownership-on-linux)). If cleanup fails, the session file stays available for the next attempt. The viewer only maps segments, and every shared struct carries `magic`, `version`, and `struct_size` so incompatible readers refuse it safely.
+A lock proves that a producer is alive. A PID does not, because the system can give the PID to another process, and two PID namespaces can share one data folder. The producer takes an exclusive `flock` on the token file before the file gets its name. It holds the lock until it exits, and the kernel releases the lock when the producer dies. A second producer with the same token in the same data folder gets an error while the lock has a holder.
 
-Each payload starts on a page boundary. The client aligns the auxiliary and stats regions to 256 bytes. A v2 reader accepts any `float` alignment for these regions if they fit in the segment and do not overlap.
+A free lock proves the death of the producer. The next producer with the token, or the next session list, then removes the files of the dead session. Neither of them compares a PID, a time or a heartbeat. The file `<data_root>/live/.lock` orders claims and cleanups. A producer waits for this lock, but the session list does not wait.
 
-### Session Ownership on Linux
+A lock belongs to an open file description, and a fork child shares the descriptions of its parent. Thus a fork handler closes the descriptors of the session in each fork child, and `O_CLOEXEC` closes them on `exec`. A new child has the lock until its handler runs. If a kill ends the producer before that, the session counts as alive until the handler closes the lock. A child that some other mechanism creates can keep the lock. Then the session counts as alive until that child exits.
 
-On Linux, a lock proves that a producer is alive. A PID does not, because two PID namespaces can share one user and one `/dev/shm`, and a process in one namespace cannot see a PID from the other. The producer takes an exclusive `flock` on the control segment before it links the name, and it holds the lock until it unlinks the name. The kernel releases the lock when the producer dies. Cleanup removes a session only when the control is complete and its producer lock is free. No PID result overrides a lock that has a holder.
+### Shared Memory and Permissions
 
-A lock belongs to an open file description, and a fork child shares the descriptions of its parent. A shared mapping also holds a reference to its description. Thus each lock uses a description of its own that no mapping comes from. A fork handler closes the lock descriptor in each fork child, and `O_CLOEXEC` closes it on `exec`. A child that some other mechanism creates can keep the lock. Then the session counts as alive until that child exits.
+The segments are page-aligned POSIX shared memory with mode `0600` (same-user access only, as [Live Streaming](../python/live-streaming.md#security) states). They have no name while they hold memory. On Linux, the client opens an unnamed file in `/dev/shm`, and no later call can give it a name. It reserves the space before the first write. On macOS, the client creates a segment with a random name and removes the name before it sets the size. If the client dies between these two calls, an empty name stays, which holds no memory. The kernel frees a segment when the last process that has it exits. As a result, a crash or a kill of the script leaves no shared memory.
 
-A view has no lock. The control outlives its views, and the client links only complete objects, so the control vouches for each view that its table names. Cleanup leaves an object that is not a complete view of the dead producer. When a view name is already in use, the client leaves that object in place and gives the new view the next id.
+The control segment stores a session header and up to 64 view rows guarded by a `generation` seqlock. Each view segment starts with a header page of atomic sync words. Three slots follow that header, or 1 ring slot for a series. Each slot holds a payload, an optional auxiliary region, and a 256-byte stats region. Every shared struct carries `magic`, `version`, and `struct_size`, and an incompatible reader refuses it safely.
 
-The reader takes an `F_OFD_SETLK` lock on byte 1 of the control segment for as long as it is attached. This lock admits one reader, and the heartbeat reports only demand. The session list tests the lock with `F_OFD_GETLK`, which takes no lock, and it reports a viewer while the lock has a holder. A pending CUDA read keeps the lock until it releases its slot claim, also after its source detaches. Thus a second reader cannot clear that claim while a kernel still reads the slot.
+Each payload starts on a page boundary. The client aligns the auxiliary and stats regions to 256 bytes. A v3 reader accepts any `float` alignment for these regions if they fit in the segment and do not overlap.
 
-One cleanup at a time holds an `F_OFD_SETLK` lock on byte 0. The client and the viewer use `<data_root>/live/.lock` to coordinate file names, updates, and cleanup. The client waits for this lock, but the session list does not wait.
+### Session Socket
 
-Linux records include `"record_lock": true`. Older viewers skip these records, and older producers use a different file name. To attach an older viewer, use the session token.
+The producer gives its segments to the viewer as file descriptors over the socket. A thread of the client answers the socket, and thus the training thread never waits for a viewer. The kernel tells both sides the user of the other side, and each side refuses another user.
 
-The producer locks each new record before publication. It keeps the old record locked until the replacement takes its name. The record identifies the shared memory directory and the control segment by device and inode. A viewer that cannot see the same directory leaves the record in place. The control lock establishes ownership when the control matches. If the control is absent, the record lock protects the file. A legacy record without a matching control supplies no proof of death.
+The viewer connects, and the producer answers with the descriptor of the control segment. The viewer then finds the views in the control table and asks for each view by its id. The client can add a view later. Then the generation changes, and the viewer asks for the new segment. The viewer connects and asks without a wait, and `caliper_core_live_poll` takes the answers. A script in a debugger answers when it runs again.
 
-macOS has one PID namespace and no file locks on POSIX shared memory. There, the PID in the control and the heartbeat keep their functions.
+The open connection is the claim of the viewer, and a session has one viewer. A second viewer gets a refusal with the PID of the first one, also when the first one is slow. The heartbeat in the control table reports only that the viewer wants snapshots. When the connection ends, the client frees the slots of that viewer. A viewer that has a pending GPU read keeps the connection until the read finishes. Thus the producer cannot write into a slot that a kernel still reads.
+
+The end of the connection also tells the viewer about the producer. A client that closes stores `CALIPER_LIVE_SESSION_CLOSED` in the control table before it ends the connection. If the connection ends without this value, the script was lost, for example by a kill. The viewer keeps the segments that it has. The last frames thus stay valid after a close and after a loss.
+
+A socket address holds 103 bytes on macOS and 107 bytes on Linux. For a longer path, the client puts the socket into a private folder in `TMPDIR`, and `session-<token>.sock` is a link to it. Chromium uses this method for its profile folder.
+
+Each segment uses one file descriptor of the producer and one of the viewer. When a process has reached its limit of open files, the call fails with a text that names the limit.
 
 ### Protocol Constants and Shared Structs
 
 All constants, enums, flags, and append-only shared structs live in `sdk/c/include/caliper/live.h`.
 
-<!-- c-api ids sdk/c/include/caliper/live.h CALIPER_LIVE_PROTOCOL_VERSION CALIPER_LIVE_*_MAGIC CALIPER_LIVE_MAX_VIEWS CALIPER_LIVE_SLOTS CALIPER_LIVE_NAME_MAX CALIPER_LIVE_SEGNAME_MAX CALIPER_LIVE_SESSION_MAX CALIPER_LIVE_SCRIPT_MAX CALIPER_LIVE_STATS_BYTES CALIPER_LIVE_SLOT_NONE CALIPER_LIVE_ATTACH_WINDOW_NS -->
+<!-- c-api ids sdk/c/include/caliper/live.h CALIPER_LIVE_PROTOCOL_VERSION CALIPER_LIVE_*_MAGIC CALIPER_LIVE_MAX_VIEWS CALIPER_LIVE_SLOTS CALIPER_LIVE_NAME_MAX CALIPER_LIVE_SESSION_MAX CALIPER_LIVE_SCRIPT_MAX CALIPER_LIVE_STATS_BYTES CALIPER_LIVE_SLOT_NONE CALIPER_LIVE_ATTACH_WINDOW_NS -->
 
 <!-- c-api types sdk/c/include/caliper/live.h CaliperLiveKind CaliperLiveEntryState CaliperLiveSessionState level=4 -->
 
@@ -231,27 +315,23 @@ Slot retention duration depends on how each view kind consumes payload memory.
 [](){#versions}
 ### Protocol Versions and Threading
 
-The live shared-memory protocol is version 2 in `sdk/c/include/caliper/live.h`, and embed typed views are version 1.3 in `sdk/c/include/caliper/live_views.h`. Shared structs are append-only, and readers reject mismatched magic, mismatched protocol version, or smaller `struct_size`. Dtype codes match `CaliperDType` in `sdk/instrument/include/caliper/tensor.h`.
+The live shared-memory protocol is version 3 in `sdk/c/include/caliper/live.h`, and embed typed views are version 1.3 in `sdk/c/include/caliper/live_views.h`. Within a version, shared structs are append-only, and readers reject mismatched magic, mismatched protocol version, or smaller `struct_size`. Dtype codes match `CaliperDType` in `sdk/instrument/include/caliper/tensor.h`.
 
 The session client and reader share one POSIX implementation on macOS and Linux.
-On Linux, the client reserves space in an unnamed file in `/dev/shm` before the first write.
-It initializes the header before it links the file to the POSIX name.
-The client records each view name in the control table before the link. Readers see the row only after the client completes the table update.
+The client adds the row of a view to the control table after it has made the segment.
 The Linux client gives callers the CPU address through `host_ptr`.
 On macOS, each Metal buffer keeps its mapping until the last reference to the buffer ends.
 
-The Linux CUDA reader checks session file token, PID, and start time against the control segment, and checks `boot_id` against the kernel.
-It compares stored values and makes no process lookup.
-It checks both pageable memory attributes on the device of the active stream.
+The Linux CUDA reader checks both pageable memory attributes on the device of the active stream.
 The kernel reads the payload, optional point labels and published statistics at their addresses in the reader mapping.
 The file size, view shape and segment header bound each region.
 A series uses one unclaimed slot and stays on the CPU.
 
 The reader records an event after the last read on that stream.
-Each pending read shares the reader lock with its source.
-The claim, the view mapping and the reader lock stay valid through completion, even after detach, view replacement or producer exit.
+Each pending read shares the connection with its source.
+The claim, the view mapping and the connection stay valid through completion, even after detach, view replacement or producer exit.
 If an event fails, the reader tries to drain the stream.
-If the drain also fails, it keeps the claim, the mappings and the reader lock until process exit.
+If the drain also fails, it keeps the claim, the mappings and the connection until process exit.
 
 Client calls run from one thread at a time per client and serialize under the Python GIL. `caliper_live_client_attached` and session list functions are thread-safe. Viewer calls (`caliper_core_live_*`) run on the frame thread only.
 
@@ -260,7 +340,7 @@ Client calls run from one thread at a time per client and serialize under the Py
 | Snapshot Ring | `SnapshotRing` | `sdk/python/caliper/_ring.py` |
 | Session Transport | `SessionTransport` | `sdk/python/caliper/live.py` |
 | Window Transport | `WindowTransport` | `sdk/python/caliper/_inproc.py` |
-| Session Reader | `ShmSource` | `src/compute/live/live_run.cpp`, `src/compute/live/shared_source.h` |
+| Session Reader | `ShmSource` | `src/compute/live/live_run.cpp`, `src/compute/live/shared_source.cpp` |
 | Viewer Core | `live_core` | `src/runtime/live/live_core.cpp` |
 | Hosted Viewer | Hosted Caliper C++ view part | `src/runtime/live/live_attach.h` |
 | Caliper C++ | `caliper_core_live_apply()` | `sdk/c/include/caliper/live_views.h` |

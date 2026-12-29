@@ -18,11 +18,14 @@
 #include "runtime/instrument_process/service_proxy.h"
 #include "runtime/instrument_process/arrow_stream.h"
 #include "runtime/instrument_process/data_connection.h"
+#include "../interface/platform/embed_host.h"
 #include "../support/test_temp.h"
 
 #include <array>
+#include <cerrno>
 #include <chrono>
 #include <condition_variable>
+#include <cstdio>
 #include <filesystem>
 #include <fstream>
 #include <future>
@@ -31,6 +34,8 @@
 #include <mutex>
 #include <string>
 #include <string_view>
+#include <system_error>
+#include <thread>
 #include <utility>
 #include <vector>
 #include <fcntl.h>
@@ -71,9 +76,9 @@ private:
 
 class ServiceSession {
 public:
-    ServiceSession() {
+    explicit ServiceSession(const std::string& instrument_id = "ai.caliperapp.proxy-fixture") {
         REQUIRE(socketpair(AF_UNIX, SOCK_STREAM, 0, frames_.fds.data()) == 0);
-        server_ = ipc::Server::start(frames_.fds[0]);
+        server_ = ipc::Server::start(frames_.fds[0], instrument_id);
         REQUIRE(server_ != nullptr);
         connected_ = ipc::start_client(frames_.fds[1]);
         REQUIRE(connected_);
@@ -302,16 +307,17 @@ struct LaneWorkerExits final : caliper_builder::JobEventSink {
     }
 };
 
+ipc::Deadline call_deadline() {
+    return std::chrono::steady_clock::now() + std::chrono::milliseconds(ipc::kCallTimeoutMs);
+}
+
 // Sends one request and takes the reply. Each call needs a deadline, but only the wait between them can last, and it
 // has no limit: the request fits into the empty socket buffer, and the reply is there when the lane has input.
 void exchange(int lane, const ipc::Message& request) {
-    const auto deadline = [] {
-        return std::chrono::steady_clock::now() + std::chrono::milliseconds(ipc::kCallTimeoutMs);
-    };
-    REQUIRE(ipc::send_message(lane, request, deadline()));
+    REQUIRE(ipc::send_message(lane, request, call_deadline()));
     REQUIRE(ipc::wait_for_request(lane, -1) > 0);
     ipc::Message reply;
-    REQUIRE(ipc::read_message(lane, reply, deadline()));
+    REQUIRE(ipc::read_message(lane, reply, call_deadline()));
     REQUIRE(reply.op == ipc::Op::ok);
 }
 
@@ -486,7 +492,7 @@ TEST_CASE("service proxies: a child exit releases a pending data query") {
         int frames[2], input[2];
         REQUIRE(socketpair(AF_UNIX, SOCK_STREAM, 0, frames) == 0);
         REQUIRE(socketpair(AF_UNIX, SOCK_STREAM, 0, input) == 0);
-        auto server = ipc::Server::start(frames[0]);
+        auto server = ipc::Server::start(frames[0], "ai.caliperapp.proxy-fixture");
         REQUIRE(server);
         int store = ipc::accept_lane(frames[1]);
         int status = ipc::accept_lane(frames[1]);
@@ -648,7 +654,7 @@ TEST_CASE("service proxies: artifacts keep embedded NUL bytes") {
     }).get();
 }
 
-TEST_CASE("service proxies: the log sink receives the same lines and levels") {
+TEST_CASE("service proxies: the log sink receives the same levels and the lines with the instrument ID") {
     AppStores stores;
     LogCapture capture;
     const ServiceTables<CaliperLogV1> log(CALIPER_LOG_V1);
@@ -664,7 +670,110 @@ TEST_CASE("service proxies: the log sink receives the same lines and levels") {
         ServiceSession session;
         for (const auto& [level, text] : lines) log.proxy->log(level, text.c_str());
     } // Stop drains the log queue, and server teardown joins the sink caller.
-    CHECK(capture.lines == lines);
+    const std::vector<LogLine> identified{{CALIPER_LOG_DEBUG, "[ai.caliperapp.proxy-fixture] detail"},
+                                          {CALIPER_LOG_INFO, "[ai.caliperapp.proxy-fixture] progress 50%"},
+                                          {CALIPER_LOG_WARN, "[ai.caliperapp.proxy-fixture] retry"},
+                                          {CALIPER_LOG_ERROR, "[ai.caliperapp.proxy-fixture] failed"}};
+    CHECK(capture.lines == identified);
+}
+
+TEST_CASE("service proxies: equal messages name the instrument of their connection") {
+    AppStores stores;
+    const auto* log = static_cast<const CaliperLogV1*>(ipc::proxy_table(CALIPER_LOG_V1));
+    const auto send = [&] {
+        // A process has one client, thus the second connection follows the end of the first.
+        for (const char* id : {"ai.caliperapp.hello-world", "ai.caliperapp.mnist"}) {
+            ServiceSession session(id);
+            log->log(CALIPER_LOG_INFO, "sample ready");
+        }
+    };
+    {
+        LogCapture capture;
+        send();
+        CHECK(capture.lines == std::vector<LogLine>{{CALIPER_LOG_INFO, "[ai.caliperapp.hello-world] sample ready"},
+                                                   {CALIPER_LOG_INFO, "[ai.caliperapp.mnist] sample ready"}});
+    }
+    // Without a sink the lines go to standard error, after the time.
+    const auto path = caliper_test::unique_temp_path("service-log").string();
+    std::fflush(stderr);
+    const int saved = caliper_test::save_stderr();
+    const bool redirected = std::freopen(path.c_str(), "w", stderr) != nullptr;
+    send();
+    std::fflush(stderr);
+    caliper_test::restore_stderr(saved);
+    REQUIRE(redirected);
+    std::ifstream file(path);
+    std::vector<std::string> written;
+    for (std::string line; std::getline(file, line);) written.push_back(line.substr(line.find(' ') + 1));
+    file.close();
+    fs::remove(path);
+    CHECK(written == std::vector<std::string>{"[INFO ] [ai.caliperapp.hello-world] sample ready",
+                                              "[INFO ] [ai.caliperapp.mnist] sample ready"});
+}
+
+TEST_CASE("service channel: a failed transfer gives its reason") {
+    std::array<int, 2> fds{-1, -1};
+    REQUIRE(socketpair(AF_UNIX, SOCK_STREAM, 0, fds.data()) == 0);
+    ipc::Message reply;
+    errno = 0;
+    CHECK_FALSE(ipc::read_message(fds[0], reply, std::chrono::steady_clock::now()));
+    CHECK(errno == ETIMEDOUT);
+    close(fds[1]);
+    errno = 0;
+    CHECK_FALSE(ipc::read_message(fds[0], reply, call_deadline()));
+    CHECK(errno == ECONNRESET);
+    close(fds[0]);
+}
+
+TEST_CASE("service proxies: the log names only the first failed operation of the service sockets") {
+    std::array<int, 2> frames{-1, -1};
+    REQUIRE(socketpair(AF_UNIX, SOCK_STREAM, 0, frames.data()) == 0);
+    std::array<int, 2> peers{-1, -1};
+    const int stores = ipc::open_lane(frames[0], peers[0]);
+    const int status = ipc::open_lane(frames[0], peers[1]);
+    REQUIRE(stores >= 0);
+    REQUIRE(status >= 0);
+    // The status lane answers until the client closes it. The store lane ends after its first request.
+    std::thread answers([status] {
+        ipc::Message request;
+        while (ipc::wait_for_request(status, -1) > 0 && ipc::read_message(status, request, call_deadline()) &&
+               ipc::send_message(status, ipc::Message{ipc::Op::ok}, call_deadline())) {}
+    });
+    std::thread end([stores] {
+        ipc::Message request;
+        if (ipc::wait_for_request(stores, -1) > 0) ipc::read_message(stores, request, call_deadline());
+        ipc::disconnect(stores);
+    });
+    const auto path = caliper_test::unique_temp_path("service-fault").string();
+    std::fflush(stderr);
+    const int saved = caliper_test::save_stderr();
+    const bool redirected = std::freopen(path.c_str(), "w", stderr) != nullptr;
+    const bool started = ipc::start_client(frames[1]);
+    if (started) {
+        const auto* artifacts = static_cast<const CaliperArtifactsV1*>(ipc::proxy_table(CALIPER_ARTIFACTS_V1));
+        std::async(std::launch::async, [&] {
+            artifacts->exists("first");
+            artifacts->exists("second");
+        }).get();
+        ipc::stop_client();
+    }
+    std::fflush(stderr);
+    caliper_test::restore_stderr(saved);
+    for (int fd : {stores, status}) ipc::disconnect(fd);
+    end.join();
+    answers.join();
+    for (int fd : {stores, status, peers[0], peers[1], frames[0], frames[1]}) close(fd);
+    REQUIRE(redirected);
+    REQUIRE(started);
+    std::ifstream file(path);
+    std::vector<std::string> written;
+    for (std::string line; std::getline(file, line);) written.push_back(line);
+    file.close();
+    fs::remove(path);
+    CHECK(written == std::vector<std::string>{
+        "[instrument] The store socket failed first, at the read of the reply to request " +
+        std::to_string(static_cast<unsigned>(ipc::Op::exists)) + ": " +
+        std::generic_category().message(ECONNRESET) + "."});
 }
 
 TEST_CASE("service proxies: a feed tail and an overrun preserve the reader cursor") {

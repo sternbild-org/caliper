@@ -121,7 +121,7 @@ void print_usage(const char* prog) {
         << "  --linger <sec>           Seconds to keep session or window alive after training\n"
         << "  --port <N>               Listening port for serve() (default: 0)\n"
         << "  --assets <dir>           Optional Caliper Web static assets folder for serve()\n"
-        << "  --url <hub_url>          Hub URL for --mode connect (ws:// or http://)\n"
+        << "  --url -                  Read the hub link for --mode connect from standard input\n"
         << "  --url-file <path>        Atomically write the active viewer URL to this file\n"
         << "  --width <px>             Canvas width in offscreen/window mode (default: 1280)\n"
         << "  --height <px>            Canvas height in offscreen/window mode (default: 800)\n"
@@ -235,7 +235,13 @@ bool parse_args(int argc, char** argv, Args* args, int* exit_code) {
             } else if (a == "--url" || a == "--connect") {
                 auto v = need_value(i, a.c_str());
                 if (!v) return false;
-                args->url = *v;
+                // Each user of the computer can read the arguments of a process, thus a link is never one.
+                if (*v != "-") {
+                    std::cerr << "error: " << a << " accepts only -, which reads the hub link from standard input\n";
+                    *exit_code = 2;
+                    return false;
+                }
+                std::getline(std::cin, args->url);
             } else if (a == "--url-file") {
                 auto v = need_value(i, "--url-file");
                 if (!v) return false;
@@ -290,7 +296,7 @@ bool parse_args(int argc, char** argv, Args* args, int* exit_code) {
         return false;
     }
     if (args->mode == "connect" && args->url.empty()) {
-        std::cerr << "error: --mode connect requires --url <hub_url>\n";
+        std::cerr << "error: --mode connect requires --url - and a hub link on standard input\n";
         *exit_code = 2;
         return false;
     }
@@ -846,7 +852,7 @@ int main(int argc, char** argv) {
             // The output of a managed run is a log, thus the link stays in the
             // link file that Session::serve() writes.
             std::cout << "stream " << sess.session_id() << " (pid " << sender_pid()
-                      << "): in Caliper, press F4 (Attach to process) and open this script's row"
+                      << "): in Caliper, press F4 (Attach Session) and open this script's row"
                       << (managed_run() ? std::string() : ", or open " + sess.url()) << std::endl;
             if (!wait_for_viewer(args.wait)) {
                 std::cerr << "Caliper did not attach within " << std::fixed << std::setprecision(0)

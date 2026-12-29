@@ -23,15 +23,16 @@ The producer applies the index, reduces the data, and applies the budget before 
 
 The table lists common view calls and the views they produce. One call can produce more than one kind of view.
 
+<!-- by hand: The docstring of show() in sdk/python/caliper/__init__.py names the two view kinds. -->
 | Call | View Kind | Visual Representation | Typical Data |
 |---|---|---|---|
-| `caliper.show()` | Heatmap | 2-D pseudocolor grid or tiled mosaic with colorbar | Weight matrices, filter grids, attention maps, feature maps |
-| `caliper.show()` | Image | Equal-aspect RGBA frame (`(H, W, 3/4)` or `(3/4, H, W)`) | Input images, rendered frames, visual reconstructions |
+| `caliper.show()` | Heatmap or Image | A heatmap shows a 2-D pseudocolor grid or tiled mosaic with a colorbar. An image shows an equal-aspect RGBA frame (`(H, W, 3/4)` or `(3/4, H, W)`). | Heatmaps show weight matrices, filter grids, attention maps and feature maps. Use the image view for input images, rendered frames and visual reconstructions. |
 | `caliper.points()` | Points | Interactive 2-D plane or 3-D point cloud colored by class or scalar | Hidden-layer embeddings, latent projections |
 | `caliper.series()` | Series | Append-only curve over step index with retained history | Loss, accuracy, learning rate, scalar metrics |
 | `caliper.histogram()` | Histogram | Distribution bars over value ranges | Weight, activation, and gradient distributions |
 | `caliper.scene()` | Scene | 2-D or 3-D entity tree of points, lines, meshes, boxes, cameras, and images | Model graphs, spatial geometry, camera rigs |
-| `caliper.watch()` | Model Watch | Optional `loss` and `lr` series, `model` scene, and grouped tensor views | Whole-model training and inference monitoring |
+
+Use `caliper.watch()` to monitor the whole model during training or inference. It can combine grouped tensor views, the `model` scene and the `loss` and `lr` series.
 
 Heatmaps and images share the `caliper.show()` entry point. Without `dims` or `data_view`, `show` checks the shape of a three-dimensional tensor. It treats a final axis of size 3 or 4 as color if the dtype is `uint8` or the first axis has a size other than 1, 3, or 4. Otherwise a first axis of size 3 or 4 selects a channel-first image. For other three-dimensional inputs, `show` draws a single channel as a heatmap and multiple channels as a mosaic.
 
@@ -43,20 +44,22 @@ A `caliper.watch(model, optimizer)` call builds composite views automatically. I
 
 A data view decides which tensor elements travel, while the live view kind decides how the viewer draws them. The idea matches a tensor view in PyTorch or a logical view in a database.
 
+<!-- by hand: The DataView interface in sdk/js/protocol/messages.ts supplies the view components. -->
 | Component | Role |
 |---|---|
-| Source | One named tensor offered by a view, with named dimensions and sizes. |
-| Index | Selection of one integer position (which drops the dimension) or a `[start, stop, step]` range (which keeps it). |
-| Reduction | Device-side `mean`, `sum`, `max`, `min`, or `norm` over one dimension. |
-| Mosaic | Layout of one kept heatmap dimension into a 2-D grid of tiles (`tile`). |
-| Budget | Cap that pools a heatmap (`max_extent`) or stride-samples points (`max_points`) to fit display and wire limits. |
-| Resolved Data View | Full data-view dictionary with every default filled in by the producer. |
+| `source` | Name of one tensor that the view offers, with named dimensions and sizes. |
+| `index` | An integer selects one position and drops the dimension. A range of `[start, stop]` or `[start, stop, step]` keeps it. |
+| `reduce` | Device-side reduction with `mean`, `sum`, `max`, `min`, or `norm` over one dimension. |
+| `tile` | Layout of one retained heatmap dimension as a mosaic of tiles in a 2-D grid. |
+| `budget` | Cap that pools a heatmap (`max_extent`) or stride-samples points (`max_points`) to fit display and wire limits. |
+
+The resolved data view is the full dictionary that the producer returns after it fills in the defaults.
 
 ## Interactive Slicing and Reduction
 
 A producer exposes interactive controls when it names tensor dimensions with `dims=`, such as `("layer", "sequence", "head", "query", "key")`, or offers multiple named sources through `caliper.offer()` and `caliper.watch()`. The stream advertises every source, dimension name, and dimension size in `VIEWS`. Each viewer builds interactive source and dimension pickers from that metadata.
 
-A viewer request can select one source, slice or stride any dimension, reduce dimensions away, tile one extra dimension as a mosaic, and adjust the extent or point budget. The producer uses this order. The network route first copies CUDA data to the CPU.
+A viewer request can select one source, slice or stride any dimension, reduce dimensions away, tile one extra dimension as a mosaic, and adjust the extent or point budget. The producer uses this order.
 
 1. Select the source tensor.
 2. Apply integer and range indexing in source dimension order.

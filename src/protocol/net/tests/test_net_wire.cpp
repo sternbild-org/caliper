@@ -524,6 +524,26 @@ TEST_CASE("net/wire: the 3.1 messages and keys are checked as _wire.py checks th
     CHECK_FALSE(c.count.has_value());
 }
 
+// The metadata rule of docs/reference/wire-frames.md for an optional key. Zero is the default value.
+TEST_CASE("net/wire: a null section encoding means the same as an absent one") {
+    for (const std::string name : {"absent", "null", "zero"}) {
+        CAPTURE(name);
+        const std::vector<uint8_t> bin = read_bytes(fixtures() / "section_encoding" / (name + ".bin"));
+        Frame f;
+        FrameError fe;
+        REQUIRE_MESSAGE(decode_frame(bin.data(), bin.size(), &f, &fe), fe.reason << ": " << fe.message);
+        REQUIRE(f.sections.size() == 1);
+        CHECK(f.sections[0].name == "values");
+        CHECK(f.sections[0].encoding == CALIPER_NET_ENCODING_RAW);
+        const float expected[] = {1, 2, 3};
+        REQUIRE(f.sections[0].size == sizeof expected);
+        CHECK(std::memcmp(f.sections[0].data, expected, sizeof expected) == 0);
+        Message m;
+        REQUIRE(decode_bytes(bin, &m).ok());
+        CHECK(std::holds_alternative<Series>(m));
+    }
+}
+
 TEST_CASE("net/wire: every invalid golden frame is refused with its close code and reason") {
     const Json expect = read_json(fixtures() / "invalid" / "expect.json");
     REQUIRE_FALSE(expect.members().empty());
@@ -878,6 +898,50 @@ TEST_CASE("net/wire: interpretation metadata preserves framing and rejects malfo
     Message message;
     REQUIRE(decode(bytes.data(), bytes.size(), &message).status == valid);
     CHECK(std::get<Control>(message).interpretation.dump() == request.interpretation.dump());
+}
+
+TEST_CASE("net/wire: control refusals name each operation that the reader accepts") {
+    auto refusal = [](uint16_t type, const std::string& metadata) {
+        const auto bytes = frame_of(type, metadata);
+        Message message;
+        const DecodeResult result = decode(bytes.data(), bytes.size(), &message);
+        CHECK(result.status == DecodeResult::Status::BadMessage);
+        return result.message;
+    };
+    const std::string unknown = refusal(CALIPER_NET_MSG_CONTROL, R"({"request_id":1,"op":"jump"})");
+    for (const char* op : {CALIPER_NET_OP_PAUSE, CALIPER_NET_OP_RESUME, CALIPER_NET_OP_STEP, CALIPER_NET_OP_SET,
+                           CALIPER_NET_OP_RUN, CALIPER_NET_OP_INTERVENE, CALIPER_NET_OP_INTERPRET}) {
+        CAPTURE(op);
+        CHECK_MESSAGE(unknown.find(op) != std::string::npos, unknown);
+    }
+    const std::string queued =
+        refusal(CALIPER_NET_MSG_CONTROL_REPLY, R"({"request_id":1,"op":"pause","status":"queued"})");
+    for (const char* op : {CALIPER_NET_OP_RUN, CALIPER_NET_OP_INTERPRET}) {
+        CAPTURE(op);
+        CHECK_MESSAGE(queued.find("'" + std::string(op) + "'") != std::string::npos, queued);
+        const auto bytes = frame_of(CALIPER_NET_MSG_CONTROL_REPLY,
+                                    "{\"request_id\":1,\"op\":\"" + std::string(op) + "\",\"status\":\"queued\"}");
+        Message message;
+        REQUIRE(decode_bytes(bytes, &message).ok());
+        CHECK(std::get<ControlReply>(message).op == op);
+        CHECK(std::get<ControlReply>(message).status == CALIPER_NET_STATUS_QUEUED);
+    }
+}
+
+TEST_CASE("net/wire: a set value can be text and its refusal says so") {
+    const std::string set = R"({"request_id":1,"op":"set","name":"prompt","value":)";
+    const std::string reply = R"({"request_id":1,"op":"set","status":"ok","name":"prompt","value":)";
+    Message message;
+    REQUIRE(decode_bytes(frame_of(CALIPER_NET_MSG_CONTROL, set + R"("free text"})"), &message).ok());
+    CHECK(std::get<Control>(message).value.as_string() == "free text");
+    REQUIRE(decode_bytes(frame_of(CALIPER_NET_MSG_CONTROL_REPLY, reply + R"("free text"})"), &message).ok());
+    CHECK(std::get<ControlReply>(message).value.as_string() == "free text");
+    for (const auto& bytes : {frame_of(CALIPER_NET_MSG_CONTROL, set + "{}}"),
+                              frame_of(CALIPER_NET_MSG_CONTROL_REPLY, reply + "{}}")}) {
+        const DecodeResult result = decode_bytes(bytes, &message);
+        CHECK(result.status == DecodeResult::Status::BadMessage);
+        CHECK_MESSAGE(result.message.find("text") != std::string::npos, result.message);
+    }
 }
 
 TEST_CASE("net/wire: interpretation encoding rejects invalid UTF-8 prompt bytes locally") {

@@ -8,7 +8,7 @@ The last column of each table is the remaining work of the plan item Teardown an
 
 Each thing has one owner. The owner ends the thing with one statement that carries the reason. Each other side waits for that statement.
 
-A side can learn of an end in three ways. A statement of the owner is a message, an event or a state with a reason. A statement of the kernel is the exit status of a process, an exit event of a process, or the release of a lock that the kernel held for a process. Silence is a time limit, a missing heartbeat, a poll of a process ID, an empty queue or a closed pipe.
+A side can learn of an end in three ways. A statement of the owner is a message, an event or a state with a reason. A statement of the kernel is the exit status of a process, an exit event of a process, the release of a lock that the kernel held for a process, or the end of a local connection that only one process held. Silence is a time limit, a missing heartbeat, a poll of a process ID, an empty queue or a closed pipe.
 
 The first two ways are evidence. Silence is not, because a lost connection and a finished run need different reactions. A statement of the kernel proves only that the owner is gone, thus it gives the reason `lost`. A process that the kernel killed states nothing. Thus the release of each object that two processes share must depend on a statement of the kernel, and not on a message of the process.
 
@@ -18,6 +18,7 @@ The wire protocol names five reasons in BYE. They are `normal`, `cancelled`, `sh
 
 The session sequence is the thread that drains the command queue: the frame thread in Caliper App, and one thread in a headless host.
 
+<!-- by hand: No declaration states the owner and the end of each object of a session. -->
 | Thing | Owner | End Statement Today | End From a Loss or From Time |
 |---|---|---|---|
 | Session | `AppSession` in Caliper App (`src/app/builder/app_session.cpp`), or the main function of a headless session | The `session` event with the end reason, as the last event of the session. The command `session.close` starts the close as a queue item, and the event follows the end of the last job. | Caliper App submits the command for a workspace change and for quit. Home retains the open document and the attachment. |
@@ -33,6 +34,7 @@ The session sequence is the thread that drains the command queue: the frame thre
 
 A worker is a thread that an object starts for its own work. The table gives each start site in product code.
 
+<!-- by hand: The start and stop paths of the owners in each row determine how their workers end. The last column records the work that remains under Teardown and Stated Ends. -->
 | Worker | Owner | End Request and Observation | End From a Loss or From Time |
 |---|---|---|---|
 | Command worker | `CommandJobs` | A stop flag under the job list mutex after the last job end, then a join of the idle thread | None |
@@ -64,6 +66,7 @@ A worker is a thread that an object starts for its own work. The table gives eac
 
 ## Runs
 
+<!-- by hand: No declaration states the owner and the end of each run and process. -->
 | Thing | Owner | End Statement Today | End From a Loss or From Time |
 |---|---|---|---|
 | Managed run | `ModelRunner` | The kernel supplies the exit status. The final run event states `exited` or `failed` and gives the reason in `end`. | A start fails after 120 s without a link file. |
@@ -72,7 +75,7 @@ A worker is a thread that an object starts for its own work. The table gives eac
 | Parent watch in a managed run | The script process (`sdk/python/caliper/_managed.py`) | None | The script polls the parent process each 0.5 s and then exits with no BYE. Each viewer sees a loss. |
 | Attached run on a direct stream | The script | BYE states the reason. Close drains output, and abort permits loss. | A killed script sends nothing. The viewer keeps its last frame. |
 | Attached run through a hub | The producer | The hub records the BYE reason. A viewer with `session_ends` receives that reason or `lost` for a disconnect without BYE. | A viewer without this capability can read only `live` and `ended`. |
-| Attached run through shared memory | The script, through `caliper_live_client_close` (`src/compute/live/live_client.cpp`) | The closed state in the control segment, without a reason | A kernel exit ends a lost producer. The viewer uses `EVFILT_PROC` with `NOTE_EXIT` on macOS and the producer lock on Linux. The last frame stays available. |
+| Attached run through shared memory | The script, through `caliper_live_client_close` (`src/compute/live/live_client.cpp`) | The closed state in the control segment, and then the end of the connection. It has no reason. | The kernel ends the connection of a killed script. The viewer finds no closed state and reports the loss. The last frame stays available. |
 | Loader process | The loader call (`src/core/loaders/python_loader.cpp`) | The exit status after completion, a cancel request or the time limit of the reader | Cancellation interrupts the pipe and exit waits. The worker stops the process group before it discards private output. A script can also change files outside its output folder. Caliper cannot undo those changes. |
 | Agent process | `AcpClient` | The event `exited` with the exit code or the signal | A turn with no message for 30 s gets the state `stalled`. The stop waits at most 1,000 ms, sends SIGTERM, and sends SIGKILL after 3,000 ms. |
 | Instrument process | `InstrumentLoader`, through `MetalSession` or `VulkanSession` (`src/runtime/instrument_process/`) | The half close of the frame socket asks for the cleanup. The status `Quarantined` with a text gives the exit status. | The frame polls the exit status. The child ends at the exit event of its parent, which is a statement of the kernel. The app waits for the cleanup of the child with no bound at quit. |
@@ -80,24 +83,27 @@ A worker is a thread that an object starts for its own work. The table gives eac
 
 ## Streams
 
+<!-- by hand: Stream lists, the control table in shared memory, StreamFile, app.detach and session events signal stream changes. The last column records the remaining work. -->
 | Thing | Owner | End Statement Today | End From a Loss or From Time |
 |---|---|---|---|
 | Stream of a run on Caliper Net | The run | A stream list without that stream, or the end of the run | The end of the run, as the table Runs gives it |
-| Stream in shared memory | The script | The removal of its row from the control table and of its segment name | A killed script removes nothing. The next session list removes the names when the owner is proved dead. |
+| Stream in shared memory | The script | The removal of its row from the control table | A killed script removes nothing. The end of the connection tells the viewer about the loss. |
 | Stream discovery record | The script (`StreamFile` in `sdk/python/caliper/_net.py`) | The removal of the file | A reader lists a record only while its owner lives: by the owner lock on Linux, by the process ID and the start time on macOS. |
 | Viewer attachment to a run | The person through `app.detach` in the app window or the browser session | A `run` event with `attached` false and `end` normal. The network source sends BYE `normal` with 1000. | The frame thread releases the views and joins the source. The script continues. |
 | Event stream of a session | The session | The `session` event. From the start of the close until the release of the session, a reader whose filter takes this event gets each job end and this event in one answer. A read after it answers `command.shutdown`. A bounded read answers at its time with the events of that moment. | None |
 
 ## Connections
 
+<!-- by hand: Each peer, server or client in the Owner column handles its own close events. The last column tracks progress on Teardown and Stated Ends. -->
 | Thing | Owner | End Statement Today | End From a Loss or From Time |
 |---|---|---|---|
-| Caliper Net connection | Each peer owns its side (`src/protocol/net/ws.cpp`) | BYE with a reason, then a close frame with a code | A close with no frame is reported as code 1006, which no peer sends. A handshake with no answer for 10 s closes with 4003. A PING with no PONG for 20 s closes with 4004. The viewer treats both as a loss and connects again. Blocked output with no progress for 60 s and a close frame with no answer for 10 s end the socket. |
+| Caliper Net connection | Each peer owns its side (`src/protocol/net/ws_connection.cpp`) | BYE with a reason, then a close frame with a code | A close with no frame is reported as code 1006, which no peer sends. A handshake with no answer for 10 s closes with 4003. A PING with no PONG for 20 s closes with 4004. The viewer treats both as a loss and connects again. Blocked output with no progress for 60 s and a close frame with no answer for 10 s end the socket. |
 | Viewer to a stream or a hub | `NetSourceImpl` | BYE `normal`, `cancelled` or `error` with its close code sets the ended state. BYE `shutdown` does not, because the owner of the stream can start again. A hub states the end of a producer in the run list. | With `session_ends`, the hub reports `lost` if no BYE arrived. The viewer keeps the last frames and waits for the producer. |
 | Run connection of a managed run | `ModelRunner`, on its thread (`src/core/runner/run_connection.cpp`) | A close event with the code and the text | None. The exit of the process decides the run, and the close of the connection does not. |
 | Hub at its stop | `Hub` | Close drains each peer. App quit requests abort with `shutdown`. A workspace change requests abort with `replaced` for viewers only. | An abort can lose output. The listener and producers remain active across a workspace change. |
 | Caliper API request | `Server` | The HTTP answer | A call that the frame did not answer in 5,000 ms gets 504. After the frame takes a command, the server waits for the result. A dropped connection releases its event wait. |
 | Stand-in command server request | `CommandServer` | The HTTP answer | The queue answers each command. A follow ends when the socket becomes readable. |
+| Stop pipe of the stand-in host | The process, through `src/core/session/platform/api_stand_in_posix.cpp` | The exit of the process. A signal handler can still write on another thread after the main loop ends, thus no thread closes the pipe. | None |
 | Caliper MCP input | The MCP client | The end of the standard input | The end of the input is the stop signal of the server. The server then waits 2,000 ms for calls that run. |
 | Instrument frame socket | `MetalSession` or `VulkanSession` | The half close asks the child to end | A failed read ends the child loop. |
 | Instrument service socket | `Server` in `service_server.cpp` | None | A failed read or a store call past 10,000 ms ends the lane. |
@@ -105,6 +111,7 @@ A worker is a thread that an object starts for its own work. The table gives eac
 
 Each sender reports the end of the last connection in `stats()["last_close"]`, with the same fields. The C++ package gives the same facts in `ConnectionEnd`.
 
+<!-- by hand: The stats methods in sdk/python/caliper/_net.py and sdk/python/caliper/_net_native.py report last_close. The C++ fields in ConnectionEnd use different names. -->
 | Field | Content |
 |---|---|
 | `id` | The connection number |
@@ -137,6 +144,7 @@ The Python sender examines blocked output one time for each write interval. It t
 
 At a workspace change and at quit, the frame thread submits `session.close`. It draws frames and drains replies until the session ends. The table gives the subsequent calls.
 
+<!-- by hand: The cleanup calls in src/app/application, api_stand_in_posix.cpp, src/app/shot.cpp and embed_core.cpp determine the order and waits for each host. -->
 | Path | Order Today | Waits on the Frame Thread |
 |---|---|---|
 | Quit (`cleanup` in `src/app/application/application.cpp`) | Chat, probes, Caliper API, providers, model runner, session, host jobs, instruments, live sources, blueprint page, services, renderer, window | The agent stop, the join of each probe, the joins of Caliper API, the join of each network source |
@@ -144,6 +152,9 @@ At a workspace change and at quit, the frame thread submits `session.close`. It 
 | Home or replacement of a library instrument (`leave_instrument_page`) | The jobs of this instance, then the instance | The app draws frames until the last callback returns. Other owners can still start jobs. An open that waits for cleanup reports `PENDING`. |
 | Stand-in host at a signal | Queue, server, session | None. The main thread submits the close as a queue item and waits for the drain thread, which draws no frame. |
 | Shot mode | Caliper API, session, blueprint page, host jobs, instruments, services, renderer | The joins of Caliper API when enabled, the session, and host jobs. Shot mode has no chat agent, probes, or network sources. |
+| Embed host (`caliper_core_shutdown` in `src/runtime/embed/embed_core.cpp`) | Host jobs, instruments, live sources, views, services, renderer, UI contexts | The join of each host job |
+
+The step for the services closes the three DuckDB stores of the process, for metrics, artifacts and data. It is their only end. The store objects have no static destructor, because the DuckDB close reads `thread_local` objects, and at exit the runtime destroys them first. A process that ends without this step leaves the write-ahead log of each database. The next open applies it.
 
 At quit the app also draws frames until the instrument processes end and the worker for recent workspaces completes its updates.
 
@@ -153,14 +164,15 @@ The column Orderly End says if the release runs only in a destructor, in an exit
 
 ### Objects Across Processes
 
+<!-- by hand: No declaration states the creator, the release and the remains of each shared object. -->
 | Object | Creator and Owner | Release | Orderly End | Left by a Killed Process |
 |---|---|---|---|---|
-| Control segment of a shared memory run, a named POSIX segment | The script (`src/compute/live/live_client.cpp`, and `sdk/cpp/src/platform/local_shm_mac.cpp` for Caliper C++) | `shm_unlink` in the close of the client, from the exit handler of Caliper Py or a destructor | Yes | The name and its pages stay until the next session list proves the owner dead and removes them. No sweep runs at the start of a script or of the app. The list finds a name only through the session record file. When that file is deleted first, as with a temporary data folder of a test, no code can find the name again, and the pages stay until a restart. |
-| Stream segment of a shared memory run, wrapped as a Metal buffer with `newBufferWithBytesNoCopy` | The script. Each tensor capsule holds a reference. | `shm_unlink` at the removal of the stream or at the close. The last reference unmaps the pages on the thread that frees the tensor. | Yes | The name and its pages stay, as for the control segment. |
-| Viewer mapping of a segment and its Metal buffer | The viewer (`src/compute/live/live_run.cpp`) | The detach of the source (`src/runtime/live/live_core.cpp`) | Yes | Nothing. The kernel unmaps the pages of a dead viewer. A living viewer keeps the mapping of a dead script until a person detaches, because the death only changes the shown state. |
-| Slot claim words in a stream segment | The viewer writes them, and the script reads them | The destructor of the viewer source resets them | Yes | The claims stay set. The script then skips the claimed slots and can drop each snapshot until a new viewer maps the segment. |
-| Session record file | The script | The close of the client, only after each name is removed | Yes | The file stays until the next session list. |
-| Linux control and stream segments in `/dev/shm`, with a kernel lock on the control | The script | The close of the client removes the names. The kernel releases the lock. | Yes for the names | The names stay until a lister finds the lock free. The lock is a statement of the kernel. |
+| Control segment of a shared memory run, a POSIX segment without a name | The script (`src/compute/live/live_client.cpp`) | The close of the client, from the exit handler of Caliper Py or a destructor. The viewer holds a second reference through its descriptor and its mapping. | Yes | Nothing. The kernel frees the pages when the viewer lets them go. |
+| Stream segment of a shared memory run, wrapped as a Metal buffer with `newBufferWithBytesNoCopy` | The script. Each tensor capsule holds a reference. | The removal of the stream or the close. The last reference unmaps the pages on the thread that frees the tensor. | Yes | Nothing, as for the control segment. |
+| Viewer mapping of a segment and its Metal buffer | The viewer (`src/compute/live/live_view_mapping.cpp`) | The detach of the source (`src/runtime/live/live_core.cpp`) | Yes | Nothing. The kernel unmaps the pages of a dead viewer. A living viewer keeps the mapping of a dead script until a person detaches, because the death only changes the shown state. |
+| Slot claim words in a stream segment | The viewer writes them, and the script reads them | The destructor of the viewer source resets them | Yes | The script resets them when the kernel ends the connection of the dead viewer. |
+| Session record file and session socket | The script | The close of the client | Yes | The files stay until the next session list, or until the next script with the same token. |
+| Lock on the token file of a session | The script | The close of the client | Yes | The kernel releases the lock, which proves the end of the script. |
 | Drawable surfaces of a window, as IOSurfaces of a `CAMetalLayer` (`src/runtime/renderer/platform/metal_renderer_mac.mm`, `src/runtime/live/viewer_main.mm`) | The process that owns the window. WindowServer gets a reference to each shown drawable. | The close of the window and the release of the layer | Yes | WindowServer and the driver must release their references when the connection of the dead process closes. This is the only path on which a surface of Caliper reaches a system service. An audit of the build machine found about 37,700 surfaces of dead processes. It names killed processes with a window as the probable trigger, and no measurement proves it yet. A hidden window of Caliper App also has a layer. |
 | IOSurface of an instrument process | The instrument child (`src/runtime/instrument_process/platform/shared_surface_mac.mm`). The app looks it up from a Mach port and makes a texture. | The child replaces it at a new size. The app holds its texture until it destroys `MetalSession`, after it reaped the child. | No name exists | The kernel drops the references of the dead child. The app texture keeps the surface alive until the frame that reaps the child. A killed app leaves the child, which ends at the exit event of its parent. |
 | Mach receive port for surfaces | The app (`Receiver` in `shared_surface_mac.mm`), under a bootstrap name | The destructor of `Receiver` | Yes | Not verified: the read did not determine if the bootstrap name goes with the receive right. |
@@ -169,6 +181,7 @@ The column Orderly End says if the release runs only in a destructor, in an exit
 
 ### Objects in One Process
 
+<!-- by hand: The owners in each row and the platform drivers control resource release. The last column tracks remaining work after a process dies. -->
 | Object | Owner | Release | Orderly End | Left by a Killed Process |
 |---|---|---|---|---|
 | Window renderer on Metal: device, command queue, layer, textures, shared events, capture buffers (`src/runtime/renderer/platform/metal_renderer_mac.mm`) | The frame thread | The renderer releases textures after the draw. Metal retains them until the command buffer completes. Shutdown waits for the last submission. | Yes | Each object and each command buffer in flight goes to the driver. |
@@ -176,19 +189,21 @@ The column Orderly End says if the release runs only in a destructor, in an exit
 | Scene backend on Metal (`src/compute/gfx/metal_backend.mm`) | The frame thread | A release list by completed serial. The destructor waits for the last command buffer. | Yes | The same |
 | Instrument surface textures in the app | `MetalSession` or `VulkanSession` | The destructor, with no wait on Metal | Yes | The same |
 | Producer runtime in a script: device, queue, backend, and a retained Metal buffer of each imported tensor (`src/compute/producer/`) | The script process | `caliper_producer_destroy`. Its objects go to a completed handler and not to a wait. | Yes | The same. A script is the process that tests kill most often. |
-| Shared Metal buffer of Caliper Py (`sdk/python/src/_native.mm`) | The script process | The capsule deleter. The device stays for the life of the process. | Yes | The same |
-| Window renderer on Vulkan for Linux (`src/runtime/renderer/platform/linux_vulkan.cpp`) | The frame thread | `vkDeviceWaitIdle` at shutdown, and a release list by completed serial | Yes | The same. On a failed wait the code keeps the objects until process exit. |
+| Shared Metal buffer of Caliper Py (`sdk/python/src/shared_buffer.cpp`) | The script process | The capsule deleter. The device stays for the life of the process. | Yes | The same |
+| Window renderer on Vulkan for Linux (`src/runtime/renderer/platform/linux_vulkan.cpp`) | The frame thread | `vkDeviceWaitIdle` at shutdown, and a release list by completed serial. The next texture of the same size takes the [objects that CUDA shares](platform-and-memory.md#memory-of-released-textures). | Yes | The same. On a failed wait the code keeps the objects until process exit. |
+| Vulkan instance on Linux (`src/compute/gfx/vulkan_device.cpp`) | The process | None. The next device uses the instance again. | No. The instance stays until the process ends. | The same |
 | Window renderer on Vulkan for Windows (`src/runtime/renderer/platform/vulkan_renderer_win.cpp`) | The frame thread | The renderer releases textures after the fence of the last frame or the wait for an idle device. | Yes | The same |
 | CUDA host storage of a script (`src/compute/device/cuda/cuda_storage.cpp`) | The script process | A retire queue that the next allocation or the close empties. A failed dispose keeps the pages. | Yes | The driver frees the registered memory of the dead process. |
 | CUDA kernels of a script: compiled code, stream and events (`src/compute/device/cuda/cuda_kernels.cpp`) | The script process | The compiled code stays until the process ends. The runtime unloads its kernels and destroys its stream and events. | Yes | The driver frees the context of the dead process. |
 | Instrument child renderer | The instrument child | `canvas_shutdown`. A fault calls `_exit` and runs no destructor. | Yes | Each object goes to the driver. |
 
-Three facts of these tables bear on memory that no living process owns. A process with a window that ends by SIGKILL leaves its drawable surfaces to WindowServer and the driver, and no code of Caliper can release them after that. A killed script leaves named segments, and their pages are not GPU memory, but they stay until a lister finds the session record. The objects of one process alone, such as Metal buffers, textures and command buffers, go back to the kernel at the end of the process, also after a kill.
+Three facts of these tables bear on memory that no living process owns. A process with a window that ends by SIGKILL leaves its drawable surfaces to WindowServer and the driver, and no code of Caliper can release them after that. A killed script leaves no shared memory after its viewer has let the last frames go, because the segments have no name. The objects of one process alone, such as Metal buffers, textures and command buffers, go back to the kernel at the end of the process, also after a kill.
 
 ### First Step of a Process End
 
 A process that gets SIGKILL as the first step runs no release of its own. The table gives the first step that each owner sends today, and what the process does with it.
 
+<!-- by hand: No declaration states the first step of each owner and the reaction of the process. -->
 | Process | First Step of the Owner | Reaction of the Process |
 |---|---|---|
 | Managed run script | The stop action at the checkpoint of the script, then SIGTERM, then SIGKILL (`src/core/runner/model_runner.cpp`) | On POSIX, Caliper Py handles SIGTERM when the main thread opens a route and the script uses the default signal action. The interpreter runs the exit handler that closes the routes. |
@@ -200,6 +215,14 @@ A process that gets SIGKILL as the first step runs no release of its own. The ta
 | Agent process | The close of its input, then SIGTERM, then SIGKILL | Outside this repository |
 | Settings, login shell and CLI probes, feature and demo installers | The worker sends SIGTERM to the process group and collects the exit status. | The owner uses the subprocess grace period before it forces a stop. |
 | Processes in acceptance tests | The driver sends SIGTERM to a child and waits for its exit. For a surviving descendant, it registers a kernel exit watch first. | The quarantine test sends SIGKILL to cause the crash that it checks. A hidden app still has a window and a layer. |
+
+### Signal Handlers
+
+`set_signal_handler` in `src/core/platform/signal_handler.h` installs each stop handler of the product: `caliper serve`, the frame loops of Caliper App and `caliper shot --api`, the headless mode of `caliper-viewer`, and `caliper-acp-harness`. New code installs a handler function through it and not with `std::signal`. The signal then has the same action as after `std::signal` on macOS and on Linux with glibc. The function returns the complete earlier action, and `restore_signal_action` puts that action back. Code that needs other flags calls `sigaction` itself, as the crash guard does (`src/core/platform/crash_guard_posix.cpp`).
+
+The reason is ThreadSanitizer on macOS. Its runtime holds a signal back while the thread is inside the runtime, but only for a handler that `sigaction` installs. A handler that `std::signal` installs runs at once, also when its thread holds a lock of the runtime. An atomic operation in the handler then waits for that lock on the same thread, and the process does not end. A build without ThreadSanitizer does not have this lock.
+
+A handler function does only work that is safe in a signal handler. Each atomic object that it uses has a `static_assert` that the object is always lock-free. A handler that calls a function which can change `errno` puts the earlier value back.
 
 ### Autorelease Pools
 

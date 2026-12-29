@@ -1,6 +1,6 @@
 """Build the command table from registry/commands.toml.
 
-The registry driver owns file access. `attach` reads the two other registries
+The registry driver owns file access. `attach` reads the other registry files
 that the table refers to, and each other function reads only the tables that it
 receives. The functions have no shared mutable state.
 
@@ -133,9 +133,9 @@ def _fail(where: str, message: str) -> None:
 
 
 def attach(root: pathlib.Path, data: dict[str, Any]) -> dict[str, Any]:
-    """Add the registries that the table refers to: event schemas, versions and refusal codes."""
+    """Add the event schemas, versions, refusal codes and limits that the table uses."""
     out = dict(data)
-    for name in ("events", "versions", "codes"):
+    for name in ("events", "versions", "codes", "limits"):
         path = root / "registry" / f"{name}.toml"
         out[f"_{name}"] = tomllib.loads(path.read_text(encoding="utf-8"))
     return out
@@ -152,12 +152,24 @@ def _parse_json(text: Any, where: str) -> Any:
 
 
 def _references(text: str, data: dict[str, Any], where: str) -> str:
-    """Replace each `${versions.<entry>}` with the value of that registry entry."""
+    """Resolve references to command defaults, versions and fixed limits."""
 
     def value(match: re.Match[str]) -> str:
         registry, entry = match.group(1), match.group(2)
+        if registry == "defaults":
+            if entry not in data["defaults"]:
+                _fail(where, f"refers to the unknown command default {entry}")
+            return json.dumps(data["defaults"][entry])
+        if registry == "limits":
+            limit = data["_limits"]["limit"].get(entry)
+            # The command text needs a fixed value that the product still uses.
+            if not limit or limit["status"] != "active" or "value" not in limit:
+                _fail(where, f"requires an active fixed limit for limits.{entry}")
+            number = limit["value"]
+            # JSON readers distinguish integer literals from floats. Omit the fraction only for whole values.
+            return str(int(number)) if isinstance(number, float) and number.is_integer() else str(number)
         if registry != "versions":
-            _fail(where, f"refers to the registry {registry}, and only versions can supply a value")
+            _fail(where, f"refers to the registry {registry}, and only defaults, versions and limits can supply a value")
         entries = data["_versions"]["entries"]
         if entry not in entries:
             _fail(where, f"refers to the unknown entry versions.{entry}")
@@ -370,6 +382,20 @@ def fragment_schemas(data: dict[str, Any]) -> dict[str, Any]:
     """Each fragment as a complete schema, by its name."""
     fragments = _fragments(data)
     return {name: expand(schema, fragments, f"fragment {name}") for name, schema in fragments.items()}
+
+
+def render_piece_lists(data: dict[str, Any]) -> str:
+    """Use the command fragments for the three pass lists in the blueprint schema."""
+    fragments = fragment_schemas(data)
+    derive = fragments["piece_derive"]["properties"]["passes"]["items"]["properties"]
+    draw = fragments["piece_draw_pass"]["properties"]
+    lists = {"piece_derive_writes": derive["writes"], "piece_draw_writes": draw["writes"],
+             "piece_draw_reads": draw["reads"]}
+    lines = []
+    for name, spec in lists.items():
+        schema = {key: value for key, value in spec.items() if key != "description"}
+        lines.append(f'    "{name}": {json.dumps(schema)},')
+    return "\n".join(lines) + "\n"
 
 
 def build(data: dict[str, Any]) -> list[Command]:

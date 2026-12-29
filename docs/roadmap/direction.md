@@ -22,6 +22,7 @@ Caliper is not an experiment tracker, a plotting library, a game engine or a tra
 
 ## Example Sessions
 
+<!-- by hand: The author selects an example session for each goal. -->
 | Goal | Session |
 |---|---|
 | Debug training | An attention-entropy view over the training steps shows heads that collapse before a loss spike. The engineer lowers the learning rate and watches the run recover. |
@@ -30,7 +31,7 @@ Caliper is not an experiment tracker, a plotting library, a game engine or a tra
 
 ## User Walk
 
-The user walk is the path of a person through Caliper, from the first open of a model to a remote run. Each step is one capability. The steps are in the order of use, and the [Plan](plan.md) takes them to a feature set that works:
+The user walk is the path of a person through Caliper, from the first open of a model to a session on a hosted machine. Each step is one capability. The steps are in the order of use, and the [Plan](plan.md) takes them to a feature set that works:
 
 1. **Open a running model.** A person installs Caliper and opens a running PyTorch model in Caliper App. The built-in MNIST demo or a script with one line of Caliper Py is enough.
 2. **Watch it.** Live instruments show the model while it trains. Each view updates in place and never shows a partial draw.
@@ -38,3 +39,6 @@ The user walk is the path of a person through Caliper, from the first open of a 
 4. **Control the run from any window.** The person pauses, steps and changes parameters from Caliper App or from a Caliper Web window. Each window shows the same session, and a window can look at another part of it.
 5. **Keep and reuse the instrument.** The person saves the instrument and opens it again on a new run.
 6. **Do the same on a remote GPU.** The person takes the same walk while the model trains on a remote GPU machine, such as a DGX Spark.
+7. **Show it to an audience.** The person gives a link to an audience outside the local network. Each member watches the live instruments in a browser, and only the person changes the session.
+8. **Record and replay a run.** The person records a run of a demo. Each person who opens the recording moves through its steps and sees the stored results, with no model at work.
+9. **Start a session on a hosted machine.** A person signs in from a browser, with no install, and starts a built-in demo or a recorded run on a hosted machine.

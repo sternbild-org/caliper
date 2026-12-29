@@ -4424,6 +4424,11 @@
                     }
                   ],
                   "description": "slice: the index to stop before, Python style; window: the last step number, included. A number or a reference."
+                },
+                "x": {
+                  "additionalProperties": true,
+                  "description": "The extension table of this transform.",
+                  "type": "object"
                 }
               },
               "required": [
@@ -4884,6 +4889,11 @@
                             }
                           ],
                           "description": "slice: the index to stop before, Python style; window: the last step number, included. A number or a reference."
+                        },
+                        "x": {
+                          "additionalProperties": true,
+                          "description": "The extension table of this transform.",
+                          "type": "object"
                         }
                       },
                       "required": [
@@ -5270,6 +5280,11 @@
                         }
                       ],
                       "description": "slice: the index to stop before, Python style; window: the last step number, included. A number or a reference."
+                    },
+                    "x": {
+                      "additionalProperties": true,
+                      "description": "The extension table of this transform.",
+                      "type": "object"
                     }
                   },
                   "required": [
@@ -9730,7 +9745,7 @@
                 "type": "boolean"
               },
               "detail": {
-                "description": "The shared readiness count or absent source instruction.",
+                "description": "The shared text below the title: the readiness count, the absent source, or the next step for the run.",
                 "type": "string"
               },
               "ready": {
@@ -14080,7 +14095,7 @@
         "additionalProperties": false,
         "properties": {
           "run": {
-            "description": "The run to act on: a managed run's id from run.list, or user for the person's own script; the attached script when absent. The app switches to a run it does not show.",
+            "description": "The run to read: a managed run's id from run.list, or user for the person's own script; the attached script when absent. The app keeps the run that it shows.",
             "maxLength": 40,
             "minLength": 1,
             "pattern": "^[a-z0-9-]{1,40}$",
@@ -14135,7 +14150,7 @@
             "type": "array"
           },
           "attached": {
-            "description": "Whether a script is attached to the app.",
+            "description": "Whether a script is connected: the script that the app shows, or the run that the argument run names. The field attached of run.list tells which run the app shows.",
             "type": "boolean"
           },
           "control": {
@@ -14286,7 +14301,7 @@
         ],
         "type": "object"
       },
-      "summary": "Returns the state of the script that the app is attached to: whether one is attached, whether the app may control it and why not, the run's state and step, its parameters with their values, ranges and pending values, and its actions. It changes nothing."
+      "summary": "Returns the state of the script that the app is attached to, or of the run that run names: whether one is attached, whether the app may control it and why not, the run's state and step, its parameters with their values, ranges and pending values, and its actions. It changes nothing."
     },
     {
       "agents": true,
@@ -15859,8 +15874,7 @@
         "additionalProperties": false,
         "properties": {
           "cursor": {
-            "default": 0,
-            "description": "The cursor of the previous result; 0, the default, returns the oldest events the app still keeps.",
+            "description": "The cursor of the previous result. Omit for the oldest events the app still keeps.",
             "minimum": 0,
             "type": "integer"
           },
@@ -15917,6 +15931,10 @@
             "minItems": 1,
             "type": "array"
           },
+          "session": {
+            "description": "The session of the previous result. A cursor needs it.",
+            "type": "string"
+          },
           "snapshot": {
             "description": "Return pending approvals and current job and app states at one cursor. Omit for changes after a cursor.",
             "type": "boolean"
@@ -15937,7 +15955,6 @@
       "effect": "read",
       "examples": [
         {
-          "cursor": 0,
           "kinds": [
             "pick"
           ],
@@ -16465,9 +16482,14 @@
           "more": {
             "description": "Whether more matching events wait after cursor, beyond limit.",
             "type": "boolean"
+          },
+          "session": {
+            "description": "The session that the events belong to, to pass to the next call with the cursor.",
+            "type": "string"
           }
         },
         "required": [
+          "session",
           "events",
           "cursor",
           "lost",
@@ -16475,7 +16497,7 @@
         ],
         "type": "object"
       },
-      "summary": "Returns the events that came after a cursor: picks and selections in the app's views and scene panels, changes of controls, changes of the running script (state, parameters, actions, attachment), edits of the open blueprint, approvals, the compile, refusal and stop of GPU programs, writes of state variables, cursor moves, chat changes, job states and app changes. An approval ID has a requested event and one answer, allowed, denied or cancelled. A cancelled request can name a replacement ID. It answers at once when events wait, and otherwise holds the call until one comes or timeout_s ends. Pass the cursor of each result to the next call. Each kind has its own history. The lost count counts those that were dropped before you read them. Hovers are not events. It changes nothing."
+      "summary": "Returns the events that came after a cursor: picks and selections in the app's views and scene panels, changes of controls, changes of the running script (state, parameters, actions, attachment), edits of the open blueprint, approvals, the compile, refusal and stop of GPU programs, writes of state variables, cursor moves, chat changes, job states and app changes. An approval ID has a requested event and one answer, allowed, denied or cancelled. A cancelled request can name a replacement ID. It answers at once when events wait, and otherwise holds the call until one comes or timeout_s ends. Pass the session and the cursor of each result to the next call. A cursor with a missing or different session ID gets events.other_session. The field error.session is the present session. Then read events again without a cursor. Each kind has its own history. The lost count counts those that were dropped before you read them. Hovers are not events. It changes nothing."
     },
     {
       "agents": true,
@@ -19248,6 +19270,7 @@
         "additionalProperties": false,
         "properties": {
           "headers": {
+            "default": true,
             "description": "Whether the result carries the generated headers; true when absent.",
             "type": "boolean"
           },
@@ -20272,7 +20295,7 @@
             "type": "string"
           },
           "match": {
-            "description": "Only the pieces whose names match this glob, such as glow_*; every piece when absent.",
+            "description": "Only the pieces whose names match this glob, such as glow_*. A text without * or ? finds each name that contains it. Every piece when absent.",
             "maxLength": 64,
             "minLength": 1,
             "type": "string"
@@ -21373,9 +21396,9 @@
         ],
         "type": "object"
       },
-      "brief": "Extracts an inline piece from the active blueprint into a versioned workspace piece.",
+      "brief": "Extracts an inline piece into the workspace or returns an approval ID at once.",
       "destructive": false,
-      "effect": "change",
+      "effect": "edit",
       "examples": [
         {
           "name": "digit_ring"
@@ -21484,7 +21507,7 @@
         ],
         "type": "object"
       },
-      "summary": "Extracts an inline piece of the open blueprint into the workspace as pieces/<name>/<version>/ and pins the programs that used it to the workspace piece, in one undo step of the blueprint. A version that exists is piece.exists. It checks the piece first."
+      "summary": "If review is necessary, command.needs_approval returns the approval ID at once. Read the decision with events.wait and the output with approval.result. Extracts an inline piece of the open blueprint into the workspace as pieces/<name>/<version>/ and pins the programs that used it to the workspace piece, in one undo step of the blueprint. A version that exists is piece.exists. It checks the piece first."
     },
     {
       "agents": true,
@@ -22431,9 +22454,9 @@
         ],
         "type": "object"
       },
-      "brief": "Writes a new checked version of a workspace piece and optionally updates blueprint pins.",
+      "brief": "Writes a new version of a workspace piece or returns an approval ID at once.",
       "destructive": false,
-      "effect": "change",
+      "effect": "edit",
       "examples": [
         {
           "piece": {
@@ -22543,7 +22566,7 @@
         ],
         "type": "object"
       },
-      "summary": "Writes a new version of a workspace piece after it passes the checks: the version must be above every saved one, and the next one when absent. With base_version, matching workspace pins in the open blueprint move to the new version in one undo step."
+      "summary": "If review is necessary, command.needs_approval returns the approval ID at once. Read the decision with events.wait and the output with approval.result. Writes a new version of a workspace piece after it passes the checks: the version must be above every saved one, and the next one when absent. With base_version, matching workspace pins in the open blueprint move to the new version in one undo step. A call without base_version changes no open instrument and needs no review: write each draft that way, and move the pin once."
     },
     {
       "agents": true,
@@ -23736,7 +23759,7 @@
             "type": "string"
           },
           "pending": {
-            "description": "True: the intervention waits for the script's next step.",
+            "description": "True when the request awaits the script.",
             "type": "boolean"
           },
           "point": {
@@ -23751,7 +23774,7 @@
         ],
         "type": "object"
       },
-      "summary": "If review is necessary, command.needs_approval returns the approval ID at once. Read the decision with events.wait and the output with approval.result. Sets one intervention on a point of the attached model, applied at the script's next step through the module hooks. Kinds are ablate, add, scale, clamp, and patch. Steer stays reserved. It lasts until intervene.clear, or from from_step until until_step. The result says it is pending; a run event of change intervene reports the step the script applied it at. intervene.points lists the points."
+      "summary": "If review is necessary, command.needs_approval returns the approval ID at once. Read the decision with events.wait and the output with approval.result. Sets one intervention on a point of the attached model. Kinds are ablate, add, scale, clamp, and patch. Steer stays reserved. The result reports a pending intervention. The script installs the hook at the next step that meets the lower bound from_step, if any. The script removes the intervention when it processes intervene.clear. If set, until_step excludes that step and all later steps. Caliper Py checks for connections that can control the run. If it detects none for 5 seconds, it ends all pending and active interventions. For a managed run, the model runner has a separate connection. Detach in Caliper App leaves interventions in place while that connection can control the run. When the attached app detects a new active intervention, a run event of change intervene reports its step. intervene.points lists the points."
     },
     {
       "agents": true,
@@ -23938,7 +23961,7 @@
                   "type": "string"
                 },
                 "state": {
-                  "description": "pending until the script's next step, active, or ended after until_step.",
+                  "description": "Pending before activation, active while the hook applies, or ended after expiry, controller loss or a hook error.",
                   "enum": [
                     "pending",
                     "active",
@@ -24010,7 +24033,7 @@
         ],
         "type": "object"
       },
-      "summary": "Lists the interventions on the attached model with their points, ops, step ranges and states: pending until the script's next step, active, or ended after their last step. It changes nothing."
+      "summary": "Lists the points, operations, step ranges and states of interventions on the attached model. Each intervention is pending, active or ended. The command changes nothing."
     },
     {
       "agents": false,

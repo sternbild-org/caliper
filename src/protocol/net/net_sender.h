@@ -14,6 +14,8 @@
 #include "protocol/net/peer_heartbeat.h"
 #include "protocol/net/wire.h"
 #include "protocol/net/ws.h"
+#include "protocol/net/ws_client.h"
+#include "protocol/net/ws_server.h"
 
 #include <algorithm>
 #include <atomic>
@@ -103,7 +105,6 @@ public:
         std::map<std::string, uint64_t> totals;
     };
 
-    static void set_global_watch_capabilities(bool on);
     static uint64_t encode_failed_count();
     static SharedBytes encode_message(const wire::Message& m);
     static void host_stats(Snap& s);
@@ -169,8 +170,9 @@ public:
     void enable_interpretation(bool enabled);
     void enable_eval_full_occlude(bool enabled);
     void enable_controls(bool allow);
-    void enable_programs(bool enabled);
-    void enable_interventions(bool enabled);
+    // The settings count for each connection, and the open ones learn a change in a new session list. The control
+    // stream then has the event "capabilities" with the new link_info().
+    void enable_programs(bool programs, bool interventions);
     void enable_audio(bool enabled);
 
     bool sub_open(ConnId c, uint32_t sub, std::string view, int64_t kind, int64_t group,
@@ -267,6 +269,7 @@ private:
         bool scoped_delivery = false;
         bool cap_controls = false;
         bool cap_finished_runs = false;
+        bool cap_session_control = false;
         bool cap_selection = false;
         bool cap_scenes = false;
         bool cap_timelines = false;
@@ -278,8 +281,11 @@ private:
         bool cap_eval_full_occlude = false;
         bool cap_interventions = false;
         bool cap_audio = false;
+        std::vector<std::string> peer_caps;   // what the peer announced at the handshake
+        std::vector<std::string> told_caps;   // what this side announced last
+        Json session;                         // the identity of the session on this link
         bool control_token = false;      // it connected with the control token
-        bool may_control = false;
+        bool control_right = false;      // the handshake gave it the right to control
         std::deque<QueuedFrame> after_views;
         std::map<std::string, SharedBytes> coalesced;
         size_t control_bytes = 0;
@@ -312,11 +318,18 @@ private:
     static const Json& timelines();
     static bool announces(const std::vector<std::string>& caps, const char* cap);
     static std::vector<uint8_t> link_info(const Link& l);
+    // The setting of the script counts at each request, also for a link that is open.
+    bool may_control(const Link& l) const { return allow_control_ && l.control_right; }
     static bool link_has_cap(const Link& l, const std::string& cap);
+    // CONTROLS as `l` can read it. The setting of the script is that of the moment of the call.
+    wire::Controls controls_for(const Link& l, wire::Controls m) const;
 
-    bool programs_enabled() const;
-    bool interventions_enabled() const;
+    // `caps` with the present state of programs, resources and interventions, which can change on an open link.
+    std::vector<std::string> with_program_caps(std::vector<std::string> caps) const;
     std::vector<std::string> capabilities(bool allow_full_occlusion) const;
+    static void set_program_caps(Link& l);
+    void queue_session(Link& l);
+    void tell_program_caps(Link& l);
 
     void end(const wire::Bye& bye, bool abort);
     bool finish_link(Link& link);

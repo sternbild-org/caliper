@@ -288,7 +288,7 @@ class SnapshotRing:
             work = _StreamWrite(stream, backend.Event(), args)
             _publisher.track_stream(work)
             try:
-                plan = make(*args, stream=True)
+                plan = make(*args)
                 return plan is not None and self.take(name, plan, now, _stream=work)
             except BaseException:
                 work.failed = True
@@ -595,6 +595,7 @@ class Publisher:
             self._wake.wait()
             if self._stop:
                 break
+            _device.permit_captures()
             with self.lock:
                 self._stream[:] = [work for work in self._stream if not work.query()]
                 left = len(self._stream)
@@ -603,6 +604,8 @@ class Publisher:
                         left += r.poll()
                     except Exception:      # a closed transport; its owner reports it
                         pass
+                    # The loop variable can keep a closed server alive through the idle wait.
+                    del r
                 if not left:
                     self._wake.clear()
             if left:

@@ -1,13 +1,14 @@
 // live_shm.h: host-internal helpers shared by the live client (live_client.cpp),
-// the viewer-side shm source + session lister (live_run.cpp) and the core
-// glue (../../runtime/live/live_core.cpp): segment layout, shm names, the atomic accessors for the
-// shared sync words, header validation, process identity, the session files
-// (<data_root>/live/*.json) and the small JSON reader/writer they need.
+// the viewer-side shm source (shared_source.cpp), the session lister (discovery.cpp) and the core
+// glue (../../runtime/live/live_core.cpp): segment layout, the atomic accessors for the
+// shared sync words, header validation, process identity, the files of a session in
+// <data_root>/live and the small JSON reader/writer they need.
 // Plain C++ (no ObjC), header-only; nothing here crosses the C seam.
 #pragma once
 
 #include "caliper/live.h"
 #include "compute/live/live_clock.h"
+#include "compute/live/process_fd.h"
 
 #include <caliper/tensor.h>
 
@@ -15,7 +16,6 @@
 #include "protocol/base/process_alive_posix.h"
 #include "protocol/env_gen.h"
 
-#include <algorithm>
 #include <array>
 #include <cerrno>
 #include <charconv>
@@ -23,9 +23,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
-#include <memory>
 #include <limits>
-#include <mutex>
 #include <string_view>
 #include <string>
 #include <utility>
@@ -33,18 +31,30 @@
 
 #include <fcntl.h>
 #include <signal.h>
-#include <sys/mman.h>
+#include <sys/file.h>
 #include <sys/stat.h>
 #include <time.h>
 #include <unistd.h>
 
 namespace caliper_live {
 
-// caliper_live_last_error()'s thread-local string (one instance for every TU).
-inline std::string& live_err() {
-    static thread_local std::string e;
-    return e;
-}
+// A row of the table in the control segment: one stream of the session.
+using StreamEntry = CaliperLiveViewEntry;
+
+// caliper_live_last_error()'s string, one for each thread (one instance for every TU).
+class LiveError {
+public:
+    static void set(std::string why) { text() = std::move(why); }
+    static void set(const char* why) { text() = why; }   // a full stream sets it for each dropped snapshot
+    static void clear() { text().clear(); }
+    static const std::string& read() { return text(); }
+
+private:
+    static std::string& text() {
+        static thread_local std::string e;
+        return e;
+    }
+};
 
 // --- atomics on the shared mapping ------------------------------------------
 // Both processes see the same physical pages; ARM64 atomics on coherent memory
@@ -77,10 +87,6 @@ inline bool mapping_length_ok(uint64_t len) {
     return len > 0 && len <= SIZE_MAX && len <= (uint64_t)std::numeric_limits<off_t>::max();
 }
 
-inline std::shared_ptr<void> own_mapping(void* base, size_t len) {
-    return {base, [len](void* p) { munmap(p, len); }};
-}
-
 inline bool same_file(const struct stat& a, const struct stat& b) {
     return a.st_dev == b.st_dev && a.st_ino == b.st_ino;
 }
@@ -88,14 +94,11 @@ inline bool same_file(const struct stat& a, const struct stat& b) {
 // --- process identity ---------------------------------------------------------
 using caliper::pid_alive;
 
+// The start of a process, or 0 for a process that this one cannot see. Each host has
+// its own clock for it, thus only equality has a meaning.
 uint64_t proc_start_us(int32_t pid);
 
-// A locked record is valid only on a host that can check its owner.
-bool supports_record_lock();
-
-// --- names ------------------------------------------------------------------
-// macOS caps POSIX shm names at 31 chars (PSHMNAMLEN). Session tokens are at
-// most 20 chars, so "/<session>-ctl" and "/<session>-v<id>" (id < 100000) fit.
+// --- session token ------------------------------------------------------------
 inline bool valid_session(const char* s) {
     if (!s) return false;
     const size_t n = std::strlen(s);
@@ -108,12 +111,6 @@ inline bool valid_session(const char* s) {
     }
     return true;
 }
-inline std::string ctl_name(const std::string& session) { return "/" + session + "-ctl"; }
-inline std::string seg_name(const std::string& session, uint64_t id) {
-    return "/" + session + "-v" + std::to_string(id);
-}
-inline std::string seg_prefix(const std::string& session) { return "/" + session + "-"; }
-constexpr uint64_t kMaxViewId = 99999;
 
 // --- layout -----------------------------------------------------------------
 // [header pages][slot 0: payload (page-aligned) | aux (256-aligned) | stats
@@ -219,7 +216,7 @@ inline bool header_ok(const CaliperLiveSegmentHeader* h, uint64_t map_len, std::
 }
 
 // --- data root / session files -------------------------------------------------
-// <root>/live/*.json. root: explicit, else $CALIPER_DATA_DIR, else the app
+// <root>/live/session-*. root: explicit, else $CALIPER_DATA_DIR, else the app
 // data dir (caliper::app_data_dir, which an embed core's data_dir overrides).
 inline std::string data_root(const char* explicit_root) {
     if (explicit_root && explicit_root[0]) return explicit_root;
@@ -229,21 +226,38 @@ inline std::string data_root(const char* explicit_root) {
 }
 inline std::string sessions_dir(const std::string& root) { return root + "/live"; }
 
-enum class LockState { Unknown, Free, Held };
+// The files of one session, which its token names. A volume can ignore the case of a
+// file name, so each capital letter gets a mark.
+struct SessionPaths {
+    std::string token;    // its lock is the ownership of the token and the proof of life
+    std::string socket;
+    std::string record;
+};
+constexpr const char* kSessionPrefix = "session-";
+constexpr const char* kTokenSuffix = ".lock";
+constexpr const char* kRecordSuffix = ".json";
+constexpr const char* kNewSuffix = ".new";   // a file before it takes its final name
+inline SessionPaths session_paths(const std::string& dir, const std::string& session) {
+    std::string stem = dir + "/" + kSessionPrefix;
+    for (const char c : session) {
+        const bool capital = c >= 'A' && c <= 'Z';
+        if (capital) stem += '+';
+        stem += capital ? (char)(c - 'A' + 'a') : c;
+    }
+    return {stem + kTokenSuffix, stem + ".sock", stem + kRecordSuffix};
+}
 
+// What the session list shows, from the record of the producer.
 struct SessionFile {
     int32_t                  protocol = 0;
     int32_t                  pid = 0;
     uint64_t                 proc_start_us = 0;
     uint64_t                 start_unix_ms = 0;
     std::string              session;
-    std::string              boot;       // Linux boot ID for the process identity
-    uint64_t                 shm_dev = 0;
-    uint64_t                 shm_dir_ino = 0;
-    uint64_t                 control_ino = 0;
     std::string              script;
     std::vector<std::string> views;
-    std::vector<std::string> segments;   // shm names, the control segment first
+    bool                     viewed = false;   // a viewer holds the session
+    int32_t                  viewer_pid = 0;   // 0 for a viewer that the producer cannot see
 };
 
 inline void json_str(std::string& o, const std::string& s) {
@@ -268,30 +282,18 @@ inline std::string session_json(const SessionFile& f) {
     o += "  \"protocol\": " + std::to_string(f.protocol) + ",\n";
     o += "  \"pid\": " + std::to_string(f.pid) + ",\n";
     o += "  \"proc_start_us\": " + std::to_string(f.proc_start_us) + ",\n";
-    if (!f.boot.empty()) { o += "  \"boot_id\": "; json_str(o, f.boot); o += ",\n"; }
-    if (f.control_ino) {
-        // Legacy readers reject this Boolean and leave the owned record alone.
-        o += "  \"record_lock\": true,\n";
-        o += "  \"shm_dev\": " + std::to_string(f.shm_dev) + ",\n";
-        o += "  \"shm_dir_ino\": " + std::to_string(f.shm_dir_ino) + ",\n";
-        o += "  \"control_ino\": " + std::to_string(f.control_ino) + ",\n";
-    }
     o += "  \"session\": "; json_str(o, f.session); o += ",\n";
     o += "  \"script\": "; json_str(o, f.script); o += ",\n";
     o += "  \"start_unix_ms\": " + std::to_string(f.start_unix_ms) + ",\n";
-    auto arr = [&](const char* key, const std::vector<std::string>& v) {
-        o += std::string("  \"") + key + "\": [";
-        for (size_t i = 0; i < v.size(); ++i) { if (i) o += ", "; json_str(o, v[i]); }
-        o += "]";
-    };
-    arr("views", f.views);
-    o += ",\n";
-    arr("segments", f.segments);
-    o += "\n}\n";
+    o += "  \"views\": [";
+    for (size_t i = 0; i < f.views.size(); ++i) { if (i) o += ", "; json_str(o, f.views[i]); }
+    o += "],\n";
+    o += "  \"viewed\": " + std::to_string((int)f.viewed) + ",\n";
+    o += "  \"viewer_pid\": " + std::to_string(f.viewer_pid) + "\n}\n";
     return o;
 }
 
-// A small reader for the flat object that session_json writes.
+// A small reader for the flat object that session_json writes, in each version.
 class JsonReader {
 public:
     explicit JsonReader(const std::string& s) : s_(s) {}
@@ -312,13 +314,11 @@ public:
                 if (!str(&v)) return false;
                 if (key == "session") f->session = v;
                 else if (key == "script") f->script = v;
-                else if (key == "boot_id") f->boot = v;
             } else if (peek() == '[') {
                 std::vector<std::string> v;
                 if (!strs(&v)) return false;
                 if (key == "views") f->views = std::move(v);
-                else if (key == "segments") f->segments = std::move(v);
-            } else if (key == "record_lock" && supports_record_lock() && s_.compare(i_, 4, "true") == 0) {
+            } else if (s_.compare(i_, 4, "true") == 0) {   // an ownership mark of version 2
                 i_ += 4;
             } else {
                 uint64_t n = 0;
@@ -327,9 +327,8 @@ public:
                 else if (key == "pid" && n <= INT32_MAX) f->pid = (int32_t)n;
                 else if (key == "proc_start_us") f->proc_start_us = n;
                 else if (key == "start_unix_ms") f->start_unix_ms = n;
-                else if (key == "shm_dev") f->shm_dev = n;
-                else if (key == "shm_dir_ino") f->shm_dir_ino = n;
-                else if (key == "control_ino") f->control_ino = n;
+                else if (key == "viewed") f->viewed = n != 0;
+                else if (key == "viewer_pid" && n <= INT32_MAX) f->viewer_pid = (int32_t)n;
             }
             ws();
             if (eat(',')) continue;
@@ -394,7 +393,7 @@ private:
     size_t i_ = 0;
 };
 
-inline bool read_session_file(const std::string& path, SessionFile* f, struct stat* identity = nullptr) {
+inline bool read_session_file(const std::string& path, SessionFile* f) {
     const int fd = open(path.c_str(), O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC);
     if (fd < 0) return false;
     struct stat st{};
@@ -410,107 +409,138 @@ inline bool read_session_file(const std::string& path, SessionFile* f, struct st
     while ((n = std::fread(buf, 1, sizeof buf, fp)) > 0 && s.size() < (1u << 20)) s.append(buf, n);
     const bool ok = !std::ferror(fp) && n == 0;
     std::fclose(fp);
-    if (identity) *identity = st;
     *f = SessionFile{};
     return ok && JsonReader(s).parse(f) && f->pid > 0 && valid_session(f->session.c_str());
 }
 
-// A writer waits for exclusive access. A viewer can ask for an immediate
-// answer to avoid a wait on the frame thread.
+// --- ownership of a token --------------------------------------------------------
+// A producer holds flock(LOCK_EX) on its token file while it lives. The kernel releases
+// the lock when the producer dies, so a free lock states its death in every PID namespace.
+enum class LockState { Missing, Unknown, Free, Held };
+
+// The probe takes a shared lock for an instant when the producer has gone. It cannot
+// refuse a new producer, which locks its token file before the file gets its name.
+inline LockState lock_state(const std::string& path) {
+    const ProcessFd file([&] {
+        const int flags = O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC;
+        const int fd = open(path.c_str(), O_RDONLY | flags);
+        // A lock needs no access mode, and a umask can remove read permission.
+        return fd < 0 && errno == EACCES ? open(path.c_str(), O_WRONLY | flags) : fd;
+    });
+    if (!file) return errno == ENOENT ? LockState::Missing : LockState::Unknown;
+    struct stat st{};
+    if (fstat(file.get(), &st) != 0 || !S_ISREG(st.st_mode)) return LockState::Unknown;
+    int rc;
+    do { rc = flock(file.get(), LOCK_SH | LOCK_NB); } while (rc != 0 && errno == EINTR);
+    if (rc == 0) return LockState::Free;
+    return errno == EWOULDBLOCK ? LockState::Held : LockState::Unknown;
+}
+
+// Orders the claim of a token and the cleanup of a dead session. The lock is on
+// <dir>/.lock, which needs only the write and search permission that the other files
+// need. A producer waits for the lock. The list does not wait, because it runs on the
+// viewer's frame thread and can try again. A live producer needs no lock for its own
+// files, because only the owner of a free token removes them.
 class SessionDirectoryLock {
 public:
-    explicit SessionDirectoryLock(const std::string& path, bool wait = true);
-    ~SessionDirectoryLock();
+    explicit SessionDirectoryLock(const std::string& path, bool wait = true) {
+        const size_t slash = path.rfind('/');
+        const std::string dir = slash == std::string::npos ? "." : path.substr(0, slash ? slash : 1);
+        // A lock needs no access mode. Write access lets NFS emulate the lock,
+        // and read access is the alternative when a umask removed write access.
+        const std::string file = dir + "/.lock";
+        // O_NONBLOCK: a FIFO under this name must not stop the open.
+        lock_.open([&] {
+            const int flags = O_NOFOLLOW | O_CLOEXEC | O_NONBLOCK;
+            const int fd = open(file.c_str(), O_WRONLY | O_CREAT | flags, 0600);
+            return fd < 0 && errno == EACCES ? open(file.c_str(), O_RDONLY | flags) : fd;
+        });
+        if (lock_.get() < 0) return;
+        struct stat st{};
+        if (fstat(lock_.get(), &st) != 0 || !S_ISREG(st.st_mode)) {
+            lock_.close();
+            errno = EINVAL;
+            return;
+        }
+        int rc;
+        do { rc = flock(lock_.get(), wait ? LOCK_EX : LOCK_EX | LOCK_NB); } while (rc < 0 && errno == EINTR);
+        if (rc < 0) { const int error = errno; lock_.close(); errno = error; }
+    }
     SessionDirectoryLock(const SessionDirectoryLock&) = delete;
     SessionDirectoryLock& operator=(const SessionDirectoryLock&) = delete;
-    explicit operator bool() const;
+    explicit operator bool() const { return lock_.get() >= 0; }
 
 private:
-    struct Guard;
-    std::unique_ptr<Guard> guard_;
+    ProcessFd lock_;
 };
 
-inline bool session_file_matches(const std::string& path, const struct stat& identity) {
-    struct stat now{};
-    return lstat(path.c_str(), &now) == 0 && same_file(now, identity);
-}
+// The text for a failed call. The limit of open files has its own text (live_socket.h).
+std::string call_error(int code);
 
-inline void remove_session_file(const std::string& path, const SessionFile& owner, int published_fd) {
-    const SessionDirectoryLock lock(path);
-    struct stat identity{};
-    if (!lock || fstat(published_fd, &identity) != 0 || identity.st_uid != getuid()) return;
-    // The descriptor pins the last inode we published even if umask removed read permission.
-    if (identity.st_mode & S_IRUSR) {
-        SessionFile f;
-        if (!read_session_file(path, &f) || f.pid != owner.pid || f.session != owner.session ||
-            f.start_unix_ms != owner.start_unix_ms || f.proc_start_us != owner.proc_start_us ||
-            f.boot != owner.boot) return;
+// Remove what a dead producer left. The caller owns the token, or it holds the lock of
+// the folder and the token has no owner.
+void remove_session_files(const SessionPaths& paths);
+
+// Take the token for the life of this producer. The file is locked before it gets its
+// name, so no other process meets it without its lock.
+inline bool claim_token(const SessionPaths& paths, const std::string& session, ProcessFd& token,
+                        std::string* why) {
+    const SessionDirectoryLock lock(paths.token);
+    if (!lock) { *why = "lock(session directory): " + call_error(errno); return false; }
+    const LockState owner = lock_state(paths.token);
+    if (owner == LockState::Unknown) {
+        *why = "cannot read the lock of '" + paths.token + "': " + call_error(errno);
+        return false;
     }
-    if (session_file_matches(path, identity)) unlink(path.c_str());
+    if (owner == LockState::Held) {
+        SessionFile record;
+        *why = "session '" + session + "' is in use";
+        if (read_session_file(paths.record, &record)) *why += " by pid " + std::to_string(record.pid);
+        return false;
+    }
+    // Only a holder of the folder lock makes this file, so an old one has no writer.
+    const std::string next = paths.token + kNewSuffix;
+    unlink(next.c_str());
+    ProcessFd file([&] {
+        return open(next.c_str(), O_RDWR | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, 0600);
+    });
+    if (!file) { *why = "open('" + next + "'): " + call_error(errno); return false; }
+    if (flock(file.get(), LOCK_EX | LOCK_NB) != 0 || rename(next.c_str(), paths.token.c_str()) != 0) {
+        *why = "lock('" + paths.token + "'): " + call_error(errno);
+        unlink(next.c_str());
+        return false;
+    }
+    token.take(file);
+    remove_session_files(paths);
+    return true;
 }
 
-
-// The client and the lister use the same control ownership checks.
-// `ended` says that the kernel reported the exit of the producer. Linux then
-// waits for the producer lock, because a child of the producer or the probe of
-// a lister can hold it. Without `ended`, a lock in use means a live producer.
-bool reclaim_shm_session(const std::string& session, const SessionFile* stale = nullptr,
-                         bool ended = false);
-
-// Remove the names of a session whose producer ended. The caller must have a
-// kernel statement that the process `pid` ended. The names of another producer
-// with the same token stay.
-bool reclaim_ended_session(const std::string& session, int32_t pid);
-
-inline std::string session_temp_path(const std::string& path) {
-    return path + ".tmp." + std::to_string((int)getpid());
-}
-
-// Write a complete record before it takes the final name. No fsync is needed
-// because the reader only needs a complete file while the producer runs.
-inline bool publish_session_file(const std::string& path, const std::string& tmp, const SessionFile& f,
-                                 int fd, bool first, std::string* why) {
+// Write a complete record before it takes its final name. Only the producer that owns the
+// token writes it. No fsync is needed, because the record serves only while the producer runs.
+inline bool write_session_file(const std::string& path, const SessionFile& f, std::string* why) {
+    const std::string next = path + kNewSuffix;
+    unlink(next.c_str());
+    const ProcessFd file([&] {
+        return open(next.c_str(), O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, 0600);
+    });
+    if (!file) { *why = "open('" + next + "'): " + call_error(errno); return false; }
     const std::string body = session_json(f);
     const char* p = body.data();
     size_t left = body.size();
     while (left) {
-        const ssize_t w = write(fd, p, left);
+        const ssize_t w = write(file.get(), p, left);
         if (w < 0) {
             if (errno == EINTR) continue;
-            if (why) *why = std::string("write(session file): ") + std::strerror(errno);
-            unlink(tmp.c_str());
-            return false;
+            break;
         }
         p += w;
         left -= (size_t)w;
     }
-    const int rc = first ? link(tmp.c_str(), path.c_str()) : rename(tmp.c_str(), path.c_str());
-    if (rc != 0) {
-        if (why) *why = "publish('" + path + "'): " + std::strerror(errno);
-        unlink(tmp.c_str());
-        return false;
-    }
-    if (first) unlink(tmp.c_str());
-    return true;
+    if (!left && rename(next.c_str(), path.c_str()) == 0) return true;
+    *why = "write('" + path + "'): " + call_error(errno);
+    unlink(next.c_str());
+    return false;
 }
-
-inline bool write_session_file(const std::string& path, const SessionFile& f, std::string* why,
-                               int* published_fd = nullptr) {
-    const SessionDirectoryLock lock(path);
-    if (!lock) { if (why) *why = std::string("lock(session directory): ") + std::strerror(errno); return false; }
-    const std::string tmp = session_temp_path(path);
-    const int fd = open(tmp.c_str(), O_WRONLY | O_CREAT | O_TRUNC | O_NOFOLLOW | O_CLOEXEC, 0600);
-    if (fd < 0) { if (why) *why = "open('" + tmp + "'): " + std::strerror(errno); return false; }
-    const bool ok = publish_session_file(path, tmp, f, fd, false, why);
-    if (ok && published_fd) {
-        if (*published_fd >= 0) close(*published_fd);
-        *published_fd = fd;
-    } else {
-        close(fd);
-    }
-    return ok;
-}
-
 
 inline bool ensure_dir(const std::string& d) {
     struct stat st{};

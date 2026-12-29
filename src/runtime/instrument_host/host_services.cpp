@@ -59,18 +59,22 @@ void*  g_instrument_log_userdata = nullptr;
 
 // Reentrant time formatting: the docs promise log() is callable from instrument
 // worker threads, and plain std::localtime shares a static buffer.
-void log_impl(CaliperLogLevel level, const char* msg) {
+void log_impl(CaliperLogLevel given, const char* msg) {
+    // An instrument in C can give any value, and C++ defines no read of an enumeration outside its range.
+    uint32_t value = 0;
+    static_assert(sizeof value == sizeof given);
+    std::memcpy(&value, &given, sizeof value);
+    const CaliperLogLevel level = log_level(value);
     if (g_instrument_log_sink) {   // embedder installed a sink: route, don't touch stderr
         g_instrument_log_sink(g_instrument_log_userdata, level, msg ? msg : "");
         return;
     }
     static const char* kTag[] = {"DEBUG", "INFO ", "WARN ", "ERROR"};
-    int idx = (level >= 0 && level <= 3) ? (int)level : 1;
     std::time_t t = std::time(nullptr);
     const std::tm tm_buf = caliper::platform::local_time(t);
     char ts[16];
     std::strftime(ts, sizeof ts, "%H:%M:%S", &tm_buf);
-    std::fprintf(stderr, "[%s] [%s] %s\n", ts, kTag[idx], msg ? msg : "");
+    std::fprintf(stderr, "[%s] [%s] %s\n", ts, kTag[level], msg ? msg : "");
 }
 const CaliperLogV1 kLog = {sizeof(CaliperLogV1), &log_impl};
 
@@ -107,11 +111,14 @@ const CaliperUiV1_1 kUi11 = {sizeof(CaliperUiV1_1), &ui_imgui, &ui_implot,
 // still vend the table (never crash the host over a bad disk): g_metrics_open
 // stays false and every thunk no-ops on the unopened store.
 //
-// DECLARATION ORDER IS LOAD-BEARING: g_metrics must be declared BEFORE
-// g_jobs so it is destroyed AFTER g_jobs's destructor joins the worker
-// threads — jobs may write metrics until the moment they are joined.
-MetricsStore g_metrics;
-bool         g_metrics_open = false;
+// services_init() opens the three stores of this file and services_shutdown() closes them. No static
+// destructor closes one: at exit the C++ runtime ends the thread_local objects of the main thread
+// before the static objects, and the checkpoint of a DuckDB close reads its settings through a
+// thread_local cache. Thus the store objects last until the process ends, and a job can write to
+// them until the destructor of g_jobs joins its thread. A process that ends with open stores leaves
+// the write-ahead log of each database, and the next open applies it.
+MetricsStore& g_metrics = *new MetricsStore;
+bool          g_metrics_open = false;
 
 uint64_t met_begin_run(const char* experiment, const char* run_name) {
     return g_metrics_open
@@ -193,11 +200,9 @@ const CaliperFeedV1 kFeed = {sizeof(CaliperFeedV1), &feed_caps,
                              &feed_read, nullptr};
 
 // --- caliper.artifacts.v1: content-addressed checkpoints (§7.8) ---
-// Same non-fatal-open + no-op-thunks discipline as metrics above, and the
-// same DECLARATION ORDER rule: g_artifacts is declared BEFORE g_jobs so job
-// threads can save checkpoints until the moment they are joined.
-ArtifactStore g_artifacts;
-bool          g_artifacts_open = false;
+// The open, the thunks and the lifetime follow the metrics store above.
+ArtifactStore& g_artifacts = *new ArtifactStore;
+bool           g_artifacts_open = false;
 
 bool art_put(const char* name, const void* bytes, uint64_t len,
              uint64_t run, char out_digest[65]) {
@@ -220,9 +225,9 @@ const CaliperArtifactsV1 kArtifacts = {sizeof(CaliperArtifactsV1), &art_put,
                                        &art_path_of, &art_exists};
 
 // --- caliper.data.v1: SQL over the host store, Arrow streams out (§7.7) ---
-// Same non-fatal-open + declaration-before-g_jobs discipline as above.
-DataStore g_data;
-bool      g_data_open = false;
+// The open, the thunks and the lifetime follow the metrics store above.
+DataStore& g_data = *new DataStore;
+bool       g_data_open = false;
 
 bool dat_query(const char* sql, struct ArrowArrayStream* out) {
     return g_data_open && g_data.query(sql ? sql : "", out);
@@ -283,8 +288,7 @@ const CaliperDeviceV1 kDevice = {sizeof(CaliperDeviceV1), &dev_kind, &dev_index,
 // are released in its dtor), and it is reset the moment main clears the renderer
 // (services_set_renderer(nullptr)) BEFORE renderer teardown — so the renderer
 // reference is dropped while the renderer is still alive and the process-exit
-// dtor of g_bridge never touches a destroyed renderer. Same load-bearing-order
-// discipline as g_metrics/g_jobs above.
+// dtor of g_bridge never touches a destroyed renderer.
 HostRenderer*             g_renderer = nullptr;
 std::optional<TensorBridge> g_bridge;
 

@@ -8,7 +8,6 @@
 #include "support/builder/format_checks.h"
 #include <filesystem>
 #include <fstream>
-#include <ostream>
 #include <string>
 
 #include <core/blueprint/patch.h>
@@ -226,6 +225,29 @@ TEST_CASE("documents the schema refuses are refused by the library too") {
 }
 
 // ---- interactive, scene, control, program and layout-lock schema checks -------
+
+TEST_CASE("the schema and the library refuse an annotation on a table and on a text panel") {
+    const auto parsed = cs::parse_toml(fixture("every-primitive.blueprint.toml"));
+    REQUIRE(parsed.ok());
+    const json valid = cs::to_json(parsed.blueprint);
+    REQUIRE(checker().passes(valid));
+    REQUIRE(library_accepts(valid));
+    const auto annotated = [&](const std::string& id) {
+        json doc = valid;
+        for (json& panel : doc["panel"])
+            if (panel["id"] == id) panel["annotation"] = {{{"id", "limit"}, {"kind", "threshold"}, {"axis", "y"}, {"value", 1.0}}};
+        return doc;
+    };
+    CHECK(checker().passes(annotated("s")));
+    CHECK(library_accepts(annotated("s")));
+    for (const char* id : {"t", "note"}) {
+        CAPTURE(id);
+        const json doc = annotated(id);
+        CHECK_FALSE(checker().passes(doc));
+        CHECK_FALSE(library_accepts(doc));
+        keep(doc, false);
+    }
+}
 
 TEST_CASE("the control schema accepts slider, button and transport and refuses removed control kinds") {
     for (const json& doc : {

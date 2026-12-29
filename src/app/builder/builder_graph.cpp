@@ -1,199 +1,74 @@
-// The builder pane applies node edits and live commands on the frame thread.
-// The pane owns the selection and reports command refusals to the caller.
-#include "app/builder/builder_pane.h"
-#include "app/builder/node_editor_draw.h"
-#include "app/builder/node_editor_edit.h"
-#include "protocol/caliper_codes.gen.h"
+// The graph reads selection values without an ImGui context.
+#include "app/builder/builder_graph.h"
 
 #include <utility>
 
 namespace caliper_host {
 
-namespace cb = caliper_builder;
 namespace blueprint = caliper_builder::blueprint;
+using nlohmann::json;
 
-bool BuilderPane::run_graph_plan(NodeEditPlan plan, const std::string& merge) {
-    if (blocked()) return false;
-    if (plan.refusal) return refuse(plan.refusal);
-    PanePlan pp = simulate(std::move(plan.commands));
-    pp.focus_panel = std::move(plan.focus_panel);
-    pp.focus_source = std::move(plan.focus_source);
-    const bool ok = run_plan(std::move(pp), merge);
-    if (auto* graph = graph_state(); ok && !plan.select_node.empty() && graph) {
-        graph->pending_select_node = plan.select_node;
-    }
-    return ok;
+BuilderGraph::BuilderGraph(const blueprint::Blueprint& open, const json& pieces, const BuilderPort& port,
+                           const std::vector<PaneSource>& sources, const std::string& focus)
+    : open_(open), pieces_(pieces), port_(port), sources_(sources), focus_(focus),
+      model_(build_node_graph(open, make_default_piece_lookup(open, &pieces))) {}
+
+NodeEditPlanner BuilderGraph::planner(std::vector<std::string> catalog) const {
+    return NodeEditPlanner(NodeEditContext{open_, model_, port_.resolver(), &pieces_, std::move(catalog), focus_});
 }
 
-bool BuilderPane::graph_connect(const std::string& from_node, const std::string& from_port, const std::string& to_node,
-                                const std::string& to_port) {
-    if (blocked()) return false;
-    const NodeGraphModel model =
-        build_node_graph(open_->blueprint, make_default_piece_lookup(open_->blueprint, &pieces_));
+std::vector<std::string> BuilderGraph::catalog_ids() const {
     std::vector<std::string> cat_ids;
-    for (const auto& r : rows_)
+    for (const auto& r : sources_)
         if (r.group != PaneSource::Group::blueprint && r.group != PaneSource::Group::piece && !r.catalog.empty())
             cat_ids.push_back(r.catalog);
-    NodeEditPlanner planner(
-        NodeEditContext{open_->blueprint, model, port_->resolver(), &pieces_, std::move(cat_ids), focus_panel_});
-    return run_graph_plan(planner.plan_connect(from_node, from_port, to_node, to_port));
+    return cat_ids;
 }
 
-bool BuilderPane::graph_disconnect(const GraphEdge& edge) {
-    if (blocked()) return false;
-    const NodeGraphModel model =
-        build_node_graph(open_->blueprint, make_default_piece_lookup(open_->blueprint, &pieces_));
-    NodeEditPlanner planner(NodeEditContext{open_->blueprint, model, port_->resolver(), &pieces_, {}, focus_panel_});
-    return run_graph_plan(planner.plan_disconnect(edge));
+GraphEdit BuilderGraph::connect(const std::string& from_node, const std::string& from_port,
+                                const std::string& to_node, const std::string& to_port) const {
+    return {planner(catalog_ids()).plan_connect(from_node, from_port, to_node, to_port)};
 }
 
-bool BuilderPane::graph_disconnect(const std::string& from_node, const std::string& from_port,
-                                   const std::string& to_node, const std::string& to_port) {
-    if (blocked()) return false;
-    const NodeGraphModel model =
-        build_node_graph(open_->blueprint, make_default_piece_lookup(open_->blueprint, &pieces_));
-    for (const auto& edge : model.edges) {
+GraphEdit BuilderGraph::disconnect(const GraphEdge& edge) const {
+    return {planner({}).plan_disconnect(edge)};
+}
+
+std::optional<GraphEdit> BuilderGraph::disconnect(const std::string& from_node, const std::string& from_port,
+                                                  const std::string& to_node, const std::string& to_port) const {
+    for (const auto& edge : model_.edges) {
         if (edge.from_node == from_node && edge.from_port == from_port && edge.to_node == to_node &&
-            edge.to_port == to_port) {
-            NodeEditPlanner planner(
-                NodeEditContext{open_->blueprint, model, port_->resolver(), &pieces_, {}, focus_panel_});
-            return run_graph_plan(planner.plan_disconnect(edge));
-        }
+            edge.to_port == to_port)
+            return disconnect(edge);
     }
-    return refuse(cb::Error(caliper_codes::kBuilderNoTarget, "No matching wire found to disconnect.", ""));
+    return std::nullopt;
 }
 
-bool BuilderPane::graph_add_node(const NodeAddRequest& req) {
-    if (blocked()) return false;
-    const NodeGraphModel model =
-        build_node_graph(open_->blueprint, make_default_piece_lookup(open_->blueprint, &pieces_));
-    std::vector<std::string> cat_ids;
-    for (const auto& r : rows_)
-        if (r.group != PaneSource::Group::blueprint && r.group != PaneSource::Group::piece && !r.catalog.empty())
-            cat_ids.push_back(r.catalog);
-    NodeEditPlanner planner(
-        NodeEditContext{open_->blueprint, model, port_->resolver(), &pieces_, std::move(cat_ids), focus_panel_});
-    return run_graph_plan(planner.plan_add_node(req));
+GraphEdit BuilderGraph::add_node(const NodeAddRequest& request) const {
+    return {planner(catalog_ids()).plan_add_node(request)};
 }
 
-bool BuilderPane::graph_delete_nodes(const std::vector<std::string>& node_keys) {
-    if (blocked()) return false;
-    const NodeGraphModel model =
-        build_node_graph(open_->blueprint, make_default_piece_lookup(open_->blueprint, &pieces_));
-    NodeEditPlanner planner(NodeEditContext{open_->blueprint, model, port_->resolver(), &pieces_, {}, focus_panel_});
-    const bool ok = run_graph_plan(planner.plan_delete_nodes(node_keys));
-    if (auto* graph = graph_state(); ok && graph) {
-        graph->pending_selection_clear = true;
-        graph->selected_node_keys.clear();
-        graph->selected_link_keys.clear();
-    }
-    return ok;
+GraphEdit BuilderGraph::delete_nodes(const std::vector<std::string>& keys) const {
+    return {planner({}).plan_delete_nodes(keys), GraphEdit::View::clear_selection};
 }
 
-bool BuilderPane::graph_delete_selection() {
-    if (blocked()) return false;
-    auto* graph = graph_state();
-    if (!graph) return false;
-    const NodeGraphModel model =
-        build_node_graph(open_->blueprint, make_default_piece_lookup(open_->blueprint, &pieces_));
-    NodeEditPlanner planner(NodeEditContext{open_->blueprint, model, port_->resolver(), &pieces_, {}, focus_panel_});
-
+std::optional<GraphEdit> BuilderGraph::delete_selection(const NodeEditorSelection& selection) const {
+    auto edit = planner({});
     std::vector<GraphEdge> selected_edges;
-    for (const auto& lkey : graph->selected_link_keys) {
-        for (const auto& e : model.edges) {
+    for (const auto& lkey : selection.links()) {
+        for (const auto& e : model_.edges) {
             if (e.key == lkey) {
                 selected_edges.push_back(e);
                 break;
             }
         }
     }
-    const std::vector<std::string> selected_nodes = graph->selected_node_keys;
-
-    bool ok = false;
-    if (!selected_edges.empty() && selected_nodes.empty()) {
-        ok = run_graph_plan(planner.plan_disconnect_many(selected_edges));
-    } else if (!selected_nodes.empty()) {
-        ok = run_graph_plan(planner.plan_delete_nodes(selected_nodes));
-    } else {
-        return false;
-    }
-    if (ok) {
-        graph->pending_selection_clear = true;
-        graph->selected_node_keys.clear();
-        graph->selected_link_keys.clear();
-    }
-    return ok;
-}
-
-bool BuilderPane::graph_commit_positions(const std::map<std::string, std::pair<double, double>>& positions) {
-    if (blocked()) return false;
-    NodeEditPlan plan = plan_commit_node_positions(open_->blueprint, positions);
-    if (plan.refusal) {
-        if (plan.refusal.code == caliper_codes::kBuilderNothing) {
-            error_ = {};
-            return true;
-        }
-        return refuse(plan.refusal);
-    }
-    const bool own = !in_gesture();
-    if (own) begin_gesture("graph.move");
-    const bool ok = run_graph_plan(std::move(plan), "pos");
-    if (own) end_gesture();
-    return ok;
-}
-
-bool BuilderPane::graph_auto_layout() {
-    if (blocked()) return false;
-    const bool ok = run_graph_plan(plan_auto_layout(open_->blueprint));
-    if (auto* graph = graph_state(); ok && graph) graph->reset_view();
-    return ok;
-}
-
-bool BuilderPane::graph_set_live_state(const std::string& state_id, const nlohmann::json& value) {
-    if (!port_->ready()) return refuse(cb::Error(caliper_codes::kBuilderBusy, "A loader is running.", ""));
-    if (!open_) return refuse(cb::Error(caliper_codes::kBlueprintNoOpenBlueprint, "No blueprint is open.", ""));
-    cb::CommandInvocation inv;
-    inv.name = "state.set";
-    inv.args = {{"id", state_id}, {"value", value}};
-    inv.origin = cb::CommandOrigin::ui;
-    return submit_input(std::move(inv));
-}
-
-bool BuilderPane::graph_set_live_control(const std::string& control_id, const nlohmann::json& value) {
-    if (!port_->ready()) return refuse(cb::Error(caliper_codes::kBuilderBusy, "A loader is running.", ""));
-    if (!open_) return refuse(cb::Error(caliper_codes::kBlueprintNoOpenBlueprint, "No blueprint is open.", ""));
-    cb::CommandInvocation inv;
-    inv.name = "control.set";
-    inv.args = {{"id", control_id}, {"value", value}};
-    inv.origin = cb::CommandOrigin::ui;
-    return submit_input(std::move(inv));
-}
-
-bool BuilderPane::graph_trigger_live_control(const std::string& control_id) {
-    if (!port_->ready()) return refuse(cb::Error(caliper_codes::kBuilderBusy, "A loader is running.", ""));
-    if (!open_) return refuse(cb::Error(caliper_codes::kBlueprintNoOpenBlueprint, "No blueprint is open.", ""));
-    const blueprint::Control* ctl = open_->blueprint.find_control(control_id);
-    if (!ctl) {
-        return refuse(cb::Error(caliper_codes::kControlNotFound,
-                                "The open blueprint has no control " + control_id + ".", "id"));
-    }
-    cb::CommandInvocation inv;
-    inv.origin = cb::CommandOrigin::ui;
-    const auto live = graph_live_snapshot();
-    inv.source_panel = control_id;
-    inv.control_attachment = live.attachment;
-    if (ctl->bind == "run:pause") {
-        const auto& state = live.run.state;
-        inv.name = "run.pause";
-        inv.args = {{"op", state == "paused" || state == "pausing" ? "resume" : "pause"}};
-    } else if (ctl->bind.rfind("action:", 0) == 0) {
-        inv.name = "run.action";
-        inv.args = {{"name", ctl->bind.substr(7)}};
-    } else {
-        return refuse(cb::Error(caliper_codes::kControlNotSettable,
-                                "The control " + control_id + " cannot be triggered directly.", "id"));
-    }
-    return submit_input(std::move(inv));
+    const std::vector<std::string> selected_nodes = selection.nodes();
+    if (!selected_edges.empty() && selected_nodes.empty())
+        return GraphEdit{edit.plan_disconnect_many(selected_edges), GraphEdit::View::clear_selection};
+    if (!selected_nodes.empty())
+        return GraphEdit{edit.plan_delete_nodes(selected_nodes), GraphEdit::View::clear_selection};
+    return std::nullopt;
 }
 
 }  // namespace caliper_host

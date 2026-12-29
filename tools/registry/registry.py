@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
-"""Validate, generate, and check copies for Caliper TOML registries under registry/.
+"""Validate, generate, and check copies for the Caliper registry files under registry/.
 
 Usage:
     python3 tools/registry/registry.py [--check | --write] [--root <repo>] [registry]
     python3 tools/registry/registry.py --check-retired [--base <commit>] [--root <repo>]
     python3 tools/registry/registry.py --retired-uses [--root <repo>]
 
-Exit status: 0 when all selected registries match (or after --write), 1 on drift,
+Exit status: 0 when all selected registry files match (or after --write), 1 on drift,
 2 on bad input. --check-retired exits 1 when a retired word has more uses than at
 the base commit, and 2 when it cannot read the base commit.
 """
@@ -16,7 +16,6 @@ import argparse
 import ast
 import bisect
 import datetime
-import html
 import json
 import math
 import os
@@ -24,6 +23,7 @@ import pathlib
 import re
 import subprocess
 import sys
+import tempfile
 import tomllib
 from collections import Counter
 from collections.abc import Callable, Iterable, Iterator
@@ -31,6 +31,7 @@ from dataclasses import dataclass
 from typing import Any
 
 if __package__:
+    from .registry_markdown import md_cell, md_code, md_markup
     from .registry_binding import (
         REGISTRIES_INDEX_REL,
         VERSIONS_CMAKE_REL,
@@ -44,6 +45,7 @@ if __package__:
         render_versions_ts,
     )
 else:
+    from registry_markdown import md_cell, md_code, md_markup
     from registry_binding import (
         REGISTRIES_INDEX_REL,
         VERSIONS_CMAKE_REL,
@@ -63,6 +65,9 @@ if __package__:
         ENV_PYTHON_REL,
         ENV_TS_REL,
         env_cpp_const_name,
+        render_env_cmake,
+        render_env_tools,
+        render_env_shell,
         render_env_header,
         render_env_python,
         render_env_ts,
@@ -73,6 +78,9 @@ else:
         ENV_PYTHON_REL,
         ENV_TS_REL,
         env_cpp_const_name,
+        render_env_cmake,
+        render_env_tools,
+        render_env_shell,
         render_env_header,
         render_env_python,
         render_env_ts,
@@ -110,9 +118,9 @@ if str(pathlib.Path(__file__).resolve().parents[2]) not in sys.path:
 from tools.boundaries import git_base  # noqa: E402
 
 if __package__:
-    from .registry_examples import validate_examples, validate_examples_paths
+    from .registry_examples import attach_demo_versions, validate_examples, validate_examples_paths
 else:
-    from registry_examples import validate_examples, validate_examples_paths
+    from registry_examples import attach_demo_versions, validate_examples, validate_examples_paths
 
 if __package__:
     from .registry_demos import (
@@ -140,6 +148,11 @@ else:
     )
 
 if __package__:
+    from .registry_cli import CLI_HEADER_REL, render_cli_header, validate_cli
+else:
+    from registry_cli import CLI_HEADER_REL, render_cli_header, validate_cli
+
+if __package__:
     from .registry_offerings import (
         INTERFACE_SITE_KEYS,
         validate_names_interface_paths,
@@ -157,10 +170,12 @@ else:
     )
 
 if __package__:
-    from . import registry_command_bindings, registry_command_docs, registry_commands, registry_devices, registry_events
+    from . import registry_command_bindings, registry_command_docs, registry_command_keys
+    from . import registry_commands, registry_devices, registry_events
 else:
     import registry_command_bindings
     import registry_command_docs
+    import registry_command_keys
     import registry_commands
     import registry_devices
     import registry_events
@@ -178,6 +193,7 @@ KNOWN_REGISTRIES: tuple[str, ...] = (
     "devices",
     "events",
     "commands",
+    "cli",
 )
 
 ALLOWED_CAPTURE_GROUPS: frozenset[str] = frozenset({"value", "major", "minor", "patch"})
@@ -194,7 +210,7 @@ VERSIONS_END_MARKER = "<!-- END generated versions -->"
 ENV_DOC_REL = "docs/reference/folders-and-environment.md"
 ENV_TOP_LEVEL_KEYS: frozenset[str] = frozenset({"schema_version", "false_positives", "entries"})
 ENV_ENTRY_KEYS: frozenset[str] = frozenset(
-    {"type", "default", "area", "config", "summary", "source", "status", "replaced_by", "copies"}
+    {"type", "default", "area", "config", "bindings", "summary", "source", "status", "replaced_by", "copies"}
 )
 ENV_TYPES: frozenset[str] = frozenset({"bool", "int", "float", "string", "path", "path_list"})
 ENV_AREAS: tuple[str, ...] = ("host", "renderer", "examples", "test", "python", "memory")
@@ -359,6 +375,9 @@ NAMES_RETIRED_SKIP_REL: frozenset[str] = frozenset(
         # tools/package/build_web.py copies these bundles from web/, which the scan reads, and checks that they match.
         "sdk/python/caliper/_web",
         "web/docs-embed/caliper-replay.js",
+        # generate.py in that folder writes these refusals from the texts of the Python codec, which the scan reads, and
+        # sdk/python/tests/test_wire.py checks that they match.
+        "tests/support/fixtures/wire_v3/refusals.json",
         NAMES_REGISTRY_REL,  # The source of every retired word.
         NAMES_DOC_REL,  # Generated from the registry, and it lists every retired word.
         # The tests of tools/site_lists.py hold a copy of registry/names.toml as a fixture.
@@ -391,6 +410,7 @@ _CUSTOM_ELEMENTS_DEFINE_RE = re.compile(
 _MD_FENCE_OPEN_RE = re.compile(r"^ {0,3}(`{3,}|~{3,})(.*)$")
 
 LIMITS_DOC_REL = "docs/reference/limits.md"
+LIMITS_PYTHON_REL = "sdk/python/caliper/_limits_gen.py"
 LIMITS_TOP_LEVEL_KEYS: frozenset[str] = frozenset({"schema_version", "limit"})
 LIMITS_ENTRY_KEYS: frozenset[str] = frozenset(
     {
@@ -500,7 +520,7 @@ LIMITS_CLASS_SECTIONS: tuple[tuple[str, str, str], ...] = (
 
 @dataclass(frozen=True)
 class FullTarget:
-    """Generated file owned completely by a registry."""
+    """Generated file owned completely by a registry file."""
 
     rel: str
     render: Callable[[dict[str, Any]], str]
@@ -518,7 +538,7 @@ class BlockTarget:
 
 @dataclass(frozen=True)
 class RegistryHandler:
-    """Validation, generation, and copy-checking hooks for one registry."""
+    """Validation, generation, and copy-checking hooks for one registry file."""
 
     name: str
     validate: Callable[[dict[str, Any]], None]
@@ -526,27 +546,13 @@ class RegistryHandler:
     block_targets: tuple[BlockTarget, ...] = ()
     check_copies: Callable[[pathlib.Path, dict[str, Any]], list[str]] | None = None
     validate_paths: Callable[[pathlib.Path, dict[str, Any]], None] | None = None
-    # Adds the other registries that this registry refers to.
+    # Adds the other registry files that this registry file refers to.
     attach: Callable[[pathlib.Path, dict[str, Any]], dict[str, Any]] | None = None
 
 
 def gen_banner(name: str) -> str:
     """Return the generated-file banner string for a registry name."""
     return f"Generated by tools/registry/registry.py from {REGISTRY_DIR_REL}/{name}.toml; do not edit by hand."
-
-
-def md_cell(text: str) -> str:
-    """Escape plain text for a Markdown table cell."""
-    escaped = html.escape(" ".join(str(text).split()), quote=False)
-    return escaped.replace("|", "\\|")
-
-
-def md_code(text: str) -> str:
-    """Format text as an inline code span safe for a Markdown table cell."""
-    cleaned = " ".join(str(text).split()).replace("|", "\\|")
-    if "`" in cleaned:
-        return f"`` {cleaned} ``"
-    return f"`{cleaned}`"
 
 
 def _replace_marked_block(existing: str, begin: str, end: str, body: str, rel: str) -> str:
@@ -909,6 +915,11 @@ def validate_env(data: dict[str, Any]) -> None:
         if not isinstance(area, str) or area not in ENV_AREAS:
             allowed_areas = ", ".join(ENV_AREAS)
             raise ValueError(f"{ctx}.area must be one of {allowed_areas}, got {area!r}")
+
+        # Only names that standalone tools use need a binding outside the product libraries.
+        bindings = entry.get("bindings", [])
+        if not isinstance(bindings, list) or any(item not in ("cmake", "python", "shell") for item in bindings):
+            raise ValueError(f"{ctx}.bindings must be a list of supported tool bindings")
 
         if "config" in entry:
             config = entry["config"]
@@ -1953,9 +1964,8 @@ def render_names_glossary_terms(data: dict[str, Any]) -> str:
         "|---|---|",
     ]
     for entry in sorted(data["terms"].values(), key=lambda e: _glossary_sort_key(e["term"])):
-        # The registry writes each term and meaning in Markdown, thus only the table separator is escaped.
-        term_col = " ".join(_glossary_term_label(entry["term"]).split()).replace("|", "\\|")
-        meaning_col = " ".join(entry["summary"].split()).replace("|", "\\|")
+        term_col = md_markup(_glossary_term_label(entry["term"]))
+        meaning_col = md_markup(entry["summary"])
         lines.append(f"| {term_col} | {meaning_col} |")
     return "\n".join(lines) + "\n"
 
@@ -2140,9 +2150,41 @@ def _retired_scan_reads(skip_rel: frozenset[str]) -> Callable[[str], bool]:
     return reads
 
 
-def _retired_tree_texts(root: pathlib.Path) -> Iterator[tuple[str, str]]:
-    """Yield (relative path, text) of each file that the retired scan reads in the working tree."""
+def _retired_files(root: pathlib.Path) -> Iterator[tuple[str, str]]:
+    """Native registry checks read every selected file without the documentation packages."""
     return git_base.tree_texts(root, _retired_scan_reads(_retired_skip_rel()))
+
+
+def _retired_tree_texts(root: pathlib.Path, issues: list[str] | None = None) -> Iterator[tuple[str, str]]:
+    """Count a verified copy only at its source. Keep line numbers for diagnostics."""
+    from tools.docs import bound_tables
+
+    if issues is None:
+        issues = []
+    scanned = set()
+    pages = []
+    for path, text in _retired_files(root):
+        scanned.add(path)
+        if path.startswith("docs/") and path.endswith(".md"):
+            pages.append((path, text))
+        else:
+            yield path, text
+
+    # A reader can name several files, including files the scan skips.
+    for path, text in pages:
+        try:
+            _, verified = bound_tables.process_page(root, path, text, issues=issues)
+        except ValueError as error:
+            issues.append(f"{path}: {error}")
+            yield path, text
+            continue
+        lines = text.splitlines(keepends=True)
+        for block, sources in verified:
+            if all(pathlib.PurePath(source).as_posix() in scanned for source in sources):
+                for index in range(block.start - 1, block.end):
+                    line = lines[index]
+                    lines[index] = line.removeprefix(line.rstrip("\r\n"))
+        yield path, "".join(lines)
 
 
 def _markdown_prose_lines(text: str) -> list[tuple[int, str]]:
@@ -2295,8 +2337,8 @@ def _scan_retired_texts(
 def check_retired_names(root: pathlib.Path, retired: dict[str, Any]) -> list[str]:
     """Fail on a use of a retired word outside its allowed paths, for an entry with no rename."""
     final = {entry_id: entry for entry_id, entry in retired.items() if not entry.get("renaming")}
-    uses = _scan_retired_texts(_retired_tree_texts(root), final)
     issues: list[str] = []
+    uses = _scan_retired_texts(_retired_files(root), final)
     for entry_id, entry in final.items():
         for rel_file, hit in sorted(uses[entry_id].items()):
             if not _path_is_allowed(rel_file, entry.get("allowed_paths", [])):
@@ -2322,10 +2364,19 @@ def check_retired_against_base(root: pathlib.Path, retired: dict[str, Any], base
     The check counts uses, not files, thus a move, a split or a removal of a use passes.
     """
     renaming = {entry_id: entry for entry_id, entry in retired.items() if entry.get("renaming")}
-    reads = _retired_scan_reads(_retired_skip_rel())
-    now = _scan_retired_texts(_retired_tree_texts(root), renaming)
-    then = _scan_retired_texts(git_base.base_texts(root, base_sha, reads), renaming)
     issues: list[str] = []
+    now = _scan_retired_texts(_retired_tree_texts(root, issues), renaming)
+    # Readers resolve paths and globs under one root. They need the declarations
+    # of the base commit, even when the working tree no longer has those files.
+    with tempfile.TemporaryDirectory() as folder:
+        base_root = pathlib.Path(folder)
+        for name, data in git_base.base_blobs(root, base_sha, lambda _: True):
+            path = base_root / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(data)
+        base_issues: list[str] = []
+        then = _scan_retired_texts(_retired_tree_texts(base_root, base_issues), renaming)
+        issues.extend(f"base {base_sha[:12]}: {error}" for error in base_issues)
     for entry_id, entry in renaming.items():
         allowed = entry.get("allowed_paths", [])
         for key, current, base, paths in git_base.growth(
@@ -2857,6 +2908,19 @@ def _format_limit_override(entry: dict[str, Any]) -> str:
     return ", ".join(md_code(name) for name in env)
 
 
+def render_limits_python(data: dict[str, Any]) -> str:
+    """Render the fixed limits that declare a copy in the Caliper Py binding."""
+    lines = [f"# {gen_banner('limits')}", ""]
+    for limit_id, entry in data["limit"].items():
+        # A retired or derived limit cannot supply a current constant at generation time.
+        if entry["status"] != "active" or "value" not in entry:
+            continue
+        if any(copy["file"] == LIMITS_PYTHON_REL for copy in entry["copies"]):
+            # The binding imports uppercase names. Python literals preserve the declared types.
+            lines.append(f"{limit_id.upper()} = {entry['value']!r}")
+    return "\n".join(lines) + "\n"
+
+
 def render_limits_page(data: dict[str, Any]) -> str:
     """Render docs/reference/limits.md from registry/limits.toml."""
     limits: dict[str, Any] = data["limit"]
@@ -2956,7 +3020,7 @@ def check_limits_copies(root: pathlib.Path, data: dict[str, Any]) -> list[str]:
 
 
 # ---------------------------------------------------------------------------
-# Generic handler for future registries
+# Generic handler for future registry files
 # ---------------------------------------------------------------------------
 
 
@@ -3105,6 +3169,9 @@ HANDLERS: dict[str, RegistryHandler] = {
             FullTarget(rel=ENV_HEADER_REL, render=render_env_header),
             FullTarget(rel=ENV_PYTHON_REL, render=render_env_python),
             FullTarget(rel=ENV_TS_REL, render=render_env_ts),
+            FullTarget(rel="tools/sanitizers/env.gen.zsh", render=render_env_shell),
+            FullTarget(rel="tools/registry/env_gen.py", render=render_env_tools),
+            FullTarget(rel="cmake/caliper_env.gen.cmake", render=render_env_cmake),
         ),
         block_targets=_make_env_block_targets(),
         check_copies=check_env,
@@ -3138,13 +3205,18 @@ HANDLERS: dict[str, RegistryHandler] = {
     "limits": RegistryHandler(
         name="limits",
         validate=validate_limits,
-        full_targets=(FullTarget(rel=LIMITS_DOC_REL, render=render_limits_page),),
+        full_targets=(
+            FullTarget(rel=LIMITS_DOC_REL, render=render_limits_page),
+            # Check the complete module so that a removed copy cannot leave a stale constant.
+            FullTarget(rel=LIMITS_PYTHON_REL, render=render_limits_python),
+        ),
         check_copies=check_limits_copies,
     ),
     "examples": RegistryHandler(
         name="examples",
         validate=validate_examples,
         validate_paths=validate_examples_paths,
+        attach=attach_demo_versions,
     ),
     "codes": RegistryHandler(
         name="codes",
@@ -3186,18 +3258,31 @@ HANDLERS: dict[str, RegistryHandler] = {
         name="commands",
         validate=validate_commands,
         attach=registry_commands.attach,
+        block_targets=(
+            BlockTarget("src/core/blueprint/schema/caliper-blueprint-v4.schema.json",
+                        '  "$defs": {', '    "id": { "type": "string", "pattern":',
+                        registry_commands.render_piece_lists),
+        ),
         full_targets=(
             FullTarget(rel=registry_commands.TABLE_JSON_REL, render=registry_commands.render_table_json),
             FullTarget(rel=registry_commands.ROWS_HEADER_REL, render=registry_commands.render_rows_header),
+            FullTarget(rel="src/core/command_keys.gen.h", render=registry_command_keys.render),
             FullTarget(rel=registry_commands.FORMER_NAMES_HEADER_REL,
                        render=registry_commands.render_former_names_header),
             FullTarget(rel=registry_commands.CALLERS_HEADER_REL, render=registry_commands.render_callers_header),
             FullTarget(rel=registry_command_docs.REFERENCE_REL, render=registry_command_docs.render_reference),
             FullTarget(rel=registry_command_bindings.PYTHON_REL, render=registry_command_bindings.render_python),
             FullTarget(rel=registry_command_bindings.PROBES_REL, render=registry_command_bindings.render_probes),
+            FullTarget(rel=registry_command_bindings.TRACE_DEFAULTS_REL,
+                       render=registry_command_bindings.render_trace_defaults),
             FullTarget(rel=registry_command_bindings.TYPESCRIPT_REL,
                        render=registry_command_bindings.render_typescript),
         ),
+    ),
+    "cli": RegistryHandler(
+        name="cli",
+        validate=validate_cli,
+        full_targets=(FullTarget(rel=CLI_HEADER_REL, render=render_cli_header),),
     ),
     "offerings": RegistryHandler(
         name="offerings",
@@ -3252,7 +3337,7 @@ def resolve_registries(root: pathlib.Path, registry_name: str | None = None) -> 
 
 
 def load_registry(root: pathlib.Path, name: str) -> dict[str, Any]:
-    """Load, parse, and validate one registry TOML file."""
+    """Load, parse, and validate one registry file."""
     if name not in HANDLERS:
         known = ", ".join(KNOWN_REGISTRIES)
         raise ValueError(f"unknown registry {name!r}; expected one of: {known}")
@@ -3280,7 +3365,7 @@ def check_registries(
     *,
     include_index: bool | None = None,
 ) -> list[str]:
-    """Validate selected registries and report any generated or copy drift."""
+    """Validate the selected registry files and report any generated or copy drift."""
     names = selected if selected is not None else resolve_registries(root)
     loaded = [(HANDLERS[name], load_registry(root, name)) for name in names]
 
@@ -3340,7 +3425,7 @@ def write_registries(
     *,
     include_index: bool | None = None,
 ) -> list[str]:
-    """Validate selected registries and write all generated files and blocks."""
+    """Validate the selected registry files and write all generated files and blocks."""
     names = selected if selected is not None else resolve_registries(root)
     loaded = [(HANDLERS[name], load_registry(root, name)) for name in names]
 

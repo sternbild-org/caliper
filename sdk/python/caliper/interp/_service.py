@@ -2,7 +2,6 @@
 from collections import deque
 from contextlib import nullcontext
 from copy import deepcopy
-from inspect import Parameter, signature
 import threading
 import time
 
@@ -18,7 +17,6 @@ from .._codes_gen import (
     INTERPRET_MISSING_MODEL,
     INTERPRET_MISSING_TRACE,
     INTERPRET_MISSING_TRACER,
-    INTERPRET_NOT_FEATURE,
     INTERPRET_REFUSED,
     INTERPRET_RESOURCE_MISMATCH,
     INTERPRET_RESULT_LIMIT,
@@ -27,6 +25,7 @@ from .._codes_gen import (
 )
 from .._interpret_protocol import Refused
 from .._machine_budget import CleanStop
+from ._graph import feature_node
 from ._labels import pack_labels
 
 _MISSING_RESOURCE_CODES = {
@@ -34,14 +33,6 @@ _MISSING_RESOURCE_CODES = {
     "index": INTERPRET_MISSING_INDEX,
     "tracer": INTERPRET_MISSING_TRACER,
 }
-
-
-def _accepts_kwarg(fn, name: str) -> bool:
-    parameters = signature(fn).parameters
-    return any(p.kind == Parameter.VAR_KEYWORD for p in parameters.values()) or (
-        name in parameters
-        and parameters[name].kind in (Parameter.POSITIONAL_OR_KEYWORD, Parameter.KEYWORD_ONLY)
-    )
 
 
 class InterpretationService:
@@ -171,10 +162,7 @@ class InterpretationService:
             return params["layer"], params["feature"]
         if self.graph is None:
             raise Refused(INTERPRET_MISSING_TRACE, "No completed trace is available.")
-        node = params["node"]
-        if node >= len(self.graph.nodes) or self.graph.nodes[node]["kind"] != "feature":
-            raise Refused(INTERPRET_NOT_FEATURE, "The selected node is not a feature.")
-        record = self.graph.nodes[node]
+        record = feature_node(self.graph.nodes, params["node"])
         return record["layer"], record["feature"]
 
     def _baseline(self):
@@ -246,10 +234,7 @@ class InterpretationService:
             tracer = self._resource("tracer")
             index = self._resource("index") if self.index is not None or self.factories["index"] is not None else None
             tracer.bind_index(index)
-            trace_params = dict(params)
-            if "show_more" in trace_params and not _accepts_kwarg(tracer.trace, "show_more"):
-                trace_params.pop("show_more")
-            graph = tracer.trace(**trace_params)
+            graph = tracer.trace(**params)
             summary = graph.read(node_limit=0, edge_limit=0)
             result = {
                 "state": "done",

@@ -23,13 +23,17 @@ from __future__ import annotations
 
 import argparse
 import configparser
-import html
 import json
 import pathlib
 import re
 import subprocess
 import sys
 import tomllib
+
+# A direct script call needs the checkout root to import the shared Markdown formatter.
+if str(pathlib.Path(__file__).resolve().parents[2]) not in sys.path:
+    sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[2]))
+from tools.registry.registry_markdown import md_cell, md_code  # noqa: E402
 
 PYPROJECT_REL = "pyproject.toml"
 GITMODULES_REL = ".gitmodules"
@@ -183,18 +187,6 @@ BRANCH_DEPENDENT_CMAKE_VARS = frozenset(
         "BUILD_EXTENSIONS",
     }
 )
-
-
-def md_cell(text: str) -> str:
-    escaped = html.escape(" ".join(str(text).split()), quote=False)
-    return escaped.replace("|", "\\|")
-
-
-def md_code(text: str) -> str:
-    cleaned = " ".join(str(text).split()).replace("|", "\\|")
-    if "`" in cleaned:
-        return "`` %s ``" % cleaned
-    return "`%s`" % cleaned
 
 
 def split_pep508(req: str) -> tuple[str, str]:

@@ -1,3 +1,4 @@
+// Checks LibTorch tensor conversion and the lifetime of tensor watches in Caliper C++.
 #include "torch_support.h"
 
 TEST_CASE("from_torch converts contiguous, strided, and typed CPU tensors cleanly") {
@@ -36,20 +37,4 @@ TEST_CASE("regression: WatchHandle outliving a destroyed Session does not UAF") 
     CHECK(y.sizes() == torch::IntArrayRef({2, 10}));
     handle.remove();
     CHECK_FALSE(handle.active());
-}
-
-#ifdef CALIPER_CPP_CUDA_READER
-#include "compute/device/cuda/cuda_driver.h"
-#endif
-
-// This part of the view test needs the independent reader and a device
-// with page table access. The ordinary copy cases run on either build.
-std::string mapped_slot_folder(int ordinal) {
-#ifdef CALIPER_CPP_CUDA_READER
-    if (caliper_host::cudadrv::query_device(ordinal).ats_access)
-        return CALIPER_CPP_TEST_SCRATCH_DIR;
-#else
-    (void)ordinal;
-#endif
-    return {};
 }

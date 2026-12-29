@@ -1,9 +1,11 @@
+// Runs DuckDB queries and drains their results under a cancellation handler.
 #pragma once
 
 #include "core/stores/remote_query.h"
 #include "core/stores/arrow_budget.h"
 #include "core/stores/regular_query_files.h"
 #include "core/stores/duckdb_arrow_stream.h"
+#include "core/stores/service_channel.h"
 
 #include <duckdb/main/client_context_state.hpp>
 

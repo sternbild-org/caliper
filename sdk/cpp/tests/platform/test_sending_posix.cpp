@@ -1,15 +1,12 @@
+// The POSIX sender tests cover session lifetime, run controls and step reports.
 #include "sending_support.h"
 #include "test_viewer_helper.h"
 #include "mnist/attach_rule.hpp"
 #include "protocol/net/hub.h"
 #include "protocol/net/net_sender.h"
-#include <sys/stat.h>
-#include "compute/live/live_shm.h"
-#include <fcntl.h>
-#include <sys/mman.h>
-#include <unistd.h>
-
-using Run = caliper::Session;
+#include "support/live_viewer.h"
+#include "support/other_process.h"
+#include <map>
 
 namespace {
 
@@ -28,6 +25,77 @@ struct ScriptThread {
     }
 };
 
+// A hub that forwards the controls of its viewers, on its own thread.
+struct ControlHub {
+    caliper_net::Hub hub;
+    std::string url;
+    std::thread thread;
+    ControlHub() : hub(options()) {
+        std::string error;
+        REQUIRE_MESSAGE(hub.listen(&error), error);
+        url = "ws://127.0.0.1:" + std::to_string(hub.port()) + CALIPER_NET_PATH + "?" + CALIPER_NET_TOKEN_PARAM + "=" +
+              options().token;
+        thread = std::thread([this] { hub.run(); });
+    }
+    ~ControlHub() {
+        hub.stop();
+        if (thread.joinable()) thread.join();
+    }
+    static caliper_net::HubOptions options() {
+        caliper_net::HubOptions options;
+        options.port = 0;
+        options.token = "token-of-a-control-hub";
+        options.allow_control = true;
+        return options;
+    }
+};
+
+void attach_through_hub(caliper_test::TestViewer& viewer, const ControlHub& hub, const Run& session) {
+    REQUIRE(viewer.connect(hub.url));
+    REQUIRE(viewer.wait_for<wire::Sessions>(nullptr, [](const wire::Sessions& listed) { return !listed.list.empty(); }));
+    wire::Attach attach;
+    attach.session = session.session_id();
+    REQUIRE(viewer.send(attach));
+    REQUIRE(viewer.wait_for<wire::Controls>(nullptr));
+}
+
+// The error code of the reply to "set x to value", or "ok".
+std::string set_x(caliper_test::TestViewer& viewer, uint32_t request_id, double value) {
+    wire::Control control;
+    control.request_id = request_id;
+    control.op = CALIPER_NET_OP_SET;
+    control.name = "x";
+    control.value = Json(value);
+    REQUIRE(viewer.send(control));
+    wire::ControlReply reply;
+    REQUIRE(viewer.wait_for<wire::ControlReply>(
+        &reply, [&](const wire::ControlReply& r) { return r.request_id == request_id; }));
+    return reply.status == CALIPER_NET_STATUS_OK ? reply.status : reply.error.find("code")->as_string();
+}
+
+wire::Program program_set(uint32_t request_id, std::string sha256) {
+    wire::Program program;
+    program.request_id = request_id;
+    program.op = CALIPER_NET_PROGRAM_SET;
+    program.id = "p";
+    const std::string declaration =
+        R"({"inputs":[{"var":"w","source":"live:w"}],"output":{"kind":"pixels","width":8,"height":8}})";
+    std::string parse_error;
+    REQUIRE(Json::parse(declaration.data(), declaration.size(), &program.declaration, &parse_error));
+    program.wgsl = "@compute @workgroup_size(1) fn main() {}";
+    program.sha256 = std::move(sha256);
+    return program;
+}
+
+// The error code for a GPU program with a wrong checksum: "forbidden" comes before the check of the program.
+std::string set_program(caliper_test::TestViewer& viewer, uint32_t request_id) {
+    REQUIRE(viewer.send(program_set(request_id, std::string(64, '0'))));
+    wire::Error error;
+    REQUIRE(viewer.wait_for<wire::Error>(
+        &error, [&](const wire::Error& e) { return e.request_id == std::optional<uint32_t>(request_id); }));
+    return error.code;
+}
+
 }  // namespace
 
 bool network_viewer_starts_training();
@@ -38,190 +106,115 @@ void check_link_access(const std::filesystem::path& link_file) {
     CHECK((st.st_mode & 0777) == 0600);
 }
 
-TEST_CASE("open_local streams heatmaps, strided/typed views, images, points, series, and histograms via shm") {
-    const fs::path scratch_dir = fs::path(CALIPER_CPP_TEST_SCRATCH_DIR) / "local_shm_test";
-    std::error_code ec;
-    fs::remove_all(scratch_dir, ec);
-    fs::create_directories(scratch_dir, ec);
-
-    Run sess;
+// A program that streams one view. Each command shows a second view ('s') or closes the session ('x').
+static int local_program(const char* root, const char* token) {
+    Run session;
     caliper::LocalOptions lo;
-    lo.session = "cpp-test-" + std::to_string(getpid());
-    lo.script = "local_shm_test";
-    lo.data_dir = scratch_dir.string();
-    lo.write_session_file = true;
-    sess.open_local(lo);
-    REQUIRE(sess.local_open());
-    CHECK(sess.local_session() == lo.session);
-    CHECK_FALSE(sess.local_attached());
-    Run other;
-    CHECK_THROWS_AS(other.open_local(lo), std::runtime_error);
-    REQUIRE(fs::exists(sess.local_session_file()));
-
-    // 1. Strided f32 heatmap (transposed 2x3 from 3x2 backing array)
-    std::vector<float> backing = {1.0f, 4.0f, 2.0f, 5.0f, 3.0f, 6.0f};
-    auto strided = caliper::TensorView::from_cpu(backing.data(), caliper::DType::F32, {2, 3}, {1, 2});
-    caliper::ShowOptions show_magma;
-    show_magma.cmap = "magma";
-    show_magma.rate_hz = 0.0;
-    REQUIRE(sess.show(strided, "strided_hm", show_magma));
-
-    // A generic CUDA pointer carries no stream contract. Only its explicit
-    // CPU callback can supply bytes, even on a host with ATS support.
-    int stages = 0;
-    caliper::TensorView generic;
-    generic.device = caliper::Device::cuda();
-    generic.shape = strided.shape;
-    generic.to_cpu = [&] {
-        ++stages;
-        return strided;
-    };
-    REQUIRE(sess.show(generic, "generic", show_magma));
-    CHECK(stages == 1);
-
-    // 2. f16 heatmap (IEEE 754 half: 1.0 = 0x3C00, 2.0 = 0x4000, -1.0 = 0xBC00, 0.5 = 0x3800)
-    std::vector<uint16_t> f16_data = {0x3C00, 0x4000, 0xBC00, 0x3800};
-    auto f16_tv = caliper::TensorView::from_cpu(f16_data.data(), caliper::DType::F16, {2, 2});
-    caliper::ShowOptions show_now;
-    show_now.rate_hz = 0.0;
-    REQUIRE(sess.show(f16_tv, "half_hm", show_now));
-
-    // 3. RGB u8 image (2x2x3 -> promoted to RGBA u8)
-    std::vector<uint8_t> rgb = {255, 0, 0, 0, 255, 0, 0, 0, 255, 128, 128, 128};
-    REQUIRE(sess.show(caliper::TensorView::from_vector(rgb, {2, 2, 3}), "img", show_now));
-
-    // 4. 2D points with scalar aux
-    std::vector<float> xy = {0.0f, 1.0f, 2.0f, 3.0f, 4.0f, 5.0f};
-    std::vector<float> aux = {0.25f, 0.5f, 0.75f};
-    caliper::PointsOptions pts_now;
-    pts_now.rate_hz = 0.0;
-    REQUIRE(sess.points(caliper::TensorView::from_vector(xy, {3, 2}),
-                        caliper::TensorView::from_vector(aux, {3}), "pts", pts_now));
-
-    // 5. Series ring buffer
-    REQUIRE(sess.series(1.5, "loss"));
-    REQUIRE(sess.series(0.75, "loss"));
-    REQUIRE(sess.series(0.25, "loss"));
-
-    // 6. Histogram
-    std::vector<float> vals = {0.0f, 0.1f, 0.2f, 0.9f, 1.0f};
-    caliper::HistogramOptions hist_opts;
-    hist_opts.bins = 4;
-    hist_opts.min = 0.0;
-    hist_opts.max = 1.0;
-    hist_opts.rate_hz = 0.0;
-    REQUIRE(sess.histogram(caliper::TensorView::from_vector(vals), "hist", hist_opts));
-
-    // Inspect shared memory control block & segments directly
-    const std::string ctl_name = "/" + lo.session + "-ctl";
-    int cfd = shm_open(ctl_name.c_str(), O_RDONLY, 0);
-    REQUIRE(cfd >= 0);
-    void* cp = mmap(nullptr, sizeof(CaliperLiveControl), PROT_READ, MAP_SHARED, cfd, 0);
-    ::close(cfd);
-    REQUIRE(cp != MAP_FAILED);
-    const auto* ctl = static_cast<const CaliperLiveControl*>(cp);
-    CHECK(ctl->magic == CALIPER_LIVE_CTL_MAGIC);
-    CHECK(ctl->version == CALIPER_LIVE_PROTOCOL_VERSION);
-    CHECK(ctl->client_pid == getpid());
-
-    auto find_entry = [&](const char* name) -> const CaliperLiveViewEntry* {
-        for (const auto& e : ctl->views) {
-            if (e.state == CALIPER_LIVE_ENTRY_ACTIVE && std::strcmp(e.name, name) == 0) return &e;
-        }
-        return nullptr;
-    };
-
-    const auto* e_hm = find_entry("strided_hm");
-    REQUIRE(e_hm != nullptr);
-    CHECK(e_hm->kind == CALIPER_LIVE_KIND_HEATMAP);
-    CHECK(e_hm->ndim == 2);
-    CHECK(e_hm->shape[0] == 2);
-    CHECK(e_hm->shape[1] == 3);
-    {
-        int sfd = shm_open(e_hm->segment, O_RDONLY, 0);
-        REQUIRE(sfd >= 0);
-        struct stat st {};
-        REQUIRE(fstat(sfd, &st) == 0);
-        void* sp = mmap(nullptr, static_cast<size_t>(st.st_size), PROT_READ, MAP_SHARED, sfd, 0);
-        ::close(sfd);
-        REQUIRE(sp != MAP_FAILED);
-        const auto* sh = static_cast<const CaliperLiveSegmentHeader*>(sp);
-        CHECK(sh->magic == CALIPER_LIVE_SEG_MAGIC);
-        CHECK(sh->published_slot < CALIPER_LIVE_SLOTS);
-        const auto& sl = sh->slot[sh->published_slot];
-        CHECK(sl.colormap == CALIPER_NET_COLORMAP_MAGMA);
-        const auto* f =
-            reinterpret_cast<const float*>(static_cast<const uint8_t*>(sp) + sh->slot_offset[sh->published_slot]);
-        CHECK(f[0] == doctest::Approx(1.0f));
-        CHECK(f[1] == doctest::Approx(2.0f));
-        CHECK(f[2] == doctest::Approx(3.0f));
-        CHECK(f[3] == doctest::Approx(4.0f));
-        CHECK(f[4] == doctest::Approx(5.0f));
-        CHECK(f[5] == doctest::Approx(6.0f));
-        munmap(sp, static_cast<size_t>(st.st_size));
+    lo.session = token;
+    lo.data_dir = root;
+    session.open_local(lo);
+    caliper::ShowOptions now;
+    now.rate_hz = 0.0;
+    float value = 1.5f;
+    const auto view = caliper::TensorView::from_cpu(&value, caliper::DType::F32, {1, 1});
+    if (!session.show(view, "first", now)) return 1;
+    char reply = '!', command;
+    if (!caliper_test::transfer(STDOUT_FILENO, &reply, true)) return 1;
+    while (caliper_test::transfer(STDIN_FILENO, &command, false)) {
+        value = 2.5f;
+        if (command == 's' && !session.show(view, "second", now)) return 1;
+        if (command == 'x') session.close_local();
+        if (!caliper_test::transfer(STDOUT_FILENO, &reply, true)) return 1;
     }
+    return 0;
+}
 
-    const auto* e_half = find_entry("half_hm");
-    REQUIRE(e_half != nullptr);
-    {
-        int sfd = shm_open(e_half->segment, O_RDONLY, 0);
-        REQUIRE(sfd >= 0);
-        struct stat st {};
-        REQUIRE(fstat(sfd, &st) == 0);
-        void* sp = mmap(nullptr, static_cast<size_t>(st.st_size), PROT_READ, MAP_SHARED, sfd, 0);
-        ::close(sfd);
-        REQUIRE(sp != MAP_FAILED);
-        const auto* sh = static_cast<const CaliperLiveSegmentHeader*>(sp);
-        REQUIRE(sh->published_slot < CALIPER_LIVE_SLOTS);
-        const auto* f =
-            reinterpret_cast<const float*>(static_cast<const uint8_t*>(sp) + sh->slot_offset[sh->published_slot]);
-        CHECK(f[0] == doctest::Approx(1.0f));
-        CHECK(f[1] == doctest::Approx(2.0f));
-        CHECK(f[2] == doctest::Approx(-1.0f));
-        CHECK(f[3] == doctest::Approx(0.5f));
-        munmap(sp, static_cast<size_t>(st.st_size));
+static float shown_value(const void* segment) {
+    const auto* header = static_cast<const CaliperLiveSegmentHeader*>(segment);
+    const uint32_t slot = caliper_live::load_acquire(&header->published_slot);
+    REQUIRE(slot < header->slot_count);
+    return *reinterpret_cast<const float*>(static_cast<const uint8_t*>(segment) + header->slot_offset[slot]);
+}
+
+TEST_CASE("open_local: an invalid token is an argument error and makes no file") {
+    const fs::path root = fs::path(CALIPER_CPP_TEST_SCRATCH_DIR) / "local_token_test";
+    std::error_code ec;
+    fs::remove_all(root, ec);
+    caliper::LocalOptions lo;
+    lo.data_dir = root.string();
+    Run run;
+    for (const std::string& token : {std::string("bad/name"), std::string(21, 'a'), std::string("ab\0c", 4)}) {
+        lo.session = token;
+        CHECK_THROWS_AS(run.open_local(lo), std::invalid_argument);
+        CHECK_FALSE(run.local_open());
     }
+    CHECK_FALSE(fs::exists(root));
+}
 
-    const auto* e_ser = find_entry("loss");
-    REQUIRE(e_ser != nullptr);
-    CHECK(e_ser->kind == CALIPER_LIVE_KIND_SERIES);
-    {
-        int sfd = shm_open(e_ser->segment, O_RDONLY, 0);
-        REQUIRE(sfd >= 0);
-        struct stat st {};
-        REQUIRE(fstat(sfd, &st) == 0);
-        void* sp = mmap(nullptr, static_cast<size_t>(st.st_size), PROT_READ, MAP_SHARED, sfd, 0);
-        ::close(sfd);
-        REQUIRE(sp != MAP_FAILED);
-        const auto* sh = static_cast<const CaliperLiveSegmentHeader*>(sp);
-        const auto& sl = sh->slot[0];
-        CHECK(sl.series_total == 3);
-        const auto* f = reinterpret_cast<const float*>(static_cast<const uint8_t*>(sp) + sh->slot_offset[0]);
-        CHECK(f[0] == doctest::Approx(1.5f));
-        CHECK(f[1] == doctest::Approx(0.75f));
-        CHECK(f[2] == doctest::Approx(0.25f));
-        munmap(sp, static_cast<size_t>(st.st_size));
-    }
+TEST_CASE("open_local: a viewer reports a killed program as lost, keeps its frame and frees its token") {
+    const fs::path root = fs::path(CALIPER_CPP_TEST_SCRATCH_DIR) / "local_loss_test";
+    std::error_code ec;
+    fs::remove_all(root, ec);
+    const std::string token = "cpp-loss-" + std::to_string(getpid());
+    const auto files = caliper_live::session_paths(caliper_live::sessions_dir(root.string()), token);
+    caliper_test::OtherProcess program("--local-program", root.string(), token);
+    program.expect_reply();
+    std::string why;
+    auto memory = caliper_test::read_session(root.string(), token, &why);
+    REQUIRE_MESSAGE(memory, why);
+    REQUIRE(memory.entry("first"));
+    const auto frame = memory.segment(*memory.entry("first"));
+    REQUIRE(frame);
+    CHECK(shown_value(frame.get()) == 1.5f);
 
-    const auto* e_hist = find_entry("hist");
-    REQUIRE(e_hist != nullptr);
-    CHECK(e_hist->kind == CALIPER_LIVE_KIND_HISTOGRAM);
-    const auto* e_pts = find_entry("pts");
-    REQUIRE(e_pts);
-    CHECK(e_pts->shape[1] == 3);
-    CHECK(e_pts->aux_count == 3);
-    const auto old_id = e_pts->view_id;
-    sess.remove("pts");
-    CHECK(find_entry("pts") == nullptr);
-    REQUIRE(sess.show(strided, "pts", show_now));
-    REQUIRE(find_entry("pts"));
-    CHECK(find_entry("pts")->view_id != old_id);
+    caliper::LocalOptions lo;
+    lo.session = token;
+    lo.data_dir = root.string();
+    Run next;
+    CHECK_THROWS_AS(next.open_local(lo), std::runtime_error);
+    CHECK(next.local_session_file().empty());
 
-    munmap(cp, sizeof(CaliperLiveControl));
-    const std::string sfile = sess.local_session_file();
-    sess.close_local();
-    CHECK_FALSE(sess.local_open());
-    CHECK_FALSE(fs::exists(sfile));
+    // The record goes first, so no part of the report can come from it.
+    REQUIRE(fs::remove(files.record));
+    REQUIRE(kill(program.pid, SIGKILL) == 0);
+    const int status = program.finish();
+    REQUIRE(WIFSIGNALED(status));
+    memory.connection->receive([](uint64_t, int, const std::string&) {});
+    CHECK(memory.connection->ended());
+    CHECK(memory.control->state == CALIPER_LIVE_SESSION_OPEN);   // no close, thus a loss
+    CHECK(shown_value(frame.get()) == 1.5f);
+    // No list ran, and the next program gets the token.
+    REQUIRE_NOTHROW(next.open_local(lo));
+    CHECK(fs::exists(files.record));
+    CHECK(shown_value(frame.get()) == 1.5f);
+    next.close_local();
+    CHECK_FALSE(fs::exists(files.record));
+    CHECK_FALSE(fs::exists(files.token));
+}
+
+TEST_CASE("open_local: a viewer gets a later view and sees a close as a close") {
+    const fs::path root = fs::path(CALIPER_CPP_TEST_SCRATCH_DIR) / "local_close_test";
+    std::error_code ec;
+    fs::remove_all(root, ec);
+    const std::string token = "cpp-close-" + std::to_string(getpid());
+    caliper_test::OtherProcess program("--local-program", root.string(), token);
+    program.expect_reply();
+    std::string why;
+    auto memory = caliper_test::read_session(root.string(), token, &why);
+    REQUIRE_MESSAGE(memory, why);
+    CHECK_FALSE(memory.entry("second"));
+    program.send('s');
+    program.expect_reply();
+    REQUIRE(memory.entry("second"));
+    const auto frame = memory.segment(*memory.entry("second"));
+    REQUIRE(frame);
+    CHECK(shown_value(frame.get()) == 2.5f);
+    program.send('x');
+    program.expect_reply();
+    memory.connection->receive([](uint64_t, int, const std::string&) {});
+    CHECK(memory.connection->ended());
+    CHECK(memory.control->state == CALIPER_LIVE_SESSION_CLOSED);
+    CHECK(shown_value(frame.get()) == 2.5f);
 }
 
 TEST_CASE("mnist_train attach mode starts for any macOS viewer and for a Linux local reader") {
@@ -243,150 +236,6 @@ TEST_CASE("mnist_train attach mode starts for any macOS viewer and for a Linux l
     REQUIRE(sess.attached() > 0);
     CHECK_FALSE(sess.local_attached());
     CHECK(mnist::attach_ready(sess) == network_viewer_starts_training());
-    viewer.close();
-    sess.close();
-}
-TEST_CASE("multi-source offer and VIEW_REQUEST switch sources, indices, and mosaic tiles") {
-    Run sess;
-    caliper::ServeOptions serve_opts;
-    serve_opts.port = 0;
-    serve_opts.script = "offer_test";
-    sess.serve(serve_opts);
-
-    // Source 0: (2, 2, 2) tensor with distinct values per channel
-    std::vector<float> a_data = {
-        1.0f, 2.0f, 3.0f, 4.0f,    // c=0
-        10.0f, 20.0f, 30.0f, 40.0f // c=1
-    };
-    // Source 1: (2, 3) tensor
-    std::vector<float> b_data = {100.0f, 200.0f, 300.0f, 400.0f, 500.0f, 600.0f};
-
-    caliper::OfferSource s0;
-    s0.name = "conv";
-    s0.dims = {"channel", "h", "w"};
-    s0.sizes = {2, 2, 2};
-    s0.dtype = caliper::DType::F32;
-    s0.getter = [&]() { return caliper::TensorView::from_vector(a_data, {2, 2, 2}); };
-
-    caliper::OfferSource s1;
-    s1.name = "fc";
-    s1.dims = {"out", "in"};
-    s1.sizes = {2, 3};
-    s1.dtype = caliper::DType::F32;
-    s1.getter = [&]() { return caliper::TensorView::from_vector(b_data, {2, 3}); };
-
-    caliper::OfferOptions offer_opts;
-    offer_opts.kind = caliper::ViewKind::Heatmap;
-    offer_opts.rate_hz = 0.0;
-    sess.offer("layers", {s0, s1}, offer_opts);
-
-    caliper_test::TestViewer viewer;
-    REQUIRE(viewer.connect(sess.stream_url()));
-    wire::Views views;
-    REQUIRE(viewer.wait_for<wire::Views>(&views));
-    // An offer without a default data view names no source in the view list, on each platform.
-    for (const auto& vi : views.list)
-        if (vi.name == "layers") CHECK_FALSE((vi.default_view.is_object() && vi.default_view.find("source")));
-
-    // Subscribe with default data view (conv, index channel=0)
-    wire::Subscribe sub;
-    sub.sub = 1;
-    sub.view = "layers";
-    sub.request_id = 1;
-    REQUIRE(viewer.send(sub));
-
-    wire::ViewReply vr1;
-    REQUIRE(viewer.wait_for<wire::ViewReply>(&vr1, [](const wire::ViewReply& r) { return r.request_id == 1; }));
-    CHECK(vr1.error.is_null());
-    CHECK(vr1.data_view.find("source")->as_string() == "conv");
-
-    wire::Snapshot sn1;
-    std::shared_ptr<const caliper_net::Bytes> raw1;
-    REQUIRE(viewer.wait_for<wire::Snapshot>(&sn1, [](const wire::Snapshot& s) { return s.view == "layers"; }, &raw1));
-    CHECK(sn1.data.shape == std::vector<int64_t>{2, 2});
-    float v1[4];
-    std::memcpy(v1, sn1.data.data, sizeof(v1));
-    CHECK(v1[0] == doctest::Approx(1.0f));
-    CHECK(v1[3] == doctest::Approx(4.0f));
-
-    // Switch to channel=1 via VIEW_REQUEST
-    wire::ViewRequest req2;
-    req2.request_id = 2;
-    req2.sub = 1;
-    req2.view = "layers";
-    req2.data_view = Json::object();
-    req2.data_view.set("source", "conv");
-    Json idx = Json::object();
-    idx.set("channel", int64_t(1));
-    req2.data_view.set("index", std::move(idx));
-    REQUIRE(viewer.send(req2));
-
-    wire::ViewReply vr2;
-    REQUIRE(viewer.wait_for<wire::ViewReply>(&vr2, [](const wire::ViewReply& r) { return r.request_id == 2; }));
-    CHECK(vr2.error.is_null());
-
-    wire::Snapshot sn2;
-    std::shared_ptr<const caliper_net::Bytes> raw2;
-    REQUIRE(viewer.wait_for<wire::Snapshot>(&sn2, [](const wire::Snapshot& s) { return s.view == "layers"; }, &raw2));
-    float v2[4];
-    std::memcpy(v2, sn2.data.data, sizeof(v2));
-    CHECK(v2[0] == doctest::Approx(10.0f));
-    CHECK(v2[3] == doctest::Approx(40.0f));
-
-    // Switch to tile mosaic across `channel`
-    wire::ViewRequest req3;
-    req3.request_id = 3;
-    req3.sub = 1;
-    req3.view = "layers";
-    req3.data_view = Json::object();
-    req3.data_view.set("source", "conv");
-    req3.data_view.set("tile", "channel");
-    REQUIRE(viewer.send(req3));
-
-    wire::ViewReply vr3;
-    REQUIRE(viewer.wait_for<wire::ViewReply>(&vr3, [](const wire::ViewReply& r) { return r.request_id == 3; }));
-    CHECK(vr3.error.is_null());
-    wire::Snapshot sn3;
-    std::shared_ptr<const caliper_net::Bytes> raw3;
-    REQUIRE(viewer.wait_for<wire::Snapshot>(&sn3, [](const wire::Snapshot& s) { return s.view == "layers"; }, &raw3));
-    CHECK(sn3.tile.is_object());
-    CHECK(sn3.data.shape == std::vector<int64_t>{2, 4});  // 1x2 tiles of 2x2
-
-    // Switch to second source `fc`
-    wire::ViewRequest req4;
-    req4.request_id = 4;
-    req4.sub = 1;
-    req4.view = "layers";
-    req4.data_view = Json::object();
-    req4.data_view.set("source", "fc");
-    REQUIRE(viewer.send(req4));
-
-    wire::ViewReply vr4;
-    REQUIRE(viewer.wait_for<wire::ViewReply>(&vr4, [](const wire::ViewReply& r) { return r.request_id == 4; }));
-    CHECK(vr4.error.is_null());
-    wire::Snapshot sn4;
-    std::shared_ptr<const caliper_net::Bytes> raw4;
-    REQUIRE(viewer.wait_for<wire::Snapshot>(&sn4, [](const wire::Snapshot& s) { return s.view == "layers"; }, &raw4));
-    CHECK(sn4.data.shape == std::vector<int64_t>{2, 3});
-    float v4[6];
-    std::memcpy(v4, sn4.data.data, sizeof(v4));
-    CHECK(v4[0] == doctest::Approx(100.0f));
-    CHECK(v4[5] == doctest::Approx(600.0f));
-
-    // Invalid VIEW_REQUEST returns bad_data_view error
-    wire::ViewRequest req_bad;
-    req_bad.request_id = 5;
-    req_bad.sub = 1;
-    req_bad.view = "layers";
-    req_bad.data_view = Json::object();
-    req_bad.data_view.set("source", "nonexistent");
-    REQUIRE(viewer.send(req_bad));
-
-    wire::ViewReply vr_bad;
-    REQUIRE(viewer.wait_for<wire::ViewReply>(&vr_bad, [](const wire::ViewReply& r) { return r.request_id == 5; }));
-    CHECK(vr_bad.error.is_object());
-    CHECK(vr_bad.error.find("code")->as_string() == CALIPER_NET_ERR_BAD_DATA_VIEW);
-
     viewer.close();
     sess.close();
 }
@@ -458,6 +307,48 @@ TEST_CASE("connect() streams views and 3.2 piece scenes through caliper_net::Hub
 
     viewer.close();
     sess.disconnect();
+    sess.close();
+}
+
+TEST_CASE("a newer class table replaces the one that waits for a subscriber") {
+    Run sess;
+    caliper::ServeOptions serve_opts;
+    serve_opts.port = 0;
+    serve_opts.script = "class_table_test";
+    sess.serve(serve_opts);
+    auto scene = sess.scene("scene", true);
+    caliper_test::TestViewer viewer;
+    REQUIRE(viewer.connect(sess.stream_url()));
+    wire::Subscribe sub;
+    sub.sub = 1;
+    sub.view = "scene";
+    sub.request_id = 1;
+    REQUIRE(viewer.send(sub));
+    REQUIRE(viewer.wait_for<wire::SceneClear>(nullptr, [](const wire::SceneClear& c) { return c.reset; }));
+
+    // The viewer reads nothing before the last call. The images hold more bytes than the connection takes, thus
+    // both tables wait in the session.
+    const std::vector<uint8_t> texels(2048 * 2048 * 4, 7);
+    caliper::SceneImageOptions fill;
+    fill.is_static = true;
+    for (int i = 0; i < 4; ++i)
+        REQUIRE(scene.image("fill/" + std::to_string(i), caliper::TensorView::from_vector(texels, {2048, 2048, 4}), fill));
+    REQUIRE(scene.classes({{5, "car", {}}, {6, "road", {}}}));
+    REQUIRE(scene.classes({{5, "tree", {}}}, /*is_static=*/true));
+    REQUIRE(scene.clear("end"));
+
+    std::vector<std::string> tables;
+    for (;;) {
+        caliper_test::ReceivedFrame frame;
+        REQUIRE(viewer.wait_for_any(&frame));
+        if (const auto* c = std::get_if<wire::SceneClasses>(&frame.msg)) tables.push_back(c->classes.dump());
+        if (const auto* c = std::get_if<wire::SceneClear>(&frame.msg); c && c->path == "end") break;
+    }
+    REQUIRE(tables.size() == 1);
+    CHECK(tables[0].find("tree") != std::string::npos);
+    CHECK(tables[0].find("car") == std::string::npos);
+
+    viewer.close();
     sess.close();
 }
 
@@ -687,118 +578,259 @@ TEST_CASE("run controls: the public link of serve() only watches, and its contro
     CHECK(x.value() == doctest::Approx(2.0));
 }
 
-TEST_CASE("Scene packs all 3.2 piece primitives and clear removes state") {
-    Run sess;
-    caliper::ServeOptions serve_opts;
-    serve_opts.port = 0;
-    serve_opts.script = "scene_test";
-    sess.serve(serve_opts);
-    auto sc = sess.scene("all_parts", true);
-
+TEST_CASE("run controls: the control option of connect() decides on the controls that a hub forwards") {
+    bool allowed = false;
+    SUBCASE("allowed") { allowed = true; }
+    SUBCASE("refused") {}
+    caliper::ConnectOptions options;
+    options.control = allowed;
+    ControlHub hub;
+    Run session;
+    auto x = session.param("x", 1.0);
+    session.connect(hub.url, options);
     caliper_test::TestViewer viewer;
-    REQUIRE(viewer.connect(sess.stream_url()));
-    wire::Views views;
-    REQUIRE(viewer.wait_for<wire::Views>(&views));
+    attach_through_hub(viewer, hub, session);
+    const std::string answer = allowed ? CALIPER_NET_STATUS_OK : CALIPER_NET_ERR_FORBIDDEN;
+    const std::string program_answer = allowed ? CALIPER_NET_ERR_BAD_REQUEST : CALIPER_NET_ERR_FORBIDDEN;
+    CHECK(set_x(viewer, 1, 2.0) == answer);
+    CHECK(x.value() == doctest::Approx(allowed ? 2.0 : 1.0));
+    CHECK(set_program(viewer, 2) == program_answer);
+}
 
-    wire::Subscribe sub;
-    sub.sub = 1;
-    sub.view = "all_parts";
-    sub.request_id = 1;
-    REQUIRE(viewer.send(sub));
-    wire::SceneClear init_clear;
-    REQUIRE(viewer.wait_for<wire::SceneClear>(&init_clear, [](const wire::SceneClear& c) { return c.reset; }));
-    CHECK(sc.watched());
+TEST_CASE("the session refuses a piece with a buffer count above 32 bits") {
+    std::string count, state;
+    SUBCASE("the greatest count of 32 bits") { count = "4294967295", state = "waiting"; }
+    // The low 32 bits of the other two counts are 0 and 5.
+    SUBCASE("2^32") { count = "4294967296", state = "refused"; }
+    SUBCASE("2^32 + 5") { count = "4294967301", state = "refused"; }
+    CAPTURE(count);
 
-    // Points
-    std::vector<float> p3 = {0, 0, 0, 1, 2, 3};
-    std::vector<float> pval = {0.1f, 0.9f};
-    caliper::ScenePointsOptions sp_opts;
-    sp_opts.values = caliper::TensorView::from_vector(pval);
-    sp_opts.rate_hz = 0.0;
-    REQUIRE(sc.points("p", caliper::TensorView::from_vector(p3, {2, 3}), sp_opts));
-    wire::SceneUpdate u_pts;
-    REQUIRE(viewer.wait_for<wire::SceneUpdate>(&u_pts, [](const wire::SceneUpdate& u) { return u.part == "points"; }));
-    CHECK(u_pts.piece.find("name")->as_string() == "points");
+    Run session;
+    caliper::ServeOptions serve;
+    serve.port = 0;
+    serve.control = true;
+    session.serve(serve);
+    caliper_test::TestViewer viewer;
+    REQUIRE(viewer.connect(caliper::detail::control_stream_url(session)));
+    // No tensor has the name of the input, thus an accepted piece waits and no producer loads.
+    const auto parsed = [](const std::string& text) {
+        Json value;
+        std::string error;
+        REQUIRE(Json::parse(text.data(), text.size(), &value, &error));
+        return value;
+    };
+    wire::Program program;
+    program.request_id = 1;
+    program.op = CALIPER_NET_PROGRAM_SET;
+    program.id = "p";
+    program.piece = parsed(R"({"name":"p","version":1,"hash":"sha256:)" + std::string(64, '0') + R"("})");
+    program.manifest = parsed(R"({"inputs":[{"name":"w"}],"resources":[{"id":"r","kind":"buffer","element":"f32","count":)" +
+                              count + R"(}],"derive":{"passes":[{"entry":"run","writes":["r"]}]}})");
+    program.bind = parsed(R"({"w":"live:w"})");
+    program.derive = "@compute @workgroup_size(1) fn run() {}";
+    REQUIRE(viewer.send(program));
+    wire::ProgramState reply;
+    REQUIRE(viewer.wait_for<wire::ProgramState>(
+        &reply, [](const wire::ProgramState& s) { return s.request_id == std::optional<uint32_t>(1); }));
+    REQUIRE(reply.programs.size() == 1);
+    const Json& item = reply.programs.at(0);
+    CHECK(item.find("state")->as_string() == state);
+    if (state == "refused") {
+        REQUIRE(item.find("error")->is_object());
+        CHECK(item.find("error")->find("code")->as_string() == "program.bad_resource");
+    }
+    CHECK_FALSE(session.producer_loaded());
+}
 
-    // Lines
-    std::vector<float> l3 = {0, 0, 0, 1, 0, 0, 1, 0, 0, 1, 1, 0};
-    caliper::SceneLinesOptions sl_opts;
-    sl_opts.mode = "segments";
-    sl_opts.rate_hz = 0.0;
-    REQUIRE(sc.lines("l", caliper::TensorView::from_vector(l3, {4, 3}), sl_opts));
-    wire::SceneUpdate u_lines;
-    REQUIRE(viewer.wait_for<wire::SceneUpdate>(&u_lines, [](const wire::SceneUpdate& u) { return u.part == "lines"; }));
-    CHECK(u_lines.piece.find("name")->as_string() == "lines");
+TEST_CASE("run controls: a new control setting counts for the connections that are open") {
+    bool first = false;
+    SUBCASE("a grant") {}
+    SUBCASE("a refusal") { first = true; }
+    ControlHub hub;
+    Run session;
+    auto x = session.param("x", 1.0);
+    caliper::ConnectOptions upstream;
+    upstream.control = first;
+    session.connect(hub.url, upstream);
+    caliper::ServeOptions serve;
+    serve.port = 0;
+    serve.control = first;
+    session.serve(serve);
+    caliper_test::TestViewer through_hub, controller, watcher;
+    attach_through_hub(through_hub, hub, session);
+    REQUIRE(controller.connect(caliper::detail::control_stream_url(session)));
+    REQUIRE(watcher.connect(session.stream_url()));
 
-    // Arrows
-    std::vector<float> orig = {0, 0, 0};
-    std::vector<float> vec = {0, 1, 0};
-    caliper::SceneArrowsOptions sa_opts;
-    sa_opts.rate_hz = 0.0;
-    REQUIRE(sc.arrows("a", caliper::TensorView::from_vector(orig, {1, 3}),
-                      caliper::TensorView::from_vector(vec, {1, 3}), sa_opts));
-    wire::SceneUpdate u_arr;
-    REQUIRE(viewer.wait_for<wire::SceneUpdate>(&u_arr, [](const wire::SceneUpdate& u) { return u.part == "arrows"; }));
-    CHECK(u_arr.piece.find("name")->as_string() == "arrows");
+    const auto check = [&](uint32_t request_id, bool allowed) {
+        const std::string expected = allowed ? CALIPER_NET_STATUS_OK : CALIPER_NET_ERR_FORBIDDEN;
+        const double before = x.value();
+        CHECK(set_x(through_hub, request_id, before + 1.0) == expected);
+        CHECK(set_x(controller, request_id, before + 2.0) == expected);
+        CHECK(x.value() == doctest::Approx(allowed ? before + 2.0 : before));
+        const std::string program_answer = allowed ? CALIPER_NET_ERR_BAD_REQUEST : CALIPER_NET_ERR_FORBIDDEN;
+        CHECK(set_program(through_hub, request_id + 1) == program_answer);
+        CHECK(set_x(watcher, request_id, 9.0) == CALIPER_NET_ERR_FORBIDDEN);   // the watch token never controls
+    };
+    check(1, first);
+    serve.control = !first;
+    session.serve(serve);
+    check(3, !first);
+}
 
-    // Mesh
-    std::vector<float> mpos = {0, 0, 0, 1, 0, 0, 0, 1, 0};
-    std::vector<int32_t> midx = {0, 1, 2};
-    caliper::SceneMeshOptions sm_opts;
-    sm_opts.indices = caliper::TensorView::from_vector(midx, {1, 3});
-    sm_opts.rate_hz = 0.0;
-    REQUIRE(sc.mesh("m", caliper::TensorView::from_vector(mpos, {3, 3}), sm_opts));
-    wire::SceneUpdate u_mesh;
-    REQUIRE(viewer.wait_for<wire::SceneUpdate>(&u_mesh, [](const wire::SceneUpdate& u) { return u.part == "mesh"; }));
-    CHECK(u_mesh.piece.find("name")->as_string() == "mesh");
+TEST_CASE("run controls: a viewer with session_control learns the control setting of a session") {
+    bool first = false;
+    SUBCASE("a session that refuses control, then allows it") {}
+    SUBCASE("a session that allows control, then refuses it") { first = true; }
+    ControlHub hub;
+    Run session;
+    auto x = session.param("x", 1.0);
+    caliper::ConnectOptions upstream;
+    upstream.control = first;
+    session.connect(hub.url, upstream);
+    caliper::ServeOptions serve;
+    serve.control = first;
+    session.serve(serve);
 
-    // Camera + image + depth + segmentation
-    caliper::SceneCameraOptions cam;
-    cam.fx = 500.0;
-    cam.fy = 500.0;
-    cam.cx = 320.0;
-    cam.cy = 240.0;
-    cam.width = 640;
-    cam.height = 480;
-    REQUIRE(sc.camera("cam", cam));
-    wire::SceneUpdate u_cam;
-    REQUIRE(viewer.wait_for<wire::SceneUpdate>(&u_cam, [](const wire::SceneUpdate& u) { return u.part == "camera"; }));
+    const std::vector<std::string> older{CALIPER_NET_CAP_CONTROLS, CALIPER_NET_CAP_TEXT_PARAMS,
+                                         CALIPER_NET_CAP_FINISHED_RUNS};
+    std::vector<std::string> newer = older;
+    newer.push_back(CALIPER_NET_CAP_SESSION_CONTROL);
+    caliper_test::TestViewer hub_newer(newer), hub_older(older), direct_newer(newer), direct_older(older);
+    for (auto* viewer : {&hub_newer, &hub_older}) {
+        REQUIRE(viewer->connect(hub.url));
+        REQUIRE(viewer->wait_for<wire::Sessions>(nullptr, [](const wire::Sessions& s) { return !s.list.empty(); }));
+        wire::Attach attach;
+        attach.session = session.session_id();
+        REQUIRE(viewer->send(attach));
+    }
+    for (auto* viewer : {&direct_newer, &direct_older})
+        REQUIRE(viewer->connect(caliper::detail::control_stream_url(session)));
 
-    std::vector<uint8_t> rgba(2 * 2 * 4, 200);
-    caliper::SceneImageOptions si_opts;
-    si_opts.rate_hz = 0.0;
-    REQUIRE(sc.image("cam/rgb", caliper::TensorView::from_vector(rgba, {2, 2, 4}), si_opts));
-    wire::SceneUpdate u_img;
-    REQUIRE(viewer.wait_for<wire::SceneUpdate>(
-        &u_img, [](const wire::SceneUpdate& u) { return u.part == "image" && u.path == "cam/rgb"; }));
-    CHECK(u_img.piece.find("name")->as_string() == "image");
+    // The answer to a parameter that does not exist changes nothing in the run. It arrives after the CONTROLS of
+    // the attachment, and after those of a new setting. A viewer without the capability never gets the key.
+    const std::string answers[] = {CALIPER_NET_ERR_FORBIDDEN, CALIPER_NET_ERR_UNKNOWN_CONTROL};
+    std::map<caliper_test::TestViewer*, std::optional<bool>> key;
+    const auto check = [&](bool allowed) {
+        for (auto* viewer : {&hub_newer, &direct_newer, &hub_older, &direct_older}) {
+            INFO(std::string(allowed ? "allowed" : "refused"), viewer == &hub_newer || viewer == &hub_older ? ", hub" : ", direct link");
+            wire::Control control;
+            control.request_id = 1;
+            control.op = CALIPER_NET_OP_SET;
+            control.name = "absent";
+            control.value = Json(2.0);
+            REQUIRE(viewer->send(control));
+            for (std::optional<wire::ControlReply> reply; !reply;) {
+                caliper_test::ReceivedFrame frame;
+                REQUIRE(viewer->wait_for_any(&frame));
+                if (const auto* controls = std::get_if<wire::Controls>(&frame.msg)) key[viewer] = controls->control;
+                if (const auto* answer = std::get_if<wire::ControlReply>(&frame.msg)) {
+                    reply = *answer;
+                    REQUIRE(reply->error.find("code"));
+                    CHECK(reply->error.find("code")->as_string() == answers[allowed]);
+                }
+            }
+            const bool newer = viewer == &hub_newer || viewer == &direct_newer;
+            REQUIRE(key.count(viewer) == 1);
+            CHECK((key[viewer] == (newer && !allowed ? std::optional<bool>(false) : std::nullopt)));
+        }
+    };
+    check(first);
+    serve.control = !first;
+    session.serve(serve);
+    check(!first);
+}
 
-    std::vector<float> dep = {1.0f, 2.0f, 3.0f, 4.0f};
-    caliper::SceneDepthOptions sd_opts;
-    sd_opts.rate_hz = 0.0;
-    REQUIRE(sc.depth("cam/depth", caliper::TensorView::from_vector(dep, {2, 2}), sd_opts));
-    wire::SceneUpdate u_dep;
-    REQUIRE(viewer.wait_for<wire::SceneUpdate>(
-        &u_dep, [](const wire::SceneUpdate& u) { return u.part == "image" && u.path == "cam/depth"; }));
-    CHECK(u_dep.piece.find("name")->as_string() == "depth");
+TEST_CASE("run controls: a call without the control option keeps the setting of the session") {
+    ControlHub hub;
+    Run session;
+    auto x = session.param("x", 1.0);
+    caliper::ServeOptions serve;
+    caliper::ConnectOptions upstream;
+    SUBCASE("serve() refuses control, then connect()") {
+        serve.control = false;
+        session.serve(serve);
+        session.connect(hub.url, upstream);
+    }
+    SUBCASE("connect() refuses control, then serve()") {
+        upstream.control = false;
+        session.connect(hub.url, upstream);
+        session.serve(serve);
+    }
+    caliper_test::TestViewer through_hub, controller;
+    attach_through_hub(through_hub, hub, session);
+    REQUIRE(controller.connect(caliper::detail::control_stream_url(session)));
+    CHECK(set_x(through_hub, 1, 2.0) == CALIPER_NET_ERR_FORBIDDEN);
+    CHECK(set_program(through_hub, 2) == CALIPER_NET_ERR_FORBIDDEN);
+    CHECK(set_x(controller, 1, 3.0) == CALIPER_NET_ERR_FORBIDDEN);
+    CHECK(x.value() == doctest::Approx(1.0));
+}
 
-    std::vector<uint8_t> seg = {0, 1, 2, 3};
-    caliper::SceneSegmentationOptions ss_opts;
-    ss_opts.rate_hz = 0.0;
-    REQUIRE(sc.segmentation("cam/seg", caliper::TensorView::from_vector(seg, {2, 2}), ss_opts));
-    wire::SceneUpdate u_seg;
-    REQUIRE(viewer.wait_for<wire::SceneUpdate>(
-        &u_seg, [](const wire::SceneUpdate& u) { return u.part == "image" && u.path == "cam/seg"; }));
-    CHECK(u_seg.piece.find("name")->as_string() == "segmentation");
+TEST_CASE("run controls: a call without the programs option keeps the setting of the session") {
+    ControlHub hub;
+    Run session;
+    auto x = session.param("x", 1.0);
+    caliper::ServeOptions serve;
+    caliper::ConnectOptions upstream;
+    SUBCASE("serve() refuses programs, then connect()") {
+        serve.programs = false;
+        session.serve(serve);
+        session.connect(hub.url, upstream);
+    }
+    SUBCASE("connect() refuses programs, then serve()") {
+        upstream.programs = false;
+        session.connect(hub.url, upstream);
+        session.serve(serve);
+    }
+    SUBCASE("enable_programs() refuses programs, then both calls") {
+        session.enable_programs(false);
+        session.serve(serve);
+        session.connect(hub.url, upstream);
+    }
+    caliper_test::TestViewer through_hub, controller;
+    attach_through_hub(through_hub, hub, session);
+    REQUIRE(controller.connect(caliper::detail::control_stream_url(session)));
+    CHECK(set_program(through_hub, 1) == CALIPER_NET_ERR_UNSUPPORTED);
+    CHECK(set_program(controller, 1) == CALIPER_NET_ERR_UNSUPPORTED);
+}
 
-    // Clear
-    REQUIRE(sc.clear("cam", true, false));
-    wire::SceneClear c_msg;
-    REQUIRE(viewer.wait_for<wire::SceneClear>(&c_msg, [](const wire::SceneClear& c) { return c.path == "cam"; }));
-    CHECK(c_msg.recursive);
+TEST_CASE("run controls: a new programs setting counts for the connections that are open") {
+    ControlHub hub;
+    Run session;
+    auto x = session.param("x", 1.0);
+    session.enable_programs(false);
+    caliper::ServeOptions serve;
+    session.serve(serve);
+    session.connect(hub.url, {});
+    caliper_test::TestViewer through_hub, controller;
+    attach_through_hub(through_hub, hub, session);
+    REQUIRE(controller.connect(caliper::detail::control_stream_url(session)));
 
-    viewer.close();
-    sess.close();
+    // The hub has the change before the reply to "set", because both leave the session in this order.
+    const auto check = [&](uint32_t request_id, const std::string& answer) {
+        for (auto* viewer : {&through_hub, &controller}) {
+            REQUIRE(set_x(*viewer, request_id, 2.0) == CALIPER_NET_STATUS_OK);
+            REQUIRE(set_program(*viewer, request_id + 1) == answer);
+        }
+    };
+    check(1, CALIPER_NET_ERR_UNSUPPORTED);
+    session.enable_programs(true);
+    check(3, CALIPER_NET_ERR_BAD_REQUEST);   // the check of the checksum, thus the session takes programs
+    // The session states its programs after each start. Its end removes them.
+    const auto unrequested = [](const wire::ProgramState& s) { return !s.request_id; };
+    wire::ProgramState state;
+    REQUIRE(controller.wait_for<wire::ProgramState>(&state, unrequested));
+    CHECK(state.programs.size() == 0);
+    REQUIRE(controller.send(program_set(5, "a896fc385b468ad1df5c8ee8d8470121efa07e464a1c3049c665332cdc297912")));
+    REQUIRE(controller.wait_for<wire::ProgramState>(
+        &state, [](const wire::ProgramState& s) { return s.request_id == std::optional<uint32_t>(5); }));
+    CHECK(state.programs.size() == 1);
+    serve.programs = false;
+    session.serve(serve);
+    check(7, CALIPER_NET_ERR_UNSUPPORTED);
+    session.enable_programs(true);
+    REQUIRE(controller.wait_for<wire::ProgramState>(&state, unrequested));
+    CHECK(state.programs.size() == 0);
+    check(9, CALIPER_NET_ERR_BAD_REQUEST);
 }
 
 TEST_CASE("run controls: param validation, checkpoint timing, actions, pause/step/resume, route loss, control=false, items") {
@@ -1142,363 +1174,6 @@ TEST_CASE("run controls: param validation, checkpoint timing, actions, pause/ste
     }
 }
 
-TEST_CASE("regression: non-square HWC/CHW images, range slice data_view, and 4-D image batch") {
-    Run sess;
-    caliper::ServeOptions so;
-    so.port = 0;
-    so.script = "image_regression_test";
-    sess.serve(so);
-
-    constexpr int H = 6;
-    constexpr int W = 10;
-    auto px_rgb = [](int y, int x) -> std::array<uint8_t, 3> {
-        return {static_cast<uint8_t>(y * 30 + x), static_cast<uint8_t>(100 + y * 10 + x),
-                static_cast<uint8_t>(200 - y * 15 - x)};
-    };
-
-    // HWC (6, 10, 3)
-    std::vector<uint8_t> hwc(static_cast<size_t>(H * W * 3));
-    for (int y = 0; y < H; ++y) {
-        for (int x = 0; x < W; ++x) {
-            const auto c = px_rgb(y, x);
-            const size_t base = static_cast<size_t>((y * W + x) * 3);
-            hwc[base + 0] = c[0];
-            hwc[base + 1] = c[1];
-            hwc[base + 2] = c[2];
-        }
-    }
-
-    // CHW (3, 6, 10)
-    std::vector<uint8_t> chw(static_cast<size_t>(3 * H * W));
-    for (int y = 0; y < H; ++y) {
-        for (int x = 0; x < W; ++x) {
-            const auto c = px_rgb(y, x);
-            for (int ch = 0; ch < 3; ++ch) {
-                chw[static_cast<size_t>((ch * H + y) * W + x)] = c[static_cast<size_t>(ch)];
-            }
-        }
-    }
-
-    // 4-D HWC batch (2, 6, 10, 3): frame 1 has R += 1
-    std::vector<uint8_t> batch(static_cast<size_t>(2 * H * W * 3), 0);
-    std::memcpy(batch.data(), hwc.data(), hwc.size());
-    for (int y = 0; y < H; ++y) {
-        for (int x = 0; x < W; ++x) {
-            const auto c = px_rgb(y, x);
-            const size_t base = hwc.size() + static_cast<size_t>((y * W + x) * 3);
-            batch[base + 0] = static_cast<uint8_t>(c[0] + 1);
-            batch[base + 1] = c[1];
-            batch[base + 2] = c[2];
-        }
-    }
-
-    caliper::ShowOptions show_now;
-    show_now.rate_hz = 0.0;
-    REQUIRE(sess.show(caliper::TensorView::from_vector(hwc, {H, W, 3}), "img_hwc", show_now));
-    REQUIRE(sess.show(caliper::TensorView::from_vector(chw, {3, H, W}), "img_chw", show_now));
-    REQUIRE(sess.show(caliper::TensorView::from_vector(batch, {2, H, W, 3}), "img_batch", show_now));
-
-    caliper_test::TestViewer viewer;
-    REQUIRE(viewer.connect(sess.stream_url()));
-    wire::Views views;
-    REQUIRE(viewer.wait_for<wire::Views>(&views));
-
-    // Verify VIEWS omits channel axis from image dims and announces height=6, width=10.
-    auto check_image_view_entry = [&](const std::string& name, size_t expected_dims) {
-        const wire::ViewInfo* found = nullptr;
-        for (const auto& vi : views.list) {
-            if (vi.name == name) {
-                found = &vi;
-                break;
-            }
-        }
-        REQUIRE(found != nullptr);
-        CHECK(found->kind == CALIPER_NET_KIND_IMAGE);
-        REQUIRE(found->sources.size() == 1);
-        const auto& dims = found->sources[0].dims;
-        REQUIRE(dims.size() == expected_dims);
-        const auto& dh = dims[expected_dims - 2];
-        const auto& dw = dims[expected_dims - 1];
-        CHECK(dh.name == "height");
-        CHECK(dh.size == static_cast<uint64_t>(H));
-        CHECK(dw.name == "width");
-        CHECK(dw.size == static_cast<uint64_t>(W));
-    };
-    check_image_view_entry("img_hwc", 2);
-    check_image_view_entry("img_chw", 2);
-    check_image_view_entry("img_batch", 3);
-
-    auto verify_full_and_slice = [&](uint32_t sub_id, const std::string& view_name, uint32_t req_base) {
-        wire::Subscribe sub;
-        sub.sub = sub_id;
-        sub.view = view_name;
-        sub.request_id = req_base;
-        REQUIRE(viewer.send(sub));
-
-        wire::Snapshot full;
-        std::shared_ptr<const caliper_net::Bytes> raw_full;
-        REQUIRE(viewer.wait_for<wire::Snapshot>(
-            &full, [&](const wire::Snapshot& s) { return s.sub == sub_id && s.view == view_name; }, &raw_full));
-        CHECK(full.kind == CALIPER_NET_KIND_IMAGE);
-        CHECK(full.data.dtype == CALIPER_NET_DTYPE_U8);
-        REQUIRE(full.data.shape == std::vector<int64_t>{H, W, 4});
-        REQUIRE(full.data.size == static_cast<size_t>(H * W * 4));
-        for (int y = 0; y < H; ++y) {
-            for (int x = 0; x < W; ++x) {
-                const auto c = px_rgb(y, x);
-                const size_t off = static_cast<size_t>((y * W + x) * 4);
-                CHECK(full.data.data[off + 0] == c[0]);
-                CHECK(full.data.data[off + 1] == c[1]);
-                CHECK(full.data.data[off + 2] == c[2]);
-                CHECK(full.data.data[off + 3] == 255);
-            }
-        }
-
-        // Request non-square range slice height=[1,5), width=[2,8) -> (4, 6, 4)
-        wire::ViewRequest vr;
-        vr.request_id = req_base + 1;
-        vr.sub = sub_id;
-        vr.view = view_name;
-        Json dv = Json::object();
-        Json rng = Json::object();
-        Json hr = Json::array();
-        hr.push(int64_t(1));
-        hr.push(int64_t(5));
-        Json wr = Json::array();
-        wr.push(int64_t(2));
-        wr.push(int64_t(8));
-        rng.set("height", std::move(hr));
-        rng.set("width", std::move(wr));
-        dv.set("index", std::move(rng));
-        vr.data_view = std::move(dv);
-        REQUIRE(viewer.send(vr));
-
-        wire::ViewReply rep;
-        REQUIRE(viewer.wait_for<wire::ViewReply>(
-            &rep, [&](const wire::ViewReply& r) { return r.request_id == req_base + 1; }));
-        CHECK(rep.error.is_null());
-
-        wire::Snapshot sliced;
-        std::shared_ptr<const caliper_net::Bytes> raw_sl;
-        REQUIRE(viewer.wait_for<wire::Snapshot>(
-            &sliced,
-            [&](const wire::Snapshot& s) {
-                return s.sub == sub_id && s.view == view_name && s.data.shape == std::vector<int64_t>{4, 6, 4};
-            },
-            &raw_sl));
-        REQUIRE(sliced.data.size == static_cast<size_t>(4 * 6 * 4));
-        for (int y = 0; y < 4; ++y) {
-            for (int x = 0; x < 6; ++x) {
-                const auto c = px_rgb(y + 1, x + 2);
-                const size_t off = static_cast<size_t>((y * 6 + x) * 4);
-                CHECK(sliced.data.data[off + 0] == c[0]);
-                CHECK(sliced.data.data[off + 1] == c[1]);
-                CHECK(sliced.data.data[off + 2] == c[2]);
-                CHECK(sliced.data.data[off + 3] == 255);
-            }
-        }
-    };
-
-    verify_full_and_slice(1, "img_hwc", 10);
-    verify_full_and_slice(2, "img_chw", 20);
-
-    // Subscribe to 4-D batch frame 1 via index: {dim0: 1}
-    wire::Subscribe sub_b;
-    sub_b.sub = 3;
-    sub_b.view = "img_batch";
-    sub_b.request_id = 30;
-    Json bdv = Json::object();
-    Json bidx = Json::object();
-    bidx.set("dim0", int64_t(1));
-    bdv.set("index", std::move(bidx));
-    sub_b.data_view = std::move(bdv);
-    REQUIRE(viewer.send(sub_b));
-
-    wire::Snapshot bsnap;
-    std::shared_ptr<const caliper_net::Bytes> raw_b;
-    REQUIRE(viewer.wait_for<wire::Snapshot>(
-        &bsnap, [](const wire::Snapshot& s) { return s.sub == 3 && s.view == "img_batch"; }, &raw_b));
-    REQUIRE(bsnap.data.shape == std::vector<int64_t>{H, W, 4});
-    const auto c00 = px_rgb(0, 0);
-    CHECK(bsnap.data.data[0] == static_cast<uint8_t>(c00[0] + 1));
-    CHECK(bsnap.data.data[1] == c00[1]);
-    CHECK(bsnap.data.data[2] == c00[2]);
-    CHECK(bsnap.data.data[3] == 255);
-
-    viewer.close();
-    sess.close();
-}
-
-TEST_CASE("regression: 0-D scalar and 1-D vector show() work over network and local shm") {
-    const float scalar_val = 42.5f;
-    const std::vector<float> vec_vals = {1.5f, -2.0f, 3.25f, 4.0f, 5.5f};
-
-    Run sess;
-    caliper::ServeOptions so;
-    so.port = 0;
-    so.script = "scalar_vec_test";
-    sess.serve(so);
-
-    const fs::path scratch_dir = fs::path(CALIPER_CPP_TEST_SCRATCH_DIR) / "local_scalar_vec_test";
-    std::error_code ec;
-    fs::remove_all(scratch_dir, ec);
-    fs::create_directories(scratch_dir, ec);
-    caliper::LocalOptions lo;
-    lo.session = "cpp-0d1d-" + std::to_string(getpid());
-    lo.script = "scalar_vec_test";
-    lo.data_dir = scratch_dir.string();
-    lo.write_session_file = true;
-    sess.open_local(lo);
-    REQUIRE(sess.local_open());
-
-    caliper::ShowOptions show_now;
-    show_now.rate_hz = 0.0;
-    REQUIRE(sess.show(caliper::TensorView::from_cpu(&scalar_val, caliper::DType::F32, {}), "scalar0", show_now));
-    REQUIRE(sess.show(caliper::TensorView::from_vector(vec_vals, {5}), "vec1", show_now));
-
-    caliper_test::TestViewer viewer;
-    REQUIRE(viewer.connect(sess.stream_url()));
-    wire::Views views;
-    REQUIRE(viewer.wait_for<wire::Views>(&views));
-
-    wire::Subscribe s0;
-    s0.sub = 1;
-    s0.view = "scalar0";
-    s0.request_id = 1;
-    REQUIRE(viewer.send(s0));
-    wire::ViewReply r0;
-    REQUIRE(viewer.wait_for<wire::ViewReply>(&r0, [](const wire::ViewReply& r) { return r.request_id == 1; }));
-    CHECK(r0.error.is_null());
-
-    wire::Snapshot snap0;
-    std::shared_ptr<const caliper_net::Bytes> raw0;
-    REQUIRE(viewer.wait_for<wire::Snapshot>(
-        &snap0, [](const wire::Snapshot& s) { return s.view == "scalar0"; }, &raw0));
-    REQUIRE(snap0.data.shape == std::vector<int64_t>{1, 1});
-    float got0 = 0.0f;
-    std::memcpy(&got0, snap0.data.data, sizeof(float));
-    CHECK(got0 == doctest::Approx(42.5f));
-
-    wire::Subscribe s1;
-    s1.sub = 2;
-    s1.view = "vec1";
-    s1.request_id = 2;
-    REQUIRE(viewer.send(s1));
-    wire::ViewReply r1;
-    REQUIRE(viewer.wait_for<wire::ViewReply>(&r1, [](const wire::ViewReply& r) { return r.request_id == 2; }));
-    CHECK(r1.error.is_null());
-
-    wire::Snapshot snap1;
-    std::shared_ptr<const caliper_net::Bytes> raw1;
-    REQUIRE(viewer.wait_for<wire::Snapshot>(
-        &snap1, [](const wire::Snapshot& s) { return s.view == "vec1"; }, &raw1));
-    REQUIRE(snap1.data.shape == std::vector<int64_t>{1, 5});
-    float got1[5];
-    std::memcpy(got1, snap1.data.data, sizeof(got1));
-    for (size_t i = 0; i < 5; ++i) CHECK(got1[i] == doctest::Approx(vec_vals[i]));
-
-    const std::string ctl_name = "/" + lo.session + "-ctl";
-    int cfd = shm_open(ctl_name.c_str(), O_RDONLY, 0);
-    REQUIRE(cfd >= 0);
-    void* cp = mmap(nullptr, sizeof(CaliperLiveControl), PROT_READ, MAP_SHARED, cfd, 0);
-    ::close(cfd);
-    REQUIRE(cp != MAP_FAILED);
-    const auto* ctl = static_cast<const CaliperLiveControl*>(cp);
-    bool saw0 = false, saw1 = false;
-    for (const auto& e : ctl->views) {
-        if (e.state != CALIPER_LIVE_ENTRY_ACTIVE) continue;
-        if (std::strcmp(e.name, "scalar0") == 0) {
-            CHECK(e.ndim == 2);
-            CHECK(e.shape[0] == 1);
-            CHECK(e.shape[1] == 1);
-            saw0 = true;
-        } else if (std::strcmp(e.name, "vec1") == 0) {
-            CHECK(e.ndim == 2);
-            CHECK(e.shape[0] == 1);
-            CHECK(e.shape[1] == 5);
-            saw1 = true;
-        }
-    }
-    CHECK(saw0);
-    CHECK(saw1);
-    munmap(cp, sizeof(CaliperLiveControl));
-    fs::remove_all(scratch_dir, ec);
-
-    viewer.close();
-    sess.close();
-}
-TEST_CASE("show() reconciles stale subscriber data_view on rank/shape change without throwing") {
-    Run sess;
-    caliper::ServeOptions serve_opts;
-    serve_opts.port = 0;
-    serve_opts.script = "stale_dv_regression";
-    sess.serve(serve_opts);
-
-    // 1. Publish a 3-D tiled heatmap (same shape/view pattern as conv1 probe activations).
-    std::vector<float> act3d(10 * 4 * 4, 1.0f);
-    caliper::ShowOptions opts3d;
-    opts3d.dims = {"channel", "height", "width"};
-    opts3d.data_view_json = R"({"tile":"channel"})";
-    opts3d.rate_hz = 0.0;
-    REQUIRE(sess.show(caliper::TensorView::from_vector(act3d, {10, 4, 4}), "conv1.act", opts3d));
-
-    caliper_test::TestViewer viewer;
-    REQUIRE(viewer.connect(sess.stream_url()));
-    wire::Views views1;
-    REQUIRE(viewer.wait_for<wire::Views>(&views1));
-
-    // Subscribe to the 3-D tiled view so the subscriber group holds {"source":"default","tile":"channel"}.
-    wire::Subscribe sub;
-    sub.sub = 1;
-    sub.view = "conv1.act";
-    sub.request_id = 1;
-    REQUIRE(viewer.send(sub));
-
-    wire::ViewReply vr1;
-    REQUIRE(viewer.wait_for<wire::ViewReply>(&vr1, [](const wire::ViewReply& r) { return r.request_id == 1; }));
-    REQUIRE(vr1.error.is_null());
-    REQUIRE(vr1.data_view.find("tile") != nullptr);
-    CHECK(vr1.data_view.find("tile")->as_string() == "channel");
-
-    wire::Snapshot sn1;
-    std::shared_ptr<const caliper_net::Bytes> raw1;
-    REQUIRE(viewer.wait_for<wire::Snapshot>(&sn1, [](const wire::Snapshot& s) { return s.view == "conv1.act"; }, &raw1));
-    CHECK(sn1.data.shape.size() == 2);
-    const uint64_t seq1 = sn1.seq;
-
-    // 2. Replace the same view name with a 4-D tensor where {"tile":"channel"} is invalid.
-    // Must not throw DataViewError into the producer; must fall back to the new default layout.
-    std::vector<float> act4d(2 * 10 * 4 * 4, 2.5f);
-    caliper::ShowOptions opts4d;
-    opts4d.dims = {"batch", "channel", "height", "width"};
-    opts4d.rate_hz = 0.0;
-    CHECK_NOTHROW(REQUIRE(
-        sess.show(caliper::TensorView::from_vector(act4d, {2, 10, 4, 4}), "conv1.act", opts4d)));
-
-    wire::Snapshot sn2;
-    std::shared_ptr<const caliper_net::Bytes> raw2;
-    REQUIRE(viewer.wait_for<wire::Snapshot>(
-        &sn2, [&](const wire::Snapshot& s) { return s.view == "conv1.act" && s.seq > seq1; }, &raw2));
-    CHECK(sn2.data.shape == std::vector<int64_t>{4, 4});
-    const uint64_t seq2 = sn2.seq;
-
-    // 3. Replace again with a 2-D tensor with completely different dimension names.
-    std::vector<float> mat2d(3 * 5, 4.0f);
-    caliper::ShowOptions opts2d;
-    opts2d.dims = {"row", "col"};
-    opts2d.rate_hz = 0.0;
-    CHECK_NOTHROW(REQUIRE(sess.show(caliper::TensorView::from_vector(mat2d, {3, 5}), "conv1.act", opts2d)));
-
-    wire::Snapshot sn3;
-    std::shared_ptr<const caliper_net::Bytes> raw3;
-    REQUIRE(viewer.wait_for<wire::Snapshot>(
-        &sn3, [&](const wire::Snapshot& s) { return s.view == "conv1.act" && s.seq > seq2; }, &raw3));
-    CHECK(sn3.data.shape == std::vector<int64_t>{3, 5});
-
-    viewer.close();
-    sess.close();
-}
-
 TEST_CASE("run controls: a held run has the step of its newest data") {
     // The script calls step() first or last in its loop, or gives the number of the step. In each case the data that it
     // sent before the checkpoint has the step at which the run holds. The rate of the picture allows one snapshot, but
@@ -1685,4 +1360,10 @@ TEST_CASE("regression: step() periodically broadcasts run.step and flushes trail
     CHECK(end->initiated_here);
     CHECK(end->sent);
     CHECK(end->unsent_bytes == 0);
+}
+
+std::optional<int> run_role(int argc, char** argv) {
+    caliper_test::test_program = argv[0];
+    if (argc == 4 && std::strcmp(argv[1], "--local-program") == 0) return local_program(argv[2], argv[3]);
+    return std::nullopt;
 }

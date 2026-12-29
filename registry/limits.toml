@@ -1,4 +1,4 @@
-# Canonical registry of Caliper product limits.
+# Registry file of the Caliper product limits.
 # tools/registry/registry.py validates every entry, checks code copies, and generates
 # docs/reference/limits.md.
 
@@ -497,7 +497,7 @@ copies = [
 
 [limit.live_attach_window_ns]
 summary = "Heartbeat age threshold in nanoseconds for shared-memory live viewer attachment."
-source = "Shared-memory live protocol v2 definition in sdk/c/include/caliper/live.h."
+source = "Shared-memory live protocol v3 definition in sdk/c/include/caliper/live.h."
 status = "active"
 class = "wait"
 value = 1000000000
@@ -746,7 +746,7 @@ status = "active"
 class = "wait"
 value = 10000
 copies = [
-    { file = "src/protocol/net/ws.h", pattern = 'int timeout_ms = (?P<value>\d+)\);' },
+    { file = "src/protocol/net/ws_server.h", pattern = 'int timeout_ms = (?P<value>\d+)\);' },
 ]
 
 # websockets 15.0.1: "open_timeout=10" seconds across connect and upgrade.
@@ -758,7 +758,7 @@ status = "active"
 class = "wait"
 value = 10000
 copies = [
-    { file = "src/protocol/net/ws.h", pattern = 'int connect_timeout_ms = (?P<value>\d+)\);' },
+    { file = "src/protocol/net/ws_client.h", pattern = 'int connect_timeout_ms = (?P<value>\d+)\);' },
     { file = "web/wasm/src/net_source.cpp", pattern = 'int kWebSocketOpenTimeoutMs = (?P<value>\d+);' },
 ]
 
@@ -1250,11 +1250,12 @@ value = 262144
 copies = [
     { file = "sdk/c/include/caliper/live_net.h", pattern = '#define CALIPER_NET_SERIES_MAX_VALUES\s+(?P<value>\d+)u' },
     { file = "sdk/python/caliper/_wire_frame.py", pattern = '^SERIES_MAX_VALUES = 262_144$' },
+    { file = "sdk/js/protocol/messages.ts", pattern = 'seriesMaxValues:\s*(?P<value>\d+),' },
 ]
 
 [limit.wire_max_event_indices]
 summary = "Maximum item indices carried in one viewer EVENT selection list."
-source = "Caliper Net wire protocol v3 event bound in sdk/c/include/caliper/live_net.h and live_views_draw.cpp."
+source = "Caliper Net wire protocol v3 event bound in sdk/c/include/caliper/live_net.h and live_point_selection.cpp."
 status = "active"
 class = "input_safety"
 value = 32768
@@ -1262,7 +1263,7 @@ copies = [
     { file = "sdk/c/include/caliper/live_net.h", pattern = '#define CALIPER_NET_MAX_EVENT_INDICES\s+(?P<value>\d+)u' },
     { file = "sdk/python/caliper/_wire_frame.py", pattern = '^MAX_EVENT_INDICES = (?P<value>\d+)$' },
     { file = "sdk/js/protocol/messages.ts", pattern = 'maxEventIndices:\s*(?P<value>\d+),' },
-    { file = "src/runtime/live/live_views_draw.cpp", pattern = 'kMaxEventIndices = (?P<value>\d+);' },
+    { file = "src/runtime/live/live_point_selection.cpp", pattern = 'kMaxEventIndices = (?P<value>\d+);' },
 ]
 
 [limit.wire_default_rate_hz]
@@ -2421,16 +2422,6 @@ copies = [
     { file = "sdk/c/include/caliper/live.h", pattern = '#define CALIPER_LIVE_NAME_MAX\s+(?P<value>\d+)\b' },
 ]
 
-[limit.live_shm_segname_max]
-summary = "Fixed byte buffer size of a POSIX shared-memory segment name."
-source = "Matches the macOS 31-character POSIX shm_open name limit plus NUL terminator."
-status = "active"
-class = "input_safety"
-value = 32
-copies = [
-    { file = "sdk/c/include/caliper/live.h", pattern = '#define CALIPER_LIVE_SEGNAME_MAX\s+(?P<value>\d+)\b' },
-]
-
 [limit.live_shm_session_max]
 summary = "Maximum character length of a shared-memory live session token."
 source = "Fixed C struct field width in CaliperLiveControl (sdk/c/include/caliper/live.h)."
@@ -3035,33 +3026,33 @@ copies = [
 
 [limit.blueprint_bound_text_max_chars]
 summary = "Maximum template and formatted output character count for bound text panels."
-source = "Bound text formatter caps in src/core/text/bound_text.cpp."
+source = "Bound text formatter caps in src/core/text/bound_text.h."
 status = "active"
 class = "input_safety"
 value = 1024
 copies = [
-    { file = "src/core/text/bound_text.cpp", pattern = 'constexpr std::size_t kMaxFormatChars = (?P<value>\d+);' },
-    { file = "src/core/text/bound_text.cpp", pattern = 'constexpr std::size_t kMaxOutputChars = (?P<value>\d+);' },
+    { file = "src/core/text/bound_text.h", pattern = 'inline constexpr std::size_t kMaxFormatChars = (?P<value>\d+);' },
+    { file = "src/core/text/bound_text.h", pattern = 'inline constexpr std::size_t kMaxOutputChars = (?P<value>\d+);' },
 ]
 
 [limit.blueprint_bound_text_max_fields]
 summary = "Maximum bound fields referenced inside one bound text format string."
-source = "Bound text formatter cap in src/core/text/bound_text.cpp."
+source = "Bound text formatter cap in src/core/text/bound_text.h."
 status = "active"
 class = "input_safety"
 value = 16
 copies = [
-    { file = "src/core/text/bound_text.cpp", pattern = 'constexpr std::size_t kMaxFields = (?P<value>\d+);' },
+    { file = "src/core/text/bound_text.h", pattern = 'inline constexpr std::size_t kMaxFields = (?P<value>\d+);' },
 ]
 
 [limit.blueprint_bound_text_max_precision]
 summary = "Maximum decimal precision digits allowed in a bound text format specifier."
-source = "Bound text formatter cap in src/core/text/bound_text.cpp."
+source = "Bound text formatter cap in src/core/text/bound_text.h."
 status = "active"
 class = "input_safety"
 value = 20
 copies = [
-    { file = "src/core/text/bound_text.cpp", pattern = 'constexpr int kMaxPrecision = (?P<value>\d+);' },
+    { file = "src/core/text/bound_text.h", pattern = 'inline constexpr int kMaxPrecision = (?P<value>\d+);' },
 ]
 
 [limit.piece_max_fields]
@@ -3295,6 +3286,17 @@ copies = [
     { file = "src/compute/programs/piece_reflection.cpp", pattern = 'kInterStageMax = (?P<value>\d+);' },
 ]
 
+[limit.wgsl_workgroup_bytes_max]
+summary = "Maximum bytes of `var<workgroup>` variables that one compute pass of a piece uses."
+source = "Matches WebGPU standard default maxComputeWorkgroupStorageSize of 16384."
+status = "active"
+class = "input_safety"
+value = 16384
+copies = [
+    { file = "src/compute/programs/piece_reflection.cpp", pattern = 'kWorkgroupBytesMax = (?P<value>\d+);' },
+    { file = "src/compute/producer/producer_runtime.inc", pattern = 'kPassWorkgroupBytesMax = (?P<value>\d+);' },
+]
+
 [limit.wgsl_stage_storage_buffers_max]
 summary = "Maximum storage buffers bound in a single WGSL shader stage."
 source = "Matches WebGPU standard default maxStorageBuffersPerShaderStage of 8."
@@ -3397,7 +3399,7 @@ status = "active"
 class = "input_safety"
 value = 2048
 copies = [
-    { file = "src/runtime/live/ui_scene_host.cpp", pattern = 'kMaxCachedSourceTextures = (?P<value>\d+);' },
+    { file = "src/runtime/live/source_texture_cache.cpp", pattern = 'kMaxCachedSourceTextures = (?P<value>\d+);' },
 ]
 
 [limit.ui_source_texture_transient_entries]
@@ -3407,7 +3409,7 @@ status = "active"
 class = "input_safety"
 value = 32
 copies = [
-    { file = "src/runtime/live/ui_scene_host.cpp", pattern = 'kMaxTransientSourceTextures = (?P<value>\d+);' },
+    { file = "src/runtime/live/source_texture_cache.cpp", pattern = 'kMaxTransientSourceTextures = (?P<value>\d+);' },
 ]
 
 [limit.ui_source_texture_cache_bytes]
@@ -3417,12 +3419,12 @@ status = "active"
 class = "input_safety"
 value = 67108864
 copies = [
-    { file = "src/runtime/live/ui_scene_host.cpp", pattern = 'kSourceTextureCacheBytes = (?P<value>\d+);' },
+    { file = "src/runtime/live/source_texture_cache.cpp", pattern = 'kSourceTextureCacheBytes = (?P<value>\d+);' },
 ]
 
 [limit.piece_ui_plot_points_max]
 summary = "Maximum rows that one plot call copies from a bound source into native vectors, and maximum length of a state.set array, in a UI piece."
-source = "Guards a real failure: one plot call copies the rows of a bound source into native vectors outside the Luau heap (src/runtime/interface_engine/ui_vm_graphics.cpp), and state.set copies an array into native JSON (src/runtime/interface_engine/ui_vm.cpp); larger copies can exhaust the 2,048 MiB wasm32 heap. The value is carried over from an earlier calibration."
+source = "Guards a real failure: one plot call copies the rows of a bound source into native vectors outside the Luau heap (src/runtime/interface_engine/ui_plot_library.cpp), and state.set copies an array into native JSON (src/runtime/interface_engine/ui_state_library.cpp); larger copies can exhaust the 2,048 MiB wasm32 heap. The value is carried over from an earlier calibration."
 status = "active"
 class = "input_safety"
 value = 1048576
@@ -3433,7 +3435,7 @@ copies = [
 
 [limit.piece_ui_canvas_primitives_max]
 summary = "Maximum marks that one gesture scope retains in a frame, and maximum entries of a canvas region opts.marks array, in a UI piece."
-source = "Guards a real failure: retained marks live in native memory outside the Luau heap (src/runtime/interface_engine/ui_gestures.cpp, src/runtime/interface_engine/ui_vm_graphics.cpp). The value is carried over from an earlier calibration."
+source = "Guards a real failure: retained marks live in native memory outside the Luau heap (src/runtime/interface_engine/ui_gestures.cpp, src/runtime/interface_engine/ui_canvas_library.cpp). The value is carried over from an earlier calibration."
 status = "active"
 class = "input_safety"
 value = 200000
@@ -3503,7 +3505,7 @@ copies = [
 
 [limit.piece_ui_resource_elements_max]
 summary = "Maximum cumulative resource elements, pick keys, and gesture result coordinates exposed during one UI piece panel frame."
-source = "Guards a real failure: the runtime copies up to this many resource elements and cursor steps outside the Luau heap (src/runtime/blueprint_runtime/blueprint_runtime.cpp, src/runtime/interface_engine/ui_vm.cpp, web/wasm/src/web_interface_engine.cpp), and larger copies can exhaust the 2,048 MiB wasm32 heap. The value is carried over from an earlier calibration."
+source = "Guards a real failure: the runtime copies up to this many resource elements and cursor steps outside the Luau heap (src/runtime/blueprint_runtime/blueprint_runtime.cpp, src/runtime/interface_engine/ui_sources_library.cpp, web/wasm/src/web_interface_engine.cpp), and larger copies can exhaust the 2,048 MiB wasm32 heap. The value is carried over from an earlier calibration."
 status = "active"
 class = "input_safety"
 value = 131072
@@ -3523,7 +3525,7 @@ copies = [
 
 [limit.piece_ui_cmd_array_values_max]
 summary = "Maximum total numeric elements in flat array arguments passed to cmd.run during one UI panel frame."
-source = "Guards a real failure: cmd.run expands numeric array arguments into native JSON outside the Luau heap (src/runtime/interface_engine/ui_vm.cpp), and larger expansions can exhaust the 2,048 MiB wasm32 heap. The value is carried over from an earlier calibration."
+source = "Guards a real failure: cmd.run expands numeric array arguments into native JSON outside the Luau heap (src/runtime/interface_engine/ui_cmd_library.cpp), and larger expansions can exhaust the 2,048 MiB wasm32 heap. The value is carried over from an earlier calibration."
 status = "active"
 class = "input_safety"
 value = 262144
@@ -3563,7 +3565,7 @@ copies = [
 
 [limit.piece_ui_area_depth_max]
 summary = "Maximum nested ui.area regions permitted during one UI panel frame."
-source = "Equals kMaxLayoutDepth (32) in src/runtime/interface_engine/ui_vm_widgets.cpp. Each nested area is a nested lua_call, and Luau 0.748 limits nested C calls to LUAI_MAXCCALLS (200) in VM/include/luaconf.h."
+source = "Equals kMaxLayoutDepth (32) in src/runtime/interface_engine/ui_layout_scope.cpp. Each nested area is a nested lua_call, and Luau 0.748 limits nested C calls to LUAI_MAXCCALLS (200) in VM/include/luaconf.h."
 status = "active"
 class = "input_safety"
 value = 32
@@ -3583,7 +3585,7 @@ copies = [
 
 [limit.piece_ui_source_texture_texels_max]
 summary = "Maximum total source texture texels read by ui.image, canvas.image, or plot.heatmap during one UI panel frame."
-source = "One RGBA8 texture of 16,777,216 texels fills kSourceTextureCacheBytes (64 MiB) in src/runtime/live/ui_scene_host.cpp, and that cache refuses a larger source texture."
+source = "One RGBA8 texture of 16,777,216 texels fills kSourceTextureCacheBytes (64 MiB) in src/runtime/live/source_texture_cache.cpp, and that cache refuses a larger source texture."
 status = "active"
 class = "input_safety"
 value = 16777216
@@ -3603,12 +3605,12 @@ copies = [
 
 [limit.piece_ui_vector_batch_triangles_max]
 summary = "Maximum triangles submitted in one ImDrawList::PrimReserve call from a 2-D vector surface."
-source = "16,384 triangles (at most 49,152 vertices) in src/runtime/interface_engine/ui_vector.h stays safely below the 16-bit ImDrawIdx 65,535 ceiling while AllowVtxOffset splits batches."
+source = "16,384 triangles (at most 49,152 vertices) in src/runtime/interface_engine/ui_vector_batch.cpp stays safely below the 16-bit ImDrawIdx 65,535 ceiling while AllowVtxOffset splits batches."
 status = "active"
 class = "input_safety"
 value = 16384
 copies = [
-    { file = "src/runtime/interface_engine/ui_vector.h", pattern = 'kVectorBatchTrianglesMax = (?P<value>\d+);' },
+    { file = "src/runtime/interface_engine/ui_vector_batch.cpp", pattern = 'kVectorBatchTrianglesMax = (?P<value>\d+);' },
 ]
 
 [limit.line_diff_max_cells]
@@ -4543,12 +4545,12 @@ copies = [
 
 [limit.live_stream_file_max_bytes]
 summary = "Maximum byte size of a local stream discovery file read by Caliper App."
-source = "64 KiB read guard on stream discovery files in src/compute/live/discovery.cpp."
+source = "64 KiB read guard on stream discovery files in src/compute/live/live_stream_discovery.cpp."
 status = "active"
 class = "input_safety"
 value = 65536
 copies = [
-    { file = "src/compute/live/discovery.cpp", pattern = 'constexpr off_t kMaxBytes = 64 \* 1024;' },
+    { file = "src/compute/live/live_stream_discovery.cpp", pattern = 'constexpr off_t kMaxBytes = 64 \* 1024;' },
 ]
 
 [limit.duckdb_threads_override_max]
@@ -4744,7 +4746,7 @@ value = 16384
 copies = [
     { file = "src/runtime/embed/embed_views.cpp", pattern = 'constexpr int64_t kMaxViewDim = (?P<value>\d+);' },
     { file = "src/cli/cli.h", pattern = 'constexpr int kShotMaxSide = (?P<value>\d+);' },
-    { file = "src/runtime/live/live_views.cpp", pattern = 'constexpr int64_t kMaxTexDim = (?P<value>\d+);' },
+    { file = "src/runtime/live/live_snapshot_check.cpp", pattern = 'constexpr int64_t kMaxTexDim = (?P<value>\d+);' },
 ]
 
 [limit.gfx_max_bind_groups]
@@ -4963,22 +4965,22 @@ copies = [
 
 [limit.live_view_hover_budget]
 summary = "Maximum points tested directly per frame during live view hover hit-testing."
-source = "262,144-point scan budget in src/runtime/live/live_views_draw.cpp before strided sampling."
+source = "262,144-point scan budget in src/runtime/live/live_point_pick.cpp before strided sampling."
 status = "active"
 class = "tuning"
 value = 262144
 copies = [
-    { file = "src/runtime/live/live_views_draw.cpp", pattern = 'constexpr uint64_t kHoverBudget = 1u << 18;' },
+    { file = "src/runtime/live/live_point_pick.cpp", pattern = 'constexpr uint64_t kHoverBudget = 1u << 18;' },
 ]
 
 [limit.live_view_click_slop_px]
 summary = "Maximum pointer movement in pixels allowed during a live view selection click."
-source = "3.0-pixel drag threshold in src/runtime/live/live_views_draw.cpp."
+source = "3.0-pixel drag threshold in src/runtime/live/live_panel_gesture.cpp."
 status = "active"
 class = "tuning"
 value = 3.0
 copies = [
-    { file = "src/runtime/live/live_views_draw.cpp", pattern = 'kClickSlop = (?P<value>\d+\.\d+)f;' },
+    { file = "src/runtime/live/live_panel_gesture.cpp", pattern = 'kClickSlop = (?P<value>\d+\.\d+)f;' },
 ]
 
 [limit.live_program_max_sends]
@@ -5004,12 +5006,12 @@ copies = [
 
 [limit.live_net_max_outgoing]
 summary = "Maximum outbound control messages queued from the UI thread to the network thread."
-source = "1,024-message outbox bound in src/runtime/live/live_net_source.mm."
+source = "1,024-message outbox bound in src/runtime/live/live_net_outbox.h."
 status = "active"
 class = "tuning"
 value = 1024
 copies = [
-    { file = "src/runtime/live/live_net_source.mm", pattern = 'static constexpr size_t kMaxOutgoing = (?P<value>\d+);' },
+    { file = "src/runtime/live/live_net_outbox.h", pattern = 'static constexpr size_t kMaxOutgoing = (?P<value>\d+);' },
 ]
 
 [limit.live_net_max_replies]
@@ -5024,22 +5026,12 @@ copies = [
 
 [limit.live_net_max_program_answers]
 summary = "Maximum unread GPU program reply messages retained between UI frames."
-source = "64-reply queue bound in src/runtime/live/live_net_source.mm."
+source = "64-reply queue bound in src/runtime/live/live_net_program_mailbox.h."
 status = "active"
 class = "tuning"
 value = 64
 copies = [
-    { file = "src/runtime/live/live_net_source.mm", pattern = 'static constexpr size_t kMaxProgramAnswers = (?P<value>\d+);' },
-]
-
-[limit.live_pending_retry_ms]
-summary = "Retry interval in milliseconds while Caliper App opens a newly started live session."
-source = "50 ms startup attach retry interval in src/runtime/live/live_core.cpp."
-status = "active"
-class = "tuning"
-value = 50
-copies = [
-    { file = "src/runtime/live/live_core.cpp", pattern = 'constexpr uint64_t kPendingRetryNs = (?P<value>\d+)ull \* 1000 \* 1000;' },
+    { file = "src/runtime/live/live_net_program_mailbox.h", pattern = 'static constexpr size_t kMaxProgramAnswers = (?P<value>\d+);' },
 ]
 
 [limit.live_picker_refresh_ms]
@@ -5533,13 +5525,13 @@ class = "wait"
 copies = []
 
 [limit.py_programs_linger_s]
-summary = "Seconds that installed GPU programs stay active after the last viewer disconnects."
-source = "Matches `docs/reference/wire-protocol-3-2.md` and `docs/agents/gpu-programs.md` so a viewer reload keeps active programs."
+summary = "Seconds before Caliper Py removes GPU programs without a program viewer or ends interventions without a controller."
+source = "The interval lets a viewer or controller reconnect after a reload. Its duration is an estimate."
 status = "active"
 class = "wait"
 value = 5.0
 copies = [
-    { file = "sdk/python/caliper/_net_programs.py", pattern = '^LINGER_S = (?P<value>[0-9.]+)\b' },
+    { file = "sdk/python/caliper/_limits_gen.py", pattern = '^PY_PROGRAMS_LINGER_S = (?P<value>[0-9.]+)\b' },
 ]
 
 [limit.py_programs_idle_poll_s]
@@ -6465,7 +6457,7 @@ class = "tuning"
 value = 60.0
 copies = [
     { file = "sdk/python/caliper/_ring.py", pattern = '^DEFAULT_RATE_HZ = (?P<value>[0-9.]+)$' },
-    { file = "sdk/python/caliper/_scene.py", pattern = '^DEFAULT_RATE_HZ = (?P<value>[0-9.]+)$' },
+    { file = "sdk/python/caliper/_scene_state.py", pattern = '^DEFAULT_RATE_HZ = (?P<value>[0-9.]+)$' },
     { file = "sdk/python/caliper/_inproc.py", pattern = '^_FRAME_INTERVAL = 1\.0 / 60\.0$' },
     { file = "sdk/cpp/include/caliper/caliper.hpp", pattern = '^constexpr double kDefaultRateHz = (?P<value>[0-9.]+);$' },
 ]
@@ -6520,6 +6512,26 @@ copies = [
     { file = "sdk/python/caliper/_programs.py", pattern = '^COST_SAMPLES = (?P<value>\d+)\b' },
     { file = "sdk/python/caliper/_programs.py", pattern = '^RATE_PASSES = (?P<value>\d+)\b' },
     { file = "sdk/python/caliper/_programs.py", pattern = '^VIEW_SAMPLES = (?P<value>\d+)\b' },
+]
+
+[limit.py_cadence_pattern_steps]
+summary = "Most recent steps without a pass in which the cadence looks for a repeated pattern of the step times."
+source = "Five steps for each phase of the longest period, because phase dispersion minimization loses accuracy with more bins (Stellingwerf 1978, section II f)."
+status = "active"
+class = "tuning"
+value = 500
+copies = [
+    { file = "sdk/python/caliper/_programs.py", pattern = '^PATTERN_STEPS = (?P<value>\d+)\b' },
+]
+
+[limit.py_cadence_pattern_period_max]
+summary = "Longest period in steps that the cadence looks for in the step times."
+source = "Many training loops report the loss at each 100th step, as the quickstart tutorial of PyTorch does."
+status = "active"
+class = "tuning"
+value = 100
+copies = [
+    { file = "sdk/python/caliper/_step_pattern.py", pattern = '^PATTERN_PERIOD_MAX = (?P<value>\d+)\b' },
 ]
 
 [limit.py_cadence_change_band]
@@ -6822,17 +6834,12 @@ copies = [
 ]
 
 [limit.py_interp_pruning_thresholds]
-summary = "Default and expanded cumulative-influence pruning thresholds for attribution graphs."
-source = "Matches `docs/python/interpretability.md` (`0.7`/`0.9` default and `0.78`/`0.93` expanded) in `sdk/python/caliper/interp/_graph.py`."
-status = "active"
+summary = "Former default and expanded pruning thresholds for attribution graphs."
+source = "The attribution trace command in `registry/commands.toml` owns the 0.8 node and 0.98 edge defaults of `prune_graph` in circuit-tracer. Callers supply explicit thresholds instead of an expanded option."
+status = "retired"
+replaced_by = "command_table_trace_defaults"
 class = "tuning"
-derive = { rule = "derived", default_node = 0.7, default_edge = 0.9, show_more_node = 0.78, show_more_edge = 0.93 }
-copies = [
-    { file = "sdk/python/caliper/interp/_graph.py", pattern = '^DEFAULT_NODE_THRESHOLD = 0\.7$' },
-    { file = "sdk/python/caliper/interp/_graph.py", pattern = '^DEFAULT_EDGE_THRESHOLD = 0\.9$' },
-    { file = "sdk/python/caliper/interp/_graph.py", pattern = '^SHOW_MORE_NODE_THRESHOLD = 0\.78$' },
-    { file = "sdk/python/caliper/interp/_graph.py", pattern = '^SHOW_MORE_EDGE_THRESHOLD = 0\.93$' },
-]
+copies = []
 
 [limit.py_interp_layout_pair_budget]
 summary = "Maximum edge-pair comparisons allowed during attribution graph layout optimization."
@@ -7246,7 +7253,7 @@ status = "active"
 class = "input_safety"
 value = 4194304
 copies = [
-    { file = "src/runtime/draw/pick_mask.h", pattern = 'kMaskKeysMax = (?P<value>\d+);' },
+    { file = "src/runtime/interface_engine/pick_mask.h", pattern = 'kMaskKeysMax = (?P<value>\d+);' },
 ]
 
 [limit.piece_pick_snapshot_wait_ms]
@@ -7256,7 +7263,7 @@ status = "active"
 class = "wait"
 value = 10000
 copies = [
-    { file = "src/runtime/draw/pick_mask.h", pattern = 'kPickSnapshotWaitMs = (?P<value>\d+);' },
+    { file = "src/runtime/blueprint_runtime/blueprint_replay.cpp", pattern = 'kPickSnapshotWaitMs = (?P<value>\d+);' },
 ]
 
 [limit.instrument_process_frame_input]

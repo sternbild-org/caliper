@@ -6,6 +6,7 @@
 #include <core/blueprint/format.h>
 #include <core/blueprint/validate.h>
 
+#include <algorithm>
 #include <string>
 
 #include "core/blueprint/tests/helpers.h"
@@ -58,10 +59,6 @@ int line_of(const std::string& text, const std::string& needle, int n = 0) {
         ++line;
     }
     return -1;
-}
-
-std::string two_choices(const std::string& k1, const std::string& k2) {
-    return "choices = [{ value = \"norm\", key = \"" + k1 + "\" }, { value = \"mean\", key = \"" + k2 + "\" }]";
 }
 
 }  // namespace
@@ -169,6 +166,47 @@ TEST_CASE("references blueprint: select option") {
     CHECK_MESSAGE(has(heatmap.diagnostics, "blueprint.unknown_option"), dump(heatmap.diagnostics));
 }
 
+// The option select, a selection reference and a bound text read the same pick fields, and the refusal of an unknown
+// field lists each field that they accept.
+TEST_CASE("references blueprint: the refusal of an unknown pick field lists the accepted fields") {
+    const std::string text_state = "[[state]]\nid = \"label\"\ntype = \"text\"\ndefault = \"\"\n";
+    const auto select = [&](const std::string& field) {
+        return check(text_state + scene_select("{ state = \"label\", field = \"" + field + "\" }"));
+    };
+    const auto reference = [&](const std::string& field) {
+        return check(std::string(kScenePanel) + slice_source("{ selection = \"world\", field = \"" + field + "\" }"));
+    };
+    const auto bound_text = [&](const std::string& field) {
+        return check(std::string(kScenePanel) +
+                     "[[panel]]\nid = \"readout\"\nprimitive = \"text\"\noptions = { format = \"{v}\", fields = "
+                     "{ v = { selection = \"world\", field = \"" + field + "\" } } }\n");
+    };
+    for (const auto& report : {select("colour"), reference("colour")}) {
+        const cs::Diagnostic* refusal = find(report.diagnostics, "blueprint.unknown_field");
+        REQUIRE_MESSAGE(refusal, dump(report.diagnostics));
+        CHECK(refusal->message ==
+              "\"colour\" is not a pick field; the fields are entity, index, row_id, row, column, x, y, z, value, step and "
+              "annotation, and the item map's fields of a program that draws in the panel.");
+    }
+    const auto readout = bound_text("colour");
+    const auto refusal = std::find_if(readout.diagnostics.begin(), readout.diagnostics.end(), [](const cs::Diagnostic& d) {
+        return d.path == "panel[1].options.fields.v";
+    });
+    REQUIRE_MESSAGE(refusal != readout.diagnostics.end(), dump(readout.diagnostics));
+    CHECK(refusal->message ==
+          "panel[1].options.fields.v reads the pick field \"colour\"; the fields are entity, index, row_id, row, column, "
+          "x, y, z, value, step and annotation.");
+    for (const char* field : {"entity", "index", "row_id", "row", "column", "x", "y", "z", "value", "step",
+                              "annotation"}) {
+        CAPTURE(field);
+        CHECK_FALSE(has(bound_text(field).diagnostics, "blueprint.unknown_field"));
+        CHECK_FALSE(has(select(field).diagnostics, "blueprint.unknown_field"));
+        CHECK_FALSE(has(reference(field).diagnostics, "blueprint.unknown_field"));
+    }
+    const auto annotation = select("annotation");
+    CHECK_MESSAGE(annotation.ok(), dump(annotation.diagnostics));
+}
+
 // A pick in a scene panel where an instance of a piece draws also gives the fields of the piece's item map, which
 // the blueprint does not list: select writes one into a state, and a selection reference reads one as a number.
 TEST_CASE("references blueprint: item map fields of a panel's piece programs") {
@@ -183,6 +221,11 @@ TEST_CASE("references blueprint: item map fields of a panel's piece programs") {
     auto good = check(std::string(kToken) + scene_select("{ state = \"token\", field = \"head\" }") + program);
     CHECK_MESSAGE(!has(good.diagnostics, "blueprint.unknown_field"), dump(good.diagnostics));
     CHECK_MESSAGE(!has(good.diagnostics, "blueprint.reference_type"), dump(good.diagnostics));
+    // A field of an item map is a number, thus it cannot write a text state.
+    const auto text = check(std::string(kMeasure) + scene_select("{ state = \"measure\", field = \"head\" }") + program);
+    const cs::Diagnostic* misfit = find(text.diagnostics, "blueprint.reference_type");
+    REQUIRE_MESSAGE(misfit, dump(text.diagnostics));
+    CHECK(misfit->message == "The pick field \"head\" gives a number, which does not fit the text state \"measure\".");
     // Without a program in the panel, the name is no pick field.
     auto alone = check(std::string(kToken) + scene_select("{ state = \"token\", field = \"head\" }"));
     CHECK_MESSAGE(has(alone.diagnostics, "blueprint.unknown_field", "panel[0].options.select.field"), dump(alone.diagnostics));

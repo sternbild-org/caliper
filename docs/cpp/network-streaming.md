@@ -31,7 +31,11 @@ When you call `serve()` without custom tokens, the session makes a random 16-byt
 
 During the handshake, the session and each viewer exchange `HELLO` and `WELCOME` flags under [Caliper Net 3.2](../reference/wire-protocol-3-2.md).
 
-The session advertises controls independently of the control option. For a direct viewer that supports controls, the server uses its control setting. For an upstream link, the hub must also grant control in its welcome message. The session advertises `programs` when `programs` is `true` or `enable_programs(true)` enables it. It advertises `interventions` only when enabled through `enable_interventions(true)`. Viewers that advertise `scene_pieces` receive packed 3.2 piece resources for scene geometry, while viewers without that flag receive cameras, transforms, class tables, and clears.
+The session advertises controls independently of the control option. For a direct viewer that supports controls, the server uses its control setting. For an upstream link, the hub must also grant control in its welcome message. The session has one control setting for both, and a call of `serve()` or `connect()` changes it only when its option `control` has a value. A new setting counts at once for each open connection. The session has one setting for GPU programs, which permits them at the start. The option `programs` of `serve()` and `connect()` changes it only when it has a value, and `enable_programs()` changes it directly. The session advertises `programs` while the setting permits them, and each open connection learns a new setting. A setting that permits no programs also removes the installed ones. It advertises `interventions` only when enabled through `enable_interventions(true)`. Viewers that advertise `scene_pieces` receive packed 3.2 piece resources for scene geometry, while viewers without that flag receive cameras, transforms, class tables, and clears.
+
+## Program Outputs
+
+The session publishes the output of a GPU program at `step()`. A tensor or pixels output is the view `program.<id>`, and a geometry output is a batch of its scene. A 2-D scene takes the first two columns of the positions. When a program writes colors and values, the scene takes the colors. When a view cannot take an output, the step continues and the program stays installed. The session then writes the reason to the standard error, one time for each program.
 
 ## Latest-Wins Snapshots and Data Views
 
@@ -45,12 +49,15 @@ If no viewer subscribes to a view, no network snapshot encodes for that view. A 
 
 Scalar curves cannot drop samples without plot gaps. With a network sender active, `series()` appends values to its ring buffer before any viewer attaches.
 
-The default capacity is `kSeriesNetworkRetain` (`1,048,576` floats), and `ServeOptions::series_retain` or `ConnectOptions::series_retain` can adjust it down to the protocol floor of `4,096`. Each series message carries an absolute start index and a bounded chunk of retained values. An expired value can leave a gap. A late viewer receives the retained history first and then continues seamlessly with live deltas.
+The default capacity in floats is `kSeriesNetworkRetain` in [Package Constants](caliper-cpp-api.md#package-constants). Use `ServeOptions::series_retain` or `ConnectOptions::series_retain` to change the capacity. The protocol sets a [minimum capacity](#security-and-limits) for each series.
+
+Each series message carries an absolute start index and a bounded chunk of retained values. An expired value can leave a gap. A late viewer receives the retained history first and then continues seamlessly with live deltas.
 
 ## Remote CUDA Streams
 
 On Linux, CMake builds `libcaliper_cpp.so` for headless network sessions with `caliper::Session::serve()` and `caliper::Session::connect()`. In a network-only session, `update_source()` and `trigger_source()` synchronize `<caliper/torch.hpp>` CUDA tensors on the caller thread only for subscribed sources. In that mode, unthrottled `show()`, `points()`, `series()`, `histogram()`, enabled `audio()`, and scene calls synchronize them on the caller thread even without viewers. Because the sender binds only to `127.0.0.1`, a remote Linux machine with CUDA or NVIDIA GB10 streams through an SSH tunnel. Run `ssh -L <port>:127.0.0.1:<port> <user>@<host>` on your local machine to forward the remote loopback port.
 
+<!-- recipe -->
 ```sh
 ssh -L <port>:127.0.0.1:<port> <user>@<host>
 ```
@@ -72,12 +79,22 @@ These values match [websockets 15.0.1](https://websockets.readthedocs.io/en/15.0
 Queue age has no cutoff.
 A blocked socket write uses the [nginx send timeout](https://nginx.org/en/docs/http/ngx_http_core_module.html#send_timeout) of 60 seconds, and each successful write resets that interval.
 
-| Limit | Default Value |
+The server applies `ServeOptions::max_connections` at the `HELLO` message. It defaults to `kDefaultMaxConnections` in [Package Constants](caliper-cpp-api.md#package-constants).
+
+<!-- BEGIN generated registry limits wire_series_retain -->
+| Limit | Value |
 |---|---|
-| Bind Address | `127.0.0.1` (loopback only) |
-| Viewer Admission Limit at the Hello Message | `64` (`kDefaultMaxConnections`, via `ServeOptions::max_connections`) |
-| Retained Series Capacity | `1,048,576` floats (`kSeriesNetworkRetain`, floor `4,096`) |
-| Scene Resource Split Size | `8` MiB per `RESOURCE` part |
-| Protocol Endpoint | `/v3/stream` (Caliper Net wire protocol 3.2) |
+| Minimum retained value count that a producer keeps per live series view. | 4096 |
+<!-- END generated registry limits wire_series_retain -->
+
+The Caliper C++ sender and Caliper Py use the same size for each `RESOURCE` part of a large scene resource.
+
+<!-- BEGIN generated registry copies sdk/cpp/src/scene_packer.cpp -->
+| Limit | Value |
+|---|---|
+| Chunk size for streaming large published scene and piece resources in Caliper Py. | stream_parts (part_bytes=8 MiB) |
+<!-- END generated registry copies sdk/cpp/src/scene_packer.cpp -->
+
+The endpoint for Caliper Net wire protocol 3.2 is `/v3/stream`.
 
 Traffic stays unencrypted because connections never leave loopback. Treat any printed URL or token as a local secret, especially when the session enables run control.

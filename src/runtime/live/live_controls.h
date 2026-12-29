@@ -145,6 +145,8 @@ public:
     // "save: saved at step 14", "selection units: 4 items"), oldest first; a
     // host may log them. Cleared by the call.
     std::vector<std::string> take_log();
+    // What a host logs in place of a line whose text it must not show.
+    static constexpr const char* kPrivateLine = "control update (private)";
 
     struct Counts {
         uint64_t sent = 0;        // CONTROLs handed to the source
@@ -319,9 +321,11 @@ private:
 // "param:<name>", "action:<name>", "more"; a picker's menus
 // "picker:<view>:source" and "picker:<view>:<dim>", and the entries of an
 // open menu "picker:<view>:<dim>=<entry>" ("all", "mean", "3"). A UI test
-// aims its injected mouse events at these.
+// aims its injected mouse events at these. A disabled widget has its reason in
+// why_not, the text of its tooltip. An enabled one has no text there.
 struct WidgetRect {
     float x0 = 0, y0 = 0, x1 = 0, y1 = 0;
+    std::string why_not;
 };
 const std::map<std::string, WidgetRect>& bar_widgets();
 // The run state the bar wrote in the last frame ("no controls" before any

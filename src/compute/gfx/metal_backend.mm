@@ -101,9 +101,16 @@ struct MEntry {
 };
 struct MGroup { std::vector<MEntry> entries; };
 
+// A compute pipeline with the (index, bytes) of each threadgroup argument of its function. The MSL
+// takes each var<workgroup> as such an argument, and the host gives its memory at the dispatch.
+struct ComputePipe {
+    id<MTLComputePipelineState> state = nil;
+    std::vector<std::pair<NSUInteger, NSUInteger>> threadgroup;
+};
+
 struct MPipe {
     id<MTLRenderPipelineState> render = nil;
-    id<MTLComputePipelineState> compute = nil;
+    ComputePipe compute;
     id<MTLDepthStencilState> depth = nil;
     MTLPrimitiveType prim = MTLPrimitiveTypeTriangle;
     uint64_t program = 0;
@@ -130,7 +137,7 @@ struct Precompiled {
     bool fast_math = false;
     std::string msl;
     id<MTLLibrary> library = nil;
-    std::vector<std::pair<std::string, id<MTLComputePipelineState>>> pipelines;
+    std::vector<std::pair<std::string, ComputePipe>> pipelines;
 };
 std::mutex g_precompiled_mutex;
 std::deque<Precompiled> g_precompiled;
@@ -159,6 +166,37 @@ MTLCompileOptions* compile_options(bool fast_math) {
 #pragma clang diagnostic pop
     }
     return opts;
+}
+
+// Metal takes a threadgroup length only as a multiple of 16 bytes (setThreadgroupMemoryLength:atIndex:).
+constexpr NSUInteger kThreadgroupLengthStep = 16;
+
+// Makes the compute pipeline of one function and reads its threadgroup arguments. False with *error
+// when the compiler refuses the function or when its arguments need more memory than the device has.
+bool make_compute_pipe(id<MTLDevice> device, id<MTLLibrary> lib, const char* entry, ComputePipe& pipe,
+                       std::string* error) {
+    NSError* err = nil;
+    MTLComputePipelineReflection* reflection = nil;
+    id<MTLFunction> f = [lib newFunctionWithName:[NSString stringWithUTF8String:entry]];
+    pipe.state = f ? [device newComputePipelineStateWithFunction:f
+                                                         options:MTLPipelineOptionBindingInfo
+                                                      reflection:&reflection
+                                                           error:&err]
+                   : nil;
+    if (pipe.state == nil) { *error = "compute pipeline: " + ns_error(err); return false; }
+    NSUInteger total = pipe.state.staticThreadgroupMemoryLength;
+    for (id<MTLBinding> binding in reflection.bindings) {
+        if (binding.type != MTLBindingTypeThreadgroupMemory) continue;
+        const NSUInteger size = ((id<MTLThreadgroupBinding>)binding).threadgroupMemoryDataSize;
+        pipe.threadgroup.emplace_back(binding.index, __builtin_align_up(size, kThreadgroupLengthStep));
+        total += pipe.threadgroup.back().second;
+    }
+    if (total > device.maxThreadgroupMemoryLength) {
+        *error = std::string("compute pipeline: ") + entry + " needs " + std::to_string(total) +
+                 " bytes of threadgroup memory, and the device has " + std::to_string(device.maxThreadgroupMemoryLength);
+        return false;
+    }
+    return true;
 }
 
 // A ring of shared memory for the uniform arenas. A region is reused once the submit that
@@ -485,12 +523,7 @@ protected:
         MPipe p;
         for (const auto& [name, pipe] : precompiled_[handle_slot(d.program.id)])
             if (name == d.entry) p.compute = pipe;
-        NSError* err = nil;
-        if (p.compute == nil) {
-            id<MTLFunction> f = [lib newFunctionWithName:[NSString stringWithUTF8String:d.entry]];
-            p.compute = f ? [device_ newComputePipelineStateWithFunction:f error:&err] : nil;
-        }
-        if (p.compute == nil) { *error = "compute pipeline: " + ns_error(err); return false; }
+        if (p.compute.state == nil && !make_compute_pipe(device_, lib, d.entry, p.compute, error)) return false;
         fill_layout(p, d.program);
         const EntryInfo* e = program_info(d.program).entry(d.entry, kStageCompute);
         p.workgroup = MTLSizeMake(e->workgroup_size[0], e->workgroup_size[1], e->workgroup_size[2]);
@@ -646,7 +679,7 @@ protected:
             }
         }
         if (!ext.allow_copy) {
-            r->reason = "host memory that is not page-aligned can only be copied";
+            r->reason = kUnalignedNeedsCopy;
             return false;
         }
         id<MTLBuffer> b = [device_ newBufferWithBytes:ext.handle length:(NSUInteger)ext.size
@@ -655,9 +688,9 @@ protected:
         buffers_[slot] = b;
         r->route = Route::CopiedFromHost;
         r->bytes_copied = ext.size;
-        r->reason = ext.transient ? "the memory is valid only during the call"
+        r->reason = ext.transient ? kCopiedTransient
                     : aligned     ? "the wrap failed"
-                                  : "the memory is not page-aligned";
+                                  : kCopiedUnaligned;
         return true;
     }
 
@@ -806,7 +839,8 @@ protected:
     void encode_dispatch(id<MTLCommandBuffer> cb, const DispatchPass& d, id<MTLBuffer> arena, uint64_t base) {
         const MPipe& p = pipes_[handle_slot(d.pipeline.id)];
         id<MTLComputeCommandEncoder> enc = [cb computeCommandEncoder];
-        [enc setComputePipelineState:p.compute];
+        [enc setComputePipelineState:p.compute.state];
+        for (const auto& [index, bytes] : p.compute.threadgroup) [enc setThreadgroupMemoryLength:bytes atIndex:index];
         for (uint32_t g = 0; g < kMaxBindGroups; ++g) {
             if (!(p.group_mask & (1u << g))) continue;
             for (const MEntry& e : groups_[handle_slot(d.groups[g].id)].entries) {
@@ -985,7 +1019,7 @@ private:
     std::vector<id<MTLSamplerState>> samplers_;
     std::vector<id<MTLLibrary>> libraries_;
     // The compute pipelines that metal_precompile() made for each program's library, by entry.
-    std::vector<std::vector<std::pair<std::string, id<MTLComputePipelineState>>>> precompiled_;
+    std::vector<std::vector<std::pair<std::string, ComputePipe>>> precompiled_;
     std::vector<MPipe> pipes_;
     std::vector<MGroup> groups_;
     std::vector<id<MTLBuffer>> readbacks_;
@@ -1028,13 +1062,13 @@ bool metal_precompile(void* mtl_device, const char* msl, const char* const* comp
             return false;
         }
         for (size_t i = 0; i < entry_count; ++i) {
-            id<MTLFunction> f = [pre.library newFunctionWithName:[NSString stringWithUTF8String:compute_entries[i]]];
-            id<MTLComputePipelineState> pipe = f ? [device newComputePipelineStateWithFunction:f error:&err] : nil;
-            if (pipe == nil) {
-                if (error) *error = "compute pipeline: " + ns_error(err);
+            ComputePipe pipe;
+            std::string why;
+            if (!make_compute_pipe(device, pre.library, compute_entries[i], pipe, &why)) {
+                if (error) *error = why;
                 return false;
             }
-            pre.pipelines.emplace_back(compute_entries[i], pipe);
+            pre.pipelines.emplace_back(compute_entries[i], std::move(pipe));
         }
         std::lock_guard<std::mutex> lock(g_precompiled_mutex);
         g_precompiled.push_back(std::move(pre));

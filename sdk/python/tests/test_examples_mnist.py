@@ -113,7 +113,8 @@ def test_mnist_offers_the_untrained_probe_before_the_first_update(monkeypatch):
     labels = torch.tensor([3, 7])
     batch = [(inputs, labels)]
     monkeypatch.setattr(mnist, "load_mnist", lambda *_: (batch, batch, None))
-    monkeypatch.setattr(mnist, "make_probe", lambda *_: (inputs, labels, torch.zeros(128, 3)))
+    projection = torch.linspace(-1.0, 1.0, 128 * 3).reshape(128, 3)
+    monkeypatch.setattr(mnist, "make_probe", lambda *_: (inputs, labels, projection))
 
     offered = {}
     snapshots = {}
@@ -128,13 +129,16 @@ def test_mnist_offers_the_untrained_probe_before_the_first_update(monkeypatch):
         watched.train()
         return SimpleNamespace(_run=None, remove=lambda: None)
 
-    def offer(name, tensor, **_kwargs):
-        offered[name] = tensor
+    def offer(name, source, *_args, **_kwargs):
+        offered[name] = source
+
+    def read(name):
+        return (offered[name]() if callable(offered[name]) else offered[name]).detach().clone()
 
     def update(name=None):
         names = offered if name is None else [name]
         for key in names:
-            snapshots.setdefault(key, []).append(offered[key].clone())
+            snapshots.setdefault(key, []).append(read(key))
 
     monkeypatch.setattr(caliper, "watch", watch)
     monkeypatch.setattr(caliper, "offer", offer)
@@ -143,6 +147,16 @@ def test_mnist_offers_the_untrained_probe_before_the_first_update(monkeypatch):
         monkeypatch.setattr(caliper, name, lambda *_args, **_kwargs: None)
 
     assert mnist.main(["--mode", "none", "--steps", "1", "--device", "cpu"]) == 0
+    trained = {}
+    model.conv1.register_forward_hook(lambda _mod, _inp, out: trained.update(act=out[0].relu()))
+    model.fc1.register_forward_hook(lambda _mod, _inp, out: trained.update(embedding=out.relu() @ projection))
+    with torch.no_grad():
+        model.eval()(inputs)
+    for name, value in (("conv1.filters", model.conv1.weight.squeeze(1)), ("fc1.weight.hist", model.fc1.weight),
+                        ("conv1.act", trained["act"]), ("embedding", trained["embedding"])):
+        torch.testing.assert_close(snapshots.pop(name), [value.detach()])
+        # The finished run reads the source again after the training.
+        torch.testing.assert_close(read(name), value.detach())
     assert set(snapshots) == {"probe.class_separation.labels", "probe.class_separation.images", "probe.class_separation.logits"}
     assert len(snapshots["probe.class_separation.labels"]) == len(snapshots["probe.class_separation.images"]) == 1
     assert len(snapshots["probe.class_separation.logits"]) == 2
@@ -177,7 +191,7 @@ def test_app_mode_names_the_link_only_without_a_link_file(tmp_path, monkeypatch,
     # No app attaches and the wait is zero, so the example prints how to attach and ends with 3.
     assert mnist.main(["--mode", "app", "--wait", "0", "--device", "cpu"]) == 3
     out, err = capsys.readouterr()
-    assert "open this script's row" in out
+    assert "press F4 (Attach Session) and open this script's row" in out
     assert ("token=" in out) is not bool(private)
     assert "token=" not in err
     assert link.exists() is bool(private)

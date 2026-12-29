@@ -22,7 +22,7 @@ for (const compat of [false, true]) {
     test.skip(info.project.name === 'canvas2d', 'the WebAssembly views need a WebGPU adapter');
     const site = await serve(WEB, (name) => (FILES.includes(name.slice(1)) ? path.join(WASM, name.slice(1)) : null));
     try {
-      await page.goto(`${site.origin}/test/blank.html`);
+      await page.goto(site.origin);
       const got = await page.evaluate(async ({ base, compat, fixtures }) => {
         type M = { caliperStats?: Record<string, string>; caliperScenePixels?: Uint8Array;
                    _caliper_views_scene_selftest(name: number): number; _caliper_views_destroy(): void;
@@ -115,7 +115,7 @@ test('the scene views draw their shapes with the library pieces', async ({ page 
   test.skip(info.project.name === 'canvas2d', 'the WebAssembly views need a WebGPU adapter');
   const site = await serve(WEB, (name) => (FILES.includes(name.slice(1)) ? path.join(WASM, name.slice(1)) : null));
   try {
-    await page.goto(`${site.origin}/test/blank.html`);
+    await page.goto(site.origin);
     const facts = async () => page.evaluate(async ({ base }) => {
       type M = { caliperStats?: Record<string, string>; caliperSceneParity?: { facts: string };
                  _caliper_views_scene_parity(config: number): number; _caliper_views_destroy(): void;

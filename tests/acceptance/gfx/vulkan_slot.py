@@ -12,13 +12,13 @@ import tempfile
 import time
 
 sys.path.append(str(Path(__file__).resolve().parents[2] / "support"))
-from process_end import end_processes
+from app_wait import wait
+from process_end import NOTICE_S, end_processes
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from platforms.desktop import NoGpu, slot_device
 
 
-# Hang guard and poll interval from sdk/python/tests/test_live_run.py.
-READER_GUARD_S = 10.0
+# Poll interval from sdk/python/tests/test_live_run.py.
 POLL_INTERVAL_S = 0.01
 
 
@@ -27,19 +27,39 @@ def require(condition, message):
         raise AssertionError(message)
 
 
-def request(reader, message):
-    reader.stdin.write(message.encode("ascii") + b"\n")
-    require(select.select([reader.stdout], [], [], READER_GUARD_S)[0],
-            "Vulkan reader did not reply")
-    line = reader.stdout.readline()
-    require(line.endswith(b"\n"), "Vulkan reader closed stdout before replying")
-    return line.split()
+class Reader:
+    """The requests to the Vulkan reader. A wait ends with the reply or with the end of its output."""
+
+    def __init__(self, process):
+        self.process = process
+        self.frame = self.last = None
+
+    def state(self):
+        return f"frame {self.frame}, last reply {self.last}"
+
+    def request(self, message):
+        output = self.process.stdout
+        self.process.stdin.write(message.encode("ascii") + b"\n")
+        wait("the reply of the Vulkan reader", lambda: select.select([output], [], [], 0)[0],
+             lambda: select.select([output], [], [], NOTICE_S), self.state)
+        line = output.readline()
+        require(line.endswith(b"\n"), f"Vulkan reader closed stdout before replying: {self.state()}")
+        self.last = line.split()
+        return self.last
+
+    def read_frame(self, name):
+        """The first reply to `name` that is not "pending". The reader looks for the publication on each request."""
+        def reply():
+            answer = self.request(name)
+            return None if answer == [b"pending"] else answer
+        return wait("the frame of the Vulkan reader", reply, lambda: time.sleep(POLL_INTERVAL_S), self.state)
 
 
 def publish_frame(caliper, session, reader, name, tensor, options):
+    reader.frame = name
     previous = session.segment(name)
     old_slot, old_seq = previous.published() if previous is not None else (-1, 0)
-    require(request(reader, "") == [b"ready"], "Vulkan reader did not renew its heartbeat")
+    require(reader.request("") == [b"ready"], "Vulkan reader did not renew its heartbeat")
     require(caliper.show(tensor, name, rate=0, **options), f"{name}: GPU snapshot refused")
     segment = session.segment(name)
     require(segment is not None, f"{name}: no producer segment")
@@ -47,16 +67,11 @@ def publish_frame(caliper, session, reader, name, tensor, options):
         require(segment is previous and segment.claims() == (old_slot, -1),
                 f"{name}: previous claim did not survive the update")
 
-    deadline = time.monotonic() + READER_GUARD_S
-    reply = request(reader, name)
-    while reply == [b"pending"]:
-        require(time.monotonic() < deadline, f"{name}: no new Vulkan frame")
-        time.sleep(POLL_INTERVAL_S)
-        reply = request(reader, name)
+    reply = reader.read_frame(name)
     if previous is not None:
         require(reply == [b"held"] and segment.claims() == (segment.published()[0], old_slot),
                 f"{name}: both frames must keep their claims through replacement")
-        reply = request(reader, "release")
+        reply = reader.request("release")
     require(len(reply) == 7 and reply[0] == b"frame" and all(field.isdigit() for field in reply[1:]),
             f"{name}: invalid Vulkan frame reply")
     seq, slot, width, height, offset, payload_bytes = map(int, reply[1:])
@@ -103,24 +118,25 @@ def trained_output(device):
 
 
 def exercise_reader(executable, caliper, session, device, frames, mnist_digest):
-    command = [executable, session.session, session.session_file, str(device.index)]
+    command = [executable, caliper.live.data_root(), session.session, str(device.index)]
     with subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-                          bufsize=0) as reader:
+                          bufsize=0) as process:
+        reader = Reader(process)
         try:
-            require(request(reader, mnist_digest) == [b"ready"], "Vulkan reader did not attach")
+            require(reader.request(mnist_digest) == [b"ready"], "Vulkan reader did not attach")
             held = {}
             for name, tensor, options in frames:
                 held[name] = publish_frame(caliper, session, reader, name, tensor, options)
-            require(request(reader, "detach") == [b"detached"] and not session.attached(),
+            require(reader.request("detach") == [b"detached"] and not session.attached(),
                     "Vulkan source did not detach")
             for name, (segment, slot) in held.items():
                 require(segment.claims() == (slot, -1), f"{name}: claim lost with the source")
 
             # communicate sends EOF and collects the reader after its teardown checks.
-            reader.communicate()
-            require(reader.returncode == 0, f"Vulkan reader exited with status {reader.returncode}")
+            process.communicate()
+            require(process.returncode == 0, f"Vulkan reader exited with status {process.returncode}")
         except BaseException:
-            end_processes(reader)
+            end_processes(process)
             raise
 
     state = session.stats()

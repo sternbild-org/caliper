@@ -8,6 +8,7 @@
 #include <core/session/history.h>
 #include <core/session/loader_catalog.h>
 #include <core/session/values.h>
+#include <core/session/window_rows.h>
 #include <core/blueprint/control.h>
 #include <core/blueprint/format.h>
 
@@ -859,7 +860,18 @@ private:
                 if (copy.error.code == caliper_codes::kResolveWaiting) return source_error(chain, std::move(copy.error));
                 if (!copy.error && copy.step) end.cursor_step = *copy.step;
             }
-            if (Error err = apply_window(literal, *w.source, end, &v.tensor, &v.steps)) {
+            std::vector<TensorTransform> after;
+            for (std::size_t i = *window + 1; i < steps.size(); ++i) {
+                blueprint::Transform next;
+                TensorTransform transform;
+                if (is_operator(steps[i].op()) || literal_step(steps[i], &next) || tensor_transform(steps[i], next, &transform))
+                    break;
+                after.push_back(std::move(transform));
+            }
+            WindowRows unkept;
+            WindowRows& rows = chain_.windows ? (*chain_.windows)[bound] : unkept;
+            std::size_t applied = 0;
+            if (Error err = apply_window(literal, *w.source, end, after, rows, &v.tensor, &v.steps, &applied)) {
                 if (err.where.empty()) err.where = step_where(w);
                 if (err.code == caliper_codes::kResolveUnavailable && chain.kind == RootKind::served_tensor &&
                     chain_.history && sources_ && waiting_is_declared_program(blueprint_, chain.catalog)) {
@@ -874,7 +886,9 @@ private:
             }
             if (v.steps.valid() && v.steps.numel() > 0)
                 v.snapshot_step = static_cast<std::int64_t>(v.steps.element(v.steps.numel() - 1));
-            if (Error err = run_steps(steps, *window + 1, v)) return err;
+            if (applied && v.tensor.nbytes() > limits_.max_tensor_bytes)
+                return too_large(v.tensor.nbytes(), step_where(steps[*window + applied]));
+            if (Error err = run_steps(steps, *window + 1 + applied, v)) return err;
             g = served_generation(chain);
         } else if (chain_.history && chain.kind == RootKind::served_tensor && !newest_reply &&
                    (!chain_.cursor_live || (keep_ui_frame && held_.matches(chain, &chain_)))) {
@@ -953,6 +967,25 @@ private:
         return {};
     }
 
+    // The tensor transform of a literal shipped step.
+    static Error tensor_transform(const ChainStep& s, const blueprint::Transform& literal, TensorTransform* out) {
+        blueprint::Source one;
+        one.id = s.source->id;
+        one.transforms = {literal};
+        json record = blueprint::to_json(one).value("transform", json::array()).at(0);
+        record.erase("x");
+        Error err = transform_from_json(record, out);
+        if (err) err.where = step_where(s);
+        return err;
+    }
+
+    Error too_large(std::uint64_t bytes, const std::string& where) const {
+        return Error(caliper_codes::kResolveTooLarge,
+                     "The transform would make a tensor of " + std::to_string(bytes) + " bytes, past the limit of " +
+                         std::to_string(limits_.max_tensor_bytes) + ".",
+                     where);
+    }
+
     // Applies the chain's steps from `from` to the end, refusing a result
     // past max_tensor_bytes before it is made. An operator gives geometry,
     // and no shipped step may follow it.
@@ -975,16 +1008,8 @@ private:
                 }
                 continue;
             }
-            blueprint::Source one;
-            one.id = s.source->id;
-            one.transforms = {literal};
-            json record = blueprint::to_json(one).value("transform", json::array()).at(0);
-            record.erase("x");
             TensorTransform tt;
-            if (Error err = transform_from_json(record, &tt)) {
-                err.where = where;
-                return err;
-            }
+            if (Error err = tensor_transform(s, literal, &tt)) return err;
             std::vector<int64_t> shape;
             DType dtype = DType::f32;
             if (Error err = transform_result_shape(v.tensor.shape(), v.tensor.dtype(), tt, &shape, &dtype)) {
@@ -997,11 +1022,7 @@ private:
                 err.where = where;
                 return err;
             }
-            if (nbytes > limits_.max_tensor_bytes)
-                return Error(caliper_codes::kResolveTooLarge,
-                             "The transform would make a tensor of " + std::to_string(nbytes) +
-                                 " bytes, past the limit of " + std::to_string(limits_.max_tensor_bytes) + ".",
-                             where);
+            if (nbytes > limits_.max_tensor_bytes) return too_large(nbytes, where);
             TensorData rows = v.steps.valid() ? rows_after(tt, v.tensor.rank(), v.steps) : TensorData();
             TensorResult r = apply_transform(v.tensor, tt);
             if (r.error) {

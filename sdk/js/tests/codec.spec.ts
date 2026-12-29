@@ -3,12 +3,17 @@
 // every invalid frame is rejected with the stated reason and close code, and
 // every message encodes back, at the frame's own minor version, to the same
 // metadata and sections, and to the same bytes when its metadata text is the
-// canonical one. Runs in Node, once.
+// canonical one. Each case of refusals.json is refused in the words of the
+// Python codec (sdk/python/caliper/_wire.py), which declares them. Runs in
+// Node, once.
 
 import fs from 'node:fs';
 import path from 'node:path';
-import { canonicalJson, decode, decodeFrame, encode, WireError } from '../protocol/codec.js';
-import { MSG } from '../protocol/messages.js';
+import {
+  canonicalJson, decode, decodeFrame, encode, encodeFrame, MessageError, resolveSceneDataView, SplitResources, SplitUpdates, WireError,
+  type Section,
+} from '../protocol/codec.js';
+import { DTYPE, MSG, type DataView as DataViewSpec, type Message } from '../protocol/messages.js';
 import { expect, goldenFrames, test } from '../../../tests/support/browser/util.js';
 
 test.beforeEach(({}, info) => test.skip(info.project.name !== 'canvas2d', 'the codec runs in Node once'));
@@ -77,10 +82,20 @@ for (const name of names) {
   });
 }
 
+// The metadata rule of docs/reference/wire-frames.md for an optional key. Zero is the default value.
+for (const name of ['absent', 'null', 'zero']) {
+  test(`a section encoding that is ${name} means a raw section`, () => {
+    const buf = new Uint8Array(fs.readFileSync(path.join(dir, 'section_encoding', `${name}.bin`)));
+    expect(decodeFrame(buf).sections.map((s) => [s.name, s.encoding])).toEqual([['values', 0]]);
+    const message = decode(buf);
+    expect(message.type === 'series' ? Array.from(message.values) : message.type).toEqual([1, 2, 3]);
+  });
+}
+
 test('rejects every invalid frame with its reason and close code', () => {
   const expected: Record<string, { reason: string; close_code: number }> = JSON.parse(fs.readFileSync(path.join(dir, 'invalid', 'expect.json'), 'utf8'));
-  // The fixture's invalid/expect.json names 17 invalid frames.
-  expect(Object.keys(expected).length).toBe(17);
+  // The fixture's invalid/expect.json names 20 invalid frames.
+  expect(Object.keys(expected).length).toBe(20);
   for (const [file, want] of Object.entries(expected)) {
     const buf = new Uint8Array(fs.readFileSync(path.join(dir, 'invalid', file)));
     let err: unknown = null;
@@ -92,4 +107,53 @@ test('rejects every invalid frame with its reason and close code', () => {
     expect(err, file).toBeInstanceOf(WireError);
     expect({ file, reason: (err as WireError).reason, close: (err as WireError).closeCode }).toEqual({ file, reason: want.reason, close: want.close_code });
   }
+});
+
+interface RefusedMessage {
+  type: number;
+  meta: Record<string, unknown>;
+  sections: { name: string; dtype: number; shape: number[]; values?: number[] }[];
+  pad?: number;
+}
+/** A case of refusals.json. gen_refusals.py, which writes the file, describes the five forms of the input. */
+interface Refusal { name: string; refusal: string; frames?: RefusedMessage[]; file?: string; hex?: string; encode?: Message; view?: Parameters<typeof resolveSceneDataView>[0]; request?: DataViewSpec | null }
+
+/** A section with the values of its case, or zeros. */
+function refusedSection({ name, dtype, shape, values }: RefusedMessage['sections'][number]): Section {
+  const count = shape.reduce((a, b) => a * b, 1);
+  const given = values ?? new Array<number>(0);
+  const array = dtype === DTYPE.f32 ? new Float32Array(count) : dtype === DTYPE.i32 ? new Int32Array(count)
+    : dtype === DTYPE.i64 ? new BigInt64Array(count) : new Uint8Array(dtype === DTYPE.u8 ? count : 0);
+  given.forEach((x, i) => { array[i] = array instanceof BigInt64Array ? BigInt(x) : x; });
+  return { name, dtype, shape, encoding: 0, bytes: new Uint8Array(array.buffer) };
+}
+
+/** Gives the input of a case to this codec, as gen_refusals.py gives it to the Python codec. */
+function readRefused(c: Refusal): void {
+  if (c.encode) encode(c.encode);
+  if (c.view) resolveSceneDataView(c.view, c.request);
+  if (c.file) decode(new Uint8Array(fs.readFileSync(path.join(dir, 'invalid', c.file))));
+  if (c.hex) decode(new Uint8Array(Buffer.from(c.hex, 'hex')));
+  const updates = new SplitUpdates();
+  const resources = new SplitResources();
+  for (const f of c.frames ?? []) {
+    const meta = f.pad === undefined ? f.meta : { ...f.meta, pad: 'x'.repeat(f.pad) };
+    const message = decode(encodeFrame(f.type, meta, f.sections.map(refusedSection)));
+    if (message.type === 'scene_update' && message.split) updates.add(message);
+    if (message.type === 'resource' && message.split) resources.add(message);
+  }
+}
+
+test('states each refusal of refusals.json in the words of the Python codec', () => {
+  const cases: Refusal[] = JSON.parse(fs.readFileSync(path.join(dir, 'refusals.json'), 'utf8'));
+  const stated = cases.map((c) => {
+    try {
+      readRefused(c);
+      return { name: c.name, refusal: null };
+    } catch (e) {
+      if (!(e instanceof WireError || e instanceof MessageError)) throw e;
+      return { name: c.name, refusal: e.message };
+    }
+  });
+  expect(stated, 'sdk/python/caliper/_wire_*.py declares the texts').toEqual(cases.map(({ name, refusal }) => ({ name, refusal })));
 });

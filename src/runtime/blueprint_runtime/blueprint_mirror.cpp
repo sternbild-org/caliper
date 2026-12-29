@@ -2,7 +2,6 @@
 #include "runtime/blueprint_runtime/blueprint_mirror.h"
 
 #include "protocol/caliper_codes.gen.h"
-#include "core/names_gen.h"
 
 #include <core/blueprint/format.h>
 #include <core/session/shown_panel.h>
@@ -123,10 +122,10 @@ public:
             if (k.source == source && k.step <= step) return std::make_pair(k.step, k.value);
         return std::nullopt;
     }
-    std::vector<std::pair<std::int64_t, cb::TensorData>> window(const std::string&, std::int64_t, std::int64_t) const override {
+    cb::WindowRead read_window(const std::string&, std::int64_t, std::int64_t, std::size_t, const cb::WindowPart*) const override {
         return {};
     }
-    std::vector<std::int64_t> kept_steps() const override { return kept_; }
+    cb::KeptSteps kept_steps() const override { return kept_; }
     cb::CursorState cursor() const override { return local_ ? bounded(*local_) : app_; }
     cb::CursorState frame_cursor() const override {
         cb::CursorState c = app_;
@@ -205,7 +204,7 @@ private:
     bool frame_live_ = false;
     bool cold_tab_ = false;
     double play_ = 0;
-    std::vector<std::int64_t> kept_;
+    cb::KeptSteps kept_;
     std::vector<cb::SnapshotResource> resources_;
     std::vector<cb::SnapshotKeptValue> kept_values_;
 };
@@ -223,8 +222,7 @@ public:
         cb::RunState s = state_.value_or(cb::RunState{});
         if (s.attached && !person) {
             s.control = false;
-            s.why_not = std::string(caliper_names::kProductWebTitle) + " only reads: use " +
-                        std::string(caliper_names::kProductAppTitle) + " to change this control.";
+            s.why_not = cb::web_only_reads();
         }
         return s;
     }

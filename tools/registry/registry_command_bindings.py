@@ -10,6 +10,7 @@ tables and have no shared mutable state.
 from __future__ import annotations
 
 import json
+import math
 import re
 from typing import Any
 
@@ -23,6 +24,7 @@ else:
 PYTHON_REL = "sdk/python/caliper/agent/_commands_gen.py"
 TYPESCRIPT_REL = "sdk/js/commands.gen.ts"
 PROBES_REL = "sdk/python/caliper/_probes_gen.py"
+TRACE_DEFAULTS_REL = "sdk/python/caliper/_trace_defaults_gen.py"
 
 IDENTIFIER_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
 # `Event` is a global type of a browser, thus the event record takes another name in each binding.
@@ -155,6 +157,50 @@ def render_probes(data: dict[str, Any]) -> str:
         lines += [f"# {text}", f"{name.upper()} = {json.dumps(name)}"]
     return "\n".join([*lines, "", "# In the order in which a model lists them.",
                       f"PROBES = ({', '.join(name.upper() for name in data['probes'])})", ""])
+
+
+def render_trace_defaults(data: dict[str, Any]) -> str:
+    """Defaults of the trace commands for the model process."""
+    # One trace command must define both pruning thresholds for the model process.
+    matches = [
+        row
+        for row in registry_commands.build(data)
+        if row.group == "trace"
+        and "node_threshold" in row.args.get("properties", {})
+        and "edge_threshold" in row.args.get("properties", {})
+    ]
+    if len(matches) != 1:
+        raise ValueError(
+            f"registry/commands.toml: expected 1 trace command with pruning thresholds, found {len(matches)}"
+        )
+    command = matches[0]
+    props = command.args["properties"]
+    values: dict[str, float] = {}
+    for key in ("node_threshold", "edge_threshold"):
+        prop = props.get(key)
+        if not isinstance(prop, dict) or "default" not in prop:
+            raise ValueError(f"registry/commands.toml: {command.name} args.{key} must define a default")
+        # The schema requires a number from zero through one. Python also treats booleans as integers.
+        raw = prop["default"]
+        if (
+            isinstance(raw, bool)
+            or not isinstance(raw, (int, float))
+            or not math.isfinite(float(raw))
+            or not 0.0 <= float(raw) <= 1.0
+        ):
+            raise ValueError(
+                f"registry/commands.toml: {command.name} args.{key}.default must be a finite number in [0, 1]"
+            )
+        values[key] = float(raw)
+    lines = [f"# {registry_commands.BANNER}", ""]
+    for key, value in values.items():
+        lines.append(f"TRACE_{key.upper()} = {value!r}")
+    # The command arguments supply the model defaults. The node and edge limits apply to the whole trace.
+    for key in ("max_n_logits", "desired_logit_prob", "batch_size"):
+        lines.append(f"TRACE_{key.upper()} = {props[key]['default']!r}")
+    for key in ("trace_node_limit", "trace_edge_limit"):
+        lines.append(f"{key.upper()} = {data['defaults'][key]!r}")
+    return "\n".join([*lines, ""])
 
 
 def render_typescript(data: dict[str, Any]) -> str:
