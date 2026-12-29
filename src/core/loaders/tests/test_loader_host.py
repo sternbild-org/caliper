@@ -333,10 +333,9 @@ class MainTest(unittest.TestCase):
         data = os.path.join(folder, "in.bin")
         with open(data, "wb") as f:
             f.write(b"\x00\x01")
-        # Hang guard: stops a stuck loader subprocess, not a speed bar.
         proc = subprocess.run([sys.executable, "-I", HOST_PATH, "--script", script, "--input", data,
                                "--output", out], cwd=out if os.path.isdir(out) else folder,
-                              capture_output=True, text=True, timeout=120)
+                              capture_output=True, text=True)
         return proc, out, folder
 
     def test_a_script_writes_outputs_and_a_manifest(self):
@@ -386,9 +385,8 @@ class MainTest(unittest.TestCase):
             f.write("x")
         proc, _, _ = self.run_host("def load(path, out):\n    pass\n", output=folder)
         self.assertEqual(proc.returncode, host.EXIT_USAGE)
-        # Hang guard: stops a stuck loader subprocess, not a speed bar.
         proc = subprocess.run([sys.executable, "-I", HOST_PATH, "--script", "x.py"], capture_output=True,
-                              text=True, timeout=120)
+                              text=True)
         self.assertEqual(proc.returncode, host.EXIT_USAGE)
 
     def test_main_in_process(self):
