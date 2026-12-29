@@ -946,7 +946,6 @@ export type ClassBarsOpts = {
 }
 
 export type ClassBarsDefaults = {
-    read max_bars: number,
     read empty_text: string,
 }
 

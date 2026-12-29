@@ -2,6 +2,7 @@
 #include "runtime/interface_engine/ui_imgui_internal.h"
 #include "runtime/interface_engine/ui_vm.h"
 
+#include "../../../../tests/support/interface_engine/test_backend.h"
 #include "../../../../tests/support/interface_engine/test_tooltip_output.h"
 
 #include "protocol/caliper_codes.gen.h"
@@ -533,6 +534,38 @@ return {
         CHECK_MESSAGE(out.clipped_text.empty(), (out.clipped_text.empty() ? "" : out.clipped_text[0]));
         CHECK_MESSAGE(out.overlapping_text.empty(), (out.overlapping_text.empty() ? "" : out.overlapping_text[0]));
     }
+}
+
+TEST_CASE("a class chart fits the bars to the space and respects the piece's count") {
+    struct Labels : caliper_ui::test::Backend {
+        int full = 0;
+        int limited = 0;
+        int large = 0;
+        void canvas_text(float x, float, std::string_view text, std::uint32_t, bool) override {
+            if (text.empty() || text.front() < '0' || text.front() > '9') return;
+            if (x < 300) ++full;
+            else if (x < 600) ++limited;
+            else ++large;
+        }
+    } labels;
+    caliper_ui::UiVm vm;
+    REQUIRE_MESSAGE(vm.load(R"luau(
+--!strict
+return { draw = function(_ctx: UiContext): ()
+    canvas.begin("classes", 900, 400)
+    local scores = table.create(13, 0.1)
+    class_bars.draw(0, 0, 300, 400, scores, { show_values = false })
+    class_bars.draw(300, 0, 300, 400, scores, { show_values = false, max_bars = 4 })
+    class_bars.draw(600, 0, 300, 400, table.create(10000, 0.1), { show_values = false })
+    canvas.finish()
+end }
+)luau"), vm.diagnostic().message);
+    const auto result = vm.frame({}, labels);
+    REQUIRE_MESSAGE(result.ok(), result.error.message);
+    CHECK(labels.full == 13);
+    CHECK(labels.limited == 4);
+    CHECK(labels.large > 10);
+    CHECK(labels.large < 10000);
 }
 
 TEST_CASE("furniture: legend, class_bars, and tensor_view report hover coordinates and keys") {

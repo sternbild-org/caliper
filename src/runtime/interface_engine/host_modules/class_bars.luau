@@ -1,7 +1,6 @@
 --!strict
 -- Draws class score bars and reports the class under the pointer.
 local DEFAULTS: ClassBarsDefaults = table.freeze({
-    max_bars = 10,
     empty_text = "Waiting for scores",
 })
 
@@ -173,20 +172,21 @@ local function draw(
     local row_h = math.max(math.ceil(line_h + 4), 16)
     local row_step = row_h + 3
 
-    -- Reserve header row whenever title or any status badge is active
-    local max_bars_opt = if opts ~= nil and opts.max_bars ~= nil and is_finite(opts.max_bars)
+    local max_bars = if opts ~= nil and opts.max_bars ~= nil and is_finite(opts.max_bars)
         then math.clamp(math.floor(opts.max_bars), 1, 24)
-        else DEFAULTS.max_bars
-    local tentative_body_h = ih - (badge_h + 4)
+        else scan_n
     local column_width = if opts and opts.min_bar_width and is_finite(opts.min_bar_width)
         then math.max(1, opts.min_bar_width) else line_h + theme.space_1
-    local max_fit = if vertical then math.max(1, math.floor(iw / column_width))
-        else math.max(1, math.floor((math.max(row_h, tentative_body_h) + 3) / row_step))
-    local k_bars = math.min(total_n, max_bars_opt, max_fit)
-    local oversized = total_n > k_bars or is_trunc
-    local need_header = has_title or retained or (nan_count > 0) or is_constant or oversized
+    local function bars_that_fit(height: number): number
+        local fit = if vertical then math.floor(iw / column_width) else math.floor((height + 3) / row_step)
+        return math.min(scan_n, max_bars, math.max(1, fit))
+    end
 
+    -- Give a chart with no title or badges the full height.
+    local show_k = bars_that_fit(ih)
+    local need_header = has_title or retained or nan_count > 0 or is_constant or is_trunc or total_n > show_k
     if need_header and ih >= badge_h + row_h + 4 then
+        show_k = bars_that_fit(ih - badge_h - 4)
         local right_x = ix + iw
         if retained then
             local dw = draw_badge_right(right_x, iy, math.max(0, right_x - ix), "Retained", theme.status_wait, theme.rule)
@@ -200,8 +200,8 @@ local function draw(
                 right_x -= (dw + theme.space_1)
             end
         end
-        if oversized then
-            local tag = string.format("Top %d of %d", k_bars, total_n)
+        if total_n > show_k or is_trunc then
+            local tag = string.format("Top %d of %d", show_k, total_n)
             local dw = draw_badge_right(right_x, iy, math.max(0, right_x - ix), tag, theme.secondary, theme.rule)
             if dw > 0 then
                 right_x -= (dw + theme.space_1)
@@ -262,9 +262,6 @@ local function draw(
 
     -- Choose indices to render (direct order if all fit; Top-K descending if oversized)
     local indices: { number } = {}
-    local body_fit = if vertical then max_fit else math.max(1, math.floor((ih + 3) / row_step))
-    local show_k = math.min(scan_n, max_bars_opt, body_fit)
-
     if total_n <= show_k then
         for i = 1, scan_n do
             table.insert(indices, i)
