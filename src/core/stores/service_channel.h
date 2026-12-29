@@ -36,6 +36,8 @@ Message failure(std::string reason);
 bool set_string(std::string& target, const char* value);
 bool fits(const Message& message);
 using Deadline = std::chrono::steady_clock::time_point;
+// A failed transfer leaves its reason in errno: ETIMEDOUT after the deadline, ECONNRESET after the peer closed the
+// socket, EMSGSIZE or EBADMSG for sizes above the limits, or the error of the system call.
 bool send_message(int fd, const Message& message, Deadline until);
 bool read_message(int fd, Message& message, Deadline until);
 

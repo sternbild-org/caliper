@@ -197,7 +197,7 @@ Lines also carry bounded `source_*` buffers for the arrays listed in the update.
 
 Points and boxes retain `source_class_ids` beside explicit colors. Depth pixels hold f32 values in scene units, with `scale` set to 1. This canonical form needs no duplicate source texture. The fourth size word in depth `info` is 4.
 
-In segmentation `info`, that word records the original pixel width in bytes. The viewer validates these host resources and excludes them from draw inputs.
+In segmentation `info`, that word records the width of a class ID in bytes: 1 for a `u8` mask and 2 for each other mask, which the producer converts to `u16`. The viewer validates these host resources and excludes them from draw inputs.
 
 Encoded PNG and JPEG calls become `image@1` texture resources after bounded decode on the producer network thread. The update then has `form` `color`. Malformed or oversized images produce a warning and no drawable update.
 

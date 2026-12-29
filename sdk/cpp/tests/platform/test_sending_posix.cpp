@@ -491,6 +491,20 @@ TEST_CASE("each of two subscriptions of a connection receives a batch of a scene
     CHECK(images[2] == 4);
 }
 
+TEST_CASE("a scene refuses a batch that its resource cannot hold before a viewer subscribes") {
+    Run session;
+    caliper::Scene scene = session.scene("scene", true);
+    // A segment takes 32 bytes in the resource, and a resource holds at most CALIPER_NET_RESOURCE_VERSION_MAX_BYTES.
+    const int64_t points = CALIPER_NET_RESOURCE_VERSION_MAX_BYTES / 32 + 2;
+    const std::vector<float> positions(static_cast<size_t>(points) * 3);
+    const auto view = caliper::TensorView::from_vector(positions, {points, 3});
+    const std::vector<int32_t> strip = {static_cast<int32_t>(points)};
+    caliper::SceneLinesOptions options;
+    options.mode = CALIPER_NET_LINES_STRIPS;
+    options.strip_lengths = caliper::TensorView::from_vector(strip);
+    CHECK_THROWS_AS(scene.lines("path", view, options), std::invalid_argument);
+}
+
 TEST_CASE("run controls: disconnect releases the last upstream route and retains a listener pause") {
     bool keep_listener = false;
     SUBCASE("A connect-only session loses its last route") {}
@@ -734,6 +748,51 @@ TEST_CASE("run controls: the control option of connect() decides on the controls
     CHECK(set_x(viewer, 1, 2.0) == answer);
     CHECK(x.value() == doctest::Approx(allowed ? 2.0 : 1.0));
     CHECK(set_program(viewer, 2) == program_answer);
+}
+
+TEST_CASE("the session refuses a piece with a buffer count above 32 bits") {
+    std::string count, state;
+    SUBCASE("the greatest count of 32 bits") { count = "4294967295", state = "waiting"; }
+    // The low 32 bits of the other two counts are 0 and 5.
+    SUBCASE("2^32") { count = "4294967296", state = "refused"; }
+    SUBCASE("2^32 + 5") { count = "4294967301", state = "refused"; }
+    CAPTURE(count);
+
+    Run session;
+    caliper::ServeOptions serve;
+    serve.port = 0;
+    serve.control = true;
+    session.serve(serve);
+    caliper_test::TestViewer viewer;
+    REQUIRE(viewer.connect(caliper::detail::control_stream_url(session)));
+    // No tensor has the name of the input, thus an accepted piece waits and no producer loads.
+    const auto parsed = [](const std::string& text) {
+        Json value;
+        std::string error;
+        REQUIRE(Json::parse(text.data(), text.size(), &value, &error));
+        return value;
+    };
+    wire::Program program;
+    program.request_id = 1;
+    program.op = CALIPER_NET_PROGRAM_SET;
+    program.id = "p";
+    program.piece = parsed(R"({"name":"p","version":1,"hash":"sha256:)" + std::string(64, '0') + R"("})");
+    program.manifest = parsed(R"({"inputs":[{"name":"w"}],"resources":[{"id":"r","kind":"buffer","element":"f32","count":)" +
+                              count + R"(}],"derive":{"passes":[{"entry":"run","writes":["r"]}]}})");
+    program.bind = parsed(R"({"w":"live:w"})");
+    program.derive = "@compute @workgroup_size(1) fn run() {}";
+    REQUIRE(viewer.send(program));
+    wire::ProgramState reply;
+    REQUIRE(viewer.wait_for<wire::ProgramState>(
+        &reply, [](const wire::ProgramState& s) { return s.request_id == std::optional<uint32_t>(1); }));
+    REQUIRE(reply.programs.size() == 1);
+    const Json& item = reply.programs.at(0);
+    CHECK(item.find("state")->as_string() == state);
+    if (state == "refused") {
+        REQUIRE(item.find("error")->is_object());
+        CHECK(item.find("error")->find("code")->as_string() == "program.bad_resource");
+    }
+    CHECK_FALSE(session.producer_loaded());
 }
 
 TEST_CASE("run controls: a new control setting counts for the connections that are open") {

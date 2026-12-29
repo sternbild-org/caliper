@@ -78,8 +78,7 @@ inline int64_t kept_index(int64_t i, int64_t count, int64_t size) { return i * c
 caliper_net::Json payload_axis(const std::string& dim, int64_t start, int64_t step, int64_t count, int64_t size);
 
 // Snapshot builders (matching sdk/python/caliper/_convert.py).
-PreparedSnapshot prepare_show(const TensorView& cpu, int32_t colormap, std::optional<double> vmin,
-                              std::optional<double> vmax, bool raw);
+// The converted pixels have one channel for gray and four for each color image.
 struct ImageForm {
     int64_t height = 0, width = 0, channels = 0;
     int channel_axis = -1;  // -1 for a gray image
@@ -105,7 +104,6 @@ StreamPlan stream_points(const TensorView& xyz, const TensorView* aux, const Poi
 StreamPlan stream_histogram(const TensorView& tensor, const HistogramOptions& opts);
 
 // Data-view helpers (matching sdk/python/caliper/_dataview.py).
-bool is_image_hwc(const TensorView& tv);
 int image_channel_axis(const std::vector<int64_t>& shape, bool dtype_u8);
 std::optional<std::vector<int64_t>> dim_sizes_for_kind(int64_t kind, const std::vector<int64_t>& shape,
                                                        bool dtype_u8);

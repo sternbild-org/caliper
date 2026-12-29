@@ -1,3 +1,4 @@
+// Saves and loads session checkpoints as manifests and reusable text blobs.
 #pragma once
 
 #include <nlohmann/json.hpp>

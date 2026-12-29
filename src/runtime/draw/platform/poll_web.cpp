@@ -1,3 +1,4 @@
+// Collects key mask updates between browser draws to keep each draw consistent.
 #include "runtime/draw/key_mask.h"
 
 namespace caliper_draw {
