@@ -2758,6 +2758,16 @@ copies = [
     { file = "src/core/blueprint/blueprint.h", pattern = 'kColumns = (?P<value>\d+);' },
 ]
 
+[limit.blueprint_max_reduce_axes]
+summary = "Maximum number of axes in one blueprint reduction."
+source = "Blueprint validation requires distinct axes. A tensor has at most eight axes, as specified by `kMaxRank` in `src/core/blueprint/blueprint.h`."
+status = "active"
+class = "input_safety"
+value = 8
+copies = [
+    { file = "src/core/blueprint/blueprint.h", pattern = '^inline constexpr std::size_t kReduceAxes = (?P<value>\d+);$' },
+]
+
 [limit.blueprint_max_layout_depth]
 summary = "Maximum nesting depth of split and tab containers in a blueprint layout."
 source = "Blueprint format bound in src/core/blueprint/blueprint.h."
