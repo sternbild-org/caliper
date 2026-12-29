@@ -4,7 +4,8 @@
 // crosshair, a log scale for y and a range selection.
 
 import { PALETTE } from '../colors/colormap.js';
-import type { SeriesMsg, SnapshotMsg } from '../protocol/messages.js';
+import type { SnapshotMsg } from '../protocol/messages.js';
+import { StepSamples, type SeriesUpdate } from '../series-samples.js';
 import { toggle, type LinkAxis, type LiveView, type ViewHost } from './base.js';
 import { seriesInfo } from './info.js';
 import { attachGestures } from './interact.js';
@@ -14,6 +15,45 @@ import { C, fmt } from './theme.js';
 /** Values by absolute append index; keeps the newest `cap`. */
 class Ring {
   readonly buf: Float32Array;
+  private samples?: StepSamples;
+
+  apply(d: SeriesUpdate): boolean {
+    if (d.axis) {
+      const samples = this.samples ?? new StepSamples();
+      if (!samples.apply(d.axis, d.values, this.cap)) return false;
+      this.samples = samples;
+      this.first = 0;
+      this.end = samples.steps.length;
+    } else {
+      if (this.samples || d.cursor !== undefined || (d.start === 0 && d.total < this.end)) this.reset();
+      this.samples = undefined;
+      this.write(d.start, d.values);
+    }
+    return true;
+  }
+
+  x(i: number): number {
+    return this.samples ? Number(this.samples.steps[i]) : i;
+  }
+
+  // Search the retained samples, never each integer in a sparse interval.
+  nearest(x: number): number {
+    if (!this.samples) return Math.max(this.lo, Math.min(this.end - 1, Math.round(x)));
+    let lo = 0, hi = this.end - 1;
+    while (lo < hi) {
+      const mid = (lo + hi) >> 1;
+      if (this.x(mid) < x) lo = mid + 1;
+      else hi = mid;
+    }
+    return lo && x - this.x(lo - 1) < this.x(lo) - x ? lo - 1 : lo;
+  }
+
+  at(x: number): number {
+    if (!this.length) return NaN;
+    const i = this.nearest(x);
+    return this.x(i) === x ? this.get(i) : NaN;
+  }
+
   /** Index after the newest value. */
   end = 0;
   /** Oldest index ever written. */
@@ -54,7 +94,7 @@ class Ring {
   }
 
   get(i: number): number {
-    return i >= this.lo && i < this.end ? this.buf[i % this.cap] : NaN;
+    return this.samples ? this.samples.values[i] : i >= this.lo && i < this.end ? this.buf[i % this.cap] : NaN;
   }
 }
 
@@ -153,13 +193,9 @@ export class SeriesView implements LiveView {
     /* a series view only takes SERIES deltas */
   }
 
-  series(d: SeriesMsg, curve: number): void {
+  series(d: SeriesUpdate, curve: number): void {
     const ring = this.curves[curve];
-    if (!ring) return;
-    if (d.cursor !== undefined || (d.start === 0 && d.total < ring.end)) {
-      ring.reset();
-    }
-    ring.write(d.start, d.values);
+    if (!ring?.apply(d)) return;
     const last = ring.get(ring.end - 1);
     this.host.info(seriesInfo(ring.end, last));
     if (this.hoverPx) this.onHover(this.hoverPx.x, this.hoverPx.y);
@@ -169,8 +205,8 @@ export class SeriesView implements LiveView {
     let lo = Infinity, hi = 0;
     for (const c of this.curves) {
       if (!c.length) continue;
-      lo = Math.min(lo, c.lo);
-      hi = Math.max(hi, c.end);
+      lo = Math.min(lo, c.x(c.lo));
+      hi = Math.max(hi, c.x(c.end - 1) + 1);
     }
     return { lo: Number.isFinite(lo) ? lo : 0, hi };
   }
@@ -180,7 +216,7 @@ export class SeriesView implements LiveView {
     this.plot.area = { x: 54, y: 14, w: Math.max(10, w - 54 - 12), h: Math.max(10, h - 14 - 30) };
     if (this.follow) {
       const b = this.bounds();
-      const span = Math.max(1, b.hi - 1 - b.lo);
+      const span = Math.max(1, b.hi - 1 - b.lo, b.lo * Number.EPSILON);
       this.plot.x = { lo: b.lo, hi: b.lo + span };
     }
     if (this.autoY) this.fitY();
@@ -191,9 +227,10 @@ export class SeriesView implements LiveView {
     const x0 = Math.floor(this.plot.x.lo), x1 = Math.ceil(this.plot.x.hi);
     const log = this.plot.logY;
     for (const c of this.curves) {
-      const a = Math.max(c.lo, x0), b = Math.min(c.end - 1, x1);
+      if (!c.length) continue;
+      const a = c.nearest(x0), b = c.nearest(x1);
       for (let i = a; i <= b; i++) {
-        const v = c.buf[i % c.cap];
+        const v = c.get(i);
         if (!(v === v) || (log && v <= 0) || !Number.isFinite(v)) continue;
         if (v < lo) lo = v;
         if (v > hi) hi = v;
@@ -216,15 +253,19 @@ export class SeriesView implements LiveView {
 
   private indexAt(x: number): number | null {
     if (Number.isNaN(x)) return null;
-    const b = this.bounds();
-    if (b.hi <= b.lo) return null;
-    const i = Math.round(this.plot.pxToX(x));
-    return Math.max(b.lo, Math.min(b.hi - 1, i));
+    const target = this.plot.pxToX(x);
+    let best: number | null = null;
+    for (const c of this.curves) {
+      if (!c.length) continue;
+      const step = c.x(c.nearest(target));
+      if (best === null || Math.abs(step - target) < Math.abs(best - target)) best = step;
+    }
+    return best;
   }
 
-  /** A pick or hover: the absolute index, and the first curve's value there. */
+  /** A pick or hover: the axis coordinate, and the first curve's value there. */
   private stepDetail(i: number): Record<string, unknown> {
-    const v = this.curves[0]?.get(i);
+    const v = this.curves[0]?.at(i);
     return v !== undefined && Number.isFinite(v) ? { step: i, value: v } : { step: i };
   }
 
@@ -236,7 +277,7 @@ export class SeriesView implements LiveView {
     if (i === null) this.host.tooltip(null);
     else {
       const lines = [`step ${i}`];
-      this.curves.forEach((c, k) => lines.push(`${this.names[k]} ${fmt(c.get(i), 5)}`));
+      this.curves.forEach((c, k) => lines.push(`${this.names[k]} ${fmt(c.at(i), 5)}`));
       this.host.tooltip(lines.join('\n'), x, y);
       if (changed) this.host.report('hover', this.stepDetail(i));
     }
@@ -302,13 +343,14 @@ export class SeriesView implements LiveView {
   /** Strokes one curve, at most four vertices per pixel column; returns the vertex count. */
   private drawCurve(ctx: CanvasRenderingContext2D, c: Ring, cols: number): number {
     const p = this.plot, log = p.logY;
-    const x0 = Math.max(c.lo, Math.floor(p.x.lo) - 1), x1 = Math.min(c.end - 1, Math.ceil(p.x.hi) + 1);
+    if (!c.length) return 0;
+    const x0 = Math.max(c.lo, c.nearest(p.x.lo) - 1), x1 = Math.min(c.end - 1, c.nearest(p.x.hi) + 1);
     if (x1 < x0) return 0;
     const ok = (v: number) => v === v && Number.isFinite(v) && (!log || v > 0);
     let pen = false, verts = 0;
     ctx.beginPath();
     const put = (i: number, v: number) => {
-      const X = p.xToPx(i), Y = p.yToPx(v);
+      const X = p.xToPx(c.x(i)), Y = p.yToPx(v);
       if (pen) ctx.lineTo(X, Y);
       else ctx.moveTo(X, Y);
       pen = true;
@@ -316,7 +358,7 @@ export class SeriesView implements LiveView {
     };
     if (x1 - x0 + 1 <= cols * 2) {
       for (let i = x0; i <= x1; i++) {
-        const v = c.buf[i % c.cap];
+        const v = c.get(i);
         if (ok(v)) put(i, v);
         else pen = false;
       }
@@ -338,14 +380,14 @@ export class SeriesView implements LiveView {
         if (li !== fi) put(li, lv);
       };
       for (let i = x0; i <= x1; i++) {
-        const v = c.buf[i % c.cap];
+        const v = c.get(i);
         if (!ok(v)) {
           flush();
           have = false;
           pen = false;
           continue;
         }
-        const k = Math.floor(((i - p.x.lo) / span) * cols);
+        const k = Math.floor(((c.x(i) - p.x.lo) / span) * cols);
         if (k !== col || !have) {
           flush();
           col = k;
@@ -394,12 +436,12 @@ export class SeriesView implements LiveView {
     // view (at most 4096, the first ones).
     if (this.linkSteps && this.curves[0]) {
       const c = this.curves[0];
-      const lo = Math.max(c.lo, Math.floor(p.x.lo)), hi = Math.min(c.end - 1, Math.ceil(p.x.hi));
+      const lo = Math.floor(p.x.lo), hi = Math.ceil(p.x.hi);
       ctx.fillStyle = C.bronze;
       let drawn = 0;
       for (const step of this.linkSteps) {
         if (step < lo || step > hi) continue;
-        const v = c.get(step);
+        const v = c.at(step);
         if (!Number.isFinite(v) || (p.logY && v <= 0)) continue;
         ctx.beginPath();
         ctx.arc(p.xToPx(step), p.yToPx(v), 3.5, 0, Math.PI * 2);
@@ -416,7 +458,7 @@ export class SeriesView implements LiveView {
       ctx.lineTo(X, a.y + a.h);
       ctx.stroke();
       this.curves.forEach((c) => {
-        const v = c.get(this.hoverX!);
+        const v = c.at(this.hoverX!);
         if (!Number.isFinite(v) || (p.logY && v <= 0)) return;
         const Y = Math.round(p.yToPx(v)) + 0.5;
         ctx.strokeStyle = C.rule;

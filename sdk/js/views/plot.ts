@@ -114,6 +114,8 @@ export function ticks(lo: number, hi: number, n: number, integer = false): { val
   const r = raw / mag;
   let step = (r < 1.5 ? 1 : r < 3 ? 2 : r < 7 ? 5 : 10) * mag;
   if (integer) step = Math.max(1, Math.round(step));
+  // Adjacent 64-bit steps can project to one pixel and even to the same double.
+  step = Math.max(step, Math.max(Math.abs(lo), Math.abs(hi)) * Number.EPSILON);
   const values: number[] = [];
   for (let v = Math.ceil(lo / step) * step; v <= hi + step * 1e-9; v += step) values.push(Math.abs(v) < step * 1e-9 ? 0 : v);
   return { values, step };
