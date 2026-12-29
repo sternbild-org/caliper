@@ -89,7 +89,7 @@ These conditions also give exit code 1.
 - The blueprint source folder is already the destination `<user instruments folder>/<stem>/` (`caliper: <folder> is already installed in <user instruments folder>`).
 - A copy fails (`caliper: nothing installed; <reason>`).
 
-A URL gives exit code 2 and the message `caliper: install takes a local folder, not <url>`.
+A URL gives exit code 2 and the message `caliper: install takes a local folder or manifest file, not <url>`.
 
 ## `caliper new`
 

@@ -192,6 +192,7 @@ std::string CaliperApp::open_in_browser(const std::string& instrument) {
     }
     std::string started, why;
     if (!caliper_host::AppApi::viewer_link_possible(instrument, &why)) {
+        caliper_host::StderrLine() << "[browser] not opened: " << why;
         landing_.log("browser refused", instrument, why);
         return why;
     }

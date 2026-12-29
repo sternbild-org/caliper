@@ -212,6 +212,13 @@ def read(name: str, root: Path) -> Table:
         return strip_comments((root / CPP).read_text(encoding="utf-8"))
 
     match name.split():
+        case ["events"]:
+            source = "sdk/c/include/caliper/embed.h"
+            declarations = C.parse_header(str(root / source)).of("enum")
+            for enum in declarations:
+                if enum.name == "CaliperEventType":
+                    return Table(("Event",), [(item.name,) for item in enum.members], [source], code={"Event"})
+            raise ValueError(f"{source}: missing CaliperEventType")
         case ["services" | "catalog" as kind]:
             return services(root, catalog=kind == "catalog")
         case ["wrappers"]:
