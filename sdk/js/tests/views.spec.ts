@@ -175,7 +175,9 @@ test.describe('heatmap', () => {
     const raw = toPage(d, box, 5.5, 2.5, true);
     const p = { x: Math.round(raw.x), y: Math.round(raw.y) };
     await page.mouse.move(p.x, p.y);
-    await expect.poll(() => tip(page, 'h')).toBe('row 2  col 5\n21');
+    await settled(page, 'h');
+    const tooltip = await tip(page, 'h');
+    expect(tooltip).toBe('row 2  col 5\n21');
     expect((await sent(page, 'h')).at(-1)).toMatchObject({ event: { type: 'hover', detail: { row: 2, col: 5, value: 21 } } });
     // Wheel up over the plot zooms in about the pointer, on both axes (factor exp(400 * 0.0015)).
     await page.mouse.wheel(0, -400);
@@ -193,7 +195,9 @@ test.describe('heatmap', () => {
     const q = (await dbg(page, 'h')).window;
     expect(q.x0).toBeLessThan(z.x0);
     await page.mouse.dblclick(p.x, p.y);
-    await expect.poll(async () => (await dbg(page, 'h')).window).toEqual({ x0: 0, x1: Cn, y0: 0, y1: R });
+    await settled(page, 'h');
+    const reset = await dbg(page, 'h');
+    expect(reset.window).toEqual({ x0: 0, x1: Cn, y0: 0, y1: R });
   });
 
   test('a drag pans from the first pixel of motion, and a press released within 2 pixels is a pick that puts the window back', async ({ harness: page }) => {
@@ -211,12 +215,17 @@ test.describe('heatmap', () => {
     // One pixel of motion already pans the window by one pixel's width of data.
     await page.mouse.move(p.x + 1, p.y);
     const px = (1 / d.area.w) * (d.window.x1 - d.window.x0);
-    await expect.poll(async () => (await dbg(page, 'h')).window.x0).toBe(d.window.x0 - px);
+    await settled(page, 'h');
+    const panned = await dbg(page, 'h');
+    expect(panned.window.x0).toBe(d.window.x0 - px);
     // Released 1 pixel from the press: a pick of the cell at the press point, with the window put back.
     await page.mouse.up();
-    await expect.poll(async () => (await picks()).length).toBe(1);
-    expect((await picks())[0]).toMatchObject({ event: { type: 'pick', detail: { row: 2, col: 5, value: 21 } } });
-    await expect.poll(async () => (await dbg(page, 'h')).window).toEqual(d.window);
+    await settled(page, 'h');
+    const picked = await picks();
+    expect(picked.length).toBe(1);
+    expect(picked[0]).toMatchObject({ event: { type: 'pick', detail: { row: 2, col: 5, value: 21 } } });
+    const released = await dbg(page, 'h');
+    expect(released.window).toEqual(d.window);
     // A press that goes 3 pixels out and comes back stays a drag. The same cell does not emit another hover.
     await page.mouse.move(p.x, p.y);
     const h0 = await hovers();
@@ -224,7 +233,9 @@ test.describe('heatmap', () => {
     await page.mouse.move(p.x + 3, p.y, { steps: 3 });
     await page.mouse.move(p.x, p.y, { steps: 3 });
     await page.mouse.up();
-    await expect.poll(() => tip(page, 'h')).toBe('row 2  col 5\n21');
+    await settled(page, 'h');
+    const tooltip = await tip(page, 'h');
+    expect(tooltip).toBe('row 2  col 5\n21');
     expect(await hovers()).toBe(h0);
     expect((await picks()).length).toBe(1);
     const back = (await dbg(page, 'h')).window;
@@ -243,14 +254,18 @@ test.describe('heatmap', () => {
     const window = async () => (await dbg(page, 'h')).window;
     const zoom = async () => {
       await page.mouse.wheel(0, -240);
-      await expect.poll(async () => (await window()).y0).not.toBe(d.window.y0);
+      await settled(page, 'h');
+      const zoomed = await window();
+      expect(zoomed.y0).not.toBe(d.window.y0);
     };
     // A turn of the wheel alone.
     await page.mouse.move(x, y);
     await zoom();
     const wheel = await window();
     await page.mouse.dblclick(x, y);
-    await expect.poll(window).toEqual(d.window);
+    await settled(page, 'h');
+    const reset = await window();
+    expect(reset).toEqual(d.window);
     // The same turn at the same place, in a press that pans by one pixel along the rows and ends as a click.
     const picks = async () => (await sent(page, 'h')).filter((e) => e.event.type === 'pick').length;
     const before = await picks();
@@ -259,7 +274,9 @@ test.describe('heatmap', () => {
     await page.mouse.move(x, y);
     await zoom();
     await page.mouse.up();
-    await expect.poll(picks).toBe(before + 1);
+    await settled(page, 'h');
+    const after = await picks();
+    expect(after).toBe(before + 1);
     const click = await window();
     expect(click).toEqual(wheel);
   });
@@ -286,7 +303,9 @@ test.describe('heatmap', () => {
     const d = await dbg(page, 'h');
     const box = await bodyBox(page, 'h');
     await page.mouse.move(toPage(d, box, 3.5, 1.5, true).x, toPage(d, box, 3.5, 1.5, true).y);
-    await expect.poll(() => tip(page, 'h')).toBe('query 16  key 22\n11');
+    await settled(page, 'h');
+    const tooltip = await tip(page, 'h');
+    expect(tooltip).toBe('query 16  key 22\n11');
     await shiftDrag(page, toPage(d, box, 1.5, 1.5, true), toPage(d, box, 2.5, 2.5, true));
     expect((await events(page)).at(-1)).toEqual(['caliper-select', { view: 'h', type: 'select', detail: { rows: [16, 48], cols: [14, 21] } }]);
   });
@@ -367,7 +386,9 @@ test.describe('series', () => {
     const raw = toPage(d, box, 500, 125, false);
     const p = { x: Math.round(raw.x), y: Math.round(raw.y) };
     await page.mouse.move(p.x, p.y);
-    await expect.poll(() => tip(page, 's')).toBe('step 500\ns 125');
+    await settled(page, 's');
+    const tooltip = await tip(page, 's');
+    expect(tooltip).toBe('step 500\ns 125');
     expect((await sent(page, 's')).at(-1)).toMatchObject({ event: { type: 'hover', detail: { step: 500, value: 125 } } });
     await page.mouse.wheel(0, -500);
     let z = await dbg(page, 's');
@@ -382,8 +403,10 @@ test.describe('series', () => {
     // The view does not follow, so the x range stays where the zoom put it.
     expect([z.window.x0, z.window.x1]).toEqual([zoomed.x0, zoomed.x1]);
     await page.mouse.dblclick(p.x, p.y);
-    await expect.poll(async () => (await dbg(page, 's')).window.x1).toBe(1099);
-    expect((await dbg(page, 's')).follow).toBe(true);
+    await settled(page, 's');
+    const fit = await dbg(page, 's');
+    expect(fit.window.x1).toBe(1099);
+    expect(fit.follow).toBe(true);
   });
 
   test('the log toggle puts y on a log scale', async ({ harness: page }, info) => {
@@ -441,7 +464,9 @@ test.describe('points', () => {
     const box = await bodyBox(page, 'p');
     const p = toPage(d, box, 0, 1, false);
     await page.mouse.move(p.x + 4, p.y + 3);
-    await expect.poll(() => tip(page, 'p')).toBe('point 2  row 300\nlabel 2\nx 0  y 1');
+    await settled(page, 'p');
+    const tooltip = await tip(page, 'p');
+    expect(tooltip).toBe('point 2  row 300\nlabel 2\nx 0  y 1');
     expect((await sent(page, 'p')).at(-1)).toMatchObject({ event: { type: 'hover', detail: { index: 2, row_id: 300 } } });
     await page.mouse.wheel(0, -300);
     const z = (await dbg(page, 'p')).window;
@@ -514,9 +539,13 @@ test.describe('points', () => {
     await page.mouse.move(cx, cy);
     await page.mouse.down();
     await page.mouse.move(cx + 1, cy + 1);
-    await expect.poll(async () => ((await dbg(page, 'p3')).camera as { az: number }).az).toBe(cam0.az + 0.01);
+    await settled(page, 'p3');
+    const rotated = await dbg(page, 'p3');
+    expect((rotated.camera as { az: number }).az).toBe(cam0.az + 0.01);
     await page.mouse.up();
-    await expect.poll(async () => (await dbg(page, 'p3')).camera).toEqual(cam0);
+    await settled(page, 'p3');
+    const restored = await dbg(page, 'p3');
+    expect(restored.camera).toEqual(cam0);
   });
 });
 
