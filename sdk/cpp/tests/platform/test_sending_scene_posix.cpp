@@ -280,6 +280,21 @@ TEST_CASE("a scene call that the rate drops reads no tensor") {
     CHECK_FALSE(scene.points("shared", on_device(cloud, [&] { CHECK(scene.points("shared", cloud)); })));
 }
 
+TEST_CASE("a static batch does not use the interval of the live batches of its entity") {
+    Run session;
+    auto scene = slow_scene(session);
+    const auto points = [&](bool is_static) {
+        caliper::ScenePointsOptions options;
+        options.is_static = is_static;
+        return scene.points("cloud", zero_array({4, 3}), options);
+    };
+    CHECK(points(true));
+    CHECK(points(false));
+    CHECK_FALSE(points(false));
+    CHECK(points(true));
+    CHECK_FALSE(points(false));
+}
+
 TEST_CASE("the default budget of a scene keeps the items of the wire vectors") {
     const Json cases = read_json(fixtures_dir() / "v3_2" / "scene_budget.json");
     const auto integer = [](const Json& of, const char* key) { return int64_t(json_u64(of, key)); };

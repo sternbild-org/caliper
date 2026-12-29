@@ -53,7 +53,7 @@ bool Scene::segmentation(const std::string& path, const TensorView& pixels,
                          const SceneSegmentationOptions& opts = {});
 ```
 
-Static batches (`is_static = true`) bypass rate limits and persist across non-static clears. The step that ends in a hold of the run takes one batch of each part at any rate.
+Static batches (`is_static = true`) bypass rate limits, use no interval of a live batch, and persist across non-static clears. The step that ends in a hold of the run takes one batch of each part at any rate.
 
 Each method checks the shapes, the counts and the options of its arguments before the rate limit, thus a wrong call throws at any rate. The check of the strip lengths reads a tensor, and it runs only for a call that the limit accepts. A call that throws does not use the interval of the limit.
 

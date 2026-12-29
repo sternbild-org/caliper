@@ -2756,8 +2756,9 @@ bool SessionImpl::emit_scene_batch(
     const uint64_t now = mono_ns();
     const StepState step = controls_->step_state();
     const EntityPart key{path, part};
+    const bool has_rate = !is_static && part != CALIPER_NET_PART_CAMERA;
     const auto limited = [&](const ViewRecord& vr) {
-        if (is_static || part == CALIPER_NET_PART_CAMERA) return false;
+        if (!has_rate) return false;
         const auto last = vr.scene_last_emit.find(key);
         return last != vr.scene_last_emit.end() &&
                within_interval(rate_hz.value_or(vr.scene->rate_hz), last->second.ns, last->second.step, now, step);
@@ -2795,7 +2796,7 @@ bool SessionImpl::emit_scene_batch(
     if (it == views_.end() || !it->second.scene) return false;
     // Another call can log the part while this call prepares its batch.
     if (limited(it->second)) return false;
-    it->second.scene_last_emit[key] = {now, step.step};
+    if (has_rate) it->second.scene_last_emit[key] = {now, step.step};
     SceneRecord& sr = *it->second.scene;
 
     if (part == CALIPER_NET_PART_CAMERA) {
