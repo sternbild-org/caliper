@@ -1,6 +1,8 @@
 // One thread drives both loopback peers. The client checks the close frame
 // from the server, because the local close request keeps the full reason.
 #include "protocol/net/ws.h"
+#include "protocol/net/ws_client.h"
+#include "protocol/net/ws_server.h"
 
 #include <doctest/doctest.h>
 
