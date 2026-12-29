@@ -366,8 +366,9 @@ public:
     // without the builder. With the app's builder session, a panel's
     // annotations, cursor line and bound texts read its values.
     // `session` gives the adopted session on the frame thread, or null.
+    // `page` supplies this window's mixed scene views and ends the binding at shutdown.
     static std::shared_ptr<PanelRenderSeam> make_panel_renderer(
-        std::function<caliper_builder::Session*()> session = nullptr);
+        std::function<caliper_builder::Session*()> session = nullptr, BlueprintPage* page = nullptr);
 
     struct Impl;
 

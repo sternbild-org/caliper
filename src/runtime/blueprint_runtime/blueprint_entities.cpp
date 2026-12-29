@@ -672,6 +672,7 @@ void apply_entity_scene(caliper_live_views::SceneView& view, const EntityScene& 
         wire::SceneView info;
         info.space = CALIPER_NET_SPACE_3D;
         info.up = scene.up;
+        if (view.mixed()) info.units = view.tree().units();
         const caliper_scene::StartingCamera keep = view.starting();
         view.describe(info);
         view.set_starting(keep);   // the panel's starting camera, not the VIEWS entry's
