@@ -1248,13 +1248,16 @@ endif()
 # skipped its case with exit code 0, thus the reason that test_scene_app.py gives for a missing Metal device marks
 # the entry as not run. Each other cause fails it. With -qq the last line of the output is this reason, which
 # tools/ci/ctest_summary.py reads.
-if(APPLE AND _acceptance_python)
+if(_acceptance_python AND (APPLE OR (CMAKE_SYSTEM_NAME STREQUAL "Linux" AND TARGET caliper_vulkan_backend AND CALIPER_TEST_VULKAN_CUDA)))
     foreach(_app_test scene_app scene_pieces_app scene_events stream_list_app)
         add_test(NAME caliper_${_app_test}_py COMMAND "${_acceptance_python}" -m pytest -qq -rs -p no:cacheprovider
             "${CMAKE_SOURCE_DIR}/sdk/python/tests/test_${_app_test}.py")
         set_tests_properties(caliper_${_app_test}_py PROPERTIES LABELS "live" TIMEOUT 0 RESOURCE_LOCK gpu
             ENVIRONMENT "PYTHONPATH=${CMAKE_SOURCE_DIR}/sdk/python;CALIPER_TEST_CALIPER_EXE=$<TARGET_FILE:caliper>"
             SKIP_REGULAR_EXPRESSION "SKIPPED .* no Metal device")
+        if(NOT APPLE)
+            set_property(TEST caliper_${_app_test}_py APPEND PROPERTY LABELS spark)
+        endif()
     endforeach()
 endif()
 

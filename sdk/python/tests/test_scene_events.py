@@ -15,8 +15,7 @@ selection of that point alone.
 Caliper LIB refuses ``items=`` on points, so the linked selections of a scene
 are covered by the native test in tests/interface/test_live_net.cpp only.
 
-It needs the app (``CALIPER_TEST_CALIPER_EXE``) and Metal; it skips without
-either."""
+The hidden app (``CALIPER_TEST_CALIPER_EXE``) uses Metal or Vulkan."""
 from __future__ import annotations
 
 import math
