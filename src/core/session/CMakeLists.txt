@@ -128,6 +128,7 @@ caliper_builder_add_tests(session KEEP_MAC
         tests/test_table_conformance.cpp
         tests/test_blueprint_edit.cpp
         tests/test_session.cpp
+        tests/test_loader_redo.cpp
         tests/test_preview.cpp
         tests/test_context_bundle.cpp
         tests/test_review.cpp

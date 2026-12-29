@@ -4,6 +4,7 @@
 // returns while a leg is still held proves that the drain did not wait for
 // the worker.
 #include "core/session/tests/helpers.h"
+#include "protocol/caliper_codes.gen.h"
 #include <core/session/frame_snapshot.h>
 #include <core/session/shown_panel.h>
 #include "../support/builder/panel.h"
@@ -210,6 +211,39 @@ TEST_CASE("an undo of an import is a job that holds the history until its reply"
         CHECK(bench.session->store().sources().size() == 1);
         CHECK(bench.history().at("undo").size() == 1);
     }
+}
+
+TEST_CASE("a failed loader run ends the whole redo in the same worker call") {
+    Bench bench("claims-redo-run");
+    const auto second = bench.session->workspace() + "/second.csv";
+    session_test::write_text(second, "x\n2\n");
+    const auto import = [&](const char* file) {
+        const auto job = bench.job("data.import", {{"paths", {file}}}, "pair");
+        bench.run_leg();
+        REQUIRE(bench.end(job).ok);
+    };
+    import("points.csv");
+    REQUIRE(bench.submit("blueprint.new", json::object(), "pair").ok);
+    import("second.csv");
+    const auto undo = bench.job("history.undo");
+    while (!bench.legs.empty()) bench.run_leg();
+    REQUIRE(bench.end(undo).ok);
+    const auto before = bench.history();
+    REQUIRE(session_test::fs::remove(second));
+
+    const auto redo = bench.job("history.redo");
+    bench.run_leg();
+    // The first run succeeded, but the second can still fail.
+    CHECK(bench.session->store().list().empty());
+    CHECK(bench.session->store().sources().empty());
+    CHECK(bench.session->open_blueprint());
+    CHECK(bench.history() == before);
+    bench.run_leg();
+    CHECK(bench.legs.empty());
+    while (!bench.legs.empty()) bench.run_leg();
+    CHECK(bench.end(redo).error.code == caliper_codes::kLoaderNoMatch);
+    CHECK_FALSE(bench.session->open_blueprint());
+    CHECK(bench.history() == before);
 }
 
 TEST_CASE("the frame and page.snapshot discard a panel read after its input changes") {

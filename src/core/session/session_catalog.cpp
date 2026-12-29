@@ -60,20 +60,28 @@ struct Session::Impl::LoaderWork {
     std::string workspace;
     bool allow_python;
     JobControl* control;
-    std::map<std::string, double> elapsed;
+    using Elapsed = std::map<std::string, double>;
+    Elapsed elapsed;
+    bool replay_run_failed = false;
 
-    // A failed run can change the stored status. Each reply carries the
-    // records and outputs of the same writer, also for undo and redo.
+    // Only a published change supplies a new catalog. Each reply takes
+    // its records and outputs from the writer that made the change.
     struct Update {
-        std::map<std::string, double> elapsed;
+        Elapsed elapsed;
         std::shared_ptr<const LoaderCatalog> catalog;
+
+        explicit Update(StoreWriter& writer) : catalog(std::make_shared<const LoaderCatalog>(
+            writer.list(), writer.sources())) {}
+
         void apply(Impl& owner) const {
             for (const auto& [id, ms] : elapsed) owner.last_elapsed[id] = ms;
             owner.provider->publish(catalog);
         }
     };
     Update update() {
-        return {std::move(elapsed), std::make_shared<const LoaderCatalog>(store->list(), store->sources())};
+        Update result(*store);
+        result.elapsed = std::move(elapsed);
+        return result;
     }
 
     RunResult run_loader(const std::string& id, bool allow, double* elapsed_ms = nullptr);
@@ -88,8 +96,17 @@ struct Session::Impl::LoaderWork {
     Error replay_create(const json& fields, bool undo);
     Error replay_update(const json& fields, bool undo);
     Error replay_delete(const json& fields, bool undo);
-    Error commit() {
-        return control->commit() ? Error{} : Error(caliper_codes::kCommandCancelled, "The job was cancelled.");
+    Error commit(bool undo) {
+        if (!control->commit()) return Error(caliper_codes::kCommandCancelled, "The job was cancelled.");
+        return undo ? Error{} : store->begin_replay();
+    }
+    Error replay_save(const Loader& loader, bool run) {
+        if (Error e = store->save(loader)) return e;
+        // The recorded run does not authorize another execution of a script.
+        if (!run || loader.reader == ReaderKind::python) return {};
+        Error e = run_loader(loader.id, false).error;
+        replay_run_failed = !e.ok();
+        return e;
     }
 };
 
@@ -526,15 +543,13 @@ Error Session::Impl::LoaderWork::replay_create(const json& fields, bool undo) {
             restore.emplace_back(std::move(parsed.loader), loader.at("ran").get<bool>());
         }
     }
-    if (Error e = commit()) return e;
+    if (Error e = commit(undo)) return e;
     if (undo) {
         for (const auto& loader : loaders)
             if (Error e = store->remove(loader.at("id").get_ref<const std::string&>())) return e;
     } else {
-        for (const auto& [loader, ran] : restore) {
-            if (Error e = store->save(loader)) return e;
-            if (ran) run_loader(loader.id, false);  // Redo never runs Python.
-        }
+        for (const auto& [loader, ran] : restore)
+            if (Error e = replay_save(loader, ran)) return e;
     }
     return {};
 }
@@ -547,10 +562,8 @@ Error Session::Impl::LoaderWork::replay_update(const json& fields, bool undo) {
     }
     LoaderParse parsed = read_recorded_recipe(id, fields.at(undo ? "before" : "after"));
     if (parsed.error) return parsed.error;
-    if (Error e = commit()) return e;
-    if (Error e = store->save(parsed.loader)) return e;
-    if (!undo && fields.at("run").get<bool>()) run_loader(id, false);  // Redo never runs Python.
-    return {};
+    if (Error e = commit(undo)) return e;
+    return replay_save(parsed.loader, !undo && fields.at("run").get<bool>());
 }
 
 Error Session::Impl::LoaderWork::replay_delete(const json& fields, bool undo) {
@@ -562,12 +575,12 @@ Error Session::Impl::LoaderWork::replay_delete(const json& fields, bool undo) {
             return Error(caliper_codes::kHistoryConflict, "A loader " + id + " exists again.", id);
         LoaderParse parsed = read_recorded_recipe(id, recipe);
         if (parsed.error) return parsed.error;
-        if (Error e = commit()) return e;
+        if (Error e = commit(undo)) return e;
         return store->save(parsed.loader);
     }
     if (got.error.code == caliper_codes::kLoaderNotFound || got.record.recipe != recipe)
         return Error(caliper_codes::kHistoryConflict, "The loader " + id + " changed since its deletion was undone.", id);
-    if (Error e = commit()) return e;
+    if (Error e = commit(undo)) return e;
     return store->remove(id);
 }
 
@@ -582,6 +595,14 @@ void Session::Impl::bind_loader_undo() {
         std::any_cast<const LoaderWork::Update&>(data).apply(*this);
         return {};
     };
+    const FinishRedo finish = [](StoreWriter* writer, bool publish, const std::vector<std::any>& runs) -> UndoWorked {
+        if (Error e = writer->finish_replay(publish)) return {e, {}};
+        if (!publish) return {};
+        LoaderWork::Update update(*writer);
+        for (const auto& run : runs)
+            for (const auto& [id, ms] : std::any_cast<const LoaderWork::Elapsed&>(run)) update.elapsed[id] = ms;
+        return {{}, std::move(update)};
+    };
     const auto bind = [&](const char* kind, CommandRegistry::UndoValidator valid,
                           Error (LoaderWork::*part)(const json&, bool)) {
         registry->bind_undo(kind, std::move(valid), claims,
@@ -590,11 +611,15 @@ void Session::Impl::bind_loader_undo() {
                 LoaderWork work{writer, root, false, &control, {}};
                 UndoWorked worked;
                 worked.error = (work.*part)(fields, undo);
-                // A part that failed can have changed the store before its
-                // fault. A cancellation before the commit point changed nothing.
-                if (worked.error.code != caliper_codes::kCommandCancelled) worked.data = work.update();
+                if (!undo) {
+                    worked.keep_redo = work.replay_run_failed;
+                    if (!worked.error) worked.data = std::move(work.elapsed);
+                } else if (worked.error.code != caliper_codes::kCommandCancelled) {
+                    // An undo can have changed the store before its fault.
+                    worked.data = work.update();
+                }
                 return worked;
-            }, apply);
+            }, apply, finish);
     };
     bind(kLoaderCreate, valid_loader_create, &LoaderWork::replay_create);
     bind(kLoaderUpdate, valid_loader_update, &LoaderWork::replay_update);

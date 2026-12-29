@@ -1,0 +1,114 @@
+// A failed loader run during redo preserves the state before the step.
+#include "core/session/tests/session_fixture.h"
+
+#include <core/commands/command.h>
+#include <core/commands/journal.h>
+#include <core/loaders/store.h>
+
+#include "protocol/caliper_codes.gen.h"
+
+#include <doctest/doctest.h>
+
+#include <filesystem>
+#include <string>
+
+namespace {
+
+std::string table_recipe(const std::string& id, const std::string& file) {
+    return "caliper_loader = 0\n[loader]\nid = \"" + id + "\"\n[input]\npath = \"data/" + file +
+           "\"\n[[output]]\nname = \"" + id + "\"\nmode = \"table\"\n";
+}
+
+void check_failed_redo(Fixture& f) {
+    const json history = ok(*f.s, "history.list");
+    REQUIRE(history.at("can_redo") == true);
+    const std::string journal = f.ws + "/journal/commands.jsonl";
+    const auto before = read_journal(journal).events.size();
+
+    REQUIRE(fs::remove(f.ws + "/data/new.csv"));
+    const auto redo = invoke(*f.s, "history.redo");
+    CHECK_FALSE(redo.ok);
+    CHECK(redo.error.code == caliper_codes::kLoaderNoMatch);
+    CHECK(ok(*f.s, "history.list") == history);
+
+    const auto events = read_journal(journal).events;
+    REQUIRE(events.size() == before + 1);
+    const auto& event = events.back();
+    CHECK(event.name == "history.redo");
+    CHECK(event.event == "redo");
+    CHECK_FALSE(event.ok);
+    CHECK(event.error == caliper_codes::kLoaderNoMatch);
+    CHECK(event.seqs.empty());
+}
+
+void redo_with_restored_input(Fixture& f) {
+    REQUIRE(ok(*f.s, "history.list").at("can_redo") == true);
+    write_text(f.ws + "/data/new.csv", "value\n43\n");
+    CHECK(ok(*f.s, "history.redo").at("can_redo") == false);
+}
+
+void check_create_redo(Fixture& f) {
+    ok(*f.s, "history.undo");
+    REQUIRE(f.s->store().list().empty());
+    check_failed_redo(f);
+    CHECK(ok(*f.s, "loader.list").at("loaders").empty());
+    CHECK(f.s->store().list().empty());
+    CHECK(f.s->store().sources().empty());
+    CHECK(fs::is_empty(f.ws + "/loaders"));
+
+    redo_with_restored_input(f);
+    CHECK(ok(*f.s, "catalog.sample", {{"id", "table:new"}}).at("rows").at(0).at(0) == 43);
+}
+
+}  // namespace
+
+TEST_CASE("loader redo preserves the create step when the input disappears") {
+    Fixture f("redo-create");
+    write_text(f.ws + "/data/new.csv", "value\n42\n");
+    const auto created = ok(*f.s, "loader.create", {{"text", table_recipe("new", "new.csv")}, {"run", true}});
+    REQUIRE(created.at("outputs") == json{"table:new"});
+    check_create_redo(f);
+}
+
+TEST_CASE("loader redo preserves the import step when the second input disappears") {
+    Fixture f("redo-import");
+    write_text(f.ws + "/data/new.csv", "value\n42\n");
+    const auto imported = ok(*f.s, "data.import", {{"paths", {"data/metrics.csv", "data/new.csv"}}});
+    const auto& loaders = imported.at("loaders");
+    REQUIRE(loaders.size() == 2);
+    REQUIRE(loaders.at(0).at("ran") == true);
+    REQUIRE(loaders.at(1).at("ran") == true);
+    check_create_redo(f);
+    CHECK(ok(*f.s, "catalog.sample", {{"id", "table:metrics"}}).at("total_rows") == 4);
+}
+
+TEST_CASE("loader redo preserves the prior recipe and table when a grouped update fails") {
+    Fixture f("redo-update");
+    write_text(f.ws + "/data/new.csv", "value\n42\n");
+    write_text(f.ws + "/data/first.csv", "value\n11\n");
+    ok(*f.s, "loader.create", {{"text", table_recipe("scores", "metrics.csv")}, {"run", true}});
+    for (const char* file : {"first.csv", "new.csv"}) {
+        ok(*f.s, "loader.update", {{"id", "scores"}, {"text", table_recipe("scores", file)}, {"run", true}}, kUi, "pair");
+    }
+    REQUIRE(ok(*f.s, "history.undo").at("steps").at(0).at("count") == 2);
+
+    // Undo restores the recipe. The materialized table still holds the last run.
+    const auto record = f.s->store().get("scores").record;
+    const std::string recipe_path = f.ws + "/loaders/scores.loader.toml";
+    const auto recipe = read_text(recipe_path);
+    const auto description = ok(*f.s, "loader.describe", {{"id", "scores"}});
+    const auto sample = ok(*f.s, "catalog.sample", {{"id", "table:scores"}});
+    REQUIRE(description.at("path") == "data/metrics.csv");
+    REQUIRE(recipe == record.recipe);
+    REQUIRE(sample.at("rows").at(0).at(0) == 42);
+
+    check_failed_redo(f);
+    CHECK(f.s->store().get("scores").record.to_json() == record.to_json());
+    CHECK(read_text(recipe_path) == recipe);
+    CHECK(ok(*f.s, "loader.describe", {{"id", "scores"}}) == description);
+    CHECK(ok(*f.s, "catalog.sample", {{"id", "table:scores"}}) == sample);
+
+    redo_with_restored_input(f);
+    CHECK(ok(*f.s, "loader.describe", {{"id", "scores"}}).at("path") == "data/new.csv");
+    CHECK(ok(*f.s, "catalog.sample", {{"id", "table:scores"}}).at("rows").at(0).at(0) == 43);
+}
