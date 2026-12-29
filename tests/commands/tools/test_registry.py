@@ -2082,7 +2082,7 @@ stale glossary terms
 """
 
 
-class NamesRegistryTest(RegistryFixtureMixin, unittest.TestCase):
+class NamesFixture(RegistryFixtureMixin):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         self.root = Path(self.tmp.name)
@@ -2117,6 +2117,32 @@ class NamesRegistryTest(RegistryFixtureMixin, unittest.TestCase):
             "customElements.define('caliper-view', class extends HTMLElement {});\n",
         )
 
+    def _git(self, root: Path, *args: str) -> str:
+        # A test repository with no global or system Git settings, thus no signing and no hooks.
+        env = {**os.environ, "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1"}
+        return subprocess.run(
+            ["git", "-C", str(root), "-c", "user.name=Test", "-c", "user.email=test", *args],
+            capture_output=True,
+            check=True,
+            env=env,
+            text=True,
+        ).stdout.strip()
+
+    def _commit_base(self) -> str:
+        self._git(self.root, "init", "-q")
+        self._git(self.root, "add", "-A")
+        self._git(self.root, "commit", "-q", "-m", "Base")
+        return self._git(self.root, "rev-parse", "HEAD")
+
+    def _limit_table(self, summary="A live view."):
+        self._write(self.root, "registry/limits.toml",
+                    f'[limit.sample_size]\nstatus = "active"\nsummary = "{summary}"\nvalue = 1\n')
+        return ("<!-- BEGIN generated registry limits sample -->\n"
+                f"| Limit | Value |\n|---|---|\n| {summary} | 1 |\n"
+                "<!-- END generated registry limits sample -->\n")
+
+
+class NamesBindingCases:
     def test_snake_to_pascal_helper(self):
         self.assertEqual(registry.snake_to_pascal("http_api"), "HttpApi")
         self.assertEqual(
@@ -2894,19 +2920,33 @@ copies = []
                 if expected is not None:
                     self.assertIn(expected, stderr)
 
-    def test_names_check_reads_docs_without_table_readers(self):
+    def test_names_check_reads_code_without_table_readers(self):
         code, _, error = self._run_main(["--root", str(self.root), "--write", "names"])
         self.assertEqual(code, 0, error)
         check = ["--root", str(self.root), "--check", "names"]
         with patch.dict(sys.modules, {"tools.docs": None, "tools.docs.bound_tables": None}):
-            self._write(self.root, "docs/guide.md", "Open the applet.\n")
+            self._write(self.root, "src/core/sample.cpp", 'show("Open the applet.");\n')
             code, _, error = self._run_main(check)
             self.assertEqual(code, 1)
-            self.assertIn("retired word 'applet' (-> 'instrument') in docs/guide.md: line 1", error)
+            self.assertIn("retired word 'applet' (-> 'instrument') in src/core/sample.cpp: 1 interface string(s)", error)
 
-            self._write(self.root, "docs/guide.md", "Open the instrument.\n")
+            self._write(self.root, "src/core/sample.cpp", 'show("Open the instrument.");\n')
             code, _, error = self._run_main(check)
             self.assertEqual(code, 0, error)
+
+
+class RetiredPageCases(NamesFixture):
+    def test_page_check_refuses_a_retired_word_and_accepts_its_replacement(self):
+        self._write(self.root, "docs/guide.md", "Open the instrument.\n")
+        base = self._commit_base()
+        check = ["--root", str(self.root), "--check-retired-pages", "--base", base]
+        self._write(self.root, "docs/guide.md", "Open the applet.\n")
+        code, _, error = self._run_main(check)
+        self.assertEqual(code, 1, error)
+        self.assertIn("retired word 'applet' (-> 'instrument') in docs/guide.md: line 1", error)
+        self._write(self.root, "docs/guide.md", "Open the instrument.\n")
+        code, _, error = self._run_main(check)
+        self.assertEqual(code, 0, error)
 
     def test_retired_names_and_structured_separators_fail_check(self):
         code, _, stderr = self._run_main(["--root", str(self.root), "--write", "names"])
@@ -3064,6 +3104,12 @@ add_executable(alias_tool ALIAS caliper)
         self.assertEqual(stdout, "")
         self.assertNotIn("report mode", stderr)
 
+        base = self._commit_base()
+        code, _, page_errors = self._run_main(["--root", str(self.root), "--check-retired-pages", "--base", base])
+        self.assertEqual(code, 1, page_errors)
+        self.assertNotIn("docs/guide.md", stderr)
+        stderr += page_errors
+
         # Retired-word violations expected. A word with no names list is found in Markdown prose
         # and in interface text (a string with a space). A word with a names list is found
         # everywhere, fenced code and inline code included, because a name is exact.
@@ -3182,23 +3228,6 @@ copies = [{ file = "src/env_use.cpp", pattern = "CALIPER_SINGLE" }]
         )
         self.assertNotIn("CALIPER_SINGLE", stderr)
 
-    def _git(self, root: Path, *args: str) -> str:
-        # A test repository with no global or system Git settings, thus no signing and no hooks.
-        env = {**os.environ, "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1"}
-        return subprocess.run(
-            ["git", "-C", str(root), "-c", "user.name=Test", "-c", "user.email=test", *args],
-            capture_output=True,
-            check=True,
-            env=env,
-            text=True,
-        ).stdout.strip()
-
-    def _commit_base(self) -> str:
-        self._git(self.root, "init", "-q")
-        self._git(self.root, "add", "-A")
-        self._git(self.root, "commit", "-q", "-m", "Base")
-        return self._git(self.root, "rev-parse", "HEAD")
-
     def test_check_retired_fails_on_a_new_use_and_passes_a_move_or_a_removal(self):
         code, _, stderr = self._run_main(["--root", str(self.root), "--write", "names"])
         self.assertEqual(code, 0, stderr)
@@ -3207,7 +3236,7 @@ copies = [{ file = "src/env_use.cpp", pattern = "CALIPER_SINGLE" }]
         base = self._commit_base()
 
         def check_retired() -> tuple[int, str, str]:
-            return self._run_main(["--root", str(self.root), "--check-retired", "--base", base])
+            return self._run_main(["--root", str(self.root), "--check-retired-pages", "--base", base])
 
         code, stdout, stderr = check_retired()
         self.assertEqual(code, 0, stderr)
@@ -3224,7 +3253,7 @@ copies = [{ file = "src/env_use.cpp", pattern = "CALIPER_SINGLE" }]
             "More uses in: docs/other.md (line 1)",
             stderr,
         )
-        self.assertIn("--retired-uses` lists the remaining uses", stderr)
+        self.assertIn("--check-retired-pages --list-uses` lists the remaining uses", stderr)
         self._git(self.root, "reset", "-q", "--hard", base)
 
         # Each name counts alone: a use of view_reply in place of a ViewReply still fails.
@@ -3248,28 +3277,21 @@ copies = [{ file = "src/env_use.cpp", pattern = "CALIPER_SINGLE" }]
         code, _, stderr = check_retired()
         self.assertEqual(code, 0, stderr)
 
-        # A retired word in its final form is not part of this check, because --check forbids each use.
+        # Only the page check rejects a forbidden word in Markdown.
         self._write(self.root, "docs/applet.md", "An applet.\n")
-        code, _, stderr = check_retired()
+        code, _, stderr = self._run_main(["--root", str(self.root), "--check-retired", "--base", base])
         self.assertEqual(code, 0, stderr)
-        code, _, stderr = self._run_main(["--root", str(self.root), "--check", "names"])
+        code, _, stderr = check_retired()
         self.assertEqual(code, 1)
         self.assertIn("retired word 'applet' (-> 'instrument') in docs/applet.md: line 1", stderr)
-
-    def _limit_table(self, summary="A live view."):
-        self._write(self.root, "registry/limits.toml",
-                    f'[limit.sample_size]\nstatus = "active"\nsummary = "{summary}"\nvalue = 1\n')
-        return ("<!-- BEGIN generated registry limits sample -->\n"
-                f"| Limit | Value |\n|---|---|\n| {summary} | 1 |\n"
-                "<!-- END generated registry limits sample -->\n")
 
     def test_retired_block_counts_the_source_when_a_table_by_hand_becomes_generated(self):
         self._write(self.root, "docs/page.md", "<!-- by hand: Example. -->\n| Limit |\n|---|\n| A live view. |\n")
         base = self._commit_base()
         self._write(self.root, "docs/page.md", self._limit_table())
-        code, _, error = self._run_main(["--root", str(self.root), "--check-retired", "--base", base])
+        code, _, error = self._run_main(["--root", str(self.root), "--check-retired-pages", "--base", base])
         self.assertEqual(code, 0, error)
-        _, report, _ = self._run_main(["--root", str(self.root), "--retired-uses"])
+        _, report, _ = self._run_main(["--root", str(self.root), "--check-retired-pages", "--list-uses"])
         self.assertIn("registry/limits.toml: 1 interface string", report)
         self.assertNotIn("docs/page.md", report)
 
@@ -3277,12 +3299,75 @@ copies = [{ file = "src/env_use.cpp", pattern = "CALIPER_SINGLE" }]
         self._write(self.root, "docs/page.md", self._limit_table())
         base = self._commit_base()
         self._write(self.root, "docs/page.md", self._limit_table("One live view.") + "\nAnother live view.\n")
-        code, _, error = self._run_main(["--root", str(self.root), "--check-retired", "--base", base])
+        code, _, error = self._run_main(["--root", str(self.root), "--check-retired-pages", "--base", base])
         self.assertEqual(code, 1)
         self.assertIn("2 use(s), 1 at base", error)
         self.assertIn("docs/page.md (line 7)", error)
         self.assertNotIn("differs", error)
 
+    def test_retired_block_keeps_checked_columns(self):
+        self._limit_table()
+        self._write(self.root, "docs/page.md",
+                    "<!-- BEGIN checked registry limits sample -->\n"
+                    "| Limit | Value | Note |\n|---|---|---|\n| A live view. | 1 | Example. |\n"
+                    "<!-- END checked registry limits sample -->\n")
+        _, report, _ = self._run_main(["--root", str(self.root), "--check-retired-pages", "--list-uses"])
+        self.assertIn("docs/page.md: line 4", report)
+
+    def test_retired_block_keeps_a_table_if_the_scan_omits_its_source(self):
+        self._write(self.root, "src/core/commands/command_table.json",
+                    '{"commands":[{"name":"sample.open","agents":true,"effect":"read","brief":"A live view."}]}')
+        self._write(self.root, "docs/page.md",
+                    "<!-- BEGIN generated commands tools sample -->\n"
+                    "| Tool | Kind | Purpose |\n|---|---|---|\n| `sample_open` | `read` | A live view. |\n"
+                    "<!-- END generated commands tools sample -->\n")
+        _, report, _ = self._run_main(["--root", str(self.root), "--check-retired-pages", "--list-uses"])
+        self.assertIn("docs/page.md: line 4", report)
+
+    def test_retired_block_drift_fails_even_without_growth_and_keeps_its_words(self):
+        self._write(self.root, "docs/page.md", "A live view.\n")
+        base = self._commit_base()
+        stale = self._limit_table("A stream.").replace("A stream.", "A live view.")
+        self._write(self.root, "docs/page.md", stale)
+        code, _, error = self._run_main(["--root", str(self.root), "--check-retired-pages", "--base", base])
+        self.assertEqual(code, 1)
+        self.assertIn("docs/page.md", error)
+        self.assertIn("registry/limits.toml", error)
+        _, report, _ = self._run_main(["--root", str(self.root), "--check-retired-pages", "--list-uses"])
+        self.assertIn("docs/page.md: line 4", report)
+
+    def test_retired_uses_lists_each_word_with_its_count_and_files(self):
+        self._write(self.root, "docs/legacy.md", "Historical applet migration note.\n")
+        self._write(self.root, "docs/streams.md", "A live view.\n\nAnother live view.\n")
+        self._write(self.root, "src/reply.cpp", "ViewReply a;\n")
+        code, stdout, stderr = self._run_main(["--root", str(self.root), "--check-retired-pages", "--list-uses"])
+        self.assertEqual(code, 0, stderr)
+        self.assertIn("[retired.applet] applet -> instrument (no use): 0 use(s) outside allowed paths\n"
+                      "    docs/legacy.md: line 1 [allowed path]\n", stdout)
+        self.assertIn("[retired.live_view] live view -> stream (no new use): 2 use(s) outside allowed paths\n"
+                      "    docs/streams.md: line 1,3\n", stdout)
+        self.assertIn("[retired.view_reply] view reply -> stream reply (no new use): 1 use(s) outside allowed "
+                      "paths\n    src/reply.cpp: 'ViewReply' at line 1\n", stdout)
+        self.assertIn("[retired.spec] spec -> blueprint (no use): 0 use(s) outside allowed paths\n", stdout)
+
+    def test_inline_code_wasm_spec_ts_does_not_trigger_retired_spec(self):
+        code, _, stderr = self._run_main(["--root", str(self.root), "--write", "names"])
+        self.assertEqual(code, 0, stderr)
+
+        self._write(
+            self.root,
+            "docs/testing.md",
+            "# Testing\n\nRun `wasm.spec.ts` and check `intervention_spec` plus wasm.spec.ts.\n",
+        )
+        base = self._commit_base()
+        code, stdout, stderr = self._run_main(["--root", str(self.root), "--check-retired-pages", "--base", base])
+        self.assertEqual(code, 0, stderr)
+        self.assertEqual(stderr, "")
+        self.assertNotIn("retired name 'spec'", stdout)
+        self.assertNotIn("retired name 'spec'", stderr)
+
+
+class NamesRegistryTest(NamesFixture, NamesBindingCases, unittest.TestCase):
     def test_retired_block_preserves_crlf_and_rejects_a_changed_cell(self):
         page = "docs/page.md"
         block = self._limit_table().replace("\n", "\r\n")
@@ -3298,37 +3383,6 @@ copies = [{ file = "src/env_use.cpp", pattern = "CALIPER_SINGLE" }]
         scanned = dict(registry._retired_tree_texts(self.root, issues))
         self.assertIn("generated Markdown differs, run with --write", "\n".join(issues))
         self.assertEqual(scanned[page], changed)
-
-    def test_retired_block_keeps_checked_columns(self):
-        self._limit_table()
-        self._write(self.root, "docs/page.md",
-                    "<!-- BEGIN checked registry limits sample -->\n"
-                    "| Limit | Value | Note |\n|---|---|---|\n| A live view. | 1 | Example. |\n"
-                    "<!-- END checked registry limits sample -->\n")
-        _, report, _ = self._run_main(["--root", str(self.root), "--retired-uses"])
-        self.assertIn("docs/page.md: line 4", report)
-
-    def test_retired_block_keeps_a_table_if_the_scan_omits_its_source(self):
-        self._write(self.root, "src/core/commands/command_table.json",
-                    '{"commands":[{"name":"sample.open","agents":true,"effect":"read","brief":"A live view."}]}')
-        self._write(self.root, "docs/page.md",
-                    "<!-- BEGIN generated commands tools sample -->\n"
-                    "| Tool | Kind | Purpose |\n|---|---|---|\n| `sample_open` | `read` | A live view. |\n"
-                    "<!-- END generated commands tools sample -->\n")
-        _, report, _ = self._run_main(["--root", str(self.root), "--retired-uses"])
-        self.assertIn("docs/page.md: line 4", report)
-
-    def test_retired_block_drift_fails_even_without_growth_and_keeps_its_words(self):
-        self._write(self.root, "docs/page.md", "A live view.\n")
-        base = self._commit_base()
-        stale = self._limit_table("A stream.").replace("A stream.", "A live view.")
-        self._write(self.root, "docs/page.md", stale)
-        code, _, error = self._run_main(["--root", str(self.root), "--check-retired", "--base", base])
-        self.assertEqual(code, 1)
-        self.assertIn("docs/page.md", error)
-        self.assertIn("registry/limits.toml", error)
-        _, report, _ = self._run_main(["--root", str(self.root), "--retired-uses"])
-        self.assertIn("docs/page.md: line 4", report)
 
     def test_check_retired_fails_when_it_cannot_find_the_base(self):
         code, _, stderr = self._run_main(["--root", str(self.root), "--write", "names"])
@@ -3361,20 +3415,6 @@ copies = [{ file = "src/env_use.cpp", pattern = "CALIPER_SINGLE" }]
         code, _, stderr = self._run_main(["--root", str(self.root), "--retired-uses", "versions"])
         self.assertEqual(code, 2)
         self.assertIn("apply only to the names registry", stderr)
-
-    def test_retired_uses_lists_each_word_with_its_count_and_files(self):
-        self._write(self.root, "docs/legacy.md", "Historical applet migration note.\n")
-        self._write(self.root, "docs/streams.md", "A live view.\n\nAnother live view.\n")
-        self._write(self.root, "src/reply.cpp", "ViewReply a;\n")
-        code, stdout, stderr = self._run_main(["--root", str(self.root), "--retired-uses"])
-        self.assertEqual(code, 0, stderr)
-        self.assertIn("[retired.applet] applet -> instrument (no use): 0 use(s) outside allowed paths\n"
-                      "    docs/legacy.md: line 1 [allowed path]\n", stdout)
-        self.assertIn("[retired.live_view] live view -> stream (no new use): 2 use(s) outside allowed paths\n"
-                      "    docs/streams.md: line 1,3\n", stdout)
-        self.assertIn("[retired.view_reply] view reply -> stream reply (no new use): 1 use(s) outside allowed "
-                      "paths\n    src/reply.cpp: 'ViewReply' at line 1\n", stdout)
-        self.assertIn("[retired.spec] spec -> blueprint (no use): 0 use(s) outside allowed paths\n", stdout)
 
     def test_retired_names_match_whole_tokens_only(self):
         positions = registry._retired_name_positions
@@ -3603,21 +3643,6 @@ copies = []
         code, _, stderr = self._run_main(["--root", str(self.root), "--check", "names"])
         self.assertEqual(code, 0, stderr)
         self.assertEqual(stderr, "")
-
-    def test_inline_code_wasm_spec_ts_does_not_trigger_retired_spec(self):
-        code, _, stderr = self._run_main(["--root", str(self.root), "--write", "names"])
-        self.assertEqual(code, 0, stderr)
-
-        self._write(
-            self.root,
-            "docs/testing.md",
-            "# Testing\n\nRun `wasm.spec.ts` and check `intervention_spec` plus wasm.spec.ts.\n",
-        )
-        code, stdout, stderr = self._run_main(["--root", str(self.root), "--check", "names"])
-        self.assertEqual(code, 0, stderr)
-        self.assertEqual(stderr, "")
-        self.assertNotIn("retired name 'spec'", stdout)
-        self.assertNotIn("retired name 'spec'", stderr)
 
 
 if __name__ == "__main__":

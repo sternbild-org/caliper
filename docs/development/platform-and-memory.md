@@ -114,7 +114,7 @@ On Linux, the desktop renderer (`src/runtime/renderer/platform/linux_vulkan.cpp`
 
 ### Direct Images
 
-A CUDA kernel reads the tensor in place and writes an `RGBA8` image in memory of its own. The kernels of `cmap_direct.ptx` map `f32` values and copy `u8` pixels with four channels. The kernel of `src/compute/device/cuda/kernels/expand_u8.cu` expands `u8` pixels with one to three channels. The renderer first checks the shape, the strides, the alignment and the range of the tensor, because a bad read stops the CUDA context of the model.
+A CUDA kernel reads the tensor in place and writes an `RGBA8` image in memory of its own. The kernels of `cmap_direct.ptx` map `f32` values and copy `u8` pixels with four channels. The kernel of `src/compute/device/cuda/kernels/expand_u8.cu` expands `u8` pixels with one to three channels. A bad read stops the CUDA context of the model. Thus the renderer first checks the shape, the strides, the alignment and the range of the tensor.
 
 CUDA waits for each stream of its context when it loads a kernel. Thus the kernels load when the first renderer of a process pairs with the device, and each later renderer takes the same kernels. If the model already works, the start of the first renderer waits for it. No texture and no frame waits for this load.
 
@@ -143,7 +143,7 @@ If the stream of a texture stops before its signal, the frames that draw this te
 
 ### Memory of Released Textures
 
-CUDA waits for each stream of its context when it frees a shared event, image or buffer, and the model cannot start new work in this time. Thus the renderer does not free the objects of a released texture at once. The next texture of the same width and height takes them, with a new descriptor. An instrument that makes a texture of the same size for each result never waits at a release.
+CUDA waits for each stream of its context when it frees a shared event, image or buffer. The model cannot start new work during this wait. Thus the renderer does not free the objects of a released texture at once. A texture of the same width and height can reuse them with a new descriptor after their last use ends. The renderer does not wait when it puts a texture on the release list.
 
 Two rules bound the memory of the unused objects:
 
@@ -340,7 +340,7 @@ Client calls run from one thread at a time per client and serialize under the Py
 | Snapshot Ring | `SnapshotRing` | `sdk/python/caliper/_ring.py` |
 | Session Transport | `SessionTransport` | `sdk/python/caliper/live.py` |
 | Window Transport | `WindowTransport` | `sdk/python/caliper/_inproc.py` |
-| Session Reader | `ShmSource` | `src/compute/live/live_run.cpp`, `src/compute/live/shared_source.h` |
+| Session Reader | `ShmSource` | `src/compute/live/live_run.cpp`, `src/compute/live/shared_source.cpp` |
 | Viewer Core | `live_core` | `src/runtime/live/live_core.cpp` |
 | Hosted Viewer | Hosted Caliper C++ view part | `src/runtime/live/live_attach.h` |
 | Caliper C++ | `caliper_core_live_apply()` | `sdk/c/include/caliper/live_views.h` |

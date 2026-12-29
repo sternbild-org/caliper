@@ -917,6 +917,7 @@ def validate_env(data: dict[str, Any]) -> None:
             allowed_areas = ", ".join(ENV_AREAS)
             raise ValueError(f"{ctx}.area must be one of {allowed_areas}, got {area!r}")
 
+        # Only names that standalone tools use need a binding outside the product libraries.
         bindings = entry.get("bindings", [])
         if not isinstance(bindings, list) or any(item not in ("cmake", "python", "shell") for item in bindings):
             raise ValueError(f"{ctx}.bindings must be a list of supported tool bindings")
@@ -2093,9 +2094,14 @@ def _retired_scan_reads(skip_rel: frozenset[str], *, pages: bool = True) -> Call
     return reads
 
 
-def _retired_files(root: pathlib.Path) -> Iterator[tuple[str, str]]:
-    """Native registry checks read every selected file without the documentation packages."""
-    return git_base.tree_texts(root, _retired_scan_reads(_retired_skip_rel()))
+def _retired_files(
+    root: pathlib.Path, base_sha: str | None = None, *, pages: bool = False
+) -> Iterator[tuple[str, str]]:
+    """Apply the same file selection to both sides of the code and data check."""
+    reads = _retired_scan_reads(_retired_skip_rel(), pages=pages)
+    if base_sha is not None:
+        return git_base.base_texts(root, base_sha, reads)
+    return git_base.tree_texts(root, reads)
 
 
 def _retired_tree_texts(root: pathlib.Path, issues: list[str] | None = None) -> Iterator[tuple[str, str]]:
@@ -2106,7 +2112,7 @@ def _retired_tree_texts(root: pathlib.Path, issues: list[str] | None = None) -> 
         issues = []
     scanned = set()
     pages = []
-    for path, text in _retired_files(root):
+    for path, text in _retired_files(root, pages=True):
         scanned.add(path)
         if path.startswith("docs/") and path.endswith(".md"):
             pages.append((path, text))
@@ -2260,8 +2266,7 @@ def _no_use_issues(
 
 def check_retired_names(root: pathlib.Path, retired: dict[str, Any]) -> list[str]:
     final = {key: entry for key, entry in retired.items() if not entry.get("renaming")}
-    reads = _retired_scan_reads(_retired_skip_rel(), pages=False)
-    return _no_use_issues(final, _scan_retired_texts(git_base.tree_texts(root, reads), final))
+    return _no_use_issues(final, _scan_retired_texts(_retired_files(root), final))
 
 
 def _retired_counts(found: dict[str, _RetiredHit], allowed_paths: list[str]) -> dict[str, Counter[str]]:
@@ -2297,9 +2302,8 @@ def check_retired_against_base(
             then = _scan_retired_texts(_retired_tree_texts(base_root, base_issues), renaming, vale)
             issues.extend(f"base {base_sha[:12]}: {error}" for error in base_issues)
     else:
-        reads = _retired_scan_reads(_retired_skip_rel(), pages=False)
-        now = _scan_retired_texts(git_base.tree_texts(root, reads), renaming)
-        then = _scan_retired_texts(git_base.base_texts(root, base_sha, reads), renaming)
+        now = _scan_retired_texts(_retired_files(root), renaming)
+        then = _scan_retired_texts(_retired_files(root, base_sha), renaming)
     for entry_id, entry in renaming.items():
         allowed = entry.get("allowed_paths", [])
         for key, current, base, paths in git_base.growth(
@@ -2316,8 +2320,7 @@ def check_retired_against_base(
 
 def report_retired_uses(root: pathlib.Path, retired: dict[str, Any], vale: str | None = None) -> str:
     """Return the remaining uses of each retired word in the working tree, for a person."""
-    reads = _retired_scan_reads(_retired_skip_rel(), pages=False)
-    files = _retired_tree_texts(root) if vale else git_base.tree_texts(root, reads)
+    files = _retired_tree_texts(root) if vale else _retired_files(root)
     uses = _scan_retired_texts(files, retired, vale)
     lines: list[str] = []
     for entry_id, entry in retired.items():
@@ -2837,9 +2840,11 @@ def render_limits_python(data: dict[str, Any]) -> str:
     """Render the fixed limits that declare a copy in the Caliper Py binding."""
     lines = [f"# {gen_banner('limits')}", ""]
     for limit_id, entry in data["limit"].items():
+        # A retired or derived limit cannot supply a current constant at generation time.
         if entry["status"] != "active" or "value" not in entry:
             continue
         if any(copy["file"] == LIMITS_PYTHON_REL for copy in entry["copies"]):
+            # The binding imports uppercase names. Python literals preserve the declared types.
             lines.append(f"{limit_id.upper()} = {entry['value']!r}")
     return "\n".join(lines) + "\n"
 
@@ -3130,6 +3135,7 @@ HANDLERS: dict[str, RegistryHandler] = {
         validate=validate_limits,
         full_targets=(
             FullTarget(rel=LIMITS_DOC_REL, render=render_limits_page),
+            # Check the complete module so that a removed copy cannot leave a stale constant.
             FullTarget(rel=LIMITS_PYTHON_REL, render=render_limits_python),
         ),
         check_copies=check_limits_copies,

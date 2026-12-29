@@ -207,7 +207,11 @@ The [sanitizer builds](testing.md#sanitizers-and-thread-safety) run the wire and
 .venv/bin/python tools/package/build_netio.py
 ```
 
-`pyproject.toml` builds wheels through `scikit-build-core` in a persistent `build/{wheel_tag}` directory. It configures with `CALIPER_WITH_BUILDER=ON`, `CALIPER_WITH_TORCH=OFF`, and `BUILD_TESTS=OFF`. The Linux wheel also sets `CALIPER_WITH_SECRET_SERVICE=OFF`. Its modules have no key store, thus the wheel needs no libsecret headers. It also sets `CALIPER_WITH_VULKAN=OFF`, because the GPU programs of a script run as CUDA kernels. The Linux build needs the WGSL compiler, which is on by default for this wheel. It needs no CUDA toolkit. On macOS, the build also compiles DuckDB and the dependencies of the Metal extensions.
+`pyproject.toml` builds wheels through `scikit-build-core` in a persistent `build/{wheel_tag}` directory. It configures with `CALIPER_WITH_BUILDER=ON`, `CALIPER_WITH_TORCH=OFF`, and `BUILD_TESTS=OFF`.
+
+The Linux wheel also sets `CALIPER_WITH_SECRET_SERVICE=OFF`. Its modules have no key store, thus the wheel needs no libsecret headers. It also sets `CALIPER_WITH_VULKAN=OFF`, because the GPU programs of a script run as CUDA kernels. The Linux build needs the WGSL compiler, which is on by default for this wheel. It needs no CUDA toolkit.
+
+On macOS, the build also compiles DuckDB and the dependencies of the Metal extensions.
 
 On macOS, run `tools/package/py_stage.sh` after you build the extensions and `caliper-viewer`. The script installs the CMake component `python` into `<build-dir>/py`. It links the Python source files, JSON data and web assets from `sdk/python/caliper` into the package. Run the script again after you rebuild a binary or add a module.
 
@@ -321,6 +325,7 @@ The root npm workspace builds Caliper JS before Caliper Web because the viewer p
 Run `npm ci` at the repository root to install the shared tools from one lock file.
 Use `npm run build -w sdk/js` to build the elements, notebook widgets and replay bundle in `build/js/dist/`.
 Use `npm run build -w web` to assemble the pages with those bundles.
+
 Only `tools/colors/shared_colors.py --write` updates the generated palette. Use `python3 tools/colors/shared_colors.py --check` to detect drift.
 The WebAssembly module has a separate build in `web/wasm/`.
 
@@ -415,7 +420,7 @@ Thus `refs` also counts the other lines that hold the word in files of the same 
 python3 tools/navigation/code_lookup.py diagnose src/core/blueprint/annotation.cpp
 ```
 
-`fix-includes` lists the missing and unused includes of a C or C++ file with the change that clangd proposes. It writes nothing, because clangd can propose a private platform header for a name that a public header supplies. Only this command uses strict include checks, and the editor keeps its own settings.
+`fix-includes` lists the missing and unused includes of a C or C++ file with the change that clangd proposes. It writes nothing, because clangd can propose a private platform header for a name that a public header supplies. Both diagnostic commands use a temporary clangd configuration with strict include checks. Only `fix-includes` reports those findings. The editor keeps its own settings.
 
 ```sh
 python3 tools/navigation/code_lookup.py fix-includes src/protocol/net/http_door.cpp
@@ -505,7 +510,7 @@ The piece generator uses `src/protocol/caliper_codes.gen.h` when the file exists
 | `python3 tools/registry/registry.py --write` | `docs/reference/limits.md` | `registry/limits.toml` |
 | `python3 tools/registry/registry.py --write` | `docs/reference/refusal-codes.md` | `registry/codes.toml` |
 | `python3 tools/registry/registry.py --write` | `docs/reference/mcp-commands.md` | `registry/commands.toml` |
-| `python3 tools/docs/generate_piece_reference.py --write` | `docs/reference/piece-format.md, docs/reference/ui-call-card.md` | `src/compute/programs/piece.h, src/compute/programs/pieces.h, src/protocol/caliper_codes.gen.h, src/compute/programs/piece_checks.cpp, src/core/blueprint/schema/caliper-blueprint-v4.schema.json, src/runtime/interface_engine/ui_defs.d.luau, src/runtime/interface_engine/ui_vm.cpp` |
+| `python3 tools/docs/generate_piece_reference.py --write` | `docs/reference/piece-format.md, docs/reference/ui-call-card.md` | `src/compute/programs/piece.h, src/compute/programs/pieces.h, src/protocol/caliper_codes.gen.h, src/compute/programs/piece_checks.cpp, src/core/blueprint/schema/caliper-blueprint-v4.schema.json, src/runtime/interface_engine/ui_defs.d.luau, src/runtime/interface_engine/ui_colormap.cpp` |
 
 The `mkdocs-gen-files` plugin builds [Packages and Dependencies](../reference/packages-and-dependencies.md) during `mkdocs build` through `docs-theme/gen_packages_reference.py` and `tools/docs/generate_packages_reference.py`. It reads `pyproject.toml`, `.gitmodules`, `cmake/Dependencies.cmake`, `sdk/js/package.json`, and `web/wasm/emscripten-version.txt` without a committed Markdown file.
 

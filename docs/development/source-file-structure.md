@@ -51,7 +51,11 @@ Two types share a file only for one of the four reasons that Large-Scale C++ giv
 - **Single solution.** The types form one answer that no user takes apart.
 - **Small helper.** A very small type serves only the large one.
 
-The member functions of one class stay in one source file. A file boundary has a use when it is also a boundary of access to state. When the functions of one class sit in several source files, each file still reads and writes each field. The reader of one file cannot tell which other file changes a field, and no file can state its thread or its owner. LLVM lets one header have several source files, and the `Sema` class of Clang has that form. This page does not take that form, for the reason above. When the functions of a class do not fit one purpose sentence, a part of its state becomes a type with its own files. The one exception is a file for one OS, as [Platform Files](#platform-files) describes.
+The member functions of one class stay in one source file. A file boundary has a use when it is also a boundary of access to state. When the functions of one class sit in several source files, each file still reads and writes each field. The reader of one file cannot tell which other file changes a field, and no file can state its thread or its owner.
+
+LLVM lets one header have several source files, and the `Sema` class of Clang has that form. This page does not take that form, for the reason above.
+
+When the functions of a class do not fit one purpose sentence, a part of its state becomes a type with its own files. The one exception is a file for one OS, as [Platform Files](#platform-files) describes.
 
 A file holds source text of one language. Text of a second language is a file of that language, and the build embeds it. The reason is that the checker, the formatter and the editor of each language read only their own files. The build already embeds the WGSL library in this way.
 
@@ -67,7 +71,11 @@ Private details have three places, and the reach of the detail decides the place
 - **One module.** A detail that several source files or the tests of one module share goes into an internal header, `<component>_internal.h`, in the module folder. No file outside the module includes it. LLVM states this rule under the title Keep "Internal" Headers Private. Abseil reserves the word `internal` for the same purpose, and Qt uses the suffix `_p.h`. An internal header is an interface too. It declares functions and small types, and it does not show the fields of a type to each file of the module.
 - **A public header that must hide a dependency.** The type keeps its fields behind a pointer to an implementation type that only the source file defines (rule I.27). `src/core/stores/metrics_store.h` hides DuckDB in this way. The form costs one allocation and one indirection, thus it serves a module boundary and not a small value type.
 
-A file includes the header of each name that it uses, and it does not rely on an include inside another header. The Google guide states this as Include What You Use, and rule SF.10 states the same. The references disagree on forward declarations. The Google guide tells authors to avoid them, and LLVM and Chromium prefer them where a pointer or a reference is enough. This page permits a forward declaration only for a type of the same module, or for the implementation type of the header itself. The reason is specific to Caliper. `checkdeps` reads includes, and a forward declaration of a type of a later layer is a dependency that it cannot see. No two headers include each other, directly or through other headers.
+A file includes the header of each name that it uses, and it does not rely on an include inside another header. The Google guide states this as Include What You Use, and rule SF.10 states the same.
+
+The references disagree on forward declarations. The Google guide tells authors to avoid them, and LLVM and Chromium prefer them where a pointer or a reference is enough.
+
+This page permits a forward declaration only for a type of the same module, or for the implementation type of the header itself. The reason is specific to Caliper. `checkdeps` reads includes, and a forward declaration of a type of a later layer is a dependency that it cannot see. No two headers include each other, directly or through other headers.
 
 Includes stand in four groups, in this order, with one empty line between groups:
 
@@ -128,7 +136,9 @@ Caliper App has a frame thread, a command worker and other threads with fixed se
 
 Rule CP.3 gives the reason for the last two forms: threads share as little writable data as possible.
 
-**Check.** [Thread Safety Annotations](code-conventions.md#thread-safety-annotations) gives the macros for a mutex and for a thread role. An owner with members that belong to one thread holds a `ThreadRole` of `src/protocol/base/thread_role.h`. In a Clang build, the compiler then refuses an access with no check. In each build, the role refuses another thread at run time. Where an owner has no role yet, only a comment states its thread. The command path has a check of its own. `CommandQueue` refuses a call from another thread at run time, and `DrainToken` is the proof at compile time that a call comes from the drain.
+**Check.** [Thread Safety Annotations](code-conventions.md#thread-safety-annotations) gives the macros for a mutex and for a thread role. An owner with members that belong to one thread holds a `ThreadRole` of `src/protocol/base/thread_role.h`. In a Clang build, the compiler then refuses an access with no check. In each build, the role refuses another thread at run time. Where an owner has no role yet, only a comment states its thread.
+
+The command path has a check of its own. `CommandQueue` refuses a call from another thread at run time, and `DrainToken` is the proof at compile time that a call comes from the drain.
 
 The shape of a file follows from these statements. A file holds the state of one owner on one thread. A type with two sides shows the sides in its declaration. `CommandJobs` shows the form: its drain functions take a `DrainToken`, and the jobs that a worker can take stand beside their mutex with a comment.
 
@@ -145,7 +155,9 @@ Property 8 of [System Architecture](system-architecture.md#architecture-properti
 - **Class with OS parts.** A class can keep its shared member functions in its source file and the functions that differ in the OS file. Chromium does this with `foo.cc` and `foo_win.cc`. State that only one OS needs stands behind a pointer to a type that the OS file defines.
 - **Several implementations in one build.** The boundary is an abstract interface with a registry and one folder or file for each implementation. The graphics backends and the device adapters have this form, after Dawn.
 
-Chromium permits a condition in shared code for a small difference. Property 8 does not, because a tool can check a rule with no exception. A condition inside a function body shows an operation that the platform interface lacks. The correction names the operation, declares it in the shared header and defines it once for each OS. The browser build is a platform by this rule, and a condition on `__EMSCRIPTEN__` is such an operation. A build switch that changes the fields of a type follows the same rule. The optional part is a type that exists or does not exist.
+Chromium permits a condition in shared code for a small difference. Property 8 does not, because a tool can check a rule with no exception. A condition inside a function body shows an operation that the platform interface lacks. The correction names the operation, declares it in the shared header and defines it once for each OS.
+
+The browser build is a platform by this rule, and a condition on `__EMSCRIPTEN__` is such an operation. A build switch that changes the fields of a type follows the same rule. The optional part is a type that exists or does not exist.
 
 In Python one module selects the OS part at import, as `os.path` of the standard library selects `posixpath` or `ntpath`. In TypeScript a folder names the environment, as Visual Studio Code does with `common`, `browser` and `node`. In Rust the condition stands where the module is declared, as the `sys` modules of the standard library show.
 
@@ -215,7 +227,9 @@ A function that two pieces need is a host module, and no piece copies it. A host
 
 ## WGSL Files
 
-WGSL defines no import between files, thus Caliper composes a program. Each file states what it needs in one place. A piece names its library modules in `piece.toml` and calls them with a qualified name such as `camera::clip`. A built-in program lists its files in `src/gpu/shaders/manifest.json`. The shader library of Bevy is the reference for the form. Its types, bindings and functions have separate files, and each file imports what it needs by name. Bevy now writes these files in WESL, which adds imports to WGSL.
+WGSL defines no import between files, thus Caliper composes a program. Each file states what it needs in one place. A piece names its library modules in `piece.toml` and calls them with a qualified name such as `camera::clip`. A built-in program lists its files in `src/gpu/shaders/manifest.json`.
+
+The shader library of Bevy is the reference for the form. Its types, bindings and functions have separate files, and each file imports what it needs by name. Bevy now writes these files in WESL, which adds imports to WGSL.
 
 A file is one of three units. A program file of a piece has the name of its role: `derive.wgsl`, `draw.wgsl` or `common.wgsl`. A library module is `lib/<module>/<version>.wgsl`. A built-in shader has the name of its program.
 
@@ -232,7 +246,9 @@ A reader thus finds the entry points at one place in each file. The naga driver 
 
 ## Rust Files
 
-A module is a file, as The Rust Programming Language describes. The file `lib.rs` or `main.rs` holds the crate comment, the `mod` lines and the public exports. Each component is a module with its name. An item is private until another module needs it, and then it is `pub(crate)`. The rust-analyzer style guide gives the order of a module: the most important item first, and public items before private ones. Unit tests sit in a `tests` module of the same file under `#[cfg(test)]`. Tests of the public interface sit in the `tests` folder of the crate.
+A module is a file, as The Rust Programming Language describes. The file `lib.rs` or `main.rs` holds the crate comment, the `mod` lines and the public exports. Each component is a module with its name. An item is private until another module needs it, and then it is `pub(crate)`. The rust-analyzer style guide gives the order of a module: the most important item first, and public items before private ones.
+
+Unit tests sit in a `tests` module of the same file under `#[cfg(test)]`. Tests of the public interface sit in the `tests` folder of the crate.
 
 ## Test Files
 
