@@ -428,16 +428,14 @@ void CaliperApp::on_close_request() {
 
 void CaliperApp::cleanup() {
     // The side chat's agent first, while the API it calls still answers.
-    // Then the API: calls still waiting for a frame get 503. Then the
-    // builder session: its worker, its journal and its database close
-    // here, before the host's own stores.
+    // Then the builder session: its worker, its journal and its database
+    // close here, before the host's own stores. Then the API: it sends the
+    // answers of the closed session, and calls still waiting for a frame get 503.
     chat_->shutdown();
 #if CALIPER_WITH_BUILDER
     for (auto& [_, probe] : demo_python_.probes) probe.shutdown();
     agent_settings_.shutdown();
 #endif
-    api_.stop();
-    api_.set_command_gateway(nullptr);
     session_->set_panel_renderer(nullptr);
     providers_.close(*session_);   // before the session and the host's stores
 #if CALIPER_WITH_BUILDER
@@ -451,6 +449,8 @@ void CaliperApp::cleanup() {
     session_->set_draw_host(nullptr);
 #endif
     session_->close();
+    api_.stop();
+    api_.set_command_gateway(nullptr);
     // Workers FIRST: a job may hold a pointer into instrument state, so
     // every worker must be joined before close_all() destroys that state
     // (the 139-at-exit was a worker touching a freed instrument

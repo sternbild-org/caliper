@@ -576,7 +576,7 @@ A held command waits until the command layer replies with the result or the reas
 
 The result wait for `events.wait` or `page.snapshot` with `follow: true` can last until the session closes. When the client closes its connection during this wait, the request ends and its place is free again. A client that closes only its sending side during this wait ends the request also. Each connection carries one request, thus Caliper drops bytes that arrive during this wait.
 
-Stream bounds match hub bounds ([Hub Setup](../python/stream-links.md#hub-setup)). When the app exits, pending requests receive 503.
+Stream bounds match hub bounds ([Hub Setup](../python/stream-links.md#hub-setup)). When the app exits, each held command receives its result or `command.shutdown`, and each other pending request receives 503.
 
 The development stand-in uses `CommandServer`. Its HTTP limits follow [nginx 1.28.0](https://github.com/nginx/nginx/blob/release-1.28.0/src/http/ngx_http_core_module.c).
 The complete request head must arrive within 60 seconds. Each body read and response write allows 60 seconds between byte transfers.

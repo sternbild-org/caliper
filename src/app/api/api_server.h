@@ -399,7 +399,10 @@ public:
     // Listens on 127.0.0.1 and starts the hub's thread and the encoder's.
     // False with *err (an invalid token, the port is taken).
     bool start(std::string* err);
-    // Answers every waiting call with 503, stops the hub and joins the threads.
+    // Sends the answer of each command that has one, answers every other
+    // waiting call with 503, stops the hub and joins the threads. At Quit it
+    // follows the close of the session, thus a client that waited for the end
+    // of the session gets that answer. On the thread that calls take().
     void stop();
 
     uint16_t port() const;
@@ -460,7 +463,8 @@ public:
     // command endpoints answer 404). Before start(), or while the server runs
     // on the thread that calls take(); clear it before the command layer
     // closes. Requests that wait for the frame thread then get 404, and
-    // commands already held are answered when their PendingCommand is.
+    // commands already held are answered when their PendingCommand is. At Quit
+    // it stays: stop() follows the close, with no take() between them.
     void set_command_gateway(std::shared_ptr<CommandGateway> gateway);
 
     Stats stats() const;               // any thread

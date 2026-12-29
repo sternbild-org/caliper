@@ -124,7 +124,8 @@ public:
     // The command layer behind POST /v0/commands/{name} (api/command_gateway.h;
     // api/session_gateway.h makes one over the app's builder session). Set it
     // on the frame thread once the session is open, and clear it with nullptr
-    // before the session closes. It is kept across stop() and start().
+    // before the session closes, or at Quit after stop(). It is kept across
+    // stop() and start().
     void set_command_gateway(std::shared_ptr<caliper_api::CommandGateway> gateway) {
         gateway_ = gateway;
         if (server_) server_->set_command_gateway(std::move(gateway));
