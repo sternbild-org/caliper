@@ -10,6 +10,7 @@ return {
         local shift = state_typed.str("probe_method", "occlusion") == "shift"
         -- The scores belong to the run that evaluated them. A panel of another run shows none.
         local has_scores = state_typed.str("score_run", "") == (ctx.run or "")
+        local score_step = state_typed.int("score_step", -1)
         local retained = has_scores and state_typed.bool("retained", false)
         local _, avail_h = ui.avail_size()
         local panel_h = math.max(1, avail_h)
@@ -25,6 +26,8 @@ return {
             end
             if retained then
                 ui.text_muted("Prior: " .. state_typed.str("score_origin", "No Result"))
+            elseif has_scores and score_step >= 0 then
+                ui.text_muted(string.format("Selected Position Scores  step %d", score_step))
             else ui.text_muted("Selected Position Scores") end
         end)
         ui.area("probabilities", 0, position_h, 1, 1 - position_h - summary_h - gap, function()

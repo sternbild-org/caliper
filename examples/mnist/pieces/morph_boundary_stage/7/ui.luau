@@ -1422,16 +1422,17 @@ return {
 			and (recomputing_curve or #samples < 2 or shown_slot_a ~= slot_a or shown_slot_b ~= slot_b or shown_mode ~= mode)
 		local status_txt = if not (evaluable or ctx.app_evaluates) then "  Read-only view: model evaluation is unavailable."
 			elseif app_scans then "  Scanning..."
-			elseif not can_send then (if curve_exact then string.format("  Exact (%d evals) at step %d", #samples, curve_step)
-				elseif #samples >= 2 then string.format("  %d evals at step %d", #samples, curve_step)
-				else "")
-			elseif recomputing_curve and scan_stage == 3 then "  Refining 2/2..."
-			elseif recomputing_curve and scan_stage == 2 then "  Refining 1/2..."
-			elseif recomputing_curve then "  Scanning..."
-			elseif curve_exact then string.format("  Exact (%d evals) at step %d", #samples, curve_step)
+			elseif not can_send or (curve_exact and not recomputing_curve) then ""
 			elseif scan_stage == 3 then "  Refining 2/2..."
 			elseif scan_stage == 2 then "  Refining 1/2..."
 			else "  Scanning..."
+		if #samples >= 2 then
+			local result = if scored_alpha >= 0 and scored_step == curve_step then "Curve & Blend" else "Curve"
+			local detail = if status_txt ~= "" then ""
+				elseif curve_exact then string.format("  Exact (%d evals)", #samples)
+				else string.format("  %d evals", #samples)
+			status_txt = string.format("  %s%s at step %d", result, detail, curve_step) .. status_txt
+		end
 		ui.text_muted(status_txt)
 
 		local next_alpha, alpha_changed = ui.slider("Blend alpha", cur_alpha, 0.0, 1.0, { format = "%.4f" })
@@ -1530,7 +1531,7 @@ return {
 			canvas.text(x_met, my + 68.0, string.format("Entropy  %.2f nats", ent), theme.faint, {
 				mono = true, size = 11, align_x = 0.0, align_y = 0.0,
 			})
-			if not scored_matches_active or scored_alpha ~= cur_alpha or (curve_step >= 0 and scored_step ~= curve_step) then
+			if not scored_matches_active or scored_alpha ~= cur_alpha or scored_step ~= curve_step then
 				-- The block names the alpha and the model step that it belongs to.
 				canvas.text(x_met, my + 83.0, string.format("alpha %.4f  step %d", scored_alpha, scored_step), theme.faint, {
 					mono = true, size = 10, align_x = 0.0, align_y = 0.0,

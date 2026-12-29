@@ -316,7 +316,7 @@ return {
 					ui.row(function()
 						local r2, _i2 = canvas.reserve("sw_pred", 10, 14)
 						canvas.rect_filled(r2.x + 1, r2.y + 3, 8, 8, class_color(pred_lbl, 255))
-						ui.text_mono(string.format("Pred  %d  (%s)", pred_lbl, status))
+						ui.text_mono(string.format("Pred %d step %d (%s)", pred_lbl, last_logits_step, status))
 					end)
 					ui.text_mono(string.format("Conf  %.1f%%", conf * 100.0))
 					ui.text_mono(string.format("Margin  %.2f", margin))

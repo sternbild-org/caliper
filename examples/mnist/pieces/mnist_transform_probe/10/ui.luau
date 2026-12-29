@@ -29,7 +29,8 @@ type ShownMap = {
     lo_y: number,
     label: number,
     digit: number,
-    step: number,
+    step_lo: number?,
+    step_hi: number,
 }
 
 local bank: { TensorData } = {}
@@ -99,14 +100,15 @@ local function image_values(digit: number, x: number, y: number, cover_w: number
 end
 
 -- One state holds the map on screen, thus a window that cannot evaluate shows the same map. It is a list of texts: the
--- run, then the identity of the map with the digit, its label, the cover and the step, then one text for each row. Such
+-- run, then the identity of the map with the digit, its label, the cover and the steps, then one text for each row. Such
 -- a text has nine characters for each position: the top class, then the float32 bits of the probability of the true
 -- class in hexadecimal, which give the exact value of the reply in fewer characters than a decimal number.
 local CELL_CHARS = 9
 local float_bits = buffer.create(4)
-local function store_map(from: { { number } }, run: string, digit: number, label: number, cover_w: number, cover_h: number, step: number): ShownMap
+local function store_map(from: { { number } }, run: string, digit: number, label: number, cover_w: number, cover_h: number): ShownMap
     local map_w, map_h = 29 - cover_w, 29 - cover_h
-    local record: { string } = { run, string.format("%d %d %d %d %d %d", next_map, digit, label, cover_w, cover_h, step) }
+    -- Older records have only the last step in field six.
+    local record: { string } = { run, string.format("%d %d %d %d %d %d %d", next_map, digit, label, cover_w, cover_h, scan_step_hi, scan_step_lo) }
     next_map += 1
     local preds: { number } = table.create(map_w * map_h, 0)
     local probs: { number } = table.create(map_w * map_h, 0.0)
@@ -123,7 +125,7 @@ local function store_map(from: { { number } }, run: string, digit: number, label
     end
     return {
         scores = from, record = record, preds = preds, probs = probs, map_w = map_w, map_h = map_h, cover_w = cover_w, cover_h = cover_h,
-        lo_x = 0, lo_y = 0, label = label, digit = digit, step = step,
+        lo_x = 0, lo_y = 0, label = label, digit = digit, step_lo = scan_step_lo, step_hi = scan_step_hi,
     }
 end
 
@@ -134,8 +136,10 @@ local function take_map(run: string): ShownMap?
     if type(record) ~= "table" or #record < 3 or record[1] ~= run or record[2] == taken then return nil end
     local head = string.split(record[2], " ")
     local digit, label, step = tonumber(head[2]), tonumber(head[3]), tonumber(head[6])
+    local first = tonumber(head[7])
     local cover_w, cover_h = tonumber(head[4]), tonumber(head[5])
     if not digit or not label or not step or not cover_w or not cover_h or label < 0 or label > 9 then return nil end
+    if head[7] and (not first or first < 0 or first > step) then return nil end
     local map_w, map_h = 29 - cover_w, 29 - cover_h
     if map_w < 2 or map_w > 28 or #record ~= map_h + 2 then return nil end
     local preds: { number } = table.create(map_w * map_h, 0)
@@ -156,7 +160,7 @@ local function take_map(run: string): ShownMap?
     taken = record[2]
     return {
         scores = nil, record = record, preds = preds, probs = probs, map_w = map_w, map_h = map_h, cover_w = cover_w, cover_h = cover_h,
-        lo_x = 0, lo_y = 0, label = label, digit = digit, step = step,
+        lo_x = 0, lo_y = 0, label = label, digit = digit, step_lo = first, step_hi = step,
     }
 end
 
@@ -661,7 +665,7 @@ return {
         state.set("probe_count", count)
         local just_completed = false
         if completed == total and (shown_map == nil or shown_map.scores ~= scores) then
-            shown_map = store_map(scores, run, digit, label, cover_w, cover_h, active_step)
+            shown_map = store_map(scores, run, digit, label, cover_w, cover_h)
             just_completed = true
         end
         if ctx.can_evaluate then
@@ -860,10 +864,16 @@ return {
                 line1 = "Zeiler & Fergus (2014), Captum Occlusion"
             end
             local done = app_completed or completed
-            local line2 = string.format("%d x %d px, %d / %d positions. Pause for a full scan.", cover_w, cover_h, done, total)
-            if ui.text_width(line2) > mw then
-                line2 = string.format("%d x %d px, %d / %d positions.", cover_w, cover_h, done, total)
+            local line2 = string.format("%d x %d px, %d / %d positions.", cover_w, cover_h, done, total)
+            local shown = shown_map
+            if shown then
+                local steps = if not shown.step_lo then string.format("last step %d", shown.step_hi)
+                    elseif shown.step_lo == shown.step_hi then string.format("step %d", shown.step_hi)
+                    else string.format("steps %d to %d", shown.step_lo, shown.step_hi)
+                line2 = "Map  " .. steps .. "    " .. line2
             end
+            local hint = " Pause for a full scan."
+            if ui.text_width(line2 .. hint) <= mw then line2 ..= hint end
             local read_only = ctx.viewer_only and not ctx.app_evaluates
             local line3 = if read_only
                 then "Read-only view: model evaluation is unavailable."

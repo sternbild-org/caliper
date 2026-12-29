@@ -1,7 +1,7 @@
 name = "mnist_transform_probe"
 version = 10
 description = "Live adjustable occlusion probe with categorical predicted-class map, keeping the previous complete map on screen across digit, cover, and live training updates"
-hash = "sha256:cf7980a917591a0a12caba02a1f3d3cc488c27cf2a2b13d714889e8e18b467d8"
+hash = "sha256:ba7b8ce717f59e83e2fd664b9dc00b52f17f4b40b83e47e92d813c0155aa5a11"
 
 [ui]
 frame_ms = 16
