@@ -55,6 +55,8 @@ public:
     // Whether a stream on this device can write the slots of the open session. The
     // device must read pageable memory through the host page tables.
     bool stream_ready(Device device) const;
+    // Let the calls of this thread to the device leave a graph capture of the host whole.
+    static void permit_captures(Device device);
     // Reserve a slot of the exact segment of the view before any device work.
     // The reservation keeps the segment, the slot, the publish metadata, the
     // generation of this client and the view epoch of the session. The result

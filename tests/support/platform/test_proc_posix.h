@@ -2,7 +2,8 @@
 // A child process for the process-level tests (CLI and application API):
 // started with posix_spawn, its standard output and error read through one
 // pipe and optional standard input from a second pipe. A child that still
-// runs when the test ends gets a request to end (end_child). POSIX only.
+// runs when the test ends gets a request to end (end_child). A limit on the size
+// of the files that the test process writes stands for a full disk. POSIX only.
 #include <cerrno>
 #include <optional>
 #include <string>
@@ -12,6 +13,7 @@
 #include <poll.h>
 #include <signal.h>
 #include <spawn.h>
+#include <sys/resource.h>
 #include <sys/wait.h>
 #include <unistd.h>
 extern char** environ;
@@ -25,6 +27,28 @@ inline bool wait_for_child_stop(pid_t pid) {
 }
 
 namespace caliper_test {
+
+// While it lives, a write of this process past `bytes` of a file fails, as it fails on a full disk.
+// A stream holds a small text until its close, thus the error comes there.
+class FileSizeLimit {
+public:
+    explicit FileSizeLimit(rlim_t bytes) : handler_(::signal(SIGXFSZ, SIG_IGN)) {
+        ::getrlimit(RLIMIT_FSIZE, &old_);
+        rlimit low = old_;
+        low.rlim_cur = bytes;
+        ::setrlimit(RLIMIT_FSIZE, &low);
+    }
+    ~FileSizeLimit() {
+        ::setrlimit(RLIMIT_FSIZE, &old_);
+        ::signal(SIGXFSZ, handler_);
+    }
+    FileSizeLimit(const FileSizeLimit&) = delete;
+    FileSizeLimit& operator=(const FileSizeLimit&) = delete;
+
+private:
+    rlimit old_{};
+    void (*handler_)(int);
+};
 
 // Ends a child of this process. It asks with SIGTERM and waits for the exit, thus the child
 // closes its windows and removes its shared memory. The wait has no limit: the long-test notice

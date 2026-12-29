@@ -1,4 +1,4 @@
-// The host shell defines how a search path separates directories.
+// The interpreter search uses the directory separators of the operating system.
 // Read-only queries accept arbitrary command names and retain no state.
 #pragma once
 

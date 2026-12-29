@@ -326,7 +326,7 @@ TEST_CASE("caliper-mcp's app_launch over unsaved work says that the open waits f
         const auto& cards = snapshot.at("events");
         REQUIRE(std::any_of(cards.begin(), cards.end(), [&](const json& row) { return row.at("approval") == id; }));
         std::ofstream(approvals, std::ios::app) << "approve panel.create mcp\n";
-        const auto answer = events({{"cursor", snapshot["cursor"]}, {"follow", true}});
+        const auto answer = events({{"cursor", snapshot.at("cursor")}, {"session", snapshot.at("session")}, {"follow", true}});
         REQUIRE(answer["events"].size() == 1);
         CHECK(answer["events"][0]["approval"] == id);
         CHECK(answer["events"][0]["state"] == "allowed");

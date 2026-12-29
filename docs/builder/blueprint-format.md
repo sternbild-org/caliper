@@ -29,7 +29,7 @@ The following limits apply to arrays in each panel record.
 <!-- BEGIN generated schemas panel-arrays -->
 | Panel Key | Maximum | Panel Kinds |
 |---|---|---|
-| `annotation` | 64 | `series, heatmap, points, histogram, table, image, text, scene, ui` |
+| `annotation` | 64 | `series, heatmap, points, histogram, image, scene, ui` |
 | `entity` | 64 | `scene` |
 <!-- END generated schemas panel-arrays -->
 

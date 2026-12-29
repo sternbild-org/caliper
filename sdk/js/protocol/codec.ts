@@ -284,7 +284,7 @@ function decodeMessage(f: Frame): Message | UnknownMsg {
       const total = req<number>(f, 'total', isUint, 'an unsigned integer');
       const stamp_ns = req<number>(f, 'stamp_ns', isUint, 'an unsigned integer');
       const sparse = section(f, 'indices') !== undefined;
-      if (v.shape[0] < 1 || v.shape[0] > 262144 || (!sparse && start + v.shape[0] > total))
+      if (v.shape[0] < 1 || v.shape[0] > LIMITS.seriesMaxValues || (!sparse && start + v.shape[0] > total))
         bad(t, `series: ${v.shape[0]} values from ${start} with total ${total}`);
       const out: SeriesMsg = { type: 'series', sub, view, start, total, stamp_ns, values: f32(v) };
       // the 3.2 additions (_series_32 of _wire.py)

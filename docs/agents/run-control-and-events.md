@@ -84,7 +84,9 @@ The next `app` event shows the page without the attachment.
 
 The app keeps a separate history for each kind in one ring. The command `events.wait` returns the events after a cursor, and a call can select kinds and panels. An agent waits for an event after a change, and it does not poll the state. [Event Stream Commands](../reference/mcp-commands.md#event-stream-commands) lists the arguments. The table below lists the kinds, and the output schema of the tool `events_wait` describes each key.
 
-Pass the cursor of each result to the next call. The new cursor is past every event that the call looked at, also the events that did not match, thus the next call does not read them again. The result reports gaps for the requested kinds and indicates whether more matches remain. A gap can span events that other kinds still retain.
+On the first call, omit both `session` and `cursor`. On each later call, pass both values from the previous result. The cursor advances past every event that the call examined, including events outside the filter. The result reports gaps for the requested kinds and indicates whether more matches remain. A gap can span events that other kinds still retain.
+
+Each workspace session numbers its events from 1. A cursor thus has a meaning only in its own session. If the session ID is absent or different, the command returns `events.other_session` with the current identity in `error.session`. Then read again without a cursor.
 
 The call returns immediately if an event matches. Otherwise the caller waits while other commands run. A call can follow the events without a deadline, because a job can take an unknown time. A disconnect releases this wait. Any other call ends at its wait time, and Caliper MCP adds the transport margin. An event without a panel never matches a call that selects panels. Hovers never enter the ring.
 
@@ -133,7 +135,7 @@ The `job_result` schema describes the output of the command.
 
 After a receipt such as `{"job":12}`, call `events.wait` with `{"snapshot":true,"job":12}`.
 Read the current state first because the command can finish before you receive the ID.
-For an active job, pass the returned cursor with `"job":12` and `"follow":true`.
+For an active job, pass the returned `session` and `cursor` with `"job":12` and `"follow":true`.
 The request waits for the next event. If `lost` is positive, request a new snapshot.
 
 Each job has one end. Two clients can follow the same ID independently.
@@ -169,7 +171,7 @@ The answer of `events.wait` in that time depends on the call:
 - A snapshot returns the last states. Its cursor is before the `session` event.
 
 After the `session` event, a call with the cursor of that answer gets `command.shutdown`.
-A call that arrives after the release gets `command.shutdown`, or it reads the stream of the next workspace.
+After the release, the command returns `command.shutdown` until another workspace opens. A cursor from the previous session then gets `events.other_session`. A call without a cursor reads the new events.
 A client that needs the end of the session thus keeps one call open, with `"follow":true` and a filter that takes `session`.
 
 ### Answer Owner
@@ -181,6 +183,7 @@ No request can name an identity, and no response shows one.
 Two connections with the same origin and client name are thus two owners.
 The identity is random because a restarted server must not repeat an earlier one.
 
+<!-- by hand: No declaration maps each kind of client to its connection identity. -->
 | Client | Connection |
 |---|---|
 | Local window of the person | None. The person reads each answer and can stop each job. |
@@ -205,7 +208,7 @@ Call `events.wait` with `{"snapshot":true,"kinds":["approval"]}` for all pending
 Each request has `state` set to `requested`.
 For `run.set_param` and `run.action`, `target` names the parameter or the action. For every other command, `target` is empty.
 
-Pass the returned `cursor`, `"kinds":["approval"]` and `"follow":true` to `events.wait`.
+Pass the returned `session` and `cursor`, `"kinds":["approval"]` and `"follow":true` to `events.wait`.
 Match the `approval` ID on each event.
 Each request ends once with `allowed`, `denied` or `cancelled`.
 The registry sends `allowed` before the command starts because consent and execution have separate results.

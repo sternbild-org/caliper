@@ -27,8 +27,6 @@ namespace caliper_builder::blueprint {
 
 namespace limits {
 inline constexpr std::size_t kAnnotations = 64;       // in one panel, blueprint.too_many
-inline constexpr std::size_t kFormatChars = 1024;
-inline constexpr std::size_t kFormatFields = 16;
 }  // namespace limits
 
 // A format and its fields. A field is a source id (its value at the cursor)

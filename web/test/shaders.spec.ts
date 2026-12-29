@@ -53,7 +53,7 @@ test.describe('generated shader programs', () => {
 
   test.beforeEach(async ({ page }, info) => {
     test.skip(info.project.name === 'canvas2d', 'needs WebGPU');
-    await page.goto(`${origin}/web/test/blank.html`);
+    await page.goto(origin);
     await page.addScriptTag({ url: `${origin}/web/test/shaders_page.js` });
   });
 

@@ -1,3 +1,4 @@
+// Selects a separate shader pass for region masks when the backend requires one.
 #pragma once
 #include "compute/gfx/gfx.h"
 

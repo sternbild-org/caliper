@@ -160,7 +160,7 @@ def render_probes(data: dict[str, Any]) -> str:
 
 
 def render_trace_defaults(data: dict[str, Any]) -> str:
-    """Default pruning thresholds of the attribution trace command for the model process."""
+    """Defaults of the trace commands for the model process."""
     matches = [
         row
         for row in registry_commands.build(data)
@@ -190,13 +190,14 @@ def render_trace_defaults(data: dict[str, Any]) -> str:
                 f"registry/commands.toml: {command.name} args.{key}.default must be a finite number in [0, 1]"
             )
         values[key] = float(raw)
-    return "\n".join([
-        f"# {registry_commands.BANNER}",
-        "",
-        f"TRACE_NODE_THRESHOLD = {values['node_threshold']!r}",
-        f"TRACE_EDGE_THRESHOLD = {values['edge_threshold']!r}",
-        "",
-    ])
+    lines = [f"# {registry_commands.BANNER}", ""]
+    for key, value in values.items():
+        lines.append(f"TRACE_{key.upper()} = {value!r}")
+    for key in ("max_n_logits", "desired_logit_prob", "batch_size"):
+        lines.append(f"TRACE_{key.upper()} = {props[key]['default']!r}")
+    for key in ("trace_node_limit", "trace_edge_limit"):
+        lines.append(f"{key.upper()} = {data['defaults'][key]!r}")
+    return "\n".join([*lines, ""])
 
 
 def render_typescript(data: dict[str, Any]) -> str:

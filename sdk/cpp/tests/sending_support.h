@@ -33,6 +33,7 @@
 namespace fs = std::filesystem;
 namespace wire = caliper_net::wire;
 using caliper_net::Json;
+using Run = caliper::Session;
 
 void check_link_access(const std::filesystem::path& link_file);
 // The result of this program in the role that its arguments name. Empty for a run of the tests.

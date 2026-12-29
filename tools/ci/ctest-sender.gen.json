@@ -1,0 +1,42 @@
+{
+  "selections": {
+    "--preset release-notorch": [
+      "builder_programs",
+      "caliper_cpp_audio_tests",
+      "caliper_cpp_controls_tests",
+      "caliper_cpp_sending_tests",
+      "caliper_cpp_wire_tests",
+      "caliper_device_cuda",
+      "caliper_device_cuda_tests",
+      "caliper_device_host",
+      "caliper_device_refusal_tests",
+      "caliper_device_test_adapter",
+      "caliper_gfx_cuda_tests",
+      "caliper_instrument_tests",
+      "caliper_live_posix_tests",
+      "caliper_machine_budget_tests",
+      "caliper_net_tests",
+      "caliper_producer_tests",
+      "caliper_system_tests"
+    ]
+  },
+  "tests": [
+    "builder_programs",
+    "caliper_cpp_audio_tests",
+    "caliper_cpp_controls_tests",
+    "caliper_cpp_sending_tests",
+    "caliper_cpp_wire_tests",
+    "caliper_device_cuda",
+    "caliper_device_cuda_tests",
+    "caliper_device_host",
+    "caliper_device_refusal_tests",
+    "caliper_device_test_adapter",
+    "caliper_gfx_cuda_tests",
+    "caliper_instrument_tests",
+    "caliper_live_posix_tests",
+    "caliper_machine_budget_tests",
+    "caliper_net_tests",
+    "caliper_producer_tests",
+    "caliper_system_tests"
+  ]
+}

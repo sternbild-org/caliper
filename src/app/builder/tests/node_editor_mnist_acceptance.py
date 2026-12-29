@@ -57,6 +57,7 @@ from caliper._env_gen import (  # noqa: E402
     CALIPER_AUTOLAUNCH,
     CALIPER_DATA_DIR,
     CALIPER_EXIT_AFTER,
+    CALIPER_FRAME_LOG,
     CALIPER_HIDDEN,
     CALIPER_INSTRUMENT_PATH,
     CALIPER_MNIST_DATA_DIR,
@@ -226,7 +227,7 @@ class McpClient:
         r = self.request("tools/call", {"name": tool, "arguments": arguments})
         if "result" not in r:
             raise Fail(f"{tool}: {r}")
-        self.last_answer = tool, command_answer(self.request, r["result"])
+        self.last_answer = tool, command_answer(self.request, r["result"], tool, arguments)
         return self.last_answer[1]
 
     def close(self) -> None:
@@ -335,7 +336,7 @@ def drive(args) -> dict:
     work = Path(args.work).resolve()
     if work.exists():
         shutil.rmtree(work)
-    work_created = False
+    passed = False
     ws = work / "workspace"
     procs: list[subprocess.Popen] = []
     mcp: McpClient | None = None
@@ -345,7 +346,6 @@ def drive(args) -> dict:
     app_log: AppLog | None = None
     try:
         (work / "data").mkdir(parents=True)
-        work_created = True
         (work / "user").mkdir()
         shots_dir = work / "shots"
         shots_dir.mkdir()
@@ -410,6 +410,8 @@ def drive(args) -> dict:
         app_env = dict(env)
         app_env.update({
             CALIPER_NODE_EDITOR: "1",
+            # The place and the button of the pointer in each frame, for a drag that makes no wire.
+            CALIPER_FRAME_LOG: str(work / "frames.tsv"),
             CALIPER_AGENT_OFFLINE: "1",
             CALIPER_HIDDEN: "1",
             CALIPER_DATA_DIR: str(work / "data"),
@@ -631,6 +633,7 @@ def drive(args) -> dict:
         if app.returncode != 0:
             raise Fail(f"caliper exited with status {app.returncode}:\n{log_txt[-1500:]}")
 
+        passed = True
         return {
             "initial_step": initial_step,
             "step_after_wire": step_after_wire,
@@ -669,7 +672,8 @@ def drive(args) -> dict:
         end_processes(*filter(alive, pids))
         if app_log is not None:
             app_log.reader.join()
-        if work_created and not args.keep_work and work.exists():
+        # The logs of a run that failed stay in the work folder until the next run.
+        if passed and not args.keep_work and work.exists():
             try:
                 shutil.rmtree(work)
             except Exception:
@@ -684,7 +688,7 @@ def main() -> int:
     parser.add_argument("--python", default=sys.executable)
     parser.add_argument("--data-dir", default=str(DEFAULT_DATA_DIR))
     parser.add_argument("--work", default=str(ROOT / "build" / "node-editor-mnist-work"))
-    parser.add_argument("--keep-work", action="store_true", help="keep temporary work directory after the run")
+    parser.add_argument("--keep-work", action="store_true", help="keep the work directory after a run that passed too")
     parser.add_argument("--ctest", action="store_true")
     args = parser.parse_args()
 

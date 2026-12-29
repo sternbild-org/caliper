@@ -54,6 +54,9 @@ from workload import Workload
 from bench_live import parse_stats_lines, window_stats   # the viewer's --stats windows
 from process_end import end_processes   # bench_live adds its folder
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+from tools.registry.env_gen import CALIPER_METAL_STATS  # noqa: E402
+
 HERE = os.path.dirname(os.path.abspath(__file__))
 RESULTS = os.path.join(HERE, "results")
 
@@ -170,7 +173,7 @@ def main() -> int:
     ap.add_argument("--note", default="", help="added to the header line (machine, build)")
     args = ap.parse_args()
     if args.mode == "window" and not args.visible:
-        os.environ["CALIPER_METAL_STATS"] = "1"   # the core's frame statistics (read when it is made)
+        os.environ[CALIPER_METAL_STATS] = "1"   # the core's frame statistics (read when it is made)
     if args.device == "mps" and not torch.backends.mps.is_available():
         print("no MPS device", file=sys.stderr)
         return 2

@@ -417,7 +417,7 @@ TEST_CASE("runner commands: a runner event keeps its run, parent, exit code and 
     e.fields = {{"change", "runner"}, {"run", "base-2"}, {"state", "failed"}, {"parent", "base"},
                 {"exit_code", 1},      {"error", "The script ended with exit code 1."}};
     s->events().push(e);
-    const json r = ok(*s, "events.wait", {{"cursor", 0}, {"kinds", {"run"}}, {"timeout_s", 0}});
+    const json r = ok(*s, "events.wait", {{"kinds", {"run"}}, {"timeout_s", 0}});
     REQUIRE(r["events"].size() == 1);
     const json& got = r["events"][0];
     CHECK(got["change"] == "runner");
