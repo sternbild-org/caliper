@@ -6,8 +6,8 @@
 // the drag moves the view from the first pointer move, with no dead zone, and a
 // release within CLICK_TOLERANCE of the press point, all through the press, is a
 // click at the press point, which first puts back what the press's motion changed
-// (Gestures.press). A selection (shift-drag) starts past CLICK_SLOP, as the
-// selections of the app's live views do.
+// (Gestures.press). A wheel zoom during the press stays. A selection (shift-drag)
+// starts past CLICK_SLOP, as the selections of the app's live views do.
 
 export interface Mods { shift: boolean; alt: boolean; ctrl: boolean; button: number }
 
@@ -110,7 +110,14 @@ export function attachGestures(el: HTMLElement, g: Gestures): () => void {
     e.preventDefault();
     const p = pos(e);
     const dy = e.deltaMode === 1 ? e.deltaY * 16 : e.deltaY;
-    g.wheel(p.x, p.y, Math.exp(-dy * 0.0015), mods(e));
+    const zoom = () => g.wheel?.(p.x, p.y, Math.exp(-dy * 0.0015), mods(e));
+    if (!down?.restore || down.moved) return zoom();
+    // While the press can still be a click, the zoom goes to the state that the click puts back, and the
+    // motion of the press goes back on top (camera_press_change in src/runtime/live/camera_drag.h).
+    down.restore();
+    zoom();
+    down.restore = g.press?.() ?? null;
+    if (down.dragged) g.drag?.(down.lx - down.x, down.ly - down.y, down.lx, down.ly, down.mods);
   };
   const onDbl = (e: MouseEvent) => {
     const p = pos(e);

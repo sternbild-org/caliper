@@ -233,6 +233,36 @@ test.describe('heatmap', () => {
     expect(Math.abs(back.x1 - d.window.x1)).toBeLessThanOrEqual(panTol);
   });
 
+  test('a click puts back its short pan and keeps the wheel zoom of the press', async ({ harness: page }) => {
+    await mount(page, 'h', 'heatmap');
+    await push(page, 'h', { data: values(1), shape: [R, Cn], vmin: 0, vmax: 31 });
+    const d = await dbg(page, 'h');
+    const at = toPage(d, await bodyBox(page, 'h'), 5.5, 2.5, true);
+    const x = Math.round(at.x), y = Math.round(at.y);
+    const window = async () => (await dbg(page, 'h')).window;
+    const zoom = async () => {
+      await page.mouse.wheel(0, -240);
+      await expect.poll(async () => (await window()).y0).not.toBe(d.window.y0);
+    };
+    // A turn of the wheel alone.
+    await page.mouse.move(x, y);
+    await zoom();
+    const wheel = await window();
+    await page.mouse.dblclick(x, y);
+    await expect.poll(window).toEqual(d.window);
+    // The same turn at the same place, in a press that pans by one pixel along the rows and ends as a click.
+    const picks = async () => (await sent(page, 'h')).filter((e) => e.event.type === 'pick').length;
+    const before = await picks();
+    await page.mouse.move(x - 1, y);
+    await page.mouse.down();
+    await page.mouse.move(x, y);
+    await zoom();
+    await page.mouse.up();
+    await expect.poll(picks).toBe(before + 1);
+    const click = await window();
+    expect(click).toEqual(wheel);
+  });
+
   test('shift-drag selects a block of cells and reports it', async ({ harness: page }) => {
     await mount(page, 'h', 'heatmap');
     await push(page, 'h', { data: values(1), shape: [R, Cn], vmin: 0, vmax: 31 });
