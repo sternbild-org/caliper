@@ -4540,6 +4540,26 @@ copies = [
     { file = "src/core/session/event_ring.cpp", pattern = 'constexpr std::size_t kMaxLimit = (?P<value>\d+);' },
 ]
 
+[limit.command_value_max_depth]
+summary = "Maximum nesting depth of a command argument."
+source = "Input bound. Measure argument depth and stack use during validation of client requests."
+status = "active"
+class = "input_safety"
+value = 64
+copies = [
+    { file = "src/core/commands/schema.h", pattern = 'static constexpr std::size_t max_value_depth = (?P<value>\d+);' },
+]
+
+[limit.command_pattern_max_bytes]
+summary = "Maximum input bytes for a pattern check on a command argument."
+source = "Input bound. Measure input lengths and match costs for patterns in command schemas."
+status = "active"
+class = "input_safety"
+value = 4096
+copies = [
+    { file = "src/core/commands/schema.h", pattern = 'static constexpr std::size_t max_pattern_input = (?P<value>\d+);' },
+]
+
 [limit.command_queue_max_waiting]
 summary = "Maximum queued command invocations held in CommandQueue."
 source = "1,024-item queue bound in CommandQueue::Options inside commands/queue.h."

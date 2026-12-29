@@ -453,6 +453,8 @@ Input safety bounds reject malformed files, oversized frames, and abusive reques
 | `preview_max_bytes` | `4194304` | None | Maximum JSON argument bytes stored across edits of one stacked preview. | 4 MiB preview size bound in PreviewLimits inside session/session.h. |
 | `events_max_waits` | `8` | None | Maximum concurrent held events.wait long-poll requests. | 8 held waits leave 24 of the 32 Caliper API slots free for other commands. |
 | `events_read_max_limit` | `256` | None | Maximum events returned in one events.wait response. | 256-event batch cap in src/core/session/event_ring.cpp. |
+| `command_value_max_depth` | `64` | None | Maximum nesting depth of a command argument. | Input bound. Measure argument depth and stack use during validation of client requests. |
+| `command_pattern_max_bytes` | `4096` | None | Maximum input bytes for a pattern check on a command argument. | Input bound. Measure input lengths and match costs for patterns in command schemas. |
 | `command_queue_max_waiting` | `1024` | None | Maximum queued command invocations held in CommandQueue. | 1,024-item queue bound in CommandQueue::Options inside commands/queue.h. |
 | `command_journal_max_bytes` | `16777216` | None | Maximum file byte size before CommandJournal rotates commands.jsonl. | 16 MiB journal rotation size in JournalOptions inside commands/journal.h. |
 | `command_journal_redact_over_bytes` | `65536` | None | Argument byte threshold above which CommandJournal replaces payloads with SHA-256 digests. | 64 KiB journal argument redaction limit in JournalOptions inside commands/journal.h. |
