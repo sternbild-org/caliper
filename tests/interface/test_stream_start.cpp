@@ -150,15 +150,19 @@ TEST_CASE("stream start: the window takes a stream whose server answers without 
     const auto& frame = start.source->frame_status();
     REQUIRE(frame.ready == NetSource::Ready::Pending);
     REQUIRE(frame.alive);
-    if (refuse) peer.server.close(peer.connection, CALIPER_NET_CLOSE_ROLE_REFUSED);
+    if (refuse) {
+        peer.server.close(peer.connection, CALIPER_NET_CLOSE_ROLE_REFUSED);
+        peer.poll();   // The server flushes the close before the window releases the receiver.
+    }
     start.source->accept_stream({});
     if (refuse) {
         while (start.source->pending()) start.frame();
         REQUIRE_FALSE(start.source->producer_alive());
         CHECK(frame.ready == NetSource::Ready::Pending);
         CHECK(frame.alive);
-        CHECK(frame.state == NetSource::AttachmentState::pending);
-        CHECK(frame.problem.rfind(reason, 0) == 0);
+        const auto& host = start.source->frame_status();
+        CHECK(host.state == NetSource::AttachmentState::pending);
+        CHECK(host.problem.rfind(reason, 0) == 0);
         const auto& next = start.source->read_frame_status();
         CHECK(next.ready == NetSource::Ready::Failed);
         CHECK_FALSE(next.alive);

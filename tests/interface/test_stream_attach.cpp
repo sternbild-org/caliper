@@ -421,13 +421,13 @@ TEST_CASE("stream attach: refusal after an empty session list restores the previ
         app.read_some(-1);
     const auto refused = app.text.find(failure);
     REQUIRE(refused != std::string::npos);
-    CHECK(app.text.find("the server does not take viewers", refused) != std::string::npos);
     const std::string original = "[live] attached: fake_train.py (pid 1)";
     while (!app.eof && app.text.find(original, refused) == std::string::npos) app.read_some(-1);
     REQUIRE(app.text.find(original, refused) != std::string::npos);
     hub_test::sync(world, *producer);
     REQUIRE(app.stop());
     CHECK(app.wait() == 0);
+    CHECK(app.text.find("the server does not take viewers", refused) != std::string::npos);
     CHECK(app.text.find(failure, refused + 1) == std::string::npos);
     CHECK(app.text.find("[live] session ended:") == std::string::npos);
     const auto first = app.text.find(original);
