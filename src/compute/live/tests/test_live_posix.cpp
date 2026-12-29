@@ -414,6 +414,20 @@ TEST_CASE("live/posix: a client without read permission on its files removes the
     CHECK(session_files(test).empty());
 }
 
+TEST_CASE("live/posix: a temporary file that does not open gives its path and the system error") {
+    Session test;
+    REQUIRE(ensure_dir(sessions_dir(test.root)));
+    // A folder with the name of the temporary file stays, because unlink() removes no folder.
+    for (const std::string& path : {files_of(test).token, files_of(test).record}) {
+        const std::string blocked = path + kNewSuffix;
+        REQUIRE(mkdir(blocked.c_str(), 0700) == 0);
+        CHECK_FALSE(open_client(test.root.c_str(), test.token.c_str()));
+        CHECK(std::string(caliper_live_last_error()) ==
+              "live_client_open: open('" + blocked + "'): " + std::strerror(EEXIST));
+        REQUIRE(rmdir(blocked.c_str()) == 0);
+    }
+}
+
 TEST_CASE("live/posix: malformed ranges are rejected before a claim") {
     std::shared_ptr<void> device;
     if (!reader_device(device)) CALIPER_SKIP_NO_GPU("no Metal device for the reader");

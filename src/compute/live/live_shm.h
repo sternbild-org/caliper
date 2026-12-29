@@ -477,6 +477,11 @@ private:
 // The text for a failed call. The limit of open files has its own text (live_socket.h).
 std::string call_error(int code);
 
+// The text for a temporary file of a session that does not open.
+inline std::string open_error(const std::string& path, int code) {
+    return "open('" + path + "'): " + call_error(code);
+}
+
 // Remove what a dead producer left. The caller owns the token, or it holds the lock of
 // the folder and the token has no owner.
 void remove_session_files(const SessionPaths& paths);
@@ -504,7 +509,7 @@ inline bool claim_token(const SessionPaths& paths, const std::string& session, P
     ProcessFd file([&] {
         return open(next.c_str(), O_RDWR | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, 0600);
     });
-    if (!file) { *why = "open('" + next + "'): " + call_error(errno); return false; }
+    if (!file) { *why = open_error(next, errno); return false; }
     if (flock(file.get(), LOCK_EX | LOCK_NB) != 0 || rename(next.c_str(), paths.token.c_str()) != 0) {
         *why = "lock('" + paths.token + "'): " + call_error(errno);
         unlink(next.c_str());
@@ -523,7 +528,7 @@ inline bool write_session_file(const std::string& path, const SessionFile& f, st
     const ProcessFd file([&] {
         return open(next.c_str(), O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, 0600);
     });
-    if (!file) { *why = "open('" + next + "'): " + call_error(errno); return false; }
+    if (!file) { *why = open_error(next, errno); return false; }
     const std::string body = session_json(f);
     const char* p = body.data();
     size_t left = body.size();
