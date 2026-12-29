@@ -83,7 +83,7 @@ Each module gets one test target, and the shared test executable `caliper_tests`
 - **Done When.** A change with a wrong include fails CI, and the boundary checks pass on every test target. Each row of the product part of the split list is on `main` with its test file. For each row, a lookup of its state finds no writer outside the component. The comment at the top of each new header, or the docstring of each new Python module, states one purpose. The headless builder builds and passes its tests with no window. The unit suites run under the sanitizers on Linux, and the Mac sanitizer job covers the Mac platform files and the Metal backend. The three unused-code checks of [Code Conventions](../development/code-conventions.md#file-shape-unused-code-and-repeated-code) run in CI and pass. The platform check runs in CI and finds no OS or GPU conditions in shared code on `main`. The device adapter suite passes for the `metal` and `host` adapters in CI and for the `cuda` adapter on the DGX Spark. A test adapter that exists only in the tests folder registers and passes the suite with no edit to a shared file.
 - **Pull Requests.**
     1. **Application File Split.** A script splits `src/app/main.cpp` into a class header and a small set of source files by area. For example, one file holds the workspace methods and another holds the live session methods. The frame order stays the same, and a second script run on the base gives the same tree.
-    2. **Boundary Checks.** Each layer folder gets a `DEPS` file, and `checkdeps`, `import-linter`, the ESLint rule and the platform condition check run in CI. The platform check covers OS and GPU conditions outside platform folders, device adapter folders and graphics backend files. The include and import checks have no exceptions. The platform condition check fails when a condition has more uses than at the base commit. The repository stores no list of the present conditions, because each branch that moves a listed file would edit it.
+    2. **Boundary Checks.** Each layer folder gets a `DEPS` file, and `checkdeps`, `import-linter`, the ESLint rule and the platform condition check run in CI. The platform check covers OS and GPU conditions outside platform folders, device adapter folders and graphics backend files. The checks have no exceptions and no comparison with a base commit.
     3. **Upward Include Removal.** `core` gets an interface for the Luau checks that `runtime` implements, and the copy counters of Caliper Py go through the embed C interface. One pull request holds one fix.
     4. **Mutual Module Pairs.** Done. No two modules in the same layer include each other. `checkdeps` enforces the directions in [Module Dependencies](../development/system-architecture.md#module-dependencies) for product code and module tests.
     5. **Narrow Targets and Module Test Targets.** Each layer target links only the layers below it, and each module gets its own test target. The work goes from the lowest layer up, with one pull request per layer. A CI job builds and tests `protocol`, `compute` and `sdk/` with no other layer. The last pull request removes `caliper_tests`.
@@ -91,7 +91,7 @@ Each module gets one test target, and the shared test executable `caliper_tests`
     7. **Metal and CUDA Adapters.** The Metal memory code and the CUDA memory code move into the adapter folders `src/compute/device/<name>/` named metal and cuda, with one adapter per pull request. The sources are the device queries, the live client, the tensor bridge, the producer, the CUDA driver table, the CUDA storage and pool, the CUDA kernels and the Vulkan slot import. The tensor bridge, the live client and the producer select an adapter by the device kind, with no condition. The memory budget of `protocol` takes its device figure as a value. Thus `protocol` includes no GPU header. The live views draw the same pixels, and the copy counters of the real-model acceptance stay the same.
     8. **Device Kinds in Caliper Py.** One Python module maps a tensor to its device kind through the DLPack protocol and asks the native registry for the capabilities. The other modules of Caliper Py and Caliper C++ name no device kind, and a lint rule holds this.
     9. **GPU Programs as CUDA Kernels.** On Linux with CUDA, a GPU program runs as a CUDA kernel in the CUDA context of the script. The WGSL library writes the CUDA text of each program, the adapter compiles it at run time, and the kernel reads each tensor at its own address with no copy. The Vulkan pool of the producer and the hand copies of the MNIST example go. The work has two pull requests: the CUDA output of the WGSL library with its test in host form, and then the kernels part of the CUDA adapter with the producer on it. The piece path, GPU programs and instrument building acceptance suites pass on Linux with CUDA, and a training with a program in each step gives the same weights, bit for bit, as the same training without a program.
-    10. **Platform Conditions.** Each shared file loses its conditions on an OS. The code for one OS moves to a file with the OS in its name in a platform folder, and CMake selects the file. One pull request holds one module, and these pull requests run side by side.
+    10. **Platform Conditions.** Done. Each shared file loses its conditions on an OS. The code for one OS moves to a file with the OS in its name in a platform folder, and CMake selects the file. One pull request holds one module, and these pull requests run side by side.
     11. **File Splits.** Each component of the [file split list](#file-split-list) gets its own files and its own test file, as [Source File Structure](../development/source-file-structure.md) states. Three facts prove a row. The test of the component passes, the tests that exist keep their results, and a lookup of its state finds no writer outside the component. The comment at the top of each new header states the purpose of its component in one sentence. In a Python module, the docstring states it. The input under Deferred is outside this item.
 
         The work in one input has a fixed order. First, the components move that own their state already or have no state. Then each set of fields with more than one writer becomes a type with operations, and its component moves. Last, the center that remains divides over the new types. No commit moves a function to another file while the function still writes the fields of its former class.
@@ -111,12 +111,12 @@ Each module gets one test target, and the shared test executable `caliper_tests`
 
     12. **Python and Web Boundaries.** The import cycle between `caliper` and `caliper.interp` goes. `web/src` splits, and its public part, Caliper JS, moves into `sdk/`.
     13. **Tools Folders.** Each file in `tools/` sits in a purpose folder, with no loose file at the root of `tools/`. [Module Map](../development/module-map.md#caliper-py-interpretability-and-tools) lists these folders. `tools/docs/check_doc_references.py` checks each tool path in the docs, and the suites in `tests/commands/tools/` test the scripts in CI.
-    14. **Workflow and Build Values.** Each number, condition and option in the workflows, the composite actions, the CMake presets and the tools gets its reason beside it, or it goes. Examples are cache sizes, worker counts, path filters and runner versions. One pull request covers the full set because each separate review requires a complete hosted run and a merge queue run. Separate commits group the workflows and tools. The pull request lists the removed values and the reasons for the other values. Hosted checks verify the result.
+    14. **Workflow and Build Values.** Done. Each number, condition and option in the workflows, the composite actions, the CMake presets and the tools gets its reason beside it, or it goes. Examples are cache sizes, worker counts, path filters and runner versions. One pull request covers the full set because each separate review requires a complete hosted run and a merge queue run. Separate commits group the workflows and tools. The pull request lists the removed values and the reasons for the other values. Hosted checks verify the result.
     15. **Sanitizers on Linux.** The unit suites of the headless layers run under ASan and TSan on Linux runners, and the required checks `asan` and `tsan` include their results. The Mac sanitizer job keeps the Mac platform files and the Metal backend.
-    16. **Reach of Checks.** The [preset table](../development/ci.md#preset-selection) and [test table](../development/testing.md#ctest-selection) use the bound tables tool. The Docs check rejects a missing row. The Build report checks the jobs and local gates of each platform. The site check resolves local links across both published trees. The [external link check](../development/ci.md#documentation-checks) runs locally. Each new preset, test or link needs a check.
+    16. **Reach of Checks.** Done. The [preset table](../development/ci.md#preset-selection) and [test table](../development/testing.md#ctest-selection) use the bound tables tool. The Docs check rejects a missing row. The Build report checks the jobs and local gates of each platform. The site check resolves local links across both published trees. The [external link check](../development/ci.md#documentation-checks) runs locally. Each new preset, test or link needs a check.
         The required `linux` check runs the same Caliper Py tests as `macos-release`. A failure in either pytest call fails the job.
     17. **Unused Code.** Vulture, knip and the CMake membership check run in CI. A coverage run over the full suite and the real-model acceptance, on the Mac and on Linux, lists the functions that never run. A function goes only when the run of each platform that compiles it shows it unused. Each other function on the list gets a named reason to stay.
-    18. **Checks with No Exceptions.** The last pull request removes the comparison with the base commit. The platform condition check then rejects every OS or GPU condition in shared code. The Migration State section states the result.
+    18. **Checks with No Exceptions.** Done. The platform condition check rejects every OS or GPU condition in shared code. The include check applies the rules to the file that each include names. The [Migration State](../development/system-architecture.md#migration-state) section states the result.
 
 #### File Split List
 
@@ -280,28 +280,27 @@ The widget library is the center of the former `ui_vm_widgets.cpp` input. Layout
 <!-- by hand: The full source read determines the components, their owners and the order of the work. -->
 | Component | Files | State It Owns | Thread | Step |
 |---|---|---|---|---|
-| Session Control Inspection | `live_control_inspection` | None. Each call returns its own control snapshot. | Any | Move |
-| Run Reclamation | `live_run_reclamation` | One cleanup claim and the identities for removal of session records, controls and views | Caller | Owner First |
-| Live Stream Discovery | `live_stream_discovery` | Host identity and open records for one scan. The owner operation removes stale stream records. | Caller | Owner First |
-| Run Discovery | `discovery` | One data root string per thread | Caller | Owner First |
+| Run Reclamation | `live_run_reclamation` (done) | One claim on the session folder for each call. It removes the token, socket and record files of a dead session. | Caller | Owner First |
+| Live Stream Discovery | `live_stream_discovery` (done) | Host identity and open records for one scan. The owner operation removes stale stream records. | Caller | Owner First |
+| Run Discovery | `discovery` (done) | One data root string per thread | Caller | Owner First |
 
-The split follows Platform Conditions. Session Control Inspection returns a snapshot for each call. The cleanup operation checks the identity of the control before removal. Live Stream Discovery removes stale stream records independently of session cleanup.
+The split follows Platform Conditions. The cleanup operation reads the lock of the token file again under the folder lock before removal. Live Stream Discovery removes stale stream records independently of session cleanup.
 
-The scan for runs stays in `discovery`. Its step is Owner First because the scan writes two runtime vectors and the C interface writes the shared live error. Each runtime owner takes the scan result and updates its own vector. The error owner supplies operations to set, clear and read the error. The remaining interface then forms the center.
+The scan for runs stays in `discovery`. Each runtime owner takes the scan result and updates its own vector. The owner of the live error supplies operations to set, clear and read the error, and the C interface uses them.
 
 **`src/compute/live/shared_source.h`**
 
 <!-- by hand: The rows follow the reader's ownership and dependency order. -->
 | Component | Files | State It Owns | Thread | Step |
 |---|---|---|---|---|
-| View Segment Check | `live_view_segment_check` | None | Any | Move |
-| Reader Control | `live_reader_control` | Session and producer identity, control mapping, admission, mode, borrowed stream adapter, viewer PID and heartbeat | Reader | Owner First |
-| View Mapping | `live_view_mapping` | View metadata, checked layout, segment mapping, local and shared slot claims and draw counters | Reader | Owner First |
-| Shared Source | `shared_source` | Last table generation, mapped views, device handle and borrowed adapter | Reader | Center |
+| View Segment Check | `live_view_segment_check` (done) | None | Any | Move |
+| Reader Control | `live_reader_control` (done) | Session and producer identity, control mapping, admission, mode, borrowed stream adapter and heartbeat | Reader | Owner First |
+| View Mapping | `live_view_mapping` (done) | View metadata, checked layout, segment mapping, local and shared slot claims and draw counters | Reader | Owner First |
+| Shared Source | `shared_source` (done) | Last table generation, mapped views, device handle and borrowed adapter | Reader | Center |
 
 The split follows Platform Conditions. Reader means the frame thread in the embed core or the caller thread in a standalone reader. The open operation stays in `live_run.cpp`. After admission, View Segment Check compares the table entry with the mapped header.
 
-A Linux stream read retains its mapping, claim and admission until destruction, even after the read completes or the source closes. If the drain fails, they remain until process exit. Detach clears the matching heartbeat. The last admission clears the matching viewer PID before it releases the lock.
+A Linux stream read retains its mapping, claim and admission until destruction, even after the read completes or the source closes. If the drain fails, they remain until process exit. Detach clears the heartbeat of an admitted viewer. The end of the last admission ends the connection, and the producer then clears the claims and the viewer PID.
 
 **`src/runtime/live/ui_scene_host.cpp`**
 
@@ -314,7 +313,7 @@ This input is in the runtime layer, in the module `live`.
 | Content Digest | `scene_digest` (done) | None | Any | Move |
 | Viewport Overlays | `viewport_overlays` (done) | None | Frame | Move |
 | Viewport Projection | `viewport_projection` (done) | None | Any | Move |
-| Source Texture Cache | `source_texture_cache` | Textures, retired textures, byte budget and colormap pipeline | Frame | Owner First |
+| Source Texture Cache | `source_texture_cache` (done) | Textures, retired textures, byte budget and colormap pipeline | Frame | Owner First |
 | Staged Marks | `staged_marks` (done) | Marks of a viewport with their digests and paths. The row ends two copies of the source digest and the bounds. | Frame | Owner First |
 | Viewport Picks | `viewport_picks` (done) | Click pick, hover pick and their requests | Frame | Owner First |
 | Key Masks | `viewport_key_masks` (done) | Masks and highlights. The row ends a build switch that changes the fields of a type. | Frame | Owner First |
@@ -354,9 +353,9 @@ This input is in the runtime layer, in the module `live`.
 | Event Details | `live_panel_events` (done) | Item under the pointer, last hover report and its time. The panels also write them today. | Frame | Owner First |
 | Point Selection | `live_point_selection` (done) | Selected points and their version. The row ends the copies of the clear code, two of them in `live_views.cpp`. | Frame | Owner First |
 | Panel Gesture | `live_panel_gesture` (done) | Open gesture. The row ends two copies of the lasso step. | Frame | Owner First |
-| Panel Chrome | `live_panel_chrome` | Placement and geometry report. The row ends the repeated transfer of the placement in `live_panel_store.cpp` and a second copy of the tile rules in `embed_views.cpp`. | Frame | Owner First |
+| Panel Chrome | `live_panel_chrome` (done) | Placement and geometry report. The panel store transfers the placement on replacement. Tensor windows and live panels share one tile cursor. | Frame | Owner First |
 | Numeric Plots | `live_plots` | Plot buffers, pan, zoom, follow and log switches, draw request, and the step and bin selection | Frame | Owner First |
-| Image and Heatmap Panel | `live_images` | Image zoom and cell selection | Frame | Owner First |
+| Image and Heatmap Panel | `live_images` (done) | Image zoom and cell selection | Frame | Owner First |
 | Scene Panel | `live_scene_panel` | Click and hover of the scene. It writes the gesture today. | Frame | Owner First |
 | Points Panel | `live_points_panel` (done) | Hover cache, drawn selection, rotation and depth switches, and the requests for a fit and a redraw | Frame | Owner First |
 | Panel Dispatch | `live_views_draw`, with a new header (done) | None. The header ends a second declaration in `blueprint_runtime.cpp`. | Frame | Center |
@@ -370,9 +369,9 @@ The file `live_panel_store.cpp` also writes the switches and requests of Numeric
 |---|---|---|---|---|
 | Control Values | `live_net_control_decode` (done) | None | Any | Move |
 | Selection Mapping | `live_net_selection_map` (done) | None | Any | Move |
-| Outbound Requests | `live_net_outbox` | Queue of outgoing requests and shared control and program request ID | Frame enqueues. Network drains. The queue has a lock and the ID is atomic. | Owner First |
+| Outbound Requests | `live_net_outbox` (done) | Queue of outgoing requests and shared control and program request ID | Frame enqueues. Network drains. The queue has a lock and the ID is atomic. | Owner First |
 | Linked Selections | `live_net_selection_state` (done) | Received selections, their version and the published item axes | Network and Frame, guarded | Owner First |
-| Program Mailbox | `live_net_program_mailbox` | Server program flag, attachment epoch, its renewal state and queued program answers | Network and Frame, guarded. The process epoch counter is atomic. | Owner First |
+| Program Mailbox | `live_net_program_mailbox` (done) | Server program flag, attachment epoch, its renewal state and queued program answers | Network and Frame, guarded. The process epoch counter is atomic. | Owner First |
 | Resource Inbox | `live_net_resource_inbox` (done) | Server resource flag, partial resource versions, refusal count and complete resources in first arrival order | Network for parts. Network and Frame, guarded, for complete resources. | Owner First |
 | Scene Inbox | `live_net_scene_inbox` (done) | Split scene updates, scene program resources that await their update, and batches with reset and stop state | Network for assembly. Network and Frame, guarded, for batches. | Owner First |
 | Snapshot Slots | `live_net_snapshot_slots` (done) | Slot storage and metadata, current and previous claims, published slot, last loss, producer sequence, drop count and network event context | Network fills and publishes. Frame claims. The handoff is guarded. | Owner First |
@@ -553,9 +552,9 @@ The screen gives the form its start folder. The form returns a request to open a
 | WebSocket Output | `ws_output` (done) | Output buffers, fragment position, byte and message counts, discarded bytes and send receipts | Caller | Owner First |
 | HTTP Exchange | `ws_exchange` (done) | Partial header and body, request, key, status and excess bytes | Caller | Owner First |
 | WebSocket Reader | `ws_reader` (done) | Partial frame, mask position, control payload and message fragments | Caller | Owner First |
-| WebSocket Connection | `ws_connection` | Socket, phase, deadlines, input receipt, close record and event order | Caller | Owner First |
-| WebSocket Client | `ws_client` | One connection, options, poll object and pending events | Caller. Another thread can call `wake`. | Owner First |
-| WebSocket Server | `ws_server` | Listener, connections, next ID, options, poll object, shutdown request and pending events | Caller. Another thread can call `wake` or `abort_shutdown`. | Center |
+| WebSocket Connection | `ws_connection` (done) | Socket, phase, deadlines, input receipt, close record and event order | Caller | Owner First |
+| WebSocket Client | `ws_client` (done) | One connection, options, poll object and pending events | Caller. Another thread can call `wake`. | Owner First |
+| WebSocket Server | `ws_server` (done) | Listener, connections, next ID, options, poll object, shutdown request and pending events | Caller. Another thread can call `wake` or `abort_shutdown`. | Center |
 
 The client and server each have a header. Callers include the header of each endpoint that they use. Both headers include `ws.h`, which keeps the common values, options and events.
 
