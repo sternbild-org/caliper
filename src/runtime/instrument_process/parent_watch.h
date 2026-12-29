@@ -1,3 +1,4 @@
+// ParentWatch ends the instrument process when the parent app exits.
 #pragma once
 
 #include "core/platform/process_exit.h"
