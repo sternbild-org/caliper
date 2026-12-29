@@ -928,6 +928,7 @@ set(CALIPER_LANDING_SOURCES
     ${PROJECT_SOURCE_DIR}/src/app/pages/landing_instrument_model.cpp
     ${PROJECT_SOURCE_DIR}/src/app/pages/landing_project_form.cpp
     ${PROJECT_SOURCE_DIR}/src/app/pages/landing_controls.cpp
+    ${PROJECT_SOURCE_DIR}/src/app/pages/landing_projects_view.cpp
     ${PROJECT_SOURCE_DIR}/src/app/pages/landing_screen.cpp
     ${PROJECT_SOURCE_DIR}/src/app/pages/recent_workspaces.cpp
     ${PROJECT_SOURCE_DIR}/src/app/pages/app_icon.cpp)
