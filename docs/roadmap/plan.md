@@ -892,6 +892,27 @@ Source Fault Text stays in `test_blueprint_page_layout.cpp` because the two file
 | Ink Across Model Steps | Stroke Evidence | `test_stroke_model_steps.cpp` | Center |
 | Linked Publication | Stroke Evidence | `test_stroke_linked_panels.cpp` | Center |
 
+**`src/runtime/blueprint_runtime/tests/test_blueprint_entities.cpp`**
+
+<!-- by hand: Each group follows the subject that its cases prove. -->
+| Case Group | Component | Test File | Step |
+|---|---|---|---|
+| Scene Entities | `blueprint_entities` | `test_blueprint_entities.cpp` | Center |
+| Program Item Map | `draw_pick` | `test_draw_pick.cpp` | Follow |
+| Program Text Table | `draw_text` | `test_draw_text.cpp` | Follow |
+| Program Picks | Blueprint Runtime | `test_program_scene.cpp` | Center |
+| Program History Lifetime | Blueprint Runtime | `test_program_scene.cpp` | Center |
+| Program Camera Frames | Blueprint Runtime | `test_program_scene.cpp` | Center |
+| Scene Camera Input | Blueprint Runtime | `test_scene_camera_input.cpp` | Center |
+| Program Source Gate | Blueprint Runtime | `test_program_scene.cpp` | Center |
+| Panel Command Notice | Blueprint Runtime | `test_panel_commands.cpp` | Center |
+| Asked Value Order | `asked_values` | `test_asked_values.cpp` | Follow |
+| Window State Request | Blueprint Runtime | `test_panel_commands.cpp` | Center |
+| Continuous Channel | Blueprint Runtime | `test_continuous_channel.cpp` | Center |
+| Live Panel Schedule | Blueprint Runtime | `test_live_panel_schedule.cpp` | Center |
+
+Program Item Map and Program Text Table stay in `test_blueprint_entities.cpp` because the files belong to different test targets. A move to `test_draw_pick.cpp` or `test_draw_text.cpp` would change the case lists of `caliper_blueprint_runtime_tests` and `caliper_gfx_draw_tests`.
+
 **`src/app/builder/tests/test_node_editor.cpp`**
 
 <!-- by hand: Each group follows the subject that its cases prove. -->

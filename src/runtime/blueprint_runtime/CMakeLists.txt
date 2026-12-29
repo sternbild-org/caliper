@@ -108,6 +108,12 @@ if(BUILD_TESTS AND TARGET doctest::doctest)
         tests/test_blueprint_shot.cpp
         tests/test_blueprint_pixels.cpp
         tests/test_blueprint_entities.cpp
+        tests/test_program_scene.cpp
+        tests/test_scene_camera_input.cpp
+        tests/test_panel_commands.cpp
+        tests/test_asked_values.cpp
+        tests/test_continuous_channel.cpp
+        tests/test_live_panel_schedule.cpp
         tests/test_entity_pick.cpp
         tests/test_blueprint_transport.cpp
         tests/test_blueprint_audio.cpp
