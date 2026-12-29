@@ -481,7 +481,7 @@ This input is the package module of Caliper Py. After its rows it is the interfa
 | Snapshot Dispatch | `_snapshot_dispatch.py`, `test_snapshot_dispatch.py` (done) | None. It writes two records of the network ring today. The row moves both dispatch loops into one module. The loops stay separate, because they differ in what a viewer receives. | Caller | Owner First |
 | Final Reads | `_final_reads.py`, `test_final_reads.py` (done) | None. It writes a record of the network ring today. | Training | Owner First |
 | Stream Calls | `_stream_calls.py`, `test_stream_calls.py` | None | Caller | Move |
-| Data View Calls | `_data_view_calls.py`, `test_data_view_calls.py` | None. It writes the update marks of a data view today. | Caller | Owner First |
+| Data View Calls | `_data_view_calls.py`, `test_data_view_calls.py` (done) | None. It writes the update marks of a data view today. | Caller | Owner First |
 | Window Calls | `_window_calls.py`, `test_window_calls.py` | Loaded native module. It writes the frame time of the window today. | Main | Owner First |
 | Route Calls | `_route_calls.py`, `test_route_calls.py` | None. It writes the route state today. | Caller | Owner First |
 | Server Calls | `_server_calls.py`, `test_server_calls.py` | None | Caller | Move |
@@ -489,10 +489,9 @@ This input is the package module of Caliper Py. After its rows it is the interfa
 
 The list `__all__` had 53 names on 23 December 2026, and each name stays importable from `caliper`. The route state gets one owner. The other modules of the package read and change that state only through the operations of Route Registry.
 
-No new module takes a name that the package binds as a variable, such as `_routes` or `_window`. Python binds a module as an attribute of its package, thus such a module replaces the variable. Three more conditions hold for these rows:
+No new module takes a name that the package binds as a variable, such as `_routes` or `_window`. Python binds a module as an attribute of its package, thus such a module replaces the variable. Two more conditions hold for these rows:
 
 - **Module Names.** The file builds the names of two other modules from `__name__`. In a moved file this gives a wrong name with no error, thus the moved code uses `__package__`.
-- **Readback Check.** A test in `test_dataview.py` refuses calls that read a value back from the device. It finds the functions of `__init__.py` by their names, and it passes when it finds none. The row that moves these functions changes the test to read the new module and to fail when it finds no function.
 - **Route Uses.** Some modules reach the package through a variable, and a lookup does not find these uses. Thus the proof of Route Registry also has a word search for each old name.
 
 **`src/app/builder/save_prompt.h`**
