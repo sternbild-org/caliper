@@ -398,15 +398,7 @@ LayoutResult compute_layout(const SourceDesc& src, int64_t kind, const Json& res
         axes.push_back(Axis{dn, start, step, count, count});
     }
 
-    auto axis_json = [](const Axis& a) {
-        Json o = Json::object();
-        o.set("dim", a.dim);
-        o.set("start", a.start);
-        o.set("step", a.step);
-        o.set("count", a.count);
-        o.set("size", a.size);
-        return o;
-    };
+    auto axis_json = [](const Axis& a) { return payload_axis(a.dim, a.start, a.step, a.count, a.size); };
 
     if (kind == CALIPER_NET_KIND_POINTS) {
         if (axes.size() != 1)
@@ -1078,6 +1070,16 @@ PreparedSnapshot prepare_histogram(const TensorView& vals_cpu, int bins, std::op
     return s;
 }
 
+Json payload_axis(const std::string& dim, int64_t start, int64_t step, int64_t count, int64_t size) {
+    Json o = Json::object();
+    o.set("dim", dim);
+    o.set("start", start);
+    o.set("step", step);
+    o.set("count", count);
+    o.set("size", size);
+    return o;
+}
+
 std::vector<std::string> default_dim_names(size_t rank, int64_t kind) {
     if (kind == CALIPER_NET_KIND_POINTS) {
         std::vector<std::string> out;
@@ -1458,7 +1460,7 @@ PreparedSnapshot apply_data_view(const TensorView& cpu, const SourceDesc& src, i
         if (has_aux) aux_sampled.resize(static_cast<size_t>(out_n));
 
         for (int64_t i = 0; i < out_n; ++i) {
-            const int64_t src_idx = start + ((i * count) / out_n) * step;
+            const int64_t src_idx = start + kept_index(i, count, out_n) * step;
             const int64_t row_off = base_off + src_idx * st[pt_dim];
             for (int64_t c = 0; c < coords_d; ++c) {
                 pts[static_cast<size_t>(i * coords_d + c)] = read_f32(base, cpu.dtype, row_off + c * st[dim_rank]);

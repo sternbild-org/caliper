@@ -156,6 +156,23 @@ void set_color_range_params(Json& params, const std::string& cmap, std::optional
     params.set("flags", flags);
 }
 
+// The default budget of a scene keeps `size` of `count` items, each with `width` values in `rows`.
+template <typename T>
+void keep_items(std::vector<T>& rows, int64_t width, int64_t count, int64_t size) {
+    if (rows.empty() || size == count) return;
+    for (int64_t i = 0; i < size; ++i)
+        std::memmove(rows.data() + i * width, rows.data() + kept_index(i, count, size) * width,
+                     sizeof(T) * size_t(width));
+    rows.resize(size_t(size * width));
+}
+
+Json kept_axes(const char* dim, int64_t count, int64_t size) {
+    if (size == count) return Json();
+    Json axes = Json::array();
+    axes.push(payload_axis(dim, 0, 1, count, size));
+    return axes;
+}
+
 void set_bbox_stats(Json& params, const std::vector<float>& coords, int64_t n, int64_t d,
                     const std::vector<float>* values) {
     Json st = Json::array();
@@ -359,6 +376,7 @@ std::vector<SharedBytes> encode_scene_batch(uint32_t sub, const std::string& vie
     u.piece.set("version", int64_t(1));
     u.resources = std::move(res_counts);
     u.names = batch.names;
+    u.axes = batch.axes;
     if (SharedBytes f = caliper_net::NetSender::encode_message(u)) frames.push_back(std::move(f));
     return frames;
 }
@@ -611,7 +629,7 @@ SceneBatch build_points_batch(const std::string& scene, const std::string& path,
                               const TensorView& positions_cpu, const ScenePointsOptions& opts) {
     if (positions_cpu.shape.size() != 2 || positions_cpu.shape[1] != dims)
         throw std::invalid_argument("scene.points: positions must be (N, D)");
-    const int64_t n = positions_cpu.shape[0];
+    const int64_t count = positions_cpu.shape[0];
     std::vector<float> pos = copy_to_f32(positions_cpu);
 
     const bool has_cols = opts.colors.has_value() && !opts.colors->empty();
@@ -621,22 +639,29 @@ SceneBatch build_points_batch(const std::string& scene, const std::string& path,
     if (has_cols && has_vals) throw std::invalid_argument("scene.points: colors and values are mutually exclusive");
 
     std::vector<uint32_t> cols;
-    if (has_cols) cols = extract_colors_rgba(*opts.colors, n);
+    if (has_cols) cols = extract_colors_rgba(*opts.colors, count);
     std::vector<float> vals;
     if (has_vals) {
-        if (opts.values->numel() != n) throw std::invalid_argument("scene.points: values count mismatch");
+        if (opts.values->numel() != count) throw std::invalid_argument("scene.points: values count mismatch");
         vals = copy_to_f32(*opts.values);
     }
     std::vector<int32_t> cids;
     if (has_cids) {
-        if (opts.class_ids->numel() != n) throw std::invalid_argument("scene.points: class_ids count mismatch");
+        if (opts.class_ids->numel() != count)
+            throw std::invalid_argument("scene.points: class_ids count mismatch");
         cids = copy_to_i32(*opts.class_ids);
     }
     std::vector<float> radii;
     if (has_radii) {
-        if (opts.radii->numel() != n) throw std::invalid_argument("scene.points: radii count mismatch");
+        if (opts.radii->numel() != count) throw std::invalid_argument("scene.points: radii count mismatch");
         radii = copy_to_f32(*opts.radii);
     }
+    const int64_t n = std::min<int64_t>(count, CALIPER_NET_DEFAULT_MAX_POINTS);
+    keep_items(pos, dims, count, n);
+    keep_items(cols, 1, count, n);
+    keep_items(vals, 1, count, n);
+    keep_items(cids, 1, count, n);
+    keep_items(radii, 1, count, n);
 
     const float def_r = static_cast<float>(opts.radius.value_or(1.0));
     std::vector<uint32_t> out(static_cast<size_t>(n * (kPointStride / 4)), 0);
@@ -666,6 +691,7 @@ SceneBatch build_points_batch(const std::string& scene, const std::string& path,
     set_labels_param(b.params, opts.labels);
     if (has_vals) set_color_range_params(b.params, opts.cmap, opts.vmin, opts.vmax);
     set_bbox_stats(b.params, pos, n, dims, has_vals ? &vals : nullptr);
+    b.axes = kept_axes("point", count, n);
 
     b.names = {"positions"};
     if (has_cols) b.names.push_back("colors");
@@ -684,7 +710,7 @@ SceneBatch build_lines_batch(const std::string& scene, const std::string& path, 
                              const TensorView& positions_cpu, const SceneLinesOptions& opts) {
     if (positions_cpu.shape.size() != 2 || positions_cpu.shape[1] != dims)
         throw std::invalid_argument("scene.lines: positions must be (N, D)");
-    const int64_t n = positions_cpu.shape[0];
+    int64_t n = positions_cpu.shape[0];
     std::vector<float> pos = copy_to_f32(positions_cpu);
 
     const std::string mode = opts.mode.empty() ? CALIPER_NET_LINES_SEGMENTS : opts.mode;
@@ -694,6 +720,7 @@ SceneBatch build_lines_batch(const std::string& scene, const std::string& path, 
     std::vector<bool> keep;
     std::vector<std::pair<uint32_t, uint32_t>> color_ids;
     int64_t color_rows = n;
+    int64_t count = 0, size = 0;  // the segments of the call and the ones that the budget keeps
 
     if (mode == CALIPER_NET_LINES_EDGES) {
         if (!opts.indices.has_value() || opts.indices->shape.size() != 2 || opts.indices->shape[1] != 2)
@@ -741,6 +768,10 @@ SceneBatch build_lines_batch(const std::string& scene, const std::string& path, 
         }
     } else {
         if (n % 2 != 0) throw std::invalid_argument("scene.lines(segments): requires even vertex count");
+        count = n / 2;
+        size = std::min<int64_t>(count, CALIPER_NET_SCENE_DEFAULT_MAX_ITEMS);
+        n = size * 2;
+        keep_items(pos, 2 * dims, count, size);
         for (int64_t i = 0; i < n; i += 2) {
             seg_ids.push_back({uint32_t(i), uint32_t(i + 1)});
             keep.push_back(true);
@@ -756,10 +787,12 @@ SceneBatch build_lines_batch(const std::string& scene, const std::string& path, 
     std::vector<float> vals;
     if (has_cols) {
         bits = extract_colors_rgba(*opts.colors, color_rows);
+        keep_items(bits, 2, count, size);
     } else if (has_vals) {
         if (opts.values->numel() != color_rows)
             throw std::invalid_argument("scene.lines: values count mismatch");
         vals = copy_to_f32(*opts.values);
+        keep_items(vals, 2, count, size);
         bits.resize(vals.size());
         for (size_t i = 0; i < vals.size(); ++i) bits[i] = f32_bits(vals[i]);
     } else {
@@ -799,6 +832,7 @@ SceneBatch build_lines_batch(const std::string& scene, const std::string& path, 
     if (opts.width.has_value()) b.params.set("width", *opts.width);
     if (has_vals) set_color_range_params(b.params, opts.cmap, opts.vmin, opts.vmax);
     set_bbox_stats(b.params, pos, n, dims, has_vals ? &vals : nullptr);
+    b.axes = kept_axes("segment", count, size);
 
     b.names = {"positions"};
     if (!strip_lens.empty()) b.names.push_back("strip_lengths");

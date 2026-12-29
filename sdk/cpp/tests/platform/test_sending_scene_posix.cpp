@@ -1,13 +1,135 @@
-// The viewer checks the parts of a scene and the removal of a subtree.
+// The viewer checks the parts of a scene, the items that the default budget keeps, and the removal of a subtree.
 #include <caliper/caliper.hpp>
 #include "protocol/net/wire.h"
 #include "sending_support.h"
 #include "test_viewer_helper.h"
+#include "wire_support.h"
 
 #include <doctest/doctest.h>
 
 #include <cstdint>
+#include <cstring>
+#include <map>
+#include <numeric>
+#include <string>
 #include <vector>
+
+TEST_CASE("the default budget of a scene keeps the items of the wire vectors") {
+    const Json cases = read_json(fixtures_dir() / "v3_2" / "scene_budget.json");
+    const auto integer = [](const Json& of, const char* key) { return int64_t(json_u64(of, key)); };
+
+    Run session;
+    caliper::ServeOptions options;
+    options.port = 0;
+    options.script = "scene_budget_test";
+    session.serve(options);
+    auto scene = session.scene("room", true);
+    caliper_test::TestViewer viewer;
+    REQUIRE(viewer.connect(session.stream_url()));
+    wire::Subscribe subscribe;
+    subscribe.sub = subscribe.request_id = 1;
+    subscribe.view = "room";
+    REQUIRE(viewer.send(subscribe));
+    REQUIRE(viewer.wait_for<wire::SceneClear>(nullptr, [](const wire::SceneClear& c) { return c.reset; }));
+
+    for (const Json& expected : cases.items())
+        for (const bool with_values : {false, true}) {
+            const std::string part = expected.find("part")->as_string();
+            const bool points = part == "points", segments = part == "segments";
+            CAPTURE(part);
+            CAPTURE(integer(expected, "count"));
+            CAPTURE(with_values);
+            // Each array holds the number of its row.
+            const int64_t rows = integer(expected, "count") * (segments ? 2 : 1);
+            std::vector<float> positions, values, radii;
+            std::vector<uint8_t> colors;
+            std::vector<int32_t> ids;
+            for (int32_t row = 0; row < rows; ++row) {
+                positions.insert(positions.end(), 3, float(row));
+                values.push_back(float(row));
+                radii.push_back(float(row + 1));
+                colors.insert(colors.end(), {uint8_t(row), uint8_t(row >> 8), uint8_t(row >> 16), 255});
+                ids.push_back(row);
+            }
+            const auto view = caliper::TensorView::from_vector(positions, {rows, 3});
+            const auto color = [&](auto& call) {
+                call.rate_hz = 0.0;
+                if (with_values) call.values = caliper::TensorView::from_vector(values);
+                else call.colors = caliper::TensorView::from_vector(colors, {rows, 4});
+            };
+            const std::vector<int32_t> strip = {int32_t(rows)};
+            if (points) {
+                caliper::ScenePointsOptions call;
+                color(call);
+                call.radii = caliper::TensorView::from_vector(radii);
+                call.class_ids = caliper::TensorView::from_vector(ids);
+                REQUIRE(scene.points("cloud", view, call));
+            } else {
+                caliper::SceneLinesOptions call;
+                color(call);
+                call.mode = part;
+                if (!segments) call.strip_lengths = caliper::TensorView::from_vector(strip);
+                REQUIRE(scene.lines("path", view, call));
+            }
+
+            std::map<std::string, std::vector<uint8_t>> resources;
+            wire::SceneUpdate update;
+            for (bool done = false; !done;) {
+                caliper_test::ReceivedFrame frame;
+                REQUIRE(viewer.wait_for_any(&frame));
+                if (const auto* r = std::get_if<wire::Resource>(&frame.msg))
+                    resources[r->resource].assign(r->data.data, r->data.data + r->data.size);
+                if (const auto* u = std::get_if<wire::SceneUpdate>(&frame.msg)) {
+                    update = *u;
+                    done = true;
+                }
+            }
+            CHECK(update.axes == *expected.find("axes"));
+
+            struct Column {
+                const std::vector<uint8_t>& bytes;
+                size_t stride, offset;
+                uint32_t bits(size_t row) const {
+                    uint32_t out = 0;
+                    std::memcpy(&out, bytes.data() + row * stride + offset, sizeof(out));
+                    return out;
+                }
+                int64_t number(size_t row) const {
+                    const uint32_t raw = bits(row);
+                    float out = 0.0f;
+                    std::memcpy(&out, &raw, sizeof(out));
+                    return int64_t(out);
+                }
+            };
+            const Column position = points ? Column{resources["points"], 32, 0}
+                                           : Column{resources["source_positions"], 12, 0};
+            const Column paint = points ? Column{resources["points"], 32, 16}
+                                        : Column{resources[with_values ? "source_values" : "source_colors"], 4, 0};
+            const size_t size = size_t(integer(expected, "size"));
+            const size_t kept_rows = size * (segments ? 2 : 1);
+            REQUIRE(position.bytes.size() == kept_rows * position.stride);
+            REQUIRE(paint.bytes.size() == kept_rows * paint.stride);
+            if (points) REQUIRE(resources["source_class_ids"].size() == kept_rows * 4);
+            std::vector<int64_t> items;
+            size_t alike = 0;
+            for (size_t row = 0; row < kept_rows; ++row) {
+                const int64_t number = position.number(row);
+                if (!segments || row % 2 == 0) items.push_back(segments ? number / 2 : number);
+                bool same = !segments || number == items.back() * 2 + int64_t(row % 2);
+                same = same && (with_values ? paint.number(row) : int64_t(paint.bits(row) & 0xffffff)) == number;
+                if (points)
+                    same = same && Column{resources["points"], 32, 12}.number(row) == number + 1 &&
+                           Column{resources["source_class_ids"], 4, 0}.bits(row) == uint32_t(number);
+                alike += same;
+            }
+            CHECK(alike == kept_rows);
+            Json listed = Json::array();
+            for (size_t i = 0; i < items.size(); i += 10000) listed.push(items[i]);
+            CHECK(listed == *expected.find("each_10000th_item"));
+            CHECK(items.back() == integer(expected, "last_item"));
+            CHECK(std::accumulate(items.begin(), items.end(), int64_t(0)) == integer(expected, "sum_of_items"));
+        }
+}
 
 TEST_CASE("Scene packs all 3.2 piece primitives and clear removes state") {
     Run sess;

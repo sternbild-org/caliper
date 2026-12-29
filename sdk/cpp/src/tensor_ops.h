@@ -71,6 +71,12 @@ std::vector<uint8_t> copy_to_u8(const TensorView& cpu, bool float_unit_scale = t
 std::vector<int32_t> copy_to_i32(const TensorView& cpu);
 std::vector<uint16_t> copy_to_u16(const TensorView& cpu);
 
+// A budget keeps `size` of `count` items by stride. Kept item `i` is the item with this index.
+inline int64_t kept_index(int64_t i, int64_t count, int64_t size) { return i * count / size; }
+
+// One entry of `axes`, for a snapshot and for a scene batch.
+caliper_net::Json payload_axis(const std::string& dim, int64_t start, int64_t step, int64_t count, int64_t size);
+
 // Snapshot builders (matching sdk/python/caliper/_convert.py).
 PreparedSnapshot prepare_show(const TensorView& cpu, int32_t colormap, std::optional<double> vmin,
                               std::optional<double> vmax, bool raw);

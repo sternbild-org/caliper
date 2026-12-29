@@ -545,6 +545,7 @@ def render() -> dict[str, bytes]:
         files[f"v3_2/invalid/{name}.bin"] = buf
         expect_32[f"{name}.bin"] = want
     files["v3_2/invalid/expect.json"] = _json(expect_32)
+    files["v3_2/scene_budget.json"] = _json(gen_v3_2.scene_budget_cases())
     files["m8_interventions.json"] = (json.dumps(intervention_cases(), indent=2, ensure_ascii=False) + "\n").encode("utf-8")
     files["replication_trace.json"] = (json.dumps(trace_cases(), indent=2, ensure_ascii=False) + "\n").encode("utf-8")
     files["eval_reply.json"] = (json.dumps(eval_reply_cases(), indent=2, ensure_ascii=False) + "\n").encode("utf-8")

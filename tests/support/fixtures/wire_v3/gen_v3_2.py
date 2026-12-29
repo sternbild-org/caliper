@@ -367,6 +367,22 @@ def valid_vectors() -> dict[str, bytes]:
     return out
 
 
+def scene_budget_cases() -> list:
+    """Scene batches with the items that the default budget keeps. Each producer sends these batches in its tests."""
+    cases = []
+    for part, dim, counts in (("points", "point", (100_000, 100_001, 250_001)),
+                              ("segments", "segment", (100_000, 100_001, 250_001)), ("strips", None, (250_001,))):
+        most = w.DEFAULT_MAX_POINTS if part == "points" else w.SCENE_DEFAULT_MAX_ITEMS
+        for count in counts:
+            size = min(count, most) if dim else count
+            items = np.arange(size, dtype=np.int64) * count // size
+            axes = [{"dim": dim, "start": 0, "step": 1, "count": count, "size": size}] if size < count else None
+            cases.append({"part": part, "count": count, "size": size, "axes": axes,
+                          "each_10000th_item": items[::10_000].tolist(), "last_item": int(items[-1]),
+                          "sum_of_items": int(items.sum())})
+    return cases
+
+
 def _raw(type_: int, meta: bytes, sections=()) -> bytes:
     """A frame from literal metadata bytes, laid out by the rules (no checks)."""
     pos = w.HEADER_BYTES + 4 * len(sections) + len(meta)
