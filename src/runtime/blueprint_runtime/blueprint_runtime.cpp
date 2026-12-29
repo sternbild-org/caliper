@@ -5926,6 +5926,7 @@ struct OffscreenUiSession::Impl {
     const blueprint::Program* prog = nullptr;
     ResolvedUiProgram resolved;
     std::uint64_t frame_counter = 0;
+    bool can_evaluate{};
     caliper_ui::UiPanelDrawOutput last_output;
 
     // Declared in strict reverse destruction order:
@@ -6032,9 +6033,12 @@ bool OffscreenUiSession::draw(const ImRect& content, const BlueprintLook& look) 
     const caliper_ui::UiFrameInput input = build_ui_frame_input(
         impl_->blueprint, impl_->panel_id, *impl_->prog, impl_->resolved, content, ++impl_->frame_counter,
         /*viewer_only=*/true, impl_->values, impl_->history, impl_->ui_data);
+    impl_->can_evaluate = input.evaluation_available();
     impl_->last_output = impl_->ui_host.draw(content.Min, content.Max, input, to_ui_look(look));
     return true;
 }
+
+bool OffscreenUiSession::can_evaluate() const { return impl_->can_evaluate; }
 
 const caliper_ui::UiPanelDrawOutput& OffscreenUiSession::last_output() const {
     static const caliper_ui::UiPanelDrawOutput kEmpty;

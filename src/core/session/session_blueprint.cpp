@@ -713,7 +713,7 @@ CommandOutput Session::Impl::blueprint_check(const CommandContext& ctx) {
         options.on_blueprint_revealed(reveal_origin);
     }
 
-    return CommandOutput::ok({
+    json result = {
         {cmd::BlueprintCheckResult::kOk, ok},
         {cmd::BlueprintCheckResult::kStaged, now_staged},
         {cmd::BlueprintCheckResult::kRevealed, revealed},
@@ -731,7 +731,12 @@ CommandOutput Session::Impl::blueprint_check(const CommandContext& ctx) {
         {cmd::BlueprintCheckResult::kClippedText, std::move(clipped_text)},
         {cmd::BlueprintCheckResult::kOverlappingText, std::move(overlapping_text)},
         {cmd::BlueprintCheckResult::kLint, std::move(lint)},
-    });
+    };
+    for (const auto key : {cmd::BlueprintCheckResult::kCanEvaluate, cmd::BlueprintCheckResult::kWidth,
+                           cmd::BlueprintCheckResult::kHeight, cmd::BlueprintCheckResult::kFixture}) {
+        if (const auto field = hr.find(key); field != hr.end()) result[key] = *field;
+    }
+    return CommandOutput::ok(std::move(result));
 }
 
 // The live catalog has the IDs of the script. Another session can give a program another ID there, thus a

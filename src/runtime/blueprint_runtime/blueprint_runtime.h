@@ -756,6 +756,7 @@ public:
     OffscreenUiSession& operator=(const OffscreenUiSession&) = delete;
 
     bool draw(const ImRect& content, const BlueprintLook& look);
+    bool can_evaluate() const;
     const caliper_ui::UiPanelDrawOutput& last_output() const;
     double frame_ms_cap() const;
     bool has_program() const;

@@ -2669,6 +2669,10 @@
       "result": {
         "additionalProperties": false,
         "properties": {
+          "can_evaluate": {
+            "description": "Whether the primary window can evaluate the model. Its context describes the panel images before gesture replay and excludes additional checks. The result omits all four context fields if no draw occurs.",
+            "type": "boolean"
+          },
           "checks": {
             "description": "Rendered results for each requested size and data fixture. Expected empty or NaN inputs remain visible in each report.",
             "items": {
@@ -2900,6 +2904,13 @@
               "type": "string"
             },
             "type": "array"
+          },
+          "fixture": {
+            "description": "Source fixture of the primary window. Absent without a draw.",
+            "enum": [
+              "live"
+            ],
+            "type": "string"
           },
           "guard_usage": {
             "additionalProperties": false,
@@ -3343,6 +3354,10 @@
           },
           "heap_growth_bytes": {
             "description": "Net post-GC Luau VM heap delta across settle frames across all UI panels, in bytes.",
+            "type": "integer"
+          },
+          "height": {
+            "description": "Height of the primary window in pixels. Absent without a draw.",
             "type": "integer"
           },
           "lint": {
@@ -4066,6 +4081,10 @@
           "total_frame_ms": {
             "description": "Sum of settle-frame render times across all panels, in milliseconds.",
             "type": "number"
+          },
+          "width": {
+            "description": "Width of the primary window in pixels. Absent without a draw.",
+            "type": "integer"
           }
         },
         "required": [
@@ -4088,7 +4107,7 @@
         ],
         "type": "object"
       },
-      "summary": "Checks a staged blueprint offscreen before display. Follow the five-step method in docs/agents/instrument-design.md and the generated docs/reference/ui-call-card.md. Reports static token and drag lints, gesture replay with same-frame linked_changed, window-size checks, bad-data probes, post-GC heap growth, the 16 ms quality rule, and peak guard use. Pass check_sizes true or sizes, and check_bad_data true. Inspect every returned image. Review design warnings and fix errors before reveal."
+      "summary": "Checks a staged blueprint offscreen before display. Each window draws with `ctx.can_evaluate` false. See the [rule for results](../development/piece-interfaces.md#theme-tokens-data-access-picks-and-commands). The top level describes the primary live window of the panel images before gesture replay. The replay and checks arrays give separate results for gestures, other sizes and data fixtures. Follow the five-step method in docs/agents/instrument-design.md and the generated docs/reference/ui-call-card.md. Reports static token and drag lints, gesture replay with same-frame linked_changed, window-size checks, bad-data probes, post-GC heap growth, the 16 ms quality rule, and peak guard use. Pass check_sizes true or sizes, and check_bad_data true. Inspect every returned image. Review design warnings and fix errors before reveal."
     },
     {
       "agents": true,

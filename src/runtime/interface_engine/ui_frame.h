@@ -212,6 +212,8 @@ struct UiFrameInput {
     std::uint64_t picks_next_seq = 0;
     UiCursorInfo cursor;
     UiAudioInfo audio;
+
+    bool evaluation_available() const { return can_evaluate && !viewer_only; }
 };
 
 struct UiGuardEntry {
