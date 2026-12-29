@@ -25,7 +25,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from platforms.desktop import NoGpu, check_gpu, check_renderer, x11_session
 sys.path.append(str(Path(__file__).resolve().parents[2] / "support"))
 from api_start import api_args
-
+from process_end import end_processes
 
 # Saved tab ids and instrument manifest ids from examples/mnist/instruments.
 TABS = {
@@ -61,7 +61,7 @@ class NativeLog:
                     stage, _, rest = line.partition("\t")
                     if stage in {"viewer.draw", "first.frame"}:
                         self.pending.put((stage, rest.partition("\t")[0]))
-                    elif line.startswith(("[api] ", "[renderer] ")):
+                    elif line.startswith(("[api] ", "[renderer] ", "[ui] touch started", "[ui] stopped")):
                         self.pending.put(line)
         finally:
             self.pending.put(None)
@@ -72,6 +72,8 @@ class NativeLog:
             if line is None:
                 raise Failure(f"Caliper closed its log before {event}")
             if isinstance(line, str):
+                if line.startswith("[ui] stopped"):
+                    raise Failure("The MNIST launch script stopped")
                 if line.startswith("[renderer] "):
                     check_renderer(line, Failure)
                     line = "renderer ready"
@@ -268,8 +270,9 @@ def check_panels(api, native, tab, labels, step):
         tensor_values(data, slot)
 
 
-def drive(api, native, workspace, spec, labels, captures, device):
-    print("In Caliper, open Demos, select MNIST, and click Launch. Then click Run in the page bar.", flush=True)
+def drive(api, native, workspace, spec, labels, captures, device, *, unattended=False):
+    if not unattended:
+        print("In Caliper, open Demos, select MNIST, and click Launch. Then click Run in the page bar.", flush=True)
     native.wait(("viewer.draw", "class_separation"))
     print("Waiting for the managed MNIST run to finish training.", flush=True)
     run = finished_run(api, workspace, spec, device)
@@ -288,12 +291,14 @@ def drive(api, native, workspace, spec, labels, captures, device):
     return run
 
 
-def main():
+def main(*, unattended=False):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--app", required=True, type=Path, help="Installed bin/caliper")
     parser.add_argument("--work", required=True, type=Path, help="Parent folder for the private acceptance run")
     parser.add_argument("--mnist-data", type=Path, default=Path(os.getenv(
         "CALIPER_MNIST_DATA_DIR", str(Path.home() / ".cache/caliper/mnist"))), help="Existing MNIST cache")
+    if unattended:
+        parser.add_argument("--captures", type=Path, required=True)
     args = parser.parse_args()
     if not x11_session():
         raise Failure("Run this driver in the Linux desktop session with DISPLAY set")
@@ -326,14 +331,16 @@ def main():
     work = Path(tempfile.mkdtemp(prefix="linux-desktop-", dir=args.work.resolve()))
     data = work / "data"
     workspace = data / "demos/mnist/workspace"
-    captures = work / "captures"
-    captures.mkdir()
+    captures = args.captures if unattended else work / "captures"
+    captures.mkdir(exist_ok=unattended)
     env = os.environ.copy()
     for name in ("CALIPER_HIDDEN", "CALIPER_EXIT_AFTER", "CALIPER_AUTOLAUNCH", "CALIPER_WORKSPACE",
                  "CALIPER_INSTRUMENT_PATH", "CALIPER_RUN_PYTHON", "PYTHONPATH", "PYTHONHOME"):
         env.pop(name, None)
     env.update(CALIPER_DATA_DIR=str(data), CALIPER_USER_INSTRUMENTS_DIR=str(work / "instruments"),
                CALIPER_MNIST_DATA_DIR=str(mnist_data), CALIPER_AGENT_OFFLINE="1", CALIPER_LOAD_LOG="/dev/stderr")
+    if unattended:
+        env.update(CALIPER_HIDDEN="1", CALIPER_TEST_NO_WINDOW="1")
     try:
         device = check_gpu(resources / "venv/bin/python", env, Failure)
     except NoGpu as error:
@@ -346,14 +353,20 @@ def main():
     native = NativeLog(proc.stdout, work / "caliper.log")
     try:
         native.wait("renderer ready")
+        if unattended:
+            native.wait("[ui] touch started")
         native.wait("api ready")
         api = DesktopApi(data / "api.json", proc.pid, token_file.read_text().strip())
-        run = drive(api, native, workspace, manifest["run"], labels, captures, device)
+        run = drive(api, native, workspace, manifest["run"], labels, captures, device, unattended=unattended)
+        if unattended:
+            (work / "checked").touch()
     except Exception as error:
+        if unattended:
+            end_processes(proc)
         print(f"Linux desktop acceptance failed: {error}", file=sys.stderr, flush=True)
         return 1
     finally:
-        if proc.poll() is None:
+        if not unattended and proc.poll() is None:
             print("Close the Caliper window with its normal Close button.", flush=True)
         status = proc.wait()
         native.reader.join()
