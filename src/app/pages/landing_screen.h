@@ -289,8 +289,6 @@ private:
     bool attached(const caliper_live::SessionEntry& e) const;
     void remember_item(const std::string& name);
     void remember_rect(const std::string& name);
-    void draw_new_project(const Context& ctx);
-    void draw_folder_dialog(FolderFor what);
     void draw_status_bar(const Context& ctx);
     // The status bar's newest event, cut to `room`, and the Event Log window
     // it opens and closes (landing_screen.cpp, Event Log).
