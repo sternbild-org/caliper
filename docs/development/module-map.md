@@ -12,6 +12,8 @@ The demo inspector and the demo launcher use `demo_feature_guidance` for the set
 
 `landing_event_log` keeps the recent events and identifies the newest event for the status bar.
 
+`landing_command_editor` edits the command text and keeps the input focus for the start screen.
+
 The shell in `src/app/shell/` handles desktop settings, demo workspaces, stream attachment and `caliper shot`. The pages in `src/app/pages/` show the start screen, workspace tabs and instruments. The platform services in `src/app/platform/` supply the desktop menu, folder picker and browser launch.
 
 The builder interface in `src/app/builder/` connects the window to the headless [builder modules](#headless-builder-modules). The side chat separates conversation state, agent discovery, display and layout. The display reads conversation data and sends changes through the actions interface. The Caliper API server in `src/app/api/` sends commands through the session gateway.
