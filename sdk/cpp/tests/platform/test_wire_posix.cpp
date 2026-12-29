@@ -1,3 +1,4 @@
+#include "sending_support.h"
 #include "wire_support.h"
 #include "test_viewer_helper.h"
 
@@ -65,6 +66,49 @@ void check_emitted_against_golden(const std::shared_ptr<const caliper_net::Bytes
     CHECK(reenc == *raw);
 }
 }  // namespace
+
+TEST_CASE("wire golden fixtures: PROGRAM_STATE reports the piece count refusals of Caliper Py") {
+    // _programs_pieces.py declares the messages. The wire accepts the manifest before the sender checks its counts.
+    const auto bytes = read_bin(fixtures_dir() / "v3_2/program_set_piece.bin");
+    wire::Message msg;
+    REQUIRE(wire::decode(bytes.data(), bytes.size(), &msg).ok());
+    auto& program = std::get<wire::Program>(msg);
+    const Json cases = read_json(fixtures_dir().parent_path() / "piece_counts.json");
+    REQUIRE(cases.has("inputs"));
+    REQUIRE(cases.has("resources"));
+    Run run;
+    run.serve();
+    caliper_test::TestViewer viewer;
+    REQUIRE(viewer.connect(caliper::detail::control_stream_url(run)));
+    for (const auto& [field, expected] : cases.members()) {
+        INFO(field);
+        const auto count = json_u64(expected, "count");
+        const auto limit = field == "inputs" ? CALIPER_NET_PROGRAM_MAX_INPUTS : CALIPER_NET_MAX_RESOURCES;
+        REQUIRE(count == limit + 1);
+        Json entries = Json::array();
+        for (size_t i = 0; i < count; ++i) entries.push(Json::object());
+        program.manifest = Json::object();
+        program.manifest.set(field, std::move(entries));
+        REQUIRE(viewer.send(program));
+        caliper_test::ReceivedFrame frame;
+        const wire::ProgramState* reply;
+        do {
+            REQUIRE(viewer.wait_for_any(&frame));
+            if (const auto* failure = std::get_if<wire::Error>(&frame.msg)) FAIL(failure->message);
+            reply = std::get_if<wire::ProgramState>(&frame.msg);
+        } while (!reply || !reply->request_id);
+        REQUIRE(reply->request_id == program.request_id);
+        REQUIRE(reply->programs.size() == 1);
+        const Json* error = reply->programs.at(0).find("error");
+        REQUIRE(error != nullptr);
+        for (const auto* key : {"code", "message"}) {
+            REQUIRE(error->has(key));
+            REQUIRE(expected.has(key));
+            CHECK(error->find(key)->as_string() == expected.find(key)->as_string());
+        }
+    }
+}
+
 TEST_CASE("Caliper::Caliper emits wire-valid VIEWS, SNAPSHOT, SERIES, CONTROLS, SELECTION, and 3.2 piece SCENE frames") {
     caliper::Session sess;
     caliper::ServeOptions so;
