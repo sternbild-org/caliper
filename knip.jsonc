@@ -10,7 +10,7 @@
     },
     "sdk/js": {
       // The package build injects the DOM bindings and selects the WebAssembly adapter.
-      "entry": ["node-dom.mjs", "package-wasm.ts", "widget.ts", "controls-widget.ts", "docs-embed.ts", "tests/*.node.ts"],
+      "entry": ["entry/*.ts", "node-dom.mjs", "package-wasm.ts", "widget.ts", "controls-widget.ts", "docs-embed.ts", "tests/*.node.ts"],
       "project": ["**/*.ts", "*.mjs"],
       // The prepack step uses the repository's Python interpreter, outside npm.
       "ignoreBinaries": ["python3"],
