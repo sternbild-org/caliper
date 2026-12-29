@@ -232,12 +232,42 @@ struct Payload {
     int stats_count = 0;
 };
 
+// The reference uses the first coordinate of each Marsaglia polar pair first.
+// normal_distribution returns the other coordinate first on libstdc++. Keep the
+// order and the rounded radius explicit. Round the logarithm to float once.
+class PointNormals {
+    std::mt19937 rng;
+    float second = 0;
+    bool saved = false;
+
+    float coordinate() { return float(rng()) * 0x1p-31f - 1.0f; }
+
+public:
+    explicit PointNormals(unsigned seed) : rng(seed) {}
+
+    float next() {
+        if (saved) {
+            saved = false;
+            return second;
+        }
+        float x, y, radius;
+        do {
+            x = coordinate();
+            y = coordinate();
+            radius = std::fma(x, x, y * y);
+        } while (radius > 1.0f || radius == 0.0f);
+        const float scale = std::sqrt(-2.0f * float(std::log(double(radius))) / radius);
+        second = y * scale;
+        saved = true;
+        return x * scale;
+    }
+};
+
 // The case's positions and aux. Lattices need the render target's size, which the first frame sets.
 Payload make_payload(const Case& c, int W, int H) {
     Payload p;
     p.pos.assign(c.n * 3, 0.0f);
-    std::mt19937 rng(c.seed);
-    std::normal_distribution<float> g(0.0f, 1.0f);
+    PointNormals normal(c.seed);
     if (c.layout == Layout::Lattice) {
         // The 2-D fit to the box [-1, 1]^2: half height max(1, 1 / aspect) * 1.08, centred.
         const double aspect = double(W) / double(H);
@@ -260,14 +290,14 @@ Payload make_payload(const Case& c, int W, int H) {
         p.pos[2] = c.dims == 3 ? 0.75f : 0.0f;
     } else {
         for (uint64_t i = 0; i < c.n; ++i)
-            for (int k = 0; k < 3; ++k) p.pos[3 * i + k] = (k == 2 && c.dims == 2) ? 0.0f : g(rng);
+            for (int k = 0; k < 3; ++k) p.pos[3 * i + k] = (k == 2 && c.dims == 2) ? 0.0f : normal.next();
     }
     if (c.colour == Colour::Values) {
         p.aux.resize(c.n);
         const float span = c.auto_range ? 2.0f : c.vmax - c.vmin;
         const float lo = c.auto_range ? -1.0f : c.vmin - 0.25f * span, hi = c.auto_range ? 1.0f : c.vmax + 0.25f * span;
         for (uint64_t i = 0; i < c.n; ++i) {
-            if (c.layout == Layout::Random) p.aux[i] = g(rng);
+            if (c.layout == Layout::Random) p.aux[i] = normal.next();
             else p.aux[i] = lo + (hi - lo) * (float)std::fmod(double(i) * 0.6180339887498949, 1.0);
             if (c.nans && i % 37 == 5) p.aux[i] = NAN;
         }
