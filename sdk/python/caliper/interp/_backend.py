@@ -247,6 +247,10 @@ def _generate_progress_scope(model, tokenizer, max_new_tokens: int, pass_name: s
             hook_handle.remove()
 
 
+# More recent prompts give the example corpus more variety but keep more text in memory.
+_MAX_RECENT_PROMPTS = 16
+
+
 class Backend:
     """Unified adapter over ``ReplacementModel`` / ``HookedTransformer`` and ``TranscoderSet`` / ``SAE``."""
 
@@ -269,7 +273,7 @@ class Backend:
     def record_prompt(self, prompt: str) -> None:
         if isinstance(prompt, str) and prompt and prompt not in self.recent_prompts:
             self.recent_prompts.append(prompt)
-            if len(self.recent_prompts) > 16:
+            if len(self.recent_prompts) > _MAX_RECENT_PROMPTS:
                 self.recent_prompts.pop(0)
 
     def tokenize(self, prompt: str) -> torch.Tensor:
