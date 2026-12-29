@@ -60,7 +60,7 @@ On CUDA, a NULL `stream` can be an honored handoff. The default stream of torch 
 
 ### MPS Serialization
 
-The public MPS stream calls of torch are not internally serialized. Command buffers corrupt when the frame thread drains while the training thread encodes. Thus the adapter runs the whole MPS portion of both rungs, the v1 drain and the stream handoff, as one block on the own stream dispatch queue of torch. This has two results for instrument authors:
+The public MPS stream calls of torch are not internally serialized. Command buffers corrupt when the frame thread drains while the training thread encodes. Thus the adapter runs the entire MPS part of each rung as one block on the stream dispatch queue of torch. This applies to both the v1 drain and the stream handoff. This has two results for instrument authors:
 
 1. Any thread can call the adapter safely. But any raw MPS or Metal call that you add must also use that dispatch queue.
 2. CUDA has no such rule, because driver calls are thread-safe by contract.
@@ -116,7 +116,7 @@ Before PyTorch 2.11, a tensor must not live longer than its pool. PyTorch 2.11 i
 `caliper::obj` is a small Wavefront OBJ loader, with no dependency beyond the standard library.
 
 - `load(std::istream&, Mesh&, std::string* error)` and `load_file(path, Mesh&, std::string* error)` return `true` on success. On failure the loaders return `false` and clear the output. If you supply an error string, parse errors include the line number. An open failure identifies the file. The loaders require three finite coordinates for each position and normal and two for each texture coordinate. They ignore extra fields on these lines. They reject invalid face indices, faces with fewer than three vertices and files without faces.
-- `Mesh` holds `positions` (vertex count by 3), `normals` (by 3), `uvs` (by 2) and triangulated `indices`, plus `has_normals` and `has_uvs`. The loader deduplicates vertices on their position, texture and normal index triple, so a mesh with hard edges or seams has more vertices than the file has positions. A missing normal or UV reads as zero, and the flags say whether the whole mesh had them. The loader fan-triangulates polygons.
+- `Mesh` holds `positions` (vertex count by 3), `normals` (by 3), `uvs` (by 2) and triangulated `indices`, plus `has_normals` and `has_uvs`. The loader deduplicates vertices on their position, texture and normal index triple. Thus a mesh with hard edges or seams has more vertices than the file has positions. A missing normal or UV reads as zero, and the flags say whether the whole mesh had them. The loader fan-triangulates polygons.
 
 The loader does only OBJ. glTF and other asset formats are not supported.
 
