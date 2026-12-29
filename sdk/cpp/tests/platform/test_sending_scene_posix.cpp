@@ -1,4 +1,4 @@
-// The viewer checks the parts of a scene and the removal of a subtree.
+// The viewer checks the parts of a scene, the packed values and the removal of a subtree.
 #include <caliper/caliper.hpp>
 #include "protocol/net/wire.h"
 #include "sending_support.h"
@@ -6,8 +6,69 @@
 
 #include <doctest/doctest.h>
 
+#include <climits>
 #include <cstdint>
+#include <cstring>
+#include <map>
+#include <string>
 #include <vector>
+
+namespace {
+
+// A subscriber to a 3-D scene. It gives each update with the resources that came before it.
+struct SceneViewer {
+    Run sess;
+    caliper::Scene scene;
+    caliper_test::TestViewer viewer;
+
+    SceneViewer() : scene(open(sess)) {
+        REQUIRE(viewer.connect(sess.stream_url()));
+        wire::Subscribe sub;
+        sub.sub = 1;
+        sub.view = "scene";
+        sub.request_id = 1;
+        REQUIRE(viewer.send(sub));
+        REQUIRE(viewer.wait_for<wire::SceneClear>(nullptr, [](const wire::SceneClear& c) { return c.reset; }));
+    }
+    ~SceneViewer() {
+        viewer.close();
+        sess.close();
+    }
+
+    // The bytes of each resource of one update.
+    struct Batch {
+        std::map<std::string, std::vector<uint8_t>> resources;
+
+        std::vector<uint32_t> words(const std::string& id) const {
+            const std::vector<uint8_t>& bytes = resources.at(id);
+            std::vector<uint32_t> out(bytes.size() / 4);
+            if (!out.empty()) std::memcpy(out.data(), bytes.data(), bytes.size());
+            return out;
+        }
+    };
+
+    Batch next() {
+        Batch out;
+        for (;;) {
+            caliper_test::ReceivedFrame frame;
+            REQUIRE(viewer.wait_for_any(&frame));
+            if (std::holds_alternative<wire::SceneUpdate>(frame.msg)) return out;
+            if (const auto* r = std::get_if<wire::Resource>(&frame.msg))
+                out.resources[r->resource].assign(r->data.data, r->data.data + r->data.size);
+        }
+    }
+
+private:
+    static caliper::Scene open(Run& sess) {
+        caliper::ServeOptions opts;
+        opts.port = 0;
+        opts.script = "packed_scene_test";
+        sess.serve(opts);
+        return sess.scene("scene", true);
+    }
+};
+
+}  // namespace
 
 TEST_CASE("Scene packs all 3.2 piece primitives and clear removes state") {
     Run sess;
@@ -121,4 +182,34 @@ TEST_CASE("Scene packs all 3.2 piece primitives and clear removes state") {
 
     viewer.close();
     sess.close();
+}
+
+TEST_CASE("an index out of range goes to the last vertex") {
+    SceneViewer to;
+    // The x coordinate of vertex k is 10 + k.
+    const std::vector<float> positions = {10, 0, 0, 11, 0, 0, 12, 0, 0, 13, 0, 0};
+    const auto vertices = caliper::TensorView::from_vector(positions, {4, 3});
+
+    const std::vector<int32_t> edges = {-1, 1, 2, 99, INT_MIN, 0};
+    caliper::SceneLinesOptions lines;
+    lines.mode = CALIPER_NET_LINES_EDGES;
+    lines.indices = caliper::TensorView::from_vector(edges, {3, 2});
+    REQUIRE(to.scene.lines("edges", vertices, lines));
+    const auto edge_batch = to.next();
+    CHECK(edge_batch.words("picks") == std::vector<uint32_t>{3, 1, 2, 3, 3, 0});
+    const std::vector<uint32_t> segments = edge_batch.words("segments");
+    REQUIRE(segments.size() == 3 * 8);
+    std::vector<float> ends;
+    for (size_t i = 0; i < segments.size(); i += 4) {
+        float x = 0.0f;
+        std::memcpy(&x, &segments[i], sizeof(x));
+        ends.push_back(x);
+    }
+    CHECK(ends == std::vector<float>{13, 11, 12, 13, 13, 10});
+
+    const std::vector<int32_t> triangles = {0, -1, 1, 2, 7, INT_MIN};
+    caliper::SceneMeshOptions mesh;
+    mesh.indices = caliper::TensorView::from_vector(triangles, {2, 3});
+    REQUIRE(to.scene.mesh("mesh", vertices, mesh));
+    CHECK(to.next().words("faces") == std::vector<uint32_t>{0, 3, 1, 2, 3, 3});
 }
