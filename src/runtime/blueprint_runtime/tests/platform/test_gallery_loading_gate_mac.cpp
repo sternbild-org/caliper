@@ -1,3 +1,4 @@
+// Checks complete panel frames through source arrival, live updates, cursor moves and run changes.
 #include "runtime/blueprint_runtime/blueprint_runtime.h"
 #include "runtime/blueprint_runtime/tests/blueprint_test_canvas.h"
 #include "runtime/blueprint_runtime/tests/blueprint_test_data.h"

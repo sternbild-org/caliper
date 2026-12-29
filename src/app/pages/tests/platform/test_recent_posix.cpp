@@ -1,3 +1,4 @@
+// Checks that updates to recent projects report a busy lock and succeed after its release.
 #include "app/pages/tests/recent_support.h"
 #include <fcntl.h>
 #include <sys/file.h>
