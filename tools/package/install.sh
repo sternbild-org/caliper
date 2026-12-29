@@ -1252,7 +1252,7 @@ setup_runtime() {
 
 write_linux_record() (
   # Rename on the same file system even when TMPDIR is on another volume.
-  record=$(mktemp "$RECEIPT.XXXXXX")
+  record="$RECEIPT.$$"
   trap 'rm -f -- "$record"' EXIT
   {
     printf '%s\n' "$RECORD_FORMAT"

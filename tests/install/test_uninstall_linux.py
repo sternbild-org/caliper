@@ -2,6 +2,7 @@
 
 import shlex
 import shutil
+import stat
 import subprocess
 import tempfile
 import unittest
@@ -48,9 +49,9 @@ class LinuxUninstallTest(unittest.TestCase):
         file.write_text("original")
         return file
 
-    def invoke(self, *args, script=None, success=True):
+    def invoke(self, *args, script=None, success=True, umask=-1):
         result = subprocess.run(["sh", script or self.entry, *args], cwd=self.home,
-                                env=self.env, text=True, capture_output=True)
+                                env=self.env, text=True, capture_output=True, umask=umask)
         self.assertEqual(result.returncode == 0, success, result.stderr)
         return result.stdout
 
@@ -82,11 +83,13 @@ class LinuxUninstallTest(unittest.TestCase):
             other = self.put((self.prefix / name).with_name("mine"))
             user_files.add(str(other.relative_to(self.prefix)))
 
-        self.invoke("--no-modify-path")
+        self.invoke("--no-modify-path", umask=0o027)
         package = _files(release) - {"install.sh"}
         generated = {"share/caliper/.install-files", "share/caliper/venv/bin/python"}
         self.assertEqual(_files(self.prefix), package | generated | user_files)
-        record = (self.runtime / ".install-files").read_bytes().split(b"\n", 1)[1]
+        receipt = self.runtime / ".install-files"
+        self.assertEqual(stat.S_IMODE(receipt.stat().st_mode), 0o640)
+        record = receipt.read_bytes().split(b"\n", 1)[1]
         self.assertEqual(record, b"".join(name.encode() + b"\0" for name in sorted(package)))
 
     def test_uninstall_after_interrupted_upgrade_removes_both_releases(self):
