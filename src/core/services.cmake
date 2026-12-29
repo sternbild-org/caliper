@@ -66,8 +66,14 @@ if(APPLE)
     target_link_libraries(caliper_platform PRIVATE caliper_stores
         "-framework Metal" "-framework Foundation" "-framework IOKit")
 else()
-    # Only the Cocoa event tap can identify the native time of an input.
-    target_sources(caliper_platform PRIVATE src/core/platform/mouse_latency_unsupported.cpp)
+    if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+        target_sources(caliper_platform PRIVATE
+            src/core/platform/mouse_latency.cpp
+            src/core/platform/mouse_latency_linux.cpp)
+        target_link_libraries(caliper_platform PRIVATE glfw imgui)
+    else()
+        target_sources(caliper_platform PRIVATE src/core/platform/mouse_latency_unsupported.cpp)
+    endif()
     if(WIN32)
         # CallNtPowerInformation supplies the battery level.
         target_sources(caliper_platform PRIVATE src/core/platform/feed_provider_win.cpp)
@@ -93,6 +99,11 @@ if(BUILD_TESTS)
     if(UNIX)
         target_sources(caliper_platform_tests PRIVATE src/core/platform/tests/test_signal_handler_posix.cpp)
         target_link_libraries(caliper_platform_tests PRIVATE caliper_signal_handler)
+    endif()
+    if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+        target_sources(caliper_platform_tests PRIVATE src/core/platform/tests/test_mouse_latency_linux.cpp)
+        target_include_directories(caliper_platform_tests PRIVATE tests)
+        target_link_libraries(caliper_platform_tests PRIVATE imgui_backends)
     endif()
     if(APPLE)
         target_sources(caliper_platform_tests PRIVATE src/core/platform/tests/test_device_mac.cpp)
