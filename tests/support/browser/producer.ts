@@ -30,6 +30,7 @@ export interface Producer {
   controls: Record<string, unknown>[];
   /** Every other line of JSON it printed, such as --edges' values. */
   printed: Record<string, unknown>[];
+  releaseSave(): void;
   stop(): void;
 }
 
@@ -42,7 +43,8 @@ export async function startProducer(args: string[] = [],
                                     { dist, wasm = WASM }: { dist?: string; wasm?: string | null } = {}): Promise<Producer> {
   const pages = dist ? ['--dist', dist] : ['--dist', JS_DIST, '--page', BLANK_PAGE];
   const views = wasm === null ? [] : ['--wasm', wasm];
-  const proc = spawn(PYTHON, [SERVER, '--wire', wireModule(), ...pages, ...views, ...args], { stdio: ['ignore', 'pipe', 'inherit'] });
+  const input = args.includes('--hold-save') ? 'pipe' : 'ignore';
+  const proc = spawn(PYTHON, [SERVER, '--wire', wireModule(), ...pages, ...views, ...args], { stdio: [input, 'pipe', 'inherit'] });
   const lines = readline.createInterface({ input: proc.stdout! });
   const events: ProducerEvent[] = [];
   const controls: Record<string, unknown>[] = [];
@@ -60,5 +62,6 @@ export async function startProducer(args: string[] = [],
     });
   });
   const { origin, host, search } = new URL(url);
-  return { url, origin, ws: `ws://${host}${STREAM_PATH}${search}`, events, controls, printed, stop: () => { proc.kill(); } };
+  return { url, origin, ws: `ws://${host}${STREAM_PATH}${search}`, events, controls, printed,
+    releaseSave: () => { proc.stdin!.end(); }, stop: () => { proc.kill(); } };
 }
