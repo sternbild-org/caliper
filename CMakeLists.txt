@@ -925,6 +925,7 @@ set(CALIPER_LANDING_SOURCES
     ${PROJECT_SOURCE_DIR}/src/app/pages/landing_observations.cpp
     ${PROJECT_SOURCE_DIR}/src/app/pages/landing_recent_model.cpp
     ${PROJECT_SOURCE_DIR}/src/app/pages/landing_demo_model.cpp
+    ${PROJECT_SOURCE_DIR}/src/app/pages/landing_instrument_model.cpp
     ${PROJECT_SOURCE_DIR}/src/app/pages/landing_screen.cpp
     ${PROJECT_SOURCE_DIR}/src/app/pages/recent_workspaces.cpp
     ${PROJECT_SOURCE_DIR}/src/app/pages/app_icon.cpp)
