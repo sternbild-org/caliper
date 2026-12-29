@@ -181,7 +181,8 @@ struct StepStream {
         uint64_t seen = UINT64_MAX;
         std::vector<StreamEntry> table;
         REQUIRE(control->read_table(&seen, &table));
-        REQUIRE(table.size() == 1);
+        REQUIRE(table.size() == CALIPER_LIVE_MAX_VIEWS);
+        REQUIRE(table.front().view_id == 1);
         control->connection().request(1);
         caliper_test::wait_for_producer(control->connection().descriptor());
         control->connection().receive([&](uint64_t, int file, const std::string&) {
