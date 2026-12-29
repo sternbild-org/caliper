@@ -10,7 +10,7 @@ Each thing has one owner. The owner ends the thing with one statement that carri
 
 A side can learn of an end in three ways. A statement of the owner is a message, an event or a state with a reason. A statement of the kernel is the exit status of a process, an exit event of a process, the release of a lock that the kernel held for a process, or the end of a local connection that only one process held. Silence is a time limit, a missing heartbeat, a poll of a process ID, an empty queue or a closed pipe.
 
-The first two ways are evidence. Silence is not, because a lost connection and a finished run need different reactions. A statement of the kernel proves only that the owner is gone, thus it gives the reason `lost`. A process that the kernel killed states nothing. Thus the release of each object that two processes share must depend on a statement of the kernel, and not on a message of the process.
+The first two ways are evidence. Silence is not, because a lost connection and a finished run need different reactions. A statement of the kernel proves only that the owner is gone, thus it gives the reason `lost`. A process that the kernel killed states nothing. Thus the release of each object that two processes share must depend on a statement of the kernel. The release must not depend on a message from the process.
 
 The wire protocol names five reasons in BYE. They are `normal`, `cancelled`, `shutdown`, `replaced` and `error` ([Close Codes](../reference/wire-protocol.md#close-codes)). A loss means that the peer received no end statement.
 
@@ -197,7 +197,7 @@ The column Orderly End says if the release runs only in a destructor, in an exit
 | CUDA kernels of a script: compiled code, stream and events (`src/compute/device/cuda/cuda_kernels.cpp`) | The script process | The compiled code stays until the process ends. The runtime unloads its kernels and destroys its stream and events. | Yes | The driver frees the context of the dead process. |
 | Instrument child renderer | The instrument child | `canvas_shutdown`. A fault calls `_exit` and runs no destructor. | Yes | Each object goes to the driver. |
 
-Three facts of these tables bear on memory that no living process owns. A process with a window that ends by SIGKILL leaves its drawable surfaces to WindowServer and the driver, and no code of Caliper can release them after that. A killed script leaves no shared memory after its viewer has let the last frames go, because the segments have no name. The objects of one process alone, such as Metal buffers, textures and command buffers, go back to the kernel at the end of the process, also after a kill.
+Three facts of these tables bear on memory that no living process owns. When SIGKILL ends a process with a window, the process leaves its drawable surfaces to WindowServer and the driver. No code of Caliper can release those surfaces after that. A killed script leaves no shared memory after its viewer has let the last frames go, because the segments have no name. Objects that belong to one process alone go back to the kernel when the process ends, also after a kill. Examples are Metal buffers, textures and command buffers.
 
 ### First Step of a Process End
 
