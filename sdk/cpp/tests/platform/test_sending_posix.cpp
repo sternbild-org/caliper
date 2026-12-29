@@ -73,6 +73,13 @@ std::string set_x(caliper_test::TestViewer& viewer, uint32_t request_id, double 
     return reply.status == CALIPER_NET_STATUS_OK ? reply.status : reply.error.find("code")->as_string();
 }
 
+Json json(const std::string& text) {
+    Json value;
+    std::string error;
+    REQUIRE_MESSAGE(Json::parse(text.data(), text.size(), &value, &error), error);
+    return value;
+}
+
 wire::Program program_set(uint32_t request_id, std::string sha256) {
     wire::Program program;
     program.request_id = request_id;
@@ -308,6 +315,53 @@ TEST_CASE("connect() streams views and 3.2 piece scenes through caliper_net::Hub
     viewer.close();
     sess.disconnect();
     sess.close();
+}
+
+TEST_CASE("a data view request with the name of another view leaves the subscription as it is") {
+    Run session;
+    caliper::ServeOptions options;
+    options.port = 0;
+    options.script = "view_request_test";
+    session.serve(options);
+    caliper::ShowOptions now;
+    now.rate_hz = 0.0;
+    const auto show = [&](const std::string& name, std::vector<float> values) {
+        REQUIRE(session.show(caliper::TensorView::from_vector(values, {2, 2}), name, now));
+    };
+    show("weights", {1, 2, 3, 4});
+    show("gradients", {5, 6, 7, 8});
+
+    caliper_test::TestViewer viewer;
+    REQUIRE(viewer.connect(session.stream_url()));
+    wire::Subscribe subscribe;
+    subscribe.sub = 1;
+    subscribe.view = "weights";
+    subscribe.request_id = 1;
+    subscribe.data_view = json(R"({"index": {"row": [1, 2]}})");
+    REQUIRE(viewer.send(subscribe));
+    wire::Snapshot snapshot;
+    std::shared_ptr<const caliper_net::Bytes> raw;
+    REQUIRE(viewer.wait_for<wire::Snapshot>(&snapshot, nullptr, &raw));
+    REQUIRE(snapshot.data.shape == std::vector<int64_t>{1, 2});
+
+    wire::ViewRequest request;
+    request.request_id = 2;
+    request.sub = 1;
+    request.view = "gradients";
+    REQUIRE(viewer.send(request));
+    wire::ViewReply reply;
+    REQUIRE(viewer.wait_for<wire::ViewReply>(&reply, [](const wire::ViewReply& r) { return r.request_id == 2; }));
+    REQUIRE(reply.error.is_object());
+    CHECK(reply.error.find("code")->as_string() == CALIPER_NET_ERR_BAD_REQUEST);
+
+    show("gradients", {5, 6, 7, 8});
+    show("weights", {1, 2, 30, 40});
+    REQUIRE(viewer.wait_for<wire::Snapshot>(&snapshot, nullptr, &raw));
+    CHECK(snapshot.view == "weights");
+    CHECK(snapshot.data.shape == std::vector<int64_t>{1, 2});
+    float first = 0.0f;
+    std::memcpy(&first, snapshot.data.data, sizeof(first));
+    CHECK(first == 30.0f);
 }
 
 TEST_CASE("run controls: disconnect releases the last upstream route and retains a listener pause") {

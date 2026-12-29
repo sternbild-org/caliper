@@ -1187,8 +1187,15 @@ void SessionImpl::handle_view_request(ConnId conn, const wire::ViewRequest& msg)
             if (net_) net_->send_message(conn, reply);
             return;
         }
-        view_name = msg.view.empty() ? sit->second.view : msg.view;
-        reply.view = view_name;
+        if (msg.view != sit->second.view) {
+            Json err = Json::object();
+            err.set("code", CALIPER_NET_ERR_BAD_REQUEST);
+            err.set("message", "subscription " + std::to_string(msg.sub) + " is to view '" + sit->second.view + "'");
+            reply.error = std::move(err);
+            if (net_) net_->send_message(conn, reply);
+            return;
+        }
+        view_name = msg.view;
         auto vit = views_.find(view_name);
         if (vit == views_.end()) {
             Json err = Json::object();
@@ -1277,7 +1284,6 @@ void SessionImpl::handle_view_request(ConnId conn, const wire::ViewRequest& msg)
             }
             sit->second.group = group_id;
         }
-        sit->second.view = vr.name;
         sit->second.kind = vr.kind;
 
         reply.data_view = resolved;
