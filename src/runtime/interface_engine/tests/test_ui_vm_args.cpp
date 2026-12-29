@@ -1,4 +1,4 @@
-// A widget rejects an invalid argument without a source entry.
+// A widget reports the source of an invalid argument.
 #include "runtime/interface_engine/ui_vm_args.h"
 
 #include "runtime/interface_engine/ui_frame.h"
@@ -7,7 +7,7 @@
 
 #include <doctest/doctest.h>
 
-TEST_CASE("a widget rejects a nonfinite width without a source entry") {
+TEST_CASE("a widget reports the source of a nonfinite width") {
     caliper_ui::UiVm vm;
     REQUIRE(vm.load(R"luau(
 return { draw = function(_ctx: UiContext): ()
@@ -17,5 +17,6 @@ end }
     caliper_ui::test::Backend backend;
     const auto result = vm.frame({}, backend);
     REQUIRE_FALSE(result.ok());
-    CHECK(result.nan_sources.empty());
+    REQUIRE(result.nan_sources.size() == 1);
+    CHECK(result.nan_sources.front() == "dummy width");
 }

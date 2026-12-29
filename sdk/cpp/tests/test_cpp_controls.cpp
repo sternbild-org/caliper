@@ -11,6 +11,7 @@
 #include <cstdint>
 #include <functional>
 #include <future>
+#include <limits>
 #include <memory>
 #include <mutex>
 #include <string>
@@ -367,6 +368,38 @@ TEST_CASE("selection: a frame built before a newer selection never reaches the t
     CHECK(cs->read_selection(*space) == std::vector<int64_t>{2});
     std::lock_guard<std::mutex> lk(mu);
     check_newest_last(delivered);
+}
+
+TEST_CASE("selection: a range of steps selects its first items, for each start and end") {
+    constexpr int64_t last = std::numeric_limits<int64_t>::max();
+    constexpr int64_t limit = CALIPER_NET_MAX_EVENT_INDICES;
+    auto cs = std::make_shared<ControlsState>();
+    auto space = cs->register_items("cells", {});
+    cs->set_view_items("loss", CALIPER_NET_KIND_SERIES, "cells", {});
+    const auto select = [&](int64_t start, int64_t end) {
+        wire::Event ev;
+        ev.type = CALIPER_NET_EVENT_SELECT;
+        ev.view = "loss";
+        ev.detail = caliper_net::Json::object();
+        caliper_net::Json range = caliper_net::Json::array();
+        range.push(start);
+        range.push(end);
+        ev.detail.set("steps", std::move(range));
+        cs->on_select_event(ev);
+        return cs->read_selection(*space);
+    };
+
+    CHECK(select(4, 6) == std::vector<int64_t>{4, 5});
+    CHECK_FALSE(cs->read_truncated(*space));
+    CHECK(select(last - 2, last) == std::vector<int64_t>{last - 2, last - 1});
+    CHECK_FALSE(cs->read_truncated(*space));
+    const std::vector<int64_t> cut = select(4, last);
+    REQUIRE(cut.size() == static_cast<size_t>(limit));
+    CHECK(cut.front() == 4);
+    CHECK(cut.back() == 4 + limit - 1);
+    CHECK(cs->read_truncated(*space));
+    CHECK(select(last, 4).empty());
+    CHECK_FALSE(cs->read_truncated(*space));
 }
 
 TEST_CASE("selection: a snapshot for a newly attached viewer never reaches it after a newer selection") {

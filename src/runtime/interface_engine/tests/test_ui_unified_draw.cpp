@@ -1,3 +1,4 @@
+// Checks coordinate transforms and input across canvas, plot and scene draws.
 #include <doctest/doctest.h>
 
 #include "protocol/caliper_codes.gen.h"

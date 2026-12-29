@@ -1,3 +1,4 @@
+// Provides an offscreen scene layer for blueprint gesture tests.
 #pragma once
 
 namespace caliper_host {

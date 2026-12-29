@@ -401,7 +401,7 @@ Returns the state of a pending or decided approval `{id}`. `state` takes one of 
 - `decided` after a decision, while the registry retains the response. Only `approval.result` returns command output.
 - `unknown` for an unknown or evicted id.
 
-A pending approval also reports the command `name`, `origin`, and `review`. For a blueprint edit under review, `review` holds `{"diff", "warnings"}`: the unified diff of canonical blueprint text and validator warnings. For a pending `run.start`, only the browser session that sent the request receives `{"interpreter": {"path", "source"}}`. Other requests for that review receive null.
+A pending approval also reports the command `name`, `origin`, and `review`. For a blueprint edit under review, `review` holds `{"diff", "warnings"}`: the unified diff of canonical blueprint text and validator warnings. For a `piece.update` that moves a pin, `diff` also holds the unified diffs of the piece files, and `warnings` holds the warnings of the piece checks. For `piece.save`, `warnings` holds these warnings too. For a pending `run.start`, only the browser session that sent the request receives `{"interpreter": {"path", "source"}}`. Other requests for that review receive null.
 
 <!-- output: GET /v0/approvals/{id} -->
 ```json

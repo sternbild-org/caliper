@@ -1,3 +1,4 @@
+// The workspace closes file and directory handles when their owners release them.
 #pragma once
 
 #include <unistd.h>

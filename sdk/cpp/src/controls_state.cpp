@@ -1173,7 +1173,8 @@ void ControlsState::on_select_event(const wire::Event& ev) {
             if (rng->at(0).get_i64(&a) && rng->at(1).get_i64(&b)) {
                 a = std::max<int64_t>(0, a);
                 std::vector<int64_t> ids;
-                const int64_t cap = std::min<int64_t>(b, a + static_cast<int64_t>(CALIPER_NET_MAX_EVENT_INDICES));
+                constexpr int64_t most = CALIPER_NET_MAX_EVENT_INDICES;
+                const int64_t cap = b > a && b - a > most ? a + most : b;
                 for (int64_t i = a; i < cap; ++i) ids.push_back(i);
                 set_selection_internal(target_space, ids, ev.view, trunc || b > cap);
                 return;
