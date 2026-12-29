@@ -27,6 +27,16 @@ constexpr int kControlsStepReportMs = 100;
 
 bool in_int53_range(int64_t v) { return v >= -kInt53Max && v <= kInt53Max; }
 
+// The whole number in `raw`, such as 64 or 64.0, of magnitude at most 2^53.
+std::optional<int64_t> whole_number(const Json& raw) {
+    int64_t exact = 0;
+    if (raw.get_i64(&exact)) return in_int53_range(exact) ? std::optional<int64_t>(exact) : std::nullopt;
+    if (!raw.is_number()) return std::nullopt;
+    const double value = raw.as_double();
+    if (std::trunc(value) != value || std::fabs(value) > static_cast<double>(kInt53Max)) return std::nullopt;
+    return static_cast<int64_t>(value);
+}
+
 bool valid_utf8_no_nul(const std::string& s, size_t max_bytes) {
     return s.size() <= max_bytes && s.find('\0') == std::string::npos &&
            wire::detail::utf8_ok(reinterpret_cast<const uint8_t*>(s.data()), s.size());
@@ -188,12 +198,13 @@ bool ControlsState::validate_and_coerce_param_value(const ParamImpl& p, const Js
         return true;
     }
     if (p.type == CALIPER_NET_PARAM_INTEGER) {
-        int64_t iv = 0;
-        if (raw.is_bool() || !raw.is_int() || !raw.get_i64(&iv) || !in_int53_range(iv)) {
+        const std::optional<int64_t> whole = whole_number(raw);
+        if (!whole) {
             *err_code = CALIPER_NET_ERR_BAD_VALUE;
             *err_msg = "parameter '" + p.name + "' expects an integer within +-2^53";
             return false;
         }
+        int64_t iv = *whole;
         if (p.min_val.has_value() && iv < static_cast<int64_t>(*p.min_val))
             iv = static_cast<int64_t>(*p.min_val);
         if (p.max_val.has_value() && iv > static_cast<int64_t>(*p.max_val))

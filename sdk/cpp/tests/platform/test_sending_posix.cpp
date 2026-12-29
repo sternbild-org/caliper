@@ -411,6 +411,42 @@ TEST_CASE("a series subscriber receives at most the retained values that its dat
     CHECK(received(3, 6) == std::pair<uint64_t, int64_t>{5, 1});
 }
 
+TEST_CASE("run controls: an integer parameter takes a whole number, also with a fraction part of zero") {
+    Run session;
+    caliper::ServeOptions options;
+    options.port = 0;
+    options.script = "integer_test";
+    options.control = true;
+    session.serve(options);
+    auto parameter = session.param("x", int64_t{1});
+    caliper_test::TestViewer viewer;
+    REQUIRE(viewer.connect(caliper::detail::control_stream_url(session)));
+    REQUIRE(viewer.wait_for<wire::Controls>(nullptr));
+
+    uint32_t request = 0;
+    const auto set = [&](const char* number) {
+        wire::Control control;
+        control.request_id = ++request;
+        control.op = CALIPER_NET_OP_SET;
+        control.name = "x";
+        control.value = json(number);
+        REQUIRE(viewer.send(control));
+        wire::ControlReply reply;
+        REQUIRE(viewer.wait_for<wire::ControlReply>(
+            &reply, [&](const wire::ControlReply& r) { return r.request_id == request; }));
+        return reply.error.is_null() ? reply.value.dump() : reply.error.find("code")->as_string();
+    };
+    CHECK(set("64") == "64");
+    CHECK(set("65.0") == "65");
+    CHECK(set("6.6e1") == "66");
+    CHECK(set("-9007199254740992.0") == "-9007199254740992");
+    CHECK(parameter.value() == -9007199254740992);
+    for (const char* number : {"64.5", "9007199254740993", "9007199254740994.0", "1e300", "true", "\"64\""}) {
+        CAPTURE(number);
+        CHECK(set(number) == CALIPER_NET_ERR_BAD_VALUE);
+    }
+}
+
 TEST_CASE("run controls: disconnect releases the last upstream route and retains a listener pause") {
     bool keep_listener = false;
     SUBCASE("A connect-only session loses its last route") {}
