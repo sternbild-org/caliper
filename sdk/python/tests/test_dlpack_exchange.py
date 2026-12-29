@@ -3,13 +3,16 @@
 from contextlib import closing
 
 import pytest
+import test_live_run
 import test_programs
 import torch
 
-from caliper import _device, _programs, _ring, live
+from caliper import _device, _programs
 from caliper._adapter import TORCH
 from conftest import requires_cuda, requires_mps
 
+root = test_live_run.root
+tr = test_live_run.tr
 native_device = test_programs.native_device
 native_run = test_programs.native_run
 
@@ -87,14 +90,14 @@ def test_adapter_refuses_a_transpose_from_each_provider(exchange):
     assert str(refusal.value) == "the tensor is not contiguous, and the producer runtime never copies a tensor"
 
 
-def test_consumer_retains_a_live_slot_after_close(exchange):
+def test_consumer_retains_a_live_slot_after_close(exchange, tr):
     device, consume = exchange
     if device == "cuda" and not _device.supports_slots(torch.device(device)):
         pytest.skip("CUDA live slots require pageable memory access through host page tables")
-    spec = _ring.ViewSpec(_ring.KIND_HEATMAP, (2, 3), torch.float32, torch.device(device))
-    with live.SessionTransport.open(session_file=False) as session:
-        slot = session.alloc("values", spec, 1, "payload", spec.shape, spec.dtype)
-        info = session.segment("values").info()
+    spec = test_live_run.heatmap_spec(2, 3, device)
+    with tr as transport:
+        slot = transport.alloc("values", spec, 1, "payload", spec.shape, spec.dtype)
+        info = transport.segment("values").info()
         offset = info["slot_offsets"][1]
         if _device.uses_buffer(slot.device):
             assert slot.untyped_storage().data_ptr() == info["mtl_buffer"]
@@ -108,7 +111,7 @@ def test_consumer_retains_a_live_slot_after_close(exchange):
         if not _device.tensor(slot).host:
             TORCH.framework_done()
         assert result[1, 2].item() == 11
-        session.remove("values")
+        transport.remove("values")
         del slot
     assert result[1, 2].item() == 11
 

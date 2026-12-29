@@ -40,7 +40,7 @@ A transpose can give a tensor noncontiguous strides. The program refuses that la
 
 The [view calls](view-calls.md) accept a transpose. They take snapshots. For example, `show` copies values to a slot and `histogram` can calculate counts there. The slot shares storage with its PyTorch tensor. It holds a separate value from the source. Use the PyTorch alias for a device snapshot. For example, a direct MLX argument to `show` selects the CPU path.
 
-The local transport returns dense `float32` or `uint8` tensors from `SessionTransport.alloc`. The segment retains the bytes after the session closes. During the session, the publisher can reuse a slot after the reader releases its claim. Keep a copy if you need an independent snapshot.
+The `alloc` method of the local transport returns dense `float32` or `uint8` tensors. The segment retains the bytes after the session closes. During the session, the publisher can reuse a slot after the reader releases its claim. Keep a copy if you need an independent snapshot.
 
 ### Queue Order
 
