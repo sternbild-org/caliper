@@ -20,6 +20,9 @@ private:
 struct PanelCell {
     bool apply_placement();
     void observe_placement();
+    // For a panel that replaces `old` under the same name. The grid gives it a new cell, and a window that the person
+    // placed stays in its place.
+    void keep_window(const PanelCell& old) { off_grid = old.off_grid; }
 
     float cell[4] = {};  // Screen position and size.
     std::uint64_t cell_gen = 0;

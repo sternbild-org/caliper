@@ -174,6 +174,12 @@ using ChatMeasure = std::function<float(const std::string& text, ChatFont font)>
 // of its button ("Revoke", "End", or "" for none).
 using ChatNoticeLines = std::vector<std::pair<std::string, std::string>>;
 
+// The words that the layout measures and the view draws: the button of the Allow all
+// banner, the button of the notice and the label of the diagnostics.
+inline constexpr const char* kEndAllowAll = "End";
+inline constexpr const char* kNoticeDismiss = "Dismiss";
+inline std::string chat_faults_label(int faults) { return "FAULTS " + std::to_string(faults); }
+
 struct ChatPaneInput {
     WidgetRect pane;
     std::string title = "Chat";       // the pane's title, drawn as a tag

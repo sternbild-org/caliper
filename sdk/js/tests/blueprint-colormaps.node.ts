@@ -1,3 +1,4 @@
+// Checks that live views and blueprints use the same colormap names and bytes.
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';

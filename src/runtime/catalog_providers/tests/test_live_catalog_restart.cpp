@@ -1,3 +1,4 @@
+// These tests check series history after late samples, stamp corrections and view restarts.
 // A stamp identifies a sample of the selected run, independent of arrival order.
 #include <doctest/doctest.h>
 

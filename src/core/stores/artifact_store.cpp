@@ -4,13 +4,13 @@
 #include "core/stores/store_lock.h"
 #include "protocol/env_gen.h"
 #include "protocol/base/sha256.h"
+#include "protocol/base/write_file.h"
 
 #include <duckdb.hpp>
 
 #include <chrono>
 #include <cstring>
 #include <filesystem>
-#include <fstream>
 
 namespace fs = std::filesystem;
 
@@ -117,16 +117,8 @@ bool ArtifactStore::put(const std::string& name, const void* bytes,
     if (!present) {
         fs::path tmp = blob;
         tmp += ".tmp";
-        {
-            std::ofstream out(tmp, std::ios::binary | std::ios::trunc);
-            if (!out) return false;
-            out.write(static_cast<const char*>(bytes),
-                      static_cast<std::streamsize>(len));
-            if (!out) {
-                fs::remove(tmp, ec);
-                return false;
-            }
-        }
+        if (!caliper::write_complete_file(tmp, {static_cast<const char*>(bytes), static_cast<size_t>(len)}))
+            return false;
         fs::rename(tmp, blob, ec);
         if (ec) {
             fs::remove(tmp, ec);

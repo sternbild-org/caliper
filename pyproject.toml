@@ -15,7 +15,7 @@ classifiers = [
 
 [project.optional-dependencies]
 # build.yml and sanitizers.yml set ACCEPTANCE_TORCH_VERSION to 2.15.0.
-# All four extras must also accept the CUDA wheels in install.sh and install_linux_package.sh.
+# All four extras must also accept the CUDA wheels in install.sh.
 torch = ["torch>=2.15.0"]
 examples = ["torch>=2.15.0", "torchvision"]
 agent = [
@@ -36,6 +36,8 @@ docs = [
     "griffelib==2.5.0",
     "mkdocs-autorefs==1.4.5",
     "ruff==0.17.8",
+    # test_wgsl_devices.py calculates the f32 results of the kernel tests. Torch needs mpmath below 1.4 (SymPy).
+    "mpmath==1.3.0",
     "sternbild-docs @ git+https://github.com/sternbild-org/organization@docs-v2.5.0#subdirectory=packages/sternbild-docs",
 ]
 test = [
