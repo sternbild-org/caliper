@@ -363,7 +363,9 @@ void caliper_core_frame(CaliperCore* core) {
                             (float)core->canvas_h / core->scale);
     const double now = now_sec();
     float dt = (float)(now - core->last_frame_time);
-    io.DeltaTime = dt > 0.0f ? dt : (1.0f / 60.0f);   // ImGui asserts DeltaTime>0
+    // ImGui requires a positive interval even when the clock supplies no elapsed time.
+    constexpr float kFallbackFrameSeconds = 1.0f / 60.0f;
+    io.DeltaTime = dt > 0.0f ? dt : kFallbackFrameSeconds;
     core->last_frame_time = now;
 
     core->renderer->canvas_new_frame();
