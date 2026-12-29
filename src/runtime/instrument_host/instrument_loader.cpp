@@ -310,7 +310,7 @@ std::string blueprint_file_problem(const std::string& blueprint_path,
     if (!fs::is_regular_file(st)) return "blueprint file " + name + " is not a regular file";
     const std::uintmax_t size = fs::file_size(p, ec);
     if (ec) return "blueprint file " + name + " could not be read";
-    if (size > kMaxBlueprintFileBytes) return "blueprint file " + name + " is larger than 512 KiB";
+    if (size > kMaxBlueprintFileBytes) return oversized_blueprint_file(name);
     return {};
 }
 

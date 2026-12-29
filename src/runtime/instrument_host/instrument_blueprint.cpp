@@ -50,7 +50,7 @@ BlueprintFile read_blueprint_file(const std::string& blueprint_path, const bluep
         return out;
     }
     if (text.size() > kMaxBlueprintFileBytes) {
-        out.reason = "blueprint file " + name + " is larger than 512 KiB";
+        out.reason = oversized_blueprint_file(name);
         return out;
     }
 
