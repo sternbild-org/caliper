@@ -105,6 +105,7 @@ public:
 
     static uint64_t encode_failed_count();
     static SharedBytes encode_message(const wire::Message& m);
+    // The stats of a snapshot from the finite values of its payload, or NaN when none is finite.
     static void host_stats(Snap& s);
     static Json without_scenes(const Json& views);
     static Json without_audio(const Json& views);

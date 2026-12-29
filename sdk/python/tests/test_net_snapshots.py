@@ -1,6 +1,8 @@
 """Network snapshot admission, payloads, and subscriptions."""
 from __future__ import annotations
 
+import math
+
 import numpy as np
 import pytest
 import torch
@@ -72,6 +74,82 @@ def test_mosaic_range_leaves_out_the_padding(server, device):
             a = s.data.array()
             assert np.isnan(a).any() and a.shape == (18, 20)
             assert s.stats == pytest.approx([float(np.nanmin(a)), float(np.nanmax(a))])
+    run(go())
+
+
+def finite_ends(a):
+    a = a[np.isfinite(a)]
+    return [float(a.min()), float(a.max())]
+
+
+# The sender takes the range of the first form on the host, and the device takes the others.
+@pytest.mark.parametrize("form", ["whole", "converted", "mosaic", "pooled", "zoomed", "no finite value"])
+@pytest.mark.parametrize("device", DEVICES)
+def test_heatmap_range_covers_the_finite_values(server, device, form):
+    x = torch.arange(32.0, device=device).reshape(4, 8)
+    x[0, 0], x[0, 1], x[3, 7] = math.nan, math.inf, -math.inf      # the other values are 2 to 30
+    view, ends = {}, [2, 30]
+    if form == "converted":
+        x = x.half()
+    elif form == "mosaic":
+        x = torch.stack([x] * 5)                                   # one cell of the 2x3 mosaic is empty
+    elif form == "pooled":
+        view = {"budget": {"max_extent": 2}}
+    elif form == "zoomed":
+        view = {"index": {"row": [1, 2]}}
+    elif form == "no finite value":
+        x, ends = torch.full_like(x, math.inf), [math.nan, math.nan]
+    show = lambda: caliper.show(x, name="heat", rate=0)  # noqa: E731
+
+    async def go():
+        async with Client(server) as c:
+            await c.subscribe(1, "heat", view, pump=show)
+            s = await c.expect(w.Snapshot, pump=show)
+            assert s.stats == pytest.approx(ends, nan_ok=True)
+    run(go())
+
+
+@pytest.mark.parametrize("device", DEVICES)
+def test_a_zoom_keeps_the_range_of_the_index_and_the_reduction(server, device):
+    x = torch.tensor([[[0.0, 1.0], [2.0, 3.0]], [[10.0, 20.0], [30.0, 40.0]]], device=device)
+    show = lambda: caliper.show(x, name="heads", rate=0, dims=("head", "query", "key"))  # noqa: E731
+    cases = [
+        ({"index": {"head": 1}}, [[10, 20], [30, 40]], [10, 40]),
+        ({"index": {"head": 1, "query": [0, 1]}}, [[10, 20]], [10, 40]),
+        ({"index": {}, "reduce": {"head": "mean"}}, [[5, 10.5], [16, 21.5]], [5, 21.5]),
+        ({"index": {"query": [0, 1]}, "reduce": {"head": "mean"}}, [[5, 10.5]], [5, 21.5]),
+        # a range on the dim that the reduction removes selects data, and it is no zoom
+        ({"index": {"head": [1, 2]}, "reduce": {"head": "mean"}}, [[10, 20], [30, 40]], [10, 40]),
+        ({"index": {"query": [0, 1]}, "tile": "head"}, [[0, 1, 10, 20]], [0, 40]),
+        ({"index": {"head": 1, "query": [0, 1]}, "budget": {"max_extent": 1}}, [[15]], [10, 40]),
+    ]
+
+    async def go():
+        async with Client(server) as c:
+            for sub, (view, shown, ends) in enumerate(cases, 1):
+                await c.subscribe(sub, "heads", view, pump=show)
+                s = await c.expect(w.Snapshot, pump=show, pred=lambda m: m.sub == sub)
+                assert s.data.array().tolist() == shown, view
+                assert s.stats == ends, view
+    run(go())
+
+
+@pytest.mark.parametrize("dims", [2, 3])
+@pytest.mark.parametrize("device", DEVICES)
+def test_the_ranges_of_points_cover_the_finite_values(server, device, dims):
+    z = torch.arange(10.0 * dims, device=device).reshape(10, dims)
+    values = torch.arange(10.0, device=device)
+    z[0, 0], z[1, 1], values[0], values[2] = math.nan, math.inf, math.nan, -math.inf
+    show = lambda: caliper.points(z, values, name="cloud", rate=0)  # noqa: E731
+
+    async def go():
+        async with Client(server) as c:
+            for sub, (view, rows) in enumerate([({}, slice(None)), ({"budget": {"max_points": 5}}, slice(0, 10, 2))], 1):
+                await c.subscribe(sub, "cloud", view, pump=show)
+                s = await c.expect(w.Snapshot, pump=show, pred=lambda m: m.sub == sub)
+                sent = z.cpu().numpy()[rows]
+                box = [end for k in range(dims) for end in finite_ends(sent[:, k])]
+                assert s.stats == finite_ends(values.cpu().numpy()[rows]) + box + [0, 0] * (3 - dims)
     run(go())
 
 

@@ -61,7 +61,8 @@ from collections import OrderedDict
 
 from . import _device
 from ._convert import (
-    Plan, _as_tensor, _given_on, _image_plan, _range_flags, check_labels_device, plan_histogram, plan_points, plan_show,
+    Plan, _as_tensor, _given_on, _image_plan, _range_flags, check_labels_device, finite_range, plan_histogram,
+    plan_points, plan_show,
 )
 from ._dataview_request import (
     KINDS, MAX_DIMS, MAX_SOURCES, NAME_MAX, POOL_OPS, REDUCE_OPS,
@@ -90,9 +91,19 @@ PENDING_LIMIT = 64                 # requests kept for views that do not exist y
 class Program:
     """A resolved data view compiled for :func:`apply` against one source's
     dims and sizes. ``resolved`` is the data view, ``axes`` and ``tile`` the
-    payload layout a snapshot reports."""
-    __slots__ = ("resolved", "kind", "sizes", "index", "steps", "perm", "pool", "axes", "tile",
-                 "extent", "sample", "row_size", "row_slice")
+    payload layout a snapshot reports. ``zoom`` holds the ranges on the dims that
+    a heatmap keeps, and ``selection`` the index without them."""
+    __slots__ = ("resolved", "kind", "sizes", "index", "selection", "zoom", "steps", "perm", "pool",
+                 "axes", "tile", "extent", "sample", "row_size", "row_slice")
+
+
+def _selectors(dims, index) -> tuple:
+    """The subscript that applies ``index`` to a tensor with ``dims``."""
+    sel = [slice(None) if index.get(d) is None else
+           index[d] if _is_int(index[d]) else slice(*index[d]) for d in dims]
+    while sel and sel[-1] == slice(None):
+        sel.pop()
+    return tuple(sel)
 
 
 def compile_view(offer, resolved) -> Program:
@@ -106,11 +117,7 @@ def compile_view(offer, resolved) -> Program:
     p = Program()
     p.resolved, p.kind, p.sizes = resolved, off.kind, tuple(src.sizes)
     p.axes, p.tile, p.extent = lay["axes"], lay["tile"], lay["extent"]
-    sel = [slice(None) if index.get(d) is None else
-           index[d] if _is_int(index[d]) else slice(*index[d]) for d in src.dims]
-    while sel and sel[-1] == slice(None):
-        sel.pop()
-    p.index = tuple(sel)
+    p.index = _selectors(src.dims, index)
     remaining = [d for d in src.dims if not _is_int(index.get(d))]
     steps = []                 # one dim at a time in the source's order; a run of one op at once
     for d in remaining:
@@ -124,6 +131,13 @@ def compile_view(offer, resolved) -> Program:
             steps.append((op, [pos]))
     p.steps = tuple((op, tuple(ax)) for op, ax in steps)
     kept = [d for d in remaining if d not in reduce]
+    p.selection = p.zoom = None
+    if off.kind == "heatmap":
+        sizes = dict(zip(src.dims, src.sizes))
+        zoom = {d: index[d] for d in kept if index.get(d) is not None and list(index[d]) != [0, sizes[d], 1]}
+        if zoom:
+            p.selection = _selectors(src.dims, {d: r for d, r in index.items() if d not in zoom})
+            p.zoom = _selectors(kept, zoom)
     p.perm = None
     p.pool = None
     p.sample = None
@@ -186,7 +200,7 @@ def apply(tensor, program: Program):
 
 def _apply(x, p: Program, pre: bool = False):
     """``apply`` on a detached tensor. With ``pre``, returns (payload, the data
-    view before it is tiled, pooled or sampled), whose range a heatmap reports."""
+    view before it is zoomed, tiled, pooled or sampled), whose range a heatmap reports."""
     import torch
     if p.kind == "image":
         ch = _channel_axis(x.shape, x.dtype == torch.uint8)
@@ -200,8 +214,10 @@ def _apply(x, p: Program, pre: bool = False):
     if lead != p.sizes:
         raise DataViewError(f"the tensor has shape {tuple(x.shape)}, which does not fit the "
                             f"source's dims of sizes {p.sizes}")
-    if p.index:
-        x = x[p.index]
+    zoom = p.zoom if pre else None          # without ``pre`` the index holds the zoom
+    index = p.index if zoom is None else p.selection
+    if index:
+        x = x[index]
     dtype0 = x.dtype
     if p.steps or (p.pool and p.pool[1]) or p.tile is not None:
         if dtype0 not in (torch.float32, torch.float64):
@@ -209,6 +225,8 @@ def _apply(x, p: Program, pre: bool = False):
         for op, ax in p.steps:
             x = _reduce(x, ax, op)
         before = x
+        if zoom is not None:
+            x = x[zoom]
         if p.perm is not None:
             x = x.permute(p.perm)
         if p.pool and p.pool[1]:
@@ -223,6 +241,8 @@ def _apply(x, p: Program, pre: bool = False):
             x = x.to(dtype0)
     else:
         before = x
+        if zoom is not None:
+            x = x[zoom]
     if p.sample is not None:
         x = x.index_select(0, _stride(p.sample[0], p.sample[1], x.device))
     return (x, before) if pre else x
@@ -433,11 +453,20 @@ class DVWrite:
 
     def __call__(self, slot) -> None:
         p = self.program
-        y, pre = _apply(self.call.tensor(), p, pre=True)
+        y, pre = payload(p, self.call)
         plan = payload_plan(p, y, self.call)
         if slot.stream_inputs is not None:
             slot.stream_inputs.extend((pre, plan))
         finish(slot, p, pre, plan)
+
+
+def payload(p: Program, call: DataCall):
+    """The payload of data view ``p`` and the data whose range ``finish`` reports. The second value is
+    None when both ends are fixed, thus a zoom then computes only its part."""
+    o = call.opts
+    if o.get("vmin") is not None and o.get("vmax") is not None:
+        return _apply(call.tensor(), p), None
+    return _apply(call.tensor(), p, pre=True)
 
 
 def payload_plan(p: Program, y, call: DataCall):
@@ -459,15 +488,15 @@ def payload_plan(p: Program, y, call: DataCall):
 
 def finish(slot, p: Program, pre, plan) -> None:
     """Write ``plan`` into ``slot`` and record the data view on the slot
-    (``slot.data_view``, ``slot.axes``, ``slot.tile``). A pooled or tiled
-    heatmap reports the range of the data before pooling, padding excluded
-    (the rule of protocol v2), not that of its payload."""
+    (``slot.data_view``, ``slot.axes``, ``slot.tile``). A heatmap reports the
+    range of ``pre``, the data after the index and the reductions, and not that of
+    a zoomed, pooled or tiled payload."""
     import torch
     from ._ring import FLAG_AUTO_VMAX, FLAG_AUTO_VMIN
     plan.write(slot)
     if p.kind == "heatmap" and plan.flags & (FLAG_AUTO_VMIN | FLAG_AUTO_VMAX) and (
-            p.tile is not None or (p.pool and p.pool[1])):
-        torch.aminmax(pre if pre.dtype == torch.float32 else pre.float(), out=(slot.lo, slot.hi))
+            p.zoom is not None or p.tile is not None or (p.pool and p.pool[1])):
+        finite_range(pre if pre.dtype == torch.float32 else pre.float(), slot.lo, slot.hi)
     slot.data_view, slot.axes, slot.tile = p.resolved, p.axes, p.tile
 
 
