@@ -9,7 +9,7 @@ import signal
 import socket
 import struct
 import threading
-from concurrent.futures import Future
+from concurrent.futures import Future, ThreadPoolExecutor
 
 import numpy as np
 import pytest
@@ -31,9 +31,15 @@ from caliper import _net
 from caliper import _wire as w
 
 
-@pytest.mark.parametrize("end_request", ["drain", "abort", "second-stop"])
-def test_shutdown_with_frames_queued(server, mode, end_request):
-    abort = end_request != "drain"
+def _assert_ended(server, port):
+    assert server.closed and caliper._server is None
+    with pytest.raises(OSError):
+        socket.create_connection(("127.0.0.1", port), timeout=None).close()
+    server._thread.join()
+    assert not any(t.name == "caliper.net" and t.is_alive() for t in threading.enumerate())
+
+
+def test_shutdown_with_frames_queued(server):
     port = server.port
     W = torch.randn(2048, 2048, device=DEV)
     show = lambda: caliper.show(W, name="big", rate=0)  # noqa: E731
@@ -46,44 +52,19 @@ def test_shutdown_with_frames_queued(server, mode, end_request):
             try:
                 await _wait_for_stall(server, show, replacements=1)
                 final = server.stats()["views"]["big"]["seq"]
-                if end_request == "second-stop":
-                    with pytest.raises(SystemExit):
-                        caliper._terminate(signal.SIGTERM, None)
                 closing = asyncio.create_task(asyncio.to_thread(caliper.close))
                 await asyncio.to_thread(server._ending.wait)
-                if abort:
-                    if end_request == "second-stop" and mode == "python":
-                        # Queue both wakes before the transport drops its buffer.
-                        def repeat_stop():
-                            caliper._terminate(signal.SIGTERM, None)
-                            caliper._terminate(signal.SIGTERM, None)
-
-                        server._loop.call_soon_threadsafe(repeat_stop)
-                    elif end_request == "second-stop":
-                        caliper._terminate(signal.SIGTERM, None)
-                    else:
-                        await asyncio.to_thread(server.abort)
-                    # Keep the peer open until the local abort takes effect.
-                    await closing
-                    c.ws.transport.abort()
-                else:
-                    c.ws.transport.resume_reading()
-                    snapshot = await c.expect(w.Snapshot, lambda m: m.seq == final)
-                    assert snapshot.seq == final
-                    assert (await c.expect(w.Bye)).reason == w.BYE_NORMAL
             finally:
                 c.ws.transport.resume_reading()
+            snapshot = await c.expect(w.Snapshot, lambda m: m.seq == final)
+            assert snapshot.seq == final
+            assert (await c.expect(w.Bye)).reason == w.BYE_NORMAL
             await closing
     run(go())
     end = server.stats()["last_close"]
-    assert end["requested_reason"] == (w.BYE_CANCELLED if end_request == "second-stop" else w.BYE_NORMAL)
-    assert end["delivery"] == ("lost" if abort else "sent")
-    assert (end["unsent_bytes"] > 0) == abort
-    assert server.closed and caliper._server is None
-    with pytest.raises(OSError):
-        socket.create_connection(("127.0.0.1", port), timeout=None).close()
-    server._thread.join()
-    assert not any(t.name == "caliper.net" and t.is_alive() for t in threading.enumerate())
+    assert end["requested_reason"] == w.BYE_NORMAL
+    assert end["delivery"] == "sent" and end["unsent_bytes"] == 0
+    _assert_ended(server, port)
 
 
 @pytest.mark.parametrize("mode", ["python"], indirect=True)
@@ -111,21 +92,55 @@ def test_a_stop_after_the_event_loop_closed_has_no_work(server, monkeypatch, end
 def _block_writes(server, viewer):
     """Queue a frame that cannot leave: the viewer reads nothing more, and the frame is larger than
     the two socket buffers together. A buffer with a set size does not grow, thus the block does
-    not depend on the limits of the kernel."""
+    not depend on the limits of the kernel. The test cannot reach the socket of the native sender,
+    and there the frame is only larger than the default limit of a send buffer. Return the call that
+    publishes the frame."""
     big = torch.randn(2048, 2048, device=DEV)
+    show = lambda: caliper.show(big, name="big", rate=0)  # noqa: E731
     viewer.send(w.Hello("viewer"))
     viewer.expect(lambda m: isinstance(m, w.Views) and m.session == server.session, "attached stream list")
-    ws, = server._listener.conns
-    sender = ws.transport.get_extra_info("socket")
-    sender.setsockopt(socket.SOL_SOCKET, socket.SO_SNDBUF, 64 << 10)
-    assert (sender.getsockopt(socket.SOL_SOCKET, socket.SO_SNDBUF)
-            + viewer.s.getsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF)) < big.nbytes
-    caliper.show(big, name="big", rate=0)  # The first call registers the offer.
+    if not hasattr(server, "nio"):
+        ws, = server._listener.conns
+        sender = ws.transport.get_extra_info("socket")
+        sender.setsockopt(socket.SOL_SOCKET, socket.SO_SNDBUF, 64 << 10)
+        assert (sender.getsockopt(socket.SOL_SOCKET, socket.SO_SNDBUF)
+                + viewer.s.getsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF)) < big.nbytes
+    show()  # The first call registers the offer.
     viewer.expect(lambda m: isinstance(m, w.Views) and any(
         v["name"] == "big" and v["sources"] for v in m.views), "the offer")
     viewer.send(w.Subscribe(1, "big", 1, max_rate=240.0, data_view={"budget": {"max_extent": 2048}}))
     viewer.expect(lambda m: isinstance(m, w.ViewReply) and m.sub == 1, "the subscription")
-    assert caliper.show(big, name="big", rate=0)
+    assert show()
+    return show
+
+
+@pytest.mark.parametrize("end_request", ["abort", "second-stop"])
+def test_an_abort_drops_output_that_the_peer_blocks(server, mode, end_request):
+    port = server.port
+    with ThreadPoolExecutor() as pool, RawViewer(server) as viewer:
+        show = _block_writes(server, viewer)
+        run(_wait_for_stall(server, show, replacements=1))
+        if end_request == "second-stop":
+            with pytest.raises(SystemExit):
+                caliper._terminate(signal.SIGTERM, None)
+        closing = pool.submit(caliper.close)
+        server._ending.wait()
+        if end_request == "abort":
+            server.abort()
+        elif mode == "python":
+            # Queue both wakes before the transport drops its buffer.
+            def repeat_stop():
+                caliper._terminate(signal.SIGTERM, None)
+                caliper._terminate(signal.SIGTERM, None)
+
+            server._loop.call_soon_threadsafe(repeat_stop)
+        else:
+            caliper._terminate(signal.SIGTERM, None)
+        closing.result()                     # the peer stays open until the abort takes effect
+    end = server.stats()["last_close"]
+    assert end["requested_reason"] == (w.BYE_CANCELLED if end_request == "second-stop" else w.BYE_NORMAL)
+    assert end["delivery"] == "lost" and end["unsent_bytes"] > 0
+    _assert_ended(server, port)
 
 
 @pytest.mark.parametrize("mode", ["python"], indirect=True)
