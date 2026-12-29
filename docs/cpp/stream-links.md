@@ -122,6 +122,7 @@ On macOS, **Sessions** in Caliper App lists that local session from its session 
 
 ## Error Reference
 
+<!-- by hand: No declaration maps the symptoms to their causes and remedies. -->
 | Symptom | Cause | Remedy |
 |---|---|---|
 | Connection refused | Port closed or program exited | Check `session.port()` and keep `Session` alive |
