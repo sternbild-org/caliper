@@ -159,7 +159,7 @@ test.describe('run controls and the controls panel', () => {
   });
 
   test('an action shows queued and running, then its result to the page that ran it', async ({ page }) => {
-    prod = await startProducer(['--controls']);
+    prod = await startProducer(['--controls', '--hold-save']);
     await open(page, prod, STREAMS);
     const btn = panel(page).locator('button[data-action="save checkpoint"]');
     await expect(btn).toBeVisible();
@@ -181,13 +181,14 @@ test.describe('run controls and the controls panel', () => {
       return r;
     });
     await btn.click();
+    await expect(panel(page).locator('.action .note')).toHaveText('running');
+    prod.releaseSave();
     await expect(panel(page).locator('.action .note')).toHaveText(/^saved step \d+$/);
     await expect(btn).toHaveAttribute('aria-busy', 'false');
     const got = await replies.evaluate((r) => r.map((x) => (x as { status: string }).status));
     expect(got).toEqual(['queued', 'ok']);
-    // The drawn states come in this order. A transient one may be missed on a
-    // busy machine (the run can start at the checkpoint right after it was
-    // queued, before CONTROLS says queued), but one out of order is a failure.
+    // The checkpoint can start before CONTROLS reports queued. The test
+    // holds the save until the page shows running. The order must still match.
     const order = ['false ', 'true queued', 'true running', 'false saved step N'];
     const drew = await seen.evaluate((r) => r.map((s) => s.replace(/\d+$/, 'N')));
     const at = drew.map((d) => order.indexOf(d));
