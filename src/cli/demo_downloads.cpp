@@ -25,7 +25,7 @@ bool DemoDownloads::run(const DemoEnvironment& environment, const DemoInstallOpt
         if (!transfer(environment, opts, out, err)) return false;
     }
     if (demo_cancelled(opts)) {
-        err << "caliper: cancelled\n";
+        err << kDemoCancelled;
         return false;
     }
     if (!opts.no_models && all_downloads_eager(demo)) models_downloaded = true;
@@ -40,7 +40,7 @@ bool DemoDownloads::transfer(const DemoEnvironment& environment, const DemoInsta
 
     for (const DemoDownloadSpec& dl : demo.downloads) {
         if (demo_cancelled(opts)) {
-            err << "caliper: cancelled\n";
+            err << kDemoCancelled;
             return false;
         }
         if (!is_safe_demo_subpath(dl.id)) {
