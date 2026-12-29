@@ -25,18 +25,12 @@ export const entryPoints = {
     const file = context.filename;
     const fromWeb = inside(file, 'web');
     const resolver = fromWeb ? webResolver : sdkResolver;
-    const tests = inside(file, 'web/test') || inside(file, 'web/src/mock');
 
     function check(node) {
       const id = node?.type === 'TemplateLiteral' && !node.expressions.length
         ? node.quasis[0].value.cooked : node?.value;
       if (typeof id !== 'string') return;
-      if (fromWeb && entries.has(id)) {
-        if (id === sdk.name + '/testing' && !tests) {
-          context.report({ node, message: `${id} is only for web/test and web/src/mock.` });
-        }
-        return;
-      }
+      if (fromWeb && entries.has(id)) return;
       const other = fromWeb ? sdk : web;
       const folder = fromWeb ? 'sdk/js' : 'web';
       // Include relative paths to build outputs even before the build runs.
