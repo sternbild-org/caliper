@@ -491,6 +491,20 @@ TEST_CASE("each of two subscriptions of a connection receives a batch of a scene
     CHECK(images[2] == 4);
 }
 
+TEST_CASE("a scene refuses a batch that its resource cannot hold before a viewer subscribes") {
+    Run session;
+    caliper::Scene scene = session.scene("scene", true);
+    // A segment takes 32 bytes in the resource, and a resource holds at most CALIPER_NET_RESOURCE_VERSION_MAX_BYTES.
+    const int64_t points = CALIPER_NET_RESOURCE_VERSION_MAX_BYTES / 32 + 2;
+    const std::vector<float> positions(static_cast<size_t>(points) * 3);
+    const auto view = caliper::TensorView::from_vector(positions, {points, 3});
+    const std::vector<int32_t> strip = {static_cast<int32_t>(points)};
+    caliper::SceneLinesOptions options;
+    options.mode = CALIPER_NET_LINES_STRIPS;
+    options.strip_lengths = caliper::TensorView::from_vector(strip);
+    CHECK_THROWS_AS(scene.lines("path", view, options), std::invalid_argument);
+}
+
 TEST_CASE("run controls: disconnect releases the last upstream route and retains a listener pause") {
     bool keep_listener = false;
     SUBCASE("A connect-only session loses its last route") {}
