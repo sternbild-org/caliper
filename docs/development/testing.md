@@ -126,7 +126,7 @@ The native CTest suites use `tests/`, `src/**/tests/`, `sdk/cpp/tests/` and `sdk
 |---|---|---|---|
 | Native CTest suites | `cmake-build-release/` | `ctest --preset release` | Runs doctest binaries and Caliper CLI checks across CTest labels. |
 | Caliper AI Python | `src/agent/sidecar/tests/` | `ctest --test-dir cmake-build-release -R '^builder_agent_py$'` | Uses `CALIPER_BUILDER_TEST_PYTHON` with agent test extras. |
-| Caliper Py with the hidden app | `sdk/python/tests/test_scene_app.py, sdk/python/tests/test_scene_pieces_app.py, sdk/python/tests/test_scene_events.py, sdk/python/tests/test_stream_list_app.py` | `ctest --test-dir cmake-build-release -L live -R '_py$'` | macOS only. Runs `caliper_scene_app_py`, `caliper_scene_pieces_app_py`, `caliper_scene_events_py` and `caliper_stream_list_app_py` with the app of the build folder and `CALIPER_ACCEPTANCE_PYTHON`. Without a Metal device each entry reports not run. |
+| Caliper Py with the hidden app | `sdk/python/tests/test_scene_app.py, sdk/python/tests/test_scene_pieces_app.py, sdk/python/tests/test_scene_events.py, sdk/python/tests/test_stream_list_app.py` | `ctest --test-dir cmake-build-release -L live -R '_py$'` | The tests use `CALIPER_ACCEPTANCE_PYTHON` and the app from the build folder. The Mac uses Metal. Linux needs Vulkan, CUDA and `CALIPER_TEST_VULKAN_CUDA=ON`. The hidden window needs a display that supports the renderer. |
 | Interpretability pieces | `tests/interface/interp_pieces/` | `ctest --test-dir cmake-build-release -L interp` | Runs `caliper_interp_piece_contracts`, `caliper_interp_hover_tests`, and `caliper_interp_piece_gpu`. |
 | Caliper JS | `sdk/js/tests/` | `npm test -w sdk/js && npm run test:browser -w sdk/js` | Protocol, controls, elements, replay and views |
 | Caliper Web | `web/test/` | `npm test -w web && npm run test:browser -w web` | Pages, audio and WebAssembly integration |
@@ -362,6 +362,8 @@ The table covers the Linux release, CPU and sender configurations. The Build sum
 | `caliper_core_exit_tests` | Native release |
 | `caliper_cpp_audio_tests` | Build / sender, Native release |
 | `caliper_cpp_controls_tests` | Build / linux, Build / sender, Native release |
+| `caliper_cpp_embed_abi_tests` | Native release |
+| `caliper_cpp_embed_tests` | DGX Spark |
 | `caliper_cpp_install` | Native release |
 | `caliper_cpp_sending_tests` | Build / sender, Native release |
 | `caliper_cpp_tensor_views` | Native release |
@@ -379,6 +381,7 @@ The table covers the Linux release, CPU and sender configurations. The Build sum
 | `caliper_device_refusal_tests` | Build / sender, DGX Spark |
 | `caliper_device_test_adapter` | Build / sender, DGX Spark |
 | `caliper_draw_parity_tests` | Native release |
+| `caliper_embed_install` | DGX Spark |
 | `caliper_embed_tests` | Native release |
 | `caliper_embed_version_example` | Native release |
 | `caliper_export_tests` | Native release |
@@ -417,6 +420,7 @@ The table covers the Linux release, CPU and sender configurations. The Build sum
 | `caliper_live_net_values_tests` | Native release |
 | `caliper_live_panels_tests` | Native release |
 | `caliper_live_posix_tests` | Build / sender, DGX Spark |
+| `caliper_live_tests` | DGX Spark |
 | `caliper_live_wire_tests` | Native release |
 | `caliper_loader_noblueprint` | Native release |
 | `caliper_loading_tests` | Native release |
@@ -439,6 +443,7 @@ The table covers the Linux release, CPU and sender configurations. The Build sum
 | `caliper_programmable_graphics_acceptance` | Local real model (Linux) |
 | `caliper_protocol_base_tests` | Native release |
 | `caliper_python_host_services` | Native release |
+| `caliper_python_native_tests` | Native release |
 | `caliper_recording_tests` | Native release |
 | `caliper_registry` | Native release |
 | `caliper_registry_script` | Native release |
@@ -447,6 +452,9 @@ The table covers the Linux release, CPU and sender configurations. The Build sum
 | `caliper_runner` | Native release |
 | `caliper_runs_panel` | Native release |
 | `caliper_runs_panel_shot` | Native release |
+| `caliper_scene_app_py` | DGX Spark |
+| `caliper_scene_events_py` | DGX Spark |
+| `caliper_scene_pieces_app_py` | DGX Spark |
 | `caliper_scene_tests` | Native release |
 | `caliper_sdk_install` | Native release |
 | `caliper_sdk_mnist_install` | Native release |
@@ -457,6 +465,7 @@ The table covers the Linux release, CPU and sender configurations. The Build sum
 | `caliper_side_chat_app` | Native release |
 | `caliper_side_chat_gpu` | Native release |
 | `caliper_stores_tests` | Native release |
+| `caliper_stream_list_app_py` | DGX Spark |
 | `caliper_system_tests` | Build / linux, Build / sender, Native release |
 | `caliper_tensor_bridge_tests` | Native release |
 | `caliper_test_data_guard` | Native release |
@@ -741,6 +750,8 @@ Software WebGPU on SwiftShader runs slower than hardware WebGPU, thus two Playwr
 
 ### Hidden Windows
 
+`caliper_python_native_tests` checks the input callbacks and the log ring of Caliper Py on macOS and Linux. These cases need no GPU or window.
+
 `caliper_gfx_tests` and `caliper_export_tests` open their windows hidden and never show or focus them. The suites start GLFW through `tests/support/glfw_background.h`. On macOS this file selects the null platform of GLFW, whose windows are plain memory. The process then makes no window in the window server, shows no Dock icon and needs no login at the screen. One case in each suite checks the platform.
 
 The Metal renderer makes no `CAMetalLayer` for a window that is hidden when the renderer starts. It draws the frames in its own texture and presents nothing. The same rule applies to Caliper App with `--hidden`. Thus these runs do not test the presentation of a frame.
@@ -756,6 +767,8 @@ Caliper App also uses the background activation policy with `--hidden` or `CALIP
 
 ## Caliper C++ View Part and Live Streaming
 
+`caliper_cpp_embed_abi_tests` checks the C++ interface without a GPU. On Linux, the Vulkan build links the tests to `libcaliper` and the C++ sender. The Mac uses `Caliper::Embed`. The separate test `caliper_cpp_embed_tests` checks the offscreen, live and hidden window modes. On Linux, these modes need `CALIPER_TEST_VULKAN_CUDA=ON`.
+
 `caliper_embed_tests` drives the Caliper C++ view part (`libcaliper`) as a third-party embedder would. It creates an offscreen core, loads the `hello_world` instrument, pumps frames, reads pixels back, shuts down, and checks the refusal gates.
 
 `caliper_instrument_process_tests` checks the service proxies of an instrument process on macOS and Linux. The proxies must give the same runs, Arrow data, artifacts, log lines and jobs as the direct service tables. A child that exits must release its pending query.
@@ -765,7 +778,7 @@ It checks discovery, slot claims, view replacement, detach and cleanup after pro
 A viewer holds a frame while the test kills the producer. The viewer then reports the loss, the bytes of the frame stay, and no segment has a name.
 It checks that a token has one producer and one viewer at a time, and that a fork child keeps no lock and no connection. It also checks malformed layouts, the limit of open files and Linux allocation failure. On macOS the reader uses Metal without a window.
 
-`caliper_live_tests` and `caliper_live_views_tests` cover live streaming on macOS only, in one process over an offscreen core. See [Live Streaming](../python/live-streaming.md). Both check the copy counters of [Rendering](../instruments/rendering.md#copy-counters-and-frame-statistics) on every route:
+`caliper_live_tests` checks local and network sessions with an offscreen core on macOS and Linux. Linux needs Vulkan, CUDA and `CALIPER_TEST_VULKAN_CUDA=ON`. The program host cases also need `CALIPER_WITH_BUILDER=ON`. The separate suite `caliper_live_views_tests` runs on macOS only. See [Live Streaming](../python/live-streaming.md). Both check the copy counters of [Rendering](../instruments/rendering.md#copy-counters-and-frame-statistics) on every route:
 
 - An MPS-style heatmap through the shared-memory session, and `MTLBuffer` payloads of every kind, count no copy in their frames.
 - A CPU heatmap, image and points payload count their uploads.
@@ -823,7 +836,7 @@ The full check also verifies the disk image checksum, signature and integrity. S
 
 `caliper_sdk_install` (label `sdk`) proves that an instrument builds against Caliper SDK alone and cannot include `<caliper/embed.h>`. It installs the `sdk` component into a work folder and builds `tests/install/sdk_install_probe` and `examples/hello_world` with only `-DCMAKE_PREFIX_PATH` set. It runs the probe, checks the library and stamped manifest of `hello_world`, and fails if either build reads the source tree. It also builds an instrument that includes `caliper/embed.h` against every Caliper SDK target, and each build must fail. `tests/install/sdk_install_probe/run.cmake` holds the steps, and `CALIPER_SDK_PROBE_DIR` sets the work folder. See [Caliper SDK Package](../instruments/sdk-package.md).
 
-`caliper_embed_install` (label `embed`) does the same for the Caliper C++ view part. It installs the embed component alone and checks the installed tree. On macOS it checks that the library exports exactly the C functions that `libcaliper` defines. It builds `examples/embed_host` against the install and runs it offscreen on a copy of the `hello_world` fixture. Without a GPU the run is skipped, unless `CALIPER_REQUIRE_GPU=1` makes the skip a failure. `tests/install/embed_install/run.cmake` holds the steps, and `CALIPER_EMBED_PROBE_DIR` sets the work folder. See [Caliper C++ View Part Reference](../cpp/embedding-api.md).
+`caliper_embed_install` (label `embed`) does the same for the Caliper C++ view part. It installs the embed component alone and checks the installed tree. On Linux, `CALIPER_TEST_VULKAN_CUDA=ON` enables the probe even if the build lacks the package. A missing header fails the probe. On macOS and Linux, the probe checks that the library exports exactly the C functions that `libcaliper` defines. It builds `examples/embed_host` against the install and runs it offscreen on a copy of the `hello_world` fixture. Without a GPU the run is skipped, unless `CALIPER_REQUIRE_GPU=1` makes the skip a failure. `tests/install/embed_install/run.cmake` holds the steps, and `CALIPER_EMBED_PROBE_DIR` sets the work folder. See [Caliper C++ View Part Reference](../cpp/embedding-api.md).
 
 `caliper_theme_colors` (label `boundary`) runs `tools/colors/check_theme_colors.py`. The script fails if `src/runtime/ui/sternbild_theme.h`, `src/runtime/ui/sternbild_theme_colors.inc`, `src/runtime/ui/sternbild_theme.cpp`, or `src/runtime/ui/sternbild_fonts.h` holds a manual color literal outside the region marked `colours without a token`. Without explicit file arguments, the script also checks that generated theme and colormap files match `tools/colors/shared_colors.json`, like `python3 tools/colors/shared_colors.py --check`. `caliper_theme_colors_script` runs the tests of the script.
 
