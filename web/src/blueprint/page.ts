@@ -5,7 +5,7 @@ import {
   COMMAND_HANDLER_FAILED, COMMAND_QUEUE_FULL, COMMAND_SHUTDOWN, EVENTS_OTHER_SESSION, HTTP_API_PREFIX,
   INSTRUMENT_NOT_FOUND, PRODUCTS, type CommandEvent, type Commands,
 } from '@caliper/view/protocol';
-import { hasAdapter, LOADER_FILE } from '../../../sdk/js/wasm.js';
+import { hasAdapter, LOADER_FILE } from '@caliper/view/client';
 import { SessionConnection, type ControlContext } from './connection.js';
 
 export interface PageCredentials { token: string; assetToken: string; origin: 'viewer' | 'ui'; audio: boolean }
