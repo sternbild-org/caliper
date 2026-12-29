@@ -87,6 +87,7 @@ On the frame thread, `SceneView` (`src/runtime/live/live_scene.h`) updates `Scen
 A host job prepares the files of a built-in demo. The worker reads the bundle, waits for the workspace lock and updates the files.
 The frame thread shows the usual progress message and checks the result once per frame.
 Only a complete bundle and a valid launch configuration let the frame start the workspace change.
+The progress message stays on the screen while the old session closes and until the frame switches to the demo workspace.
 If the job fails, Activity shows the reason and the current session stays open.
 
 A second start of the same demo shares the first job and opens the demo once.

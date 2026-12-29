@@ -1,7 +1,11 @@
 // Demo file preparation uses the host job system while the frame keeps its caller thread.
+#include "app/application/workspace_change.h"
 #include "app/builder/demo_open.h"
+#include "core/commands/queue.h"
 #include "core/jobs/job_system.h"
 #include "core/session/events.h"
+#include "core/session/session.h"
+#include "runtime/interface_engine/luau_checks.h"
 #include "support/platform/test_proc_posix.h"
 #include "support/test_temp.h"
 
@@ -14,6 +18,7 @@
 #include <sstream>
 #include <string>
 #include <system_error>
+#include <utility>
 
 namespace cb = caliper_builder;
 namespace fs = std::filesystem;
@@ -175,6 +180,55 @@ TEST_CASE("demo preparation: the frame continues and a second start shares the p
     CHECK_FALSE(pending.opening());
     CHECK_FALSE(pending.take(jobs).has_value());
     CHECK_FALSE(jobs.workers_pending());
+}
+
+TEST_CASE("demo preparation: the cover stays until the old session releases the workspace") {
+    using caliper_app::WorkspaceChange;
+    DemoPreparationFixture fixture;
+    bool worker_pending = true;
+    auto old = cb::Session::open(caliper_ui::luau_checks(), (fixture.root / "old").string());
+    REQUIRE_MESSAGE(old.session, old.error.message);
+    auto& queue = old.session->queue();
+
+    auto events = std::make_shared<cb::EventRing>();
+    caliper_host::JobSystem jobs;
+    jobs.set_events(events);
+    caliper_host::DemoPreparation pending;
+    WorkspaceChange next;
+    const auto opening = [&] { return next.opening_demo(pending.opening()); };
+    const auto started = pending.start(jobs, fixture.demo, fixture.demos_root().string());
+    REQUIRE_MESSAGE(started.refusal.empty(), started.refusal);
+    CHECK(opening());
+    REQUIRE(wait_demo_job(events, started.id, true).fields.at("state") == "done");
+    auto result = pending.take(jobs);
+    REQUIRE(result.has_value());
+    std::string workspace;
+    next = {WorkspaceChange::Target::demo, [&, prepared = std::move(*result)] {
+        CHECK(opening());
+        workspace = prepared.workspace;
+    }};
+    queue.close_steps().open = [&] { return worker_pending; };
+    cb::CommandInvocation close;
+    close.name = "session.close";
+    auto reply = queue.submit(std::move(close));
+    CHECK(opening());
+
+    // The close starts in this drain. Only the worker reply can finish it.
+    queue.drain();
+    CHECK(reply.get().ok);
+    CHECK(queue.is_closing());
+    CHECK(opening());
+    queue.post_reply([&] { worker_pending = false; });
+    queue.drain();
+    REQUIRE(queue.is_shut_down());
+    CHECK(workspace.empty());
+    CHECK(opening());
+
+    next.apply();
+    CHECK(workspace == fixture.workspace().string());
+    CHECK_FALSE(opening());
+    next = {WorkspaceChange::Target::project, [] {}};
+    CHECK_FALSE(opening());
 }
 
 TEST_CASE("demo preparation: Cancel ends the job before the lock holder releases it") {

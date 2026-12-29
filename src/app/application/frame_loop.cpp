@@ -120,15 +120,18 @@ void CaliperApp::run(const caliper_host::StopRequest& stop) {
         if (exit_after > 0.0 && glfwGetTime() - t0 >= exit_after)
             glfwSetWindowShouldClose(window_, GLFW_TRUE);
         if (stop.requested()) glfwSetWindowShouldClose(window_, GLFW_TRUE);
-#if CALIPER_WITH_BUILDER
-        if (next_workspace_) demo_preparation_.discard(caliper_host::host_job_system());
-#endif
         if (glfwWindowShouldClose(window_)) {
+            next_workspace_ = {};
+#if CALIPER_WITH_BUILDER
+            demo_preparation_ = {};  // The session requests shutdown of the host jobs.
+#endif
             session_->begin_close({caliper_builder::EndReason::shutdown, "Caliper App closed."});
             if (session_->closed() && !loader_->close_processes_for_quit() && !recent_updates_pending()) break;
-        } else if (next_workspace_ && session_->closed()) {
-            auto open = std::exchange(next_workspace_, {});
-            open();
+        } else if (next_workspace_) {
+#if CALIPER_WITH_BUILDER
+            demo_preparation_.discard(caliper_host::host_job_system());
+#endif
+            if (session_->closed()) next_workspace_.apply();
         }
         if (hidden_) {
             // A safety net: nothing in the app shows the window, but a
@@ -678,7 +681,8 @@ void CaliperApp::run(const caliper_host::StopRequest& stop) {
 
         bool opening_project = !pending_demo_launch_id_.empty();
 #if CALIPER_WITH_BUILDER
-        opening_project |= demo_preparation_.opening() || (active_demo_ && session_->opening());
+        opening_project |= next_workspace_.opening_demo(demo_preparation_.opening()) ||
+                           (active_demo_ && session_->opening());
 #endif
         blueprint_page_->draw_opening(opening_project,
                                       demo_open_inflight_ || (!pending_blueprint_open_.empty() && pending_blueprint_source_.origin == "ui"),

@@ -472,7 +472,7 @@ void CaliperApp::finish_demo_preparation() {
         if (result->mnist_script && blueprint_ui_) blueprint_ui_->mnist_launch_refused();
         return;
     }
-    after_workspace_close([this, prepared = std::move(*result)]() mutable {
+    after_workspace_close(WorkspaceChange::Target::demo, [this, prepared = std::move(*result)]() mutable {
         active_demo_ = std::move(prepared.demo);
         demo_capture_ = std::move(prepared.capture);
         demo_forks_attempted_.clear();
