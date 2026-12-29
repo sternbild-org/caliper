@@ -13,6 +13,7 @@
 
 namespace caliper_ui {
 
+int check_column_index(lua_State* state, double value, const char* key, const char* fn_name, int max_index);
 UiColumnRef parse_optional_column_ref(lua_State* state, int tbl, const char* key, const char* fn_name);
 bool read_source_plot_table_dims(const UiRawSource& src, std::size_t* out_rows, std::size_t* out_cols, bool allow_1d);
 bool resolve_plot_source_col(const UiRawSource& src, const UiColumnRef& ref, std::size_t ncols, std::size_t* out_idx);
