@@ -218,5 +218,6 @@ If `replacement` names a new ID, follow that ID because the content now needs a 
 If the snapshot omits your ID, the command can already have a result.
 Read `approval.result` with `{"approval":"ap-3"}` for ID `ap-3`.
 Its `response` contains the original command result or error.
+Before the decision, the command gives `command.needs_approval` with the same ID in `error.approval`, thus the card still waits.
 Check `response.ok` even after `allowed` because execution can fail.
 If you lose events, request a new snapshot before you continue.

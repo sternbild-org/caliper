@@ -41,7 +41,6 @@ public:
     void release(uint32_t handle) {
         if (rt_) caliper_producer_release(rt_, handle);
         capsules_.erase(handle);
-        collect();
     }
 
     // Checks and compiles a program; `inputs` pairs each WGSL variable with an import's handle.
@@ -288,7 +287,6 @@ public:
     void remove(uint32_t program) {
         if (rt_) caliper_producer_remove(rt_, program);
         shapes_.erase(program);
-        collect();
     }
 
     // The counters of the routes: each import in place, never a copied byte, and each output
