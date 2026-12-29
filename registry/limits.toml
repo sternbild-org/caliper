@@ -6523,6 +6523,16 @@ copies = [
     { file = "sdk/python/caliper/_programs.py", pattern = '^PATTERN_STEPS = (?P<value>\d+)\b' },
 ]
 
+[limit.py_cadence_steps_per_phase]
+summary = "Minimum number of step times per phase when Caliper Py searches for a pattern."
+source = "Period Determination Using Phase Dispersion Minimization (1978), section II f, Summary, item b, reports a loss of accuracy above one phase bin per five observations."
+status = "active"
+class = "tuning"
+value = 5
+copies = [
+    { file = "sdk/python/caliper/_step_pattern.py", pattern = '^STEPS_PER_PHASE = (?P<value>\d+)\b' },
+]
+
 [limit.py_cadence_pattern_period_max]
 summary = "Longest period in steps that the cadence looks for in the step times."
 source = "Many training loops report the loss at each 100th step, as the quickstart tutorial of PyTorch does."
