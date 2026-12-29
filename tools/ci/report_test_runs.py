@@ -70,7 +70,7 @@ def candidate_tests(file):
     return {folder / name}
 
 
-def file_gaps(files, registered, tracked):
+def file_gaps(files, registered, tracked, *, complete):
     """A shared test name cannot identify one of several package components."""
     owners = defaultdict(set)
     for file in files:
@@ -87,7 +87,8 @@ def file_gaps(files, registered, tracked):
         elif names & registered:
             continue
         elif names & tracked:
-            yield file, "Test file outside the registrations"
+            # A platform absent from this report can own the matching test.
+            yield file, "Test file outside the registrations" if complete else "Open case (incomplete registrations)"
         else:
             yield file, "No test file"
 
@@ -95,10 +96,12 @@ def file_gaps(files, registered, tracked):
 def file_report(builds, folder, tracked):
     tests = set()
     collector = False
+    complete = bool(folder)
     for job in check_reach.JOBS if folder else ():
         path = folder / f"{job}.json"
         if not path.is_file():
             print(f"Gap in test registrations — {path}")
+            complete = False
             continue
         inventory = json.loads(path.read_text())
         tests.update(registrations(inventory))
@@ -118,7 +121,7 @@ def file_report(builds, folder, tracked):
     else:
         print("Gap in package tests — no pytest, Playwright or Node inventory")
     products = {file for file in files & tracked if product(file)}
-    yield from file_gaps(products, tests & tracked, tracked)
+    yield from file_gaps(products, tests & tracked, tracked, complete=complete)
 
 
 def native_definitions(exports):
@@ -160,7 +163,8 @@ def table_definitions(path):
     """Read the existing never-run table. A file profile can lack a definition counter."""
     evidence = {}
     detail = path.parent / "results/definition-evidence.tsv"
-    if path.name == "never-run-mac.tsv" and detail.is_file():
+    mac = path.name == "never-run-mac.tsv"
+    if mac and detail.is_file():
         with detail.open(encoding="utf-8") as source:
             evidence = {int(row["mac_id"]): row["evidence"] for row in csv.DictReader(source, delimiter="\t")}
     with path.open(encoding="utf-8") as source:
@@ -168,7 +172,10 @@ def table_definitions(path):
         for number, row in enumerate(rows, 1):
             if row["search"] == "Test diagnostic lambda":
                 continue
-            recorded = evidence.get(number, row["evidence"]) in {"File traced", "Profile present", "Counter present"}
+            status = row["evidence"]
+            if mac and status == "Profile present":
+                status = evidence.get(number)
+            recorded = status in {"File traced", "Profile present", "Counter present"}
             yield (Path(row["file"]), int(row["first_line"]), int(row["column"]), row["function"],
                    "No run" if recorded else "Coverage gap")
 

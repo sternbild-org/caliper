@@ -263,6 +263,7 @@ The report lists product files by module in `src/`, `sdk/` and `web/`.
 It uses the wheel packages and the TypeScript projects for package sources.
 The test inventories supply the CTest registrations and the pytest, Node and Playwright selections.
 A test file outside these registrations has a separate entry.
+If a platform inventory is absent, the report leaves that registration open.
 
 The report lists open cases when a test name cannot identify one product file.
 A behavior test can prove a public interface without the name of the file.
