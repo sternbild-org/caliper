@@ -4,6 +4,9 @@ runs:
   using: composite
   steps:
     - uses: ./.github/actions/pip-cache
+      with:
+        # The docs extra supplies both the heading check and MkDocs.
+        extra: docs
     - shell: bash
       # The heading standard applies to both a preview and a published page.
       run: sternbild-docs check-headings

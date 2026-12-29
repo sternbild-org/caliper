@@ -1,3 +1,4 @@
+// FrameWatchdog flags an instrument when consecutive frames exceed its time budget.
 #pragma once
 
 namespace caliper_host {

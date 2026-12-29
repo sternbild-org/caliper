@@ -1,3 +1,4 @@
+// Serializes updates to the recent project list with a directory lock.
 #pragma once
 
 #include <filesystem>

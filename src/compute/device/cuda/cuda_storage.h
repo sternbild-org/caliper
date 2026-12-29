@@ -57,7 +57,7 @@ private:
     struct Impl;
     explicit CudaStorage(std::unique_ptr<Impl> impl);
     void retire(CudaAllocation* allocation) noexcept;
-    bool check_thread(std::string* error) const;
+    bool check_open(std::string* error) const;
     bool check_copy(const std::shared_ptr<Allocation>& allocation, uint64_t offset,
                     uint64_t bytes, std::string* error) const;
     std::unique_ptr<Impl> impl_;

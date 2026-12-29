@@ -30,6 +30,7 @@
 #include "runtime/audio/audio_engine.h"
 #include "runtime/blueprint_runtime/blueprint_layout.h"
 #include "runtime/blueprint_runtime/blueprint_prepare.h"
+#include "runtime/blueprint_runtime/scene_layer.h"
 #include "runtime/interface_engine/ui_imgui.h"
 
 #include <core/commands/command.h>
@@ -444,12 +445,9 @@ public:
     // content of the scene panel `panel_id`, at its next draw, as if the
     // person clicked there. False when the blueprint has no such scene panel.
     bool pick_scene(const std::string& panel_id, float u, float v);
-    // Where the scene of a panel's entities draws: a function that makes a backend of the
-    // graphics layer and gives its table of generated programs (live_views_scene.h,
-    // open_layer). Without one, the runtime asks the live core's renderer; an offscreen canvas
-    // gives its own device here (blueprint_offscreen.h).
-    using SceneLayer = std::function<bool(std::unique_ptr<caliper_gfx::Backend>* owned, caliper_gfx::Backend** gfx,
-                                          const caliper_gfx::ProgramDesc** programs, std::string* why)>;
+    // Where the scene of a panel's entities draws (scene_layer.h). Without one, the runtime asks
+    // the live core's renderer; an offscreen canvas gives its own device here (blueprint_offscreen.h).
+    using SceneLayer = caliper_host::SceneLayer;
     void set_scene_layer(SceneLayer layer);
     // Isolates this runtime from the process-wide DrawHost singleton and sets an explicit
     // workspace path for resolving workspace pieces (used by offscreen gesture replay).

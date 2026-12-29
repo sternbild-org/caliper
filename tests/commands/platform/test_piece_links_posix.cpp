@@ -1,4 +1,5 @@
 #include "commands/piece_fixture.h"
+#include "support/platform/test_proc_posix.h"
 TEST_CASE("pieces: a link anywhere in the pieces folder is refused, and nothing outside is read or removed") {
     std::string ws;
     auto s = piece_session("piece_links", &ws);
@@ -57,4 +58,24 @@ TEST_CASE("pieces: a link anywhere in the pieces folder is refused, and nothing 
     CHECK(err(*s2, "piece.show", {{"name", "uv_field"}, {"from", "workspace"}}) == "piece.bad_path");
     CHECK(err(*s2, "piece.update", {{"piece", uv_field()}}) == "piece.bad_path");
     CHECK(!fs::exists(outside + "/copy/uv_field"));
+}
+
+TEST_CASE("pieces: a write that fails at the close makes no version") {
+    std::string ws;
+    auto s = piece_session("piece_late_failure", &ws);
+    ok(*s, "piece.update", {{"piece", uv_field()}});
+    json second = uv_field();
+    second["description"] = "The second version";
+    CommandResult result;
+    {
+        const caliper_test::FileSizeLimit limit(8);
+        result = invoke(*s, "piece.update", {{"piece", second}});
+    }
+    CHECK(result.error.code == "piece.bad_path");
+    CHECK_FALSE(fs::exists(ws + "/pieces/uv_field/2"));
+    // The staging folder is gone, and the next write makes the version.
+    std::set<std::string> names;
+    for (const auto& entry : fs::directory_iterator(ws + "/pieces/uv_field")) names.insert(entry.path().filename().string());
+    CHECK(names == std::set<std::string>{"1"});
+    CHECK(ok(*s, "piece.update", {{"piece", second}})["version"] == 2);
 }
