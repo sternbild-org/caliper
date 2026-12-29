@@ -333,6 +333,13 @@ class NetRing:
         self.stamp_step = None                  # the step of the latest snapshot (take_call)
         self._immediate = threading.local()
 
+    def note_untaken(self, name: str, source, step) -> None:
+        self.untaken[(name, source)] = step
+
+    def note_taken(self, name: str, source) -> None:
+        self.untaken.pop((name, source), None)
+        self.taken_steps[(name, source)] = self.stamp_step
+
     def _is_immediate(self) -> bool:
         return getattr(self._immediate, "depth", 0) > 0
 
