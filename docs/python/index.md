@@ -34,6 +34,7 @@ The concept pages explain how Caliper Py moves tensors, avoids waits, and hosts 
 Each guide shows one focused task with short code snippets:
 
 - [Tensor Views](tensor-views.md): Publish heatmaps, series, 3-D point clouds, and histograms from a training step.
+- [MNIST in Caliper and Rerun](rerun.md) compares one test batch in both viewers and saves a Rerun recording.
 - [Model Watching](model-watching.md): Attach `caliper.watch()` to a PyTorch model and optimizer.
 - [Caliper Viewer Attachment](script-attachment.md): Connect Caliper App, Caliper Viewer (`caliper-viewer`), an in-process window, or notebook widgets.
 - [Network Streams](stream-links.md): Stream from one script with `caliper.serve()` or route multiple runs through `caliper serve`.

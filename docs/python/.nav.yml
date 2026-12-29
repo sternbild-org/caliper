@@ -10,6 +10,7 @@ nav:
       - Interpretability Layer: interpretability-layer.md
   - Guides:
       - Tensor Views: tensor-views.md
+      - MNIST in Caliper and Rerun: rerun.md
       - Model Watching: model-watching.md
       - Caliper Viewer Attachment: script-attachment.md
       - Network Streams: stream-links.md
