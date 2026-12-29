@@ -688,7 +688,7 @@ def test_the_runtime_loads_only_at_the_first_program():
             "h = caliper.watch(net, opt)\n"
             "a = 'caliper._producer' in sys.modules or caliper._programs.loaded()\n"
             "h.remove(); caliper.close()\n"
-            "s = caliper._server\n"
+            "s = caliper._ROUTES.server()\n"
             "s is not None and s.close()\n"
             "print(a)\n")
     env = dict(os.environ, CALIPER_SESSION="0", CALIPER_NETIO="0", CALIPER_AGENT_OFFLINE="1")

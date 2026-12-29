@@ -555,8 +555,7 @@ def test_remove_ends_watch_before_pump_drains(monkeypatch):
     producer = _Producer(ring, {"id": "test-session"}, transport)
     route = types.SimpleNamespace(ring=ring, transport=transport, sync=False, closed=False)
     with caliper.LOCK:
-        caliper._extra_routes.append(route)
-        caliper._set_routes()
+        caliper._ROUTES.add(route)
     try:
         sc = caliper.scene("gone")
         sr = _net_scene.route_of(ring)
@@ -601,9 +600,7 @@ def test_remove_ends_watch_before_pump_drains(monkeypatch):
         assert ("p", w.PART_POINTS) not in sr.held.get(("gone", new_vid), {})
     finally:
         with caliper.LOCK:
-            if route in caliper._extra_routes:
-                caliper._extra_routes.remove(route)
-                caliper._set_routes()
+            caliper._ROUTES.discard(route)
         ring.close()
 
 
@@ -1540,8 +1537,8 @@ def test_scene_lock_excludes_tensor_work_and_copies_references_only(monkeypatch)
     import collections
     from types import SimpleNamespace
 
-    monkeypatch.setattr(caliper, "_routes", ())
-    monkeypatch.setattr(caliper, "_auto_routes", lambda: ())
+    monkeypatch.setattr(caliper._ROUTES, "current", lambda: ())
+    monkeypatch.setattr(caliper._ROUTES, "auto_routes", lambda: ())
     sc = caliper.scene("lock_contract")
     st = sc._s
     assert hasattr(st, "lock")

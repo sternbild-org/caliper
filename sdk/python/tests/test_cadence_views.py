@@ -643,8 +643,8 @@ def test_an_update_gives_the_cadence_the_schedule_of_its_source(monkeypatch):
     from caliper import _dataview
     import torch
 
-    monkeypatch.setattr(caliper, "_routes", ())
-    monkeypatch.setattr(caliper, "_auto_routes", lambda: [])
+    monkeypatch.setattr(caliper._ROUTES, "current", lambda: ())
+    monkeypatch.setattr(caliper._ROUTES, "auto_routes", lambda: [])
     P._CAD.updates.clear()
     caliper.offer("o", torch.zeros(2, 2))
     try:
