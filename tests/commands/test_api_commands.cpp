@@ -16,6 +16,7 @@
 #include "protocol/net/sha1.h"
 #include "protocol/net/wire.h"
 #include "protocol/net/ws.h"
+#include "protocol/net/ws_client.h"
 #include "../support/test_temp.h"
 
 #include "core/commands/tests/agent_exposure.h"
