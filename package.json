@@ -7,6 +7,7 @@
     "web"
   ],
   "devDependencies": {
+    "jscpd": "5.5.0",
     "knip": "6.0.0",
     "@playwright/test": "1.65.0",
     "@webgpu/types": "0.1.74",
@@ -14,6 +15,7 @@
   },
   "scripts": {
     "unused": "knip",
+    "jscpd": "jscpd --config .jscpd.json",
     "build": "npm run build --workspaces",
     "typecheck": "npm run typecheck --workspaces",
     "test": "npm test --workspaces"

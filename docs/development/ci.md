@@ -20,6 +20,7 @@ Build checks the disk image on each push that starts it, even after a successful
 | `Linux Wheel` | `.github/workflows/linux-wheel.yml` | Published releases and manual runs | Builds a Caliper Py wheel on Linux arm64. A clean container imports all three native modules and runs MNIST on the CPU. The run keeps the wheel as an artifact. |
 | `Deploy Pages` | `.github/workflows/pages.yml` | Pushes to `main` that change `site/`, `docs/`, or embedded sources, plus manual runs | Requires the static replay module and the generated pages. On `main` it deploys `site/` and `build/wiki-site/` to GitHub Pages. |
 | `Release` | `.github/workflows/release.yml` | Tag pushes matching `v*` and manual runs | Builds the full [Mac package](#mac-package-checks) with the disk image on `macos-15`. Checks both installation routes before it creates or updates a draft release. |
+| `Repeated Code` | `.github/workflows/repeated-code.yml` | Pull requests | Reports [new repeated blocks](#repeated-code) in product code and tests. |
 | `Sanitizers` | `.github/workflows/sanitizers.yml` | Pull requests, merge groups, pushes to `main` outside docs-only paths, and manual runs | Runs `scope` on every pull request, skips native jobs for docs-only changes, and checks headless suites on Linux and platform suites on macOS. A pull request runs the Linux suites only ([Sanitizer Workflow](#sanitizer-workflow)). |
 | `Shaders` | `.github/workflows/shaders.yml` | Pull requests, merge groups and pushes to `main` that change `src/gpu/shaders/`, `src/compute/gfx/gfx.h`, `tools/shaders/`, `src/compute/wgsl/src/pack.rs` or the generator test, plus manual runs | Uses the hosted Ubuntu toolchain and pinned Naga, runs `tools/shaders/generate.py --check`, tests the generator, validates SPIR-V, and checks C++17 headers ([Graphics and Pieces](graphics-and-pieces.md#translator)). |
 | `Site` | `.github/workflows/site.yml` | Pull requests that change `site/`, `examples/`, `registry/`, or the site check scripts, plus manual runs | Builds the examples page and opens the landing page in headless Chrome. |
@@ -299,6 +300,14 @@ Knip checks whether the web code reaches each generated module. Each client uses
 The device table in `sdk/js/devices.gen.ts` has no web reader.
 [Device Adapter Follow-Ups](https://github.com/sternbild-org/caliper/pull/100) changes its generator and reference tables.
 Remove the file exception when the device work removes the TypeScript output or adds a web reader.
+
+## Repeated Code
+
+The `repeated-code` job runs jscpd once on the head of each pull request. It uses the default block size of jscpd. The scan omits third-party code, generated files, bundles and saved data.
+
+The report compares the head with the merge base. A block is new if either copy includes a line that the pull request adds or changes. The job summary gives the line count and links to both copies. GitHub limits the notices per step, thus the summary gives the full list.
+
+The job fails if the scan or report fails, or if jscpd reads no files. Repeated blocks need [review](code-conventions.md#file-shape-unused-code-and-repeated-code) and do not fail the job. No required check depends on this report.
 
 ## Site Checks
 

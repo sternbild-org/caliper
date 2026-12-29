@@ -77,13 +77,13 @@ The headless unit and command suites run under ASan, UBSan and TSan on Linux wit
 
 The checks in the table hold the design in CI. The last column links to the Plan entry of each check. [Source Boundaries](ci.md#source-boundaries) lists the checks that run on module tests.
 
-<!-- by hand: The Layout and Boundaries workflows specify the checks. Code Conventions gives the rule for jscpd. The plan assigns each check to an entry. -->
+<!-- by hand: The Layout, Boundaries and Repeated Code workflows specify the checks. The plan assigns each check to an entry. -->
 | Check | Fails When | Plan Entry |
 |---|---|---|
 | Test locations | A test file sits outside the folders in [Test Structure](#test-structure) | [Ordered Layers](../roadmap/plan.md#ordered-layers) |
 | Time scan | Test code calls a sleep or sets a numeric time limit. Ruff's banned-API rule checks Python, the Playwright lint rule `no-wait-for-timeout` checks web tests, and a repository check script checks C++. | [One Command Path](../roadmap/plan.md#one-command-path) |
 | Boundary checks | A test target includes, imports or links code against the layer order | [Enforced Boundaries](../roadmap/plan.md#enforced-boundaries) |
-| Repeated-code scan | It does not fail. jscpd lists each new repeated block of a pull request for its reviewer. | [One Name per Concept](../roadmap/plan.md#one-name-per-concept) |
+| [Repeated Code](ci.md#repeated-code) | The scan or report fails, or jscpd reads no files. Each pull request gets a report for review. | [One Name per Concept](../roadmap/plan.md#one-name-per-concept) |
 | Retry scan | A workflow or the test setup adds an option that runs a failed test again until it passes | [One Command Path](../roadmap/plan.md#one-command-path) |
 | Interface driver check | A test outside `tests/interface/` uses a scripted interface driver or a pointer step on a control | [One Command Path](../roadmap/plan.md#one-command-path) |
 | Skip check | A required suite reports a skip as a pass | [One Command Path](../roadmap/plan.md#one-command-path) |

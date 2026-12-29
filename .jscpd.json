@@ -1,0 +1,31 @@
+{
+  "path": ["src", "sdk", "web", "examples", "tests", "conftest.py"],
+  "format": [
+    "c", "cpp", "objectivec", "rust", "glsl", "wgsl", "lua",
+    "python", "javascript", "typescript", "markup", "sql", "cmake"
+  ],
+  "formatsExts": {
+    "c": ["c"],
+    "cpp": ["cpp", "h", "hpp", "inc", "cu", "in"],
+    "objectivec": ["mm"],
+    "rust": ["rs"],
+    "glsl": ["comp"],
+    "wgsl": ["wgsl"],
+    "lua": ["luau"],
+    "python": ["py"],
+    "javascript": ["js", "mjs"],
+    "typescript": ["ts"],
+    "markup": ["html"],
+    "sql": ["sql"],
+    "cmake": ["cmake"]
+  },
+  "formatsNames": {
+    "cmake": ["CMakeLists.txt", "caliper-sdk-info.cmake.in"]
+  },
+  "ignore": [
+    "**/third_party/**", "**/node_modules/**", "**/vendor/**",
+    "sdk/python/src/dlpack.h", "sdk/python/caliper/_web/**", "web/docs-embed/**"
+  ],
+  "reporters": ["json"],
+  "failOnEmpty": true
+}

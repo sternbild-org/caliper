@@ -1,0 +1,32 @@
+# Reviewers decide which copies need a shared implementation.
+name: Repeated Code
+
+on:
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  # Only the latest revision of this pull request needs a report.
+  group: repeated-code-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  repeated-code:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          # The report links to the proposed revision and compares it with the common ancestor.
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '26'  # Use the npm version that produced the lock file.
+      - run: npm ci --ignore-scripts
+      - name: Report repeated code
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: python3 -m tools.ci.repeated_code "$BASE_SHA"
