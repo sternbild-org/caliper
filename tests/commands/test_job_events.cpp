@@ -1065,7 +1065,7 @@ TEST_CASE("a child job can send its final progress and result together") {
     caliper_host::JobSystem::JobView view;
     view.label = "worker";
     view.running = true;
-    const auto id = bench.jobs.add_remote_view(view);
+    const auto id = bench.jobs.add_remote_view(view, bench.jobs.workspace()).id;
     REQUIRE(id);
     view.progress = 1.0f;  // The child finished all the work before its next update.
     view.message = "complete";
@@ -1084,7 +1084,7 @@ TEST_CASE("a child job confirms cancellation once even if its process disconnect
     caliper_host::JobSystem::JobView view;
     view.label = "worker";
     view.running = true;
-    const auto id = bench.jobs.add_remote_view(view);
+    const auto id = bench.jobs.add_remote_view(view, bench.jobs.workspace()).id;
     REQUIRE(id);
     bench.jobs.request_cancel(id);
     REQUIRE(bench.jobs.update_remote_view(id, view));

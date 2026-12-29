@@ -60,3 +60,5 @@ A `frame()` that already runs when its job faults finishes before the quarantine
 The instrument host starts each job on a local worker thread. The job reports progress and checks for cancellation on that thread. The app shows its label, progress, and state in the Jobs tray. A cancel request from the tray reaches the worker on its next status update.
 
 The app evicts the oldest finished remote job when the tray reaches its remote job limit. If all entries are active, the child retries new active jobs when space becomes available.
+
+A workspace change and Quit request cancellation of each open job. The app then waits until each job in the Jobs tray ends, thus `fn` must check `cancelled`. [Stop](../instrument-debugging.md#instrument-host-process) ends an instrument process whose job does not return. A job that starts after the close of its workspace gets a cancel request, and the Jobs tray does not show it.

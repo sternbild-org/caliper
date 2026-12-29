@@ -1894,8 +1894,9 @@ static void check_launch_without_commands(const Response& r) {
 // Sends a call that waits for the end of the session, and returns its socket. The frame thread takes the calls in
 // their order, thus the answer of the second call shows that the first one waits. An app without a command layer
 // refuses both.
-static int wait_for_session_end(uint16_t port, const std::string& token) {
-    const int waits = send_command(port, "events.wait", R"({"kinds":["session"],"follow":true})", {}, token);
+static int wait_for_session_end(uint16_t port, const std::string& token,
+                                const std::string& args = R"("kinds":["session"])") {
+    const int waits = send_command(port, "events.wait", "{\"follow\":true," + args + "}", {}, token);
     const int now = send_command(port, "events.wait", R"({"snapshot":true})", {}, token);
     const Response r = parse_response(read_all(now));
     ::close(now);
@@ -1907,8 +1908,9 @@ static int wait_for_session_end(uint16_t port, const std::string& token) {
     return waits;
 }
 
-// The process that ended gave the last event of its session, and not a refusal.
-static void check_session_end(int fd) {
+// The process that ended gave the last event of its session, and not a refusal. Before it comes the end of the job
+// with the label `job`, when there is one.
+static void check_session_end(int fd, const std::string& job = {}) {
     const Response r = parse_response(read_all(fd));
     ::close(fd);
 #ifdef CALIPER_TESTS_NO_BUILDER
@@ -1918,11 +1920,39 @@ static void check_session_end(int fd) {
     const Json reply = parse_json(r.body);
     REQUIRE_MESSAGE(reply.find("ok")->as_bool(), r.body);
     const auto& events = reply.find("result")->find("events")->items();
-    REQUIRE(events.size() == 1);
-    CHECK(events[0].find("kind")->as_string() == "session");
-    CHECK(events[0].find("end")->as_string() == "shutdown");
+    REQUIRE_FALSE(events.empty());
+    CHECK(events.back().find("kind")->as_string() == "session");
+    CHECK(events.back().find("end")->as_string() == "shutdown");
+    if (job.empty()) {
+        CHECK(events.size() == 1);
+        return;
+    }
+    const auto end = std::find_if(events.begin(), events.end(), [&](const Json& e) {
+        return e.find("label") && e.find("label")->as_string() == job && !e.find("end")->as_string().empty();
+    });
+    REQUIRE_MESSAGE(end != events.end(), r.body);
+    CHECK(end->find("state")->as_string() == "cancelled");
+    CHECK(end->find("end")->as_string() == "shutdown");
 #endif
 }
+
+#ifndef CALIPER_TESTS_NO_BUILDER
+// Waits for the start of a job. The arguments that it returns read the events after that start.
+static std::string wait_for_job_start(uint16_t port, const std::string& token, const std::string& label) {
+    std::string after;
+    for (;;) {
+        const int fd = send_command(port, "events.wait", "{\"follow\":true,\"kinds\":[\"job\"]" + after + "}", {}, token);
+        const Response r = parse_response(read_all(fd));
+        ::close(fd);
+        REQUIRE_MESSAGE(r.status == 200, r.body);
+        const Json reply = parse_json(r.body);
+        const Json& page = *reply.find("result");
+        after = ",\"cursor\":" + page.find("cursor")->dump() + ",\"session\":" + page.find("session")->dump();
+        for (const Json& e : page.find("events")->items())
+            if (e.find("label")->as_string() == label && e.find("state")->as_string() == "started") return after;
+    }
+}
+#endif
 
 // Reads to the start line of the server. False after a skip message when the machine has no GPU for the shot.
 static bool shot_can_draw(Proc& p) {
@@ -2430,14 +2460,20 @@ TEST_CASE("api: the hidden app serves every endpoint through its window and stop
     const auto page = capture(true);
     CHECK(page.size() == landing.size());
     CHECK(page != landing);
+    // Its process runs a job that ends only at a cancel request, thus the session has an open job at the close.
+    const std::string job = "throwing_instrument: open-job";
+    const int waits =
+        wait_for_session_end(port, person, "\"kinds\":[\"job\",\"session\"]" + wait_for_job_start(port, person, job));
+#else
+    const std::string job;
+    const int waits = wait_for_session_end(port, person);
 #endif
 
     // SIGTERM closes the hidden window as a click would: the teardown runs, the
     // API file goes, nothing listens, no layout was written.
-    const int waits = wait_for_session_end(port, person);
     REQUIRE(p.stop());   // the app still runs when the test stops it
     CHECK_MESSAGE(p.wait() == 0, p.text);
-    check_session_end(waits);
+    check_session_end(waits, job);
     CHECK_FALSE(fs::exists(api_file));
     CHECK_FALSE(fs::exists(fs::path(data) / "imgui.ini"));
     CHECK(open_socket(port) == (int)-1);

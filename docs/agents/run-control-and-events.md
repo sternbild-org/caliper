@@ -157,7 +157,7 @@ After an irreversible change starts, the job must report its actual outcome.
 ### Session End
 
 The person or the owner of the session closes it, and a client cannot.
-At the close, each open job gets a cancel request and adds its end event.
+At the close, each open job gets a cancel request and adds its end event. This includes the jobs of an instrument process.
 A job past its last cancellation point completes, and its end event gives the real outcome.
 The session then adds one `session` event, which is its last event. The key `end` is `normal` when the person closed the workspace and `shutdown` when the app ended.
 Each other command answers `command.shutdown` from the start of the close.

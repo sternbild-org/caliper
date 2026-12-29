@@ -4,6 +4,7 @@
 #include "runtime/instrument_process/remote_jobs.h"
 #include "runtime/instrument_host/host_services.h"
 #include "runtime/instrument_process/data_connection.h"
+#include "core/jobs/job_system.h"
 #include "core/stores/metrics_store.h"
 
 #include <caliper/services/artifacts_v1.h>
@@ -126,7 +127,7 @@ struct Server::State {
     }
     void serve() {
         caliper_host::DataStore::RemoteSession data(caliper_host::host_data_store(), query.cancellation);
-        RemoteJobs jobs;
+        RemoteJobs jobs(workspace);
         std::set<uint64_t> open_runs;
         for (;;) {
             // The status lane also enforces the store deadline if the child stops
@@ -165,6 +166,7 @@ struct Server::State {
     int peer_fd;
     bool status;
     const std::string instrument_id;
+    const uint64_t workspace = caliper_host::host_job_system().workspace();
     QueryState& query;
     std::atomic<bool> finished{false};
     std::thread worker;

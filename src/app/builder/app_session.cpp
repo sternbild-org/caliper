@@ -991,6 +991,12 @@ struct AppSession::Impl {
         }
     }
 
+    // Stop acts on the app itself, without a command.
+    void stop_instruments() {
+        for (const auto& id : std::exchange(requested_stops, {}))
+            if (hooks.stop_instrument) hooks.stop_instrument(id);
+    }
+
     void frame() {
         caliper_workspace::WorkspaceLock::NoWait no_wait;
         {
@@ -1013,6 +1019,7 @@ struct AppSession::Impl {
             if (state == State::ready) s = session.get();
         }
         if (s && close_request) {
+            stop_instruments();   // The queue refuses commands now.
             // The barrier of an earlier capture still needs its readback.
             // Each worker posts its reply through this same drain.
             pump(*s);
@@ -1031,8 +1038,7 @@ struct AppSession::Impl {
                 // Detach and Stop act on the app itself, thus they also work without a session.
                 if (auto attachment = std::exchange(requested_detach, {}); attachment && hooks.detach)
                     hooks.detach(*attachment);
-                for (const auto& id : std::exchange(requested_stops, {}))
-                    if (hooks.stop_instrument) hooks.stop_instrument(id);
+                stop_instruments();
             }
             return;
         }

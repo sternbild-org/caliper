@@ -257,6 +257,8 @@ void CaliperApp::configure_workspace_session(caliper_host::AppSession::Options s
 #endif
     };
     h.workers_pending = [this] {
+        // At Quit the instrument processes close together with the session, thus Quit does not wait for them twice.
+        if (glfwWindowShouldClose(window_)) loader_->close_processes_for_quit();
 #if CALIPER_WITH_BUILDER
         if (runner_ && runner_->shutdown_pending()) return true;
 #endif

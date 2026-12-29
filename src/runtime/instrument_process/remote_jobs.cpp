@@ -35,7 +35,7 @@ bool send_job(JobView& view) {
 }
 } // namespace
 
-RemoteJobs::RemoteJobs() : jobs_(caliper_host::host_job_system()) {}
+RemoteJobs::RemoteJobs(uint64_t workspace) : jobs_(caliper_host::host_job_system()), workspace_(workspace) {}
 
 RemoteJobs::~RemoteJobs() {
     for (const auto& entry : active_) jobs_.disconnect_remote_view(entry.second);
@@ -63,10 +63,11 @@ Message RemoteJobs::job_update(const Message& request) {
     view.failed = (request.flags & kFailed) != 0;
     view.cancelled = (request.flags & kCancelled) != 0;
     if (active == active_.end()) {
-        const uint64_t app_id = jobs_.add_remote_view(std::move(view));
+        const auto added = jobs_.add_remote_view(std::move(view), workspace_);
         if (request.flags & kRunning) {
-            if (!app_id) return failure("The remote job limit is full.");
-            active_.emplace(request.id, app_id);
+            if (added.id) active_.emplace(request.id, added.id);
+            else if (!added.cancel) return failure("The remote job limit is full.");
+            if (added.cancel) reply.flags = kCancel;
         }
         newest_ = request.id;
     } else {

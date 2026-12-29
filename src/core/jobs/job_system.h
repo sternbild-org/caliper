@@ -115,9 +115,15 @@ public:
     std::optional<JobView> next_local_view(uint64_t after, std::size_t text_bytes) const;
 
     // Mirror a remote job under an app ID. Only a running view can change.
-    // update_remote_view returns the cancellation request for the child.
-    uint64_t add_remote_view(JobView view);
-    bool update_remote_view(uint64_t id, JobView view);
+    // Each connection belongs to the workspace that was open at its start. A
+    // job of a closed workspace gets no view, only the cancellation request.
+    struct RemoteView {
+        uint64_t id = 0;      // zero without `cancel`: the list is full
+        bool cancel = false;  // the cancellation request for the child
+    };
+    uint64_t workspace() const;
+    RemoteView add_remote_view(JobView view, uint64_t workspace);
+    bool update_remote_view(uint64_t id, JobView view);  // the cancellation request for the child
     void disconnect_remote_view(uint64_t id);
 
     // Drop finished entries from the list (the Jobs panel's "clear" button).
@@ -135,11 +141,15 @@ public:
     // instance when this returns true. Other owners remain open.
     bool close_owner(const std::shared_ptr<JobOwner>& owner);
     // Stop admission and request cancellation. The frame thread can
-    // continue to draw until all local callbacks return and publish.
+    // continue to draw until all local callbacks return and publish, and
+    // each remote job has its end.
     void cancel_all();
+    // After cancel_all(), the first false ends the workspace for the remote
+    // jobs, because the caller ends its event stream next.
     bool workers_pending();
     // A blocking owner joins outside the job list lock. An instrument
     // child keeps the final views for its last publication and stays closed.
+    // For each other owner, the next workspace starts here with an empty list.
     void cancel_all_and_join(bool keep_finished = false);
 
 private:
@@ -159,6 +169,7 @@ private:
     std::weak_ptr<caliper_builder::JobEventSink> events_;
     std::vector<std::unique_ptr<Job>> jobs_;
     std::map<uint64_t, RemoteJob> remote_jobs_;
+    uint64_t workspace_ = 1;  // The remote jobs of an earlier number get no view.
     bool stopped_ = false;
 };
 

@@ -328,32 +328,45 @@ std::optional<JobSystem::JobView> JobSystem::next_local_view(uint64_t after,
     return view_of(**it, text_bytes);
 }
 
-uint64_t JobSystem::add_remote_view(JobView view) {
+uint64_t JobSystem::workspace() const {
     std::lock_guard<std::mutex> lk(mutex_);
+    return workspace_;
+}
+
+JobSystem::RemoteView JobSystem::add_remote_view(JobView view, uint64_t workspace) {
+    std::lock_guard<std::mutex> lk(mutex_);
+    if (workspace != workspace_) return {0, true};
     if (remote_jobs_.size() >= kRemoteJobEntries) {
         // IDs are ordered by submission. Preserve every live cancellation target.
         const auto finished = std::find_if(remote_jobs_.begin(), remote_jobs_.end(),
             [](const auto& entry) { return !entry.second.view.running; });
-        if (finished == remote_jobs_.end()) return 0;
+        if (finished == remote_jobs_.end()) return {};
         remote_jobs_.erase(finished);
     }
     const uint64_t id = caliper_builder::next_job_id();
     view.id = id;
     RemoteJob remote{std::move(view), false, track(events_)};
+    if (stopped_) {
+        // The job started before its child saw the close of the session.
+        remote.cancel_requested = true;
+        remote.cancel_reason = EndReason::shutdown;
+    }
     // A short child job may already have ended at its first publication.
     // Establish its identity and start before the first observed state.
     const JobView initial{id, remote.view.label};
     report(remote.events, initial, JobState::Accepted);
     report(remote.events, initial, JobState::Started);
-    report_child_update(remote.events, initial, remote.view);
+    report_child_update(remote.events, initial, remote.view, remote.cancel_reason);
+    const RemoteView added{id, remote.cancel_requested};
     remote_jobs_.emplace(id, std::move(remote));
-    return id;
+    return added;
 }
 
 bool JobSystem::update_remote_view(uint64_t id, JobView view) {
     std::lock_guard<std::mutex> lk(mutex_);
     const auto it = remote_jobs_.find(id);
-    if (it == remote_jobs_.end() || !it->second.view.running) return false;
+    if (it == remote_jobs_.end()) return true;  // The workspace of the job is closed.
+    if (!it->second.view.running) return false;
     auto& remote = it->second;
     view.id = id;
     // The child refreshes an unchanged view to receive cancellation requests.
@@ -472,7 +485,11 @@ void JobSystem::cancel_all() {
 bool JobSystem::workers_pending() {
     std::lock_guard<std::mutex> lock(mutex_);
     reap_finished_locked();
-    return std::any_of(jobs_.begin(), jobs_.end(), [](const auto& job) { return job->thread.joinable(); });
+    if (std::any_of(jobs_.begin(), jobs_.end(), [](const auto& job) { return job->thread.joinable(); }) ||
+        std::any_of(remote_jobs_.begin(), remote_jobs_.end(), [](const auto& job) { return job.second.view.running; }))
+        return true;
+    if (stopped_) ++workspace_;
+    return false;
 }
 
 void JobSystem::cancel_all_and_join(bool keep_finished) {
@@ -485,8 +502,13 @@ void JobSystem::cancel_all_and_join(bool keep_finished) {
     for (auto& job : taken)
         if (job->thread.joinable()) job->thread.join();
     std::lock_guard<std::mutex> lock(mutex_);
-    if (keep_finished) jobs_.swap(taken);
-    else stopped_ = false;
+    if (keep_finished) {
+        jobs_.swap(taken);
+        return;
+    }
+    stopped_ = false;
+    ++workspace_;
+    remote_jobs_.clear();
 }
 
 } // namespace caliper_host

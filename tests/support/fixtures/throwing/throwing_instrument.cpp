@@ -139,6 +139,10 @@ void frame(void* self, const CaliperFrameInfo*) {
             inst->jobs->submit("throwing_instrument: job", &job_throws, nullptr);
         if (throws_in("job-fault"))
             inst->jobs->submit("throwing_instrument: job-fault", &job_faults, nullptr);
+#ifdef CALIPER_THROWING_REBUILT
+        // Only the close of the app ends this job.
+        inst->jobs->submit("throwing_instrument: open-job", &job_until_cancelled, nullptr);
+#endif
     }
 #ifdef CALIPER_THROWING_REBUILT
     // A new docked window can stay hidden on its first frame. Draw the

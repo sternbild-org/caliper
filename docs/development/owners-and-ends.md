@@ -26,6 +26,7 @@ The session sequence is the thread that drains the command queue: the frame thre
 | Command job | The session sequence, through `CommandJobs` (`src/core/session/command_jobs.cpp`) | The job event with the state `done`, `failed` or `cancelled` and the field `end`: `normal`, `error`, `cancelled` for a request of a client, or `shutdown` for the close of the session | None |
 | Approval | The session sequence, through `CommandRegistry` | The approval event with the state `allowed`, `denied` or `cancelled` and a reason text | None |
 | Host job | `JobSystem` (`src/core/jobs/job_system.cpp`) | The job event at the return of the worker function. If the worker observes cancellation, `end` identifies the first request. A client requests `cancelled` and a session close requests `shutdown`. | None. Caliper App waits for each worker to return and joins it before it releases the instrument. |
+| Job of an instrument process | The instrument process. `JobSystem` holds its view for the workspace that opened the process. | The last status of the job, which gives the same ends as a host job. After the close of that workspace, a status gets only the cancel request. | The end of the process ends each open view as `failed`. |
 | Job during a failed launch | `InstrumentLoader` and `JobSystem` | If `initialize` returns false, the loader requests cancellation for that instance. It calls `destroy` once after the last join. If `initialize` throws an exception, Caliper App requests the cancellation, and the instance stays for a restart or for the close of the loader. | A catalog refresh retains the old entry until the jobs end. A restart fails until then. |
 | Workspace open job | `AppSession`, through a host job or its own thread | The state `ready` or `failed` of `AppSession` under its mutex. After `failed`, only an action of the person or a command of a client starts a new open. A frame never does. | A close during an open waits for adoption or failure. The worker does not read the cancel flag. |
 | Command script | `AppSession` | The line `done` of the results file | None. The thread ends when the queue answers `command.shutdown`. |
@@ -156,7 +157,9 @@ At a workspace change and at quit, the frame thread submits `session.close`. It 
 
 The step for the services closes the three DuckDB stores of the process, for metrics, artifacts and data. It is their only end. The store objects have no static destructor, because the DuckDB close reads `thread_local` objects, and at exit the runtime destroys them first. A process that ends without this step leaves the write-ahead log of each database. The next open applies it.
 
-At quit the app also draws frames until the instrument processes end and the worker for recent workspaces completes its updates.
+The close of the session waits for each open job of an instrument process. During this wait the command layer refuses `app.stop_instrument`, and the Stop button acts on the process directly. After a workspace change, a process can still run its cleanup.
+
+At quit the app closes the instrument processes together with the session. It also draws frames until these processes end and the worker for recent workspaces completes its updates.
 
 ## GPU Objects and Shared Objects
 

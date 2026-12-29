@@ -743,6 +743,47 @@ TEST_CASE("service proxies: a feed tail and an overrun preserve the reader curso
     check_feed_read<3>(feed, id.c_str(), 1, 4, 6);
 }
 
+TEST_CASE("service proxies: a connection adds no job after the close of its workspace") {
+    auto& jobs = caliper_host::host_job_system();
+    jobs.cancel_all_and_join();  // The workspace starts with an empty list.
+    std::array<int, 2> frames{-1, -1};
+    REQUIRE(socketpair(AF_UNIX, SOCK_STREAM, 0, frames.data()) == 0);
+    auto server = ipc::Server::start(frames[0], "ai.caliperapp.proxy-fixture");
+    REQUIRE(server != nullptr);
+    const int stores = ipc::accept_lane(frames[1]), status = ipc::accept_lane(frames[1]);
+    REQUIRE(stores >= 0);
+    REQUIRE(status >= 0);
+    // The case sends each status itself, thus it decides which one arrives after the close.
+    constexpr uint32_t running = 1, cancel = 1;  // a flag of the status, and one of its reply
+    const auto send = [&](uint64_t id, uint32_t flags) {
+        ipc::Message request{ipc::Op::job};
+        request.id = id;
+        request.flags = flags;
+        request.name = "train";
+        const auto until = std::chrono::steady_clock::now() + std::chrono::milliseconds(ipc::kCallTimeoutMs);
+        REQUIRE(ipc::send_message(status, request, until));
+        ipc::Message reply;
+        REQUIRE(ipc::read_message(status, reply, until));
+        REQUIRE(reply.op == ipc::Op::ok);
+        return reply.flags;
+    };
+    CHECK(send(1, running) == 0);
+    jobs.cancel_all();
+    CHECK(send(1, running) == cancel);
+    CHECK(jobs.workers_pending());
+    CHECK(send(1, 0) == 0);  // the end of the job
+    CHECK_FALSE(jobs.workers_pending());
+    CHECK(send(2, running) == cancel);
+    CHECK(jobs.views().size() == 1);
+    jobs.cancel_all_and_join();
+    CHECK(send(3, running) == cancel);
+    CHECK(jobs.views().empty());
+
+    for (int fd : {stores, status}) ipc::close_lane(fd);
+    server.reset();
+    for (int fd : frames) close(fd);
+}
+
 TEST_CASE("service proxies: the Jobs tray shows progress and cancels the instrument job") {
     struct InstrumentJob {
         std::shared_ptr<AppJobEvents> app;
