@@ -2,12 +2,14 @@
 
 #include <functional>
 #include <memory>
+#include <string>
+#include <vector>
 
 struct GLFWwindow;
 
 namespace caliper_host {
 
-// Extends the visible macOS application's existing AppKit menu bar.
+// The visible window owns the menu and dispatches its choices on the frame thread.
 class DesktopMenu {
 public:
     enum class Action { settings, open_project, new_instrument, attach_session,
@@ -17,6 +19,13 @@ public:
 
     DesktopMenu(GLFWwindow* window, Enabled enabled);
     ~DesktopMenu();
+
+    // An in-window menu takes focus. The page identifies the destination
+    // across that interruption and handles items with no keyboard binding.
+    using Target = std::vector<std::string>;
+    std::function<Target()> target;
+    std::function<void(Action)> unbound;
+    bool capturing = false;
 
     // After polling native events and before ImGui::NewFrame().
     void dispatch();

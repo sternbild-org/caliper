@@ -224,6 +224,11 @@ public:
     // driver's `command-line` step reads it).
     const std::string& command_text() const { return command_; }
 
+    // The menu and the buttons submit the same requests to the next draw.
+    void request_open_project() { open_dialog_ = true; }
+    void request_sessions() { open_sessions_ = true; }
+    void request_live_page() { pending_show_live_ = true; }
+
     // The section the rail shows, and a change of it.
     Section section() const { return section_; }
     void show_section(Section s) { section_ = s; }

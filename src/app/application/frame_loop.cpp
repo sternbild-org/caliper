@@ -11,6 +11,7 @@
 #include "app/pages/recent_workspaces.h"
 #include "app/platform/desktop.h"
 #include "app/platform/desktop_menu.h"
+#include "app/platform/desktop_menu_items.h"
 #include "app/platform/folder_picker.h"
 #include "app/shell/stderr_line.h"
 #include "app/shell/stop_request.h"
@@ -105,6 +106,28 @@ void CaliperApp::run(const caliper_host::StopRequest& stop) {
     if (!hidden_) {
         menu = std::make_unique<caliper_host::DesktopMenu>(window_,
             [this](auto action) { return desktop_menu_enabled(action); });
+        if (!chromeless_) {
+            using Menu = caliper_host::DesktopMenu;
+            menu->target = [this] {
+                Menu::Target target{page_name(), workspace_dir_, blueprint_entry_};
+                if (page_ == AppPage::Blueprint) {
+                    target.push_back(blueprint_page_->focused_panel());
+                    target.push_back(blueprint_page_->selection_json());
+                }
+                if (page_ == AppPage::Landing && live_.attached())
+                    target.push_back(live_.status().session);
+                return target;
+            };
+            menu->unbound = [this](Menu::Action action) {
+                switch (action) {
+                case caliper_host::desktop_menu::open_workspace.action: landing_.request_open_project(); break;
+                case caliper_host::desktop_menu::new_instrument.action: request_new_instrument(); break;
+                case caliper_host::desktop_menu::attach_run.action: landing_.request_sessions(); break;
+                case caliper_host::desktop_menu::live_page.action: landing_.request_live_page(); break;
+                default: break;
+                }
+            };
+        }
     }
     // Dev hook: CALIPER_EXIT_AFTER=<seconds> requests a NORMAL window
     // close after N seconds — exercising the full teardown path
@@ -316,7 +339,11 @@ void CaliperApp::run(const caliper_host::StopRequest& stop) {
             if (!hidden_) pointer_.before_poll(ImGui::GetIO());
             glfwPollEvents();
             if (frame_log_.on()) trace.current.poll_ms = frame_log_.now_ms() - poll0;
-            if (menu) menu->dispatch();
+            if (menu) {
+                // A saved frame keeps the full page area of a hidden window.
+                menu->capturing = captures_.pending() != 0;
+                menu->dispatch();
+            }
             // Hidden tests supply input at the same point as native callbacks.
             if (frame_log_.on() && !trace.current.phase.empty()) {
                 trace.current.cpu_us = caliper_host::process_cpu_us();

@@ -18,7 +18,11 @@ Select the source in CMake. The desktop targets use `_desktop_platform` in the r
 
 ## Shared Actions
 
-Use one description for an action and its key. For example, `desktop_menu_items.h` supplies the menu order, titles and keys. The AppKit adapter and the shortcut captions read that description. The adapter delivers an action to the existing handler. A change to app state follows the [command path](system-architecture.md#command-path).
+Use one description for an action and its key. For example, `desktop_menu_items.h` supplies the menu order, titles and keys. The AppKit and Linux adapters read that description. The adapter delivers an action to the existing handler. A change to app state follows the [command path](system-architecture.md#command-path).
+
+The visible Linux window reserves a strip above the page. The application group starts the File menu because the window has no system application menu. A menu item shows a shortcut only when Linux binds it. The other items use the same requests as the page buttons.
+
+The menu keeps the page selection and the active field while it has focus. After a choice, the field must take focus again before it can receive Undo. A different selection cannot receive the action. Hidden windows, windows without bars, Caliper Web and `caliper shot` omit the strip.
 
 ## Checks
 

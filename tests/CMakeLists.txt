@@ -406,6 +406,15 @@ caliper_headless_test(caliper_gpu_skip_tests)
 caliper_module_tests(desktop_menu SOURCES ../src/app/platform/tests/test_desktop_menu.cpp
     LIBS caliper_shortcuts)
 
+if(_desktop_platform STREQUAL "linux")
+    caliper_module_tests(desktop_menu_linux SOURCES
+        "${_desktop}/tests/test_desktop_menu_linux.cpp"
+        "${_desktop}/desktop_menu_linux.cpp"
+        LIBS caliper_shortcuts)
+    target_compile_definitions(caliper_desktop_menu_linux_tests PRIVATE
+        CALIPER_WITH_BUILDER=$<BOOL:${CALIPER_WITH_BUILDER}>)
+endif()
+
 # Login-shell environment loader at startup (src/app/platform/login_shell_env.h):
 # tests Finder-like minimal env, shell banner filtering, caller precedence, and hang guard.
 add_executable(caliper_login_shell_tests support/test_main.cpp
