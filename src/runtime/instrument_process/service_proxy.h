@@ -1,3 +1,4 @@
+// Connects an instrument to the store and status services in Caliper App.
 #pragma once
 #include "core/stores/service_channel.h"
 #include <memory>

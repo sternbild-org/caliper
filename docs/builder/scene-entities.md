@@ -80,6 +80,7 @@ A pick on an entity gives a set of fields. The `pick` event carries them in its 
 | `x`, `y`, `z` | The picked position in data units | All |
 | `value` | The color value at the pick | All with values |
 | `step` | The step of the row, when `x` came from a `window` | `surface`, `lines` |
+| `annotation` | The `id` of the annotation, when the pick is on its marker or label | Annotations |
 
 ## Data Box
 

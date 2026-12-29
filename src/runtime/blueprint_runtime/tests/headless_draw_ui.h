@@ -83,7 +83,6 @@ struct HeadlessDrawUi {
         ImGui::SetCurrentContext(ctx);
         ImPlot::SetCurrentContext(plot);
         ImPlot3D::SetCurrentContext(plot3d);
-        textures->collect();
         ImGui::NewFrame();
         const ImVec2 sz = ImGui::GetIO().DisplaySize;
         ImGui::SetNextWindowPos(ImVec2(0.0f, 0.0f));

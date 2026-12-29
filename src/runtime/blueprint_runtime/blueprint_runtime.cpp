@@ -33,6 +33,7 @@
 
 #include "runtime/ui/sternbild_fonts.h"
 #include "runtime/ui/sternbild_theme.h"
+#include "runtime/interface_engine/ui_image_texture_pool.h"
 #include "runtime/interface_engine/ui_input.h"
 #include "runtime/blueprint_runtime/view_header_format.h"
 
@@ -382,54 +383,15 @@ ImU32 BlueprintColorKey::color(const std::string& name) {
 
 // ---- textures -----------------------------------------------------------------------
 
-BlueprintTextures::~BlueprintTextures() {
-    // The backend destroys what is still registered when it shuts down; a
-    // context that is gone has nothing left to unregister from.
-    const bool ctx = ImGui::GetCurrentContext() != nullptr;
-    for (ImTextureData* t : live_) {
-        if (ctx) ImGui::UnregisterUserTexture(t);
-        IM_DELETE(t);
-    }
-    for (ImTextureData* t : dying_) {
-        if (ctx) ImGui::UnregisterUserTexture(t);
-        IM_DELETE(t);
-    }
-}
-
-ImTextureData* BlueprintTextures::create(int w, int h, const uint8_t* rgba) {
+std::shared_ptr<ImTextureData> BlueprintTextures::create(int w, int h, const uint8_t* rgba) {
     if (w <= 0 || h <= 0 || !rgba || !ImGui::GetCurrentContext()) return nullptr;
-    ImTextureData* t = IM_NEW(ImTextureData)();
-    t->Create(ImTextureFormat_RGBA32, w, h);
-    std::memcpy(t->GetPixels(), rgba, (size_t)w * (size_t)h * 4);
-    t->UseColors = true;
-    ImGui::RegisterUserTexture(t);
-    live_.push_back(t);
-    return t;
+    live_.push_back(caliper_ui::lease_texture(w, h, rgba));
+    return live_.back();
 }
 
-void BlueprintTextures::release(ImTextureData* tex) {
-    if (!tex) return;
-    const auto it = std::find(live_.begin(), live_.end(), tex);
-    if (it == live_.end()) return;
-    live_.erase(it);
-    tex->WantDestroyNextFrame = true;
-    dying_.push_back(tex);
-}
-
-void BlueprintTextures::collect() {
-    for (size_t i = 0; i < dying_.size();) {
-        ImTextureData* t = dying_[i];
-        // Destroyed by the backend, or never seen by one.
-        const bool gone = t->Status == ImTextureStatus_Destroyed ||
-                          (t->TexID == ImTextureID_Invalid && t->Status != ImTextureStatus_OK);
-        if (gone && ImGui::GetCurrentContext()) {
-            ImGui::UnregisterUserTexture(t);
-            IM_DELETE(t);
-            dying_.erase(dying_.begin() + (ptrdiff_t)i);
-        } else {
-            ++i;
-        }
-    }
+void BlueprintTextures::release(std::shared_ptr<ImTextureData>& texture) {
+    live_.erase(std::remove(live_.begin(), live_.end(), texture), live_.end());
+    texture.reset();
 }
 
 // ---- sources ----------------------------------------------------------------------------
@@ -3730,7 +3692,6 @@ void BlueprintRuntime::prepare(Entry& e, const PanelData& resolved, const bluepr
         return;
     }
     textures_.release(e.view.texture);
-    e.view.texture = nullptr;
     e.view.packed_points.reset();
     e.view.packed_points_version = 0;
     e.view.table_rows_json.reset();
@@ -3843,7 +3804,6 @@ void BlueprintRuntime::show_from_snapshot(Entry& e, std::shared_ptr<const calipe
     // The GPU objects of the view belong to the data that the snapshot held. They go at this frame
     // boundary, and the draw makes new ones from the new data.
     textures_.release(e.view.texture);
-    e.view.texture = nullptr;
     e.view.packed_points.reset();
     e.view.packed_points_version = 0;
     e.view.table_rows_json.reset();
@@ -3860,7 +3820,6 @@ void BlueprintRuntime::show_from_snapshot(Entry& e, std::shared_ptr<const calipe
 
 void BlueprintRuntime::drop_frame(Entry& e) {
     textures_.release(e.view.texture);
-    e.view.texture = nullptr;
     e.view.packed_points.reset();
     e.view.packed_points_version = 0;
     e.view.table_rows_json.reset();
@@ -4466,7 +4425,6 @@ std::map<std::string, double> slow_program_panels(const blueprint::Blueprint& bp
 void BlueprintRuntime::draw(const ImRect& area, const BlueprintLook& L) {
     slow_panels_.clear();
     if (script_statuses_ && blueprint_) slow_panels_ = slow_program_panels(*blueprint_, script_statuses_());
-    textures_.collect();
     // A refusal belongs to the run it happened in.
     if (!ui_states_->command_refusals.empty() && current_scope().run != ui_states_->command_notice_run) {
         ui_states_->command_refusals.clear();

@@ -90,6 +90,7 @@ if(BUILD_TESTS AND TARGET doctest::doctest)
         tests/test_stroke_linked_panels.cpp
         tests/test_stroke_model_steps.cpp
         tests/test_digit_canvas.cpp
+        tests/test_robustness_live_accuracy.cpp
         tests/test_blueprint_draw.cpp
         tests/test_instrument_draw.cpp
         tests/test_panel_loading.cpp

@@ -319,7 +319,9 @@ bool ImGuiUiBackend::resolve_source_texture_ref(
         const int ew = static_cast<int>(req.source.shape[1]);
         const int eh = static_cast<int>(req.source.shape[0]);
         if (ew > 0 && eh > 0) {
-            *out_ref = static_cast<ImTextureData*>(req.source.external_texture)->GetTexRef();
+            if (image_pool_)
+                image_pool_->retain_source_texture(req.source.external_texture);
+            *out_ref = req.source.external_texture->GetTexRef();
             *out_w = ew;
             *out_h = eh;
             return true;

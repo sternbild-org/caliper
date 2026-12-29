@@ -30,6 +30,7 @@
 #include "runtime/audio/audio_engine.h"
 #include "runtime/blueprint_runtime/blueprint_layout.h"
 #include "runtime/blueprint_runtime/blueprint_prepare.h"
+#include "runtime/blueprint_runtime/scene_layer.h"
 #include "runtime/interface_engine/ui_imgui.h"
 
 #include <core/commands/command.h>
@@ -139,22 +140,21 @@ private:
 // RGBA8 textures the runtime draws heatmaps and images with, as ImGui user
 // textures: the renderer's ImGui backend creates, updates and destroys them
 // with the font atlas, so the runtime needs no renderer of its own. Frame
-// thread only. A released texture is kept until the backend has destroyed
-// it; collect() frees those, and the destructor unregisters the rest.
+// thread only. release() ends the lease of the runtime and of the view. The
+// last good frame of a panel holds a lease too, and the last lease retires
+// the texture (lease_texture in ui_image_texture_pool.h).
 class BlueprintTextures {
 public:
     BlueprintTextures() = default;
-    ~BlueprintTextures();
     BlueprintTextures(const BlueprintTextures&) = delete;
     BlueprintTextures& operator=(const BlueprintTextures&) = delete;
 
-    ImTextureData* create(int w, int h, const uint8_t* rgba);
-    void release(ImTextureData* tex);
-    void collect();
+    std::shared_ptr<ImTextureData> create(int w, int h, const uint8_t* rgba);
+    void release(std::shared_ptr<ImTextureData>& texture);
     size_t live() const { return live_.size(); }
 
 private:
-    std::vector<ImTextureData*> live_, dying_;
+    std::vector<std::shared_ptr<ImTextureData>> live_;
 };
 
 // Where one panel is drawn, for an overlay.
@@ -263,7 +263,7 @@ struct BlueprintPanelView {
     bool preview = false;           // drawn from a preview: the strip says so
     bool added = false;             // a panel the previewed blueprint adds: a dashed bronze frame
     BlueprintSelection* selection = nullptr;   // the runtime's selection, which a shift-drag sets
-    ImTextureData* texture = nullptr;
+    std::shared_ptr<ImTextureData> texture;
     caliper_ui::UiPlot3DView points_view;
     int fit_frames = 2;          // frames that fit the axes to the data
     uint64_t version = 0;        // grows with each new data
@@ -445,12 +445,9 @@ public:
     // content of the scene panel `panel_id`, at its next draw, as if the
     // person clicked there. False when the blueprint has no such scene panel.
     bool pick_scene(const std::string& panel_id, float u, float v);
-    // Where the scene of a panel's entities draws: a function that makes a backend of the
-    // graphics layer and gives its table of generated programs (live_views_scene.h,
-    // open_layer). Without one, the runtime asks the live core's renderer; an offscreen canvas
-    // gives its own device here (blueprint_offscreen.h).
-    using SceneLayer = std::function<bool(std::unique_ptr<caliper_gfx::Backend>* owned, caliper_gfx::Backend** gfx,
-                                          const caliper_gfx::ProgramDesc** programs, std::string* why)>;
+    // Where the scene of a panel's entities draws (scene_layer.h). Without one, the runtime asks
+    // the live core's renderer; an offscreen canvas gives its own device here (blueprint_offscreen.h).
+    using SceneLayer = caliper_host::SceneLayer;
     void set_scene_layer(SceneLayer layer);
     // Isolates this runtime from the process-wide DrawHost singleton and sets an explicit
     // workspace path for resolving workspace pieces (used by offscreen gesture replay).

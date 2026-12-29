@@ -14,7 +14,7 @@ namespace {
 #ifdef SO_NOSIGPIPE
 constexpr int kSendFlags = 0;  // SO_NOSIGPIPE on each socket instead
 #else
-// Linux has no SO_NOSIGPIPE. Each send uses MSG_NOSIGNAL, as in src/protocol/net/ws.cpp.
+// Linux has no SO_NOSIGPIPE. Each send uses MSG_NOSIGNAL, as in src/protocol/net/platform/sockets_posix.h.
 constexpr int kSendFlags = MSG_NOSIGNAL;
 #endif
 
@@ -31,19 +31,26 @@ bool sizes_fit(size_t name, size_t text, size_t data) {
            data <= kMessageBytes - name - text;
 }
 
+bool failed(int reason) {
+    errno = reason;
+    return false;
+}
+
 bool transfer(int fd, void* data, size_t size, bool write, Deadline until) {
     auto* pos = static_cast<char*>(data);
     while (size) {
         const auto left = until - std::chrono::steady_clock::now();
-        if (left <= Deadline::duration::zero()) return false;
+        if (left <= Deadline::duration::zero()) return failed(ETIMEDOUT);
         pollfd p{fd, static_cast<short>(write ? POLLOUT : POLLIN), 0};
         const int ms = static_cast<int>(std::chrono::ceil<std::chrono::milliseconds>(left).count());
         const int ready = poll(&p, 1, ms);
         if (ready < 0 && errno == EINTR) continue;
-        if (ready <= 0) return false;
+        if (ready == 0) return failed(ETIMEDOUT);
+        if (ready < 0) return false;
         const auto n = write ? send(fd, pos, size, kSendFlags) : recv(fd, pos, size, 0);
         if (n < 0 && (errno == EINTR || errno == EAGAIN || errno == EWOULDBLOCK)) continue;
-        if (n <= 0) return false;
+        if (n == 0) return failed(ECONNRESET);
+        if (n < 0) return false;
         pos += n;
         size -= n;
     }
@@ -133,7 +140,7 @@ bool set_string(std::string& target, const char* value) {
 bool fits(const Message& m) { return sizes_fit(m.name.size(), m.text.size(), m.bytes.size()); }
 
 bool send_message(int fd, const Message& m, Deadline until) {
-    if (!fits(m)) return false;
+    if (!fits(m)) return failed(EMSGSIZE);
     Header h{m.id, m.step, m.value, m.op, m.flags, {m.shape[0], m.shape[1], m.shape[2]},
              uint32_t(m.name.size()), uint32_t(m.text.size()), uint32_t(m.bytes.size())};
     auto send_bytes = [&](const void* data, size_t size) {
@@ -146,7 +153,8 @@ bool send_message(int fd, const Message& m, Deadline until) {
 bool read_message(int fd, Message& m, Deadline until) {
     Header h{};
     auto read_bytes = [&](void* data, size_t size) { return transfer(fd, data, size, false, until); };
-    if (!read_bytes(&h, sizeof(h)) || !sizes_fit(h.name_size, h.text_size, h.data_size)) return false;
+    if (!read_bytes(&h, sizeof(h))) return false;
+    if (!sizes_fit(h.name_size, h.text_size, h.data_size)) return failed(EBADMSG);
     m.op = h.op;
     m.id = h.id;
     m.step = h.step;

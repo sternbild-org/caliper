@@ -379,7 +379,7 @@ TEST_CASE("draw: textures are released and freed once the backend has destroyed 
     CHECK(view.texture->Status == ImTextureStatus_OK);
     c->with_context([&] { c->textures().release(view.texture); });
     CHECK(c->textures().live() == before);
-    // Two frames: the backend destroys it, and collect() frees it.
+    // Two frames: the backend destroys it, and its retirement frees it.
     render(320, 200, [&](const ImRect&) {}, 2);
 }
 

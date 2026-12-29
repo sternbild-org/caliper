@@ -66,7 +66,7 @@ If neither module loads, the program reports `program.unavailable` with both imp
 If `caliper._producer` also fails to load, its import error takes precedence.
 The producer can identify unsupported CPU storage without the registry.
 
-On macOS, `Runtime` opens a Metal queue on the device of the first bound tensor. On Linux, the model thread runs CUDA kernels in the CUDA context of PyTorch, on a stream of the producer. Both backends use `caliper-wgsl` to translate shaders. On Linux, NVRTC then compiles the kernel. WGSL validation, the binder, and the graphics layer each enforce read-only access to input tensors.
+On macOS, `Runtime` opens a Metal queue on the device of the first bound tensor. On Linux, the model thread runs CUDA kernels in the CUDA context of PyTorch, on a stream of the producer. Each step makes its own thread the model thread, and the runtime with its programs stays the same. Only the model thread waits for the device to free output pages, because this wait ends a graph capture of PyTorch. Both backends use `caliper-wgsl` to translate shaders. On Linux, NVRTC then compiles the kernel. WGSL validation, the binder, and the graphics layer each enforce read-only access to input tensors.
 
 A Linux program reads a contiguous tensor of any PyTorch allocator. [Linux CUDA Inputs](../agents/gpu-programs.md#linux-cuda-inputs) gives the tensors that the producer refuses.
 

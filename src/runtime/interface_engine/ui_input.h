@@ -1,3 +1,4 @@
+// Routes host input to private UI piece contexts.
 #pragma once
 
 #include <imgui.h>
