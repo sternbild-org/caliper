@@ -27,7 +27,7 @@ struct PreparedDemo {
 };
 
 // The frame owns the request. The worker owns its result until the job ends.
-// A second start of the same demo shares the first request and its destination.
+// Starts of the same demo share one job. The last request selects the destination.
 class DemoPreparation {
 public:
     JobSystem::Submission start(JobSystem& jobs, const BuiltInDemo& demo, const std::string& root,
@@ -40,6 +40,8 @@ public:
 private:
     std::uint64_t job_ = 0;
     std::string demo_id_;
+    std::string instrument_, stream_;
+    bool mnist_script_ = false;
     std::shared_ptr<PreparedDemo> result_;
 };
 

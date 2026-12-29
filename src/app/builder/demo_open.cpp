@@ -33,15 +33,15 @@ void replace_all(std::string& text, const std::string& from, const std::string& 
 JobSystem::Submission DemoPreparation::start(JobSystem& jobs, const BuiltInDemo& demo, const std::string& root,
                                               const std::string& instrument, const std::string& stream,
                                               bool mnist_script) {
+    instrument_ = instrument;
+    stream_ = stream;
+    mnist_script_ = mnist_script;
     if (opening() && demo_id_ == demo.id) return {job_, {}};
     discard(jobs);
     auto result = std::make_shared<PreparedDemo>();
     // A worker exception or a cleared tray entry must never publish a partial result.
     result->error = "The demo files could not be prepared.";
     result->demo = demo;
-    result->instrument = instrument;
-    result->stream = stream;
-    result->mnist_script = mnist_script;
     auto prepare = [result, root](cb::JobControl* control) {
         auto note = [&](const std::string& event, const std::string& detail) {
             result->notes.emplace_back(event, detail);
@@ -74,6 +74,9 @@ JobSystem::Submission DemoPreparation::start(JobSystem& jobs, const BuiltInDemo&
 std::optional<PreparedDemo> DemoPreparation::take(const JobSystem& jobs) {
     if (!opening() || jobs.is_running(job_)) return {};
     auto result = std::exchange(result_, {});
+    result->instrument = std::move(instrument_);
+    result->stream = std::move(stream_);
+    result->mnist_script = mnist_script_;
     return std::move(*result);
 }
 

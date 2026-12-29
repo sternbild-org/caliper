@@ -90,6 +90,7 @@ Only a complete bundle and a valid launch configuration let the frame start the 
 If the job fails, Activity shows the reason and the current session stays open.
 
 A second start of the same demo shares the first job and opens the demo once.
+The frame uses the instrument, stream and script option from the last request.
 Cancel or quit interrupts a lock wait. The worker finishes an update that already started because the digest list must agree with the files.
 The app discards the result on quit or when a different project replaces the request.
 

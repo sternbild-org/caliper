@@ -138,7 +138,7 @@ TEST_CASE("demo preparation: the frame continues and a second start shares the p
     caliper_host::JobSystem jobs;
     jobs.set_events(events);
     caliper_host::DemoPreparation pending;
-    const auto first = pending.start(jobs, fixture.demo, fixture.demos_root().string());
+    const auto first = pending.start(jobs, fixture.demo, fixture.demos_root().string(), "overview");
     REQUIRE_MESSAGE(first.refusal.empty(), first.refusal);
     REQUIRE(first.id != 0);
     const auto active = wait_demo_job(events, first.id, false);
@@ -148,7 +148,7 @@ TEST_CASE("demo preparation: the frame continues and a second start shares the p
     CHECK_FALSE(pending.take(jobs).has_value());
     CHECK(pending.opening());
     CHECK_FALSE(holder.exited());
-    const auto second = pending.start(jobs, fixture.demo, fixture.demos_root().string());
+    const auto second = pending.start(jobs, fixture.demo, fixture.demos_root().string(), "view", "loss", true);
     CHECK(second.refusal.empty());
     CHECK(second.id == first.id);
     CHECK(events->job_snapshot()->size() == 1);
@@ -165,6 +165,9 @@ TEST_CASE("demo preparation: the frame continues and a second start shares the p
     CHECK(prepared->error.empty());
     CHECK(prepared->demo.id == fixture.demo.id);
     CHECK(prepared->workspace == fixture.workspace().string());
+    CHECK(prepared->instrument == "view");
+    CHECK(prepared->stream == "loss");
+    CHECK(prepared->mnist_script);
     CHECK(fixture.read("demo.toml") == "caliper_demo = 1\nid = \"waiting\"\ntitle = \"Waiting Demo\"\n");
     CHECK(fixture.read("run.py") == "print('complete demo')\n");
     CHECK(fixture.read("instruments/view/notes.txt") == "complete instrument files\n");
