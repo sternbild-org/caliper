@@ -4247,6 +4247,56 @@ copies = [
     { file = "src/agent/mcp/loopback_http.h", pattern = 'std::size_t max_body_bytes = 64u << 20;' },
 ]
 
+[limit.mcp_max_error_depth]
+summary = "Maximum JSON depth for the error details of an API response."
+source = "Input bound. Measure JSON depth and stack use for API errors."
+status = "active"
+class = "input_safety"
+value = 16
+copies = [
+    { file = "src/agent/mcp/app_client.cpp", pattern = 'constexpr int kMaxErrorDepth = (?P<value>\d+);' },
+]
+
+[limit.mcp_max_error_body_bytes]
+summary = "Maximum body bytes that Caliper MCP parses for API error details."
+source = "Input bound. Measure body sizes and peak parser memory for API errors."
+status = "active"
+class = "input_safety"
+value = 65536
+copies = [
+    { file = "src/agent/mcp/app_client.cpp", pattern = 'constexpr std::size_t kMaxErrorBodyBytes = (?P<value>\d+);' },
+]
+
+[limit.mcp_max_table_depth]
+summary = "Maximum JSON depth of the command table from Caliper App."
+source = "Input bound. Measure JSON depth and parser stack use for complete command tables."
+status = "active"
+class = "input_safety"
+value = 128
+copies = [
+    { file = "src/agent/mcp/app_client.cpp", pattern = 'constexpr int kMaxTableDepth = (?P<value>\d+);' },
+]
+
+[limit.mcp_max_reply_depth]
+summary = "Maximum JSON depth of a reply to a command or a legacy API request."
+source = "Input bound. Measure JSON depth and stack use for command and legacy replies."
+status = "active"
+class = "input_safety"
+value = 128
+copies = [
+    { file = "src/agent/mcp/app_client.cpp", pattern = 'constexpr int kMaxReplyDepth = (?P<value>\d+);' },
+]
+
+[limit.mcp_max_commands]
+summary = "Maximum commands in a tool table that Caliper MCP accepts."
+source = "Input bound. Measure command counts and peak memory for tool construction."
+status = "active"
+class = "input_safety"
+value = 1024
+copies = [
+    { file = "src/agent/mcp/tools.h", pattern = 'constexpr std::size_t max_commands = (?P<value>\d+);' },
+]
+
 [limit.mcp_max_resource_file_bytes]
 summary = "Maximum file byte size served by Caliper MCP under caliper://docs/ or caliper://sdk/."
 source = "4 MiB resource file cap in ResourceOptions inside mcp/resources.h."

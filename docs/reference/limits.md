@@ -427,6 +427,11 @@ Input safety bounds reject malformed files, oversized frames, and abusive reques
 | `mcp_max_in_flight` | `32` | None | Maximum concurrent Caliper MCP requests active on worker threads. | Matches the 32 command slots in Caliper API (mcp/server.h). |
 | `mcp_max_subscriptions` | `16` | None | Maximum active resource subscriptions held by one Caliper MCP server. | Subscription bound in ServerOptions inside src/agent/mcp/server.h. |
 | `mcp_max_response_bytes` | `67108864` | None | Maximum HTTP response body bytes accepted by Caliper MCP from Caliper API. | 64 MiB response cap shared by mcp/app_client.h and mcp/loopback_http.h. |
+| `mcp_max_error_depth` | `16` | None | Maximum JSON depth for the error details of an API response. | Input bound. Measure JSON depth and stack use for API errors. |
+| `mcp_max_error_body_bytes` | `65536` | None | Maximum body bytes that Caliper MCP parses for API error details. | Input bound. Measure body sizes and peak parser memory for API errors. |
+| `mcp_max_table_depth` | `128` | None | Maximum JSON depth of the command table from Caliper App. | Input bound. Measure JSON depth and parser stack use for complete command tables. |
+| `mcp_max_reply_depth` | `128` | None | Maximum JSON depth of a reply to a command or a legacy API request. | Input bound. Measure JSON depth and stack use for command and legacy replies. |
+| `mcp_max_commands` | `1024` | None | Maximum commands in a tool table that Caliper MCP accepts. | Input bound. Measure command counts and peak memory for tool construction. |
 | `mcp_max_resource_file_bytes` | `4194304` | None | Maximum file byte size served by Caliper MCP under caliper://docs/ or caliper://sdk/. | 4 MiB resource file cap in ResourceOptions inside mcp/resources.h. |
 | `mcp_max_resource_files` | `5000` | None | Maximum files listed per folder by the Caliper MCP resource store. | Directory scan bound of 5,000 files in ResourceOptions inside mcp/resources.h. |
 | `mcp_max_resource_depth` | `16` | None | Maximum folder traversal depth for the Caliper MCP resource store. | 16-level directory recursion bound in ResourceOptions inside mcp/resources.h. |

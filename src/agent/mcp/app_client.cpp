@@ -23,7 +23,9 @@ std::string dump(const json& j) { return j.dump(-1, ' ', false, json::error_hand
 
 // The message of an API error body {"error": "..."}, or the reason phrase.
 std::string server_message(const HttpResponse& r) {
-    if (r.body.size() <= 64u << 10 && detail::json_depth_ok(r.body, 16)) {
+    constexpr std::size_t kMaxErrorBodyBytes = 65536;
+    constexpr int kMaxErrorDepth = 16;
+    if (r.body.size() <= kMaxErrorBodyBytes && detail::json_depth_ok(r.body, kMaxErrorDepth)) {
         const json j = json::parse(r.body, nullptr, false);
         if (j.is_object()) {
             const auto e = j.find("error");
@@ -222,7 +224,8 @@ std::shared_ptr<const ToolTable> AppClient::table(bool* changed) {
                        std::to_string(s.response.status);
             } else {
                 const std::string& body = s.response.body;
-                const json j = detail::json_depth_ok(body, 128) ? json::parse(body, nullptr, false) : json();
+                constexpr int kMaxTableDepth = 128;
+                const json j = detail::json_depth_ok(body, kMaxTableDepth) ? json::parse(body, nullptr, false) : json();
                 ToolTableBuild b = j.is_discarded() || j.is_null()
                                        ? ToolTableBuild{nullptr, {}, {caliper_codes::kMcpBadCommandTable, "it is not JSON", ""}}
                                        : parse_app_command_table(j);
@@ -258,6 +261,8 @@ std::shared_ptr<const ToolTable> AppClient::table(bool* changed) {
     if (say) log_("tools come from " + note + " (" + std::to_string(chosen->commands.size()) + " commands)");
     return chosen;
 }
+
+static constexpr int kMaxReplyDepth = 128;
 
 json AppClient::call(const CommandDescriptor& d, const json& sent, const std::atomic<bool>* cancel,
                      std::string_view turn_id) {
@@ -321,7 +326,7 @@ json AppClient::call(const CommandDescriptor& d, const json& sent, const std::at
 
     if (r.status != 200) return tool_error_result(status_error(r, req.method + " " + req.target));
 
-    if (!detail::json_depth_ok(r.body, 128))
+    if (!detail::json_depth_ok(r.body, kMaxReplyDepth))
         return tool_error_result({caliper_codes::kMcpBadResponse, "The app's answer nests too deeply.", req.target});
     const json j = json::parse(r.body, nullptr, false);
     if (j.is_discarded()) return tool_error_result({caliper_codes::kMcpBadResponse, "The app's answer is not JSON.", req.target});
@@ -365,7 +370,7 @@ CommandResult AppClient::post(const std::string& name, const json& args, const s
                                       "against it.",
                                   "POST /" CALIPER_VERSION_HTTP_API_PREFIX "/commands/" + name});
     if (r.status != 200) return CommandResult::failure({}, status_error(r, req.method + " " + req.target));
-    if (!detail::json_depth_ok(r.body, 128))
+    if (!detail::json_depth_ok(r.body, kMaxReplyDepth))
         return CommandResult::failure({}, {caliper_codes::kMcpBadResponse, "The app's answer nests too deeply.", req.target});
     const json j = json::parse(r.body, nullptr, false);
     if (j.is_discarded())
