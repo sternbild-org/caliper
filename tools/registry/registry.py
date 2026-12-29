@@ -178,8 +178,8 @@ else:
     import registry_command_keys
     import registry_commands
     import registry_devices
-    import registry_state_scopes
     import registry_events
+    import registry_state_scopes
 
 REGISTRY_DIR_REL = "registry"
 KNOWN_REGISTRIES: tuple[str, ...] = (
@@ -3097,6 +3097,12 @@ HANDLERS: dict[str, RegistryHandler] = {
                 '        "type": { "enum": ["number", "integer", "boolean", "text", "range", "list"] },',
                 '        "default": true,\n        "min":',
                 registry_state_scopes.schema,
+            ),
+            BlockTarget(
+                "src/runtime/interface_engine/ui_defs.d.luau",
+                "-- BEGIN generated state scopes",
+                "declare state: {",
+                registry_state_scopes.luau,
             ),
         ),
     ),

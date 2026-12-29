@@ -660,6 +660,7 @@ struct LintVisitor : Luau::AstVisitor {
     std::unordered_set<const Luau::AstLocal*> slider_tainted_locals;
     std::unordered_set<const Luau::AstLocal*> slider_changed_locals;
     std::set<std::string> state_keys_read;
+    std::vector<caliper_builder::LuauStateWrite> scoped_writes;
     std::set<std::string> sources_read;
     std::set<std::string> key_spaces_used;
     std::set<std::string> highlight_key_spaces;
@@ -1083,6 +1084,15 @@ struct LintVisitor : Luau::AstVisitor {
                 if (auto src = extract_const_string(call->args.data[0]); src && !src->empty()) {
                     sources_read.emplace(*src);
                 }
+            }
+        } else if (api->table == "state" && api->method == "set" && call->args.size >= 3) {
+            // Only literal arguments identify both ends of a write before the piece runs.
+            auto id = extract_const_string(call->args.data[0]);
+            auto owner = extract_const_string(call->args.data[2]);
+            if (id && owner) {
+                const auto at = call->location.begin;
+                scoped_writes.push_back({std::string(*id), std::string(*owner),
+                                         static_cast<int>(at.line) + 1, static_cast<int>(at.column) + 1});
             }
         } else if (is_state_read_call(*api)) {
             if (call->args.size >= 1) {
@@ -2204,6 +2214,7 @@ UiPieceAnalysis analyze_ui_piece_ast(Luau::AstStatBlock* root) {
 
     out.slider_written_states.assign(slider_states.begin(), slider_states.end());
     out.state_keys_read.assign(visitor.state_keys_read.begin(), visitor.state_keys_read.end());
+    out.scoped_writes = std::move(visitor.scoped_writes);
     out.sources_read.assign(visitor.sources_read.begin(), visitor.sources_read.end());
     out.key_spaces_used.assign(visitor.key_spaces_used.begin(), visitor.key_spaces_used.end());
     out.highlight_key_spaces.assign(visitor.highlight_key_spaces.begin(), visitor.highlight_key_spaces.end());

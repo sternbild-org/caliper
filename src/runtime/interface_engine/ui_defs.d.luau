@@ -798,11 +798,14 @@ declare theme: {
     with_alpha: (color: number, alpha: number) -> number,
 }
 
+-- BEGIN generated state scopes
+export type StateScope = "session" | "window" | "question"
 declare state: {
     get: (id: string) -> any,
     set: (
         id: string,
-        value: number | boolean | string | { number } | { string } | { boolean } | { number | string } | { number | string | boolean }
+        value: number | boolean | string | { number } | { string } | { boolean } | { number | string } | { number | string | boolean },
+        owner: StateScope?
     ) -> (),
 }
 

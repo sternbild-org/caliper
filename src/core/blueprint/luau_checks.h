@@ -17,6 +17,14 @@ struct LuauFinding {
     int column;
 };
 
+// A literal assertion on a state write. The blueprint supplies the destination scope.
+struct LuauStateWrite {
+    std::string id;
+    std::string scope;
+    int line;
+    int column;
+};
+
 struct LuauAnalysis {
     std::vector<LuauFinding> lint;
     bool has_geometric_view;
@@ -25,6 +33,7 @@ struct LuauAnalysis {
     std::vector<std::string> slider_written_states;
     std::vector<std::string> state_keys_read_for_geometry;
     std::vector<std::string> state_keys_read;
+    std::vector<LuauStateWrite> scoped_writes;
 };
 
 struct LuauChecks {

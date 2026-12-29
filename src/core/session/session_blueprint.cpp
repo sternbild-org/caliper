@@ -368,6 +368,7 @@ CommandOutput Session::Impl::blueprint_check(const CommandContext& ctx) {
             static_diags.push_back(std::move(d));
         }
         ui_lint_diags = lint_blueprint_ui(checks, PieceLibrary::builtin(), workspace, s);
+        if (blueprint::has_errors(ui_lint_diags)) schema_valid = false;
     }
 
     auto is_correctness_ui_lint = [](std::string_view code) -> bool {
@@ -389,7 +390,7 @@ CommandOutput Session::Impl::blueprint_check(const CommandContext& ctx) {
         if (d.is_error()) lint.push_back(make_lint_item(d, "error"));
     }
     for (const auto& d : ui_lint_diags) {
-        lint.push_back(make_lint_item(d, is_correctness_ui_lint(d.code) ? "error" : "warning"));
+        lint.push_back(make_lint_item(d, d.is_error() || is_correctness_ui_lint(d.code) ? "error" : "warning"));
     }
 
     auto current_staged = [&]() -> bool {

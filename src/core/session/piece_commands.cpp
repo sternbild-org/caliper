@@ -40,6 +40,10 @@ using nlohmann::json;
 namespace fs = std::filesystem;
 namespace cp = programs;
 
+// A standalone check has no state declarations. The commands also supply the open blueprint.
+static json check_piece_json(const LuauChecks& checks, const json& piece_json, bool headers, blueprint::Piece* out,
+                             const blueprint::Blueprint& bp);
+
 namespace {
 
 constexpr const char* kPiecesFolder = "pieces";
@@ -509,7 +513,7 @@ struct Given {
     std::map<std::string, std::string> samples;  // input to bytes
 };
 
-Given given_piece(const LuauChecks& checks, const json& args) {
+Given given_piece(const LuauChecks& checks, const json& args, const blueprint::Blueprint& bp) {
     Given g;
     json piece_json = args.contains("piece") ? args["piece"] : json::object();
     if (piece_json.is_object() && piece_json.contains("sample") && piece_json["sample"].is_array()) {
@@ -525,7 +529,7 @@ Given given_piece(const LuauChecks& checks, const json& args) {
             s.erase("data");
         }
     }
-    g.check = check_piece_json(checks, piece_json, false, &g.piece);
+    g.check = check_piece_json(checks, piece_json, false, &g.piece, bp);
     for (const json& m : g.check["messages"]) {
         if (m.value("severity", "") != "error") continue;
         std::string text = m.value("message", "");
@@ -576,10 +580,10 @@ json warnings_of(const json& check) {
 
 // ---- the commands
 
-CommandOutput piece_check(const LuauChecks& checks, const json& args) {
+CommandOutput piece_check(const LuauChecks& checks, const json& args, const blueprint::Blueprint& bp) {
     blueprint::Piece piece;
     json result = check_piece_json(checks, args.contains("piece") ? args["piece"] : json::object(),
-                                   args.value(cmd::PieceCheckArgs::kHeaders, cmd::PieceCheckArgs::kHeadersDefault), &piece);
+                                   args.value(cmd::PieceCheckArgs::kHeaders, cmd::PieceCheckArgs::kHeadersDefault), &piece, bp);
     return CommandOutput::ok(std::move(result));
 }
 
@@ -710,7 +714,7 @@ PieceEdit plan_piece_update(const LuauChecks& checks, const std::string& workspa
         out.error = std::move(e);
         return std::move(out);
     };
-    Given g = given_piece(checks, args);
+    Given g = given_piece(checks, args, blueprint);
     if (g.error) return refused(g.error);
     blueprint::Piece& piece = out.piece = std::move(g.piece);
     fs::path root;
@@ -1103,6 +1107,11 @@ Error complete_instance(const PieceLibrary& library, const std::string& workspac
 }
 
 json check_piece_json(const LuauChecks& checks, const json& piece_json, bool headers, blueprint::Piece* out) {
+    return check_piece_json(checks, piece_json, headers, out, {});
+}
+
+static json check_piece_json(const LuauChecks& checks, const json& piece_json, bool headers, blueprint::Piece* out,
+                             const blueprint::Blueprint& bp) {
     json messages = json::array();
     json passes = json::array();
     json result = {
@@ -1149,6 +1158,8 @@ json check_piece_json(const LuauChecks& checks, const json& piece_json, bool hea
         if (piece.ui) {
             if (auto it = piece.files.find("ui.luau"); it != piece.files.end() && !it->second.empty()) {
                 const LuauAnalysis analysis = checks.analyze(it->second);
+                for (const auto& error : check_state_writes(bp, analysis))
+                    messages.push_back(message("error", error.code, error.message, "ui.luau", error.line, error.column));
                 for (const LuauFinding& f : analysis.lint) {
                     messages.push_back(message("warning", f.code, f.message, "ui.luau",
                                                f.line > 0 ? static_cast<std::uint32_t>(f.line) : 0u,
@@ -1179,7 +1190,7 @@ PieceEdit plan_piece_save(const LuauChecks& checks, const std::string& workspace
         return out;
     }
     blueprint::Piece piece = found.piece;
-    const json check = check_piece_json(checks, blueprint::to_json(piece), false, nullptr);
+    const json check = check_piece_json(checks, blueprint::to_json(piece), false, nullptr, blueprint);
     for (const json& m : check["messages"]) {
         if (m.value("severity", "") != "error") continue;
         out.error = fail(m.value("code", caliper_codes::kPieceBadManifest), m.value("message", ""), "args.name");
@@ -1254,7 +1265,7 @@ CommandOutput piece_command(const LuauChecks& checks, const CommandContext& cont
     const std::string& name = context.invocation.name;
     const json& args = context.invocation.args;
     try {
-        if (name == "piece.check") return piece_check(checks, args);
+        if (name == "piece.check") return piece_check(checks, args, blueprint);
         if (name == "piece.list") return piece_list(args, blueprint, workspace, library, control);
         if (name == "piece.show") return piece_show(args, blueprint, workspace, library);
         if (name == "piece.copy") return piece_copy(checks, args, blueprint, workspace, library);

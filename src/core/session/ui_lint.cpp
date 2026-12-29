@@ -10,6 +10,7 @@
 #include <core/session/piece_commands.h>
 
 #include "core/blueprint/luau_checks.h"
+#include "core/blueprint/state_scopes.gen.h"
 
 #include <algorithm>
 #include <map>
@@ -101,6 +102,24 @@ bool contains_key(const std::vector<std::string>& keys, const std::string& targe
 
 }  // namespace
 
+std::vector<LuauFinding> check_state_writes(const blueprint::Blueprint& bp, const LuauAnalysis& analysis) {
+    // An instrument with no declarations retains the original piece checks.
+    if (analysis.scoped_writes.empty() ||
+        std::none_of(bp.states.begin(), bp.states.end(), [](const auto& state) { return state.scope.has_value(); }))
+        return {};
+
+    std::vector<LuauFinding> errors;
+    for (const auto& write : analysis.scoped_writes) {
+        const auto* state = bp.find_state(write.id);
+        if (!state) continue;
+        const auto declared = state->scope.value_or(blueprint::kSessionScope);
+        if (write.scope != declared)
+            errors.push_back({programs::kPieceBadBinding, blueprint::state_scope_refusal(write.id, write.scope, declared),
+                              write.line, write.column});
+    }
+    return errors;
+}
+
 std::vector<blueprint::Diagnostic> lint_blueprint_ui(const LuauChecks& checks, const PieceLibrary& library, const std::string& workspace,
                                                      const blueprint::Blueprint& bp) {
     std::vector<blueprint::Diagnostic> out;
@@ -124,16 +143,18 @@ std::vector<blueprint::Diagnostic> lint_blueprint_ui(const LuauChecks& checks, c
         if (it == found.piece.files.end() || it->second.empty()) continue;
 
         LuauAnalysis analysis = checks.analyze(it->second);
-        for (const LuauFinding& f : analysis.lint) {
+        auto report = [&](const LuauFinding& f, blueprint::Severity severity) {
             blueprint::Diagnostic d;
-            d.severity = blueprint::Severity::warning;
+            d.severity = severity;
             d.code = f.code;
             d.message = f.message;
             d.path = "program[" + std::to_string(i) + "].piece";
             d.line = f.line;
             d.column = f.column;
             out.push_back(std::move(d));
-        }
+        };
+        for (const auto& error : check_state_writes(bp, analysis)) report(error, blueprint::Severity::error);
+        for (const auto& warning : analysis.lint) report(warning, blueprint::Severity::warning);
 
         ui_panel_by_id[*prog.panel] = ui_panels.size();
         ui_panels.push_back({*prog.panel, std::move(analysis)});

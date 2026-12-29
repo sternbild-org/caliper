@@ -2,6 +2,7 @@
 // Each caller owns its result. Any thread can call the checker. AnalysisLock protects the frontend.
 #pragma once
 
+#include "core/blueprint/luau_checks.h"
 #include "runtime/interface_engine/ui_frame.h"
 #include "runtime/interface_engine/ui_limits.h"
 
@@ -49,6 +50,7 @@ struct UiPieceAnalysis {
     std::vector<std::string> state_keys_read_for_geometry;
     // All state keys read by this piece.
     std::vector<std::string> state_keys_read;
+    std::vector<caliper_builder::LuauStateWrite> scoped_writes;
     // All blueprint source slots read via sources.* or source-bound view calls.
     std::vector<std::string> sources_read;
     // Key spaces referenced by keyed marks, source bindings, or picks.* calls.

@@ -86,11 +86,10 @@ Error check_instance(const PieceLibrary& library, const std::string& workspace, 
 std::vector<blueprint::Diagnostic> check_panel_cameras(const PieceLibrary& library, const std::string& workspace,
                                                   const blueprint::Blueprint& blueprint);
 
-// UI lint over a blueprint and its resolved UI pieces (docs/agents/instrument-design.md):
-// reports blueprint.lint_no_continuous_link and any
-// piece.ui_lint_* warnings from the blueprint's UI panels as Severity::warning
-// diagnostics. blueprint.validate appends these warnings so agents see them
-// before applying a blueprint.
+// Compare each explicit write with its destination in the open instrument.
+std::vector<LuauFinding> check_state_writes(const blueprint::Blueprint& bp, const LuauAnalysis& analysis);
+
+// Resolved UI pieces can report scope errors as well as design warnings.
 std::vector<blueprint::Diagnostic> lint_blueprint_ui(const LuauChecks& checks, const PieceLibrary& library, const std::string& workspace,
                                                      const blueprint::Blueprint& blueprint);
 

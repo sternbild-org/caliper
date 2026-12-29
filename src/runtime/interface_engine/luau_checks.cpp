@@ -27,7 +27,8 @@ caliper_builder::LuauAnalysis analyze(std::string_view source) {
         {}, result.has_geometric_view,
         result.has_continuous_gesture || result.has_continuous_ui_gesture,
         result.reads_cursor, std::move(result.slider_written_states),
-        std::move(result.state_keys_read_for_geometry), std::move(result.state_keys_read)};
+        std::move(result.state_keys_read_for_geometry), std::move(result.state_keys_read),
+        std::move(result.scoped_writes)};
     for (auto& f : result.lint)
         summary.lint.push_back({std::move(f.code), std::move(f.message), f.line, f.column});
     return summary;

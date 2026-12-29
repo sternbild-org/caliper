@@ -209,7 +209,7 @@ Use [Instrument Design](../agents/instrument-design.md) for the five-step method
 | Call or Token | Declaration |
 |---|---|
 | `state.get()` | `(id: string) -> any` |
-| `state.set()` | `( id: string, value: number | boolean | string | { number } | { string } | { boolean } | { number | string } | { number | string | boolean } ) -> ()` |
+| `state.set()` | `( id: string, value: number | boolean | string | { number } | { string } | { boolean } | { number | string } | { number | string | boolean }, owner: StateScope? ) -> ()` |
 
 ## Parameters
 
