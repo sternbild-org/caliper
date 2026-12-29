@@ -6,7 +6,7 @@ import {
 } from './blueprint-mock.js';
 import { DELTA_E_JND, deltaEab } from './color.js';
 import { inUnits } from './page-units.js';
-import { CATEGORICAL, HOUSE_PIGMENTS, TOKENS } from '../../sdk/js/colors/palette.gen.js';
+import { CATEGORICAL, HOUSE_PIGMENTS, TOKENS } from '@caliper/view/colors';
 
 test.beforeEach(({}, info) => test.skip(info.project.name !== 'swiftshader', 'the production page uses the software WebGPU adapter here'));
 

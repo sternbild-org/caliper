@@ -11,10 +11,9 @@
 import { test as base, type Page } from '@playwright/test';
 import fs from 'node:fs';
 import path from 'node:path';
-import { CALIPER_COLORMAP_CASES, CALIPER_VIEWS_COMPAT, CALIPER_VIEWS_REFERENCE } from '../../sdk/js/env.gen.js';
-import { decode, encode } from '../../sdk/js/protocol/codec.js';
-import { CLOSE, LIMITS } from '../../sdk/js/protocol/messages.js';
-import { colormapLut, lutIndex } from '../../sdk/js/colors/colormap.js';
+import { CALIPER_COLORMAP_CASES, CALIPER_VIEWS_COMPAT, CALIPER_VIEWS_REFERENCE } from './env.gen.js';
+import { CLOSE, decode, encode, LIMITS } from '@caliper/view/protocol';
+import { colormapLut, lutIndex } from '@caliper/view/colors';
 import { readColormapCases } from '../../tests/support/browser/colormap_cases.js';
 import { HAVE_PYTHON, startProducer, WASM, type Producer } from '../../tests/support/browser/producer.js';
 import { decodePng, drawn, expect, serve, shotPath, WEB } from '../../tests/support/browser/util.js';

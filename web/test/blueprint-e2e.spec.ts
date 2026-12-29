@@ -35,7 +35,7 @@ import {
   CALIPER_TEST_BLUEPRINT_UI,
   CALIPER_TEST_OPEN_URL,
   CALIPER_WINDOW_SIZE,
-} from '../../sdk/js/env.gen.js';
+} from './env.gen.js';
 import { PAGE_CANVAS, pageState, readStateFromStart, saveQuestion, settled, shownPanels, type Json } from './blueprint-mock.js';
 import { inUnits } from './page-units.js';
 import { REPO, WEB } from '../../tests/support/browser/util.js';
