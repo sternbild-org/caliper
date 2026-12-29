@@ -246,7 +246,7 @@ A test that proves a behavior through a public interface, or across several file
 
 A test that spans modules sits in `tests/<kind>/` and has the name of the behavior that it proves, such as the approval path. The rules of this page for unit, name, order and platform apply to test files too.
 
-### Test File Report
+### Test File and Test Run Report
 
 Use the [Reach of Checks](ci.md#reach-of-checks) inventories and [CMake membership lists](setup-and-build.md#unused-code-checks) from the same revision.
 Run `npm ci` at the repository root for the TypeScript compiler.
@@ -254,7 +254,8 @@ Supply each build folder with a CMake codemodel or its exported list.
 
 <!-- recipe -->
 ```sh
-python -m tools.ci.report_test_runs --reach inventories --build members/Linux.txt
+python -m tools.ci.report_test_runs --reach inventories --build members/Linux.txt \
+    --coverage native.json --coverage python.json
 ```
 
 Repeat `--build` for other platforms.
@@ -265,7 +266,19 @@ A test file outside these registrations has a separate entry.
 
 The report lists open cases when a test name cannot identify one product file.
 A behavior test can prove a public interface without the name of the file.
-A gap names an absent inventory.
+
+For the same run, supply the full JSON exports from `llvm-cov export` and `coverage json`.
+Use the checkout of the run for absolute paths.
+The report combines native instantiations at one source range.
+A Python function needs a separate statement in its body to show a call.
+The report excludes test code and the diagnostic code of test macros.
+
+You can also supply the tab-separated table of definitions without a run.
+Keep the Mac table `never-run-mac.tsv` beside its `results/definition-evidence.tsv` file.
+That file identifies definitions without counters in files that have profiles.
+
+The report identifies gaps in inventories and coverage data.
+If you omit `--coverage`, the report identifies the gap and still lists files.
 No entry changes the exit status.
 
 ## Split of a File
