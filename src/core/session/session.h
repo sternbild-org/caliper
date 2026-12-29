@@ -139,6 +139,8 @@
 
 namespace caliper_builder {
 
+class JobControl;
+
 // Bounds on scripted gesture replay in blueprint.check (registry/limits.toml).
 inline constexpr std::size_t kBlueprintCheckGesturesMax = 64;
 inline constexpr int kBlueprintCheckGestureDragFramesMax = 32;
@@ -420,7 +422,8 @@ public:
         std::unique_ptr<Session> session;
     };
     // Opens the workspace folder, creating it and its layout when missing.
-    static Open open(LuauChecks checks, const std::string& workspace, SessionOptions options = {});
+    static Open open(LuauChecks checks, const std::string& workspace, SessionOptions options = {},
+                     JobControl* control = nullptr);
 
     ~Session();
     Session(const Session&) = delete;

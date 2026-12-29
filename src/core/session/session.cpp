@@ -6,6 +6,7 @@
 #include <core/command_keys.gen.h>
 #include "core/events_gen.h"
 #include "core/blueprint/luau_checks.h"
+#include "core/jobs/job_control.h"
 #include "core/session/session_internal.h"
 #include "core/session/piece_usage.h"
 #include "core/session/run_control.h"
@@ -882,7 +883,8 @@ Session::Session(LuauChecks checks) : impl_(std::make_unique<Impl>(checks)) {}
 
 Session::~Session() { close(); }
 
-Session::Open Session::open(LuauChecks checks, const std::string& workspace, SessionOptions options) {
+Session::Open Session::open(LuauChecks checks, const std::string& workspace, SessionOptions options,
+                            JobControl* control) {
     Open out;
     try {
         std::unique_ptr<Session> s(new Session(checks));
@@ -914,7 +916,11 @@ Session::Open Session::open(LuauChecks checks, const std::string& workspace, Ses
         im.workspace = im.store->workspace();
         protect_file((im.ws() / caliper_workspace::kBundledFiles).u8string());
         ec = caliper_workspace::ensure_directory(im.ws(), "instruments");
-        if (!ec) ec = caliper_workspace::clean_instrument_staging(im.ws());
+        if (!ec) ec = caliper_workspace::clean_instrument_staging(im.ws(), control);
+        if (ec == std::errc::operation_canceled && control && control->cancelled()) {
+            out.error = Error(caliper_codes::kCommandCancelled, "The workspace open was cancelled.", workspace);
+            return out;
+        }
         if (ec) {
             out.error = Error(caliper_codes::kSessionIo, "The instruments folder could not be opened: " + ec.message());
             return out;

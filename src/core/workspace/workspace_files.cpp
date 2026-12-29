@@ -1,5 +1,6 @@
 #include "core/workspace/workspace_files.h"
 #include "core/workspace/platform/files.h"
+#include "core/jobs/job_control.h"
 
 #include <algorithm>
 #include <array>
@@ -218,7 +219,7 @@ std::error_code discard_stage(const fs::path& root, const fs::path& stage) {
     return discard_directory(root, stage, true);
 }
 
-std::error_code clean_instrument_staging(const fs::path& root) {
+std::error_code clean_instrument_staging(const fs::path& root, caliper_builder::JobControl* control) {
     const auto staging = fs::path("instruments") / ".staging";
     std::error_code ec;
     // A workspace without a staging folder needs no lock.
@@ -226,8 +227,10 @@ std::error_code clean_instrument_staging(const fs::path& root) {
     ec = dir.open(root, staging / "entry", false);
     if (ec == std::errc::no_such_file_or_directory) return {};
     if (ec) return ec;
-    WorkspaceLock lock(root, ec);
+    WorkspaceLock lock(root, ec, {}, true, control);
     if (ec) return ec;
+    // A cancel can coincide with the lock grant. Commit before the first possible deletion.
+    if (control && !control->commit()) return std::make_error_code(std::errc::operation_canceled);
     std::vector<fs::path> names;
     if (auto error = directory_names(dir, names)) return error;
     for (const auto& name : names) {
