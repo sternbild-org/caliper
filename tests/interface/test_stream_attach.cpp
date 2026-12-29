@@ -7,6 +7,7 @@
 #include "../support/platform/test_proc_posix.h"
 #include "../support/test_temp.h"
 #include "compute/live/live_shm.h"
+#include "protocol/net/ws_server.h"
 
 #include <nlohmann/json.hpp>
 

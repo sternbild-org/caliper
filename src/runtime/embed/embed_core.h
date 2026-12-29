@@ -21,6 +21,8 @@
 #include "runtime/renderer/host_renderer.h"
 #include "runtime/tensor_bridge/tensor_bridge.h"
 
+struct ImVec2;
+
 // v1.2 built-in tensor views (embed.h "v1.2 — built-in tensor views"). One
 // record per named view; CaliperCore keeps them in a vector so draw order is
 // creation order. Every GPU resource here (the bridge texture, the MTLBuffer
@@ -28,6 +30,16 @@
 // recreate, or by caliper_core_shutdown BEFORE the renderer is unbound.
 namespace caliper_live { struct SlotImage; }
 namespace caliper_embed_views {
+// The frame thread tiles tensor windows and typed panels in one work area.
+class TileCursor {
+public:
+    ImVec2 next(const CaliperCore& core, float width, float height);
+
+private:
+    static constexpr float kGap = 8.0f;
+    float x_ = kGap, y_ = kGap, row_height_ = 0.0f;
+};
+
 struct TensorView {
     // The image owns the slot during hover and each UI submission.
     std::shared_ptr<caliper_live::SlotImage> slot;
@@ -60,7 +72,7 @@ struct TensorView {
     float            pos_x = 0.0f, pos_y = 0.0f, size_x = 0.0f, size_y = 0.0f;
 
     // The typed live view of the same name draws the image itself (its pan
-    // and zoom, src/runtime/live/live_views_draw.cpp); the window stays ours.
+    // and zoom, src/runtime/live/live_images.cpp); the window stays ours.
     bool             drawn_by_live = false;
 };
 }  // namespace caliper_embed_views
@@ -114,7 +126,7 @@ struct CaliperCore {
     // v1.2 views, in creation (= draw) order, plus the windowed-layout tiling
     // cursor (logical points) for first placement.
     std::vector<caliper_embed_views::TensorView> views;
-    float tile_x = 8.0f, tile_y = 8.0f, tile_row_h = 0.0f;
+    caliper_embed_views::TileCursor tiles;
 
     // Live-streaming attach state (src/runtime/live); null when not attached.
     CaliperLiveState* live = nullptr;

@@ -21,6 +21,7 @@ namespace cp = caliper_builder::programs;
 namespace cs = caliper_builder::blueprint;
 namespace wire = caliper_net::wire;
 using caliper_net::Json;
+using mr::Device;
 using mr::HostTensor;
 using mr::Published;
 

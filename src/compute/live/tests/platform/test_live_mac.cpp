@@ -1,5 +1,6 @@
 #include "compute/live/tests/live_fixture.h"
 #include "compute/device/device_adapter.h"
+#include "compute/live/live_stream_discovery.h"
 #include <CoreFoundation/CoreFoundation.h>
 #include <cstdarg>
 #include <dlfcn.h>

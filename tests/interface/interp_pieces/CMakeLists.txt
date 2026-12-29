@@ -17,23 +17,23 @@ function(caliper_interp_piece_targets)
         set_tests_properties(caliper_interp_hover_tests PROPERTIES LABELS "pieces;interp;cpu" TIMEOUT 0)
         caliper_headless_test(caliper_interp_hover_tests)
     endif()
-    if(APPLE AND TARGET caliper_draw AND TARGET caliper_producer)
-        set(_gpu_cases "${_dir}/test_dense_cells.mm" "${_dir}/test_exposure.mm" "${_dir}/test_gpu.mm")
-        add_executable(caliper_interp_piece_gpu ${_gpu_cases})
+    if(TARGET caliper_picture_device AND TARGET caliper_blueprint_runtime)
+        add_executable(caliper_interp_piece_gpu "${_dir}/test_dense_cells.cpp" "${_dir}/test_exposure.cpp" "${_dir}/test_gpu.cpp")
         target_include_directories(caliper_interp_piece_gpu PRIVATE
             "${CMAKE_SOURCE_DIR}/src" "${CMAKE_SOURCE_DIR}/third_party/stb")
         target_link_libraries(caliper_interp_piece_gpu PRIVATE caliper_draw caliper_scene caliper_net caliper_blueprint_runtime
-            caliper_tensor_bridge caliper_producer caliper::sdk caliper_builder_blueprint caliper_test_support
-            "-framework Metal" "-framework MetalPerformanceShaders" "-framework Foundation")
-        set_source_files_properties(${_gpu_cases} PROPERTIES COMPILE_OPTIONS "-fobjc-arc")
-        set_target_properties(caliper_interp_piece_gpu PROPERTIES
-            CXX_STANDARD 17 CXX_STANDARD_REQUIRED ON OBJCXX_STANDARD 17 OBJCXX_STANDARD_REQUIRED ON)
+            caliper_tensor_bridge caliper::sdk caliper_builder_blueprint caliper_picture_device)
+        set_target_properties(caliper_interp_piece_gpu PROPERTIES CXX_STANDARD 17 CXX_STANDARD_REQUIRED ON)
         target_compile_definitions(caliper_interp_piece_gpu PRIVATE
             CALIPER_MATCH_SUITE="interp_pieces"
             CALIPER_INTERP_PIECES_DEFAULT_OUT="${CMAKE_BINARY_DIR}/tests/interp_pieces/out")
         add_test(NAME caliper_interp_piece_gpu COMMAND caliper_interp_piece_gpu)
         set_tests_properties(caliper_interp_piece_gpu PROPERTIES LABELS "gfx;pieces;interp" SKIP_RETURN_CODE 77 TIMEOUT 0
             RUN_SERIAL TRUE RESOURCE_LOCK gpu)
+        if(NOT APPLE)
+            set_property(TEST caliper_interp_piece_gpu APPEND PROPERTY LABELS spark)
+            set_property(TEST caliper_interp_piece_gpu PROPERTY FIXTURES_SETUP browser_parity)   # caliper_browser_parity
+        endif()
     endif()
 endfunction()
 cmake_language(DEFER DIRECTORY "${CMAKE_SOURCE_DIR}" CALL caliper_interp_piece_targets)

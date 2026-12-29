@@ -91,6 +91,8 @@ def _declarations(text, owner):
 
 
 def _calls(text, owner=""):
+    # The method table describes calls on an existing object. Construction, destruction
+    # and assignment belong to its lifetime and copy rules.
     for declaration in _declarations(text, owner):
         if "(" not in declaration or declaration.endswith(("= delete", "= default")):
             continue
@@ -100,6 +102,7 @@ def _calls(text, owner=""):
             continue
         if head == owner:
             continue
+        # A conversion operator names its result type after the operator keyword.
         if head.startswith("operator "):
             result, name = head.removeprefix("operator "), head
         else:
