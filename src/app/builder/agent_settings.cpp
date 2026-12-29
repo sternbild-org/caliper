@@ -3,6 +3,7 @@
 
 #include "protocol/caliper_codes.gen.h"
 #include "app/shell/desktop_settings.h"
+#include "cli/demo_install.h"
 #include "runtime/blueprint_runtime/blueprint_runtime.h"
 #include "protocol/env_gen.h"
 #include "core/names_gen.h"
@@ -1192,8 +1193,7 @@ std::string last_non_empty_line(const std::string& text) {
 }
 
 std::string strip_caliper_prefix(std::string line) {
-    constexpr const char* kPrefix = "caliper: ";
-    if (line.rfind(kPrefix, 0) == 0) line.erase(0, 9);
+    if (line.rfind(kDemoErrorPrefix, 0) == 0) line.erase(0, sizeof(kDemoErrorPrefix) - 1);
     return trim_ascii(line);
 }
 

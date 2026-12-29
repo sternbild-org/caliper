@@ -78,7 +78,7 @@ int DemoInstallation::install(const std::string& id_or_example_id) {
 
     std::string ver_err;
     if (!check_caliper_min(demo, opts.host_version, &ver_err)) {
-        err << "caliper: " << ver_err << "\n";
+        err << kDemoErrorPrefix << ver_err << "\n";
         return 1;
     }
 
