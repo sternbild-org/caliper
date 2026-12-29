@@ -479,7 +479,7 @@ This input is the package module of Caliper Py. After its rows it is the interfa
 | Route Registry | `_route_registry.py`, `test_route_registry.py` (done) | Routes, window, session, network server, series tap and publisher | Any. Each write holds the lock. | Owner First |
 | Process End | `_process_end.py`, `test_process_end.py` (done) | Handler of `SIGTERM`. It writes a flag of the network server today. | Main | Owner First |
 | Snapshot Dispatch | `_snapshot_dispatch.py`, `test_snapshot_dispatch.py` (done) | None. It writes two records of the network ring today. The row moves both dispatch loops into one module. The loops stay separate, because they differ in what a viewer receives. | Caller | Owner First |
-| Final Reads | `_final_reads.py`, `test_final_reads.py` | None. It writes a record of the network ring today. | Training | Owner First |
+| Final Reads | `_final_reads.py`, `test_final_reads.py` (done) | None. It writes a record of the network ring today. | Training | Owner First |
 | Stream Calls | `_stream_calls.py`, `test_stream_calls.py` | None | Caller | Move |
 | Data View Calls | `_data_view_calls.py`, `test_data_view_calls.py` | None. It writes the update marks of a data view today. | Caller | Owner First |
 | Window Calls | `_window_calls.py`, `test_window_calls.py` | Loaded native module. It writes the frame time of the window today. | Main | Owner First |

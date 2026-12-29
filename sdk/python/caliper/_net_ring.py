@@ -340,6 +340,15 @@ class NetRing:
         self.untaken.pop((name, source), None)
         self.taken_steps[(name, source)] = self.stamp_step
 
+    def final_read_records(self) -> tuple[dict, dict]:
+        records = dict(self.untaken)
+        self.untaken.clear()
+        taken = dict(self.taken_steps)
+        return records, taken
+
+    def clear_untaken(self, name: str, source) -> None:
+        self.untaken.pop((name, source), None)
+
     def _is_immediate(self) -> bool:
         return getattr(self._immediate, "depth", 0) > 0
 
