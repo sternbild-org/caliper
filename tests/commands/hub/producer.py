@@ -115,6 +115,7 @@ class ScriptControls:
     def __init__(self, stream: "Stream"):
         self.stream = stream
         self.lock = threading.Lock()
+        self.wake = threading.Event()
         self.state, self.step, self.steps_left = W.RUN_NONE, 0, 0
         self.lr = {"name": "lr", "type": W.PARAM_NUMBER, "value": 1e-3, "min": 1e-5, "max": 0.1,
                    "log": True, "help": "the learning rate"}
@@ -170,6 +171,7 @@ class ScriptControls:
             if self.state == W.RUN_NONE:
                 self.state, changed = W.RUN_RUNNING, True
         while True:
+            self.wake.clear()
             changed |= self._apply(opt)
             with self.lock:
                 if self.state == W.RUN_STEPPING:
@@ -185,7 +187,7 @@ class ScriptControls:
                 changed = False
             if not paused or self.stream.closed.is_set():
                 return
-            time.sleep(0.01)    # waits in the checkpoint until resume or step
+            self.wake.wait()
 
     def _apply(self, opt) -> bool:
         with self.lock:
@@ -269,7 +271,7 @@ class Stream:
         self.done = True
         self._poke()
         if self.thread.is_alive():
-            self.thread.join(10)
+            self.thread.join()
 
     def _run(self) -> None:
         asyncio.set_event_loop(self.loop)
@@ -279,6 +281,8 @@ class Stream:
             print(f"producer {self.identity['id']}: connection ended: {e!r}", file=sys.stderr)
         finally:
             self.closed.set()
+            if self.controls:
+                self.controls.wake.set()
 
     async def _main(self) -> None:
         import websockets
@@ -298,8 +302,11 @@ class Stream:
             if self.hub_controls:
                 await ws.send(W.encode(self.controls.message()))
             reader = asyncio.ensure_future(self._reader(ws))
+            reader.add_done_callback(lambda _: self.wake.set())
             try:
-                await self._writer(ws)
+                await self._writer(ws, reader)
+                if reader.done():
+                    reader.result()
             finally:
                 reader.cancel()
             if self.done:
@@ -332,14 +339,11 @@ class Stream:
             elif isinstance(msg, W.Control) and self.controls is not None:
                 await ws.send(W.encode(self.controls.handle(msg)))
                 await ws.send(W.encode(self.controls.message()))
+                self.controls.wake.set()
             elif isinstance(msg, W.Ping):
                 await ws.send(W.encode(W.Pong(msg.nonce)))
             elif isinstance(msg, W.Bye):
-                self.done = True
-                self.wake.set()
                 return
-        self.done = True
-        self.wake.set()
 
     async def _select(self, ws, msg: W.Event) -> None:
         """A viewer selected in an item space: keep it and tell every viewer,
@@ -411,19 +415,21 @@ class Stream:
         asyncio.ensure_future(ws.send(W.encode(reply)))
         self.wake.set()
 
-    async def _writer(self, ws) -> None:
-        while not self.done:
+    async def _writer(self, ws, reader) -> None:
+        while not reader.done():
             self.wake.clear()
+            # A stop during a send needs one more pass over the final values.
+            final = self.done
             with self.lock:
                 out, self.outbox = self.outbox, []
             for frame in out:
                 await ws.send(frame)
             now = time.monotonic()
-            wait = 0.05
+            wait = None
             for sub, s in list(self.subs.items()):
                 due = s["last"] + s["interval"] - now
                 if due > 0:
-                    wait = min(wait, due)
+                    wait = due if wait is None else min(wait, due)
                     continue
                 view = self.views[s["view"]]
                 if view["kind"] in (W.Kind.POINTS, W.Kind.HISTOGRAM):
@@ -446,6 +452,8 @@ class Stream:
                     await ws.send(W.encode(W.Series(sub, s["view"], s["next"], total,
                                                     time.monotonic_ns(), vals)))
                     s["next"] += len(vals)
+                    if s["next"] < total:
+                        self.wake.set()
                     s["last"] = now
                     continue
                 # The source the data view names (a view may offer several).
@@ -467,8 +475,10 @@ class Stream:
                 self.snapshots_sent += 1
                 s["seq"] = seq
                 s["last"] = now
+            if final and wait is None and not self.wake.is_set():
+                return
             try:
-                await asyncio.wait_for(self.wake.wait(), max(wait, 0.001))
+                await asyncio.wait_for(self.wake.wait(), wait)
             except asyncio.TimeoutError:
                 pass
 
@@ -485,9 +495,9 @@ def train(stream: Stream, seconds: float, device: str, stop_file: str | None = N
     y = (x[:, :4].sum(dim=1) > 0).long()
     model = torch.nn.Sequential(torch.nn.Linear(32, 64), torch.nn.ReLU(), torch.nn.Linear(64, 2)).to(device)
     opt = torch.optim.Adam(model.parameters(), lr=1e-3)
-    end = time.monotonic() + seconds
+    end = None if stop_file else time.monotonic() + seconds
     steps = 0
-    while time.monotonic() < end and not stream.closed.is_set() and not told_to_stop(stop_file):
+    while (end is None or time.monotonic() < end) and not stream.closed.is_set() and not told_to_stop(stop_file):
         if steps == 1:
             stream.start()   # connect once the model trains, so a listed session streams at once
         idx = torch.randint(0, x.shape[0], (256,), device=device)
@@ -529,7 +539,7 @@ def main() -> int:
     ap.add_argument("--hub-file", required=True)
     ap.add_argument("--id", required=True)
     ap.add_argument("--seconds", type=float, default=20, help="the longest the script trains")
-    ap.add_argument("--stop-file", help="train until this file exists (or --seconds pass)")
+    ap.add_argument("--stop-file", help="train until this file exists, regardless of --seconds")
     ap.add_argument("--bench", action="store_true")
     ap.add_argument("--rate", type=float, default=60)
     ap.add_argument("--controls", action="store_true", help="take the controls of protocol 3.1")
@@ -566,7 +576,6 @@ def main() -> int:
         import torch
         device = "mps" if torch.backends.mps.is_available() else "cpu"
         steps = train(stream, a.seconds, device, a.stop_file)
-    time.sleep(0.3)   # let the last values go out
     stream.stop()
     print(json.dumps({"id": a.id, "steps": steps, "loss_values": len(stream.loss),
                       "snapshots_sent": stream.snapshots_sent, "events": stream.events,
