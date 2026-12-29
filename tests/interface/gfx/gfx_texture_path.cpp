@@ -24,6 +24,8 @@
 //
 //   <case> <width>x<height> fnv1a64=<16 hex digits> <key>=<value> ... info=<text to the line's end>
 //
+//   @address <map path> <image path> info=<reason for the direct device names>
+//
 //   CALIPER_GFX_RECORD=<file>              writes every case's measured line there, sorted by case
 //   CALIPER_GFX_REFERENCES=<file>          reads that file instead of the committed one
 //   CALIPER_GFX_CAPTURE_DIR=<folder>       writes each readback there as texture-<case>.png, its
@@ -37,6 +39,7 @@
 #include <caliper/live_views.h>
 #include <caliper/services/tensor_bridge_v1_2.h>
 
+#include "compute/devices_gen.h"
 #include "gpu/colormaps/colormap_keys.h"      // derive_keys: the level boundaries of a range
 #include "runtime/instrument_host/host_services.h"          // services_bridge, services_renderer
 #include "runtime/renderer/host_renderer.h"
@@ -55,6 +58,7 @@
 
 #include "support/gfx/picture_batch.h"
 #include "support/gfx/picture_buffer.h"
+#include "support/gfx/texture_transfer.h"
 
 #include <algorithm>
 #include <cmath>
@@ -144,6 +148,10 @@ public:
         std::ifstream in(path_);
         std::string text;
         while (std::getline(in, text)) {
+            if (text.starts_with("@address ")) {
+                address_ = text;
+                continue;
+            }
             if (text.empty() || text[0] == '#') continue;
             Line l;
             if (Line::parse(text, &l)) lines_[l.name] = l;
@@ -156,6 +164,12 @@ public:
         const auto it = lines_.find(name);
         return it == lines_.end() ? nullptr : &it->second;
     }
+    std::string address_path(bool image) const {
+        std::istringstream in(address_);
+        std::string tag, map, blit;
+        REQUIRE(bool(in >> tag >> map >> blit));
+        return image ? blit : map;
+    }
     void record(const Line& l) { recorded_[l.name] = l; }
     void flush() {
         const char* out = env(caliper_env::kGfxRecord);
@@ -164,6 +178,7 @@ public:
         f << "# The texture path's references (tests/interface/gfx/gfx_texture_path.cpp): one line per case, the readback's\n"
              "# FNV-1a hash, its path label, the renderer's copies and bytes for the update, and how many\n"
              "# texels differ from the CPU reference (cpu_ref_differs).\n";
+        if (!address_.empty()) f << address_ << "\n";
         for (const auto& kv : recorded_) f << kv.second.text() << "\n";
         std::fprintf(stderr, "[gfx-reference] %zu lines written to %s\n", recorded_.size(), out);
         recorded_.clear();
@@ -171,6 +186,7 @@ public:
 
 private:
     std::string path_;
+    std::string address_;
     std::map<std::string, Line> lines_;
     std::map<std::string, Line> recorded_;
 };
@@ -552,10 +568,16 @@ std::vector<uint8_t> bridge_readback(CaliperTextureId id, int w, int h) {
 }
 
 // The path label of the bridge's last update of a texture.
-std::string bridge_path(const Case& c) {
-    if (c.src == Src::Cpu && c.client != Client::BridgeAlloc) return caliper_host::services_bridge()->last_upload_path();
+std::string bridge_path(CaliperDeviceKind device) {
+    if (device == CALIPER_DEV_CPU) return caliper_host::services_bridge()->last_upload_path();
     const char* p = caliper_host::services_renderer()->last_device_path();
     return p ? p : "";
+}
+
+bool device_address() {
+    const auto* device = caliper::device::description(picture_test::device_kind);
+    REQUIRE(device != nullptr);
+    return device->supports(caliper::device::Export::DeviceAddress);
 }
 
 Result run_bridge(Core&, const Case& c) {
@@ -592,10 +614,13 @@ Result run_bridge(Core&, const Case& c) {
         CaliperTensor out{};
         REQUIRE(bridge->alloc_shared(dt, (int32_t)shape.size(), shape.data(), &out, &tex));
         REQUIRE(tex != 0);
+        // An adapter with a device address lends the writable allocation. Other adapters use host storage.
+        const auto expected = device_address() ? picture_test::device_kind : CALIPER_DEV_CPU;
+        REQUIRE(out.device == expected);
         picture_test::write_shared(out, bytes, len);
         c0 = copies_now();
         r.ok = bridge->update_texture(tex, &out);
-        r.path = bridge_path(c);
+        r.path = bridge_path(out.device);
     } else if (c.client == Client::BridgeAlloc) {
         buf = picture_test::buffer(bytes, len, c.offset, c.src == Src::Private, true);
         tex = create(&zero);
@@ -605,7 +630,7 @@ Result run_bridge(Core&, const Case& c) {
         CaliperTensor desc = tensor(nullptr, dt, shape, picture_test::device_kind);
         c0 = copies_now();
         r.ok = bridge->update_texture_from_alloc(tex, alloc, c.offset, &desc);
-        r.path = bridge_path(c);
+        r.path = bridge_path(desc.device);
     } else {
         void* data = const_cast<void*>(bytes);
         CaliperDeviceKind dev = CALIPER_DEV_CPU;
@@ -625,7 +650,7 @@ Result run_bridge(Core&, const Case& c) {
             c0 = copies_now();
             r.ok = bridge->update_texture(tex, &t);
         }
-        r.path = bridge_path(c);
+        r.path = bridge_path(t.device);
     }
     const caliper_host::HostRenderer::CopyCount c1 = copies_now();
     r.copies = c1.copies - c0.copies;
@@ -777,7 +802,42 @@ bool selected(const Case& c) {
     return only == nullptr || c.name.find(only) != std::string::npos;
 }
 
+bool direct_update(const Case& c) {
+    return c.client == Client::BridgeShared ||
+           ((c.client == Client::BridgeCreate || c.client == Client::BridgeUpdate) && c.src != Src::Cpu);
+}
+
+Line expected_line(const Case& c, const References& refs) {
+    const Line* record = refs.find(c.name);
+    REQUIRE_MESSAGE(record != nullptr, "no reference line in ", refs.path());
+    Line expected = *record;
+    if (direct_update(c) && device_address()) {
+        for (auto& [key, value] : expected.fields) {
+            if (key == "path") value = refs.address_path(c.channels != 0);
+            // An in-place update reads the allocation itself. Only a host allocation needs an upload.
+            if (c.client == Client::BridgeShared && (key == "copies" || key == "bytes")) value = "0";
+        }
+    }
+    return expected;
+}
+
 }  // namespace
+
+void picture_test::each_texture_transfer(TransferSource source, void (*check)(const TextureTransfer&)) {
+    Core core;
+    if (!core.gpu) CALIPER_SKIP_NO_GPU("no GPU for the offscreen core");
+    References refs;
+    const bool shared = source == TransferSource::Allocation;
+    for (const Case& c : all_cases()) {
+        if (!selected(c) || !direct_update(c) || (c.client == Client::BridgeShared) != shared) continue;
+        CAPTURE(c.name);
+        const Result r = run_case(core, c);
+        REQUIRE(r.ok);
+        const Line expected = expected_line(c, refs);
+        check({c.name, r.path, expected.field("path"), r.copies, r.bytes,
+               uint64_t(c.w) * c.h, shared && !device_address()});
+    }
+}
 
 TEST_CASE("gfx/texture path: every case against its reference record") {
     Core core;
@@ -798,15 +858,14 @@ TEST_CASE("gfx/texture path: every case against its reference record") {
             refs.record(got);
             continue;
         }
-        const Line* want = refs.find(c.name);
-        REQUIRE_MESSAGE(want != nullptr, "no reference line in ", refs.path());
-        CHECK(got.width == want->width);
-        CHECK(got.height == want->height);
-        CHECK(got.hash == want->hash);
+        const Line want = expected_line(c, refs);
+        CHECK(got.width == want.width);
+        CHECK(got.height == want.height);
+        CHECK(got.hash == want.hash);
         // The original record identifies the ranges where the old path differed from the CPU.
-        if (want->field("cpu_ref_differs") == "none") CHECK(r.px == r.want);
+        if (want.field("cpu_ref_differs") == "none") CHECK(r.px == r.want);
         for (const char* key : {"path", "imported", "copies", "bytes", "cpu_ref_differs"})
-            CHECK_MESSAGE(got.field(key) == want->field(key), key);
+            CHECK_MESSAGE(got.field(key) == want.field(key), key);
     }
     MESSAGE(run, " cases run");
 }

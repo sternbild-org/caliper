@@ -1014,7 +1014,8 @@ endif()
 # committed record of tests/support/gfx/references/texture_path.txt and the CPU reference. Labelled gfx
 # with caliper_gfx_tests; skips (77) without a GPU.
 if(TARGET caliper_picture_buffer)
-    add_executable(caliper_gfx_texture_tests interface/gfx/gfx_texture_path.cpp)
+    add_executable(caliper_gfx_texture_tests interface/gfx/gfx_texture_path.cpp
+        interface/gfx/test_texture_transfers.cpp)
     target_link_libraries(caliper_gfx_texture_tests PRIVATE caliper_test_support libcaliper caliper::sdk
         caliper_picture_buffer caliper_picture_device)
     target_include_directories(caliper_gfx_texture_tests PRIVATE ${CMAKE_SOURCE_DIR}/src

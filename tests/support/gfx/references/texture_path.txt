@@ -1,6 +1,7 @@
 # The texture path's references (tests/interface/gfx/gfx_texture_path.mm): one line per case, the readback's
 # FNV-1a hash, its path label, the renderer's copies and bytes for the update, and how many
 # texels differ from the CPU reference (cpu_ref_differs).
+@address direct-cmap direct-blit info=A device address lets the producer write the map or image directly into the shared texture.
 bridge-alloc-private-magma-dec-17x9-at20 17x9 fnv1a64=8d6ca1e1d94d7309 path=compute-imported copies=0 bytes=0 cpu_ref_differs=none info=update_texture_from_alloc magma [1, -1] from a private MTLBuffer at byte 20
 bridge-alloc-private-u8c4-64x48-at0 64x48 fnv1a64=4ee73a763628d282 path=blit-imported copies=0 bytes=0 cpu_ref_differs=none info=update_texture_from_alloc u8 (H, W, 4) from a private MTLBuffer at byte 0
 bridge-alloc-private-u8c4-64x48-at20 64x48 fnv1a64=229666279cdb91c5 path=blit-imported copies=0 bytes=0 cpu_ref_differs=none info=update_texture_from_alloc u8 (H, W, 4) from a private MTLBuffer at byte 20
