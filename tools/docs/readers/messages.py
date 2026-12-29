@@ -14,6 +14,7 @@ from tools.registry.registry_markdown import md_code
 
 HEADER = "sdk/c/include/caliper/live_net.h"
 PYTHON = "sdk/python/caliper/_wire_messages.py"
+CONTROLS = "sdk/python/caliper/_wire_controls.py"
 
 
 def number(symbol: str, value: str) -> int:
@@ -72,7 +73,8 @@ def declared_fields(module: ast.Module, name: str) -> list[str]:
 
 
 def message_keys(root: Path, name: str) -> Table:
-    module = ast.parse((root / PYTHON).read_text(encoding="utf-8"), filename=PYTHON)
+    source = CONTROLS if name in {"Control", "ControlReply", "Selection"} else PYTHON
+    module = ast.parse((root / source).read_text(encoding="utf-8"), filename=source)
     keys = declared_fields(module, name)
     if name == "Ping":
         # PONG must echo the same fields. It inherits them from PING.
@@ -84,6 +86,12 @@ def message_keys(root: Path, name: str) -> Table:
     elif name == "Snapshot":
         # Omit the two payload sections and the extensions after the base point fields.
         keys = [key for key in keys[:keys.index("colors")] if key not in {"data", "aux"}]
+    elif name == "Control":
+        # The interpretation extension and the input section have separate descriptions.
+        keys.remove("interpretation")
+        keys.remove("eval_section")
+    elif name == "ControlReply":
+        keys.remove("result")  # The interpretation extension adds the result.
 
     if "timelines" in keys:
         keys.remove("timelines")  # The timeline list belongs to 3.2.
@@ -96,7 +104,7 @@ def message_keys(root: Path, name: str) -> Table:
     elif name == "Snapshot":
         start = keys.index("vmin")
         cells[start:start + 2] = [", ".join(cells[start:start + 2])]
-    return Table(("Key",), [(cell,) for cell in cells], [PYTHON])
+    return Table(("Key",), [(cell,) for cell in cells], [source])
 
 
 def read(name: str, root: Path) -> Table:

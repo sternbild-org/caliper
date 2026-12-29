@@ -57,14 +57,15 @@ The function runs neither on the training thread nor on the network thread, and 
 
 SELECTION has no section. The [message types](wire-protocol.md#message-types) table gives its type id, and the header follows the [frame layout](wire-frames.md#frame-layout). Keys marked optional may be absent.
 
-<!-- by hand: No schema declares the SELECTION keys, their types and when each is required. -->
+<!-- BEGIN checked messages keys Selection -->
 | Key | Type | Meaning |
 |---|---|---|
 | `space` | string | The [item space](#item-spaces), 1 to 63 bytes |
 | `items` | array of integers | The selected item ids, ascending and without repeats, at most 32,768. Empty when nothing is selected |
-| `truncated` | boolean, optional | True when the selection was cut to its first 32,768 items. Default false |
 | `view` | string, optional | The name of the view in which a viewer made the selection, at most 63 bytes. Absent when the script set it. |
+| `truncated` | boolean, optional | True when the selection was cut to its first 32,768 items. Default false |
 | `details` | object, optional | The fields of the script for the first selected items, as [Item Details](#item-details) describes |
 | `details_error` | string, optional | Why `details` is missing although the script provides details for the space, at most 1,024 bytes |
+<!-- END checked messages keys Selection -->
 
 After the CONTROLS of an attachment, or after its VIEWS for a viewer without `controls`, the producer sends one SELECTION for each item space whose selection is not empty. It sends SELECTION to every viewer whenever the selection or the details of a space change.
