@@ -125,7 +125,7 @@ struct ExpandParams {
     uint32_t w, h, sx, sy, sc, channels;
 };
 
-class MetalRenderer final : public HostRenderer {
+class MetalRenderer final : public StatisticsRenderer {
 public:
     const char* name() const override { return "metal"; }
 
@@ -938,12 +938,6 @@ public:
         }
     }
 
-    // CALIPER_METAL_STATS: the window's frame times, GPU times and updates by
-    // path (HostRenderer::FrameStats). false while the variable is unset.
-    bool frame_stats(FrameStats* out, bool reset_window) override {
-        return stats_.snapshot(out, reset_window);
-    }
-
     void note_draw_gpu_ms(double ms, uint32_t submits) override {
         stats_.draw(ms, submits);
     }
@@ -1027,16 +1021,12 @@ private:
         }];
     }
 
-    // At 60 Hz the run summary retains about 4.8 hours of frame intervals.
-    static constexpr size_t kStatsRunCap = size_t(1) << 20;
-    FrameStatistics stats_{std::getenv(caliper_env::kMetalStats) != nullptr, kStatsRunCap};
-
     void stats_gpu_time(id<MTLCommandBuffer> cb, FrameStatistics::GpuKind kind) {
-        auto times = stats_.gpu_times();
-        if (!times || cb == nil) return;
+        if (!stats_.enabled() || cb == nil) return;
+        auto sample = stats_.sample(kind);
         [cb addCompletedHandler:^(id<MTLCommandBuffer> done) {
             caliper_gfx::metal_tsan_acquire((__bridge void*)done);
-            times->record(kind, (done.GPUEndTime - done.GPUStartTime) * 1000.0);
+            sample.complete((done.GPUEndTime - done.GPUStartTime) * 1000.0);
         }];
         caliper_gfx::metal_tsan_release((__bridge void*)cb);
     }

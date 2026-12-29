@@ -112,7 +112,9 @@ Copies include host-to-GPU uploads (staged CPU textures, native or browser CPU p
 | Series and histogram values | 1 at apply (network adds received values) | Values |
 | Vulkan buffer rung | 1 inside VRAM, or 0 for a shared buffer in place | Tensor bytes for the copy |
 
-When `CALIPER_METAL_STATS` is set, the Metal renderer records frame intervals, GPU durations (`GPUStartTime` to `GPUEndTime`), and update counts per path. GPU durations cover texture updates, view draws (`HostRenderer::note_draw_gpu_ms`), and frame passes. Without that variable, the renderer adds no completion handlers and records zero samples. At shutdown it prints one nearest-rank percentile summary beside its copy count, in the same format as `CALIPER_VULKAN_STATS`:
+Set `CALIPER_METAL_STATS` to collect frame intervals, GPU times and update counts by path on Metal and Linux Vulkan. Linux also accepts `CALIPER_VULKAN_STATS`. Metal uses `GPUStartTime` and `GPUEndTime`. Vulkan uses device timestamps for frame passes, view draws and updates from imported buffers. Direct CUDA writes contribute an update count only. A series without GPU times reports a count of zero and a duration of −1. With statistics off, the renderer creates no timing queries.
+
+The renderer prints one summary with the copy counts at shutdown. The example shows a Metal run.
 
 <!-- output: Metal renderer at shutdown. -->
 ```text

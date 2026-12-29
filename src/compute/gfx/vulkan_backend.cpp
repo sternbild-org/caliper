@@ -2,10 +2,10 @@
 #include "compute/gfx/vulkan_backend.h"
 #include "compute/gfx/backend_impl.h"
 #include "compute/gfx/vulkan_graphics.h"
+#include "compute/gfx/vulkan_timestamps.h"
 
 #include <algorithm>
 #include <array>
-#include <chrono>
 #include <cstdio>
 #include <cstring>
 #include <deque>
@@ -95,7 +95,7 @@ VkBufferUsageFlags buffer_usage(uint32_t usage) {
     return out;
 }
 
-Caps device_caps(const VulkanDevice& device, const VkQueueFamilyProperties* graphics) {
+Caps device_caps(const VulkanDevice& device, const VkQueueFamilyProperties* graphics, bool timestamps) {
     const VkPhysicalDeviceLimits& limits = device.properties.limits;
     Caps out;
     out.backend = "vulkan";
@@ -127,7 +127,7 @@ Caps device_caps(const VulkanDevice& device, const VkQueueFamilyProperties* grap
         out.limits.max_color_attachments = limits.maxColorAttachments;
         out.limits.max_storage_buffers_in_vertex_stage = out.limits.max_storage_buffers_per_stage;
         if (out.limits.max_storage_buffers_in_vertex_stage) out.bits |= kCapVertexStorage;
-        if (graphics->timestampValidBits) out.bits |= kCapTimestamps;
+        if (timestamps && graphics->timestampValidBits) out.bits |= kCapTimestamps;
     }
     return out;
 }
@@ -184,7 +184,7 @@ struct Submission {
     VkCommandBuffer command = VK_NULL_HANDLE;
     VkDescriptorPool descriptors = VK_NULL_HANDLE;
     VkFence fence = VK_NULL_HANDLE;
-    VkQueryPool timestamps = VK_NULL_HANDLE;
+    VulkanTimestamps timestamps;
     std::vector<VkFramebuffer> framebuffers;
     // Record layout changes locally. A refused frame must leave the queue's layouts intact.
     std::map<Image*, VkImageLayout> layouts;
@@ -239,7 +239,6 @@ struct Submission {
 
     ~Submission() {
         if (fence) device->vk.vkDestroyFence(device->device, fence, nullptr);
-        if (timestamps) device->vk.vkDestroyQueryPool(device->device, timestamps, nullptr);
         for (VkFramebuffer fb : framebuffers) device->vk.vkDestroyFramebuffer(device->device, fb, nullptr);
         if (descriptors) device->vk.vkDestroyDescriptorPool(device->device, descriptors, nullptr);
         if (command) device->vk.vkFreeCommandBuffers(device->device, command_pool, 1, &command);
@@ -276,8 +275,10 @@ void retain_unconfirmed(std::unique_ptr<BackendObjects> objects) {
 
 class VulkanBackend final : public Backend {
 public:
-    explicit VulkanBackend(std::shared_ptr<VulkanDevice> device, std::unique_ptr<Graphics> graphics = {})
-        : Backend(device_caps(*device, graphics ? &graphics->family : nullptr)), objects_(new BackendObjects) {
+    explicit VulkanBackend(std::shared_ptr<VulkanDevice> device, std::unique_ptr<Graphics> graphics = {},
+                           bool timestamps = false)
+        : Backend(device_caps(*device, graphics ? &graphics->family : nullptr, timestamps)),
+          objects_(new BackendObjects) {
         objects_->device = std::move(device);
         objects_->graphics = std::move(graphics);
     }
@@ -596,6 +597,7 @@ protected:
         auto submission = begin_submission(serial, error);
         if (!submission || !prepare_frame(*submission, frame, error)) return false;
         const auto& d = *objects_->device;
+        bool drew = false;
         VkDeviceSize base = frame.arena().size;
         for (const Pass& pass : frame.passes()) {
             if (const auto* dispatch = std::get_if<DispatchPass>(&pass)) {
@@ -609,6 +611,7 @@ protected:
                 const auto& src = objects_->buffers[handle_slot(copy->src.id)];
                 submission->copy_to_image(src.buffer, copy->offset, copy->row_pitch / format_bytes(dst.format), dst);
             } else if (const auto* render = std::get_if<RenderPass>(&pass)) {
+                drew = true;
                 const auto arena = render->list.arena();
                 if (arena.size)
                     std::memcpy(static_cast<uint8_t*>(submission->arena.mapped) + base, arena.data, arena.size);
@@ -621,7 +624,9 @@ protected:
             barrier(submission->command, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, VK_ACCESS_MEMORY_WRITE_BIT,
                     VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, VK_ACCESS_MEMORY_READ_BIT | VK_ACCESS_MEMORY_WRITE_BIT);
         }
-        return queue_submission(std::move(submission), error);
+        if (!queue_submission(std::move(submission), error)) return false;
+        if (drew && caps().has(kCapTimestamps)) objects_->graphics->sink.draw_submitted(serial);
+        return true;
     }
 
     bool on_wait(Serial serial) override {
@@ -744,13 +749,8 @@ private:
                 VK_ACCESS_HOST_WRITE_BIT | VK_ACCESS_MEMORY_WRITE_BIT,
                 VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, VK_ACCESS_MEMORY_READ_BIT | VK_ACCESS_MEMORY_WRITE_BIT);
         if (serial && caps().has(kCapTimestamps)) {
-            VkQueryPoolCreateInfo pool{VK_STRUCTURE_TYPE_QUERY_POOL_CREATE_INFO};
-            pool.queryType = VK_QUERY_TYPE_TIMESTAMP;
-            pool.queryCount = 2;
-            result = d.vk.vkCreateQueryPool(d.device, &pool, nullptr, &submission->timestamps);
+            result = submission->timestamps.begin(d, submission->command, objects_->graphics->family.timestampValidBits);
             if (result != VK_SUCCESS) { *error = result_message("vkCreateQueryPool", result); return {}; }
-            d.vk.vkCmdResetQueryPool(submission->command, submission->timestamps, 0, pool.queryCount);
-            d.vk.vkCmdWriteTimestamp(submission->command, VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, submission->timestamps, 0);
         }
         return submission;
     }
@@ -764,9 +764,7 @@ private:
         }
         barrier(submission->command, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, VK_ACCESS_MEMORY_WRITE_BIT,
                 VK_PIPELINE_STAGE_HOST_BIT, VK_ACCESS_HOST_READ_BIT);
-        if (submission->timestamps)
-            d.vk.vkCmdWriteTimestamp(submission->command, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT,
-                                     submission->timestamps, 1);
+        submission->timestamps.end(submission->command);
         VkResult result = d.vk.vkEndCommandBuffer(submission->command);
         if (result != VK_SUCCESS) { *error = result_message("vkEndCommandBuffer", result); return false; }
         VkFenceCreateInfo fence{VK_STRUCTURE_TYPE_FENCE_CREATE_INFO};
@@ -810,21 +808,14 @@ private:
             ended(submission.serial, failure_message_, device_lost());
             return;
         }
-        if (!submission.timestamps) { complete(submission.serial); return; }
-        const auto& d = *objects_->device;
-        uint64_t ticks[2]{};
-        VkResult result = d.vk.vkGetQueryPoolResults(d.device, submission.timestamps, 0, 2, sizeof(ticks),
-                                                   ticks, sizeof(uint64_t), VK_QUERY_RESULT_64_BIT);
+        double ms;
+        const auto result = submission.timestamps.read(ms);
         if (result == VK_ERROR_DEVICE_LOST) { record_failure(result, "vkGetQueryPoolResults"); return; }
         if (result != VK_SUCCESS) {
             ended(submission.serial, result_message("vkGetQueryPoolResults", result));
             return;
         }
-        const auto bits = objects_->graphics->family.timestampValidBits;
-        const uint64_t mask = UINT64_MAX >> (std::numeric_limits<uint64_t>::digits - bits);
-        const uint64_t delta = (ticks[1] - ticks[0]) & mask;
-        const std::chrono::duration<double, std::nano> ns(double(delta) * d.properties.limits.timestampPeriod);
-        complete(submission.serial, std::chrono::duration<double, std::milli>(ns).count());
+        complete(submission.serial, ms);
     }
 
     bool prepare_frame(Submission& submission, const Frame& frame, std::string* error) {
@@ -1082,7 +1073,8 @@ std::unique_ptr<Backend> make_vulkan_backend(std::shared_ptr<VulkanDevice> devic
 }
 
 std::unique_ptr<Backend> make_vulkan_graphics(std::shared_ptr<VulkanDevice> device,
-                                              VulkanTextureSink& textures, std::string* error) {
+                                              VulkanTextureSink& textures, std::string* error,
+                                              bool timestamps) {
     std::string ignored;
     if (!error) error = &ignored;
     if (!device || !device->instance || !device->physical || !device->device || !device->queue ||
@@ -1092,7 +1084,7 @@ std::unique_ptr<Backend> make_vulkan_graphics(std::shared_ptr<VulkanDevice> devi
     }
     auto graphics = std::make_unique<Graphics>(*device, textures);
     if (!graphics->initialize(error)) return {};
-    auto backend = std::make_unique<VulkanBackend>(std::move(device), std::move(graphics));
+    auto backend = std::make_unique<VulkanBackend>(std::move(device), std::move(graphics), timestamps);
     if (!backend->initialize(error)) return {};
     return backend;
 }

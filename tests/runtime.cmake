@@ -10,6 +10,7 @@ function(caliper_instrument_fixture target instrument)
 endfunction()
 
 caliper_module_tests(renderer SOURCES src/runtime/renderer/tests/test_tensor_extent.cpp
+    src/runtime/renderer/tests/test_frame_statistics.cpp
     LIBS caliper_tensor_extent)
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND TARGET caliper_vulkan_backend)
     target_sources(caliper_renderer_tests PRIVATE

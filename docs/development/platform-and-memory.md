@@ -10,6 +10,8 @@ The mouse recorder associates GLFW callbacks with ImGui events by event ID. It r
 
 The renderer uses `FrameStatistics` for frame intervals, update counts and GPU times. The frame thread owns the counters. A completion handler keeps a reference to the GPU samples until the work ends. A reset starts a new measurement window and keeps the totals for the run.
 
+Set `CALIPER_METAL_STATS` on Metal or Linux Vulkan. Linux also accepts `CALIPER_VULKAN_STATS`. The frame thread reads Vulkan timestamps after the submission fence signals. A read of the statistics never waits for the device. A late sample contributes to the run total and stays out of a new window. A queue without timestamps supplies no GPU samples. The count is zero and the duration is −1.
+
 ## Metal Unified Memory
 
 Apple Silicon shares physical memory between the CPU and GPU. The Metal adapter checks each tensor range and retains its `MTLBuffer`. The buffer can have a byte offset. The renderer reads the same bytes for a colormap pass, an expansion of `u8` channels or a blit. The adapter gives the CPU an address only for CPU-visible storage.

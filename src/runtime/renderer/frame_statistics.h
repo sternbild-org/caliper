@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <chrono>
 #include <cstdio>
+#include <cstdlib>
 #include <map>
 #include <memory>
 #include <mutex>
@@ -37,21 +38,28 @@ public:
     public:
         explicit GpuTimes(size_t run_cap) : run_cap_(run_cap) {}
 
-        void record(GpuKind kind, double ms, uint32_t submits = 1) {
+        void record(GpuKind kind, double ms, uint32_t submits, uint64_t window_id) {
             if (!(ms > 0.0) || submits == 0) return;
             // The graphics layer supplies the total and the number of completed draws.
             const float each = static_cast<float>(ms / submits);
             std::lock_guard<std::mutex> lock(mu_);
-            auto& window = series(window_, kind);
             auto& run = series(run_, kind);
-            window.insert(window.end(), submits, each);
+            // An earlier submission can finish after the reader reset its window.
+            if (window_id == window_id_) {
+                auto& window = series(window_, kind);
+                window.insert(window.end(), submits, each);
+            }
             run.insert(run.end(), std::min<size_t>(submits, run_cap_ - run.size()), each);
         }
 
+        // Only the frame thread takes a sample or resets the window.
+        uint64_t window_id() const { return window_id_; }
+
         GpuSamples window(bool reset) {
             std::lock_guard<std::mutex> lock(mu_);
-            if (reset) return std::exchange(window_, {});
-            return window_;
+            if (!reset) return window_;
+            ++window_id_;
+            return std::exchange(window_, {});
         }
 
         GpuSamples run() {
@@ -67,15 +75,35 @@ public:
         const size_t run_cap_;
         std::mutex mu_;
         GpuSamples window_, run_;
+        uint64_t window_id_ = 0;
     };
 
-    FrameStatistics(bool enabled, size_t run_cap)
+    // The adapter holds this value beside the submission until its completion.
+    // A device callback can outlive the renderer and still owns its samples.
+    struct Sample {
+        std::shared_ptr<GpuTimes> times;
+        GpuKind kind{};
+        uint64_t window = 0;
+
+        void complete(double ms, uint32_t submits = 1) const {
+            if (times) times->record(kind, ms, submits, window);
+        }
+    };
+
+    // At 60 Hz the run summary retains about 4.8 hours of frame intervals.
+    static constexpr size_t kStatsRunCap = size_t(1) << 20;
+
+    explicit FrameStatistics(bool enabled, size_t run_cap = kStatsRunCap)
         : gpu_(enabled ? std::make_shared<GpuTimes>(run_cap) : nullptr), run_cap_(run_cap) {}
 
-    std::shared_ptr<GpuTimes> gpu_times() const { return gpu_; }
+    bool enabled() const { return bool(gpu_); }
+
+    Sample sample(GpuKind kind) const {
+        return {gpu_, kind, gpu_ ? gpu_->window_id() : 0};
+    }
 
     void draw(double ms, uint32_t submits) {
-        if (gpu_) gpu_->record(GpuKind::draw, ms, submits);
+        sample(GpuKind::draw).complete(ms, submits);
     }
 
     void update(const char* path) {
@@ -151,6 +179,23 @@ private:
     Frames window_, run_;
     Clock::time_point last_frame_{};
     bool printed_ = false;
+};
+
+// Native renderers share the opt-in switch and the reader used by the embed core.
+class StatisticsRenderer : public HostRenderer {
+public:
+    bool frame_stats(FrameStats* out, bool reset_window) override {
+        if (!out || !stats_.enabled()) return false;
+        poll_frame_stats();
+        return stats_.snapshot(out, reset_window);
+    }
+
+protected:
+    explicit StatisticsRenderer(bool enabled = false)
+        : stats_(enabled || std::getenv(caliper_env::kMetalStats) != nullptr) {}
+
+    virtual void poll_frame_stats() {}
+    FrameStatistics stats_;
 };
 
 } // namespace caliper_host

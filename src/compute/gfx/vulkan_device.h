@@ -47,6 +47,7 @@ struct VulkanDevice {
     VkDevice device = VK_NULL_HANDLE;
     VkQueue queue = VK_NULL_HANDLE;
     uint32_t family = 0;
+    uint32_t timestamp_bits = 0;  // Zero means the selected queue cannot write timestamps.
     VolkDeviceTable vk{};
     VkPhysicalDeviceProperties properties{};
     std::array<uint8_t, VK_UUID_SIZE> uuid{};

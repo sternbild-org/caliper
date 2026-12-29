@@ -154,7 +154,7 @@ Caliper CLI reads `CALIPER_API_TOKEN` for session commands when you omit `--api-
 | `CALIPER_RENDERER` | `string` | Unset | Refuses `gl` because Caliper removed OpenGL ([No Fallback Renderer](../instruments/rendering.md#no-fallback-renderer)). Any other value selects Metal or Vulkan. |
 | `CALIPER_VULKAN_NO_DIRECT` | `bool` | Unset | Disables the [direct path](../development/platform-and-memory.md#direct-image-path) when present, and Vulkan tensor updates use the buffer path. |
 | `CALIPER_VULKAN_STATS` | `bool` | Unset | Causes the Vulkan renderer to print frame times and update counts at shutdown when present. |
-| `CALIPER_METAL_STATS` | `bool` | Unset | Causes the Metal renderer to record frame times, GPU times, and copy counters when present ([Copy Counters and Frame Statistics](../instruments/rendering.md#copy-counters-and-frame-statistics)). |
+| `CALIPER_METAL_STATS` | `bool` | Unset | Enables frame times, GPU times and update counts on Metal and Linux Vulkan ([Copy Counters and Frame Statistics](../instruments/rendering.md#copy-counters-and-frame-statistics)). |
 <!-- END generated env renderer -->
 
 ## Instrument and Example Variables

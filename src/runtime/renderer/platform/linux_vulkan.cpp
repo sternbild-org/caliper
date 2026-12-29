@@ -2,6 +2,7 @@
 #include "runtime/renderer/linux_vulkan.h"
 
 #include "compute/gfx/vulkan_backend.h"
+#include "compute/gfx/vulkan_timestamps.h"
 #include "gpu/shaders/generated/programs_vulkan.h"
 #include "runtime/loading/load_frame.h"
 #include "runtime/loading/load_ui_textures.h"
@@ -23,6 +24,7 @@
 #include <array>
 #include <chrono>
 #include <cstdio>
+#include <deque>
 #include <memory>
 #include <unordered_map>
 #include <utility>
@@ -43,6 +45,8 @@ struct Frame {
     VkCommandBuffer command = VK_NULL_HANDLE;
     VkFence fence = VK_NULL_HANDLE;
     VkSemaphore acquired = VK_NULL_HANDLE;
+    gpu::VulkanTimestamps timestamps;
+    FrameStatistics::Sample time;
     uint64_t serial = 0;
 };
 
@@ -66,6 +70,8 @@ struct Rendering {
     std::array<Frame, kMaxFramesInFlight> frames{};
     uint64_t submitted = 0;
     uint64_t completed = 0;
+    FrameStatistics& stats;
+    std::deque<std::pair<gpu::Serial, FrameStatistics::Sample>> pending;
     std::shared_ptr<gpu::Backend> graphics;
     std::unique_ptr<VulkanTensors> tensors;  // null: tensors copy through host memory
     std::unique_ptr<VulkanSlotRenderer> slots;
@@ -74,8 +80,8 @@ struct Rendering {
     std::unordered_map<uint64_t, VulkanTexture> textures;
     linux_vk::VulkanFrameReadback readback;
 
-    Rendering(std::shared_ptr<Display> owner, GLFWwindow* w, VkSurfaceKHR surface)
-        : display(std::move(owner)), d(*display->device()), targets(d), window(w) {
+    Rendering(std::shared_ptr<Display> owner, GLFWwindow* w, VkSurfaceKHR surface, FrameStatistics& records)
+        : display(std::move(owner)), d(*display->device()), targets(d), window(w), stats(records) {
         targets.surface = surface;
     }
 
@@ -105,7 +111,7 @@ struct Rendering {
                        !d.vk.vkAcquireNextImageKHR || !d.vk.vkQueuePresentKHR || !d.vk.vkDestroySwapchainKHR))
             throw std::runtime_error("The Vulkan window needs a surface and VK_KHR_swapchain.");
         std::string error;
-        graphics = gpu::make_vulkan_graphics(display->device(), sink, &error);
+        graphics = gpu::make_vulkan_graphics(display->device(), sink, &error, stats.enabled());
         if (!graphics) throw std::runtime_error(error);
         std::string reason;
         tensors = VulkanTensors::create(display->device(), *graphics, sink, reason);
@@ -168,13 +174,38 @@ struct Rendering {
 
     Frame& next() { return frames[window ? submitted % frames.size() : 0]; }
 
+    void collect_times() {
+        while (!pending.empty()) {
+            auto& [serial, time] = pending.front();
+            double ms;
+            if (!graphics->submit_gpu_ms(serial, &ms)) break;
+            time.complete(ms);
+            pending.pop_front();
+        }
+    }
+
+    void completed_through(uint64_t serial) {
+        // A fence on this queue also retires earlier submissions. Visit their
+        // slots in submission order before any command buffer can be reused.
+        if (!stats.enabled()) { completed = serial; return; }
+        while (completed < serial) {
+            auto& frame = frames[window ? completed % frames.size() : 0];
+            ++completed;
+            double ms;
+            const auto result = frame.timestamps.read(ms);
+            frame.time.complete(ms);
+            frame.time = {};
+            if (result == VK_ERROR_DEVICE_LOST) check(result, "vkGetQueryPoolResults");
+        }
+    }
+
     bool retire(Frame& frame, bool wait) {
         if (frame.serial <= completed) return true;
         const auto result = wait ? d.vk.vkWaitForFences(d.device, 1, &frame.fence, VK_TRUE, UINT64_MAX)
                                  : d.vk.vkGetFenceStatus(d.device, frame.fence);
         if (!wait && result == VK_NOT_READY) return false;
         check(result, wait ? "vkWaitForFences" : "vkGetFenceStatus");
-        completed = frame.serial;
+        completed_through(frame.serial);
         return true;
     }
 
@@ -187,6 +218,7 @@ struct Rendering {
 
     void collect() {
         graphics->poll();
+        collect_times();
         if (gpu::vulkan_device_lost(*graphics)) check(VK_ERROR_DEVICE_LOST, "Vulkan graphics");
         if (tensors) tensors->frames_ended(completed);
         // A scene or held replay may keep an ID long after its first sample.
@@ -209,7 +241,7 @@ struct Rendering {
             targets.requested.height != uint32_t(h)) {
             if (targets.swapchain) {
                 check(d.vk.vkDeviceWaitIdle(d.device), "vkDeviceWaitIdle before swapchain replacement");
-                completed = submitted;
+                completed_through(submitted);
             }
             Dispatch dispatch(display.get());
             rebuild = !targets.resize({uint32_t(w), uint32_t(h)}, hidden);
@@ -264,6 +296,7 @@ struct Rendering {
         VkCommandBufferBeginInfo begin{VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO};
         begin.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
         check(vk.vkBeginCommandBuffer(cmd, &begin), "vkBeginCommandBuffer");
+        if (stats.enabled()) check(frame.timestamps.begin(d, cmd, d.timestamp_bits), "vkCreateQueryPool");
         VkRenderPassBeginInfo pass{VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO};
         pass.renderPass = targets.pass;
         pass.renderArea.extent = targets.extent;
@@ -283,6 +316,7 @@ struct Rendering {
         }
         render(target, data);
         targets.finish(cmd, target, acquired, copy && !page ? &readback : nullptr);
+        frame.timestamps.end(cmd);
         check(vk.vkEndCommandBuffer(cmd), "vkEndCommandBuffer");
         VkSubmitInfo work{VK_STRUCTURE_TYPE_SUBMIT_INFO};
         work.commandBufferCount = 1;
@@ -322,6 +356,10 @@ struct Rendering {
         check(vk.vkResetFences(d.device, 1, &frame.fence), "vkResetFences");
         check(vk.vkQueueSubmit(d.queue, 1, &work, frame.fence), "vkQueueSubmit");
         frame.serial = ++submitted;
+        if (stats.enabled()) {
+            frame.time = stats.sample(FrameStatistics::GpuKind::frame);
+            stats.end_frame();
+        }
         if (copy) readback.submitted(submitted);
         if (window && data && caliper_load::file) load_frame().submitted(ImGui::GetFrameCount());
     }
@@ -369,6 +407,14 @@ public:
         if (!r_) return;
         const auto& d = r_->d;
         const auto result = d.vk.vkDeviceWaitIdle(d.device);
+        if (result == VK_SUCCESS && stats_.enabled()) {
+            r_->completed_through(r_->submitted);
+            if (r_->graphics) {
+                r_->graphics->poll();
+                r_->collect_times();
+            }
+        }
+        stats_.print(name(), copy_count());
         Dispatch dispatch(r_->display.get());
         if (r_->window) dispatch.forget_window(r_->display);
         capture_.fail_pending("The window closed before capture completed.");
@@ -464,6 +510,22 @@ public:
         return it == r_->textures.end() ? 0 : it->second.id;
     }
 
+    void draw_submitted(gpu::Serial serial) override {
+        r_->pending.emplace_back(serial, stats_.sample(FrameStatistics::GpuKind::draw));
+    }
+
+    void poll_frame_stats() override {
+        if (r_ && failure_.empty()) {
+            try {
+                for (auto& frame : r_->frames) r_->retire(frame, false);
+                r_->graphics->poll();
+                r_->collect_times();
+            } catch (const std::exception& e) {
+                stop(e.what());
+            }
+        }
+    }
+
     bool tex_upload_rgba8(uint64_t tex, const void* data, int w, int h) override {
         if (!r_ || !data || !failure_.empty()) return false;
         const auto it = r_->textures.find(tex);
@@ -474,6 +536,7 @@ public:
         if (w != t.width || h != t.height || !r_->graphics->write_texture(t.handle, data, uint32_t(w) * 4) ||
             r_->graphics->imgui_texture_id(t.handle) != t.id) return false;
         if (r_->tensors) r_->tensors->show_layer(t);
+        stats_.update("cpu-staged");
         return true;
     }
 
@@ -498,7 +561,9 @@ public:
     bool tex_update_from_device(uint64_t tex, const CaliperTensor& tensor, const uint32_t* lut, float vmin,
                                 float vmax) override {
         const auto* t = tensor_target(tex);
-        return t && r_->tensors->update(*t, tensor, lut, vmin, vmax);
+        if (!t || !r_->tensors->update(*t, tensor, lut, vmin, vmax)) return false;
+        stats_.update(last_device_path());
+        return true;
     }
 
     bool alloc_device_shared(uint64_t tex, uint64_t bytes, void** out) override {
@@ -519,7 +584,11 @@ public:
     bool tex_update_from_imported(uint64_t tex, uint64_t allocation, uint64_t offset, const CaliperTensor& tensor,
                                   int32_t colormap, float vmin, float vmax) override {
         const auto* t = tensor_target(tex);
-        return t && r_->tensors->update_from(*t, allocation, offset, tensor, colormap, vmin, vmax);
+        if (!t || !r_->tensors->update_from(*t, allocation, offset, tensor, colormap, vmin, vmax)) return false;
+        stats_.update(last_device_path());
+        if (r_->graphics->caps().has(gpu::kCapTimestamps))
+            r_->pending.emplace_back(r_->graphics->last_use(t->handle), stats_.sample(FrameStatistics::GpuKind::update));
+        return true;
     }
 
     void device_update_wait() override {
@@ -727,7 +796,7 @@ private:
                 display->start(window, &surface);
             }
             display->bind();
-            r_ = std::make_unique<Rendering>(display, window, surface);
+            r_ = std::make_unique<Rendering>(display, window, surface, stats_);
             r_->init(*this, w, h);
             dispatch.publish(display, window != nullptr);
             if (window) window_graphics_ = r_->graphics;

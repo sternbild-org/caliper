@@ -9,6 +9,9 @@ namespace caliper_gfx {
 class VulkanTextureSink {
 public:
     virtual ~VulkanTextureSink() = default;
+    // The desktop shares one queue for draws, texture updates and readbacks.
+    // Only submissions with a render pass contribute to the draw series.
+    virtual void draw_submitted(Serial) {}
     // Keep the image and its descriptor until the UI submission retires.
     virtual uint64_t sample(VkImageView view, VkImageLayout layout, std::shared_ptr<void> image) = 0;
     // Frees a descriptor that no frame uses any more, with its hold on the image. 0 names none.
@@ -16,6 +19,7 @@ public:
 };
 
 std::unique_ptr<Backend> make_vulkan_graphics(std::shared_ptr<VulkanDevice> device,
-                                              VulkanTextureSink& textures, std::string* error);
+                                              VulkanTextureSink& textures, std::string* error,
+                                              bool timestamps = true);
 
 }  // namespace caliper_gfx

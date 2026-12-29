@@ -190,7 +190,7 @@ A different `vmin`, `vmax` or `colormap` on an existing f32 view re-pins the map
 
 Caliper Py reads [copy counters](../instruments/rendering.md#copy-counters-and-frame-statistics) through the same calls as other hosts. Use `caliper_core_view_copies` for one tensor or stream. Use `caliper_core_frame_stats` for the last frame and the window since the last reset. A reset keeps the total frame count.
 
-Metal reports timing data and update counts by path when `CALIPER_METAL_STATS` is on. The callback must copy each path that it needs after the call.
+Metal and Linux Vulkan report frame times and update counts by path when `CALIPER_METAL_STATS` is on. Check the sample count before you use a GPU duration. A zero count means no duration is available. The callback must copy each path that it needs after the call.
 
 <!-- c-api types sdk/c/include/caliper/embed.h CaliperViewCopies CaliperFrameStats CaliperUpdateCountFn -->
 

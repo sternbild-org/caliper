@@ -1098,6 +1098,9 @@ endif()  # CALIPER_WITH_TORCH (caliper_torch_tests)
 # ---------------------------------------------------------------------------
 # install/embed_c_check.c compiles the embed headers as C and checks the version macros.
 add_executable(caliper_embed_tests interface/test_embed.cpp install/embed_c_check.c)
+if(APPLE OR (CMAKE_SYSTEM_NAME STREQUAL "Linux" AND TARGET caliper_vulkan_backend))
+    target_sources(caliper_embed_tests PRIVATE interface/test_frame_statistics.cpp)
+endif()
 if(APPLE)
     target_sources(caliper_embed_tests PRIVATE interface/platform/test_embed_mac.cpp)
 else()

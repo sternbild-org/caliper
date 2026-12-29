@@ -236,6 +236,7 @@ std::shared_ptr<VulkanDevice> make_vulkan_device(const std::array<uint8_t, VK_UU
     if (d->family == n)
         return reject(display ? "No Vulkan queue supports all required graphics and compute operations."
                               : "The matched Vulkan device has no compute queue.");
+    d->timestamp_bits = families[d->family].timestampValidBits;
     const float priority = 1;
     VkDeviceQueueCreateInfo queue{};
     queue.sType = VK_STRUCTURE_TYPE_DEVICE_QUEUE_CREATE_INFO;

@@ -276,7 +276,7 @@ status = "active"
 class = "tuning"
 value = 1048576
 copies = [
-    { file = "src/runtime/renderer/platform/metal_renderer_mac.mm", pattern = 'static constexpr size_t kStatsRunCap = size_t\(1\) << 20;' },
+    { file = "src/runtime/renderer/frame_statistics.h", pattern = 'static constexpr size_t kStatsRunCap = size_t\(1\) << 20;' },
 ]
 
 [limit.runner_series_retained_ring]
