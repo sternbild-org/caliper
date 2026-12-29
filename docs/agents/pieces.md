@@ -380,6 +380,16 @@ params = { digit = { state = "digit" }, picked = { selection = "digits", field =
 
 A piece can add `ui.luau` and a `[ui]` manifest table to draw custom controls, charts, and overlays on a `primitive = "ui"` panel. Use a UI piece when declarative panels and controls cannot express a custom layout, readout, or pointer tool. A `ui` panel accepts at most one `[ui]` program plus up to 16 `[draw]` programs, or one hybrid piece with both halves. `piece.check` runs the strict Luau checker on `ui.luau`, and [UI Pieces](../development/piece-interfaces.md) lists every module signature, option key, and record type. [Instrument Design](instrument-design.md) covers visual choices, continuous gestures, linked updates, and the UI lint rules of `piece.check`.
 
+### State Writes
+
+Choose the [state scope](../builder/state-and-references.md#state-scopes) before you write the piece. Use `session` for a shared change, `window` for a view of stored data and `question` for a new evaluation for one person.
+
+The two arguments of `state.set(id, value)` use the scope of the destination. To state your intent, add a third argument. For a selection with window scope, use `state.set("selected_digit", index, "window")`. A write with `"session"` in that position conflicts with the declaration.
+
+Open the instrument and run `piece.check`. If the instrument declares any scopes, the check treats each omitted scope as `session`. For a conflict, it reports `piece.bad_binding` at the call in `ui.luau`. Correct the write or give the two uses separate states.
+
+The check needs a direct call with a literal state ID and a literal scope. It cannot compare a computed ID, a call through an alias or a standalone piece without the declaration. The third argument has no effect at run time.
+
 ### Continuous Frame Interaction
 
 Controls inside `ui.luau` drive GPU views and step history without review cards or undo entries. Call `state.set(id, value)` to update a blueprint state variable bound to WGSL `params`. In a live panel, the runtime applies the write with the complete frame. Bound views can read the new value on their next eligible draw. See [Continuous Channel](../development/piece-interfaces.md#continuous-channel).

@@ -45,6 +45,16 @@ The title defaults to the id. If you omit `default`, Caliper uses 0, `false`, th
 
 A blueprint holds at most 64 state variables. A text value has at most 1,024 bytes and a list has at most 256 items. A default outside the bounds or the choices is `blueprint.out_of_range`. Two state variables with one id are `blueprint.duplicate_id`, and more than 64 are `blueprint.too_many`.
 
+## State Scopes
+
+Use the optional scope in the [State Table](#state-table) to declare who shares a value. Each `[[state]]` table has its own declaration. The JSON form uses the same key.
+
+Use `session` for a change to the run or instrument. Both windows show one value. Use `window` for a view of data that the session already has. Two windows can select different steps from the same history. Use `question` for a request that needs a new model evaluation for one person.
+
+An omitted scope means `session`, even if other states declare a scope. If the instrument declares no scopes, each state keeps one session value and the existing piece checks apply.
+
+The [piece check](../agents/pieces.md#state-writes) compares the intended scope of a write with the declaration. These declarations describe intent only. They do not change the state store, isolate windows or start evaluations.
+
 ## State Writers
 
 Three things write a state variable:
