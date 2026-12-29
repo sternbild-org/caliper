@@ -250,6 +250,33 @@ TEST_CASE("lazy GPU producer loads on PROGRAM, executes WGSL confusion kernel ov
     REQUIRE(viewer.wait_for<wire::ProgramState>(
         &ps_empty, [](const wire::ProgramState& ps) { return ps.programs.size() == 0; }));
 
+    // The producer receives the buffer count of a piece without a change. These elements hold 512 MiB. The producer
+    // refuses them before it allocates, and its message names the bytes.
+    const auto parsed = [](const std::string& text) {
+        Json value;
+        std::string error;
+        REQUIRE(Json::parse(text.data(), text.size(), &value, &error));
+        return value;
+    };
+    wire::Program piece;
+    piece.request_id = 4;
+    piece.op = CALIPER_NET_PROGRAM_SET;
+    piece.id = "p";
+    piece.piece = parsed(R"({"name":"p","version":1,"hash":"sha256:)" + std::string(64, '0') + R"("})");
+    piece.manifest = parsed(R"({"resources":[{"id":"r","kind":"buffer","element":"vec4<f32>","count":33554432}],)"
+                            R"("derive":{"passes":[{"entry":"run","writes":["r"]}]}})");
+    piece.derive = "@compute @workgroup_size(1) fn run() {}";
+    REQUIRE(viewer.send(piece));
+    wire::ProgramState ps_piece;
+    REQUIRE(viewer.wait_for<wire::ProgramState>(
+        &ps_piece, [](const wire::ProgramState& ps) { return ps.request_id.value_or(0) == 4; }));
+    REQUIRE(ps_piece.programs.size() == 1);
+    const Json& refused = ps_piece.programs.at(0);
+    CHECK(refused.find("state")->as_string() == "refused");
+    REQUIRE(refused.find("error")->is_object());
+    CHECK(refused.find("error")->find("code")->as_string() == "program.bad_resource");
+    CHECK(refused.find("error")->find("message")->as_string().find("536870912") != std::string::npos);
+
     viewer.close();
     sess.close();
 }
