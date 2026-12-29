@@ -18,6 +18,7 @@
 #include "runtime/embed/embed_core.h"
 #include "runtime/live/live_attach.h"
 #include "runtime/live/live_controls.h"
+#include "runtime/live/live_series_ring.h"
 #include "compute/live/live_source.h"
 
 #include <nlohmann/json.hpp>
@@ -889,6 +890,13 @@ void LiveCatalog::apply(bool attached, const std::string& session, const std::ve
             }
         }
         for (const ViewFrame& f : views) {
+            // A complete frame can contain the old prefix as well as the replacement.
+            // Reject a partial handoff before it changes the displayed copy or the history.
+            if (f.series_from && (!f.data || !f.has_payload || f.shape.size() != 1 || f.shape[0] <= 0 ||
+                                  !caliper_live::series_tail_valid(0, f.series_steps, f.shape[0]) ||
+                                  f.payload_bytes != f.series_steps.size() * sizeof(float) ||
+                                  *f.series_from < 0 || *f.series_from > f.series_steps.back()))
+                continue;
             auto [it, fresh] = views_.try_emplace(f.name);
             View& v = it->second;
             if (f.name == kProbeLogits && !probe_.ids.empty() && !f.has_payload && v.copy.valid()) continue;
@@ -912,7 +920,8 @@ void LiveCatalog::apply(bool attached, const std::string& session, const std::ve
             v.readable = f.data != nullptr;
             v.note = f.note;
             if (fresh || served_fields(v) != served_before) ++served_version_;
-            if (f.updates != v.updates_seen) {
+            const bool replaced = f.series_from && v.series && !v.series->same_line(f);
+            if (replaced || f.updates != v.updates_seen) {
                 v.updates_seen = f.updates;
                 if (f.kind == CALIPER_NET_KIND_SCENE) {
                     // The frame thread already owns the scene. There is no tensor to copy.
@@ -923,7 +932,7 @@ void LiveCatalog::apply(bool attached, const std::string& session, const std::ve
                     v.arrivals.push_back(t);
                     v.updated_at = catalog_detail::utc_text_ms(std::chrono::system_clock::now());
                     // The snapshot's step stamp, else the newest series stamp, else the run's step at arrival.
-                    v.step = f.step;
+                    v.step = f.series_from ? std::optional<int64_t>(f.series_steps.back()) : f.step;
                     if (!v.step && !f.series_steps.empty()) {
                         for (auto it2 = f.series_steps.rbegin(); it2 != f.series_steps.rend(); ++it2)
                             if (*it2 != INT64_MIN) {
@@ -964,7 +973,7 @@ void LiveCatalog::apply(bool attached, const std::string& session, const std::ve
             }
             if (stamped_series) {
                 // The display copy follows the view and never waits for the history.
-                if (!f.has_payload || !f.data || v.copied_updates == f.updates) continue;
+                if (!f.has_payload || !f.data || (!replaced && v.copied_updates == f.updates)) continue;
                 keeps = tracked;
             } else {
                 const bool series = f.kind == CALIPER_LIVE_KIND_SERIES || f.kind == CALIPER_LIVE_KIND_HISTOGRAM;
@@ -1296,6 +1305,11 @@ void LiveCatalog::rebuild_series(SeriesTrack& t, const ViewFrame& f) {
     }
 }
 
+bool LiveCatalog::SeriesTrack::same_line(const ViewFrame& f) const {
+    return seen && stamps == f.series_steps && values.size() * sizeof(float) == f.payload_bytes &&
+           std::memcmp(values.data(), f.data, f.payload_bytes) == 0;
+}
+
 LiveCatalog::SeriesLook LiveCatalog::look_series(SeriesTrack& t, const ViewFrame& f, std::uint64_t history_epoch) {
     constexpr std::int64_t absent = INT64_MIN;
     SeriesLook look;
@@ -1307,6 +1321,8 @@ LiveCatalog::SeriesLook LiveCatalog::look_series(SeriesTrack& t, const ViewFrame
     if (t.seen && t.history_epoch != history_epoch) t = SeriesTrack{};
     t.history_epoch = history_epoch;
     look.unchanged = t.seen && t.updates == f.updates && t.total == total && t.first == first;
+    // The first frame of a new producer can reuse the update number and count.
+    if (look.unchanged && f.series_from) look.unchanged = t.same_line(f);
     if (look.unchanged) return look;
     const float* data = reinterpret_cast<const float*>(f.data);
     const std::int64_t* stamps = f.series_steps.data();
@@ -1314,7 +1330,7 @@ LiveCatalog::SeriesLook LiveCatalog::look_series(SeriesTrack& t, const ViewFrame
         // The frame contains the complete visible line. History can still hold an older prefix.
         look.fresh = true;
         look.corrections.replace_from = f.series_from;
-        const auto begin = std::lower_bound(stamps, stamps + look.count, *f.series_from);
+        const auto begin = t.seen ? std::lower_bound(stamps, stamps + look.count, *f.series_from) : stamps;
         look.tail.assign(begin, stamps + look.count);
         look.tail_values.assign(data + (begin - stamps), data + look.count);
         return look;

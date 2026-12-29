@@ -35,15 +35,31 @@ TEST_CASE("a series rewind removes the future from the cursor and time window") 
         ++frame.updates;
         catalog.apply(true, "run", {frame});
     };
-    publish(1, {1, 5, 11}, {1, 2, 3});
-    publish(5, {5, 7}, {4, 5});
-    publish(7, {7}, {6});
-    const auto window = history.window("loss", 0, 11);
-    REQUIRE(window.size() == 3);
-    CHECK(window[0].first == 1);
-    CHECK(window[1].first == 5);
-    CHECK(window[1].second.element(0) == 4);
-    CHECK(window[2].first == 7);
-    CHECK(window[2].second.element(0) == 6);
-    CHECK(history.cursor().latest == 7);
+    SUBCASE("a rewind and repeat replace only their suffix") {
+        publish(1, {1, 5, 11}, {1, 2, 3});
+        publish(5, {5, 7}, {4, 5});
+        publish(7, {7}, {6});
+        const auto window = history.window("loss", 0, 11);
+        REQUIRE(window.size() == 3);
+        CHECK(window[0].first == 1);
+        CHECK(window[1].first == 5);
+        CHECK(window[1].second.element(0) == 4);
+        CHECK(window[2].first == 7);
+        CHECK(window[2].second.element(0) == 6);
+        CHECK(history.cursor().latest == 7);
+    }
+
+    SUBCASE("a late viewer sees the prefix and a restart can reuse the update number") {
+        publish(11, {1, 11}, {2, 4});
+        CHECK(history.window("loss", 0, 11).size() == 2);
+        frame.updates = 0;
+        publish(3, {1, 3}, {2, 7});
+        CHECK(history.cursor().latest == 3);
+        // An incomplete revision cannot clear the previous line.
+        publish(1, {1}, {8, 9});
+        const auto window = history.window("loss", 0, 11);
+        REQUIRE(window.size() == 2);
+        CHECK(window[1].first == 3);
+        CHECK(window[1].second.element(0) == 7);
+    }
 }

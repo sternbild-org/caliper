@@ -234,6 +234,7 @@ private:
     // What the frame thread knows of one stamped series (design: the display ring is the only
     // record of a scalar series, and the step history is reconciled with it each frame).
     struct SeriesTrack {
+        bool same_line(const ViewFrame& f) const;
         bool seen = false;
         std::uint64_t updates = 0;             // ViewFrame::updates at the last look
         std::uint64_t first = 0, total = 0;    // the window [first, total) at the last look
