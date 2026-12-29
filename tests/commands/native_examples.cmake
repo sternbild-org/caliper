@@ -23,6 +23,11 @@ target_include_directories(caliper_embed_tests PRIVATE "${CMAKE_SOURCE_DIR}/test
 target_sources(caliper_embed_tests PRIVATE interface/test_embed_examples.cpp)
 
 if(TARGET caliper_cpp_embed_tests)
+    if(NOT TARGET Caliper::Embed)
+        # Like the C example above, the Linux example uses the in-tree core.
+        add_library(Caliper::Embed INTERFACE IMPORTED)
+        set_property(TARGET Caliper::Embed PROPERTY INTERFACE_LINK_LIBRARIES "Caliper::Caliper;caliper::embed")
+    endif()
     caliper_embed_example(caliper_cpp_embed_tests "examples/offscreen_png" my_viewer)
     target_sources(caliper_cpp_embed_tests PRIVATE "${CMAKE_SOURCE_DIR}/sdk/cpp/tests/test_png_example.cpp")
 endif()
