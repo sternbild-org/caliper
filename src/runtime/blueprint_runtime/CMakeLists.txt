@@ -84,6 +84,7 @@ if(BUILD_TESTS AND TARGET doctest::doctest)
         tests/test_blueprint_scene.cpp
         tests/test_blueprint_generation.cpp
         tests/test_stroke_evidence.cpp
+        tests/test_robustness_live_accuracy.cpp
         tests/test_blueprint_draw.cpp
         tests/test_panel_frame_model.cpp
         tests/test_blueprint_source_diagnosis.cpp

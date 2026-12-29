@@ -107,7 +107,7 @@ For an OpenAI-compatible server, the probe lists server models and sends two str
 
 For a server on this machine, the probe also queries Ollama `POST /api/show` for model metadata, which loads nothing. It stores the bytes of context cache per token as the quirk `kv_bytes_per_token`. If the endpoint returns an error, the probe skips this metadata. Metadata context length is the model maximum rather than the active server setting, thus the probe ignores it. After the test requests load the model, the probe reads Ollama `GET /api/ps` for the active context length. If that call fails, the context length stays unknown.
 
-For the Ollama preset, both test requests go to the Ollama chat endpoint with the preset context length, as agent requests do (see [Ollama Chat Endpoint](#ollama-chat-endpoint)). That context length becomes the answer with source `preset`. For Claude, the probe reads the Anthropic models endpoint and spends no tokens. The key comes from the environment, as for the agent.
+For the Ollama preset, both test requests go to the Ollama chat endpoint with the preset context length. Agent requests use the same endpoint and context length (see [Ollama Chat Endpoint](#ollama-chat-endpoint)). That context length becomes the answer with source `preset`. For Claude, the probe reads the Anthropic models endpoint and spends no tokens. The key comes from the environment, as for the agent.
 
 <!-- by hand: The probe parser has no declaration for option groups, arguments or effects. -->
 | Option | Meaning |
@@ -144,7 +144,7 @@ The command exits with 0 when it prints its answer and with 2 for bad usage. The
 
 ## Model Assumptions
 
-For each capability, the agent uses the first available source at startup: a command-line option, a user override in the cache, a fresh probe answer, or the default. The default assumes tool support and vision until the server refuses them. For an OpenAI-compatible model, the default assumes a context length of 8,192 tokens. For Claude, the default context length stays unknown.
+For each capability, the agent uses the first available source at startup. It checks the command-line option, a user override in the cache, a fresh probe answer and the default, in that order. The default assumes tool support and vision until the server refuses them. For an OpenAI-compatible model, the default assumes a context length of 8,192 tokens. For Claude, the default context length stays unknown.
 
 A model without tool support cannot drive Caliper App. For such a model, `session/new` fails with error -32602 and `data.code` `agent.no_tools`. The error names the model and answer source, with a message that the pane can display. With a provider, a successful `session/new` reports model capabilities. For the first prompt, the app builds the context bundle from its settings before it starts the session.
 
@@ -158,7 +158,11 @@ A model without vision receives no image and no `panel.render`. For a chosen or 
 
 ## Ollama Chat Endpoint
 
-The OpenAI-compatible endpoint of Ollama accepts no context length. It ignores `options.num_ctx`, thus Ollama loads the model at its own default length. For a model with a large context window, the context cache alone can consume significant memory. The Ollama preset thus sends chat requests to the native Ollama `/api/chat` endpoint. Each request sets `options.num_ctx` and a `keep_alive` of 60 seconds. As a result, the model loads with that context length and unloads a minute after its last request. Model discovery still uses `/v1/models`. LM Studio, Custom and the other compatible presets use the OpenAI-compatible endpoint. The Anthropic preset uses its native API.
+The OpenAI-compatible endpoint of Ollama accepts no context length. It ignores `options.num_ctx`, thus Ollama loads the model at its own default length. For a model with a large context window, the context cache alone can consume significant memory.
+
+The Ollama preset thus sends chat requests to the native Ollama `/api/chat` endpoint. Each request sets `options.num_ctx` and a `keep_alive` of 60 seconds. As a result, the model loads with that context length and unloads a minute after its last request.
+
+Model discovery still uses `/v1/models`. LM Studio, Custom and the other compatible presets use the OpenAI-compatible endpoint. The Anthropic preset uses its native API.
 
 <!-- BEGIN checked schemas context ollama -->
 | Role | Tokens | Setting |
@@ -169,6 +173,8 @@ The OpenAI-compatible endpoint of Ollama accepts no context length. It ignores `
 
 These defaults fit the first request of each role. The general role exposes the commands that pass the tool filter. Each tool result adds context.
 
-When the agent chooses context length, it prevents silent server truncation. Each request instructs Ollama to refuse an oversized prompt (`truncate: false`) and to keep the front of the context during a reply (`shift: false`). The agent uses the previous server count plus subsequent changes if no part of the request shrank. Without that count or after a decrease, it estimates the entire request. The estimate can differ from the actual count. If the request would leave less than an eighth of the context (at most 4,096 tokens) for output, the agent sends nothing. Otherwise, it caps output tokens to the space left.
+When the agent chooses context length, it prevents silent server truncation. Each request instructs Ollama to refuse an oversized prompt (`truncate: false`) and to keep the front of the context during a reply (`shift: false`).
+
+The agent uses the previous server count plus subsequent changes if no part of the request shrank. Without that count or after a decrease, it estimates the entire request. The estimate can differ from the actual count. If the request would leave less than an eighth of the context (at most 4,096 tokens) for output, the agent sends nothing. Otherwise, it caps output tokens to the space left.
 
 A request that exceeds context, by estimate or by server refusal, ends the turn with stop reason `max_tokens`, which the app displays as LIMIT. The turn also sends a message with status `context_full`. The message explains that the conversation no longer fits the model context and suggests a fresh start or a larger context length. A reply that hits the context limit also ends with `max_tokens`, and none of its tool calls run. For servers whose context length the agent did not choose, the agent skips this pre-check.
