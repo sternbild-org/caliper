@@ -26,7 +26,7 @@ add_library(caliper_cli_setup STATIC
     src/cli/cli_setup.cpp
     src/cli/cli_demo.cpp)
 target_include_directories(caliper_cli_setup PUBLIC ${CMAKE_SOURCE_DIR}/src)
-target_link_libraries(caliper_cli_setup PUBLIC caliper_host_lib caliper_app_paths caliper_net)
+target_link_libraries(caliper_cli_setup PUBLIC caliper_host_lib caliper_app_paths caliper_net PRIVATE caliper_workspace_files)
 target_compile_definitions(caliper_cli_setup PRIVATE CALIPER_EXECUTABLE_SUFFIX="${CMAKE_EXECUTABLE_SUFFIX}")
 if(WIN32)
     target_sources(caliper_cli_setup PRIVATE src/cli/platform/tools_win.cpp)
@@ -76,6 +76,7 @@ endif()
 if(BUILD_TESTS)
     caliper_module_tests(cli KEEP_MAC SOURCES
         tests/commands/test_cli.cpp tests/commands/test_instrument_search.cpp
+        tests/commands/test_demo_removal.cpp
         src/cli/tests/test_cli_setup.cpp src/cli/tests/test_demo_catalog.cpp
         src/cli/tests/test_demo_requirements.cpp
         src/cli/tests/test_demo_folder.cpp
@@ -87,6 +88,10 @@ if(BUILD_TESTS)
         src/cli/tests/test_demo_report.cpp
         LIBS caliper_cli caliper::sdk_testing caliper_test_run_marker)
     target_include_directories(caliper_cli_tests PRIVATE tests)
+    target_link_libraries(caliper_cli_tests PRIVATE caliper_workspace_files)
+    if(TARGET caliper_builder_session)
+        target_link_libraries(caliper_cli_tests PRIVATE caliper_builder_session)
+    endif()
     if(TARGET caliper_builder_mcp)
         target_link_libraries(caliper_cli_tests PRIVATE caliper_builder_commands)
         if(UNIX)

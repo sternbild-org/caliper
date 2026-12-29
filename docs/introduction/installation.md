@@ -321,4 +321,4 @@ For the complete generated catalog of shipped deliverables and pinned dependency
 
 ## Windows Support
 
-The packaged installers target Apple Silicon macOS and Linux aarch64. Windows users build from source. The Windows CLI refuses `caliper setup` and `caliper demo`. The [Plan](../roadmap/plan.md#outside-the-plan) gives the state of Windows work.
+The packaged installers target Apple Silicon macOS and Linux aarch64. Windows users build from source. The Windows CLI refuses `caliper setup` and all `caliper demo` actions except `remove`. The [Plan](../roadmap/plan.md#outside-the-plan) gives the state of Windows work.

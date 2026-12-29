@@ -32,8 +32,8 @@ DemoInstallOptions demo_options(const CommandLine& cl, const CliContext& ctx) {
 }  // namespace
 
 int run_demo(const CommandLine& cl, const CliContext& ctx, std::ostream& out, std::ostream& err) {
-    if (!require_tools("caliper demo", err)) return 1;
     const std::string action = cl.operands.empty() ? std::string("list") : cl.operands[0];
+    if (action != "remove" && !require_tools("caliper demo", err)) return 1;
 
     if (action == "list") {
         std::string probe_err;

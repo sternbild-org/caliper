@@ -48,6 +48,35 @@ WorkspaceLock::WorkspaceLock(const fs::path& workspace, std::error_code& ec, con
 
 WorkspaceLock::~WorkspaceLock() = default;
 
+std::unique_ptr<WorkspaceLock> lock_demo(const fs::path& demo, std::error_code& ec) {
+    const auto root = demo.parent_path().parent_path();
+    const auto relative = fs::path(".caliper-demo-locks") / demo.filename();
+    fs::create_directories(root, ec);
+    if (!ec) ec = ensure_directory(root, relative);
+    if (ec) return {};
+    return std::make_unique<WorkspaceLock>(root, ec, relative, false);
+}
+
+std::unique_ptr<WorkspaceLock> lock_session(const fs::path& workspace, std::error_code& ec) {
+    const auto path = fs::absolute(workspace, ec);
+    if (ec) return {};
+    const auto root = fs::weakly_canonical(path, ec);
+    if (ec) return {};
+    // A session can open the installation itself or the app's workspace below it.
+    const auto named = [](const fs::path& path, const char* name) {
+        std::error_code ignored;
+        return path.filename() == name || fs::equivalent(path, path.parent_path() / name, ignored);
+    };
+    auto demo = root.has_filename() ? root : root.parent_path();
+    if (named(demo, "workspace") && !named(demo.parent_path(), "demos")) demo = demo.parent_path();
+    std::unique_ptr<WorkspaceLock> admission;
+    if (named(demo.parent_path(), "demos")) admission = lock_demo(demo, ec);
+    if (!ec) fs::create_directories(root, ec);
+    if (!ec) ec = ensure_directory(root, "session");
+    if (ec) return {};
+    return std::make_unique<WorkspaceLock>(root, ec, "session", false);
+}
+
 namespace {
 std::error_code open_regular(const fs::path& root, const fs::path& relative, FileHandle& file, std::uintmax_t& size,
                              bool append = false) {

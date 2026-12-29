@@ -4,7 +4,9 @@
 #include "cli/cli_demo.h"
 #include "cli/demo_catalog.h"
 #include "cli/demo_status.h"
-#include "cli/platform/tools.h"
+#include "core/workspace/workspace_files.h"
+#include "protocol/base/app_paths.h"
+#include "protocol/caliper_codes.gen.h"
 #include "protocol/net/json.h"
 
 #include <filesystem>
@@ -22,6 +24,15 @@ namespace {
 void remove_empty_folder(const fs::path& path) {
     std::error_code ec;
     if (fs::is_directory(path, ec) && fs::is_empty(path, ec)) fs::remove(path, ec);
+}
+
+// The demo lock excludes new sessions. Close each checkpoint handle before
+// remove_all because Windows does not share the lock file for deletion.
+std::error_code check_session(const fs::path& workspace) {
+    std::error_code ec;
+    if (!fs::exists(workspace / "session/.caliper-files.lock", ec)) return ec;
+    caliper_workspace::WorkspaceLock checkpoint(workspace, ec, "session", false);
+    return ec;
 }
 
 }  // namespace
@@ -72,6 +83,22 @@ int DemoFolder::remove(const DemoInstallOptions& opts, std::ostream& out, std::o
         return 1;
     }
 
+    const auto app_demo = fs::path(caliper::demo_workspaces_root()) / demo.id;
+    auto installation = caliper_workspace::lock_demo(demo_dir, ec);
+    std::unique_ptr<caliper_workspace::WorkspaceLock> app;
+    if (!ec && !fs::equivalent(runtime_path, app_demo.parent_path().parent_path(), ec))
+        app = caliper_workspace::lock_demo(app_demo, ec);
+    if (!ec) ec = check_session(demo_dir);
+    if (!ec) ec = check_session(demo_dir / "workspace");
+    if (!ec && app) ec = check_session(app_demo / "workspace");
+    if (ec == std::errc::resource_unavailable_try_again) {
+        err << "caliper: " << caliper_codes::kCommandBusy << ": An app has demo '" << demo.id << "' open.\n";
+        return 1;
+    }
+    if (ec) {
+        err << "caliper: could not check " << demo_dir.string() << ": " << ec.message() << "\n";
+        return 1;
+    }
     emit_progress(opts, "Removing " + demo.title + "...");
     fs::remove_all(demo_dir, ec);
     if (ec) {
@@ -98,7 +125,6 @@ int remove_demo(const std::string& id_or_example_id,
                 const DemoInstallOptions& opts,
                 std::ostream& out,
                 std::ostream& err) {
-    if (!require_tools("caliper demo", err)) return 1;
     std::vector<DemoSpec> catalog;
     std::string cat_err;
     if (!load_demo_catalog(&catalog, nullptr, &cat_err, opts.override_catalog_path)) {

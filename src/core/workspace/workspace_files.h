@@ -51,6 +51,10 @@ private:
     std::unique_ptr<Lock> lock_;
 };
 
+// Session startup holds the demo lock until it owns the checkpoint. Removal holds
+// the same lock outside the demo until the last file is gone.
+std::unique_ptr<WorkspaceLock> lock_demo(const std::filesystem::path& demo, std::error_code& ec);
+std::unique_ptr<WorkspaceLock> lock_session(const std::filesystem::path& workspace, std::error_code& ec);
 std::error_code ensure_directory(const std::filesystem::path& root, const std::filesystem::path& relative);
 using StreamCopy = std::function<bool(std::FILE*, std::FILE*, std::uintmax_t)>;
 // Workspace documents follow the caller's mask. Private output must exclude

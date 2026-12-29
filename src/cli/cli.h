@@ -155,7 +155,7 @@ inline const char* windows_unavailable(const CommandLine& cl) {
     if (cl.command == C::Serve) return "caliper serve";
     if (cl.command == C::Build) return "caliper build";
     if (cl.command == C::Setup) return "caliper setup";
-    if (cl.command == C::Demo) return "caliper demo";
+    if (cl.command == C::Demo && (cl.operands.empty() || cl.operands[0] != "remove")) return "caliper demo";
     if (cl.command != C::Run && cl.command != C::Dev && cl.command != C::Shot) return nullptr;
     if (cl.api) {
         static const std::string kApi = std::string(caliper_names::kProductHttpApiTitle) + " (--api)";

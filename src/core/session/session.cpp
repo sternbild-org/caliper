@@ -894,11 +894,7 @@ Session::Open Session::open(LuauChecks checks, const std::string& workspace, Ses
         protect_file(im.options.permissions_file);
         for (const std::string& f : im.options.protected_files) protect_file(f);
         std::error_code ec;
-        const auto root = fs::u8path(workspace);
-        fs::create_directories(root, ec);
-        const auto canonical = fs::canonical(root, ec);
-        if (!ec) ec = caliper_workspace::ensure_directory(canonical, "session");
-        if (!ec) im.checkpoint_owner = std::make_unique<caliper_workspace::WorkspaceLock>(canonical, ec, "session", false);
+        im.checkpoint_owner = caliper_workspace::lock_session(fs::u8path(workspace), ec);
         if (ec) {
             const bool busy = ec == std::errc::resource_unavailable_try_again;
             out.error = Error(busy ? caliper_codes::kSessionStateOwned : caliper_codes::kSessionIo,
