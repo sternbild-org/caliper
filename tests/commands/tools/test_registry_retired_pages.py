@@ -1,8 +1,14 @@
 """Source scopes of the registry rules for Markdown."""
 
 import unittest
+from http.client import IncompleteRead
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from unittest.mock import patch
+from urllib.error import HTTPError, URLError
 
 from tools.registry import retired_pages
+from tools.registry.vale_platform import install
 
 
 class RetiredPagesTest(unittest.TestCase):
@@ -45,3 +51,18 @@ oldterm OldName
             [(n, "oldterm") for n in (2, 5, 7, 9, 13, 15, 16, 18)]
             + [(n, "OldName") for n in (20, 23, 26)],
         )
+
+
+class ValeInstallTest(unittest.TestCase):
+    def test_failed_download_reports_the_address_and_cause_once(self):
+        for error in (URLError("offline"), HTTPError("", 503, "Unavailable", None, None), IncompleteRead(b"data")):
+            with self.subTest(error=error), patch.object(install, "urlopen") as download:
+                if isinstance(error, IncompleteRead):
+                    download.return_value.__enter__.return_value.read.side_effect = error
+                else:
+                    download.side_effect = error
+                with TemporaryDirectory() as directory, self.assertRaises(SystemExit) as failure:
+                    install.install(Path(directory))
+                download.assert_called_once()
+                url = download.call_args.args[0]
+                self.assertEqual(str(failure.exception), f"Cannot download {url}: {error}")

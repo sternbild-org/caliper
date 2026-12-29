@@ -6,6 +6,7 @@ import platform
 import sys
 import tarfile
 import zipfile
+from http.client import HTTPException
 from pathlib import Path
 from urllib.request import urlopen
 
@@ -30,8 +31,13 @@ def install(directory: Path) -> None:
     if target not in ARCHIVES:
         sys.exit(f"No Vale {VERSION} archive for {system} {machine}")
     archive = f"vale_{VERSION}_{target}"
-    with urlopen(f"https://github.com/vale-cli/vale/releases/download/v{VERSION}/{archive}") as response:
-        data = response.read()
+    url = f"https://github.com/vale-cli/vale/releases/download/v{VERSION}/{archive}"
+    try:
+        with urlopen(url) as response:
+            data = response.read()
+    except (OSError, HTTPException) as error:
+        cause = " ".join(str(error).splitlines()) or type(error).__name__
+        sys.exit(f"Cannot download {url}: {cause}")
     if hashlib.sha256(data).hexdigest() != ARCHIVES[target]:
         sys.exit(f"SHA-256 mismatch for {archive}")
     directory.mkdir(parents=True, exist_ok=True)
