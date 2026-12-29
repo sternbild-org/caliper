@@ -32,6 +32,9 @@ int64_t now_ns() {
 
 TEST_CASE("Linux feed retains aligned CPU and memory samples across a restart") {
     FeedStore store;
+    CHECK(store.channel_count() == 0u);
+    CHECK(store.caps() == 0u);
+
     uint64_t cpu_seq = 0;
     uint64_t memory_seq = 0;
     auto sample = [&] {
