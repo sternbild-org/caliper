@@ -79,8 +79,10 @@ std::shared_ptr<const void> ScenePieceInbox::pair(wire::SceneUpdate& u, std::sha
     return owner;
 }
 
-bool scene_piece_arrays(const wire::SceneUpdate& u, uint32_t dims, std::vector<wire::Section>* out,
-                        std::vector<std::vector<uint8_t>>* owned, std::string* why) {
+namespace {
+// `excess` names a resource with more rows than its maximum.
+bool read_piece_arrays(const wire::SceneUpdate& u, uint32_t dims, std::vector<wire::Section>* out,
+                       std::vector<std::vector<uint8_t>>* owned, std::string* why, std::string* excess) {
     const std::string name = u.piece.is_object() && u.piece.find("name") ? u.piece.find("name")->as_string() : "";
     const caliper_net::Json* version = u.piece.is_object() ? u.piece.find("version") : nullptr;
     if (!version || version->as_double() != 1.0) return *why = "a piece " + name + " of another version", false;
@@ -96,11 +98,20 @@ bool scene_piece_arrays(const wire::SceneUpdate& u, uint32_t dims, std::vector<w
         if (at <= last || (last < 0 && at != 0)) return *why = "piece arrays do not match the part", false;
         last = at;
     }
+    // Source buffers preserve data that expanded library resources cannot encode, such as an
+    // unused indexed-line vertex. They are bounded host inputs, never draw graph resources.
+    auto buffer = [&](const char* id, uint32_t stride, uint64_t limit) -> const wire::Section* {
+        const auto* r = paired(u, id);
+        if (!r || r->shape.size() != 2 || r->shape[0] < 0 || r->shape[1] != stride ||
+            r->size != uint64_t(r->shape[0]) * stride || (r->size && !r->data)) return nullptr;
+        if (uint64_t(r->shape[0]) <= limit) return r;
+        *excess = std::string("the resource ") + id + " has " + std::to_string(r->shape[0]) +
+                  " rows, more than the maximum of " + std::to_string(limit);
+        return nullptr;
+    };
     if (name == "points") {
-        const wire::Section* r = paired(u, "points");
-        if (!r || r->shape.size() != 2 || r->shape[0] < 0 || r->shape[0] > CALIPER_NET_MAX_BATCH_POINTS ||
-            (r->size && !r->data) || r->shape[1] != kScenePointStride ||
-            r->size != std::size_t(r->shape[0]) * kScenePointStride || (dims != 2 && dims != 3))
+        const wire::Section* r = buffer("points", kScenePointStride, CALIPER_NET_MAX_BATCH_POINTS);
+        if (!r || (dims != 2 && dims != 3))
             return *why = "points@1's resource points of another layout", false;
         const std::size_t n = std::size_t(r->shape[0]);
         auto add = [&](const char* nm, int64_t dtype, std::vector<int64_t> shape, std::size_t bytes) {
@@ -159,15 +170,6 @@ bool scene_piece_arrays(const wire::SceneUpdate& u, uint32_t dims, std::vector<w
         }
         return true;
     }
-    // Source buffers preserve data that expanded library resources cannot encode, such as an
-    // unused indexed-line vertex. They are bounded host inputs, never draw graph resources.
-    auto buffer = [&](const char* id, uint32_t stride, uint64_t limit) -> const wire::Section* {
-        const auto* r = paired(u, id);
-        if (!r || r->shape.size() != 2 || r->shape[0] < 0 || r->shape[1] != stride ||
-            uint64_t(r->shape[0]) > limit || r->size != uint64_t(r->shape[0]) * stride ||
-            (r->size && !r->data)) return nullptr;
-        return r;
-    };
     auto add = [&](const char* id, int64_t dtype, std::vector<int64_t> shape, size_t bytes) {
         owned->emplace_back(bytes);
         out->push_back(wire::Section::make(id, dtype, std::move(shape), owned->back().data(), bytes));
@@ -311,6 +313,15 @@ bool scene_piece_arrays(const wire::SceneUpdate& u, uint32_t dims, std::vector<w
         return true;
     }
     return *why = "no piece form of " + u.part + " with the piece " + name, false;
+}
+}  // namespace
+
+bool scene_piece_arrays(const wire::SceneUpdate& u, uint32_t dims, std::vector<wire::Section>* out,
+                        std::vector<std::vector<uint8_t>>* owned, std::string* why) {
+    std::string excess;
+    if (read_piece_arrays(u, dims, out, owned, why, &excess)) return true;
+    if (!excess.empty()) *why = excess;
+    return false;
 }
 
 }  // namespace caliper_live
