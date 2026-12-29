@@ -1,0 +1,33 @@
+{
+  "steps": {
+    "run": "probe-α",
+    "seed": 7,
+    "batches": [
+      {"step": 3, "rows": [
+        {"name": "loss", "shape": [], "dtype": "<f4", "hex": "0000003f"},
+        {"name": "labels", "shape": [2, 2], "dtype": ">i2", "hex": "0001ffff01000000"},
+        {"name": "mask", "shape": [2], "dtype": "|b1", "hex": "0100"},
+        {"name": "empty", "shape": [0, 2], "dtype": "<f8", "hex": ""}
+      ]},
+      {"step": 8, "rows": []},
+      {"step": 20, "rows": [
+        {"name": "phase", "shape": [1], "dtype": "<c8", "hex": "0000803f000000c0"}
+      ]}
+    ]
+  },
+  "evaluation": {
+    "run": "scores",
+    "seed": null,
+    "batches": [
+      {"step": 0, "rows": [
+        {"name": "eval.0.request", "json": {
+          "params": {"key": "cover", "expand": {"occlude": {"size": 1, "stride": 1, "fill": 0}}},
+          "result": {"step": 0}, "single": false, "roles": ["scores", "class"]
+        }},
+        {"name": "eval.0.x", "shape": [1, 1, 1, 2], "dtype": "<f4", "hex": "000000000000803f"},
+        {"name": "eval.0.scores", "shape": [1, 2], "dtype": "<f4", "hex": "0000803e0000403f"},
+        {"name": "eval.0.class", "shape": [1], "dtype": "<i4", "hex": "01000000"}
+      ]}
+    ]
+  }
+}

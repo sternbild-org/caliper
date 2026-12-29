@@ -37,3 +37,23 @@ After the named tensors, write each evaluation under `eval.N.`. Start at zero in
 The `request` row holds UTF-8 JSON as a uint8 vector. It contains the options in `params`, the `result` metadata,
 the Boolean `single` and the ordered output names in `roles`.
 Write the input before expansion as `x`, then one tensor per role in that order. Use the same prefix for all these rows.
+
+## Shared Test Files
+
+The folder `tests/support/fixtures/arrow_recording` contains recordings from the Python writer and `cases.json`.
+The JSON lists each run, batch and row. Decode `hex` as bytes. Encode each `json` object as a UTF-8 request vector.
+Read these files with the native reader. Then use the same cases to write a new set for the Python reader.
+
+- `steps.arrow` has steps 3, 8 and 20. Step 8 has no tensors.
+- `evaluation.arrow` has an unknown seed, an input, options and two ordered outputs.
+- `interrupted.arrow` ends inside the body of step 20 of the same writer's `steps.arrow`. Recover steps 3 and 8.
+- `unmarked.arrow` uses the evaluation batch with version `1`. Both readers must reject it.
+
+Use a new directory for each writer. Compare the schema, metadata, ordered rows, tensor bytes and JSON values.
+Compressed bytes and file offsets can differ between writers. Each reader must report the correct offset for the file it reads.
+
+<!-- recipe -->
+```sh
+PYTHONPATH=sdk/python python sdk/python/tests/test_arrow_recording_files.py --write python-files
+PYTHONPATH=sdk/python python sdk/python/tests/test_arrow_recording_files.py --check native-files
+```
