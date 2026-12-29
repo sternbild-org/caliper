@@ -103,6 +103,7 @@ if(BUILD_TESTS)
             src/cli/tests/test_cli_demo.cpp
             src/cli/tests/platform/test_cli_posix.cpp
             src/cli/tests/platform/test_demo_posix.cpp
+            src/cli/tests/platform/test_demo_receipt_posix.cpp
             src/cli/tests/platform/test_setup_posix.cpp
             src/cli/tests/platform/test_url_posix.cpp)
         if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
