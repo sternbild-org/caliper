@@ -1,4 +1,5 @@
 --!strict
+-- Draws color scales with range labels and data status marks.
 local DEFAULTS: ColorbarDefaults = table.freeze({
     steps = 32,
     max_ticks = 4,

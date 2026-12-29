@@ -1,3 +1,4 @@
+// Provides empty device checks for Linux audio tests that exercise CPU tensors.
 #include "audio_support.h"
 #include "test_viewer_helper.h"
 
