@@ -99,11 +99,9 @@ A viewer without `scene_pieces` receives cameras, transforms, class tables, and 
 
 ### Static Items
 
-A batch logged with `static=True` is copied once at the call,
-even with nothing attached, and the producer retains it, a newer static batch
-of the same entity part replacing it. The rate limit never drops one. A
-batch logged without `static` is snapshotted only while a viewer watches the
-scene. The producer retains the newest completed batch of each part for the view.
+The producer copies a batch with `static=True` once at the call, even with nothing attached. It retains that batch until a newer static batch of the same entity part replaces it. The rate limit never drops a static batch.
+
+For a batch without `static`, the producer takes a snapshot only while a viewer watches the scene. The producer retains the newest completed batch of each part for the view.
 
 ### Rate Limits
 
@@ -120,13 +118,17 @@ The arguments of `camera`, `transform`, `classes` and `clear` are in the [`Scene
 A camera sits at an entity of its own, posed by that entity's transform. The
 entity holds no primitive, the root holds no camera, and a camera is never
 under another. Its children live in its pixel space, where images, 2-D points,
-lines, arrows, and boxes sit. If a value of a transform is an MPS or CUDA tensor, the producer composes the matrix on that device and copies it without a wait. A numeric transform
-runs on the CPU. A clear removes the entity's primitives, camera, and
+lines, arrows, and boxes sit.
+
+If a value of a transform is an MPS or CUDA tensor, the producer composes the matrix on that device. It then copies the matrix without a wait. A numeric transform
+runs on the CPU.
+
+A clear removes the entity's primitives, camera, and
 transform, and its subtree's with `recursive`. Static parts stay unless the
 clear is static too, and `clear("", recursive=True)` empties the scene's live
-data. These four calls are small: the producer keeps them whether or not a
-viewer is attached, the rate limit never drops them, a clear applies at once
-to what it keeps, and each returns `True`. A viewer's pending entity
+data.
+
+These four calls are small. The producer keeps them with or without a viewer, and the rate limit never drops them. A clear applies at once to what the producer keeps. Each call returns `True`. A viewer's pending entity
 transforms merge into one message, the newest of each entity.
 
 ## Late Viewers
