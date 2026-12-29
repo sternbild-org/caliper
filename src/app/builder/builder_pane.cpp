@@ -315,6 +315,9 @@ bool BuilderPane::run_plan(PanePlan plan, const std::string& merge) {
     }
     plan.after.reset();
     auto reply = port_->submit_edits(plan.commands);
+    if (plan.graph_view == GraphViewRequest::positions) {
+        if (auto* graph = graph_view()) graph->set_positions_pending(true);
+    }
     inputs_.track(std::move(reply), true, std::move(plan));
     return finish_inputs();
 }
@@ -329,6 +332,11 @@ void BuilderPane::finish_plan(const PanePlan& plan) {
     }
     if (!plan.focus_panel.empty()) focus_panel(plan.focus_panel);
     if (!plan.focus_source.empty()) focus_source(plan.focus_source);
+    if (auto* graph = graph_view()) {
+        if (!plan.select_node.empty()) graph->request_node(plan.select_node);
+        if (plan.graph_view == GraphViewRequest::clear_selection) graph->request_clear();
+        if (plan.graph_view == GraphViewRequest::reset) graph->reset_view();
+    }
 }
 
 // ---- making panels ----------------------------------------------------------------------
@@ -713,6 +721,9 @@ bool BuilderPane::finish_inputs() {
     while (auto reply = inputs_.take()) {
         const auto& result = reply->result;
         const bool changed = reply->changes_document;
+        if (reply->plan && reply->plan->graph_view == GraphViewRequest::positions) {
+            if (auto* graph = graph_view()) graph->set_positions_pending(false);
+        }
         if (!result.ok) {
             if (changed) reread();
             ok = refuse(result.error);
@@ -785,13 +796,9 @@ bool BuilderPane::run_graph_plan(GraphEdit edit, const std::string& merge) {
     PanePlan pp = simulate(std::move(plan.commands));
     pp.focus_panel = std::move(plan.focus_panel);
     pp.focus_source = std::move(plan.focus_source);
-    const bool ok = run_plan(std::move(pp), merge);
-    if (auto* graph = graph_view(); ok && graph) {
-        if (!plan.select_node.empty()) graph->request_node(plan.select_node);
-        if (edit.view == GraphEdit::View::clear_selection) graph->request_clear();
-        if (edit.view == GraphEdit::View::reset) graph->reset_view();
-    }
-    return ok;
+    pp.select_node = std::move(plan.select_node);
+    pp.graph_view = edit.view;
+    return run_plan(std::move(pp), merge);
 }
 
 bool BuilderPane::graph_connect(const std::string& from_node, const std::string& from_port, const std::string& to_node,
@@ -843,14 +850,14 @@ bool BuilderPane::graph_commit_positions(const std::map<std::string, std::pair<d
     }
     const bool own = !in_gesture();
     if (own) begin_gesture("graph.move");
-    const bool ok = run_graph_plan({std::move(plan)}, "pos");
+    const bool ok = run_graph_plan({std::move(plan), GraphViewRequest::positions}, "pos");
     if (own) end_gesture();
     return ok;
 }
 
 bool BuilderPane::graph_auto_layout() {
     if (blocked()) return false;
-    return run_graph_plan({plan_auto_layout(open_->blueprint), GraphEdit::View::reset});
+    return run_graph_plan({plan_auto_layout(open_->blueprint), GraphViewRequest::reset});
 }
 
 bool BuilderPane::graph_set_live_state(const std::string& state_id, const nlohmann::json& value) {

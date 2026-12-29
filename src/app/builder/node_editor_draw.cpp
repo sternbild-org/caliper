@@ -1556,7 +1556,8 @@ void draw_node_editor_graph(NodeEditorState& state, const caliper_builder::bluep
         // Pure click selection (< 0.5 px grid delta) emits zero commands and keeps
         // Document::dirty() false. Multi-node drags persist all moved nodes in one
         // undo step when the mouse button releases.
-        if (!state.baseline_grid_pos.empty()) {
+        // ImNodes holds the preview. Only the layout from the document supplies the baseline.
+        if (!state.positions_pending && !state.baseline_grid_pos.empty()) {
             const bool mouse_down = ImGui::IsMouseDown(ImGuiMouseButton_Left);
             std::map<std::string, std::pair<double, double>> moved;
             for (const auto& node : state.model.nodes) {
@@ -1575,14 +1576,9 @@ void draw_node_editor_graph(NodeEditorState& state, const caliper_builder::bluep
             } else if (!moved.empty()) {
                 state.dragging_nodes = false;
                 state.user_modified_view = true;
-                if (callbacks.commit_positions && callbacks.commit_positions(moved)) {
-                    for (const auto& [k, xy] : moved) {
-                        state.baseline_grid_pos[k] = {static_cast<float>(xy.first), static_cast<float>(xy.second)};
-                    }
-                } else {
-                    // Commit refused or read-only port: snap nodes back cleanly.
-                    state.layout_applied = false;
-                }
+                if (callbacks.commit_positions) callbacks.commit_positions(moved);
+                // Keep the preview only while the edit awaits its reply.
+                state.layout_applied = state.positions_pending;
             } else {
                 state.dragging_nodes = false;
             }

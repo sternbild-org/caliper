@@ -16,6 +16,8 @@ namespace caliper_host {
 
 class BuilderPort;
 
+enum class GraphViewRequest { keep, clear_selection, reset, positions };
+
 struct PanePlan {
     std::vector<caliper_builder::CommandInvocation> commands;   // origin, group and merge key are set when sent
     caliper_builder::Error refusal;                              // empty when it fits
@@ -23,6 +25,8 @@ struct PanePlan {
     std::string placed;                                          // the panel it makes or moves
     std::string focus_panel;                                     // the focus after it
     std::string focus_source;
+    std::string select_node;
+    GraphViewRequest graph_view = GraphViewRequest::keep;
     bool fits() const { return !refusal && !commands.empty(); }
 };
 

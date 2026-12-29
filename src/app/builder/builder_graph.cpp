@@ -49,7 +49,7 @@ GraphEdit BuilderGraph::add_node(const NodeAddRequest& request) const {
 }
 
 GraphEdit BuilderGraph::delete_nodes(const std::vector<std::string>& keys) const {
-    return {planner({}).plan_delete_nodes(keys), GraphEdit::View::clear_selection};
+    return {planner({}).plan_delete_nodes(keys), GraphViewRequest::clear_selection};
 }
 
 std::optional<GraphEdit> BuilderGraph::delete_selection(const NodeEditorSelection& selection) const {
@@ -65,9 +65,9 @@ std::optional<GraphEdit> BuilderGraph::delete_selection(const NodeEditorSelectio
     }
     const std::vector<std::string> selected_nodes = selection.nodes();
     if (!selected_edges.empty() && selected_nodes.empty())
-        return GraphEdit{edit.plan_disconnect_many(selected_edges), GraphEdit::View::clear_selection};
+        return GraphEdit{edit.plan_disconnect_many(selected_edges), GraphViewRequest::clear_selection};
     if (!selected_nodes.empty())
-        return GraphEdit{edit.plan_delete_nodes(selected_nodes), GraphEdit::View::clear_selection};
+        return GraphEdit{edit.plan_delete_nodes(selected_nodes), GraphViewRequest::clear_selection};
     return std::nullopt;
 }
 

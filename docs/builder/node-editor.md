@@ -71,6 +71,8 @@ When you drag nodes and release the mouse button, the editor writes finite `[x, 
 
 Every structural graph edit executes as a command from the `builder` origin. Compound actions, such as a catalog-to-panel connection or a multi-node removal, execute in one command group. If one step in a group fails, the session rolls back the whole group. A multi-node drag commits as one Undo step.
 
+The editor shows a drag preview until the session replies. If the session refuses the move, each node returns to its previous position. A refused addition or removal leaves the selection unchanged.
+
 Press `⌘Z` (`Ctrl+Z` off macOS) to undo and `⇧⌘Z` (`Ctrl+Shift+Z` off macOS) to redo. Graph edits, Canvas edits, Properties edits, and Agent changes share one workspace history stack.
 
 Press `⌘S` (`Ctrl+S` off macOS) or click **Save** to write the blueprint to disk. Bundled original instruments stay protected ([Saved Instruments](saved-instruments.md)). When you save edits on a bundled original, Caliper prompts **Open as Copy** or **Save as Copy**. Thus the bundled original stays unchanged on disk.
