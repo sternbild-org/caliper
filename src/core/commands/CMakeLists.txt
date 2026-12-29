@@ -23,8 +23,8 @@ endif()
 
 caliper_builder_add_tests(commands
     SOURCES
-        tests/test_schema.cpp
         tests/test_checked_input.cpp
+        tests/test_schema.cpp
         tests/test_command.cpp
         tests/test_history.cpp
         tests/test_journal.cpp
