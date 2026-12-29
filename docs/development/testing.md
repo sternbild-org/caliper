@@ -503,7 +503,9 @@ It checks discovery, slot claims, view replacement, detach and cleanup after pro
 A viewer holds a frame while the test kills the producer. The viewer then reports the loss, the bytes of the frame stay, and no segment has a name.
 It checks that a token has one producer and one viewer at a time, and that a fork child keeps no lock and no connection. It also checks malformed layouts, the limit of open files and Linux allocation failure. On macOS the reader uses Metal without a window.
 
-`caliper_live_tests` and `caliper_live_views_tests` cover live streaming on macOS only, in one process over an offscreen core. See [Live Streaming](../python/live-streaming.md). Both check the copy counters of [Rendering](../instruments/rendering.md#copy-counters-and-frame-statistics) on every route:
+`caliper_live_tests` checks live streaming on macOS.
+`caliper_live_views_tests` checks heatmaps, images, points, series and histograms on macOS and on Linux with Vulkan and CUDA.
+Each suite uses an offscreen core in one process. See [Live Streaming](../python/live-streaming.md). Both check the copy counters of [Rendering](../instruments/rendering.md#copy-counters-and-frame-statistics) on every route:
 
 - An MPS-style heatmap through the shared-memory session, and `MTLBuffer` payloads of every kind, count no copy in their frames.
 - A CPU heatmap, image and points payload count their uploads.
