@@ -8,7 +8,8 @@
 
 namespace live_test {
 
-inline constexpr auto segment_device = CALIPER_DEV_CPU;
+// The view reports the stream adapter that reads the pages.
+inline constexpr auto segment_device = CALIPER_DEV_CUDA;
 
 inline bool can_write(const CaliperLiveSegmentInfo&) {
     int count = 0;
