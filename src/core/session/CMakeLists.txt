@@ -169,6 +169,7 @@ if(TARGET caliper_builder_session_tests)
         # These cases require loopback sockets, POSIX file modes or symbolic links.
         target_sources(caliper_builder_session_tests PRIVATE
             tests/platform/test_acceptance_posix.cpp tests/platform/test_agent_modes_posix.cpp
+            tests/platform/test_checkpoint_publication_posix.cpp
             tests/platform/test_context_bundle_posix.cpp tests/platform/test_history_refusal_posix.cpp
             tests/platform/test_intervene_commands_posix.cpp tests/platform/test_preview_posix.cpp
             tests/platform/test_review_posix.cpp tests/platform/test_runner_commands_posix.cpp

@@ -15,13 +15,18 @@ public:
     enum class State { open_failed, write_failed, ready, published };
 
     WholeFile(const std::filesystem::path& target, std::string_view bytes);
+    // A checkpoint needs a sibling name that its recovery pass recognizes.
+    WholeFile(const std::filesystem::path& target, std::string_view bytes,
+              const std::filesystem::path& sibling);
     ~WholeFile();
     WholeFile(const WholeFile&) = delete;
     WholeFile& operator=(const WholeFile&) = delete;
 
     State state() const { return state_; }
     const std::filesystem::path& temporary_path() const { return temporary_; }
-    std::error_code publish();
+    // The checkpoint writer supplies its write-through replacement on Windows.
+    using Replace = void(const std::filesystem::path&, const std::filesystem::path&, std::error_code&);
+    std::error_code publish(Replace& replace = std::filesystem::rename);
 
 private:
     static std::FILE* open_exclusive(const std::filesystem::path& path);
