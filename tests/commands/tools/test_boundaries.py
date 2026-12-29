@@ -286,12 +286,44 @@ class WebImports(SourceCases, unittest.TestCase):
     bad = "import '../../../web/src/audio/player.js';\n"
     support = {
         "web/src/audio/player.ts": "export {};",
-        "web/src/page/viewer.ts": "import '../../../sdk/js/client/probe.js';",
+        "sdk/js/package.json": '{"name":"@caliper/view","exports":{".":{},"./probe":{}}}',
+        "web/package.json": '{"name":"@caliper/web"}',
+        "web/tsconfig.json": '{"compilerOptions":{"paths":{"private-client":["../sdk/js/client/probe.ts"]}}}',
+        "web/src/page/viewer.ts": "import '@caliper/view'; import type { Client } from '@caliper/view/probe';",
+        "web/test/probe.ts": "import '@caliper/view/probe';",
         "sdk/js/protocol/message.ts": "export {};",
     }
 
-    def test_viewer_can_use_the_client(self):
+    def test_web_can_use_the_declared_entry_points(self):
         self.assertFalse(self.findings())
+
+    def test_undeclared_entry_point_fails_for_source_and_type_imports(self):
+        source = "web/src/page/private.ts"
+        types = "web/src/page/private-types.ts"
+        self.write(source, "import '@caliper/view/missing';")
+        self.write(types, "import type { Client } from '@caliper/view/missing';")
+        found = self.findings()
+        self.assertEqual({source, types}, {path for path, detail in found})
+        self.assertEqual(found.total(), 2)
+
+    def test_packages_reject_private_and_reverse_imports(self):
+        cases = {
+            "web/src/page/direct.ts": "import '../../../sdk/js/client/probe.js';",
+            "web/test/types.ts": "import type { Client } from '../../sdk/js/client/probe.js';",
+            "web/test/alias.ts": "import 'private-client';",
+            "web/test/private.ts": "export * from '@caliper/view/client/probe';",
+            "web/test/helpers.ts": "import '@caliper/view/testing';",
+            "web/src/page/types.ts": "type Client = import('@caliper/view/internal').Client;",
+            "web/test/lazy.mjs": "import('../../sdk/js/client/probe.js');",
+            "web/build.mjs": "import '../sdk/js/build.mjs';",
+            "sdk/js/tests/reverse.ts": "import type { Page } from '../../../web/test/probe.js';",
+            "sdk/js/client/reverse.ts": "import '@caliper/web';",
+        }
+        for path, source in cases.items():
+            self.write(path, source)
+        found = self.findings()
+        self.assertEqual(set(cases), {path for path, detail in found})
+        self.assertEqual(found.total(), len(cases))
 
     def test_type_import_in_a_new_folder_cannot_reach_the_viewer(self):
         source = "sdk/js/views/probe.ts"
