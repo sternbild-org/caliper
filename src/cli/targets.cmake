@@ -106,7 +106,9 @@ if(BUILD_TESTS)
             src/cli/tests/platform/test_setup_posix.cpp
             src/cli/tests/platform/test_url_posix.cpp)
         if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
-            target_sources(caliper_cli_tests PRIVATE src/cli/tests/platform/test_setup_linux.cpp)
+            target_sources(caliper_cli_tests PRIVATE
+                src/cli/tests/platform/test_setup_linux.cpp
+                src/cli/tests/platform/test_first_launch_linux.cpp)
         endif()
     endif()
     caliper_instrument_fixture(caliper_cli_tests hello_world)

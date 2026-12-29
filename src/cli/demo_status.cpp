@@ -48,7 +48,7 @@ DemoCatalogState probe_demos(const std::string& override_runtime_dir,
     SetupEnvironmentState local_setup;
     const SetupEnvironmentState* setup = probed_setup;
     if (!setup) {
-        local_setup = probe_setup_environment(override_runtime_dir);
+        local_setup = probe_setup_features(override_runtime_dir);
         setup = &local_setup;
     }
 

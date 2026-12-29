@@ -65,6 +65,8 @@ Run `sh install.sh` in the extracted folder. To select a local archive, extracte
 
 The default prefix is `~/.local`. The installer puts the command in `bin` and the runtime in `share/caliper` under the prefix. Use `--prefix <dir>` for another location. Linux uses the executable directly and needs no application bundle.
 
+If the command folder is absent from the login shell's `PATH`, the installer adds it to the shell profile. Use `--no-modify-path` to keep the profile intact. On first launch, **caliper Command** shows the folder and the profile that **Install** will change.
+
 ## Linux CUDA Producer
 
 On an NVIDIA DGX Spark, use DGX OS with its CUDA toolkit and driver. Install `uv`, Rust, and the build packages in [Linux Training Build](../development/setup-and-build.md#linux-training-build). Use a Caliper source checkout that contains this installer. On a fresh checkout, run `./init-submodules.sh` to prepare the submodules. The installer needs access to the build sources, Python package indexes, and the `uv` Python downloads.

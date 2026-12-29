@@ -28,6 +28,9 @@ struct SetupFeatureStatus {
     bool installed = false;
 };
 
+// A package can put the app executable itself at the command path.
+enum class CliLayout { Link, Executable };
+
 struct SetupEnvironmentState {
     std::string runtime_dir;
     std::string python_exe;
@@ -37,6 +40,7 @@ struct SetupEnvironmentState {
     std::string home_dir;
     std::string cli_link_path;
     std::string profile_path;
+    CliLayout cli_layout = CliLayout::Link;
     bool has_cli = false;
     bool has_python = false;
     bool has_caliper = false;
@@ -60,14 +64,17 @@ std::string find_bundled_wheel(const std::string& resources_dir, const std::stri
 // file, or "" otherwise.
 std::string find_bundled_installer(const std::string& resources_dir);
 
-// Discovers the managed runtime directory, Python executable, uv binary,
-// bundled wheel, bundled installer, CLI symlink, and installed features.
+// Setup and demo commands need only the runtime and Python feature status.
+SetupEnvironmentState probe_setup_features(const std::string& override_runtime_dir);
+
+// Settings also needs the command path and any change to the shell profile.
+// Only this probe can start the login shell through the installer.
 SetupEnvironmentState probe_setup_environment(const std::string& override_runtime_dir = {},
                                               const std::string& override_installer_script = {},
                                               const std::string& override_home_dir = {});
 
-// Builds the argument vector to run the bundled installer for the CLI link or
-// the private Python runtime; returns empty when no installer is available.
+// A package executable needs command setup only if the command is missing
+// or the installer proposes a change to the shell profile.
 std::vector<std::string> build_cli_install_argv(const SetupEnvironmentState& state);
 std::vector<std::string> build_runtime_install_argv(const SetupEnvironmentState& state);
 

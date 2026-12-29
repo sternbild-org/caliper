@@ -9,7 +9,15 @@ void locate_package_cli(SetupEnvironmentState& state, const std::string&) {
     if (!state.installer_script.empty()) {
         const fs::path resources = fs::path(state.installer_script).parent_path();
         if (resources.filename() == "caliper" && resources.parent_path().filename() == "share") {
+            state.cli_layout = CliLayout::Executable;
             state.cli_link_path = (resources.parent_path().parent_path() / "bin" / "caliper").string();
+            // The installer owns the choice of shell profile. Older packages
+            // do not support the query and expose only the executable.
+            const auto* runner = tool_runner();
+            std::string profile;
+            if (runner && runner->capture({"/bin/sh", state.installer_script, "--cli-profile"}, {}, &profile)) {
+                state.profile_path = trim_output(profile);
+            }
         }
     }
 }
