@@ -6,9 +6,9 @@
 import { decode, decodeFrame, encode, HEADER_BYTES, MAGIC } from '../protocol/codec.js';
 import {
   KIND_IDS, LIMITS, PROTOCOL_MINOR_3_2, STAMP_ABSENT, type DataView as DataViewSpec, type Message,
-  type SessionIdentity, type SnapshotMsg, type ViewEntry, type ViewerEvent,
+  type SeriesMsg, type SessionIdentity, type SnapshotMsg, type ViewEntry, type ViewerEvent,
 } from '../protocol/messages.js';
-import { StepSamples, type SeriesUpdate } from '../series-samples.js';
+import { StepSamples } from '../series-samples.js';
 import { emit, type ConnectionState, type StreamClient, type StreamListener } from './stream.js';
 
 export interface ReplayOptions {
@@ -148,12 +148,13 @@ export function parseRecording(input: Uint8Array | ArrayBuffer, fallbackScript =
         seriesSamples.set(msg.view, recorded);
       }
       recorded.stamp_ns = Math.max(recorded.stamp_ns, msg.stamp_ns);
-      const axis = (msg as SeriesUpdate).axis;
-      if (axis) {
+      if (msg.axis) {
         const line = byStep.get(msg.view) ?? new StepSamples();
-        if (line.apply(axis, msg.values)) byStep.set(msg.view, line);
+        byStep.set(msg.view, line);
+        line.receive(msg, Infinity);
         continue;
       }
+      byStep.delete(msg.view);
       for (const [i, value] of msg.values.entries()) {
         const index = msg.indices ? Number(msg.indices[i]) : msg.start + i;
         const step = msg.stamps ? recordedStep(msg.stamps, i * msg.stamps_t!) : recordedStep(msg.stamp);
@@ -166,7 +167,7 @@ export function parseRecording(input: Uint8Array | ArrayBuffer, fallbackScript =
   const series = new Map<string, RecordedSeries>();
   for (const [view, { samples, stamp_ns }] of seriesSamples) {
     const line = byStep.get(view);
-    if (line) {
+    if (line?.steps.length) {
       const steps = Float64Array.from(line.steps, Number);
       for (const step of steps) stepSet.add(step);
       series.set(view, { indices: steps.map((_, i) => i), values: Float32Array.from(line.values),
@@ -258,7 +259,7 @@ function seriesCountAt(steps: Float64Array, target: number): number {
  * What a series view shows at a step: each sample at its absolute index, and NaN in a gap. One message carries at
  * most LIMITS.seriesMaxValues values, more than a viewer holds, thus a longer series sends its newest values.
  */
-function seriesAt(s: RecordedSeries, step: number): Pick<SeriesUpdate, 'start' | 'total' | 'stamp_ns' | 'values' | 'axis'> {
+function seriesAt(s: RecordedSeries, step: number): Pick<SeriesMsg, 'start' | 'total' | 'stamp_ns' | 'values' | 'axis'> {
   const count = seriesCountAt(s.steps, step);
   const total = s.indices[count - 1] + 1;
   const start = Math.max(0, total - LIMITS.seriesMaxValues);

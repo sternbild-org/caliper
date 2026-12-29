@@ -4,7 +4,7 @@
 import { hasAudioQueryFlag } from './audio.js';
 import { decode, encode, MessageError, WireError } from '../protocol/codec.js';
 import {
-  CAP, CAP_AUDIO, CAP_SCENES, CLOSE, KIND_AUDIO, LIMITS, LIMITS_31, TOKEN_PARAM, type ControlMsg, type ControlReplyMsg, type ControlsMsg, type DataView, type Message, type SelectionMsg,
+  CAP, CAP_AUDIO, CAP_SCENES, CAP_SERIES_STEPS, CLOSE, KIND_AUDIO, LIMITS, LIMITS_31, TOKEN_PARAM, type ControlMsg, type ControlReplyMsg, type ControlsMsg, type DataView, type Message, type SelectionMsg,
   type SessionIdentity, type SnapshotMsg, type ViewEntry, type ViewerEvent,
 } from '../protocol/messages.js';
 import {
@@ -365,7 +365,7 @@ export class SocketClient implements StreamClient {
       this._nextRetryDelayMs = null;
       // 3.1: this viewer shows controls and draws linked selections.
       // 3.2 draft: scenes, so that the producer lists its scene views; audio only when explicitly opted in.
-      const caps = [CAP.controls, CAP.selection, CAP.textParams, CAP.interpretation, CAP.finishedRuns, CAP.sessionEnds, CAP.sessionControl, CAP_SCENES];
+      const caps = [CAP.controls, CAP.selection, CAP.textParams, CAP.interpretation, CAP.finishedRuns, CAP.sessionEnds, CAP.sessionControl, CAP_SCENES, CAP_SERIES_STEPS];
       if (this.wantAudio) caps.push(CAP_AUDIO);
       try {
         this.helloEnd = this.send({

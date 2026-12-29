@@ -26,6 +26,7 @@
 
 #include "compute/live/live_clock.h"
 #include "compute/live/live_source.h"
+#include "runtime/live/live_series_parts.h"
 #include "runtime/live/scene_piece_form.h"
 #include "runtime/live/scene_queue.h"
 #include "protocol/net/json.h"
@@ -99,9 +100,6 @@ public:
     bool sync(std::vector<caliper_live::SourceView>* views) override;
     bool take(uint64_t key, uint64_t after_seq, caliper_live::Snapshot* out) override;
     bool series_steps(const std::string& name, uint64_t first, size_t count, std::vector<int64_t>* out) override;
-    // The decoder hands off a complete replacement, with one coordinate per value.
-    bool apply_step_series(uint32_t sub, int64_t from, const std::vector<int64_t>& steps,
-                           const std::vector<float>& values, uint64_t stamp);
     void release_prev(uint64_t) override {}
     void unclaim(uint64_t) override {}
     void drew(uint64_t, uint64_t, uint64_t) override {}
@@ -146,6 +144,8 @@ private:
         bool fresh = false;           // incoming holds a snapshot not yet taken
         // series
         std::vector<float> ring;      // kSeriesCapacity values, index i at i % capacity
+        caliper_live::SeriesParts parts;
+        int64_t series_cut = INT64_MAX;
         std::vector<int64_t> coordinates;  // empty on the index axis
         uint64_t series_end = 0;      // one past the newest index held
         uint64_t series_seq = 0;      // SERIES messages received

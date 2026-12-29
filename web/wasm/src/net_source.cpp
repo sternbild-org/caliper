@@ -168,7 +168,7 @@ void NetSource::on_open() {
     h.role = CALIPER_NET_ROLE_VIEWER;
     // The 3.2 draft: this viewer draws scenes, the piece form of their batches, and the draw halves of
     // pieces from PROGRAM and RESOURCE.
-    h.capabilities = {CALIPER_NET_CAP_SCENES, CALIPER_NET_CAP_RESOURCES, CALIPER_NET_CAP_SCENE_PIECES};
+    h.capabilities = {CALIPER_NET_CAP_SERIES_STEPS, CALIPER_NET_CAP_SCENES, CALIPER_NET_CAP_RESOURCES, CALIPER_NET_CAP_SCENE_PIECES};
     Json sw = Json::object();
     sw.set("name", "caliper-views");
     sw.set("version", "0.1");
@@ -207,6 +207,7 @@ NetSource::View* NetSource::by_id(uint64_t id) {
 }
 
 void NetSource::subscribe(View& v) {
+    v.parts.reset();
     v.sub = next_sub_++;
     v.request_id = next_request_++;
     v.subscribed = false;
@@ -395,6 +396,23 @@ void NetSource::on_message(const uint8_t* data, uint32_t n, bool text) {
             View* v = by_sub(m.sub);
             if (!v || v->kind != CALIPER_LIVE_KIND_SERIES || v->ring.empty()) return;
             clock_.observe(m.stamp_ns, now_ns());
+            if (m.steps) {
+                const auto delta = v->parts.receive(m);
+                if (!delta) return;
+                if (v->coordinates.empty()) {
+                    v->coordinates.resize(CALIPER_NET_SERIES_RETAIN_MIN);
+                    v->series_end = 0;
+                }
+                const auto from = *delta->replace_from;
+                caliper_live::series_replace_tail(v->ring.data(), v->coordinates.data(), v->coordinates.size(),
+                                                  v->series_end, from, delta->values.data(),
+                                                  delta->steps.data(), delta->steps.size());
+                v->series_cut = std::min(v->series_cut, from);
+                v->series_stamp = m.stamp_ns;
+                ++v->series_seq;
+                return;
+            }
+            v->parts.reset();
             // A seek in a recording replaces the series window (cursor set, or start 0 with fewer points).
             if (!v->coordinates.empty() || m.cursor || (m.start == 0 && m.total < v->series_end)) {
                 v->coordinates.clear();
@@ -632,23 +650,6 @@ bool NetSource::sync(std::vector<caliper_live::SourceView>* out) {
     return true;
 }
 
-bool NetSource::apply_step_series(uint32_t sub, int64_t from, const std::vector<int64_t>& steps,
-                                  const std::vector<float>& values, uint64_t stamp) {
-    View* v = by_sub(sub);
-    if (!v || v->kind != CALIPER_LIVE_KIND_SERIES || v->ring.empty() ||
-        !caliper_live::series_tail_valid(from, steps, values.size())) return false;
-    if (v->coordinates.empty()) {
-        v->coordinates.resize(kSeriesCapacity);
-        v->series_end = 0;
-    }
-    caliper_live::series_replace_tail(v->ring.data(), v->coordinates.data(), kSeriesCapacity, v->series_end,
-                                      from, values.data(), steps.data(), steps.size());
-    clock_.observe(stamp, now_ns());
-    v->series_stamp = stamp;
-    ++v->series_seq;
-    return true;
-}
-
 bool NetSource::series_steps(const std::string& name, uint64_t first, size_t count, std::vector<int64_t>* out) {
     for (const auto& v : views_) {
         if (v.name != name || v.coordinates.empty() || first > v.series_end || count > v.series_end - first) continue;
@@ -671,7 +672,11 @@ bool NetSource::take(uint64_t key, uint64_t after_seq, caliper_live::Snapshot* o
         s.shape[0] = (int64_t)kSeriesCapacity;
         s.borrow_host(v->ring.data(), v->ring.size() * sizeof(float));
         s.series_total = v->series_end;
-        if (!v->coordinates.empty()) s.step = v->coordinates[v->series_end - 1];
+        if (!v->coordinates.empty()) {
+            s.step = v->coordinates[v->series_end - 1];
+            s.series_axis = {v->coordinates.data(), std::min(v->series_cut, v->coordinates.front())};
+            v->series_cut = INT64_MAX;
+        }
         s.seq = v->series_seq;
         s.stamp_ns = clock_.to_viewer(v->series_stamp);
         *out = s;

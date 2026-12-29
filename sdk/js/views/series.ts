@@ -4,8 +4,8 @@
 // crosshair, a log scale for y and a range selection.
 
 import { PALETTE } from '../colors/colormap.js';
-import type { SnapshotMsg } from '../protocol/messages.js';
-import { StepSamples, type SeriesUpdate } from '../series-samples.js';
+import type { SeriesMsg, SnapshotMsg } from '../protocol/messages.js';
+import { StepSamples } from '../series-samples.js';
 import { toggle, type LinkAxis, type LiveView, type ViewHost } from './base.js';
 import { seriesInfo } from './info.js';
 import { attachGestures } from './interact.js';
@@ -16,17 +16,19 @@ import { C, fmt } from './theme.js';
 class Ring {
   readonly buf: Float32Array;
   private samples?: StepSamples;
+  private incoming?: StepSamples;
 
-  apply(d: SeriesUpdate): boolean {
+  apply(d: SeriesMsg): boolean {
     if (d.axis) {
-      const samples = this.samples ?? new StepSamples();
-      if (!samples.apply(d.axis, d.values, this.cap)) return false;
+      const samples = this.samples ?? (this.incoming ??= new StepSamples());
+      if (!samples.receive(d)) return false;
       this.samples = samples;
+      this.incoming = undefined;
       this.first = 0;
       this.end = samples.steps.length;
     } else {
       if (this.samples || d.cursor !== undefined || (d.start === 0 && d.total < this.end)) this.reset();
-      this.samples = undefined;
+      this.samples = this.incoming = undefined;
       this.write(d.start, d.values);
     }
     return true;
@@ -193,7 +195,7 @@ export class SeriesView implements LiveView {
     /* a series view only takes SERIES deltas */
   }
 
-  series(d: SeriesUpdate, curve: number): void {
+  series(d: SeriesMsg, curve: number): void {
     const ring = this.curves[curve];
     if (!ring?.apply(d)) return;
     const last = ring.get(ring.end - 1);
