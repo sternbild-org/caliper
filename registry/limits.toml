@@ -6760,7 +6760,7 @@ copies = [
 
 [limit.cpp_default_histogram_bins]
 summary = "Default histogram bin count in the Caliper C++ sending API."
-source = "Matches the 64-bin default of `caliper.histogram(bins=64)` in `sdk/python/caliper/__init__.py`."
+source = "Matches the 64-bin default of `caliper.histogram(bins=64)` in `sdk/python/caliper/_stream_calls.py`."
 status = "active"
 class = "tuning"
 value = 64
