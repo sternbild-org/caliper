@@ -131,7 +131,7 @@ A local session accepts one viewer at a time because slot claims track one reade
 
 A heatmap, image or points view holds the claim on the slot that it shows. A points view also holds the slot before it while the viewer still draws that buffer. With 3 slots, a points ring fills more often than other kinds and updates near 50 times per second.
 
-PyTorch does not formally document `torch.from_dlpack` on a foreign `kDLMetal` buffer. Caliper verifies this path on PyTorch 2.15.0, and `remove()` and `close()` wait for active slot events before they release any segment buffer.
+PyTorch does not formally document `torch.from_dlpack` on a foreign `kDLMetal` buffer. Caliper verifies this path on PyTorch 2.15.0. A `remove()` call returns without a wait, and `close()` flushes for at most 1.0 s. Retired views keep active slot tensors until their events complete. Each DLPack capsule retains its segment until PyTorch frees the last alias.
 
 Shape and layout checks run when Caliper builds a snapshot. An invalid tensor shape thus raises only when a viewer attaches. In `caliper.run()`, the worker thread cannot register signal handlers with `signal.signal`, and Ctrl-C arrives between Python bytecodes.
 
