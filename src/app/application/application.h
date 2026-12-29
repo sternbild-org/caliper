@@ -205,6 +205,7 @@ private:
     bool can_open_live_mnist();
     void launch_builtin_demo_now(const std::string& demo_id, const std::string& instrument = {},
                                  const std::string& stream = {}, bool mnist_script = false);
+    void finish_demo_preparation();
     void open_demo_tab(const std::string& instrument, const std::string& stream, bool mnist_script);
 #else
     void launch_builtin_demo_now(const std::string&, const std::string&, const std::string&, bool);
@@ -294,6 +295,7 @@ private:
     caliper_live::AppProgramHost program_host_;    // the open blueprint's programs in the attached script
     caliper_live::AttachmentProgramLink program_link_{live_};
     std::vector<caliper_host::BuiltInDemo> external_demos_;
+    caliper_host::DemoPreparation demo_preparation_;
     std::optional<caliper_host::BuiltInDemo> active_demo_;
     caliper_builder::blueprint::Blueprint demo_capture_;
     std::set<std::string> demo_forks_attempted_;

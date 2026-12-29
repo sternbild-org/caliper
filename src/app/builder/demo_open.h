@@ -2,16 +2,46 @@
 
 #include "app/api/command_gateway.h"
 #include "app/shell/demo_workspace.h"
+#include <core/jobs/job_system.h>
 #include <core/session/runner_commands.h>
 #include <core/blueprint/blueprint.h>
 #include <functional>
 #include <map>
+#include <memory>
+#include <optional>
 #include <set>
 #include <vector>
 
 namespace caliper_host {
 
 class SavePrompt;
+
+struct PreparedDemo {
+    BuiltInDemo demo;
+    caliper_builder::blueprint::Blueprint capture;
+    std::string workspace, error;
+    std::vector<std::pair<std::string, std::string>> notes;
+    std::string instrument, stream;
+    bool mnist_script = false;
+    bool cancelled = false;
+};
+
+// The frame owns the request. The worker owns its result until the job ends.
+// A second start of the same demo shares the first request and its destination.
+class DemoPreparation {
+public:
+    JobSystem::Submission start(JobSystem& jobs, const BuiltInDemo& demo, const std::string& root,
+                                const std::string& instrument = {}, const std::string& stream = {},
+                                bool mnist_script = false);
+    bool opening() const { return result_ != nullptr; }
+    std::optional<PreparedDemo> take(const JobSystem& jobs);
+    void discard(JobSystem& jobs);
+
+private:
+    std::uint64_t job_ = 0;
+    std::string demo_id_;
+    std::shared_ptr<PreparedDemo> result_;
+};
 
 // The frame thread borrows the navigation fields until the person answers
 // the save prompt. Cancel leaves the current document unchanged.

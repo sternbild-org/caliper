@@ -4,7 +4,6 @@
 #include <string>
 #if CALIPER_WITH_BUILDER
 #include "app/application/demo_feature_probe.h"
-#include "app/builder/demo_files.h"
 #include "app/builder/demo_open.h"
 #include "app/pages/landing_screen.h"
 #include "app/pages/workspace_restore.h"
@@ -19,6 +18,7 @@
 #include "core/runner/model_runner.h"
 #include "protocol/base/app_paths.h"
 #include "protocol/env_gen.h"
+#include "runtime/instrument_host/host_services.h"
 #include "runtime/instrument_host/instrument_loader.h"
 #include "runtime/live/live_views_state.h"
 #include <atomic>
@@ -443,50 +443,48 @@ void CaliperApp::launch_builtin_demo_now(const std::string& demo_id, const std::
                                          const std::string& stream, bool mnist_script) {
     const auto* found = find_builtin_demo(demo_id);
     if (!found) return;
-    caliper_host::BuiltInDemo demo = *found;
-    const auto target = std::filesystem::path(caliper::demo_workspaces_root()) / demo.id / "workspace";
+    const auto root = caliper::demo_workspaces_root();
+    const auto target = std::filesystem::path(root) / found->id / "workspace";
+    auto& jobs = caliper_host::host_job_system();
     std::error_code ec;
-    const bool same = active_demo_ && active_demo_->id == demo.id &&
-                      std::filesystem::equivalent(workspace_dir_, target, ec) && !ec;
-    if (!same) {
-        std::string workspace, error;
-        const auto preparation_failed = [&] {
-            landing_.log("demo failed", demo.title, error);
-            if (mnist_script && blueprint_ui_) blueprint_ui_->mnist_launch_refused();
-        };
-        auto skipped = [&](const std::string& path) { landing_.log("demo update skipped", demo.title, path); };
-        auto noted = [&](const std::string& event, const std::string& detail) {
-            std::cerr << "[demo] " << event << ": " << detail << std::endl;
-            landing_.log(event, demo.title, detail);
-        };
-        if (!caliper_host::materialize_demo_workspace(demo, caliper::demo_workspaces_root(), &workspace, &error,
-                                                      skipped, noted)) {
-            preparation_failed();
-            return;
-        }
-        caliper_builder::blueprint::Blueprint capture;
-        if (!caliper_host::prepare_demo_launch(demo, workspace, &capture, &error)) {
-            preparation_failed();
-            return;
-        }
-        after_workspace_close([this, demo = std::move(demo), capture = std::move(capture),
-                               workspace, instrument, stream, mnist_script]() mutable {
-            active_demo_ = std::move(demo);
-            demo_capture_ = std::move(capture);
-            demo_forks_attempted_.clear();
-            demo_runs_cache_.clear();
-            switch_workspace(workspace, "demo");
-            program_host_.set_capture_blueprint(demo_capture_);
-            if (!stream.empty()) {
-                // The new workspace owns retention before the first subscription.
-                pending_stream_ = caliper_host::StreamAttachRequest{stream, caliper_host::StreamAttachIntent::Demo};
-            }
-            open_demo_tab(instrument, stream, mnist_script);
-        });
+    if (active_demo_ && active_demo_->id == found->id && std::filesystem::equivalent(workspace_dir_, target, ec)) {
+        demo_preparation_.discard(jobs);
+        session_->open_for_action();
+        open_demo_tab(instrument, stream, mnist_script);
         return;
     }
-    session_->open_for_action();
-    open_demo_tab(instrument, stream, mnist_script);
+    auto submission = demo_preparation_.start(jobs, *found, root, instrument, stream, mnist_script);
+    if (!submission.refusal.empty()) {
+        landing_.log("demo failed", found->title, submission.refusal);
+        if (mnist_script && blueprint_ui_) blueprint_ui_->mnist_launch_refused();
+    }
+}
+
+void CaliperApp::finish_demo_preparation() {
+    auto result = demo_preparation_.take(caliper_host::host_job_system());
+    if (!result) return;
+    for (const auto& [event, detail] : result->notes) {
+        if (event != "demo update skipped") std::cerr << "[demo] " << event << ": " << detail << std::endl;
+        landing_.log(event, result->demo.title, detail);
+    }
+    if (result->cancelled || !result->error.empty()) {
+        if (!result->cancelled) landing_.log("demo failed", result->demo.title, result->error);
+        if (result->mnist_script && blueprint_ui_) blueprint_ui_->mnist_launch_refused();
+        return;
+    }
+    after_workspace_close([this, prepared = std::move(*result)]() mutable {
+        active_demo_ = std::move(prepared.demo);
+        demo_capture_ = std::move(prepared.capture);
+        demo_forks_attempted_.clear();
+        demo_runs_cache_.clear();
+        switch_workspace(prepared.workspace, "demo");
+        program_host_.set_capture_blueprint(demo_capture_);
+        if (!prepared.stream.empty()) {
+            // The new workspace owns retention before the first subscription.
+            pending_stream_ = caliper_host::StreamAttachRequest{prepared.stream, caliper_host::StreamAttachIntent::Demo};
+        }
+        open_demo_tab(prepared.instrument, prepared.stream, prepared.mnist_script);
+    });
 }
 
 void CaliperApp::open_demo_tab(const std::string& instrument, const std::string& stream, bool mnist_script) {

@@ -120,6 +120,9 @@ void CaliperApp::run(const caliper_host::StopRequest& stop) {
         if (exit_after > 0.0 && glfwGetTime() - t0 >= exit_after)
             glfwSetWindowShouldClose(window_, GLFW_TRUE);
         if (stop.requested()) glfwSetWindowShouldClose(window_, GLFW_TRUE);
+#if CALIPER_WITH_BUILDER
+        if (next_workspace_) demo_preparation_.discard(caliper_host::host_job_system());
+#endif
         if (glfwWindowShouldClose(window_)) {
             session_->begin_close({caliper_builder::EndReason::shutdown, "Caliper App closed."});
             if (session_->closed() && !loader_->close_processes_for_quit() && !recent_updates_pending()) break;
@@ -235,6 +238,9 @@ void CaliperApp::run(const caliper_host::StopRequest& stop) {
             pending_project_.clear();
             open_project_now(folder, pending_project_from_);
         }
+#if CALIPER_WITH_BUILDER
+        if (!next_workspace_ && !glfwWindowShouldClose(window_)) finish_demo_preparation();
+#endif
         // The app opens the default workspace only when something first
         // needs it; it goes on the recent list then.
         if (recorded_project_ != workspace_dir_ && session_->session()) remember_project(workspace_dir_);
@@ -672,7 +678,7 @@ void CaliperApp::run(const caliper_host::StopRequest& stop) {
 
         bool opening_project = !pending_demo_launch_id_.empty();
 #if CALIPER_WITH_BUILDER
-        opening_project |= active_demo_ && session_->opening();
+        opening_project |= demo_preparation_.opening() || (active_demo_ && session_->opening());
 #endif
         blueprint_page_->draw_opening(opening_project,
                                       demo_open_inflight_ || (!pending_blueprint_open_.empty() && pending_blueprint_source_.origin == "ui"),
