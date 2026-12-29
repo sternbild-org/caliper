@@ -49,44 +49,14 @@ def declarations(path: Path, command: str):
 def presets(root: Path) -> Table:
     source = "CMakePresets.json"
     entries = json.loads((root / source).read_text(encoding="utf-8"))["configurePresets"]
-    by_name = {entry["name"]: entry for entry in entries}
-    if len(by_name) != len(entries):
-        raise ValueError(f"{source}: duplicate configure preset")
-
-    def resolve(name, ancestors=()):
-        if name in ancestors:
-            raise ValueError(f"{source}: inheritance cycle at {name}")
-        if name not in by_name:
-            raise ValueError(f"{source}: unknown parent {name}")
-        entry = by_name[name]
-        parents = entry.get("inherits", [])
-        if isinstance(parents, str):
-            parents = [parents]
-        # CMake gives the first parent precedence. The child overrides both
-        # individual cache entries and inherited fields such as binaryDir.
-        fields, cache = {}, {}
-        for parent in reversed(parents):
-            inherited, variables = resolve(parent, (*ancestors, name))
-            fields.update(inherited)
-            cache.update(variables)
-        fields.update(entry)
-        cache.update(entry.get("cacheVariables", {}))
-        return fields, cache
-
+    # Only CMake resolves the parents, environment and cache entries.
     rows = []
-    for name, entry in by_name.items():
-        fields, cache = resolve(name)
+    for entry in entries:
         if entry.get("hidden"):
             continue
-        directory = fields["binaryDir"].removeprefix("${sourceDir}/")
-        # A null entry cancels the inherited variable.
-        variables = {key: value for key, value in cache.items() if value is not None}
-        if not all(isinstance(value, str) for value in variables.values()):
-            raise ValueError(f"{source}: expected string cache values in {name}")
-        kind = variables.pop("CMAKE_BUILD_TYPE")
-        overrides = ", ".join(f"{key}={value}" for key, value in variables.items())
-        rows.append((name, fields["generator"], directory, kind, overrides))
-    columns = ("Preset", "Generator", "Build Directory", "Build Type", "Cache Variables")
+        parents = entry.get("inherits", [])
+        rows.append((entry["name"], parents if isinstance(parents, str) else ", ".join(parents)))
+    columns = ("Configure Preset", "Direct Parents")
     return Table(columns, rows, [source], code=columns)
 
 

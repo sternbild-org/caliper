@@ -80,14 +80,33 @@ The root `pyproject.toml` defines the [optional extras](../introduction/installa
 
 ## CMake Presets and Options
 
-The table lists the public configure presets in `CMakePresets.json` and includes their inherited settings. Each build directory is relative to the repository root. The Build Type column shows `CMAKE_BUILD_TYPE` separately from the other cache settings.
+CMake reads the presets from `CMakePresets.json`. The table lists the public configure presets and their direct parents. Run `cmake --list-presets=all` for the configure, build and test names. Use CMake to resolve the settings for the current machine.
 
 <!-- BEGIN generated build presets -->
-| Preset | Generator | Build Directory | Build Type | Cache Variables |
-|---|---|---|---|---|
-| `release` | `Ninja` | `cmake-build-release` | `Release` | `BUILD_TESTS=ON, CALIPER_WGSL_FROM_SOURCE=ON` |
-| `debug` | `Ninja` | `cmake-build-debug` | `Debug` | `BUILD_TESTS=ON, CALIPER_WGSL_FROM_SOURCE=ON` |
-| `release-notorch` | `Ninja` | `cmake-build-notorch` | `Release` | `BUILD_TESTS=ON, CALIPER_WGSL_FROM_SOURCE=ON, CALIPER_WITH_TORCH=OFF, USE_CUDA=OFF` |
+| Configure Preset | Direct Parents |
+|---|---|
+| `release` | `native, optimized` |
+| `debug` | `native` |
+| `release-notorch` | `release` |
+| `python` | `optimized, sccache-macos, wheel-modules` |
+| `sender` | `release-notorch, wheel-modules` |
+| `linux` | `release-notorch, wheel-modules, sccache` |
+| `asan` | `sanitize, release` |
+| `asan-notorch` | `asan, release-notorch` |
+| `macos-asan` | `asan, sanitize-macos` |
+| `linux-asan` | `asan-notorch, sanitize-linux` |
+| `tsan` | `sanitize, release` |
+| `tsan-notorch` | `tsan, release-notorch` |
+| `macos-tsan` | `tsan, sanitize-macos` |
+| `linux-tsan` | `tsan-notorch, sanitize-linux` |
+| `wgsl` | `release-notorch` |
+| `membership` | `release-notorch` |
+| `membership-linux` | `membership` |
+| `membership-fallback` | `membership` |
+| `macos` | `release, sccache-macos` |
+| `macos-debug` | `debug, sccache-macos` |
+| `windows` | `release, sccache` |
+| `package` | `optimized` |
 <!-- END generated build presets -->
 
 Configure and build the release target from the repository root. On macOS the binary lands at `cmake-build-release/caliper`, and on Windows it lands at `cmake-build-release\caliper.exe`.
@@ -97,7 +116,7 @@ cmake --preset release
 cmake --build --preset release
 ```
 
-The native presets enable tests, which use `examples/hello_world` and, with LibTorch, `examples/mnist` as fixtures.
+The `release`, `release-notorch` and `debug` presets enable tests, which use `examples/hello_world` and, with LibTorch, `examples/mnist` as fixtures.
 To build the example instruments without tests, set `CALIPER_BUILD_INSTRUMENTS=ON`.
 External C++ instruments use an installed Caliper SDK (`cmake --install cmake-build-release --prefix <prefix> --component sdk`).
 See [Hello World](../instruments/hello-world.md) and [Caliper SDK Package](../instruments/sdk-package.md).
@@ -109,7 +128,7 @@ The tables show the declared defaults and initial cache values. Preset settings,
 |---|---|---|
 | `CALIPER_STATIC_CRT` | `OFF` | Uses MSVC `/MT` instead of the default dynamic `/MD` runtime |
 | `USE_CUDA` | `ON` | Enables CUDA support when a toolkit exists (turns `OFF` otherwise) |
-| `BUILD_TESTS` | `OFF` | Registers the doctest, Python, and boundary suites in CTest. The presets set it to `ON`. |
+| `BUILD_TESTS` | `OFF` | Registers the doctest, Python, and boundary suites in CTest. The `native` preset sets it to `ON`. |
 | `CALIPER_WITH_TORCH` | `ON` | Resolves LibTorch 2.5.1 for instruments, Caliper SDK metadata, and Torch tests by default. The `release-notorch` preset sets it to `OFF`. |
 | `CALIPER_BUILD_INSTRUMENTS` | `OFF` | Builds `examples/hello_world` and (with LibTorch) `examples/mnist` in the core tree |
 | `CALIPER_BUILD_VIEWER` | `ON` | Builds Caliper Viewer (`caliper-viewer`) on macOS |
@@ -117,7 +136,7 @@ The tables show the declared defaults and initial cache values. Preset settings,
 | `CALIPER_BUILD_PYTHON` | `OFF` | Builds the nanobind Caliper Py extensions under `sdk/python/` |
 | `CALIPER_PACKAGE_BUILD` | `OFF` | Omits local source and build-tree fallback paths for distributable packages |
 | `CALIPER_WGSL_DOWNLOAD` | `OFF` | Downloads the SHA-256 pinned `caliper_wgsl` archive from `CALIPER_WGSL_URL` |
-| `CALIPER_WGSL_FROM_SOURCE` | `OFF` | Builds `caliper_wgsl` with `cargo` via `src/compute/wgsl/build_library.py`. The presets set it to `ON`. |
+| `CALIPER_WGSL_FROM_SOURCE` | `OFF` | Builds `caliper_wgsl` with `cargo` via `src/compute/wgsl/build_library.py`. The `native` preset sets it to `ON`. |
 <!-- END checked build options -->
 
 The next two defaults depend on the platform.
@@ -163,6 +182,47 @@ cmake --preset release \
   -DCALIPER_BUILDER_TEST_PYTHON="$PWD/.venv/bin/python"
 cmake --build --preset release
 ```
+
+### Workflow Commands
+
+Run the commands from the repository root. The hosted native builds use `sccache`. The `linux` preset uses the local Cargo cache. The [test guide](testing.md#sanitizers-and-thread-safety) gives the sanitizer prerequisites and report paths.
+
+The Python jobs use the wheel options from `pyproject.toml`. Set `WHEEL_BUILD_PYTHON` to `ON`, `WHEEL_BUILD_TESTS` to `OFF` and `WHEEL_WITH_TORCH` to `OFF` in the environment. Set `TEST_PYTHON` to the absolute path of the interpreter with nanobind. The Mac Python modules use the WGSL library from the release build. For the agent and acceptance tests, set `AGENT_PYTHON` to the path of the agent interpreter. The hosted job also supplies the paths of the three external probes.
+
+<!-- by hand: Each command combines a preset with prerequisites or paths that the caller supplies. -->
+| Group | Command |
+|---|---|
+| Mac release | `cmake --preset macos -DCALIPER_ACCEPTANCE_PYTHON="$TEST_PYTHON" -DCALIPER_BUILDER_TEST_PYTHON="$TEST_PYTHON" -D_CALIPER_CI_AGENT_TEST_PYTHON:INTERNAL="$AGENT_PYTHON" && cmake --build --preset release && ctest --preset macos` |
+| Mac debug | `cmake --preset macos-debug && cmake --build --preset debug` |
+| Windows | `cmake --preset windows && cmake --build --preset release && ctest --preset windows` |
+| Mac Python modules | `cmake --preset python -DPython_EXECUTABLE="$TEST_PYTHON" && cmake --build --preset python` |
+| Linux sender | `cmake --preset sender && cmake --build --preset sender && ctest --preset sender` |
+| Linux CPU modules | `cmake --preset linux -DPython_EXECUTABLE="$TEST_PYTHON" && cmake --build --preset linux && ctest --preset linux-modules` |
+| Linux controls after the CPU build | `ctest --preset linux-controls` |
+| Linux thread stacks after the CPU build | `ctest --preset linux-stacks` |
+| Linux CLI after the CPU build | `ctest --preset linux-cli` |
+| Linux keyring after the CPU build | `ctest --preset linux-keyring` |
+| Linux shaders after the CPU build | `ctest --preset linux-wgsl` |
+| Linux wheel targets after configuration | `cmake --build --preset linux-python --target $(python -c 'from tools.package.package_linux import linux_wheel_modules as modules; print(*modules())')` |
+| Agent after the release build | `cmake --build --preset agent && ctest --preset agent` |
+| Long tests after the release build | `ctest --preset long` |
+| Native fixtures for browser comparisons | `ctest --preset parity` |
+| One acceptance test | `ctest --preset acceptance -R "^${suite}$"` |
+| WGSL archive | `cmake --preset wgsl -DCALIPER_WGSL_LIBRARY="$library" && cmake --build --preset wgsl && ctest --preset wgsl` |
+| Shader cases on the Mac | `cd tests/support/shaders && cmake --preset colormaps && cmake --build --preset colormaps` |
+| Standalone Python sender | `"$TEST_PYTHON" tools/package/build_netio.py` |
+| Mac package targets | `cmake --preset package && cmake --build --preset package-app && cmake --build --preset package-cpp` |
+| Hello World with the installed SDK | `tools/package/build_instruments_against_sdk.sh cmake-build-release "$work" --preset sdk examples/hello_world` |
+| AddressSanitizer | `tools/sanitizers/sanitize.sh "$PWD" asan build && tools/sanitizers/sanitize.sh "$PWD" asan test-cpu` |
+| ThreadSanitizer | `tools/sanitizers/sanitize.sh "$PWD" tsan build && tools/sanitizers/sanitize.sh "$PWD" tsan test-cpu` |
+
+The Python sender uses `netio` with Ninja. For the Mac package, export `PACKAGE_BUILD_DIR` to the absolute path of the build folder. Export `MACOSX_DEPLOYMENT_TARGET` with the value of `MACOS_MIN_VERSION` in `tools/package/package_macos.py`. For Hello World, build the release targets first. Set `work` to an empty work folder. The SDK script installs a private copy there and runs the fixture tests.
+
+For the shader cases, export `RUNNER_TEMP` to a writable work folder. For the WGSL archive, set `library` to the full path of the static library. For acceptance, set `suite` to one entry from the Build job.
+
+The Mac release preset lists the individual tests because no label selects the same group. The `acceptance` label would also exclude `caliper_automatic_launch_acceptance`. The `draw_parity` label includes two other long tests. The `agent` preset selects an entry without a label.
+
+The membership check uses `cmake --preset membership` on the Mac and Windows. On Linux it runs `cmake --preset membership-linux` and then `cmake --preset membership-fallback` in the same folder.
 
 ### LibTorch Cache and FetchContent Pins
 
