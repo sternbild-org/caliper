@@ -573,6 +573,7 @@ Tuning constants record measured thresholds and capacities for graphics, layout,
 | `hub_rate_burst` | `2.0` | None | Token-bucket burst multiplier applied to per-client Hub message rate limits. | 2.0-message burst factor in src/protocol/net/hub_internal.h. |
 | `gfx_max_texture_dim_metal` | `16384` | None | Maximum 2D texture side in pixels accepted for native Metal views and screenshots. | Hardware 16,384-pixel 2D texture limit of Apple Metal. |
 | `gfx_max_bind_groups` | `4` | None | Maximum shader bind groups supported by the internal graphics abstraction. | Matches the WebGPU standard default maxBindGroups of 4 in src/compute/gfx/gfx.h. |
+| `ui_image_max_vertices` | `65535` | None | Maximum vertex count for an image in a draw list with 16-bit indices and no vertex offsets. | The image renderer in `src/runtime/interface_engine/ui_imgui_images.cpp` checks the next rectangle against the largest unsigned 16-bit index, 65,535. |
 | `gfx_max_vertex_buffers` | `8` | None | Maximum vertex buffer slots supported by the internal graphics abstraction. | Matches the WebGPU standard default maxVertexBuffers of 8 in src/compute/gfx/gfx.h. |
 | `gfx_uniform_align_bytes` | `256` | None | Byte alignment required for GPU uniform offsets, storage offsets, and texture copy rows. | Matches the WebGPU 256-byte uniform, storage, and copy-row alignment requirement. |
 | `metal_precompiled_cache_max` | `8` | None | Maximum precompiled Metal shader libraries cached in memory. | 8-entry LRU cache bound in src/compute/gfx/metal_backend.mm. |
