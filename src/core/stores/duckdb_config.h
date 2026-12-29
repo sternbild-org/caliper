@@ -30,9 +30,7 @@ inline void duckdb_apply_limits(duckdb::DBConfig& cfg, const char* store,
     try {
         cfg.SetOptionByName("memory_limit", duckdb::Value(lim.memory_limit));
     } catch (const std::exception& e) {
-        std::fprintf(stderr,
-                     "[duckdb] %s: ignoring memory_limit override \"%s\" (%s); "
-                     "using %s\n",
+        std::fprintf(stderr, kMemoryLimitWarning,
                      store, lim.memory_limit.c_str(), e.what(),
                      defaults.memory_limit.c_str());
         cfg.SetOptionByName("memory_limit", duckdb::Value(defaults.memory_limit));

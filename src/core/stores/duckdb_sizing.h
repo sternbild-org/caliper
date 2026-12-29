@@ -146,6 +146,10 @@ inline DuckDBLimits duckdb_limits_for(const char* store, DuckDBLimits defaults) 
                              std::move(defaults));
 }
 
+inline constexpr char kMemoryLimitWarning[] =
+    "[duckdb] %s: ignoring memory_limit override \"%s\" (%s); "
+    "using %s\n";
+
 // Resolve and apply limits via callbacks so duckdb_sizing.h stays DuckDB-free
 // while each store passes its bound per-store environment constants directly.
 template <typename SetThreadsFn, typename SetMemoryFn>
@@ -163,9 +167,7 @@ inline void duckdb_apply_resolved_limits(const char* store,
     try {
         set_memory(lim.memory_limit);
     } catch (const std::exception& e) {
-        std::fprintf(stderr,
-                     "[duckdb] %s: ignoring memory_limit override \"%s\" (%s); "
-                     "using %s\n",
+        std::fprintf(stderr, kMemoryLimitWarning,
                      store, lim.memory_limit.c_str(), e.what(),
                      defaults.memory_limit.c_str());
         set_memory(defaults.memory_limit);
