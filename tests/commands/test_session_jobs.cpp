@@ -1,6 +1,7 @@
 // Tests of AppSession frame commands, workspace jobs and session lifetime.
 #include "app/api/command_gateway.h"
 #include "app/builder/app_session.h"
+#include "app/builder/workspace_events.h"
 #include "core/blueprint/blueprint.h"
 #include "core/commands/command.h"
 #include "core/commands/journal.h"
@@ -15,6 +16,7 @@
 #include "core/session/page_snapshot.h"
 #include "core/session/session.h"
 #include "core/workspace/workspace_files.h"
+#include "runtime/instrument_host/host_services.h"
 #include "runtime/interface_engine/luau_checks.h"
 #include "support/app_fixture.h"
 #include "support/app_session_fixture.h"
@@ -67,6 +69,60 @@ cb::CommandDescriptor toy(const std::string& name, bool frame_thread) {
     d.frame_thread = frame_thread;
     return d;
 }
+
+// A workspace with the job system, the event stream and the close hooks of Caliper App. A case acts as the
+// instrument process: the service server makes the same calls for each status of a job, and one more call when the
+// process ends. A status that the case does not make yet is a held status.
+struct HostWorkspace {
+    TempDir temp;
+    caliper_host::JobSystem& jobs = caliper_host::host_job_system();
+    caliper_host::WorkspaceEvents events;
+    AppSession app;
+    bool local_worker = false;
+    std::vector<std::string> stopped;
+
+    explicit HostWorkspace(const std::string& name) : temp(name) {
+        events.start();
+        AppSession::Hooks hooks;
+        hooks.run_job = [](const auto&, auto work) { work(); return std::string(); };
+        hooks.stop_workers = [this] { jobs.cancel_all(); };
+        hooks.workers_pending = [this] { return local_worker || jobs.workers_pending(); };
+        hooks.stop_instrument = [this](const std::string& id) {
+            stopped.push_back(id);
+            return true;
+        };
+        auto opt = options(temp.str("ws"));
+        opt.events = events.ring;
+        app.start(std::move(opt), std::move(hooks));
+        app.ensure_open();
+        app.frame();
+        REQUIRE(app.session());
+    }
+
+    ~HostWorkspace() {
+        // A failed case can leave a job that no process will end.
+        local_worker = false;
+        for (const auto& job : jobs.views()) jobs.disconnect_remote_view(job.id);
+        app.close();
+        jobs.cancel_all_and_join();
+        jobs.clear_finished();
+    }
+
+    static caliper_host::JobSystem::JobView running_job() {
+        caliper_host::JobSystem::JobView job;
+        job.label = "train";
+        job.running = true;
+        return job;
+    }
+
+    // What a client reads that follows the job from its start.
+    cb::CommandResult follow(std::uint64_t job, std::uint64_t cursor) {
+        auto call = inv("events.wait", {{"job", job}, {"cursor", cursor}, {"session", events.ring->session()}, {"follow", true}});
+        return cb::wait_for_events(app.session()->queue(), *events.ring, std::move(call));
+    }
+
+    bool session_ended() const { return !events.ring->read(0, {{cb::EventKind::session}}, 1).events.empty(); }
+};
 
 }  // namespace
 
@@ -269,6 +325,90 @@ TEST_CASE("app session: the session ends after the job worker returns") {
     app.frame();
     CHECK(app.closed());
     CHECK(events.read(0, {{cb::EventKind::session}}, 1).events.size() == 1);
+}
+
+TEST_CASE("app session: a job of an instrument process ends before the session") {
+    HostWorkspace workspace("remote-job-end");
+    auto job = HostWorkspace::running_job();
+    const auto id = workspace.jobs.add_remote_view(job);
+    REQUIRE(id);
+    const auto started = workspace.events.ring->latest();
+    std::string state;
+    workspace.app.begin_close({cb::EndReason::shutdown, "Caliper App closed."});
+    workspace.app.frame();
+    // The app requested the end of the job. The instrument process has not sent its last status.
+    CHECK_FALSE(workspace.app.closed());
+    CHECK_FALSE(workspace.session_ended());
+    SUBCASE("the last status arrives") {
+        CHECK(workspace.jobs.update_remote_view(id, job));
+        job.running = false;
+        job.cancelled = true;
+        workspace.jobs.update_remote_view(id, job);
+        state = "cancelled";
+    }
+    SUBCASE("the process ends without a last status") {
+        workspace.jobs.disconnect_remote_view(id);
+        state = "failed";
+    }
+    workspace.app.frame();
+    REQUIRE(workspace.app.closed());
+    const auto answer = workspace.follow(id, started);
+    REQUIRE_MESSAGE(answer.ok, answer.error.code, ": ", answer.error.message);
+    REQUIRE(answer.result().at("events").size() == 1);
+    CHECK(answer.result().at("events").front().at("state") == state);
+    const auto all = workspace.events.ring->read(0, {}, 1000);
+    CHECK(all.events.back().kind == cb::EventKind::session);
+}
+
+TEST_CASE("app session: a job that an instrument process reports during the close gets the request to end") {
+    HostWorkspace workspace("remote-job-late");
+    auto job = HostWorkspace::running_job();
+    workspace.local_worker = true;
+    workspace.app.begin_close({cb::EndReason::shutdown, "Caliper App closed."});
+    workspace.app.frame();
+    REQUIRE_FALSE(workspace.app.closed());
+    const auto id = workspace.jobs.add_remote_view(job);
+    REQUIRE(id);
+    CHECK(workspace.jobs.update_remote_view(id, job));
+    workspace.local_worker = false;
+    workspace.app.frame();
+    CHECK_FALSE(workspace.app.closed());
+}
+
+TEST_CASE("app session: a workspace change keeps a job of the old workspace out of the next one") {
+    HostWorkspace workspace("remote-job-switch");
+    workspace.app.begin_close({cb::EndReason::normal, "The person changed the workspace."});
+    workspace.app.frame();
+    REQUIRE(workspace.app.closed());
+    // The steps of switch_workspace() before it closes the instruments. The first status of the job arrives now.
+    workspace.app.close();
+    workspace.jobs.cancel_all_and_join();
+    workspace.events.start();
+    auto job = HostWorkspace::running_job();
+    const auto id = workspace.jobs.add_remote_view(job);
+    CHECK(workspace.events.ring->read(0, {{cb::EventKind::job}}, 1000).events.empty());
+    CHECK(workspace.events.jobs().empty());
+    workspace.jobs.disconnect_remote_view(id);
+    CHECK(workspace.events.jobs().empty());
+}
+
+TEST_CASE("app session: Stop reaches an instrument process during the close") {
+    HostWorkspace workspace("stop-at-close");
+    workspace.local_worker = true;
+    workspace.app.begin_close({cb::EndReason::shutdown, "Caliper App closed."});
+    workspace.app.frame();
+    REQUIRE_FALSE(workspace.app.closed());
+    workspace.app.request_instrument_stop("ai.caliperapp.hello-world");
+    workspace.app.frame();
+    CHECK(workspace.stopped == std::vector<std::string>{"ai.caliperapp.hello-world"});
+    workspace.local_worker = false;
+    workspace.app.frame();
+    REQUIRE(workspace.app.closed());
+    // The app draws frames after the session end while an instrument process runs its cleanup.
+    workspace.stopped.clear();
+    workspace.app.request_instrument_stop("ai.caliperapp.hello-world");
+    workspace.app.frame();
+    CHECK(workspace.stopped == std::vector<std::string>{"ai.caliperapp.hello-world"});
 }
 
 TEST_CASE("app session: quit during a workspace open closes the session on adoption") {
