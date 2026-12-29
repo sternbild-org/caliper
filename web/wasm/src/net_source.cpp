@@ -6,6 +6,7 @@
 
 #include "caliper/live.h"       // CALIPER_LIVE_KIND_*, CALIPER_LIVE_SNAP_*
 #include "caliper/live_net.h"
+#include "protocol/net/peer_heartbeat.h"
 #include "protocol/net/wire.h"
 
 #include <emscripten/emscripten.h>
@@ -546,14 +547,14 @@ void NetSource::heartbeat() {
             handshake_deadline_ = now + CALIPER_NET_HANDSHAKE_TIMEOUT_MS;
         }
         if (handshake_deadline_ && now >= *handshake_deadline_)
-            fail_connection(CALIPER_NET_CLOSE_HANDSHAKE_TIMEOUT, "The peer did not complete the handshake.");
+            fail_connection(CALIPER_NET_CLOSE_HANDSHAKE_TIMEOUT, caliper_net::kPeerHandshakeTimeout);
     } else if (ping_) {
         if (!ping_->deadline && transmitted(ping_->end)) {
             next_ping_ms_ = now + CALIPER_NET_PING_INTERVAL_MS;
             ping_->deadline = now + CALIPER_NET_PONG_TIMEOUT_MS;
         }
         if (ping_->deadline && now >= *ping_->deadline)
-            fail_connection(CALIPER_NET_CLOSE_IDLE_TIMEOUT, "The peer did not answer the ping.");
+            fail_connection(CALIPER_NET_CLOSE_IDLE_TIMEOUT, caliper_net::kPeerPongTimeout);
     } else if (now >= next_ping_ms_) {
         const wire::Ping ping{next_nonce_++};
         if (send_msg(ping)) ping_ = PendingPing{ping.nonce, bytes_queued_, std::nullopt};
