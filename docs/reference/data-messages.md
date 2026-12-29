@@ -6,17 +6,19 @@ kind: reference
 
 This page lists the [Caliper Net](wire-protocol.md) version 3 messages that describe views, carry their data, and report viewer events.
 
-Each message gives the keys of its metadata. Keys marked optional may be absent. The header of every message follows the [frame layout](wire-frames.md#frame-layout). The [message types](wire-protocol.md#message-types) table gives the type id of each message.
+The Key column lists metadata keys and section names. The Type column identifies each binary section. The sender can omit optional fields. The header of every message follows the [frame layout](wire-frames.md#frame-layout). The [message types](wire-protocol.md#message-types) table gives the type id of each message.
 
 ## `views`
 
 VIEWS has no section.
 
-<!-- by hand: No schema declares when the view list must include the session key. -->
+<!-- BEGIN checked messages keys Views -->
 | Key | Type | Meaning |
 |---|---|---|
-| `session` | string or null | The session id. Required on a viewer connection, where null means not attached. A producer may omit it on its connection to a hub |
 | `views` | array of objects | Every view of the session, at most 256 |
+| `session` | string or null | The session id. Required on a viewer connection, where null means not attached. A producer may omit it on its connection to a hub |
+| `timelines` | array of objects, optional | The timelines of the session. [Since 3.2](wire-protocol-3-2.md#timelines-and-stamps). |
+<!-- END checked messages keys Views -->
 
 The producer sends the full list again whenever it changes. A change is a view added or removed, or a source that changes its dims. A newer list replaces an unsent older one. Each view object has these keys:
 
@@ -48,9 +50,9 @@ The [Caliper Net 3.2 draft](wire-protocol-3-2.md) adds these kinds.
 
 ## `snapshot`
 
-For the base kinds, SNAPSHOT has a `data` section with the payload for the kind. Only points use a second section, `aux`, as `f32` `(N,)`, one label or value per point. The [Caliper Net 3.2 draft](wire-protocol-3-2.md) also defines snapshots for bar charts with a `colors` section.
+The type and shape of the `data` section depend on the view kind. The table after the fields gives the shapes and statistics for the base kinds.
 
-<!-- by hand: No schema declares the SNAPSHOT keys and when each is required. -->
+<!-- BEGIN checked messages keys Snapshot -->
 | Key | Type | Meaning |
 |---|---|---|
 | `sub` | integer | The subscription |
@@ -59,14 +61,27 @@ For the base kinds, SNAPSHOT has a `data` section with the payload for the kind.
 | `stamp_ns` | integer | The monotonic clock of the producer in nanoseconds at the call that made the snapshot (Python's `time.monotonic_ns()`) |
 | `kind` | integer | The kind of the view |
 | `data_view` | object | The resolved data view that produced the snapshot |
-| `axes` | array of objects | How the payload maps onto the source, as [Payload Axes](data-view-messages.md#payload-axes) describes. Empty for a histogram |
-| `tile` | object, optional | For a tiled heatmap, `{"dim", "rows", "cols"}` |
+| `data` | section | The payload for the view kind. An empty snapshot has no sections. |
+| `aux` | section, optional | For points, one label or value per point as `f32` with shape `(N,)`. |
 | `colormap` | integer, optional | Integer ID from 0 to 15 in [Wire Colormaps](wire-protocol.md#wire-colormaps) (the values of `CALIPER_NET_COLORMAP_*`, where 0 is viridis). Heatmaps, and points with continuous values. Default 0 |
 | `flags` | integer, optional | The sum of the [snapshot flags](#snapshot-flags). The default is 0. |
-| `vmin`, `vmax` | numbers, optional | The fixed ends of the range, for an end whose flag is not set. Default 0 and 1 |
+| `vmin` | number, optional | The low end of the range when `CALIPER_NET_SNAP_AUTO_VMIN` is clear. The default is 0. |
+| `vmax` | number, optional | The high end of the range when `CALIPER_NET_SNAP_AUTO_VMAX` is clear. The default is 1. |
 | `stats` | array, optional | At most 64 numbers from the producer, which can compute them on the CPU or on its device, by kind below. A non-finite value is `null` |
+| `axes` | array of objects | How the payload maps onto the source, as [Payload Axes](data-view-messages.md#payload-axes) describes. Empty for a histogram |
+| `tile` | object, optional | For a tiled heatmap, `{"dim", "rows", "cols"}` |
 | `points_dims` | integer | Points only: 2 or 3, equal to the second dimension of `data` |
 | `label_count` | integer | Points only: more than 0 when `aux` holds categorical labels 0 to `label_count` − 1, and 0 when `aux` holds values to colormap |
+| `colors` | section, optional | One RGBA color per bar. [Since 3.2](wire-protocol-3-2.md#bar-charts). |
+| `labels` | array of strings, optional | One label per bar. [Since 3.2](wire-protocol-3-2.md#bar-charts). |
+| `horizontal` | boolean, optional | True for horizontal bars. [Since 3.2](wire-protocol-3-2.md#bar-charts). |
+| `static` | boolean, optional | A static snapshot has no stamp. [Since 3.2](wire-protocol-3-2.md#timelines-and-stamps). |
+| `stamp` | section, optional | One stamp for the snapshot. [Since 3.2](wire-protocol-3-2.md#timelines-and-stamps). |
+| `cursor` | integer, optional | The generation of TIME_STATE that the snapshot answers. [Since 3.2](wire-protocol-3-2.md#recording-messages). |
+| `empty` | boolean, optional | True when the snapshot has no sections. [Since 3.2](wire-protocol-3-2.md#recording-messages). |
+| `cadence` | object, optional | The cadence of the pass that produced the snapshot. [Since 3.2](wire-protocol-3-2.md#snapshot-cadence). |
+| `sample_rate` | integer | Audio snapshots require the sample rate in hertz. [Since 3.2](wire-protocol-3-2.md#audio-snapshot-payload). |
+<!-- END checked messages keys Snapshot -->
 
 <!-- by hand: No common declaration specifies the payload shapes and statistics for this subset of snapshot kinds. -->
 | Kind | `data` | `stats` |
@@ -90,10 +105,9 @@ A viewer draws a range end from `stats` when its flag is set. As in the local li
 
 ## `series`
 
-In Caliper Net 3.1, SERIES has one section, `values`, as `f32` `(M,)` with 1 ≤ M ≤ 262,144.
-The [Caliper Net 3.2 draft](wire-protocol-3-2.md) also has examples with a single `stamp`, per-value `stamps` or absolute `indices` for a decimated series.
+In Caliper Net 3.1, SERIES has only the `values` section. The message carries M values.
 
-<!-- by hand: No schema declares the SERIES metadata and its index rules. -->
+<!-- BEGIN checked messages keys Series -->
 | Key | Type | Meaning |
 |---|---|---|
 | `sub` | integer | The subscription |
@@ -101,6 +115,13 @@ The [Caliper Net 3.2 draft](wire-protocol-3-2.md) also has examples with a singl
 | `start` | integer | The absolute index of the first value: the number of values appended to the series before it |
 | `total` | integer | The number of values appended so far. `start` + M ≤ `total` |
 | `stamp_ns` | integer | The monotonic clock of the producer at the newest append |
+| `values` | section | The values as `f32` with shape `(M,)`, where 1 ≤ M ≤ 262,144. |
+| `stamp` | section, optional | One stamp for all values. [Since 3.2](wire-protocol-3-2.md#timelines-and-stamps). |
+| `stamps` | section, optional | One stamp per value in place of `stamp`. [Since 3.2](wire-protocol-3-2.md#timelines-and-stamps). |
+| `indices` | section, optional | The absolute index of each value in a decimated series. [Since 3.2](wire-protocol-3-2.md#recording-messages). |
+| `decimated` | integer, optional | The bucket size when the message includes `indices`. [Since 3.2](wire-protocol-3-2.md#recording-messages). |
+| `cursor` | integer, optional | The generation of TIME_STATE that the series answers. [Since 3.2](wire-protocol-3-2.md#recording-messages). |
+<!-- END checked messages keys Series -->
 
 A series travels only as SERIES messages, never as snapshots. On subscribe, the producer first sends the values it retains, the backfill, in as many messages as needed. Then it sends the new values. The x axis of a series is its absolute index. A viewer stores values by index. A message that starts past the end the viewer holds leaves a gap, and a message that overlaps values the viewer holds replaces them. A series view that is re-created gets a new view id, and its indices start at 0 again.
 
@@ -108,7 +129,7 @@ A series travels only as SERIES messages, never as snapshots. On subscribe, the 
 
 EVENT has no section.
 
-<!-- by hand: No common schema declares when EVENT detail must include both space and items. -->
+<!-- BEGIN checked messages keys Event -->
 | Key | Type | Meaning |
 |---|---|---|
 | `view` | string | The name of the view |
@@ -117,6 +138,7 @@ EVENT has no section.
 | `sub` | integer, optional | The subscription the viewer was drawing |
 | `seq` | integer, optional | The `seq` of the snapshot the viewer was showing |
 | `data_view` | object, optional | The data view of that snapshot |
+<!-- END checked messages keys Event -->
 
 ## Events
 
