@@ -610,6 +610,8 @@ Tuning constants record measured thresholds and capacities for graphics, layout,
 | `ws_read_budget_bytes` | `4194304` | None | Maximum inbound bytes read per socket poll iteration on one WebSocket connection. | 4 MiB per-poll read slice keeps Hub event-loop latency fair in src/protocol/net/ws.h. |
 | `acp_jsonrpc_poll_ms` | `25` | None | Poll interval in milliseconds for ACP JSON-RPC reader and writer stop checks. | 25 ms stop-flag check cadence in src/agent/acp/jsonrpc.h. |
 | `metrics_catalog_refresh_ms` | `250` | None | Minimum interval in milliseconds between live metrics catalog summary refreshes. | 250 ms refresh throttle in src/runtime/catalog_providers/metrics_catalog.h. |
+| `run_step_pulse_hold_ms` | `250` | None | Time in milliseconds for the run indicator to fade after a step. | Pure Data, src/g_bang.c, `bng_new`, uses the 250 ms hold time from `IEM_BNG_DEFAULTHOLDFLASHTIME` in src/g_all_guis.h. |
+| `run_step_pulse_break_ms` | `50` | None | Time in milliseconds for the run indicator to go dark between pulses when steps arrive in quick succession. | Pure Data, src/g_bang.c, `bng_new`, uses the 50 ms break from `IEM_BNG_DEFAULTBREAKFLASHTIME` in src/g_all_guis.h. |
 | `frame_log_max_lines` | `20000` | None | Maximum frame-timing CSV lines written by the diagnostic frame logger before stop. | 20,000-line diagnostic log cap (~5.5 minutes at 60 Hz) in src/app/shell/frame_log.h. |
 | `frame_log_flush_lines` | `60` | None | Number of frame-timing CSV lines buffered before one fflush call. | 60-line flush cadence (~1 second at 60 Hz) in src/app/shell/frame_log.h. |
 | `undo_history_max_steps` | `200` | None | Maximum blueprint undo history steps kept in one session. | 200-step undo stack limit in src/core/commands/history.h. |
