@@ -1,5 +1,5 @@
-// test_cpp_producer.cpp: lazy dlopen of libcaliper_producer.dylib, zero-copy
-// MTLBuffer publish(), WGSL confusion-matrix compute kernel execution,
+// test_cpp_producer.cpp: lazy producer load, zero-copy
+// device buffer publication, WGSL confusion-matrix compute kernel execution,
 // PROGRAM_STATE, program.<id> snapshot output, rebind, and removal.
 #define DOCTEST_CONFIG_IMPLEMENT
 #include "../../../tests/support/gpu_skip.h"
@@ -10,7 +10,7 @@
 #include "protocol/net/json.h"
 #include "protocol/net/wire.h"
 #include "protocol/base/sha256.h"
-#include "test_metal_buf.h"
+#include "producer_input.h"
 #include "test_viewer_helper.h"
 
 #include <unistd.h>
@@ -142,7 +142,7 @@ fn rows(@builtin(global_invocation_id) id: vec3<u32>) {
     return p;
 }
 
-bool no_device() { return caliper_test::force_no_gpu() || !caliper_test::metal_available(); }
+bool no_device() { return caliper_test::force_no_gpu() || !caliper_test::producer_device_available(); }
 
 struct ServedRun {
     caliper::Session session;
@@ -164,10 +164,8 @@ struct ProgramRun : ServedRun {
     caliper_test::TestViewer viewer;
 
     ProgramRun() {
-        auto buffer = caliper_test::make_metal_buffer(weights.data(), weights.size() * sizeof(float));
-        REQUIRE(buffer.mtl_buffer != nullptr);
-        session.publish("weights", caliper::TensorView::from_metal(buffer.mtl_buffer, 0, caliper::DType::F32, {4}, {},
-                                                                   buffer.owner));
+        session.publish("weights", caliper_test::producer_input(weights.data(), weights.size() * sizeof(float),
+                                                               caliper::DType::F32, {4}));
         REQUIRE(viewer.connect(caliper::detail::control_stream_url(session)));
     }
 
@@ -230,8 +228,8 @@ std::string stderr_of(const std::function<void()>& call) {
 
 }  // namespace
 
-TEST_CASE("lazy GPU producer loads on PROGRAM, executes WGSL confusion kernel over MTLBuffer, and supports rebind") {
-    if (no_device()) CALIPER_SKIP_NO_GPU("no Metal device");
+TEST_CASE("lazy GPU producer loads on PROGRAM, executes WGSL confusion kernel over device buffers, and supports rebind") {
+    if (no_device()) CALIPER_SKIP_NO_GPU("no device for the GPU producer");
 
     ServedRun run;
     auto& sess = run.session;
@@ -239,7 +237,7 @@ TEST_CASE("lazy GPU producer loads on PROGRAM, executes WGSL confusion kernel ov
     // Producer runtime must NOT be loaded before any PROGRAM arrives.
     CHECK_FALSE(sess.producer_loaded());
 
-    // Build deterministic (512, 10) logits and (512,) labels in shared MTLBuffers.
+    // Build deterministic (512, 10) logits and (512,) labels in shared device buffers.
     constexpr size_t N = 512;
     std::vector<float> logits_host(N * 10, 0.0f);
     std::vector<uint32_t> labels_host(N, 0);
@@ -252,17 +250,16 @@ TEST_CASE("lazy GPU producer loads on PROGRAM, executes WGSL confusion kernel ov
         expected1[true_c * 10 + pred_c] += 1.0f;
     }
 
-    auto buf_logits1 = caliper_test::make_metal_buffer(logits_host.data(), logits_host.size() * sizeof(float));
-    auto buf_labels = caliper_test::make_metal_buffer(labels_host.data(), labels_host.size() * sizeof(uint32_t));
-    REQUIRE(buf_logits1.mtl_buffer != nullptr);
-    REQUIRE(buf_labels.mtl_buffer != nullptr);
-
-    sess.publish("probe.logits", caliper::TensorView::from_metal(buf_logits1.mtl_buffer, 0, caliper::DType::F32,
-                                                                 {static_cast<int64_t>(N), 10}, {},
-                                                                 buf_logits1.owner));
-    sess.publish("probe.labels", caliper::TensorView::from_metal(buf_labels.mtl_buffer, 0, caliper::DType::U32,
-                                                                 {static_cast<int64_t>(N)}, {}, buf_labels.owner));
-    // Publishing tensors alone must still NOT load libcaliper_producer.dylib.
+    auto logits = [&](const std::vector<float>& values) {
+        return caliper_test::producer_input(values.data(), values.size() * sizeof(float), caliper::DType::F32,
+                                            {static_cast<int64_t>(N), 10});
+    };
+    const auto logits1 = logits(logits_host);
+    const auto labels = caliper_test::producer_input(labels_host.data(), labels_host.size() * sizeof(uint32_t),
+                                                     caliper::DType::U32, {static_cast<int64_t>(N)});
+    sess.publish("probe.logits", logits1);
+    sess.publish("probe.labels", labels);
+    // Publishing tensors alone must still NOT load the producer library.
     CHECK_FALSE(sess.producer_loaded());
 
     caliper_test::TestViewer viewer;
@@ -281,9 +278,10 @@ TEST_CASE("lazy GPU producer loads on PROGRAM, executes WGSL confusion kernel ov
     REQUIRE(ps_reply.programs.size() == 1);
     CHECK(ps_reply.programs.at(0).find("state")->as_string() != "refused");
 
-    // Run step(): lazily loads libcaliper_producer.dylib, compiles WGSL, dispatches GPU pass, publishes output.
+    // Run step(): lazily loads the producer library, compiles WGSL, dispatches GPU pass, publishes output.
     sess.step();
-    CHECK(sess.producer_loaded());
+    // Without a loaded producer there can be no running state for the next wait.
+    REQUIRE(sess.producer_loaded());
 
     // Verify PROGRAM_STATE reports running & runs >= 1.
     wire::ProgramState ps_run;
@@ -328,7 +326,7 @@ TEST_CASE("lazy GPU producer loads on PROGRAM, executes WGSL confusion kernel ov
         CHECK(got1[k] == doctest::Approx(expected1[k]));
     }
 
-    // Rebind `probe.logits` to a brand-new MTLBuffer with all-diagonal predictions and step again!
+    // Rebind `probe.logits` to a brand-new device buffer with all-diagonal predictions and step again!
     std::vector<float> logits_host2(N * 10, 0.0f);
     std::array<float, 100> expected2{};
     for (size_t i = 0; i < N; ++i) {
@@ -336,11 +334,8 @@ TEST_CASE("lazy GPU producer loads on PROGRAM, executes WGSL confusion kernel ov
         logits_host2[i * 10 + true_c] = 9.0f;
         expected2[true_c * 10 + true_c] += 1.0f;
     }
-    auto buf_logits2 = caliper_test::make_metal_buffer(logits_host2.data(), logits_host2.size() * sizeof(float));
-    REQUIRE(buf_logits2.mtl_buffer != nullptr);
-    sess.publish("probe.logits", caliper::TensorView::from_metal(buf_logits2.mtl_buffer, 0, caliper::DType::F32,
-                                                                 {static_cast<int64_t>(N), 10}, {},
-                                                                 buf_logits2.owner));
+    const auto logits2 = logits(logits_host2);
+    sess.publish("probe.logits", logits2);
     sess.step();
 
     wire::Snapshot snap2;
@@ -398,7 +393,7 @@ TEST_CASE("lazy GPU producer loads on PROGRAM, executes WGSL confusion kernel ov
 }
 
 TEST_CASE("a step continues when a view cannot take the output of a program") {
-    if (no_device()) CALIPER_SKIP_NO_GPU("no Metal device");
+    if (no_device()) CALIPER_SKIP_NO_GPU("no device for the GPU producer");
     ProgramRun run;
     REQUIRE(run.session.show(caliper::TensorView::from_vector(run.weights), "room"));
     run.install(1, "first", "room");
@@ -423,7 +418,7 @@ TEST_CASE("a step continues when a view cannot take the output of a program") {
 }
 
 TEST_CASE("the geometry of a program takes the space of its scene and the colors before the values") {
-    if (no_device()) CALIPER_SKIP_NO_GPU("no Metal device");
+    if (no_device()) CALIPER_SKIP_NO_GPU("no device for the GPU producer");
     ProgramRun run;
     caliper::SceneOptions flat;
     flat.is_3d = false;
