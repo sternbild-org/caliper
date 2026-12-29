@@ -29,6 +29,8 @@ Each channel keeps a fixed-capacity ring of 4096 samples, and an overflow drops 
 
 Any thread can call the service. No call waits for a provider, the model, a file or the network. The only wait is for a lock that another thread holds while it finds, describes or adds one channel, adds one sample, or copies at most one ring. The reader then copies complete samples and advances its cursor to the last sample it copied.
 
+Instrument job threads and embedder UI threads can read the same surface at the same time. The service has no instrument-registered or external sources, because every channel comes from a host provider.
+
 ## Providers
 
 The macOS (Apple Silicon) provider and the Windows provider each register their channels at host start. Linux has no provider, so `caps()` is `0` and every read yields nothing. Every provider is **privilege-honest**: it reads each signal without elevated rights. A channel that needs root, entitlements or a kernel driver does not exist. Each channel is sampled at a nominal 10 Hz.
