@@ -27,7 +27,7 @@ struct ManifestInfo {
     std::string guide;         // The complete [guide] table as TOML, or empty when absent.
 };
 
-// Read the instrument fields and keep the optional guide table for the next save.
+// Reads the [instrument] table of a manifest. Other tables are not checked here.
 ManifestInfo read_manifest(const std::filesystem::path& workspace, const std::filesystem::path& path);
 Error read_workspace_file(const std::filesystem::path& workspace, const std::filesystem::path& path,
                           std::size_t limit, std::string& text, const char* size_code);
