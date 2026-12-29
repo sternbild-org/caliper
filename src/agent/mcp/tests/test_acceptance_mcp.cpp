@@ -9,7 +9,7 @@
 // saved blueprint on disk must equal the fixture. The arguments of the build come
 // from the fixture through the session's conversions, so the test knows no
 // command's schema. POSIX only.
-#include "agent/mcp/tests/mcp_child.h"
+#include "../../../../tests/support/mcp_child.h"
 
 #include <core/platform/subprocess.h>
 #include <core/commands/command_table.h>

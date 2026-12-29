@@ -91,7 +91,7 @@ copies = []
 """
 
 
-class CodesRegistryTest(unittest.TestCase):
+class CodesFixture:
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         self.root = Path(self.tmp.name)
@@ -128,6 +128,8 @@ class CodesRegistryTest(unittest.TestCase):
             'OFFLINE_CODE = "agent.offline"\n',
         )
 
+
+class CodesBindingCases:
     def test_write_then_check_round_trip_and_default_mode(self):
         all_targets = (
             registry_codes.CODES_HEADER_REL,
@@ -328,6 +330,8 @@ export const CODES = {} as const satisfies Readonly<Record<string, string>>;
         self.assertEqual(ns["CODES"], {})
         self.assertEqual(registry_codes.render_codes_ts(retired_only), expected_ts)
 
+
+class CodesPageCases(CodesFixture):
     def test_rendered_codes_doc_structure_headings_retired_and_clean_prose(self):
         code, _, stderr = self._run_main(["--root", str(self.root), "--write", "codes"])
         self.assertEqual(code, 0, stderr)
@@ -405,18 +409,22 @@ export const CODES = {} as const satisfies Readonly<Record<string, string>>;
         )
 
         # Zero retired product terms appear anywhere in the generated Markdown.
-        for term, case_sensitive in (
+        terms = (
             ("the host", False),
             ("Caliper LIB", True),
             ("applet", False),
             ("spec", False),
             ("Browser View", False),
             ("dev.caliper.", False),
-        ):
-            rx = registry._compile_retired_term_regex(term, case_sensitive=case_sensitive)
-            for line in doc.splitlines():
-                prose = line if term.endswith(".") else registry._strip_md_inline_code(line)
-                self.assertIsNone(rx.search(prose), f"retired term {term!r} found in {line!r}")
+        )
+        entries = {}
+        for index, (term, case_sensitive) in enumerate(terms):
+            entry = {"term": term, "case_sensitive": case_sensitive}
+            if term.endswith("."):
+                entry["names"] = [term]  # The prefix also counts in inline code.
+            entries[f"word_{index}"] = entry
+        vale = registry.retired_pages.executable()
+        self.assertEqual(list(registry.retired_pages.matches({"codes.md": doc}, entries, vale)), [])
 
         # Verify all H1-H3 headings pass sternbild-docs when available.
         try:
@@ -454,6 +462,8 @@ copies = [
         rendered = registry_codes.render_codes_doc(tomllib.loads(active_only))
         self.assertNotIn("## Retired Codes", rendered)
 
+
+class CodesRegistryTest(CodesFixture, CodesBindingCases, unittest.TestCase):
     def test_drift_detection_and_recovery_for_doc_sources_and_copies(self):
         code, _, stderr = self._run_main(["--root", str(self.root), "--write", "codes"])
         self.assertEqual(code, 0, stderr)

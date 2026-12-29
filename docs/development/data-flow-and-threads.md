@@ -91,7 +91,7 @@ Only the frame thread drains the queue because it owns the renderer and the sess
 A headless session uses one thread for the same work.
 The queue checks the thread before it removes an item.
 It processes commands, approval decisions and job replies in order.
-Only a headless caller can wait for the queue.
+A caller can wait for a reply if another thread drains the queue.
 A headless client with a separate drain thread waits for each reply in the context bundle.
 The window reads the replies in later frames.
 The frame can make an immediate call if the command needs no readback.
@@ -165,8 +165,10 @@ A later success of the blueprint control removes its refusal.
 The app hub checks the viewer, the stream and the producer before it submits a run control.
 The hub keeps the packet, and the command claims the route as its last step.
 If the viewer or the producer left before the claim, the command fails, and the journal records the failure.
-A claimed route cannot end before the hub sends its packet, and the packet keeps its place in the send queue of the producer.
-The end of the command wakes the hub, which then sends the packet or returns the reason of the refusal to the viewer.
+The packet of a claimed route keeps its place in the send queue of the producer.
+If the producer connection ends, the route can end before the hub sends the packet.
+For an active route, the end of the command wakes the hub.
+The hub then sends the packet or returns the reason of the refusal to the viewer.
 The hub thread owns the socket and returns the reply with the viewer's request ID.
 A stand-alone relay has no workspace or journal.
 
@@ -191,7 +193,8 @@ Every other client follows the same job states without the answer, live and in a
 [Answer Owner](../agents/run-control-and-events.md#answer-owner) lists the connection of each client.
 
 Only the owner of a headless queue can call `Session::follow_job` between drain turns.
-The worker publishes `Started` before it posts its reply. The queue mutex orders that publication before the drain takes the reply.
+If the worker detects cancellation before the first leg, it posts its reply without `Started`.
+When the worker starts an accepted job, it publishes `Started` before it posts its reply. The queue mutex orders that publication before the drain takes the reply.
 The drain publishes the end before the follower reads the result.
 If cancellation withdraws the job before pickup, the drain publishes the end itself.
 After pickup, only the worker reply can end the job. Other threads can subscribe with `submit_following`.
@@ -276,7 +279,9 @@ A piece reads the state variables, parameter values, resources, picks and cursor
 
 The ink of Stroke Evidence belongs to the pad of the app window. A browser page sends pen input with `stroke.input`, and the session puts all pen input into one order. The frame snapshot gives the pad the input that it did not paint yet. After the draw, `Session::set_page_ink` takes the ink with the last input that it has, and the next snapshot gives this ink to each window of the person. A page paints its own input over the ink until the ink has it (`PagePen` in `src/runtime/blueprint_runtime/page_pen.h`). Two windows can draw at the same time. For each open stroke the pad also keeps the ink without that stroke, thus a cancel removes one stroke and keeps the other one.
 
-The queue numbers each command that it completes, except a command with the effect `read`. A refused command also gets a number. Each frame has the number of the last command that it includes. A window keeps the value that its newest `state.set` asked for until a frame includes that command, or until the command fails. During that time its pieces read this value and not the older value of the frame. A window sends no command for a value that it has, and it does not send a refused value again while the piece asks for the same value.
+The queue numbers each command that it completes, except a command with the effect `read`. A refused command also gets a number. Each frame has the number of the last command that it includes. A window keeps the value that its newest `state.set` asked for until a frame includes that command, or until the command fails. During that time its pieces read this value and not the older value of the frame.
+
+A window sends no command for a value that it has. It does not send a refused value again while the piece repeats the request and the value in the frame stays the same.
 
 The cursor has the same rule for the transport and for a step slider. The next request of the window starts from the cursor that it asked for. The other parts of a piece read the cursor of the frame.
 
