@@ -4,12 +4,15 @@
 #include "runtime/blueprint_runtime/blueprint_prepare.h"
 
 #include "runtime/blueprint_runtime/tests/blueprint_test_data.h"
+#include "runtime/interface_engine/ui_limits.h"
 
 #include <doctest/doctest.h>
 
 #include <algorithm>
 #include <cctype>
 #include <cmath>
+#include <cstdint>
+#include <vector>
 
 using namespace caliper_host;
 using namespace blueprint_test;
@@ -383,4 +386,25 @@ TEST_CASE("prepare: scalar history snapshots remain readable as UI series") {
     CHECK(prepared.ui.series.at("value").x == std::vector<double>{88});
     CHECK(prepared.ui.series.at("value").y == std::vector<double>{0.25});
     CHECK(prepared.ui.tensors.at("value").shape.empty());
+}
+
+TEST_CASE("prepare: a UI tensor above the frame maximum has only raw data") {
+    const blueprint::Panel panel{"p", blueprint::Primitive::ui};
+    const auto limit = caliper_ui::limits::kTensorValuesMax;
+    auto prepare = [&](std::size_t count) {
+        auto slot = tensor<std::uint8_t>("scores", "w", DType::u8, {static_cast<std::int64_t>(count)},
+                                         std::vector<std::uint8_t>(count));
+        slot.generation = 0;
+        return prepare_panel({}, panel, data({slot}, panel.primitive));
+    };
+    const auto full = prepare(limit);
+    REQUIRE(full.ui.tensors.count("scores") == 1);
+    CHECK(full.ui.tensors.at("scores").generation == 0);
+    CHECK(full.ui.tensors.at("scores").values.size() == limit);
+    CHECK_FALSE(full.ui.tensors.at("scores").truncated);
+
+    const auto large = prepare(limit + 1);
+    CHECK(large.ui.tensors.count("scores") == 0);
+    REQUIRE(large.ui.raw_sources.count("scores") == 1);
+    CHECK(large.ui.raw_sources.at("scores").tensor.numel() == limit + 1);
 }

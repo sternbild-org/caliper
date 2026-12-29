@@ -619,6 +619,20 @@ In Caliper App and in the browser page of the person, `state.set` sends a `state
 | `cmd` | `cmd.run(name, args?, parent_evaluation?) -> string?` | Queues typed command-table calls into `CommandQueue` after draw completes |
 <!-- END checked ui_luau members theme..cmd -->
 
+### Tensor Reads
+
+The [resource limits](#resource-limits) table gives the maximum number of tensor values per panel and frame. The source is `piece_ui_tensor_values_max` in `registry/limits.toml`. Each call to `sources.tensor` counts again, even for the same slot. If the total exceeds the maximum, Caliper rejects the frame with `program.ui_over_limits`. A Luau `pcall` cannot catch the frame error.
+
+For one read per frame, check for a prepared copy with `sources.tensor_generation(slot)`. Any number, including zero, identifies a prepared copy. For an ordinary tensor in Caliper App, `nil` means that data is absent or that the tensor exceeds the maximum. Both can lack a step, thus `sources.tensor_step(slot)` cannot always tell them apart. Use one message for both.
+
+Only a successful read supplies `shape` and `truncated`. Caliper Web and the oversized fixture of `blueprint.check` can supply a truncated copy that fits the maximum. Check `truncated` before you use the values. Reuse the result for the rest of the frame.
+
+An embedded host can omit `sources.tensor_generation` or supply only raw data. The paired evaluation results for stroke evidence in Caliper App also use raw data. This example skips such data because it cannot test the size before the read.
+
+```luau
+--8<-- "src/runtime/interface_engine/tests/test_ui_sources_library.cpp:read-scores"
+```
+
 ### Motion and Easing
 
 The `anim` module gives UI pieces deterministic, host-owned motion in Caliper App and Caliper Web (`src/runtime/interface_engine/ui_anim.h`). Each `UiVm` keeps an internal channel table outside the Luau heap. The table holds at most `262,144` live channels (`piece_ui_anim_channels_max` in `registry/limits.toml`) and evicts least-recently-used entries when full.
@@ -929,7 +943,7 @@ The table lists UI guards and their limits. The frame host memory guard limits n
 | `piece_ui_input_text_bytes_max` | `kInputTextBytesMax` | 4,096 B (4 KiB) | The byte limit applies to `ui.input_text` and to strings in `state.set`. |
 | `piece_ui_table_columns_max` | `kTableColumnsMax` | 256 | The column limit applies to `ui.begin_table`. |
 | `piece_ui_choice_items_max` | `kChoiceItemsMax` | 1,024 | The item limit applies to `ui.combo`, `ui.segmented` and `ui.tabs`. |
-| `piece_ui_tensor_values_max` | `kTensorValuesMax` | 1,048,576 | The value count limits the native copy of a tensor source outside the Luau heap. To be derived. |
+| `piece_ui_tensor_values_max` | `kTensorValuesMax` | 1,048,576 | The guard counts all values that a panel reads in one frame because each copy uses memory outside the Luau heap. |
 | `piece_ui_table_rows_max` | `kTableRowsMax` | 262,144 | The row count limits native copies of table rows outside the Luau heap. To be derived. |
 | `piece_ui_resource_elements_max` | `kResourceElementsMax` | 131,072 | The element count limits native copies of resource elements and cursor steps. To be derived. |
 | `piece_ui_cmd_array_values_max` | `kCmdArrayValuesMax` | 262,144 | The count of numbers in flat arrays limits the native JSON expansion of `cmd.run` arguments. To be derived. |
