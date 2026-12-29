@@ -95,13 +95,13 @@ jobs:
       # The C test must link the archive without the builder or LibTorch.
       - name: Configure with the library
         run: >-
-          cmake --preset release-notorch -DCALIPER_WITH_BUILDER=OFF
+          cmake --preset wgsl
           -DCALIPER_WGSL_LIBRARY="$PWD/wgsl-out/lib/${{ matrix.library }}"
       - name: Build and run the C test
         # The wgsl label comes from src/gpu/CMakeLists.txt, and --no-tests=error fails on empty selections (13487897c9).
         run: |
-          cmake --build --preset release-notorch --target caliper_wgsl_tests
-          ctest --preset release-notorch -L wgsl --no-tests=error
+          cmake --build --preset wgsl
+          ctest --preset wgsl
       - name: Record the hash
         run: |
           cat wgsl-out/*.sha256

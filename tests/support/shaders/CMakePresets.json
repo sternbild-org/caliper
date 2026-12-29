@@ -1,0 +1,15 @@
+{
+  "version": 2,
+  "configurePresets": [
+    {
+      "name": "colormaps",
+      "description": "Use the default makefiles of the Mac job and keep its temporary output folder.",
+      "generator": "Unix Makefiles",
+      "binaryDir": "$env{RUNNER_TEMP}/colormaps",
+      "cacheVariables": { "CMAKE_BUILD_TYPE": "Release" }
+    }
+  ],
+  "buildPresets": [
+    { "name": "colormaps", "configurePreset": "colormaps", "targets": ["caliper_colormap_cases"] }
+  ]
+}

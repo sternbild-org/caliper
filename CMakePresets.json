@@ -118,7 +118,25 @@
     },
     {"name": "tsan-notorch", "inherits": ["tsan", "release-notorch"]},
     {"name": "macos-tsan", "inherits": ["tsan", "sanitize-macos"]},
-    {"name": "linux-tsan", "inherits": ["tsan-notorch", "sanitize-linux"]}
+    {"name": "linux-tsan", "inherits": ["tsan-notorch", "sanitize-linux"]},
+    {
+      "name": "wgsl",
+      "inherits": "release-notorch",
+      "description": "Link the WGSL archive under test without the builder.",
+      "cacheVariables": {"CALIPER_WITH_BUILDER": "OFF"}
+    },
+    {
+      "name": "membership",
+      "inherits": "release-notorch",
+      "binaryDir": "${sourceDir}/build/native",
+      "cacheVariables": {"CALIPER_WITH_BUILDER": "ON"}
+    },
+    {"name": "membership-linux", "inherits": "membership", "cacheVariables": {"CALIPER_TEST_VULKAN_CUDA": "ON"}},
+    {
+      "name": "membership-fallback",
+      "inherits": "membership",
+      "cacheVariables": {"CALIPER_WITH_VULKAN": "OFF", "CALIPER_TEST_VULKAN_CUDA": "OFF", "CALIPER_WITH_SECRET_SERVICE": "OFF"}
+    }
   ],
   "buildPresets": [
     {"name": "release", "configurePreset": "release"},
@@ -134,7 +152,8 @@
     {"name": "tsan", "inherits": "release", "configurePreset": "tsan"},
     {"name": "tsan-notorch", "inherits": "headless", "configurePreset": "tsan-notorch"},
     {"name": "macos-tsan", "inherits": "tsan", "configurePreset": "macos-tsan"},
-    {"name": "linux-tsan", "inherits": "headless", "configurePreset": "linux-tsan"}
+    {"name": "linux-tsan", "inherits": "headless", "configurePreset": "linux-tsan"},
+    {"name": "wgsl", "inherits": "release-notorch", "configurePreset": "wgsl", "targets": ["caliper_wgsl_tests"]}
   ],
   "testPresets": [
     {
@@ -219,6 +238,12 @@
     {"name": "tsan-test-gpu-blueprint", "inherits": "sanitizer-gpu-blueprint", "configurePreset": "tsan"},
     {"name": "tsan-test-gpu-other", "inherits": "sanitizer-gpu-other", "configurePreset": "tsan"},
     {"name": "tsan-test-stress", "inherits": "sanitizer-stress", "configurePreset": "tsan"},
-    {"name": "linux-tsan", "inherits": "sanitizer-headless", "configurePreset": "tsan-notorch"}
+    {"name": "linux-tsan", "inherits": "sanitizer-headless", "configurePreset": "tsan-notorch"},
+    {
+      "name": "wgsl",
+      "inherits": ["release-notorch", "required"],
+      "configurePreset": "wgsl",
+      "filter": {"include": {"label": "wgsl"}}
+    }
   ]
 }
