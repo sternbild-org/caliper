@@ -2,6 +2,7 @@
 #include "cli/demo_receipt.h"
 
 #include "protocol/net/json.h"
+#include "protocol/platform/whole_file.h"
 
 #include <cctype>
 #include <fstream>
@@ -16,25 +17,14 @@ namespace {
 bool write_file_atomic(const fs::path& path, const std::string& text, std::string* error) {
     std::error_code ec;
     fs::create_directories(path.parent_path(), ec);
-    const fs::path tmp = path.string() + ".tmp";
-    {
-        std::ofstream f(tmp, std::ios::binary | std::ios::trunc);
-        if (!f) {
-            if (error) *error = "cannot open " + tmp.string();
-            return false;
-        }
-        f << text;
-        f.flush();
-        if (!f) {
-            if (error) *error = "failed writing " + tmp.string();
-            return false;
-        }
+    caliper::WholeFile file(path, text);
+    if (file.state() != caliper::WholeFile::State::ready) {
+        const auto message = file.state() == caliper::WholeFile::State::open_failed ? "cannot open " : "failed writing ";
+        if (error) *error = message + file.temporary_path().string();
+        return false;
     }
-    fs::rename(tmp, path, ec);
-    if (ec) {
-        std::error_code rm_ec;
-        fs::remove(tmp, rm_ec);
-        if (error) *error = "cannot rename " + tmp.string() + " to " + path.string() + ": " + ec.message();
+    if (auto failure = file.publish()) {
+        if (error) *error = "cannot rename " + file.temporary_path().string() + " to " + path.string() + ": " + failure.message();
         return false;
     }
     return true;

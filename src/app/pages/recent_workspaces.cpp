@@ -1,12 +1,14 @@
 #include "app/pages/recent_workspaces.h"
 
+#include "app/pages/platform/recent_lock.h"
+#include "protocol/platform/whole_file.h"
+
 #include <algorithm>
 #include <cstdio>
 #include <filesystem>
 #include <fstream>
 #include <sstream>
 #include <system_error>
-#include "app/pages/platform/recent_lock.h"
 
 namespace caliper_host {
 
@@ -337,21 +339,15 @@ bool RecentProjects::save(std::string* why) const {
         text += ", \"opened_unix_ms\": " + std::to_string(list_[i].opened_unix_ms) + "}";
     }
     text += list_.empty() ? "]\n}\n" : "\n  ]\n}\n";
-    // Written beside itself and renamed over, so a reader never sees half a file.
     std::error_code ec;
     fs::create_directories(fs::path(file_).parent_path(), ec);
-    const std::string tmp = file_ + ".tmp";
-    {
-        std::ofstream out(tmp, std::ios::binary | std::ios::trunc);
-        if (!(out << text) || !out.flush()) {
-            if (why) *why = "cannot write " + fs::path(file_).filename().string();
-            return false;
-        }
+    caliper::WholeFile file(file_, text);
+    if (file.state() != caliper::WholeFile::State::ready) {
+        if (why) *why = "cannot write " + fs::path(file_).filename().string();
+        return false;
     }
-    fs::rename(tmp, file_, ec);
-    if (ec) {
-        if (why) *why = ec.message();
-        fs::remove(tmp, ec);
+    if (auto error = file.publish()) {
+        if (why) *why = error.message();
         return false;
     }
     return true;

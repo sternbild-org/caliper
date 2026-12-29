@@ -136,7 +136,6 @@ if(CALIPER_WITH_BUILDER AND NOT WIN32)
     add_executable(caliper_api_commands_tests support/test_main.cpp commands/test_api_commands.cpp ../src/app/api/tests/test_snapshot_encoder.cpp)
     target_link_libraries(caliper_api_commands_tests PRIVATE caliper_test_support caliper_api_session caliper_ui_vm
         caliper_subprocess caliper_builder_duckdb caliper_test_run_marker)
-    target_include_directories(caliper_api_commands_tests PRIVATE ${CMAKE_SOURCE_DIR}/src/agent/mcp/tests)
     set_target_properties(caliper_api_commands_tests PROPERTIES CXX_STANDARD 17 CXX_STANDARD_REQUIRED ON)
     add_dependencies(caliper_api_commands_tests caliper-mcp)
     target_compile_definitions(caliper_api_commands_tests PRIVATE CALIPER_MCP_EXE="$<TARGET_FILE:caliper-mcp>")
@@ -1119,7 +1118,7 @@ if(APPLE)
         COMPILE_OPTIONS "-x;objective-c++;-fobjc-arc")
 endif()
 # The network part (interface/test_live_net.cpp): a fake wire protocol v3 producer on
-# loopback (net/ws.h server, net/wire.h encoder) streams every kind to a core
+# loopback (net/ws_server.h server, net/wire.h encoder) streams every kind to a core
 # attached by URL (caliper_core_live_attach_url, live_net_source.h).
 target_sources(caliper_live_tests PRIVATE interface/test_live_net.cpp)
 # The app's program host over the builder session (AppProgramHost in
@@ -1210,6 +1209,14 @@ if(NOT WIN32 AND CALIPER_WITH_BUILDER)
         set_tests_properties(caliper_instrument_acceptance PROPERTIES LABELS "instruments;acceptance" TIMEOUT 0
             SKIP_RETURN_CODE 77 RESOURCE_LOCK "gpu;mnist")
     endif()
+endif()
+
+# The hub driver trains two models and attaches the native viewer to each session.
+# The viewer uses Metal even in headless mode.
+if(TARGET caliper-viewer AND _acceptance_python)
+    add_test(NAME caliper_hub_acceptance COMMAND "${_acceptance_python}"
+        "${CMAKE_CURRENT_SOURCE_DIR}/commands/hub/e2e.py" --build "$<TARGET_FILE_DIR:caliper>")
+    set_tests_properties(caliper_hub_acceptance PROPERTIES LABELS "hub;acceptance" TIMEOUT 0 RESOURCE_LOCK gpu)
 endif()
 
 # The release job runs CTest before it builds the Python extensions. This
@@ -1479,6 +1486,10 @@ add_executable(caliper_pages_tests
     ../src/app/pages/tests/test_recent_workspaces.cpp
     ../src/app/pages/tests/platform/test_recent_${_recent_api}.cpp
     ../src/app/pages/tests/test_event_log.cpp)
+if(UNIX)
+    target_include_directories(caliper_pages_tests PRIVATE ${CMAKE_SOURCE_DIR}/tests)
+    target_sources(caliper_pages_tests PRIVATE ../src/app/pages/tests/platform/test_recent_publication_posix.cpp)
+endif()
 
 foreach(target IN ITEMS caliper_demo_workspace_tests caliper_pages_tests)
     target_link_libraries(${target} PRIVATE caliper_landing_test_support caliper_test_run_marker)
