@@ -396,7 +396,7 @@ class Controls:
         await reply(W.STATUS_OK)
         await self.broadcast()
 
-    async def checkpoint(self, step: int) -> bool:
+    async def checkpoint(self, step: int, *, hold_save: bool = False) -> bool:
         """The script's checkpoint at step: apply pending values, run queued
         actions, and hold the loop while paused. False: skip this step."""
         changed = self.state == W.RUN_NONE
@@ -411,7 +411,8 @@ class Controls:
             a = next(a for a in self.actions if a["name"] == name)
             a["queued"], a["running"] = False, True
             await self.broadcast()
-            await asyncio.sleep(0.2)
+            if hold_save:
+                await asyncio.to_thread(sys.stdin.readline)
             a["running"] = False
             for send, rid in self.waiting.pop(name, []):
                 await send(W.ControlReply(rid, W.OP_RUN, W.STATUS_OK, name=name, message=f"saved step {step}"))
@@ -545,6 +546,7 @@ class Producer:
         self.read_only = read_only
         self.hub = hub                             # the sessions "allows" and "refuses" of one script
         self.refused: set = set()                  # the sends whose viewer is attached to "refuses"
+        self.updates: set[asyncio.Event] = set()
         self.conns: dict = {}                      # send -> set of the viewer's capabilities
         self.ctl = Controls(self.broadcast_controls) if self.has_controls else None
         self.selections: dict[str, object] = {}  # space -> the latest SELECTION
@@ -601,7 +603,7 @@ class Producer:
                 encode = encode_scene3 if self.scene3 else W.encode
                 await ws.send(encode(msg, minor=minor))
 
-        first = W.decode(await asyncio.wait_for(ws.recv(), W.HANDSHAKE_TIMEOUT_MS / 1000))
+        first = W.decode(await ws.recv())
         if not isinstance(first, W.Hello) or first.role != W.ROLE_VIEWER:
             await ws.close(W.CLOSE_ROLE_REFUSED)
             return
@@ -631,7 +633,10 @@ class Producer:
                 if sel.items:
                     await send(sel)
         self.conns[send] = caps
-        pump = asyncio.create_task(self.pump(subs, send))
+        updated = asyncio.Event()
+        if not self.fixed:
+            self.updates.add(updated)
+        pump = asyncio.create_task(self.pump(subs, send, updated))
         try:
             async for raw in ws:
                 try:
@@ -643,11 +648,14 @@ class Producer:
                     await send(W.Error(e.code, e.message))
                     continue
                 await self.answer(msg, subs, send, ws)
+                if isinstance(msg, (W.Subscribe, W.ViewRequest)):
+                    updated.set()
         except ConnectionClosed:
             pass
         finally:
             self.conns.pop(send, None)
             self.refused.discard(send)
+            self.updates.discard(updated)
             pump.cancel()
 
     def views(self, caps=frozenset()) -> list[dict]:
@@ -732,8 +740,10 @@ class Producer:
         elif isinstance(msg, W.Bye):
             await ws.close(W.CLOSE_NORMAL)
 
-    async def pump(self, subs, send):
+    async def pump(self, subs, send, updated):
         while self.fixed:
+            await updated.wait()
+            updated.clear()
             for sub, s in list(subs.items()):
                 v = s["view"]
                 if v["kind"] == W.Kind.SERIES and s["sent"] < len(FIXED_SERIES):
@@ -744,8 +754,9 @@ class Producer:
                 elif v["kind"] != W.Kind.SERIES and s.pop("fresh", False):
                     self.seq += 1
                     await send(fixed_snapshot(v, sub, self.seq, s["dv"]))
-            await asyncio.sleep(0.05)
         while True:
+            await updated.wait()
+            updated.clear()
             for sub, s in list(subs.items()):
                 v = s["view"]
                 if v["kind"] == W.Kind.SERIES:
@@ -758,7 +769,6 @@ class Producer:
                 else:
                     self.seq += 1
                     await send(snapshot(self.run, v, sub, self.seq, s["dv"]))
-            await asyncio.sleep(0.05)
 
 
 async def main():
@@ -783,6 +793,7 @@ async def main():
                     help="as a hub that allows control, with the session allows and the session refuses")
     ap.add_argument("--control-token", default=None, metavar="TOKEN",
                     help="the token of a connection that may control the run; the printed link then only watches")
+    ap.add_argument("--hold-save", action="store_true", help=argparse.SUPPRESS)
     ap.add_argument("--no-checkpoint", action="store_true", help="never call the checkpoint (run state none)")
     ap.add_argument("--v30", action="store_true", help="a 3.0 producer: minor 0, none of the 3.1 additions")
     ap.add_argument("--step-ms", type=float, default=50.0, help="the time of one training step")
@@ -808,9 +819,11 @@ async def main():
         async def train():
             while True:
                 await asyncio.sleep(a.step_ms / 1000)
-                if prod.ctl is not None and not a.no_checkpoint and not await prod.ctl.checkpoint(run.step):
-                    continue
-                run.advance()
+                if prod.ctl is None or a.no_checkpoint or await prod.ctl.checkpoint(run.step, hold_save=a.hold_save):
+                    run.advance()
+                # A paused checkpoint publishes another snapshot of the same step.
+                for updated in prod.updates:
+                    updated.set()
 
         await asyncio.gather(train(), server.serve_forever())
 
