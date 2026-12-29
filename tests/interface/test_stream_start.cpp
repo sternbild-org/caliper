@@ -107,7 +107,12 @@ TEST_CASE("stream start: the window takes a stream whose server answers without 
     auto& peer = start.peer;
     std::string want, reason;   // the start of the reason
     std::vector<std::string> listed;
+    bool refuse = false;
     SUBCASE("no live run") { reason = "the server holds no live"; }
+    SUBCASE("refusal after the frame reads an empty session list") {
+        reason = "the server holds no live";
+        refuse = true;
+    }
     SUBCASE("several live runs") {
         listed = {"a", "b"};
         reason = "the server holds 2 live";
@@ -140,8 +145,29 @@ TEST_CASE("stream start: the window takes a stream whose server answers without 
     CHECK(start.source->pending());
     CHECK(start.source->problem().rfind(reason, 0) == 0);
 
-    // The stream continues as for every other viewer: a session that starts attaches.
+    // Hold the frame's read while the receiver resumes. The receiver cannot
+    // consume the close until accept_stream releases it.
+    const auto& frame = start.source->frame_status();
+    REQUIRE(frame.ready == NetSource::Ready::Pending);
+    REQUIRE(frame.alive);
+    if (refuse) peer.server.close(peer.connection, CALIPER_NET_CLOSE_ROLE_REFUSED);
     start.source->accept_stream({});
+    if (refuse) {
+        while (start.source->pending()) start.frame();
+        REQUIRE_FALSE(start.source->producer_alive());
+        CHECK(frame.ready == NetSource::Ready::Pending);
+        CHECK(frame.alive);
+        CHECK(frame.state == NetSource::AttachmentState::pending);
+        CHECK(frame.problem.rfind(reason, 0) == 0);
+        const auto& next = start.source->read_frame_status();
+        CHECK(next.ready == NetSource::Ready::Failed);
+        CHECK_FALSE(next.alive);
+        CHECK(next.state == NetSource::AttachmentState::ended);
+        CHECK(next.problem == "the server does not take viewers");
+        return;
+    }
+
+    // The stream continues as for every other viewer: a session that starts attaches.
     wire::Views views;
     views.session = want.empty() ? "a" : want;
     peer.sessions({*views.session});
@@ -150,6 +176,11 @@ TEST_CASE("stream start: the window takes a stream whose server answers without 
     CHECK(start.source->attachment_state() == NetSource::AttachmentState::attached);
     CHECK(start.source->label() == *views.session);
     CHECK(start.source->problem() == "");
+    CHECK(frame.ready == NetSource::Ready::Pending);
+    const auto& next = start.source->read_frame_status();
+    CHECK(next.ready == NetSource::Ready::Attached);
+    CHECK(next.session == *views.session);
+    CHECK(next.problem.empty());
 }
 
 TEST_CASE("stream start: the end of the process of the script ends the attach with its reason") {
