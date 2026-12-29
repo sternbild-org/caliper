@@ -2401,6 +2401,16 @@ copies = [
     { file = "src/runtime/live/live_controls.cpp", pattern = 'kMaxEvalAliases = (?P<value>\d+);' },
 ]
 
+[limit.renderer_max_tensor_span]
+summary = "Maximum span in elements of a strided tensor before the renderer imports its memory."
+source = "Input bound. Measure element spans and mapped bytes for each data type across tensor imports."
+status = "active"
+class = "input_safety"
+value = 1099511627776
+copies = [
+    { file = "src/runtime/renderer/tensor_extent.cpp", pattern = 'constexpr int64_t kMaxExtentElems = (?P<value>\d+);' },
+]
+
 [limit.live_shm_max_views]
 summary = "Maximum live views held in the fixed shared-memory control table."
 source = "Fixed binary C struct layout of CaliperLiveControl in sdk/c/include/caliper/live.h."

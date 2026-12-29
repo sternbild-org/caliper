@@ -16,7 +16,7 @@ int tensor_dtype_size(CaliperDType d) {
 
 bool tensor_extent_elems(const CaliperTensor& t, int64_t* out) {
     // The bridge rejects larger spans before any device import. CaliperTensor has eight axes.
-    constexpr int64_t kMaxExtentElems = int64_t(1) << 40;
+    constexpr int64_t kMaxExtentElems = 1099511627776;
     if (t.ndim < 1 || t.ndim > 8) return false;
     int64_t maxidx = 0;
     for (int i = 0; i < t.ndim; ++i) {
