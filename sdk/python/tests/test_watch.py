@@ -174,7 +174,6 @@ def run_env(monkeypatch):
     c = C.Controls()
     monkeypatch.setattr(C, "CONTROLS", c)
     monkeypatch.setattr(caliper, "_CTL", c)
-    monkeypatch.setattr(C, "WAIT_POLL_S", 0.01)
     monkeypatch.setattr(caliper, "_auto_tried", False)
     yield c
     with c.lock:
