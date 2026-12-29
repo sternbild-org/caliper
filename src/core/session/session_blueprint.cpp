@@ -1102,6 +1102,7 @@ CommandOutput Session::Impl::panel_data(const CommandContext& ctx) {
     const std::string id = str_arg(args, "panel");
     // The session's values and kept steps belong to its open blueprint: a page
     // of that instrument reads them, a page of another saved instrument does not.
+    const InstrumentHistory* selected = nullptr;
     ViewerInputs in;
     in.library = &PieceLibrary::builtin();
     in.workspace = workspace;
@@ -1111,8 +1112,18 @@ CommandOutput Session::Impl::panel_data(const CommandContext& ctx) {
         if (doc && (instrument.empty() || doc->instrument_id == instrument)) {
             in.values = &working->values;
             // A named instrument is the saved one, which the window shows while a staged edit waits.
-            in.history = instrument.empty() ? &working->open_history() : &working->history;
+            selected = instrument.empty() ? &working->open_history() : &working->history;
         }
+    }
+    // Keep the version probe, all slots and the cursor fields on the same inputs.
+    std::optional<DataSources::Frame> frame;
+    std::optional<InstrumentHistory> part;
+    if (selected) {
+        frame.emplace(sources, selected->history());
+        part.emplace(*sources.frame_history(), selected->key());
+        in.history = &*part;
+    } else {
+        frame.emplace(sources);
     }
     CursorState cursor = in.cursor();
     if (const auto step = args.find("cursor_step"); step != args.end()) {
@@ -1148,9 +1159,6 @@ CommandOutput Session::Impl::panel_data(const CommandContext& ctx) {
     const ChainContext chain{in.values, in.history, cursor.step, cursor.live};
     const blueprint::Panel* panel = s.find_panel(id);
     const bool is_bound_text = panel->primitive == blueprint::Primitive::text && panel->options.bound_text.has_value();
-    std::optional<DataSources::Frame> frame;
-    // A UI response can read several roles of one held evaluation.
-    if (is_bound_text || panel->primitive == blueprint::Primitive::ui) frame.emplace(sources);
     std::uint64_t generation = panel_generation(s, id, sources, &chain);
     json programs;
     json ui_piece;
