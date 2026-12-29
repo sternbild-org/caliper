@@ -1,8 +1,11 @@
-#include "sending_support.h"
 #include "wire_support.h"
+#include "sending_support.h"
 #include "test_viewer_helper.h"
 
 namespace {
+
+using Run = caliper::Session;
+
 void check_emitted_against_golden(const std::shared_ptr<const caliper_net::Bytes>& raw,
                                   const fs::path& golden_json_rel,
                                   const std::vector<std::string>& required_meta_keys,
@@ -66,51 +69,8 @@ void check_emitted_against_golden(const std::shared_ptr<const caliper_net::Bytes
     CHECK(reenc == *raw);
 }
 }  // namespace
-
-TEST_CASE("wire golden fixtures: PROGRAM_STATE reports the piece count refusals of Caliper Py") {
-    // _programs_pieces.py declares the messages. The wire accepts the manifest before the sender checks its counts.
-    const auto bytes = read_bin(fixtures_dir() / "v3_2/program_set_piece.bin");
-    wire::Message msg;
-    REQUIRE(wire::decode(bytes.data(), bytes.size(), &msg).ok());
-    auto& program = std::get<wire::Program>(msg);
-    const Json cases = read_json(fixtures_dir().parent_path() / "piece_counts.json");
-    REQUIRE(cases.has("inputs"));
-    REQUIRE(cases.has("resources"));
-    Run run;
-    run.serve();
-    caliper_test::TestViewer viewer;
-    REQUIRE(viewer.connect(caliper::detail::control_stream_url(run)));
-    for (const auto& [field, expected] : cases.members()) {
-        INFO(field);
-        const auto count = json_u64(expected, "count");
-        const auto limit = field == "inputs" ? CALIPER_NET_PROGRAM_MAX_INPUTS : CALIPER_NET_MAX_RESOURCES;
-        REQUIRE(count == limit + 1);
-        Json entries = Json::array();
-        for (size_t i = 0; i < count; ++i) entries.push(Json::object());
-        program.manifest = Json::object();
-        program.manifest.set(field, std::move(entries));
-        REQUIRE(viewer.send(program));
-        caliper_test::ReceivedFrame frame;
-        const wire::ProgramState* reply;
-        do {
-            REQUIRE(viewer.wait_for_any(&frame));
-            if (const auto* failure = std::get_if<wire::Error>(&frame.msg)) FAIL(failure->message);
-            reply = std::get_if<wire::ProgramState>(&frame.msg);
-        } while (!reply || !reply->request_id);
-        REQUIRE(reply->request_id == program.request_id);
-        REQUIRE(reply->programs.size() == 1);
-        const Json* error = reply->programs.at(0).find("error");
-        REQUIRE(error != nullptr);
-        for (const auto* key : {"code", "message"}) {
-            REQUIRE(error->has(key));
-            REQUIRE(expected.has(key));
-            CHECK(error->find(key)->as_string() == expected.find(key)->as_string());
-        }
-    }
-}
-
 TEST_CASE("Caliper::Caliper emits wire-valid VIEWS, SNAPSHOT, SERIES, CONTROLS, SELECTION, and 3.2 piece SCENE frames") {
-    caliper::Session sess;
+    Run sess;
     caliper::ServeOptions so;
     so.port = 0;
     so.script = "wire_test";
@@ -287,4 +247,91 @@ TEST_CASE("Caliper::Caliper emits wire-valid VIEWS, SNAPSHOT, SERIES, CONTROLS, 
 
     viewer.close();
     sess.close();
+}
+
+TEST_CASE("wire golden fixtures: PROGRAM_STATE reports the piece count refusals of Caliper Py") {
+    // _programs_pieces.py declares the messages. The wire accepts the manifest before the sender checks its counts.
+    const auto bytes = read_bin(fixtures_dir() / "v3_2/program_set_piece.bin");
+    wire::Message msg;
+    REQUIRE(wire::decode(bytes.data(), bytes.size(), &msg).ok());
+    auto& program = std::get<wire::Program>(msg);
+    const Json cases = read_json(fixtures_dir().parent_path() / "piece_counts.json");
+    REQUIRE(cases.has("inputs"));
+    REQUIRE(cases.has("resources"));
+    Run run;
+    run.serve();
+    caliper_test::TestViewer viewer;
+    REQUIRE(viewer.connect(caliper::detail::control_stream_url(run)));
+    for (const auto& [field, expected] : cases.members()) {
+        INFO(field);
+        const auto count = json_u64(expected, "count");
+        const auto limit = field == "inputs" ? CALIPER_NET_PROGRAM_MAX_INPUTS : CALIPER_NET_MAX_RESOURCES;
+        REQUIRE(count == limit + 1);
+        Json entries = Json::array();
+        for (size_t i = 0; i < count; ++i) entries.push(Json::object());
+        program.manifest = Json::object();
+        program.manifest.set(field, std::move(entries));
+        REQUIRE(viewer.send(program));
+        caliper_test::ReceivedFrame frame;
+        const wire::ProgramState* reply;
+        do {
+            REQUIRE(viewer.wait_for_any(&frame));
+            if (const auto* failure = std::get_if<wire::Error>(&frame.msg)) FAIL(failure->message);
+            reply = std::get_if<wire::ProgramState>(&frame.msg);
+        } while (!reply || !reply->request_id);
+        REQUIRE(reply->request_id == program.request_id);
+        REQUIRE(reply->programs.size() == 1);
+        const Json* error = reply->programs.at(0).find("error");
+        REQUIRE(error != nullptr);
+        for (const auto* key : {"code", "message"}) {
+            REQUIRE(error->has(key));
+            REQUIRE(expected.has(key));
+            CHECK(error->find(key)->as_string() == expected.find(key)->as_string());
+        }
+    }
+}
+
+TEST_CASE("a connection holds 256 subscriptions, and each connection has its own count") {
+    Run run;
+    caliper::ServeOptions so;
+    so.port = 0;
+    so.script = "subscription_count";
+    so.token = "token-of-the-subscription-count";
+    run.serve(so);
+    REQUIRE(run.serving());
+    run.series(0.5, "loss");
+    const std::string url =
+        "ws://127.0.0.1:" + std::to_string(run.port()) + CALIPER_NET_PATH "?" CALIPER_NET_TOKEN_PARAM "=" + so.token;
+
+    uint32_t request = 0;
+    const auto subscribe = [&](caliper_test::TestViewer& viewer, uint32_t sub) {
+        wire::Subscribe m;
+        m.sub = sub;
+        m.view = "loss";
+        m.request_id = ++request;
+        REQUIRE(viewer.send(m));
+        wire::ViewReply reply;
+        REQUIRE(viewer.wait_for<wire::ViewReply>(&reply, [&](const wire::ViewReply& r) { return r.request_id == request; }));
+        CHECK(reply.sub == sub);
+        return reply.error;
+    };
+
+    caliper_test::TestViewer viewer;
+    REQUIRE(viewer.connect(url));
+    constexpr uint32_t limit = CALIPER_NET_MAX_SUBSCRIPTIONS;
+    for (uint32_t sub = 1; sub <= limit; ++sub) REQUIRE(subscribe(viewer, sub).is_null());
+    const Json refused = subscribe(viewer, limit + 1);
+    REQUIRE(refused.is_object());
+    CHECK(refused.find("code")->as_string() == CALIPER_NET_ERR_LIMIT);
+    CHECK(refused.find("message")->as_string() == "at most 256 subscriptions per connection");
+
+    // A SUBSCRIBE of a sub that is open replaces that subscription. An UNSUBSCRIBE leaves room for a new one.
+    CHECK(subscribe(viewer, limit).is_null());
+    REQUIRE(viewer.send(wire::Unsubscribe{1}));
+    CHECK(subscribe(viewer, limit + 1).is_null());
+    CHECK(subscribe(viewer, 1).is_object());
+
+    caliper_test::TestViewer second;
+    REQUIRE(second.connect(url));
+    CHECK(subscribe(second, 1).is_null());
 }

@@ -34,6 +34,7 @@ CMAPS = dict(LIVE_COLORMAPS)
 """The colormaps of the view calls, as a dict from name to index."""
 SERIES_CAPACITY = 4096
 """Number of values a series view keeps: the last 4096 appended."""
+EMPTY_SERIES = "series: empty value"
 # The label_count field of the slot metadata is an int32_t (caliper/live.h).
 CLASSES_MAX = 2**31 - 1
 
@@ -418,7 +419,7 @@ def plan_series(value) -> SeriesPlan:
         v = v.to(_device.HOST)      # a series slot has no claim that protects a later append of a stream
     v = v.reshape(-1)
     if v.numel() == 0:
-        raise ValueError("series: empty value")
+        raise ValueError(EMPTY_SERIES)
     if v.numel() > SERIES_CAPACITY:
         v = v[-SERIES_CAPACITY:]
     if v.dtype != torch.float32:

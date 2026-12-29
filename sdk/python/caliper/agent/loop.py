@@ -41,7 +41,7 @@ from ._agent_graph import TurnDeps, build_agent
 from ._context_estimate import RequestSize, estimate_prompt_tokens, request_size
 from ._inline_turn import InlineTurn
 from ._model_request import ModelRequest, NoTools
-from ._pane_events import AcpSink, text_content, title
+from ._pane_events import CANCELLED, AcpSink, text_content, title
 from ._provider_errors import classify
 from ._request_context import CONTEXT_RESERVE_MAX, ContextFull
 from ._session_state import SessionState
@@ -157,7 +157,7 @@ class TurnRunner:
                 without_unfinished_reply(exc.all_messages()),
                 "Cancelled by the user before it finished.",
             )
-            self._sink.fail_open_calls("Cancelled.")
+            self._sink.fail_open_calls(CANCELLED)
             return "cancelled"
         except asyncio.CancelledError:
             if self._run is not None:
@@ -165,7 +165,7 @@ class TurnRunner:
                     without_unfinished_reply(self._run.all_messages()),
                     "Cancelled by the user before it finished.",
                 )
-            self._sink.fail_open_calls("Cancelled.")
+            self._sink.fail_open_calls(CANCELLED)
             return "cancelled"
         except UsageLimitExceeded:
             sent = without_unfinished_reply(self._run.all_messages())

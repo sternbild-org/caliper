@@ -1,3 +1,4 @@
+// A surface session draws a remote instrument and tracks its process.
 // The loader owns a surface session for the lifetime of each remote instrument.
 // The frame thread drives it. The session reports faults through the entry.
 #pragma once

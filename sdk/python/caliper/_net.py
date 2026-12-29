@@ -53,6 +53,7 @@ import warnings
 import weakref
 from dataclasses import dataclass, replace
 from http import HTTPStatus
+from pathlib import Path
 from typing import TYPE_CHECKING, Any, Callable
 from urllib.parse import parse_qs
 
@@ -136,7 +137,7 @@ CAUSE_ABORTED = "output aborted"
 
 
 def _socket_error_text(error: OSError) -> str:
-    """The text of the native sender for the same error (sock_error_text in ws.cpp)."""
+    """The text of the native sender for the same error (sock_error_text in src/protocol/net/platform)."""
     return _platform.socket_error_text(error)
 
 
@@ -479,6 +480,7 @@ class Sub:
     snapshots_sent: int = 0
     series: Any = None                       # SeriesState for a series subscription
     next: int = 0                            # series: the next absolute index to send
+    reply: Any = None                        # the message that confirms the subscription once it is open
 
 
 class _Wake:
@@ -836,8 +838,23 @@ class Link:
                                                     error={"code": _wire.ERR_INTERNAL,
                                                            "message": "The evaluation view is unavailable."}))
             return
-        self.queue(reply)
-        self.p.join(self, s)
+        self._join(s, reply)
+
+    def _join(self, s: Sub, reply: _wire.ViewReply) -> None:
+        """Open the subscription and confirm it. A viewer that has the reply has an open
+        subscription, thus the next call of the script reaches it."""
+        s.reply = reply
+        try:
+            self.p.join(self, s)
+        finally:
+            self.confirm(s)
+
+    def confirm(self, s: Sub) -> None:
+        """Send the reply that ``s`` still holds. The native sender calls it before its own thread
+        can send data of the subscription."""
+        if s.reply is not None:
+            reply, s.reply = s.reply, None
+            self.queue(reply)
 
     def view_request(self, msg: _wire.ViewRequest) -> None:
         s = self.subs.get(msg.sub)
@@ -856,8 +873,7 @@ class Link:
         self.p.leave(self, s)
         s.resolved = resolved
         s.view_id = v.id
-        self.queue(_wire.ViewReply(msg.request_id, msg.sub, s.view, data_view=resolved))
-        self.p.join(self, s)
+        self._join(s, _wire.ViewReply(msg.request_id, msg.sub, s.view, data_view=resolved))
 
     def drop(self, sub: int) -> None:
         s = self.subs.pop(sub, None)
@@ -1153,10 +1169,7 @@ class _Producer:
                     del v.retained[key]
                     saved = None
                 snap = saved.payload if saved is not None else None
-            if confirmation is None:
-                self._open_snapshot_sub(link, s, g, snap)
-                opened = True
-            else:
+            if confirmation is not None:
                 opened = False
                 try:
                     opened = self._open_snapshot_sub(link, s, g, snap, confirmation)
@@ -1170,8 +1183,8 @@ class _Producer:
                             del v.groups[key]
                 if not opened:
                     return False
-        self.ring.changed()
-        return opened
+        self.ring.changed()                  # the next call of the script takes a snapshot
+        return opened if confirmation is not None else self._open_snapshot_sub(link, s, g, snap)
 
     def _open_snapshot_sub(self, link: Link, s: Sub, group: Group, snap, confirmation=None) -> bool:
         if confirmation is not None and not link.queue_required(confirmation):
@@ -2118,8 +2131,13 @@ class NetServer:
         def tell() -> None:
             for link in list(self.producer.links):
                 link.tell_programs()
+        self._call_on_loop(tell)
+
+    def _call_on_loop(self, fn) -> None:
+        """Run ``fn`` on the network thread, from any thread. The loop closes before the server
+        is marked closed, thus a request can find it closed. It then has no work left."""
         try:
-            self._loop.call_soon_threadsafe(tell)
+            self._loop.call_soon_threadsafe(fn)
         except RuntimeError:                          # the loop has closed
             pass
 
@@ -2132,10 +2150,7 @@ class NetServer:
         """From the training thread: something new for the pump."""
         if self._pump_idle and not self.closed:
             self._pump_idle = False
-            try:
-                self._loop.call_soon_threadsafe(self._pump_wake.set)
-            except RuntimeError:                      # the loop has closed
-                pass
+            self._call_on_loop(self._pump_wake.set)
 
     async def _pump(self) -> None:
         p = self.producer
@@ -2370,8 +2385,8 @@ class NetServer:
 
     def _wake_end(self):
         if self._aborting.is_set():
-            self._loop.call_soon_threadsafe(self._listener.abort)
-        self._loop.call_soon_threadsafe(self._pump_wake.set)
+            self._call_on_loop(self._listener.abort)
+        self._call_on_loop(self._pump_wake.set)
 
     def _handed_over(self, busy):
         if self._aborting.is_set():
@@ -2527,8 +2542,8 @@ def serve(port: int = 0, control: bool = True) -> NetServer:
 # the stream file: how the Caliper app on this machine finds serve()'s stream
 # ---------------------------------------------------------------------------
 class AppDataRefused(RuntimeError):
-    """A test or hidden run asked for the app-data folder without a data folder
-    of its own (app_data_dir())."""
+    """A test or hidden run asked for a data folder without one of its own
+    (app_data_dir())."""
 
 
 def _test_run_reason() -> str:
@@ -2547,18 +2562,23 @@ def _test_run_reason() -> str:
 def app_data_dir() -> str:
     """Caliper's app-data folder by the app's own rule (src/protocol/base/app_paths.cpp):
     $CALIPER_DATA_DIR when it is set and not empty, else the folder of the OS.
-    A test or hidden run never gets the folder of the OS: it raises
-    AppDataRefused, so that serve() and connect() fail with that message
-    rather than writing into your own app-data folder."""
+    A test or hidden run never gets the folder of the OS or a folder inside it:
+    it raises AppDataRefused, so that serve(), connect() and a window fail with
+    that message rather than writing into your own app-data folder."""
     d = os.environ.get(CALIPER_DATA_DIR)
-    if d:
+    why = _test_run_reason()
+    if d and not why:
         return d
     folder = _platform.host().app_folder(os.path.expanduser("~"), os.environ, os.getcwd)
-    why = _test_run_reason()
-    if why:
+    if not why:
+        return folder
+    if not d:
         raise AppDataRefused(f"caliper: {why} has no data folder of its own and would use your app-data "
                              f"folder {folder}; set {CALIPER_DATA_DIR} to a folder of its own")
-    return folder
+    if Path(d).resolve().is_relative_to(Path(folder).resolve()):
+        raise AppDataRefused(f"caliper: {why} was given a data folder inside your app-data folder, {d}; "
+                             f"set {CALIPER_DATA_DIR} to a folder of its own")
+    return d
 
 
 _streams = _platform.streams()
