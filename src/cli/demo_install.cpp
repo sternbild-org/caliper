@@ -113,7 +113,7 @@ int DemoInstallation::install(const std::string& id_or_example_id) {
     }
     const std::string uv_exe = find_setup_uv(runtime_dir, std::getenv("PATH"));
     if (uv_exe.empty()) {
-        err << "caliper: uv was not found in the runtime folder or on PATH\n";
+        err << kUvNotFound;
         return 1;
     }
     const std::string managed_python = find_managed_python_for_runtime(opts.override_runtime_dir, runtime_dir);
@@ -176,7 +176,7 @@ int DemoInstallation::update(const std::string& optional_id_or_example_id) {
             return 1;
         }
         if (uv_exe.empty()) {
-            err << "caliper: uv was not found in the runtime folder or on PATH\n";
+            err << kUvNotFound;
             return 1;
         }
         if (!update_one(target->spec, runtime_dir, git_exe, uv_exe, managed_python, bundled_wheel)) return 1;
@@ -211,7 +211,7 @@ int DemoInstallation::update(const std::string& optional_id_or_example_id) {
         return 1;
     }
     if (uv_exe.empty()) {
-        err << "caliper: uv was not found in the runtime folder or on PATH\n";
+        err << kUvNotFound;
         return 1;
     }
 
