@@ -92,6 +92,7 @@ export const LIMITS = {
   pongTimeoutMs: 20000,
   idleTimeoutMs: 30000, // Legacy default for callers.
   seriesRetainMin: 4096,
+  seriesMaxValues: 262144,
 } as const;
 
 /** Capabilities in HELLO and WELCOME. */

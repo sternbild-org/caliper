@@ -1,9 +1,13 @@
-// The blueprint driver orders a capture and a launch with the next script step.
+// The blueprint driver orders a capture and a launch with the next script step, and a drag follows its target.
 #include "app/builder/app_session.h"
 #include "app/builder/blueprint_page.h"
 #include "app/builder/blueprint_ui_driver.h"
+#include "app/builder/builder_pane.h"
 #include "app/pages/instrument_page.h"
 #include "blueprint_test_workspace.h"
+#include "core/commands/command.h"
+#include "core/commands/queue.h"
+#include "core/session/session.h"
 #include "runtime/ui/control_press.h"
 #include "support/builder/page_session.h"
 
@@ -11,7 +15,12 @@
 #include <imgui.h>
 #include <imgui_internal.h>
 
+#include <filesystem>
+#include <fstream>
+#include <future>
+#include <ios>
 #include <string>
+#include <utility>
 
 using namespace caliper_host;
 using blueprint_test::HeadlessPageUi;
@@ -65,4 +74,58 @@ TEST_CASE("press driver: a refused MNIST launch stops only its own script") {
     };
     SUBCASE("Launch") { refuse(Launch::open, Launch::run, "landing", "demo-launch:mnist"); }
     SUBCASE("Run") { refuse(Launch::run, Launch::open, "blueprint", "page:run"); }
+}
+
+// A command of another client can move the pin in each frame of the drag, and also in the draw of the release.
+TEST_CASE("drag driver: a pin that moves in any frame of the drag gets its wire") {
+    HeadlessPageUi ui;
+    for (int moves_at = 0, last = 1; moves_at < last; ++moves_at) {
+        CAPTURE(moves_at);
+        const std::filesystem::path ws = blueprint_test::fresh_dir("drag-moved-pin");
+        blueprint_test::write_instrument(ws, "board", "Board");
+        std::ofstream(ws / "instruments/board/board.blueprint.toml", std::ios::app)
+            << "[[source]]\nid = 'loss'\ncatalog = 'live:loss'\n[[source]]\nid = 'accuracy'\ncatalog = 'live:accuracy'\n"
+               "[[panel]]\nid = 'above'\nprimitive = 'series'\nbind = { y = 'loss' }\n"
+               "[[panel]]\nid = 'below'\nprimitive = 'series'\nbind = { y = 'loss' }\n";
+        PageSession fixture(ws);
+        fixture.open("board");
+        auto& page = fixture.page;
+        page.builder()->set_build_mode(true);
+        page.builder()->set_graph_mode(true);
+        const auto draw = [&](BlueprintUiDriver& driver) {
+            fixture.app.frame();
+            driver.feed(page);
+            driver.begin_draw("blueprint", fixture.app);
+            ui.frame(fixture.app, [&] { page.draw(fixture.app, "headless", nullptr); });
+            driver.finish_draw(page, fixture.app, {});
+        };
+        const auto pin_y = [&] {
+            BlueprintRect at;
+            REQUIRE(page.builder()->item_rect("graph:pin:panel:below:y", &at));
+            return at.y;
+        };
+        BlueprintUiDriver idle("", "");
+        draw(idle), draw(idle);
+        const float before = pin_y();
+
+        BlueprintUiDriver driver("drag graph:pin:source:accuracy:out to graph:pin:panel:below:y steps 3", "");
+        std::future<caliper_builder::CommandResult> removed;
+        for (last = 0; !driver.done() || !driver.released(); ++last) {
+            if (last == moves_at) {
+                caliper_builder::CommandInvocation remove;
+                remove.name = "panel.remove";
+                remove.args = {{"id", "above"}};
+                remove.origin = caliper_builder::CommandOrigin::api;
+                removed = fixture.app.session()->queue().submit(std::move(remove));
+            }
+            draw(driver);
+        }
+        REQUIRE(removed.valid());
+        const auto result = fixture.answer(removed);
+        REQUIRE_MESSAGE(result.ok, result.error.message);
+        draw(idle), draw(idle);
+        CHECK(pin_y() < before);
+        CHECK(driver.error().empty());
+        CHECK(fixture.app.session()->open_blueprint()->blueprint.find_panel("below")->bind.at("y").bindings.size() == 2);
+    }
 }

@@ -81,6 +81,7 @@ Options Hub::Impl::ws_options(const HubOptions& h) {
     o.max_queued_bytes = h.max_queued_bytes;
     o.max_connections = h.max_tcp_connections;
     o.body_limit = h.body_limit;
+    o.write_timeout_ms = h.write_timeout_ms;
     return o;
 }
 

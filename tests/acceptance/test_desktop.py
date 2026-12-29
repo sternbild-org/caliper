@@ -24,6 +24,32 @@ def test_broken_interpreter_fails_the_suite(monkeypatch):
         desktop.check_gpu("python", {}, RuntimeError)
 
 
+@pytest.mark.parametrize("platform,installed,modules", [
+    ("linux", False, desktop.PROGRAM_MODULES),
+    ("linux", True, desktop.PROGRAM_MODULES),
+    ("darwin", False, ()),
+])
+def test_stock_probe_uses_the_interpreter_of_the_model(tmp_path, monkeypatch, platform, installed, modules):
+    args = SimpleNamespace(app=tmp_path / "bin/caliper", python="test-python")
+    model = tmp_path / "share/caliper/venv/bin/python"
+    if installed:
+        model.parent.mkdir(parents=True)
+        model.touch()
+    probes = []
+
+    def probe(command, env, **options):
+        probes.append((command, env.get("PYTHONPATH")))
+        return CompletedProcess(command, 1, stderr="No module named 'caliper._netio'")
+
+    monkeypatch.delenv("PYTHONPATH", raising=False)
+    monkeypatch.setattr(desktop.sys, "platform", platform)
+    monkeypatch.setattr(desktop.subprocess, "run", probe)
+    with pytest.raises(RuntimeError, match="No module named 'caliper._netio'"):
+        desktop.check_stock_gpu(args, RuntimeError)
+    python, path = (model.resolve(), None) if installed else ("test-python", desktop.SDK)
+    assert probes == [([python, desktop.__file__, *modules], path)]
+
+
 @pytest.mark.parametrize("platform,renderer", [("linux", "vulkan"), ("darwin", "metal")])
 def test_api_file_already_exists_when_driver_checks_renderer(tmp_path, monkeypatch, platform, renderer):
     monkeypatch.setattr(desktop.sys, "platform", platform)

@@ -20,7 +20,7 @@
 #include "../support/test_temp.h"
 
 #include "core/commands/tests/agent_exposure.h"
-#include "mcp_child.h"
+#include "../support/mcp_child.h"
 
 #include <core/commands/command_table.h>
 #include <core/session/runner_commands.h>

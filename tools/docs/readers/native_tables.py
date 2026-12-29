@@ -6,6 +6,7 @@ with ValueError. No native code runs and calls share no mutable state.
 
 import json
 import re
+import shlex
 from pathlib import Path
 
 from tools.boundaries.native_source import STRING_LITERAL, strip_comments
@@ -96,6 +97,11 @@ def bundle_bounds(root: Path) -> Table:
 
 
 def read(name: str, root: Path) -> Table:
+    if name == "agent presets":
+        path = "src/agent/acp/agents.cpp"
+        presets = initializer(source(root, path), r"const std::vector<AgentPreset>\s+presets")
+        rows = [(title, shlex.join(argv)) for _, title, argv, _ in presets]
+        return Table(("Agent", "Launch Command"), rows, [path], code={"Launch Command"})
     if name == "bundle bounds":
         return bundle_bounds(root)
     if name == "mnist exemplars":
@@ -120,7 +126,7 @@ def read(name: str, root: Path) -> Table:
         labels = initializer(source(root, path), r"constexpr const char\s*\*\s*kSectionNames\[\d*\]")
         return Table(("Section",), [(label,) for label in labels], [path])
     if name == "session states":
-        path = "src/compute/live/live_source.h"
+        path = "src/compute/live/discovery.h"
         states = members(source(root, path), "SessionState")
         return Table(("Session State",), [(state,) for state in states], [path], code={"Session State"})
     raise ValueError(f"unknown native table {name!r}")

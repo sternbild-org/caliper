@@ -17,6 +17,7 @@
 #include "compute/gfx/gfx.h"
 #include "compute/device/device_adapter.h"
 #include "compute/device/storage.h"
+#include <compute/programs/piece.h>
 
 #if defined(CALIPER_PRODUCER_HAVE_WGSL)
 #include "compute/wgsl/include/caliper/wgsl.h"
@@ -106,6 +107,9 @@ static_assert(kSourceBytes == pl::kProgramSourceBytes && kInputs == pl::kInputs 
                   kFrameBytes == pl::kFrameUniformBytes,
               "the runtime's limits are those of blueprint/program.h");
 #endif
+
+// The refusal of a create call without a place for the runtime.
+constexpr const char* kNoOutPointer = "The out pointer is NULL.";
 
 // The uniform `caliper` (design/gpu-programs.md, Frame Uniform).
 struct CaliperFrame {
