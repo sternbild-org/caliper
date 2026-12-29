@@ -84,3 +84,23 @@ These formats describe data that a person writes, a user saves or another progra
 | 63. Benchmark frames | 4 | [WebSocket](https://www.rfc-editor.org/rfc/rfc6455.html) | Keep | WebSocket carries bytes but does not define the comparison header, section lengths or alignment that the benchmark viewer reads. |
 | 64. Demo scenes, latent paths, attribution and training data | 3,483 | [NumPy NPY](https://numpy.org/doc/stable/reference/generated/numpy.lib.format.html) | Keep | Arrays alone do not relate model steps to layer geometry, words, sample groups and images in the site views. |
 | 65. Refusals and Python loader errors | 18 | [HTTP Problem Details](https://www.rfc-editor.org/rfc/rfc9457.html) | Keep | An HTTP status alone omits job and session IDs and cannot distinguish a script error from a process failure. |
+
+## Tool Subfolders
+
+The rows below give the detail for each subfolder. Do not add these counts to the totals above. Each count includes the line feeds in all tracked files directly in that folder at `8a2eb3cbfa9a`. This includes lock files and fault reproductions.
+
+<!-- by hand: Each reason states which part of the job the standard tool does not cover. -->
+| Job | Lines | Established Format or Tool | Decision | Reason |
+|---|---:|---|---|---|
+| 66. `bench/bench_platform` Process priority | 19 | Python os | Keep | A generic priority call cannot select the available scheduler on each host. |
+| 67. `boundaries/includes` Include rules | 159 | Chromium checkdeps | Keep | The include check needs the public headers and the module order from the same build. |
+| 68. `boundaries/platform` Platform conditions | 104 | Clang | Keep | One compilation omits inactive conditions and Python imports. |
+| 69. `boundaries/python` Package boundaries | 68 | Import Linter | Keep | The import graph needs the package boundaries of Caliper Py. |
+| 70. `boundaries/web` JavaScript imports and reports | 3,570 | ESLint | Keep | The import rules need the boundary between Caliper JS and Caliper Web. |
+| 71. `docs/example_checks` Example checks | 509 | JSON Schema and doctest | Keep | The examples also include command recipes and partial declarations. |
+| 72. `docs/readers` Table sources | 2,842 | MkDocs | Keep | A page in the repository needs the same facts as the site. |
+| 73. `package/package_platform` Package host | 6 | Python platform | Keep | The platform name alone does not specify which host can build the disk image. |
+| 74. `sanitizer-suppressions/evidence` Fault reproductions | 367 | ThreadSanitizer | Keep | A report cannot reproduce the driver calls that cause it. |
+| 75. `shaders/naga-driver` Shader translator dependencies | 318 | Cargo | Keep | Cargo resolves the libraries but does not specify how to assign Metal resources. |
+| 76. `shaders/naga-driver/src` Shader translation | 474 | Naga | Keep | The command line does not supply the Metal resource map. |
+| 77. `shaders/shader_platform` Shader build | 54 | CMake | Keep | The shader tools and the target formats depend on the host. |
