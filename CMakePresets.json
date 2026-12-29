@@ -1,23 +1,32 @@
 {
   "version": 2,
   "configurePresets": [
+    {"name": "ninja", "hidden": true, "generator": "Ninja"},
+    {"name": "optimized", "inherits": "ninja", "hidden": true, "cacheVariables": {"CMAKE_BUILD_TYPE": "Release"}},
+    {
+      "name": "sccache",
+      "hidden": true,
+      "cacheVariables": {"CMAKE_C_COMPILER_LAUNCHER": "sccache", "CMAKE_CXX_COMPILER_LAUNCHER": "sccache"}
+    },
+    {
+      "name": "sccache-macos",
+      "inherits": "sccache",
+      "hidden": true,
+      "cacheVariables": {"CMAKE_OBJC_COMPILER_LAUNCHER": "sccache", "CMAKE_OBJCXX_COMPILER_LAUNCHER": "sccache"}
+    },
     {
       "name": "native",
       "hidden": true,
       "description": "Schema 2 supports build and test presets at the CMake 3.20 minimum. This hidden preset shares the test configuration across all native builds. Ninja uses one build type per directory and exports compile_commands.json for the reach check. BUILD_TESTS registers the suites. Compile WGSL from source because the suites need its test hooks and a prebuilt library has none.",
-      "generator": "Ninja",
-      "cacheVariables": {
-        "BUILD_TESTS": "ON",
-        "CALIPER_WGSL_FROM_SOURCE": "ON"
-      }
+      "cacheVariables": {"BUILD_TESTS": "ON", "CALIPER_WGSL_FROM_SOURCE": "ON"},
+      "inherits": "ninja"
     },
     {
       "name": "release",
-      "inherits": "native",
+      "inherits": ["native", "optimized"],
       "displayName": "Release",
       "description": "Optimize Caliper App and instruments for training and link the release LibTorch archive available on macOS.",
-      "binaryDir": "${sourceDir}/cmake-build-release",
-      "cacheVariables": { "CMAKE_BUILD_TYPE": "Release" }
+      "binaryDir": "${sourceDir}/cmake-build-release"
     },
     {
       "name": "debug",
@@ -25,7 +34,7 @@
       "displayName": "Debug",
       "description": "Keep symbols and debug checks separate from optimized objects and select the debug LibTorch archive on Windows.",
       "binaryDir": "${sourceDir}/cmake-build-debug",
-      "cacheVariables": { "CMAKE_BUILD_TYPE": "Debug" }
+      "cacheVariables": {"CMAKE_BUILD_TYPE": "Debug"}
     },
     {
       "name": "release-notorch",
@@ -33,25 +42,53 @@
       "displayName": "Release (torch-free libcaliper)",
       "description": "Python supplies its own Torch. Exclude LibTorch and the CUDA toolkit for the CPU build and isolate the resulting libraries.",
       "binaryDir": "${sourceDir}/cmake-build-notorch",
+      "cacheVariables": {"CALIPER_WITH_TORCH": "OFF", "USE_CUDA": "OFF"}
+    },
+    {
+      "name": "wheel-modules",
+      "hidden": true,
+      "cacheVariables": {"CALIPER_BUILD_PYTHON": "$env{WHEEL_BUILD_PYTHON}"}
+    },
+    {
+      "name": "python",
+      "inherits": ["optimized", "sccache-macos", "wheel-modules"],
+      "description": "Use the wheel options from pyproject.toml and the WGSL library of the release build.",
+      "binaryDir": "${sourceDir}/cmake-build-python",
       "cacheVariables": {
-        "CALIPER_WITH_TORCH": "OFF",
-        "USE_CUDA": "OFF"
+        "BUILD_TESTS": "$env{WHEEL_BUILD_TESTS}",
+        "CALIPER_WITH_TORCH": "$env{WHEEL_WITH_TORCH}",
+        "CALIPER_WGSL_LIBRARY": "${sourceDir}/cmake-build-release/caliper-wgsl/source/lib/libcaliper_wgsl.a"
       }
+    },
+    {
+      "name": "sender",
+      "inherits": ["release-notorch", "wheel-modules"],
+      "description": "Build the Linux sender through the compute layer.",
+      "cacheVariables": {"CALIPER_TOP_LAYER": "compute"}
+    },
+    {
+      "name": "linux",
+      "inherits": ["release-notorch", "wheel-modules", "sccache"],
+      "description": "Build the Linux CPU suites and the wheel modules.",
+      "binaryDir": "${sourceDir}/build/linux",
+      "environment": {"CARGO_NET_OFFLINE": "true"}
     }
   ],
   "buildPresets": [
-    { "name": "release", "configurePreset": "release" },
-    { "name": "debug", "configurePreset": "debug" },
-    { "name": "release-notorch", "configurePreset": "release-notorch" }
+    {"name": "release", "configurePreset": "release"},
+    {"name": "debug", "configurePreset": "debug"},
+    {"name": "release-notorch", "configurePreset": "release-notorch"},
+    {"name": "python", "configurePreset": "python", "targets": ["_producer", "_native", "_live"]},
+    {"name": "sender", "inherits": "release-notorch", "configurePreset": "sender"}
   ],
   "testPresets": [
     {
       "name": "diagnostics",
       "hidden": true,
       "description": "Both test presets inherit this hidden preset to print failure details. CTest otherwise lists only the failed test names.",
-      "output": { "outputOnFailure": true }
+      "output": {"outputOnFailure": true}
     },
-    { "name": "release", "inherits": "diagnostics", "configurePreset": "release" },
-    { "name": "release-notorch", "inherits": "diagnostics", "configurePreset": "release-notorch" }
+    {"name": "release", "inherits": "diagnostics", "configurePreset": "release"},
+    {"name": "release-notorch", "inherits": "diagnostics", "configurePreset": "release-notorch"}
   ]
 }

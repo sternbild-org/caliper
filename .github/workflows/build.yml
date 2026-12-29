@@ -232,13 +232,8 @@ jobs:
         run: |
           set -e
           # This separate build needs optimized modules in a single output directory. BUILD_TESTS defaults to OFF.
-          cmake -S . -B cmake-build-python -G Ninja -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTS="$WHEEL_BUILD_TESTS" \
-            -DCALIPER_WITH_TORCH="$WHEEL_WITH_TORCH" \
-            -DCMAKE_C_COMPILER_LAUNCHER=sccache -DCMAKE_CXX_COMPILER_LAUNCHER=sccache \
-            -DCMAKE_OBJC_COMPILER_LAUNCHER=sccache -DCMAKE_OBJCXX_COMPILER_LAUNCHER=sccache \
-            -DCALIPER_WGSL_LIBRARY="$PWD/cmake-build-release/caliper-wgsl/source/lib/libcaliper_wgsl.a" \
-            -DCALIPER_BUILD_PYTHON="$WHEEL_BUILD_PYTHON" -DPython_EXECUTABLE="$ACCEPTANCE_PYTHON"
-          cmake --build cmake-build-python --target _producer _native _live
+          cmake --preset python -DPython_EXECUTABLE="$ACCEPTANCE_PYTHON"
+          cmake --build --preset python
           for mod in _producer _native _live; do
             built=$(find cmake-build-python/sdk/python -maxdepth 2 -name "${mod}*.so" | head -n 1)
             if [ -z "$built" ]; then
@@ -1040,8 +1035,8 @@ jobs:
           # Hosted runners have no GPU. The torch-free preset builds WGSL
           # from source and the CPU tests exercise the wire and sender.
           . .venv/bin/activate
-          cmake --preset release-notorch -DCALIPER_TOP_LAYER=compute -DCALIPER_BUILD_PYTHON="$WHEEL_BUILD_PYTHON"
-          cmake --build --preset release-notorch
+          cmake --preset sender
+          cmake --build --preset sender
           # The reach job needs both the registered names and the result of each sender test.
           python tools/ci/check_reach.py inventory "$SENDER_BUILD_DIR" --profile sender
           mkdir -p "$RUNNER_TEMP/ctest-junit"
@@ -1096,9 +1091,7 @@ jobs:
         env: &offline
           CARGO_NET_OFFLINE: "true"
         run: |
-          cmake --preset release-notorch -B "$BUILD_DIR" \
-            -DCALIPER_BUILD_PYTHON="$WHEEL_BUILD_PYTHON" -DPython_EXECUTABLE="$ACCEPTANCE_PYTHON" \
-            -DCMAKE_C_COMPILER_LAUNCHER=sccache -DCMAKE_CXX_COMPILER_LAUNCHER=sccache
+          cmake --preset linux -DPython_EXECUTABLE="$ACCEPTANCE_PYTHON"
           # Catch new registrations before the job selects its CPU subset.
           python3 tools/ci/check_reach.py inventory "$BUILD_DIR" --profile linux
           grep -E '^(CALIPER_WITH_TORCH|CALIPER_WITH_BUILDER|USE_CUDA):' "$BUILD_DIR/CMakeCache.txt"
