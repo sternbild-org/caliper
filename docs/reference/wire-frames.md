@@ -48,13 +48,14 @@ A receiver accepts keys in any order and any whitespace. The Python frame encode
 
 When `section_count` is not 0, the metadata key `sections` is an array with one descriptor per section, in order. When the count is 0, the sender can omit `sections`. The key `sections` is reserved in every message.
 
-<!-- by hand: The codecs select the metadata keys. No wire schema declares the keys, types and optional fields of a section descriptor. -->
+<!-- BEGIN checked wire_frames descriptor -->
 | Key | Type | Meaning |
 |---|---|---|
 | `name` | string | The name of the section, unique in the frame. Each message names its sections |
 | `dtype` | integer | A dtype id from the table below |
 | `shape` | array of integers | The shape of the array, row-major |
 | `encoding` | integer, optional | 0 selects a raw array by default. Version 3 reserves 1 for Arrow IPC and does not use it. |
+<!-- END checked wire_frames descriptor -->
 
 A raw section holds the product of `shape` times the item size bytes, little-endian, row-major.
 
