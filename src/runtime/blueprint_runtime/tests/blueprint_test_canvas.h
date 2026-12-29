@@ -6,6 +6,7 @@
 #include "../../../../tests/support/gpu_skip.h"
 
 #include <doctest/doctest.h>
+#include <imgui.h>
 
 #include <cmath>
 #include <cstdint>
@@ -32,6 +33,17 @@ inline std::unique_ptr<caliper_host::BlueprintOffscreen>& canvas_owner() {
 // Release the canvas before process exit. The guard keeps the owner lazy.
 inline void reset_canvas() {
     if (detail::canvas_tried) detail::canvas_owner().reset();
+}
+
+// Clear the pointer, the buttons and the keys that a case left on the canvas.
+inline void clear_canvas_input() {
+    if (!detail::canvas_tried || !detail::canvas_owner()) return;
+    detail::canvas_owner()->with_context([] {
+        ImGuiIO& io = ImGui::GetIO();
+        io.ClearEventsQueue();
+        io.ClearInputKeys();
+        io.ClearInputMouse();
+    });
 }
 
 // One canvas per test process, made on first use. Without one, each call counts its case as skipped

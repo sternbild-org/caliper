@@ -7,9 +7,20 @@
 #include "runtime/blueprint_runtime/tests/blueprint_test_canvas.h"
 
 #include "../../../../tests/support/interface_engine/test_clock.h"
-namespace { ScopedUiClock test_clock; }
+namespace {
+ScopedUiClock test_clock;
 
-REGISTER_LISTENER("caliper_case_counter", 0, caliper_test::CaseCounter);
+// One canvas serves all cases. A pointer that stays on it draws its readout over the picture of the next case.
+struct CanvasCases : caliper_test::CaseCounter {
+    using CaseCounter::CaseCounter;
+    void test_case_start(const doctest::TestCaseData& data) override {
+        blueprint_test::clear_canvas_input();
+        CaseCounter::test_case_start(data);
+    }
+};
+}  // namespace
+
+REGISTER_LISTENER("caliper_case_counter", 0, CanvasCases);
 
 int main(int argc, char** argv) {
     const int result = doctest::Context(argc, argv).run();
