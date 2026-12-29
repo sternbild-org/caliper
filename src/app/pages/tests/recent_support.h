@@ -1,3 +1,4 @@
+// Provides temporary project folders and file readers for recent project tests.
 #pragma once
 #include "protocol/platform/process.h"
 // The start screen's recent projects (src/app/pages/recent_workspaces.h) and the

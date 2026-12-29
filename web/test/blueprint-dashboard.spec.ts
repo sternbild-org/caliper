@@ -1,3 +1,4 @@
+// Checks dashboard layout, shared chart colors and source state in the browser.
 import { test, expect, type Page } from '@playwright/test';
 import {
   PAGE_CANVAS, canvasPixels, clickCanvas, countColor, f64, mockApp, openBlueprint, pageState, panelData,

@@ -1,3 +1,5 @@
+// Leaves LibTorch tensor views on the synchronous path for host transfers.
+// The caller thread stages the tensor.
 #pragma once
 
 namespace caliper::detail {

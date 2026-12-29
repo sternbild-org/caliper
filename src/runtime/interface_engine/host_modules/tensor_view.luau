@@ -1,4 +1,5 @@
 --!strict
+-- Draws tensor grids with color scales and cell inspection.
 local DEFAULTS: TensorViewDefaults = table.freeze({
     colormap = "viridis",
     max_side = 48,
