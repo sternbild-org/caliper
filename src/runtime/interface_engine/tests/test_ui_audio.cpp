@@ -1,3 +1,4 @@
+// Checks Luau audio playback state, actions and live worker publication.
 #include "protocol/platform/process.h"
 // test_ui_audio.cpp: Strict Luau `audio` global gating, type checking, frozen
 // sandbox, intra-frame mirror, seek validation/coalescing, action cap, viewer_only
