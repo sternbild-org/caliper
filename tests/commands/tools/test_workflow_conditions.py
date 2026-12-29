@@ -5,13 +5,19 @@ and the run reports no failure. Thus each job behind a job that can skip needs i
 """
 import re
 import subprocess
+import sys
 import unittest
 from itertools import product
 from pathlib import Path
 
 import yaml
 
-WORKFLOWS = Path(__file__).resolve().parents[3] / ".github/workflows"
+ROOT = Path(__file__).resolve().parents[3]
+WORKFLOWS = ROOT / ".github/workflows"
+sys.path.insert(0, str(ROOT / "tools/ci"))
+
+from queue_run import REQUIRED  # noqa: E402
+
 # GitHub Actions, Evaluate expressions, Status check functions.
 STATUS = re.compile(r"\b(always|cancelled|failure|success)\s*\(")
 
@@ -44,6 +50,33 @@ class WorkflowConditionsTest(unittest.TestCase):
         self.assertEqual(silent_skips(jobs), ["sources"])
         jobs["sources"]["if"] = "!cancelled() && needs.scope.outputs.native == 'true'"
         self.assertEqual(silent_skips(jobs), [])
+
+
+class ReportUploadTest(unittest.TestCase):
+    """An upload can fail after each test passed. Only an artifact that a package or the site needs can fail a check."""
+
+    def test_only_the_files_of_the_views_job_can_fail_a_check_at_their_upload(self):
+        def uploads(steps):
+            """Count the uploads that can fail a job."""
+            count = 0
+            for step in steps:
+                uses = step.get("uses", "")
+                if uses.startswith("./.github/actions/"):
+                    action = yaml.load((ROOT / uses / "action.yml").read_text(encoding="utf-8"), Loader=yaml.BaseLoader)
+                    count += uploads(action["runs"]["steps"])
+                else:
+                    count += uses.startswith("actions/upload-artifact@") and step.get("continue-on-error") != "true"
+            return count
+
+        found = {}
+        for path, checks in REQUIRED.items():
+            jobs = yaml.load((ROOT / path).read_text(encoding="utf-8"), Loader=yaml.BaseLoader)["jobs"]
+            behind = list(checks)
+            for name in behind:
+                needs = jobs[name].get("needs", [])
+                behind += {needs} if isinstance(needs, str) else needs
+            found.update((name, count) for name in behind if (count := uploads(jobs[name].get("steps", []))))
+        self.assertEqual(found, {"views": 1})
 
 
 class DocsCheckTest(unittest.TestCase):

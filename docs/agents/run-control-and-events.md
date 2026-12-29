@@ -183,6 +183,7 @@ No request can name an identity, and no response shows one.
 Two connections with the same origin and client name are thus two owners.
 The identity is random because a restarted server must not repeat an earlier one.
 
+<!-- by hand: No declaration maps each kind of client to its connection identity. -->
 | Client | Connection |
 |---|---|
 | Local window of the person | None. The person reads each answer and can stop each job. |
@@ -217,5 +218,6 @@ If `replacement` names a new ID, follow that ID because the content now needs a 
 If the snapshot omits your ID, the command can already have a result.
 Read `approval.result` with `{"approval":"ap-3"}` for ID `ap-3`.
 Its `response` contains the original command result or error.
+Before the decision, the command gives `command.needs_approval` with the same ID in `error.approval`, thus the card still waits.
 Check `response.ok` even after `allowed` because execution can fail.
 If you lose events, request a new snapshot before you continue.

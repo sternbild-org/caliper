@@ -1,3 +1,4 @@
+// Binds native draw parameters to the value store.
 #include "runtime/blueprint_runtime/platform/frame_binding.h"
 
 namespace caliper_host {

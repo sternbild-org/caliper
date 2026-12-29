@@ -171,7 +171,7 @@ jobs:
           npx playwright install chromium-headless-shell
           "$CALIPER_PYTHON" tools/colors/shared_colors.py --check
           npm run typecheck
-          npm run build:test
+          npm run build
           npm test
       # The archive check uses the built entry point and the Chromium shell from web-build.
       - name: Caliper JS Archive
@@ -184,6 +184,13 @@ jobs:
           echo "This runner has $(sysctl -n hw.ncpu) cores."
           # The job macos-long of the Build workflow runs the cases with the tag @long.
           npm run test:browser --workspaces -- --grep-invert @long --project=swiftshader --reporter=list,html,"$GITHUB_WORKSPACE/web/check-results.mjs" --trace=retain-on-failure --output=test-results/swiftshader
+      # The audio project supplies the Chromium audio flags that the other projects lack.
+      # Only the seek and clip cases wait for state without a minimum frame count.
+      - name: Browser Audio
+        working-directory: web
+        run: >-
+          npx playwright test --project=audio --reporter=list,./check-results.mjs
+          --grep '(Audio Seeks Across Browser Slices and Stop|Play keeps its clip)'
       - name: Test the web package on Canvas 2D
         if: ${{ !cancelled() && steps.web-build.outcome == 'success' }}
         env:
@@ -199,6 +206,8 @@ jobs:
       - run: '"$CALIPER_PYTHON" -m pytest -p conftest --noconftest -q sdk/python/tests/test_assets.py sdk/python/tests/test_wasm_scripts.py'
         env:
           PYTHONPATH: sdk/python
+      # The wheel job packs these files, and Deploy Pages downloads them from the merge group of a commit of main.
+      # Thus a failed upload fails this job.
       - uses: actions/upload-artifact@v7
         with:
           name: caliper-views
@@ -210,7 +219,7 @@ jobs:
       # The checks' screenshots, Playwright's HTML report and the failed tests'
       # traces and screenshots (npx playwright show-trace reads a trace).
       - if: failure()
-        uses: actions/upload-artifact@v7
+        uses: ./.github/actions/upload-report
         with:
           name: browser-views-report
           path: |
@@ -219,7 +228,6 @@ jobs:
             sdk/js/test-results
             web/playwright-report
             web/test-results
-          if-no-files-found: ignore
       # main-cache requests a handoff only for a queue miss after the job populates the cache.
       - if: steps.emsdk.outputs.handoff-key != ''
         uses: ./.github/actions/save-cache

@@ -1973,7 +1973,7 @@ TEST_CASE("live/net: frames read complete histograms while the receiver fills th
         const std::vector<float> v = values(core, "hist");
         if (v.empty()) return;
         whole = whole && std::all_of(v.begin(), v.end(), [&](float x) { return x == v[0]; });
-        ranged = ranged && view->lo == v[0] && view->hi == v[0] + 1.0f;
+        ranged = ranged && view->numeric.low() == v[0] && view->numeric.high() == v[0] + 1.0f;
         in_order = in_order && v[0] >= shown;
         sized = sized && v.size() == (v[0] <= (float)per_size ? small_bins : large_bins);
         shown = v[0];
@@ -2033,10 +2033,12 @@ TEST_CASE("live/net: a heatmap that adopts no new snapshot keeps the values of t
     // The values that the view shows, as the hover tooltip reads them.
     const auto shown_values = [&] {
         const caliper_live_views::View* view = caliper_live_views::find(core, "heat");
+        const auto* texture = caliper_live_views::find_v12(core, "heat");
+        const uint8_t* pixels = view && texture ? view->texture.pixels(*texture) : nullptr;
         std::vector<float> v;
-        if (view && view->tex_cpu) {
+        if (pixels) {
             v.resize(first.size());
-            std::memcpy(v.data(), view->tex_cpu, v.size() * sizeof(float));
+            std::memcpy(v.data(), pixels, v.size() * sizeof(float));
         }
         return v;
     };

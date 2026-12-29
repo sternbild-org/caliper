@@ -22,6 +22,8 @@
 // that the text panel and the readout can share them once blueprint_annotations.h
 // declares them.
 #include "runtime/blueprint_runtime/blueprint_annotations.h"
+#include "core/command_keys.gen.h"
+#include "core/events_gen.h"
 #include "runtime/ui/sternbild_theme.h"
 
 #include "runtime/scene/label_layout.h"
@@ -42,6 +44,10 @@
 #include <vector>
 
 namespace caliper_host {
+
+namespace cmd = caliper_builder::cmd;
+
+namespace event_field = caliper_builder::event_field;
 
 namespace blueprint = caliper_builder::blueprint;
 using nlohmann::json;
@@ -229,7 +235,10 @@ void AnnotationInput::pick(const std::string& panel, const std::string& id, doub
         click.name = "annotation.pick";
         click.origin = caliper_builder::CommandOrigin::ui;
         click.source_panel = panel;
-        click.args = json{{"panel", panel}, {"id", id}, {"x", x}, {"y", y}};
+        click.args = json{{cmd::AnnotationPickArgs::kPanel, panel},
+                          {cmd::AnnotationPickArgs::kId, id},
+                          {cmd::AnnotationPickArgs::kX, x},
+                          {cmd::AnnotationPickArgs::kY, y}};
         published_->commands.push_back(std::move(click));
         return;
     }
@@ -238,7 +247,7 @@ void AnnotationInput::pick(const std::string& panel, const std::string& id, doub
     ev.kind = caliper_builder::EventKind::pick;
     ev.panel = panel;
     ev.origin = "ui";
-    ev.fields = json{{"annotation", id}, {"position", json::array({x, y})}};
+    ev.fields = json{{event_field::kAnnotation, id}, {event_field::kPosition, json::array({x, y})}};
     live_->events->push(std::move(ev));
 }
 

@@ -42,7 +42,7 @@ def ui_script(comparison, work):
     if not work.is_absolute() or any(c.isspace() or c == ";" for c in str(work)):
         raise ProofError("UI markers need an absolute work path without whitespace or semicolons")
     script = [
-        "patience event", "setup until offered", "setup skip cli", "setup install python",
+        "setup until offered", "setup skip cli", "setup install python",
         "setup until done", "setup install feature examples", "setup until done", "setup dismiss",
         "press section:demos", "press demo:mnist", "press demo-launch:mnist", "page blueprint",
         "press page:run",

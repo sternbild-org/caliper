@@ -1,6 +1,7 @@
 // The panel renderer draws from resolved data and returns the image as PNG.
 #include "runtime/blueprint_runtime/blueprint_offscreen.h"
 
+#include "core/command_keys.gen.h"
 #include "core/source_gate.h"
 #include "core/stores/export_service.h"
 #include "protocol/caliper_codes.gen.h"
@@ -18,6 +19,8 @@
 #include <utility>
 
 namespace caliper_host {
+
+namespace cmd = caliper_builder::cmd;
 
 namespace blueprint = caliper_builder::blueprint;
 
@@ -96,8 +99,9 @@ PanelPng OffscreenPanelRenderer::render_panel(const blueprint::Blueprint& s, con
 caliper_builder::CommandOutput panel_render_output(const PanelPng& png) {
     if (!png.ok())
         return caliper_builder::CommandOutput::fail(caliper_builder::Error(caliper_codes::kPanelRenderFailed, png.error));
-    return caliper_builder::CommandOutput::ok(
-        {{"png_base64", blueprint_base64(png.png)}, {"width", png.width}, {"height", png.height}});
+    return caliper_builder::CommandOutput::ok({{cmd::Png::kPngBase64, blueprint_base64(png.png)},
+                                               {cmd::Png::kWidth, png.width},
+                                               {cmd::Png::kHeight, png.height}});
 }
 
 BlueprintCheckResult OffscreenPanelRenderer::check_blueprint(

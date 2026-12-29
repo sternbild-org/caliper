@@ -2,6 +2,7 @@
 #include "runtime/interface_engine/ui_imgui_area.h"
 
 #include "runtime/interface_engine/ui_imgui_internal.h"
+#include "runtime/interface_engine/ui_piece_body.h"
 #include "runtime/ui/sternbild_theme.h"
 
 #include <algorithm>

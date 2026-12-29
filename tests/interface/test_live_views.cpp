@@ -376,6 +376,29 @@ TEST_CASE("live_views/heatmap: AUTO flags take vmin/vmax from stats") {
     CHECK(readback(c.core, "auto", W, H) == map_ref(r, W, H, 2, -1.0f, 2.0f));
 }
 
+// A range of one value widens by 0.5 on each side (caliper/live_views.h), and it does not matter whether the ends come
+// from the publisher or from the statistics. The cells stand on both sides of the value, inside and outside the range.
+TEST_CASE("live_views/heatmap: a flat range widens for explicit and for automatic limits") {
+    const int W = 32, H = 16;
+    Core c(W, H);
+    if (!c.gpu) CALIPER_SKIP_NO_GPU("no embeddable Metal GPU: " << c.err());
+    const std::vector<float> r = ramp(W, H, 1.0f, 3.0f);
+    CaliperTensor t = tensor(const_cast<float*>(r.data()), CALIPER_DT_F32, {H, W}, CALIPER_DEV_CPU);
+    const std::vector<uint8_t> widened = map_ref(r, W, H, 2, 1.5f, 2.5f);
+    const float stats[2] = {2.0f, 2.0f};
+    for (const uint32_t automatic : {0u, (uint32_t)CALIPER_LIVE_APPLY_AUTO_VMIN, (uint32_t)CALIPER_LIVE_APPLY_AUTO_VMAX,
+                                     (uint32_t)(CALIPER_LIVE_APPLY_AUTO_VMIN | CALIPER_LIVE_APPLY_AUTO_VMAX)}) {
+        CAPTURE(automatic);
+        CaliperLiveSnapshot s = snap("flat", CALIPER_LIVE_KIND_HEATMAP, &t, 0, CALIPER_LIVE_APPLY_RAW | automatic);
+        s.stats = stats;
+        s.stats_count = 2;
+        s.vmin = s.vmax = 2.0f;
+        s.colormap = 2;
+        REQUIRE_MESSAGE(caliper_core_live_apply(c.core, &s) == 1, c.err());
+        CHECK(readback(c.core, "flat", W, H) == widened);
+    }
+}
+
 TEST_CASE("live_views/image: u8 RGBA from CPU and from a METAL buffer (blit-imported)") {
     const int W = 20, H = 10;
     Core c(W, H);
@@ -657,7 +680,7 @@ TEST_CASE("live_views/points: depth makes nearer points larger and dims distant 
     CHECK(near2 == far2);
 }
 
-// The colormap edge cases of web/test/mock_server.py's edge_values(): NaN, the
+// The colormap edge cases of tests/support/browser/mock_server.py's edge_values(): NaN, the
 // infinities, zeros, the range's ends and +-1e30, then each side of every
 // index boundary of [lo, hi] (float32 arithmetic throughout).
 static std::vector<float> edge_values(float lo, float hi) {
@@ -1171,7 +1194,7 @@ TEST_CASE("live_views/points: slow and batched drags move the camera immediately
     caliper_live_views::View* pv = caliper_live_views::find(c.core, "pts3");
     REQUIRE(pv != nullptr);
     while (!pv->geo_valid) c.frames(1);
-    caliper_live_views::PointsScene* sc = caliper_live_views::points_scene(c.core, *pv, nullptr);
+    caliper_live_views::PointsScene* sc = pv->buffers.points_scene(c.core, nullptr);
     REQUIRE(sc != nullptr);
     auto numbers = [&] {
         const caliper_scene::Orbit* o = std::get_if<caliper_scene::Orbit>(&sc->camera());
@@ -1472,9 +1495,11 @@ TEST_CASE("live_views/hover: a CPU payload is copied at apply, so hover reads va
     std::fill(caller.begin(), caller.end(), 99.0f);   // the caller reuses its bytes
     const caliper_live_views::View* v = caliper_live_views::find(c.core, "hov");
     REQUIRE(v != nullptr);
-    REQUIRE(v->tex_cpu != nullptr);
-    CHECK(v->tex_cpu != (const uint8_t*)caller.data());
-    CHECK(std::memcmp(v->tex_cpu, r.data(), r.size() * 4) == 0);
+    const auto* heatmap = caliper_live_views::find_v12(c.core, "hov");
+    const uint8_t* heatmap_pixels = heatmap ? v->texture.pixels(*heatmap) : nullptr;
+    REQUIRE(heatmap_pixels != nullptr);
+    CHECK(heatmap_pixels != (const uint8_t*)caller.data());
+    CHECK(std::memcmp(heatmap_pixels, r.data(), r.size() * 4) == 0);
     CHECK(std::string(info(c.core, "hov").path) == "cpu-staged");   // a native backend's path
     CHECK_FALSE(v->latency_relative);
     // A network source marks its mapped stamps; the view labels the latency.
@@ -1492,8 +1517,10 @@ TEST_CASE("live_views/hover: a CPU payload is copied at apply, so hover reads va
     std::fill(px.begin(), px.end(), 0);
     const caliper_live_views::View* vi = caliper_live_views::find(c.core, "img");
     REQUIRE(vi != nullptr);
-    REQUIRE(vi->tex_cpu != nullptr);
-    CHECK(std::memcmp(vi->tex_cpu, ref.data(), ref.size()) == 0);
+    const auto* image = caliper_live_views::find_v12(c.core, "img");
+    const uint8_t* image_pixels = image ? vi->texture.pixels(*image) : nullptr;
+    REQUIRE(image_pixels != nullptr);
+    CHECK(std::memcmp(image_pixels, ref.data(), ref.size()) == 0);
 }
 
 // ---------------------------------------------------------------------------

@@ -2,7 +2,7 @@
 import { expect, test } from '@playwright/test';
 import fs from 'node:fs';
 import path from 'node:path';
-import { REPO, WEB } from '../../../tests/support/browser/util.js';
+import { JS_DIST, REPO } from '../../../tests/support/browser/util.js';
 
 const folder = path.join(REPO, 'examples/documentation/browser');
 const example = (file: string) => fs.readFileSync(path.join(folder, file), 'utf8');
@@ -26,7 +26,7 @@ for (const file of fs.readdirSync(folder)) {
           .replaceAll(/127\.0\.0\.1:(<port>|\d+)/g, '127.0.0.1').replaceAll('<token>', 'fixture') });
       }
       if (url.pathname.endsWith('.js')) {
-        const bundle = path.join(WEB, replay ? 'docs-embed' : 'dist', path.basename(url.pathname));
+        const bundle = path.join(JS_DIST, path.basename(url.pathname));
         if (fs.existsSync(bundle)) return route.fulfill({ path: bundle });
       }
       if (url.pathname === '/mnist/fallback.png') {

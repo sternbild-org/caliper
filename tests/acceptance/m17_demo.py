@@ -532,7 +532,7 @@ def drive(a) -> dict:
         # 1. Install the real built-in MNIST demo workspace through Caliper App's demo launcher
         #    so .caliper-bundled-files.json protects the read-only originals.
         installed_marker = work / "demo-installed"
-        ui_steps = ["patience event"]
+        ui_steps = []
         if packaged:
             ui_steps += [
                 "setup until offered",
@@ -731,7 +731,6 @@ def drive(a) -> dict:
         extra = ["--instruments", a.instruments] if a.instruments else []
         recovered_marker = work / "copy-recovered"
         recovery_ui = "; ".join([
-            "patience event",
             "page blueprint", f"tab {copy_id}", f"tab marks {copy_id} unsaved", f"touch {recovered_marker}",
         ])
         app = second = App(a, work, dict(env, CALIPER_TEST_BLUEPRINT_UI=recovery_ui), extra, "second")
