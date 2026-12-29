@@ -1,6 +1,6 @@
 # Annotations
 
-An annotation marks a value in a panel: a label with a leader line, a threshold line, a highlighted band or a marker on the current item. It is an item of its panel because it binds a value. A legend and a scale bar bind no value, and so they are panel options.
+An annotation marks a value in a panel. It can be a label with a leader line, a threshold line, a highlighted band or a marker on the current item. It is an item of its panel because it binds a value. A legend and a scale bar bind no value, and so they are panel options.
 
 ## Annotation Table
 
