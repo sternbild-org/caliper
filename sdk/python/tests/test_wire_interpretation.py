@@ -26,6 +26,21 @@ def test_control_ignores_unknown_sections(op):
             wire.decode(wire.encode_frame(wire.MsgType.CONTROL, meta, sections))
 
 
+def test_inbound_refusals_name_each_operation_that_the_reader_accepts():
+    with pytest.raises(wire.MessageError) as unknown:
+        wire.decode(wire.encode_frame(wire.MsgType.CONTROL, {"request_id": 1, "op": "jump"}))
+    for op in ["pause", "resume", "step", "set", "run", "intervene", "interpret"]:
+        assert op in str(unknown.value)
+    with pytest.raises(wire.MessageError) as queued:
+        wire.decode(wire.encode_frame(
+            wire.MsgType.CONTROL_REPLY, {"request_id": 1, "op": "pause", "status": "queued"}))
+    for op in ["run", "interpret"]:
+        assert f"'{op}'" in str(queued.value)
+        reply = wire.decode(wire.encode_frame(
+            wire.MsgType.CONTROL_REPLY, {"request_id": 1, "op": op, "status": "queued"}))
+        assert (reply.op, reply.status) == (op, "queued")
+
+
 @pytest.mark.parametrize("encode", [wire.encode, wire.encode_parts])
 def test_outbound_set_values_match_inbound_limits(encode):
     for value in ["", "é" * 2048, "line\n\tbreak", True, 1, 0.5]:
