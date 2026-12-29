@@ -4851,6 +4851,16 @@ copies = [
     { file = "src/core/platform/feed_provider_win.cpp", pattern = 'constexpr int\s+kPeriodMs\s*=\s*(?P<value>\d+);' },
 ]
 
+[limit.alive_freshness_intervals]
+summary = "Maximum number of recent step intervals that Caliper App uses to estimate how often a view updates."
+source = "VictoriaMetrics, `app/vmselect/promql/rollup.go`, `getScrapeInterval`, uses the last 20 intervals for its estimate."
+status = "active"
+class = "tuning"
+value = 20
+copies = [
+    { file = "src/app/alive/freshness.h", pattern = '^inline constexpr std::size_t kVictoriaMetricsIntervalWindow = (?P<value>\d+);$' },
+]
+
 [limit.operator_surface_default_cells]
 summary = "Default output cell count for the built-in surface operator kernel."
 source = "32,768-cell default in src/compute/programs/operator_kernels.h."
