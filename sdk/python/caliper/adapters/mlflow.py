@@ -13,7 +13,7 @@ def log_image(run, name: str, *, step: int, png: Png | None = None) -> None:
     """Log the offscreen canvas at a run step or copy a saved PNG to the run artifacts.
 
     Args:
-        run: The active MLflow run.
+        run (mlflow.ActiveRun): The active MLflow run.
         name: The instrument or view name for the picture.
         step: The run step for the picture.
         png: Original PNG bytes or a local file path. Omit this argument to
