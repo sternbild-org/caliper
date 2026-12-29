@@ -296,8 +296,8 @@ private:
     void show_preview(const caliper_builder::FrameSnapshot& frame);
     void clear_shown();
     std::string reply_body() const;
-    int reply_lines(float card_width, bool row) const;
-    std::string elided_reply(float width, int lines) const;
+    bool wraps_reply() const;
+    int reply_lines(float card_width, float line_height) const;
     WidgetLayout layout_in(const WidgetRect& panel, float strip, bool row) const;
     void draw_block(const WidgetRect& panel, float strip, const ImRect& band, bool row);
     void drop_preview();

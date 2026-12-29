@@ -849,3 +849,31 @@ TEST_CASE("A panel uses its height for a wrapped answer and keeps the actions in
     CHECK(layout.actions.y >= layout.reply.bottom());
     CHECK(in.panel.contains(layout.actions));
 }
+
+TEST_CASE("An inline answer fits the pane and uses Text only when the answer needs to scroll") {
+    WidgetScriptTurn answer;
+    answer.steps = {step(0, WidgetScriptStep::Kind::message, "One\nTwo\nThree\nFour\nFive")};
+    WidgetScript script;
+    script.turns.push_back(answer);
+    Rig r("row-answer", script);
+    const auto target = WidgetTarget::for_property("curves", "", "options.y_log");
+    REQUIRE(r.surface->open(target));
+    r.ask("List the readings.");
+    r.surface->update();
+    REQUIRE(r.surface->state() == WidgetState::preview);
+
+    caliper_ui::test::ImGuiFrame frame;
+    r.surface->frame(BlueprintLook{});
+    const float width = ImGui::GetContentRegionAvail().x;
+    const float full = r.surface->row_height(target.anchor, width);
+    CHECK(r.surface->card_actions() == std::vector<WidgetAction>{WidgetAction::refine, WidgetAction::close});
+
+    // A pane one line shorter must still give the answer a scroll area.
+    const auto metrics = WidgetLayoutMetrics::for_text_scale(1.0f);
+    ImGui::BeginChild("pane", ImVec2(width, full - metrics.line));
+    const float height = r.surface->row_height(target.anchor, width);
+    CHECK(height <= ImGui::GetWindowHeight());
+    CHECK(height > 0.0f);
+    CHECK(r.surface->card_actions() == std::vector<WidgetAction>{WidgetAction::refine, WidgetAction::text, WidgetAction::close});
+    ImGui::EndChild();
+}
