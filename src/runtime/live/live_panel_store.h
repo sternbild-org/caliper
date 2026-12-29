@@ -93,6 +93,23 @@ constexpr float kCamFit = (float)caliper_scene::kDefaultFitMargin;
 static_assert(kCamAz == 0.95f && kCamEl == 0.42f && kCamFit == 1.15f, "the points view's camera as before");
 constexpr float kRotateRate = 0.35f;
 
+// The frame thread keeps a click until its pick completes.
+// The pointer position and the last hover text can refer to different picks.
+class ScenePanel {
+public:
+    void click(bool pending);
+    bool begin_hover(ImVec2 pointer, double time_ms);
+    bool finish_pick();
+    void set_hover(std::string text);
+    const std::string& hover() const { return hover_; }
+
+private:
+    bool click_ = false;
+    double hover_ms_ = -1e9;
+    ImVec2 pointer_ = {-1.0f, -1.0f};
+    std::string hover_;
+};
+
 struct View : PanelCell, PanelChrome, Images, Plots {
     View() = default;
     View(const std::string& name, int32_t kind) : name(name), kind(kind) {}
@@ -100,6 +117,7 @@ struct View : PanelCell, PanelChrome, Images, Plots {
     void count_update(uint64_t sequence) { ++updates; seq = sequence; }
     void count_target() { ++creates; }
     void count_redraw(double elapsed_ms) { draw_cpu_ms = elapsed_ms; ++redraws; }
+    void set_target_size(int width, int height) { tex_w = width; tex_h = height; }
     void set_target_count(uint64_t targets) { creates = targets; }
     void set_sequence(uint64_t sequence) { seq = sequence; }
     void set_item_count(int64_t items) { count = items; }
@@ -142,6 +160,7 @@ struct View : PanelCell, PanelChrome, Images, Plots {
 
     // SCENE: its scene view and the layer it draws through (live_views_scene.h).
     std::shared_ptr<SceneHolder> scene;
+    ScenePanel scene_panel;
 
     // SERIES / HISTOGRAM.
     ValuePayload        numeric;
@@ -158,12 +177,6 @@ struct View : PanelCell, PanelChrome, Images, Plots {
     // the dimmed rest, heatmap rows or columns are marked, series steps get
     // markers.
     PanelLink link;
-    // SCENE: whether the pick in flight answers a click (else a hover), when and where the pointer
-    // last asked for a hover, and the hovered item's text for the tooltip.
-    bool    scene_click = false;
-    double  scene_hover_ms = -1e9;
-    float   scene_hx = -1.0f, scene_hy = -1.0f;
-    std::string scene_hover;
     PointSelection point_selection;
 };
 

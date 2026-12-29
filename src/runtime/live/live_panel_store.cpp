@@ -88,7 +88,7 @@ void release_typed(CaliperCore* core, View& v) {
     v.scene.reset();   // a scene view's buffers and targets go back to its layer, then the layer
     v.texture.release_handles(core->renderer.get());
     v.buffers.release(v);
-    v.tex_w = v.tex_h = 0;
+    v.set_target_size(0, 0);
     v.texture.remove(core, v.name);
     v.numeric.clear();
     v.clear_plot_buffers();

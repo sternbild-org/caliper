@@ -137,8 +137,7 @@ void draw_points(CaliperCore* core, CaliperLiveViewsState* S, View& v) {
         v.count_target();   // a new render target this frame
         v.panel.camera_changed();
     }
-    v.tex_w = want_w;
-    v.tex_h = want_h;
+    v.set_target_size(want_w, want_h);
     const float aspect = (float)v.tex_w / (float)v.tex_h;
     // The plot clears to the window's ground, as the browser's points view draws on its plate, so
     // the dimmed rest of a selection stays visible.
@@ -386,6 +385,26 @@ ImRect draw_scale_bar(ImDrawList* dl, const Look& L, ImVec2 p0, ImVec2 size, con
 }
 }  // namespace
 
+void ScenePanel::click(bool pending) {
+    click_ = pending;
+}
+
+bool ScenePanel::begin_hover(ImVec2 pointer, double time_ms) {
+    if (click_ || (pointer.x == pointer_.x && pointer.y == pointer_.y)) return false;
+    if (!(time_ms - hover_ms_ >= kHoverMs)) return false;
+    pointer_ = pointer;
+    hover_ms_ = time_ms;
+    return true;
+}
+
+bool ScenePanel::finish_pick() {
+    return std::exchange(click_, false);
+}
+
+void ScenePanel::set_hover(std::string text) {
+    hover_ = std::move(text);
+}
+
 void draw_scene(CaliperCore* core, CaliperLiveViewsState* S, View& v) {
     const bool open = begin_window(core, v, ImVec2(360.0f, 300.0f));
     if (!open) { ImGui::End(); return; }
@@ -481,8 +500,7 @@ void draw_scene(CaliperCore* core, CaliperLiveViewsState* S, View& v) {
     if (!sc->render((uint32_t)want_w, (uint32_t)want_h, core->scale, clear, &why)) sc->note(why);
     if (const uint64_t copied = sc->counts().bytes_total - uploaded)   // the class table's texture
         caliper_stats::note_copy(core, v.name, copied);
-    v.tex_w = (int)sc->width();
-    v.tex_h = (int)sc->height();
+    v.set_target_size((int)sc->width(), (int)sc->height());
     v.set_target_count(sc->target_creates());
     ImDrawList* dl = ImGui::GetWindowDrawList();
     draw_scene_image(*sc, *dl, p0, ImVec2(p0.x + avail.x, p0.y + avail.y));
@@ -517,7 +535,7 @@ void draw_scene(CaliperCore* core, CaliperLiveViewsState* S, View& v) {
             if (!g.selecting) {   // the item under the press, with the camera of the press
                 const ImVec2 t = target_px(g.press.x0, g.press.y0);
                 std::string why;
-                v.scene_click = sc->request_pick(t.x, t.y, &why);
+                v.scene_panel.click(sc->request_pick(t.x, t.y, &why));
             }
         }
         v.gesture.clear_lasso();
@@ -526,22 +544,17 @@ void draw_scene(CaliperCore* core, CaliperLiveViewsState* S, View& v) {
     // A hover asks for a pick when the pointer moved over the picture, at most 30 times a second,
     // unless a click's pick is in flight; a still pointer asks nothing.
     const double t_ms = hover_time_ms();
-    if (hovered && valid && !g.down && !v.scene_click && (io.MousePos.x != v.scene_hx || io.MousePos.y != v.scene_hy) &&
-        t_ms - v.scene_hover_ms >= kHoverMs) {
-        v.scene_hx = io.MousePos.x;
-        v.scene_hy = io.MousePos.y;
-        v.scene_hover_ms = t_ms;
+    if (hovered && valid && !g.down && v.scene_panel.begin_hover(io.MousePos, t_ms)) {
         const ImVec2 t = target_px(io.MousePos.x, io.MousePos.y);
         std::string why;
         sc->request_pick(t.x, t.y, &why);
     }
-    if (!hovered && !v.scene_hover.empty()) v.scene_hover.clear();
+    if (!hovered && !v.scene_panel.hover().empty()) v.scene_panel.set_hover({});
     caliper_scene::Hit hit;
     const caliper_scene::PickResult pr = sc->poll_pick(&hit);
     if (pr == caliper_scene::PickResult::Hit || pr == caliper_scene::PickResult::Miss ||
         pr == caliper_scene::PickResult::Dropped) {
-        const bool click = v.scene_click;
-        v.scene_click = false;
+        const bool click = v.scene_panel.finish_pick();
         const std::string detail = pr == caliper_scene::PickResult::Hit ? sc->pick_detail(hit) : std::string();
         if (click) {
             if (!detail.empty()) emit(S->events, v.name, "pick", detail);
@@ -550,13 +563,15 @@ void draw_scene(CaliperCore* core, CaliperLiveViewsState* S, View& v) {
                                                : (int64_t(hit.entity.index) << 40) ^ (int64_t(hit.primitive) << 36) ^
                                                      (int64_t(hit.part) << 33) ^ int64_t(hit.item);
             v.panel_events.set_hover_item(detail.empty() ? -1 : int64_t(hit.item));
-            v.scene_hover = detail.empty() ? std::string()
-                                           : sc->tree().path(hit.entity) + "  " + caliper_scene::primitive_name(hit.primitive) +
-                                                 " " + std::to_string(hit.item);
+            v.scene_panel.set_hover(detail.empty() ? std::string()
+                                                   : sc->tree().path(hit.entity) + "  " +
+                                                         caliper_scene::primitive_name(hit.primitive) + " " +
+                                                         std::to_string(hit.item));
             v.panel_events.emit_hover(S->events, v.name, key, [&] { return detail; });
         }
     }
-    if (hovered && !v.scene_hover.empty() && !g.down) ImGui::SetTooltip("%s", v.scene_hover.c_str());
+    if (hovered && !v.scene_panel.hover().empty() && !g.down)
+        ImGui::SetTooltip("%s", v.scene_panel.hover().c_str());
     // The lasso or rectangle being drawn, and how many items the highlight shows.
     if (g.down && g.selecting && g.lasso.size() >= 4) {
         dl->PushClipRect(p0, ImVec2(p0.x + avail.x, p0.y + avail.y), true);
