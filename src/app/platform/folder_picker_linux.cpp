@@ -30,7 +30,7 @@ struct DirectoryDialog {
         caliper_runner::ChildSpec spec;
         spec.program = kZenity;
         spec.args = {"--file-selection", "--directory"};
-        if (!request.prompt.empty()) spec.args.push_back("--ok-label=" + request.prompt);
+        // Zenity 4 rejects --ok-label for file selection before it shows the dialog.
         if (!request.start.empty()) {
             // A trailing slash selects the initial directory, not a file name.
             spec.args.push_back("--filename=" + request.start + (request.start.back() == '/' ? "" : "/"));
