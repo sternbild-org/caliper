@@ -443,6 +443,29 @@ def test_producer_refused_4002(server):
     assert run(go()) == w.CLOSE_ROLE_REFUSED
 
 
+@pytest.mark.skipif(not NATIVE, reason="caliper._netio is not built")
+def test_both_senders_use_the_same_words_for_a_path_a_method_and_a_producer(monkeypatch):
+    """Both senders refuse an unknown path, a wrong method and a producer in the same words."""
+    async def producer(url):
+        async with connect(url, max_size=None, open_timeout=None, close_timeout=None, ping_interval=None) as ws:
+            await ws.send(w.encode(w.Hello("producer", session={
+                "id": "clp-1-abc", "script": "x", "pid": 1, "start_unix_ms": 1})))
+            refusal = w.decode(await ws.recv())
+            return refusal.code, refusal.message
+
+    def answers(netio):
+        monkeypatch.setenv("CALIPER_NETIO", netio)
+        with caliper.serve(port=0) as server:
+            assert (type(server).__name__ == "NativeServer") == (netio == "1")
+            host = {"Host": f"127.0.0.1:{server.port}"}
+            other, post = _http(server.port, "/v3/other", host), _http(server.port, "/", host, "POST")
+            return other[::2], post[::2], run(producer(server.stream_url))
+
+    python = answers("0")
+    assert python == answers("1")
+    assert all(text for _, text in python)
+
+
 def test_wrong_major_4001(server):
     async def go():
         async with connect(server.stream_url, max_size=None, open_timeout=None,
