@@ -240,6 +240,7 @@
 #include "app/builder/builder_pane.h"
 
 #include <core/catalog/catalog.h>
+#include <core/commands/permissions.h>
 #include <core/session/session.h>
 #endif
 
@@ -619,7 +620,7 @@ public:
                          "open|note|state|done";
             }
 #else
-            error_ = "settings: the builder is not in this build";
+            error_ = std::string("settings: ") + kNoBuilder;
 #endif
             return;
         }
@@ -674,7 +675,7 @@ public:
                          "remove feature <id>, or dismiss";
             }
 #else
-            error_ = "setup: the builder is not in this build";
+            error_ = std::string("setup: ") + kNoBuilder;
 #endif
             return;
         }
@@ -724,7 +725,7 @@ public:
                 error_ = "demo takes until done, request <id>, accept, cancel, or install|update|remove <id>";
             }
 #else
-            error_ = "demo: the builder is not in this build";
+            error_ = std::string("demo: ") + kNoBuilder;
 #endif
             return;
         }
@@ -1123,7 +1124,7 @@ public:
                 next("the builder's focus is " + arg);
             }
 #else
-            error_ = s.verb + ": the builder is not in this build";
+            error_ = s.verb + ": " + kNoBuilder;
 #endif
             return;
         }
@@ -1215,11 +1216,8 @@ public:
                 if (draw_.chat_note != want) return waits("the chat's note is " + shown);
                 next("the chat's note is " + shown);
             } else if (what == "mode" && !a.empty()) {
-                const std::string word = a == "ask"            ? "Ask"
-                                         : a == "accept_edits" ? "Accept edits"
-                                         : a == "read_only"    ? "Read only"
-                                         : a == "allow_all"    ? "Allow all"
-                                                               : a;
+                const auto mode = caliper_builder::agent_mode_from_name(a);
+                const std::string word = mode ? caliper_builder::agent_mode_label(*mode) : a;
                 if (draw_.chat_mode != word) return waits("the chat's mode is " + draw_.chat_mode);
                 next("the chat's mode is " + word);
             } else if (what == "allow-all" && (a == "on" || a == "off")) {
