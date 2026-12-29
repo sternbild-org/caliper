@@ -3,6 +3,7 @@
 #include "embed_fixture.h"
 #include "../support/net_hub.h"
 #include "compute/live/live_clock.h"
+#include "protocol/net/ws_server.h"
 #include "runtime/embed/embed_core.h"
 #include "runtime/live/live_controls.h"
 #include "runtime/live/live_net_source.h"
