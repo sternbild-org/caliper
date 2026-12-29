@@ -43,7 +43,9 @@ At a checkpoint, the training thread applies pending parameters and updates inte
 
 ## Checkpoints and Pausing
 
-Call `caliper.step()` once per batch on the training thread. A pause holds the run at a checkpoint, at the step of the data that the script sent before the call. A script that numbers its steps calls `caliper.step(step_idx)` at the start of the step, because the number names the step that begins. A step request sets the number of steps before the next pause. Another control request or the end of the run can interrupt that count. A disconnect alone does not resume the run. The wait ends when a controller resumes or steps the run, or when the last control route closes.
+Call `caliper.step()` once per batch on the training thread. A pause holds the run at a checkpoint, at the step of the data that the script sent before the call. A script that numbers its steps calls `caliper.step(step_idx)` at the start of the step, because the number names the step that begins.
+
+A step request sets the number of steps before the next pause. Another control request or the end of the run can interrupt that count. A disconnect alone does not resume the run. The wait ends when a controller resumes or steps the run, or when the last control route closes.
 
 `caliper.watch(model, optimizer)` runs the checkpoint before each optimizer step. If you use `caliper.watch(model, optimizer)`, omit the manual call to `caliper.step()`.
 
@@ -78,7 +80,11 @@ def on_viewer_event(event):
 server.on_event(on_viewer_event)
 ```
 
-The server dispatches event callbacks on the `caliper.events` thread, and a `caliper.items()` details function runs on the `caliper.details` thread. Do not change model tensors in place from either callback. When the server closes, it starts no new event callback and waits for the current event callback to end. At script exit, the package also stops new details calls and waits for the current details call. Neither wait has a time limit. A callback that never returns keeps the process alive until a stop of a managed run sends `SIGTERM` and `SIGKILL`. For notebook layouts, display `caliper.controls()` above view widgets inside `ipywidgets.VBox`.
+The server dispatches event callbacks on the `caliper.events` thread, and a `caliper.items()` details function runs on the `caliper.details` thread. Do not change model tensors in place from either callback.
+
+When the server closes, it starts no new event callback and waits for the current event callback to end. At script exit, the package also stops new details calls and waits for the current details call. Neither wait has a time limit. A callback that never returns keeps the process alive until a stop of a managed run sends `SIGTERM` and `SIGKILL`.
+
+For notebook layouts, display `caliper.controls()` above view widgets inside `ipywidgets.VBox`.
 
 ## Control Permissions
 
