@@ -99,6 +99,10 @@ std::optional<std::vector<int64_t>> dim_sizes_for_kind(int64_t kind, const std::
                                                        bool dtype_u8);
 std::vector<std::string> default_dim_names(size_t rank, int64_t kind);
 caliper_net::Json auto_default_data_view(const OfferDesc& offer);
+// `request` from the code of the program. Without an index, it gets index 0 on the leading dims that it neither
+// reduces nor tiles.
+caliper_net::Json with_leading_index(const OfferDesc& offer, caliper_net::Json request);
+// The rules of docs/reference/data-view-messages.md.
 caliper_net::Json resolve_data_view(const OfferDesc& offer, const caliper_net::Json& request,
                                     size_t series_retain = CALIPER_NET_SERIES_RETAIN_MIN);
 PreparedSnapshot apply_data_view(const TensorView& cpu, const SourceDesc& src, int64_t kind,

@@ -3,11 +3,13 @@ including hostile requests; the payload layout; application on the CPU and on
 MPS against numpy implementations of the same rules; the registry under
 concurrent requests; show/points/histogram with dims, offer/update and
 watch through a fake transport, and device access with a busy MPS queue."""
+import json
 import math
 import random
 import subprocess
 import sys
 import threading
+from pathlib import Path
 
 import numpy as np
 import pytest
@@ -21,6 +23,7 @@ from caliper import _wire as w
 from caliper._dataview import DataViewError, Offer, SourceSpec
 from conftest import DEVICES, requires_mps
 
+ROOT = Path(__file__).resolve().parents[3]
 
 
 @pytest.fixture(autouse=True)
@@ -283,6 +286,17 @@ def test_hostile_requests_are_refused_with_a_short_message(request_, match):
     msg = str(ei.value)
     # Wire protocol error text fits within TEXT_MAX (1024 UTF-8 bytes; caliper/_wire_frame.py).
     assert match in msg and len(msg.encode("utf-8")) <= w.TEXT_MAX and "\n" not in msg, msg
+
+
+def test_the_shared_requests_resolve_as_the_wire_vectors_say():
+    vectors = json.loads((ROOT / "tests/support/fixtures/wire_v3/data_views.json").read_text())
+    views = {view["name"]: view for view in vectors["views"]}
+    for case in vectors["requests"]:
+        if "error" in case:
+            with pytest.raises(DataViewError):
+                dv.resolve(views[case["view"]], case["request"])
+        else:
+            assert dv.resolve(views[case["view"]], case["request"]) == case["data_view"], case
 
 
 def test_huge_mosaic_is_refused():

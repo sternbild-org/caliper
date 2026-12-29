@@ -1,0 +1,296 @@
+{
+  "requests": [
+    {
+      "data_view": {
+        "budget": {
+          "max_extent": 512,
+          "pool": "mean"
+        },
+        "index": {
+          "channel": 0
+        },
+        "reduce": {},
+        "source": "conv"
+      },
+      "request": {},
+      "view": "layers"
+    },
+    {
+      "data_view": {
+        "budget": {
+          "max_extent": 512,
+          "pool": "mean"
+        },
+        "index": {
+          "channel": 1
+        },
+        "reduce": {},
+        "source": "conv"
+      },
+      "request": {
+        "index": {
+          "channel": -1
+        }
+      },
+      "view": "layers"
+    },
+    {
+      "error": "bad_data_view",
+      "request": {
+        "index": {}
+      },
+      "view": "layers"
+    },
+    {
+      "error": "bad_data_view",
+      "request": {
+        "tile": "channel"
+      },
+      "view": "layers"
+    },
+    {
+      "data_view": {
+        "budget": {
+          "max_extent": 512,
+          "pool": "mean"
+        },
+        "index": {},
+        "reduce": {},
+        "source": "conv",
+        "tile": "channel"
+      },
+      "request": {
+        "index": {},
+        "tile": "channel"
+      },
+      "view": "layers"
+    },
+    {
+      "error": "bad_data_view",
+      "request": {
+        "reduce": {
+          "channel": "mean"
+        }
+      },
+      "view": "layers"
+    },
+    {
+      "data_view": {
+        "budget": {
+          "max_extent": 512,
+          "pool": "mean"
+        },
+        "index": {},
+        "reduce": {
+          "channel": "mean"
+        },
+        "source": "conv"
+      },
+      "request": {
+        "index": {},
+        "reduce": {
+          "channel": "mean"
+        }
+      },
+      "view": "layers"
+    },
+    {
+      "data_view": {
+        "budget": {
+          "max_extent": 512,
+          "pool": "mean"
+        },
+        "index": {
+          "channel": 0
+        },
+        "reduce": {},
+        "source": "conv"
+      },
+      "request": {
+        "source": "conv"
+      },
+      "view": "layers"
+    },
+    {
+      "error": "bad_data_view",
+      "request": {
+        "source": "fc"
+      },
+      "view": "layers"
+    },
+    {
+      "data_view": {
+        "budget": {
+          "max_extent": 512,
+          "pool": "mean"
+        },
+        "index": {},
+        "reduce": {},
+        "source": "fc"
+      },
+      "request": {
+        "index": {},
+        "source": "fc"
+      },
+      "view": "layers"
+    },
+    {
+      "data_view": {
+        "budget": {
+          "max_extent": 2,
+          "pool": "mean"
+        },
+        "index": {
+          "batch": 1
+        },
+        "reduce": {
+          "sample": "mean"
+        },
+        "source": "x"
+      },
+      "request": {
+        "index": {
+          "batch": 1
+        }
+      },
+      "view": "batches"
+    },
+    {
+      "error": "bad_data_view",
+      "request": {
+        "reduce": {}
+      },
+      "view": "batches"
+    },
+    {
+      "data_view": {
+        "budget": {
+          "max_extent": 2,
+          "pool": "mean"
+        },
+        "index": {
+          "batch": 0
+        },
+        "reduce": {},
+        "source": "x",
+        "tile": "sample"
+      },
+      "request": {
+        "reduce": {},
+        "tile": "sample"
+      },
+      "view": "batches"
+    },
+    {
+      "error": "bad_data_view",
+      "request": {
+        "reduce": {
+          "batch": "max"
+        }
+      },
+      "view": "batches"
+    },
+    {
+      "data_view": {
+        "budget": {
+          "max_extent": 2,
+          "pool": "max"
+        },
+        "index": {
+          "batch": 0
+        },
+        "reduce": {
+          "sample": "mean"
+        },
+        "source": "x"
+      },
+      "request": {
+        "budget": {
+          "pool": "max"
+        }
+      },
+      "view": "batches"
+    }
+  ],
+  "views": [
+    {
+      "default": {
+        "index": {
+          "channel": 0
+        }
+      },
+      "kind": 1,
+      "name": "layers",
+      "sources": [
+        {
+          "dims": [
+            {
+              "name": "channel",
+              "size": 2
+            },
+            {
+              "name": "h",
+              "size": 2
+            },
+            {
+              "name": "w",
+              "size": 2
+            }
+          ],
+          "name": "conv"
+        },
+        {
+          "dims": [
+            {
+              "name": "out",
+              "size": 2
+            },
+            {
+              "name": "in",
+              "size": 3
+            }
+          ],
+          "name": "fc"
+        }
+      ]
+    },
+    {
+      "default": {
+        "budget": {
+          "max_extent": 2
+        },
+        "index": {
+          "batch": 0
+        },
+        "reduce": {
+          "sample": "mean"
+        }
+      },
+      "kind": 1,
+      "name": "batches",
+      "sources": [
+        {
+          "dims": [
+            {
+              "name": "batch",
+              "size": 2
+            },
+            {
+              "name": "sample",
+              "size": 3
+            },
+            {
+              "name": "row",
+              "size": 2
+            },
+            {
+              "name": "col",
+              "size": 4
+            }
+          ],
+          "name": "x"
+        }
+      ]
+    }
+  ]
+}

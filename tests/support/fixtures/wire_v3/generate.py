@@ -20,6 +20,8 @@ them byte for byte), the native NetSource, the hub and the TypeScript viewer.
   invalid/<name>.bin   a frame every decoder must reject
   invalid/expect.json  per invalid file: the reason and the close code
   v3_2/...             the protocol 3.2 draft's scenes subset (gen_v3_2.py)
+  data_views.json      views, and requests of their data views with the result
+                       that each producer gives
 
 Run it from anywhere: ``python tests/support/fixtures/wire_v3/generate.py`` rewrites
 the files, ``--check`` only compares them. It needs numpy and no torch.
@@ -518,6 +520,45 @@ def eval_full_occlude_cases():
     ]
 
 
+def data_view_cases():
+    """Requests of data views with the resolved data view, or the error, that each producer gives."""
+    def source(name, **dims):
+        return {"name": name, "dims": [{"name": dim, "size": size} for dim, size in dims.items()]}
+
+    heatmap = int(w.Kind.HEATMAP)
+    layers = {"name": "layers", "kind": heatmap, "default": {"index": {"channel": 0}},
+              "sources": [source("conv", channel=2, h=2, w=2), source("fc", out=2, **{"in": 3})]}
+    batches = {"name": "batches", "kind": heatmap,
+               "default": {"index": {"batch": 0}, "reduce": {"sample": "mean"}, "budget": {"max_extent": 2}},
+               "sources": [source("x", batch=2, sample=3, row=2, col=4)]}
+    requests = [
+        (layers, {}),
+        (layers, {"index": {"channel": -1}}),
+        (layers, {"index": {}}),
+        (layers, {"tile": "channel"}),
+        (layers, {"index": {}, "tile": "channel"}),
+        (layers, {"reduce": {"channel": "mean"}}),
+        (layers, {"index": {}, "reduce": {"channel": "mean"}}),
+        (layers, {"source": "conv"}),
+        (layers, {"source": "fc"}),
+        (layers, {"source": "fc", "index": {}}),
+        (batches, {"index": {"batch": 1}}),
+        (batches, {"reduce": {}}),
+        (batches, {"reduce": {}, "tile": "sample"}),
+        (batches, {"reduce": {"batch": "max"}}),
+        (batches, {"budget": {"pool": "max"}}),
+    ]
+    cases = []
+    for view, request in requests:
+        case = {"view": view["name"], "request": request}
+        try:
+            case["data_view"] = w.resolve_data_view(view, request)
+        except w.MessageError as e:
+            case["error"] = e.code
+        cases.append(case)
+    return {"views": [layers, batches], "requests": cases}
+
+
 def render() -> dict[str, bytes]:
     """Every file of the fixture folder, by path relative to it."""
     files = {}
@@ -549,6 +590,7 @@ def render() -> dict[str, bytes]:
     files["replication_trace.json"] = (json.dumps(trace_cases(), indent=2, ensure_ascii=False) + "\n").encode("utf-8")
     files["eval_reply.json"] = (json.dumps(eval_reply_cases(), indent=2, ensure_ascii=False) + "\n").encode("utf-8")
     files["eval_full_occlude.json"] = _json(eval_full_occlude_cases())
+    files["data_views.json"] = _json(data_view_cases())
     return files
 
 

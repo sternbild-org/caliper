@@ -13,6 +13,8 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
+#include <fstream>
+#include <iterator>
 #include <memory>
 #include <numeric>
 #include <string>
@@ -145,6 +147,7 @@ TEST_CASE("multi-source offer and VIEW_REQUEST switch sources, indices, and mosa
     req3.view = "layers";
     req3.data_view = Json::object();
     req3.data_view.set("source", "conv");
+    req3.data_view.set("index", Json::object());
     req3.data_view.set("tile", "channel");
     REQUIRE(viewer.send(req3));
 
@@ -164,6 +167,7 @@ TEST_CASE("multi-source offer and VIEW_REQUEST switch sources, indices, and mosa
     req4.view = "layers";
     req4.data_view = Json::object();
     req4.data_view.set("source", "fc");
+    req4.data_view.set("index", Json::object());
     REQUIRE(viewer.send(req4));
 
     wire::ViewReply vr4;
@@ -545,6 +549,66 @@ TEST_CASE("a pooled heatmap reports the range of its values before the pool") {
     CHECK(std::isnan(mosaic.values[6]));
     CHECK(std::isnan(mosaic.values[7]));
     CHECK(mosaic.stats == std::vector<double>{-10.0, 20.0});
+
+    viewer.close();
+    sess.close();
+}
+
+TEST_CASE("the shared data view requests get the replies of the wire vectors") {
+    std::ifstream file(fs::path(CALIPER_WIRE_FIXTURES_DIR) / "data_views.json");
+    const std::string text{std::istreambuf_iterator<char>(file), {}};
+    Json vectors;
+    std::string error;
+    REQUIRE_MESSAGE(Json::parse(text.data(), text.size(), &vectors, &error), error);
+
+    Run sess;
+    caliper::ServeOptions serve_opts;
+    serve_opts.port = 0;
+    serve_opts.script = "vectors_test";
+    sess.serve(serve_opts);
+    for (const Json& view : vectors.find("views")->items()) {
+        std::vector<caliper::OfferSource> sources;
+        for (const Json& entry : view.find("sources")->items()) {
+            caliper::OfferSource& source = sources.emplace_back();
+            source.name = entry.find("name")->as_string();
+            for (const Json& dim : entry.find("dims")->items()) {
+                int64_t size = 0;
+                REQUIRE(dim.find("size")->get_i64(&size));
+                source.dims.push_back(dim.find("name")->as_string());
+                source.sizes.push_back(size);
+            }
+            source.dtype = caliper::DType::F32;
+        }
+        caliper::OfferOptions options;
+        options.default_data_view_json = view.find("default")->dump();
+        sess.offer(view.find("name")->as_string(), sources, options);
+    }
+
+    caliper_test::TestViewer viewer;
+    REQUIRE(viewer.connect(sess.stream_url()));
+    uint32_t id = 0;
+    for (const Json& expected : vectors.find("requests")->items()) {
+        wire::Subscribe sub;
+        sub.sub = sub.request_id = ++id;
+        sub.view = expected.find("view")->as_string();
+        sub.data_view = *expected.find("request");
+        CAPTURE(sub.view);
+        CAPTURE(sub.data_view.dump());
+        REQUIRE(viewer.send(sub));
+        wire::ViewReply reply;
+        REQUIRE(viewer.wait_for<wire::ViewReply>(&reply, [&](const wire::ViewReply& r) { return r.request_id == id; }));
+        if (const Json* code = expected.find("error")) {
+            CHECK(reply.data_view.is_null());
+            CHECK((reply.error.is_object() && reply.error.find("code")->as_string() == code->as_string()));
+        } else {
+            CHECK(reply.error.is_null());
+            CHECK_MESSAGE(reply.data_view == *expected.find("data_view"), reply.data_view.dump());
+        }
+    }
+    // The program sets the default with the same rules.
+    CHECK_THROWS(sess.set_data_view("layers", R"({"tile":"channel"})"));
+    sess.set_data_view("layers", R"({"index":{},"tile":"channel"})");
+    CHECK(sess.data_view("layers").find(R"("tile":"channel")") != std::string::npos);
 
     viewer.close();
     sess.close();

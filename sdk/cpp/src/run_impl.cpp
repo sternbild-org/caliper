@@ -1563,7 +1563,7 @@ bool SessionImpl::show(const TensorView& tensor, const std::string& name, const 
                          CALIPER_NET_MAX_JSON_DEPTH)) {
             throw std::invalid_argument("invalid data_view JSON: " + err);
         }
-        offer.default_view = resolve_data_view(offer, parsed, series_retain_);
+        offer.default_view = resolve_data_view(offer, with_leading_index(offer, parsed), series_retain_);
     } else {
         offer.default_view = auto_default_data_view(offer);
     }
@@ -2350,7 +2350,8 @@ void SessionImpl::offer(const std::string& view_name, const std::vector<OfferSou
                          CALIPER_NET_MAX_JSON_DEPTH)) {
             throw std::invalid_argument("invalid default_data_view JSON: " + err);
         }
-        offer_desc.default_view = resolve_data_view(offer_desc, parsed, series_retain_);
+        offer_desc.default_view =
+            resolve_data_view(offer_desc, with_leading_index(offer_desc, parsed), series_retain_);
     } else {
         offer_desc.default_view = auto_default_data_view(offer_desc);
     }
@@ -2545,7 +2546,7 @@ void SessionImpl::update_source(const std::string& view_name, const std::string&
             Json req = Json::object();
             req.set("source", source_name);
             try {
-                eff_dv = resolve_data_view(offer_snapshot, req, series_retain_);
+                eff_dv = resolve_data_view(offer_snapshot, with_leading_index(offer_snapshot, req), series_retain_);
             } catch (...) {
                 continue;
             }

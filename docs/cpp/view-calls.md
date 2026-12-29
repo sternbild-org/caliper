@@ -99,7 +99,7 @@ std::string Session::data_view(const std::string& view_name) const;
 void remove(const std::string& name);
 ```
 
-`offer()` registers a multi-source view. Viewers then switch sources on demand. `update_source()` and `trigger_source()` exist on `Session` and skip copy work when no network subscription selects `source_name` and no open local session selects it. `set_data_view()` updates the default JSON data view and validates it before broadcast. `data_view()` returns the active default JSON string or an empty string when absent. `remove()` deletes any view, series, offer, or scene from local and network transports.
+`offer()` registers a multi-source view. Viewers then switch sources on demand. `update_source()` and `trigger_source()` exist on `Session` and skip copy work when no network subscription selects `source_name` and no open local session selects it. `set_data_view()` updates the default JSON data view and validates it before broadcast. The members that the JSON leaves out stay, thus `{"tile": "channel"}` keeps the index of the default, and `{"index": {}, "tile": "channel"}` removes it ([Data View Resolution](../reference/data-view-messages.md#data-view-resolution)). `data_view()` returns the active default JSON string or an empty string when absent. `remove()` deletes any view, series, offer, or scene from local and network transports.
 
 <!-- BEGIN generated interfaces group OfferSource OfferOptions -->
 | Struct | Field | Type | Default |

@@ -1081,6 +1081,21 @@ Json auto_default_data_view(const OfferDesc& offer) {
     return dv;
 }
 
+Json with_leading_index(const OfferDesc& offer, Json request) {
+    if (!request.is_object() || request.find("index") || offer.sources.empty()) return request;
+    const auto member = [&](const char* key) {
+        const Json* own = request.find(key);
+        return own || !offer.default_view.is_object() ? own : offer.default_view.find(key);
+    };
+    const SourceDesc* src = &offer.sources[0];
+    if (const Json* name = member("source"); name && name->is_string())
+        for (const auto& source : offer.sources)
+            if (source.name == name->as_string()) src = &source;
+    Json index = leading_index(*src, offer.kind, member("reduce"), member("tile"));
+    request.set("index", std::move(index));
+    return request;
+}
+
 Json resolve_data_view(const OfferDesc& offer, const Json& request, size_t series_retain) {
     if (!request.is_null() && !request.is_object())
         throw DataViewError("a data view must be a JSON object");
@@ -1138,15 +1153,6 @@ Json resolve_data_view(const OfferDesc& offer, const Json& request, size_t serie
         }
         if (!src) throw DataViewError("no source '" + sv->as_string() + "'");
     }
-
-    // The index of the default fits the source, the reduction and the tile of the default. A request that
-    // names one of them and no index gets the index that fits its own.
-    const auto names = [&](const char* key) {
-        const Json* value = request.is_object() ? request.find(key) : nullptr;
-        return value && !value->is_null() && !(value->is_object() && value->size() == 0);
-    };
-    if (!(request.is_object() && request.find("index")) && (names("source") || names("reduce") || names("tile")))
-        dv.set("index", leading_index(*src, offer.kind, dv.find("reduce"), dv.find("tile")));
 
     std::map<std::string, int64_t> sizes;
     for (size_t i = 0; i < src->dims.size(); ++i) sizes[src->dims[i]] = src->sizes[i];
