@@ -1,4 +1,5 @@
 #include "compute/device/device_adapter.h"
+#include "compute/live/live_stream_discovery.h"
 #include "compute/live/platform/process_identity_linux.h"
 #include "compute/live/stream_slot.h"
 #include "compute/live/tests/live_fixture.h"

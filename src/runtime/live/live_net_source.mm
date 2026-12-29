@@ -24,6 +24,7 @@
 #include "protocol/net/peer_heartbeat.h"
 #include "protocol/net/wire.h"
 #include "protocol/net/ws.h"
+#include "protocol/net/ws_client.h"
 
 #include <algorithm>
 #include <atomic>
@@ -931,7 +932,7 @@ private:
             ever = ever_attached_;
         }
         if (local_failure && e.initiated_here) {
-            // ws.cpp retains the local close or reports the transport failure.
+            // ws_connection.cpp retains the local close or reports the transport failure.
             // It does not adopt the peer's reply text after a local close.
             std::string why = std::string(local_failure) + " (WebSocket close code " + std::to_string(e.code);
             if (!e.reason.empty() && e.reason != local_failure) why += ": " + e.reason;
@@ -946,12 +947,12 @@ private:
             if (!why.empty()) return fail_final(why);
             const auto& reason = e.reason;
             const bool io_error = reason.rfind("send: ", 0) == 0 || reason.rfind("recv: ", 0) == 0;
-            // ws.cpp rejects 1006 in peer frames and supplies local socket errors for this code.
+            // ws_connection.cpp rejects 1006 in peer frames and supplies local socket errors for this code.
             if (was_open && e.code == caliper_net::kCloseAbnormal)
                 return fail_final(io_error ? reason : "the connection ended without a close frame");
             if (was_open) return fail_final("the server closed the connection (code " + std::to_string(e.code) + ")");
 
-            // Before Open, ws.cpp supplies socket errors from strerror and fixed
+            // Before Open, ws_connection.cpp supplies socket errors from strerror and fixed
             // upgrade diagnostics. A refused HTTP status line can include peer text.
             why = "cannot connect to " + url_.display;
             if (reason.rfind("connect: ", 0) == 0 || io_error ||

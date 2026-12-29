@@ -74,6 +74,8 @@ caliper_module_tests(live_panels SOURCES
     src/runtime/live/tests/test_live_auto_range.cpp
     src/runtime/live/tests/test_live_views_draw.cpp
     src/runtime/live/tests/test_live_panel_grid.cpp
+    src/runtime/live/tests/test_live_panel_chrome.cpp
+    src/runtime/live/tests/test_live_images.cpp
     src/runtime/live/tests/test_live_panel_store.cpp
     src/runtime/live/tests/test_live_points_panel.cpp
     src/runtime/live/tests/test_live_panel_link.cpp
@@ -125,6 +127,7 @@ if(TARGET caliper_blueprint_runtime)
         src/runtime/live/tests/test_live_point_selection.cpp
         src/runtime/live/tests/test_live_points_box.cpp
         src/runtime/live/tests/test_live_point_pick.cpp
+        src/runtime/live/tests/test_source_texture_cache.cpp
         src/runtime/live/tests/test_ui_scene_host.cpp
         src/runtime/live/tests/test_scene_source_snapshot.cpp
         src/runtime/live/tests/test_viewport_picks.cpp
