@@ -196,6 +196,7 @@ It keeps no state between calls. Each caller owns its canvas and result.
 | `test_live_catalog_restart` | These tests check series history after late samples, stamp corrections and view restarts. | `src/runtime/catalog_providers/tests/test_live_catalog_restart.cpp` | A stamp identifies a sample of the selected run, independent of arrival order. |
 | `test_live_catalog_stamps` | These tests check how the live catalog reports samples without step stamps. | `src/runtime/catalog_providers/tests/test_live_catalog_stamps.cpp` | The frame thread publishes borrowed series data. Check the catalog note and the steps that each source keeps. |
 | `test_live_catalog_steps` | The tests of the live catalog's steps (design/instrument-interface.md, Step History): the step of each view's newest snapshot, from its stamp or the run's step at arrival, and the history that each kept snapshot feeds. | `src/runtime/catalog_providers/tests/test_live_catalog_steps.cpp` |  |
+| `test_series_by_step` | The cursor and time window must see one complete revision of a sparse line. | `src/runtime/catalog_providers/tests/test_series_by_step.cpp` |  |
 <!-- END generated module_map src/runtime/catalog_providers -->
 
 **`src/runtime/loading/`**
