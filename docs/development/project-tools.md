@@ -122,8 +122,8 @@ After a dependency change, use `python tools/docs/bound_tables.py --write` to up
 | `.github/workflows/boundaries.yml` | `boundaries step 1 actions/checkout` | Dependabot |
 | `.github/workflows/boundaries.yml` | `boundaries step 2 actions/setup-python` | Dependabot |
 | `.github/workflows/boundaries.yml` | `boundaries step 2 python-version` | Manual |
-| `.github/workflows/boundaries.yml` | `boundaries step 8 actions/setup-node` | Dependabot |
-| `.github/workflows/boundaries.yml` | `boundaries step 8 node-version` | Manual |
+| `.github/workflows/boundaries.yml` | `boundaries step 9 actions/setup-node` | Dependabot |
+| `.github/workflows/boundaries.yml` | `boundaries step 9 node-version` | Manual |
 | `.github/workflows/build.yml` | `linux runs-on` | Manual |
 | `.github/workflows/build.yml` | `linux step 13 actions/setup-node` | Dependabot |
 | `.github/workflows/build.yml` | `linux step 13 node-version` | Manual |
@@ -565,7 +565,6 @@ After a dependency change, use `python tools/docs/bound_tables.py --write` to up
 | `tests/support/headless/requirements.txt` | `pytest` | Manual |
 | `tests/support/headless/requirements.txt` | `websockets` | Manual |
 | `tools/boundaries/python/requirements.txt` | `import-linter` | Manual |
-| `tools/boundaries/python/requirements.txt` | `ruff` | Manual |
 | `tools/boundaries/web/package-lock.json` | `@eslint-community/eslint-utils` | npm update |
 | `tools/boundaries/web/package-lock.json` | `@eslint-community/eslint-utils/node_modules/eslint-visitor-keys` | npm update |
 | `tools/boundaries/web/package-lock.json` | `@eslint-community/regexpp` | npm update |

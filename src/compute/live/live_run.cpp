@@ -38,7 +38,7 @@ std::unique_ptr<Source> open_shm_source(std::unique_ptr<SessionConnection> conne
     auto control = map_control(*connection, error);
     if (!control) return {};
     auto device = adapter->native_device(native_device, nullptr).handle;
-    return std::make_unique<ShmSource>(std::move(connection), std::move(control), *adapter, std::move(device), false);
+    return std::make_unique<ShmSource>(std::move(connection), std::move(control), *adapter, std::move(device), nullptr);
 }
 
 }  // namespace caliper_live
