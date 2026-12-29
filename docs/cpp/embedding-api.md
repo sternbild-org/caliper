@@ -1,6 +1,8 @@
 # Caliper C++ View Part Reference
 
-The Caliper C++ view part is the framework core. It holds the instrument loader, the service registry, the host-neutral services, `HostRenderer` (Metal or Vulkan), and the tensor bridge. Its code is the static library `libcaliper`. The `caliper-embed` package installs it as one shared library, `libcaliper_embed.dylib` on macOS and `caliper_embed.dll` on Windows. A small C interface (`caliper/embed.h`, `caliper/live.h`, and `caliper/live_views.h`) sits in front of the library with a stable C ABI and no C++ types in its signatures. Thus a host binary runs the instrument canvas inside a view it owns without linking ImGui, torch, or any renderer type. The same C interface also works from Swift, Rust, or any language that can call C.
+The Caliper C++ view part is the framework core. It holds the instrument loader, the service registry, the host-neutral services, `HostRenderer` (Metal or Vulkan), and the tensor bridge. Its code is the static library `libcaliper`. The `caliper-embed` package installs it as one shared library, `libcaliper_embed.dylib` on macOS and `caliper_embed.dll` on Windows.
+
+A small C interface (`caliper/embed.h`, `caliper/live.h`, and `caliper/live_views.h`) sits in front of the library with a stable C ABI and no C++ types in its signatures. Thus a host binary runs the instrument canvas inside a view it owns without linking ImGui, torch, or any renderer type. The same C interface also works from Swift, Rust, or any language that can call C.
 
 The `caliper` executable is the first embedder. The second is `examples/embed_host/`, an AppKit host with a Win32 counterpart and an offscreen mode, and this page mirrors it. A program outside this repository builds against the installed [`caliper-embed` package](#caliper-embed-package). Start with [Program Embedding](embedding.md), then see [Package Linking](linking.md), [Core Frame Loop](frame-loop.md), [Windowless Mode](windowless-mode.md), and [Host Services](host-services.md). For the C++17 RAII wrapper over this C interface (`Caliper::Embed`, `<caliper/embed.hpp>`), see [Embedded Views](embedded-views.md) and [Embed Component Calls](embed-calls.md).
 
@@ -16,7 +18,7 @@ An embedder drives the core with five calls and pumps frames from its own event 
 2. `caliper_core_attach_canvas` gives the core the native view (`NSView*` or `HWND`) to paint, or selects an offscreen target.
 3. `caliper_core_load_instrument` launches one instrument by manifest id, for example `ai.caliperapp.hello-world`. Attach a canvas first, because the first frame of an instrument touches the ImGui backend of the renderer. Loading before attach is a refusal, not a crash.
 4. `caliper_core_frame` and `caliper_core_event` pump exactly one frame from your loop (a timer, a `CVDisplayLink` or a Win32 message loop) and forward your toolkit input as `CaliperInputEvent` values.
-5. `caliper_core_shutdown` tears everything down in the reverse order of create and clears the one-core-per-process lock. Call it before your process ends, also after a failed attach or load. A process that ends without it keeps the rows of the stores, but the instrument gets no cleanup call and the window layout is not saved.
+5. `caliper_core_shutdown` tears everything down in the reverse order of create and clears the one-core-per-process lock. Call it before your process ends, also after a failed attach or load. If the process ends without this call, the stores keep their rows. In that case, the instrument gets no cleanup call and the window layout is not saved.
 
 <!-- fragment: Include `<caliper/embed.h>` in the host program. Supply the native view, canvas width and height, and content scale. Supply a host event loop and a translated `CaliperInputEvent`. -->
 ```c
@@ -73,16 +75,16 @@ The Caliper C++ view part owns the instrument canvas end to end. The embedder su
 | libtorch (one per process) | **Caliper C++** | The embedder must NOT link its own torch, because the core owns the device and pack policy |
 | Crash containment | **Caliper C++** | The core guard catches instrument faults and reports them through `crash_fn`. The embedder stays up. |
 
-The signal handlers of the guard are installed once per process. They pass faults outside instrument calls on to the handlers installed before them, so the crash reporter of an embedder still sees its own crashes ([Trust Model](../instruments/trust-model.md#guarded-instrument-calls)).
+The signal handlers of the guard are installed once per process. They pass faults outside instrument calls on to the handlers installed before them. Thus the crash reporter of an embedder still sees its own crashes ([Trust Model](../instruments/trust-model.md#guarded-instrument-calls)).
 
 ## Per-Core Settings and Limits
 
 - **One `CaliperCore` per process.** `caliper_core_create` returns `NULL` for a second live core, because the one-libtorch-per-process policy already binds the process. Shut the first core down first. It also returns `NULL` for a renderer that the platform does not build, and for `CALIPER_RENDERER=gl`. The renderer itself starts at `caliper_core_attach_canvas`.
 - **One canvas per core.** `caliper_core_attach_canvas` refuses a second canvas. It returns 0 with `last_error` set when the renderer could not start, and the message names the renderer and the reason. A canvas-info query and several canvases per core are not provided.
 - **`CaliperCoreDesc.data_dir` moves the app-data folder.** A non-`NULL` directory (created if missing) replaces the [app-data folder](../reference/folders-and-environment.md#app-data-folder) for that core. This covers the metrics, data and artifacts stores, the instrument data folders `data/<id>/`, and the user instruments folder `instruments/` that the core searches, unless `CALIPER_USER_INSTRUMENTS_DIR` names another one. The window layout is kept at `<data_dir>/imgui.ini`. The override lasts for the one live core and ends at shutdown.
-- **Without `data_dir`, `CALIPER_DATA_DIR` decides.** With `NULL` the core uses the folder that `CALIPER_DATA_DIR` names when it is set and not empty. Otherwise it uses the folder of the operating system. The core then keeps no window layout: it reads and writes no `imgui.ini`, so every run starts with the default layout and nothing lands in the working directory. The process reads `CALIPER_DATA_DIR` once, at the first lookup.
+- **Without `data_dir`, `CALIPER_DATA_DIR` decides.** With `NULL` the core uses the folder that `CALIPER_DATA_DIR` names when it is set and not empty. Otherwise it uses the folder of the operating system. The core then keeps no window layout. It reads and writes no `imgui.ini`. Thus every run starts with the default layout and nothing lands in the working directory. The process reads `CALIPER_DATA_DIR` once, at the first lookup.
 - **Live session files follow `CALIPER_DATA_DIR` first.** The session files under `live/` (see [Platform and Memory](../development/platform-and-memory.md#session-files)) are found in an explicit root when the caller gives one. Otherwise the core looks in `CALIPER_DATA_DIR`, and only then in its `data_dir` or the folder of the operating system.
-- **`CaliperCoreDesc.instruments_dir` is searched first.** It replaces the `--instruments` folders of the `caliper` executable in the [search order](../reference/cli.md#search-order). As with those folders, a folder with no manifest but with an `instruments/` subfolder that has one stands for that subfolder, so you can pass a build folder as it is.
+- **`CaliperCoreDesc.instruments_dir` is searched first.** It replaces the `--instruments` folders of the `caliper` executable in the [search order](../reference/cli.md#search-order). The same folder rule applies. If a folder lacks a manifest but its `instruments/` subfolder has one, the folder stands for that subfolder. Thus you can pass a build folder as it is.
 - **Instrument log lines reach `log_fn`.** When the embedder sets `log_fn`, the instrument `caliper.log.v1` service routes there with the prefix `[instrument] `. Core diagnostics (renderer choice, refusals, crash text) arrive untagged. With `log_fn` unset, both go to stderr. The core calls `log_fn` from the frame thread for its own lines and from any thread for instrument lines. A sink that touches shared UI state must marshal to its UI thread.
 - **Windows `HWND` window mode has no automated test.** `caliper_cpp_embed_tests` covers macOS hidden-window mode automatically, while Windows `HWND` window mode has no automated test. Run `embed_host` to check a visible windowed canvas on either platform. The offscreen `read_pixels` tests check byte-exactness on both backends.
 - **Windows CI tests the `caliper-embed` package.** On Windows, `caliper_embed_install` installs the package, builds `examples/embed_host`, and runs `embed_host.exe` with `CALIPER_EMBED_OFFSCREEN=1`. Without a GPU, `attach_canvas` fails and the test skips the offscreen instrument run.
@@ -113,7 +115,11 @@ The macros are integer constant expressions, so `#if` can test them. The call ne
 
 <!-- c-api calls sdk/c/include/caliper/embed.h caliper_core_get_service -->
 
-`caliper_core_get_service(core, id)` returns the same service table that an instrument receives from `CaliperHost.get_service` for that id. Examples are `"caliper.metrics.v1"`, `"caliper.jobs.v1"`, `"caliper.artifacts.v1"`, and `"caliper.data.v1"`. Cast the result to the matching struct from the `caliper/services` headers and call its function pointers as an instrument does. No renderer, torch, or ImGui type crosses the seam. The interchange uses Instrument ABI, `CaliperTensor`, and Arrow C streams. A C++ host can use the `caliper.hpp` sugar. The call returns `NULL` for an unknown id or a `NULL` core. The pointer is a process-static table, valid from create until shutdown.
+`caliper_core_get_service(core, id)` returns the same service table that an instrument receives from `CaliperHost.get_service` for that id. Examples are `"caliper.metrics.v1"`, `"caliper.jobs.v1"`, `"caliper.artifacts.v1"`, and `"caliper.data.v1"`. Cast the result to the matching struct from the `caliper/services` headers and call its function pointers as an instrument does.
+
+No renderer, torch, or ImGui type crosses the seam. The interchange uses Instrument ABI, `CaliperTensor`, and Arrow C streams. A C++ host can use the `caliper.hpp` sugar.
+
+The call returns `NULL` for an unknown id or a `NULL` core. The pointer is a process-static table, valid from create until shutdown.
 
 The embedder must follow the thread rules in `caliper/embed.h` and the header for each service revision.
 
@@ -174,7 +180,7 @@ If the device path refuses, the call **fails**. A refusal happens when the activ
 
 Without `CALIPER_VIEW_FLAG_WAIT_GPU`, the GPU reads `[byte_offset, byte_offset + extent)` of the buffer **after** the call returns. The contract follows from that:
 
-- **Before the call**, the producer must have finished writing those bytes. Device-side ordering through `tensor->stream` covers only producer work committed before the call. The Python `caliper.show` call uses `torch.mps.synchronize()`. The [live-streaming](../python/live-streaming.md) layer applies a snapshot only after a polled `torch.mps.Event` reports it complete.
+- **Before the call**, the producer must have finished writing those bytes. Device-side ordering through `tensor->stream` covers only producer work committed before the call. The Python `caliper.show` call can return with an MPS snapshot still pending. The [live-streaming](../python/live-streaming.md) layer applies a snapshot only after a polled `torch.mps.Event` reports it complete.
 - **Without `WAIT_GPU`**, do not rewrite the bytes until the next update of the same view or the next `caliper_core_frame`. A rewrite in that window, such as an in-place `opt.step()`, gives a torn or stale frame, never a crash. The import retains the `MTLBuffer`, and the command buffer retains every resource it references until it retires.
 - **With `WAIT_GPU`**, the call blocks until the read of the renderer completes. On return the caller may rewrite or free the buffer at once. The Metal renderer waits on the last device-update command buffer, and `info.last_update_ms` includes the wait.
 
@@ -202,7 +208,11 @@ Every view function except `caliper_core_colormap_lut` is **frame-thread only**.
 
 ### Typed Live Views
 
-The header `caliper/live_views.h` builds on this section. `caliper_core_live_apply` takes a `CaliperLiveSnapshot` of one of five kinds (heatmap, image, points, series, histogram) and keeps a typed view of that name. A sixth kind, scene (6), belongs to the Caliper Net wire protocol `version 3.2` draft and is not applied as a snapshot: `caliper_core_live_apply` refuses it. A stream attached with `caliper_core_live_attach_url` opens and feeds a scene view itself, which `caliper_core_live_view_info` (path `copied-from-host`) and `caliper_core_live_view_readback` then answer for. Heatmap and image live views draw through the tensor view of the same name, so `caliper_core_view_info`, `_readback`, `_count`, and `_remove` keep working for them. The header documents the payload contract for each kind in `CaliperLiveSnapshot`, the claim rule that `caliper_core_live_view_read_done` reports for each kind, and the pause flag of each core. The header `caliper/live.h` defines the shared-memory session protocol, with the client and viewer C interface that feeds it from another process. `libcaliper` includes the `caliper/live_views.h` calls on all platforms, while `caliper/live.h` supports macOS and Linux, with viewer attachment on macOS Metal and Linux Vulkan. The design is in [Live Streaming](../python/live-streaming.md).
+The header `caliper/live_views.h` builds on this section. `caliper_core_live_apply` takes a `CaliperLiveSnapshot` of one of five kinds (heatmap, image, points, series, histogram) and keeps a typed view of that name. A sixth kind, scene (6), belongs to the Caliper Net wire protocol `version 3.2` draft and is not applied as a snapshot: `caliper_core_live_apply` refuses it. A stream attached with `caliper_core_live_attach_url` opens and feeds a scene view itself, which `caliper_core_live_view_info` (path `copied-from-host`) and `caliper_core_live_view_readback` then answer for.
+
+Heatmap and image live views draw through the tensor view of the same name, so `caliper_core_view_info`, `_readback`, `_count`, and `_remove` keep working for them. The header documents the payload contract for each kind in `CaliperLiveSnapshot`, the claim rule that `caliper_core_live_view_read_done` reports for each kind, and the pause flag of each core.
+
+The header `caliper/live.h` defines the shared-memory session protocol, with the client and viewer C interface that feeds it from another process. `libcaliper` includes the `caliper/live_views.h` calls on all platforms, while `caliper/live.h` supports macOS and Linux, with viewer attachment on macOS Metal and Linux Vulkan. The design is in [Live Streaming](../python/live-streaming.md).
 
 The readback call refuses an audio view, because an audio view has no texture. The values call copies the values of a series or histogram view and refuses each other kind.
 
@@ -216,7 +226,7 @@ All typed live-view calls run on the frame thread, between frames and after `att
 
 ## Live Session Attachment
 
-An embed host attaches to the live session of a training script with the C calls of `caliper/live.h`. Caliper App uses the same calls for "Attach Session", and Caliper Viewer (`caliper-viewer`) uses them too. The app owns its window and renderer, so it attaches through a hosted core that borrows them, and its session list follows the same rules as the viewer list.
+An embed host attaches to the live session of a training script with the C calls of `caliper/live.h`. Caliper App uses the same calls for "Attach Session", and Caliper Viewer (`caliper-viewer`) uses them too. The app owns its window and renderer, so it attaches through a hosted core that borrows them. Its session list follows the same rules as the viewer list.
 
 Listing sessions works from any thread. The `caliper_core_live_*` calls need an embed core with an attached canvas, and they run on its frame thread:
 
@@ -285,7 +295,9 @@ The header defines these feature macros and client flags:
 
 ### Shared Library
 
-`libcaliper` is a static library over a dozen more, among them the Metal or Vulkan backend, DuckDB, ImGui, ImPlot and GLFW. If the package shipped those archives, every embedder would link all of them, and their symbols would sit beside the embedder copies of the same libraries. The package ships one shared library instead, `caliper_embed`, built from `libcaliper` and everything behind it. It exports only the C functions that `embed.h`, `live.h` and `live_views.h` declare. An embedder keeps its own ImGui, GLFW or DuckDB apart from the core copies. The frameworks that the core needs (Metal, QuartzCore, Cocoa, IOKit, CoreVideo) are load commands of the library, not link items of the embedder.
+`libcaliper` is a static library over a dozen more, among them the Metal or Vulkan backend, DuckDB, ImGui, ImPlot and GLFW. If the package shipped those archives, every embedder would link all of them. Their symbols would then sit beside the embedder copies of the same libraries.
+
+The package ships one shared library instead, `caliper_embed`, built from `libcaliper` and everything behind it. It exports only the C functions that `embed.h`, `live.h` and `live_views.h` declare. An embedder keeps its own ImGui, GLFW or DuckDB apart from the core copies. The frameworks that the core needs (Metal, QuartzCore, Cocoa, IOKit, CoreVideo) are load commands of the library, not link items of the embedder.
 
 On Windows, the export list omits the `caliper_live_*` client and discovery calls, which exist on macOS and Linux only. The `caliper` executable, the test binaries and the Python extension still link the static `libcaliper`.
 

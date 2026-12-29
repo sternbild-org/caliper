@@ -1,7 +1,9 @@
 # caliper.feed.v1
 
 Service id `caliper.feed.v1` streams live telemetry from the machine that runs Caliper App.
-The app owns the telemetry providers and buffers their samples in a ring buffer for each channel. Each sample has a timestamp and a sequence number. The app offers a pull-based read surface. Any thread can call the service. Instruments copy samples into their own tensors on their job threads, so data still flows from tensors to pixels. The Caliper C++ view part callers reach the same surface through `caliper_core_get_service`.
+The app owns the telemetry providers and buffers their samples in a ring buffer for each channel. Each sample has a timestamp and a sequence number.
+
+The app offers a pull-based read surface. Any thread can call the service. Instruments copy samples into their own tensors on their job threads, so data still flows from tensors to pixels. The Caliper C++ view part callers reach the same surface through `caliper_core_get_service`.
 
 The caller holds its own cursor. Thus the service needs no callbacks across Instrument ABI and keeps no state in the app for each reader.
 
@@ -19,7 +21,9 @@ The caller holds its own cursor. Thus the service needs no callbacks across Inst
 
 ## Semantics
 
-A **channel** is one named f32 time series. It has an `id` such as `"sys.cpu.util"`, a display name, units and a nominal rate hint. A **sample** is `{ seq, t_ns, value, reserved0 }`. All channels share the same epoch, so a reader can align series on one timeline. With no provider (Linux) or no channels, `caps()` returns `0` and every read yields nothing. The service never returns fake data. Enumerate the channels dynamically and never assume a fixed set, because other machines vend fewer channels or none.
+A **channel** is one named f32 time series. It has an `id` such as `"sys.cpu.util"`, a display name, units and a nominal rate hint. A **sample** is `{ seq, t_ns, value, reserved0 }`. All channels share the same epoch, so a reader can align series on one timeline.
+
+With no provider (Linux) or no channels, `caps()` returns `0` and every read yields nothing. The service never returns fake data. Enumerate the channels dynamically and never assume a fixed set, because other machines vend fewer channels or none.
 
 ### Honest-Loss Contract
 
@@ -27,7 +31,7 @@ Each channel keeps a fixed-capacity ring of 4096 samples, and an overflow drops 
 
 ### Thread Callability
 
-Any thread can call the service. No call waits for a provider, the model, a file or the network. The only wait is for a lock that another thread holds while it finds, describes or adds one channel, adds one sample, or copies at most one ring. The reader then copies complete samples and advances its cursor to the last sample it copied.
+Any thread can call the service. No call waits for a provider, the model, a file or the network. The only wait is for a lock that another thread holds. That thread finds, describes or adds one channel, adds one sample, or copies at most one ring under the lock. The reader then copies complete samples and advances its cursor to the last sample it copied.
 
 Instrument job threads and embedder UI threads can read the same surface at the same time. The service has no instrument-registered or external sources, because every channel comes from a host provider.
 

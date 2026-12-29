@@ -53,7 +53,9 @@ A variable that a reference, a control or a pick uses cannot be removed. The var
 
 ## Selection Commands
 
-`selection_set` picks an item in a panel in one of two ways, or it clears the selection. The first way names an entity and the index of its item. The second way names a program and an element of its item map, at the cursor, as [Pieces](pieces.md#selection-and-picking) describes. The command makes the same `pick` event, the same fields and the same state writes as a person's pick, with the origin of the caller. For a surface, the index is `row * columns + column` in the grid of the entity. `selection_get` reads the [pick fields](../builder/scene-entities.md#pick-fields) of the last pick. [Selection Commands](../reference/mcp-commands.md#selection-commands) lists the arguments.
+`selection_set` picks an item in a panel in one of two ways, or it clears the selection. The first way names an entity and the index of its item. The second way names a program and an element of its item map, at the cursor, as [Pieces](pieces.md#selection-and-picking) describes.
+
+The command makes the same `pick` event, the same fields and the same state writes as a person's pick, with the origin of the caller. For a surface, the index is `row * columns + column` in the grid of the entity. `selection_get` reads the [pick fields](../builder/scene-entities.md#pick-fields) of the last pick. [Selection Commands](../reference/mcp-commands.md#selection-commands) lists the arguments.
 
 ## Control Set
 
@@ -69,7 +71,7 @@ A variable that a reference, a control or a pick uses cannot be removed. The var
 
 The state, selection, control and cursor commands act on the open blueprint. Each one accepts the ID of a saved instrument in `instrument` and then acts on that instrument. A browser window can show it while Caliper App shows another one. The IDs of panels, controls and states are unique only inside one instrument, thus the events of these commands name their instrument too.
 
-When no window shows the named instrument, the state, control and selection commands change the values that Caliper keeps for it, and the next window that opens it shows them. The cursor is one step for the session. A cursor command with `instrument` uses the kept steps of that instrument, and each window shows the cursor inside its own kept steps. An unknown ID gives `instrument.not_found`.
+When no window shows the named instrument, the state, control and selection commands change the values that Caliper keeps for it. The next window that opens the instrument shows those values. The cursor is one step for the session. A cursor command with `instrument` uses the kept steps of that instrument, and each window shows the cursor inside its own kept steps. An unknown ID gives `instrument.not_found`.
 
 ## Annotation Commands
 

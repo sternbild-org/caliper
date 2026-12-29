@@ -30,7 +30,9 @@ Create explicit `caliper::Session` objects when one process runs multiple isolat
 
 A call to `session.open_local()` creates POSIX shared-memory segments on macOS and Linux. The sender needs no graphics framework. The segments have no name, and a socket in the `live/` folder of the Caliper data directory gives them to the viewer. The session writes a discovery file in the same folder unless `LocalOptions::write_session_file` is `false` ([Folders and Environment](../reference/folders-and-environment.md)). The session list shows only a session with a discovery file, but a viewer can attach to each token.
 
-On macOS, Caliper App, Caliper Viewer (`caliper-viewer`), and `caliper::embed::Core::attach_session()` connect to that socket and map the control segment and each view segment. The viewer needs the data folder of the session. That call takes it as its second argument, and `Session::local_data_dir()` returns it. Both sides follow the shared-memory layout in [Platform and Memory](../development/platform-and-memory.md#live-shared-memory-session-layout). On Linux, a headless reader can use the same protocol. For example, `mnist_train --mode attach --device cpu` waits for a local reader. It does not start a viewer. The trainer also starts a network server for run controls.
+On macOS, Caliper App, Caliper Viewer (`caliper-viewer`), and `caliper::embed::Core::attach_session()` connect to that socket and map the control segment and each view segment. The viewer needs the data folder of the session. That call takes it as its second argument, and `Session::local_data_dir()` returns it. Both sides follow the shared-memory layout in [Platform and Memory](../development/platform-and-memory.md#live-shared-memory-session-layout).
+
+On Linux, a headless reader can use the same protocol. For example, `mnist_train --mode attach --device cpu` waits for a local reader. It does not start a viewer. The trainer also starts a network server for run controls.
 
 ### Viewer Attachment and Heartbeats
 
@@ -55,7 +57,9 @@ If every slot is busy, the client increments its drop counter and returns immedi
 
 For [Linux CUDA snapshots](zero-copy-tensors.md#linux-cuda-snapshots), the sender reserves the slot before it starts GPU work. When no slot is free, a local-only session starts no GPU work and keeps no data. If a network transport is active, the call copies the tensor to host memory and keeps host data. The sender then records an event on the caller stream after the writes. It keeps the source tensor and its device copy until the event completes.
 
-A separate thread polls the events and never waits for one. For each view, it publishes the newest completed snapshot and gives back the slots of older ones. A snapshot of one view does not wait for another view. In one view, a snapshot waits for the earlier snapshots of that view. The last snapshot needs no further call. Removal, replacement and close prevent publication from the old segment. The sender keeps the mapping until the GPU finishes.
+A separate thread polls the events and never waits for one. For each view, it publishes the newest completed snapshot and gives back the slots of older ones. A snapshot of one view does not wait for another view. In one view, a snapshot waits for the earlier snapshots of that view. The last snapshot needs no further call.
+
+Removal, replacement and close prevent publication from the old segment. The sender keeps the mapping until the GPU finishes.
 
 When a write fails after its first GPU operation, the view call throws. The sender gives the slot back after the GPU completes that work, and it never publishes the slot. If no query can prove completion, the sender retains the slot until process exit. Only the destructor of the session waits for GPU work that is still in progress.
 

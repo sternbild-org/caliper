@@ -27,7 +27,11 @@ Before you build a capability, look for an established tool or library that prov
 
 A product fault that a contributor finds becomes a GitHub issue. The issue states the behavior, what is known of the cause and how to see the fault. Documentation pages, the plan and the lists of pull requests do not track faults, because a reader looks for a fault in one place. An unconfirmed risk is also an issue, with the label `question`, and the issue states what proves or refutes it.
 
-An issue records a fault and does not decide its fix. The person or agent that directs the work decides which fault gets its fix, when, and in which change. Each fix follows the practice Fix at the cause. A plain defect gets its fix in its own place. A fault whose cause is a missing part of the structure waits for the plan entry that adds that part, and the issue names the entry. A pull request that fixes a fault names the issue with `Closes`. Thus the issue closes at the merge.
+An issue records a fault and does not decide its fix. The person or agent that directs the work decides which fault gets its fix, when, and in which change.
+
+Each fix follows the practice Fix at the cause. A plain defect gets its fix in its own place. A fault whose cause is a missing part of the structure waits for the plan entry that adds that part. The issue names the entry.
+
+A pull request that fixes a fault names the issue with `Closes`. Thus the issue closes at the merge.
 
 ## Parallel Work
 

@@ -130,7 +130,11 @@ Copy, rename, remove, and save require valid UTF-8 in both saved files. An agent
 
 ### Bundled Originals
 
-When the app materializes a built-in or installed demo workspace, it refreshes the bundled files. It then writes their relative paths and SHA-256 digests to `.caliper-bundled-files.json`. An update replaces a bundled file only when the file still has its listed digest, or when it holds the new bundled bytes already because an earlier update stopped before it wrote the list. A file with other content is your change, and the update skips the instrument or piece version that holds it. The instrument folder determines protection even if a file changes on disk. Save, rename, and remove refuse a bundled original with `instrument.read_only`. Copy the original to an unused ID to keep your changes across demo launches.
+When the app materializes a built-in or installed demo workspace, it refreshes the bundled files. It then writes their relative paths and SHA-256 digests to `.caliper-bundled-files.json`.
+
+An update replaces a bundled file only in two cases. The file can still have its listed digest. It can also hold the new bundled bytes already because an earlier update stopped before it wrote the list. A file with other content is your change, and the update skips the instrument or piece version that holds it.
+
+The instrument folder determines protection even if a file changes on disk. Save, rename, and remove refuse a bundled original with `instrument.read_only`. Copy the original to an unused ID to keep your changes across demo launches.
 
 Each row of `instrument.list` says whether the instrument is a bundled original, which is read-only, and whether it is open with unsaved edits. A workspace without the bundled file list treats its instruments as user files. An unreadable or invalid list prevents the session from listing or changing saved instruments.
 
