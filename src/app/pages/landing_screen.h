@@ -62,10 +62,47 @@ struct BlueprintInstrumentFacts {
     std::string error;
 };
 
-class LandingScreen {
+// The frame thread keeps navigation requests until the screen consumes them.
+class LandingNavigation {
 public:
     // The rail's sections, in rail order.
     enum class Section { projects, demos, instruments, sessions };
+
+    Section section() const { return section_; }
+    void show(Section section) { section_ = section; }
+    int step() const { return select_step_; }
+    void add_step(int step) { select_step_ += step; }
+    void clear_step() { select_step_ = 0; }
+    bool scroll_requested() const { return scroll_to_selected_; }
+    void request_scroll() { scroll_to_selected_ = true; }
+    void clear_scroll() { scroll_to_selected_ = false; }
+
+    bool enter_requested() const { return enter_requested_; }
+    void request_enter() { enter_requested_ = true; }
+    void enter_command();
+    void clear_enter();
+
+    void request_sessions() { open_sessions_ = true; }
+    void request_live() { pending_show_live_ = true; }
+    void request_run() { pending_run_action_ = true; }
+    bool open_sessions();
+    bool take_live_request();
+    bool take_run_request();
+
+private:
+    Section section_ = Section::projects;
+    int select_step_ = 0;            // ↑ ↓ buttons: rows to move this frame
+    bool scroll_to_selected_ = false;  // keyboard moved the selection
+    bool enter_requested_ = false;   // Enter on the command line or a list
+    bool enter_from_command_ = false;
+    bool open_sessions_ = false;     // F4 or its action: show Sessions after the frame
+    bool pending_show_live_ = false; // F5 / Live page: the live page after the frame
+    bool pending_run_action_ = false;
+};
+
+class LandingScreen {
+public:
+    using Section = LandingNavigation::Section;
 
     // The live session the app is attached to. It stays attached while the
     // landing shows (only Detach on the live page, or attaching another,
@@ -226,8 +263,8 @@ public:
     const std::string& command_text() const { return editor_.text(); }
 
     // The section the rail shows, and a change of it.
-    Section section() const { return section_; }
-    void show_section(Section s) { section_ = s; }
+    Section section() const { return navigation_.section(); }
+    void show_section(Section s) { navigation_.show(s); }
 
     // Index into the loader of the selected row of Instruments, or -1.
     // Survives launches so Home returns to the same row.
@@ -238,22 +275,22 @@ public:
     void select(int index) {
         pending_select_ = index;
         if (index < 0) sel_instrument_ = -1;
-        scroll_to_selected_ = true;
+        navigation_.request_scroll();
     }
     // Selected built-in demo id, or "".
     const std::string& selected_demo() const { return selected_demo_; }
     void select_demo(const std::string& id) {
         selected_demo_ = id;
-        scroll_to_selected_ = true;
+        navigation_.request_scroll();
     }
     // The selected recent project's folder, or "".
     const std::string& selected_project() const { return selected_project_; }
     // Shows Projects with that recent project selected, from the next frame
     // on (the launch's newest project whose folder is gone).
     void select_project(const std::string& folder) {
-        section_ = Section::projects;
+        navigation_.show(Section::projects);
         pending_project_select_ = folder;
-        scroll_to_selected_ = true;
+        navigation_.request_scroll();
     }
     // The recent projects the last frame listed, as "name" or "name:STATUS"
     // (OPEN, NOT FOUND) joined by commas (the driver's `landing recent` step).
@@ -342,7 +379,7 @@ private:
     void open_project(const RecentRow& row);
     std::string dialog_start() const;
 
-    Section section_ = Section::projects;
+    LandingNavigation navigation_;
     int sel_instrument_ = -1;        // loader index of the selected instrument (Instruments)
     int pending_select_ = -2;        // select(): resolved on the next draw; -2 for none
     std::string selected_demo_;      // built-in demo id of the selected demo row
@@ -353,8 +390,6 @@ private:
     bool has_live_ = false;          // Context::live was set this frame ...
     LiveSession live_;               // ... and is this, for the command bar
     std::function<void()> show_live_;
-    bool pending_show_live_ = false; // F5 / Live page: the live page after the frame
-    bool pending_run_action_ = false;
     LandingCommandEditor editor_;
     LandingEventLog log_;
 
@@ -370,9 +405,6 @@ private:
     int project_instruments_ = 0;    // the open project's own instruments, which Instruments leaves out
     int sort_column_ = 3;            // Instruments sort column (TAG) ...
     bool sort_descending_ = false;   // ... and direction, from the table spec
-    bool enter_requested_ = false;   // Enter on the command line or a list
-    bool enter_from_command_ = false;
-    bool scroll_to_selected_ = false;  // keyboard moved the selection
     int pending_launch_ = -1;        // activation, run after the frame is drawn
     int pending_restart_ = -1;       // Restart, run after the frame like a launch
     std::string pending_demo_update_;
@@ -386,7 +418,6 @@ private:
     std::map<std::string, Rect4> item_rects_;
     std::map<std::string, std::string> row_status_;
     // Sessions: the selection is the session token, so a relist keeps it.
-    bool open_sessions_ = false;     // F4 or its action: show Sessions after the frame
     std::string session_selected_;
     std::string pending_attach_;     // Enter / double-click: attach after the frame
     std::string stream_link_;        // the stream link typed or pasted under the list
@@ -411,7 +442,6 @@ private:
     std::string chosen_folder_;      // choose_folder(): the in-app dialog's answer on the next frame
     bool open_dialog_ = false;       // F2 / Open Project: the folder dialog opens after the frame
     int last_frame_ = -1;            // ImGui frame of the previous draw()
-    int select_step_ = 0;            // ↑ ↓ buttons: rows to move this frame
     float project_buttons_w_ = 0.0f; // Projects' three buttons, measured last frame
     float content_rect_[4] = {0, 0, 0, 0};   // the area right of the rail, for the folder dialog
     bool event_log_open_ = false;    // the Event Log window shows

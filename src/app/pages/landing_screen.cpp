@@ -545,6 +545,30 @@ bool LandingScreen::choose_folder(const std::string& folder) {
     return true;
 }
 
+void LandingNavigation::enter_command() {
+    enter_requested_ = true;
+    enter_from_command_ = true;
+}
+
+void LandingNavigation::clear_enter() {
+    enter_requested_ = enter_from_command_ = false;
+}
+
+bool LandingNavigation::open_sessions() {
+    if (!open_sessions_) return false;
+    open_sessions_ = false;
+    section_ = Section::sessions;
+    return true;
+}
+
+bool LandingNavigation::take_live_request() {
+    return std::exchange(pending_show_live_, false);
+}
+
+bool LandingNavigation::take_run_request() {
+    return std::exchange(pending_run_action_, false);
+}
+
 // ↑ ↓ in the shown list: the recent projects, the demos, or the instruments.
 void LandingScreen::step_list(int step) {
     if (step == 0) return;
@@ -556,7 +580,7 @@ void LandingScreen::step_list(int step) {
         const int pos = cur < 0 ? (step > 0 ? 0 : last) : std::clamp(cur + step, 0, last);
         sel = rows[(size_t)pos];
     };
-    switch (section_) {
+    switch (section()) {
         case Section::projects: {
             std::vector<std::string> paths;
             for (const size_t i : recent_shown_) paths.push_back(recent_[i].path);
@@ -567,7 +591,7 @@ void LandingScreen::step_list(int step) {
         case Section::instruments: move(instrument_rows_, sel_instrument_); break;
         case Section::sessions: return;   // draw_sessions() moves its own rows
     }
-    scroll_to_selected_ = true;
+    navigation_.request_scroll();
 }
 
 // Enter: opens the selected row of the shown list, or its top row when nothing
@@ -581,7 +605,7 @@ void LandingScreen::activate(const Context& ctx) {
             pending_launch_ = target;
         }
     };
-    switch (section_) {
+    switch (section()) {
         case Section::projects: {
             const RecentRow* row = nullptr;
             for (const size_t i : recent_shown_)
@@ -653,7 +677,7 @@ void LandingScreen::keep_selections(const Context& ctx) {
             }
         }
         sel = pick;
-        scroll_to_selected_ = true;
+        navigation_.request_scroll();
     };
     keep(sel_instrument_, instrument_rows_);
     if (std::find(demo_row_ids_.begin(), demo_row_ids_.end(), selected_demo_) == demo_row_ids_.end())
@@ -719,7 +743,7 @@ void LandingScreen::draw(const Context& ctx) {
     if (has_live_) live_ = *ctx.live;
     show_live_ = ctx.show_live;
     if (*kLivePageKey && has_live_ && ImGui::IsKeyPressed(ImGuiKey_F5, false) && !any_popup_open())
-        pending_show_live_ = true;
+        navigation_.request_live();
     draw_command_bar(ctx.running_jobs);
     draw_status_bar(ctx);
     // The jobs tray's progress bars are state: teal on this screen.
@@ -742,38 +766,38 @@ void LandingScreen::draw(const Context& ctx) {
     const bool popup = any_popup_open();
     // Only shortcuts registered in the native menu can open a dialog.
     if (*kOpenProjectKey && ctx.open_project_folder && ImGui::IsKeyPressed(ImGuiKey_F2, false) && !popup) open_dialog_ = true;
-    if (*kAttachSessionKey && ctx.sessions && ctx.attach && ImGui::IsKeyPressed(ImGuiKey_F4, false) && !popup) open_sessions_ = true;
+    if (*kAttachSessionKey && ctx.sessions && ctx.attach && ImGui::IsKeyPressed(ImGuiKey_F4, false) && !popup) navigation_.request_sessions();
 
     // The shown list takes the arrows, and Enter while no field has the keys
     // (a field reads its own Enter). The keys are claimed so ImGui's nav
     // cursor does not also walk through the rows; the command bar's ↑ ↓
     // buttons add their step.
-    if (section_ != Section::sessions && !popup) {
+    if (section() != Section::sessions && !popup) {
         const bool field = editor_.active();
         const ImGuiID owner = ImGui::GetID("##landing_keys");
         ImGui::SetKeyOwner(ImGuiKey_UpArrow, owner);
         ImGui::SetKeyOwner(ImGuiKey_DownArrow, owner);
-        int step = select_step_;
+        int step = navigation_.step();
         if (ImGui::IsKeyPressed(ImGuiKey_DownArrow, true)) step += 1;
         if (ImGui::IsKeyPressed(ImGuiKey_UpArrow, true)) step -= 1;
         if (!field) {
             ImGui::SetKeyOwner(ImGuiKey_Enter, owner);
             ImGui::SetKeyOwner(ImGuiKey_KeypadEnter, owner);
             if (ImGui::IsKeyPressed(ImGuiKey_Enter, false) || ImGui::IsKeyPressed(ImGuiKey_KeypadEnter, false))
-                enter_requested_ = true;
+                navigation_.request_enter();
         }
         step_list(step);
     }
 
     draw_body(ctx);
-    select_step_ = 0;   // spent by step_list or draw_sessions
+    navigation_.clear_step();   // spent by step_list or draw_sessions
 
     ImGui::PopStyleColor(2);
     ImGui::PopFont();
 
-    if (enter_requested_) {
+    if (navigation_.enter_requested()) {
         activate(ctx);
-        enter_requested_ = enter_from_command_ = false;
+        navigation_.clear_enter();
     }
 
     // Launch after every window of this frame has ended, so the instrument's
@@ -810,9 +834,7 @@ void LandingScreen::draw(const Context& ctx) {
     // Attach Session: Sessions shows the live sessions, freshly listed.
     // An attach waits for the end of the frame like a launch: the live page
     // opens on the next frame, never inside this one.
-    if (open_sessions_) {
-        open_sessions_ = false;
-        section_ = Section::sessions;
+    if (navigation_.open_sessions()) {
         if (ctx.sessions) ctx.sessions->refresh(/*force=*/true);
     }
     if (!pending_attach_.empty()) {
@@ -825,12 +847,10 @@ void LandingScreen::draw(const Context& ctx) {
         pending_attach_url_.clear();
         if (ctx.attach_url) ctx.attach_url(link);
     }
-    if (pending_show_live_) {
-        pending_show_live_ = false;
+    if (navigation_.take_live_request()) {
         if (has_live_ && show_live_) show_live_();
     }
-    if (pending_run_action_) {
-        pending_run_action_ = false;
+    if (navigation_.take_run_request()) {
         if (ctx.connect_run) ctx.connect_run();
         else if (ctx.reopen_run_workspace) ctx.reopen_run_workspace();
     }
@@ -882,7 +902,7 @@ void LandingScreen::draw_command_bar(int running_jobs) {
     // Measure the search hint and the named buttons before the strip reserves
     // its height. The arrows and status details can give their room to search.
     static const char* const hints[4] = {"Search Projects", "Filter Demos", "Filter Instruments", "Command"};
-    const char* hint = hints[(int)section_];
+    const char* hint = hints[(int)section()];
     const float prompt_gap = metric::pad * 0.75f;
     const float bar_width = sternbild::command_bar_width();
     ImGui::PushFont(mono, font_size::mono);
@@ -980,10 +1000,7 @@ void LandingScreen::draw_command_bar(int running_jobs) {
     }
     ImGui::PopFont();
 
-    if (input.entered) {
-        enter_requested_ = true;
-        enter_from_command_ = true;
-    }
+    if (input.entered) navigation_.enter_command();
     // Esc cancels the line in one press: clear the filter and leave the field
     // for the list (ImGui's own Esc only reverts the edit). With the field
     // idle, Esc still clears a standing filter, so one key always returns to
@@ -1033,7 +1050,7 @@ void LandingScreen::draw_command_bar(int running_jobs) {
             }
             ImGui::SameLine(0.0f, metric::pad);
         }
-        if (caliper_ui::pressed("command:live", sternbild::key_button(kLivePageKey, live_label))) pending_show_live_ = true;
+        if (caliper_ui::pressed("command:live", sternbild::key_button(kLivePageKey, live_label))) navigation_.request_live();
         remember_item("command:live");
     }
     if (show_jobs) {
@@ -1064,17 +1081,17 @@ void LandingScreen::draw_command_bar(int running_jobs) {
     if (sternbild::key_button(key(kKeyCommand), "Command")) editor_.request_focus();
     // ↑ ↓: move the selection of the shown list one row, as the arrows do.
     if (updown_fits) {
-        const bool any = section_ == Section::projects      ? !recent_shown_.empty()
-                         : section_ == Section::demos       ? !demo_row_ids_.empty()
-                         : section_ == Section::instruments ? !instrument_rows_.empty()
+        const bool any = section() == Section::projects      ? !recent_shown_.empty()
+                         : section() == Section::demos       ? !demo_row_ids_.empty()
+                         : section() == Section::instruments ? !instrument_rows_.empty()
                                                             : false;
         const char* none = "no rows to select";
         ImGui::SameLine(0.0f, metric::pad);
         if (sternbild::key_button(key(kKeyUp), "Previous", any, any ? nullptr : none))
-            select_step_ -= 1;
+            navigation_.add_step(-1);
         ImGui::SameLine(0.0f, metric::pad * 0.5f);
         if (sternbild::key_button(key(kKeyDown), "Next", any, any ? nullptr : none))
-            select_step_ += 1;
+            navigation_.add_step(1);
     }
     // esc: clear the filter, as Esc does from the line. With no filter there
     // is nothing to clear, and it says so.
@@ -1278,8 +1295,8 @@ void LandingScreen::draw_body(const Context& ctx) {
         ImGui::EndChild();
         ImGui::PopStyleVar();
     };
-    ImGui::PushID(kSectionIds[(int)section_]);
-    switch (section_) {
+    ImGui::PushID(kSectionIds[(int)section()]);
+    switch (section()) {
         case Section::projects:
             draw_projects(ctx, x0, y0, x1, y1);
             break;
@@ -1343,13 +1360,13 @@ void LandingScreen::draw_rail(const Context& ctx, float x0, float y0, float x1, 
 
     ImFont* ui = sternbild::fonts().ui;
     for (int i = 0; i < 4; ++i) {
-        const bool selected = (int)section_ == i;
+        const bool selected = (int)section() == i;
         const ImVec2 mn(x0, std::floor(y));
         const ImVec2 mx(x1, std::floor(y + kRailRow));
         ImGui::SetCursorScreenPos(mn);
         ImGui::PushID(i);
         if (caliper_ui::pressed(std::string("section:") + kSectionIds[i],
-                ImGui::InvisibleButton("##section", ImVec2(mx.x - mn.x, mx.y - mn.y)))) section_ = (Section)i;
+                ImGui::InvisibleButton("##section", ImVec2(mx.x - mn.x, mx.y - mn.y)))) navigation_.show((Section)i);
         const bool hovered = ImGui::IsItemHovered();
         ImGui::PopID();
         remember_rect(std::string("section:") + kSectionIds[i]);
@@ -1465,15 +1482,15 @@ void LandingScreen::draw_run_preview(const Context& ctx) {
         if (ctx.connect_run) label = "Connect to Run";
         ImGui::PushID(run.id.c_str());
         if (caliper_ui::pressed(ctx.connect_run ? "home:connect-run" : "home:reopen-run", sternbild::key_button("", label))) {
-            pending_run_action_ = true;
-            enter_requested_ = enter_from_command_ = false;
+            navigation_.request_run();
+            navigation_.clear_enter();
         }
         remember_item(ctx.connect_run ? "home:connect-run" : "home:reopen-run");
         ImGui::PopID();
     } else if (has_live_) {
         if (caliper_ui::pressed("home:live-page", sternbild::key_button(kLivePageKey, "Live Page"))) {
-            pending_show_live_ = true;
-            enter_requested_ = enter_from_command_ = false;
+            navigation_.request_live();
+            navigation_.clear_enter();
         }
         remember_item("home:live-page");
     }
@@ -1538,25 +1555,26 @@ void LandingScreen::draw_recent(const Context& ctx, bool overview) {
     const char* attach_refusal = ctx.sessions && ctx.attach ? nullptr : "live sessions are not available in this build";
     if (overview) {
         section_heading("Recent Projects", nullptr);
-        auto action = [&](const char* label, const char* id, bool& pending, const char* shortcut,
+        auto action = [&](const char* label, const char* id, auto request, const char* shortcut,
                           const char* disabled_reason, bool first = false) {
             const float width = ImGui::CalcTextSize(label).x + 2.0f * ImGui::GetStyle().FramePadding.x;
             if (!first && ImGui::GetItemRectMax().x + metric::gap + width <= text_x1)
                 ImGui::SameLine(0.0f, metric::gap);
             ImGui::BeginDisabled(disabled_reason != nullptr);
             if (caliper_ui::pressed(id, ImGui::Button(label))) {
-                pending = true;
-                enter_requested_ = enter_from_command_ = false;
+                request();
+                navigation_.clear_enter();
             }
             remember_item(id);
             ImGui::EndDisabled();
             sternbild::item_help(disabled_reason ? nullptr : shortcut, disabled_reason);
         };
         action("New Project", recent_.empty() ? "empty:new-project" : "button:new-project",
-               new_project_open_, nullptr, nullptr, true);
+               [&] { new_project_open_ = true; }, nullptr, nullptr, true);
         action("Open Project", recent_.empty() ? "empty:open-project" : "button:open-project",
-               open_dialog_, kOpenProjectKey, open_refusal);
-        action("Attach Session", "button:attach-session", open_sessions_, kAttachSessionKey, attach_refusal);
+               [&] { open_dialog_ = true; }, kOpenProjectKey, open_refusal);
+        action("Attach Session", "button:attach-session", [&] { navigation_.request_sessions(); },
+               kAttachSessionKey, attach_refusal);
         ImGui::Spacing();
     } else {
         section_heading("Recent Projects", count.c_str(), std::max(1.0f, project_buttons_w_));
@@ -1571,7 +1589,7 @@ void LandingScreen::draw_recent(const Context& ctx, bool overview) {
         ImGui::SameLine(0.0f, metric::pad);
         if (caliper_ui::pressed("button:attach-session",
                 sternbild::key_button(kAttachSessionKey, "Attach Session", !attach_refusal, attach_refusal), !attach_refusal))
-            open_sessions_ = true;
+            navigation_.request_sessions();
         remember_rect("button:attach-session");
         project_buttons_w_ = ImGui::GetItemRectMax().x - bx0;
         heading_done(heading_at);
@@ -1644,7 +1662,7 @@ void LandingScreen::draw_recent(const Context& ctx, bool overview) {
                 ImGui::EndPopup();
             }
             if (double_clicked) open_project(row);
-            if (selected && scroll_to_selected_) ImGui::SetScrollHereY(0.5f);
+            if (selected && navigation_.scroll_requested()) ImGui::SetScrollHereY(0.5f);
             // The selected row's bar, as the other lists draw it.
             if (selected) dl->AddRectFilled(ImVec2(std::floor(mn.x), std::floor(mn.y)), ImVec2(std::floor(mn.x) + 2.0f, std::floor(mx.y)),
                                             col::selection_mark);
@@ -1680,7 +1698,7 @@ void LandingScreen::draw_recent(const Context& ctx, bool overview) {
         }
     }
     if (!overview) ImGui::EndChild();
-    if (section_ == Section::projects) scroll_to_selected_ = false;
+    if (section() == Section::projects) navigation_.clear_scroll();
 }
 
 // Demos (JetBrains Learn, VS Code Walkthroughs, Rerun Examples): the built-in
@@ -1719,12 +1737,12 @@ void LandingScreen::draw_demos(const Context& ctx) {
             item_rects_["demo:" + d.id] = Rect4{{mn.x, mn.y, mx.x - mn.x, mx.y - mn.y}};
         }
         if (double_clicked) activate_demo(entry, ctx);
-        if (selected && scroll_to_selected_) {
+        if (selected && navigation_.scroll_requested()) {
             const ImVec2 clip_min = ImGui::GetWindowDrawList()->GetClipRectMin();
             const ImVec2 clip_max = ImGui::GetWindowDrawList()->GetClipRectMax();
             if (ImGui::GetItemRectMin().y < clip_min.y || ImGui::GetItemRectMax().y > clip_max.y)
                 ImGui::SetScrollHereY(0.5f);
-            scroll_to_selected_ = false;
+            navigation_.clear_scroll();
         }
         ImGui::SameLine();
         ImGui::SetCursorPosX(cell_x);
@@ -1802,7 +1820,7 @@ void LandingScreen::draw_sessions(const Context& ctx) {
         const ImGuiID owner = ImGui::GetID("##session_keys");
         for (const ImGuiKey k : {ImGuiKey_UpArrow, ImGuiKey_DownArrow, ImGuiKey_Enter, ImGuiKey_KeypadEnter})
             ImGui::SetKeyOwner(k, owner);
-        int step = select_step_;
+        int step = navigation_.step();
         if (ImGui::IsKeyPressed(ImGuiKey_DownArrow, true)) step += 1;
         if (ImGui::IsKeyPressed(ImGuiKey_UpArrow, true)) step -= 1;
         if (step != 0 && !rows.empty()) {
@@ -1956,7 +1974,7 @@ void LandingScreen::draw_sessions(const Context& ctx) {
         set_attaching({});
         stop();
     } else if ((attach || row_opened) && can) {
-        if (cur_attached) pending_show_live_ = true;
+        if (cur_attached) navigation_.request_live();
         else if (!cur->stream_url.empty() && ctx.attach_url) {
             attach_from_row_ = true;
             pending_attach_url_ = cur->stream_url;
@@ -2062,7 +2080,7 @@ void LandingScreen::draw_instruments(const Context& ctx) {
             // unfrozen row starts below the frozen header, so a row hidden
             // under the header counts as out of view too; centring it avoids
             // landing it right back under the header.
-            if (selected && scroll_to_selected_) {
+            if (selected && navigation_.scroll_requested()) {
                 const ImVec2 clip_min = ImGui::GetWindowDrawList()->GetClipRectMin();
                 const ImVec2 clip_max = ImGui::GetWindowDrawList()->GetClipRectMax();
                 if (ImGui::GetItemRectMin().y < clip_min.y ||
@@ -2089,7 +2107,7 @@ void LandingScreen::draw_instruments(const Context& ctx) {
             empty_row(("No instruments match \"" + editor_.text() + "\".").c_str());
         sternbild::end_table();
     }
-    scroll_to_selected_ = false;
+    navigation_.clear_scroll();
 }
 
 void LandingScreen::draw_row_status(const InstrumentEntry& entry, const SavedRow* saved, bool selected, const Context& ctx) {
@@ -2424,7 +2442,7 @@ void LandingScreen::draw_demo_action(const DemoEntry& entry, const Context& ctx,
     if (ready) remember_item("demo-launch:" + demo.id);
     ImGui::EndDisabled();
     if (pressed) {
-        enter_requested_ = enter_from_command_ = false;
+        navigation_.clear_enter();
         if (has_missing) pending_install_feature_ = entry.missing_features.front();
         else if (demo.update_required) pending_demo_update_ = demo.id;
         else activate_demo(entry, ctx);
