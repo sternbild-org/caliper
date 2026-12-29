@@ -558,6 +558,7 @@ set(CALIPER_LIVE_SOURCES
 set(CALIPER_LIVE_VALUE_SOURCES
     "${CMAKE_CURRENT_SOURCE_DIR}/src/runtime/live/live_net_control_decode.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/runtime/live/live_net_outbox.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/src/runtime/live/live_net_program_mailbox.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/runtime/live/live_net_publication.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/runtime/live/live_net_resource_inbox.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/runtime/live/live_net_scene_inbox.cpp"

@@ -8,6 +8,7 @@
 #include "protocol/base/load_log.h"
 #include "runtime/live/live_net_control_decode.h"
 #include "runtime/live/live_net_outbox.h"
+#include "runtime/live/live_net_program_mailbox.h"
 #include "runtime/live/live_net_publication.h"
 #include "runtime/live/live_net_resource_inbox.h"
 #include "runtime/live/live_net_scene_inbox.h"
@@ -67,45 +68,6 @@ Controls parse_controls(const wire::Controls& c) {
     out.refuses_control = !c.control.value_or(true);
     return out;
 }
-
-// The source mutex guards the mailbox on the network and frame threads.
-// All streams share an atomic counter. A switch to another stream renews
-// the epoch even when both streams have the same local attachment count.
-class NetProgramMailbox {
-public:
-    void set_available(bool available) { server_programs_ = available; }
-    bool available() const { return server_programs_; }
-    void renew_on_attach() { program_fresh_ = true; }
-    uint64_t epoch() const { return program_epoch_; }
-
-    void attach(const std::string& session) {
-        if (program_fresh_ || program_session_ != session) {
-            program_epoch_ = ++program_epochs_;
-            program_fresh_ = false;
-            program_session_ = session;
-        }
-    }
-
-    void push(ProgramAnswer&& answer) {
-        if (program_answers_.size() >= kMaxProgramAnswers) program_answers_.pop_front();
-        program_answers_.push_back(std::move(answer));
-    }
-
-    std::vector<ProgramAnswer> take() {
-        std::vector<ProgramAnswer> out(program_answers_.begin(), program_answers_.end());
-        program_answers_.clear();
-        return out;
-    }
-
-private:
-    static constexpr size_t kMaxProgramAnswers = 64;   // answers the frame thread has not read
-    inline static std::atomic<uint64_t> program_epochs_{0};
-    bool server_programs_ = false;
-    bool program_fresh_ = false;
-    uint64_t program_epoch_ = 0;
-    std::string program_session_;
-    std::deque<ProgramAnswer> program_answers_;
-};
 
 bool single_evaluation(const std::string& name) {
     return name.rfind("eval.own1.", 0) == 0;

@@ -598,7 +598,7 @@ Tuning constants record measured thresholds and capacities for graphics, layout,
 | `live_net_poll_ms` | `50` | None | Socket poll timeout in milliseconds for native live network I/O loops. | 50 ms poll cadence balances wakeup latency and idle CPU across live_net_source.mm and _netio.cpp. |
 | `live_net_max_outgoing` | `1024` | None | Maximum outbound control messages queued from the UI thread to the network thread. | 1,024-message outbox bound in src/runtime/live/live_net_outbox.h. |
 | `live_net_max_replies` | `256` | None | Maximum unread CONTROL_REPLY messages retained between UI frames. | 256-reply queue bound in src/runtime/live/live_net_source.mm. |
-| `live_net_max_program_answers` | `64` | None | Maximum unread GPU program reply messages retained between UI frames. | 64-reply queue bound in src/runtime/live/live_net_source.mm. |
+| `live_net_max_program_answers` | `64` | None | Maximum unread GPU program reply messages retained between UI frames. | 64-reply queue bound in src/runtime/live/live_net_program_mailbox.h. |
 | `live_picker_refresh_ms` | `1000` | None | Refresh interval in milliseconds for the live stream picker list in Caliper App. | 1,000 ms discovery refresh cadence in src/runtime/live/live_core.cpp. |
 | `live_scene_max_notes` | `8` | None | Maximum diagnostic status notes retained on one live scene overlay. | 8-note display cap in src/runtime/live/live_scene.cpp. |
 | `ws_read_budget_bytes` | `4194304` | None | Maximum inbound bytes read per socket poll iteration on one WebSocket connection. | 4 MiB per-poll read slice keeps Hub event-loop latency fair in src/protocol/net/ws.h. |

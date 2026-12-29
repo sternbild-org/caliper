@@ -5026,12 +5026,12 @@ copies = [
 
 [limit.live_net_max_program_answers]
 summary = "Maximum unread GPU program reply messages retained between UI frames."
-source = "64-reply queue bound in src/runtime/live/live_net_source.mm."
+source = "64-reply queue bound in src/runtime/live/live_net_program_mailbox.h."
 status = "active"
 class = "tuning"
 value = 64
 copies = [
-    { file = "src/runtime/live/live_net_source.mm", pattern = 'static constexpr size_t kMaxProgramAnswers = (?P<value>\d+);' },
+    { file = "src/runtime/live/live_net_program_mailbox.h", pattern = 'static constexpr size_t kMaxProgramAnswers = (?P<value>\d+);' },
 ]
 
 [limit.live_picker_refresh_ms]

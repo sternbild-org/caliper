@@ -73,6 +73,8 @@ In `src/runtime/live/`, `live_net_control_decode` reads run state, parameters an
 
 `live_net_outbox` passes frame requests to the network thread. Controls and programs share one request ID sequence.
 
+`live_net_program_mailbox` keeps the program epoch and the unread answers for one stream.
+
 `live_net_selection_map` uses the axes of the displayed snapshot to add item IDs to a selection.
 
 `live_net_selection_state` keeps the latest selection for each item space and the axes that use it.

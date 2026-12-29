@@ -63,6 +63,7 @@ caliper_module_tests(live_net_values SOURCES
     src/runtime/live/scene_piece_form.cpp
     src/runtime/live/tests/test_live_net_control_decode.cpp
     src/runtime/live/tests/test_live_net_outbox.cpp
+    src/runtime/live/tests/test_live_net_program_mailbox.cpp
     src/runtime/live/tests/test_live_net_publication.cpp
     src/runtime/live/tests/test_live_net_resource_inbox.cpp
     src/runtime/live/tests/test_live_net_scene_inbox.cpp
