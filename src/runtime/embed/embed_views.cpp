@@ -349,7 +349,7 @@ int caliper_core_view_tensor(CaliperCore* core, const CaliperViewDesc* desc) {
         core->fail("view_tensor('" + name + "'): " + why);
         return 0;
     };
-    if (!desc->tensor) return vfail("null tensor");
+    if (!desc->tensor) return vfail(kNullTensor);
     if (!core->canvas_ready)
         return vfail("attach a canvas before showing tensors (the renderer's "
                      "device exists only after attach_canvas)");

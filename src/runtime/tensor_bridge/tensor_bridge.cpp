@@ -98,7 +98,7 @@ bool accept_common(const CaliperTensor& t, CaliperDeviceKind active, TensorBridg
 }  // namespace
 
 CaliperTextureId TensorBridge::texture_from_tensor(const CaliperTensor* t, uint32_t) {
-    if (!t)                                     { bridge_log("null tensor");  return 0; }
+    if (!t)                                     { bridge_log(kNullTensor);  return 0; }
     if (t->dtype != CALIPER_DT_U8 || t->ndim != 3) { bridge_log("direct: want 3D u8"); return 0; }
     const int c = (int)t->shape[2];
     if (c < 1 || c > 4)                         { bridge_log("direct: C not in 1..4"); return 0; }
@@ -123,7 +123,7 @@ CaliperTextureId TensorBridge::texture_from_tensor(const CaliperTensor* t, uint3
 
 CaliperTextureId TensorBridge::texture_from_tensor_mapped(const CaliperTensor* t,
         int32_t colormap, float vmin, float vmax, uint32_t) {
-    if (!t)                                        { bridge_log("null tensor"); return 0; }
+    if (!t)                                        { bridge_log(kNullTensor); return 0; }
     if (t->dtype != CALIPER_DT_F32 || t->ndim != 2) { bridge_log("mapped: want 2D f32"); return 0; }
     if (colormap_lut(colormap) == nullptr)         { bridge_log("mapped: bad colormap"); return 0; }
     if (!accept_common(*t, active_device_, lookup_))        return 0;

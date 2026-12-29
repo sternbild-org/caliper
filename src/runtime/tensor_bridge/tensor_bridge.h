@@ -23,6 +23,8 @@
 
 namespace caliper_host {
 
+inline constexpr char kNullTensor[] = "null tensor";
+
 class HostRenderer;
 
 // ---- Built-in 256-entry RGBA8 colormap LUTs & CPU reference conversions ----
