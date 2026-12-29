@@ -135,6 +135,7 @@ Open **Settings > Demos** to install an external demo and accept its model licen
 Return to Home and double-click the external demo under **Demos**. If the demo has no launch entry, the app shows a note.
 The row shows **Ready**, **Not installed**, **Needs model download**, **Installing**, or **Update required**.
 If an installation differs from the registry pin or lacks launch files, click **Update** before launch.
+
 For a demo with a launch entry, Caliper can open the workspace and its default instrument.
 Caliper App starts only the shipped MNIST demo, thus it starts no run of an installed demo. For a demo with a script, the launch notice can give the script path. Run that script with the Python of the demo's virtual environment, and Caliper App attaches to it.
 
@@ -162,7 +163,9 @@ caliper demo update
 caliper demo remove circuit-trace
 ```
 
-External demos and their model weights carry separate licenses. The interactive prompt lists the identifiers that require confirmation before a download. An update can reuse earlier acceptance. Pass `--accept-license` to confirm those terms in scripts or CI without a prompt. Pass `--no-models` to stop after repository checkout and environment setup, before model downloads start. Run `caliper demo update` to move an installed demo to the commit that the active Caliper version pins. Pass `<id>` to update one demo, or omit `<id>` to update every installed external demo.
+External demos and their model weights carry separate licenses. The interactive prompt lists the identifiers that require confirmation before a download. An update can reuse earlier acceptance. Pass `--accept-license` to confirm those terms in scripts or CI without a prompt. Pass `--no-models` to stop after repository checkout and environment setup, before model downloads start.
+
+Run `caliper demo update` to move an installed demo to the commit that the active Caliper version pins. Pass `<id>` to update one demo, or omit `<id>` to update every installed external demo.
 
 You can also select demos at install time with `sh tools/package/install.sh --from dist/macos --demos <list>`. For an installed bundle, use its installer with `--runtime-only --demos <list>`. Pass `--accept-license` and `--no-models` with `--demos` for non-interactive setup in scripts or CI. Built-in `mnist` installs the `examples` Python feature, while external demo IDs install into `<runtime>/demos/<id>/`.
 
