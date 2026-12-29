@@ -59,6 +59,8 @@ const isRun = (v: unknown) => {
 
 const uniqueNames = (v: { name: string }[]) => new Set(v.map((x) => x.name)).size === v.length;
 const isSetValue = (v: unknown) => isFiniteNum(v) || isBool(v) || isParamText(v);
+/** What a refusal says that the value of a set is. */
+const SET_VALUE = 'a finite number, a boolean, or bounded text';
 
 const interpretationText = (v: unknown, limit: number = INTERPRET_LIMITS.maxString, empty = true) => {
   if (typeof v !== 'string' || (!empty && !v.length) || v.includes('\0')) return false;
@@ -264,7 +266,7 @@ export function decodeControl(f: Frame): ControlMsg {
     request_id: req(f, 'request_id', isU32, 'a uint32'),
     op,
     name: op === 'set' || op === 'run' ? name : undefined,
-    value: op === 'set' ? req<ParamValue>(f, 'value', isSetValue, 'a number, a boolean or bounded text') : undefined,
+    value: op === 'set' ? req<ParamValue>(f, 'value', isSetValue, SET_VALUE) : undefined,
     count: op === 'step' ? opt<number | undefined>(f, 'count', (v) => isU32(v) && (v as number) >= 1, 'a positive uint32', undefined) : undefined,
     intervene,
     interpretation,
@@ -288,7 +290,7 @@ export function decodeControlReply(f: Frame): ControlReplyMsg {
     op,
     status,
     name: opt(f, 'name', isName, 'a parameter or action name', undefined),
-    value: opt(f, 'value', isSetValue, 'a number, a boolean or bounded text', undefined),
+    value: opt(f, 'value', isSetValue, SET_VALUE, undefined),
     message: opt(f, 'message', isText, `a string of at most ${LIMITS_31.textMax} bytes`, undefined),
     error,
     result,
