@@ -12,4 +12,5 @@ struct FileHandle {
 struct DirectoryHandle { FileHandle dir; };
 struct TempFile : FileHandle {};
 int rename_exclusive(int source, const char* from, int target, const char* to);
+bool exclusive_rename_unsupported(int error);
 }  // namespace caliper_workspace::files

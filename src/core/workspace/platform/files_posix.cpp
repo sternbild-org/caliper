@@ -176,8 +176,17 @@ std::error_code move_exclusive(const ParentDirectory& source, const fs::path& a,
     struct stat info{};
     if (::fstatat(source.dir.value, a.c_str(), &info, AT_SYMLINK_NOFOLLOW)) return last_error();
     if (!S_ISDIR(info.st_mode)) return std::make_error_code(std::errc::not_a_directory);
-    if (rename_exclusive(source.dir.value, a.c_str(), dest.dir.value, b.c_str())) return last_error();
-    return {};
+    if (rename_exclusive(source.dir.value, a.c_str(), dest.dir.value, b.c_str()) == 0) return {};
+    if (!exclusive_rename_unsupported(errno)) return last_error();
+
+    // As in gnulib renameatu, check the name without following a link.
+    // A directory that arrives after this check can only be replaced if empty.
+    if (::fstatat(dest.dir.value, b.c_str(), &info, AT_SYMLINK_NOFOLLOW) == 0)
+        return std::make_error_code(std::errc::file_exists);
+    if (errno != ENOENT) return last_error();
+    if (::renameat(source.dir.value, a.c_str(), dest.dir.value, b.c_str()) == 0) return {};
+    if (errno == ENOTEMPTY) return std::make_error_code(std::errc::file_exists);
+    return last_error();
 }
 
 std::error_code check_entry(const ParentDirectory& parent, const fs::path& name, bool directory) {

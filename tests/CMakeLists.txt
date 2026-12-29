@@ -85,6 +85,17 @@ if(TARGET caliper_live_posix)
     endif()
 endif()
 
+if(UNIX)
+    # Redirect only the test build of the directory mover to a native rename double.
+    set_property(SOURCE ../src/core/workspace/platform/files_posix.cpp APPEND PROPERTY
+        COMPILE_DEFINITIONS rename_exclusive=test_rename_exclusive)
+    caliper_module_tests(workspace KEEP_MAC SOURCES
+        ../src/core/workspace/tests/platform/test_move_posix.cpp
+        ../src/core/workspace/platform/files_posix.cpp LIBS caliper_workspace_files caliper_jobs)
+    target_include_directories(caliper_workspace_tests PRIVATE
+        ${CMAKE_SOURCE_DIR}/src ${CMAKE_SOURCE_DIR}/tests ${CMAKE_BINARY_DIR})
+endif()
+
 # The service needs its stores but no renderer. A symbolic link loop
 # gives a repeatable file status error on POSIX.
 if(UNIX)

@@ -6,6 +6,11 @@
 
 namespace caliper_workspace::files {
 
+bool exclusive_rename_unsupported(int error) {
+    // renameat2 returns EINVAL when the file system rejects RENAME_NOREPLACE.
+    return error == EINVAL || error == ENOSYS || error == EOPNOTSUPP;
+}
+
 int rename_exclusive(int source, const char* from, int target, const char* to) {
 #ifdef SYS_renameat2
     // The destination check and the rename must be one operation.
