@@ -4,7 +4,7 @@
 
 ## Tool Folders
 
-Both tables use line counts from 29 December 2026 at commit `4b6a1d9a875d`. Each count uses `wc -l`, which counts line feeds in code, comments and blank lines. The counts exclude the test tree, files with `test` in the name and the sanitizer reproductions. A file without a line feed contributes zero.
+Both tables use line counts from 29 December 2026 at commit `4b6a1d9a875d`. Each count uses `wc -l`, which counts line feeds in code, comments and blank lines. The counts exclude the test tree, files with `test` in the name and the sanitizer reproductions. A file without a line feed contributes zero. Row 17a counts the installer at its introduction.
 
 The first table counts each source line in `tools/` once. A separate row identifies a job with a different decision or reason. For C and C++ headers, only the parser changes. The project keeps the rules for field selection, comparisons and table output.
 
@@ -28,6 +28,7 @@ The first table counts each source line in `tools/` once. A separate row identif
 | 15. `registry` Product text | 34 | [gettext](https://docs.python.org/3/library/gettext.html) | Keep | A translation catalog separates messages from the code that displays them. The user workflow needs no translation. |
 | 16. `registry` Retired terms in code | 271 | [Vale](https://docs.vale.sh/formats/code) | Keep | The default scan checks comments. It misses identifiers and product strings that the project compares with the base commit. |
 | 17. `registry` Retired terms on pages | 111 | [Vale](https://docs.vale.sh/checks/existence) | Replace | Vale passed the trial. It found all 754 uses on the pages and flagged all 2,782 constructed cases. The project keeps the code scan. |
+| 17a. `registry/vale_platform` Vale installation | 55 | Vale release archives and Python hashlib | Keep | The release supplies separate archives. The installer selects the host archive and checks its SHA-256 hash before extraction. |
 | 18. `sanitizer-suppressions` Reports, exceptions and driver examples | 0 | [ThreadSanitizer](https://clang.llvm.org/docs/ThreadSanitizer.html), [UBSan](https://clang.llvm.org/docs/UndefinedBehaviorSanitizer.html) | Keep | A suppression rule lacks the platform evidence and the steps that reproduce each fault outside Caliper. |
 | 19. `sanitizers` Suite selection, GPU coverage and report analysis | 1,208 | [CTest](https://cmake.org/cmake/help/latest/manual/ctest.1.html), [llvm-symbolizer](https://llvm.org/docs/CommandGuide/llvm-symbolizer.html) | Keep | A test result alone cannot show which renderer ran or which project call produced each report. |
 | 20. `shaders` Shader tables and SPIR-V checks | 593 | [Naga](https://docs.rs/naga/latest/naga/back/msl/index.html), [SPIR-V Tools](https://www.khronos.org/spir/) | Keep | A module validator cannot build the backend tables or extract the SPIR-V words from C headers. |
