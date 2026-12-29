@@ -43,8 +43,8 @@ The first two calls attach a canvas. The other calls attach a live stream on mac
 <!-- BEGIN checked cpp_headers attachments embed Core -->
 | Attachment Call | Purpose |
 |---|---|
-| `core.attach_window(native_view, width, height, content_scale)` | Attach a [native window](#window-and-offscreen-canvases) as the canvas. |
-| `core.attach_offscreen(width, height, content_scale)` | Attach an [offscreen canvas](#window-and-offscreen-canvases) for image output. |
+| `core.attach_window(native_view, width, height, content_scale)` | Attaches a [native window](#window-and-offscreen-canvases) as the canvas. |
+| `core.attach_offscreen(width, height, content_scale)` | Attaches an [offscreen canvas](#window-and-offscreen-canvases) for image output. |
 | `core.attach_session(session_name, data_root)` | Attaches to a macOS POSIX shared-memory live session by its token. `data_root` is the data folder of the session, or empty for the default one |
 | `core.attach_pid(pid, data_root)` | Finds and attaches to the local macOS session opened by a process ID |
 | `core.attach_url(url)` | Accepts a `ws://` stream link or an `http://` page link with a valid token on `127.0.0.1` or `localhost`. The WebSocket path must be `/v3/stream`. |
