@@ -64,6 +64,7 @@
 // (run_shot in shot.h).
 // ============================================================================
 #include "cli/usage_gen.h"
+#include "cli/cli_setup.h"
 #include "protocol/env_gen.h"
 #include "runtime/instrument_host/instrument_loader.h"
 #include "core/names_gen.h"
@@ -534,11 +535,8 @@ inline CommandLine parse_command_line(int argc, const char* const* argv) {
                     cl.error = "setup --remove needs at least one feature";
                 } else {
                     for (const std::string& op : cl.operands) {
-                        if (op != "torch" && op != "examples" && op != "interp" && op != "notebook") {
-                            cl.error = "unknown feature: " + op +
-                                       " (expected torch, examples, interp or notebook)";
-                            break;
-                        }
+                        cl.error = setup_feature_error(op);
+                        if (!cl.error.empty()) break;
                     }
                 }
             } else if (cl.setup_python) {
@@ -553,11 +551,8 @@ inline CommandLine parse_command_line(int argc, const char* const* argv) {
                 cl.error = "setup --json takes no operands";
             } else {
                 for (const std::string& op : cl.operands) {
-                    if (op != "torch" && op != "examples" && op != "interp" && op != "notebook") {
-                        cl.error = "unknown feature: " + op +
-                                   " (expected torch, examples, interp or notebook)";
-                        break;
-                    }
+                    cl.error = setup_feature_error(op);
+                    if (!cl.error.empty()) break;
                 }
             }
             break;

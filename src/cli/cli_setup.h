@@ -49,6 +49,9 @@ struct SetupEnvironmentState {
 // Optional Python feature catalog (matching pyproject.toml extras).
 const std::vector<SetupFeatureSpec>& setup_features();
 
+// An empty result identifies a feature in the setup catalog.
+std::string setup_feature_error(const std::string& id);
+
 // Locates the uv binary: <runtime_dir>/bin/uv (uv.exe on Windows) first, then
 // PATH (`path_env`). Returns "" when not found.
 std::string find_setup_uv(const std::string& runtime_dir, const char* path_env);

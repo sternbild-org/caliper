@@ -199,6 +199,17 @@ const std::vector<SetupFeatureSpec>& setup_features() {
     return kFeatures;
 }
 
+std::string setup_feature_error(const std::string& id) {
+    if (find_feature_by_id(id)) return {};
+    const auto& features = setup_features();
+    std::string error = "unknown feature: " + id + " (expected ";
+    for (std::size_t i = 0; i < features.size(); ++i) {
+        if (i) error += i + 1 == features.size() ? " or " : ", ";
+        error += features[i].id;
+    }
+    return error + ")";
+}
+
 std::string find_setup_uv(const std::string& runtime_dir, const char* path_env) {
     const char sep = caliper::platform::path_list_separator();
     const auto name = program_name("uv");
@@ -396,9 +407,8 @@ int install_setup_features(const SetupEnvironmentState& state,
         return 1;
     }
     for (const std::string& id : feature_ids) {
-        if (!find_feature_by_id(id)) {
-            err << "caliper: unknown feature: " << id
-                << " (expected torch, examples, interp or notebook)\n";
+        if (const auto error = setup_feature_error(id); !error.empty()) {
+            err << "caliper: " << error << "\n";
             return 1;
         }
     }
@@ -495,9 +505,8 @@ int remove_setup_features(const SetupEnvironmentState& state,
         return 1;
     }
     for (const std::string& id : feature_ids) {
-        if (!find_feature_by_id(id)) {
-            err << "caliper: unknown feature: " << id
-                << " (expected torch, examples, interp or notebook)\n";
+        if (const auto error = setup_feature_error(id); !error.empty()) {
+            err << "caliper: " << error << "\n";
             return 1;
         }
     }
