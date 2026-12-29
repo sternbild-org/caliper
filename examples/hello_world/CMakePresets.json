@@ -1,0 +1,29 @@
+{
+  "version": 2,
+  "configurePresets": [
+    {
+      "name": "sdk",
+      "description": "Ninja tracks the manifest and honors the compiler launchers on Windows. The source inventory needs a compilation database.",
+      "generator": "Ninja",
+      "binaryDir": "$env{SDK_BUILD_DIR}",
+      "cacheVariables": { "CMAKE_BUILD_TYPE": "$env{CMAKE_BUILD_TYPE}" },
+      "environment": {
+        "CMAKE_C_COMPILER_LAUNCHER": "sccache",
+        "CMAKE_CXX_COMPILER_LAUNCHER": "sccache",
+        "CMAKE_EXPORT_COMPILE_COMMANDS": "ON"
+      }
+    }
+  ],
+  "buildPresets": [
+    { "name": "sdk", "configurePreset": "sdk", "jobs": 0 }
+  ],
+  "testPresets": [
+    {
+      "name": "sdk",
+      "configurePreset": "sdk",
+      "configuration": "$env{CMAKE_BUILD_TYPE}",
+      "execution": { "noTestsAction": "error" },
+      "output": { "outputOnFailure": true }
+    }
+  ]
+}

@@ -4,17 +4,11 @@ runs:
   using: composite
   steps:
     - shell: bash
-      env:
-        # The default generator on Windows ignores the compiler launchers below.
-        CMAKE_GENERATOR: Ninja
-        # The SDK script passes no launcher options. CMake reads the launchers from the environment.
-        CMAKE_C_COMPILER_LAUNCHER: sccache
-        CMAKE_CXX_COMPILER_LAUNCHER: sccache
-        # check_reach.py reads the sources of each project from its compilation database.
-        CMAKE_EXPORT_COMPILE_COMMANDS: 'ON'
       run: |
         set -euo pipefail
         # Native Windows tools need a drive letter when Git Bash passes a path.
         root="${RUNNER_TEMP//\\//}"
+        # The three standalone projects share one preset in this disposable checkout.
+        cp examples/hello_world/CMakePresets.json examples/mnist/CMakeUserPresets.json
         # Require the starter because the local script permits an absent CLI or starter fixture.
-        tools/package/build_instruments_against_sdk.sh cmake-build-release "$root/instruments" --require-starter
+        tools/package/build_instruments_against_sdk.sh cmake-build-release "$root/instruments" --require-starter --preset sdk

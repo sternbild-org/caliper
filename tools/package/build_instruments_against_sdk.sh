@@ -4,7 +4,7 @@
 # outside this repository would: the only link to the core is
 # -DCMAKE_PREFIX_PATH=<prefix>.
 #
-#   tools/package/build_instruments_against_sdk.sh <core build folder> <work folder> [--require-starter | instrument folder...]
+#   tools/package/build_instruments_against_sdk.sh <core build folder> <work folder> [--require-starter] [--preset name] [instrument folder...]
 #
 # Without instrument folders it builds examples/hello_world, examples/mnist
 # (when torch is enabled in the installed SDK), and a fresh `caliper new`
@@ -15,7 +15,7 @@
 set -euo pipefail
 
 if [ $# -lt 2 ]; then
-    echo "usage: $0 <core build folder> <work folder> [--require-starter | instrument folder...]" >&2
+    echo "usage: $0 <core build folder> <work folder> [--require-starter] [--preset name] [instrument folder...]" >&2
     exit 2
 fi
 core_build="$1"
@@ -23,9 +23,18 @@ work="$2"
 shift 2
 # Local SDK-only builds can omit the app. CI needs the CLI and a real fixture test.
 require_starter=false
-if [ "$#" -eq 1 ] && [ "$1" = --require-starter ]; then
+if [ "${1:-}" = --require-starter ]; then
     require_starter=true
     shift
+fi
+preset=
+if [ "${1:-}" = --preset ]; then
+    preset=$2
+    case "$work" in
+        /*|?:/*) ;;
+        *) work="$PWD/$work" ;;
+    esac
+    shift 2
 fi
 # Under Git Bash on Windows, pwd -W gives the folder as D:/a/b, which native
 # programs such as cmake read without MSYS path conversion; elsewhere it fails
@@ -53,6 +62,9 @@ if [ $# -eq 0 ]; then
     if [ -n "$caliper_exe" ]; then
         rm -rf "$work/demo-starter" "$work/build/demo-starter"
         "$caliper_exe" new demo-starter "$work/demo-starter"
+        if [ -n "$preset" ]; then
+            cp "$root/examples/hello_world/CMakePresets.json" "$work/demo-starter/CMakeUserPresets.json"
+        fi
         set -- "$@" "$work/demo-starter"
     elif "$require_starter"; then
         echo "The starter check requires the caliper executable." >&2
@@ -63,12 +75,25 @@ fi
 for dir in "$@"; do
     name="$(basename "$dir")"
     echo "== $name"
-    cmake -S "$dir" -B "$work/build/$name" \
-        -DCMAKE_PREFIX_PATH="$prefix" \
-        -DCMAKE_BUILD_TYPE="${CMAKE_BUILD_TYPE:-Release}"
-    cmake --build "$work/build/$name" --parallel
-    if { "$require_starter" && [ "$dir" = "$work/demo-starter" ]; } || [ -f "$work/build/$name/CTestTestfile.cmake" ]; then
-        ctest --test-dir "$work/build/$name" -C "${CMAKE_BUILD_TYPE:-Release}" --no-tests=error --output-on-failure --output-junit "$work/build/$name/tests.xml"
-    fi
-    ls "$work/build/$name/instruments"
+    build="$work/build/$name"
+    (
+        if [ -n "$preset" ]; then
+            export SDK_BUILD_DIR="$build" CMAKE_BUILD_TYPE="${CMAKE_BUILD_TYPE:-Release}"
+            cd "$dir"
+            configure=(--preset "$preset")
+            compile=(--preset "$preset")
+            test_args=(--preset "$preset")
+        else
+            # External projects can lack presets and use the platform generator.
+            configure=(-S "$dir" -B "$build" "-DCMAKE_BUILD_TYPE=${CMAKE_BUILD_TYPE:-Release}")
+            compile=("$build" --parallel)
+            test_args=(--test-dir "$build" -C "${CMAKE_BUILD_TYPE:-Release}" --no-tests=error --output-on-failure)
+        fi
+        cmake "${configure[@]}" -DCMAKE_PREFIX_PATH="$prefix"
+        cmake --build "${compile[@]}"
+        if { "$require_starter" && [ "$dir" = "$work/demo-starter" ]; } || [ -f "$build/CTestTestfile.cmake" ]; then
+            ctest "${test_args[@]}" --output-junit "$build/tests.xml"
+        fi
+    )
+    ls "$build/instruments"
 done
