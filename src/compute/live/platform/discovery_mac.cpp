@@ -1,6 +1,20 @@
 #include "compute/live/platform/discovery.h"
 
+#include <charconv>
+
 namespace caliper_live {
+namespace {
+
+// The process that wrote the temporary record `name`, or 0 when the name is not one. The writer forms
+// the whole name as "<process ID>.json.tmp.<process ID>" (sdk/python/caliper/_platform/streams_legacy.py).
+int32_t temporary_record_writer(const std::string& name) {
+    int32_t pid = 0;
+    std::from_chars(name.data(), name.data() + name.size(), pid);
+    const std::string id = std::to_string(pid);
+    return pid > 0 && name == id + ".json.tmp." + id ? pid : 0;
+}
+
+}  // namespace
 
 bool version_2_runs(const std::string&, const SessionFile& record) {
     if (!pid_alive(record.pid)) return false;
@@ -15,15 +29,12 @@ bool StreamHost::accepts(uint64_t version, const std::string&, uint64_t) const {
 }
 
 bool StreamHost::candidate(int directory, const std::string& n, bool&) const {
-    const size_t tmp = n.find(".json.tmp.");
-    if (tmp != std::string::npos) {
-        const int32_t writer = (int32_t)std::atoi(n.c_str() + tmp + 10);
-        struct stat st{};
-        if (!pid_alive(writer) && fstatat(directory, n.c_str(), &st, AT_SYMLINK_NOFOLLOW) == 0 && st.st_uid == getuid())
-            unlinkat(directory, n.c_str(), 0);
-        return false;
-    }
-    return true;
+    const int32_t writer = temporary_record_writer(n);
+    if (!writer) return true;
+    struct stat st{};
+    if (!pid_alive(writer) && fstatat(directory, n.c_str(), &st, AT_SYMLINK_NOFOLLOW) == 0 && st.st_uid == getuid())
+        unlinkat(directory, n.c_str(), 0);
+    return false;
 }
 
 struct StreamRecord::Handle {
