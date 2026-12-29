@@ -14,6 +14,15 @@ namespace caliper_builder::mcp::test {
 
 namespace {
 
+bool socket_ready(int fd, short events, int stop_fd) {
+    pollfd fds[] = {{fd, events, 0}, {stop_fd, POLLIN, 0}};
+    int result;
+    do {
+        result = ::poll(fds, 2, -1);
+    } while (result < 0 && errno == EINTR);
+    return result > 0 && !fds[1].revents;
+}
+
 std::string lower(std::string s) {
     for (char& c : s)
         if (c >= 'A' && c <= 'Z') c = char(c - 'A' + 'a');
@@ -49,16 +58,14 @@ bool FakeConnection::write(const std::string& bytes) {
     std::size_t done = 0;
     while (done < bytes.size()) {
 #ifdef MSG_NOSIGNAL
-        const ssize_t n = ::send(fd_, bytes.data() + done, bytes.size() - done, MSG_NOSIGNAL);
+        const ssize_t n = ::send(fd_, bytes.data() + done, bytes.size() - done, MSG_DONTWAIT | MSG_NOSIGNAL);
 #else
-        const ssize_t n = ::send(fd_, bytes.data() + done, bytes.size() - done, 0);
+        const ssize_t n = ::send(fd_, bytes.data() + done, bytes.size() - done, MSG_DONTWAIT);
 #endif
         if (n < 0) {
             if (errno == EINTR) continue;
             if (errno == EAGAIN || errno == EWOULDBLOCK) {
-                pollfd p{fd_, POLLOUT, 0};
-                (void)::poll(&p, 1, 50);
-                if (stopping_->load()) return false;
+                if (!socket_ready(fd_, POLLOUT, stop_fd_) || stopping_->load()) return false;
                 continue;
             }
             return false;
@@ -69,12 +76,13 @@ bool FakeConnection::write(const std::string& bytes) {
 }
 
 bool FakeConnection::wait_closed(int interval_ms) {
-    pollfd p{fd_, POLLIN, 0};
+    pollfd fds[] = {{fd_, POLLIN, 0}, {stop_fd_, POLLIN, 0}};
     int result;
     do {
-        result = ::poll(&p, 1, interval_ms);
+        result = ::poll(fds, 2, interval_ms);
     } while (result < 0 && errno == EINTR);
     if (result <= 0) return false;
+    if (fds[1].revents) return true;
     char c;
     const ssize_t n = ::recv(fd_, &c, 1, MSG_PEEK);
     return n == 0;
@@ -105,11 +113,13 @@ bool FakeHttpServer::start(Handler handler) {
     addr.sin_family = AF_INET;
     addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
     addr.sin_port = 0;
-    if (::bind(listen_fd_, reinterpret_cast<sockaddr*>(&addr), sizeof addr) != 0 || ::listen(listen_fd_, 64) != 0) {
+    if (::bind(listen_fd_, reinterpret_cast<sockaddr*>(&addr), sizeof addr) != 0 || ::listen(listen_fd_, 64) != 0 ||
+        ::fcntl(listen_fd_, F_SETFL, O_NONBLOCK) != 0 || ::pipe(stop_pipe_) != 0) {
         ::close(listen_fd_);
         listen_fd_ = -1;
         return false;
     }
+    for (int fd : stop_pipe_) (void)fcntl(fd, F_SETFD, FD_CLOEXEC);
     socklen_t len = sizeof addr;
     (void)getsockname(listen_fd_, reinterpret_cast<sockaddr*>(&addr), &len);
     port_ = ntohs(addr.sin_port);
@@ -121,6 +131,7 @@ bool FakeHttpServer::start(Handler handler) {
 void FakeHttpServer::stop() {
     if (listen_fd_ < 0 && !acceptor_.joinable()) return;
     stopping_ = true;
+    ::close(stop_pipe_[1]);
     if (acceptor_.joinable()) acceptor_.join();
     if (listen_fd_ >= 0) {
         ::close(listen_fd_);
@@ -133,6 +144,7 @@ void FakeHttpServer::stop() {
     }
     for (auto& t : joining)
         if (t.joinable()) t.join();
+    ::close(stop_pipe_[0]);
 }
 
 std::vector<FakeRequest> FakeHttpServer::requests() const {
@@ -152,8 +164,7 @@ void FakeHttpServer::clear_requests() {
 
 void FakeHttpServer::accept_loop() {
     while (!stopping_.load()) {
-        pollfd p{listen_fd_, POLLIN, 0};
-        if (::poll(&p, 1, 50) <= 0) continue;
+        if (!socket_ready(listen_fd_, POLLIN, stop_pipe_[0])) break;
         const int fd = ::accept(listen_fd_, nullptr, nullptr);
         if (fd < 0) continue;
         (void)fcntl(fd, F_SETFD, FD_CLOEXEC);
@@ -174,8 +185,7 @@ void FakeHttpServer::serve(int fd) {
     bool have_length = false;
     while (!stopping_.load()) {
         if (head_end != std::string::npos && buf.size() >= head_end + 4 + want) break;
-        pollfd p{fd, POLLIN, 0};
-        if (::poll(&p, 1, 50) <= 0) continue;
+        if (!socket_ready(fd, POLLIN, stop_pipe_[0])) break;
         const ssize_t n = ::recv(fd, chunk, sizeof chunk, 0);
         if (n <= 0) break;
         buf.append(chunk, std::size_t(n));
@@ -193,7 +203,7 @@ void FakeHttpServer::serve(int fd) {
         }
     }
     FakeRequest req;
-    if (head_end != std::string::npos) {
+    if (!stopping_.load() && head_end != std::string::npos) {
         req.head = buf.substr(0, head_end);
         std::size_t line_end = req.head.find("\r\n");
         const std::string first = req.head.substr(0, line_end);
@@ -218,7 +228,7 @@ void FakeHttpServer::serve(int fd) {
             std::lock_guard<std::mutex> g(mu_);
             requests_.push_back(req);
         }
-        FakeConnection conn(fd, &stopping_);
+        FakeConnection conn(fd, &stopping_, stop_pipe_[0]);
         if (handler_) handler_(req, conn);
     }
     ::close(fd);
