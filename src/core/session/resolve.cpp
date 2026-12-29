@@ -44,7 +44,9 @@ Binding split_binding(const std::string& b) {
     return {b.substr(0, dot), b.substr(dot + 1)};
 }
 
-std::set<std::string> text_columns(const blueprint::Blueprint& bp, const blueprint::Panel& panel) {
+// Generation depends on binding order. Both the probe and the resolver start
+// with the distinct text column keys, then append the panel or entity slots.
+std::vector<std::string> text_columns(const blueprint::Blueprint& bp, const blueprint::Panel& panel) {
     std::set<std::string> columns;
     const auto add = [&](const blueprint::BoundText& text) {
         for (const auto& [name, field] : text.fields)
@@ -54,7 +56,7 @@ std::set<std::string> text_columns(const blueprint::Blueprint& bp, const bluepri
     if (panel.options.bound_text) add(*panel.options.bound_text);
     for (const auto& annotation : panel.annotations)
         if (annotation.text) add(*annotation.text);
-    return columns;
+    return {columns.begin(), columns.end()};
 }
 
 enum class RootKind { tensor, table, sql, served_tensor, served_table, unavailable };
@@ -391,7 +393,8 @@ public:
         if (scene) out.generation = scene_generation(*panel, sources_);
         // Read these roots before slot projection. A private cursor can reuse the same
         // table, including its optional step column, even if the live panel omits step.
-        for (const auto& binding : text_columns(blueprint_, *panel)) {
+        auto bindings = text_columns(blueprint_, *panel);
+        for (const auto& binding : bindings) {
             const Binding parts = split_binding(binding);
             SlotData data;
             data.binding = binding;
@@ -409,7 +412,7 @@ public:
         // app's live views hold, and the entities that it builds from the
         // blueprint's sources (design/instrument-interface.md, Scene Entities).
         if (scene) {
-            resolve_entities(*panel, out);
+            resolve_entities(*panel, out, std::move(bindings));
             return out;
         }
         if (panel->primitive == blueprint::Primitive::ui && panel->bind.empty()) {
@@ -478,7 +481,6 @@ public:
             out.slots.push_back(std::move(data));
         }
         if (out.error) out.slots.clear();
-        std::vector<std::string> bindings;
         for (const BoundSlot& b : bound) bindings.push_back(b.binding);
         out.generation = panel_mix(served, held_.generation(generation), history, ctx,
                                    reference_versions(blueprint_, *panel, bindings, ctx, sources_), !out.text_columns.empty());
@@ -538,7 +540,7 @@ private:
     // Resolution): a source id gives one slot for each geometry array of the
     // source, a table gives one slot for each binding. An entity's error
     // does not stop the panel or the other entities.
-    void resolve_entities(const blueprint::Panel& panel, PanelData& out) {
+    void resolve_entities(const blueprint::Panel& panel, PanelData& out, std::vector<std::string> bindings) {
         const ChainContext* ctx = chain_given_ ? &chain_ : nullptr;
         std::map<std::size_t, Error> errors;
         const auto bound = entity_bindings(panel, ctx, &errors);
@@ -615,7 +617,6 @@ private:
             if (out.entities[i].error.where.empty()) out.entities[i].error.where = panel.entities[i].path;
         }
         limit_panel_arrays(panel, out);
-        std::vector<std::string> bindings;
         for (const auto& [i, b] : bound) bindings.push_back(b.binding);
         out.generation = panel_mix(served, generation, history, ctx,
                                    reference_versions(blueprint_, panel, bindings, ctx, sources_), !out.text_columns.empty());
@@ -1250,8 +1251,8 @@ std::uint64_t panel_generation(const blueprint::Blueprint& s, std::string_view p
                                const ChainContext* chain) {
     const blueprint::Panel* panel = s.find_panel(panel_id);
     if (!panel) return 0;
-    const auto columns = text_columns(s, *panel);
-    std::vector<std::string> bindings(columns.begin(), columns.end());
+    auto bindings = text_columns(s, *panel);
+    const bool has_columns = !bindings.empty();
     const bool scene = panel->primitive == blueprint::Primitive::scene;
     if (scene) {
         for (const auto& [i, b] : entity_bindings(*panel, chain, nullptr)) {
@@ -1275,7 +1276,7 @@ std::uint64_t panel_generation(const blueprint::Blueprint& s, std::string_view p
         generation = mix_generation(generation, sources.generation(c.catalog));
     }
     return panel_mix(served, held.generation(generation), history, chain,
-                     reference_versions(s, *panel, bindings, chain, &sources), !columns.empty());
+                     reference_versions(s, *panel, bindings, chain, &sources), has_columns);
 }
 
 PanelData resolve_panel(const blueprint::Blueprint& s, std::string_view panel_id, LoaderStore& store,
