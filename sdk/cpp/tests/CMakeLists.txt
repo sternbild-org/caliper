@@ -64,6 +64,17 @@ if(EXISTS "${_host_tests}/test_sending_${_cpp_host}.cpp")
     target_sources(caliper_cpp_sending_tests PRIVATE "${_host_tests}/test_sending_${_cpp_host}.cpp")
 endif()
 if(UNIX)
+    # The compute-only sender build stops before tests/CMakeLists.txt. It also needs the attachment case.
+    if(APPLE)
+        set(_example mac)
+    else()
+        set(_example other)
+    endif()
+    target_include_directories(caliper_cpp_sending_tests PRIVATE "${CMAKE_SOURCE_DIR}/examples")
+    target_sources(caliper_cpp_sending_tests PRIVATE
+        "${CMAKE_SOURCE_DIR}/tests/commands/platform/test_mnist_attach_posix.cpp"
+        "${CMAKE_SOURCE_DIR}/tests/commands/platform/mnist_attach_${_cpp_host}.cpp"
+        "${CMAKE_SOURCE_DIR}/examples/mnist/platform/attach_${_example}.cpp")
     target_sources(caliper_cpp_sending_tests PRIVATE "${_host_tests}/test_sending_posix.cpp"
         "${_host_tests}/test_sending_data_views_posix.cpp"
         "${_host_tests}/test_sending_local_views_posix.cpp"

@@ -1,5 +1,5 @@
 // The rule that starts the training of `mnist_train --mode attach`. The suite of the Caliper C++ sender has this case,
-// because it has a WebSocket viewer (commands/native_examples.cmake).
+// because it has a WebSocket viewer.
 #include "sending_support.h"
 #include "test_viewer_helper.h"
 #include "mnist/attach_rule.hpp"
