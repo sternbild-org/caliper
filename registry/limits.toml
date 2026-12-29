@@ -4943,12 +4943,12 @@ copies = [
 
 [limit.live_view_resize_hysteresis_px]
 summary = "Pixel change tolerance that prevents offscreen render-target reallocation during small resizes."
-source = "8-pixel resize deadband in live_views_draw.cpp and live_views_scene.cpp."
+source = "8-pixel resize deadband in live_scene_panel.h and live_views_scene.cpp."
 status = "active"
 class = "tuning"
 value = 8
 copies = [
-    { file = "src/runtime/live/live_views_draw.cpp", pattern = 'kHysteresisPx = (?P<value>\d+);' },
+    { file = "src/runtime/live/live_scene_panel.h", pattern = 'kHysteresisPx = (?P<value>\d+);' },
     { file = "src/runtime/live/live_views_scene.cpp", pattern = 'kHysteresisPx = (?P<value>\d+);' },
 ]
 
@@ -4959,7 +4959,7 @@ status = "active"
 class = "tuning"
 value = 8192
 copies = [
-    { file = "src/runtime/live/live_views_draw.cpp", pattern = 'kMaxTarget = (?P<value>\d+);' },
+    { file = "src/runtime/live/live_scene_panel.h", pattern = 'kMaxTarget = (?P<value>\d+);' },
     { file = "src/runtime/live/live_views_scene.cpp", pattern = 'kMaxTarget = (?P<value>\d+),' },
 ]
 

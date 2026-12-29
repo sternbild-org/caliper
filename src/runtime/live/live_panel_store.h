@@ -30,6 +30,7 @@
 #include "runtime/live/live_value_payload.h"
 #include "runtime/live/live_points_payload.h"
 #include "runtime/live/live_points_panel.h"
+#include "runtime/live/live_scene_panel.h"
 #include "runtime/live/live_texture_payload.h"
 #include "runtime/live/live_views_draw.h"
 #include "runtime/scene/camera_defaults.h"   // the 3-D views' default camera
@@ -92,23 +93,6 @@ constexpr float kCamEl = (float)caliper_scene::kDefaultElevation;
 constexpr float kCamFit = (float)caliper_scene::kDefaultFitMargin;
 static_assert(kCamAz == 0.95f && kCamEl == 0.42f && kCamFit == 1.15f, "the points view's camera as before");
 constexpr float kRotateRate = 0.35f;
-
-// The frame thread keeps a click until its pick completes.
-// The pointer position and the last hover text can refer to different picks.
-class ScenePanel {
-public:
-    void click(bool pending);
-    bool begin_hover(ImVec2 pointer, double time_ms);
-    bool finish_pick();
-    void set_hover(std::string text);
-    const std::string& hover() const { return hover_; }
-
-private:
-    bool click_ = false;
-    double hover_ms_ = -1e9;
-    ImVec2 pointer_ = {-1.0f, -1.0f};
-    std::string hover_;
-};
 
 struct View : PanelCell, PanelChrome, Images, Plots {
     View() = default;

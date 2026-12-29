@@ -590,7 +590,7 @@ Tuning constants record measured thresholds and capacities for graphics, layout,
 | `panel_max_cell_chars` | `256` | None | Maximum characters displayed in one text value or table cell on a panel. | 256-character cell truncation cap shared by panel_data.h and blueprint_prepare.h. |
 | `history_default_live_depth` | `64` | None | Default number of historical steps kept for a live tensor source. | 64-step default depth in src/core/session/history.h. |
 | `history_resource_keep_default` | `256` | None | Default number of published versions retained per GPU piece resource in step history. | 256-version retention default shared by session/history.h and blueprint/piece.h. |
-| `live_view_resize_hysteresis_px` | `8` | None | Pixel change tolerance that prevents offscreen render-target reallocation during small resizes. | 8-pixel resize deadband in live_views_draw.cpp and live_views_scene.cpp. |
+| `live_view_resize_hysteresis_px` | `8` | None | Pixel change tolerance that prevents offscreen render-target reallocation during small resizes. | 8-pixel resize deadband in live_scene_panel.h and live_views_scene.cpp. |
 | `live_view_max_target_px` | `8192` | None | Maximum offscreen render-target width or height in pixels for a live view. | Matches the WebGPU standard default maxTextureDimension2D of 8,192 pixels. |
 | `live_view_hover_budget` | `262144` | None | Maximum points tested directly per frame during live view hover hit-testing. | 262,144-point scan budget in src/runtime/live/live_point_pick.cpp before strided sampling. |
 | `live_view_click_slop_px` | `3.0` | None | Maximum pointer movement in pixels allowed during a live view selection click. | 3.0-pixel drag threshold in src/runtime/live/live_panel_gesture.cpp. |
