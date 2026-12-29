@@ -466,9 +466,9 @@ The summary at the end of a job counts all compiles of the job, because `SCCACHE
 
 The action `.github/actions/source-cache` sets `CALIPER_SOURCE_CACHE_DIR` to one folder for all configure steps of the job. The function `caliper_declare_archive` in `cmake/Dependencies.cmake` checks each required archive against its hash and gives `FetchContent` the local file.
 
-The action first looks for the newest cache for the runner operating system, architecture and pin hash. The hash covers `cmake/Dependencies.cmake`, `cmake/SternbildTokens.cmake` and `src/runtime/instrument_process/arrow.cmake`. If no cache matches the pins, the action tries the newest cache for that system. If no shared cache exists, it tries the old prefix for the workflow and job on that system.
+The action first looks for the newest cache for the runner operating system, architecture and pin hash. The hash covers `cmake/Dependencies.cmake`, `cmake/SternbildTokens.cmake` and `src/runtime/instrument_process/arrow.cmake`. If no cache matches the pins, the action tries the newest cache for that system. If no shared cache exists, it tries the old prefix for the workflow and job on that system. The checkout of the `sender` job has no `arrow.cmake`, thus its pin hash never matches and it always takes the newest cache for its system.
 
-Only a successful job that adds an archive can supply the full folder for a save. A push to `main` saves it directly. A merge group uses [Cache Transfer](#cache-transfer). The key includes the run ID, attempt, job ID and any shard name because GitHub cannot replace a cache.
+Only a successful job that adds an archive can supply the full folder for a save. The `sender` job saves none, because the `linux` job follows it and uses the same archives. A push to `main` saves it directly. A merge group uses [Cache Transfer](#cache-transfer). The key includes the run ID, attempt, job ID and any shard name because GitHub cannot replace a cache.
 
 Two parallel jobs can each add a different archive to a copy of the same folder. A restore takes only the newest match. If a later job needs the other archive, it downloads that archive and keeps the first one. The next save from that job includes both archives. A change of pins or [cache eviction](#caches) can also require a download.
 

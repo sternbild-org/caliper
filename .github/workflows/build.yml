@@ -948,8 +948,14 @@ jobs:
             third_party/imgui
             third_party/implot
             third_party/implot3d
+            .github/actions/source-cache
       # The instrument wrappers use all three UI contexts, even headless.
       - run: git submodule update --init third_party/imgui third_party/implot third_party/implot3d
+      # The checkout has no src/runtime/instrument_process/arrow.cmake, thus the pin hash in the key differs.
+      # The restore then takes the newest cache of this system. The linux job saves the full folder.
+      - uses: ./.github/actions/source-cache
+        with:
+          mode: restore
       - name: Sender Dependencies
         run: |
           # The preset uses Ninja. The wheel build requirements in
