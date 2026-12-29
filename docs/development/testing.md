@@ -470,6 +470,7 @@ The table covers the Linux release, CPU and sender configurations. The Build sum
 | `caliper_ui_tests` | Native release |
 | `caliper_ui_tests_long` | Native release |
 | `caliper_ui_vector_tests` | Native release |
+| `caliper_uninstall_linux` | Native release |
 | `caliper_vulkan_graphics_tests` | DGX Spark |
 | `caliper_vulkan_slot_acceptance` | DGX Spark, Local real model (Linux) |
 | `caliper_wgsl_devices` | DGX Spark |
