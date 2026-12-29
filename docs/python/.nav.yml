@@ -17,6 +17,7 @@ nav:
       - Model Interpretability: interpretability.md
   - Reference:
       - Caliper Py Reference: caliper-lib-api.md
+      - Arrow Recording Format: format.md
       - View Calls: view-calls.md
       - Routes and Inspection: routes-and-inspection.md
       - Network Streaming Calls: network-streaming-calls.md
