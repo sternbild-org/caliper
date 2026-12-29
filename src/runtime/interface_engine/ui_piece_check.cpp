@@ -19,8 +19,14 @@
 #include "Luau/Error.h"
 #include "Luau/FileResolver.h"
 #include "Luau/Frontend.h"
+#include "Luau/Module.h"
+#include "Luau/Normalize.h"
+#include "Luau/OverloadResolver.h"
 #include "Luau/ParseResult.h"
 #include "Luau/TypeArena.h"
+#include "Luau/TypeFunction.h"
+#include "Luau/TypePack.h"
+#include "Luau/UnifierSharedState.h"
 
 #include <cstddef>
 #include <exception>
@@ -30,6 +36,7 @@
 #include <string_view>
 #include <unordered_map>
 #include <utility>
+#include <vector>
 
 LUAU_FASTINT(DebugLuauTypeFunctionRuntimeHeapLimit)
 LUAU_DYNAMIC_FASTFLAG(LuauGcHeapShrinkFix)
@@ -86,6 +93,69 @@ struct TypeFunctionFinder : Luau::AstVisitor {
         return false;
     }
 };
+
+struct CallFinder : Luau::AstVisitor {
+    Luau::Location location;
+    Luau::AstExprCall* call = nullptr;
+
+    explicit CallFinder(const Luau::Location& at) : location(at) {}
+
+    bool visit(Luau::AstExprCall* node) override {
+        if (node->location == location) call = node;
+        return true;
+    }
+};
+
+// Luau drops the error of an argument of type `any` when one overload takes this number of arguments. When several do, it
+// refuses the call. This resolves the call again and returns true when an overload has no other error.
+bool takes_any_argument(const Luau::Frontend& frontend, const Luau::Module& module, const Luau::AstExprCall& call) {
+    const Luau::TypeId* function = module.astTypes.find(call.func);
+    if (!function) return false;
+    Luau::TypeArena arena;
+    Luau::InternalErrorReporter reporter;
+    Luau::TypeCheckLimits check_limits;
+    Luau::UnifierSharedState shared(&reporter);
+    Luau::Normalizer normalizer(&arena, frontend.builtinTypes, Luau::NotNull{&shared}, Luau::SolverMode::New);
+    Luau::TypeFunctionRuntime functions{Luau::NotNull{&reporter}, Luau::NotNull{&check_limits}};
+    Luau::OverloadResolver resolver(frontend.builtinTypes, Luau::NotNull{&arena}, Luau::NotNull{&normalizer},
+                                    Luau::NotNull{&functions}, Luau::NotNull{module.getModuleScope().get()},
+                                    Luau::NotNull{&reporter}, Luau::NotNull{&check_limits}, call.location);
+    const std::vector<Luau::AstExpr*> arguments(call.args.begin(), call.args.end());
+    std::vector<Luau::TypeId> types;
+    for (const Luau::AstExpr* argument : arguments) {
+        types.push_back(value_type(module, argument).value_or(frontend.builtinTypes->anyType));
+    }
+    const Luau::TypePackId given = arena.addTypePack(std::move(types));
+    const Luau::OverloadResolution resolution = resolver.resolveOverload(*function, given, call.func->location, false);
+    for (const auto& [overload, incompatible] : resolution.incompatibleOverloads) {
+        const auto* reasons = Luau::get_if<Luau::SubtypingReasonings>(&incompatible);
+        if (!reasons) continue;
+        Luau::ErrorVec errors;
+        for (const Luau::SubtypingReasoning& reason : *reasons)
+            resolver.reportErrors(errors, overload, call.func->location, module.name, given, arguments, reason);
+        if (errors.empty()) return true;
+    }
+    return false;
+}
+
+// The first error that the check of a piece reports.
+const Luau::TypeError* first_error(Luau::Frontend& frontend, const Luau::CheckResult& result) {
+    std::optional<Luau::Location> accepted;
+    for (const Luau::TypeError& error : result.errors) {
+        if (Luau::get<Luau::MultipleNonviableOverloads>(error)) {
+            CallFinder finder(error.location);
+            frontend.getSourceModule(kUiModuleName)->root->visit(&finder);
+            if (finder.call && takes_any_argument(frontend, *frontend.moduleResolver.getModule(kUiModuleName), *finder.call)) {
+                accepted = error.location;
+                continue;
+            }
+        }
+        // Luau adds the list of the overloads as a second error at the same place.
+        if (accepted == error.location && Luau::get<Luau::ExtraInformation>(error)) continue;
+        return &error;
+    }
+    return nullptr;
+}
 
 }  // namespace
 
@@ -220,8 +290,8 @@ UiCheckResult check_and_compile_ui_piece(
 
         const Luau::CheckResult check_res = frontend.check(kUiModuleName);
 
-        if (!check_res.errors.empty()) {
-            const Luau::TypeError& err = check_res.errors.front();
+        if (const Luau::TypeError* first = first_error(frontend, check_res)) {
+            const Luau::TypeError& err = *first;
             const bool is_syntax = Luau::get<Luau::SyntaxError>(err) != nullptr;
             out.diagnostic.code = is_syntax
                 ? caliper_codes::kPieceUiParseError

@@ -256,3 +256,35 @@ TEST_CASE("ui_piece: a text in place of an option table is a finding at its plac
          })
         CHECK(places(body) == std::vector<Place>{});
 }
+
+TEST_CASE("ui_piece: a call with several overloads takes a value of type any") {
+    const auto check = [](const std::string& body) {
+        return caliper_ui::check_and_compile_ui_piece(
+            "return { draw = function(_ctx: UiContext): ()\n" + body + "\nend }\n");
+    };
+    for (const char* call : {
+             "plot.line('p', { 1 }, state.get('v'))",
+             "plot.line('p', state.get('v'), { 1 })",
+             "plot.scatter('p', state.get('v'))",
+             "plot.scatter('p', state.get('v'), state.get('v'))",
+             "plot.bars('p', state.get('v'))",
+             "plot.bars('p', { 1 }, state.get('v'))",
+             "plot.shaded('p', { 1 }, { 1 }, state.get('v'))",
+         }) {
+        CAPTURE(call);
+        const auto accepted = check(call);
+        CHECK_MESSAGE(accepted.ok(), accepted.diagnostic.message);
+    }
+    // The other arguments keep their check.
+    for (const char* call : {
+             "plot.line('p', state.get('v'), true)",
+             "plot.line('p', true, state.get('v'))",
+             "plot.bars(1, state.get('v'))",
+             "plot.shaded('p', { 1 }, true, state.get('v'))",
+         }) {
+        CAPTURE(call);
+        const auto refused = check("plot.bars('p', state.get('v'))\n" + std::string(call));
+        CHECK(refused.diagnostic.code == caliper_codes::kPieceUiTypeError);
+        CHECK(refused.diagnostic.line == 3);
+    }
+}
