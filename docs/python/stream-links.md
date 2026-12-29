@@ -30,7 +30,9 @@ Start an embedded loopback server inside any training script or notebook with `c
 
 The server binds to `127.0.0.1` on an available port (or a specific `port=`), makes two random tokens, and prints the Caliper Web link `http://127.0.0.1:<port>/?token=<token>`. This link gives the [right to watch](#rights-of-a-link). It prints nothing when [`CALIPER_RUN_LINK_FILE`](#rights-of-a-link) names a file for the link, or in a [managed run](../agents/managed-runs.md#logs-and-files). Pass `control=False` to refuse control to every viewer. Call `server.close()` or `caliper.close()` to send the last samples before BYE and the close frame. A value that another thread gives after the start of the close does not enter the stream.
 
-An orderly close waits for socket output and the peer close or a link failure. Blocked output with no progress for 60 seconds, or a close frame with no answer for 10 seconds, is a link failure. To interrupt a close, call `server.abort()` from another thread. Abort discards queued output and never waits for the viewer. The first request sets the reason. A second stop interrupts the wait. If a GPU program compiles at that time, the script ends after the compile, also after a second stop.
+An orderly close waits for socket output and the peer close or a link failure. Blocked output with no progress for 60 seconds, or a close frame with no answer for 10 seconds, is a link failure.
+
+To interrupt a close, call `server.abort()` from another thread. Abort discards queued output and never waits for the viewer. The first request sets the reason. A second stop interrupts the wait. If a GPU program compiles at that time, the script ends after the compile, also after a second stop.
 
 After a close, `server.stats()["last_close"]` gives the end of the last connection. The fields `requested_code` and `requested_reason` give the first close that the server requested, and they are absent when it requested none. The fields `code` and `reason` give the close frame of the viewer. Without one, `code` is 1006 and `reason` gives the cause. The field `initiated_here` is true when the server started the close.
 
@@ -197,7 +199,9 @@ If the hub restarts or drops the socket, the native sender reconnects with backo
 
 ### Retained Sessions and State
 
-A producer BYE states the end of the session. Without BYE, a viewer with `session_ends` sees `lost` until the producer reconnects. A viewer without this capability sees `ended` in both cases. The hub retains the session for 24 hours (up to 32 ended sessions). Late viewers receive retained series curves (up to `1,048,576` values per series) and the latest snapshot of each watched data view (up to 64 idle data views). The hub also keeps the latest scene state, controls, and selections. An unwatched data view cannot compute after exit, so the hub returns the last watched data view or `unknown_view`.
+A producer BYE states the end of the session. Without BYE, a viewer with `session_ends` sees `lost` until the producer reconnects. A viewer without this capability sees `ended` in both cases.
+
+The hub retains the session for 24 hours (up to 32 ended sessions). Late viewers receive retained series curves (up to `1,048,576` values per series). They also receive the latest snapshot of each watched data view (up to 64 idle data views). The hub also keeps the latest scene state, controls, and selections. An unwatched data view cannot compute after exit, so the hub returns the last watched data view or `unknown_view`.
 
 All retained hub state shares a default budget of 2 percent of physical RAM with a 1 GiB floor (`CALIPER_HUB_RETAINED_BYTES` overrides it). Over budget, the hub evicts oldest ended sessions first, then least-recently-used idle data views, then cached scene states. If live sessions fill the budget, series stop growth and keep at least 4,096 newest values per view.
 
