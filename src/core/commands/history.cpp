@@ -16,13 +16,16 @@ std::size_t json_size(const json& v) { return v.dump(-1, ' ', false, json::error
 
 std::size_t retained_bytes(const CommandInvocation& inv, const UndoRecord& undo, const json& redo, std::size_t seqs) {
     if (undo.kind.empty()) return 0;
-    // The estimate reserves 128 bytes for metadata and at least 256 for a record.
+    // Reserve space for metadata overhead even when the strings are short.
+    constexpr std::size_t kMinMetadataBytes = 128;
+    // A minimum charge per record limits how many small edits fit in the undo budget.
+    constexpr std::size_t kMinRecordBytes = 256;
     const std::size_t metadata = undo.kind.size() + inv.id.size() + inv.name.size() + inv.group.size() +
                                  inv.merge_key.size() + inv.preview.size() + inv.client.size() + inv.source_panel.size() +
                                  inv.agent_turn.size() + sizeof(inv.turn_open) + seqs * sizeof(std::uint64_t);
-    std::size_t bytes = std::max<std::size_t>(128, metadata) + json_size(undo.fields) + json_size(inv.args);
+    std::size_t bytes = std::max(kMinMetadataBytes, metadata) + json_size(undo.fields) + json_size(inv.args);
     if (!redo.is_null()) bytes += json_size(redo);
-    return std::max<std::size_t>(256, bytes);
+    return std::max(kMinRecordBytes, bytes);
 }
 
 UndoRecord compact_blueprints(const HistoryRecord& last, const HistoryRecord& next) {

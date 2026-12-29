@@ -84,8 +84,7 @@ std::string number_text(double d) {
     return s;
 }
 
-// A small cache of compiled patterns. Schemas come from the table, so the set
-// is small; the cache stops growing at 256 entries.
+// The schema table supplies a small set of patterns.
 class PatternCache {
 public:
     std::shared_ptr<const std::regex> get(const std::string& pattern, std::string& error) {
@@ -99,7 +98,9 @@ public:
             error = e.what();
             return nullptr;
         }
-        if (cache_.size() < 256) cache_.emplace(pattern, re);
+        // A larger cache avoids more compilations but keeps more regular expressions in memory.
+        constexpr std::size_t kMaxCachedPatterns = 256;
+        if (cache_.size() < kMaxCachedPatterns) cache_.emplace(pattern, re);
         return re;
     }
 
