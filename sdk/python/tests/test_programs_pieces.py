@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import asyncio
 import hashlib
+import json
 import threading
 import tomllib
 from pathlib import Path
@@ -254,6 +255,38 @@ def test_a_bad_manifest_is_refused_before_the_runtime(change, code):
     finally:
         P.remove("bad")
     assert "bad" not in {x["id"] for x in P.status()}
+
+
+# _programs_pieces.py declares the refusals that the native producer and the C++ sender also return.
+PIECE_COUNTS = json.loads((Path(__file__).resolve().parents[3] / "tests/support/fixtures/piece_counts.json").read_text())
+
+
+@pytest.mark.parametrize("field, case", PIECE_COUNTS.items())
+def test_piece_count_refusal_before_the_runtime(field, case):
+    limit = P.INPUTS_MAX if field == "inputs" else P.PIECE_RESOURCES_MAX
+    assert case["count"] == limit + 1
+    try:
+        item = _install("counts", manifest={field: [{}] * case["count"]})
+        assert item["state"] == "refused"
+        assert item["error"]["code"] == case["code"]
+        assert item["error"]["message"] == case["message"]
+    finally:
+        P.remove("counts")
+
+
+@pytest.mark.parametrize("field, case", PIECE_COUNTS.items())
+def test_native_piece_count_refusal(device, field, case):
+    # Call the producer directly because the facade refuses the manifest before it reaches the producer.
+    inputs = [("x", 0, "f32")] * case["count"] if field == "inputs" else []
+    buffer = ("r", "buffer", "f32", "", [], 1, 0, 0, False, True, False, "", 0)
+    resources = [buffer] * case["count"] if field == "resources" else []
+    runtime = P._producer_module().Runtime()
+    try:
+        with pytest.raises(_producer.ProducerError) as error:
+            runtime.derive("counts", DERIVE, COMMON, inputs, resources, [], [])
+        assert error.value.args[:2] == (case["code"], case["message"])
+    finally:
+        runtime.close()
 
 
 def test_a_piece_without_a_derive_half_is_only_relayed(monkeypatch):

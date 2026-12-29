@@ -1,0 +1,12 @@
+{
+  "inputs": {
+    "count": 9,
+    "code": "piece.bad_manifest",
+    "message": "A piece has at most 8 inputs."
+  },
+  "resources": {
+    "count": 9,
+    "code": "program.bad_resource",
+    "message": "A piece has at most 8 resources."
+  }
+}
