@@ -126,6 +126,7 @@ If the name of a script holds the control token of the hub, the line reads `sess
 
 Other tools can read this output. Thus the viewer link has a watch token and not the control token. The hub makes both tokens at random, and each connection keeps the right of its token:
 
+<!-- by hand: No declaration maps each token of the hub to its place and its right. -->
 | Token | Place | Right |
 |---|---|---|
 | Watch token | The printed viewer link | A viewer receives the views and can select. The hub answers its controls as without `--allow-control`, also when the hub started with that option. It refuses a producer. |

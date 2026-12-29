@@ -1,8 +1,8 @@
 // The image reader: PNG and JPEG through stb_image, into u8 [H, W, C].
 //
-// stb_image is compiled here with static linkage (STB_IMAGE_STATIC), so it
-// cannot clash with another copy in the host, and with only its PNG and JPEG
-// decoders. The dimensions are read and checked before anything is decoded.
+// Static linkage (STB_IMAGE_STATIC) prevents conflicts with other copies of stb_image.
+// This file includes only the PNG and JPEG decoders. The reader checks the
+// dimensions before it decodes the image.
 #include <core/loaders/tensor_readers.h>
 
 #include "protocol/caliper_codes.gen.h"

@@ -1,3 +1,4 @@
+// Checks interpretation messages against shared fixtures and numeric format rules.
 import { CALIPER_WIRE_FIXTURES } from '../env.gen.js';
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';

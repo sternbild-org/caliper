@@ -56,12 +56,10 @@ runs:
     # A failed package never reaches the release upload. Keep only the evidence.
     - name: Upload disk image evidence
       if: failure() && inputs.disk-image != 'false'
-      uses: actions/upload-artifact@v7
+      uses: ./.github/actions/upload-report
       with:
         name: macos-package-image
         path: ${{ env.PACKAGE_DIR }}/disk-image.log
-        # Failures before image creation have no image log.
-        if-no-files-found: ignore
     # Both jobs use the same compiler key. Only the required job supplies the archive.
     - if: inputs.disk-image == 'false'
       uses: ./.github/actions/save-compiler-cache

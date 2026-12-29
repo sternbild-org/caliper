@@ -1,3 +1,4 @@
+// The session records document changes for undo and redo.
 #include "core/session/session_internal.h"
 
 #include <stdexcept>

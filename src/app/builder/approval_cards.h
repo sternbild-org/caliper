@@ -138,9 +138,9 @@ namespace caliper_host {
 
 // ---- one card -----------------------------------------------------------------------------
 
-// The compact lines of a unified diff of canonical TOML, for a review whose
-// edit no longer applies to the open blueprint: a removed and an added line of the
-// same key pair up as a change.
+// The compact lines of the unified diffs of one or more files, for a piece command
+// and for a review whose edit no longer applies to the open blueprint: a removed and
+// an added line of the same key of a file pair up as a change.
 std::vector<WidgetDiffLine> approval_diff_from_unified(const std::string& diff, size_t max_value = 40);
 
 // ---- where the cards come from -------------------------------------------------------------

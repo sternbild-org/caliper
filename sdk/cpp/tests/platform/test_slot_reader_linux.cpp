@@ -1,3 +1,4 @@
+// Tests CUDA snapshot publication and lifetime with an independent local reader.
 #include <caliper/torch.hpp>
 #include "caliper/live.h"
 #include "compute/device/cuda/cuda_driver.h"

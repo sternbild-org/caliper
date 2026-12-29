@@ -1,3 +1,4 @@
+// The workspace can rename a file or directory only if the destination does not exist.
 #include "core/workspace/platform/handles_posix.h"
 #include <cerrno>
 #include <linux/fs.h>

@@ -14,13 +14,14 @@ The app stores chat settings in `side-chat.json` in the app-data folder ([Folder
 
 The app detects four agents by checks for their commands on `PATH`. It runs no program during detection.
 
-<!-- by hand: The presets vector is local to known_agents() in src/agent/acp/agents.cpp. -->
+<!-- BEGIN generated native_tables agent presets -->
 | Agent | Launch Command |
 |---|---|
 | Claude Code | `npx -y @agentclientprotocol/claude-agent-acp` |
 | Codex | `npx -y @agentclientprotocol/codex-acp` |
 | Antigravity | `agy acp` |
 | opencode | `opencode acp` |
+<!-- END generated native_tables agent presets -->
 
 The first program in each command must be on `PATH`. The adapters that use `npx` also need the agent on `PATH`. Claude Code needs `claude`, and Codex needs `codex`.
 

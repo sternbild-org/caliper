@@ -21,6 +21,7 @@
 #include "runtime/live/live_points_box.h"
 #include "runtime/live/live_panel_events.h"
 #include "runtime/live/live_panel_gesture.h"
+#include "runtime/live/live_panel_grid.h"
 #include "runtime/live/live_panel_link.h"
 #include "runtime/live/live_point_selection.h"
 #include "runtime/live/live_value_payload.h"
@@ -89,7 +90,7 @@ constexpr float kCamFit = (float)caliper_scene::kDefaultFitMargin;
 static_assert(kCamAz == 0.95f && kCamEl == 0.42f && kCamFit == 1.15f, "the points view's camera as before");
 constexpr float kRotateRate = 0.35f;
 
-struct View {
+struct View : PanelCell {
     View() = default;
     View(const std::string& name, int32_t kind) : name(name), kind(kind) {}
 
@@ -150,14 +151,6 @@ struct View {
     // Windowed layout (first placement tiles like the v1.2 views).
     bool  placed = false;
     float pos_x = 0.0f, pos_y = 0.0f, size_x = 0.0f, size_y = 0.0f;
-    // The grid (layout_views): this view's cell, the layout it was last set
-    // to, and whether the person moved, resized or docked its window since,
-    // which takes it off the grid for good.
-    float    cell[4] = {};                 // x, y, w, h in screen units
-    uint64_t cell_gen = 0, applied_gen = 0;
-    float    applied[4] = {};
-    bool     applied_now = false;
-    bool     off_grid = false;
 
     // ---- events (only while the host has an event sink) ----------------------
     caliper_live::PayloadMap map;     // of the last applied snapshot (set_payload_map)
@@ -209,7 +202,7 @@ struct View {
 
 }  // namespace caliper_live_views
 
-struct CaliperLiveViewsState {
+struct CaliperLiveViewsState : caliper_live_views::PanelGrid {
     std::vector<std::unique_ptr<caliper_live_views::View>> views;  // creation order
     bool paused = false;
     // Set by a host that sends what people do in the views to a producer (the
@@ -219,10 +212,6 @@ struct CaliperLiveViewsState {
     // dot (set_stream_state): 0 no stream known (no dot), 1 live, 2 ended.
     caliper_live_views::Look look;
     int stream = 0;
-    // The grid of the view windows (layout_views): the layout's signature
-    // (area x, y, w, h and the number of windows) and its generation.
-    float grid_sig[5] = {};
-    uint64_t grid_gen = 0;
     // What a host draws in every view window under the header (a stream's
     // data view picker, live_controls.h): called with the view and the
     // width it may take, at the cursor; returns the height it took (0: none).
@@ -237,7 +226,6 @@ namespace caliper_live_views {
 View& store_panel(CaliperCore* core, std::unique_ptr<View> panel);
 
 // live_panel_store.cpp
-const char* kind_name(int32_t kind);
 View* find(CaliperCore* core, const char* name);
 // The host's event sink (empty: no selections, no events). Creates the state.
 void set_event_sink(CaliperCore* core, EventSink sink);

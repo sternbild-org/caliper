@@ -34,6 +34,9 @@ MAX_BARS = _r.MAX_BARS
 resolve_scene_data_view = _s.resolve_scene_data_view
 
 
+ONLY_HEATMAP_TILES = "only a heatmap can tile"
+
+
 def _dv_bad(msg: str):
     raise MessageError(ERR_BAD_DATA_VIEW, msg)
 
@@ -187,7 +190,7 @@ def resolve_data_view(view: dict, request: dict | None, *,
     tile = dv.get("tile")
     if tile is not None:
         if kind != Kind.HEATMAP:
-            _dv_bad("only a heatmap can tile")
+            _dv_bad(ONLY_HEATMAP_TILES)
         if tile not in kept:
             _dv_bad(f"tile dim {tile!r} is not kept")
     need = {Kind.HEATMAP: 3 if tile is not None else 2, Kind.IMAGE: 2, Kind.POINTS: 1,
