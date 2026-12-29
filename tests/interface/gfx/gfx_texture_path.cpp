@@ -1,4 +1,4 @@
-// gfx_texture_path.mm: the texture path's rows of the graphics suite (caliper_gfx_texture_tests).
+// gfx_texture_path.cpp: the texture path's rows of the graphics suite (caliper_gfx_texture_tests).
 //
 // Each case puts one tensor into a texture through one of the texture path's clients, as an instrument,
 // a host or a training script does, and reads the texture back: the tensor bridge
@@ -9,7 +9,7 @@
 // and 16 x 8 workgroups; every colormap; fixed ranges and ranges taken from statistics; increasing,
 // decreasing, degenerate and infinite ranges, ranges near the subnormals and ranges whose span
 // overflows; values at every colormap level boundary of the range and beside it, NaN of each kind,
-// both infinities, both zeros, subnormals and the largest floats; CPU tensors and MTLBuffers in
+// both infinities, both zeros, subnormals and the largest floats; CPU tensors and device buffers in
 // shared and in private storage, read directly or through an imported allocation at a byte offset;
 // and images of one, three and four channels.
 //
@@ -53,7 +53,8 @@
 #include <stb_image_write.h>
 #pragma clang diagnostic pop
 
-#import <Metal/Metal.h>
+#include "support/gfx/picture_batch.h"
+#include "support/gfx/picture_buffer.h"
 
 #include <algorithm>
 #include <cmath>
@@ -160,7 +161,7 @@ public:
         const char* out = env(caliper_env::kGfxRecord);
         if (!out || recorded_.empty()) return;
         std::ofstream f(out);
-        f << "# The texture path's references (tests/interface/gfx/gfx_texture_path.mm): one line per case, the readback's\n"
+        f << "# The texture path's references (tests/interface/gfx/gfx_texture_path.cpp): one line per case, the readback's\n"
              "# FNV-1a hash, its path label, the renderer's copies and bytes for the update, and how many\n"
              "# texels differ from the CPU reference (cpu_ref_differs).\n";
         for (const auto& kv : recorded_) f << kv.second.text() << "\n";
@@ -187,8 +188,6 @@ void capture(const std::string& name, const std::vector<uint8_t>& rgba, int w, i
 struct Core {
     CaliperCore* core = nullptr;
     bool gpu = false;
-    id<MTLDevice> device = nil;
-    id<MTLCommandQueue> queue = nil;
     Core() {
         CaliperCoreDesc d{};
         d.struct_size = sizeof d;
@@ -203,38 +202,13 @@ struct Core {
         c.height = 256;
         c.content_scale = 1.0f;
         if (caliper_core_attach_canvas(core, nullptr, &c) != 1) return;
-        device = MTLCreateSystemDefaultDevice();
-        if (device == nil) return;
-        queue = [device newCommandQueue];
-        gpu = true;
+        gpu = picture_test::available();
     }
     ~Core() { caliper_core_shutdown(core); }
 };
 
 enum class Src { Cpu, Shared, Private };
 const char* src_name(Src s) { return s == Src::Cpu ? "cpu" : s == Src::Shared ? "shared" : "private"; }
-
-// An MTLBuffer holding `bytes` after `offset` bytes of 0xab filler, in shared or private storage
-// (a private one is filled by a blit, as a torch MPS buffer would be written by its kernels).
-id<MTLBuffer> metal_buffer(Core& c, Src s, const void* bytes, size_t len, size_t offset) {
-    std::vector<uint8_t> blob(offset + len, 0xab);
-    std::memcpy(blob.data() + offset, bytes, len);
-    id<MTLBuffer> shared = [c.device newBufferWithBytes:blob.data() length:blob.size()
-                                                options:MTLResourceStorageModeShared];
-    REQUIRE(bool(shared != nil));
-    if (s == Src::Shared) return shared;
-    id<MTLBuffer> priv = [c.device newBufferWithLength:blob.size() options:MTLResourceStorageModePrivate];
-    REQUIRE(bool(priv != nil));
-    @autoreleasepool {
-        id<MTLCommandBuffer> cb = [c.queue commandBuffer];
-        id<MTLBlitCommandEncoder> blit = [cb blitCommandEncoder];
-        [blit copyFromBuffer:shared sourceOffset:0 toBuffer:priv destinationOffset:0 size:blob.size()];
-        [blit endEncoding];
-        [cb commit];
-        [cb waitUntilCompleted];
-    }
-    return priv;
-}
 
 CaliperTensor tensor(void* data, CaliperDType dt, std::vector<int64_t> shape, CaliperDeviceKind dev) {
     CaliperTensor t{};
@@ -269,7 +243,7 @@ struct Case {
     int channels = 0;              // 0: f32 (H, W); 1, 3 or 4: u8 (H, W, C)
     int32_t colormap = CALIPER_CMAP_VIRIDIS;
     float vmin = 0.0f, vmax = 1.0f;
-    uint64_t offset = 0;           // the byte offset in the MTLBuffer (alloc, embed and live clients)
+    uint64_t offset = 0;           // the byte offset in the device buffer (alloc, embed and live clients)
     bool auto_range = false;       // live heatmap: the range from stats
     std::string info;
 };
@@ -305,7 +279,7 @@ std::vector<Case> all_cases() {
     std::vector<Case> out;
     const std::pair<int, int> sizes[] = {{1, 1}, {3, 2}, {17, 9}, {64, 48}, {255, 129},
                                          {256, 256}, {1000, 7}, {7, 1000}, {1024, 768}};
-    // Lattices of every size class, created from a CPU tensor and from an MTLBuffer.
+    // Lattices of every size class, created from a CPU tensor and from an device buffer.
     for (Src s : {Src::Cpu, Src::Shared})
         for (const auto& wh : sizes) {
             Case c;
@@ -350,7 +324,7 @@ std::vector<Case> all_cases() {
             c.offset = off;
             c.name = std::string("bridge-alloc-") + src_name(s) + "-viridis-wide-255x129-at" + std::to_string(off);
             c.info = "update_texture_from_alloc viridis [-3, 5] from a " + std::string(src_name(s)) +
-                     " MTLBuffer at byte " + std::to_string(off);
+                     " device buffer at byte " + std::to_string(off);
             out.push_back(c);
         }
         Case c;
@@ -363,7 +337,7 @@ std::vector<Case> all_cases() {
         c.vmax = -1.0f;
         c.offset = 20;
         c.name = std::string("bridge-alloc-") + src_name(s) + "-magma-dec-17x9-at20";
-        c.info = "update_texture_from_alloc magma [1, -1] from a " + std::string(src_name(s)) + " MTLBuffer at byte 20";
+        c.info = "update_texture_from_alloc magma [1, -1] from a " + std::string(src_name(s)) + " device buffer at byte 20";
         out.push_back(c);
     }
     {
@@ -381,7 +355,7 @@ std::vector<Case> all_cases() {
         c.info = "alloc_shared u8 (H, W, 4), written, then update_texture";
         out.push_back(c);
     }
-    // Images: one, three and four channels from the CPU; four from MTLBuffers, directly and imported.
+    // Images: one, three and four channels from the CPU; four from device buffers, directly and imported.
     for (int ch : {1, 3, 4})
         for (const auto& wh : {std::pair<int, int>{3, 2}, {17, 9}, {256, 256}}) {
             Case c;
@@ -402,7 +376,7 @@ std::vector<Case> all_cases() {
             c.w = wh.first;
             c.h = wh.second;
             c.name = std::string("bridge-create-") + src_name(s) + "-u8c4-" + std::to_string(c.w) + "x" + std::to_string(c.h);
-            c.info = "texture_from_tensor u8 (H, W, 4) from a " + std::string(src_name(s)) + " MTLBuffer";
+            c.info = "texture_from_tensor u8 (H, W, 4) from a " + std::string(src_name(s)) + " device buffer";
             out.push_back(c);
         }
     for (Src s : {Src::Shared, Src::Private})
@@ -415,7 +389,7 @@ std::vector<Case> all_cases() {
             c.h = 48;
             c.offset = off;
             c.name = std::string("bridge-alloc-") + src_name(s) + "-u8c4-64x48-at" + std::to_string(off);
-            c.info = "update_texture_from_alloc u8 (H, W, 4) from a " + std::string(src_name(s)) + " MTLBuffer at byte " +
+            c.info = "update_texture_from_alloc u8 (H, W, 4) from a " + std::string(src_name(s)) + " device buffer at byte " +
                      std::to_string(off);
             out.push_back(c);
         }
@@ -584,7 +558,7 @@ std::string bridge_path(const Case& c) {
     return p ? p : "";
 }
 
-Result run_bridge(Core& core, const Case& c) {
+Result run_bridge(Core&, const Case& c) {
     Result r;
     TensorBridge* bridge = caliper_host::services_bridge();
     REQUIRE(bridge != nullptr);
@@ -610,7 +584,7 @@ Result run_bridge(Core& core, const Case& c) {
         return f32 ? bridge->texture_from_tensor_mapped(t, c.colormap, c.vmin, c.vmax, 0) : bridge->texture_from_tensor(t, 0);
     };
 
-    id<MTLBuffer> buf = nil;
+    picture_test::Buffer buf;
     CaliperTextureId tex = 0;
     CaliperAllocId alloc = 0;
     caliper_host::HostRenderer::CopyCount c0{};
@@ -618,17 +592,17 @@ Result run_bridge(Core& core, const Case& c) {
         CaliperTensor out{};
         REQUIRE(bridge->alloc_shared(dt, (int32_t)shape.size(), shape.data(), &out, &tex));
         REQUIRE(tex != 0);
-        std::memcpy(out.data, bytes, len);
+        picture_test::write_shared(out, bytes, len);
         c0 = copies_now();
         r.ok = bridge->update_texture(tex, &out);
         r.path = bridge_path(c);
     } else if (c.client == Client::BridgeAlloc) {
-        buf = metal_buffer(core, c.src, bytes, len, (size_t)c.offset);
+        buf = picture_test::buffer(bytes, len, c.offset, c.src == Src::Private, true);
         tex = create(&zero);
         REQUIRE(tex != 0);
-        alloc = bridge->import_allocation((__bridge void*)buf, buf.length, CALIPER_ALLOC_HANDLE_MTLBUFFER);
+        alloc = bridge->import_allocation(buf.handle, buf.size, buf.handle_type);
         REQUIRE(alloc != 0);
-        CaliperTensor desc = tensor(nullptr, dt, shape, CALIPER_DEV_METAL);
+        CaliperTensor desc = tensor(nullptr, dt, shape, picture_test::device_kind);
         c0 = copies_now();
         r.ok = bridge->update_texture_from_alloc(tex, alloc, c.offset, &desc);
         r.path = bridge_path(c);
@@ -636,9 +610,9 @@ Result run_bridge(Core& core, const Case& c) {
         void* data = const_cast<void*>(bytes);
         CaliperDeviceKind dev = CALIPER_DEV_CPU;
         if (c.src != Src::Cpu) {
-            buf = metal_buffer(core, c.src, bytes, len, 0);
-            data = (__bridge void*)buf;
-            dev = CALIPER_DEV_METAL;
+            buf = picture_test::buffer(bytes, len, 0, c.src == Src::Private);
+            data = buf.data;
+            dev = picture_test::device_kind;
         }
         CaliperTensor t = tensor(data, dt, shape, dev);
         if (c.client == Client::BridgeCreate) {
@@ -677,11 +651,11 @@ Result run_view(Core& core, const Case& c) {
     // A CPU tensor's bytes sit at the same offset in a host blob, as a slot of a session would.
     std::vector<uint8_t> blob(c.offset + len, 0xab);
     std::memcpy(blob.data() + c.offset, bytes, len);
-    id<MTLBuffer> buf = nil;
+    picture_test::Buffer buf;
     CaliperTensor t = tensor(blob.data(), dt, shape, CALIPER_DEV_CPU);
     if (c.src != Src::Cpu) {
-        buf = metal_buffer(core, c.src, bytes, len, (size_t)c.offset);
-        t = tensor((__bridge void*)buf, dt, shape, CALIPER_DEV_METAL);
+        buf = picture_test::buffer(bytes, len, c.offset, c.src == Src::Private);
+        t = tensor(buf.data, dt, shape, picture_test::device_kind);
     }
 
     // The range the view draws with: a range from statistics is the producer's [min, max].
@@ -758,18 +732,19 @@ Result run_view(Core& core, const Case& c) {
 }
 
 Result run_case(Core& core, const Case& c) {
-    @autoreleasepool {
+    Result result;
+    picture_test::with_pool([&] {
         switch (c.client) {
             case Client::BridgeCreate:
             case Client::BridgeUpdate:
             case Client::BridgeAlloc:
-            case Client::BridgeShared: return run_bridge(core, c);
+            case Client::BridgeShared: result = run_bridge(core, c); break;
             case Client::Embed:
             case Client::LiveHeatmap:
-            case Client::LiveImage: return run_view(core, c);
+            case Client::LiveImage: result = run_view(core, c); break;
         }
-    }
-    return {};
+    });
+    return result;
 }
 
 // The texels where a readback differs from the CPU reference.
@@ -804,9 +779,9 @@ bool selected(const Case& c) {
 
 }  // namespace
 
-TEST_CASE("gfx/Metal texture path: every case against its reference record") {
+TEST_CASE("gfx/texture path: every case against its reference record") {
     Core core;
-    if (!core.gpu) CALIPER_SKIP_NO_GPU("no Metal device");
+    if (!core.gpu) CALIPER_SKIP_NO_GPU("no GPU for the offscreen core");
     References refs;
     const std::vector<Case> cases = all_cases();
     size_t run = 0;
@@ -828,6 +803,8 @@ TEST_CASE("gfx/Metal texture path: every case against its reference record") {
         CHECK(got.width == want->width);
         CHECK(got.height == want->height);
         CHECK(got.hash == want->hash);
+        // The original record identifies the ranges where the old path differed from the CPU.
+        if (want->field("cpu_ref_differs") == "none") CHECK(r.px == r.want);
         for (const char* key : {"path", "imported", "copies", "bytes", "cpu_ref_differs"})
             CHECK_MESSAGE(got.field(key) == want->field(key), key);
     }
