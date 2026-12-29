@@ -343,6 +343,11 @@ bool compiler_available() {
 
 // ---- 1. declarations
 
+std::string program_parameter_limit_message(std::size_t count) {
+    return "The program has " + std::to_string(count) + " params; the limit is " +
+           std::to_string(blueprint::kParams) + ".";
+}
+
 Verdict check_declaration(const blueprint::Program& p) {
     if (!valid_program_id(p.id))
         return fail(kProgramOverLimits,
@@ -395,10 +400,7 @@ Verdict check_declaration(const blueprint::Program& p) {
     }
 
     if (p.params.size() > blueprint::kParams)
-        return fail(kProgramOverLimits,
-                    "The program has " + std::to_string(p.params.size()) + " params; the limit is " +
-                        std::to_string(blueprint::kParams) + ".",
-                    "params");
+        return fail(kProgramOverLimits, program_parameter_limit_message(p.params.size()), "params");
     for (const auto& [name, value] : p.params) {
         if (!valid_identifier(name) || name.substr(0, 2) == "__")
             return fail(kProgramOverLimits, quote_text(name) + " is not a WGSL field name of at most 63 bytes.",

@@ -448,9 +448,7 @@ private:
             }
         }
         if (p.params.size() > kParams)
-            sink_.error(caliper_codes::kBlueprintTooMany,
-                        "The program has " + std::to_string(p.params.size()) + " params; the limit is " +
-                            std::to_string(kParams) + ".",
+            sink_.error(caliper_codes::kBlueprintTooMany, programs::program_parameter_limit_message(p.params.size()),
                         path + ".params");
         for (const auto& kv : p.params)
             if (!lower_id(kv.first))

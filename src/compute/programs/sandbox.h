@@ -85,6 +85,9 @@ bool compiler_available();
 // not see the blueprint.
 Verdict check_declaration(const blueprint::Program& program);
 
+// A program and a piece instance have the same parameter limit.
+std::string program_parameter_limit_message(std::size_t count);
+
 // 2. Whether a program may run under `provenance`: ok for a blueprint
 // that is not foreign, or when `target` (blueprint::program_target()) is reviewed with this hash; else program.needs_review.
 Verdict check_provenance(const blueprint::Provenance& provenance, std::string_view target, std::string_view sha256);
