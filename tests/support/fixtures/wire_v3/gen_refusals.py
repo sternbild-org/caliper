@@ -1,8 +1,7 @@
-"""The refusals that the codecs of Caliper Py and Caliper JS state in the same words, for generate.py.
+"""Shared refusals of the codecs and producers, for generate.py.
 
-The Python codec (sdk/python/caliper/_wire.py and the modules that it loads)
-declares each text. Caliper JS reads the same cases and gives the same texts.
-The native reader gives the same codes, and the same texts for all cases except
+Caliper Py declares each text. Caliper JS checks the cases without ``native``.
+The native reader gives the same codes, and the same texts for its cases except
 those that tests/commands/test_net_wire_32.cpp lists.
 
   refusals.json    a list of cases, each with a ``name``, the refused input and
@@ -24,14 +23,17 @@ those that tests/commands/test_net_wire_32.cpp lists.
                    ``view``    the listed entry of a scene, with the data view
                                ``request`` that is refused for it
 
-                   A case with ``native`` is for Caliper Py and the native reader
-                   alone. Caliper JS accepts its message, or refuses it in other
-                   words.
+                   ``producer`` a valid PROGRAM frame with a new digest. The producer
+                                checks the digest against the source after decode.
+
+                   A case with ``native`` is for Caliper Py and C++ alone.
 
 Where a text shows the refused value, the value is an integer or an empty list,
 because the codecs write other values in the form of their own language.
 """
 from __future__ import annotations
+
+from types import SimpleNamespace
 
 import numpy as np
 
@@ -467,8 +469,31 @@ def read(case: dict, files: dict[str, bytes]) -> None:
                 joined[row["type"]].add(message)
 
 
+def _program_digest(files: dict[str, bytes]) -> dict:
+    """Caliper C++ checks the same PROGRAM reply in test_cpp_wire.cpp."""
+    from caliper import _net_programs as programs
+
+    frame = "v3_2/program_set_pixels.bin"
+    message = w.decode(files[frame])
+    message.sha256 = _SHA
+    replies = []
+    link = SimpleNamespace(caps={w.CAP_PROGRAMS}, queue=replies.append)
+    port = programs.ProgramsPort(SimpleNamespace(may_control=lambda peer: True))
+    programs.enable()
+    try:
+        port.on_program(link, message)
+    finally:
+        port.close()
+        programs.disable()
+    error, = replies
+    if not isinstance(error, w.Error) or error.code != w.ERR_BAD_REQUEST or error.request_id != message.request_id:
+        raise AssertionError("expected the refusal of a PROGRAM with the wrong digest")
+    return {"name": "a program with the wrong source digest", "native": True,
+            "producer": {"file": frame, "sha256": _SHA}, "refusal": f"{error.code}: {error.message}"}
+
+
 def cases(files: dict[str, bytes]) -> list:
-    """Every case with the refusal that the Python codec states for it. ``files`` holds the frames of ``invalid``."""
+    """Every case with the refusal that Caliper Py states for it. ``files`` holds the frames of ``invalid``."""
     out = []
     for group in (_frame_cases, _session_cases, _control_cases, _native_cases, _scene_cases, _split_cases, _text_cases,
                   _program_cases, _resource_cases):
@@ -480,4 +505,5 @@ def cases(files: dict[str, bytes]) -> list:
                 out.append({**case, "refusal": str(e)})
             else:
                 raise AssertionError(f"the codec accepts the case {name!r}")
+    out.append(_program_digest(files))
     return out

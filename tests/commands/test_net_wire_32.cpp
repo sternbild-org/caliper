@@ -1283,6 +1283,7 @@ TEST_CASE("net/wire: each refusal of refusals.json has the code and the words of
     REQUIRE_FALSE(cases.items().empty());
     size_t others = 0;
     for (const Json& c : cases.items()) {
+        if (c.has("producer")) continue;   // test_cpp_wire.cpp sends these messages to Caliper C++
         if (c.has("encode")) continue;   // an encoder of Caliper Py and Caliper JS refuses the fields
         const std::string name = c.find("name")->as_string(), want = c.find("refusal")->as_string();
         CAPTURE(name);

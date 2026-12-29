@@ -2,6 +2,8 @@
 // round-trip wire decoding tests for every frame emitted by Caliper::Caliper.
 #define DOCTEST_CONFIG_IMPLEMENT_WITH_MAIN
 #include "wire_support.h"
+#include "sending_support.h"
+#include "test_viewer_helper.h"
 #include "../../../tests/support/test_notice.h"
 
 TEST_CASE("wire golden fixtures: v3, v3_1, and v3_2 match metadata, sections, and canonical bytes") {
@@ -141,4 +143,38 @@ TEST_CASE("wire golden invalid fixtures: v3 and v3_2 invalid frames rejected") {
             CHECK_FALSE(res.ok());
         }
     }
+}
+
+TEST_CASE("wire: Caliper C++ and Caliper Py refuse the same PROGRAM source digest") {
+    const Json cases = read_json(fixtures_dir() / "refusals.json");
+    bool checked = false;
+    for (const Json& c : cases.items()) {
+        const Json* input = c.find("producer");
+        if (!input) continue;
+        CAPTURE(c.find("name")->as_string());
+        const auto bytes = read_bin(fixtures_dir() / input->find("file")->as_string());
+        wire::Message message;
+        REQUIRE(wire::decode(bytes.data(), bytes.size(), &message).ok());
+        auto& program = std::get<wire::Program>(message);
+        program.sha256 = input->find("sha256")->as_string();
+
+        Run run;
+        run.enable_programs(true);
+        run.serve();
+        caliper_test::TestViewer viewer;
+        REQUIRE(viewer.connect(caliper::detail::control_stream_url(run)));
+        REQUIRE(viewer.send(program));
+        caliper_test::ReceivedFrame frame;
+        do {
+            REQUIRE(viewer.wait_for_any(&frame));
+            if (const auto* state = std::get_if<wire::ProgramState>(&frame.msg))
+                REQUIRE(state->request_id != program.request_id);
+        } while (!std::holds_alternative<wire::Error>(frame.msg));
+        const auto& reply = std::get<wire::Error>(frame.msg);
+        CHECK(reply.request_id == program.request_id);
+        CHECK(reply.in_reply_to == CALIPER_NET_MSG_PROGRAM);
+        CHECK(reply.code + ": " + reply.message == c.find("refusal")->as_string());
+        checked = true;
+    }
+    CHECK(checked);
 }
