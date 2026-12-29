@@ -3,8 +3,10 @@
 #include "support/builder/format_checks.h"
 #include <doctest/doctest.h>
 
+#include <compute/programs/operator_kernels.h>
 #include <core/blueprint/format.h>
 #include <core/blueprint/validate.h>
+#include <core/text/bound_text.h>
 
 #include "core/blueprint/tests/helpers.h"
 
@@ -87,6 +89,21 @@ TEST_CASE("operators: parameters out of range, keys of another op and a wrong ra
     r = check("[[source]]\nid = \"trail\"\ncatalog = \"tensor:embedding\"\n"
               "transform = [{ op = \"path\", columns = [0, 5] }]\n");
     CHECK(has(r.diagnostics, "blueprint.operator_shape", "source[0].transform[0].columns[1]"));
+}
+
+TEST_CASE("the path diagnostic gives the maximum from operator_kernels.h") {
+    using namespace caliper_builder;
+    constexpr auto maximum = programs::operator_kernels::kMaxPointsMax;
+    const auto path = [](auto points) {
+        return check(live_source("{ op = \"path\", max_points = " + std::to_string(points) + " }"));
+    };
+    CHECK(path(maximum).ok());
+    const auto report = path(maximum + 1);
+    const auto* error = find(report.diagnostics, "blueprint.out_of_range");
+    REQUIRE(error);
+    text::ParsedText message;
+    REQUIRE_FALSE(text::parse_bound_text("max_points is from 2 to {max:,d}, not {n:d}.", {"max", "n"}, &message));
+    CHECK(error->message == text::format_bound_text(message, {{"max", maximum}, {"n", maximum + 1}}));
 }
 
 TEST_CASE("operators: params and the tensor output of a program") {

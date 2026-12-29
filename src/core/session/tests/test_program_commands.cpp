@@ -9,18 +9,22 @@
 #include "core/session/tests/helpers.h"
 
 #include <core/commands/command_table.h>
+#include <compute/programs/operator_kernels.h>
 #include <compute/programs/pieces.h>
 #include <compute/programs/sandbox.h>
 #include <core/session/panel_data.h>
 #include <core/session/piece_commands.h>
+#include <core/session/piece_library.h>
 #include <core/session/program_commands.h>
 #include <core/session/session.h>
 #include <core/blueprint/format.h>
+#include <core/text/bound_text.h>
 
 #include <doctest/doctest.h>
 
 #include <core/session/chain_hooks.h>
 
+#include <algorithm>
 #include <cstring>
 #include <set>
 
@@ -422,6 +426,25 @@ TEST_CASE("operator steps: surface and path give their named arrays, with the wi
     err = apply_operator(path, input, nullptr, &out);
     CHECK(err.code == "resolve.operator_shape");
     CHECK(err.message.find("4294967296") != std::string::npos);
+}
+
+TEST_CASE("the path piece uses the vertex default and maximum from operator_kernels.h") {
+    namespace k = programs::operator_kernels;
+    const auto* path = PieceLibrary::builtin().find("path", 1);
+    REQUIRE(path);
+    const auto points = std::find_if(path->params.begin(), path->params.end(),
+                                     [](const auto& p) { return p.name == "max_points"; });
+    REQUIRE(points != path->params.end());
+    CHECK(points->default_value == k::kMaxPointsDefault);
+    CHECK(points->max == k::kMaxPointsMax);
+    text::ParsedText title;
+    REQUIRE_FALSE(text::parse_bound_text("Most Vertices, at most {max:,d} drawn", {"max"}, &title));
+    CHECK(points->title == text::format_bound_text(title, {{"max", k::kMaxPointsMax}}));
+
+    const auto vertices = std::find_if(path->resources.begin(), path->resources.end(),
+                                       [](const auto& r) { return r.id == "vertices"; });
+    REQUIRE(vertices != path->resources.end());
+    CHECK(vertices->count == k::kMaxPointsMax);
 }
 
 TEST_CASE("operator steps: only the first step of a live tensor source runs in the script") {
