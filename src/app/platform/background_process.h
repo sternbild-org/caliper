@@ -11,9 +11,8 @@
 // menu bar, and AppKit never activates it. Call it before the first window
 // exists, and again after any library call that may change the policy:
 // glfwInit() sets NSApplicationActivationPolicyRegular unless the init hint
-// GLFW_COCOA_MENUBAR is false (third_party/glfw/src/cocoa_init.m), so a
-// program that uses GLFW sets that hint as well and calls this function both
-// before and after glfwInit().
+// GLFW_COCOA_MENUBAR is false (third_party/glfw/src/cocoa_init.m).
+// disable_background_menu() sets this hint before glfwInit().
 //
 // background_activation_policy_active() reports whether the policy holds, for
 // the tests that check it.
@@ -21,16 +20,18 @@
 // has_window_server() is false on macOS when the process has no session of the window server,
 // for example over SSH while nobody is logged in at the screen. glfwInit() then waits for a
 // launch notification that never comes, thus a program calls this function first.
+// On failure, a non-null error receives a static diagnostic for the caller.
 //
 // Off macOS a process has no Dock icon or menu bar to suppress: a hidden
-// window has no taskbar button on Windows. The first function does nothing there,
-// and the others return true.
+// window has no taskbar button on Windows. The policy and menu calls do
+// nothing there, and both checks return true.
 // ============================================================================
 
 namespace caliper_host {
 
 void use_background_activation_policy();
+void disable_background_menu();
 bool background_activation_policy_active();
-bool has_window_server();
+bool has_window_server(const char** error = nullptr);
 
 } // namespace caliper_host

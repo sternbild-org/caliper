@@ -60,9 +60,7 @@ std::string shorten_home_path(const std::string& path, const std::string& home_d
     return path;
 }
 
-SetupEnvironmentState resolve_setup_state(const std::string& override_runtime_dir,
-                                          const std::string& override_installer_script = {},
-                                          const std::string& override_home_dir = {}) {
+SetupEnvironmentState resolve_setup_state(const std::string& override_runtime_dir) {
     SetupEnvironmentState state;
     for (const SetupFeatureSpec& f : setup_features()) {
         SetupFeatureStatus st;
@@ -89,31 +87,6 @@ SetupEnvironmentState resolve_setup_state(const std::string& override_runtime_di
 
     state.uv_exe = find_setup_uv(state.runtime_dir, std::getenv("PATH"));
     state.bundled_wheel = find_bundled_wheel(caliper::bundle_resources_dir(), state.runtime_dir);
-
-    if (!override_installer_script.empty()) {
-        if (is_program(fs::path(override_installer_script))) {
-            state.installer_script = override_installer_script;
-        }
-    } else {
-        state.installer_script = find_bundled_installer(caliper::bundle_resources_dir());
-    }
-
-    if (!override_home_dir.empty()) {
-        state.home_dir = override_home_dir;
-    } else {
-        const char* home = std::getenv(caliper::platform::home_variable());
-        if (home && *home) state.home_dir = home;
-    }
-
-    locate_package_cli(state, override_home_dir);
-    if (state.cli_link_path.empty() && !state.home_dir.empty()) {
-        state.cli_link_path = (fs::path(state.home_dir) / ".local" / "bin" / "caliper").string();
-    }
-    if (!state.home_dir.empty()) {
-        state.profile_path = (fs::path(state.home_dir) / ".zprofile").string();
-    }
-    state.has_cli = !state.cli_link_path.empty() && is_program(fs::path(state.cli_link_path));
-
     return state;
 }
 
@@ -255,11 +228,8 @@ std::string find_bundled_installer(const std::string& resources_dir) {
     return is_program(candidate) ? candidate.string() : std::string();
 }
 
-SetupEnvironmentState probe_setup_environment(const std::string& override_runtime_dir,
-                                              const std::string& override_installer_script,
-                                              const std::string& override_home_dir) {
-    SetupEnvironmentState state =
-        resolve_setup_state(override_runtime_dir, override_installer_script, override_home_dir);
+SetupEnvironmentState probe_setup_features(const std::string& override_runtime_dir) {
+    SetupEnvironmentState state = resolve_setup_state(override_runtime_dir);
     const auto* runner = tool_runner();
     if (!runner || !state.has_python) return state;
 
@@ -301,8 +271,40 @@ SetupEnvironmentState probe_setup_environment(const std::string& override_runtim
     return state;
 }
 
+SetupEnvironmentState probe_setup_environment(const std::string& override_runtime_dir,
+                                              const std::string& override_installer_script,
+                                              const std::string& override_home_dir) {
+    SetupEnvironmentState state = probe_setup_features(override_runtime_dir);
+    if (!override_installer_script.empty()) {
+        if (is_program(fs::path(override_installer_script))) {
+            state.installer_script = override_installer_script;
+        }
+    } else {
+        state.installer_script = find_bundled_installer(caliper::bundle_resources_dir());
+    }
+
+    if (!override_home_dir.empty()) {
+        state.home_dir = override_home_dir;
+    } else {
+        const char* home = std::getenv(caliper::platform::home_variable());
+        if (home && *home) state.home_dir = home;
+    }
+
+    locate_package_cli(state, override_home_dir);
+    if (state.cli_layout == CliLayout::Link && !state.home_dir.empty()) {
+        if (state.cli_link_path.empty()) {
+            state.cli_link_path = (fs::path(state.home_dir) / ".local" / "bin" / "caliper").string();
+        }
+        state.profile_path = (fs::path(state.home_dir) / ".zprofile").string();
+    }
+    const bool needs_profile = state.cli_layout == CliLayout::Executable && !state.profile_path.empty();
+    state.has_cli = !needs_profile && !state.cli_link_path.empty() && is_program(fs::path(state.cli_link_path));
+
+    return state;
+}
+
 std::vector<std::string> build_cli_install_argv(const SetupEnvironmentState& state) {
-    if (state.installer_script.empty()) return {};
+    if (state.installer_script.empty() || (state.cli_layout == CliLayout::Executable && state.has_cli)) return {};
     return {"/bin/sh", state.installer_script, "--cli-only"};
 }
 
@@ -312,6 +314,9 @@ std::vector<std::string> build_runtime_install_argv(const SetupEnvironmentState&
 }
 
 std::string cli_setup_change_summary(const SetupEnvironmentState& state) {
+    if (state.cli_layout == CliLayout::Executable && state.profile_path.empty()) {
+        return shorten_home_path(state.cli_link_path, state.home_dir);
+    }
     const std::string link = state.cli_link_path.empty()
                                  ? std::string("~/.local/bin/caliper")
                                  : shorten_home_path(state.cli_link_path, state.home_dir);
@@ -322,7 +327,9 @@ std::string cli_setup_change_summary(const SetupEnvironmentState& state) {
     const std::string profile = state.profile_path.empty()
                                     ? std::string("~/.zprofile")
                                     : shorten_home_path(state.profile_path, state.home_dir);
-    return "Links " + link + " to this app and adds " + bin_dir + " to PATH in " + profile + ".";
+    const std::string change = bin_dir + " to PATH in " + profile + ".";
+    if (state.cli_layout == CliLayout::Executable) return "Adds " + change;
+    return "Links " + link + " to this app and adds " + change;
 }
 
 std::string runtime_setup_change_summary(const SetupEnvironmentState& state) {
@@ -511,7 +518,7 @@ int remove_setup_features(const SetupEnvironmentState& state,
 
 int run_setup(const CommandLine& cl, const CliContext& ctx, std::ostream& out, std::ostream& err) {
     if (cl.setup_remove) {
-        const SetupEnvironmentState state = probe_setup_environment(ctx.setup_runtime_dir);
+        const SetupEnvironmentState state = probe_setup_features(ctx.setup_runtime_dir);
         return remove_setup_features(state, cl.operands, out, err);
     }
     if (cl.setup_python) {
@@ -525,7 +532,7 @@ int run_setup(const CommandLine& cl, const CliContext& ctx, std::ostream& out, s
     }
 
     if (cl.operands.empty() || cl.setup_list) {
-        const SetupEnvironmentState state = probe_setup_environment(ctx.setup_runtime_dir);
+        const SetupEnvironmentState state = probe_setup_features(ctx.setup_runtime_dir);
         if (cl.setup_json) {
             using caliper_net::Json;
             Json j = Json::object();

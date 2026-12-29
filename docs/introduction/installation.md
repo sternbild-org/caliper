@@ -48,12 +48,24 @@ sh /Applications/Caliper.app/Contents/Resources/install.sh --runtime-only
 
 Run the same install command to upgrade in place. An upgrade keeps workspace files, databases and settings in the [app-data folder](../reference/folders-and-environment.md#app-data-folder). Pass `--features <list>` to add Python features during setup. Pass `--no-modify-path` to keep `~/.zprofile` as it is.
 
+If the Caliper block in `~/.zprofile` has no end marker, the installer stops and leaves the file intact.
+
 <!-- by hand: No declaration maps each component to the paths that the installer selects. -->
 | Component | Default Location | Prefix Location (`--prefix <dir>`) | Contents |
 |---|---|---|---|
 | **Caliper App** | `/Applications/Caliper.app` if `/Applications` is writable, else `~/Applications/Caliper.app` | `<prefix>/Applications/Caliper.app` | Bundle identifier `ai.caliperapp.caliper`. Holds `caliper`, `caliper-mcp`, house fonts, `Contents/PlugIns/`, and `Contents/Resources/install.sh`. |
 | **Caliper CLI** | `~/.local/bin/caliper` | `<prefix>/bin/caliper` | Symlink to `Caliper.app/Contents/MacOS/caliper`, plus an idempotent `PATH` block in `~/.zprofile` when needed. |
 | **Private Python Environment** | `~/Library/Application Support/Caliper/venv/` | `<prefix>/share/caliper/venv/` | Managed virtual environment for Python 3.12 built with `uv` (`~/Library/Application Support/Caliper/bin/uv`). Holds Caliper Py (with native extensions and WebAssembly views) and pinned dependencies for Caliper AI. |
+
+## Linux Desktop Archive
+
+The Linux aarch64 archive includes the Caliper documentation in `share/caliper/docs`. Start with `index.md` in that folder. The archive keeps the same relative paths as the source tree because the pages use relative links. The file `INSTALL.md` at the root of the archive gives the installation steps.
+
+Run `sh install.sh` in the extracted folder. To select a local archive, extracted folder or release folder, use `--from <path>`. A release folder must contain one Linux aarch64 archive. The installer checks its digest if the folder contains `SHA256SUMS`.
+
+The default prefix is `~/.local`. The installer puts the command in `bin` and the runtime in `share/caliper` under the prefix. Use `--prefix <dir>` for another location. Linux uses the executable directly and needs no application bundle.
+
+If the command folder is absent from the login shell's `PATH`, the installer adds it to the shell profile. Use `--no-modify-path` to keep the profile intact. On first launch, **caliper Command** shows the folder and the profile that **Install** will change.
 
 ## Linux CUDA Producer
 
@@ -90,6 +102,17 @@ To start another run without installation, use the private interpreter in the Sp
 "$HOME/.local/caliper-producer/share/caliper/venv/bin/python" \
   -I -m caliper.examples.mnist --mode app --device cuda
 ```
+
+## Linux Desktop Features and Demos
+
+Use `--features` and `--demos` with the installer from the extracted Linux desktop package. Each option accepts a list of names with commas between them. For example, this command installs the built-in MNIST demo and its Python dependencies.
+
+<!-- recipe -->
+```sh
+sh install.sh --prefix "$HOME/.local" --features examples --demos mnist
+```
+
+The package includes the MNIST files. The installer sets up the CUDA dependencies once when both options request them. It passes other feature names to `caliper setup` and external demo IDs to `caliper demo install`. The installed copy of the script also accepts these lists with `--runtime-only`.
 
 ## Feature Setup
 
@@ -196,6 +219,8 @@ The uninstall removes the app, command link, caches, profile entry and private P
 ```sh
 sh tools/package/install.sh --uninstall --purge
 ```
+
+On Linux, `sh "$HOME/.local/share/caliper/install.sh" --uninstall` removes the default installation and keeps your data.
 
 ## Source Build
 

@@ -2,13 +2,31 @@
 
 The Linux aarch64 package targets the NVIDIA GB10. Use an Xorg session on the desktop. The NVIDIA driver must support CUDA 13.2 and Vulkan. The Vulkan device must support host memory import and presentation to the Xorg display.
 
-Extract the archive. Open a terminal in the extracted folder. Use a writable installation prefix. The command below uses the standard local prefix for your account.
+Extract the archive. Open a terminal in the extracted folder. The installer uses `~/.local` unless you select another writable folder with `--prefix`.
 
 ```sh
-sh install.sh --prefix "$HOME/.local" --demos mnist
+sh install.sh --demos mnist
 ```
 
-The installer puts Caliper and its command tools in the bin folder of the prefix. It installs a private Python 3.12 runtime under share/caliper. The MNIST option installs the CUDA versions of PyTorch and TorchVision. The first installation needs network access for Python and its packages unless you supply a local uv cache. The first run needs the MNIST data set.
+The installer puts Caliper and its command tools in the bin folder of the prefix. It installs a private Python 3.12 runtime under share/caliper. The MNIST option installs the CUDA versions of PyTorch and TorchVision. The first installation with MNIST needs network access unless you supply the wheels below. The first run also needs the MNIST data set.
+
+**Offline installation.** A local uv cache can lack the index entries for the CUDA dependencies. On a Linux aarch64 computer with network access, use Python 3.12 and pip. Open the extracted release folder. Download the wheels for all packages in `share/caliper/requirements.lock`. Add the two CUDA wheels below and all their dependencies to the same folder.
+
+```sh
+mkdir mnist-wheels
+python3.12 -m pip download --only-binary=:all: --dest mnist-wheels \
+  --require-hashes -r share/caliper/requirements.lock
+python3.12 -m pip download --only-binary=:all: --dest mnist-wheels \
+  --index-url https://download.pytorch.org/whl/cu132 \
+  'torch==2.15.0+cu132' 'torchvision==0.29.1+cu132'
+```
+
+Copy `mnist-wheels` into the extracted release folder on the offline computer. Make sure that Python 3.12 is on `PATH`. From the extracted folder, run this command instead of the first command.
+
+```sh
+UV_OFFLINE=1 UV_PYTHON_DOWNLOADS=never UV_FIND_LINKS="$PWD/mnist-wheels" \
+  sh install.sh --demos mnist
+```
 
 Start the application from your desktop session.
 
@@ -16,6 +34,22 @@ Start the application from your desktop session.
 "$HOME/.local/bin/caliper"
 ```
 
-Open **Demos**, select **MNIST**, then select **Launch**. Caliper starts the model and opens Class Separation. Use the instrument tabs to inspect Decision Boundary, Digit Occlusion, Spatial Robustness and Stroke Evidence.
+Open **Demos**, select **MNIST**, then select **Launch**. Caliper opens Class Separation, and no run starts. The run bar shows **Run Not Started**.
+
+Select **Run** in the page bar to start the stock training script. Use the instrument tabs to inspect Decision Boundary, Digit Occlusion, Spatial Robustness and Stroke Evidence.
+
+If the login shell does not include the command folder in `PATH`, the installer adds a marked block to its profile. Use `--no-modify-path` to skip this step. To repeat only this step, run `sh "$HOME/.local/share/caliper/install.sh" --cli-only`. Replace `$HOME/.local` with your prefix if necessary.
+
+If the shell cannot report its path, the installer prints the folder to add to `PATH`. It leaves the profile intact.
 
 To upgrade, close Caliper. Extract the new archive in a separate folder. Run the same installation command from that folder with the same prefix.
+
+An upgrade removes obsolete recorded files inside the prefix and keeps the record for files in linked folders outside it. It keeps your own files in the same folders. If the installation has no record, the first upgrade keeps the old files except for the previous Caliper wheel.
+
+To repair the private runtime, run the installed script with `--runtime-only`. The installation record must name exactly one Caliper wheel, and that file must exist. Without a record, the wheels folder must contain exactly one Caliper wheel.
+
+## Removal
+
+Run `sh "$HOME/.local/share/caliper/install.sh" --uninstall` to remove the default installation. For another prefix, use its installed script. The installer removes its profile block, its private Python runtime and the files in its record. This includes package files that you edit. It keeps user data. Add `--purge` to delete the Caliper data folder and all its contents, including imported files.
+
+If the installation has no record, install the same release again at the same prefix. Then run the removal command.

@@ -494,6 +494,21 @@ class InstallScriptTest(unittest.TestCase):
         venv_calls = [line for line in uv_calls if "ARGS=venv " in line]
         self.assertEqual(len(venv_calls), 1, uv_calls)
 
+    def test_incomplete_profile_block_preserves_the_rest_of_the_file(self) -> None:
+        home = self.root / "home"
+        home.mkdir()
+        profile = home / ".zprofile"
+        original = f"{PROFILE_BEGIN}\nexport MY_CUSTOM_TOOL=/opt/custom\n"
+        profile.write_text(original, encoding="utf-8")
+
+        result = self._run_install(
+            ["--from", str(self.dist_dir), "--prefix", str(self.root / "prefix")],
+            self._base_env(home),
+        )
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("incomplete Caliper profile block", result.stderr)
+        self.assertEqual(profile.read_text(encoding="utf-8"), original)
+
     def test_zprofile_preservation_and_clean_uninstall(self) -> None:
         # Case 1: Fresh HOME without .zprofile -> uninstall leaves prefix & HOME empty.
         fresh_home = self.root / "home-fresh"
