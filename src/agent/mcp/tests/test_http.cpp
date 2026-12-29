@@ -26,7 +26,7 @@ HttpLimits quick() {
     HttpLimits l;
     l.connect_timeout_ms = 1000;
     l.read_timeout_ms = 1000;
-    l.total_timeout_ms = 3000;
+    l.total_timeout_ms = 0;   // Only the whole exchange timeout case sets a total limit.
     return l;
 }
 
