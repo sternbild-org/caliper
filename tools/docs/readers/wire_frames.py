@@ -37,23 +37,33 @@ def header_fields(header: str) -> Table:
     return Table(("Offset", "Size", "Type", "Field"), rows, [HEADER], code={"Field"})
 
 
-def section_types(header: str, module: str) -> Table:
-    # The base types are enum members. Extensions declare their IDs as macros.
-    ids = {name: int(value) for name, value in re.findall(
-        r"^(?:#define\s+|[ \t]+)CALIPER_NET_DTYPE_(\w+)\s+(?:=\s*)?(\d+)", header, re.M
-    )}
-    # Read the literal Python tables without importing the sender or NumPy.
-    tree = ast.parse(module, filename=PYTHON)
+def checked_ids(header: str, tree: ast.Module, prefix: str, enum: str) -> dict[str, int]:
+    # A comma or the closing brace ends a base ID. Extensions use macros.
+    symbol = rf"CALIPER_NET_{prefix}_(\w+)"
+    base = re.findall(r"[{,]\s*" + symbol + r"\s*=\s*(\w+)\s*(?=[,}])", header)
+    extensions = re.findall(rf"^#define\s+{symbol}\s+(\w+)\s*$", header, re.M)
+    ids = {name: int(value.rstrip("uU"), 0) for name, value in base + extensions}
+
+    # Read the literal Python declarations without importing the sender or NumPy.
     declarations = {node.name: node for node in tree.body if isinstance(node, ast.ClassDef)}
-    if "DType" not in declarations:
-        raise ValueError(f"{PYTHON}: missing DType")
+    if enum not in declarations:
+        raise ValueError(f"{PYTHON}: missing {enum}")
     members = {
         target.id: ast.literal_eval(node.value)
-        for node in declarations["DType"].body if isinstance(node, ast.Assign)
+        for node in declarations[enum].body if isinstance(node, ast.Assign)
         for target in node.targets if isinstance(target, ast.Name)
     }
-    if not ids or members != ids:
-        raise ValueError(f"section types differ: {HEADER} {ids}, {PYTHON} {members}")
+    if not ids:
+        raise ValueError(f"{HEADER}: missing {enum} IDs")
+    for name in sorted(ids.keys() | members.keys()):
+        if name not in ids or ids[name] != members.get(name):
+            raise ValueError(f"{enum}.{name} differs: {HEADER} {ids.get(name)}, {PYTHON} {members.get(name)}")
+    return ids
+
+
+def section_types(header: str, module: str) -> Table:
+    tree = ast.parse(module, filename=PYTHON)
+    ids = checked_ids(header, tree, "DTYPE", "DType")
 
     def values(name):
         for node in tree.body:

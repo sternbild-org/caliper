@@ -3,6 +3,7 @@
 Each call reads its own files and reports incomplete declarations as ValueError.
 """
 
+import ast
 import json
 import re
 import tomllib
@@ -18,14 +19,14 @@ def _replay(root: Path, demo: Path) -> Table:
     layout = wire_frames.read("header", root)
     declarations = strip_comments((root / wire_frames.HEADER).read_text(encoding="utf-8"))
     magic = re.search(r"^#define\s+CALIPER_NET_MAGIC\s+(\w+)", declarations, re.M)
+    module = ast.parse((root / wire_frames.PYTHON).read_text(encoding="utf-8"), filename=wire_frames.PYTHON)
+    ids = wire_frames.checked_ids(declarations, module, "MSG", "MsgType")
     # The catalog payload uses the lowercase name of its message kind.
-    messages = re.findall(r"^\s*CALIPER_NET_MSG_(\w+)\s*=\s*(\w+)\s*,", declarations, re.M)
-    ids = {name.lower(): int(value.rstrip("uU"), 0) for name, value in messages}
     catalog_key = "views"
-    if not magic or catalog_key not in ids:
+    catalog_id = ids.get(catalog_key.upper())
+    if not magic or catalog_id is None:
         raise ValueError(f"{wire_frames.HEADER}: missing frame magic or view catalog message ID")
     frame_magic = int(magic[1].rstrip("uU"), 0)
-    catalog_id = ids[catalog_key]
     fields = {name: slice(int(offset), int(offset) + int(size))
               for offset, size, _, name in layout.rows}
     width = max(field.stop for field in fields.values())
@@ -51,7 +52,7 @@ def _replay(root: Path, demo: Path) -> Table:
             stream.seek(end)
     if not rows:
         raise ValueError(f"{source}: missing view catalog")
-    return Table(("View",), rows, (source, *layout.sources), code={"View"})
+    return Table(("View",), rows, (source, *layout.sources, wire_frames.PYTHON), code={"View"})
 
 
 def _pin(piece: dict) -> str:
