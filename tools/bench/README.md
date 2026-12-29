@@ -22,6 +22,17 @@ renders window mode on the in-process offscreen canvas and starts the attach-mod
 brings back both windows. Each row samples the workload for `--seconds` after warm-up.
 The benchmark waits for attachment before the sample and closes its own viewer after the measurement.
 
+## Measurement Values
+
+The sample times, warm-up times, sizes and repeat counts in this folder are choices of the benchmarks. No measurement
+sets them, and none of them is a limit of Caliper. Each row of a table uses the same values, thus the rows stay
+comparable. Use one value for all rows when you change it with an option.
+
+The control rows and the network rate use 60 Hz, which is the default rate of a stream. The stall checks hold the
+training loop for five seconds and take pictures and send input at fixed points in that time. The network clients
+switch off the keepalive pings of the `websockets` library, because these pings add messages to the measured
+connection.
+
 ## bench_live.py
 
 One size per invocation; the modes of a table run interleaved within each repeat:

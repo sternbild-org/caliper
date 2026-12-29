@@ -39,6 +39,7 @@ def members(text: str, name: str) -> list[str]:
 
 def initializer(text: str, declaration: str) -> list:
     """Read nested lists of string literals. Only punctuation outside strings changes."""
+    # The file-scope tables start at the left margin. Local initializers describe individual calls.
     match = re.search(rf'^{declaration}\s*=\s*(\{{(?:{STRING_LITERAL.pattern}|[^";])*\}})\s*;', text, re.M)
     if not match:
         raise ValueError(f"missing or invalid initializer for {declaration}")
@@ -75,12 +76,14 @@ def byte_size(expression: str) -> str:
 def bundle_bounds(root: Path) -> Table:
     implementation = "src/core/session/context_bundle.cpp"
     header = "src/core/session/context_bundle.h"
+    # Only the file-scope constants set the limits for the whole bundle.
     limits = dict(re.findall(r"^constexpr\s+std::(?:size_t|int64_t)\s+k(\w+)\s*=\s*([^;]+);",
                              source(root, implementation), re.M))
     options = body(source(root, header), r"struct\s+ContextBundleOptions")
     defaults = dict(re.findall(r"(?:int|std::size_t)\s+(\w+)\s*=\s*([^;]+);", options))
     rows = []
     for key, value in limits.items():
+        # Each row groups the limits for one part of the context bundle.
         if key == "FragmentBytes":
             bound = f"{byte_size(value)}, at most {int(limits['MaxOtherPanels']):,} other panels"
         elif key == "SourceBytes":
