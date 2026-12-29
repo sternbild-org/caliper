@@ -1,6 +1,7 @@
 // The browser schedule on a test clock: a due frame suspends the script, and the next display frame continues it.
 #include "runtime/interface_engine/platform/schedule.h"
 #include "runtime/interface_engine/ui_imgui.h"
+#include "runtime/ui/control_press.h"
 #include "../../../../tests/support/headless_landing_ui.h"
 
 #include <doctest/doctest.h>
@@ -76,15 +77,19 @@ TEST_CASE("a slow panel on a followed live run publishes each complete draw in i
 
 TEST_CASE("a press that the draw of an earlier live step read takes effect") {
     caliper_ui::FollowedRun page;
-    const auto button = page.draw(30).widgets.front().rect;
-    auto& io = ImGui::GetIO();
-    io.AddMousePosEvent(button[0] + button[2] / 2, button[1] + button[3] / 2);
-    page.draw(30);
-    io.AddMouseButtonEvent(ImGuiMouseButton_Left, true);
-    page.draw(30);
-    io.AddMouseButtonEvent(ImGuiMouseButton_Left, false);
+    page.input.panel_id = "probe";
+    const auto initial = page.draw(30);
+    REQUIRE(initial.published);
+    REQUIRE_FALSE(initial.widgets.empty());
+    CHECK(initial.widgets.front().label == "Step 30##press");
+
+    caliper_ui::ControlPress press;
+    press.offer("ui:probe:Step_30");
     page.suspend(30);
+    // The same draw completes after the live cursor advances.
     const auto out = page.draw(40);
+    REQUIRE(out.published);
+    REQUIRE(press.finish());
     REQUIRE(out.cursor_writes.size() == 1);
     CHECK(out.cursor_writes.front().step == 30);
 }
