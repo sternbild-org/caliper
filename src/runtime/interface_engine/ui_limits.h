@@ -1,3 +1,4 @@
+// Defines UI resource limits and the shared display frame budget.
 #pragma once
 
 #include <cstddef>

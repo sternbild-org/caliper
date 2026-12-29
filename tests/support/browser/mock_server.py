@@ -1,6 +1,6 @@
 """A synthetic producer for the browser tests.
 
-It serves web/dist and a wire protocol v3 stream on 127.0.0.1 with a random
+It serves the folder DIST and a wire protocol v3 stream on 127.0.0.1 with a random
 session token, using the protocol's own Python codec (_wire.py) and the
 websockets package, and makes the data of a small training run: a decaying
 loss, a drifting weight matrix, attention maps with layers and heads, an
@@ -8,7 +8,9 @@ embedding whose clusters separate, a histogram of the weights and an input
 image. It computes every data view a viewer asks for with numpy, as a real
 producer would on its device.
 
-    python mock_server.py --wire path/to/_wire.py [--port 0] [--dist web/dist] [--wasm DIR]
+    python mock_server.py --wire path/to/_wire.py --dist DIST [--page FILE] [--port 0] [--wasm DIR]
+
+The page at / is index.html of DIST, or FILE.
 
 With --wasm it also serves Caliper's WebAssembly views from DIR (the three
 files caliper-views-loader.js, caliper-views.js and caliper-views.wasm), as
@@ -531,10 +533,12 @@ ORIGIN = re.compile(r"^(https?://(127\.0\.0\.1|localhost|\[::1\])(:\d+)?|vscode-
 class Producer:
     def __init__(self, run: Run, token: str, dist: Path, session_id: str, wasm: Path | None = None,
                  fixed: bool = False, controls: bool = False, read_only: bool = False, v30: bool = False,
-                 scene3: bool = False, control_token: str | None = None, hub: bool = False):
+                 scene3: bool = False, control_token: str | None = None, hub: bool = False,
+                 page: Path | None = None):
         # As in caliper.serve(): with a second token, a connection with the first one only watches.
         self.control_token = control_token or token
         self.run, self.token, self.dist, self.wasm, self.fixed = run, token, dist, wasm, fixed
+        self.page = page or dist / "index.html"
         self.v30 = v30
         self.scene3 = scene3 and not v30
         self.has_controls = controls and not v30
@@ -575,7 +579,7 @@ class Producer:
         name = "index.html" if url.path == "/" else url.path.lstrip("/")
         if name == "index.html" and not secrets.compare_digest(token, self.token):
             return self.text(403, "bad token")
-        f = self.dist / name
+        f = self.page if name == "index.html" else self.dist / name
         if self.wasm is not None and name in WASM_FILES:
             f = self.wasm / name
         if "/" in name or not f.is_file():
@@ -759,11 +763,11 @@ class Producer:
 
 async def main():
     global W
-    here = Path(__file__).resolve().parent
     ap = argparse.ArgumentParser()
     ap.add_argument("--wire", required=True, help="path of sdk/python/caliper/_wire.py")
     ap.add_argument("--port", type=int, default=0)
-    ap.add_argument("--dist", default=str(here.parent / "dist"))
+    ap.add_argument("--dist", required=True, help="folder of the pages and the bundles")
+    ap.add_argument("--page", type=Path, default=None, help="the page at / in place of index.html of DIST")
     ap.add_argument("--wasm", default=None, help="folder of the WebAssembly views' three files")
     ap.add_argument("--points", type=int, default=4000)
     ap.add_argument("--dims", type=int, default=3, choices=(2, 3))
@@ -795,7 +799,7 @@ async def main():
     token = secrets.token_urlsafe(24)
     prod = Producer(run, token, Path(a.dist), "mock", Path(a.wasm) if a.wasm else None, fixed=a.fixed,
                     controls=a.controls, read_only=a.read_only, v30=a.v30, scene3=a.scene3, control_token=a.control_token,
-                    hub=a.hub)
+                    hub=a.hub, page=a.page)
     async with serve(prod.handler, "127.0.0.1", a.port, process_request=prod.process_request,
                      compression=None, max_size=W.MAX_FRAME_BYTES) as server:
         prod.port = server.sockets[0].getsockname()[1]

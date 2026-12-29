@@ -9,64 +9,40 @@
 // device (the loader's default, set before the page loads).
 
 import { test as base, type Page } from '@playwright/test';
-import { spawn, type ChildProcess } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
-import readline from 'node:readline';
 import { CALIPER_COLORMAP_CASES, CALIPER_VIEWS_COMPAT, CALIPER_VIEWS_REFERENCE } from '../../sdk/js/env.gen.js';
 import { decode, encode } from '../../sdk/js/protocol/codec.js';
 import { CLOSE, LIMITS } from '../../sdk/js/protocol/messages.js';
 import { colormapLut, lutIndex } from '../../sdk/js/colors/colormap.js';
 import { readColormapCases } from '../../tests/support/browser/colormap_cases.js';
-import { decodePng, drawn, expect, REPO, serve, shotPath, WEB, wireModule } from '../../tests/support/browser/util.js';
+import { HAVE_PYTHON, startProducer, WASM, type Producer } from '../../tests/support/browser/producer.js';
+import { decodePng, drawn, expect, serve, shotPath, WEB } from '../../tests/support/browser/util.js';
 
-const PYTHON = process.env.CALIPER_PYTHON ?? path.join(REPO, '.venv', 'bin', 'python');
-const WASM = process.env.CALIPER_WASM_DIR ?? path.join(REPO, 'sdk', 'python', 'caliper', '_web');
 const FILES = ['caliper-views-loader.js', 'caliper-views.js', 'caliper-views.wasm'];
 const COMPAT = process.env[CALIPER_VIEWS_COMPAT] === '1';
 
-/** A producer; events holds every EVENT a viewer sent it, as mock_server.py prints them. */
-interface Server { url: string; ws: string; proc: ChildProcess; events: ProducerEvent[] }
-interface ProducerEvent { view: string; type: string; detail: Record<string, unknown>; sub?: number; seq?: number }
+/** Starts mock_server.py with the viewer page, the WebAssembly views and these options. */
+const producerWith = (args: string[] = []) => startProducer(args, { dist: path.join(WEB, 'dist') });
 
-/** Starts mock_server.py with the WebAssembly views and these options. */
-async function startProducer(args: string[] = []): Promise<Server> {
-  const proc = spawn(PYTHON, [path.join(WEB, 'test', 'mock_server.py'), '--wire', wireModule(), '--wasm', WASM, ...args],
-                     { stdio: ['ignore', 'pipe', 'inherit'] });
-  const lines = readline.createInterface({ input: proc.stdout! });
-  const events: ProducerEvent[] = [];
-  const url = await new Promise<string>((ok, fail) => {
-    proc.once('exit', (code) => fail(new Error(`mock_server.py exited with ${code}`)));
-    lines.on('line', (line) => {
-      if (line.startsWith('http://')) ok(line.trim());
-      else if (line.startsWith('{')) events.push((JSON.parse(line) as { event: ProducerEvent }).event);
-    });
-  });
-  const u = new URL(url);
-  return { url, ws: `ws://${u.host}/v3/stream?token=${u.searchParams.get('token')}`, proc, events };
-}
-
-const test = base.extend<{ producer: Server }>({
+const test = base.extend<{ producer: Producer }>({
   page: async ({ page }, use) => {
     if (COMPAT) await page.addInitScript(() => Object.assign(window, { caliperViewsCompat: true }));
     await use(page);
   },
   producer: async ({}, use) => {
-    const p = await startProducer();
+    const p = await producerWith();
     await use(p);
-    p.proc.kill();
+    p.stop();
   },
 });
 
-test.skip(!fs.existsSync(PYTHON), 'needs a Python with numpy and websockets (CALIPER_PYTHON)');
+test.skip(!HAVE_PYTHON, 'needs a Python with numpy and websockets (CALIPER_PYTHON)');
 test.skip(!FILES.every((f) => fs.existsSync(path.join(WASM, f))), `needs the WebAssembly views in ${WASM}`);
 
 type El = HTMLElement & { debugState(): Record<string, unknown>; dataView: unknown };
 const state = (page: Page, view: string) => page.evaluate((v) =>
   (document.querySelector(`caliper-view[view="${v}"]`) as El).debugState(), view);
-
-/** A second producer with its own options (the fixture's has the defaults). */
-const producerWith = (args: string[]) => startProducer(args);
 
 async function wasmStats(page: Page, view: string): Promise<Record<string, unknown>> {
   return ((await state(page, view)).wasmStats ?? {}) as Record<string, unknown>;
@@ -116,7 +92,7 @@ interface DirectHarness {
 }
 
 async function mountDirectSocket(page: Page, base: string) {
-  await page.goto(`${base}test/blank.html`);
+  await page.goto(base);
   await page.evaluate(async ({ base, compat }) => {
     const harness: DirectHarness['direct'] = { now: 0 };
     (globalThis as unknown as DirectHarness).direct = harness;
@@ -375,7 +351,7 @@ test('the graphics layer draws an indexed quad and instanced draws, dispatches a
   const consoleErrors: string[] = [];
   page.on('console', (m) => { if (m.type() === 'error' || m.type() === 'warning') consoleErrors.push(m.text()); });
   try {
-    await page.goto(`${site.origin}/test/blank.html`);
+    await page.goto(site.origin);
     for (const compat of [false, true]) {
       const got = await page.evaluate(async ({ base, compat }) => {
         type M = { caliperStats?: Record<string, string>; caliperGfxImages?: Record<string, { w: number; h: number; data: Uint8Array }>;
@@ -442,7 +418,7 @@ test('the WebAssembly views derive the same colormap keys as the native case fil
   const cases = readColormapCases(CASES!);
   const site = await serve(WEB, (name) => (FILES.includes(name.slice(1)) ? path.join(WASM, name.slice(1)) : null));
   try {
-    await page.goto(`${site.origin}/test/blank.html`);
+    await page.goto(site.origin);
     // Each range as the bits of its two ends, so that every float reaches the module exactly.
     const ends = cases.map((c) => [c.block.readUInt32LE(0), c.block.readUInt32LE(4)]);
     const derived: number[][] = await page.evaluate(async ({ base, ends }) => {
@@ -536,7 +512,7 @@ test('the fixed heatmaps and points draw the same pixels as the reference set', 
       expect(inside, `view ${v}`).toBe(0);
     }
   } finally {
-    srv.proc.kill();
+    srv.stop();
   }
 });
 
@@ -587,7 +563,7 @@ async function shiftDrag(page: Page, from: { x: number; y: number }, to: { x: nu
  * under two steps per pixel, with every caliper-select event recorded in
  * window.selects.
  */
-async function fixedPage(page: Page): Promise<Server> {
+async function fixedPage(page: Page): Promise<Producer> {
   const srv = await producerWith(['--fixed']);
   await page.setViewportSize({ width: 860, height: 1900 });
   await page.goto(srv.url);
@@ -602,7 +578,7 @@ async function fixedPage(page: Page): Promise<Server> {
 
 const selects = (page: Page) => page.evaluate(() => (window as unknown as { selects: unknown[] }).selects);
 /** The producer's last event of a type for a view, once it has arrived. */
-async function received(srv: Server, view: string, type: string, count = 1) {
+async function received(srv: Producer, view: string, type: string, count = 1) {
   await expect.poll(() => srv.events.filter((e) => e.view === view && e.type === type).length)
     .toBeGreaterThanOrEqual(count);
   return srv.events.filter((e) => e.view === view && e.type === type).at(-1)!;
@@ -653,7 +629,7 @@ test.describe('selections in the WebAssembly views', () => {
       expect(ev.seq).toBeGreaterThan(0);
       await page.locator('caliper-view[view="h"]').screenshot({ path: shotPath(info, 'wasm-heatmap-selection') });
     } finally {
-      srv.proc.kill();
+      srv.stop();
     }
   });
 
@@ -711,7 +687,7 @@ test.describe('selections in the WebAssembly views', () => {
       await expect.poll(async () => Math.abs((w0 - (await geometry(page, 'p')).geo.window[0]) - shift))
         .toBeLessThanOrEqual(8 * 2 ** -23 * shift);
     } finally {
-      srv.proc.kill();
+      srv.stop();
     }
   });
 
@@ -749,7 +725,7 @@ test.describe('selections in the WebAssembly views', () => {
       await drawn(page, 'caliper-view[view="hist"]');
       await page.locator('caliper-view[view="hist"]').screenshot({ path: shotPath(info, 'wasm-histogram-selection') });
     } finally {
-      srv.proc.kill();
+      srv.stop();
     }
   });
 });
@@ -825,7 +801,7 @@ test.describe('pan and zoom in the WebAssembly views', () => {
       await page.mouse.dblclick(q.x, q.y);
       await expect.poll(() => win(page, 'h')).toEqual(fit);
     } finally {
-      srv.proc.kill();
+      srv.stop();
     }
   });
 
@@ -897,7 +873,7 @@ test.describe('pan and zoom in the WebAssembly views', () => {
       await page.mouse.dblclick(hp.x, hp.y);
       await expect.poll(() => win(page, 'hist')).toEqual(hf);
     } finally {
-      srv.proc.kill();
+      srv.stop();
     }
   });
 });
@@ -1003,7 +979,7 @@ test('a compatibility scene shows its entity error in the HTML status and toolti
     await expect(status).toHaveAttribute('title', (await status.textContent())!);
     await page.locator('caliper-view[view="world"]').screenshot({ path: shotPath(info, 'compat-scene-error') });
   } finally {
-    p.proc.kill();
+    p.stop();
   }
 });
 
@@ -1084,6 +1060,6 @@ test('a scene\'s entity transform arrives intact through the stream, and the fit
     expect(shapes?.draw, 'the scene view draws its shapes with the library pieces').toBe('pieces');
     expect(shapes?.pieces ?? 0, 'the shapes of the scene').toBeGreaterThan(0);
   } finally {
-    p.proc.kill();
+    p.stop();
   }
 });

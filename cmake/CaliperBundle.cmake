@@ -114,59 +114,17 @@ endif()
 
 set(_bundle_mnist_files)
 if(IS_DIRECTORY "${CMAKE_SOURCE_DIR}/examples/mnist")
-    set(_bundle_mnist_src "${CMAKE_SOURCE_DIR}/examples/mnist")
+    # The bundle has the whole example without caches and build folders, as the packages of tools/package do.
     set(_bundle_mnist_dst "${_bundle_contents}/Resources/examples/mnist")
-    set(_bundle_mnist_top_files
-        demo.toml
-        mnist.py
-        mnist.caliper.toml
-        mnist.cpp
-        CMakeLists.txt
-        train.ipynb
-    )
-    set(_bundle_mnist_subdirs
-        instruments
-        pieces
-        recording
-    )
+    file(GLOB_RECURSE _bundle_mnist_files CONFIGURE_DEPENDS "${CMAKE_SOURCE_DIR}/examples/mnist/*")
+    list(FILTER _bundle_mnist_files EXCLUDE REGEX "/examples/mnist/(.*/)?(\\.DS_Store$|__pycache__/|[^/]*\\.pyc$|build/|cmake-build-)")
     list(APPEND _bundle_commands
-        COMMAND "${CMAKE_COMMAND}" -E make_directory "${_bundle_mnist_dst}"
-    )
-    foreach(_mnist_item IN LISTS _bundle_mnist_top_files)
-        if(EXISTS "${_bundle_mnist_src}/${_mnist_item}")
-            list(APPEND _bundle_mnist_files "${_bundle_mnist_src}/${_mnist_item}")
-            list(APPEND _bundle_commands
-                COMMAND "${CMAKE_COMMAND}" -E copy
-                    "${_bundle_mnist_src}/${_mnist_item}" "${_bundle_mnist_dst}/${_mnist_item}"
-            )
-        endif()
-    endforeach()
-    foreach(_mnist_dir IN LISTS _bundle_mnist_subdirs)
-        if(IS_DIRECTORY "${_bundle_mnist_src}/${_mnist_dir}")
-            file(GLOB_RECURSE _bundle_mnist_sub_raw CONFIGURE_DEPENDS
-                "${_bundle_mnist_src}/${_mnist_dir}/*"
-            )
-            foreach(_mnist_file IN LISTS _bundle_mnist_sub_raw)
-                if(NOT _mnist_file MATCHES "(\\.DS_Store|__pycache__|\\.pyc$)")
-                    list(APPEND _bundle_mnist_files "${_mnist_file}")
-                endif()
-            endforeach()
-            unset(_bundle_mnist_sub_raw)
-            list(APPEND _bundle_commands
-                COMMAND "${CMAKE_COMMAND}" -E copy_directory
-                    "${_bundle_mnist_src}/${_mnist_dir}" "${_bundle_mnist_dst}/${_mnist_dir}"
-            )
-        endif()
-    endforeach()
-    list(APPEND _bundle_commands
+        COMMAND "${CMAKE_COMMAND}" -E copy_directory "${CMAKE_SOURCE_DIR}/examples/mnist" "${_bundle_mnist_dst}"
         COMMAND /usr/bin/find "${_bundle_mnist_dst}"
-            "(" -name ".DS_Store" -o -name "__pycache__" -o -name "*.pyc" ")"
+            "(" -name ".DS_Store" -o -name "__pycache__" -o -name "*.pyc" -o -name "build" -o -name "cmake-build-*" ")"
             -prune -exec /bin/rm -rf "{}" "+"
     )
-    unset(_bundle_mnist_src)
     unset(_bundle_mnist_dst)
-    unset(_bundle_mnist_top_files)
-    unset(_bundle_mnist_subdirs)
 endif()
 
 set(_bundle_agent_locks)
@@ -263,12 +221,27 @@ if(BUILD_TESTS)
     if(CALIPER_PACKAGE_BUILD)
         list(APPEND _bundle_test_args --strict-no-build-paths)
     endif()
+    set(_bundle_test_locks gpu)
+    if(CALIPER_WITH_TORCH)
+        # Build the MNIST example of the bundle too. The option takes the rest of the command line.
+        list(APPEND _bundle_test_args --example-build "${CMAKE_COMMAND}"
+            "-DCALIPER_BUILD_DIR=${CMAKE_BINARY_DIR}"
+            "-DGENERATOR=${CMAKE_GENERATOR}"
+            "-DMAKE_PROGRAM=${CMAKE_MAKE_PROGRAM}"
+            "-DCXX_COMPILER=${CMAKE_CXX_COMPILER}"
+            "-DBUILD_TYPE=$<CONFIG>"
+            -P "${CMAKE_SOURCE_DIR}/tests/install/mnist_sdk_install.cmake")
+        # The install commands share a manifest in the build folder.
+        list(APPEND _bundle_test_locks cmake_install)
+    endif()
     add_test(
         NAME caliper_app_bundle
         COMMAND "${Python3_EXECUTABLE}" "${CMAKE_SOURCE_DIR}/tests/install/test_app_bundle.py" ${_bundle_test_args}
     )
-    set_tests_properties(caliper_app_bundle PROPERTIES LABELS "cli;packaging" TIMEOUT 0 RESOURCE_LOCK gpu)
+    set_tests_properties(caliper_app_bundle PROPERTIES LABELS "cli;packaging" TIMEOUT 0
+        RESOURCE_LOCK "${_bundle_test_locks}")
     unset(_bundle_test_args)
+    unset(_bundle_test_locks)
 endif()
 
 install(DIRECTORY "${CMAKE_BINARY_DIR}/Caliper.app"

@@ -376,6 +376,29 @@ TEST_CASE("live_views/heatmap: AUTO flags take vmin/vmax from stats") {
     CHECK(readback(c.core, "auto", W, H) == map_ref(r, W, H, 2, -1.0f, 2.0f));
 }
 
+// A range of one value widens by 0.5 on each side (caliper/live_views.h), and it does not matter whether the ends come
+// from the publisher or from the statistics. The cells stand on both sides of the value, inside and outside the range.
+TEST_CASE("live_views/heatmap: a flat range widens for explicit and for automatic limits") {
+    const int W = 32, H = 16;
+    Core c(W, H);
+    if (!c.gpu) CALIPER_SKIP_NO_GPU("no embeddable Metal GPU: " << c.err());
+    const std::vector<float> r = ramp(W, H, 1.0f, 3.0f);
+    CaliperTensor t = tensor(const_cast<float*>(r.data()), CALIPER_DT_F32, {H, W}, CALIPER_DEV_CPU);
+    const std::vector<uint8_t> widened = map_ref(r, W, H, 2, 1.5f, 2.5f);
+    const float stats[2] = {2.0f, 2.0f};
+    for (const uint32_t automatic : {0u, (uint32_t)CALIPER_LIVE_APPLY_AUTO_VMIN, (uint32_t)CALIPER_LIVE_APPLY_AUTO_VMAX,
+                                     (uint32_t)(CALIPER_LIVE_APPLY_AUTO_VMIN | CALIPER_LIVE_APPLY_AUTO_VMAX)}) {
+        CAPTURE(automatic);
+        CaliperLiveSnapshot s = snap("flat", CALIPER_LIVE_KIND_HEATMAP, &t, 0, CALIPER_LIVE_APPLY_RAW | automatic);
+        s.stats = stats;
+        s.stats_count = 2;
+        s.vmin = s.vmax = 2.0f;
+        s.colormap = 2;
+        REQUIRE_MESSAGE(caliper_core_live_apply(c.core, &s) == 1, c.err());
+        CHECK(readback(c.core, "flat", W, H) == widened);
+    }
+}
+
 TEST_CASE("live_views/image: u8 RGBA from CPU and from a METAL buffer (blit-imported)") {
     const int W = 20, H = 10;
     Core c(W, H);
@@ -657,7 +680,7 @@ TEST_CASE("live_views/points: depth makes nearer points larger and dims distant 
     CHECK(near2 == far2);
 }
 
-// The colormap edge cases of web/test/mock_server.py's edge_values(): NaN, the
+// The colormap edge cases of tests/support/browser/mock_server.py's edge_values(): NaN, the
 // infinities, zeros, the range's ends and +-1e30, then each side of every
 // index boundary of [lo, hi] (float32 arithmetic throughout).
 static std::vector<float> edge_values(float lo, float hi) {
