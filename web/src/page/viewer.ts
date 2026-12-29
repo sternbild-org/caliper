@@ -5,7 +5,7 @@
 // It uses the elements only through the DOM, so the page bundle does not
 // carry a second copy of them.
 
-import type { StreamClient } from '../../../sdk/js/client/stream.js';
+import { PRODUCER_LOST, type StreamClient } from '../../../sdk/js/client/stream.js';
 import { PRODUCTS } from '../../../sdk/js/names.gen.js';
 import { kindName, type ViewEntry } from '../../../sdk/js/protocol/messages.js';
 
@@ -37,7 +37,7 @@ export function mountViewer(client: StreamClient, parts: PageParts, attach: (el:
     if (label) label.textContent = text;
     if (retry) retry.hidden = !reconnecting;
     parts.empty.textContent = ended ? 'The stream has ended.'
-      : lost ? 'Producer connection lost' : reconnecting ? 'Reconnecting to the stream.'
+      : lost ? PRODUCER_LOST : reconnecting ? 'Reconnecting to the stream.'
         : s === 'open' ? 'No views yet.'
           : 'Connecting to the stream.';
     parts.empty.hidden = plates.size > 0;

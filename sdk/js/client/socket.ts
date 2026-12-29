@@ -8,7 +8,7 @@ import {
   type SessionIdentity, type SnapshotMsg, type ViewEntry, type ViewerEvent,
 } from '../protocol/messages.js';
 import {
-  emit, type ConnectionState, type ControlAccess, type StreamClient, type StreamListener,
+  emit, PRODUCER_LOST, type ConnectionState, type ControlAccess, type StreamClient, type StreamListener,
 } from './stream.js';
 import { isStreamUrl, ReplaySource, resolvePageUrl } from './replay.js';
 
@@ -210,7 +210,7 @@ export class SocketClient implements StreamClient {
     const sessionCaps = this.hub ? session?.capabilities ?? [] : this.capabilities;
     const shown = this.capabilities.includes(CAP.controls) && sessionCaps.includes(CAP.controls) && this.controls !== null;
     if (!shown) return { shown: false, allowed: false, reason: NO_CONTROLS };
-    if (session?.state === 'lost') return { shown, allowed: false, reason: 'Producer connection lost' };
+    if (session?.state === 'lost') return { shown, allowed: false, reason: PRODUCER_LOST };
     if (this.state === 'ended' || session?.state === 'ended') return { shown, allowed: false, reason: 'The session has ended' };
     if (!this.controlFlag) {
       return { shown, allowed: false, reason: this.hub ? 'The hub does not allow control (it runs without --allow-control)' : 'This viewer may not control the run' };
