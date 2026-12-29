@@ -1,5 +1,5 @@
 // batch_kind_rows.h: the rows of batch_kind_fixtures.h through a scene view, shared by the graphics
-// suite on Metal (tests/interface/gfx/platform/gfx_scene_view_mac.cpp) and the browser module's self-test on WebGPU
+// suite of the app (tests/interface/gfx/gfx_scene_view.cpp) and the browser module's self-test on WebGPU
 // (web/wasm/src/scene_selftest.cpp). A row encodes each message of its fixture with the C++ codec,
 // decodes it again and applies it to a scene view, as a source hands decoded messages over, draws
 // the view at 256 x 256. The caller reads the target for comparison. It needs no test framework.

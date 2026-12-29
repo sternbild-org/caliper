@@ -5,13 +5,11 @@
 
 #include <doctest/doctest.h>
 
-#import <Metal/Metal.h>
-#import <MetalPerformanceShaders/MetalPerformanceShaders.h>
 
 #include "../draw_parity/parity_draw.h"
 #include "runtime/draw/draw_runtime.h"
 #include "gpu/colormaps/colormap_keys.h"
-#include "compute/gfx/metal_backend.h"
+#include "../../support/gfx/picture_device.h"
 #include "compute/producer/caliper_producer.h"
 #include "compute/producer/caliper_producer_derive.h"
 #include "runtime/scene/camera.h"
@@ -50,6 +48,7 @@ namespace cs = caliper_builder::blueprint;
 namespace dp = draw_parity;
 namespace gfx = caliper_gfx;
 namespace sc = caliper_scene;
+using picture_test::Device;
 
 inline constexpr std::uint32_t kPiecePick = 1u << 24;
 // The divisor of a capacity case's count, from CALIPER_CAPACITY_FRACTION (1 for the full count), for
@@ -61,29 +60,6 @@ inline int capacity_fraction() {
 }
 
 inline constexpr std::uint32_t kClear = dp::kBackground;
-
-// The device and the backend of the graphics layer on it, or nothing without a usable device.
-struct Metal {
-    id<MTLDevice> device = nil;
-    id<MTLCommandQueue> queue = nil;
-    std::unique_ptr<gfx::Backend> backend;
-    std::string why;
-
-    Metal() {
-        device = MTLCreateSystemDefaultDevice();
-        if (device == nil) {
-            why = "no Metal device";
-            return;
-        }
-        if (!MPSSupportsMTLDevice(device)) {
-            why = "no Metal device that MPS supports";
-            return;
-        }
-        queue = [device newCommandQueue];
-        backend = gfx::make_metal_backend((__bridge void*)device, (__bridge void*)queue);
-        if (!backend) why = "the graphics layer made no Metal backend";
-    }
-};
 
 // Reads one texture back as bytes, top row first.
 inline std::vector<std::uint8_t> read_back(gfx::Backend& g, gfx::Texture t, std::uint32_t w, std::uint32_t h) {
@@ -202,6 +178,20 @@ struct HostTensor {
     }
 };
 
+inline caliper_producer_status import_tensor(Device& device, caliper_producer* rt, const HostTensor& t,
+                                             std::uint32_t* handle, caliper_producer_error* e) {
+    caliper_producer_tensor ct{};
+    ct.name = t.var.c_str();
+    ct.dtype = t.dtype == "i32"   ? CALIPER_PRODUCER_I32
+               : t.dtype == "u32" ? CALIPER_PRODUCER_U32
+               : t.dtype == "u8"  ? CALIPER_PRODUCER_U8
+               : t.dtype == "u16" ? CALIPER_PRODUCER_U16
+                                  : CALIPER_PRODUCER_F32;
+    ct.ndim = std::uint32_t(t.shape.size());
+    for (std::size_t k = 0; k < t.shape.size(); ++k) ct.shape[k] = t.shape[k];
+    return device.import(rt, ct, t.bytes, handle, e);
+}
+
 // One published resource after a run of the derive half: its valid elements and their bytes.
 struct Published {
     std::string id;
@@ -219,13 +209,13 @@ inline std::string derive_error_text(const caliper_producer_error& e) {
 // Runs the derive half of `piece` once, as the script's producer runtime runs it, on the tensors
 // with the params (the manifest's defaults where `params` has no value), and gives each published
 // resource. The resolved files go as the app sends them in PROGRAM.
-inline std::vector<Published> run_derive(id<MTLDevice> device, const cs::Piece& piece,
+inline std::vector<Published> run_derive(Device& device, const cs::Piece& piece,
                                          const std::vector<HostTensor>& tensors,
                                          const std::map<std::string, double>& params) {
     std::vector<Published> out;
     caliper_producer* rt = nullptr;
     caliper_producer_error e{};
-    REQUIRE(caliper_producer_create((__bridge void*)device, &rt, &e) == CALIPER_PRODUCER_OK);
+    REQUIRE(device.create(&rt, &e) == CALIPER_PRODUCER_OK);
     struct Guard {
         caliper_producer* rt;
         caliper_producer_error* e;
@@ -234,7 +224,6 @@ inline std::vector<Published> run_derive(id<MTLDevice> device, const cs::Piece& 
             caliper_producer_destroy(rt);
         }
     } guard{rt, &e};
-    std::vector<id<MTLBuffer>> keep;
     std::vector<caliper_producer_input> inputs;
     std::vector<const char*> input_types;
     std::vector<std::uint8_t> unbound;
@@ -250,24 +239,8 @@ inline std::vector<Published> run_derive(id<MTLDevice> device, const cs::Piece& 
         }
         REQUIRE_MESSAGE(t != nullptr, "no tensor for the input ", in.name);
         unbound.push_back(0);
-        id<MTLBuffer> b = [device newBufferWithLength:std::max<std::size_t>((t->bytes.size() + 15) / 16 * 16, 16)
-                                              options:MTLResourceStorageModeShared];
-        if (!t->bytes.empty()) std::memcpy([b contents], t->bytes.data(), t->bytes.size());
-        keep.push_back(b);
-        caliper_producer_tensor ct{};
-        ct.name = t->var.c_str();
-        ct.buffer = (__bridge void*)b;
-        ct.byte_offset = 0;
-        ct.byte_size = t->bytes.size();
-        ct.dtype = t->dtype == "i32"   ? CALIPER_PRODUCER_I32
-                   : t->dtype == "u32" ? CALIPER_PRODUCER_U32
-                   : t->dtype == "u8"  ? CALIPER_PRODUCER_U8
-                   : t->dtype == "u16" ? CALIPER_PRODUCER_U16
-                                       : CALIPER_PRODUCER_F32;
-        ct.ndim = std::uint32_t(t->shape.size());
-        for (std::size_t k = 0; k < t->shape.size(); ++k) ct.shape[k] = t->shape[k];
         std::uint32_t handle = 0;
-        REQUIRE_MESSAGE(caliper_producer_import(rt, &ct, &handle, &e) == CALIPER_PRODUCER_OK,
+        REQUIRE_MESSAGE(import_tensor(device, rt, *t, &handle, &e) == CALIPER_PRODUCER_OK,
                         in.name, ": ", std::string(e.message ? e.message : ""));
         inputs.push_back({in.name.c_str(), handle});
         input_types.push_back(in.dtype.c_str());
@@ -354,20 +327,15 @@ inline std::vector<Published> run_derive(id<MTLDevice> device, const cs::Piece& 
     for (const cs::Resource& r : piece.resources) {
         if (!r.publish) continue;
         caliper_producer_output o{};
-        REQUIRE_MESSAGE(caliper_producer_read_resource(rt, prog, r.id.c_str(), &o, &e) == CALIPER_PRODUCER_OK,
-                        r.id, ": ", std::string(e.message ? e.message : ""));
         Published p;
+        REQUIRE_MESSAGE(device.read(rt, prog, r.id.c_str(), &o, &p.bytes, &e) == CALIPER_PRODUCER_OK,
+                        r.id, ": ", std::string(e.message ? e.message : ""));
         p.id = r.id;
         p.count = o.count;
         p.width = o.width;
         p.height = o.height;
         if (r.kind == cs::ResourceKind::texture && r.format && *r.format != "rgba8unorm") p.format = *r.format;
         if (o.narrow) p.elements = o.elements;
-        p.bytes.resize(o.byte_size);
-        if (o.byte_size) {
-            const auto* base = static_cast<const std::uint8_t*>(caliper_gfx::metal_buffer_contents(o.buffer));
-            std::memcpy(p.bytes.data(), base + o.byte_offset, o.byte_size);
-        }
         out.push_back(std::move(p));
     }
     return out;

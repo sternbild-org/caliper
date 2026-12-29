@@ -2,7 +2,7 @@
 #include <sys/sysctl.h>
 
 namespace match_reference {
-const std::string& os_build() {
+const std::string& system_build() {
     static const std::string build = [] {
         char value[256] = {};
         std::size_t size = sizeof value;

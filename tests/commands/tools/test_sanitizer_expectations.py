@@ -86,7 +86,7 @@ TEST CASE:  net/ws: read budget
 """
 
 GPU_PASS_JUNIT = """<?xml version="1.0" encoding="UTF-8"?>
-<testsuite name="(empty)" tests="5" failures="0" disabled="0" skipped="0" hostname="" time="15.0" timestamp="2026-12-09T00:00:00">
+<testsuite name="(empty)" tests="6" failures="0" disabled="0" skipped="0" hostname="" time="15.0" timestamp="2026-12-09T00:00:00">
   <testcase name="caliper_gfx_tests" classname="caliper_gfx_tests" time="3.7" status="run">
     <properties>
       <property name="cmake_labels" value="gfx"/>
@@ -95,6 +95,19 @@ GPU_PASS_JUNIT = """<?xml version="1.0" encoding="UTF-8"?>
 [doctest] run with "--help" for options
 [gfx] renderer: metal
 gfx ok
+===============================================================================
+[doctest] test cases: 10 | 10 passed | 0 failed | 0 skipped
+[doctest] assertions: 90 | 90 passed | 0 failed |
+[doctest] Status: SUCCESS!
+</system-out>
+  </testcase>
+  <testcase name="caliper_gfx_scene_tests" classname="caliper_gfx_scene_tests" time="3.7" status="run">
+    <properties>
+      <property name="cmake_labels" value="gfx"/>
+    </properties>
+    <system-out>[doctest] doctest version is "2.4.11"
+[doctest] run with "--help" for options
+[pictures] metal: Apple M3 Ultra
 ===============================================================================
 [doctest] test cases: 10 | 10 passed | 0 failed | 0 skipped
 [doctest] assertions: 90 | 90 passed | 0 failed |
@@ -1039,7 +1052,7 @@ TEST CASE:  a demo update preserves the local piece version and the hash pin of 
                 with redirect_stdout(io.StringIO()):
                     self.assertEqual(se.main(["asan", str(e_path), str(j_path), "--require-gpu", "all"]), 1)
 
-                # Removing Metal evidence from ANY ONE required shard fails even when the other 4
+                # Removing Metal evidence from ANY ONE required shard fails even when the other 5
                 # shards keep theirs and an extra non-required test logs "[renderer] metal".
                 extra_metal_junit = GPU_PASS_JUNIT.replace(
                     "</testsuite>",
@@ -1047,6 +1060,7 @@ TEST CASE:  a demo update preserves the local piece version and the hash pin of 
                 )
                 per_shard_strip = (
                     ("caliper_gfx_tests", "[gfx] renderer: metal"),
+                    ("caliper_gfx_scene_tests", "[pictures] metal"),
                     ("caliper_shader_tests", "compute pipelines"),
                     ("caliper_blueprint_runtime_gpu", "[embed] renderer: metal\n[blueprint] renderer: metal"),
                     ("caliper_blueprint_runtime_gpu_gallery", "[blueprint] renderer: metal"),
@@ -1446,7 +1460,7 @@ TEST CASE:  a demo update preserves the local piece version and the hash pin of 
 
     def test_require_gpu_checks_only_the_suites_of_its_shard(self):
         blueprint = ("caliper_blueprint_runtime_gpu", "caliper_blueprint_runtime_gpu_gallery", "caliper_blueprint_runtime_gpu_exemplars")
-        other = ("caliper_gfx_tests", "caliper_shader_tests")
+        other = ("caliper_gfx_tests", "caliper_gfx_scene_tests", "caliper_shader_tests")
         self.assertEqual(se.GPU_SHARD_SUITES["blueprint"], blueprint)
         self.assertEqual(se.GPU_SHARD_SUITES["other"], other)
         self.assertEqual(se.GPU_SHARD_SUITES["all"], other + blueprint)

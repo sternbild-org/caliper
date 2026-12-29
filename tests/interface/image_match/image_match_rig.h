@@ -1,12 +1,12 @@
 // image_match_rig.h: what the match tests of the library pieces image@1, depth@1 and
 // segmentation@1 share (tests/interface/image_match, tests/interface/depth_match, tests/interface/segmentation_match).
 //
-// A case draws one image twice on Metal, offscreen and without a window. The built-in draw is the
+// A case draws one image twice on one device, offscreen and without a window. The built-in draw is the
 // scene view of the app (live/live_scene.cpp) after the protocol 3.2 messages of the case, which
 // convert the pixels and draw them as the app does. The piece's draw runs the derive half of the
 // piece in the producer runtime over the case's tensors, as a training script runs it, and gives
 // the published versions to a draw runtime, with the camera matrices that the scene view gives its
-// programs. Because both draws run live on the same Metal device in the same process, the
+// programs. Because both draws run live on the same device in the same process, the
 // comparison requires every unmasked pixel (interior and edge) to match the built-in within the
 // case's interior tolerance (0 in all cases). Pixels that the built-in draws
 // without the image (a camera's frustum, the box that gives a 3-D scene its bounds) stay out. The
@@ -20,15 +20,12 @@
 #include "runtime/interface_engine/luau_checks.h"
 #include "../../support/gpu_skip.h"
 
-#import <Metal/Metal.h>
-#import <MetalPerformanceShaders/MetalPerformanceShaders.h>
 
 #include "../draw_parity/parity_draw.h"
 #include "../../support/scene/batch_kind_fixtures.h"
 #include "runtime/draw/draw_runtime.h"
 #include "../../support/gfx/example_draw.h"
-#include "compute/gfx/metal_backend.h"
-#include "gpu/shaders/generated/programs_metal.h"
+#include "../../support/gfx/picture_device.h"
 #include "runtime/live/live_scene.h"
 #include "protocol/net/wire.h"
 #include "compute/producer/caliper_producer.h"
@@ -72,35 +69,12 @@ namespace dp = draw_parity;
 namespace gfx = caliper_gfx;
 namespace pf = primitive_fixtures;
 namespace sc = caliper_scene;
-namespace sh = caliper_gfx::shaders;
 namespace wire = caliper_net::wire;
+using picture_test::Device;
 
 constexpr std::uint32_t kSize = 256;   // the target, square
 constexpr std::uint32_t kPiecePick = 1u << 24;
 constexpr std::uint32_t kClear = dp::kBackground;
-
-// The device and the backend of the graphics layer on it, or nothing without a usable device.
-struct Metal {
-    id<MTLDevice> device = nil;
-    id<MTLCommandQueue> queue = nil;
-    std::unique_ptr<gfx::Backend> backend;
-    std::string why;
-
-    Metal() {
-        device = MTLCreateSystemDefaultDevice();
-        if (device == nil) {
-            why = "no Metal device";
-            return;
-        }
-        if (!MPSSupportsMTLDevice(device)) {
-            why = "no Metal device that MPS supports";
-            return;
-        }
-        queue = [device newCommandQueue];
-        backend = gfx::make_metal_backend((__bridge void*)device, (__bridge void*)queue);
-        if (!backend) why = "the graphics layer made no Metal backend";
-    }
-};
 
 // ---- Pieces ---------------------------------------------------------------------------------------
 
@@ -212,7 +186,7 @@ struct Version {
 // Runs the derive half of the piece once in the producer runtime over the tensors, with the
 // manifest's layouts, and gives each published resource. Texture capacity matches the small
 // test input. Separate descriptor checks validate the full image capacity without allocation.
-inline bool run_derive(id<MTLDevice> device, const cs::Piece& piece, const std::vector<Tensor>& tensors,
+inline bool run_derive(Device& device, const cs::Piece& piece, const std::vector<Tensor>& tensors,
                        const std::map<std::string, double>& values, std::vector<Version>* out, std::string* why) {
     out->clear();
     if (!piece.derive) return (*why = piece.name + " has no derive half", false);
@@ -224,9 +198,8 @@ inline bool run_derive(id<MTLDevice> device, const cs::Piece& piece, const std::
         if (rt) caliper_producer_destroy(rt);
         return false;
     };
-    if (caliper_producer_create((__bridge void*)device, &rt, &e) != CALIPER_PRODUCER_OK) return failed("create");
+    if (device.create(&rt, &e) != CALIPER_PRODUCER_OK) return failed("create");
 
-    std::vector<id<MTLBuffer>> buffers;
     std::vector<std::string> live;
     live.reserve(piece.inputs.size());
     std::vector<caliper_producer_input> inputs;
@@ -244,21 +217,14 @@ inline bool run_derive(id<MTLDevice> device, const cs::Piece& piece, const std::
         }
         if (t == nullptr) return failed("no tensor for the input " + in.name);
         unbound.push_back(0);
-        id<MTLBuffer> b = [device newBufferWithLength:std::max<std::size_t>(16, (t->bytes.size() + 15) / 16 * 16)
-                                              options:MTLResourceStorageModeShared];
-        if (!t->bytes.empty()) std::memcpy([b contents], t->bytes.data(), t->bytes.size());
-        buffers.push_back(b);
         live.push_back("tensors." + in.name);
         caliper_producer_tensor ct{};
         ct.name = live.back().c_str();
-        ct.buffer = (__bridge void*)b;
-        ct.byte_offset = 0;
-        ct.byte_size = t->bytes.size();
         ct.dtype = t->dtype;
         ct.ndim = std::uint32_t(t->shape.size());
         for (std::size_t k = 0; k < t->shape.size(); ++k) ct.shape[k] = t->shape[k];
         std::uint32_t handle = 0;
-        if (caliper_producer_import(rt, &ct, &handle, &e) != CALIPER_PRODUCER_OK) return failed("import " + in.name);
+        if (device.import(rt, ct, t->bytes, &handle, &e) != CALIPER_PRODUCER_OK) return failed("import " + in.name);
         inputs.push_back({in.name.c_str(), handle});
         input_types.push_back(in.dtype.c_str());
     }
@@ -355,19 +321,15 @@ inline bool run_derive(id<MTLDevice> device, const cs::Piece& piece, const std::
     for (const cs::Resource& r : piece.resources) {
         if (!r.publish) continue;
         caliper_producer_output o{};
-        if (caliper_producer_read_resource(rt, program, r.id.c_str(), &o, &e) != CALIPER_PRODUCER_OK)
-            return failed("read " + r.id);
         Version v;
+        if (device.read(rt, program, r.id.c_str(), &o, &v.bytes, &e) != CALIPER_PRODUCER_OK)
+            return failed("read " + r.id);
         v.resource = r.id;
         v.count = o.count;
         v.width = o.width;
         v.height = o.height;
         if (r.kind == cs::ResourceKind::texture && r.format && *r.format != "rgba8unorm") v.format = *r.format;
         if (o.narrow) v.elements = o.elements;
-        if (o.byte_size) {
-            const auto* base = static_cast<const std::uint8_t*>(gfx::metal_buffer_contents(o.buffer));
-            v.bytes.assign(base + o.byte_offset, base + o.byte_offset + o.byte_size);
-        }
         out->push_back(std::move(v));
     }
     caliper_producer_error_free(&e);
@@ -385,17 +347,17 @@ inline const Version* find_version(const std::vector<Version>& vs, const std::st
 
 // The scene view of the app on the backend, fed with the messages of a fixture through the codec.
 struct Builtin {
-    gfx::Backend& g;
+    Device& device;
     std::unique_ptr<caliper_live_views::SceneView> view;
     std::vector<std::shared_ptr<std::vector<std::uint8_t>>> frames;
     std::deque<wire::Message> decoded;
     std::string refusal;   // the why of the first message that the view refused
 
-    explicit Builtin(gfx::Backend& backend) : g(backend) {}
+    explicit Builtin(Device& m) : device(m) {}
     ~Builtin() { view.reset(); }
 
     bool draw(const pf::Fixture& f, std::string* why) {
-        view = std::make_unique<caliper_live_views::SceneView>(g, sh::kMetalPrograms);
+        view = std::make_unique<caliper_live_views::SceneView>(*device.backend, device.programs);
         if (!view->init(why)) return false;
         view->describe(f.info);
         for (const wire::Message& m : f.messages) {
@@ -465,7 +427,7 @@ struct Builtin {
         sc::Hit hit;
         std::string why;
         REQUIRE_MESSAGE(view->request_pick(float(x) + 0.5f, float(y) + 0.5f, &why), why);
-        REQUIRE(caliper_test_pieces::wait_for_pick_readbacks(g, view->id_target(), view->depth_target()));
+        REQUIRE(caliper_test_pieces::wait_for_pick_readbacks(*device.backend, view->id_target(), view->depth_target()));
         const auto r = view->poll_pick(&hit);
         REQUIRE(r != sc::PickResult::Pending);
         if (r != sc::PickResult::Hit) return std::nullopt;
@@ -489,8 +451,8 @@ inline pf::Fixture room(const std::string& name) {
 
 // The pose of a camera between the room and the eye of the view of the room, turned a little,
 // so that its image plane faces the view at a slant and its frustum's apex lies beside the plane.
-inline std::vector<float> facing_pose(Metal& m) {
-    Builtin b(*m.backend);
+inline std::vector<float> facing_pose(Device& m) {
+    Builtin b(m);
     std::string why;
     REQUIRE_MESSAGE(b.draw(room("probe"), &why), why);
     const sc::ViewCamera cam = b.view->effective_camera();
@@ -652,7 +614,7 @@ inline Comparison compare(const std::vector<std::uint8_t>& piece_color, const st
             } else {
                 ++c.edge;
             }
-            // Built-in and piece both render live on the same Metal device in the same process,
+            // Built-in and piece both render live on the same device in the same process,
             // so every unmasked pixel (interior and edge) must match within interior_tolerance.
             const bool ok = gap <= interior_tolerance;
             if (!ok) {
@@ -710,20 +672,20 @@ struct Outcome {
 };
 
 // Draws the case both ways, compares the pictures and the picks, and writes the captures.
-inline Outcome run_case(Metal& m, const cs::Piece& piece, const Case& k) {
+inline Outcome run_case(Device& m, const cs::Piece& piece, const Case& k) {
     Outcome o;
     gfx::Backend& g = *m.backend;
     std::string why;
     std::vector<Version> versions;
-    REQUIRE_MESSAGE(run_derive(m.device, piece, k.tensors, k.params, &versions, &why), why);
+    REQUIRE_MESSAGE(run_derive(m, piece, k.tensors, k.params, &versions, &why), why);
 
-    Builtin b(g);
+    Builtin b(m);
     REQUIRE_MESSAGE(b.draw(k.scene, &why), why);
     CHECK_MESSAGE(b.refusal.empty(), b.refusal);
     o.builtin = b.pixels();
     std::vector<std::uint8_t> mask;
     if (k.plain) {
-        Builtin p(g);
+        Builtin p(m);
         REQUIRE_MESSAGE(p.draw(*k.plain, &why), why);
         mask = mask_of(p.pixels());
     }
@@ -805,9 +767,9 @@ inline Outcome run_case(Metal& m, const cs::Piece& piece, const Case& k) {
 inline std::string case_name(const std::string& piece, const std::string& what) { return piece + "-" + what; }
 
 // The pixels, color or ID, that the piece draws from these versions in an empty 2-D view.
-inline std::size_t drawn_pixels(Metal& m, const cs::Piece& piece, const std::vector<Version>& versions,
+inline std::size_t drawn_pixels(Device& m, const cs::Piece& piece, const std::vector<Version>& versions,
                                 const std::map<std::string, double>& values) {
-    Builtin b(*m.backend);
+    Builtin b(m);
     pf::Fixture none;
     none.name = "none";
     none.info = {CALIPER_NET_SPACE_2D, "-y", "px"};
@@ -832,12 +794,12 @@ inline std::size_t drawn_pixels(Metal& m, const cs::Piece& piece, const std::vec
 // image above the limit publishes no pixels and a size of 0, and the piece then draws nothing. The
 // producer refuses to import an empty tensor, as the built-in refuses an empty image, and a piece
 // without a version, or with a size that its pixels do not fill, draws nothing.
-inline void check_refusals(Metal& m, const cs::Piece& piece, const std::vector<Tensor>& too_large,
+inline void check_refusals(Device& m, const cs::Piece& piece, const std::vector<Tensor>& too_large,
                            const std::vector<Tensor>& empty, std::size_t info_bytes,
                            const std::map<std::string, double>& values) {
     std::string why;
     std::vector<Version> versions;
-    REQUIRE_MESSAGE(run_derive(m.device, piece, too_large, values, &versions, &why), why);
+    REQUIRE_MESSAGE(run_derive(m, piece, too_large, values, &versions, &why), why);
     const Version* pixels = find_version(versions, "pixels");
     const Version* info = find_version(versions, "info");
     REQUIRE(pixels);
@@ -854,7 +816,7 @@ inline void check_refusals(Metal& m, const cs::Piece& piece, const std::vector<T
     CHECK(drawn_pixels(m, piece, versions, values) == 0);
 
     std::vector<Version> none;
-    CHECK_FALSE(run_derive(m.device, piece, empty, values, &none, &why));
+    CHECK_FALSE(run_derive(m, piece, empty, values, &none, &why));
     MESSAGE(piece.name, "@1 on an empty tensor: ", why);
     CHECK(why.find("program.import_refused") != std::string::npos);
     CHECK(drawn_pixels(m, piece, {}, values) == 0);

@@ -240,7 +240,7 @@ The driver does not release three allocations, which belong to one message of th
 
 The [reach table](ci.md#reach-of-checks) names the local gate for each test that needs a device or a package. Use a separate data folder for each run. For a GPU skip, repeat the named CTest entry on that platform with `CALIPER_REQUIRE_GPU=1`. Check the JUnit result for a pass.
 
-On the DGX Spark, enable CUDA, Vulkan and `CALIPER_TEST_VULKAN_CUDA`. Set `CALIPER_ACCEPTANCE_PYTHON` to the test Python. Run `ctest --test-dir BUILD -L '^(spark|device)$' --no-tests=error --output-on-failure`. This gate includes the live reader, producer, [kernel comparison](#kernel-comparison-on-the-gpu), instrument surface, Vulkan and [device adapter](#device-adapter-conformance) suites. With CUDA LibTorch, it also checks the instrument adapter, C++ streams and slot reader. On the Mac, set `CALIPER_PACKAGED_STAGED` to the staged app folder and use `-L '^packaged$'` for the package tests.
+On the DGX Spark, enable CUDA, Vulkan and `CALIPER_TEST_VULKAN_CUDA`. Set `CALIPER_ACCEPTANCE_PYTHON` to the test Python. Run `ctest --test-dir BUILD -L '^(spark|device)$' --no-tests=error --output-on-failure`. This gate includes the live reader, producer, [kernel comparison](#kernel-comparison-on-the-gpu), instrument surface, Vulkan and [device adapter](#device-adapter-conformance) suites. With CUDA LibTorch, it also checks the instrument adapter, C++ streams and slot reader. The picture suites run in this gate too, and `caliper_browser_parity` compares the pictures of the app with the pictures of the browser. That entry needs `npm ci`, `npm run build`, `npx playwright install chromium-headless-shell` and the [WebAssembly views](#webassembly-views) of the checkout. On the Mac, set `CALIPER_PACKAGED_STAGED` to the staged app folder and use `-L '^packaged$'` for the package tests.
 
 Run `python -m pytest sdk/python/tests tests/acceptance tests/commands/interp -m "gpu or notebook or window or timing"` with the required device and test dependencies. Use the Spark for one CUDA device and the Mac for Metal. The Spark has one GPU. On a host with two CUDA devices, run `python -m pytest sdk/python/tests -m "gpu(devices=2)"`. These cases check labels from a different device. Set `CALIPER_WATCH_TIMING=1` for the watch benchmark. Run `python -m pytest tests/interface/headless` with the notebook environment and headless Chromium.
 
@@ -377,14 +377,27 @@ The suite runs on the backend that the platform offers:
 
 A change of the Vulkan code on Linux also needs one manual run with the Khronos validation layer. No CTest entry starts it. Set `VK_INSTANCE_LAYERS=VK_LAYER_KHRONOS_validation`, `VK_LAYER_VALIDATE_SYNC=1` and `VK_LAYER_ENABLE_MESSAGE_LIMIT=false`, because the layer otherwise hides each message after its tenth report. Then run `caliper_gfx_tests -tc="gfx/Vulkan*,gfx/Linux*"`. Compare each message with the [known false messages](platform-and-memory.md#messages-of-the-validation-layer). Each other message is a fault.
 
+### Picture Comparison Rule
+
+The suites that compare pictures run on Metal, and on Linux they run on Vulkan with CUDA. Both systems use the same cases and the same comparison. `tests/support/gfx/picture_device.h` opens the device, and each suite prints the graphics interface and the adapter.
+
+- A pixel inside a piece equals the saved image. A pixel is inside when its 3 by 3 neighborhood shows one item.
+- A pixel at an edge lies within one level of a color that the saved image has in the 3 by 3 neighborhood.
+- On a mesh without normals, a pixel is also at an edge when the saved image has more than one color in that neighborhood.
+- The surface piece and the `images` scene permit one level inside a piece. The depth of the surface piece differs by at most 0.00001.
+
+The specifications do not guarantee equal pictures from two adapters. In Vulkan, a conversion to eight bits [returns one of the two closest values](https://docs.vulkan.org/spec/latest/chapters/fundamentals.html#fundamentals-fpfixedconv). In WGSL, a [derivative has no error bound](https://www.w3.org/TR/WGSL/#concrete-float-accuracy), and the piece `mesh@1` computes the light of a flat face from derivatives. The [invariance rules of Vulkan](https://docs.vulkan.org/spec/latest/appendices/invariance.html) guarantee that one implementation gives the same picture for the same commands.
+
+Thus an adapter never gets a larger gap or a share of pixels that can differ. A case that cannot pass against the base image gets a saved image of that adapter, and the comparison stays the same. [Gold, the picture comparison of Chromium](https://chromium.googlesource.com/chromium/src/+/HEAD/docs/gpu/gpu_pixel_testing_with_gold.md), also keeps more than one correct picture for a test. `tests/support/match_references/README.md` states the proof that such an image needs, and `provenance.json` of the profile states the cause of each difference.
+
 ### Renderer Core Rows
 
-The Metal rows check the graphics layer, colormap compute programs and library scene pieces.
+The Metal rows of `caliper_gfx_tests` check the graphics layer and the colormap compute programs.
 The layer rows compare offscreen color, ID and depth targets with CPU expectations.
 The colormap rows run `colormap_texture` from layer buffers and imported Metal buffers.
 Each output texel must equal `map_f32_to_rgba8`.
 
-The scene view rows draw protocol fixtures at 256 by 256 pixels.
+The scene view rows of `caliper_gfx_scene_tests` draw protocol fixtures at 256 by 256 pixels.
 The fixtures cover arrows, boxes, edges, lit and textured meshes, cameras, images and camera-space annotations.
 Their expected images are saved PNGs in `tests/support/match_references/`.
 The tests retain the pixel tolerances for edges, interpolation, transparency and lighting.
@@ -636,7 +649,7 @@ Pieces have tests at several levels. Each refusal that [Pieces](../agents/pieces
 |---|---|---|
 | Builder | `builder_programs, builder_blueprint, builder_commands, builder_session, builder_mcp, caliper_piece_commands_tests` | The names, files, imports, hash and layouts of a piece, the manifest checks with one case for each code, the composers of both halves, the codec and validator of the blueprint, the piece commands with their pins and undo steps, the command table, and the resources of `caliper://library/` (`src/compute/programs/tests/`, `tests/commands/test_piece_commands.cpp`) |
 | Draw runtime | `caliper_gfx_draw_tests` | In `src/runtime/draw/tests/`, `test_draw_passes.cpp` checks pass order and resource versions on the recording backend. `test_draw_programs.cpp` checks program validation and memory use. `test_draw_completion.cpp` checks frame budgets, warnings and stops. `test_draw_selection.cpp`, `test_draw_text.cpp` and `test_key_mask.cpp` cover picks, labels and key masks. `test_draw_host.cpp` checks when a program can draw. `test_draw_runtime.cpp` checks panel feeds, camera conflicts and resource lifetime. |
-| Metal rows | `caliper_gfx_tests` | The cases named `gfx/Metal pieces` (`tests/interface/gfx/platform/gfx_pieces_mac.cpp`). The field draws as the CPU reference of its fragment, the arcs draw instanced and additive with an ID for each arc and the bloom of their glow, a slow pass warns on its program while both programs of the view keep drawing, a compute pass of the draw half feeds an instanced draw with state, reset and depth, and the scene view draws its programs after its scene |
+| Scene rows | `caliper_gfx_scene_tests` | The cases named `gfx/pieces` (`tests/interface/gfx/gfx_pieces.cpp`). The field draws as the CPU reference of its fragment, the arcs draw instanced and additive with an ID for each arc and the bloom of their glow, a slow pass warns on its program while both programs of the view keep drawing, a compute pass of the draw half feeds an instanced draw with state, reset and depth, and the scene view draws its programs after its scene |
 | Derive half | `caliper_producer_tests, caliper_producer_gpu_tests` | The derive half in the producer runtime on Metal: passes in order with the contents kept, clears and counters, read-only tensors, bounds, sizes, slow passes, long passes waited to GPU completion, failed command buffers, device loss, a rebind and a texture |
 | Library piece | `caliper_points_match` | The piece `points@1` against saved Metal images and original pick identities, including the live points view depth cues (`tests/interface/points_match/`) |
 | Host | `caliper_blueprint_runtime, caliper_blueprint_runtime_gpu` | The `programs` cases: the item map gives the fields and the index of an item and refuses an item past the count, the text table gives a label at each valid anchor, and a piece in a scene panel is picked at its pixel, writes a select state and places its labels |
@@ -954,7 +967,7 @@ ctest --preset release
 
 A CTest label selects a specific group:
 
-- `gfx`: `caliper_gfx_tests`, `caliper_gfx_views_tests`, `caliper_shader_tests`, `caliper_wgsl_metal`, and match suites.
+- `gfx`: `caliper_gfx_tests`, `caliper_gfx_scene_tests`, `caliper_gfx_views_tests`, `caliper_shader_tests`, `caliper_wgsl_metal`, and match suites.
 - `torch`: `caliper_torch_tests`.
 - `cli`: Command-line tests.
 - `shot`: `caliper shot` runs.

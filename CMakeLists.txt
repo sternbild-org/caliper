@@ -1243,15 +1243,6 @@ if(CALIPER_WITH_BUILDER)
     # UBSan checks virtual calls in ui_imgui.cpp. Standalone UI tests need
     # the RunControl type information from run_control.cpp at link time.
     target_link_libraries(caliper_ui_imgui PRIVATE "$<LINK_ONLY:caliper_builder_session>")
-    # The graphics integration tests need both the draw host and the app fixtures.
-    if(BUILD_TESTS)
-        # The graphics suite draws the two worked examples of pieces on Metal
-        # (tests/interface/gfx/platform/gfx_pieces_mac.cpp) in caliper_gfx_tests, which tests/ defines.
-        if(APPLE AND TARGET caliper_gfx_tests)
-            target_sources(caliper_gfx_tests PRIVATE ${CMAKE_SOURCE_DIR}/tests/interface/gfx/platform/gfx_pieces_mac.cpp)
-            target_link_libraries(caliper_gfx_tests PRIVATE caliper_draw_host)
-        endif()
-    endif()
     # Caliper API's command gateway over the builder session
     # (src/app/api/session_gateway.h), which serves the session's command
     # layer at /v0/commands. caliper_api itself builds without the builder.

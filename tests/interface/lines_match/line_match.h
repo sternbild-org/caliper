@@ -1,5 +1,5 @@
 // Shared fixtures for the lines, arrows and path library pieces. The producer
-// runtime derives resources, and the draw runtime renders them on Metal.
+// runtime derives resources, and the draw runtime renders them.
 // Saved images and pick identities define the reference. Interiors are exact.
 // Edge pixels stay within one level of a reference color in the 3 x 3 neighborhood.
 #pragma once
@@ -9,14 +9,12 @@
 #include <doctest/doctest.h>
 #include "../../support/gpu_skip.h"
 
-#import <Metal/Metal.h>
-#import <MetalPerformanceShaders/MetalPerformanceShaders.h>
 
 #include "../draw_parity/line_pieces.h"
 #include "../draw_parity/parity_draw.h"
 #include "runtime/draw/draw_runtime.h"
 #include "gpu/colormaps/colormap_keys.h"
-#include "compute/gfx/metal_backend.h"
+#include "../../support/gfx/picture_device.h"
 #include "compute/producer/caliper_producer.h"
 #include "compute/producer/caliper_producer_derive.h"
 #include "runtime/scene/camera.h"
@@ -58,6 +56,7 @@ namespace cs = caliper_builder::blueprint;
 namespace dp = draw_parity;
 namespace gfx = caliper_gfx;
 namespace sc = caliper_scene;
+using picture_test::Device;
 using Json = caliper_net::Json;
 
 constexpr std::uint32_t kSize = 256;              // the target, square
@@ -67,38 +66,13 @@ constexpr std::uint32_t kNone = 0xffffffffu;
 
 // ---- the device -----------------------------------------------------------------------------
 
-// The device and the backend of the graphics layer on it, or nothing without a usable device.
-struct Metal {
-    id<MTLDevice> device = nil;
-    id<MTLCommandQueue> queue = nil;
-    std::unique_ptr<gfx::Backend> backend;
-    std::string why;
-
-    Metal() {
-        device = MTLCreateSystemDefaultDevice();
-        if (device == nil) {
-            why = "no Metal device";
-            return;
-        }
-        if (!MPSSupportsMTLDevice(device)) {
-            why = "no Metal device that MPS supports";
-            return;
-        }
-        queue = [device newCommandQueue];
-        backend = gfx::make_metal_backend((__bridge void*)device, (__bridge void*)queue);
-        if (!backend) why = "the graphics layer made no Metal backend";
-    }
-};
-
 // Reads one texture back as bytes, top row first.
 inline std::vector<std::uint8_t> read_back(gfx::Backend& g, gfx::Texture t, std::uint32_t w, std::uint32_t h) {
     std::vector<std::uint8_t> out;
-    @autoreleasepool {
-        const gfx::Readback rb = g.read_texture(t, 0, 0, w, h);
-        REQUIRE_MESSAGE(bool(rb), g.last_error());
-        REQUIRE(g.wait(g.last_use(t)));
-        REQUIRE(g.take_readback(rb, &out));
-    }
+    const gfx::Readback rb = g.read_texture(t, 0, 0, w, h);
+    REQUIRE_MESSAGE(bool(rb), g.last_error());
+    REQUIRE(g.wait(g.last_use(t)));
+    REQUIRE(g.take_readback(rb, &out));
     return out;
 }
 
@@ -309,8 +283,8 @@ inline std::vector<std::pair<std::string, double>> param_values(const cs::Piece&
 }
 
 // Runs the derive half of `piece` once over `inputs`, with the params `values`, in the producer
-// runtime on the default Metal device, and gives each published resource.
-inline bool run_derive(id<MTLDevice> device, const cs::Piece& piece, const std::vector<Tensor>& inputs,
+// runtime, and gives each published resource.
+inline bool run_derive(Device& device, const cs::Piece& piece, const std::vector<Tensor>& inputs,
                        const Json& values, std::vector<Published>* out, std::string* why) {
     out->clear();
     caliper_producer* rt = nullptr;
@@ -327,10 +301,8 @@ inline bool run_derive(id<MTLDevice> device, const cs::Piece& piece, const std::
         *why = what + ": " + (e.code ? e.code : "") + " " + (e.message ? e.message : "");
         return false;
     };
-    if (caliper_producer_create((__bridge void*)device, &rt, &e) != CALIPER_PRODUCER_OK) return fail("create");
+    if (device.create(&rt, &e) != CALIPER_PRODUCER_OK) return fail("create");
 
-    // The tensors, each in a shared buffer of its own (at least 4 bytes, as a device allocation is).
-    std::vector<id<MTLBuffer>> buffers;
     std::vector<caliper_producer_input> ins;
     std::vector<const char*> types;
     std::vector<std::string> names;
@@ -338,21 +310,14 @@ inline bool run_derive(id<MTLDevice> device, const cs::Piece& piece, const std::
     for (const cs::PieceInput& pin : piece.inputs) {
         const auto t = std::find_if(inputs.begin(), inputs.end(), [&](const Tensor& x) { return x.var == pin.name; });
         if (t == inputs.end()) return (*why = "no tensor for the input " + pin.name, false);
-        id<MTLBuffer> b = [device newBufferWithLength:std::max<std::size_t>(t->bytes.size(), 4)
-                                              options:MTLResourceStorageModeShared];
-        if (!t->bytes.empty()) std::memcpy([b contents], t->bytes.data(), t->bytes.size());
-        buffers.push_back(b);
         caliper_producer_tensor ct{};
         names.push_back("live." + pin.name);
         ct.name = names.back().c_str();
-        ct.buffer = (__bridge void*)b;
-        ct.byte_offset = 0;
-        ct.byte_size = t->bytes.size();
         ct.dtype = t->dtype;
         ct.ndim = std::uint32_t(t->shape.size());
         for (std::size_t k = 0; k < t->shape.size(); ++k) ct.shape[k] = t->shape[k];
         std::uint32_t handle = 0;
-        if (caliper_producer_import(rt, &ct, &handle, &e) != CALIPER_PRODUCER_OK) return fail("import " + pin.name);
+        if (device.import(rt, ct, t->bytes, &handle, &e) != CALIPER_PRODUCER_OK) return fail("import " + pin.name);
         ins.push_back({pin.name.c_str(), handle});
         types.push_back(pin.dtype.c_str());
     }
@@ -439,15 +404,11 @@ inline bool run_derive(id<MTLDevice> device, const cs::Piece& piece, const std::
     for (const cs::Resource& r : piece.resources) {
         if (!r.publish) continue;
         caliper_producer_output o{};
-        if (caliper_producer_read_resource(rt, program, r.id.c_str(), &o, &e) != CALIPER_PRODUCER_OK)
-            return fail("read " + r.id);
         Published p;
+        if (device.read(rt, program, r.id.c_str(), &o, &p.bytes, &e) != CALIPER_PRODUCER_OK)
+            return fail("read " + r.id);
         p.id = r.id;
         p.count = o.count;
-        if (o.byte_size) {
-            const auto* base = static_cast<const std::uint8_t*>(gfx::metal_buffer_contents(o.buffer));
-            p.bytes.assign(base + o.byte_offset, base + o.byte_offset + o.byte_size);
-        }
         out->push_back(std::move(p));
     }
     return true;
@@ -489,8 +450,9 @@ struct ReferenceScene {
     std::vector<std::vector<std::uint8_t>> cpu_copies;
     std::uint64_t seq = 0;
     std::string reference;
+    std::string adapter;
 
-    explicit ReferenceScene(gfx::Backend&, float = 1.0f) {}
+    explicit ReferenceScene(gfx::Backend& g, float = 1.0f) : adapter(g.caps().adapter) {}
 
     void add(const std::string& path, sc::Batch b, const std::vector<Array>& arrays) {
         for (const Array& a : arrays) {
@@ -519,7 +481,7 @@ struct ReferenceScene {
     }
 
     std::vector<std::uint8_t> load() {
-        auto image = match_reference::picture("color", kSize, kSize, nullptr);
+        auto image = match_reference::picture("color", kSize, kSize, nullptr, adapter.c_str());
         reference = match_reference::last_name("color");
         return image;
     }
@@ -538,13 +500,13 @@ struct Program {
 };
 
 // Runs the derive half of the library piece `name` over `inputs` and installs its draw half.
-inline void make_program(Metal& m, const std::string& name, const std::vector<Tensor>& inputs, const Json& values,
+inline void make_program(Device& m, const std::string& name, const std::vector<Tensor>& inputs, const Json& values,
                          std::uint32_t pick_id, Program* p) {
     std::string why;
     REQUIRE_MESSAGE(load_piece(name, &p->piece, &why), why);
     p->values = values;
     p->pick_id = pick_id;
-    REQUIRE_MESSAGE(run_derive(m.device, p->piece, inputs, values, &p->published, &why), why);
+    REQUIRE_MESSAGE(run_derive(m, p->piece, inputs, values, &p->published, &why), why);
     p->rt = std::make_unique<cd::DrawRuntime>(*m.backend, false);
     cd::Instance instance;
     instance.program = name;
@@ -574,37 +536,35 @@ inline Drawn draw_programs(gfx::Backend& g, const std::vector<Program*>& program
     REQUIRE_MESSAGE(target.ok, g.last_error());
     std::vector<gfx::Serial> serials;
     std::vector<bool> encoded(programs.size(), false);
-    @autoreleasepool {
-        gfx::RenderTarget clear;
-        clear.color = target.host.color;
-        clear.id = target.host.id;
-        clear.depth = target.host.depth;
-        clear.clear_rgba = kClear;
-        gfx::Frame f;
-        f.render(gfx::DrawList(clear));
-        const gfx::Serial s = g.submit(std::move(f));
-        REQUIRE_MESSAGE(s != 0, g.last_error());
-        serials.push_back(s);
-        for (std::size_t k = 0; k < programs.size(); ++k) {
-            Program* p = programs[k];
-            cd::FrameInputs in;
-            in.clip_from_world = mvp;
-            in.viewport = {0, 0, float(kSize), float(kSize)};
-            in.pixel_ratio = pixel_ratio;
-            in.cursor_step = 1;
-            in.latest_step = 1;
-            in.live = true;
-            in.params = caliper_web::pack_params(p->piece, p->values);
-            std::vector<gfx::Frame> frames;
-            // A program whose passes all have no valid element encodes no frame, without an error.
-            encoded[k] = p->rt->encode(&frames, in, target.host);
-            REQUIRE_MESSAGE((encoded[k] || p->rt->status().error.code.empty()),
-                            p->rt->status().error.code << " " << p->rt->status().error.message);
-            for (gfx::Frame& pf : frames) {
-                const gfx::Serial ps = g.submit(std::move(pf));
-                REQUIRE_MESSAGE(ps != 0, g.last_error());
-                serials.push_back(ps);
-            }
+    gfx::RenderTarget clear;
+    clear.color = target.host.color;
+    clear.id = target.host.id;
+    clear.depth = target.host.depth;
+    clear.clear_rgba = kClear;
+    gfx::Frame f;
+    f.render(gfx::DrawList(clear));
+    const gfx::Serial s = g.submit(std::move(f));
+    REQUIRE_MESSAGE(s != 0, g.last_error());
+    serials.push_back(s);
+    for (std::size_t k = 0; k < programs.size(); ++k) {
+        Program* p = programs[k];
+        cd::FrameInputs in;
+        in.clip_from_world = mvp;
+        in.viewport = {0, 0, float(kSize), float(kSize)};
+        in.pixel_ratio = pixel_ratio;
+        in.cursor_step = 1;
+        in.latest_step = 1;
+        in.live = true;
+        in.params = caliper_web::pack_params(p->piece, p->values);
+        std::vector<gfx::Frame> frames;
+        // A program whose passes all have no valid element encodes no frame, without an error.
+        encoded[k] = p->rt->encode(&frames, in, target.host);
+        REQUIRE_MESSAGE((encoded[k] || p->rt->status().error.code.empty()),
+                        p->rt->status().error.code << " " << p->rt->status().error.message);
+        for (gfx::Frame& pf : frames) {
+            const gfx::Serial ps = g.submit(std::move(pf));
+            REQUIRE_MESSAGE(ps != 0, g.last_error());
+            serials.push_back(ps);
         }
     }
     for (gfx::Serial s : serials) REQUIRE_MESSAGE(g.wait(s), g.last_error());
