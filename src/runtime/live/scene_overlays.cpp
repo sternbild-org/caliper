@@ -59,7 +59,9 @@ const std::vector<PlacedLabel>& placed_for(const std::vector<LabelBox>& boxes, c
         for (std::size_t i = 0; i < obstacles.size() && equal; ++i) equal = same_rect(obstacles[i], p.obstacles[i]);
         if (equal) return p.placed;
     }
-    if (kept.size() >= 8) kept.pop_back();
+    // More cached layouts save placement work but retain more label and obstacle data.
+    constexpr std::size_t kMaxCachedLayouts = 8;
+    if (kept.size() >= kMaxCachedLayouts) kept.pop_back();
     kept.push_front({boxes, panel, obstacles, caliper_host::place_labels(boxes, panel, obstacles)});
     return kept.front().placed;
 }
