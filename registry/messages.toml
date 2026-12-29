@@ -93,9 +93,17 @@ intervene = '''
   }},{"type":"null"}]},
   "clear":{"$ref":"#/$defs/optional_string"},"clear_all":{"$ref":"#/$defs/optional_boolean"}
 }}'''
+interpretation_params = '''
+{"type":"object","additionalProperties":false,"properties":{
+  "clean_prompt":{},"corrupted_prompt":{},"metric":{},"layer":{},"feature":{},"node":{},"limit":{},
+  "prompt":{},"max_targets":{},"max_nodes":{},"max_edges":{},"max_n_logits":{},
+  "desired_logit_prob":{},"node_threshold":{},"edge_threshold":{},"batch_size":{},"update_interval":{},
+  "node_offset":{},"node_limit":{},"edge_offset":{},"edge_limit":{},
+  "shape":{},"data_b64":{},"section":{},"reply":{},"tag":{},"expand":{},"key":{},"eval_id":{},"parent_eval_id":{}
+}}'''
 interpretation = '''
 {"type":"object","additionalProperties":false,"required":["version","method","params"],"properties":{
-  "version":{"type":"integer"},"method":{"type":"string"},"params":{"type":"object"}
+  "version":{"type":"integer"},"method":{"type":"string"},"params":{"$ref":"#/$defs/interpretation_params"}
 }}'''
 
 # Caliper Net 3.2 timelines, recordings and scenes.
@@ -243,15 +251,19 @@ subscribe = '''
   "max_rate":{"$ref":"#/$defs/optional_number"},"data_view":{"$ref":"#/$defs/optional_view"}
 }}'''
 unsubscribe = '{"type":"object","required":["sub"],"properties":{"sub":{"type":"integer"}}}'
+# The audio extension permits the sender to omit data_view.
 view_request = '''
-{"type":"object","required":["sub","view","request_id","data_view"],"properties":{
+{"type":"object","required":["sub","view","request_id"],"properties":{
   "sub":{"type":"integer"},"view":{"type":"string"},"request_id":{"type":"integer"},
   "data_view":{"$ref":"#/$defs/data_view"}
 }}'''
 view_reply = '''
 {"type":"object","required":["sub","view","request_id"],"properties":{
   "sub":{"type":"integer"},"view":{"type":"string"},"request_id":{"type":"integer"},
-  "data_view":{"$ref":"#/$defs/optional_view"},"error":{"anyOf":[{"$ref":"#/$defs/error"},{"type":"null"}]}
+  "data_view":{"$ref":"#/$defs/optional_view"},
+  "error":{"anyOf":[{"type":"object","required":["code"],"properties":{
+    "code":{"type":"string"},"message":{}
+  }},{"type":"null"}]}
 }}'''
 snapshot = '''
 {"type":"object","required":["sub","view","seq","stamp_ns","kind","data_view"],"properties":{

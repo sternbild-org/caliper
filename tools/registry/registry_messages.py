@@ -21,19 +21,18 @@ def documents(root: Path, data: dict[str, Any]) -> dict[str, Any]:
     # Commands such as --check-retired do not need the documentation packages.
     from jsonschema import Draft202012Validator, SchemaError
 
-    inputs = registry_commands.attach(root, data)
+    inputs = registry_commands.attach(root, {"defaults": {}, **data})
 
     def parse(group: str) -> dict[str, Any]:
         return {name: registry_commands._parse_json(text, inputs, f"{group}.{name}")
                 for name, text in data[group].items()}
 
     def checked(name: str, schema: Any, *, message: bool = False) -> dict[str, Any]:
-        document = registry_commands.check_schema(schema, name, definitions, document=True, arguments=message)
         try:
-            Draft202012Validator.check_schema(document)
+            Draft202012Validator.check_schema(schema)
         except SchemaError as error:
             raise ValueError(f"{SOURCE}: {name}: {error.json_path}: {error.message}") from error
-        return document
+        return registry_commands.check_schema(schema, name, definitions, document=True, arguments=message)
 
     try:
         definitions = parse("defs")
