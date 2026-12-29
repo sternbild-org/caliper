@@ -369,9 +369,9 @@ The file `live_panel_store.cpp` also writes the switches and requests of Numeric
 |---|---|---|---|---|
 | Control Values | `live_net_control_decode` (done) | None | Any | Move |
 | Selection Mapping | `live_net_selection_map` (done) | None | Any | Move |
-| Outbound Requests | `live_net_outbox` | Queue of outgoing requests and shared control and program request ID | Frame enqueues. Network drains. The queue has a lock and the ID is atomic. | Owner First |
+| Outbound Requests | `live_net_outbox` (done) | Queue of outgoing requests and shared control and program request ID | Frame enqueues. Network drains. The queue has a lock and the ID is atomic. | Owner First |
 | Linked Selections | `live_net_selection_state` (done) | Received selections, their version and the published item axes | Network and Frame, guarded | Owner First |
-| Program Mailbox | `live_net_program_mailbox` | Server program flag, attachment epoch, its renewal state and queued program answers | Network and Frame, guarded. The process epoch counter is atomic. | Owner First |
+| Program Mailbox | `live_net_program_mailbox` (done) | Server program flag, attachment epoch, its renewal state and queued program answers | Network and Frame, guarded. The process epoch counter is atomic. | Owner First |
 | Resource Inbox | `live_net_resource_inbox` (done) | Server resource flag, partial resource versions, refusal count and complete resources in first arrival order | Network for parts. Network and Frame, guarded, for complete resources. | Owner First |
 | Scene Inbox | `live_net_scene_inbox` (done) | Split scene updates, scene program resources that await their update, and batches with reset and stop state | Network for assembly. Network and Frame, guarded, for batches. | Owner First |
 | Snapshot Slots | `live_net_snapshot_slots` (done) | Slot storage and metadata, current and previous claims, published slot, last loss, producer sequence, drop count and network event context | Network fills and publishes. Frame claims. The handoff is guarded. | Owner First |
