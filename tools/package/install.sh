@@ -999,6 +999,10 @@ install_linux_files() {
   cp -a --remove-destination -- "$SOURCE_RUNTIME/bin" "$SOURCE_RUNTIME/examples" \
     "$SOURCE_RUNTIME/demos.json" "$SOURCE_RUNTIME/install.sh" \
     "$SOURCE_RUNTIME/requirements.lock" "$SOURCE_RUNTIME/uv.lock" "$RUNTIME_DIR/"
+  # Older archives lack the docs tree. Keep relative links intact when present.
+  if [ -d "$SOURCE_RUNTIME/docs" ]; then
+    cp -a --remove-destination -- "$SOURCE_RUNTIME/docs" "$RUNTIME_DIR/"
+  fi
   installed_wheel="$RUNTIME_DIR/wheels/${wheel##*/}"
   cp --remove-destination -- "$wheel" "$installed_wheel"
   for old_wheel in "$RUNTIME_DIR"/wheels/caliper-*.whl; do
