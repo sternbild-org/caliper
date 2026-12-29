@@ -1482,6 +1482,21 @@ endif()
 
 add_executable(caliper_pages_tests
     ../src/app/pages/tests/test_demo_feature_guidance.cpp
+    ../src/app/pages/tests/test_host_status_items.cpp
+    ../src/app/pages/tests/test_landing_event_log.cpp
+    ../src/app/pages/tests/test_landing_command_editor.cpp
+    ../src/app/pages/tests/test_landing_navigation.cpp
+    ../src/app/pages/tests/test_landing_observations.cpp
+    ../src/app/pages/tests/test_landing_recent_model.cpp
+    ../src/app/pages/tests/test_landing_demo_model.cpp
+    ../src/app/pages/tests/test_landing_instrument_model.cpp
+    ../src/app/pages/tests/test_landing_project_form.cpp
+    ../src/app/pages/tests/test_landing_controls.cpp
+    ../src/app/pages/tests/test_landing_projects_view.cpp
+    ../src/app/pages/tests/test_landing_demo_view.cpp
+    ../src/app/pages/tests/test_landing_instruments_view.cpp
+    ../src/app/pages/tests/test_landing_project_form_view.cpp
+    ../src/app/pages/tests/test_landing_run_preview.cpp
     ../src/app/pages/tests/test_landing_filter.cpp
     ../src/app/pages/tests/test_recent_workspaces.cpp
     ../src/app/pages/tests/platform/test_recent_${_recent_api}.cpp

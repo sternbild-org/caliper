@@ -514,23 +514,23 @@ The test of the Save prompt gives an answer and reads the action with no window.
 |---|---|---|---|---|
 | Landing Filter | `landing_filter` (done) | None | Any | Move |
 | Demo Feature Guidance | `demo_feature_guidance` (done) | None | Any | Move |
-| Host Status Items | `host_status_items` | Two providers for shared status facts | Frame | Move |
-| Landing Event Log | `landing_event_log` | Bounded event history and entry kinds | Frame | Move |
-| Landing Command Editor | `landing_command_editor` | Command text, focus request, active state and input ID | Frame | Owner First |
-| Landing Navigation | `landing_navigation` | Section, Enter, step and scroll requests, and requests for Sessions, Live and run actions | Frame | Owner First |
-| Landing Observations | `landing_observations` | Item rectangles, row status and inspector text for the current frame | Frame | Owner First |
-| Recent Project List | `landing_recent_model` | Recent row cache, revision, open project, matches, selection and project requests | Frame | Owner First |
-| Demo List | `landing_demo_model` | Matched rows and IDs, selection and requests to launch, update or install | Frame | Owner First |
-| Installed Instrument List | `landing_instrument_model` | Rows, project count, sort order, selection and requests to launch or restart | Frame | Owner First |
+| Host Status Items | `host_status_items` (done) | Two providers for shared status facts | Frame | Move |
+| Landing Event Log | `landing_event_log` (done) | Bounded event history and entry kinds | Frame | Move |
+| Landing Command Editor | `landing_command_editor` (done) | Command text, focus request, active state and input ID | Frame | Owner First |
+| Landing Navigation | `landing_navigation` (done) | Section, Enter, step and scroll requests, and requests for Sessions, Live and run actions | Frame | Owner First |
+| Landing Observations | `landing_observations` (done) | Item rectangles, row status and inspector text for the current frame | Frame | Owner First |
+| Recent Project List | `landing_recent_model` (done) | Recent row cache, revision, open project, matches, selection and project requests | Frame | Owner First |
+| Demo List | `landing_demo_model` (done) | Matched rows and IDs, selection and requests to launch, update or install | Frame | Owner First |
+| Installed Instrument List | `landing_instrument_model` (done) | Rows, project count, sort order, selection and requests to launch or restart | Frame | Owner First |
 | Session Selection and Attach | `landing_session_model` | Selected session, field text and focus, scroll request, attach requests and pending attach state | Frame | Owner First |
-| Project Form and Folder Request | `landing_project_form` | Form values and refusal, open requests, chooser mode and answer | Frame | Owner First |
-| Landing Controls | `landing_controls` | None. The resize callback writes text owned by other rows today. | Frame | Owner First |
-| Projects View | `landing_projects_view` | Width of the project buttons from the previous draw | Frame | Owner First |
-| Demo View | `landing_demo_view` | None. It writes selection, requests and frame observations today. | Frame | Owner First |
-| Installed Instruments View | `landing_instruments_view` | None. It writes sort, selection, requests and frame observations today. | Frame | Owner First |
+| Project Form and Folder Request | `landing_project_form` (done) | Form values and refusal, open requests, chooser mode and answer | Frame | Owner First |
+| Landing Controls | `landing_controls` (done) | None. The resize callback writes text owned by other rows today. | Frame | Owner First |
+| Projects View | `landing_projects_view` (done) | Width of the project buttons from the previous draw | Frame | Owner First |
+| Demo View | `landing_demo_view` (done) | None. It writes selection, requests and frame observations today. | Frame | Owner First |
+| Installed Instruments View | `landing_instruments_view` (done) | None. It writes sort, selection, requests and frame observations today. | Frame | Owner First |
 | Sessions View | `landing_sessions_view` | None. It writes selection, input, attach state and the request to show Live today. | Frame | Owner First |
-| Project Form View | `landing_project_form_view` | None. It writes form and chooser state and the request to open a project today. | Frame | Owner First |
-| Run Preview View | `landing_run_preview` | None. It writes activation and Enter state today. | Frame | Owner First |
+| Project Form View | `landing_project_form_view` (done) | None. It writes form and chooser state and the request to open a project today. | Frame | Owner First |
+| Run Preview View | `landing_run_preview` (done) | None. It writes activation and Enter state today. | Frame | Owner First |
 | Landing Status View | `landing_status_view` | Event Log window state, status text, measured facts width and cached physical memory | Frame | Owner First |
 | Landing Screen | `landing_screen` | Previous frame number, content bounds, live input, callbacks and action order | Frame | Center |
 
