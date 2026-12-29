@@ -728,6 +728,18 @@ struct ProgramManager::Impl {
     std::vector<uint32_t> pending_remove_handles;
     uint64_t split_version = 0;
     bool shutting_down = false;
+    std::set<std::string> warned_outputs;   // programs whose output error the script knows
+
+    // Writes the reason to the standard error one time for each program, as Caliper Py warns.
+    void warn_output(const std::string& id, const std::string& reason) {
+        {
+            std::lock_guard<std::mutex> lk(mu);
+            if (!warned_outputs.insert(id).second) return;
+        }
+        // The JSON form of the reason holds no control character.
+        const std::string text = "caliper: publishing the output of program " + id + " failed: " + Json(reason).dump();
+        std::fprintf(stderr, "%s\n", text.c_str());
+    }
 
     // A lost device invalidates the runtime and its imports. Live compute programs wait for
     // compilation if the replacement exists, or stop if its creation fails.
@@ -1362,6 +1374,7 @@ void ProgramManager::run_at_step(int64_t step) {
     if (sync_fn) sync_fn();
 
     struct PendingOutput {
+        std::string program;
         std::function<void()> emit;
     };
     std::vector<PendingOutput> outputs;
@@ -1398,7 +1411,7 @@ void ProgramManager::run_at_step(int64_t step) {
                     p.relayed = true;
                     if (broadcast) {
                         wire::Program rmsg = p.build_relay_set_msg();
-                        outputs.push_back({[broadcast, rmsg = std::move(rmsg)]() {
+                        outputs.push_back({p.id, [broadcast, rmsg = std::move(rmsg)]() {
                             broadcast(rmsg, CALIPER_NET_CAP_RESOURCES);
                         }});
                     }
@@ -1585,7 +1598,7 @@ void ProgramManager::run_at_step(int64_t step) {
                                 &impl_->split_version);
                             auto bfn = impl_->cbs.broadcast_frame;
                             if (bfn) {
-                                outputs.push_back({[bfn, frames = std::move(frames)]() {
+                                outputs.push_back({p.id, [bfn, frames = std::move(frames)]() {
                                     for (const auto& f : frames) bfn(f, CALIPER_NET_CAP_RESOURCES);
                                 }});
                             }
@@ -1609,7 +1622,7 @@ void ProgramManager::run_at_step(int64_t step) {
                             TensorView tv = TensorView::from_cpu(buf->data(), DType::F32, p.tensor_shape, {}, buf);
                             auto pv = impl_->cbs.publish_view;
                             std::string vname = "program." + p.id;
-                            if (pv) outputs.push_back({[pv, vname, tv]() { pv(vname, tv); }});
+                            if (pv) outputs.push_back({p.id, [pv, vname, tv]() { pv(vname, tv); }});
                         }
                     } else {
                         g_api.error_free(&oe);
@@ -1628,7 +1641,7 @@ void ProgramManager::run_at_step(int64_t step) {
                                 {static_cast<int64_t>(p.height), static_cast<int64_t>(p.width), 4}, {}, buf);
                             auto pv = impl_->cbs.publish_view;
                             std::string vname = "program." + p.id;
-                            if (pv) outputs.push_back({[pv, vname, tv]() { pv(vname, tv); }});
+                            if (pv) outputs.push_back({p.id, [pv, vname, tv]() { pv(vname, tv); }});
                         }
                     } else {
                         g_api.error_free(&oe);
@@ -1680,11 +1693,12 @@ void ProgramManager::run_at_step(int64_t step) {
                                 else rads.reset();
                             }
                         }
+                        if (cols) vals.reset();   // a scene takes one of the two, as in Caliper Py
                         auto pg = impl_->cbs.publish_geometry;
                         if (pg) {
-                            outputs.push_back({[pg, sc = p.scene, ent = p.entity, pt = p.part,
-                                                pos = *pos, cols, vals, rads, cm = p.style_cmap,
-                                                vn = p.style_vmin, vx = p.style_vmax]() {
+                            outputs.push_back({p.id, [pg, sc = p.scene, ent = p.entity, pt = p.part,
+                                                      pos = *pos, cols, vals, rads, cm = p.style_cmap,
+                                                      vn = p.style_vmin, vx = p.style_vmax]() {
                                 pg(sc, ent, pt, pos, cols, vals, rads, cm, vn, vx);
                             }});
                         }
@@ -1696,7 +1710,14 @@ void ProgramManager::run_at_step(int64_t step) {
         if (state_changed) state_broadcast = impl_->build_state_locked(std::nullopt, step);
     }
 
-    for (auto& o : outputs) o.emit();
+    // An output that a view cannot take leaves the step and the program running.
+    for (const PendingOutput& o : outputs) {
+        try {
+            o.emit();
+        } catch (const std::exception& e) {
+            impl_->warn_output(o.program, e.what());
+        }
+    }
     if (state_broadcast.has_value() && broadcast) broadcast(*state_broadcast, CALIPER_NET_CAP_PROGRAMS);
 }
 

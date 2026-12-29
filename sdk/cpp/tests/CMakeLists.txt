@@ -152,7 +152,7 @@ if(APPLE AND TARGET caliper_producer_shared)
         TIMEOUT 0
         RUN_SERIAL TRUE
         RESOURCE_LOCK "gpu"
-        SKIP_REGULAR_EXPRESSION "GPU test skipped: no Metal device"
+        SKIP_RETURN_CODE 77
     )
 endif()
 
