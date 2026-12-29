@@ -129,7 +129,12 @@ public:
     // All loader records in one redo step share a transaction. The writer
     // sees the staged recipes and outputs. Other readers see the prior step.
     Error begin_replay();
-    Error finish_replay(bool publish);
+    // A file can fail after the rows commit. The drain still needs the new catalog.
+    struct ReplayResult {
+        Error error;
+        bool committed = false;
+    };
+    ReplayResult finish_replay(bool publish);
 
     // Validates the loader and its paths, writes loaders/<id>.loader.toml and
     // its caliper.loaders row. Its sources stay as the last run left them.

@@ -10,6 +10,7 @@
 #include <doctest/doctest.h>
 
 #include <filesystem>
+#include <set>
 #include <string>
 
 namespace {
@@ -111,4 +112,106 @@ TEST_CASE("loader redo preserves the prior recipe and table when a grouped updat
     redo_with_restored_input(f);
     CHECK(ok(*f.s, "loader.describe", {{"id", "scores"}}).at("path") == "data/new.csv");
     CHECK(ok(*f.s, "catalog.sample", {{"id", "table:scores"}}).at("rows").at(0).at(0) == 43);
+}
+
+TEST_CASE("loader redo publishes the committed catalog and other recipes when a file cannot move") {
+    Fixture f("redo-file");
+    ok(*f.s, "blueprint.new");
+    write_text(f.ws + "/data/new.csv", "value\n42\n");
+    ok(*f.s, "data.import", {{"paths", {"data/metrics.csv", "data/new.csv"}}});
+    const auto records = f.s->store().list();
+    REQUIRE(records.size() == 2);
+    ok(*f.s, "history.undo");
+
+    REQUIRE(ok(*f.s, "history.list").at("can_undo") == true);
+    // The nonempty directory blocks replacement of the first recipe after the commit.
+    const auto blocked = f.ws + "/loaders/metrics.loader.toml";
+    write_text(blocked + "/keep", "original");
+    const auto redo = invoke(*f.s, "history.redo");
+    CHECK_FALSE(redo.ok);
+    CHECK(redo.error.code == caliper_codes::kHistoryInconsistent);
+    CHECK(fs::u8path(redo.error.where) == fs::u8path(blocked));
+    CHECK(read_text(blocked + "/keep") == "original");
+    CHECK_FALSE(fs::exists(blocked + ".tmp"));
+    CHECK(read_text(f.ws + "/loaders/new.loader.toml") == records.back().recipe);
+
+    const auto stored = f.s->store().list();
+    REQUIRE(stored.size() == records.size());
+    const auto listed = ok(*f.s, "loader.list").at("loaders");
+    REQUIRE(listed.size() == stored.size());
+    for (std::size_t i = 0; i < stored.size(); ++i) {
+        CHECK(stored[i].recipe == records[i].recipe);
+        CHECK(listed[i].at("id") == stored[i].id);
+        CHECK(listed[i].at("outputs") == json{"table:" + stored[i].id});
+    }
+    CHECK(ok(*f.s, "catalog.sample", {{"id", "table:new"}}).at("rows").at(0).at(0) == 42);
+    const auto history = ok(*f.s, "history.list");
+    CHECK(history.at("can_redo") == false);
+    CHECK(history.at("can_undo") == false);
+    const auto events = read_journal(f.ws + "/journal/commands.jsonl").events;
+    REQUIRE_FALSE(events.empty());
+    CHECK(events.back().event == "redo");
+    CHECK_FALSE(events.back().ok);
+    CHECK(events.back().error == caliper_codes::kHistoryInconsistent);
+}
+
+TEST_CASE("loader redo preserves a derived tensor on failure and publishes the last update on success") {
+    Fixture f("redo-tensor-update");
+    const std::string second = f.ws + "/data/second.safetensors";
+    write_safetensors_f32(second, "w", {2, 2}, {9, 10, 11, 12});
+    write_text(f.ws + "/data/new.csv", "value\n42\n");
+
+    const auto sum_output = [](const std::string& name) {
+        return "[[output]]\nname = \"" + name + "\"\ntensor = \"w\"\n"
+               "[[output.transform]]\nop = \"reduce\"\naxis = 1\nfn = \"sum\"\n";
+    };
+    const auto recipe = [&](const std::string& file) {
+        return "caliper_loader = 0\n[loader]\nid = \"scores\"\n[input]\npath = \"data/" + file + "\"\n" +
+               sum_output("totals");
+    };
+    const auto tensor_files = [&] {
+        std::set<std::string> names;
+        for (const auto& entry : fs::directory_iterator(f.ws + "/tensors"))
+            names.insert(entry.path().filename().string());
+        return names;
+    };
+    const auto check_totals = [&](double first, double last, bool extra = false) {
+        std::set<std::string> files{"totals.npy"};
+        if (extra) files.insert("extra.npy");
+        CHECK(tensor_files() == files);
+        const auto totals = f.s->store().load_tensor("tensor:totals");
+        REQUIRE(totals.error.ok());
+        REQUIRE(totals.tensor.numel() == 2);
+        CHECK(totals.tensor.element(0) == first);
+        CHECK(totals.tensor.element(1) == last);
+    };
+
+    const std::string original = recipe("heat.safetensors");
+    ok(*f.s, "loader.create", {{"text", original}, {"run", true}});
+    check_totals(6, 15);
+
+    const std::string group = "tensor-update";
+    ok(*f.s, "loader.update", {{"id", "scores"}, {"text", original + sum_output("extra")}, {"run", true}}, kUi, group);
+    check_totals(6, 15, true);
+    ok(*f.s, "loader.update",
+       {{"id", "scores"}, {"text", recipe("second.safetensors")}, {"run", true}}, kUi, group);
+    check_totals(19, 23);
+    const auto imported = ok(*f.s, "data.import", {{"paths", {"data/new.csv"}}}, kUi, group);
+    REQUIRE(imported.at("loaders").at(0).at("ran") == true);
+
+    // Undo restores the original recipe and leaves the last tensor in place.
+    REQUIRE(ok(*f.s, "history.undo").at("steps").at(0).at("count") == 3);
+    check_totals(19, 23);
+
+    // Both runs stage totals.npy. The second also removes the staged extra output.
+    write_safetensors_f32(second, "w", {2, 2}, {13, 14, 15, 16});
+    check_failed_redo(f);
+    check_totals(19, 23);
+
+    redo_with_restored_input(f);
+    check_totals(27, 31);
+
+    CHECK(ok(*f.s, "loader.delete", {{"id", "scores"}}).at("removed") == json{"tensor:totals"});
+    CHECK(f.s->store().load_tensor("tensor:totals").error.code == caliper_codes::kCatalogNotFound);
+    CHECK(tensor_files().empty());
 }

@@ -1322,25 +1322,29 @@ Error StoreWriter::begin_replay() {
     return {};
 }
 
-Error StoreWriter::finish_replay(bool publish) {
+StoreWriter::ReplayResult StoreWriter::finish_replay(bool publish) {
     auto& im = *state_->impl;
     auto replay = std::move(im.replay);
     if (!replay) return {};
-    if (!publish) return im.db->rollback();
+    if (!publish) return {im.db->rollback()};
     if (Error e = im.db->commit()) {
         im.db->rollback();
-        return e;
+        return {std::move(e)};
     }
+    // All rows now refer to the new files. One failure must not discard
+    // the other replacements when the batch releases its temporary files.
+    Error first;
     for (const auto& [path, temp] : replay->files) {
         if (temp.empty()) {
             std::error_code ec;
             fs::remove(path, ec);
+            if (ec && !first) first = Error(caliper_codes::kLoaderIo, "The file could not be removed.", path.u8string());
         } else if (Error e = replace_file(temp, path)) {
-            return e;
+            if (!first) first = std::move(e);
         }
     }
     for (const auto& id : replay->remove_python) im.remove_python_outputs(id);
-    return {};
+    return {std::move(first), true};
 }
 
 Error StoreWriter::save(const Loader& loader) {

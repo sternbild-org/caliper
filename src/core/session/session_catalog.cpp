@@ -591,17 +591,22 @@ void Session::Impl::bind_loader_undo() {
     // The worker part owns its inputs: the workspace path and the operation
     // are values, and the writer is the handle of the claim. The drain part
     // is the only one that touches the session.
-    const UndoApply apply = [this](json&, bool, std::any& data) -> Error {
+    const UndoApply apply = [this](json&, bool, std::any& data, std::shared_ptr<Document>& pending) -> Error {
         std::any_cast<const LoaderWork::Update&>(data).apply(*this);
+        if (pending) {
+            std::lock_guard<std::mutex> lock(doc_mutex);
+            doc = std::move(pending);
+            refresh_previews();
+        }
         return {};
     };
     const FinishRedo finish = [](StoreWriter* writer, bool publish, const std::vector<std::any>& runs) -> UndoWorked {
-        if (Error e = writer->finish_replay(publish)) return {e, {}};
-        if (!publish) return {};
+        auto result = writer->finish_replay(publish);
+        if (!result.committed) return {std::move(result.error), {}};
         LoaderWork::Update update(*writer);
         for (const auto& run : runs)
             for (const auto& [id, ms] : std::any_cast<const LoaderWork::Elapsed&>(run)) update.elapsed[id] = ms;
-        return {{}, std::move(update)};
+        return {std::move(result.error), std::move(update)};
     };
     const auto bind = [&](const char* kind, CommandRegistry::UndoValidator valid,
                           Error (LoaderWork::*part)(const json&, bool)) {
