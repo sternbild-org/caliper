@@ -48,6 +48,11 @@ Error measure_command_value(const nlohmann::json& value, std::string_view root =
 Error validate_command_value(const nlohmann::json& schema, const nlohmann::json& value,
                              std::string_view root = "args");
 
+// After all argument checks pass, give handlers integer storage for whole
+// decimals in integer fields. Leave results and general number fields intact.
+Error validate_command_value(const nlohmann::json& schema, nlohmann::json& value,
+                             std::string_view root = "args");
+
 // A null or empty string on an optional argument counts as the argument's
 // absence when the property's schema excludes it: removes from `value`, an
 // object that `schema` describes, every property whose object schema does not

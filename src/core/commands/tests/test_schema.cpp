@@ -401,3 +401,36 @@ TEST_CASE("command schemas accept overlapping anyOf branches and preserve explic
     CHECK(args == json::parse(R"({"patch":{"title":null}})"));
     CHECK(fault(schema, args) == "ok");
 }
+
+TEST_CASE("only a successful argument schema determines the integer fields") {
+    const json schema = json::parse(R"({
+        "oneOf": [
+            {"properties": {"a": {"type": "integer"}, "b": {"type": "string"}}},
+            {"properties": {"a": {"type": "number"}, "b": {"type": ["integer", "null"]}},
+             "additionalProperties": {"type": "integer"}}
+        ]
+    })");
+    json args = {{"a", 1.0}, {"b", -2.0}, {"c", 3.0}};
+    json result = args;
+    REQUIRE(cb::validate_command_value(schema, args).ok());
+    CHECK(args.at("a").is_number_float());
+    CHECK(args.at("b").is_number_integer());
+    CHECK(args.at("c").is_number_unsigned());
+    REQUIRE(cb::validate_command_value(schema, result, "result").ok());
+    CHECK(result.at("b").is_number_float());
+    result["c"] = 1.5;
+    CHECK(cb::validate_command_value(schema, result).code == "command.invalid_args");
+    CHECK(result.at("b").is_number_float());
+}
+
+TEST_CASE("whole decimals use the parsed value within the JSON integer range") {
+    const json schema = {{"type", "array"}, {"items", {{"type", "integer"}}}};
+    json args = json::parse("[9007199254740993,9007199254740993.0,-9223372036854775808.0,9223372036854775808.0]");
+    REQUIRE(cb::validate_command_value(schema, args).ok());
+    CHECK(args.dump() == "[9007199254740993,9007199254740992,-9223372036854775808,9223372036854775808]");
+    for (double number : {-1e100, 0x1p64}) {
+        args = {1.0, number};
+        CHECK(cb::validate_command_value(schema, args).where == "args[1]");
+        CHECK(args.front().is_number_float());
+    }
+}

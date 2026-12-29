@@ -314,6 +314,11 @@ Each entry gives a summary, examples and JSON Schemas for the arguments and the 
 
 ### `POST /v0/commands/{name}`
 
+For an `integer` argument, the command handler receives the same integer for `1` and `1.0`. This rule also applies inside objects and lists.
+The JSON parser reads decimals as double-precision numbers. Above 2⁵³, it can round a decimal to a different integer.
+For example, `9007199254740993.0` becomes `9007199254740992`. Use `9007199254740993` to keep the exact value.
+Caliper refuses a whole decimal outside the range of the signed and unsigned 64-bit integer types.
+
 Runs the command `{name}`, such as `blueprint.new` or `panel.patch`. The body holds command arguments as a JSON object of at most 1 MiB, with `Content-Type: application/json` and `Content-Length`. The server accepts these headers.
 
 <!-- by hand: No declaration maps each command header to its accepted values and effects. -->
