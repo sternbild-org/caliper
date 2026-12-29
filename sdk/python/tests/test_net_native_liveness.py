@@ -509,3 +509,65 @@ def test_a_connected_session_tells_the_hub_that_a_watch_started_or_ended(monkeyp
     finally:
         producer.close()
         _net_programs.disable()
+
+
+@pytest.mark.parametrize("step_hub", [False, True])
+def test_native_series_upstream(monkeypatch, step_hub):
+    from caliper._net_native import NativeServer
+
+    monkeypatch.setenv("CALIPER_SESSION", "0")
+    producer = NativeServer(port=None)
+    ring = producer.ring
+    ring._view("loss", w.Kind.SERIES, 0, w.Kind.SERIES, {"sources": []})
+    state = ring.series["loss"]
+    state.by_step = True
+
+    async def exercise():
+        done = asyncio.get_running_loop().create_future()
+
+        async def hub(ws):
+            try:
+                hello = w.decode(await ws.recv())
+                caps = ["timelines", "series_steps"] if step_hub else ["timelines"]
+                await ws.send(w.encode(w.Welcome("hub", caps, session=IDENTITY)))
+                assert "series_steps" in hello.capabilities
+                await receive(ws, w.Views, lambda msg: any(v["name"] == "loss" for v in msg.views))
+                await ws.send(w.encode(w.Subscribe(1, "loss", 1)))
+                reply = await receive(ws, (w.ViewReply, w.Error))
+                assert isinstance(reply, w.ViewReply) and not reply.error
+                with ring.lock:
+                    state.q.extend((float(i), 0, step, w.STAMP_ABSENT) for i, step in enumerate([2, 17, 9, 17]))
+                    state.queued = state.accepted = 4
+                ring._wake()
+                values, steps = [], []
+                while len(values) < 4:
+                    msg = await receive(ws, (w.Series, w.Error))
+                    assert isinstance(msg, w.Series)
+                    assert msg.start == len(values)
+                    values.extend(msg.values.array())
+                    if step_hub:
+                        assert msg.replace_from == msg.steps.array()[0]
+                        steps.extend(msg.steps.array())
+                    else:
+                        assert msg.steps is None and msg.replace_from is None
+                        steps.extend(msg.stamps.array()[:, 0])
+                assert values == [0, 1, 2, 3] and steps == [2, 17, 9, 17]
+                done.set_result(None)
+                await receive(ws, w.Bye)
+            except Exception as exc:
+                if not done.done():
+                    done.set_exception(exc)
+                else:
+                    raise
+
+        async with serve(hub, "127.0.0.1", 0, open_timeout=None, ping_interval=None, close_timeout=None) as listener:
+            producer.connect_hub(f"ws://127.0.0.1:{listener.sockets[0].getsockname()[1]}/stream")
+            try:
+                await done
+            finally:
+                await asyncio.to_thread(producer.close)
+
+    try:
+        asyncio.run(exercise())
+    finally:
+        producer.close()

@@ -135,7 +135,7 @@ struct History {
     bool restarting = false;
     struct Parts {
         uint32_t sub;
-        uint64_t next, total;
+        uint64_t start, next, total;
         int64_t cut;
         std::deque<StepHistory::Sample> rows;
     };

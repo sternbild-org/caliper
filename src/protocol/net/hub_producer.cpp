@@ -101,7 +101,7 @@ void Hub::Impl::on_producer_hello(Peer& p, const wire::Hello& h) {
     if (auto it = sessions.find(chosen); it != sessions.end()) {
         movers.assign(it->second.viewers.begin(), it->second.viewers.end());
         // A different process can allocate different view ids. Match a retained
-        // step line by name in the next VIEWS, while index series start fresh.
+        // step line by name in the next list. Index series start fresh.
         if (has_cap(h.capabilities, CALIPER_NET_CAP_SERIES_STEPS)) {
             for (auto& [name, history] : it->second.series) {
                 if (!history.steps) continue;
@@ -696,17 +696,18 @@ void Hub::Impl::producer_views(Session& s, const wire::Views& m) {
     for (uint64_t id : gone) destroy_channel(s, id);
     for (auto it = s.series.begin(); it != s.series.end();) {
         auto vi = index.find(it->first);
+        auto& stream_id = it->second.view_id;
         if (it->second.restarting) {
             if (vi == index.end()) {
                 ++it;
                 continue;
             }
             if (vi->second.kind == CALIPER_NET_KIND_SERIES) {
-                it->second.view_id = vi->second.id;
+                stream_id = vi->second.id;
                 it->second.restarting = false;
             }
         }
-        if (vi == index.end() || vi->second.id != it->second.view_id || it->second.restarting) {
+        if (vi == index.end() || vi->second.id != stream_id || it->second.restarting) {
             series_bytes -= it->second.bytes();
             it = s.series.erase(it);
         } else {
@@ -1027,8 +1028,9 @@ void Hub::Impl::producer_series(Session& s, const wire::Series& m) {
     if (m.steps) {
         const size_t before = h.bytes();
         const size_t cap = std::min(kSeriesKeep, opt.series_retain);
+        if (!cap) return;
         if (!h.parts)
-            h.parts.emplace(History::Parts{m.sub, m.start, m.total, *m.replace_from, {}});
+            h.parts.emplace(History::Parts{m.sub, m.start, m.start, m.total, *m.replace_from, {}});
         auto& parts = *h.parts;
         if (parts.sub != m.sub || parts.next != m.start || parts.total != m.total || parts.cut != *m.replace_from) {
             series_bytes -= parts.rows.size() * sizeof(StepHistory::Sample);
@@ -1050,14 +1052,15 @@ void Hub::Impl::producer_series(Session& s, const wire::Series& m) {
         }
         if (parts.next != parts.total) {
             series_bytes = series_bytes - before + h.bytes();
+            if (retained() > opt.max_retained_bytes) enforce_budget();
             return;
         }
         if (!h.steps) h.steps.emplace();
         // Advance the delivery cursor by calls, not by the new length of the line.
-        for (const auto& row : parts.rows) {
-            h.steps->append(&row == &parts.rows.front() ? parts.cut : row.step, row, cap);
-            ++h.total;
-        }
+        h.total += parts.total - parts.start;
+        h.steps->append(parts.cut, parts.rows.front(), cap);
+        parts.rows.pop_front();
+        for (const auto& row : parts.rows) h.steps->append(row.step, row, cap);
         h.stamp_ns = m.stamp_ns;
         h.parts.reset();
         series_bytes = series_bytes - before + h.bytes();
