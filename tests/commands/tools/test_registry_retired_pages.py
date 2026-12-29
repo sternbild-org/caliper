@@ -39,7 +39,7 @@ oldterm OldName
             "word": {"term": "oldterm", "case_sensitive": False},
             "name": {"term": "old name", "names": ["OldName"], "case_sensitive": True},
         }
-        hits = retired_pages.matches({"page.md": page}, entries)
+        hits = retired_pages.matches({"page.md": page}, entries, retired_pages.executable())
         self.assertCountEqual(
             [(line, name) for _, line, _, name in hits],
             [(n, "oldterm") for n in (2, 5, 7, 9, 13, 15, 16, 18)]

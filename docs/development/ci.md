@@ -14,7 +14,7 @@ Build checks the disk image on each push that starts it, even after a successful
 | `Boundaries` | `.github/workflows/boundaries.yml` | Pull requests, merge groups and pushes to `main` | Checks [source boundaries](#source-boundaries) and [test design](testing.md#design-checks) in the checkout. |
 | `Build` | `.github/workflows/build.yml` | Pull requests, merge groups, pushes to `main` outside docs-only paths, and manual runs | Builds and tests Caliper App, Caliper Py, builder, and Caliper SDK targets on macOS and Windows. The [Linux jobs](#linux-jobs) check the isolated sender, the CPU build and Caliper Py. The [reach job](#reach-of-checks) joins the test inventories of the jobs. |
 | `Docs` | `.github/workflows/docs.yml` | Pull requests, merge groups and manual runs | Runs heading, generated-reference, stale-reference, unit-test, and strict MkDocs checks without publication. The check `docs` gives the result, also for a change that touches [no docs input](#documentation-checks). |
-| `Identity` | `.github/workflows/identity.yml` | Pull requests, merge groups and pushes to `main` | Checks commit identities, public output for contributor data and the use of retired words. |
+| `Identity` | `.github/workflows/identity.yml` | Pull requests, merge groups and pushes to `main` | Checks commit identities and public output for contributor data. Checks retired words in code and data files and uses Vale for Markdown. |
 | `Interpretability` | `.github/workflows/interp.yml` | Pull requests, merge groups and pushes to `main` that change `sdk/python/`, `tools/interp/`, `tests/commands/interp/`, library pieces, or `pyproject.toml`, plus manual runs | Runs offline CPU interpretability fixtures on `macos-15` and `windows-latest`. |
 | `Layout` | `.github/workflows/layout.yml` | Pull requests, merge groups and pushes to `main` | Checks layer folders and test locations in the checkout. |
 | `Linux Wheel` | `.github/workflows/linux-wheel.yml` | Published releases and manual runs | Builds a Caliper Py wheel on Linux arm64. A clean container imports all three native modules and runs MNIST on the CPU. The run keeps the wheel as an artifact. |
@@ -48,9 +48,11 @@ A change of only documentation, `tools/docs/` and the tests of the docs tools sk
 
 The read-only `identity` job uses full history to check each commit between the event base and head. It applies the [identity rule](code-conventions.md#commits-and-pull-requests) to the original author and committer addresses without mailmap aliases. It rejects addresses outside its allow list.
 
-The `identity` job runs `tools/registry/registry.py --check-retired` before the site and documentation builds. The base is the pull request base, the merge group base or the commit before the push. The check compares the count for each word under rename at that base and in the checkout. A higher count or a missing base commit fails the check. [Naming](code-conventions.md#naming) in Code Conventions gives the rule.
+Only the required `identity` job installs Vale 3.33.2 and runs the page tests. The installer verifies the SHA-256 digest before it extracts Vale. [Naming](code-conventions.md#naming) in Code Conventions gives the setup for macOS and Linux.
 
-The Identity and Docs jobs use Vale 3.33.2 to check Markdown source for retired terms. The installer verifies the SHA-256 digest before it extracts Vale. On macOS and Linux, follow the [local setup](code-conventions.md#naming) before the registry checks.
+Before the builds, `identity` runs `tools/registry/registry.py --check-retired-pages`. Vale reads Markdown source. The registry tool checks code and data files. The check rejects forbidden uses and compares the total for each name under rename across all three inputs. The base is the pull request base, the merge group base or the commit before the push. A higher total or a missing base commit fails the check.
+
+For code and data files alone, `--check-retired` compares counts and `--check` rejects forbidden uses. Docs and the native tests need no Vale installation.
 
 The base revision supplies the documentation dependencies. The job rejects absolute contributor home paths in commit messages, tracked text, the built site and the built docs. It checks each path on the line. The job fails if it cannot read the range, build the pages or check the output.
 

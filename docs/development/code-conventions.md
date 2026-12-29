@@ -12,11 +12,13 @@ The repository defines canonical names once in `registry/names.toml`. [Naming](.
 
 One term names one concept in code, commands, formats, docs and the interface. `registry/names.toml` decides each term, and `tools/registry/registry.py` generates the Terms table of the [Glossary](../reference/glossary.md#terms) from it. A new term goes into the registry before code uses it. The thing that a person opens in Caliper App is an instrument, and its kind is `library` or `blueprint`. An instrument id has the form `ai.caliperapp.<name>`, and Caliper Py keeps the import name `import caliper`.
 
-Each retired word in the registry has the term that replaces it. The scan reads the text files that Git tracks, tests included. A word with the rule No Use has no use outside its allowed paths, which list the files that keep the word by design, such as a test that checks the refusal of an old key. `tools/registry/registry.py --check` fails on any other use.
+Each retired word in the registry has a replacement. The rule No Use forbids each use outside the allowed paths. These paths include tests that check the refusal of an old key. The rule No New Use forbids an increase in the count for each name under rename. When the count reaches zero on main, remove `renaming = true` from the entry to apply No Use.
 
-A word with the rule No New Use still has uses that the rename items of the plan remove. `tools/registry/registry.py --check-retired` counts the uses of each name at the base commit and in the tree, and it fails when a count rises. Thus a new use fails, and a move, a split or a removal passes with no registry edit. `tools/registry/registry.py --retired-uses` lists the remaining uses and their files. When the uses of a word reach zero on main, the rename removes `renaming = true` from its entry, and the word gets the rule No Use.
+For code and data files alone, `tools/registry/registry.py --check` checks No Use and `--check-retired` checks No New Use. The option `--retired-uses` lists the uses in those files. These commands need no Vale installation.
 
-Vale 3.33.2 reads the Markdown source. The registry tool checks code and data files. On macOS and Linux, run `python3 tools/registry/vale_platform/install.py .venv/vale` from the repository root. Then run `export PATH="$PWD/.venv/vale:$PATH"` in the same shell.
+Run `python3 tools/registry/registry.py --check-retired-pages` for both rules across Markdown, code and data files. Vale 3.33.2 reads the Markdown source. The check compares each total with the total at the base commit. Thus a move from a page to a data file passes. Add `--list-uses` to list the uses instead.
+
+On macOS and Linux, run `python3 tools/registry/vale_platform/install.py .venv/vale` from the repository root. Then run `export PATH="$PWD/.venv/vale:$PATH"` in the same shell.
 
 The scan omits a generated block only if it reads all sources and [verifies the block](#bound-tables) in the same run. In both trees, the scan counts prose outside the block, checked tables and tables by hand.
 

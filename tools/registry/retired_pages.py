@@ -56,16 +56,24 @@ def _style(root: Path, retired: dict[str, Any]) -> None:
         (style / f"{key}.yml").write_text(yaml, encoding="utf-8")
 
 
-def matches(pages: dict[str, str], retired: dict[str, Any]) -> Iterator[tuple[str, int, str, str]]:
-    """Yield the source path, line, entry and registered name of each occurrence."""
+def executable() -> str:
+    """Require the pinned release even when the checkout has no pages."""
     vale = shutil.which("vale")
+    setup = f"Vale {VERSION} is required on PATH. See docs/development/code-conventions.md#naming."
     if not vale:
-        raise ValueError(f"Vale {VERSION} is required on PATH. See Code Conventions, Naming.")
+        raise ValueError(setup)
     # The linter runs in a temporary folder even when PATH contains a relative directory.
     vale = str(Path(vale).resolve())
-    version = subprocess.check_output([vale, "--version"], text=True).strip()
-    if version != f"vale version {VERSION}":
-        raise ValueError(f"Vale {VERSION} is required, found {version!r}.")
+    version = subprocess.run([vale, "--version"], text=True, capture_output=True)
+    if version.returncode or version.stdout.strip() != f"vale version {VERSION}":
+        raise ValueError(f"{setup} Found {version.stdout.strip()!r}.")
+    return vale
+
+
+def matches(
+    pages: dict[str, str], retired: dict[str, Any], vale: str
+) -> Iterator[tuple[str, int, str, str]]:
+    """Yield the source path, line, entry and registered name of each occurrence."""
     if not pages or not retired:
         return
     with tempfile.TemporaryDirectory() as folder:
@@ -93,11 +101,11 @@ def matches(pages: dict[str, str], retired: dict[str, Any]) -> Iterator[tuple[st
 
 
 def counts(
-    pages: dict[str, str], retired: dict[str, Any]
+    pages: dict[str, str], retired: dict[str, Any], vale: str
 ) -> Iterator[tuple[str, str, Counter[str], list[int]]]:
     """Count repeated uses on a line, but show each line only once in diagnostics."""
     groups = defaultdict(list)
-    for path, line, key, name in matches(pages, retired):
+    for path, line, key, name in matches(pages, retired, vale):
         groups[key, path].append((name, line))
     for (key, path), hits in groups.items():
         yield key, path, Counter(name for name, _ in hits), sorted({line for _, line in hits})

@@ -49,8 +49,6 @@ jobs:
       # Resolve cross-tree links against the exact pages that Pages will serve.
       - uses: ./.github/actions/site-build
       - run: python tools/site/check_site.py
-      - name: Install Vale
-        run: python3 -I tools/registry/vale_platform/install.py "$RUNNER_TEMP/vale" >> "$GITHUB_PATH"
       # Fails when any generated reference page drifts from its source definitions.
       - run: python tools/docs/generate_piece_reference.py --check
       - run: python tools/registry/registry.py --check
@@ -71,10 +69,11 @@ jobs:
       - run: python tools/docs/check_doc_references.py
       - run: python tools/docs/check_api_reference.py
       # Boundaries installs the linters that test_boundaries.py and test_check_test_design.py import, and runs both files on each pull request.
+      # Identity has Vale and runs the retired page tests.
       # Python unittest can exit successfully when it finds no cases.
       - run: |
           set -o pipefail
-          git ls-files -z -- 'tests/commands/tools/test_*.py' ':!tests/commands/tools/test_boundaries.py' ':!tests/commands/tools/test_check_test_design.py' \
+          git ls-files -z -- 'tests/commands/tools/test_*.py' ':!tests/commands/tools/test_boundaries.py' ':!tests/commands/tools/test_check_test_design.py' ':!tests/commands/tools/test_registry_retired_pages.py' \
             | xargs -0 -r python -m unittest -v 2>&1 | tee "$RUNNER_TEMP/tools.log"
           grep -E '^Ran [1-9][0-9]* tests? in ' "$RUNNER_TEMP/tools.log"
 

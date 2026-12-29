@@ -781,13 +781,12 @@ copies = []
 # Retired Terms
 # ---------------------------------------------------------------------------
 #
-# Each entry names a retired word and its replacement. An entry with no renaming key forbids
-# every use outside allowed_paths, which lists the files that keep the word by design, and
-# `tools/registry/registry.py --check` enforces it. An entry with `renaming = true` has uses that the
-# rename items of the plan remove. `tools/registry/registry.py --check-retired` counts its uses at the
-# base commit and in the tree, and it fails when a count rises. Thus a new use fails, and a
-# move, a split or a removal passes with no edit here. `tools/registry/registry.py --retired-uses` lists
-# the remaining uses. When the uses reach zero on main, the rename removes `renaming = true`.
+# Each entry names a retired word and its replacement. No Use forbids each use outside
+# allowed_paths. With renaming = true, No New Use forbids an increase in the total for each name.
+# tools/registry/registry.py --check-retired-pages includes Markdown, code and data files.
+# Add --list-uses for the full report. For code and data files alone, use --check for No Use,
+# --check-retired for No New Use and --retired-uses for the report.
+# When the uses reach zero on main, the rename removes renaming = true.
 # The optional names list holds the exact names that the scan looks for in place of the word.
 
 [retired.applet]

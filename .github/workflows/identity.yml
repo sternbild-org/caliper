@@ -29,7 +29,7 @@ jobs:
     needs: queue
     # GitHub skips dependents of skipped jobs by default. Only a verified push can omit this check.
     if: ${{ !cancelled() && needs.queue.outputs.passed != 'true' }}
-    runs-on: ubuntu-latest  # Git and isolated Python suffice to inspect both public trees.
+    runs-on: ubuntu-latest  # The Linux runner supports the pinned Vale archive.
     # The merge ref can contain a synthetic commit. Use the event endpoints for history.
     env:
       BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || (github.event_name == 'push' && github.event.before) }}
@@ -102,8 +102,8 @@ jobs:
       # A retired word must not gain uses against the event base. This required job runs on each
       # pull request and merge group with the full history, thus the base commit is present. The
       # step runs before the builds below, thus it reads the checkout alone.
-      - name: Check retired words
-        run: python -B tools/registry/registry.py --check-retired --base "$BASE_SHA"
+      - name: Check retired words in pages, code and data files
+        run: python -B tools/registry/registry.py --check-retired-pages --base "$BASE_SHA"
       - name: Install documentation dependencies
         # Only the verified base can select packages for the build.
         run: |
@@ -126,6 +126,8 @@ jobs:
           except (KeyError, OSError, ValueError, TypeError, subprocess.CalledProcessError):
               sys.exit("::error::Cannot install the documentation dependencies.")
           PY
+      - name: Test retired words on pages
+        run: python -m unittest -v tests/commands/tools/test_registry_retired_pages.py
       - name: Check public output
         # Bash pipefail covers a failed history read. Pair each full ID with its raw message and
         # keep the runner environment and workflow commands out of the build.

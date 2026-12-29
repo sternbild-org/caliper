@@ -4,11 +4,12 @@
 Usage:
     python3 tools/registry/registry.py [--check | --write] [--root <repo>] [registry]
     python3 tools/registry/registry.py --check-retired [--base <commit>] [--root <repo>]
+    python3 tools/registry/registry.py --check-retired-pages [--base <commit> | --list-uses] [--root <repo>]
     python3 tools/registry/registry.py --retired-uses [--root <repo>]
 
 Exit status: 0 when all selected registry files match (or after --write), 1 on drift,
-2 on bad input. --check-retired exits 1 when a retired word has more uses than at
-the base commit, and 2 when it cannot read the base commit.
+2 on bad input. Both retired checks exit 1 when a count rises and 2 on a missing base.
+Only --check-retired-pages includes Markdown and requires Vale.
 """
 from __future__ import annotations
 
@@ -1907,16 +1908,20 @@ def render_names_doc(data: dict[str, Any]) -> str:
                 "The registry tool checks code and data files. "
                 "It skips third-party code, generated files, `registry/names.toml` and the fixtures of "
                 "the registry tests. "
-                "For a word with the rule No Use, `tools/registry/registry.py --check` fails on each use outside "
-                "the allowed paths, which keep the word by design."
+                "The rule No Use forbids each use outside the allowed paths."
             ),
             "",
             (
-                "For a word with the rule No New Use, the rename items of the plan still remove uses. "
-                "`tools/registry/registry.py --check-retired` counts the uses of each name at the base commit and "
-                "in the tree, and it fails when a count rises. Thus a move, a split or a removal passes. "
-                "`tools/registry/registry.py --retired-uses` lists the remaining uses. "
-                "[Naming](../development/code-conventions.md#naming) in Code Conventions gives the rule."
+                "The rule No New Use permits a move, a split or a removal. "
+                "`tools/registry/registry.py --check-retired-pages` checks both rules across Markdown, code and data files. "
+                "It compares the total for each name under rename with the total at the base commit. "
+                "A higher total fails the check. Add `--list-uses` to list the uses instead."
+            ),
+            "",
+            (
+                "For code and data files alone, use `--check` for No Use and `--check-retired` for No New Use. "
+                "`--retired-uses` lists the uses in those files. "
+                "[Naming](../development/code-conventions.md#naming) in Code Conventions gives the rule and the Vale setup."
             ),
             "",
             (
@@ -2072,13 +2077,14 @@ def _retired_scan_dir_ok(rel_dir: str, skip_rel: frozenset[str]) -> bool:
     return True
 
 
-def _retired_scan_reads(skip_rel: frozenset[str]) -> Callable[[str], bool]:
+def _retired_scan_reads(skip_rel: frozenset[str], *, pages: bool = True) -> Callable[[str], bool]:
     """Return the test of a relative path that selects the files of the retired scan."""
 
     def reads(rel_file: str) -> bool:
         path = pathlib.PurePosixPath(rel_file)
         return (
             path.suffix in NAMES_RETIRED_SCAN_SUFFIXES
+            and (pages or path.suffix not in NAMES_RETIRED_MARKDOWN_SUFFIXES)
             and not rel_file.startswith(NAMES_RETIRED_SKIP_TEST_PREFIX)
             and rel_file not in skip_rel
             and _retired_scan_dir_ok(path.parent.as_posix(), skip_rel)
@@ -2158,7 +2164,7 @@ class _RetiredHit:
 
 
 def _scan_retired_texts(
-    files: Iterable[tuple[str, str]], retired: dict[str, Any]
+    files: Iterable[tuple[str, str]], retired: dict[str, Any], vale: str | None = None
 ) -> dict[str, dict[str, _RetiredHit]]:
     """Return, for each retired entry, the files that use it. Both sides of a comparison use it."""
     # Each rule is (entry id, prose pattern or None for a names entry, texts, folded texts,
@@ -2223,18 +2229,21 @@ def _scan_retired_texts(
                     uses[entry_id][rel_file] = _RetiredHit(
                         Counter({texts[0]: sum(found_counts)}), f"{strings} interface string(s)"
                     )
-    for entry_id, rel_file, counts, lines in retired_pages.counts(pages, retired):
-        prefix = ", ".join(map(repr, sorted(counts))) + " at " if retired[entry_id].get("names") else ""
-        uses[entry_id][rel_file] = _RetiredHit(counts, f"{prefix}line {_format_line_list(lines)}")
+    if vale:
+        for entry_id, rel_file, counts, lines in retired_pages.counts(pages, retired, vale):
+            prefix = ", ".join(map(repr, sorted(counts))) + " at " if retired[entry_id].get("names") else ""
+            uses[entry_id][rel_file] = _RetiredHit(counts, f"{prefix}line {_format_line_list(lines)}")
     return uses
 
 
-def check_retired_names(root: pathlib.Path, retired: dict[str, Any]) -> list[str]:
-    """Fail on a use of a retired word outside its allowed paths, for an entry with no rename."""
-    final = {entry_id: entry for entry_id, entry in retired.items() if not entry.get("renaming")}
+def _no_use_issues(
+    retired: dict[str, Any], uses: dict[str, dict[str, _RetiredHit]]
+) -> list[str]:
+    """Reject each use outside the allowed paths of a word with no rename."""
     issues: list[str] = []
-    uses = _scan_retired_texts(_retired_tree_texts(root, issues), final)
-    for entry_id, entry in final.items():
+    for entry_id, entry in retired.items():
+        if entry.get("renaming"):
+            continue
         for rel_file, hit in sorted(uses[entry_id].items()):
             if not _path_is_allowed(rel_file, entry.get("allowed_paths", [])):
                 issues.append(
@@ -2242,6 +2251,12 @@ def check_retired_names(root: pathlib.Path, retired: dict[str, Any]) -> list[str
                     f"{rel_file}: {hit.detail}"
                 )
     return issues
+
+
+def check_retired_names(root: pathlib.Path, retired: dict[str, Any]) -> list[str]:
+    final = {key: entry for key, entry in retired.items() if not entry.get("renaming")}
+    reads = _retired_scan_reads(_retired_skip_rel(), pages=False)
+    return _no_use_issues(final, _scan_retired_texts(git_base.tree_texts(root, reads), final))
 
 
 def _retired_counts(found: dict[str, _RetiredHit], allowed_paths: list[str]) -> dict[str, Counter[str]]:
@@ -2253,25 +2268,33 @@ def _retired_counts(found: dict[str, _RetiredHit], allowed_paths: list[str]) -> 
     return counts
 
 
-def check_retired_against_base(root: pathlib.Path, retired: dict[str, Any], base_sha: str) -> list[str]:
+def check_retired_against_base(
+    root: pathlib.Path, retired: dict[str, Any], base_sha: str, vale: str | None = None
+) -> list[str]:
     """Fail when a name or a word of an entry in rename has more uses than at the base commit.
 
     The check counts uses, not files, thus a move, a split or a removal of a use passes.
     """
     renaming = {entry_id: entry for entry_id, entry in retired.items() if entry.get("renaming")}
     issues: list[str] = []
-    now = _scan_retired_texts(_retired_tree_texts(root, issues), renaming)
-    # Readers resolve paths and globs under one root. They need the declarations
-    # of the base commit, even when the working tree no longer has those files.
-    with tempfile.TemporaryDirectory() as folder:
-        base_root = pathlib.Path(folder)
-        for name, data in git_base.base_blobs(root, base_sha, lambda _: True):
-            path = base_root / name
-            path.parent.mkdir(parents=True, exist_ok=True)
-            path.write_bytes(data)
-        base_issues: list[str] = []
-        then = _scan_retired_texts(_retired_tree_texts(base_root, base_issues), renaming)
-        issues.extend(f"base {base_sha[:12]}: {error}" for error in base_issues)
+    if vale:
+        # Count pages and their sources together. A hand-written table can move to a data file.
+        now = _scan_retired_texts(_retired_tree_texts(root, issues), retired, vale)
+        issues.extend(_no_use_issues(retired, now))
+        # Table readers resolve paths and globs against the declarations of each revision.
+        with tempfile.TemporaryDirectory() as folder:
+            base_root = pathlib.Path(folder)
+            for name, data in git_base.base_blobs(root, base_sha, lambda _: True):
+                path = base_root / name
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_bytes(data)
+            base_issues: list[str] = []
+            then = _scan_retired_texts(_retired_tree_texts(base_root, base_issues), renaming, vale)
+            issues.extend(f"base {base_sha[:12]}: {error}" for error in base_issues)
+    else:
+        reads = _retired_scan_reads(_retired_skip_rel(), pages=False)
+        now = _scan_retired_texts(git_base.tree_texts(root, reads), renaming)
+        then = _scan_retired_texts(git_base.base_texts(root, base_sha, reads), renaming)
     for entry_id, entry in renaming.items():
         allowed = entry.get("allowed_paths", [])
         for key, current, base, paths in git_base.growth(
@@ -2286,9 +2309,11 @@ def check_retired_against_base(root: pathlib.Path, retired: dict[str, Any], base
     return issues
 
 
-def report_retired_uses(root: pathlib.Path, retired: dict[str, Any]) -> str:
+def report_retired_uses(root: pathlib.Path, retired: dict[str, Any], vale: str | None = None) -> str:
     """Return the remaining uses of each retired word in the working tree, for a person."""
-    uses = _scan_retired_texts(_retired_tree_texts(root), retired)
+    reads = _retired_scan_reads(_retired_skip_rel(), pages=False)
+    files = _retired_tree_texts(root) if vale else git_base.tree_texts(root, reads)
+    uses = _scan_retired_texts(files, retired, vale)
     lines: list[str] = []
     for entry_id, entry in retired.items():
         found = uses[entry_id]
@@ -3377,19 +3402,24 @@ def build_parser() -> argparse.ArgumentParser:
     mode.add_argument(
         "--check-retired",
         action="store_true",
-        help=(
-            "fail when a retired word in rename has more uses in the tree than at the base commit"
-        ),
+        help="compare retired word counts in code and data files only",
+    )
+    mode.add_argument(
+        "--check-retired-pages",
+        action="store_true",
+        help="include Markdown with Vale and check both retired word rules across the tree",
     )
     mode.add_argument(
         "--retired-uses",
         action="store_true",
-        help="print the uses of each retired word in the tree, with the files",
+        help="print retired word uses in code and data files only",
     )
-    parser.add_argument(
+    comparison = parser.add_mutually_exclusive_group()
+    comparison.add_argument("--list-uses", action="store_true", help="list all uses with --check-retired-pages")
+    comparison.add_argument(
         "--base",
         help=(
-            "base commit of --check-retired (default: the merge base of HEAD and origin/main). "
+            "base commit for either retired check (default: the merge base of HEAD and origin/main). "
             "CI passes the base of the pull request or of the merge group."
         ),
     )
@@ -3406,32 +3436,40 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     root = args.root.resolve()
 
-    retired_mode = args.check_retired or args.retired_uses
+    retired_check = args.check_retired or args.check_retired_pages
+    retired_mode = retired_check or args.retired_uses
     try:
         # Only registry/names.toml holds retired words, thus these modes take no other registry.
         if retired_mode and args.registry not in (None, "names"):
-            raise ValueError("--check-retired and --retired-uses apply only to the names registry")
-        if args.base is not None and not args.check_retired:
-            raise ValueError("--base applies only to --check-retired")
+            raise ValueError("retired word commands apply only to the names registry")
+        if args.base is not None and not retired_check:
+            raise ValueError("--base applies only to --check-retired or --check-retired-pages")
+        if args.list_uses and not args.check_retired_pages:
+            raise ValueError("--list-uses applies only to --check-retired-pages")
         if retired_mode:
+            vale = retired_pages.executable() if args.check_retired_pages else None
             retired = load_registry(root, "names")["retired"]
-            if args.retired_uses:
-                sys.stdout.write(report_retired_uses(root, retired))
+            if args.retired_uses or args.list_uses:
+                sys.stdout.write(report_retired_uses(root, retired, vale))
                 return 0
-            base_sha = git_base.resolve(root, args.base, "--check-retired")
-            issues = check_retired_against_base(root, retired, base_sha)
+            check = "--check-retired-pages" if vale else "--check-retired"
+            base_sha = git_base.resolve(root, args.base, check)
+            scope = "Markdown, code and data files" if vale else "code and data files only"
+            issues = check_retired_against_base(root, retired, base_sha, vale)
             if issues:
+                report = "--check-retired-pages --list-uses" if vale else "--retired-uses"
+                print(f"Checked {scope}.", file=sys.stderr)
                 for issue in issues:
                     print(f"registry: names: {issue}", file=sys.stderr)
                 print(
                     "Use the replacement of each retired word. "
-                    "`python3 tools/registry/registry.py --retired-uses` lists the remaining uses.",
+                    f"`python3 tools/registry/registry.py {report}` lists the remaining uses.",
                     file=sys.stderr,
                 )
                 return 1
             renaming = sum(1 for entry in retired.values() if entry.get("renaming"))
             print(
-                f"No retired word has more uses than at base {base_sha[:12]} "
+                f"Checked {scope}. No retired word has more uses than at base {base_sha[:12]} "
                 f"({renaming} word(s) in rename)."
             )
             return 0
