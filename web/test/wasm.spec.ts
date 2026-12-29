@@ -706,7 +706,7 @@ test.describe('selections in the WebAssembly views', () => {
       const ev = (await selects(page)).at(-1) as { type: string; detail: { steps: number[] } };
       expect(ev.type).toBe('select');
       // draw_series maps drag endpoints [xStart, xEnd] via area/window to [ceil(d0x), floor(d1x) + 1)
-      // (src/runtime/live/live_views_draw.cpp:1842-1843).
+      // (src/runtime/live/live_plots.cpp).
       const [ax, , aw] = s.geo.area, [wx0, wx1] = s.geo.window;
       const toStep = (px: number) => wx0 + ((px - s.box.x - ax) / aw) * (wx1 - wx0);
       expect(ev.detail.steps).toEqual([Math.ceil(toStep(xStart)), Math.floor(toStep(xEnd)) + 1]);
@@ -823,7 +823,7 @@ test.describe('pan and zoom in the WebAssembly views', () => {
       await page.mouse.wheel(0, -400);
       await expect.poll(async () => (await state(page, 's')).follow).toBe(false);
       await expect(follow).toHaveAttribute('aria-pressed', 'false');
-      // web_input.cpp:151-153 scales wheel dy by -1/100 -> +4; live_views_draw.cpp:1653 zooms by exp(0.15 * 4).
+      // web_input.cpp:151-153 scales wheel dy by -1/100 -> +4; live_plots.cpp zooms by exp(0.15 * 4).
       const f = Math.exp(0.15 * 4);
       const scx = fit.x0 + ((c.x - s.box.x - s.geo.area[0]) / s.geo.area[2]) * (fit.x1 - fit.x0);
       const wantSX0 = scx + (fit.x0 - scx) / f, wantSX1 = scx + (fit.x1 - scx) / f;

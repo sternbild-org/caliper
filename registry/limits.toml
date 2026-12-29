@@ -4844,14 +4844,14 @@ copies = [
 
 [limit.panel_series_raw_max]
 summary = "Maximum raw points drawn on a series line before min-max bucket decimation."
-source = "8,192-point decimation threshold shared by panel_data.h, blueprint_prepare.h, and live_views_draw.cpp."
+source = "8,192-point decimation threshold shared by panel_data.h, blueprint_prepare.h, and live_plots.cpp."
 status = "active"
 class = "tuning"
 value = 8192
 copies = [
     { file = "src/core/session/panel_data.h", pattern = 'series_raw_max = (?P<value>\d+);' },
     { file = "src/runtime/blueprint_runtime/blueprint_prepare.h", pattern = 'series_raw_max = (?P<value>\d+);' },
-    { file = "src/runtime/live/live_views_draw.cpp", pattern = 'kSeriesRawMax = (?P<value>\d+);' },
+    { file = "src/runtime/live/live_plots.cpp", pattern = 'kSeriesRawMax = (?P<value>\d+);' },
 ]
 
 [limit.panel_series_buckets]

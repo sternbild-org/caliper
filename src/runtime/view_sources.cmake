@@ -45,6 +45,7 @@ set(CALIPER_VIEW_SOURCES
     ${_runtime_dir}/live/live_panel_store.cpp
     ${_runtime_dir}/live/live_panel_grid.cpp
     ${_runtime_dir}/live/live_panel_chrome.cpp
+    ${_runtime_dir}/live/live_plots.cpp
     ${_runtime_dir}/live/live_images.cpp
     ${_runtime_dir}/live/live_views_draw.cpp
     ${_runtime_dir}/live/live_views_scene.cpp

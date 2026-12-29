@@ -93,7 +93,7 @@ The hub in `src/protocol/net/` separates lifecycle, flow control, producer sessi
 
 In `src/runtime/live/`, `live_panel_store.cpp` keeps the panel records and host settings. Separate components own the range, texture, points, numeric samples, audio and linked items. The check in `live_snapshot_check.cpp` validates each snapshot before a panel update. The grid in `live_panel_grid.cpp` assigns cells to panels with windows. The frame uses `live_panel_chrome.cpp` for window placement, headers and the geometry report. The target `caliper_live_panels_tests` checks the panel components.
 
-For images and heatmaps, `live_images.cpp` maps the visible cells and the selection to source coordinates. The points panel in `live_points_panel.cpp` keeps the hover cache and prepares the selected points for the renderer. The panel renderer and the blueprint runtime share draw declarations in `live_views_draw.h`.
+For series and histograms, `live_plots.cpp` keeps the plot buffers, axis settings and selected range. For images and heatmaps, `live_images.cpp` maps the visible cells and the selection to source coordinates. The points panel in `live_points_panel.cpp` keeps the hover cache and prepares the selected points for the renderer. The panel renderer and the blueprint runtime share draw declarations in `live_views_draw.h`.
 
 In `src/compute/producer/`, `producer_declarations.inc` checks program and piece declarations. The runtime in `producer_runtime.inc` owns device resources and runs the programs.
 

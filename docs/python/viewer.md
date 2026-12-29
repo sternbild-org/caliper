@@ -51,7 +51,7 @@ The app shows `attached` for a session that it already uses. Press Enter to open
 
 The live page of Caliper App has four parts.
 
-<!-- by hand: CaliperApp::draw_live_page in src/app/application/live.cpp combines the bars, controls from live_controls.cpp and views from live_panel_store.cpp, live_panel_grid.cpp, live_panel_chrome.cpp, live_images.cpp and live_views_draw.cpp. -->
+<!-- by hand: CaliperApp::draw_live_page in src/app/application/live.cpp combines the bars, controls from live_controls.cpp and views from live_panel_store.cpp, live_panel_grid.cpp, live_panel_chrome.cpp, live_plots.cpp, live_images.cpp and live_views_draw.cpp. -->
 | Part | Shows |
 |---|---|
 | Page bar | **Home**, **Detach** and the script name |

@@ -581,7 +581,7 @@ Tuning constants record measured thresholds and capacities for graphics, layout,
 | `operator_surface_default_cells` | `32768` | None | Default output cell count for the built-in surface operator kernel. | 32,768-cell default in src/compute/programs/operator_kernels.h. |
 | `operator_path_default_points` | `65536` | None | Default output point count for the built-in path operator kernel. | 65,536-point default in src/compute/programs/operator_kernels.h. |
 | `operator_workgroup_size` | `64` | None | Compute shader workgroup size used by built-in operator kernels. | 64-thread workgroup matches SIMD wavefront multiples across Apple and desktop GPUs. |
-| `panel_series_raw_max` | `8192` | None | Maximum raw points drawn on a series line before min-max bucket decimation. | 8,192-point decimation threshold shared by panel_data.h, blueprint_prepare.h, and live_views_draw.cpp. |
+| `panel_series_raw_max` | `8192` | None | Maximum raw points drawn on a series line before min-max bucket decimation. | 8,192-point decimation threshold shared by panel_data.h, blueprint_prepare.h, and live_plots.cpp. |
 | `panel_series_buckets` | `2048` | None | Min-max bucket count produced when a series line exceeds panel_series_raw_max. | 2,048 buckets match typical 2K horizontal pixel resolution across panel_data.h and blueprint_prepare.h. |
 | `panel_series_max_rows` | `64` | None | Maximum series lines extracted from one rank-2 tensor y binding. | 64-line display limit in PanelDataLimits inside src/core/session/panel_data.h. |
 | `panel_max_texture_side` | `2048` | None | Maximum pixel width or height prepared for a heatmap or image blueprint panel. | 2,048-pixel panel downsample cap shared by panel_data.h and blueprint_prepare.h. |
