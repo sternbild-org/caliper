@@ -168,6 +168,7 @@
     "caliper_dashboard_viewer_acceptance",
     "caliper_demo_run_again_acceptance",
     "caliper_demo_workspace_tests",
+    "caliper_desktop_menu_linux_tests",
     "caliper_desktop_menu_tests",
     "caliper_device_cuda",
     "caliper_device_cuda_tests",

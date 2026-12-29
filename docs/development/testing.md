@@ -371,6 +371,7 @@ The table covers the Linux release, CPU and sender configurations. The Build sum
 | `caliper_dashboard_viewer_acceptance` | Local real model (Linux) |
 | `caliper_demo_run_again_acceptance` | Local real model (Linux) |
 | `caliper_demo_workspace_tests` | Native release |
+| `caliper_desktop_menu_linux_tests` | Native release |
 | `caliper_desktop_menu_tests` | Native release |
 | `caliper_device_cuda` | Build / sender, DGX Spark |
 | `caliper_device_cuda_tests` | Build / sender, DGX Spark |
