@@ -464,7 +464,7 @@ TEST_CASE("panel.data exposes scalar history snapshots as one-sample UI series")
     CHECK(encoded["data"]["tensors"]["lr"]["shape"].empty());
 }
 
-TEST_CASE("page.snapshot keeps the cursor, steps and values when the receiver replaces a sample") {
+TEST_CASE("Replies keep the cursor, steps and values when the receiver replaces a sample") {
     struct Live final : CatalogDataSource {
         ServedData sample;
         std::uint64_t generation(const std::string&) override { return sample.generation; }
@@ -558,5 +558,48 @@ TEST_CASE("page.snapshot keeps the cursor, steps and values when the receiver re
         REQUIRE_FALSE(run.after_cursor);
         s->history().append_view("live:act", 20, sample(21));
         check(20, 21);
+    }
+    SUBCASE("panel.data and known") {
+        replace_during_read();
+        const auto check = [&](std::int64_t step, double value, const std::string& known = "") {
+            json args = {{"panel", "view"}};
+            if (!known.empty()) args["known"] = known;
+            const auto reply = panel_data(*s, args);
+            REQUIRE(reply.at("unchanged") == false);
+            const auto& data = reply.at("data");
+            CHECK(data.at("cursor_info").at("latest") == step);
+            CHECK(data.at("cursor_info").at("steps") == json::array({step}));
+            REQUIRE(data.at("bound_sources").size() == 1);
+            CHECK(data.at("bound_sources").at(0).at("step") == step);
+            const auto& tensor = data.at("tensors").at("values").at("values");
+            CHECK(numbers(tensor, "f64", {1}) == std::vector<double>{value});
+            return reply.at("version").get<std::string>();
+        };
+        const auto at10 = check(10, 10);
+        REQUIRE_FALSE(run.after_cursor);
+        const auto at20 = check(20, 20, at10);
+        CHECK(panel_data(*s, {{"panel", "view"}, {"known", at20}}).at("unchanged") == true);
+        s->history().append_view("live:act", 20, sample(21));
+        check(20, 21, at20);
+    }
+    SUBCASE("cursor.get keeps the ranges of the cursor through eviction") {
+        publish(10, first);
+        const auto reply = ok(*s, "cursor.get");
+        auto view = s->history().read_view();
+        const auto cursor = view->cursor();
+        std::thread receiver([&] { publish(20, next); });
+        receiver.join();
+        const auto ranges = view->kept();
+        REQUIRE(ranges.size() == 1);
+        CHECK(cursor.latest == 10);
+        CHECK(reply.at("cursor").at("latest") == cursor.latest);
+        CHECK(ranges.front().first == cursor.latest);
+        CHECK(ranges.front().last == cursor.latest);
+        CHECK(reply.at("sources").at(0).at("first") == ranges.front().first);
+        CHECK(reply.at("sources").at(0).at("last") == ranges.front().last);
+        const auto later = ok(*s, "cursor.get");
+        CHECK(later.at("cursor").at("latest") == 20);
+        CHECK(later.at("sources").at(0).at("first") == 20);
+        CHECK(later.at("sources").at(0).at("last") == 20);
     }
 }
