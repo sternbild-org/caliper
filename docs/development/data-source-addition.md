@@ -8,6 +8,8 @@ Workspace Python loaders read custom formats, PyTorch checkpoints, Arrow IPC fil
 
 The user script defines `def load(path, out):` with no Caliper import. Inside `load()`, the script calls `out.tensor(name, array)`, `out.table(name, rows)`, `out.warn(text)`, or `out.torch_weights(file)`. `out.torch_weights()` calls `torch.load(file, map_location="cpu", weights_only=True)`, flattens nested dicts into tensor IDs, and converts `bf16` to `f32`. Each tensor receives the catalog `warnings` entry `"loaded weights-only from a pickle file"`.
 
+A workspace loader cannot assign a step to a tensor. Each tensor name identifies one array per load. An array with a step axis still gives the catalog one tensor. For a step control in Caliper Web, write snapshots and series samples with step stamps to a [recording](../web/recording-replay.md).
+
 Caliper embeds `sdk/python/caliper/loader_host.py` at build time and spawns it out of process through `acp::run_process` with `python -I`. The child inherits only a scrubbed environment (`PATH`, `HOME`, `TMPDIR`, `LANG`, plus `VIRTUAL_ENV` when detected). Each run enforces `reader.timeout_s` (default 120 s, max 3,600 s), a 2 s `SIGTERM` grace window, and a 1 MiB cap per stream.
 
 `read_python_manifest()` checks `manifest.json` (max 1 MiB, depth 64, version 0) as untrusted input and rejects symlinks and multi-link files. It limits each output file to 4 GiB and all output files to 16 GiB. `StoreWriter::run()` moves the files into `loader-outputs/<id>/run-<n>/`, runs `check_not_pickle()`, and ingests `.npy`, Parquet, or typed-CSV outputs. Non-UI callers require explicit `RunOptions::allow_python` user approval.
